@@ -47,6 +47,14 @@ module.exports = async function () {
         return rename(from, to);
       };
     }
+    if (process.env.CRASH_RECLAIM) {
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        const result = rename(from, to);
+        if (from === process.env.DOT_LOCK && to.includes('.stale-')) process.kill(process.pid, 'SIGKILL');
+        return result;
+      };
+    }
     if (process.env.OLDER_TICKET) { const now = Date.now; Date.now = () => now() - 60000; }
   `);
   const identity = pid => realPs ? helper.start(pid) : 'fixture-start-' + pid;
@@ -96,6 +104,27 @@ module.exports = async function () {
   const nodeLock = `const {lock} = require(${JSON.stringify(runner)});
     lock().then(() => { ${fixtures} }).catch(e => { console.error(e); process.exit(1); });`;
   try {
+    const shell = ['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e'];
+    const outputEnv = { DOT_LOCK: path.join(root, 'output-lock'), DOT_LOCK_QUEUE: path.join(root, 'output-queue'), DOT_LOCK_MAX_MIN: '' };
+    const output = launch([...shell, `process.stdout.write('o'.repeat(4 * 1024 * 1024));
+      process.stderr.write('e'.repeat(4 * 1024 * 1024)); process.exitCode = 7;`], outputEnv);
+    await until(() => !running.has(output), 'shell: large output finishes without a cap');
+    a.equal((await output.done).code, 7, 'shell: command exit status preserved');
+    a.equal(output.out, 'o'.repeat(4 * 1024 * 1024), 'shell: stdout forwarded completely');
+    a.equal(output.err, 'e'.repeat(4 * 1024 * 1024), 'shell: stderr forwarded completely');
+
+    const descendantEnv = { ...outputEnv, RESULT: path.join(root, 'inherited-pipes') };
+    const descendant = launch([...shell, `const {spawn} = require('node:child_process');
+      const c = spawn(process.execPath, ['-e', ${JSON.stringify(`require('node:fs').writeFileSync(process.env.RESULT, String(process.pid));
+        process.send('ready'); setInterval(() => {}, 1000);`)}], {stdio: ['ignore', 'inherit', 'inherit', 'ipc']});
+      c.on('message', () => process.exit(0));`], descendantEnv);
+    await until(() => fs.existsSync(descendantEnv.RESULT), 'shell: descendant inherited output pipes');
+    const descendantPid = Number(fs.readFileSync(descendantEnv.RESULT, 'utf8'));
+    await until(() => !running.has(descendant), 'shell: gate exit cleans descendants before pipe close');
+    a.equal((await descendant.done).code, 0, 'shell: successful parent keeps its exit status');
+    await until(() => !alive(descendantPid), 'shell: inherited-pipe descendant stopped');
+    a.ok(!fs.existsSync(outputEnv.DOT_LOCK), 'shell: descendant cleanup releases lock');
+
     // Even if ownership changes just before rename, re-verification must restore the live directory.
     fs.mkdirSync(fakeProcess.env.DOT_LOCK);
     fs.writeFileSync(path.join(fakeProcess.env.DOT_LOCK, 'owner'), JSON.stringify({ pid: dead.pid }));
@@ -242,6 +271,9 @@ module.exports = async function () {
       a.ok(lease.groups.length > 0, `${kind}: group recorded before command starts`);
       crash.kill('SIGKILL'); await crash.exited;
       a.ok(orphans.every(alive), `${kind}: SIGKILL leaves the fixture group alive`);
+      const reclaimer = launch(['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e', ''],
+        { ...env, DOT_LOCK_MAX_MIN: '', CRASH_RECLAIM: '1' });
+      a.equal((await reclaimer.done).signal, 'SIGKILL', `${kind}: reclaimer crashed after rename`);
       const next = launch(['bash', path.join(__dirname, 'electron-lock.sh'), process.execPath, '-e',
         `const a = require('node:assert/strict');
          for (const pid of ${JSON.stringify(orphans)}) {

@@ -59,6 +59,7 @@ async function reclaim() {
     observed = read(path.join(LOCK, 'owner')); stat = fs.statSync(LOCK);
     if (observed?.pid > 0 ? alive(observed) : Date.now() - stat.mtimeMs < 30 * 60000) return;
   } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+  await stopGroups(observed);
   const stale = `${LOCK}.stale-${process.pid}-${Date.now()}`;
   fs.renameSync(LOCK, stale);
   try {
@@ -66,7 +67,6 @@ async function reclaim() {
     if (JSON.stringify(moved) !== JSON.stringify(observed) || (moved?.pid > 0 && alive(moved))) {
       fs.renameSync(stale, LOCK); return;
     }
-    await stopGroups(moved);
     fs.rmSync(stale, { recursive: true });
   } catch (e) { fs.renameSync(stale, LOCK); throw e; }
   log(`reclaimed stale lock ${LOCK}`);
@@ -123,9 +123,9 @@ function spawnLocked(command, options = {}) {
     owner.groups.push(g);
     publish(path.join(LOCK, 'owner'), owner);
     p.send('go');
+    p.on('exit', () => { if (groupAlive(g)) killGroup(p); });
     p.on('close', () => {
       children.delete(p);
-      if (groupAlive(g)) killGroup(p);
       if (!groupAlive(g)) { owner.groups = owner.groups.filter(x => x !== g); publish(path.join(LOCK, 'owner'), owner); }
     });
   } else p.on('close', () => children.delete(p));
@@ -147,6 +147,8 @@ if (require.main === module) {
     if (cap && (!Number.isFinite(Number(cap)) || Number(cap) <= 0)) throw new Error('DOT_LOCK_MAX_MIN must be positive minutes');
     await lock();
     const p = spawnLocked(process.argv.slice(2));
+    p.stdout.pipe(process.stdout);
+    p.stderr.pipe(process.stderr);
     const timer = cap && setTimeout(() => { log(`wall-clock timeout after ${cap} minutes; killing process group`); killGroup(p); process.exitCode = 124; }, Number(cap) * 60000);
     p.on('error', e => { console.error(e); process.exitCode = 1; });
     p.on('close', async code => {
