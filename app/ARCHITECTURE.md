@@ -10268,7 +10268,7 @@ Google now accepts the session is confirmed only by the owner trying it.
 - **Script-made frames:** with compatibility on, sign-in pages adopt same-origin initial frames after DOM insertion
   returns from the native call, on element access and on popup creation, sharing native strings while keeping
   replacement functions in the target realm and resolving document workers against `document.baseURI` and the native inherited origin.
-  Round 2 captures the native origin getter for adoption/worker checks and allocates Chrome objects/results with the target realm's `Object`; reentrant custom-element callbacks can still retain native frame getters before insertion returns, which needs an engine hook for initial empty documents and has an intentionally failing check in `test/e2eW8Google.js`.
+  Round 2 captures the native origin getter for adoption/worker checks and allocates Chrome objects/results with the target realm's `Object`; reentrant custom-element callbacks can still retain native frame getters before insertion returns, which needs an engine hook for initial empty documents (known limit; no e2e check).
 - **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
   preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
   `Runtime.enable` call in this implementation.
