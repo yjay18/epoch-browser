@@ -8,8 +8,12 @@ const path = require('node:path');
 const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = require('./tabs');
 const { NAMES } = require('./spaces');
 const tabGroups = require('./tab-groups');
+const crypto = require('node:crypto');
 
-const metadata = t => ({ ...require('./navigation-state').metadata(t), ...require('./tab-activity').metadata(t),
+const fileRoots = t => Array.isArray(t.fileRoots) && t.fileRoots.length <= 500 ?
+  { fileRoots: [...new Set(t.fileRoots.filter(r => typeof r === 'string' && r.length <= 2048 && path.isAbsolute(r) && !r.includes('\0')))] } : {};
+
+const metadata = t => ({ ...fileRoots(t), ...require('./navigation-state').metadata(t), ...require('./tab-activity').metadata(t),
   ...(Number.isSafeInteger(t.lastUsedAt) && t.lastUsedAt >= 0 && t.lastUsedAt <= Date.now() ? { lastUsedAt: t.lastUsedAt } : {}) });
 const FILE = 'session.json';
 const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile up in pins and groups)
@@ -107,9 +111,42 @@ function keepSpace(list = {}) {
 
 /** tabs.list()-shaped {tabs, activeId} -> what goes in the file. */
 const keep = ({ tabs = [], activeId = null } = {}) =>
-  tabs.filter(t => restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, active: t.id === activeId }));
+  tabs.filter(t => restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
 
-const readFile = dir => { try { return JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8')); } catch { return null; } };
+// The session JSON is editable; only a MAC from the profile's separate private key authenticates grants.
+const KEY_FILE = 'local-file-session.key';
+function provenanceKey(dir, create = false) {
+  const file = path.join(dir, KEY_FILE);
+  try { const key = fs.readFileSync(file); return key.length === 32 ? key : null; }
+  catch (e) {
+    if (!create || e.code !== 'ENOENT') return null;
+    const key = crypto.randomBytes(32);
+    try { fs.writeFileSync(file, key, { mode: 0o600, flag: 'wx' }); return key; } catch { return null; }
+  }
+}
+function localTabs(data) {
+  return [data, ...(Array.isArray(data?.windows) ? data.windows : [])].flatMap(w =>
+    [w?.tabs, ...Object.values(w?.spaces || {}).map(s => s?.tabs)].filter(Array.isArray).flat()).filter(t => t && typeof t === 'object');
+}
+function writeSession(dir, data) {
+  if (localTabs(data).some(t => Array.isArray(t.fileRoots))) {
+    const key = provenanceKey(dir, true);
+    if (key) data.fileProof = crypto.createHmac('sha256', key).update(JSON.stringify(data)).digest('hex');
+  }
+  writePrivate(path.join(dir, FILE), JSON.stringify(data));
+}
+const readFile = dir => {
+  try {
+    const data = JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8'));
+    const proof = data?.fileProof;
+    if (data && typeof data === 'object') delete data.fileProof;
+    const key = provenanceKey(dir);
+    const valid = key && typeof proof === 'string' && /^[a-f0-9]{64}$/.test(proof) &&
+      crypto.timingSafeEqual(Buffer.from(proof, 'hex'), crypto.createHmac('sha256', key).update(JSON.stringify(data)).digest());
+    if (!valid) for (const t of localTabs(data)) delete t.fileRoots;
+    return data;
+  } catch { return null; }
+};
 
 /** v1 only (pass 2; kept for e2e). @returns {{url:string, active:boolean}[]} [] if missing or bad */
 function load(dir) {
@@ -119,7 +156,7 @@ function load(dir) {
 
 /** v1 only (pass 2; kept for e2e). @param {{tabs:{id:number,url:string}[], activeId:number|null}} list  tabs.list(). Synchronous. */
 function save(dir, list) {
-  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 1, tabs: keep(list) }));
+  writeSession(dir, { v: 1, tabs: keep(list) });
 }
 
 // ---- pass 3 (14.6): per-space restore. main.js calls only loadAll / saveAll. ----
@@ -186,7 +223,7 @@ function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
     return { current: names.includes(cur) ? cur : first(names), spaces: out };
   };
   const rest = (Array.isArray(windows) ? windows : []).map(w => one(w && w.current, w && w.spaces)).filter(w => Object.keys(w.spaces).length).slice(0, MAX_WINDOWS);
-  writePrivate(path.join(dir, FILE), JSON.stringify({ v: 2, ...one(current, spaces), ...(rest.length ? { windows: rest } : {}) }));
+  writeSession(dir, { v: 2, ...one(current, spaces), ...(rest.length ? { windows: rest } : {}) });
 }
 
 module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace };

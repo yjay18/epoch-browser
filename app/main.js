@@ -365,7 +365,7 @@ function restore(m, body = {}) {
   const activity = [];
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
+    const ids = list.map(t => m.create({ url: t.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, t.url), history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
     list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt }));
     list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {

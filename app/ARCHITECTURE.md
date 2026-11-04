@@ -10564,7 +10564,7 @@ The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages i
   `local-files-<profile.id>-<random UUID>`. All these sessions are memory-only (including ordinary windows), use no
   disk cache, and never pass through `spaces.onSession`. A per-tab partition is necessary because Electron's
   `protocol.handle` Fetch Request has no WebContents identity: a shared partition cannot attribute worker/subresource
-  requests to a tab's grants. Owner create/restore selects this session before the first load; an owner navigation
+  requests to a tab's grants. Owner create and provenance-checked restore select this session before the first load; an owner navigation
   from a web/home tab replaces its renderer. Each further owner file open in the same tab adds the realpath of the
   containing directory to that tab's root set. File-page navigations never add roots. File pop-ups receive a separate
   partition with a copy of the opener's existing roots, without granting their target directory.
@@ -10574,7 +10574,15 @@ The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages i
   realpath is essential for canonical casing on case-insensitive APFS; Node's non-native implementation can preserve
   the supplied casing. Outside-root paths, traversal escapes and symlink escapes return an empty 403. Only regular
   files are streamed; **directory listing is refused**, as are devices, sockets and FIFOs. Opening uses O_NOFOLLOW /
-  O_NONBLOCK with a second realpath/type check. Extension MIME types cover HTML, JS/MJS, CSS, JSON, SVG and raster
+  O_NONBLOCK. Before and after open, an `lstat` walk rejects symlinks in **every component of the requested path**
+  (including aliases within a granted root), requires directory ancestors and a regular final file, and compares every
+  component's exact BigInt device/inode identity. The opened descriptor's `fstat` device/inode must equal the final
+  `lstat` identity; current roots are checked again before streaming. The injected temporary parent-symlink swap is
+  refused even when the original directory is restored before the second walk. **This is not atomic descriptor-anchored
+  containment:** Node exposes no portable openat/F_GETPATH here. Coordinated renames during the component walks can
+  still evade pathname checks; a native anchored-directory open implementation is required to remove that residual race.
+  Symlinked owner URLs (including platform aliases such as `/tmp` on macOS) are refused when served; open their canonical
+  paths instead. Extension MIME types cover HTML, JS/MJS, CSS, JSON, SVG and raster
   images, audio/video, wasm, text/Markdown, PDF, glTF/GLB/bin and fonts; unknown types are application/octet-stream.
   GET/HEAD and single byte ranges (including suffix/open-ended ranges) are supported for media seeking. Multi-range
   requests fall back to the full response. Responses use no-store and never buffer whole files in main.
@@ -10586,17 +10594,30 @@ The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages i
   session; boundary back/forward returns to the original confined session without adding roots. Mixed file/web native
   histories are not restored across the partition boundary. Closing the tab revokes roots and clears its memory session.
   A new file/web boundary discards the previous segment's abandoned forward entries; history traversal preserves the
-  selected segment's native history. Non-file renderer boundaries retain their existing behavior.
+  selected segment's native history. Moving a tab transfers the same view, local-session controller, roots, native and
+  boundary histories, including lazy local tabs. The source removes the child view; the destination owns close/dispose
+  cleanup. Adoption never grants the current URL. Agent page-adapter navigation uses the same boundary-aware navigation
+  and awaits renderer replacement and its load. Peek from a local page uses the space's web session, so promotion retains
+  the profile session and a later owner file open creates a working confined view. Non-file renderer boundaries retain
+  their existing behavior.
 - `local-files.js` validates owner inputs and `normalizeInput` parses them. Parsing alone grants no renderer access:
   `isAllowedUrl(url, {owner:true})` permits owner loads; `{from}` permits files only from a local file page, with the
   initiating frame checked. Existing web/data/blob/about/extension-to-file navigation blocks and HTTP redirect refusals
   remain in place; web-session fetches and frames still have Chromium's file-origin restrictions. Page scripts cannot
   manufacture an owner IPC sender. Shell drops require shell-only `files:open`; web-page `files:drop` requires the
   registered tab's main frame and unlocked profile.
-- Session restore treats the saved current file URL as an owner open, creates a new confined partition, and grants
-  only that file's containing directory. Roots and file contents are not serialized. Private windows persist neither
-  sessions nor file state. `page-context.js` retains automatic file-page exclusion: AI reads require the owner's
-  explicit tab attachment under the existing rule. Agent and MCP navigation remain HTTP(S)-only.
+- Session snapshots persist `fileRoots`, the canonical directories granted by actual owner opens (or copied from an
+  opener), separately from the current URL. `session.js` authenticates the entire saved session, including additional
+  windows, with HMAC-SHA256 and a separate random 32-byte, mode-0600 profile file `local-file-session.key`. Editing
+  `session.json` cannot widen roots without that key; this protects session-file tampering, not an attacker controlling
+  the entire profile or application. Missing/bad authentication discards all saved roots. Restore always uses
+  `owner:false` and never derives a grant from the saved URL. The chosen safe behavior for a current URL outside its
+  authenticated roots (or missing on disk) is to restore the tab with **zero grants**, displaying a refused file page.
+  Legacy URL-only records and a lost provenance key also restore without grants; the owner can explicitly reopen the
+  file. Only an in-root current URL receives the recorded roots in its new confined partition. File contents are not
+  serialized. Private windows persist neither sessions nor file state. `page-context.js` retains automatic file-page
+  exclusion: AI reads require the owner's explicit tab attachment under the existing rule. Agent and MCP navigation
+  remain HTTP(S)-only.
 - `internal-pages.js` resolves exact installed `paths.PAGES_DIR` / `APP_DIR/shell` paths and ignores query/fragment;
   main answers `dot:internal-page` for the main frame only. Every privileged preload gates its bridge with this answer.
   Schedules explicitly receives `dot` at `pages/schedules-panel.html?surface=schedules`; its IPC guard requires that
@@ -10634,4 +10655,9 @@ revocation. Both run in `npm run check`. The hidden `file` e2e suite (`test/e2eW
 fetching /etc/hosts, a sibling-directory secret and an outside symlink (all refused), while same-directory JSON and
 ES module imports work. It also checks session preload/extension absence, per-tab grant isolation, JS/CSS/image loads,
 links/history/reload, address-bar/drop IPC, lookalike bridges, web file refusals and session save/restore.
+`test/w9-file-round2.js` runs production tab managers, tab actions, main's restore function and Peek with mocked
+Electron surfaces. Its five independently selectable regressions (`--only=1` through `--only=5`) fail against
+`197cb07`, covering view/controller/cleanup transfer, authenticated restore/refused targets, an injected filesystem
+interleaving around the real `open`, awaited agent boundary navigation and Peek promotion followed by an owner file
+open. It also covers lazy moves and closing a replacement during an agent load. It runs in `npm run check`.
 Electron e2e execution is the integrator's check.

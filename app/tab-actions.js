@@ -76,7 +76,7 @@ function moveOut(P, m, ids, ctx, g = null) {
   return ctx.newWindow(P, n => {
     const map = new Map();
     for (const s of states) {
-      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && wc.getURL() ? m.detach(s.id) : null;
+      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && (wc.getURL() || require('./local-file-session').isSession(wc.session)) ? m.detach(s.id, { moving: true }) : null;
       const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
       let nid;
       if (view) nid = n.create({ view, ...url, space: s.space, activate: false });

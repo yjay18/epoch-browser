@@ -4,7 +4,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { pathToFileURL } = require('node:url');
 module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports, invoke, shell }) => {
   const before = new Set(Object.values(tabs.listAll().spaces).flatMap(s => s.tabs.map(t => t.id)));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-e2e-')), active = tabs.activeId(), ids = [];
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-e2e-'))), active = tabs.activeId(), ids = [];
   const file = path.join(dir, 'scene space', 'index.html'), other = path.join(path.dirname(file), 'other.html'), fake = path.join(dir, 'pages/chat.html');
   const url = pathToFileURL(file).href, otherUrl = pathToFileURL(other).href;
   const outside = path.join(dir, 'outside', 'secret.json'), escape = path.join(path.dirname(file), 'escape.json');
@@ -101,10 +101,11 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     check('leaving a file does not grant web content file access', wc.getURL().startsWith(base));
     await S(`dot.nav.go(${JSON.stringify(url)})`); await until(() => tabs.wcOf(id).getURL() === url && !tabs.wcOf(id).isLoading()); wc = tabs.wcOf(id);
     const session = require('../session'), saveDir = path.join(dir, 'session'); fs.mkdirSync(saveDir);
-    session.save(saveDir, { tabs: [{ id, url }], activeId: id });
+    const savedTab = Object.values(tabs.sessionSnapshot().spaces).flatMap(s => s.tabs).find(t => t.id === id);
+    session.save(saveDir, { tabs: [savedTab], activeId: id });
     const saved = session.load(saveDir).find(t => t.url === url);
     check('file tab survives session save and restore', saved?.active === true);
-    if (saved) { tabs.close(id, { quiet: true }); const restored = tabs.create({ url: saved.url }); ids.push(restored); await loaded(restored); check('restored file tab loads its script', !!await until(() => tabs.wcOf(restored).executeJavaScript('window.runs===1'))); }
+    if (saved) { tabs.close(id, { quiet: true }); const restored = tabs.create({ url: saved.url, owner: false, fileRoots: require('../local-file-session').restoreRoots(saved.fileRoots, saved.url) }); ids.push(restored); await loaded(restored); check('restored file tab loads its script', !!await until(() => tabs.wcOf(restored).executeJavaScript('window.runs===1'))); }
     // The real internal chat still receives its bridge after all lookalike checks.
     const chat = tabs.openInternal('chat'); ids.push(chat); await loaded(chat);
     check('real internal chat keeps its bridge', await tabs.wcOf(chat).executeJavaScript('typeof window.dotChat?.list === "function"'));

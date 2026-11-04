@@ -225,6 +225,7 @@ const tabPrefs = P => {
 /** pass FS: a page's full screen never resizes the window by itself; main lays the window out (and fakes macOS full screen in tests). */
 const PAGE_FS = Object.freeze({ disableHtmlFullscreenWindowResize: true });
 const filePrefs = local => ({ plugins: true, session: local.session, preload: undefined, additionalArguments: [], nodeIntegrationInSubFrames: false });
+const detached = new WeakMap(); // live view handoffs retain grants and boundary history without exposing them to renderers
 const managers = new Set(); // every open window's TabManager, in creation order
 let nextId = 1;             // tab ids stay unique across all windows
 let nextGroup = 1;          // group ids too, never reused (27.2)
@@ -512,8 +513,10 @@ function createManager(o) {
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
-    const local = files.isLocalPage(url) ? localSessions.create(opts.profile, fileRoots) : null;
-    if (local) { if (owner) local.grant(url); Object.assign(prefs, filePrefs(local)); guest = null; adopt = null; }
+    const handoff = adopt && detached.get(adopt);
+    const local = handoff?.localFiles || (files.isLocalPage(url) ? localSessions.create(opts.profile, fileRoots) : null);
+    if (adopt) detached.delete(adopt);
+    if (local && !handoff) { if (owner && !adopt) local.grant(url); Object.assign(prefs, filePrefs(local)); guest = null; adopt = null; }
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
     // adopt: a ghost tab's own view (ghost.takeOver / surface), page and session kept; Electron cannot re-wrap its WebContents
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
@@ -522,6 +525,7 @@ function createManager(o) {
     const t = { id: nextId++, view, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
+    if (handoff) Object.assign(t, handoff);
     tabs.set(t.id, t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
@@ -577,7 +581,7 @@ function createManager(o) {
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
     wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
-    if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())load(t,url);}); }
+    if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; t.loading = restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())return load(t,url);}); }
     else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
   }
   function refreshBackgrounds() {
@@ -615,10 +619,10 @@ function createManager(o) {
   /**
    * pass 4.5 (17.6.4): take a web tab out of the strip WITHOUT closing its page, for ghost.submerge (a surfaced ghost
    * going back to being a ghost after hand back). Its listeners come off and its pop-ups are refused; the view stays in
-   * the window, hidden, and the caller re-wires it. The usual neighbour (or a new home tab) takes over when it was active.
+   * the window, hidden, for ghosts. Moving/local views leave the source window and carry their controller to create(). The usual neighbour (or a new home tab) takes over when it was active.
    * @returns {import('electron').WebContentsView|null} null for an unknown, internal or closed tab
    */
-  function detach(id) {
+  function detach(id, { moving = false } = {}) {
     const t = tabs.get(id);
     if (!t || t.internal || !alive(t)) return null;
     if (fsId === id) endFs();
@@ -634,6 +638,9 @@ function createManager(o) {
     t.gate = null;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     t.view.setVisible(false);
+    detached.set(t.view, { localFiles: t.localFiles, boundaryBack: t.boundaryBack, boundaryForward: t.boundaryForward, lazy: t.lazy, sleeping: t.sleeping, savedHistory: t.savedHistory, savedTitle: t.savedTitle });
+    wc.once('destroyed', () => { if (detached.delete(t.view)) t.localFiles?.close(); });
+    if (moving || t.localFiles) opts.win.contentView.removeChildView(t.view);
     if (active === id) {
       const next = nextOf(sib, i, s);
       if (next) activate(next.id);
@@ -900,9 +907,11 @@ function createManager(o) {
     const fileBoundary = localSessions.isSession(t.view.webContents.session) !== files.isLocalPage(url);
     if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
       const before=rendererState(t, fileBoundary);
-      afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);replaceView(t,url);});return true;
+      t.navigation = afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);return replaceView(t,url);});
+      t.navigation.catch(() => {}); return true;
     }
     load(t, url);
+    t.navigation = Promise.resolve();
     return true;
   }
   function rendererState(t, truncateForward = false) {
@@ -915,14 +924,14 @@ function createManager(o) {
     const wc=t.view.webContents;
     // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
     if(!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
-      wc.loadURL('about:blank').then(()=>{if(tabs.get(t.id)===t&&t.view.webContents===wc&&!wc.isDestroyed()&&wc.getURL()==='about:blank')commit();}).catch(()=>{});
-    } else commit();
+      return wc.loadURL('about:blank').then(()=>{if(tabs.get(t.id)===t&&t.view.webContents===wc&&!wc.isDestroyed()&&wc.getURL()==='about:blank')return commit();});
+    } else return Promise.resolve(commit());
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
-    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);replaceView(t,target.url,{history:target.history});});
+    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);return replaceView(t,target.url,{history:target.history});}).catch(()=>{});
   }); }
   function back(id) { return historyStep(id,'back'); }
   function forward(id) { return historyStep(id,'forward'); }
@@ -1102,9 +1111,9 @@ function createManager(o) {
     const W = () => t.view.webContents;
     const alive = () => { if (W().isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
     // a page stuck in alert() or a slow load must not hang the agent forever (stop only aborts the agent's wait)
-    const bounded = p => {
+    const bounded = (p, watchClose = true) => {
       let timer;
-      return Promise.race([p, t.closed, new Promise((_, rej) => { timer = setTimeout(rej, AGENT_WAIT_MS, codeErr('timeout', 'page did not respond')); })])
+      return Promise.race([p, ...(watchClose ? [t.closed] : []), new Promise((_, rej) => { timer = setTimeout(rej, AGENT_WAIT_MS, codeErr('timeout', 'page did not respond')); })])
         .finally(() => clearTimeout(timer));
     };
     return {
@@ -1142,13 +1151,11 @@ function createManager(o) {
         // before this page even starts: end that load first.
         if (W().isLoading()) { const wc = W(); await Promise.race([new Promise(r => { wc.once('did-stop-loading', r); wc.stop(); }), t.closed, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); alive(); }
         try {
-          if (t.plugin && !n.home) { // the start page is its own view: leave it as the bar does (a new view), then wait for the page
-            const before = t.view;
-            navigate(id, n.url);
-            await new Promise(r => { const i = setInterval(() => { if (t.view !== before || tabs.get(id) !== t) { clearInterval(i); r(); } }, 40); setTimeout(() => { clearInterval(i); r(); }, AGENT_WAIT_MS); });
-            alive();
-            await bounded(t.loading);
-          } else await bounded(load(t, n.url));
+          navigate(id, n.url, { owner: false });
+          // The old renderer closes at a boundary; wait for the replacement, then its own load/close.
+          await bounded(t.navigation, false);
+          alive();
+          await bounded(t.loading);
         } catch (e) { // ERR_ABORTED = replaced by a redirect or a client-side navigation: still a success
           alive();
           require('./safe-browsing').assertPage(W());
@@ -1426,6 +1433,7 @@ function createManager(o) {
         const live = tabs.get(t.id), h = live?.view.webContents.navigationHistory;
         if(live.internal==='focus'){const original=opts.profile&&require('./focus').of(opts.profile).blocked.get(t.id);if(original){t.url=original;delete t.internal;}}
         t.lastUsedAt = live.lastUsedAt;
+        if (live.localFiles) t.fileRoots = [...live.localFiles.roots];
         t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
       }
       return all;
@@ -2016,7 +2024,7 @@ if (require.main === module) {
     assert.deepStrictEqual(R.savedHistoryOf(restored.id), history);
     R.activate(restored.id); assert.deepStrictEqual(R.wcOf(restored.id).restored, history);
     R.dispose();
-    const fs = require('node:fs'), root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-file-tabs-'));
+    const fs = require('node:fs'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-file-tabs-')));
     const F = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'normal-'), onChange() {} });
     try {
       const one = path.join(root, 'one'), two = path.join(root, 'two'); fs.mkdirSync(one); fs.mkdirSync(two);

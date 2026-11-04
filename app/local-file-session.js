@@ -34,6 +34,19 @@ async function resolve(roots, url) {
     return (await fs.promises.stat(file)).isFile() ? file : null; // directories and special files are refused
   } catch { return null; }
 }
+// Node has no portable openat/F_GETPATH. Reject symlinks in every component and retain identities across open.
+function walk(file) {
+  const parts = path.resolve(file).split(path.sep).filter(Boolean), entries = [];
+  let at = path.parse(file).root;
+  for (const part of ['', ...parts]) {
+    if (part) at = path.join(at, part);
+    const stat = fs.lstatSync(at, { bigint: true });
+    if (stat.isSymbolicLink() || (at !== file ? !stat.isDirectory() : !stat.isFile())) return null;
+    entries.push(stat);
+  }
+  return entries;
+}
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 function handler(roots) {
   return async request => {
     let fd;
@@ -41,30 +54,43 @@ function handler(roots) {
       if (!['GET', 'HEAD'].includes(request.method)) return denied();
       const file = await resolve(roots, request.url);
       if (!file) return denied();
+      const requested = fileURLToPath(request.url), before = walk(requested);
+      if (!before) return denied();
       // Do not follow a replaced final symlink or block on a replaced FIFO.
       fd = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-      const stat = await fd.stat();
-      if (!stat.isFile() || await resolve(roots, request.url) !== file) { await fd.close(); fd = null; return denied(); }
+      const stat = await fd.stat({ bigint: true }), size = Number(stat.size);
+      const after = walk(requested);
+      // shortcut: component walks are not atomic; native anchored openat support is needed to eliminate coordinated rename races.
+      if (!stat.isFile() || !Number.isSafeInteger(size) || !after || before.length !== after.length || !before.every((s, i) => sameFile(s, after[i])) ||
+          !sameFile(stat, after.at(-1)) || ![...roots].some(root => inside(file, root))) { await fd.close(); fd = null; return denied(); }
       const headers = { 'content-type': TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream',
-        'content-length': String(stat.size), 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
-      let start = 0, end = stat.size - 1, status = 200;
+        'content-length': String(size), 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      let start = 0, end = size - 1, status = 200;
       const range = request.headers.get('range');
       if (range) {
         const m = /^bytes=(\d*)-(\d*)$/.exec(range);
         if (m && (m[1] || m[2])) {
-          start = m[1] ? Number(m[1]) : Math.max(0, stat.size - Number(m[2]));
+          start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
           end = m[1] && m[2] ? Math.min(end, Number(m[2])) : end;
-          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= stat.size) {
-            await fd.close(); fd = null; return new Response(null, { status: 416, headers: { 'content-range': `bytes */${stat.size}` } });
+          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) {
+            await fd.close(); fd = null; return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
           }
-          status = 206; headers['content-range'] = `bytes ${start}-${end}/${stat.size}`; headers['content-length'] = String(end - start + 1);
+          status = 206; headers['content-range'] = `bytes ${start}-${end}/${size}`; headers['content-length'] = String(end - start + 1);
         }
       }
-      if (request.method === 'HEAD' || stat.size === 0) { await fd.close(); fd = null; return new Response(null, { status, headers }); }
+      if (request.method === 'HEAD' || size === 0) { await fd.close(); fd = null; return new Response(null, { status, headers }); }
       const stream = fd.createReadStream({ start, end, autoClose: true }); fd = null;
       return new Response(Readable.toWeb(stream), { status, headers });
     } catch { if (fd) await fd.close().catch(() => {}); return denied(); }
   };
+}
+// A saved URL is never an owner open. Refused/missing targets restore with no grants at all.
+function restoreRoots(saved, url) {
+  try {
+    const roots = new Set(Array.isArray(saved) ? saved : []);
+    const file = fs.realpathSync.native(fileURLToPath(url));
+    return [...roots].some(root => inside(file, root)) ? roots : new Set();
+  } catch { return new Set(); }
 }
 function create(profile, roots = new Set()) {
   // protocol.handle's Fetch Request has no WebContents id: a shared partition would share grants across tabs/workers.
@@ -80,4 +106,4 @@ function create(profile, roots = new Set()) {
     for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method]().catch(() => {});
   } };
 }
-module.exports = { create, grant, resolve, handler, isSession: ses => sessions.has(ses) };
+module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses) };

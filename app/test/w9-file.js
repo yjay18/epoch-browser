@@ -99,7 +99,7 @@ async function regressions() {
     a.equal((await call(panel)).error, 'forbidden', url);
   }
 
-  const confinement = require('../local-file-session'), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-roots-'));
+  const confinement = require('../local-file-session'), root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-roots-')));
   try {
     const allowed = path.join(root, 'Allowed'), sibling = path.join(root, 'Allowed-sibling');
     fs.mkdirSync(allowed); fs.mkdirSync(sibling);
