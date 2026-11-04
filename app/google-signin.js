@@ -183,7 +183,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
       // Electron sends a sync reply on the first returnValue assignment, so each path assigns exactly once.
       worker.ipc.on('dot:google-identity', e => {
         let value = null;
-        try { if (e.session === ses && e.serviceWorker === worker) value = identity(worker.scriptURL, enabled(P)); } catch {}
+        try { if (e.session === ses && e.serviceWorker === worker && !require('./cloudflare').challengeURL(worker.scriptURL)) value = identity(worker.scriptURL, enabled(P)); } catch {}
         e.returnValue = value;
       });
     };
@@ -200,7 +200,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
         const P = sessions.get(e.sender.session), f = e.senderFrame;
         let frame = f;
         while (frame && /^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
-        if (sessions.has(e.sender.session) && frame && hostOf(frame.url)) value = identity(frame.url, enabled(P));
+        if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = identity(frame.url, enabled(P));
       } catch {}
       e.returnValue = value;
     });

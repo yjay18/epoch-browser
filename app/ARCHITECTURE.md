@@ -7217,6 +7217,9 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
 
 ## 69. Wave 3: privacy depth and password health
 
+Cloudflare verification documents are exempt from fingerprint and cookie-banner patches (112.1). Ordinary pages keep
+the configured protection, including pages embedding a Turnstile widget; only its verification frame is exempt.
+
 - **Settings.** New per-profile keys: `fingerprint = {level:'standard', off:[]}` (`off|standard|strict`), `cookieBanners =
   {enabled:true, off:[]}`, `httpsOnly = {enabled:false, always:[]}` (each list: up to 500 registrable sites, validated like
   blocker exceptions, including canonical bracketed IPv6 literals) and `passwordHealth = {weekly:false}`.
@@ -10291,6 +10294,26 @@ does not interrupt a page by reloading an in-progress form. The exact HTTPS host
 and script-made frame adoption above; off, they get the plain Chrome identity every page gets. Neither turns
 Electron into Google Chrome or guarantees Google will accept the session; `chrome.runtime` stays absent (no fake
 extension runtime), which is the one public-report difference left.
+
+### 112.1 Cloudflare verification
+
+`cloudflare.js` exempts `challenges.cloudflare.com`, `/cdn-cgi/challenge-platform/` documents and their descendants,
+and document responses with `cf-mitigated: challenge` (including the site's original URL). Streaming observes the
+response before preloads; the next main-frame response resets the document exemption. Both frame preloads skip
+main-world patches there: no identity/brand/chrome fill-ins, Function.toString shim, fingerprint noise, scriptlets,
+banner clicks or cosmetic CSS. Challenge-path service workers skip the identity preload too. The blocker allows
+verification requests and their dependencies; HTTPS-only and Safe Browsing retain their existing checks. Streaming
+passes the engine's request headers through in verification contexts, preserving Cookie and Set-Cookie. No new
+cookie policy, storage partition or automatic retry/reload is introduced. Cookie scriptlets preserve `cf_clearance`
+and `__cf_bm` on ordinary pages too. Other pages retain their existing identity.
+
+`test/probe-cloudflare.js` boots `main.js --smoke` with its own freshly allocated `DOT_TEST_USER_DATA`, mock Keychain
+and downloads. Its normal active tab uses a real, mapped window at (-32000,-32000), opacity 0, non-focusable and absent
+from the taskbar; background throttling is disabled for this test only. It samples main/challenge frame APIs without
+CDP and prints one JSON line after up to 60 seconds of navigation. `DOT_PROBE_OFF=identity,noise,blocker,scriptlets,shield,securedns`
+selects test-only bisections (settings where available, otherwise hooks confined to the probe). The probe never reads
+this env in production modules. See `test/cloudflare-audit.md` for the audit, exact switch meanings and limitations.
+`node test/cloudflare.js` covers request, response, frame/preload exemptions, ordinary tracker protection and probe policy.
 
 **Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
 IPC, checking the owning session and worker; facts come from the worker's own script URL. Electron answers a

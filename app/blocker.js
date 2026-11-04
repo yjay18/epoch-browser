@@ -112,6 +112,7 @@ function pageAllowed(topUrl, engine = S.engine) {
  * page's top URL as the source.
  */
 function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
+  if (require('./cloudflare').challengeURL(reqUrl) || require('./cloudflare').challengeURL(topUrl)) return null;
   if (type === 'mainFrame' || !cfg || !cfg.enabled) return null;
   const top = siteOf(topUrl);
   if (top && cfg.exceptions.includes(top)) return null;
@@ -229,6 +230,7 @@ function scriptletsForFrame(wc, frame) {
   try {
     const w = wc && watched.get(wc);
     if (!w || !frame || !S.engine || wc.isDestroyed() || require('./ghost').ownerOf(wc)) return null;
+    if (require('./cloudflare').forFrame(wc, frame)) return null;
     const url = String(frame.url || ''), top = String((frame.top || frame).url || '');
     if (!/^https?:/i.test(url) || !/^https?:/i.test(top)) return null;
     if (!blockingFor(w.Pr, top) || isAuth(top, AUTH_FROM) || isAuth(url, AUTH_TO) || pageAllowed(top)) return null;
@@ -256,7 +258,7 @@ function watch(Pr, _tabId, wc) {
     try {
       if (wc.isDestroyed() || !S.engine) return;
       const url = wc.getURL();
-      if (!/^https?:/i.test(url) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
+      if (!/^https?:/i.test(url) || require('./cloudflare').forFrame(wc, wc.mainFrame) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
       const d = doc || (doc = { done: new Set(), base: false }), eng = S.engine;
       const { hostname, domain } = W.lib().Request.fromRawDetails({ url });
       const q = { url, hostname, domain, getInjectionRules: false, getExtendedRules: false };
@@ -443,7 +445,7 @@ function attachSession(ses, Pr) {
     const ads = () => {
       let top = '';
       try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
-      const v = verdict(d.url, top || d.referrer || '', d.resourceType, cfgOf(Pr));
+      const v = require('./cloudflare').forRequest(d) ? null : verdict(d.url, top || d.referrer || '', d.resourceType, cfgOf(Pr));
       if (v && d.webContentsId != null) require('./tabs').noteBlocked(d.webContentsId);
       cb(v || {});
     };
