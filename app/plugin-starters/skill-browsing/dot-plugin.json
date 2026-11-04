@@ -24,7 +24,7 @@
         },
         {
           "name": "navigate",
-          "description": "Load a URL or search words in the current tab.",
+          "description": "Load a URL or search words in the tab you work in (the last one you opened). The owner's own page only when they asked.",
           "api": "navigate",
           "input_schema": {
             "type": "object",

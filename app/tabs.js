@@ -448,7 +448,7 @@ function createManager(o) {
       if (leave) e.preventDefault();
     });
     on('input-event', (_e, i) => {
-      if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
+      if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); require('./page-document').track(wc).ownerMoves++; focusSide(t); } // ownerMoves: a click or key may move the page (w7-chattabs)
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
@@ -935,6 +935,8 @@ function createManager(o) {
   }
 
   function stop(id) { return withTab(id, wc => wc.stop()); }
+  // The bar, menus, keys and voice move a tab for the owner; the agent's own loads go through pageFor().navigate.
+  const byOwner = fn => (id, ...rest) => { const t = tabs.get(id); if (t) require('./page-document').track(t.view.webContents).ownerMoves++; return fn(id, ...rest); };
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
   function openInternal(name, dashboardId) {
@@ -1114,7 +1116,8 @@ function createManager(o) {
       tabId: id,
       document: () => require('./page-document').track(W()).token,
       navigating: () => require('./page-document').navigating(W()),
-      settle: () => require('./page-document').settle(W()),
+      settle: options => require('./page-document').settle(W(), 8000, options),
+      ownerMoves: () => { const d = require('./page-document').track(W()); return d.ownerMoves + d.outsideMoves; }, // shared with a retained ghost handle
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
@@ -1432,7 +1435,7 @@ function createManager(o) {
         t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, activate, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -1585,7 +1588,7 @@ if (require.main === module) {
         isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => false, focus() {},
         navigationHistory: { canGoBack: () => false, canGoForward: () => false,
           restore: h => { wc.restored = h; wc.url = h.entries[h.index].url; return Promise.resolve(); } },
-        getZoomFactor: () => 1, setWindowOpenHandler() {}, muted: false, isAudioMuted: () => wc.muted, setAudioMuted: v => { wc.muted = v; },
+        getZoomFactor: () => 1, setWindowOpenHandler(fn) { wc.openWindow = fn; }, muted: false, isAudioMuted: () => wc.muted, setAudioMuted: v => { wc.muted = v; },
         loadURL: u => { wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
         send: (ch, d) => wc.sent.push([ch, d]), reload() {}, stop() { wc.stopped = true; },
         close: () => { wc.destroyed = true; for (const fn of ev.destroyed || []) fn(); } };
@@ -1772,6 +1775,25 @@ if (require.main === module) {
   const sset = D.openSettings(); D.split(r3, sset);
   assert.strictEqual(D.activeId(), sset, 'the active one of the two keeps focus');
   assert.strictEqual(D.lastWebTab(), r3, 'a Dot page split beside a page: the page beside it, not the last web tab shown');
+  { const moves = D.pageFor(r3).ownerMoves(); D.reload(r3); D.back(r3); assert.strictEqual(D.pageFor(r3).ownerMoves(), moves + 2, 'bar, menu and key navigations count as the owner moving the tab'); }
+  {
+    const fs = require('node:fs'), vm = require('node:vm'), mod = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(require.resolve('./ghost'), 'utf8') + '\nmodule.exports.seed = g => { ghosts.set(g.id, g); wire(g); return handleOf(g); };', {
+      module: mod, require: name => name === './tabs' ? { of: () => D } : require(name), setTimeout, clearTimeout, clearInterval
+    });
+    const view = new FakeView(), wc = view.webContents; wc.url = 'https://research.test/';
+    const ghost = { id: 900, view, wc, space: 'home', listeners: [], kill() {} }, handle = mod.exports.seed(ghost);
+    wc.emit('input-event', {}, { type: 'mouseDown' });
+    const before = handle.ownerMoves(), surfaced = mod.exports.surface(ghost.id, { activate: false });
+    assert.ok(surfaced.ok); mod.exports.keep(ghost.id);
+    assert.equal(handle.ownerMoves(), before + 1, 'surfacing keeps prior input history');
+    D.navigate(surfaced.tabId, 'https://research.test/owner-private');
+    wc.emit('input-event', {}, { type: 'mouseDown' });
+    assert.equal(handle.ownerMoves(), before + 3, 'kept ghost sees bar navigation and visible-tab input');
+    assert.equal(handle.ownerMoves(), D.pageFor(surfaced.tabId).ownerMoves(), 'both handles share one persistent counter');
+    assert.equal(wc.openWindow({ url: 'https://research.test/popup', disposition: 'new-window' }).action, 'allow', 'surfaced pages keep the owner popup handler');
+    D.close(surfaced.tabId);
+  }
   D.navigate(sset, 'https://after.example/');
   const nw = D.activeId();
   assert.ok(nw !== sset && !D.has(sset) && D.wcOf(nw).getURL() === 'https://after.example/');

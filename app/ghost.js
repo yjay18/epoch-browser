@@ -284,6 +284,7 @@ function wire(g) {
   on('will-redirect', guard);
   on('will-frame-navigate', guard);
   on('will-prevent-unload', e => e.preventDefault()); // nobody is there to answer "leave this page?"
+  on('input-event', (_e, i) => { if (['mouseDown', 'rawKeyDown', 'keyDown', 'touchEnd'].includes(i.type)) require('./page-document').track(wc).ownerMoves++; }); // persists when this view becomes a tab
   on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && peeking && peeking.id === g.id) { e.preventDefault(); if (peeking.window?.ghostsOpen) ctx.toggleGhosts(peeking.window); else unpeek(); } });
   on('render-process-gone', (_e, d) => { if (d.reason !== 'clean-exit') { g.step = 'this page stopped working'; emitSoon(); } });
   on('destroyed', () => end(g, 'gone'));
@@ -308,7 +309,8 @@ function handleOf(g) {
     set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,
     navigating: () => require('./page-document').navigating(wc),
-    settle: () => require('./page-document').settle(wc),
+    settle: options => require('./page-document').settle(wc, 8000, options),
+    ownerMoves: () => { const d = require('./page-document').track(wc); return d.ownerMoves + d.outsideMoves; },
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
@@ -432,7 +434,7 @@ function surface(id, { activate = true } = {}, P) {
   g.listeners = [];
   const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view, activate });
   if (tabs.viewOf(tabId) !== g.view) { tabs.close(tabId); wire(g); return { ok: false, error: 'internal', message: 'the ghost could not be shown as a tab' }; }
-  g.shownAs = tabId; g.embedded = false;
+  g.shownAs = tabId; g.embedded = false; require('./page-document').track(g.wc).ownerMoves++; // a visible tab the owner may drive
   g.revealed = false;
   const gone = () => end(g, 'gone'); // the owner closed it while paused
   g.wc.on('destroyed', gone); g.listeners.push(['destroyed', gone]);

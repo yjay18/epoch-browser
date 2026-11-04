@@ -172,7 +172,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal(viewerOpened, 3); assert.equal(realOpened, 0, 'full chat never creates a strip tab');
   assert.ok(viewerOpenedPages.every(p => runtime.tabs().includes(p)), 'the task keeps every viewer page it opened, so the owner pausing or promoting any of them reaches it');
   for (const p of runtime.tabs()) p.setGate(null); renewed.length = 0; runtime.settle({ text: '' });
-  assert.deepEqual(renewed, [viewerOpenedPages.at(-1).tabId, ...viewerOpenedPages.slice(0, -1).map(p => p.tabId), -9], 'a pause hand-back renews every surviving viewer page the owner handed back, driven or only read, so the next read is not refused');
+  assert.deepEqual(renewed, [...viewerOpenedPages.slice(0, -1).map(p => p.tabId), -9, viewerOpenedPages.at(-1).tabId], 'hand-back renews every surviving page, with the driven page last');
   assert.ok(viewerOpenedPages.every(p => p.gate), 'hand-back restores the navigation gate on every viewer page the turn opened');
   for (const name of ['list_tabs', 'switch_tab', 'group_tabs', 'close_tabs']) await runtime.call(name, {});
   assert.equal(ownerCalls, 4, 'owner-tab tools keep the real tab manager'); await runtime.close(); assert.equal(ended, true);

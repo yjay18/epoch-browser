@@ -84,6 +84,7 @@ const SUITES = [
   ['google', 'e2eW8Google.js', 'W8 Google checks ran to the end'],
   ['chatview', 'e2eW8ChatView.js', 'W8 Chatview checks ran to the end'],
   ['tabs2', 'e2eW8Tabs2.js', 'W8 Tabs2 checks ran to the end'],
+  ['bgread', 'e2eW9BgRead.js', 'W9 bgread checks ran to the end'],
   ['mcp', null, 'MCP checks ran to the end'],
   ['packaged', null, 'packaged path checks ran to the end'],
   ['crash', null, 'crash recovery checks ran to the end'],

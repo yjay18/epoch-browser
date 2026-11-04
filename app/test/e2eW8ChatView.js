@@ -34,7 +34,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await C(`newChat();S.provider='custom';S.model='w8-chatview-model';$('input').value='Compare the three fixture pages and tell me what they say';send();true`);
     check('W8 Chatview scripted full-chat turn finishes', !!await until(() => C('!!S.chatId&&!S.busy&&!S.live'), 30000)); chatId = await C('S.chatId'); ids.push(chatId);
     const session = viewer.session(P0, chatId, W, wc), pages = session.state().pages;
-    check('W8 Chatview new_tab navigate and open_tab stay in the viewer', pages.length === 3 && pages.some(p => p.url === base + '/two') && pages.some(p => p.url === base + '/four'));
+    check('W8 Chatview new_tab navigate and open_tab stay in the viewer', pages.length === 3 && pages.some(p => p.url === base + '/two') && pages.some(p => p.url === base + '/four'),
+      { pages, results, tabs: tabs.list().tabs, phase });
     check('W8 Chatview leaves the window tab count unchanged', tabs.list().tabs.length === before && tabs.activeId() === tab);
     check('W8 Chatview read_page reads the viewer', results.some(s => s.includes('chatview-evidence-/two')));
     const current = session.pages().find(pg => pg.tabId === session.activeId), view = ghosts.contents(current.id, P0).view;
@@ -69,9 +70,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const promoted = await invoke('chat:viewer', wc, { chatId, action: 'promote', id: current.tabId }); ids.push({ tab: promoted.tabId });
     check('W8 Chatview Open as tab adopts the existing view', promoted.ok && tabs.viewOf(promoted.tabId) === view && tabs.list().tabs.length === before + 2);
     const withHistory = session.pages().find(pg => pg.url() === base + '/two');
-    const historyView = ghosts.contents(withHistory.id, P0).view;
-    const moved = await invoke('chat:viewer', wc, { chatId, action: 'promote', id: withHistory.tabId }); ids.push({ tab: moved.tabId });
-    check('W8 Chatview promotion retains navigation history', moved.ok && tabs.viewOf(moved.tabId) === historyView && tabs.wcOf(moved.tabId).navigationHistory.canGoBack());
+    const historyView = withHistory && ghosts.contents(withHistory.id, P0).view;
+    const moved = withHistory ? await invoke('chat:viewer', wc, { chatId, action: 'promote', id: withHistory.tabId }) : {}; if (moved.tabId) ids.push({ tab: moved.tabId });
+    const history = tabs.wcOf(moved.tabId)?.navigationHistory;
+    check('W8 Chatview promotion retains navigation history', moved.ok && tabs.viewOf(moved.tabId) === historyView && history?.canGoBack(),
+      { moved, withHistory: withHistory && { id: withHistory.tabId, url: withHistory.url() }, entries: history?.getAllEntries(), index: history?.getActiveIndex(), pages: session.state().pages, results });
     phase = 0; readPhase = true;
     await C(`$('input').value='What does this page say?';send();true`);
     const thinking = await until(() => held, 20000), readPg = session.pages().find(pg => pg.tabId === session.activeId), readTask = !!readPg && require('../takeover').ghostInfo(readPg.id);

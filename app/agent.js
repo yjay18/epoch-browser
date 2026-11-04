@@ -971,6 +971,7 @@ function stepWords(name, input, extra = {}) {
  * to it, reuses the start page or a blank tab, and never opens a second tab for a page it already has open.
  */
 const FRONT_CAP = 4; // new visible tabs one task may open
+const GHOST_IDS = -1e9; // read ids of a chat turn's background pages: below tab ids and in-chat viewer ids
 function frontTabs(P, startId, onOpened) {
   const opened = []; // page handles of the visible tabs this task opened (each carries tabId)
   const pageOf = id => { const m = tabsOf(P), pg = m && m.pageFor(id); if (pg && pg.tabId == null) pg.tabId = id; return pg || null; };
@@ -1324,10 +1325,11 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
-  const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  const guard = guardFor(signal), env = { returnOnOpen: true, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [], viewerPages = []; // every viewer page this turn drove, so pausing, promoting and safety checks reach each one
+  env.editPages = editPages;
   const used = pg => { viewerPages.push(pg); return pg; };
   const ownerAsked = name => {
     const text = tabState?.().ownerMessage || '';
@@ -1358,7 +1360,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   const openGhost = () => {
     const gm = ghostApi(profile);
     if (!gm) throw new Error('Ghost tabs are unavailable');
-    const g = gm.open({ owner: 'Dot chat', ownerKind: 'agent', space, taskCount: env.ghosts.length,
+    const g = gm.open({ owner: 'Dot chat', ownerKind: 'agent', space, taskCount: env.ghosts.filter(g => g !== env.start && !g.gone).length,
       isolated: ISOLATED.test(goal) ? true : undefined,
       onEnd: why => {
         if (why === 'closed') return;
@@ -1370,13 +1372,14 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     return g;
   };
   env.open = dest => {
-    if (viewer) { const pg = used(viewer.open(dest)); pg.setGate?.(url => gate(url, pg)); return pg; }
+    if (viewer) { const pg = used(viewer.open(dest, env.opening?.has(env.page))); pg.setGate?.(url => gate(url, pg)); return pg; }
     if (env.background) return openGhost();
-    const pg = front.open(dest, env.page);
+    const pg = front.open(dest, env.opening?.has(env.page) ? null : env.page);
     pg.setGate?.(url => gate(url, pg));
     return pg;
   };
   if (ghostApi(profile)) env.askBackground = reason => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', reason: short(String(reason || ''), 160), signal }); // the model's reason shows as the card's second line
+  const readId = pg => env.ghosts.includes(pg) ? GHOST_IDS - pg.id : pg.tabId;
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (viewer && env.page?.gone) env.page = used(viewer.first());
@@ -1385,8 +1388,11 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
     // The owner handed back these pages (the driven page, and every surviving viewer page the turn drove or only read): readable where they left them.
-    if (hb) for (const pg of new Set([viewer || !env.page?.isGhost ? env.page : null, ...viewerPages, ...(viewer?.read?.() || [])]))
-      if (pg && !pg.gone && pg.tabId != null) pageSession?.()?.renewOpened?.(pg.tabId);
+    if (hb) {
+      const pages = new Set([...env.ghosts, ...viewerPages, ...(viewer?.read?.() || [])]);
+      pages.delete(env.page); pages.add(env.page); // renew the driven page last: it remains the implicit read target
+      for (const pg of pages) if (pg && !pg.gone && readId(pg) != null) pageSession?.()?.renewOpened?.(readId(pg));
+    }
     return hb;
   };
   async function initialize() {
@@ -1402,6 +1408,13 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
   return {
     tabs: () => [env.page, ...viewerPages.slice().reverse(), ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start].filter((g,i,a) => g && !g.gone && a.indexOf(g) === i),
     settle,
+    /** The window's tabs plus this turn's background pages (ids below GHOST_IDS), for the chat's page session. */
+    adapter(m) {
+      const live = () => env.ghosts.filter(g => !g.gone), rows = () => live().map(g => ({ id: GHOST_IDS - g.id, title: g.title(), url: g.url() }));
+      return { list: () => m.list(), activeId: () => m.activeId(), lastWebTab: () => m.lastWebTab?.(),
+        listAll: () => ({ spaces: { ...(m.listAll ? m.listAll().spaces : { current: { tabs: m.list().tabs } }), 'dot:background': { tabs: rows() } } }),
+        pageFor: id => (id <= GHOST_IDS ? live().find(g => GHOST_IDS - g.id === id) || null : m.pageFor?.(id)) };
+    },
     tabEdits: () => tabEdits,
     tabCommand(command) {
       if (!tabState || typeof tabState().ownerMessage !== 'string') throw new Error('tab edits need an owner chat turn');
@@ -1423,12 +1436,13 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
           await guard(() => require('./safe-browsing').agentCheck(dest.url, profile));
           const result = await tabEdits.call(name, { ...input, url: dest.url }, policy);
           const pg = tabManager.pageFor(result.id);
-          if (pg) { pg.tabId = result.id; pg.setGate?.(url => gate(url, pg)); editPages.push(pg); }
+          if (pg) { pg.tabId = result.id; pg.setGate?.(url => gate(url, pg)); editPages.push(pg); env.page = pg; initialized = true; }
           return result;
         }
         return tabEdits.call(name, input);
       }
       await initialize();
+      if (['navigate', 'click', 'type', 'login'].includes(name)) await guard(() => env.page.ready); // let an early-returned open enter history before the next action
       if (viewer) viewer.driving(env.page);
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
       if (name === 'new_tab' && result?.ok) research?.sync();
@@ -1439,17 +1453,21 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
           if (name === 'new_tab') return { ...result, id: env.page.tabId, tab, viewer: true, background: false };
         }
       }
-      if (name === 'new_tab' && result?.ok && front.opened.includes(env.page) && pageSession?.())
-        return { ...result, id: env.page.tabId, tab: pageSession().registerOpened(env.page.tabId) };
+      if (name === 'new_tab' && result?.ok && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
+        return { ...result, id: env.page.tabId, tab: pageSession().renewOpened(env.page.tabId) };
+      // A background page gets a read number too, so read_page and view_page reach every page the turn opened, not only the last.
+      if (name === 'new_tab' && result?.ok && env.page?.isGhost && env.ghosts.includes(env.page) && pageSession?.())
+        return { ...result, id: GHOST_IDS - env.page.id, tab: pageSession().registerOpened(GHOST_IDS - env.page.id) };
       // A page the chat moved itself (navigate, a click that may load a new page, or a sign-in's redirect) stays readable for the turn.
-      if (!viewer && ['navigate', 'click', 'login'].includes(name) && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
-        pageSession().renewOpened?.(env.page.tabId);
+      if (!viewer && ['navigate', 'click', 'login'].includes(name) && result && result !== DECLINED && env.page && readId(env.page) != null && pageSession?.())
+        pageSession().renewOpened?.(readId(env.page));
       return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
       if (research) { if (tabEdits) tabEdits.ownLayout(() => research.sync()); else research.sync(); }
       jump.closed = true; own.abort();
+      try { pageSession?.()?.close?.(); } catch {} // the turn may have failed before its page session was created
       viewer?.end();
       for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages, ...(viewer?.pages() || [])])) { try { g?.setGate?.(null); } catch {} }
       if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', onKept: id => research?.add(id), note: typeof note === 'function' ? note : () => {} });
@@ -1521,7 +1539,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     env.opening ||= new Map(); env.opening.set(pg, url);
     let r;
     try { const pending = guard(() => pg.navigate(url)); env.onLoadStarted?.(); r = await pending; }
-    finally { env.opening.delete(pg); }
+    finally { if (env.opening.get(pg) === url) env.opening.delete(pg); }
     if (jump.url || jump.wait) { const result = await drainJumps(); if (result === DECLINED) return null; return result; }
     if (!r || !r.ok) throw new Error(`navigation refused (${(r && r.error) || 'unknown'}); only http and https pages are allowed`);
     return r.url || url;
@@ -1554,7 +1572,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   if (name === 'read_page') {
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
+    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
   }
   if (name === 'navigate') {
     const url = s('url').trim();
@@ -1576,17 +1594,24 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!dest) return DECLINED;
     let g;
     try { g = env.open(dest); }
-    catch (e) { throw new Error(e && e.code === 'quota' ? `${e.message}; keep working in the current tab` : `could not open another ${env.background ? 'background ' : ''}tab`); }
+    catch (e) { throw new Error(e && e.code === 'quota' ? `${e.message}; read the pages you opened, then reuse the last one: navigate loads the next site there, never in the owner's own tab` : `could not open another ${env.background ? 'background ' : ''}tab`); }
     env.page = g;
-    const loaded = await load(g, dest);
+    const loading = load(g, dest);
+    const identity = { tab: g.isGhost ? env.ghosts.length : (env.front ? env.front.opened.indexOf(g) + 1 : 1), id: g.tabId ?? g.id, ...(g.isGhost ? { background: true } : {}) };
+    // Chat reads settle the document themselves; a hung load must not hide the new tab's identity.
+    if (env.returnOnOpen) {
+      g.ready = loading.catch(e => { if (!isStop(e)) log({ kind: 'info', text: short(String(e?.message || e), 160) }); });
+      return { ok: true, ...identity, url: dest, loading: true };
+    }
+    const loaded = await loading;
     if (loaded === null) return DECLINED;
-    return { ok: true, tab: g.isGhost ? env.ghosts.length : (env.front ? env.front.opened.indexOf(g) + 1 : 1), ...(g.isGhost ? { background: true } : {}), url: loaded };
+    return { ok: true, ...identity, url: loaded };
   }
   if (name === 'use_background') {
     if (require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled === false) throw new Error('Background agent is off'); // the agent asks first; ghosts only after the owner's Yes (pass 6)
     if (env.background) return 'already working in background tabs: new_tab opens one';
-    if (!env.askBackground) throw new Error('background tabs are not available here; keep working in the visible tab');
-    if (env.backgroundAsked) return 'the owner already said no: keep working in the visible tab';
+    if (!env.askBackground) throw new Error('background tabs are not available here; new_tab opens visible tabs');
+    if (env.backgroundAsked) return 'the owner already said no: new_tab opens visible tabs';
     const reason = short(s('reason'), 160);
     log({ kind: 'tool', text: `use_background · ${reason}` });
     step();
@@ -1594,7 +1619,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const yes = await guard(() => (tk ? Promise.race([answer, tk.whenPauseWanted().then(() => HELD)]) : answer));
     if (yes === HELD) throw Object.assign(new Error('held for the owner'), { code: HELD });
     env.backgroundAsked = true;
-    if (!yes) { log({ kind: 'info', text: 'declined by you' }); return 'the owner said no: keep working in the visible tab, one site at a time'; }
+    if (!yes) { log({ kind: 'info', text: 'declined by you' }); return 'the owner said no: new_tab opens visible tabs, one site at a time'; }
     env.background = true;
     return 'yes: new_tab now opens background tabs (hidden tabs the owner can watch); the visible tab stays as it is';
   }
@@ -2657,7 +2682,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(gops.slice(0, 2).map(x => [x.id, x.op, x.op === 'nav' ? x.arg : '']), [[1, 'nav', 'https://shop.test/'], [1, 'read', '']], 'the ghost starts where the owner is');
     assert.equal(ops.length, 0, 'the visible tab was never touched');
     const resG = id => seenG.flatMap(m => (Array.isArray(m.content) ? m.content : [])).find(b => b.tool_use_id === id);
-    assert.match(resG('g3').content, /ghost tab limit reached \(2 per task\); keep working/); assert.ok(resG('g3').is_error);
+    assert.match(resG('g3').content, /ghost tab limit reached \(2 per task\); read the pages you opened/); assert.ok(resG('g3').is_error);
     assert.match(seenG[0].content, /You work in a ghost tab/);
     assert.ok(gm.opened.every(x => x.g.closed), 'ghosts close when the run ends');
     assert.ok(gm.opened[0].g.reports.includes('read_page') && gm.opened[1].g.reports.some(t => t.startsWith('new_tab')));
@@ -3274,7 +3299,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
       }
       assert.deepEqual(tabCalls.map(c => c[0]), tabActions.CHAT_TOOLS);
       assert.deepEqual(T48.made, [], 'tab tools never initialize a browsing page');
-      assert.deepEqual(b.tabs(), [], 'opening an owner tab does not claim it as an agent working page');
+      assert.deepEqual(b.tabs().map(pg => pg.tabId), [1], 'the turn works in the tab it just opened');
       tabState.tabTainted = true; await b.call('close_tabs', { ids: [1] });
       assert.equal(tabCalls.at(-1)[2], true, 'taint is read at call time');
       assert.equal(b.tabCommand('/close others').command, '/close others');
