@@ -21,8 +21,12 @@ const fakeNavigator = `globalThis.Function = Function; globalThis.Object = Objec
     navigator.plugins = {length:5}; navigator.mimeTypes = {length:2}; navigator.pdfViewerEnabled = true;`;
 function realm(o, worker = false, install = true) {
   const c = vm.createContext({ o, URL, Blob, setTimeout });
-  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = {}; globalThis.chrome = {};')
+  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = { baseURI: location.href }; globalThis.chrome = {};')
     + 'globalThis.HTMLIFrameElement = class { get contentWindow() { return this.w; } get contentDocument() { return { defaultView: this.w }; } };'
+    + `globalThis.length = 0; globalThis.frames = globalThis;
+      globalThis.Node = class { appendChild(f) { globalThis[length++] = f.w; return f; } };
+      globalThis.Element = class extends Node { append(f) { globalThis[length++] = f.w; } };
+      globalThis.open = function open() { return globalThis.popup; };`
     + (install ? `(${G.installIdentity.toString()})(o);` : ''), c);
   return c;
 }
@@ -62,10 +66,42 @@ function realm(o, worker = false, install = true) {
       assert.equal((await cn.userAgentData.getHighEntropyValues(['fullVersionList'])).uaFullVersion, G.identity('https://accounts.google.com/').version);
       assert.equal(ts.call(topGet), 'function get userAgent() { [native code] }', 'the child realm prints the parent override as native');
       assert.equal(vm.runInContext('Function.prototype.toString', top).call(ts), 'function toString() { [native code] }', 'and the parent prints the child one as native');
+      const fp = vm.runInContext('Function.prototype', child);
+      for (const fn of [ts, Object.getOwnPropertyDescriptor(Object.getPrototypeOf(cn), 'userAgent').get, cn.userAgentData.getHighEntropyValues, cn.userAgentData.toJSON, child.chrome.app.getDetails, child.chrome.loadTimes]) {
+        assert.equal(Object.getPrototypeOf(fn), fp, 'adopted functions belong to the child realm');
+        assert.match(ts.call(fn), /\{ \[native code\] \}/);
+        assert.throws(() => Reflect.construct(fn, []), TypeError, 'native methods stay non-constructable');
+      }
       const before = child.navigator.userAgent; vm.runInContext('frame.contentWindow', top); assert.equal(child.navigator.userAgent, before, 'adopted once');
     }
     { const top = realm(G.identity('https://accounts.google.com/')), other = realm(null, false, false); other.origin = 'https://evil.test';
       top.child = other; vm.runInContext('const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;', top); assert.equal(other.navigator.userAgent, 'Electron', 'other origins are never touched'); }
+    // No contentWindow/contentDocument read: insertion and open must adopt before returning to the caller.
+    for (const on of [true, false]) for (const access of ['new Node().appendChild(f); globalThis.w = frames[length - 1]', 'new Element().append(f); globalThis.w = window[length - 1]', 'globalThis.w = open()']) {
+      const top = realm(G.identity('https://accounts.google.com/', on)), child = realm(null, false, false);
+      top.child = top.popup = child;
+      vm.runInContext(`const f = new HTMLIFrameElement(); f.w = child; ${access};`, top);
+      assert.equal(top.w.navigator.userAgentData.brands.length, on ? 3 : 2, 'indexed and popup realms are adopted synchronously, gated by the setting');
+      if (on) {
+        assert.equal(vm.runInContext('w.Function.prototype.toString.call(Function.prototype.toString)', top), 'function toString() { [native code] }');
+        assert.equal(vm.runInContext('Object.getPrototypeOf(w.Function.prototype.toString) === w.Function.prototype', top), true);
+      }
+    }
+    for (const href of ['about:blank', 'about:srcdoc']) {
+      const top = realm(G.identity('https://accounts.google.com/')), child = realm(null, false, false);
+      child.setTimeout = () => 0; top.child = child;
+      vm.runInContext(`location.href = ${JSON.stringify(href)}; location.origin = 'null'; document.baseURI = 'https://accounts.google.com/base/';
+        globalThis.Worker = globalThis.SharedWorker = class { constructor(url) { this.url = url; } };`, child);
+      vm.runInContext('const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;', top);
+      for (const C of ['Worker', 'SharedWorker']) for (const url of ['./worker.js', 'https://accounts.google.com/worker.js']) {
+        const blob = vm.runInContext(`new ${C}(${JSON.stringify(url)}).url`, child);
+        assert.match(blob, /^blob:/, href + ' ' + C + ' bootstraps relative and absolute same-origin URLs');
+        const source = await require('node:buffer').resolveObjectURL(blob).text();
+        assert.ok(source.endsWith(`importScripts(${JSON.stringify(new URL(url, child.document.baseURI).href)});`));
+        URL.revokeObjectURL(blob);
+      }
+      assert.equal(vm.runInContext("new Worker('https://other.test/worker.js').url", child), 'https://other.test/worker.js');
+    }
     // Execute the actual worker bootstrap and preserve relative import/fetch bases.
     const c = realm(G.identity('https://accounts.google.com/', true));
     c.setTimeout = () => 0;

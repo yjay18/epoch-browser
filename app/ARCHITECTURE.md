@@ -10265,12 +10265,9 @@ Google now accepts the session is confirmed only by the owner trying it.
 - **window.chrome:** previously there was no browser-shape repair beyond UA data. Normal pages preserve an existing
   working extension runtime, fill absent `chrome.app` (uninstalled state), `chrome.csi` and `chrome.loadTimes` using
   actual performance timing. No fake runtime or extension messaging is advertised on pages without that facility.
-- **Script-made frames:** with compatibility on, sign-in pages patch `HTMLIFrameElement`/`HTMLFrameElement`
-  `contentWindow`/`contentDocument`; the first read of a same-origin (`window.origin`; an initial `about:blank`'s
-  `location.origin` is "null") realm without `chrome.app` runs the same identity there: UA, brands, full versions,
-  `window.chrome` app/csi/loadTimes, webdriver, workers, nested frames. Both realms share one table of overrides, so
-  either realm's `toString` prints the other's (and the page preload's) overrides as native. `window[i]`/`frames[i]`
-  cannot be intercepted and the adopted functions still belong to the parent realm; those are the remaining limits.
+- **Script-made frames:** with compatibility on, sign-in pages synchronously adopt same-origin initial frames on
+  DOM insertion, element access and popup creation (including indexed access), sharing native strings while keeping
+  replacement functions in the target realm and resolving document workers against `document.baseURI` and inherited `window.origin`.
 - **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
   preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
   `Runtime.enable` call in this implementation.
@@ -10297,7 +10294,7 @@ IPC, checking the owning session and worker; facts come from the worker's own sc
 synchronous IPC with the first `returnValue` assignment, so both handlers compute the reply and assign it exactly once
 (an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
 web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
-initial empty documents where Chromium does not run a preload expose native values unless adopted (script-made frames above; elsewhere, and through `window[i]`, they remain native). Dedicated and shared workers have no native
+initial empty documents where Chromium does not run a preload expose native values unless adopted (script-made frames above; elsewhere they remain native). Dedicated and shared workers have no native
 Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
 script (`importScripts`) or module (`import`). Site CSP is never relaxed. Cross-origin workers retain native behavior;
 CSP that forbids blob workers can prevent the bootstrap. The bootstrap preserves worker location getters and relative fetch/Request/importScripts bases, and reuses shared
