@@ -71,7 +71,7 @@ function register(c) {
     const s = of(m.profile);
     if (!subscribed.has(s)) { subscribed.add(s); s.onChange(id => { require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const kind of ['docs', 'chat']) for (const wc of W.tabs.internalContents(kind)) if (!wc.isDestroyed()) wc.send('docs:changed', { id }); }); }
     if (!sources.has(m.sender)) { sources.add(m.sender); const clear = () => s.release(m.sender); m.sender.once('destroyed', clear); m.sender.on('did-start-loading', clear); }
-    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
+    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
@@ -81,16 +81,23 @@ function register(c) {
   H('lock', ['id', 'dirty'], ({ id, dirty }, { sender }, s) => { s.lock(id, sender, dirty); return { ok: true }; });
   H('restore', ['id', 'index', 'expected'], ({ id, index, expected }, m, s) => { if (!Number.isSafeInteger(expected)) throw Error('Invalid revision'); return { ok: true, doc: s.restore(id, index, expected) }; });
   H('delete', ['id'], ({ id }, m, s) => { s.remove(id); return { ok: true }; });
-  H('copy', ['id'], ({ id }, m, s) => { require('electron').clipboard.writeText(s.get(id).markdown); return { ok: true }; });
-  H('save', ['id'], async ({ id }, { W, profile }, s) => {
-    const d = s.get(id); if (profile.incognito) return { ok: false, error: 'incognito', message: 'Save as is unavailable in private windows' };
+  H('copy', ['id', 'markdown'], ({ id, markdown }, m, s) => { const d = s.get(id); if (markdown !== undefined && !markdownOK(markdown)) throw Error('Invalid doc'); require('electron').clipboard.writeText(markdown ?? d.markdown); return { ok: true }; });
+  H('save', ['id', 'title', 'markdown'], async ({ id, title, markdown }, { W, profile }, s) => {
+    const d = s.get(id); if (title !== undefined || markdown !== undefined) { if (!titleOK(title) || !markdownOK(markdown)) throw Error('Invalid doc'); } if (profile.incognito) return { ok: false, error: 'incognito', message: 'Save as is unavailable in private windows' };
     const { dialog } = require('electron');
-    const result = await dialog.showSaveDialog(W.win, { defaultPath: d.title.replace(/[/\\:\x00-\x1f]/g, '_') + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] });
-    if (!result.canceled && result.filePath) { const current = s.get(id); fs.writeFileSync(result.filePath, current.markdown, { mode: 0o600 }); }
+    const result = await dialog.showSaveDialog(W.win, { defaultPath: (title ?? d.title).replace(/[/\\:\x00-\x1f]/g, '_') + '.md', filters: [{ name: 'Markdown', extensions: ['md'] }] });
+    if (!result.canceled && result.filePath) { fs.writeFileSync(result.filePath, markdown ?? s.get(id).markdown, { mode: 0o600 }); }
     return { ok: true };
   });
   H('open', ['id'], ({ id }, { W }) => open(W, id), ['shell', 'docs', 'chat']);
   H('new', [], (p, { W }) => newDoc(W), 'shell');
   H('link', ['url'], ({ url }, { W }, s) => { const id = linkId(url); if (id && s.has(id)) return open(W, id); if (typeof url !== 'string' || url.length > 8192 || !/^https?:\/\//i.test(url)) throw Error('Invalid doc'); const u = new URL(url); if (!u.hostname || u.username || u.password) throw Error('Invalid doc'); return { ok: true, tabId: W.tabs.create({ url: u.href }) }; });
 }
-module.exports = { create, of, register, open, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+// Only trusted Docs/chat contents reach this handshake; an error keeps their renderer alive.
+async function beforeLeave(contents) {
+  const results = await Promise.all(contents.map(async wc => { try { return await wc.executeJavaScript('window.DotDocs?.leave() ?? true'); } catch { return false; } }));
+  const ok = results.every(r => r === true);
+  if (!ok) await Promise.all(contents.map(async wc => { try { await wc.executeJavaScript('window.DotDocs?.resume(); true'); } catch {} }));
+  return ok;
+}
+module.exports = { beforeLeave, create, of, register, open, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

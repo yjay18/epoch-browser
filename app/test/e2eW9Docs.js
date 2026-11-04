@@ -90,12 +90,53 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       if (report) { await S("document.querySelector('#agentOut .agent-doc').click();true"); const opened = await until(() => tabs.list().tabs.find(t => t.url === docs.link(report.id))); if (opened) ids.push({ tab: opened.id }); check('W9 Docs standalone result link opens its doc ' + background, !!opened); }
       agent.setProvider(null);
     }
+    // Exercise the real tab lifecycle before either blur or the 600 ms timer can save.
+    for (const [kind, action] of [['docs', 'reload'], ['docs', 'close'], ['chat', 'close']]) {
+      const d = store.add({ title: 'Teardown ' + kind + action, markdown: 'Before' }); ids.push(d.id);
+      const id = tabs.create({ url: kind === 'docs' ? require('../tabs').normalizeInput(docs.link(d.id)).url : require('../tabs').CHAT_URL }); ids.push({ tab: id }); await loaded(id);
+      const twc = tabs.wcOf(id), T = js => twc.executeJavaScript(js);
+      await until(() => T(kind === 'docs' ? '!!window.docsEditor' : '!!window.DotDocs&&!!window.dotDocs'));
+      if (kind === 'chat') await T(`window.docsEditor=DotDocs.mount(document.body.appendChild(document.createElement('main')),dotDocs);docsEditor.load('${d.id}')`);
+      await T("docsEditor.mode(true)");
+      await T("window.__teardown=true;document.querySelector('.doc-editor').value='Pending teardown';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
+      const update = store.update; let failures = 0;
+      store.update = function(id, ...args) { if (id === d.id) { failures++; throw Error('Synthetic failed save'); } return update.call(this, id, ...args); };
+      try {
+        tabs[action](id);
+        const blocked = await until(async () => failures && tabs.has(id) && await T("!document.querySelector('.doc-editor').readOnly&&document.querySelector('.doc-editor').value==='Pending teardown'"));
+        check('W9 Docs failed save blocks ' + kind + ' ' + action, !!blocked && store.get(d.id).markdown === 'Before');
+      } finally { store.update = update; }
+      tabs[action](id);
+      check('W9 Docs ' + kind + ' ' + action + ' flushes pending text and a revision', !!await until(async () => action === 'close' ? !tabs.has(id) : await T("!window.__teardown&&!!window.docsEditor")) && store.get(d.id).markdown === 'Pending teardown' && store.get(d.id).revisions.at(-1)?.markdown === 'Before');
+      if (tabs.has(id)) { tabs.close(id, { quiet: true }); await until(() => !tabs.has(id)); }
+    }
+    tabs.activate(tab);
+    agent.setProvider({ name: 'docs-stop-fixture', available: () => true, complete: async () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'owner-read', name: 'doc_read', input: { id: owner.id } }] }) });
+    await S("window.__docStopped=null;agent('do','Read the owner report').then(r=>window.__docStopped=r);true");
+    const pendingDoc = await until(() => W.pending.size && require('../takeover').list(P0).find(t => t.ownerKind === 'agent'));
+    check('W9 Docs standalone owner read shows a permission prompt', !!pendingDoc);
+    if (pendingDoc) await invoke('takeover:stop', W.shellView.webContents, { taskId: pendingDoc.id });
+    check('W9 Docs takeover:stop withdraws the production prompt and finishes', !!await until(async () => W.pending.size === 0 && await S("window.__docStopped?.error==='stopped'")));
+    agent.setProvider({ name: 'docs-stop-fixture', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Ready.' }] }) });
+    check('W9 Docs stopped permission releases the standalone run', (await S("agent('do','Continue the report')")).ok);
+    agent.setProvider(null);
     await S('closePanel();true');
     await S('dot.incognito.open()'); privateP = await until(() => incognito.childOf(P0)); privateW = mainExports.windowOf(privateP);
     const ps = docs.of(privateP), privateTool = require('../docs-tools').session({ profile: privateP, chatId: 'eeeeeeeeeeeeeeee' }), beforeFiles = fs.readdirSync(path.join(P0.dir, 'docs')).sort();
     const pd = await privateTool('doc_create', { title: 'Private report', markdown: 'private-memory-evidence' }); await privateTool('doc_update', { id: pd.id, append: '\nPrivate update' });
     check('W9 Docs private window uses only its memory store', !privateW.win.isVisible() && ps.get(pd.id).markdown.includes('Private update') && !store.has(pd.id) && JSON.stringify(beforeFiles) === JSON.stringify(fs.readdirSync(path.join(P0.dir, 'docs')).sort()));
-    privateW.win.close(); await until(() => !incognito.childOf(P0)); await incognito.closed(privateP); check('W9 Docs private window close drops documents', ps.list().length === 0);
+    const privateTab = privateW.tabs.create({ url: require('../tabs').normalizeInput(docs.link(pd.id)).url }), pwc = privateW.tabs.wcOf(privateTab), Q = js => pwc.executeJavaScript(js);
+    await until(() => !pwc.isLoading() && Q('!!window.docsEditor')); await Q('docsEditor.mode(true)');
+    await Q("document.querySelector('.doc-editor').value='Pending window close';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
+    const privateUpdate = ps.update; let privateFailures = 0, privateSaved = '';
+    ps.update = () => { privateFailures++; throw Error('Synthetic failed save'); };
+    try {
+      privateW.win.close();
+      check('W9 Docs failed save blocks window close', !!await until(async () => privateFailures && !privateW.docsLeaving && !privateW.win.isDestroyed() && await Q("!document.querySelector('.doc-editor').readOnly&&document.querySelector('.doc-editor').value==='Pending window close'")));
+    } finally { ps.update = privateUpdate; }
+    ps.update = function(...args) { const d = privateUpdate.apply(this, args); privateSaved = d.markdown; return d; };
+    privateW.win.close(); await until(() => !incognito.childOf(P0)); await incognito.closed(privateP); ps.update = privateUpdate;
+    check('W9 Docs private window close saves before dropping documents', privateSaved === 'Pending window close' && ps.list().length === 0);
     privateW = null;
     check('W9 Docs model calls stayed on loopback', requests.length > 0 && requests.some(r => r.tools?.some(t => t.function?.name === 'doc_create')));
   } finally {

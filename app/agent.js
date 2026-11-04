@@ -1224,7 +1224,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
       const writtenDocs = new Map();
       const docTools = require('./docs-tools').session({ profile: P, chatId: require('node:crypto').randomBytes(8).toString('hex'), signal: sig, onWrite: d => writtenDocs.set(d.id, { id: d.id, title: d.title }),
-        consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question }) } : null,
+        consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question, signal: sig }) } : null,
         onRead: () => { skillSession.state.tabTainted = skillSession.state.viewTainted = skillSession.state.dashboardTainted = true; } });
       const tools = routine ? TOOLS : [...TOOLS, ...require('./docs-tools').TOOLS];
       const offerTools=[];let offerError=false;
@@ -1282,7 +1282,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           let hb = await cp(); // the owner took over before this step: it and every later call of this reply are held
           if (!hb) {
             try {
-              const out = await tk.busy(!routine && require('./docs-tools').TOOLS.some(t => t.name === call.name) ? docTools(call.name, call.input || {}) : skillSession.call(call.name,call.input||{}));
+              const out = await guard(() => tk.busy(!routine && require('./docs-tools').TOOLS.some(t => t.name === call.name) ? docTools(call.name, call.input || {}) : skillSession.call(call.name,call.input||{})));
               offerTools.push({name:call.name,input:call.input});if(out?.ok===false)offerError=true;
               steps++;
               results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) });
@@ -1962,6 +1962,29 @@ if (require.main === module && process.argv.includes('--selftest')) {
     } });
     try { const report = await run({ goal: 'Write a research report', page, log, confirm, profile: docProfile }); assert.equal(report.ok, true); assert.deepEqual(report.docs, [{ id: docStore.list()[0].id, title: 'Final report' }], 'standalone results retain deduplicated doc links after rename'); }
     finally { require('./docs').of.drop(docProfile.id); }
+
+    // The real standalone adapter must withdraw a doc card and release the run on takeover:stop.
+    for (const settles of [true, false]) {
+      const P = { id: 'w9-doc-stop-' + settles, incognito: true }, ds = require('./docs').of(P), d = ds.add({ title: 'Owner', markdown: 'Keep' });
+      let tk, request, answer, withdrawn = false, ready;
+      const asked = new Promise(r => ready = r);
+      setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'tool_use', content: [use('owner-doc', 'doc_update', { id: d.id, markdown: 'Lost' })] }) });
+      const pending = run({ goal: 'Revise the owner report', profile: P, page, log, onTask: t => tk = t, confirm: req => {
+        request = req; ready();
+        return new Promise(resolve => { answer = resolve; req.signal?.addEventListener('abort', () => { withdrawn = true; if (settles) resolve(false); }, { once: true }); });
+      } });
+      try {
+        await asked; takeover.stop(P, tk.id);
+        const out = await Promise.race([pending, new Promise(r => setTimeout(() => r(null), 200))]);
+        answer(false); await pending;
+        assert.ok(request.signal instanceof AbortSignal && request.signal.aborted, 'doc confirmation receives the run signal');
+        assert.equal(withdrawn, true, 'Stop withdraws the pending doc prompt');
+        assert.equal(out?.error, 'stopped', 'Stop releases even a confirmation that never settles');
+        assert.equal(ds.get(d.id).markdown, 'Keep'); assert.equal(takeover.list(P).length, 0);
+        setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Ready.' }] }) });
+        assert.equal((await run({ goal: 'Continue research', profile: P, page, log, confirm })).ok, true, 'the profile is no longer busy');
+      } finally { answer?.(false); require('./docs').of.drop(P.id); }
+    }
 
     // 6. Fake provider: step limit, refusal, busy, tool errors.
     let calls = 0;

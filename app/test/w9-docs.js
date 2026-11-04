@@ -60,6 +60,24 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     for (const [name, h] of handlers) { a.ok(h.from === 'shell' || Array.isArray(h.from) && h.from.every(k => ['shell', 'chat', 'docs'].includes(k))); a.equal((await h.fn({ unknown: true }, meta)).ok, false, name + ' rejects unknown fields'); }
     a.equal((await handlers.get('docs:create').fn({ title: 1, markdown: '' }, meta)).ok, false);
     const d = (await handlers.get('docs:create').fn({ title: 'IPC', markdown: '' }, meta)).doc; a.equal((await handlers.get('docs:get').fn({ id: d.id }, meta)).canSave, false); a.equal((await handlers.get('docs:save').fn({ id: d.id }, meta)).error, 'incognito'); await handlers.get('docs:lock').fn({ id: d.id, dirty: true }, meta); a.ok(docs.of(privateP).editing(d.id)); sender.emit('did-start-loading'); a.equal(docs.of(privateP).editing(d.id), false);
+    // Local snapshots can leave a conflicted editor without changing the stored doc.
+    const Module = require('node:module'), load = Module._load, exported = path.join(dir, 'local.md');
+    let copied, releaseSave, filename;
+    Module._load = function(name, ...args) { return name === 'electron' ? {
+      clipboard: { writeText: text => copied = text },
+      dialog: { showSaveDialog: async (_win, options) => { filename = options.defaultPath; return new Promise(resolve => releaseSave = () => resolve({ filePath: exported, canceled: false })); } }
+    } : load.call(this, name, ...args); };
+    try {
+      const es = docs.of(P), ed = es.add({ title: 'Stored', markdown: 'Stored' }), em = { ...meta, profile: P, W: { win: {} } };
+      const copy = p => handlers.get('docs:copy').fn({ id: ed.id, ...p }, em), save = p => handlers.get('docs:save').fn({ id: ed.id, ...p }, em);
+      a.equal((await copy({ markdown: 'Local buffer' })).ok, true); a.equal(copied, 'Local buffer');
+      const exporting = save({ title: 'Local title', markdown: 'Local buffer' }); await Promise.resolve();
+      es.update(ed.id, { markdown: 'Newer saved version' }); releaseSave(); a.equal((await exporting).ok, true);
+      a.equal(filename, 'Local title.md'); a.equal(fs.readFileSync(exported, 'utf8'), 'Local buffer'); a.equal(es.get(ed.id).markdown, 'Newer saved version');
+      for (const markdown of [null, 2, 'x'.repeat(docs.MAX_MARKDOWN + 1)]) { a.equal((await copy({ markdown })).ok, false); a.equal((await save({ title: 'Local', markdown })).ok, false); }
+      a.equal((await save({ title: '../bad\ntitle', markdown: 'Local' })).ok, false);
+      a.equal((await handlers.get('docs:update').fn({ id: ed.id, title: 'Local', markdown: 'Local', expected: ed.updatedAt }, em)).error, 'conflict');
+    } finally { Module._load = load; }
     // Use the real card state machine: a No cannot become authority on a retry.
     const message = { id: 'reply', streaming: true }, turn = cards.turn({ chatId, message, running: () => true, changed() {} });
     const permitted = tools.session({ profile: P, store: s, chatId, consent: turn }); const pending = permitted('doc_read', { id: owner.id });
@@ -77,6 +95,7 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     const normalized = require('../tabs').normalizeInput(docs.link(owner.id)); a.equal(normalized.ok, true); a.equal(normalized.internal, 'docs'); a.ok(normalized.url.endsWith('docs.html?id=' + owner.id));
     a.ok(require('../session').cleanSpace({ tabs: [{ url: docs.link(owner.id) }] }).list.every(t => !t.url.includes('docs.html')), 'internal docs tabs follow the existing no-restore rule');
     await require('./w9-docs-editor')();
+    await require('./w9-docs-races')();
     await require('./w9-docs-links')();
     console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM, live chips');
   } finally { docs.of.drop(P.id); docs.of.drop(privateP.id); fs.rmSync(dir, { recursive: true, force: true }); }

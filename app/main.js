@@ -312,7 +312,13 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
-  win.on('close', () => {
+  win.on('close', e => {
+    const editors = [...m.internalContents('docs'), ...m.internalContents('chat')];
+    if (!W.docsSaved && editors.length) {
+      e.preventDefault();
+      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) quitting = false; });
+      return;
+    }
     clearTimeout(W.saveTimer); W.saveTimer = null;
     if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
     // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out

@@ -17,7 +17,7 @@ module.exports = async () => {
     restore: async (id, i, expected) => { try { return { ok: true, doc: s.restore(id, i, expected) }; } catch (e) { return { ok: false, message: e.message }; } }, remove: async id => { s.remove(id); return { ok: true }; },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }, open() {}, link() {}, copy: async () => ({ ok: true }), save: async () => ({ ok: true })
   };
-  const document = { createElement: tag => new Node(tag), getElementById: () => null, title: '' }, window = { DotChatMarkdown: { render: md => ({ textContent: md }) } };
+  const document = { createElement: tag => new Node(tag), getElementById: () => null, title: '' }, window = { addEventListener() {}, DotChatMarkdown: { render: md => ({ textContent: md }) } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs'), 'utf8'), { window, document, URL, setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id) });
   const root = new Node('main'), host = window.DotDocs.mount(root, api), [bar, title, body, textarea, history, status] = root.children;
   await host.load(d.id); a.equal(title.value, d.title); a.equal(textarea.hidden, true); a.equal(body.children[0].textContent, d.markdown);

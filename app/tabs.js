@@ -445,6 +445,7 @@ function createManager(o) {
     // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
     on('will-prevent-unload', e => {
       if (t.discarding) { t.discarding(false); return; }
+      if (['docs', 'chat'].includes(t.internal)) return; // failed doc saves never offer a destructive Leave override
       const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
       if (leave) e.preventDefault();
@@ -587,10 +588,24 @@ function createManager(o) {
     }
   }
 
+  function saveDocs(t, next) {
+    if (!['docs', 'chat'].includes(t.internal) || t.docsSaved || !alive(t)) return false;
+    if (!t.docsLeaving) {
+      const wc = t.view.webContents;
+      t.docsLeaving = require('./docs').beforeLeave([wc]).then(ok => {
+        t.docsLeaving = null;
+        if (!ok || tabs.get(t.id) !== t || t.view.webContents !== wc || wc.isDestroyed()) return;
+        t.docsSaved = true; try { next(); } finally { t.docsSaved = false; }
+      });
+    }
+    return true;
+  }
+
   /** Closing the last tab of the current space opens a fresh home tab there. @returns {boolean} false if unknown */
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
+    if (saveDocs(t, () => close(id, { quiet }))) return true;
     if (fsId === id) endFs();
     if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed(require('./nav-extras').snapshotTab(m, id)); } catch {} }
     const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
@@ -876,6 +891,7 @@ function createManager(o) {
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
+    if (saveDocs(t, () => navigate(id, url, { gated }))) return true;
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
       const s = pairs.get(id), n = create({ url, space: t.space, activate: !s }), tn = tabs.get(n);
       tn.pinned = t.pinned; tn.group = t.group; moveAfter(n, id); // 27.2: it takes the tab's place, pin and group
@@ -918,7 +934,7 @@ function createManager(o) {
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
+    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
   }
 
   function stop(id) { return withTab(id, wc => wc.stop()); }

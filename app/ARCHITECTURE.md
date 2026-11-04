@@ -10578,7 +10578,11 @@ and on blur, with Cmd/Ctrl+S and Escape. Editing is serialized: input arriving d
 second write. Main holds per-sender dirty locks until saving succeeds, reload or sender destruction. AI writes
 recheck those locks after any permission wait and return `The owner is editing this doc`. Owner saves/restores also
 carry `updatedAt` as an optimistic version; stale writes retain the local buffer and refuse to overwrite newer
-content. Copy markdown, Save as…, version history and restore use the same store. Shared fonts, Looks light/dark
+content. Stale saves offer Keep my edits (a version-checked replacement retaining the saved revision) or Use saved
+version; Copy markdown and Save as… export a validated local snapshot without flushing. Close, reload, navigation
+away and window close await a trusted shared-editor save handshake with input held; failure keeps the host open,
+and beforeunload vetoes pending edits without a destructive Leave override. Restore holds title/body input until
+its response settles. Shared fonts, Looks light/dark
 tokens, motion.css, focus-visible rings and reduced-motion rules cover the page and embedded editor. Internal tab
 labels follow existing session policy: Docs, like chat and the other dot:// pages, is not restored on relaunch;
 retained message chips reopen its saved document. Sleeping/crash recovery retains the doc id within a live session.
@@ -10591,7 +10595,8 @@ sender-checked `docs:open` route. Routine runs retain their existing tools and c
 Creating and reading/updating AI docs from the same conversation need no card. Owner docs and docs originating
 elsewhere require a validated current-turn Docs @ pick or separate `Read “title”?` / `Edit “title”?` cards from
 §104. Decisions, including No, are cached only for this turn and target/action; Stop/close revoke pending cards.
-Standalone browsing uses its existing checked confirmation callback when a card is needed. No owner-wording regex
+Standalone browsing uses its existing checked confirmation callback with the run signal and guards the awaited
+doc call, so takeover:stop withdraws pending prompts and releases the run even if a callback does not settle. No owner-wording regex
 provides doc authority. Reads use `context-compact.boundPage`, explicit untrusted-data envelopes and the existing
 page/dashboard taint flags; attached doc contents also enter context as untrusted data. Titles never grant authority.
 The prompt asks for research notes and finished reports in Docs, followed by a short reply and doc link.
@@ -10621,11 +10626,13 @@ revision bounds/restore, failed/stale edits, same/other-conversation/owner autho
 real Yes-card settlement, strict editor payloads, private no-read/no-write/drop, existing-id-only links and hostile
 Markdown/HTML. It also checks the real viewer's doc routing without native views and calls `w9-docs-links.js` for
 current-title chips, live rename/deletion and saved-title fallback, and `w9-docs-editor.js` for
-600 ms/blur saves, live updates, locks, in-flight input, failed saves, Cmd+S and disposal of the actual shared editor.
+600 ms/blur saves, live updates, locks, in-flight input, failed saves, Cmd+S and disposal of the actual shared editor;
+`w9-docs-races.js` covers pending/failed teardown, restore input locks, conflict recovery and local exports.
 `test/e2eW9Docs.js` is the independent `docs` suite in `test/e2e-suites.js`; it uses a scripted loopback SSE provider
 and hidden throwaway-profile windows. It covers tool creation, pane/chip routing, promotion, editing/autosave,
 real Cmd+S/Escape events, live chip rename/deletion, standalone foreground/background result links, AI live updates
-and dirty refusal, restore, @ attachment, forbidden web senders and private-store teardown.
+and dirty refusal, restore, @ attachment, forbidden web senders, private-store teardown, failed/successful immediate
+tab close/reload (including chat hosts), window-close saving/veto, and production standalone prompt cancellation.
 `test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
 raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
 in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.
