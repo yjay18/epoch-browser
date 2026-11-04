@@ -11,6 +11,7 @@ class Contents extends EventEmitter {
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Page ' + this.url; } isLoading() { return false; }
   isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
   loadURL(url) { loads++; this.url = url; this.history = this.history.slice(0, this.index + 1).concat(url); this.index = this.history.length - 1; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
+  reload() { loads++; queueMicrotask(() => this.emit('did-stop-loading')); }
   executeJavaScript(code) { assert.equal(code, 'window.DotDocs?.leave() ?? true'); return Promise.resolve(true); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }

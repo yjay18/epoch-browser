@@ -95,10 +95,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Chatview deleting a chat closes its pages', session.pages().every(pg => pg.gone));
   } finally {
     for (const id of ids) if (typeof id === 'string') { await chat.stop(id); await chat.remove(id); }
-    for (const id of [tab, ...ids.filter(x => x?.tab).map(x => x.tab)]) if (tabs.has(id)) tabs.close(id, { quiet: true });
+    let closeError;
+    for (const id of [tab, ...ids.filter(x => x?.tab).map(x => x.tab)]) if (tabs.has(id)) {
+      tabs.close(id, { quiet: true });
+      if (!await until(() => !tabs.has(id))) closeError ||= Error('Chatview tab did not finish closing: ' + id);
+    }
     if (tabs.has(saved.active)) tabs.activate(saved.active);
     if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('chatViewerRatio', saved.ratio);
     server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (closeError) throw closeError;
   }
 };

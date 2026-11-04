@@ -74,7 +74,7 @@ module.exports = async () => {
   let seq = 0;
   class Contents extends EventEmitter {
     constructor() { super(); this.id = ++seq; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false }; }
-    isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return ''; } isLoading() { return false; }
+    isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return ''; } isLoading() { return !!this.loading; }
     isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {}
     loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { return this.loadURL(require('node:url').pathToFileURL(file).href); }
     close() { this.destroyed = true; this.emit('destroyed'); }
@@ -106,5 +106,36 @@ module.exports = async () => {
     a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal(paneEditor.readOnly, false);
     paneTitle.value = 'Pane'; paneTitle.oninput(); m.close(chatTab); await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), false, 'chat closes without depending on beforeunload'); a.equal(store.get(d.id).markdown, 'Pending close'); a.equal(store.get(d.id).revisions.at(-1).markdown, 'Saved with draft');
+
+    // Run the Docs suite's actual setup after Chatview requests an asynchronous Chat close.
+    const retiring = m.create({ url: tabs.CHAT_URL }), oldWC = m.wcOf(retiring);
+    let releaseClose;
+    oldWC.executeJavaScript = () => new Promise(resolve => { releaseClose = () => resolve(true); });
+    m.close(retiring, { quiet: true });
+    a.equal(m.create({ url: tabs.CHAT_URL }), retiring, 'a pending close is still the space\'s singleton Chat');
+    const e2e = fs.readFileSync(require.resolve('./e2eW9Docs'), 'utf8');
+    const setup = e2e.slice(e2e.indexOf('    // Chat is a singleton'), e2e.indexOf('    script ='));
+    a.ok(setup.length > 100);
+    const tick = () => new Promise(r => setImmediate(r)), loadURL = Contents.prototype.loadURL;
+    let fresh, probes = 0, settled = false;
+    Contents.prototype.loadURL = function(url) {
+      if (url !== tabs.CHAT_URL) return loadURL.call(this, url);
+      fresh = this; this.url = 'about:blank'; this.loading = true;
+      this.executeJavaScript = async () => { probes++; a.equal(this.url, tabs.CHAT_URL); a.equal(this.loading, false); return true; };
+      return Promise.resolve();
+    };
+    try {
+      const starting = vm.runInNewContext('(async () => { let tab, wc; ' + setup + '; return { tab, wc }; })()', {
+        tabs: m, require: name => { a.equal(name, '../tabs'); return tabs; },
+        until: async fn => { for (let i = 0; i < 100; i++) { const result = await fn(); if (result) return result; await tick(); } return null; }
+      }).then(result => { settled = true; return result; });
+      await tick(); a.equal(fresh, undefined, 'Docs waits for the retiring singleton to leave the model');
+      releaseClose(); await tick(); await tick();
+      a.ok(fresh); a.equal(oldWC.isDestroyed(), true); a.equal(settled, false); a.equal(probes, 0, 'no script runs in the initial about:blank frame');
+      fresh.url = tabs.CHAT_URL; await tick(); a.equal(probes, 0, 'a committed but loading Chat is not ready');
+      fresh.loading = false;
+      const result = await starting;
+      a.notEqual(result.tab, retiring); a.equal(result.wc, fresh); a.equal(m.activeId(), result.tab);
+    } finally { Contents.prototype.loadURL = loadURL; }
   } finally { m.dispose(); if (previous) require.cache[electron] = previous; else delete require.cache[electron]; }
 };

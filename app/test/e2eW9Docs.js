@@ -19,8 +19,23 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W9 Docs runner stays hidden', !W.win.isVisible());
     chatModule._setDeps({ keys: { get: () => 'synthetic-docs-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w9-docs-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', false);
-    tab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(tab); wc = tabs.wcOf(tab); const C = js => wc.executeJavaScript(js);
-    await until(() => C("typeof send==='function'&&!!window.dotDocs&&!!window.DotDocs"));
+    // Chat is a singleton per space; a previous suite's save-before-close may still be pending.
+    const previousChat = tabs.list().tabs.find(t => t.internal === 'chat');
+    if (previousChat) {
+      tabs.close(previousChat.id, { quiet: true });
+      if (!await until(() => !tabs.has(previousChat.id))) throw Error('Previous Chat tab did not finish closing');
+    }
+    const chatURL = require('../tabs').CHAT_URL;
+    tab = tabs.create({ url: chatURL });
+    if (!await until(async () => {
+      const current = tabs.wcOf(tab);
+      if (!current || current.isDestroyed() || current.isLoading() || current.getURL() !== chatURL || tabs.activeId() !== tab) return false;
+      const frame = current.mainFrame;
+      if (!await current.executeJavaScript("document.readyState==='complete'&&typeof send==='function'&&!!window.dotDocs&&!!window.DotDocs")) return false;
+      if (tabs.wcOf(tab) !== current || current.isDestroyed() || current.isLoading() || current.getURL() !== chatURL || current.mainFrame !== frame || tabs.activeId() !== tab) return false;
+      wc = current; return true;
+    }, 10000)) throw Error('Docs Chat page did not finish loading');
+    const C = js => wc.executeJavaScript(js);
     script = [{ name: 'doc_create', input: { title: 'Research report', markdown: '# Findings\n\n| Source | Result |\n|---|---|\n| Local fixture | Verified |\n\n<script>window.docsXss=true</script>' } }]; phase = 0;
     await C("newChat();S.provider='custom';S.model='w9-docs-model';$('input').value='Research the local fixture and create a report';send();true");
     check('W9 Docs creates via scripted chat tool', !!await until(() => C('!!S.chatId&&!S.busy&&!S.live'), 30000)); const chatId = await C('S.chatId'); chats.push(chatId);
@@ -153,9 +168,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   } finally {
     if (privateW && !privateW.win.isDestroyed()) privateW.win.close();
     for (const id of chats) { await chat.stop(id); await chat.remove(id); }
-    for (const x of ids) if (typeof x === 'string' && store.has(x)) store.remove(x); else if (x?.tab && tabs.has(x.tab)) tabs.close(x.tab, { quiet: true });
-    for (const id of [docTab, tab]) if (id && tabs.has(id)) tabs.close(id, { quiet: true });
+    for (const x of ids) if (typeof x === 'string' && store.has(x)) store.remove(x);
+    let closeError;
+    for (const id of [docTab, tab, ...ids.filter(x => x?.tab).map(x => x.tab)]) if (id && tabs.has(id)) {
+      tabs.close(id, { quiet: true });
+      if (!await until(() => !tabs.has(id))) closeError ||= Error('Docs tab did not finish closing: ' + id);
+    }
     if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
     agent.setProvider(null); chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('backgroundAgent', saved.backgroundAgent); server.closeAllConnections(); await new Promise(r => server.close(r));
+    if (closeError) throw closeError;
   }
 };
