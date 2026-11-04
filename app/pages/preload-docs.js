@@ -1,7 +1,7 @@
 // Narrow owner editor API; exact document and main-frame membership are checked again in main.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-if (location.protocol === 'file:' && location.pathname.endsWith('/pages/docs.html')) {
+if (ipcRenderer.sendSync('dot:internal-page') === 'pages/docs.html') {
   const call = (name, p) => ipcRenderer.invoke('docs:' + name, p);
   contextBridge.exposeInMainWorld('dotDocs', {
     list: query => call('list', query === undefined ? {} : { query }), get: id => call('get', { id }), create: p => call('create', p), update: p => call('update', p),

@@ -88,7 +88,8 @@ module.exports = async h => {
     const filePage = path.join(root, 'ext-file-page.html'); fs.writeFileSync(filePage, PAGE('local file'));
     const TF = open(pathToFileURL(filePage).href); await loaded(TF); await sleep(500);
     const fileMark = await marked(TF);
-    check('31 never in a file page: Dot never gives file access', fileMark === null && W(TF).session === ses,
+    check('31 content scripts never run in an owner-opened file page', fileMark === null && W(TF).getURL() === pathToFileURL(filePage).href
+      && W(TF).session !== ses && require('../local-file-session').isSession(W(TF).session) && W(TF).session.extensions.getAllExtensions().length === 0,
       { fileMark, url: W(TF).getURL(), same: W(TF).session === ses, space: tabs.spaceOf(TF), cur: tabs.currentSpace() });
     check('31 never in Dot\'s settings page', await I(`document.documentElement.dataset.dotExt || null`) === null && W(SET).session !== ses);
     tabs.activate(T1); // Options opens in the window's current space: home, beside the tabs above

@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
-if (location.protocol === 'file:' && /\/pages\/lab\.html$/.test(location.pathname)) {
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+if (trustedPage === 'pages/lab.html') {
   const call = (ch, p = {}) => ipcRenderer.invoke(ch, p);
   contextBridge.exposeInMainWorld('dotLab', {
     list: () => call('lab:list'),

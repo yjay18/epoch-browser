@@ -112,7 +112,7 @@ function register(c) {
   }, 'chat');
   const { ipcMain } = require('electron');
   ipcMain.handle('selection:pick', async (e, p) => {
-    const s = [...pending.values()].find(s => s.view.webContents === e.sender && e.senderFrame === e.sender.mainFrame);
+    const s = [...pending.values()].find(s => s.view.webContents === e.sender && require('./internal-pages').senderPage(e) === 'pages/selection.html');
     if (!s || !p || typeof p !== 'object') return { ok: false };
     try { return await pick(s, p); } catch { return { ok: false, message: 'Page changed · select again' }; }
   });

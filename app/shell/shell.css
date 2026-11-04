@@ -931,3 +931,6 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 :is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { background: none !important; }
 :is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):hover:not(:disabled) { color: var(--fg); }
 .icon[aria-pressed="true"] { color: var(--accent); }
+
+#localFile { display: grid; place-items: center; }
+#localFile[hidden] { display: none; }

@@ -1,6 +1,7 @@
 // 70: dot://recall only. Main checks every call's sender (tabs.isInternalSender 'recall') and refuses private windows.
 const { contextBridge, ipcRenderer } = require('electron');
-if (location.protocol === 'file:' && location.pathname.endsWith('/pages/recall.html')) contextBridge.exposeInMainWorld('dotRecall', {
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+if (trustedPage === 'pages/recall.html') contextBridge.exposeInMainWorld('dotRecall', {
   state: () => ipcRenderer.invoke('recall:state', {}),
   search: text => ipcRenderer.invoke('recall:search', { text: typeof text === 'string' ? text : '' }),
   open: (kind, id) => ipcRenderer.invoke('recall:open', { kind, id }),

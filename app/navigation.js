@@ -123,7 +123,7 @@ function peekLink(m, value, space = m.currentSpace()) {
   const s = state(W), source = m.resourceTabs().find(t => t.id === m.activeId() && t.space === space && !t.internal);
   // the tab's own webPreferences: "Open as tab" adopts this view as it is
   const view = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs, ...tabs.tabPrefs(W.profile),
-    session: source ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false, disableHtmlFullscreenWindowResize: true } });
+    session: source && !require('./local-file-session').isSession(source.wc.session) ? source.wc.session : m.spaces.sessionFor(space), sandbox: true, contextIsolation: true, nodeIntegration: false, disableHtmlFullscreenWindowResize: true } });
   view.setBorderRadius(14); view.setBackgroundColor('#ffffff'); profiles.tag(view.webContents, W.profile);
   const wc = view.webContents;
   const off = require('./blocker').watch(W.profile, null, wc); require('./safe-browsing').watch(W.profile, wc);

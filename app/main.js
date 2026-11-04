@@ -7,6 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
 const tabs = require('./tabs');
+const internalPages = require('./internal-pages');
+const localFiles = require('./local-files');
+internalPages.register(ipcMain);
 const navigation = require('./navigation');
 const motion = require('./motion');
 const agent = require('./agent');
@@ -286,7 +289,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
@@ -296,9 +299,9 @@ function createWindow(P, { fill, body } = {}) {
     onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
     onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
-    onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
+    onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
-    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
+    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
@@ -368,7 +371,7 @@ function restore(m, body = {}) {
   const activity = [];
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
+    const ids = list.map(t => m.create({ url: t.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, t.url), history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
     list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt }));
     list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {
@@ -716,9 +719,9 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
-        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && e.senderFrame === e.sender.mainFrame) { via = f; break; } }
-        else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && e.senderFrame === e.sender.mainFrame : X.tabs.isInternalSender(e, f)) { via = f; break; }
+        if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e)?.startsWith('shell/')) { via = 'shell'; break; } }
+        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'pages/schedules-panel.html') { via = f; break; } }
+        else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && internalPages.senderPage(e) === 'shell/read-player.html' : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
     }
@@ -902,8 +905,26 @@ function stopAgent(W) {
 const slotFor = (provider, P) => (provider === 'google-safe-browsing' ? safeBrowsing.SLOT : provider === undefined ? agent.keySlot(undefined, P)
   : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider, P)) : null);
 
+function openFiles(W, paths) {
+  if (!Array.isArray(paths) || !paths.length || paths.length > 32) return BAD;
+  const urls = paths.map(p => typeof p === 'string' && p.length <= 2048 && path.isAbsolute(p) ? localFiles.fileUrl(p) : null);
+  if (urls.some(u => !u || internalPages.pageOf(u) || tabs.isHomeUrl(u))) return BAD;
+  const ids = urls.map(url => W.tabs.create({ url }));
+  return { ok: true, ids };
+}
+async function openFile(W) {
+  const r = await require('electron').dialog.showOpenDialog(W.win, { title: 'Open file', properties: ['openFile', 'multiSelections'] });
+  if (!r.canceled && alive(W)) return openFiles(W, r.filePaths);
+}
+
 function registerIpc() {
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
+  handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
+  ipcMain.on('files:drop', (e, paths) => {
+    if (e.senderFrame !== e.sender.mainFrame) return;
+    const W = [...allW].find(W => W.tabs.idOf(e.sender) != null && !tabs.isInternalUrl(e.senderFrame.url));
+    if (W && profiles.isUnlocked(W.profile)) openFiles(W, paths);
+  });
   handle('tabs:new', ({ url }, meta) => {
     const m = M(meta);
     if (url == null) return { ok: true, id: m.create() };
@@ -1055,6 +1076,7 @@ function buildMenu(target = focusedW()) {
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: 'File', submenu: [{ label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }] },
     { role: 'editMenu' }, // copy/paste need it on macOS
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',

@@ -92,8 +92,8 @@ module.exports = async h => {
     check('5d after a search the bar shows the new address, idle', !!b && b.idle && b.host === 'search.test', await bar());
     await S(`dot.nav.go(${JSON.stringify(url)})`); await until(async () => (await bar()).value === url, 8000);
     // a blocked address keeps its text and focus, so it can be fixed; the reason shows beside it
-    await click(at.x, at.y); type('file:///etc/passwd'); press('Return');
-    b = await until(async () => { const x = await bar(); return x.focused && x.value === 'file:///etc/passwd' && await S(`document.getElementById('echo').offsetWidth > 0`) && x; });
+    await click(at.x, at.y); type('file://remote-host/etc/passwd'); press('Return');
+    b = await until(async () => { const x = await bar(); return x.focused && x.value === 'file://remote-host/etc/passwd' && await S(`document.getElementById('echo').offsetWidth > 0`) && x; });
     const said = await S(`document.getElementById('echo').textContent`);
     check('5d a blocked address stays in the bar, focused, with the reason beside it', !!b && /^Blocked/.test(said) && urlOf(web) === url, { b, said });
     esc(); await until(async () => !(await bar()).focused);

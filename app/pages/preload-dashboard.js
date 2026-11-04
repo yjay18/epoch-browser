@@ -1,6 +1,7 @@
 // Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
 const {contextBridge,ipcRenderer}=require('electron');
-if(location.protocol==='file:'&&/\/pages\/dashboard\.html$/.test(location.pathname)){
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+if(trustedPage === 'pages/dashboard.html'){
  const call=(ch,p={})=>ipcRenderer.invoke(ch,p);
  contextBridge.exposeInMainWorld('dotDashboard',{
   makeArt:()=>call('image:open-art'),
@@ -16,7 +17,7 @@ if(location.protocol==='file:'&&/\/pages\/dashboard\.html$/.test(location.pathna
 }
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:shell\/[^/]+|pages\/(?:settings|chat|dashboard))\.html$/.test(location.pathname)) {
+if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
   contextBridge.exposeInMainWorld('dotMedia', {
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
     transcribe: value => ipcRenderer.invoke('media:transcribe', value),

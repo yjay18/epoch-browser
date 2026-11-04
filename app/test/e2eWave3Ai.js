@@ -174,6 +174,7 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     // ---- private windows ----
     await require('../incognito').open(P0); const Pi = require('../incognito').childOf(P0); inc = Pi && mainExports.windowOf(Pi);
     if (inc) {
+      await inc.shellReady;
       require('../incognito').setAi(Pi, true);
       const shell = inc.shellView.webContents;
       const refusals = await Promise.all(['recall:suggest', 'recall:open-page', 'write-ai:open', 'write-ai:space', 'write-ai:video'].map(ch => invoke(ch, shell, { text: 'x', question: 'x' })));

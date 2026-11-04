@@ -1,7 +1,8 @@
 // Only the registered internal captions main frame receives this bridge.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-if (location.protocol === 'file:' && location.pathname.endsWith('/pages/captions.html')) {
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
+if (trustedPage === 'pages/captions.html') {
 const listenCall = (channel, payload = {}) => ipcRenderer.invoke(channel, payload);
 contextBridge.exposeInMainWorld('dotListen', {
   state: () => listenCall('listen:state'), start: p => listenCall('listen:start', p), stop: () => listenCall('listen:stop'),

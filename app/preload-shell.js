@@ -1,6 +1,7 @@
 // Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/).
 // This file is the shell<->main contract (ARCHITECTURE.md sections 5, 13.8, 14.10, 16.1, 17.12, 25.10 and 27.11). OWNER: architect; change it only with the contract.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
@@ -25,9 +26,10 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
-contextBridge.exposeInMainWorld('dot', {
+if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
   docs: { new: () => ipcRenderer.invoke('docs:new', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
   platform: process.platform,
+  files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   image: { screenshot: () => call('image:screenshot', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
   voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },
   readAloud: { start: () => call('read-aloud:start', {}), stop: () => call('read-aloud:stop', {}) },
@@ -242,7 +244,7 @@ contextBridge.exposeInMainWorld('dot', {
 });
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:shell\/[^/]+|pages\/(?:settings|chat|dashboard))\.html$/.test(location.pathname)) {
+if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
   contextBridge.exposeInMainWorld('dotMedia', {
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
     transcribe: value => ipcRenderer.invoke('media:transcribe', value),
@@ -257,7 +259,7 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
 }
 
 // Wave 5: owner-only listening surfaces.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/shell\/[^/]+\.html$/.test(location.pathname)) {
+if (trustedPage?.startsWith('shell/')) {
 const listenCall = (channel, payload = {}) => ipcRenderer.invoke(channel, payload);
 contextBridge.exposeInMainWorld('dotListen', {
   state: () => listenCall('listen:state'), start: p => listenCall('listen:start', p), stop: () => listenCall('listen:stop'),
@@ -269,7 +271,7 @@ contextBridge.exposeInMainWorld('dotListen', {
 }
 
 // Owner consent bridge; web and extension preloads never expose it.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/shell\/[^/]+\.html$/.test(location.pathname)) contextBridge.exposeInMainWorld('dotExternalApps', {
+if (trustedPage?.startsWith('shell/')) contextBridge.exposeInMainWorld('dotExternalApps', {
   state: () => call('external-apps:state', {}),
   reply: (token, open, remember = false) => call('external-apps:reply', { token, open, remember })
 });

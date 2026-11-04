@@ -193,7 +193,7 @@ async function main() {
 
   // --- IPC contract through window.dot
   let r = await S(`dot.nav.go('javascript:alert(1)')`); check('nav:go javascript: blocked', r.error === 'blocked-url', r);
-  r = await S(`dot.nav.go('file:///etc/passwd')`); check('nav:go outside file blocked', r.error === 'blocked-url', r);
+  r = await S(`dot.nav.go('file://remote-host/etc/passwd')`); check('nav:go remote file blocked', r.error === 'blocked-url', r);
   r = await S(`dot.nav.go('/time')`); check('nav:go /x is command', r.error === 'command', r);
   r = await S(`dot.tabs.close(-1)`); check('tabs:close bad id', r.error === 'bad-input', r);
   r = await S(`dot.tabs.activate(999)`); check('tabs:activate unknown', r.error === 'no-tab', r);
@@ -1029,6 +1029,7 @@ async function main() {
       cfg.set('navigation', { ...cfg.get('navigation'), swipe: false }); nav.wheel(wr, page, { deltaX: -220, deltaY: 0, allowed: true }); await sleep(350);
       check('C13 swipe can be turned off', wc.getURL() === horizontalUrl);
       const incognito = require('./incognito'); await incognito.open(P0); const pi = incognito.childOf(P0), iw = mainExports.windowOf(pi);
+      await iw.shellReady;
       const result = await invoke('archived:list', iw.shellView.webContents);
       check('C2/C13 private windows refuse archives and thumbnail requests', result.error === 'incognito' && (await invoke('navigation:hover', iw.shellView.webContents, { id: iw.tabs.activeId(), rect: { x: 0, y: 0, width: 100, height: 30 } })).error === 'incognito');
       iw.win.close();

@@ -64,7 +64,7 @@ function refuseMove(P, m, ids, total, kind) {
 
 /**
  * ids (whole units, strip order) go to a new window of P (27.3): a live web page moves with its view (page, history,
- * sound, mute, picture in picture), the start page, a Dot page and a tab never loaded open there by URL; pins and split
+ * sound, mute, picture in picture), including dormant/restoring tabs; start and Dot pages reopen by URL. Pins and split
  * pairs stay; g (a group) makes them one group there, expanded. The moved tab that was active (else the first) is active.
  */
 function moveOut(P, m, ids, ctx, g = null) {
@@ -76,7 +76,7 @@ function moveOut(P, m, ids, ctx, g = null) {
   return ctx.newWindow(P, n => {
     const map = new Map();
     for (const s of states) {
-      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && wc.getURL() ? m.detach(s.id) : null;
+      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && (wc.getURL() || s.lazy || s.sleeping || m.isRestoring?.(s.id) || require('./local-file-session').isSession(wc.session)) ? m.detach(s.id, { moving: true }) : null;
       const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
       let nid;
       if (view) nid = n.create({ view, ...url, space: s.space, activate: false });
@@ -162,7 +162,7 @@ const RUN = {
         if (all.length && at >= 0) history = { entries: all.slice(from, from + MAX_HISTORY), index: at - from };
       }
     }
-    const n = m.create({ ...(url ? { url } : {}), ...(history ? { history } : {}), space, activate: false });
+    const n = m.create({ ...(url ? { url } : {}), ...(history ? { history } : {}), owner: false, fileRoots: new Set(m.fileRootsOf?.(id) || []), space, activate: false });
     if (s.pinned) m.pin(n, true);
     const unit = unitOf(m, id), rest = m.listAll().spaces[space].tabs.map(t => t.id).filter(x => x !== n);
     m.move(n, Math.max(...unit.map(x => rest.indexOf(x))) + 1, s.group != null ? { group: s.group } : {});
@@ -314,7 +314,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
           if (g.tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('this group is in use');
         }
       }
-    } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !m.normalizeInput(input.url).ok)) throw new Error('invalid tab address');
+    } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !/^https?:/i.test(m.normalizeInput(input.url).url || ''))) throw new Error('invalid tab address');
     if (name === 'ungroup_tabs') {
       ids = ids.filter(id => info(m, id).s.group != null);
       if (!ids.length) return { ok: true, count: 0 };
@@ -920,6 +920,9 @@ if (require.main === module) {
     await assert.rejects(edits.call('close_tabs', { ids: [2] }), /typing/);
     delete M.tabs.find(t => t.id === 2).typing;
     busy = [[3]]; await assert.rejects(edits.call('close_tabs', { ids: [3] }), /agent/); busy = [];
+    const normalize = M.normalizeInput; M.normalizeInput = require('./tabs').normalizeInput;
+    for (const url of ['file:///tmp/scene.html', '/tmp/scene.html', '~/scene.html']) await assert.rejects(edits.call('open_tab', { url }), /invalid tab address/);
+    M.normalizeInput = normalize;
     assert.equal((await edits.call('open_tab', { url: 'https://opened.example/' })).ok, true);
     assert.equal((await edits.call('group_tabs', { ids: [3, 4], name: 'Research', color: PALETTE[3], group: 7 })).group.name, 'Research');
     await edits.call('ungroup_tabs', { ids: [3] });

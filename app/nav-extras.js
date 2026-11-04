@@ -178,7 +178,8 @@ function snapshotTab(m, id, state = m.listAll()) {
       }
     }
   } catch {} // A stale renderer must not lose the captured address, place, group or split.
-  return { id, url: t.url, space, at, ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
+  const fileRoots = m.fileRootsOf?.(id);
+  return { id, url: t.url, space, at, ...(fileRoots?.length ? { fileRoots } : {}), ...(history ? { history } : {}), ...(t.muted ? { muted: true } : {}),
     ...(t.pinned ? { pinned: true } : {}), ...(t.split ? { split: t.split } : {}),
     ...(g ? { group: { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } } : {}) };
 }
@@ -207,7 +208,7 @@ function reopenBatch(m, batch, restored = new Map()) {
     if (restored.has(t.id) && m.has(restored.get(t.id))) continue;
     const n = m.normalizeInput(t.url);
     if (!n.ok) continue;
-    const id = m.create({ url: n.url, space: t.space, history: t.history, activate: false, lazy: true });
+    const id = m.create({ url: n.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, n.url), space: t.space, history: t.history, activate: false, lazy: true });
     restored.set(t.id, id);
     if (t.muted) m.setMuted(id, true);
     if (t.pinned) m.pin(id, true);

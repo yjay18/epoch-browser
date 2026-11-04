@@ -6,6 +6,7 @@ const SUITES = [
   ['core', null, 'core checks ran to the end', 'main'],
   ['pass4', 'e2e4.js', 'pass 4 checks ran to the end', 'main'],
   ['siterestyle', 'e2eRestyle.js', 'site restyle checks ran to the end'],
+  ['file', 'e2eW9File.js', 'local file checks ran to the end'],
   ['context', 'e2eContext.js', 'page context checks ran to the end'],
   ['wait', 'e2eWait.js', 'chat wait and view_page checks ran to the end'],
   ['phaseD', 'e2eD.js', 'Phase D checks ran to the end'],

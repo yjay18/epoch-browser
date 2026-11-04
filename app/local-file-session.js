@@ -1,0 +1,109 @@
+// Each tab's file grants live in its own profile-namespaced, memory-only session.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const { Readable } = require('node:stream');
+const { randomUUID } = require('node:crypto');
+const realpath = require('node:util').promisify(fs.realpath.native);
+const files = require('./local-files');
+const sessions = new WeakSet();
+const TYPES = {
+  html: 'text/html', htm: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json',
+  svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif',
+  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', wasm: 'application/wasm',
+  txt: 'text/plain', md: 'text/markdown', pdf: 'application/pdf', glb: 'model/gltf-binary', gltf: 'model/gltf+json', bin: 'application/octet-stream',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf'
+};
+const denied = () => new Response(null, { status: 403 });
+const inside = (file, root) => { const rel = path.relative(root, file); return rel === '' || rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+function grant(roots, url) {
+  try {
+    if (!files.fileUrl(url)) return false;
+    const root = fs.realpathSync.native(path.dirname(fileURLToPath(url)));
+    if (!fs.statSync(root).isDirectory()) return false;
+    roots.add(root); return true;
+  } catch { return false; }
+}
+async function resolve(roots, url) {
+  try {
+    if (!files.fileUrl(url)) return null;
+    // realpath on BOTH sides preserves APFS's canonical case and resolves all symlinks.
+    const file = await realpath(fileURLToPath(url));
+    if (![...roots].some(root => inside(file, root))) return null;
+    return (await fs.promises.stat(file)).isFile() ? file : null; // directories and special files are refused
+  } catch { return null; }
+}
+// Node has no portable openat/F_GETPATH. Reject symlinks in every component and retain identities across open.
+function walk(file) {
+  const parts = path.resolve(file).split(path.sep).filter(Boolean), entries = [];
+  let at = path.parse(file).root;
+  for (const part of ['', ...parts]) {
+    if (part) at = path.join(at, part);
+    const stat = fs.lstatSync(at, { bigint: true });
+    if (stat.isSymbolicLink() || (at !== file ? !stat.isDirectory() : !stat.isFile())) return null;
+    entries.push(stat);
+  }
+  return entries;
+}
+const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
+function handler(roots) {
+  return async request => {
+    let fd;
+    try {
+      if (!['GET', 'HEAD'].includes(request.method)) return denied();
+      const file = await resolve(roots, request.url);
+      if (!file) return denied();
+      const requested = fileURLToPath(request.url), before = walk(requested);
+      if (!before) return denied();
+      // Do not follow a replaced final symlink or block on a replaced FIFO.
+      fd = await fs.promises.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+      const stat = await fd.stat({ bigint: true }), size = Number(stat.size);
+      const after = walk(requested);
+      // shortcut: component walks are not atomic; native anchored openat support is needed to eliminate coordinated rename races.
+      if (!stat.isFile() || !Number.isSafeInteger(size) || !after || before.length !== after.length || !before.every((s, i) => sameFile(s, after[i])) ||
+          !sameFile(stat, after.at(-1)) || ![...roots].some(root => inside(file, root))) { await fd.close(); fd = null; return denied(); }
+      const headers = { 'content-type': TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream',
+        'content-length': String(size), 'accept-ranges': 'bytes', 'cache-control': 'no-store' };
+      let start = 0, end = size - 1, status = 200;
+      const range = request.headers.get('range');
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+        if (m && (m[1] || m[2])) {
+          start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+          end = m[1] && m[2] ? Math.min(end, Number(m[2])) : end;
+          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end || start >= size) {
+            await fd.close(); fd = null; return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+          }
+          status = 206; headers['content-range'] = `bytes ${start}-${end}/${size}`; headers['content-length'] = String(end - start + 1);
+        }
+      }
+      if (request.method === 'HEAD' || size === 0) { await fd.close(); fd = null; return new Response(null, { status, headers }); }
+      const stream = fd.createReadStream({ start, end, autoClose: true }); fd = null;
+      return new Response(Readable.toWeb(stream), { status, headers });
+    } catch { if (fd) await fd.close().catch(() => {}); return denied(); }
+  };
+}
+// A saved URL is never an owner open. Refused/missing targets restore with no grants at all.
+function restoreRoots(saved, url) {
+  try {
+    const roots = new Set(Array.isArray(saved) ? saved : []);
+    const file = fs.realpathSync.native(fileURLToPath(url));
+    return [...roots].some(root => inside(file, root)) ? roots : new Set();
+  } catch { return new Set(); }
+}
+function create(profile, roots = new Set()) {
+  // protocol.handle's Fetch Request has no WebContents id: a shared partition would share grants across tabs/workers.
+  const partition = `local-files-${profile?.id || 'default'}-${randomUUID()}`;
+  const ses = require('electron').session.fromPartition(partition, { cache: false });
+  sessions.add(ses);
+  ses.protocol.handle('file', handler(roots));
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === 'fullscreen'));
+  ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
+  ses.on('will-download', e => e.preventDefault());
+  return { session: ses, roots, grant: url => grant(roots, url), close() {
+    roots.clear(); // retain the denying handler for requests still in flight
+    for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method]().catch(() => {});
+  } };
+}
+module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses) };

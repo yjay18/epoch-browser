@@ -10879,3 +10879,120 @@ conversation switching, URL routing and closing the host without emitting before
 `test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
 raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
 in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.
+
+## 123. Local files
+
+The owner can open a local HTML, image, PDF, text or video file through `nav:go`/the address bar
+(`file:///…`, `/Users/…`, `~/…`), a native file drop on the bar/tab strip (or the existing web-page drop listener),
+or File → Open file… (`Cmd+O`). The menu uses main's `dialog.showOpenDialog`; shell/web-page drops use
+`webUtils.getPathForFile`. Known slash commands still run as commands; use `file:///…` for a root file whose name
+collides with a command. The bar shows the real URL and a “Local file” indicator; untitled files use their filename.
+The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages inside app.asar still need it.
+
+- `local-file-session.js` creates a **profile-namespaced partition per tab**, named
+  `local-files-<profile.id>-<random UUID>`. All these sessions are memory-only (including ordinary windows), use no
+  disk cache, and never pass through `spaces.onSession`. A per-tab partition is necessary because Electron's
+  `protocol.handle` Fetch Request has no WebContents identity: a shared partition cannot attribute worker/subresource
+  requests to a tab's grants. Owner create and provenance-checked restore select this session before the first load; an owner navigation
+  from a web/home tab replaces its renderer. Each further owner file open in the same tab adds the realpath of the
+  containing directory to that tab's root set. File-page navigations never add roots. File pop-ups receive a separate
+  partition with a copy of the opener's existing roots, without granting their target directory.
+- `ses.protocol.handle('file', handler)` handles every file request in these sessions, including navigation, fetch,
+  XHR, imports, workers, frames and subresources. It rejects host URLs, encoded path separators and NULs, resolves
+  symlinks, and checks containment with `path.relative` on **native realpaths of both root and candidate**. Native
+  realpath is essential for canonical casing on case-insensitive APFS; Node's non-native implementation can preserve
+  the supplied casing. Outside-root paths, traversal escapes and symlink escapes return an empty 403. Only regular
+  files are streamed; **directory listing is refused**, as are devices, sockets and FIFOs. Opening uses O_NOFOLLOW /
+  O_NONBLOCK. Before and after open, an `lstat` walk rejects symlinks in **every component of the requested path**
+  (including aliases within a granted root), requires directory ancestors and a regular final file, and compares every
+  component's exact BigInt device/inode identity. The opened descriptor's `fstat` device/inode must equal the final
+  `lstat` identity; current roots are checked again before streaming. The injected temporary parent-symlink swap is
+  refused even when the original directory is restored before the second walk. **This is not atomic descriptor-anchored
+  containment:** Node exposes no portable openat/F_GETPATH here. Coordinated renames during the component walks can
+  still evade pathname checks; a native anchored-directory open implementation is required to remove that residual race.
+  Symlinked owner URLs (including platform aliases such as `/tmp` on macOS) are refused when served; open their canonical
+  paths instead. Extension MIME types cover HTML, JS/MJS, CSS, JSON, SVG and raster
+  images, audio/video, wasm, text/Markdown, PDF, glTF/GLB/bin and fonts; unknown types are application/octet-stream.
+  GET/HEAD and single byte ranges (including suffix/open-ended ranges) are supported for media seeking. Multi-range
+  requests fall back to the full response. Responses use no-store and never buffer whole files in main.
+- Local-files sessions have **no Dot preloads**, extensions, streaming identity patches, blocker/scriptlets, reading/
+  style hooks, autofill or password/payment features. Views keep sandbox/context isolation on and Node off; `plugins:true`
+  retains Chromium's PDF viewer. Native drops on an already-local document have no Dot drop listener: use the bar/tab
+  strip to open another directory; ordinary page navigation remains root-confined. Outgoing HTTP(S) subresource/fetch
+  requests remain permitted. A top-level HTTP(S) link or owner navigation replaces the renderer with the profile's web
+  session; boundary back/forward returns to the original confined session without adding roots. Mixed file/web native
+  histories are not restored across the partition boundary. Closing the tab revokes roots and clears its memory session.
+  A new file/web boundary discards the previous segment's abandoned forward entries; history traversal preserves the
+  selected segment's native history. Moving a tab transfers the same view, local-session controller, roots, native and
+  boundary histories, including lazy local tabs. The source removes the child view; the destination owns close/dispose
+  cleanup. Pending history restore readiness/refresh and cancellation transfer with the view; replacement and close
+  cancel it. Adoption never grants the current URL. Duplicate copies the existing roots into a new partition; §117's
+  bulk-close Undo retains provenance and never grants its saved URL. Agent page-adapter navigation uses the same boundary-aware navigation
+  and awaits renderer replacement and its load. Peek from a local page uses the space's web session, so promotion retains
+  the profile session and a later owner file open creates a working confined view. Non-file renderer boundaries retain
+  their existing behavior.
+- `local-files.js` validates owner inputs and `normalizeInput` parses them. Parsing alone grants no renderer access:
+  `isAllowedUrl(url, {owner:true})` permits owner loads; `{from}` permits files only from a local file page, with the
+  initiating frame checked. Existing web/data/blob/about/extension-to-file navigation blocks and HTTP redirect refusals
+  remain in place; web-session fetches and frames still have Chromium's file-origin restrictions. Page scripts cannot
+  manufacture an owner IPC sender. Shell drops require shell-only `files:open`; web-page `files:drop` requires the
+  registered tab's main frame and unlocked profile.
+- Session snapshots persist `fileRoots`, the canonical directories granted by actual owner opens (or copied from an
+  opener), separately from the current URL. `session.js` authenticates the entire saved session, including additional
+  windows, with HMAC-SHA256 and a separate random 32-byte, mode-0600 profile file `local-file-session.key`. Editing
+  `session.json` cannot widen roots without that key; this protects session-file tampering, not an attacker controlling
+  the entire profile or application. Missing/bad authentication discards all saved roots. Restore always uses
+  `owner:false` and never derives a grant from the saved URL. The chosen safe behavior for a current URL outside its
+  authenticated roots (or missing on disk) is to restore the tab with **zero grants**, displaying a refused file page.
+  Legacy URL-only records and a lost provenance key also restore without grants; the owner can explicitly reopen the
+  file. Only an in-root current URL receives the recorded roots in its new confined partition. File contents are not
+  serialized. Private windows persist neither sessions nor file state. `page-context.js` retains automatic file-page
+  exclusion: AI reads require the owner's explicit tab attachment under the existing rule. Agent and MCP navigation
+  remain HTTP(S)-only.
+- `internal-pages.js` resolves exact installed `paths.PAGES_DIR` / `APP_DIR/shell` paths and ignores query/fragment;
+  main answers `dot:internal-page` for the main frame only. Every privileged preload gates its bridge with this answer.
+  Schedules explicitly receives `dot` at `pages/schedules-panel.html?surface=schedules`; its IPC guard requires that
+  exact page **and** the registered `W.schedulesView.webContents`. It is not a general shell sender.
+  `/tmp/x/pages/chat.html` remains an ordinary unprivileged file.
+
+The main-frame navigation guard admits same-page links on the exact installed `pages/error.html` and
+`pages/dangerous.html` so their existing token/owner-gesture `will-navigate` handlers can decide actions.
+`will-frame-navigate` fires first and must not swallow those links. This exception grants no preload, pop-up,
+subframe or arbitrary file navigation. Query strings and fragments do not change an installed page's identity.
+
+Embedded-surface trust audit (including §121's viewer and §122's Docs bridges; all admitted by exact installed paths):
+
+| Surface | Exact installed page / query | Bridge and IPC registration |
+| --- | --- | --- |
+| Shell, vertical rail, split divider | shell/index.html; ?rail=1; ?split=1 | dot; registered shell/rail/splitter |
+| Sidebar, panel bar, resize handle/frame, performance | shell/index.html?surface=sidebar/panelbar/panelresize/panelframe/performance | dot; corresponding registered shell view |
+| Schedules | pages/schedules-panel.html?surface=schedules | dot; exact schedules page and registered schedules view |
+| Navigation popover | shell/navigation.html | dot; registered navigation view |
+| Full chat and docked chat | pages/chat.html; ?dock=1 | dotChat/dotDocs; exact internal chat and dock registration |
+| Docs tab and chat doc chips/editor | pages/docs.html; ?id=<id>; pages/chat.html | dotDocs; exact internal docs/chat and registered tab/dock |
+| Ghost panel | pages/ghost.html | dotGhost; exact internal ghosts and dock registration |
+| Captions and its menu | pages/captions.html; ?menu=1 | dotListen; registered captions/menu via internal sender |
+| Dashboard tab | pages/dashboard.html (query/fragment tolerated) | dotDashboard; exact internal dashboard tab |
+| Selection popover | pages/selection.html | dotSelection; exact page and registered pending view |
+| Autofill popover | shell/fill.html | dotFill; exact page and registered popup |
+| Read-aloud player | shell/read-player.html | dotRead/dotMedia; exact page and registered player |
+| Site-app chrome | shell/site-app.html | dotSiteApp; exact page and registered chrome |
+
+Plugin dashboard/background frames keep their existing custom-protocol/host bridge and gain no file-page trust.
+`node test/w9-file.js` covers owner normalization, native realpath roots, APFS casing, traversal/encoded separators,
+symlink/outside-root denials, empty 403s, MIME/Range/HEAD behavior, query-string bridge positives, lookalike negatives,
+and execution of main's actual schedules IPC wrapper for registered/unregistered/main-frame/wrong-page senders.
+`node tabs.js` also covers partition selection, lazy restore, owner versus page grants, popup isolation, web exits and
+revocation. Both run in `npm run check`. The hidden `file` e2e suite (`test/e2eW9File.js`) adds a local fixture script
+fetching /etc/hosts, a sibling-directory secret and an outside symlink (all refused), while same-directory JSON and
+ES module imports work. It also checks session preload/extension absence, per-tab grant isolation, JS/CSS/image loads,
+links/history/reload, address-bar/drop IPC, lookalike bridges, web file refusals and session save/restore.
+`test/w9-file-round2.js` runs production tab managers, tab actions, main's restore function and Peek with mocked
+Electron surfaces. Its first five independently selectable regressions (`--only=1` through `--only=5`) fail against
+`197cb07`, covering view/controller/cleanup transfer, authenticated restore/refused targets, an injected filesystem
+interleaving around the real `open`, awaited agent boundary navigation and Peek promotion followed by an owner file
+open. Integration regressions (`--only=6` through `--only=10`) additionally cover pending/settled restore handoffs
+for web and local tabs, cancellation after moving, grant-safe Duplicate and bulk-close Undo, dormant web renderers
+with local boundary history, non-owner file boundaries, and production Docs/viewer/expand sender scopes. It also
+covers lazy moves and closing a replacement during an agent load. It runs in `npm run check`.
+Electron e2e execution is the integrator's check.

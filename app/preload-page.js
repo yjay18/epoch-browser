@@ -66,7 +66,7 @@ function cookieBanners(report, insertCSS) {
 
 if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANNERS, cookieBanners }; // node: the self-checks (scriptlets.js, test/wave3-guard.js) run these in a fake page
 // 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
-else if (location.protocol !== 'chrome-extension:') {
+else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
   const { contextBridge, ipcRenderer, webFrame } = require('electron');
   const policy = ipcRenderer.sendSync('dot:page-policy') || {};
   if (!policy.native) {
@@ -1175,4 +1175,16 @@ function inPage(opts) {
       }, true);
     }
   }
+}
+
+// File drops cross IPC only from a native drop in the isolated world; no bridge is exposed to page scripts.
+if (typeof window !== 'undefined' && window === window.top && !['chrome-extension:', 'dot-plugin:'].includes(location.protocol)) {
+  const { ipcRenderer, webUtils } = require('electron');
+  addEventListener('dragover', e => { if (e.isTrusted && Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }, true);
+  addEventListener('drop', e => {
+    if (!e.isTrusted || !Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+    const paths = Array.from(e.dataTransfer.files).slice(0, 32).map(f => { try { return webUtils.getPathForFile(f); } catch { return ''; } }).filter(Boolean);
+    if (!paths.length) return;
+    e.preventDefault(); e.stopImmediatePropagation(); ipcRenderer.send('files:drop', paths);
+  }, true);
 }
