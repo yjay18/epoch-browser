@@ -1379,6 +1379,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     return pg;
   };
   if (ghostApi(profile)) env.askBackground = reason => confirm({ action: 'Work in background tabs', target: 'Dot chat', question: 'Work in background tabs?', reason: short(String(reason || ''), 160), signal }); // the model's reason shows as the card's second line
+  const readId = pg => env.ghosts.includes(pg) ? GHOST_IDS - pg.id : pg.tabId;
   const settle = hb => {
     jump.url = ''; jump.page = null; jump.wait = null; jump.queue = [];
     if (viewer && env.page?.gone) env.page = used(viewer.first());
@@ -1387,8 +1388,8 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
     // The owner handed back these pages (the driven page, and every surviving viewer page the turn drove or only read): readable where they left them.
-    if (hb) for (const pg of new Set([viewer || !env.page?.isGhost ? env.page : null, ...viewerPages, ...(viewer?.read?.() || [])]))
-      if (pg && !pg.gone && pg.tabId != null) pageSession?.()?.renewOpened?.(pg.tabId);
+    if (hb) for (const pg of new Set([env.page, ...env.ghosts, ...viewerPages, ...(viewer?.read?.() || [])]))
+      if (pg && !pg.gone && readId(pg) != null) pageSession?.()?.renewOpened?.(readId(pg));
     return hb;
   };
   async function initialize() {
@@ -1454,14 +1455,15 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       if (name === 'new_tab' && result?.ok && env.page?.isGhost && env.ghosts.includes(env.page) && pageSession?.())
         return { ...result, id: GHOST_IDS - env.page.id, tab: pageSession().registerOpened(GHOST_IDS - env.page.id) };
       // A page the chat moved itself (navigate, a click that may load a new page, or a sign-in's redirect) stays readable for the turn.
-      if (!viewer && ['navigate', 'click', 'login'].includes(name) && result && result !== DECLINED && !env.page?.isGhost && env.page?.tabId != null && pageSession?.())
-        pageSession().renewOpened?.(env.page.tabId);
+      if (!viewer && ['navigate', 'click', 'login'].includes(name) && result && result !== DECLINED && env.page && readId(env.page) != null && pageSession?.())
+        pageSession().renewOpened?.(readId(env.page));
       return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
     close({ ok = false, note } = {}) {
       if (research) { if (tabEdits) tabEdits.ownLayout(() => research.sync()); else research.sync(); }
       jump.closed = true; own.abort();
+      try { pageSession?.()?.close?.(); } catch {} // the turn may have failed before its page session was created
       viewer?.end();
       for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages, ...(viewer?.pages() || [])])) { try { g?.setGate?.(null); } catch {} }
       if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', onKept: id => research?.add(id), note: typeof note === 'function' ? note : () => {} });

@@ -12,6 +12,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   const at = host => `http://${host}:${port}/`;
   const server = http.createServer((req, res) => {
     const host = String(req.headers.host || '').replace(/:\d+$/, ''), html = s => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(s); };
+    if (req.url === '/opener') return html(page('Research opener', '<button style="position:fixed;left:10px;top:10px;width:200px;height:50px" onclick="window.open(\'/popup\')">Open popup</button>'));
+    if (req.url === '/popup') return html(page('Owner popup', `<button style="position:fixed;left:10px;top:10px;width:200px;height:50px" onclick='window.opener.location=${JSON.stringify(at('elsewhere.test'))}'>Move opener</button>`));
+    if (req.url === '/owner-loading') return html(page('Owner loading', 'replacement resources') + '<script src="/late.js"></script>');
+    if (req.url === '/late.js') { const timer = setTimeout(() => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('document.body.dataset.finished="yes"'); }, 9500); res.on('close', () => clearTimeout(timer)); return; }
     if (req.url === '/hang') return; // never answers: its page keeps loading
     if (host === 'apex.test') { res.writeHead(301, { location: at('www.apex.test') }); return res.end(); }
     if (host === 'www.apex.test') return html(page('Apex observability', 'apex-feature-fixture tracing'));
@@ -114,6 +118,52 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       return read('jsr.test');
     }]);
     check('W9 bgread a tab the owner moved elsewhere needs a new question', !!moved && /The page changed\. Send your question again\./.test(reads()[0]?.result || '') && !reads().some(c => has(c, 'elsewhere-page-fixture')), reads().map(c => c.result));
+
+    // Real renderer initiators and load cancellation cannot be proved with synthetic contents.
+    const agent = require('../agent'), { session } = require('../page-context');
+    const direct = () => {
+      const controller = new AbortController(); let reader;
+      const browser = agent.browserTools({ profile: P0, goal: 'Research sites', startTabId: owner, signal: controller.signal,
+        confirm: async () => true, onStop: () => controller.abort(), pageSession: () => reader });
+      reader = session({ tabs: browser.adapter(tabs), enabled: () => true, signal: controller.signal, readSource: agent.READ_PAGE_JS, onRead() {} });
+      return { browser, reader };
+    };
+    const refused = async action => { try { await action(); return false; } catch (e) { return /The page changed/.test(e.message); } };
+    const click = contents => { for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 30, y: 30, button: 'left', clickCount: 1 }); };
+    {
+      const { browser, reader } = direct();
+      try {
+        const opened = await browser.call('new_tab', { url: at('owner.test') + 'opener' });
+        await until(() => tabs.wcOf(opened.id)?.getURL().endsWith('/opener') && !tabs.wcOf(opened.id).isLoading());
+        tabs.activate(opened.id); const research = tabs.wcOf(opened.id), ids = new Set(tabs.list().tabs.map(t => t.id));
+        click(research);
+        const popup = await until(() => tabs.list().tabs.find(t => !ids.has(t.id) && t.url.includes('/popup')));
+        check('W9 bgread owner can open a popup that retains its research opener', !!popup);
+        if (popup) {
+          await loaded(popup.id); browser.settle({ text: 'owner handed back the research page' });
+          check('W9 bgread hand-back re-attests the research page before popup input', !!(await reader.call({ tab: opened.tab })).page);
+          tabs.activate(popup.id); click(tabs.wcOf(popup.id));
+          await until(() => research.getURL() === at('elsewhere.test') && !research.isLoading());
+          check('W9 bgread popup-driven opener navigation refuses both reads and pictures', research.getURL() === at('elsewhere.test') &&
+            await refused(() => reader.call({ tab: opened.tab })) && await refused(() => reader.view({ tab: opened.tab })));
+        }
+      } finally { await browser.close(); }
+    }
+    {
+      const { browser, reader } = direct();
+      try {
+        const opened = await browser.call('new_tab', { url: at('poll.test') });
+        const research = tabs.wcOf(opened.id);
+        await until(() => research.getURL() === at('poll.test'));
+        // The original settle is still waiting on /hang; replace it with a committed page whose script outlasts that budget.
+        tabs.navigate(opened.id, at('owner.test') + 'owner-loading');
+        await until(() => research.getURL().endsWith('/owner-loading'));
+        await sleep(10000);
+        check('W9 bgread obsolete settle leaves replacement resources running to completion', !research.isLoading() &&
+          await research.executeJavaScript('document.body.dataset.finished === "yes"'));
+        check('W9 bgread initial settling cannot authorize the owner replacement', await refused(() => reader.call({ tab: opened.tab })));
+      } finally { await browser.close(); }
+    }
   } finally {
     finishCards();
     for (const id of chatIds) { await chat.stop(id); await chat.remove(id); }

@@ -144,3 +144,113 @@ test('twelve combined reads, at most six views, including skill reads and parall
   assert.match(results.find(r => r.status === 'rejected').reason.message, /at most 12/);
   assert.match(require('node:fs').readFileSync(require.resolve('../chat-store'), 'utf8'), /maxReads: 12 - attached.length/);
 });
+
+const D = require('../page-document'), { EventEmitter } = require('node:events');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+function contents() {
+  const wc = new EventEmitter(); wc.at = 'https://research.test/'; wc.loading = true; wc.stops = 0;
+  Object.assign(wc, { getURL: () => wc.at, isDestroyed: () => false, isLoading: () => wc.loading,
+    stop: () => { wc.stops++; wc.loading = false; wc.emit('did-stop-loading'); } });
+  D.track(wc); return wc;
+}
+test('initial settling and the same-origin fast path refuse owner replacements', async () => {
+  for (const pending of [true, false]) {
+    const f = fixture(), s = f.make(), id = f.m.create({ url: 'https://research.test/' }), pg = f.pages.get(id);
+    pg.document = () => token; let token = {};
+    let moves = 0, release; pg.ownerMoves = () => moves;
+    if (pending) pg.settle = () => new Promise(resolve => { release = resolve; });
+    s.registerOpened(id); await tick();
+    token = {}; moves++; f.rows.find(t => t.id === id).url = pending ? 'https://replacement.test/' : 'https://research.test/owner';
+    release?.(); pg.settle = async () => {}; await tick();
+    await assert.rejects(s.call({}), /The page changed/);
+    await assert.rejects(s.view({}), /The page changed/);
+  }
+});
+test('navigation from a popup cannot be re-attested as the research document redirecting itself', async () => {
+  const f = fixture(), s = f.make(), id = f.m.create({ url: 'https://research.test/' }), pg = f.pages.get(id), wc = contents();
+  pg.document = () => D.track(wc).token;
+  pg.ownerMoves = () => D.track(wc).outsideMoves || 0;
+  s.registerOpened(id); await tick();
+  const frame = {};
+  wc.emit('will-frame-navigate', { isMainFrame: true, frame, initiator: frame });
+  assert.equal(pg.ownerMoves(), 0, 'the task document can redirect itself');
+  wc.emit('will-frame-navigate', { isMainFrame: true, frame, initiator: {} });
+  f.rows.find(t => t.id === id).url = 'https://unrelated.test/';
+  await assert.rejects(s.call({}), /The page changed/);
+  await assert.rejects(s.view({}), /The page changed/);
+});
+test('ordinary owner-page settling never stops a load', async () => {
+  const wc = contents(); await D.settle(wc, 10);
+  assert.equal(wc.stops, 0);
+});
+test('only a live owned settle of the expected navigation can stop hung resources', async () => {
+  for (const change of ['owner', 'navigation', 'abort', 'none']) {
+    const wc = contents(), controller = new AbortController(); let owned = true;
+    const waiting = D.settle(wc, 20, { signal: controller.signal, valid: () => owned });
+    if (change === 'owner') owned = false;
+    if (change === 'navigation') { wc.emit('did-start-navigation', { isMainFrame: true }); wc.emit('did-navigate'); }
+    if (change === 'abort') controller.abort();
+    const result = await Promise.allSettled([waiting]);
+    assert.equal(wc.stops, change === 'none' ? 1 : 0, change);
+    if (change !== 'none') assert.equal(result[0].status, 'rejected', change);
+    assert.equal(wc.listenerCount('did-stop-loading'), 1, 'only the permanent tracking listener remains');
+    assert.equal(wc.listenerCount('did-navigate'), 1, 'the temporary navigation pin is removed');
+  }
+  const wc = contents(), controller = new AbortController();
+  const waiting = D.settle(wc, 8000, { signal: controller.signal, valid: () => true }); controller.abort();
+  await assert.rejects(Promise.race([waiting, new Promise((_, reject) => setTimeout(() => reject(Error('abort did not end the settle')), 200))]), /stopped/);
+});
+test('opened-page settling passes a live ownership and generation guard to the page', async () => {
+  const f = fixture(), id = f.m.create({ url: 'https://research.test/' }), pg = f.pages.get(id), wc = contents();
+  let moves = 0; pg.ownerMoves = () => moves;
+  pg.settle = options => D.settle(wc, 20, options);
+  const s = f.make(); s.registerOpened(id); await tick(); moves++;
+  await new Promise(resolve => setTimeout(resolve, 70));
+  assert.equal(wc.stops, 0, 'an obsolete research settle leaves the owner load running');
+});
+test('ghost hand-back and later chat navigation renew the stable background read id', async () => {
+  await browserFixture(async (f, browser) => {
+    let seq = 0; const opened = [];
+    ghosts.of = () => ({ open: () => {
+      const g = { id: ++seq, isGhost: true, at: 'about:blank', moves: 0, url: () => g.at, title: () => 'Ghost', setGate() {}, close() { g.gone = true; },
+        settle: async () => {}, ownerMoves: () => g.moves, frameUrls: () => [], capture: async () => image,
+        navigate: async url => { g.at = url; return { ok: true, url }; },
+        exec: async code => vm.runInNewContext(code, { URL, location: { href: g.at }, document: { title: 'Ghost', querySelectorAll: () => [] } }) };
+      opened.push(g); return g;
+    } });
+    let s; const b = browser({ background: true, pageSession: () => s }); s = f.make({ tabs: b.adapter(f.m) });
+    const first = await b.call('new_tab', { url: 'https://first.test/' }); await tick();
+    const last = await b.call('new_tab', { url: 'https://last.test/' }); await tick();
+    for (const g of opened) { g.moves++; g.at = 'https://returned.test/'; }
+    await assert.rejects(s.call({ tab: last.tab }), /The page changed/);
+    b.settle({ text: 'handed back' });
+    assert.equal((await s.call({ tab: first.tab })).page.url, 'https://returned.test/');
+    assert.equal((await s.view({ tab: last.tab })).url, 'https://returned.test/');
+    opened.at(-1).moves++; opened.at(-1).at = 'https://owner-change.test/';
+    await b.call('navigate', { url: 'https://next.test/' });
+    assert.equal(s.tabNumber(last.id), last.tab);
+    assert.equal((await s.call({})).page.url, 'https://next.test/');
+  });
+});
+test('ending a browser turn cancels its pending research settle', async () => {
+  await browserFixture(async (f, browser) => {
+    let s; const b = browser({ pageSession: () => s }); s = f.make();
+    const create = f.m.create, waits = [];
+    f.m.create = input => {
+      const id = create(input), pg = f.pages.get(id), wc = contents();
+      pg.settle = options => { const wait = D.settle(wc, 8000, options); waits.push({ wait, wc }); return wait; };
+      return id;
+    };
+    await b.call('new_tab', { url: 'https://research.test/' }); await tick();
+    await b.close();
+    const results = await Promise.allSettled(waits.map(({ wait }) => wait));
+    assert(results.some(r => r.status === 'rejected' && /stopped/.test(r.reason.message)), 'the live settle ends on close');
+    for (const { wc } of waits) assert.equal(wc.stops, 0);
+  });
+});
+test('a blank research tab pins its first committed task navigation before stopping hung resources', async () => {
+  const wc = contents(); wc.at = 'about:blank';
+  const waiting = D.settle(wc, 80, { valid: () => true });
+  wc.emit('did-start-navigation', { isMainFrame: true }); wc.at = 'https://research.test/'; wc.emit('did-navigate');
+  await waiting; assert.equal(wc.stops, 1);
+});

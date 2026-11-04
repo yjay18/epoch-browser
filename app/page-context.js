@@ -73,6 +73,8 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, 
   return { ok: true, page: redact ? redact(page) : page };
 }
 function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages }) {
+  const own = new AbortController();
+  signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
@@ -235,7 +237,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
       if (!before.document && pg.url() !== before.url) throw new Error('The page changed. Send your question again.');
       r.page.url = pg.url();
       return r;
-    });
+    }, { signal });
     const isCurrent = t.id === (openedCurrent?.() ?? workingId ?? currentId);
     const page = { ...r.page, url: redactPage({ text: r.page.url }).text };
     if (mark) onRead(page, isCurrent);
@@ -258,6 +260,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     return read(pg, t, true);
   }
   return { info, call, view, readForAgent, registerOpened: id => { workingId = id; return opened.register(id); },
+    close: () => own.abort(),
     renewOpened: id => { workingId = id; moved.add(id); return opened.renew(id); }, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };

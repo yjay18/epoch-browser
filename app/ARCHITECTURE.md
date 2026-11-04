@@ -10592,3 +10592,7 @@ is excluded from the four research slots. Text reads and pictures share twelve r
 including browsing-skill reads; pictures have a separate six-view ceiling. `context-compact.js` still bounds context.
 An empty capture reports no painted frame and suggests `read_page` or showing the tab; no offscreen rendering is added.
 `test/w9-bgread.js` covers hung/failed opens, turn targeting, the four research slots and both read limits in Node.
+
+Research snapshots and fast reads now check ownership first, renderer navigation from outside the task document
+counts as an owner move, only a live owned settle of the expected navigation may stop loads (turn close or abort
+cancels its waits), and hand-back or chat navigation renews ghosts by their stable background read IDs.

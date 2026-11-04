@@ -1101,8 +1101,8 @@ function createManager(o) {
       tabId: id,
       document: () => require('./page-document').track(W()).token,
       navigating: () => require('./page-document').navigating(W()),
-      settle: () => require('./page-document').settle(W()),
-      ownerMoves: () => t.ownerMoves || 0, // owner clicks, keys and bar navigations so far: a page that moved without one moved itself
+      settle: options => require('./page-document').settle(W(), 8000, options),
+      ownerMoves: () => (t.ownerMoves || 0) + require('./page-document').track(W()).outsideMoves, // input, owner commands and navigation initiated outside this document
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),

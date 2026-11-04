@@ -7,9 +7,12 @@ function openedPages(tabs, available, signal) {
   const number = id => { const i = available.findIndex(t => t.id === id); return i < 0 ? undefined : i + 1; };
   function settling(entry, pg) {
     if (!entry.wait) {
-      const gen = ++entry.gen, wait = Promise.resolve().then(async () => {
-        await pg.settle?.();
-        if (entry.gen !== gen) return;
+      const gen = ++entry.gen, moves = entry.moves;
+      const valid = () => entry.gen === gen && !signal?.aborted && pg.ownerMoves?.() === moves;
+      const wait = Promise.resolve().then(async () => {
+        if (!valid()) return;
+        await pg.settle?.({ signal, valid });
+        if (!valid()) return;
         if (pg.navigating?.() || !documents.origin(pg.url())) throw Error('Page still loading. Try again.');
         entry.document = documents.snapshot(pg);
       }).catch(() => {}).finally(() => { if (entry.wait === wait) entry.wait = null; });
@@ -47,19 +50,23 @@ function openedPages(tabs, available, signal) {
     if (signal?.aborted) throw Error('stopped');
     const pg = tabs.pageFor(id);
     if (!pg) throw Error('The page changed. Send your question again.');
+    const owned = () => { if (pg.ownerMoves?.() !== entry.moves) throw Error('The page changed. Send your question again.'); };
+    owned();
     if (!entry.document) await settling(entry, pg);
     if (signal?.aborted) throw Error('stopped');
+    owned();
     if (!entry.document) throw Error('Page still loading. Try again.');
     const same = () => entry.document.document ? documents.origin(pg.url()) === documents.origin(entry.document.url) : documents.current(pg, entry.document);
     if (same()) return true;
     // The page moved itself (a script or meta redirect after its load settled): the chat's own page on the site it settles
     // on now. A click, key or bar navigation of the owner's since then (ownerMoves) means another site needs a new question.
-    if (typeof pg.ownerMoves !== 'function' || pg.ownerMoves() !== entry.moves) throw Error('The page changed. Send your question again.');
+    if (typeof pg.ownerMoves !== 'function') throw Error('The page changed. Send your question again.');
     entry.document = null; entry.wait = null;
     await settling(entry, pg);
     if (signal?.aborted) throw Error('stopped');
+    owned();
     if (!entry.document) throw Error('Page still loading. Try again.');
-    if (!same() || pg.ownerMoves() !== entry.moves) throw Error('The page changed. Send your question again.');
+    if (!same()) throw Error('The page changed. Send your question again.');
     return true;
   }
   return { register, renew, number, check, tab, has: id => opened.has(id) };
