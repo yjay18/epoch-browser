@@ -869,6 +869,16 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     ['https://js.stripe.com/v3/'], ['https://challenges.cloudflare.com/turnstile/v0/api.js'], ['http://127.0.0.1:8080/local.js', 'http://127.0.0.1:8080/track'],
     ['http://www.quantserve.com:8080/collect.js?self', 'http://www.quantserve.com:8080/self'], ['https://www.youtube.com/watch?v=x', undefined, 'mainFrame']])
     assert.strictEqual(rv(u, t, type), null, `allowed: ${u}`);
+  assert.ok(rv('https://flow.1passwordservices.com/api/v1/event', 'https://my.1password.com/', 'xhr'), 'shipped telemetry rule still blocks 1Password events');
+  // Password-manager crypto/storage and sync endpoints must survive the shipped engine, including generic rules.
+  for (const host of ['my.1password.com', 'cache.agilebits.com', 'files.1passwordusercontent.com', 'sync.b5local.com']) {
+    const top = 'https://my.1password.com/';
+    for (const [scheme, path, type] of [['https', '/worker.js', 'script'], ['https', '/crypto.wasm', 'other'],
+      ['https', '/api/v1/vaults', 'xhr'], ['wss', '/sync', 'webSocket']]) {
+      assert.equal(rv(`${scheme}://${host}${path}`, top, type), null, `password-manager request: ${host}${path}`);
+    }
+    assert.equal(scriptletsFor('https://' + host + '/', re, new Set(real.trusted)), null, `password-manager scriptlets: ${host}`);
+  }
   const base0 = hidingSelectors(cos(re, 'news.example.org', ['adsbygoogle', 'ad-box', 'banner-ad'], { getInjectionRules: false, getExtendedRules: false }).styles);
   assert.ok(base0.length > 50 && base0.every(s => !/[{}@]|url\(/.test(s)));
   assert.ok(Object.values(real.rules).every(x => x > 0), JSON.stringify(real.rules));

@@ -27,6 +27,7 @@ function fieldKind(f) {
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
   const type = clean(f && f.type), ac = clean(f && f.autocomplete).split(' ');
   if (/^(password|hidden|checkbox|radio|submit|button|reset|image|file|range|color|date|datetime-local|time|search|number)$/.test(type) && !(type === 'number' && ac.some(t => t.startsWith('cc-')))) return '';
+  if ((f && f.names || []).some(n => /secret[\s_-]*key|account[\s_-]*key/i.test(String(n)))) return '';
   const TOKENS = ['name', 'given-name', 'additional-name', 'family-name', 'organization', 'street-address', 'address-line1', 'address-line2',
     'address-line3', 'address-level1', 'address-level2', 'postal-code', 'country', 'country-name', 'tel', 'email', 'cc-name', 'cc-given-name',
     'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc'];

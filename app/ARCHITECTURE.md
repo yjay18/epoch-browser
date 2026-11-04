@@ -10255,8 +10255,7 @@ Google now accepts the session is confirmed only by the owner trying it.
   `navigator.userAgent`, `appVersion` and `platform` are set together, before page scripts. Every host, sign-in
   included, uses the reduced Chrome UA and MacIntel (the Firefox UA and its `5.0 (Macintosh)` are gone).
 - **UA data:** the original frame preload changed Chromium's two brands into Chrome's three and changed full
-  versions, but did not run in workers. The new service-worker preload and dedicated/module/shared worker bootstrap
-  apply the same three brands, `toJSON`, `getHighEntropyValues.fullVersionList` and `uaFullVersion`. Chrome versions
+  versions, but did not run in workers. The service-worker preload and CSP-permitted dedicated/shared bootstrap apply the same three brands, `toJSON`, `getHighEntropyValues.fullVersionList` and `uaFullVersion`. Chrome versions
   still follow `streaming.CHROME_FULL` and its existing Chrome-major check. `vendor` is `Google Inc.`; brands and
   high-entropy results are built in the page's own realm (`JSON.parse` there), not the preload's.
 - **Headers:** the existing request listener already had no resource-type restriction. Its policy removes every
@@ -10320,11 +10319,8 @@ synchronous IPC with the first `returnValue` assignment, so both handlers comput
 (an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
 web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
 initial empty documents where Chromium does not run a preload expose native values unless adopted (script-made frames above; elsewhere they remain native). Dedicated and shared workers have no native
-Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
-script (`importScripts`) or module (`import`). Site CSP is never relaxed. Cross-origin workers retain native behavior;
-CSP that forbids blob workers can prevent the bootstrap. The bootstrap preserves worker location getters and relative fetch/Request/importScripts bases, and reuses shared
-worker URLs within a document. Cross-document SharedWorker sharing and module startup ordering can differ; these are remaining engine-level limitations, not claims of full Chrome or
-Firefox equivalence. Existing service workers need restarting to receive changed settings. Electron service-worker
+Electron preload API. The bootstrap now runs only with known per-document blob permission (section 123); strict or unknown
+worker CSP keeps native constructors and identity. Site CSP is never relaxed. Existing service workers need restarting to receive changed settings. Electron service-worker
 preload timing and real Google acceptance require the integrator's native run.
 
 **Rejected sign-in and consent.** A top-level `/signin/rejected` or `/vN/signin/rejected` on a compatibility host shows a small dot-art strip inside that tab's address bar. Its only action is
@@ -10879,3 +10875,74 @@ conversation switching, URL routing and closing the host without emitting before
 `test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
 raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
 in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.
+
+
+## 123. W9 strict-CSP workers and the 1Password investigation
+
+The All vaults spinner prompted a static audit (`test/onepassword-audit.md`). The prior identity patch replaced every
+same-origin dedicated/shared worker URL with a blob bootstrap, even on ordinary pages. Under `worker-src 'self'`
+those workers fail; blob modules also changed import.meta.url, classic credential loading and cross-document sharing.
+`streaming.js`'s existing response listener records enforced CSP for main/subframe documents via
+`google-signin.response`, keyed by WebContents and frameTreeNodeId and verified against the current document URL.
+Only a known policy permitting blob workers enables constructor wrapping. The first present worker-src, child-src,
+script-src, default-src controls the decision; duplicate directives use the first value. All header policies (including
+comma-combined policies) must permit blob. Report-only headers do not restrict. Missing directives impose no restriction;
+explicit blob: is required when a source list applies ('self', network schemes and * are conservatively insufficient).
+The patch reads meta CSP again at construction. Every policy must also permit the original same-origin worker and
+script import ('self' or * when a directive applies); unsupported source expressions conservatively keep native behavior.
+Module bootstraps additionally require blob script imports to be permitted
+by script-src/default-src, without strict-dynamic. Missing frame metadata, initial about:blank/srcdoc documents, nested
+workers and caller-supplied blob URLs keep native constructors/behavior. Strict policies therefore retain native worker
+identity, including on 1Password; there is no site exemption and no CSP relaxation.
+
+Both classic/module and dedicated/shared wrappers catch bootstrap/constructor exceptions and retry the original native
+constructor with original arguments. The bootstrap catches identity-install errors before loading the site's script.
+On allowed pages the existing location/importScripts/fetch/Request compatibility remains; module import.meta.url and
+cross-document SharedWorker sharing still have the bootstrap's engine-level limitations. Static module imports preserve
+first-connect delivery. CSP and native fallback checks are in `test/w8-google.js`; `google` exercises all four variants
+with explicit worker-src and script-src blob permission.
+
+`test/probe-1password.js` boots real main/tab/session hooks in an allocated temp profile with mock Keychain. It serves
+only loopback HTTP, uses hidden windows, suppresses component/background networking and refuses external web requests.
+It compares a real Dot tab with a fresh unprepared memory session (no Dot preloads/extensions/request policy; both
+share process-wide UA fallback and engine switches). The strict CSP is on the page and worker responses. Classic/module
+dedicated and shared workers import a relative dependency, instantiate WASM returning 42, round-trip WebCrypto AES-GCM,
+compute SHA-256, write/read IndexedDB and send ready. The page also tests these APIs, BroadcastChannel and streaming fetch.
+JSON includes per-step status, original worker/module URLs, worker identity, preload IDs, CSP violations, console errors,
+request cancellations, failures and engine versions. `DOT_PROBE_OFF=identity,noise,blocker,scriptlets` supports bisection;
+blocker disables filtering (also stops scriptlet selection), while scriptlets alone keeps network/cosmetic filtering.
+Identity removes frame/service-worker identity preloads, page identity, header changes and the automation switch.
+The process-wide fallback UA is restored for identity-off. Cookie-banner rejection is a separate unchanged default.
+
+Run `cd app && test/electron-lock.sh ./node_modules/.bin/electron test/probe-1password.js`.
+`DOT_E2E_ONLY=onepassword npm run e2e` uses the same fixture in normal profile tabs and additionally holds ports open
+to prove first-connect delivery and shared instance reuse across two strict-CSP documents. `google` keeps frame/service-worker
+identity checks, native inherited-frame worker checks, and blob-permitted worker identity. `node test/onepassword-workers.js` checks
+the fixture and network/bisection contract; `test/w8-google.js` checks CSP precedence, per-frame facts and native fallback.
+`blocker.js` exercises representative crypto/vault/sync URLs against the actual shipped engine and records the one
+1Password telemetry block. Electron probe/e2e and the real owner's All vaults result require integrator execution.
+
+
+## 124. SPA credential capture and multi-step web sign-ins
+
+`autofill.js` keeps a two-minute email/username and password candidate in isolated world 1003, before input/change/click/
+Enter handlers can replace fields. The existing submit/navigation capture remains. `streaming.js` owns the session's
+onCompleted listener and forwards successful (2xx) top-frame fetch/XHR completions to autofill; no bodies are inspected.
+Three bounded checks after completion (100/500/1500 ms) promote a candidate only if its password field disappeared,
+became hidden or the history URL changed. Existing formBack rejection detection still suppresses the save if a password
+form remains/reappears. An unsuccessful request or a form left visible does not promote a candidate. Private tabs never
+install capture. Candidate values and vault secrets stay in the isolated world/main; the unchanged save prompt and agent
+result contain no password. The existing vault, payment guards and owner-only trusted-signin grant flow remain.
+
+Password selection, username selection and code fill explicitly exclude Secret Key / Account Key (including compact,
+hyphen and underscore names), one-time-code, OTP and verification fields. Secret/account keys are also sensitive to
+AI page capture/typing and excluded from owner address/card fill and trusted-signin OTP detection. The existing login
+flow fills the email first, waits for the password step on the same host/port, then fills only the account-password field;
+no key is saved or filled, and a missing user-provided key can still require owner input.
+
+`test/fixtures/spa-signin.js` imitates the email -> Secret Key + account password flow with a button/fetch handler and no
+submit event/navigation. `test/autofill-spa.js` executes the hook/fill and fixture in a Node DOM, including the main response
+-> prompt -> vault path and private/rejection checks. The `fill` suite calls `test/e2eAutofillSpa.js` for actual loopback
+network, hidden/replaced/history outcomes, rejected/still-visible forms, save UI and multi-step saved-login fill.
+Run `DOT_E2E_ONLY=onepassword,google,fill npm run e2e` in the integrator's Electron environment. Live 1Password account
+verification remains with the owner; no credentials or account access are needed for the regression fixtures.

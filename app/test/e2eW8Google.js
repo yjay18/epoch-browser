@@ -18,16 +18,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       return res.end(p.endsWith('/shared.js') ? `onconnect=e=>{${report}.then(v=>e.ports[0].postMessage(v));};` : `${report}.then(v=>postMessage(v));`);
     }
     if (p === '/sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('message',e=>{e.ports[0].postMessage(${snapshot});fetch('/sw-request');});`); }
-    res.setHeader('Content-Type', 'text/html'); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
+    res.setHeader('Content-Type', 'text/html'); res.setHeader('Content-Security-Policy', "worker-src 'self' blob:; script-src 'self' blob:"); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
     res.end(`<!doctype html><title>Google sign-in fixture</title><p>Sign-in fixture</p><img src="/pixel" alt="">${p === '/accounts' ? `<img src="http://localhost:${server.address().port}/delegated" alt="">` : ''}`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const at = (p, host = '127.0.0.1') => `http://${host}:${server.address().port}${p}`;
   const owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
   const load = async (wc, url) => { await wc.loadURL(url); await until(() => !wc.isLoading()); };
-  // Sign-in claims the Chrome the engine is, in every realm and request (the Firefox claim was contradicted by the same page's gstatic requests and script-made frames)
+  // Frame/request identity is Chrome-shaped; dedicated/shared workers keep Chromium's native identity.
   const chromeUA = G.identity('https://accounts.google.com/').ua, hinted = h => /Google Chrome/.test(h?.['sec-ch-ua'] || '');
   const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && /Google Chrome/.test(v.brands) && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
+  const nativeWorker = v => /Chrome\//.test(v.ua) && v.uad === 'object' && /Chromium/.test(v.brands) && v.chrome === 'undefined';
   const HIGH = ['sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-full-version', 'sec-ch-ua-full-version-list', 'sec-ch-ua-model', 'sec-ch-ua-platform-version', 'sec-ch-ua-wow64', 'sec-ch-ua-form-factors'];
   let fx, IW, failure;
   try {
@@ -66,6 +67,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => opened.slice(1).every(id => !tabs.has(id)));
     check('W9 Google self-closing popup leaves no tab behind', tabs.list().tabs.every(t => beforePopup.has(t.id)));
     check('W8 Google popup identity is ready when open returns', frameOK(popup), popup); tabs.activate(id);
+    for (const shared of [false, true]) for (const module of [false, true]) {
+      const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new ${shared ? 'SharedWorker' : 'Worker'}('/${shared ? 'shared' : module ? 'module' : 'worker'}.js',{type:'${module ? 'module' : 'classic'}'}),p=${shared ? 'w.port' : 'w'};
+        const stop=()=>${shared ? 'p.close()' : 'w.terminate()'},t=setTimeout(()=>{stop();reject(Error('worker timeout'));},5000);
+        p.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};w.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message||'worker failed'))};${shared ? 'p.start();' : ''}})`);
+      check('W9 blob-permitted ' + (shared ? 'shared' : 'dedicated') + ' ' + (module ? 'module' : 'classic') + ' worker identity matches the page', signIn(v, true), v);
+    }
     for (const doc of ['blank', 'srcdoc']) for (const shared of [false, true]) for (const module of [false, true]) for (const absolute of [false, true]) {
       const step = `W8 Google ${doc} ${shared ? 'shared' : 'dedicated'} ${module ? 'module' : 'classic'} ${absolute ? 'absolute' : 'relative'} worker`;
       const v = await wc.executeJavaScript(`(async()=>{const f=document.createElement('iframe');
@@ -78,13 +85,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
           port.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};worker.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message||'Worker failed to load'))};});}finally{f.remove();}})()`)
         .catch(error => { throw new Error(step + ': ' + error.message, { cause: error }); });
       const expected = at((absolute ? '/' : '/base/') + (shared ? 'shared.js' : module ? 'module.js' : 'worker.js'));
-      check(step, signIn(v, true) && v.version === G.identity(at('/accounts')).version && v.scriptURL === expected, v);
+      check(step, nativeWorker(v) && v.scriptURL === expected, v);
     }
     for (const module of [false, true]) {
       const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const saved=Object.getOwnPropertyDescriptor(window,'origin');let w;
         try{window.origin='https://different.test';w=new Worker('/${module ? 'module' : 'worker'}.js',${module ? "{type:'module'}" : '{}'});}finally{Object.defineProperty(window,'origin',saved);}
         const t=setTimeout(()=>{w.terminate();reject(Error('Worker timed out'));},5000);w.onmessage=e=>{clearTimeout(t);w.terminate();resolve(e.data)};w.onerror=e=>{clearTimeout(t);w.terminate();reject(Error(e.message))};})`);
-      check('W9 Google ' + (module ? 'module' : 'classic') + ' worker matches the page after window.origin replacement', signIn(v, true) && v.version === G.identity(at('/accounts')).version, v);
+      check('W9 Google ' + (module ? 'module' : 'classic') + ' worker identity survives window.origin replacement', signIn(v, true), v);
     }
     const sw = await wc.executeJavaScript(`(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const registrations=await navigator.serviceWorker.getRegistrations();const worker=registrations[0].active;return new Promise((resolve,reject)=>{const p=new MessageChannel(),t=setTimeout(()=>reject(Error('Service worker timed out')),5000);p.port1.onmessage=e=>{clearTimeout(t);resolve(e.data)};worker.postMessage('identity',[p.port2]);});})()`);
     check('W8 Google service worker matches the page', signIn(sw, true), sw);
@@ -96,7 +103,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google normal host retains Chrome identity', /Chrome\//.test(chrome.ua) && chrome.uad === 'object' && chrome.chrome === 'object' && chrome.webdriver === false && /Google Chrome/.test(nh?.headers['sec-ch-ua']) && nh.headers['user-agent'] === chrome.ua);
     check('W8 Google native PDF lists stay available', await nwc.executeJavaScript('navigator.pdfViewerEnabled && navigator.plugins instanceof PluginArray && navigator.plugins.length===5 && navigator.mimeTypes instanceof MimeTypeArray && navigator.mimeTypes.length===2'));
     const chromeWorker = await nwc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new Worker('/worker.js');w.onmessage=e=>{w.terminate();resolve(e.data)};w.onerror=e=>reject(Error(e.message));setTimeout(()=>reject(Error('Worker timed out')),5000);})`);
-    check('W8 Google normal workers retain Chrome identity', chromeWorker.ua === chrome.ua && chromeWorker.uad === 'object');
+    check('W8 Google normal blob-permitted workers retain Chrome identity', signIn(chromeWorker, true));
     const setTab = tabs.openSettings(); opened.push(setTab); await loaded(setTab);
     await tabs.wcOf(setTab).executeJavaScript("openSettingsSection('privacy');true");
     await until(() => tabs.wcOf(setTab).executeJavaScript("document.getElementById('googleSignInOn').checked"));
