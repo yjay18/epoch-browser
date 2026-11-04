@@ -35,7 +35,8 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     check('W2 reset all restores every shortcut', !!await until(() => Object.keys(settings.get('shortcuts')).length === 0));
     await S(`run('/shortcuts');true`);
     check('W2 shortcut sheet is searchable and grouped', !!await until(() => S(`!document.querySelector('#shortcutSheet').hidden && document.querySelectorAll('#shortcutSheet h2').length>1`)));
-    check('motion shortcut sheet leaves bottom clearance and has an icon close', await S(`(()=>{const n=document.getElementById('shortcutSheet'),r=n.getBoundingClientRect(),b=n.querySelector('.close-button');return r.bottom<=innerHeight-12&&b.getAttribute('aria-label')==='Close'&&b.title==='Close (Esc)';})()`));
+    // The native shell expands asynchronously after the sheet requests its overlay.
+    check('motion shortcut sheet leaves bottom clearance and has an icon close', !!await until(() => S(`(()=>{const n=document.getElementById('shortcutSheet'),r=n.getBoundingClientRect(),b=n.querySelector('.close-button');return r.bottom<=innerHeight-12&&b.getAttribute('aria-label')==='Close'&&b.title==='Close (Esc)';})()`)));
     await S(`document.querySelector('#shortcutSearch').value='reader';document.querySelector('#shortcutSearch').dispatchEvent(new Event('input'));true`);
     check('W2 shortcut sheet filters commands', await S(`document.querySelectorAll('#shortcutSheet .cheat-row').length===1 && document.querySelector('#shortcutSheet .cheat-row').textContent.includes('Reader mode')`)); await S('dotWave2.closeCheat()');
     const web = tabs.create({ url: base + '/wave2-article' }); ids.push(web); await loaded(web); await until(() => !tabs.list().tabs.find(t => t.id === web)?.loading);

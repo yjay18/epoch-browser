@@ -428,7 +428,7 @@ function createManager(o) {
         if(t.internal==='focus'&&u?.split('?')[0]===require('./focus').PAGE&&wc.getURL().split('?')[0]===require('./focus').PAGE){const action=new URL(u).searchParams.get('action');if(['allow','end'].includes(action)){e.preventDefault();require('./focus').action(opts.profile,t.id,action);return;}}
         if(require('./focus').blocks(opts.profile,u)){e.preventDefault();load(t,u);return;}
       }
-      if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL() }) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
+      if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL(), warningAction: e.isMainFrame !== false }) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
       if (e.isMainFrame !== false && localSessions.isSession(wc.session) && /^https?:/i.test(u)) {
         e.preventDefault(); navigate(t.id, u, { owner: false });
       }
@@ -897,17 +897,18 @@ function createManager(o) {
       close(id); return true;
     }
     t.boundaryForward=[];
-    if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || localSessions.isSession(t.view.webContents.session) !== files.isLocalPage(url)) {
-      const before=rendererState(t);
+    const fileBoundary = localSessions.isSession(t.view.webContents.session) !== files.isLocalPage(url);
+    if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
+      const before=rendererState(t, fileBoundary);
       afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);replaceView(t,url);});return true;
     }
     load(t, url);
     return true;
   }
-  function rendererState(t) {
+  function rendererState(t, truncateForward = false) {
     const wc=t.view.webContents,home=isHomeUrl(wc.getURL()||t.pending),history=wc.navigationHistory;
     let saved=null;
-    if(!home&&history.getAllEntries){const all=history.getAllEntries(),index=history.getActiveIndex(),start=Math.max(0,index-99);saved={entries:all.slice(start,start+100),index:index-start};}
+    if(!home&&history.getAllEntries){const all=history.getAllEntries(),index=history.getActiveIndex(),start=Math.max(0,index-99);saved={entries:all.slice(start,truncateForward?index+1:start+100),index:index-start};}
     return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved};
   }
   function afterUnload(t,url,commit) {
@@ -2039,10 +2040,45 @@ if (require.main === module) {
       assert.ok(popup && F.wcOf(popup.id).session !== ses, 'local popup gets its own partition');
       F.close(popup.id, { quiet: true });
       assert.equal((await serve(url)).status, 200, 'closing popup does not revoke parent grants');
+      // Native history stays in its renderer; only a partition boundary replaces the view.
+      let index = 1;
+      const entries = [{ url }, { url: other }];
+      Object.assign(wc.navigationHistory, { getAllEntries: () => entries, getActiveIndex: () => index,
+        canGoBack: () => index > 0, canGoForward: () => index < entries.length - 1,
+        goBack() { wc.url = entries[--index].url; }, goForward() { wc.url = entries[++index].url; } });
+      F.back(id); assert.equal(F.wcOf(id), wc); assert.equal(wc.getURL(), url);
+      F.forward(id); assert.equal(F.wcOf(id), wc); assert.equal(wc.getURL(), other);
       F.navigate(id, 'https://file-exit.example/'); await Promise.resolve(); await Promise.resolve();
       assert.notEqual(F.wcOf(id), wc); assert.ok(!localSessions.isSession(F.wcOf(id).session), 'web exit returns to profile session');
+      F.back(id); await Promise.resolve(); await Promise.resolve();
+      assert.equal(F.wcOf(id).session, ses); assert.equal(F.wcOf(id).getURL(), other);
+      assert.deepEqual(F.wcOf(id).restored, { entries, index: 1 }, 'boundary Back restores the local native history');
+      F.forward(id); await Promise.resolve(); await Promise.resolve();
+      assert.equal(F.wcOf(id).getURL(), 'https://file-exit.example/');
+      const web = F.wcOf(id), webEntries = [{ url: 'https://file-exit.example/' }, { url: 'https://abandoned.example/' }];
+      Object.assign(web.navigationHistory, { getAllEntries: () => webEntries, getActiveIndex: () => 0 });
       F.navigate(id, url); await Promise.resolve(); await Promise.resolve();
       assert.equal(F.wcOf(id).session, ses, 'owner reopen returns to the confined session');
+      F.back(id); await Promise.resolve(); await Promise.resolve();
+      assert.deepEqual(F.wcOf(id).restored, { entries: webEntries.slice(0, 1), index: 0 }, 'opening a file discards the abandoned web forward branch');
+      // will-frame-navigate runs first in Electron; it must let the warning's token/gesture handler see its action.
+      const safe = require('./safe-browsing'), warning = new URL(safe.WARNING), token = 'a'.repeat(32);
+      for (const [key, value] of Object.entries({ host: 'bad.test', url: 'https://bad.test/', back: 'https://safe.test/', token })) warning.searchParams.set(key, value);
+      const warningId = F.create({ url: warning.href }), warningWC = F.wcOf(warningId);
+      safe.watch(null, warningWC); warningWC.emit('did-navigate', {}, warning.href);
+      const action = safe.WARNING + '?action=back&token=' + token;
+      const follow = initiator => {
+        let prevented = false;
+        const e = { url: action, isMainFrame: true, initiator, preventDefault() { prevented = true; } };
+        warningWC.emit('will-frame-navigate', e);
+        if (!prevented) warningWC.emit('will-navigate', e);
+        return prevented;
+      };
+      assert.ok(follow({ url: warning.href })); assert.equal(warningWC.getURL(), warning.href, 'no synthetic bypass');
+      warningWC.emit('input-event', {}, { type: 'keyDown' });
+      assert.ok(follow({ url: 'https://web.test/' })); assert.equal(warningWC.getURL(), warning.href, 'a web frame cannot choose a warning action');
+      assert.ok(follow({ url: warning.href })); assert.equal(warningWC.getURL(), 'https://safe.test/', 'owner Back reaches the token/gesture handler');
+      F.close(warningId, { quiet: true });
       F.close(id, { quiet: true }); assert.equal((await serve(url)).status, 403, 'closed tab revokes roots');
       const privateFiles = localSessions.create({ id: 'incognito-test', incognito: true });
       assert.ok(privateFiles.session.partition.startsWith('local-files-incognito-test-')); privateFiles.close();

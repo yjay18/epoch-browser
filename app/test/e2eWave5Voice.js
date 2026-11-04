@@ -68,7 +68,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Wave 5 Voice Standard voice mode starts', voiceStart === 'ok', voiceStart);
     await until(() => C('!!dotVoiceChat.testAudio()'));
     await C("dotVoiceChat.testAudio().push({level:.3,ms:200});dotVoiceChat.testAudio().push({level:0,ms:900});true");
-    check('Wave 5 Voice Standard completes a fake chat turn', !!await until(() => C("S.messages.some(m=>m.role==='user'&&m.text.includes('coast')) && S.messages.some(m=>m.role==='assistant'&&m.text.includes('Fixture')) && document.getElementById('voicePhase').textContent.includes('Speaking')")));
+    check('Wave 5 Voice Standard completes a fake chat turn', !!await until(() => C("S.messages.some(m=>m.role==='user'&&m.text.includes('coast')) && S.messages.some(m=>m.role==='assistant'&&m.text.includes('Fixture')) && document.getElementById('voicePhase').textContent.includes('Speaking')")), await C("({status:document.getElementById('status').textContent,active:dotVoiceChat.active(),hidden:document.hidden,busy:S.busy,provider:S.provider,model:S.model,messages:S.messages.map(m=>({role:m.role,text:m.text}))})"));
     const standardGeo = await geometry(C,'full chat Standard'); check('Wave 5 Voice full chat transcript shrinks for the voice footer', standardGeo.log.height < idleGeo.log.height,standardGeo);
     await C("dotVoiceChat.testAudio().push({level:.3,ms:200});true");
     check('Wave 5 Voice Standard barge-in stops playback', !!await until(() => C("document.getElementById('voicePhase').textContent.includes('Listening')")));

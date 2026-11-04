@@ -489,7 +489,7 @@ async function send() {
   return r.ok ? S.messages.filter(m => m.role === 'assistant').at(-1)?.text : '';
 }
 async function stop() {
-  const id = S.chatId; if (!id) return;
+  const id = S.chatId; if (!id || !S.busy && !S.live) return;
   const r = await call(api.stop(id));
   setTimeout(resync, r.stopped ? 2500 : 0); // main settles a stopped turn at once; if its final event never came, ask main
 }

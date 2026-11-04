@@ -10585,6 +10585,8 @@ The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages i
   requests remain permitted. A top-level HTTP(S) link or owner navigation replaces the renderer with the profile's web
   session; boundary back/forward returns to the original confined session without adding roots. Mixed file/web native
   histories are not restored across the partition boundary. Closing the tab revokes roots and clears its memory session.
+  A new file/web boundary discards the previous segment's abandoned forward entries; history traversal preserves the
+  selected segment's native history. Non-file renderer boundaries retain their existing behavior.
 - `local-files.js` validates owner inputs and `normalizeInput` parses them. Parsing alone grants no renderer access:
   `isAllowedUrl(url, {owner:true})` permits owner loads; `{from}` permits files only from a local file page, with the
   initiating frame checked. Existing web/data/blob/about/extension-to-file navigation blocks and HTTP redirect refusals
@@ -10600,6 +10602,11 @@ The `GrantFileProtocolExtraPrivileges` fuse stays enabled: Dot's bundled pages i
   Schedules explicitly receives `dot` at `pages/schedules-panel.html?surface=schedules`; its IPC guard requires that
   exact page **and** the registered `W.schedulesView.webContents`. It is not a general shell sender.
   `/tmp/x/pages/chat.html` remains an ordinary unprivileged file.
+
+The main-frame navigation guard admits same-page links on the exact installed `pages/error.html` and
+`pages/dangerous.html` so their existing token/owner-gesture `will-navigate` handlers can decide actions.
+`will-frame-navigate` fires first and must not swallow those links. This exception grants no preload, pop-up,
+subframe or arbitrary file navigation. Query strings and fragments do not change an installed page's identity.
 
 Embedded-surface trust audit (all admitted as before; only Schedules needed a fix):
 

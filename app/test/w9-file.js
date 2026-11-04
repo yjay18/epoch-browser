@@ -17,6 +17,13 @@ a.equal(tabs.isAllowedUrl(local, { from: 'file:///tmp/scene/other.html' }), true
 a.equal(tabs.isAllowedUrl('https://web.test/', { from: local }), true);
 a.equal(tabs.isAllowedUrl(tabs.CHAT_URL, { from: local }), false);
 a.equal(tabs.isAllowedUrl(tabs.CHAT_URL), false);
+for (const page of ['error.html', 'dangerous.html']) {
+  const warning = pathToFileURL(path.join(P.PAGES_DIR, page)).href;
+  const action = warning + '?action=continue&token=' + 'a'.repeat(32);
+  a.equal(tabs.isAllowedUrl(action, { from: warning + '?kind=insecure#x', warningAction: true }), true);
+  a.equal(tabs.isAllowedUrl(action, { from: warning }), false, 'popups and ordinary file navigation get no warning exemption');
+  for (const from of [local, 'https://web.test/', 'file:///tmp/pages/' + page, tabs.CHAT_URL]) a.equal(tabs.isAllowedUrl(action, { from, warningAction: true }), false, from);
+}
 const real = pathToFileURL(path.join(P.PAGES_DIR, 'chat.html')).href;
 for (const url of ['file:///tmp/x/pages/chat.html', 'file:///tmp/x/shell/index.html', real.replace('/pages/', '/pages-evil/'), 'https://web.test/pages/chat.html']) {
   a.equal(trust.pageOf(url), null); a.equal(tabs.internalOf(url), null);
@@ -57,6 +64,8 @@ const surfaces = [
   ['preload-shell.js', 'shell/navigation.html', '', 'dot'],
   ['preload-shell.js', 'pages/schedules-panel.html', '?surface=schedules', 'dot'],
   ['pages/preload-chat.js', 'pages/chat.html', '?dock=1', 'dotChat'],
+  ['pages/preload-chat.js', 'pages/chat.html', '?dock=1#voice', 'dotMedia'],
+  ['pages/preload-chat.js', 'pages/chat.html', '#voice', 'dotMedia'],
   ['pages/preload-ghost.js', 'pages/ghost.html', '', 'dotGhost'],
   ['pages/preload-listen.js', 'pages/captions.html', '?menu=1', 'dotListen'],
   ['pages/preload-dashboard.js', 'pages/dashboard.html', '?dashboard=fixture', 'dotDashboard'],

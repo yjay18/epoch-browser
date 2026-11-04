@@ -56,6 +56,14 @@ function timerFixture() {
     async advance(ms) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); await t.fn(); } await flush(); } };
 }
 async function voiceLoop() {
+  // Barge-in on an idle saved chat must not schedule a resync that reopens the chat during the next voice turn.
+  const chatSource = fs.readFileSync(require.resolve('../pages/chat.js'), 'utf8');
+  let stops = 0, resyncs = 0;
+  const chat = { S: { chatId: 'saved', busy: false, live: null }, api: { stop: async () => { stops++; return { stopped: true }; } },
+    call: p => p, setTimeout: () => resyncs++, resync() {} };
+  vm.runInNewContext(chatSource.slice(chatSource.indexOf('async function stop()'), chatSource.indexOf('// Main is the truth:')), chat);
+  await chat.stop(); assert.equal(stops, 0); assert.equal(resyncs, 0);
+  chat.S.busy = true; await chat.stop(); assert.equal(stops, 1); assert.equal(resyncs, 1);
   const time = timerFixture(), states = [], errors = []; let events, spoken, speechResolve, cancelled = 0, sent = 0, mic = 0;
   const voice = require('../pages/chat-voice').createAudio({ ...time,
     openMic: async opts => { mic++; events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Hello Dot' }),

@@ -15,6 +15,12 @@ function fileUrl(input) {
 }
 const isFile = url => typeof url === 'string' && /^file:/i.test(url) && !!fileUrl(url);
 function isLocalPage(url) { const t = require('./tabs'); return isFile(url) && !require('./internal-pages').pageOf(url) && !t.isHomeUrl(url); }
-function navigationAllowed(url, { owner = false, from = '' } = {}) { return isFile(url) && (owner || isLocalPage(from) && isLocalPage(url)); }
+function navigationAllowed(url, { owner = false, from = '', warningAction = false } = {}) {
+  if (!isFile(url)) return false;
+  const page = require('./internal-pages').pageOf(url);
+  // Warning links carry tokens and gestures checked by their own will-navigate handlers.
+  const ownWarning = warningAction && ['pages/error.html', 'pages/dangerous.html'].includes(page) && require('./internal-pages').pageOf(from) === page;
+  return owner || ownWarning || isLocalPage(from) && isLocalPage(url);
+}
 const nameOf = url => { try { return path.basename(fileURLToPath(url)) || '/'; } catch { return ''; } };
 module.exports = { fileUrl, isFile, isLocalPage, navigationAllowed, nameOf };
