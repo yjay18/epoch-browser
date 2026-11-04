@@ -473,8 +473,8 @@ function menuItems(m, id, P, { split = [], W } = {}) {
     ],
     [
       { label: 'Close tab', click: live(() => m.close(id)) },
-      { label: 'Close other tabs', enabled: others(m, id, i).length > 0, click: run('close-others') },
-      { label: 'Close tabs to the right', enabled: rightOf(m, id, i).length > 0, click: run('close-right') }
+      { label: 'Close other tabs', enabled: others(m, id, i).some(id => !i.strip.find(t => t.id === id)?.pinned), click: run('close-others') },
+      { label: 'Close tabs to the right', enabled: rightOf(m, id, i).some(id => !i.strip.find(t => t.id === id)?.pinned), click: run('close-right') }
     ]
   );
 }
@@ -809,6 +809,16 @@ if (require.main === module) {
     M = fake([{ id: 1 }]);
     t = menuItems(M, 1, P);
     assert.deepEqual(['Move to new window', 'Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false, false], 'the only tab');
+    M = fake([{ id: 1, pinned: true }, { id: 2, pinned: true }, { id: 3 }, { id: 4 }]);
+    await call({ op: 'close-others', id: 3 });
+    assert.deepEqual(M.tabs.map(t => t.id), [1, 2, 3]);
+    t = menuItems(M, 3, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false], 'only pinned tabs remain beside the menu tab');
+    t = menuItems(M, 1, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [true, true], 'a pinned tab can close other unpinned tabs');
+    await call({ op: 'close-right', id: 1 });
+    t = menuItems(M, 1, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false], 'only pinned tabs remain, including to the right');
     busy = [[2]]; M = fake([{ id: 1 }, { id: 2 }]);
     assert.equal(menuItems(M, 2, P).find(i => i.label === 'Move to new window').enabled, false, 'a tab the agent uses'); busy = [];
     assert.deepEqual(menuItems(M, 9, P), [], 'a gone tab: split.js shows its own menu');
