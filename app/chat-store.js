@@ -839,7 +839,10 @@ function create(c = {}) {
       if (prof) {
         if (typeof p.background === 'boolean') chat.background = p.background;
         browser = require('./agent').browserTools({
-          profile: prof, viewer,
+          profile: prof, viewer, chatId: chat.id,
+          // §121: show_tabs moves owner tabs into this full chat tab's viewer (a split beside a page becomes one pane)
+          showTabs: require('./chat-viewer').fullSender(ownerWindow, sender) ? ids => require('./chat-viewer').showTabs(prof, chat.id, ownerWindow, sender, ids, tk?.id) : null,
+          showTargets: ids => require('./chat-viewer').showTargets(ownerWindow, sender, ids),
           researchTitle: () => chat.title, docked: !!turnWindow?.dock && (sender === turnWindow.dock.webContents || p.fromBar === true),
           goal: text,
           signal: ctrl.signal,
@@ -858,7 +861,7 @@ function create(c = {}) {
       if (/^\/lab\s/i.test(text)) chat.lab = true;
       Object.assign(skills.state, {
         goal: text,
-        ownerMessage:text,model:sel.model,window:turnWindow,viewTainted:false,
+        ownerMessage:text,model:sel.model,window:turnWindow,viewTainted:false,fullChat:!!ownerWindow&&require('./chat-viewer').fullSender(ownerWindow,sender),
         dashboardTainted:chat.contextTainted===true||chat.messages.some(m=>m.tabTainted||m.dashboardTainted||m.wire?.length||m.refs?.some(r=>!r.url.startsWith('dot://dashboard/')))||!!dashboard?.widgets.some(w=>w.recipe||w.watch||w.computed||require('./dashboard-context').external(w)),
         prompt:turnPrompt,consent,
         dashboardId:dashboard?.id,
@@ -1510,7 +1513,7 @@ function create(c = {}) {
     if (s) s.abort();
     const n = chats.length;
     schedules.clear(cid);
-    require('./chat-viewer').closeChat(prof, cid);
+    await require('./chat-viewer').closeChat(prof, cid);
     chats = chats.filter(x => x.id !== cid);
     if (n !== chats.length) { persist(); emit('chat:update', { kind: 'list', deleted: cid }); }
     return { ok: true };
@@ -1550,7 +1553,36 @@ function create(c = {}) {
     if (!tabs) return { ok: false, error: 'no-window', message: 'this profile has no window' };
     return { ok: true, id: tabs.create({ url: n.url }) };
   }
-  function expand() { const tabs = tabsOf(); return tabs ? { ok: true, id: tabs.openChat() } : { ok: false, error: 'no-window', message: 'this profile has no window' }; }
+  const moveArgs = (p, keys) => !!p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(k => keys.includes(k)) && (p.chatId == null || !!idArg(p.chatId)) &&
+    (p.draft === undefined || (typeof p.draft === 'string' && p.draft.length <= MAX_TEXT));
+  /** The dock's expand: the full chat tab opens on the dock's own conversation (a new chat stays new), and that chat's tabs move into its viewer (§121). */
+  async function expand(p = {}, W, sender) {
+    if (!moveArgs(p, ['chatId', 'draft'])) return bad('invalid chat');
+    const tabs = W?.tabs || tabsOf();
+    if (!tabs) return { ok: false, error: 'no-window', message: 'this profile has no window' };
+    const viewer = require('./chat-viewer'), chatId = p.chatId && find(p.chatId) ? p.chatId : null, draft = p.draft || '';
+    const have = chatId && W ? viewer.shownIn(W, chatId) : null; // a full chat tab already on it, else the space's chat tab
+    const id = have ?? tabs.openChat();
+    if (have != null) tabs.activate(have);
+    const wc = tabs.wcOf(id), show = () => { if (wc && !wc.isDestroyed()) wc.send('chat:update', chatId ? { kind: 'show', chatId, draft } : { kind: 'show-new', draft }); };
+    if (wc?.isLoading() || !wc?.getURL()) wc?.once('did-finish-load', show); else show();
+    const moved = chatId && W ? await viewer.expand(prof, W, chatId, id).catch(() => 0) : 0;
+    return { ok: true, id, moved };
+  }
+  /** The full chat tab's way back: its viewer pages return to the strip as the chat's group, the dock opens on it and the tab closes. */
+  async function collapse(p = {}, W, sender) {
+    if (!moveArgs(p, ['chatId', 'draft'])) return bad('invalid chat');
+    const viewer = require('./chat-viewer');
+    if (!W || !viewer.fullSender(W, sender)) return { ok: false, error: 'forbidden' };
+    const tabId = W.tabs.idOf(sender), chatId = p.chatId && find(p.chatId) ? p.chatId : null;
+    if (chatId) await viewer.collapse(prof, W, chatId, sender);
+    if (W.tabs.activeId() === tabId) { const back = W.tabs.lastWebTab?.(); if (back != null && back !== tabId) W.tabs.activate(back); }
+    await ctx?.openDock?.(W);
+    const dock = W.dock?.webContents;
+    if (dock && !dock.isDestroyed()) dock.send('chat:update', chatId ? { kind: 'show', chatId, draft: p.draft || '' } : { kind: 'show-new', draft: p.draft || '' });
+    if (W.tabs.has(tabId)) W.tabs.close(tabId, { quiet: true });
+    return { ok: true };
+  }
 
   ready = new Promise(r => { settle = r; });
   load();
@@ -1566,7 +1598,7 @@ function create(c = {}) {
     answerConsent: (input, trusted) => consents.get(input?.chatId)?.answer(input, trusted) || { ok: false, error: 'expired' },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
     saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
-    confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, setReasoning,
+    confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
     dispose() { schedules.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
@@ -1600,7 +1632,8 @@ function register(c) {
   H('chat:set-model', (C, { provider, model }) => C.setModel(provider, model));
   H('chat:mode', (C, { mode: m }) => C.modeView(m));
   H('chat:open-link', (C, { url }) => C.openLink(url));
-  H('chat:expand', C => C.expand());
+  H('chat:expand', (C, p, meta) => C.expand(p, meta.W, meta.sender));
+  H('chat:collapse', (C, p, meta) => C.collapse(p, meta.W, meta.sender));
   H('chat:reasoning', (C, input) => C.setReasoning(input));
   H('chat:schedule', (C, p) => C.confirmSchedule(p));
   H('chat:consent', (C, p, meta) => C.answerConsent(p, meta.from === 'chat'));

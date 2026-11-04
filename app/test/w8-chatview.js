@@ -43,7 +43,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   assert.equal(V.turn(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');
   assert.equal(V.beside(W, source), true); assert.equal(V.beside(W, dock), false, 'only a full chat tab drives the page beside it');
   assert.ok(V.turn(P, 'dddddddddddddddd', W, source, [], false), 'split only after Send: the viewer decided at Send still opens');
-  V.closeChat(P, 'dddddddddddddddd');
+  await V.closeChat(P, 'dddddddddddddddd');
   const bound = await call({ chatId: 'cccccccccccccccc', action: 'bind' });
   assert.ok(bound.ok && Array.isArray(bound.pages), 'a conversation opened in a split still binds its viewer');
   const kept = V.session(P, 'cccccccccccccccc', W, source), keptPg = kept.open('https://kept.test/'); await keptPg.navigate('https://kept.test/');
@@ -54,7 +54,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
     'a split-targeted turn hides the viewer kept from an earlier turn and tells the page');
   W.tabs.splitOf = id => [7, 8].includes(id) ? { left: 7, right: 8 } : null;
   assert.ok(V.turn(P, 'cccccccccccccccc', W, source), 'beside another Dot page the viewer still opens');
-  V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
+  await V.closeChat(P, 'cccccccccccccccc'); delete W.tabs.splitOf; delete W.tabs.pageFor;
   assert.equal(V.turn(P, 'eeeeeeeeeeeeeeee', W, source, [], true), null, 'unsplit after Send: still the page beside it, no viewer');
   const session = V.session(P, 'aaaaaaaaaaaaaaaa', W, source);
   const first = session.open('https://a.test/'); await first.navigate('https://a.test/');
@@ -89,7 +89,7 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   const hidden = session.pages().slice(); for (const t of [...timers]) if (t.ms === V.SLEEP_MS) { timers.delete(t); t.fn(); }
   assert.ok(hidden.every(pg => pg.closed), 'hidden idle pages sleep');
   const callsBeforeRestore = live.length;
-  V.closeChat(P, 'aaaaaaaaaaaaaaaa');
+  await V.closeChat(P, 'aaaaaaaaaaaaaaaa');
   const restored = V.session(P, 'aaaaaaaaaaaaaaaa', W, source, ['https://restore.test/']);
   assert.equal(live.length, callsBeforeRestore, 'restoring URLs creates no views');
   assert.equal(restored.state().pages[0].url, 'https://restore.test/');
@@ -137,6 +137,26 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   besideMoved.renewOpened(4); assert.ok((await besideMoved.readForAgent(besidePage)).page, 'the next move renews it on its new site');
   at = 'https://fourth.test/'; token = {};
   await assert.rejects(chatMoved.readForAgent(readPage, true), /page changed/, 'a moved viewer page is read only on the site it settled on');
+
+  // Adoption changes the handle id, not the site's identity in the Send snapshot.
+  besideAt = 'https://beside.test/a'; besidePage.tabId = 4;
+  let adoptedNow = false;
+  const adoptedRows = () => adoptedNow ? [{ id: -4, url: besideAt, title: 'Adopted' }] : [];
+  const adoptedTabs = { list: () => ({ activeId: 7, tabs: adoptedNow ? adoptedRows() : [besideRow] }),
+    listAll: () => ({ spaces: { home: { tabs: adoptedNow ? adoptedRows() : [besideRow] } } }),
+    pageFor: id => id === (adoptedNow ? -4 : 4) ? besidePage : null };
+  const adoptionSession = () => require('../page-context').session({ tabs: adoptedTabs, state: adoptedTabs.list(), enabled: () => true, incognito: false,
+    currentId: adoptedNow ? -4 : 4, openedCurrent: () => adoptedNow ? -4 : undefined, chatOpened: id => adoptedNow && id === -4, chatPages: adoptedRows,
+    onRead() {}, readSource: '({url:location.href,title:document.title,text:"Adopted evidence"})' });
+  const adoptedRead = adoptionSession(), adoptedAgent = adoptionSession(), adoptedView = adoptionSession();
+  adoptedNow = true; besidePage.tabId = -4; besidePage.sendTabId = 4; besideAt = 'https://private.test/';
+  await assert.rejects(adoptedRead.call({}), /page changed/, 'read_page cannot bless a changed site by adopting it');
+  adoptedAgent.registerOpened(-4); // registration also happens when the browser starts on an adopted viewer page
+  await assert.rejects(adoptedAgent.readForAgent(besidePage, true), /page changed/, 'registration cannot bless the adopted page on a different Send-time site');
+  await assert.rejects(adoptedView.view({}), /page changed/, 'view_page retains Send provenance after adoption');
+  assert.equal((await adoptionSession().call({})).page.text, 'Adopted evidence', 'a fresh Send snapshots the viewer id on its current site');
+  adoptedAgent.renewOpened(-4);
+  assert.equal((await adoptedAgent.readForAgent(besidePage, true)).page.text, 'Adopted evidence', 'an explicit task navigation can renew the adopted page');
 
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;

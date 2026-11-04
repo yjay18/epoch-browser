@@ -10528,7 +10528,7 @@ keeps its own pages for a conversation, so opening it in a second tab never clos
 pages release their renderer after ten minutes; busy or paused tasks are protected. Chat deletion/retention expiry,
 source destruction and window disposal close their views and remove listeners/timers. Only sanitized http(s) URLs
 are retained in the existing encrypted chat record's `viewerUrls`, never view handles, DOM, page text, title,
-icon or navigation history. Reopening restores URL records and creates native views on demand. Private windows
+icon or navigation history. Reopening restores URL records and creates native views on demand. §121 amends this: closing the chat tab or collapsing to the dock hands every page back to the strip; eviction and deletion hand back the pages that were the owner's tabs. Private windows
 write neither URLs nor split preferences. Existing §55 transport remains the HTTP boundary.
 
 `test/w8-chatview.js` is appended to npm check: real routing code under offline fakes, dock/owner-tool separation,
@@ -10620,7 +10620,37 @@ Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, 
 `plugin-starters/skill-browsing/{dot-plugin.json,instructions.md}`, `test/{w8-tabs2,e2eW8Tabs2,shotW8Tabs2}.js`,
 `package.json`, `test/e2e-suites.js`, `e2e.js`, `shot.js` and this section.
 
-## 116. Reading the tabs a chat opened
+## 116. W9 Electron test lock and stalled-run recovery
+
+Amends §113. The lock records the holder's PID and OS start time, reclaims a dead owner's lock under an advisory
+guard, and terminates recorded process groups before reclaiming. Tickets retain first-come-first-served ordering;
+EPERM means alive and ownerless directories receive a 30-minute grace period. The shell wrapper forwards output
+and waits for descendant cleanup. Chunks with no output for eight minutes fail (20 minutes for shots), with the
+existing timeout overrides. §113 retains the full runner and lock contract.
+
+## 117. W9 group and bulk tab closing
+
+Amends §27 and §115. Bulk closes continue after a tab teardown throws, record the successfully closed tabs as one
+reopen batch, and report protected or failed targets. Whole split units containing pins, owner typing or a running
+or pausing task stay; paused and ended tasks do not hold tabs. Close other tabs and Close tabs to the right are
+disabled when only pins remain. The viewer's §121 show_tabs may exempt its requesting task from busy checks while
+still guarding tabs used by another running or pausing task.
+
+## 118. W9 Google sign-in identity follow-up
+
+Amends §112, which retains the full identity findings, compatibility setting, rejected-page import and validation
+contract. Sign-in uses the Chrome engine's identity consistently, including requested high-entropy hints and
+script-made same-origin frames; compatibility off keeps the ordinary Chrome identity. The rejected-page import
+is a filled button and native tab tooltips stay clear of it. Actual Google acceptance still needs an owner sign-in.
+
+## 119. W9 Cloudflare verification exemptions
+
+The full contract remains in §112.1: verification documents and their descendants skip identity patches,
+fingerprint noise, scriptlets, banner clicks and cosmetic filtering, and retain the engine's headers and cookies.
+Ordinary pages, including pages embedding Turnstile, keep configured protection; verification frames alone are
+exempt. Cookie scriptlets preserve cf_clearance and __cf_bm. HTTPS-only and Safe Browsing checks still apply.
+
+## 120. Reading the tabs a chat opened
 
 Docked research turns failed most reads of the tabs they opened, and the model then moved the owner's own page from site
 to site. Four causes, all older than §114/§115 (the same loopback run fails the same way at `f0d6a5b`):
@@ -10668,3 +10698,89 @@ cancels its waits), and hand-back or chat navigation renews ghosts by their stab
 Owner counters live with the WebContents across surface/keep/submerge; every extraction attempt and result checks
 opened-page ownership (field-only reads included), kept ghosts retain their background read IDs, hand-back renews
 the driven page last, and early-returned viewer opens reserve their page and finish loading before subsequent actions.
+
+## 121. The chat's tabs follow it between the dock and the full chat tab
+
+Amends §114 and §115. The owner expanded a docked chat after its research had opened a tab group, asked for "their
+websites in the side panel", and got a Dot split of the chat beside one page. Now the full chat tab's viewer is the
+one place a chat shows pages, and it holds many tabs.
+
+**Expand opens the same chat.** `chat:expand` was a bare "open the chat tab": the full tab kept whatever it showed, so
+the owner had to pick the conversation again. The dock now sends `{chatId, draft}` (`chatId` null for a new, unsaved
+chat). `chat-store.expand` validates both (unknown keys, a malformed id or an over-long draft are refused; an id the
+store does not know counts as a new chat), focuses a full chat tab already showing that chat (`chat-viewer.shownIn`,
+from each full tab's own `bind`), else the space's chat tab, and sends it `chat:update {kind:'show', chatId, draft}` or
+`{kind:'show-new', draft}`, after `did-finish-load` for a tab still loading. A running turn shows live as any open of
+that chat does; private windows use their memory-only store. The draft fills an empty composer only.
+
+**Adopt, the inverse of Open as tab.** `ghost.adopt(tabId)` takes an owner's web tab out of the strip with
+`tabs.detach` and wraps its own view as an embedded ghost: same WebContents, history and scroll, no reload. The ghost
+is wired like any other (`wire`: navigation guard and gates, external-app refusal, pop-ups denied, muted; Safe
+Browsing watch; session hold), so a page that moved in has every §114 property: Send-time provenance, gates on every
+page the turn drives, frame refusals, busy chat tab, takeover. A tab whose session runs extensions opens again in a
+twin with its history restored (31: extensions never run in a page an AI drives); that one reloads. Tab-only state
+(navigation extras, autofill watch) comes off with `detach` and comes back with `surface`, as for a hand-back.
+Adopted pages are marked; the viewer's cap (eight) hands an adopted page back to the strip instead of closing it.
+Idle adopted pages return live to the strip after ten minutes; cold moves keep pending history and the originating
+space, and hand-back awaits readiness while extension adoption retains the original until restoration succeeds.
+Ghost adoption,
+surface and release bind to the originating tab manager/window. Extension-twin adoption awaits cookie seeding before
+restoring history (or its fallback load); the handle's `ready` covers both.
+
+**Ownership.** `chat-viewer.own(m, tabId, chatId)` records, per tab manager and in memory only, the real tabs a docked
+turn opened (the same `opened`/kept hook that feeds §115's research tracker, so `new_tab`, `open_tab` and kept
+background tabs) and every tab a viewer hands back. Across a restart nothing is recorded: the tabs restore as ordinary
+tabs and expanding moves none of them; viewer pages that were open at quit still restore from `viewerUrls` (§114).
+
+**Expand moves the chat's tabs in.** After opening the tab, `chat-viewer.expand` adopts, in strip order, the chat's
+tabs in that tab's space that are web pages, not pinned, split, audible, typed in or used by another task, and not in
+a group the owner mixed their own tabs into; the eight-page selection always includes the most recently used one,
+shows it, and preserves strip order. The strip group dissolves as its last tab leaves.
+
+**They go back out, never closed silently.** A **Move to side panel** button in the full chat header (`#dockChat`,
+`chat:collapse`, full chat sender only) hands every viewer page back to the strip, two or more as one group named from
+the chat title (§115's `groupName`, next palette colour), shows the viewer's page, opens the dock on the same chat and
+draft, and closes the full tab. Closing the full chat tab does the same hand-back (on `destroyed`, next tick, unless
+the window itself is closing, whose session already kept the URLs); this replaces §114's close-on-chat-tab-close and
+clears `viewerUrls`. Live pages return through `surface`/`keep` with their history; a never-woken page opens as a lazy
+tab. A task driving a page is stopped first, as Open as tab does. Deleting a chat or its expiry closes the pages the
+chat opened and hands back the ones that were tabs. Open as tab keeps working and the tab it makes is no longer the
+chat's.
+
+**show_tabs.** A browsing-skill tool, `show_tabs {ids}` (one to eight `list_tabs` ids), in `CHAT_TOOLS`, the skill API
+list and the plugin's tool list. It runs through `tab-actions.chatTurn` with the usual checks (this window, pinned,
+owner typing, other tasks, layout unchanged after a card) and only from a full chat tab (`chat-store` passes a
+`showTabs` callback only when the sender is one; the dock gets an error). Tabs the chat owns move without a card;
+any other tab needs the owner's ask (`show|open|put|move|bring|view|display|see`, side panel, viewer, split) in an
+untainted turn, else one Yes card listing quoted titles and hosts. The split partner joins the target set before
+consent and both busy checks; only the requesting task is exempt. A post-card site change cancels the whole move;
+the approval key includes the sites. It is not part of Keep/Undo, since Open as tab reverses it. Routines refuse it. Tabs must be in the chat tab's space.
+
+**One pane, not three columns.** When the full chat tab sits in a Dot split beside a web page, `show_tabs` adopts that
+page first (detaching it dissolves the split), so it becomes the viewer's first tab and the chat tab comes to the
+front. The 5b8ffb8 rule otherwise stands: a turn sent while split still targets the page beside, with its Send-time
+site. Adoption carries the original tab id into its new viewer handle, so same-turn text, picture and browsing reads
+keep the original Send-time site; a fresh Send snapshots the retained viewer id. The old strip handle fails closed
+(`tab closed`). The model may not use `/split` from the full chat:
+`command-sources.run` refuses it when the turn's `fullChat` state is set, and the browsing instructions steer to
+`show_tabs`.
+
+**Strip.** Each viewer tab is a `role=tab` button plus a close button in a wrapper (sentence case labels, no helper
+text). The strip scrolls horizontally (wheel too), each tab between 104 and 190 px, and keeps the shown tab in view;
+the shown tab has a 2 px accent underline and full-contrast title. Arrows, Home and End move and select, Delete or
+Backspace closes the focused tab and focus stays on a tab. Reduced motion removes the transitions.
+
+Tests: `test/w9-viewer2.js` (npm check) runs the real `chat-viewer.js` and `tab-actions.js` against real tab managers
+with fake views: expand order, shown page, same view and no reload, exclusions, close and collapse hand-back as one
+named group, ownership surviving the round trip, Dot-split partner first, eviction to the strip, delete, closing
+window, the show_tabs consent matrix and post-card change, `/split` refused, and the expand fix through a slice of
+`chat-store` (show/show-new/focus existing/loading tab/bad input/collapse). It fails on the previous code.
+`test/e2eW9Viewer2.js` is the `viewer2` row of `test/e2e-suites.js` (its own group after `bgread`), with a scripted
+provider and loopback pages: docked research grouped, expand on the same chat, the group moving in without a reload,
+show_tabs, seven tabs scrolling with keys, a declined card, the split dissolving, a read of the moved page, collapse to
+the dock as one group, expand again, close returning the pages, a new chat's draft and a forged sender.
+Adversarial regressions cover implicit-partner consent/busy races, post-card site changes, adopted-id provenance,
+origin-manager surface/release, idle adopted-page return, delayed twin-cookie readiness/fallback and the
+nine-tab most-recent selection. Electron steps add native form/history retention past idle deadlines, second-window
+delete hand-back, and authenticated extension adoption with delayed cookies (`e2eExt`).
+`shotW8ChatView` now shows six viewer tabs; the PNG count stays **319**.

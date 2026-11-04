@@ -290,6 +290,27 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "show_tabs",
+          "description": "Full chat tab only: move tabs (ids from list_tabs) into this chat's side viewer, which holds many tabs, keeping each page and its history. Use it when the owner asks to see pages here or in the side panel; never use /split. A page beside the chat in a split joins as the first viewer tab. Open as tab moves a page back.",
+          "api": "show_tabs",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                },
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "ids"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -307,7 +328,8 @@
         "group_tabs",
         "ungroup_tabs",
         "close_group",
-        "switch_tab"
+        "switch_tab",
+        "show_tabs"
       ]
     }
   },

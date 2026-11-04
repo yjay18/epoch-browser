@@ -54,15 +54,20 @@ window.DotChatViewer = { install({ api, dock, status }) {
     const focused = strip.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     strip.replaceChildren();
     for (const p of data.pages) {
+      const wrap = node('div'); wrap.className = 'viewer-tabwrap'; wrap.setAttribute('role', 'presentation'); wrap.classList.toggle('active', p.id === data.active);
       const tab = node('button', '', p.title); tab.type = 'button'; tab.className = 'viewer-tab'; tab.dataset.id = String(p.id); tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(p.id === data.active)); tab.tabIndex = p.id === data.active ? 0 : -1;
       const dot = node('span'); dot.className = 'viewer-dot'; dot.setAttribute('aria-hidden', 'true');
       const working = p.driving && (tasks && p.ghostId ? tasks.some(t => t.state === 'running' && t.ghosts?.includes(p.ghostId)) : p.working);
       tab.classList.toggle('working', !!working);
       if (p.favicon && /^data:image\/png;base64,/.test(p.favicon)) { const img = node('img'); img.alt = ''; img.src = p.favicon; img.width = img.height = 14; tab.append(img); } else tab.append(dot);
       const title = node('span'); title.textContent = p.title; tab.append(title);
-      tab.onclick = () => request({ action: 'select', id: p.id }); strip.append(tab);
+      tab.onclick = () => request({ action: 'select', id: p.id });
+      const close = node('button', '', 'Close ' + p.title); close.type = 'button'; close.className = 'viewer-tab-close'; close.tabIndex = -1; close.textContent = '×'; close.title = 'Close';
+      close.onclick = () => request({ action: 'close', id: p.id });
+      wrap.append(tab, close); strip.append(wrap);
     }
-    if (focused) strip.querySelector(`[data-id="${focused}"]`)?.focus({ preventScroll: true });
+    strip.querySelector('.viewer-tabwrap.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // many pages scroll; the shown one stays in view
+    if (focused) (strip.querySelector(`[data-id="${focused}"]`) || strip.querySelector('[aria-selected=true]'))?.focus({ preventScroll: true });
     const active = data.pages.find(p => p.id === data.active);
     address.value = active?.url || ''; back.disabled = !active?.back; forward.disabled = !active?.forward;
     if (next.focusToggle) toggle.focus();
@@ -71,8 +76,9 @@ window.DotChatViewer = { install({ api, dock, status }) {
   content.onfocus = () => request({ action: 'focus', id: data.active });
   toggle.onclick = () => { data.open = !data.open; paint(data); };
   strip.onkeydown = e => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && document.activeElement?.dataset.id) { e.preventDefault(); request({ action: 'close', id: Number(document.activeElement.dataset.id) }); return; }
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault(); const rows = [...strip.children], i = rows.indexOf(document.activeElement);
+    e.preventDefault(); const rows = [...strip.querySelectorAll('[role=tab]')], i = rows.indexOf(document.activeElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + rows.length) % rows.length;
     rows[next]?.focus(); rows[next]?.click();
   };
@@ -88,6 +94,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault(); ratio(e.key === 'Home' ? .25 : e.key === 'End' ? .75 : data.ratio + (e.key === 'ArrowLeft' ? -.02 : .02)); request({ action: 'ratio', ratio: data.ratio });
   };
+  strip.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && strip.scrollWidth > strip.clientWidth) { e.preventDefault(); strip.scrollLeft += e.deltaY; } }, { passive: false });
   new ResizeObserver(report).observe(content);
   addEventListener('resize', report); addEventListener('scroll', report, true);
   // Grid/sidebar motion changes the content rect between resize notifications too; native placement follows each timer tick.

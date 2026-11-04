@@ -1226,6 +1226,7 @@ app.whenReady().then(async () => {
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),
     openVoiceChat: async W => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
+    openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone

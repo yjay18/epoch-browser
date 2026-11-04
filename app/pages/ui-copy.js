@@ -19,7 +19,7 @@
     get: 'Reading settings', history: 'Searching history', index: 'Listing available tools', inspect: 'Inspecting the page', list: 'Listing items',
     network: 'Checking network access', read: 'Reading a file', reader: 'Opening reader mode', refresh: 'Refreshing', request: 'Requesting data',
     run: 'Running your task', set: 'Updating settings', translate: 'Translating the page', write: 'Writing a file',
-    switch_tab: 'Switching tabs',
+    switch_tab: 'Switching tabs', show_tabs: 'Showing tabs here',
     set_widget_design: 'Designing the widget', set_dashboard_design: 'Designing the dashboard'
   };
   function toolStatus(text) {
