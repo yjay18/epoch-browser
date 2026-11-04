@@ -96,18 +96,29 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const id = tabs.create({ url: kind === 'docs' ? require('../tabs').normalizeInput(docs.link(d.id)).url : require('../tabs').CHAT_URL }); ids.push({ tab: id }); await loaded(id);
       const twc = tabs.wcOf(id), T = js => twc.executeJavaScript(js);
       await until(() => T(kind === 'docs' ? '!!window.docsEditor' : '!!window.DotDocs&&!!window.dotDocs'));
-      if (kind === 'chat') await T(`window.docsEditor=DotDocs.mount(document.body.appendChild(document.createElement('main')),dotDocs);docsEditor.load('${d.id}')`);
-      await T("docsEditor.mode(true)");
-      await T("window.__teardown=true;document.querySelector('.doc-editor').value='Pending teardown';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
+      const selector = kind === 'chat' ? '#viewerContent .docs-host:not([hidden]) .doc-editor' : '.doc-editor';
+      if (kind === 'chat') {
+        await T(`openChat('${chatId}').then(()=>true)`);
+        viewer.session(P0, chatId, W, twc).doc(d.id);
+        await until(() => T(`document.querySelector(${JSON.stringify(selector)})?.closest('.docs-host').querySelector('.doc-title').value===${JSON.stringify(d.title)}`));
+        await T(`document.querySelector(${JSON.stringify(selector)}).closest('.docs-host').querySelector('.docs-actions button').click();true`);
+      } else await T("docsEditor.mode(true)");
+      await until(() => T(`document.querySelector(${JSON.stringify(selector)})?.hidden===false`));
+      await T(`window.__teardown=true;{const e=document.querySelector(${JSON.stringify(selector)});e.value='Pending teardown';e.dispatchEvent(new Event('input'));}true`);
       const update = store.update; let failures = 0;
+      const observed = async () => ({ tabId: id, present: tabs.has(id), destroyed: twc.isDestroyed(), failures, stored: store.get(d.id), locked: store.editing(d.id),
+        renderer: twc.isDestroyed() ? null : await T(`({marker:!!window.__teardown,editors:[...document.querySelectorAll('.doc-editor')].map(e=>({value:e.value,readOnly:e.readOnly,hidden:e.hidden,hostHidden:e.closest('.docs-host').hidden,title:e.closest('.docs-host').querySelector('.doc-title')?.value,status:e.closest('.docs-host').querySelector('.doc-status')?.textContent}))})`).catch(e => ({ error: e.message })) });
       store.update = function(id, ...args) { if (id === d.id) { failures++; throw Error('Synthetic failed save'); } return update.call(this, id, ...args); };
       try {
         tabs[action](id);
-        const blocked = await until(async () => failures && tabs.has(id) && await T("!document.querySelector('.doc-editor').readOnly&&document.querySelector('.doc-editor').value==='Pending teardown'"));
-        check('W9 Docs failed save blocks ' + kind + ' ' + action, !!blocked && store.get(d.id).markdown === 'Before');
+        const blocked = await until(async () => failures && tabs.has(id) && await T(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return e&&!e.readOnly&&e.value==='Pending teardown';})()`));
+        const ok = !!blocked && store.get(d.id).markdown === 'Before';
+        check('W9 Docs failed save blocks ' + kind + ' ' + action, ok, ok ? undefined : await observed());
       } finally { store.update = update; }
       tabs[action](id);
-      check('W9 Docs ' + kind + ' ' + action + ' flushes pending text and a revision', !!await until(async () => action === 'close' ? !tabs.has(id) : await T("!window.__teardown&&!!window.docsEditor")) && store.get(d.id).markdown === 'Pending teardown' && store.get(d.id).revisions.at(-1)?.markdown === 'Before');
+      const closed = !!await until(async () => action === 'close' ? !tabs.has(id) : await T("!window.__teardown&&!!window.docsEditor"));
+      const ok = closed && store.get(d.id).markdown === 'Pending teardown' && store.get(d.id).revisions.at(-1)?.markdown === 'Before';
+      check('W9 Docs ' + kind + ' ' + action + ' flushes pending text and a revision', ok, ok ? undefined : await observed());
       if (tabs.has(id)) { tabs.close(id, { quiet: true }); await until(() => !tabs.has(id)); }
     }
     tabs.activate(tab);

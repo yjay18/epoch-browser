@@ -1,7 +1,7 @@
 // The pane is HTML chrome; main places one sandboxed ghost view over its content rectangle.
 'use strict';
 window.DotChatViewer = { install({ api, dock, status }) {
-  if (dock || !api.viewer) return { bind() {} };
+  if (dock || !api.viewer) return { bind() { return true; }, hasDocs: () => false };
   const node = (tag, id, label) => { const e = document.createElement(tag); if (id) e.id = id; if (label) e.setAttribute('aria-label', label); return e; };
   const workspace = node('div', 'chatWorkspace'), app = document.getElementById('app');
   app.before(workspace); workspace.append(app);
@@ -13,7 +13,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
   pane.append(strip, chrome, content); workspace.append(divider, pane);
   const toggle = node('button', 'viewerToggle', 'Show viewer'); toggle.type = 'button'; toggle.className = 'btn small quiet'; toggle.textContent = 'Viewer'; toggle.hidden = true; toggle.setAttribute('aria-controls', 'chatViewer');
   document.getElementById('newTop').before(toggle);
-  let chatId = null, data = { pages: [], open: false, active: null, ratio: .5 }, version = 0, timer, dragging = false, lastLayout = '', tasks;
+  let chatId = null, data = { pages: [], open: false, active: null, ratio: .5 }, timer, dragging = false, lastLayout = '', tasks, binding = false;
   const hosts = new Map();
   const request = async value => {
     const active = data.pages.find(p => p.id === value.id);
@@ -111,12 +111,19 @@ window.DotChatViewer = { install({ api, dock, status }) {
   api.on('takeover:update', next => { tasks = next.tasks; paint(data); });
   pane.hidden = divider.hidden = true;
   return {
+    hasDocs: () => !!hosts.size,
     async bind(id) {
-      if (id === chatId) return;
-      chatId = id; lastLayout = ''; const turn = ++version;
-      paint({ pages: [], open: false, ratio: data.ratio });
-      const r = await request({ action: 'bind' });
-      if (r.ok && turn === version) paint(r);
+      if (binding) return false;
+      if (id === chatId) return true;
+      binding = true;
+      try {
+        if (hosts.size && !await window.DotDocs.leave()) return false;
+        const r = await api.viewer({ chatId: id, action: 'bind' });
+        if (!r.ok) { status(r.message || 'Viewer action failed', true); return false; }
+        for (const host of hosts.values()) if (!await host.editor.dispose()) return false;
+        hosts.clear(); chatId = id; lastLayout = '';
+        paint(r); return true;
+      } finally { binding = false; window.DotDocs?.resume(); }
     }
   };
 } };

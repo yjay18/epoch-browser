@@ -890,7 +890,7 @@ function createManager(o) {
     if (gated && t.gate && !t.gate(url)) return false;
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
-    if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
+    if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated }))) return true;
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
       const s = pairs.get(id), n = create({ url, space: t.space, activate: !s }), tn = tabs.get(n);

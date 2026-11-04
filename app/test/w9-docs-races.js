@@ -23,9 +23,19 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/docs'
     await host.load(d.id); await host.mode(true);
     const type = text => { if (!editor.readOnly) { editor.value = text; editor.oninput(); } };
     const click = label => { const b = bar.children.find(b => b.textContent === label && !b.hidden); a.ok(b, label + ' is offered'); return b.onclick(); };
-    return { store, d, host, title, editor, history, type, click, window, events, timers, copied: () => copied, saved: () => saved, delayUpdate: p => update = p, delayRestore: p => restore = p };
+    return { store, d, host, title, editor, history, type, click, window, events, timers, copied: () => copied, saved: () => saved, api, delayUpdate: p => update = p, delayRestore: p => restore = p };
   }
   const tests = {
+    async historyVersion() {
+      const f = await fixture(); let release;
+      f.api.get = () => new Promise(r => release = r);
+      const history = f.click('Version history'); await Promise.resolve(); await Promise.resolve();
+      const newer = f.store.update(f.d.id, { markdown: 'Other host' });
+      release({ ok: true, doc: newer }); await history;
+      f.type('Local based on original');
+      a.equal(await f.host.flush(), false, 'history must not advance the editor version');
+      a.equal(f.store.get(f.d.id).markdown, 'Other host'); a.equal(f.editor.value, 'Local based on original');
+    },
     async leave() {
       const f = await fixture(); f.type('Before the timer');
       let prevented = false; f.events.beforeunload?.({ preventDefault() { prevented = true; } }); a.ok(prevented, 'native teardown is vetoed while dirty');

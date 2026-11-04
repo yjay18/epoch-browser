@@ -47,7 +47,7 @@ function create(P) {
       return save({ ...old, title, markdown, updatedAt: Math.max(Date.now(), old.updatedAt + 1), revisions: [...old.revisions, { title: old.title, markdown: old.markdown, at: old.updatedAt, by }].slice(-MAX_REVISIONS) });
     },
     restore(id, index, expected) { const d = get(id); if (!Number.isInteger(index) || !d.revisions[index]) throw Error('Invalid revision'); const { title, markdown } = d.revisions[index]; return this.update(id, { title, markdown }, 'owner', expected); },
-    remove(id) { get(id); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); changed(id); },
+    remove(id) { get(id); if (editing(id)) throw Error(EDITING); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); changed(id); },
     lock(id, source, dirty) { get(id); if (typeof dirty !== 'boolean') throw Error('Invalid edit lock'); if (!locks.has(id)) locks.set(id, new Set()); dirty ? locks.get(id).add(source) : locks.get(id).delete(source); },
     release(source) { for (const set of locks.values()) set.delete(source); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },

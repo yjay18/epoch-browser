@@ -10578,7 +10578,9 @@ and on blur, with Cmd/Ctrl+S and Escape. Editing is serialized: input arriving d
 second write. Main holds per-sender dirty locks until saving succeeds, reload or sender destruction. AI writes
 recheck those locks after any permission wait and return `The owner is editing this doc`. Owner saves/restores also
 carry `updatedAt` as an optimistic version; stale writes retain the local buffer and refuse to overwrite newer
-content. Stale saves offer Keep my edits (a version-checked replacement retaining the saved revision) or Use saved
+content. History responses use a separate snapshot and never advance the editor’s version token. Deletion refuses
+any dirty lock so an open buffer keeps its saved record and recovery controls. Stale saves offer Keep my edits
+(a version-checked replacement retaining the saved revision) or Use saved
 version; Copy markdown and Save as… export a validated local snapshot without flushing. Close, reload, navigation
 away and window close await a trusted shared-editor save handshake with input held; failure keeps the host open,
 and beforeunload vetoes pending edits without a destructive Leave override. Restore holds title/body input until
@@ -10618,8 +10620,11 @@ adapter, native views, page reads, ghost/task registry or persisted `viewerUrls`
 exposed to the already-trusted chat preload, with chat's usual main-frame sender checks. Selecting a doc detaches
 native web content; selecting a web entry restores its normal placement. Doc links focus/open that pane, including
 when the chat sits beside an owner page. Open as tab opens/focuses the normal Docs tab and removes the pane entry.
+Conversation changes freeze and flush outgoing editors before binding or changing chat state; failed saves keep
+the current pane visible and editable.
 Docked chat has no viewer; its chip opens/focuses a normal doc tab. `/new doc` and the app menu's New doc command
-create owner docs; `dot://docs` opens the list directly. No helper or explanatory UI copy is added.
+create owner docs; address navigation preserves the full Docs URL and focuses only the matching document or list
+tab; `dot://docs` opens the list directly. No helper or explanatory UI copy is added.
 
 `test/w9-docs.js`, appended to `npm run check`, covers store validation, UTF-8/title caps, capacity refusal,
 revision bounds/restore, failed/stale edits, same/other-conversation/owner authority, validated picks, turn-local No,
@@ -10633,6 +10638,9 @@ and hidden throwaway-profile windows. It covers tool creation, pane/chip routing
 real Cmd+S/Escape events, live chip rename/deletion, standalone foreground/background result links, AI live updates
 and dirty refusal, restore, @ attachment, forbidden web senders, private-store teardown, failed/successful immediate
 tab close/reload (including chat hosts), window-close saving/veto, and production standalone prompt cancellation.
+The teardown checks use the real viewer pane (a chat tab is reused within its space), scope input to its visible
+host, and print renderer, lock and stored revision state on failure; `test/w9-docs-lifecycle.js` also checks
+conversation switching, URL routing and closing the host without emitting beforeunload.
 `test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
 raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
 in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.

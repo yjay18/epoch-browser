@@ -1,0 +1,98 @@
+// Production viewer/editor and tab manager; teardown deliberately emits no beforeunload.
+'use strict';
+const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), { EventEmitter } = require('node:events');
+class Node {
+  constructor(tag) { this.tagName = tag; this.children = []; this.value = ''; this.dataset = {}; this.style = { setProperty() {} }; this.classList = { add() {}, remove() {}, contains() { return false; }, toggle() {} }; }
+  append(...kids) { this.children.push(...kids); } before() {} replaceChildren(...kids) { this.children = kids; }
+  setAttribute() {} addEventListener() {} focus() {} remove() { this.removed = true; } contains() { return false; }
+}
+module.exports = async () => {
+  const docs = require('../docs'), store = docs.create({ incognito: true }), d = store.add({ title: 'Pane', markdown: 'Before' });
+  const elements = { app: new Node('main'), newTop: new Node('button') }, events = {}, timers = new Map();
+  const document = { body: new Node('body'), createElement: tag => new Node(tag), getElementById: id => elements[id] };
+  const window = { DotChatMarkdown: { render: textContent => ({ textContent }) }, addEventListener() {} };
+  const context = vm.createContext({ window, document, URL, Event: class {}, dispatchEvent() {}, addEventListener() {}, ResizeObserver: class { observe() {} },
+    setTimeout: fn => { const id = {}; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) });
+  const run = file => vm.runInContext(fs.readFileSync(require.resolve(file), 'utf8'), context);
+  const api = {
+    list: async () => ({ ok: true, docs: store.list() }), get: async id => ({ ok: true, doc: store.get(id) }), onChange: () => () => {},
+    lock: async (id, dirty) => { store.lock(id, window, dirty); return { ok: true }; },
+    update: async p => { try { return { ok: true, doc: store.update(p.id, { title: p.title, markdown: p.markdown }, 'owner', p.expected) }; } catch (e) { return { ok: false, message: e.message }; } }
+  };
+  window.dotDocs = api; run('../pages/docs'); run('../pages/chat-viewer');
+  let bound = null, release, delay, rejectBind = false;
+  const chatId = 'aaaaaaaaaaaaaaaa', pages = [{ id: -1, docId: d.id, title: d.title }];
+  let hostRoot; const mount = window.DotDocs.mount;
+  window.DotDocs.mount = (...args) => { hostRoot = args[0]; return mount(...args); };
+  const viewer = window.DotChatViewer.install({ api: { on: (key, fn) => events[key] = fn, viewer: async p => {
+    if (p.action !== 'bind') return { ok: true };
+    if (rejectBind) return { ok: false, message: 'Bind failed' };
+    bound = p.chatId; return { ok: true, chatId: bound, pages: bound ? pages : [], active: -1, open: !!bound, ratio: .5 };
+  } }, status() {} });
+  await viewer.bind(chatId); await Promise.resolve();
+  const editor = hostRoot.children[3];
+  const type = (text, name = 'Pane') => { const [, title, , editor] = hostRoot.children; title.value = name; title.oninput(); editor.value = text; editor.oninput(); };
+  const update = api.update;
+  api.update = async p => { if (delay) await delay; return update(p); };
+  type('Recoverable buffer', '');
+  // Exercise the actual New chat/openChat callers as well as viewer.bind.
+  const source = fs.readFileSync(require.resolve('../pages/chat'), 'utf8');
+  const S = { chatId, messages: [] }, fields = new Map();
+  Object.assign(context, { viewer, S, api: { get: async id => ({ ok: true, chat: { id, messages: [], title: 'Other' } }), closeConsent() {} },
+    $: id => { if (!fields.has(id)) fields.set(id, new Node('div')); return fields.get(id); },
+    call: x => x, voice: { stop() {} }, selection: null, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
+    renderLog() {}, renderList() {}, closeSide() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
+  vm.runInContext(source.slice(source.indexOf('async function openChat('), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
+  await vm.runInContext('newChat()', context);
+  a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal(editor.readOnly, false);
+  await vm.runInContext("openChat('bbbbbbbbbbbbbbbb')", context);
+  a.equal(S.chatId, chatId, 'failed conversation selection keeps the conversation'); a.equal(hostRoot.hidden, false);
+  type('Saved on switch'); delay = new Promise(r => release = r);
+  const switching = vm.runInContext('newChat()', context);
+  a.equal(editor.readOnly, true, 'switch freezes outgoing input before awaiting IPC'); a.equal(S.chatId, chatId); a.equal(bound, chatId);
+  release(); delay = null; await switching;
+  a.equal(S.chatId, null); a.equal(bound, null); a.equal(hostRoot.removed, true); a.equal(store.get(d.id).markdown, 'Saved on switch'); a.equal(store.editing(d.id), false);
+  await viewer.bind(chatId); await Promise.resolve(); type('Bind retry'); rejectBind = true;
+  a.equal(await viewer.bind(null), false); a.equal(hostRoot.hidden, false); a.equal(hostRoot.children[3].readOnly, false);
+  rejectBind = false; await viewer.bind(null);
+  context.viewer = window.DotChatViewer.install({ api: {}, dock: true });
+  S.chatId = chatId; fields.get('input').value = 'Dock draft';
+  a.equal(await vm.runInContext('newChat()', context), true); a.equal(S.chatId, null); a.equal(fields.get('input').value, '');
+
+  let seq = 0;
+  class Contents extends EventEmitter {
+    constructor() { super(); this.id = ++seq; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false }; }
+    isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return ''; } isLoading() { return false; }
+    isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {}
+    loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { return this.loadURL(require('node:url').pathToFileURL(file).href); }
+    close() { this.destroyed = true; this.emit('destroyed'); }
+    executeJavaScript(code) { return Promise.resolve(vm.runInContext(code, context)); }
+  }
+  class View {
+    constructor() { this.webContents = new Contents(); }
+    setVisible() {} setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
+  }
+  const electron = require.resolve('electron'), previous = require.cache[electron];
+  require.cache[electron] = { exports: { WebContentsView: View } };
+  const tabs = require('../tabs'), m = tabs.createManager({
+    win: { getContentSize: () => [1000, 800], contentView: { addChildView() {}, removeChildView() {} } },
+    spaces: { ids: () => ['home'], list: () => [{ id: 'home', name: 'Home' }], has: id => id === 'home', defaultId: () => 'home', sessionFor: () => ({}) },
+    barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {}, onChange() {}
+  });
+  try {
+    const web = m.create({ url: 'https://example.test/' }), url = tabs.normalizeInput(docs.link(d.id)).url;
+    const other = store.add({ title: 'Other', markdown: '' }), otherTab = m.create({ url: tabs.normalizeInput(docs.link(other.id)).url });
+    a.equal(m.navigate(web, url), true); const docTab = m.activeId();
+    a.notEqual(docTab, otherTab, 'address navigation must not focus an unrelated doc'); a.equal(m.wcOf(docTab).getURL(), url);
+    m.navigate(web, url); a.equal(m.activeId(), docTab, 'same doc focuses its existing tab');
+    m.navigate(docTab, tabs.normalizeInput('dot://docs').url); a.notEqual(m.activeId(), docTab, 'Docs list has its own tab');
+    a.equal(m.wcOf(m.activeId()).getURL(), tabs.normalizeInput('dot://docs').url);
+    const chatTab = m.create({ url: tabs.CHAT_URL }); await viewer.bind(chatId); await Promise.resolve();
+    const paneEditor = hostRoot.children[3], paneTitle = hostRoot.children[1];
+    paneTitle.value = ''; paneTitle.oninput(); paneEditor.value = 'Pending close'; paneEditor.oninput();
+    m.close(chatTab); await new Promise(r => setImmediate(r));
+    a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal(paneEditor.readOnly, false);
+    paneTitle.value = 'Pane'; paneTitle.oninput(); m.close(chatTab); await new Promise(r => setImmediate(r));
+    a.equal(m.has(chatTab), false, 'chat closes without depending on beforeunload'); a.equal(store.get(d.id).markdown, 'Pending close'); a.equal(store.get(d.id).revisions.at(-1).markdown, 'Bind retry');
+  } finally { m.dispose(); if (previous) require.cache[electron] = previous; else delete require.cache[electron]; }
+};

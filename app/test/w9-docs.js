@@ -59,7 +59,9 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     const { EventEmitter } = require('node:events'), sender = new EventEmitter(), meta = { profile: privateP, sender };
     for (const [name, h] of handlers) { a.ok(h.from === 'shell' || Array.isArray(h.from) && h.from.every(k => ['shell', 'chat', 'docs'].includes(k))); a.equal((await h.fn({ unknown: true }, meta)).ok, false, name + ' rejects unknown fields'); }
     a.equal((await handlers.get('docs:create').fn({ title: 1, markdown: '' }, meta)).ok, false);
-    const d = (await handlers.get('docs:create').fn({ title: 'IPC', markdown: '' }, meta)).doc; a.equal((await handlers.get('docs:get').fn({ id: d.id }, meta)).canSave, false); a.equal((await handlers.get('docs:save').fn({ id: d.id }, meta)).error, 'incognito'); await handlers.get('docs:lock').fn({ id: d.id, dirty: true }, meta); a.ok(docs.of(privateP).editing(d.id)); sender.emit('did-start-loading'); a.equal(docs.of(privateP).editing(d.id), false);
+    const d = (await handlers.get('docs:create').fn({ title: 'IPC', markdown: '' }, meta)).doc; a.equal((await handlers.get('docs:get').fn({ id: d.id }, meta)).canSave, false); a.equal((await handlers.get('docs:save').fn({ id: d.id }, meta)).error, 'incognito'); await handlers.get('docs:lock').fn({ id: d.id, dirty: true }, meta); a.ok(docs.of(privateP).editing(d.id));
+    const deletion = await handlers.get('docs:delete').fn({ id: d.id }, { ...meta, sender: new EventEmitter() }); a.equal(deletion.ok, false, 'another tab cannot delete a dirty doc'); a.equal(deletion.message, docs.EDITING); a.equal(docs.of(privateP).has(d.id), true);
+    sender.emit('did-start-loading'); a.equal(docs.of(privateP).editing(d.id), false); a.equal((await handlers.get('docs:delete').fn({ id: d.id }, meta)).ok, true);
     // Local snapshots can leave a conflicted editor without changing the stored doc.
     const Module = require('node:module'), load = Module._load, exported = path.join(dir, 'local.md');
     let copied, releaseSave, filename;
@@ -97,6 +99,7 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     await require('./w9-docs-editor')();
     await require('./w9-docs-races')();
     await require('./w9-docs-links')();
+    await require('./w9-docs-lifecycle')();
     console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM, live chips');
   } finally { docs.of.drop(P.id); docs.of.drop(privateP.id); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

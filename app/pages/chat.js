@@ -158,7 +158,7 @@ function fillReply(node, m) {
     if (S.busy) return;
     const previous = S.chatId, request = S.messages.filter(x => x.role === 'user').at(-1)?.text;
     if (!previous || !request) return;
-    button.disabled = true; newChat(); S.continueFrom = previous; $('input').value = request;
+    button.disabled = true; if (!await newChat()) { button.disabled = false; return; } S.continueFrom = previous; $('input').value = request;
     await send(); $('input').focus();
   }, node, m.id === S.messages.at(-1)?.id), ...(live ? [live] : []), ...(note ? [el('p', 'note' + (m.error ? ' err' : ''), note)] : []), el('p', 'meta mono', metaOf(m)));
   if (consentFocus?.isConnected) consentFocus.focus({ preventScroll: true });
@@ -241,13 +241,12 @@ function renameRow(li, c) {
 }
 
 async function openChat(id, inserted = false) {
-  if (S.chatId && S.chatId !== id) api.closeConsent(S.chatId);
-  voice.stop();
-  selection = null; renderSelection();
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
+  if (viewer && !await viewer.bind(r.chat.id)) return;
+  if (S.chatId && S.chatId !== id) api.closeConsent(S.chatId);
+  voice.stop(); selection = null; renderSelection();
   S.chatId = r.chat.id;
-  viewer?.bind(S.chatId);
   dashboardContext(r.chat.dashboardId, r.chat.dashboardName);
   $('lab').checked=r.chat.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);
   setBg(r.chat.background === true);
@@ -262,7 +261,8 @@ async function openChat(id, inserted = false) {
   closeSide();
   $('input').focus();
 }
-function newChat() {
+async function newChat() {
+  if (viewer?.hasDocs()) { if (!await viewer.bind(null)) return false; } else viewer?.bind(null);
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
@@ -272,7 +272,6 @@ function newChat() {
   selection = null; renderSelection();
   dashboardContext();
   voice.stop();
-  viewer?.bind(null);
   S.chatId = null; S.messages = []; S.live = null;
   loadModels(true); // back to the saved default
   $('lab').checked=false;document.body.classList.remove('lab-on');
@@ -283,6 +282,7 @@ function newChat() {
   renderList();
   closeSide();
   $('input').focus();
+  return true;
 }
 
 // ---------- the model button and its menu ----------
@@ -509,7 +509,7 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 
 // ---------- events from main ----------
 function listen() {
-  api.on('chat:update', d => {
+  api.on('chat:update', async d => {
     if (!d) return;
     if (d.kind === 'models') readMedia();
     if (d.kind === 'image-selection') { if (S.busy) return status('Stop the current reply before attaching an image', true); selection = d.selection; renderSelection(); $('input').value = 'Continue discussing this image'; autosize(); $('input').focus(); return; }
@@ -519,9 +519,10 @@ function listen() {
       renderLog(); loadList(); return;
     }
     if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
-    if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);newChat();dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
+    if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);if(!await newChat())return;dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
+      if (viewer?.hasDocs() && !await viewer.bind(d.chatId)) return;
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}
       S.chatId = d.chatId;
       viewer?.bind(S.chatId);

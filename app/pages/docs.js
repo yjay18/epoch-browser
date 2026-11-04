@@ -59,9 +59,9 @@ window.DotDocs = {
   const keep = action('Keep my edits', () => resolve(true)), reload = action('Use saved version', () => resolve(false)); keep.hidden = reload.hidden = true;
   action('Version history', async () => {
     if (!await flush()) return; history.hidden = !history.hidden; if (history.hidden) return;
-    const r = await api.get(doc.id); if (!r.ok) return error(r); doc = r.doc; const historyAt = doc.updatedAt; history.replaceChildren();
-    for (let i = doc.revisions.length - 1; i >= 0; i--) {
-      const v = doc.revisions[i], row = node('div', 'doc-version'), label = node('span', '', v.title + ' · ' + new Date(v.at).toLocaleString() + (v.by === 'ai' ? ' · by AI' : ''));
+    const r = await api.get(doc.id); if (!r.ok) return error(r); const snapshot = r.doc, historyAt = snapshot.updatedAt; history.replaceChildren();
+    for (let i = snapshot.revisions.length - 1; i >= 0; i--) {
+      const v = snapshot.revisions[i], row = node('div', 'doc-version'), label = node('span', '', v.title + ' · ' + new Date(v.at).toLocaleString() + (v.by === 'ai' ? ' · by AI' : ''));
       const restore = node('button', 'doc-button', 'Restore'); restore.type = 'button'; restore.onclick = async () => {
         if (restoring || resolving || title.readOnly) return; restoring = true; freeze(true);
         try { if (!await flush()) return; const r = await api.restore(doc.id, i, historyAt); if (!r.ok) return error(r); doc = r.doc; paint(); history.hidden = true; }
