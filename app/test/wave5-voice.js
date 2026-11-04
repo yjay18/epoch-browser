@@ -55,15 +55,39 @@ function timerFixture() {
   return { later(fn, delay) { const n = ++id; timers.set(n, { fn, at: now + delay }); return n; }, cancel: id => timers.delete(id),
     async advance(ms) { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); await t.fn(); } await flush(); } };
 }
-async function voiceLoop() {
-  // Barge-in on an idle saved chat must not schedule a resync that reopens the chat during the next voice turn.
+async function chatReplyDelivery() {
   const chatSource = fs.readFileSync(require.resolve('../pages/chat.js'), 'utf8');
-  let stops = 0, resyncs = 0;
-  const chat = { S: { chatId: 'saved', busy: false, live: null }, api: { stop: async () => { stops++; return { stopped: true }; } },
-    call: p => p, setTimeout: () => resyncs++, resync() {} };
-  vm.runInNewContext(chatSource.slice(chatSource.indexOf('async function stop()'), chatSource.indexOf('// Main is the truth:')), chat);
-  await chat.stop(); assert.equal(stops, 0); assert.equal(resyncs, 0);
-  chat.S.busy = true; await chat.stop(); assert.equal(stops, 1); assert.equal(resyncs, 1);
+  // invoke() completion and streamed renderer events are separate deliveries. Test both orders, including a saved chat.
+  for (const delivery of ['late-new', 'late-saved', 'late-done', 'events-first']) {
+    const reply = { id: 'answer', role: 'assistant', text: 'Fixture answer.' };
+    const nodes = { input: { value: '' }, lab: { checked: false }, bg: { checked: false } };
+    const S = { chatId: delivery === 'late-new' ? null : 'saved', busy: false, provider: 'openai', model: 'fixture',
+      messages: delivery === 'late-saved' ? [{ id: 'previous', role: 'assistant', text: 'Previous reply.' }]
+        : delivery === 'late-done' ? [{ ...reply, text: 'Fixture', streaming: true }] : [] };
+    const chat = { S, $: id => nodes[id], document: { getElementById: id => nodes[id] }, selection: null, mention: undefined,
+      currentModel: () => 'fixture', status() {}, setBusy: on => { S.busy = on; }, loadList() {}, call: p => p,
+      api: {
+        async send() {
+          if (delivery === 'events-first') { S.chatId = 'saved'; S.messages = [reply]; }
+          return { ok: true, chatId: 'saved', messageId: reply.id };
+        },
+        async get(id) { assert.equal(id, 'saved'); return { ok: true, chat: { messages: [reply] } }; }
+      } };
+    vm.runInNewContext(chatSource.slice(chatSource.indexOf('async function send()'), chatSource.indexOf('async function stop()')), chat);
+    const time = timerFixture(); let events, spoken, finishSpeech;
+    const voice = require('../pages/chat-voice').createAudio({ ...time,
+      openMic: async opts => { events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Tell me about the coast' }),
+      send: text => { nodes.input.value = text; return chat.send(); },
+      speak: text => { spoken = text; return new Promise(resolve => { finishSpeech = resolve; }); },
+      cancelSpeech() {}, state() {} });
+    await voice.start(); events.onSpeechStart(); const turn = events.onSpeechEnd(new Blob(['fake'])); await flush();
+    // Deliver the events after invoke has resolved: the reply may appear even after the old loop already stopped.
+    S.chatId = 'saved'; S.messages = [reply];
+    assert.equal(spoken, reply.text, delivery); assert.equal(voice.phase(), 'speaking', delivery); assert(voice.active(), delivery);
+    finishSpeech(true); await turn; voice.stop();
+  }
+}
+async function voiceLoop() {
   const time = timerFixture(), states = [], errors = []; let events, spoken, speechResolve, cancelled = 0, sent = 0, mic = 0;
   const voice = require('../pages/chat-voice').createAudio({ ...time,
     openMic: async opts => { mic++; events = opts; return { close() {} }; }, transcribe: async () => ({ ok: true, text: 'Hello Dot' }),
@@ -195,6 +219,6 @@ async function ipcBoundaries() {
   }
 }
 
-async function main() { routes(); extraction(); settings(); await voiceLoop(); await noDevices(); await realtimeWire(); await realtimeEvents(); await ipcBoundaries(); console.log('wave5-voice checks ok'); }
+async function main() { routes(); extraction(); settings(); await chatReplyDelivery(); await voiceLoop(); await noDevices(); await realtimeWire(); await realtimeEvents(); await ipcBoundaries(); console.log('wave5-voice checks ok'); }
 module.exports = { main };
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });

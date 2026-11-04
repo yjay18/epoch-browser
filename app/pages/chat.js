@@ -486,10 +486,17 @@ async function send() {
   if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
-  return r.ok ? S.messages.filter(m => m.role === 'assistant').at(-1)?.text : '';
+  if (!r.ok) return '';
+  let reply = S.messages.find(m => m.id === r.messageId);
+  // The invoke reply can beat streamed events; voice needs this turn's completed answer.
+  if (!reply || reply.streaming) {
+    const saved = await call(api.get(r.chatId));
+    reply = saved.ok ? saved.chat.messages.find(m => m.id === r.messageId) : null;
+  }
+  return reply?.text || '';
 }
 async function stop() {
-  const id = S.chatId; if (!id || !S.busy && !S.live) return;
+  const id = S.chatId; if (!id) return;
   const r = await call(api.stop(id));
   setTimeout(resync, r.stopped ? 2500 : 0); // main settles a stopped turn at once; if its final event never came, ask main
 }
