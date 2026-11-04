@@ -88,8 +88,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     phase = 0; dockPhase = true; const count = tabs.list().tabs.length;
     await W.dock.webContents.executeJavaScript("newChat();S.provider='custom';S.model='w8-chatview-model';$('input').value='Visit the fixture page and describe its content';send();true");
     await until(() => W.dock.webContents.executeJavaScript('!!S.chatId&&!S.busy&&!S.live'), 30000); ids.push(await W.dock.webContents.executeJavaScript('S.chatId'));
-    const dockTab = tabs.list().tabs.find(t => t.url === base + '/dock'); if (dockTab) ids.push({ tab: dockTab.id });
-    check('W8 Chatview docked chat still opens real tabs', !!dockTab && tabs.list().tabs.length === count + 1);
+    // A docked new_tab returns once its navigation starts (ARCHITECTURE.md 116), so the turn can end before the page commits.
+    const dockTab = await until(() => tabs.list().tabs.find(t => t.url === base + '/dock')); if (dockTab) ids.push({ tab: dockTab.id });
+    check('W8 Chatview docked chat still opens real tabs', !!dockTab && tabs.list().tabs.length === count + 1, { count, tabs: tabs.list().tabs.map(t => [t.id, t.url, t.loading]) });
     await chat.remove(chatId);
     check('W8 Chatview deleting a chat closes its pages', session.pages().every(pg => pg.gone));
   } finally {

@@ -130,10 +130,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     };
     const refused = async action => { try { await action(); return false; } catch (e) { return /The page changed/.test(e.message); } };
     const pressButton = async contents => {
-      // A hidden, newly attached view need not have compositor hit-test data yet; use focused owner keyboard input.
-      contents.focus();
-      await contents.executeJavaScript('document.querySelector("button").focus();true');
-      for (const type of ['keyDown', 'char', 'keyUp']) contents.sendInputEvent({ type, keyCode: 'Return' });
+      // The hidden window drops native presses before the DOM (e2ePanels, e2eW6Browse): main still records the owner's press, and the click carries its user activation.
+      for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 30, y: 30, button: 'left', clickCount: 1 });
+      await contents.executeJavaScript('document.querySelector("button").click();true', true);
     };
     {
       const { browser, reader } = direct();

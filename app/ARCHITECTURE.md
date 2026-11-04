@@ -10585,7 +10585,8 @@ response, a page with a request that never ends, a pushState route), visible `ne
 each read at once in parallel, in a batch and as a picture, again after the redirects, through the browsing skill too;
 the owner's page never moves; a tab the owner moved elsewhere is refused.
 
-Chat `new_tab` now returns its id and read number as soon as navigation starts, with `loading: true`; reads settle the
+Outside the chat page's viewer (which waits for its page, as on main), chat `new_tab` now returns its id and read number
+as soon as navigation starts, with `loading: true`, so a turn may end before that page commits; reads settle the
 page separately. The turn remembers the last tab it opened or navigated for both no-number read tools. A missing
 working tab asks for a tab number instead of falling back to the owner's Send-time page. The start-page ghost copy
 is excluded from the four research slots. Text reads and pictures share twelve reads per turn (minus attachments),
@@ -10599,4 +10600,4 @@ cancels its waits), and hand-back or chat navigation renews ghosts by their stab
 
 Owner counters live with the WebContents across surface/keep/submerge; every extraction attempt and result checks
 opened-page ownership (field-only reads included), kept ghosts retain their background read IDs, hand-back renews
-the driven page last, and early-returned viewer opens reserve their page and finish loading before subsequent actions.
+the driven page last, and early-returned opens finish loading before subsequent actions.
