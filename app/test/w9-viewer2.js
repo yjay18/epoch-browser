@@ -1,0 +1,189 @@
+// §118 offline: the chat's tabs move between the strip and the full chat tab's viewer, against real tab managers and fake views.
+'use strict';
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w9-viewer2-'));
+let next = 0, loads = 0;
+class Contents extends EventEmitter {
+  constructor() { super(); this.id = ++next; this.url = ''; this.history = []; this.mainFrame = {}; const c = this;
+    this.navigationHistory = { canGoBack: () => c.history.length > 1, canGoForward: () => false, getAllEntries: () => c.history.map(url => ({ url })), getActiveIndex: () => c.history.length - 1 }; }
+  isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Page ' + this.url; } isLoading() { return false; }
+  isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
+  loadURL(url) { loads++; this.url = url; this.history.push(url); return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
+  close() { this.destroyed = true; this.emit('destroyed'); }
+}
+class View {
+  constructor() { this.webContents = new Contents(); this.visible = false; }
+  setVisible(v) { this.visible = v; } getVisible() { return this.visible; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds || { x: 0, y: 81, width: 1100, height: 719 }; } setBackgroundColor() {}
+}
+require.cache[require.resolve('electron')] = { exports: { WebContentsView: View } };
+const tabs = require('../tabs'), profiles = require('../profiles');
+const tick = () => new Promise(r => setImmediate(r));
+const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+
+(async () => {
+  await profiles.init(root);
+  const P = profiles.fallback(), CHAT = 'abcdefabcdefabcd';
+  const win = Object.assign(new EventEmitter(), { contentView: { addChildView() {}, removeChildView() {} }, getContentSize: () => [1100, 800], isMinimized: () => false, isDestroyed: () => false });
+  const spaces = { ids: () => ['home', 'work'], list: () => [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }], has: s => ['home', 'work'].includes(s), defaultId: () => 'home', sessionFor: () => ({}) };
+  const m = tabs.createManager({ profile: P, win, spaces, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {}, onChange() {} });
+  const W = { profile: P, win, tabs: m };
+  const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs), row = id => all().find(t => t.id === id);
+  // Fake ghost manager: adopt takes the tab's own view out of the strip (as ghost.adopt does), surface puts it back.
+  const ghosts = new Map(), saved = [];
+  let gid = 0, busy = [];
+  const handle = (view, o) => {
+    const g = { id: ++gid, view, wc: view.webContents, onEnd: o.onEnd };
+    g.pg = { id: g.id, isGhost: true, url: () => g.wc.getURL(), title: () => g.wc.getTitle(), setGate() {}, settle: async () => {},
+      navigate: async url => { await g.wc.loadURL(url); g.wc.emit('did-navigate'); return { ok: true, url }; },
+      close() { if (g.kept) return; g.closed = true; g.wc.close(); g.onEnd?.(); },
+      get tabId() { return g.kept ? g.shownAs : g.viewerTabId; }, set tabId(v) { g.viewerTabId = v; } };
+    ghosts.set(g.id, g); return g.pg;
+  };
+  const gm = {
+    open: o => handle(new View(), o),
+    adopt(tabId, o) { const view = m.detach(tabId); return view ? handle(view, o) : null; },
+    surface(id) { const g = ghosts.get(id), tabId = m.create({ url: g.wc.getURL(), view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
+    keep(id) { ghosts.get(id).kept = true; return { ok: true }; }
+  };
+  const deps = { './ghost': { of: () => gm, contents: id => ghosts.get(id) }, './takeover': { ghostInfo: () => null, list: () => [{ tabs: busy }], stop() {}, pause() {} },
+    './chat-store': { of: () => ({ getChat: async () => ({ ok: true, chat: { title: 'agent observability tools', viewerUrls: [] } }), saveViewer: (id, urls) => saved.push(urls) }) },
+    './settings-store': { of: () => ({ get: () => .5, set() {} }) }, './tab-activity': require('../tab-activity'), './tab-groups': require('../tab-groups'), './tabs': tabs };
+  const mod = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout, clearTimeout, setImmediate, Promise });
+  const V = mod.exports;
+  assert.equal(typeof V.expand, 'function', 'the viewer can take a chat\'s tabs in');
+  V.register({ handle() {}, raise() {} });
+
+  // The docked chat opened four research tabs (one pinned later) and the owner has a tab of their own.
+  const a = m.create({ url: 'https://agentops.test/' }), b = m.create({ url: 'https://braintrust.test/' }), c = m.create({ url: 'https://opik.test/' });
+  const pinned = m.create({ url: 'https://pinned.test/' }), mine = m.create({ url: 'https://owner.test/' }), usedElsewhere = m.create({ url: 'https://used.test/' });
+  for (const id of [a, b, c, pinned, usedElsewhere]) V.own(m, id, CHAT);
+  const group = m.group([a, b, c], { name: 'Agent observability tools' }); m.pin(pinned, true);
+  await m.wcOf(b).loadURL('https://braintrust.test/pricing'); // two history entries, no reload expected later
+  const viewB = m.viewOf(b);
+  busy = [usedElsewhere];
+  m.activate(c); m.activate(b);
+  const chatTab = m.create({ url: tabs.CHAT_URL }), source = m.wcOf(chatTab);
+  assert.equal(row(chatTab).internal, 'chat'); const loadsBefore = loads;
+
+  // Expand: the chat's own tabs move into its viewer in strip order; the most recently used one is shown.
+  assert.equal(await V.expand(P, W, 'ffffffffffffffff', chatTab), 0, 'another chat\'s expand moves nothing');
+  assert.equal(await V.expand(P, W, CHAT, chatTab), 3);
+  const session = () => V.session(P, CHAT, W, source), st = () => session().state();
+  assert.deepEqual(st().pages.map(p => new URL(p.url).host), ['agentops.test', 'braintrust.test', 'opik.test'], 'research group moves in, in order');
+  assert.equal(st().pages.find(p => p.id === st().active).url, 'https://braintrust.test/pricing', 'the most recently used tab is shown');
+  assert.ok(![a, b, c].some(id => m.has(id)) && m.groupOf(group) === null, 'they left the strip and their group');
+  assert.ok(m.has(pinned) && m.has(mine) && m.has(usedElsewhere), 'pinned, owner and busy tabs stay');
+  const pageB = st().pages.find(p => p.url.includes('braintrust')), ghostB = ghosts.get(pageB.ghostId);
+  assert.equal(ghostB.view, viewB, 'adopting keeps the same view');
+  assert.equal(loads, loadsBefore, 'adopting never reloads'); assert.equal(pageB.back, true, 'history kept');
+
+  // The full chat tab closes: every page goes back to the strip as the chat's group (live views kept), nothing closed.
+  m.close(chatTab); await settle();
+  const back = all().filter(t => /agentops|braintrust|opik/.test(t.url));
+  assert.equal(back.length, 3, 'closing the chat tab returns its pages');
+  assert.equal(m.viewOf(back.find(t => t.url.includes('braintrust')).id), viewB, 'the returned tab is the same page');
+  const g2 = m.groupOf(back[0].group);
+  assert.ok(g2 && g2.name === 'Agent observability tools' && g2.tabs.length === 3, 'grouped as the chat\'s research again');
+  assert.deepEqual(saved.at(-1), [], 'its viewer keeps no URLs once they are tabs');
+  assert.ok(back.every(t => V.ownerOf(m, t.id) === CHAT), 'still the chat\'s tabs');
+
+  // Expand again, then go back to the dock: same round trip, and the shown page comes to the front.
+  const chatTab2 = m.create({ url: tabs.CHAT_URL }), source2 = m.wcOf(chatTab2);
+  assert.equal(await V.expand(P, W, CHAT, chatTab2), 3, 'ownership survives the move');
+  const s2 = V.session(P, CHAT, W, source2), shownUrl = s2.state().pages.find(p => p.id === s2.state().active).url;
+  const returned = await V.collapse(P, W, CHAT, source2);
+  assert.equal(returned.length, 3); assert.equal(row(m.activeId()).url, shownUrl, 'collapse shows the viewer\'s page');
+  assert.ok(m.groupOf(row(returned[0]).group)?.tabs.length === 3);
+
+  // show_tabs beside a Dot split: the page beside joins first, the split dissolves into one pane with tabs.
+  const beside = m.create({ url: 'https://beside.test/' }), x = m.create({ url: 'https://x.test/' }), y = m.create({ url: 'https://y.test/' });
+  m.activate(chatTab2); assert.ok(m.split(chatTab2, beside).ok); assert.ok(m.splitOf(chatTab2));
+  assert.throws(() => V.showTabs(P, CHAT, W, m.wcOf(mine) || source2, [x]), /full chat/, 'only a full chat tab has a viewer');
+  assert.throws(() => V.showTabs(P, CHAT, W, source2, [pinned]), /pinned/);
+  assert.throws(() => V.showTabs(P, CHAT, W, source2, [usedElsewhere]), /in use/);
+  const shown = V.showTabs(P, CHAT, W, source2, [x, y]);
+  assert.equal(shown.ok, true); assert.equal(m.splitOf(chatTab2), null, 'the split dissolved');
+  assert.deepEqual(s2.state().pages.map(p => new URL(p.url).host), ['beside.test', 'x.test', 'y.test'], 'the page beside is the first viewer tab');
+  assert.equal(s2.state().pages.find(p => p.id === s2.state().active).url, 'https://y.test/'); assert.equal(m.activeId(), chatTab2);
+
+  // A full viewer hands its oldest owner page back to the strip instead of closing it.
+  const many = []; for (let i = 0; i < 6; i++) many.push(m.create({ url: `https://many${i}.test/`, activate: false }));
+  V.showTabs(P, CHAT, W, source2, many);
+  assert.equal(s2.state().pages.length, V.CAP); assert.ok(all().some(t => t.url === 'https://beside.test/'), 'evicted owner page went back to the strip');
+  // Deleting the chat: pages that were tabs go back, pages the chat opened close.
+  const opened = s2.open('https://chat-opened.test/', true); await opened.navigate('https://chat-opened.test/');
+  const count = all().filter(t => /many|x\.test|y\.test/.test(t.url)).length;
+  V.closeChat(P, CHAT);
+  assert.equal(all().filter(t => /many|x\.test|y\.test/.test(t.url)).length, count + V.CAP - 1, 'adopted pages return on delete');
+  assert.ok(ghosts.get(opened.id).closed && !all().some(t => t.url.includes('chat-opened')), 'chat-opened pages close on delete');
+
+  // A closing window only closes its pages (session restore keeps their URLs).
+  const chatTab3 = m.create({ url: tabs.CHAT_URL }), z = m.create({ url: 'https://z.test/', activate: false });
+  m.activate(chatTab3); V.showTabs(P, CHAT, W, m.wcOf(chatTab3), [z]);
+  win.isDestroyed = () => true; m.wcOf(chatTab3).close(); await settle();
+  assert.ok(!all().some(t => t.url === 'https://z.test/'), 'no tabs appear while the window goes'); win.isDestroyed = () => false;
+
+  // show_tabs consent: tabs the chat opened move without a card; the owner's tabs need an owner ask or a Yes; the dock has no viewer.
+  const actions = require('../tab-actions'), takeover = require('../takeover'), realList = takeover.list;
+  takeover.list = () => [{ tabs: [usedElsewhere] }];
+  const o1 = m.create({ url: 'https://own1.test/', activate: false }), o2 = m.create({ url: 'https://own2.test/', activate: false }), c1 = m.create({ url: 'https://chat1.test/', activate: false });
+  const run = async ({ ids, owns = [], tainted = false, asked = true, answer = true, show = () => ({ ok: true }) }) => {
+    const cards = [], moved = [];
+    const edit = actions.chatTurn(P, m, { tainted: () => tainted, ownerAsked: () => asked, confirm: async req => { cards.push(req); return answer; }, chatOwns: id => owns.includes(id), show: show && (list => { moved.push(...list); return show(list); }) });
+    const result = await edit.call('show_tabs', { ids }).catch(e => e.message);
+    return { result, cards, moved };
+  };
+  let r = await run({ ids: [c1], owns: [c1], tainted: true, asked: false });
+  assert.ok(r.result.ok && !r.cards.length && r.moved[0] === c1, 'the chat\'s own tab: no card even after page content');
+  r = await run({ ids: [o1, o2], asked: true });
+  assert.ok(r.result.ok && !r.cards.length, 'owner asked, nothing untrusted: no card');
+  r = await run({ ids: [o1, c1], owns: [c1], tainted: true });
+  assert.ok(r.cards.length === 1 && r.cards[0].detail.includes('own1.test') && r.cards[0].action === 'show_tabs' && r.result.ok, 'an owner tab after page content asks Yes, listing it');
+  r = await run({ ids: [o1], asked: false, answer: false });
+  assert.ok(r.cards.length === 1 && /declined/.test(r.result) && !r.moved.length, 'not asked by the owner: card; No moves nothing');
+  r = await run({ ids: [o1], show: null }); assert.match(r.result, /full chat tab/, 'the dock has no viewer');
+  r = await run({ ids: [pinned] }); assert.match(r.result, /pinned/);
+  r = await run({ ids: [usedElsewhere] }); assert.match(r.result, /agent is using/);
+  r = await run({ ids: [1, 2, 3, 4, 5, 6, 7, 8, 9] }); assert.match(r.result, /one to eight/);
+  // a tab changing while the card waits cancels the move
+  const racing = actions.chatTurn(P, m, { tainted: () => true, ownerAsked: () => true, confirm: async () => { m.pin(o2, true); return true; }, show: () => assert.fail('moved after a change') });
+  assert.match(await racing.call('show_tabs', { ids: [o2] }).catch(e => e.message), /changed/);
+
+  takeover.list = realList;
+  // The model is steered off /split in the full chat.
+  await assert.rejects(require('../command-sources').run(P, { command: '/split' }, { fullChat: true }), /show_tabs, not \/split/);
+  const plugin = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters/skill-browsing/dot-plugin.json'), 'utf8'));
+  assert.ok(JSON.stringify(plugin).includes('"show_tabs"') && require('../skill-format').APIS.includes('show_tabs'));
+
+  // Expanding the dock opens the full chat tab on the dock's own conversation (the expand bug), a new chat on a new chat.
+  const store = fs.readFileSync(path.join(__dirname, '../chat-store.js'), 'utf8');
+  const slice = store.slice(store.indexOf('  const moveArgs ='), store.indexOf('  ready = new Promise'));
+  assert.ok(slice.length > 100, 'expand carries the chat');
+  const sends = [], activated = [], closed = [], collapsed = [], docked = [];
+  const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'dot://chat', send: (ch, d) => sends.push(d) });
+  let shownIn = null, opened2 = 0; const tabWc = { 30: wcFake(), 31: wcFake(true), 12: wcFake() };
+  const fakeTabs = { openChat: () => { opened2++; return 30; }, activate: id => activated.push(id), wcOf: id => tabWc[id], idOf: () => 12, activeId: () => 12, lastWebTab: () => 5, has: () => true, close: id => closed.push(id) };
+  const ctx = { openDock: async () => docked.push(1) }, Wx = { tabs: fakeTabs, dock: { webContents: wcFake() } };
+  const fake = { viewer: { shownIn: () => shownIn, expand: async () => 0, fullSender: (_W, s) => s === 'full', collapse: async (...a) => collapsed.push(a) } };
+  const make = vm.runInNewContext(`(function(){ ${slice}; return { expand, collapse }; })`, { MAX_TEXT: 16000, idArg: v => (typeof v === 'string' && /^[a-f0-9]{16}$/.test(v) ? v : null),
+    find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { assert.equal(name, './chat-viewer'); return fake.viewer; } });
+  const C = make();
+  assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true);
+  assert.deepEqual({ ...sends.at(-1) }, { kind: 'show', chatId: CHAT, draft: '' }, 'the full chat tab is told which chat to show');
+  shownIn = 12; await C.expand({ chatId: CHAT, draft: 'half typed' }, Wx, 'dock');
+  assert.ok(activated.includes(12) && opened2 === 1 && sends.at(-1).draft === 'half typed', 'a tab already showing it is focused');
+  shownIn = null; await C.expand({ chatId: null }, Wx, 'dock'); assert.equal(sends.at(-1).kind, 'show-new', 'a brand-new chat stays new');
+  fakeTabs.openChat = () => 31; const n = sends.length; await C.expand({ chatId: CHAT }, Wx, 'dock');
+  assert.equal(sends.length, n, 'a loading chat tab hears it once loaded'); tabWc[31].emit('did-finish-load'); assert.equal(sends.at(-1).chatId, CHAT);
+  for (const bad of [{ chatId: 'x' }, { chatId: CHAT, extra: 1 }, { draft: 5 }, null]) assert.equal((await C.expand(bad, Wx, 'dock')).ok, false, JSON.stringify(bad));
+  assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'dock')).error, 'forbidden', 'only the full chat tab goes back to the dock');
+  assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'full')).ok, true);
+  assert.ok(collapsed.length === 1 && docked.length === 1 && closed.includes(12) && activated.includes(5) && sends.at(-1).chatId === CHAT, 'collapse returns pages, opens the dock on the chat and closes the tab');
+  // the pages' own wiring
+  const page = fs.readFileSync(path.join(__dirname, '../pages/chat.js'), 'utf8');
+  assert.ok(/api\.expand\(S\.chatId/.test(page) && /kind === 'show-new'/.test(page), 'the dock sends its chat; the tab shows a new chat for a new one');
+  console.log('w9-viewer2 self-check ok');
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });

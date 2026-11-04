@@ -46,6 +46,7 @@ const APIS = Object.freeze([
   'commands.index',
   'commands.run',
   'switch_tab',
+  'show_tabs',
   'dashboards.set_widget_design',
   'dashboards.set_dashboard_design'
 ]);

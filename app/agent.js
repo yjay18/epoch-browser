@@ -1321,7 +1321,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 // Chat owns the model loop; this lazy browser session shares /do's tool boundary, gates and takeover task. Front screen
 // first, as /do: the visible tab the owner was on at Send (a new visible tab when that is a Dot page, such as the chat
 // tab), new visible tabs for new_tab; ghosts only with the composer's Background switch on, or after the owner's Yes.
-function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
+function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false, chatId, showTabs }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const guard = guardFor(signal), env = { unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
@@ -1334,6 +1334,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     const action = name === 'group_tabs' ? /\b(group(?:s|ed|ing)?|cluster(?:s)?|bundle|together)\b/i
       : name === 'ungroup_tabs' ? /\b(ungroup(?:s|ed|ing)?|separate)\b|remove.{0,40}group/i
       : name === 'open_tab' ? /\b(open|new tab|add|create|visit|launch|search|find|look up)\b/i
+      : name === 'show_tabs' ? /\b(show|open|put|move|bring|view|display|see)\b|side ?panel|viewer|split/i
       : /\b(close|remove|discard|dismiss)\b/i;
     return action.test(text);
   };
@@ -1348,9 +1349,12 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     if (startingPage && !startingPage.isHome && /^https?:/i.test(startingPage.url())) startURL = startingPage.url();
   } catch {}
   const research = docked && tabManager ? require('./tab-activity').researchTurn(tabManager, researchTitle || (() => goal)) : null;
-  const opened = id => { research?.add(id); return pageSession?.()?.registerOpened(id); };
+  // the docked chat's own tabs (§118): expanding it moves them into the full chat tab's viewer
+  const mine = id => { research?.add(id); if (research && chatId) require('./chat-viewer').own(tabManager, id, chatId); };
+  const opened = id => { mine(id); return pageSession?.()?.registerOpened(id); };
   const editOptions = { signal, confirm, ownerAsked, tainted: () => tabState().tabTainted === true,
-    startId: startTabId, onOpened: opened, tabNumber: id => pageSession?.()?.tabNumber(id) };
+    startId: startTabId, onOpened: opened, tabNumber: id => pageSession?.()?.tabNumber(id),
+    show: showTabs, chatOwns: id => !!chatId && require('./chat-viewer').ownerOf(tabManager, id) === chatId };
   const front = frontTabs(profile, startingPage ? startingPage.tabId : null, opened);
   env.front = front;
   const inTab = !!startingPage && USE_TAB.test(goal);
@@ -1452,7 +1456,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       jump.closed = true; own.abort();
       viewer?.end();
       for (const g of new Set([env.page, env.start, ...env.ghosts, ...front.opened, ...editPages, ...(viewer?.pages() || [])])) { try { g?.setGate?.(null); } catch {} }
-      if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', onKept: id => research?.add(id), note: typeof note === 'function' ? note : () => {} });
+      if (env.ghosts.length) return settleGhosts({ P: profile, ghosts: env.ghosts, ok, origin: 'Dot chat', onKept: mine, note: typeof note === 'function' ? note : () => {} });
       return Promise.resolve(null);
     }
   };
@@ -1497,7 +1501,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   };
   const profile = tk?.profile || env.profile;
   if (env.dryRun && ['login', 'install_extension', 'use_background'].includes(name)) throw new Error('Unavailable in a dry run');
-  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background', 'switch_tab'].includes(name)) throw new Error('Routines use their own ghost tabs');
+  if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background', 'switch_tab', 'show_tabs'].includes(name)) throw new Error('Routines use their own ghost tabs');
   assertAgentSite(page.url(), profile);
   await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {

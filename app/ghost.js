@@ -440,6 +440,36 @@ function surface(id, { activate = true } = {}, P) {
   emitSoon();
   return { ok: true, tabId };
 }
+/**
+ * The inverse of surface for the in-chat viewer (§118): the owner's web tab leaves the strip and becomes an embedded ghost
+ * on its own view, so its page and history stay (no reload). A session with extensions opens the page again, with its
+ * history, in a twin instead (31: extensions never run in a page an AI drives). @returns handle | null (no such web tab)
+ */
+function adopt(tabId, { owner, onEnd } = {}, P) {
+  const m = T(P), wc = m?.wcOf(tabId), space = m?.spaceOf(tabId);
+  if (!wc || wc.isDestroyed() || !/^https?:/i.test(wc.getURL())) return null;
+  const ext = require('./extensions');
+  if (ext.inSession(wc.session)) {
+    const h = wc.navigationHistory, history = { entries: h.getAllEntries(), index: h.getActiveIndex() }, url = wc.getURL();
+    const handle = open({ owner, ownerKind: 'agent', space, isolated: false, embedded: true, onEnd, profile: P }), g = ghosts.get(handle.id);
+    Promise.resolve(g.wc.navigationHistory.restore(history)).catch(() => g.wc.loadURL(url).catch(() => {}));
+    m.close(tabId, { quiet: true });
+    return handle;
+  }
+  const view = m.detach(tabId);
+  if (!view) return null;
+  const g = { id: ++seq, profile: P, owner: clip(owner, 80) || 'agent', ownerKind: 'agent', space, isolated: false, step: '', cost: 0, url: wc.getURL(), title: clip(wc.getTitle(), 200),
+    embedded: true, view, wc, ses: wc.session, twin: null, hold: ext.holdSession(wc.session), gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false, replay: null };
+  g.closed = new Promise((_, reject) => { g.kill = reject; });
+  g.closed.catch(() => {});
+  wire(g);
+  require('./safe-browsing').watch(P, wc);
+  g.handle = handleOf(g);
+  ghosts.set(g.id, g);
+  winOf(P)?.contentView.removeChildView(view); // the viewer attaches it where its pane is
+  emitSoon();
+  return g.handle;
+}
 /** Hand back: the visible tab goes back to being a hidden ghost (same page, no reload). */
 function submerge(id, P) {
   const g = ghosts.get(id);
@@ -590,7 +620,7 @@ function closeAll(P) {
  * only its ghosts). Ghost records stay in one map so ids are unique across windows and ownerOf works on any WebContents. */
 function of(P) {
   return { list: () => list(P), open: o => open({ ...o, profile: P }), get: id => get(id, P), close: (id, reason) => close(id, reason, P),
-    takeOver: id => takeOver(id, P), peek: (id, on) => peek(id, on, P), surface: (id, o) => surface(id, o, P), submerge: id => submerge(id, P),
+    takeOver: id => takeOver(id, P), adopt: (tabId, o) => adopt(tabId, o, P), peek: (id, on) => peek(id, on, P), surface: (id, o) => surface(id, o, P), submerge: id => submerge(id, P),
     keep: id => keep(id, P), closeAll: () => closeAll(P), ownerOf, refresh, underCap, pickSession, DOT_AGENT_CAP };
 }
 

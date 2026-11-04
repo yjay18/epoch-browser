@@ -91,6 +91,8 @@ async function run(P, input, state = {}) {
   // This guard runs before source lookup: a plugin cannot shadow a secret command.
   const view = /^\/(reader|translate)(?:\s+(.*))?$/i.exec(text);
   if (view && state.siteStyles && typeof state.ownerMessage === 'string') return state.siteStyles(view[1].toLowerCase(), view[1].toLowerCase() === 'translate' ? { language: view[2] || '' } : {});
+  // §118: the full chat tab shows pages in its viewer, which holds many tabs; a Dot split would make a third column
+  if (state.fullChat && /^\/split(?:\s|$)/i.test(text)) throw new Error('in the full chat, show pages in its viewer with show_tabs, not /split');
   if (/^\/(?:key|import|reader|reading|tasks|shortcuts|location|find|bookmark|reopen|zoom|fullscreen|devtools|translate|teach|run|start|space\s+delete|restyle)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);

@@ -258,6 +258,7 @@ async function openChat(id, inserted = false) {
   closeSide();
   $('input').focus();
 }
+function draftIn(text) { if (typeof text === 'string' && text && !$('input').value) { $('input').value = text.slice(0, 16000); autosize(); } }
 function newChat() {
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
@@ -555,7 +556,8 @@ function listen() {
       setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId, true); // sent from the other view
-    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return openChat(d.chatId); // 70: a Recall result
+    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return openChat(d.chatId).then(() => draftIn(d.draft)); // 70: a Recall result; §118: the chat moving between dock and tab
+    if (d.kind === 'show-new') { newChat(); return draftIn(d.draft); }
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();
@@ -667,8 +669,9 @@ function init() {
   emptyEl = $('empty');
   listen();
   document.body.classList.toggle('dock', DOCK);
-  $('expand').hidden = !DOCK;
-  $('expand').addEventListener('click', () => call(api.expand()));
+  $('expand').hidden = !DOCK; $('dockChat').hidden = DOCK;
+  $('expand').addEventListener('click', () => call(api.expand(S.chatId, $('input').value)));
+  $('dockChat').addEventListener('click', () => call(api.collapse(S.chatId, $('input').value)));
   $('new').addEventListener('click', newChat);
   $('newTop').addEventListener('click', newChat);
   let searchTimer = 0;

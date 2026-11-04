@@ -36,7 +36,7 @@ function fixture(options = {}) {
     open: url => { const id = m.create({ url }); return { id, tab: pagesSession.registerOpened(id) }; } };
 }
 (async () => {
-  assert.equal(CHAT_TOOLS.at(-1), 'switch_tab');
+  assert.ok(CHAT_TOOLS.includes('switch_tab'));
   const f = fixture(), { id, tab } = f.open('https://research.test/article');
   assert.equal(tab, 2); assert.equal(f.pagesSession.registerOpened(id), tab, 'registration is idempotent');
   assert.equal((await f.pagesSession.call({ tab })).page.text, 'Release on Friday', 'new tab needs no owner name');

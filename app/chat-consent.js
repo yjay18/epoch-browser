@@ -8,8 +8,8 @@ const quote = value => '“' + text(value).replace(/\s+/g, ' ').trim().slice(0, 
 const detail = value => String(value || '').slice(0, 70000);
 const host = value => { try { return new URL('https://' + value).host === value ? value : ''; } catch { return ''; } };
 const icon = value => typeof value === 'string' && value.length <= 100000 && /^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(value) ? value : '';
-const tabs = new Set(['open_tab', 'group_tabs', 'ungroup_tabs', 'close_tabs', 'close_group']);
-const lasting = new Set(['Restyle', 'Create a widget on', 'Create dashboard', 'Run routine', 'Refresh widgets', 'group_tabs', 'ungroup_tabs', 'close_tabs', 'close_group']);
+const tabs = new Set(['open_tab', 'group_tabs', 'ungroup_tabs', 'close_tabs', 'close_group', 'show_tabs']);
+const lasting = new Set(['Restyle', 'Create a widget on', 'Create dashboard', 'Run routine', 'Refresh widgets', 'group_tabs', 'ungroup_tabs', 'close_tabs', 'close_group', 'show_tabs']);
 function fields(c) {
   return { question: text(c.question), ...(c.reason ? { reason: text(c.reason) } : {}), ...(c.detail ? { detail: detail(c.detail) } : {}),
     ...(host(c.origin) ? { origin: host(c.origin) } : {}), ...(c.tainted === true ? { tainted: true } : {}), ...(icon(c.icon) ? { icon: icon(c.icon) } : {}) };

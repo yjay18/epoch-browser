@@ -238,12 +238,12 @@ function preview(P, command) {
   return { text: q === '/close others' ? `Close ${n === 1 ? '1 other tab' : n + ' other tabs'}? This tab${host} and pinned tabs stay.` : `Close ${tabs} to the right of this tab${host}?` };
 }
 
-const CHAT_TOOLS = Object.freeze(['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'switch_tab']);
+const CHAT_TOOLS = Object.freeze(['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'switch_tab', 'show_tabs']);
 const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([space, s]) => [space,
   s.tabs.map(t => [t.id, !!t.pinned, t.group ?? null, t.split || null]), s.groups || []]));
 
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
-function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber } = {}) {
+function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber, show, chatOwns = () => false } = {}) {
   let before = null, after = null, settled = false, conflicted = false, declined = false;
   const inactiveTargets = new Map();
   let rechecks = 0; // tab changes cancelled after a Yes: each one gives every later card a new key, so no Yes is reused
@@ -269,11 +269,16 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       }), colors: COLORS };
     }
     if (name === 'switch_tab') return require('./w7-chattabs').switchTab(m, input);
+    // §118: show_tabs moves tabs into the full chat tab's viewer (reversible with Open as tab); the dock has none
+    if (name === 'show_tabs') {
+      if (typeof show !== 'function') throw new Error('show_tabs works in the full chat tab; open the chat full screen first');
+      if (!input || typeof input !== 'object' || Object.keys(input).some(k => k !== 'ids') || !Array.isArray(input.ids) || !input.ids.length || input.ids.length > 8) throw new Error('pick one to eight tabs from list_tabs');
+    }
     let ids = input.ids, g;
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
     if (name !== 'open_tab') {
       if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !Number.isInteger(id) || !m.has(id))) throw new Error('pick tabs in this window');
-      ids = [...new Set(ids.flatMap(id => unitOf(m, id)))];
+      ids = name === 'show_tabs' ? [...new Set(ids)] : [...new Set(ids.flatMap(id => unitOf(m, id)))]; // a split partner stays in the strip
       if (ids.length > 500) throw new Error('pick at most 500 tabs at a time');
       const states = ids.map(id => info(m, id).s);
       if (states.some(t => t.pinned)) throw new Error('pinned tabs stay');
@@ -295,7 +300,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     }
     const requestedLayout = layoutKey(m);
     if (declined) throw new Error('tab change declined; do not retry');
-    const action = name === 'open_tab' ? 'Open a tab' : name === 'group_tabs' ? `Group ${ids.length} tabs as ${require('./chat-consent').quote(input.name)}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
+    const action = name === 'open_tab' ? 'Open a tab' : name === 'show_tabs' ? `Show ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'} in this chat` : name === 'group_tabs' ? `Group ${ids.length} tabs as ${require('./chat-consent').quote(input.name)}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
     const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id)), sorted = ids?.slice().sort((a, b) => a - b);
     // An inactive close's Yes, here and in the chat's card cache, covers the tabs as listed (their activity) only
     const target = name === 'open_tab' ? input.url : JSON.stringify([sorted, name === 'group_tabs' ? [input.name, input.color, input.group] : null,
@@ -304,9 +309,10 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const key = permission + '\0' + target;
     const unchangedInactive = () => !inactiveClose || require('./tab-activity').selectionUnchanged(m, ids, inactiveTargets);
     if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
-    const asks = inactiveClose || policy.reason || tainted() || !ownerAsked(name);
+    // tabs this chat opened itself move without a card; the owner's own tabs follow the usual owner-asked and taint rules
+    const asks = name === 'show_tabs' ? !ids.every(id => chatOwns(id)) && (tainted() || !ownerAsked(name)) : inactiveClose || policy.reason || tainted() || !ownerAsked(name);
     if (asks) {
-      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', detail: name === 'close_tabs' || name === 'close_group' ? require('./tab-activity').closeDetails(m, ids) : undefined, reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
+      if (!decisions.has(key)) decisions.set(key, Promise.resolve(confirm({ action: permission, target, question: policy.question || action + (name === 'open_tab' ? ' on ' + new URL(input.url).host : '') + '?', detail: ['close_tabs', 'close_group', 'show_tabs'].includes(name) ? require('./tab-activity').closeDetails(m, ids) : undefined, reason: policy.reason, origin: policy.host || (name === 'open_tab' ? new URL(input.url).host : ''), signal })));
       if (!await decisions.get(key)) { declined = true; throw new Error('tab change declined; do not retry'); }
       if (name === 'open_tab') decisions.delete(key);
     }
@@ -319,6 +325,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('these tabs changed or are in use');
       if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
     } catch (e) { if (asks) rechecks++; throw e; } // the cancelled Yes is spent, here and in the chat's card cache
+    if (name === 'show_tabs') { const result = show(ids); if (before) after = layoutKey(m); return result; } // not part of Keep/Undo: Open as tab reverses it
     if (before && after !== requestedLayout) conflicted = true;
     before ||= { spaces: m.listAll().spaces, active: m.activeId() };
     const oldIds = new Set(all().map(t => t.id));

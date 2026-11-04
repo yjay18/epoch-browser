@@ -35,6 +35,7 @@
     if (name === 'set_widget_design') return { kind: 'tool', title: 'Designed widget' };
     if (name === 'set_dashboard_design') return { kind: 'tool', title: 'Designed dashboard' };
     if (name === 'switch_tab') return { kind: 'tool', title: 'Switched tab' };
+    if (name === 'show_tabs') return { kind: 'tool', title: 'Showed tabs here' };
     return { kind: 'tool', title: text(name).replace(/_/g, ' ') };
   }
   function legacyWidgets(steps = []) {
