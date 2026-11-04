@@ -970,6 +970,7 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 // ---------- row 2: commands ----------
 const commandHandlers = {
   '/captions': () => window.dotListenStart('captions'),
+  '/new doc': () => window.dot.docs.new(),
   '/meeting notes': () => window.dotListenStart('sheet'),
   '/notes': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
@@ -1782,6 +1783,7 @@ async function agent(kind, text) {
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
   else {
     agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'Done')));
+    for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));

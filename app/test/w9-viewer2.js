@@ -11,6 +11,7 @@ class Contents extends EventEmitter {
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Page ' + this.url; } isLoading() { return false; }
   isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
   loadURL(url) { loads++; this.url = url; this.history = this.history.slice(0, this.index + 1).concat(url); this.index = this.history.length - 1; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
+  executeJavaScript(code) { assert.equal(code, 'window.DotDocs?.leave() ?? true'); return Promise.resolve(true); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
 class View {
@@ -134,6 +135,8 @@ async function ghostRegressions() {
   const deps = { './ghost': { of: () => gm, contents: id => ghosts.get(id) }, './takeover': { ghostInfo: () => null, list: () => [{ tabs: busy }], stop() {}, pause() {} },
     './chat-store': { of: () => ({ getChat: async () => ({ ok: true, chat: { title: 'agent observability tools', viewerUrls: [] } }), saveViewer: (id, urls) => saved.push(urls) }) },
     './settings-store': { of: () => ({ get: () => .5, set() {} }) }, './tab-activity': require('../tab-activity'), './tab-groups': require('../tab-groups'), './tabs': tabs };
+  const docs = require('../docs'), docStore = docs.create({ incognito: true });
+  deps['./docs'] = { of: () => docStore, link: docs.link };
   const mod = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout: timer, clearTimeout: t => timers.delete(t), setImmediate, Promise });
   const V = mod.exports;
@@ -319,6 +322,43 @@ async function ghostRegressions() {
   assert.deepEqual(capped.pages.map(p => new URL(p.url).host), ['cap0.test', ...Array.from({ length: 7 }, (_, i) => `cap${i + 2}.test`)]);
   await V.closeChat(P, CHAT); for (const id of all().filter(t => /cap[0-9]/.test(t.url)).map(t => t.id)) m.close(id);
 
+  // Docs share the strip with adopted pages but never become ghosts or hand-back tabs.
+  const MIX = 'dddddddddddddddd', mix = V.session(P, MIX, W, capSource);
+  const doc = docStore.add({ title: 'Research report', markdown: 'Local text' });
+  mix.doc(doc.id);
+  const docEntry = mix.state().pages[0], docTab = m.create({ url: tabs.normalizeInput(docs.link(doc.id)).url, activate: false });
+  V.own(m, docTab, MIX);
+  assert.equal(await V.expand(P, W, MIX, capChat), 0, 'Docs tabs are excluded from adoption');
+  assert.throws(() => V.showTabs(P, MIX, W, capSource, [docTab]), /web pages/);
+  const mixedTabs = [0, 1].map(i => m.create({ url: `https://mixed${i}.test/`, activate: false }));
+  const mixedViews = mixedTabs.map(id => m.viewOf(id));
+  V.showTabs(P, MIX, W, capSource, mixedTabs); mix.doc(doc.id);
+  assert.equal(mix.state().pages.length, 3); assert.equal(mix.state().active, docEntry.id);
+  assert.equal(mix.activeId, null); assert.equal(mix.pages().length, 2);
+  assert.ok(!mix.owns(docEntry.id) && !mix.adapter(m).list().tabs.some(t => t.id === docEntry.id));
+  const mixedBack = await V.collapse(P, W, MIX, capSource);
+  assert.equal(mixedBack.length, 2); assert.equal(m.groupOf(row(mixedBack[0]).group).tabs.length, 2);
+  assert.ok(mixedBack.every((id, i) => m.viewOf(id) === mixedViews[i]));
+  assert.equal(mix.state().pages.length, 1); assert.equal(mix.state().pages[0].docId, doc.id);
+  assert.equal(all().filter(t => t.internal === 'docs').length, 1, 'hand-back creates no Docs tab');
+  assert.equal(await V.expand(P, W, MIX, capChat), 2, 'web pages rejoin the existing doc strip');
+  m.close(capChat); await settle();
+  assert.equal(all().filter(t => /mixed[01]/.test(t.url)).length, 2, 'closing a mixed host returns only its web pages');
+  assert.equal(all().filter(t => t.internal === 'docs').length, 1);
+  assert.ok(saved.every(urls => urls.every(url => /^https?:/.test(url))), 'Docs never enter saved viewer URLs');
+  m.close(docTab); await settle();
+
+  // Adding a Doc at capacity uses viewer2 eviction: the adopted page returns alive.
+  const docCapTab = m.create({ url: tabs.CHAT_URL }), docCapSource = m.wcOf(docCapTab);
+  const docCap = V.session(P, MIX, W, docCapSource);
+  const docCapIds = Array.from({ length: 8 }, (_, i) => m.create({ url: `https://doccap${i}.test/`, activate: false }));
+  const evictedView = m.viewOf(docCapIds[0]); V.showTabs(P, MIX, W, docCapSource, docCapIds);
+  docCap.doc(doc.id); await settle();
+  assert.equal(docCap.state().pages.length, V.CAP);
+  assert.ok(all().some(t => m.viewOf(t.id) === evictedView) && !evictedView.webContents.isDestroyed());
+  await V.closeChat(P, MIX);
+  assert.equal(all().filter(t => /doccap[0-9]/.test(t.url)).length, 8, 'deleting a mixed chat returns every adopted page');
+
   // show_tabs consent: tabs the chat opened move without a card; the owner's tabs need an owner ask or a Yes; the dock has no viewer.
   const actions = require('../tab-actions'), takeover = require('../takeover'), realList = takeover.list;
   takeover.list = () => [{ state: 'running', tabs: [usedElsewhere] }];
@@ -389,12 +429,13 @@ async function ghostRegressions() {
   assert.ok(slice.length > 100, 'expand carries the chat');
   const sends = [], activated = [], closed = [], collapsed = [], docked = [];
   const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'dot://chat', send: (ch, d) => sends.push(d) });
+  let canLeave = true;
   let shownIn = null, opened2 = 0; const tabWc = { 30: wcFake(), 31: wcFake(true), 12: wcFake() };
   const fakeTabs = { openChat: () => { opened2++; return 30; }, activate: id => activated.push(id), wcOf: id => tabWc[id], idOf: () => 12, activeId: () => 12, lastWebTab: () => 5, has: () => true, close: id => closed.push(id) };
   const ctx = { openDock: async () => docked.push(1) }, Wx = { tabs: fakeTabs, dock: { webContents: wcFake() } };
   const fake = { viewer: { shownIn: () => shownIn, expand: async () => 0, fullSender: (_W, s) => s === 'full', collapse: async (...a) => collapsed.push(a) } };
   const make = vm.runInNewContext(`(function(){ ${slice}; return { expand, collapse }; })`, { MAX_TEXT: 16000, idArg: v => (typeof v === 'string' && /^[a-f0-9]{16}$/.test(v) ? v : null),
-    find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { assert.equal(name, './chat-viewer'); return fake.viewer; } });
+    find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { if (name === './docs') return { beforeLeave: async () => canLeave }; assert.equal(name, './chat-viewer'); return fake.viewer; } });
   const C = make();
   assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true);
   assert.deepEqual({ ...sends.at(-1) }, { kind: 'show', chatId: CHAT, draft: '' }, 'the full chat tab is told which chat to show');
@@ -405,6 +446,10 @@ async function ghostRegressions() {
   assert.equal(sends.length, n, 'a loading chat tab hears it once loaded'); tabWc[31].emit('did-finish-load'); assert.equal(sends.at(-1).chatId, CHAT);
   for (const bad of [{ chatId: 'x' }, { chatId: CHAT, extra: 1 }, { draft: 5 }, null]) assert.equal((await C.expand(bad, Wx, 'dock')).ok, false, JSON.stringify(bad));
   assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'dock')).error, 'forbidden', 'only the full chat tab goes back to the dock');
+  canLeave = false;
+  assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'full')).ok, false);
+  assert.ok(!collapsed.length && !docked.length && !closed.length, 'failed Doc saves leave the full chat and web pages in place');
+  canLeave = true;
   assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'full')).ok, true);
   assert.ok(collapsed.length === 1 && docked.length === 1 && closed.includes(12) && activated.includes(5) && sends.at(-1).chatId === CHAT, 'collapse returns pages, opens the dock on the chat and closes the tab');
   // the pages' own wiring

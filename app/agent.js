@@ -456,7 +456,7 @@ const TLDR_SYSTEM = [
   'Reply in plain text: one line with the gist, then at most 5 short bullets, each on its own line starting with "• ". Nothing else.'
 ].join('\n');
 
-const RUN_SYSTEM = require('./skills').session(null).system;
+const RUN_SYSTEM = require('./skills').session(null).system + '\n' + require('./docs-tools').INSTRUCTIONS;
 
 const textOf = content => content.filter(b => b && b.type === 'text').map(b => b.text).join('\n').trim();
 const short = (s, n) => { s = String(s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -1223,7 +1223,11 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
       if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
-      const tools=TOOLS;
+      const writtenDocs = new Map();
+      const docTools = require('./docs-tools').session({ profile: P, chatId: require('node:crypto').randomBytes(8).toString('hex'), signal: sig, onWrite: d => writtenDocs.set(d.id, { id: d.id, title: d.title }),
+        consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question, signal: sig }) } : null,
+        onRead: () => { skillSession.state.tabTainted = skillSession.state.viewTainted = skillSession.state.dashboardTainted = true; } });
+      const tools = routine ? TOOLS : [...TOOLS, ...require('./docs-tools').TOOLS];
       const offerTools=[];let offerError=false;
       const dashboardOffer=summary=>{const offer=P&&require('./dashboards').offer(P,goal,summary,{tools:offerTools,error:offerError});return offer?{dashboardOffer:offer}:{};};
       let steps = 0, limit = 0;
@@ -1235,7 +1239,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         const before = await cp(); // a pause between steps: the hand-back joins the next request
         if (before) addHandBack(lastUserBlocks(messages), before);
         compact(messages); // long tasks: older page reads become stubs, so each call's input stays bounded
-        const req = { system: skillSession.system, messages, tools, maxTokens: 16000, effort };
+        const req = { system: skillSession.system + (routine ? '' : '\n' + require('./docs-tools').INSTRUCTIONS), messages, tools, maxTokens: 16000, effort };
         if (!routine && turn >= limit) { // the step cap pauses the task (never ends it): the owner decides
           if (checkCard) { checkCard.abort(); checkCard = null; }
           const q = capQuery(sel, req, task), also = usage.checkCap(q); // the spend cap too: one card for one stop
@@ -1261,9 +1265,10 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         if (res.stop_reason !== 'tool_use') {
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
             env.done = true;
-            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...dashboardOffer(said), steps, spend: spendOf(task) };
+            const docResult = writtenDocs.size ? { docs: [...writtenDocs.values()] } : {};
+            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
-            return { ok: true, summary: said || 'done', ...dashboardOffer(said), steps, url: env.page.url(), spend: spendOf(task) };
+            return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, url: env.page.url(), spend: spendOf(task) };
           }
           return { ok: false, error: 'api', message: `unexpected stop: ${res.stop_reason}` };
         }
@@ -1273,12 +1278,12 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         for (let i = 0; i < calls.length; i++) {
           if (routine && steps >= budget.steps) return { ok: false, error: 'step-limit', message: 'Stopped at the routine step cap', steps, spend: spendOf(task) };
           let call = calls[i];
-          if(!['use_skill','skill_call'].includes(call.name)){const name=call.name,skill=name==='login'?'logins':name==='change_look'?'looks':'browsing';await skillSession.call('use_skill',{name:skill});call={...call,name:'skill_call',input:{skill,action:name,input:call.input||{}}};}
+          if(!['use_skill','skill_call', ...(!routine ? require('./docs-tools').TOOLS.map(t => t.name) : [])].includes(call.name)){const name=call.name,skill=name==='login'?'logins':name==='change_look'?'looks':'browsing';await skillSession.call('use_skill',{name:skill});call={...call,name:'skill_call',input:{skill,action:name,input:call.input||{}}};}
           if (sig.aborted) throw stopped();
           let hb = await cp(); // the owner took over before this step: it and every later call of this reply are held
           if (!hb) {
             try {
-              const out = await tk.busy(skillSession.call(call.name,call.input||{}));
+              const out = await guard(() => tk.busy(!routine && require('./docs-tools').TOOLS.some(t => t.name === call.name) ? docTools(call.name, call.input || {}) : skillSession.call(call.name,call.input||{})));
               offerTools.push({name:call.name,input:call.input});if(out?.ok===false)offerError=true;
               steps++;
               results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) });
@@ -1977,6 +1982,39 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal((await ask({ question: 'q', page: null, log })).error, 'api');
     assert.equal(sent.length, 2);
 
+    const docProfile = { id: 'w9-agent-doc-result', incognito: true }, docStore = require('./docs').of(docProfile);
+    let docTurn = 0;
+    setProvider({ name: 'fake', available: () => true, complete: async () => {
+      if (!docTurn++) return { stop_reason: 'tool_use', content: [use('doc1', 'doc_create', { title: 'Draft', markdown: '# Report' })] };
+      if (docTurn === 2) return { stop_reason: 'tool_use', content: [use('doc2', 'doc_update', { id: docStore.list()[0].id, title: 'Final report' })] };
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Report ready.' }] };
+    } });
+    try { const report = await run({ goal: 'Write a research report', page, log, confirm, profile: docProfile }); assert.equal(report.ok, true); assert.deepEqual(report.docs, [{ id: docStore.list()[0].id, title: 'Final report' }], 'standalone results retain deduplicated doc links after rename'); }
+    finally { require('./docs').of.drop(docProfile.id); }
+
+    // The real standalone adapter must withdraw a doc card and release the run on takeover:stop.
+    for (const settles of [true, false]) {
+      const P = { id: 'w9-doc-stop-' + settles, incognito: true }, ds = require('./docs').of(P), d = ds.add({ title: 'Owner', markdown: 'Keep' });
+      let tk, request, answer, withdrawn = false, ready;
+      const asked = new Promise(r => ready = r);
+      setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'tool_use', content: [use('owner-doc', 'doc_update', { id: d.id, markdown: 'Lost' })] }) });
+      const pending = run({ goal: 'Revise the owner report', profile: P, page, log, onTask: t => tk = t, confirm: req => {
+        request = req; ready();
+        return new Promise(resolve => { answer = resolve; req.signal?.addEventListener('abort', () => { withdrawn = true; if (settles) resolve(false); }, { once: true }); });
+      } });
+      try {
+        await asked; takeover.stop(P, tk.id);
+        const out = await Promise.race([pending, new Promise(r => setTimeout(() => r(null), 200))]);
+        answer(false); await pending;
+        assert.ok(request.signal instanceof AbortSignal && request.signal.aborted, 'doc confirmation receives the run signal');
+        assert.equal(withdrawn, true, 'Stop withdraws the pending doc prompt');
+        assert.equal(out?.error, 'stopped', 'Stop releases even a confirmation that never settles');
+        assert.equal(ds.get(d.id).markdown, 'Keep'); assert.equal(takeover.list(P).length, 0);
+        setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Ready.' }] }) });
+        assert.equal((await run({ goal: 'Continue research', profile: P, page, log, confirm })).ok, true, 'the profile is no longer busy');
+      } finally { answer?.(false); require('./docs').of.drop(P.id); }
+    }
+
     // 6. Fake provider: step limit, refusal, busy, tool errors.
     let calls = 0;
     setProvider({ name: 'fake', available: () => true, complete: async () => { calls++; return { stop_reason: 'tool_use', content: [use('x' + calls, 'read_page', {})] }; } });
@@ -2388,7 +2426,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const b0 = sent[0].body;
     assert.deepEqual(Object.keys(b0).sort(), ['messages', 'model', 'tool_choice', 'tools']);
     assert.equal(b0.model, 'openai/gpt-5'); assert.equal(b0.tool_choice, 'auto');
-    assert.deepEqual(b0.tools, cache.toolsOf(TOOLS).map(toFunction));
+    assert.deepEqual(b0.tools, cache.toolsOf([...TOOLS, ...require('./docs-tools').TOOLS]).map(toFunction));
     assert.ok(!JSON.stringify(b0).includes('"strict"'), 'no strict, max_tokens, effort or temperature');
     assert.deepEqual(b0.messages.map(m => m.role), ['system', 'user']);
     assert.equal(b0.messages[0].content, RUN_SYSTEM);

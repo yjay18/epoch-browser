@@ -1,7 +1,7 @@
 // The pane is HTML chrome; main places one sandboxed ghost view over its content rectangle.
 'use strict';
 window.DotChatViewer = { install({ api, dock, status }) {
-  if (dock || !api.viewer) return { bind() {} };
+  if (dock || !api.viewer) return { bind() { return true; }, hasDocs: () => false };
   const node = (tag, id, label) => { const e = document.createElement(tag); if (id) e.id = id; if (label) e.setAttribute('aria-label', label); return e; };
   const workspace = node('div', 'chatWorkspace'), app = document.getElementById('app');
   app.before(workspace); workspace.append(app);
@@ -13,8 +13,12 @@ window.DotChatViewer = { install({ api, dock, status }) {
   pane.append(strip, chrome, content); workspace.append(divider, pane);
   const toggle = node('button', 'viewerToggle', 'Show viewer'); toggle.type = 'button'; toggle.className = 'btn small quiet'; toggle.textContent = 'Viewer'; toggle.hidden = true; toggle.setAttribute('aria-controls', 'chatViewer');
   document.getElementById('newTop').before(toggle);
-  let chatId = null, data = { pages: [], open: false, active: null, ratio: .5 }, version = 0, timer, dragging = false, lastLayout = '', tasks;
+  let chatId = null, data = { pages: [], open: false, active: null, ratio: .5 }, timer, dragging = false, lastLayout = '', tasks, binding = false;
+  const hosts = new Map();
   const request = async value => {
+    const active = data.pages.find(p => p.id === value.id);
+    if (active?.docId && ['close', 'promote'].includes(value.action) && !await hosts.get(active.docId)?.editor.flush()) return { ok: false };
+
     const r = await api.viewer({ chatId, ...value });
     if (!r.ok) status(r.message || 'Viewer action failed', true);
     return r;
@@ -35,7 +39,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!chatId) return;
-      const open = data.open && !!data.pages.length && !dragging; // main decides visibility (active tab, minimized, panels); document.hidden also covers occluded or hidden windows
+      const open = data.open && !!data.pages.length && !dragging && !data.pages.find(p => p.id === data.active)?.docId; // main decides visibility (active tab, minimized, panels); document.hidden also covers occluded or hidden windows
       const b = content.getBoundingClientRect();
       const rect = open && b.width >= 1 && b.height >= 1 ? { x: Math.ceil(b.x), y: Math.ceil(b.y), width: Math.floor(b.right) - Math.ceil(b.x), height: Math.floor(b.bottom) - Math.ceil(b.y) } : null;
       const value = { chatId, action: 'layout', open: data.open, rect };
@@ -69,11 +73,19 @@ window.DotChatViewer = { install({ api, dock, status }) {
     strip.querySelector('.viewer-tabwrap.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // many pages scroll; the shown one stays in view
     if (focused) (strip.querySelector(`[data-id="${focused}"]`) || strip.querySelector('[aria-selected=true]'))?.focus({ preventScroll: true });
     const active = data.pages.find(p => p.id === data.active);
+    for (const host of hosts.values()) host.root.hidden = true;
+    if (active?.docId && window.dotDocs) {
+      let host = hosts.get(active.docId);
+      if (!host) { const root = node('div'); content.append(root); const editor = window.DotDocs.mount(root, window.dotDocs, { open: id => api.openLink('dot://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
+      host.root.hidden = false;
+    }
+    for (const [id, host] of hosts) if (!data.pages.some(p => p.docId === id)) { host.editor.dispose().then(ok => { if (ok) hosts.delete(id); }); }
+    content.tabIndex = active?.docId ? -1 : 0; back.hidden = forward.hidden = !!active?.docId;
     address.value = active?.url || ''; back.disabled = !active?.back; forward.disabled = !active?.forward;
     if (next.focusToggle) toggle.focus();
     report();
   }
-  content.onfocus = () => request({ action: 'focus', id: data.active });
+  content.onfocus = () => { if (!data.pages.find(p => p.id === data.active)?.docId) request({ action: 'focus', id: data.active }); };
   toggle.onclick = () => { data.open = !data.open; paint(data); };
   strip.onkeydown = e => {
     if ((e.key === 'Delete' || e.key === 'Backspace') && document.activeElement?.dataset.id) { e.preventDefault(); request({ action: 'close', id: Number(document.activeElement.dataset.id) }); return; }
@@ -106,12 +118,19 @@ window.DotChatViewer = { install({ api, dock, status }) {
   api.on('takeover:update', next => { tasks = next.tasks; paint(data); });
   pane.hidden = divider.hidden = true;
   return {
+    hasDocs: () => !!hosts.size,
     async bind(id) {
-      if (id === chatId) return;
-      chatId = id; lastLayout = ''; const turn = ++version;
-      paint({ pages: [], open: false, ratio: data.ratio });
-      const r = await request({ action: 'bind' });
-      if (r.ok && turn === version) paint(r);
+      if (binding) return false;
+      if (id === chatId) return true;
+      binding = true;
+      try {
+        if (hosts.size && !await window.DotDocs.leave()) return false;
+        const r = await api.viewer({ chatId: id, action: 'bind' });
+        if (!r.ok) { status(r.message || 'Viewer action failed', true); return false; }
+        for (const host of hosts.values()) if (!await host.editor.dispose()) return false;
+        hosts.clear(); chatId = id; lastLayout = '';
+        paint(r); return true;
+      } finally { binding = false; window.DotDocs?.resume(); }
     }
   };
 } };

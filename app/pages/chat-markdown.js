@@ -7,7 +7,9 @@
   const RULE = /^ {0,3}([-*_])(?: *\1){2,} *$/;
   const punctuation = c => !!c && /[\p{P}\p{S}]/u.test(c);
   const space = c => !c || /\s/.test(c);
-  function safeUrl(text) {
+  function safeUrl(text, docExists) {
+    const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(text)?.[1];
+    if (id) return docExists?.(id) === true ? text : null;
     if (!/^https?:\/\//i.test(text) || /[\s<>"\x00-\x1f\x7f]/.test(text)) return null;
     try { const url = new URL(text); return url.hostname && ['http:', 'https:'].includes(url.protocol) ? url.href : null; } catch { return null; }
   }
@@ -57,7 +59,7 @@
         const urlEnd = labelEnd != null && text[labelEnd + 1] === '(' ? ends.get(labelEnd + 1) : null;
         if (urlEnd != null) {
           const raw = text.slice(labelEnd + 2, urlEnd), destination = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
-          const url = safeUrl(destination);
+          const url = safeUrl(destination, options.docExists);
           if (links && !image && url) { flush(); tokens.push({ tag: 'a', text: text.slice(i + 1, labelEnd), url, rich: true }); }
           else buffer.push(text.slice(i, urlEnd + 1));
           i = urlEnd + 1; continue;
@@ -65,7 +67,7 @@
         if (c === '<') {
           const end = angles.get(i);
           if (end != null) {
-            const raw = text.slice(i + 1, end), url = links && safeUrl(raw);
+            const raw = text.slice(i + 1, end), url = links && safeUrl(raw, options.docExists);
             if (url) { flush(); tokens.push({ tag: 'a', text: raw, url }); } else buffer.push(text.slice(i, end + 1));
             i = end + 1; continue;
           }

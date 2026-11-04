@@ -312,7 +312,13 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
-  win.on('close', () => {
+  win.on('close', e => {
+    const editors = [...m.internalContents('docs'), ...m.internalContents('chat')];
+    if (!W.docsSaved && editors.length) {
+      e.preventDefault();
+      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) quitting = false; });
+      return;
+    }
     clearTimeout(W.saveTimer); W.saveTimer = null;
     if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
     // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out
@@ -1094,6 +1100,7 @@ function buildMenu(target = focusedW()) {
         { label: 'Make art', enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
         { label: 'Describe images on this page', enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
         { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
+        { label: 'New doc', click: on(W => { const r = require('./docs').newDoc(W); if (!r.ok) prompt(W, { kind: 'docs', origin: 'Docs', text: r.message, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Talk to Dot', id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
         { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
@@ -1286,7 +1293,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

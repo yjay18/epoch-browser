@@ -29,7 +29,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
     selectPage: () => call('chat:select-page', {}),
     selectionAction: (id, action) => call('chat:selection-action', { id, action }),
     context: (text, refs = {}) => call('chat:context', { text: s(text), mentions: refs.mentions, mentionSpans: refs.mentionSpans }),   // which tabs @page / @tab n would attach (titles only)
-    openLink: url => call('chat:open-link', { url: s(url) }),   // a link in a reply opens in a new web tab
+    openLink: (url, chatId) => call('chat:open-link', { url: s(url), ...(chatId ? { chatId: s(chatId) } : {}) }),   // a link in a reply opens in a new web tab
     schedules: () => call('schedules:open', { view: 'list' }),
     schedule: (chatId, messageId, token, accept) => call('chat:schedule', { chatId, messageId, token, accept }),
     dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
@@ -83,5 +83,15 @@ if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:sh
     realtimeTool: value => ipcRenderer.invoke('media:realtime-tool', value),
     realtimeConfirm: (callId, token, allow) => ipcRenderer.invoke('media:realtime-tool-confirm', { callId, token, allow }),
     realtimeVisible: visible => ipcRenderer.invoke('media:realtime-visible', { visible })
+  });
+}
+
+if (location.protocol === 'file:' && location.pathname.endsWith('/pages/chat.html')) {
+  const call = (name, p) => ipcRenderer.invoke('docs:' + name, p);
+  contextBridge.exposeInMainWorld('dotDocs', {
+    list: query => call('list', query === undefined ? {} : { query }), get: id => call('get', { id }), create: p => call('create', p), update: p => call('update', p),
+    lock: (id, dirty) => call('lock', { id, dirty }), restore: (id, index, expected) => call('restore', { id, index, expected }), remove: id => call('delete', { id }),
+    copy: (id, markdown) => call('copy', { id, markdown }), save: (id, title, markdown) => call('save', { id, title, markdown }), open: id => call('open', id === undefined ? {} : { id }), link: url => call('link', { url }),
+    onChange(fn) { const cb = (_e, p) => fn(p); ipcRenderer.on('docs:changed', cb); return () => ipcRenderer.removeListener('docs:changed', cb); }
   });
 }
