@@ -51,7 +51,7 @@ const rightOf = (m, id, i) => {
   const u = unitOf(m, id), end = Math.max(...u.map(x => i.strip.findIndex(t => t.id === x)));
   return i.strip.slice(end + 1).filter(t => !t.pinned).map(t => t.id);
 };
-const busyTabs = P => { try { return (tasksOf(P) || []).flatMap(T => T.tabs || []); } catch { return []; } };
+const busyTabs = (P, exceptTask) => { try { return (tasksOf(P) || []).filter(T => !exceptTask || T.id !== exceptTask).flatMap(T => T.tabs || []); } catch { return []; } };
 
 /** Why ids (whole units) cannot go to a new window, or null. */
 function refuseMove(P, m, ids, total, kind) {
@@ -243,7 +243,7 @@ const layoutKey = m => JSON.stringify(Object.entries(m.listAll().spaces).map(([s
   s.tabs.map(t => [t.id, !!t.pinned, t.group ?? null, t.split || null]), s.groups || []]));
 
 /** One owner chat turn, bound to its starting window. Mutations use the same model and reopen path as the menus. */
-function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber, show, chatOwns = () => false } = {}) {
+function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm = async () => false, signal, startId = m?.activeId(), onOpened, tabNumber, show, showTargets = ids => ids, taskId, chatOwns = () => false } = {}) {
   let before = null, after = null, settled = false, conflicted = false, declined = false;
   const inactiveTargets = new Map();
   let rechecks = 0; // tab changes cancelled after a Yes: each one gives every later card a new key, so no Yes is reused
@@ -274,16 +274,18 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (typeof show !== 'function') throw new Error('show_tabs works in the full chat tab; open the chat full screen first');
       if (!input || typeof input !== 'object' || Object.keys(input).some(k => k !== 'ids') || !Array.isArray(input.ids) || !input.ids.length || input.ids.length > 8) throw new Error('pick one to eight tabs from list_tabs');
     }
+    const targetBusy = () => busyTabs(P, name === 'show_tabs' ? taskId : undefined);
     let ids = input.ids, g;
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
     if (name !== 'open_tab') {
       if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !Number.isInteger(id) || !m.has(id))) throw new Error('pick tabs in this window');
-      ids = name === 'show_tabs' ? [...new Set(ids)] : [...new Set(ids.flatMap(id => unitOf(m, id)))]; // a split partner stays in the strip
+      ids = name === 'show_tabs' ? [...new Set(showTargets(ids))] : [...new Set(ids.flatMap(id => unitOf(m, id)))];
+      if (name === 'show_tabs' && ids.length > 8) throw new Error('pick at most eight tabs including the page beside the chat');
       if (ids.length > 500) throw new Error('pick at most 500 tabs at a time');
       const states = ids.map(id => info(m, id).s);
       if (states.some(t => t.pinned)) throw new Error('pinned tabs stay');
       if (ids.some(id => m.isOwnerTyping?.(id))) throw new Error('the owner is typing in this tab');
-      if (busyTabs(P).some(id => ids.includes(id))) throw new Error('the agent is using this tab');
+      if (targetBusy().some(id => ids.includes(id))) throw new Error('the agent is using this tab');
       if (name === 'group_tabs') {
         if (new Set(ids.map(id => m.spaceOf(id))).size !== 1) throw new Error('group tabs of one space');
         if (require('./tab-groups').cleanName(input.name) == null || !COLORS.some(c => c.hex === input.color)) throw new Error('use a group name and a listed colour');
@@ -299,12 +301,13 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (!ids.length) return { ok: true, count: 0 };
     }
     const requestedLayout = layoutKey(m);
+    const sites = name === 'show_tabs' ? ids.map(id => require('./page-document').origin(info(m, id).s.url)) : null;
     if (declined) throw new Error('tab change declined; do not retry');
     const action = name === 'open_tab' ? 'Open a tab' : name === 'show_tabs' ? `Show ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'} in this chat` : name === 'group_tabs' ? `Group ${ids.length} tabs as ${require('./chat-consent').quote(input.name)}` : name === 'ungroup_tabs' ? `Ungroup ${ids.length} tabs` : `Close ${ids.length} ${ids.length === 1 ? 'tab' : 'tabs'}`;
     const inactiveClose = ['close_tabs', 'close_group'].includes(name) && ids.some(id => inactiveTargets.has(id)), sorted = ids?.slice().sort((a, b) => a - b);
     // An inactive close's Yes, here and in the chat's card cache, covers the tabs as listed (their activity) only
     const target = name === 'open_tab' ? input.url : JSON.stringify([sorted, name === 'group_tabs' ? [input.name, input.color, input.group] : null,
-      ...(inactiveClose ? [sorted.map(id => inactiveTargets.get(id)?.at ?? null)] : []), rechecks]);
+      ...(sites ? [sites] : []), ...(inactiveClose ? [sorted.map(id => inactiveTargets.get(id)?.at ?? null)] : []), rechecks]);
     const permission = name === 'close_group' ? 'close_tabs' : name;
     const key = permission + '\0' + target;
     const unchangedInactive = () => !inactiveClose || require('./tab-activity').selectionUnchanged(m, ids, inactiveTargets);
@@ -322,7 +325,8 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
       if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
       // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
-      if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('these tabs changed or are in use');
+      if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || targetBusy().includes(id))) throw new Error('these tabs changed or are in use');
+      if (sites && ids.some((id, i) => require('./page-document').origin(info(m, id).s.url) !== sites[i])) throw new Error('these tabs changed while asking');
       if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
     } catch (e) { if (asks) rechecks++; throw e; } // the cancelled Yes is spent, here and in the chat's card cache
     if (name === 'show_tabs') { const result = show(ids); if (before) after = layoutKey(m); return result; } // not part of Keep/Undo: Open as tab reverses it

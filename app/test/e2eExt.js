@@ -32,6 +32,10 @@ module.exports = async h => {
     if (store[u.pathname]) { res.setHeader('content-type', u.pathname.endsWith('.crx') ? 'application/x-chrome-extension' : 'text/xml'); return res.end(store[u.pathname]); }
     if (u.pathname.endsWith('.js')) { res.setHeader('content-type', 'text/javascript'); return res.end('/* tracker */'); }
     res.setHeader('content-type', 'text/html; charset=utf-8');
+    if (u.pathname === '/x/adopt-auth') {
+      if (!(req.headers.cookie || '').includes('owner=signed-in')) { res.writeHead(302, { location: '/x/adopt-signin' }); return res.end(); }
+      return res.end(PAGE('adopt authenticated'));
+    }
     if (u.pathname === '/x/cookie') return res.end(PAGE('cookie ' + (req.headers.cookie || 'none')));
     if (u.pathname === '/x/set') { res.setHeader('set-cookie', 'back=from-ghost; Path=/'); return res.end(PAGE('set')); }
     if (u.pathname === '/x/del') { res.setHeader('set-cookie', 'dup=; Path=/x; Max-Age=0'); return res.end(PAGE('del')); }
@@ -145,6 +149,26 @@ module.exports = async h => {
       v.webContents.debugger.detach(); v.webContents.close();
     }
     await sleep(200); changes.length = 0;
+    // §118: delay an extension-free twin's cookie seed before adopting authenticated history.
+    const authTab = open(at('/x/adopt-auth')); await loaded(authTab);
+    const realTwin = ext.ghostTwin;
+    const seedSession = require('electron').session.fromPartition('viewer2-seed-' + require('node:crypto').randomUUID());
+    const delayedTwin = realTwin(seedSession, P0, 'home'), delayedSession = delayedTwin.ses;
+    await delayedTwin.ready;
+    let releaseSeed, adopted;
+    const seed = new Promise(r => releaseSeed = r), beforeAdopt = hits.length;
+    try {
+      ext.ghostTwin = () => ({ ...delayedTwin, ready: seed });
+      adopted = ghost.of(P0).adopt(authTab, { owner: 'adoption test', manager: tabs, window: Wr.win });
+      await sleep(150);
+      check('W9 extension adoption sends no history request while cookie seeding waits', !hits.slice(beforeAdopt).some(h => /adopt-auth|adopt-signin/.test(h.url)));
+      await delayedSession.cookies.set({ url: at('/'), name: 'owner', value: 'signed-in' }); releaseSeed();
+      await adopted.ready; await adopted.settle();
+      check('W9 extension adoption restores authenticated history after seeding', await adopted.exec('document.title') === 'adopt authenticated' && !ext.inSession(delayedSession) &&
+        await adopted.exec('document.documentElement.dataset.dotExt || null') === null &&
+        hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-auth' && h.cookie.includes('owner=signed-in')) &&
+        !hits.slice(beforeAdopt).some(h => h.url === '/x/adopt-signin'));
+    } finally { ext.ghostTwin = realTwin; releaseSeed(); adopted?.close(); await seedSession.clearStorageData(); }
     const g = ghost.open({ owner: 'extension test', ownerKind: 'plugin', profile: P0, space: 'home' });
     r = await g.navigate(at('/x/cookie'));
     const gTitle = await g.exec('document.title'), gMark = await g.exec('document.documentElement.dataset.dotExt || null');

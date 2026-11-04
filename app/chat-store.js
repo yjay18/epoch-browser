@@ -841,7 +841,8 @@ function create(c = {}) {
         browser = require('./agent').browserTools({
           profile: prof, viewer, chatId: chat.id,
           // §118: show_tabs moves owner tabs into this full chat tab's viewer (a split beside a page becomes one pane)
-          showTabs: require('./chat-viewer').fullSender(ownerWindow, sender) ? ids => require('./chat-viewer').showTabs(prof, chat.id, ownerWindow, sender, ids) : null,
+          showTabs: require('./chat-viewer').fullSender(ownerWindow, sender) ? ids => require('./chat-viewer').showTabs(prof, chat.id, ownerWindow, sender, ids, tk?.id) : null,
+          showTargets: ids => require('./chat-viewer').showTargets(ownerWindow, sender, ids),
           researchTitle: () => chat.title, docked: !!turnWindow?.dock && (sender === turnWindow.dock.webContents || p.fromBar === true),
           goal: text,
           signal: ctrl.signal,

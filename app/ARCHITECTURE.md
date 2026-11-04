@@ -10573,6 +10573,9 @@ page the turn drives, frame refusals, busy chat tab, takeover. A tab whose sessi
 twin with its history restored (31: extensions never run in a page an AI drives); that one reloads. Tab-only state
 (navigation extras, autofill watch) comes off with `detach` and comes back with `surface`, as for a hand-back.
 Adopted pages are marked; the viewer's cap (eight) hands an adopted page back to the strip instead of closing it.
+They keep their live WebContents while hidden instead of taking the URL-only idle sleep path. Ghost adoption,
+surface and release bind to the originating tab manager/window. Extension-twin adoption awaits cookie seeding before
+restoring history (or its fallback load); the handle's `ready` covers both.
 
 **Ownership.** `chat-viewer.own(m, tabId, chatId)` records, per tab manager and in memory only, the real tabs a docked
 turn opened (the same `opened`/kept hook that feeds §115's research tracker, so `new_tab`, `open_tab` and kept
@@ -10581,8 +10584,8 @@ tabs and expanding moves none of them; viewer pages that were open at quit still
 
 **Expand moves the chat's tabs in.** After opening the tab, `chat-viewer.expand` adopts, in strip order, the chat's
 tabs in that tab's space that are web pages, not pinned, split, audible, typed in or used by another task, and not in
-a group the owner mixed their own tabs into; the most recently used one is shown (at most eight). The strip group
-dissolves as its last tab leaves.
+a group the owner mixed their own tabs into; the eight-page selection always includes the most recently used one,
+shows it, and preserves strip order. The strip group dissolves as its last tab leaves.
 
 **They go back out, never closed silently.** A **Move to side panel** button in the full chat header (`#dockChat`,
 `chat:collapse`, full chat sender only) hands every viewer page back to the strip, two or more as one group named from
@@ -10599,14 +10602,16 @@ list and the plugin's tool list. It runs through `tab-actions.chatTurn` with the
 owner typing, other tasks, layout unchanged after a card) and only from a full chat tab (`chat-store` passes a
 `showTabs` callback only when the sender is one; the dock gets an error). Tabs the chat owns move without a card;
 any other tab needs the owner's ask (`show|open|put|move|bring|view|display|see`, side panel, viewer, split) in an
-untainted turn, else one Yes card listing quoted titles and hosts. It is not part of Keep/Undo, since Open as tab
-reverses it. Routines refuse it. Tabs must be in the chat tab's space.
+untainted turn, else one Yes card listing quoted titles and hosts. The split partner joins the target set before
+consent and both busy checks; only the requesting task is exempt. A post-card site change cancels the whole move;
+the approval key includes the sites. It is not part of Keep/Undo, since Open as tab reverses it. Routines refuse it. Tabs must be in the chat tab's space.
 
 **One pane, not three columns.** When the full chat tab sits in a Dot split beside a web page, `show_tabs` adopts that
 page first (detaching it dissolves the split), so it becomes the viewer's first tab and the chat tab comes to the
 front. The 5b8ffb8 rule otherwise stands: a turn sent while split still targets the page beside, with its Send-time
-site. If that turn moves the page into the viewer, its tab handle fails closed (`tab closed`); the next turn reads it
-as a retained viewer page under §114's provenance rules. The model may not use `/split` from the full chat:
+site. Adoption carries the original tab id into its new viewer handle, so same-turn text, picture and browsing reads
+keep the original Send-time site; a fresh Send snapshots the retained viewer id. The old strip handle fails closed
+(`tab closed`). The model may not use `/split` from the full chat:
 `command-sources.run` refuses it when the turn's `fullChat` state is set, and the browsing instructions steer to
 `show_tabs`.
 
@@ -10624,4 +10629,8 @@ window, the show_tabs consent matrix and post-card change, `/split` refused, and
 provider and loopback pages: docked research grouped, expand on the same chat, the group moving in without a reload,
 show_tabs, seven tabs scrolling with keys, a declined card, the split dissolving, a read of the moved page, collapse to
 the dock as one group, expand again, close returning the pages, a new chat's draft and a forged sender.
+Adversarial regressions cover implicit-partner consent/busy races, post-card site changes, adopted-id provenance,
+origin-manager surface/release, hidden adopted-page retention, delayed twin-cookie readiness/fallback and the
+nine-tab most-recent selection. Electron steps add native form/history retention past idle deadlines, second-window
+delete hand-back, and authenticated extension adoption with delayed cookies (`e2eExt`).
 `shotW8ChatView` now shows six viewer tabs; the PNG count stays **319**.

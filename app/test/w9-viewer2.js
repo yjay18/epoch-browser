@@ -6,7 +6,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w9-viewer2-'));
 let next = 0, loads = 0;
 class Contents extends EventEmitter {
   constructor() { super(); this.id = ++next; this.url = ''; this.history = []; this.mainFrame = {}; const c = this;
-    this.navigationHistory = { canGoBack: () => c.history.length > 1, canGoForward: () => false, getAllEntries: () => c.history.map(url => ({ url })), getActiveIndex: () => c.history.length - 1 }; }
+    this.navigationHistory = { canGoBack: () => c.history.length > 1, canGoForward: () => false, getAllEntries: () => c.history.map(url => ({ url })), getEntryAtIndex: i => ({ url: c.history[i] }), getActiveIndex: () => c.history.length - 1 }; }
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Page ' + this.url; } isLoading() { return false; }
   isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {} setAudioMuted() {}
   loadURL(url) { loads++; this.url = url; this.history.push(url); return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
@@ -21,6 +21,56 @@ const tabs = require('../tabs'), profiles = require('../profiles');
 const tick = () => new Promise(r => setImmediate(r));
 const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
 
+async function ghostRegressions() {
+  const src = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
+  const functions = ['surface', 'adopt', 'submerge', 'keep', 'release', 'toSpace'].map(name => {
+    const start = src.indexOf('function ' + name + '('); return src.slice(start, src.indexOf('\n/**', start));
+  }).join('\n');
+  const ghosts = new Map(), kept = new Map(), view = new View(), wc = view.webContents;
+  await wc.loadURL('https://owner.test/');
+  const made = [], A = { create: o => { made.push(o); return 10; }, viewOf: () => view, pageFor: () => ({ setGate() {} }), detach: () => view };
+  const B = { create: () => assert.fail('hand-back reached the focused window'), activate: () => assert.fail('activated in the focused window') };
+  let extension = false, seeded = false, restoreCalls = 0, fallbackCalls = 0, failRestore = false, resolveSeed, twinG;
+  const ext = { inSession: () => extension, holdSession: () => () => {} };
+  const env = { ghosts, kept, T: () => B, NOT_FOUND: { ok: false }, same: () => true, peeking: null, wire() {}, emitSoon() {},
+    winOf: () => null, handleOf: g => ({ id: g.id }), seq: 10, clip: s => s, Promise, clearInterval, thumbTimer: null, area: () => ({}),
+    require: name => { if (name === './extensions') return ext; if (name === './safe-browsing') return { watch() {} }; assert.fail(name); },
+    open: o => {
+      const ready = new Promise(r => resolveSeed = () => { seeded = true; r(); });
+      twinG = { id: 40, profile: {}, manager: o.manager, twin: { ready }, wc: {
+        isDestroyed: () => false,
+        navigationHistory: { restore: async () => { assert.ok(seeded); restoreCalls++; if (failRestore) throw Error('restore failed'); } },
+        loadURL: async () => { assert.ok(seeded); fallbackCalls++; }
+      } };
+      ghosts.set(twinG.id, twinG); return { id: twinG.id };
+    }
+  };
+  const G = vm.runInNewContext(functions + ';({surface,adopt,submerge,keep,release,toSpace})', env);
+  const g = { id: 1, profile: {}, manager: A, wc, view, space: 'home', listeners: [], kill() {}, hold() {} }; ghosts.set(1, g);
+  assert.equal(G.surface(1, { activate: false }).tabId, 10, 'surface uses the origin manager after focus changes');
+  assert.equal(made[0].view, view);
+  assert.ok(G.submerge(1).ok, 'submerge detaches from the same manager');
+  assert.ok(G.keep(1).ok); G.release(g); assert.ok(!wc.isDestroyed(), 'release leaves the owner page alive');
+  const migration = [], M = { wcOf: () => wc, spaceOf: () => 'home', activeId: () => 10,
+    listAll: () => ({ spaces: { home: { tabs: [{ id: 10 }] } } }), create: o => { migration.push(o); return 11; }, close: id => migration.push(id), move() {} };
+  let disposed = false;
+  assert.equal(G.toSpace({ profile: {}, manager: M, twin: { dispose: () => disposed = true } }, 10), 11);
+  assert.ok(disposed && migration[0].history.entries.length === 1 && migration[1] === 10, 'twin release also stays with its origin manager');
+  extension = true;
+  let closed = 0;
+  const origin = { wcOf: () => wc, spaceOf: () => 'home', close: () => closed++ };
+  let pg = G.adopt(5, { manager: origin });
+  assert.ok(pg.ready && typeof pg.ready.then === 'function', 'adoption exposes cookie and history readiness');
+  await tick(); assert.equal(restoreCalls, 0, 'history cannot request a page before cookie seeding');
+  resolveSeed(); await pg.ready; assert.equal(restoreCalls, 1); assert.equal(fallbackCalls, 0); assert.equal(closed, 1);
+  seeded = false; failRestore = true; pg = G.adopt(5, { manager: origin });
+  await tick(); assert.equal(fallbackCalls, 0); resolveSeed(); await pg.ready;
+  assert.equal(fallbackCalls, 1, 'fallback loading also waits for authentication cookies');
+  seeded = false; pg = G.adopt(5, { manager: origin }); ghosts.delete(twinG.id); resolveSeed();
+  await assert.rejects(pg.ready, /closed/, 'closing during seeding cancels restoration');
+  assert.equal(restoreCalls, 2); assert.equal(fallbackCalls, 1);
+}
+
 (async () => {
   await profiles.init(root);
   const P = profiles.fallback(), CHAT = 'abcdefabcdefabcd';
@@ -32,8 +82,10 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   // Fake ghost manager: adopt takes the tab's own view out of the strip (as ghost.adopt does), surface puts it back.
   const ghosts = new Map(), saved = [];
   let gid = 0, busy = [];
+  const timers = new Set();
+  const timer = fn => { const t = { fn, unref() {} }; timers.add(t); return t; };
   const handle = (view, o) => {
-    const g = { id: ++gid, view, wc: view.webContents, onEnd: o.onEnd };
+    const g = { id: ++gid, view, wc: view.webContents, onEnd: o.onEnd, manager: o.manager || m };
     g.pg = { id: g.id, isGhost: true, url: () => g.wc.getURL(), title: () => g.wc.getTitle(), setGate() {}, settle: async () => {},
       navigate: async url => { await g.wc.loadURL(url); g.wc.emit('did-navigate'); return { ok: true, url }; },
       close() { if (g.kept) return; g.closed = true; g.wc.close(); g.onEnd?.(); },
@@ -42,16 +94,17 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   };
   const gm = {
     open: o => handle(new View(), o),
-    adopt(tabId, o) { const view = m.detach(tabId); return view ? handle(view, o) : null; },
-    surface(id) { const g = ghosts.get(id), tabId = m.create({ url: g.wc.getURL(), view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
+    adopt(tabId, o) { const view = (o.manager || m).detach(tabId); return view ? handle(view, o) : null; },
+    surface(id) { const g = ghosts.get(id), tabId = g.manager.create({ url: g.wc.getURL(), view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
     keep(id) { ghosts.get(id).kept = true; return { ok: true }; }
   };
   const deps = { './ghost': { of: () => gm, contents: id => ghosts.get(id) }, './takeover': { ghostInfo: () => null, list: () => [{ tabs: busy }], stop() {}, pause() {} },
     './chat-store': { of: () => ({ getChat: async () => ({ ok: true, chat: { title: 'agent observability tools', viewerUrls: [] } }), saveViewer: (id, urls) => saved.push(urls) }) },
     './settings-store': { of: () => ({ get: () => .5, set() {} }) }, './tab-activity': require('../tab-activity'), './tab-groups': require('../tab-groups'), './tabs': tabs };
   const mod = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout, clearTimeout, setImmediate, Promise });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout: timer, clearTimeout: t => timers.delete(t), setImmediate, Promise });
   const V = mod.exports;
+  const show = (source, ids) => V.showTabs(P, CHAT, W, source, V.showTargets(W, source, ids));
   assert.equal(typeof V.expand, 'function', 'the viewer can take a chat\'s tabs in');
   V.register({ handle() {}, raise() {} });
 
@@ -77,6 +130,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   assert.ok(m.has(pinned) && m.has(mine) && m.has(usedElsewhere), 'pinned, owner and busy tabs stay');
   const pageB = st().pages.find(p => p.url.includes('braintrust')), ghostB = ghosts.get(pageB.ghostId);
   assert.equal(ghostB.view, viewB, 'adopting keeps the same view');
+  assert.equal(ghostB.pg.sendTabId, b, 'the adopted handle retains its original Send-time tab identity');
   assert.equal(loads, loadsBefore, 'adopting never reloads'); assert.equal(pageB.back, true, 'history kept');
 
   // The full chat tab closes: every page goes back to the strip as the chat's group (live views kept), nothing closed.
@@ -103,10 +157,21 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   assert.throws(() => V.showTabs(P, CHAT, W, m.wcOf(mine) || source2, [x]), /full chat/, 'only a full chat tab has a viewer');
   assert.throws(() => V.showTabs(P, CHAT, W, source2, [pinned]), /pinned/);
   assert.throws(() => V.showTabs(P, CHAT, W, source2, [usedElsewhere]), /in use/);
-  const shown = V.showTabs(P, CHAT, W, source2, [x, y]);
+  busy = [beside];
+  assert.throws(() => show(source2, [x, y]), /in use/, 'an implicit split partner used by another task stays put');
+  assert.ok(m.has(beside) && m.has(x)); busy = [];
+  assert.throws(() => V.showTabs(P, CHAT, W, source2, [x, y]), /changed/, 'the move cannot silently add an unapproved split partner');
+  const shown = show(source2, [x, y]);
   assert.equal(shown.ok, true); assert.equal(m.splitOf(chatTab2), null, 'the split dissolved');
   assert.deepEqual(s2.state().pages.map(p => new URL(p.url).host), ['beside.test', 'x.test', 'y.test'], 'the page beside is the first viewer tab');
   assert.equal(s2.state().pages.find(p => p.id === s2.state().active).url, 'https://y.test/'); assert.equal(m.activeId(), chatTab2);
+
+  // Hidden adopted pages keep their WebContents, history and in-memory state past the sleep deadline.
+  const adopted = s2.pages()[0], adoptedContents = ghosts.get(adopted.id).wc;
+  adoptedContents.unsaved = 'draft'; V.layout(W);
+  const pendingTimers = [...timers]; timers.clear(); for (const t of pendingTimers) t.fn();
+  assert.ok(!adoptedContents.isDestroyed(), 'idle sleep cannot destroy an adopted page');
+  assert.equal(s2.pages()[0], adopted); assert.equal(adoptedContents.unsaved, 'draft');
 
   // A full viewer hands its oldest owner page back to the strip instead of closing it.
   const many = []; for (let i = 0; i < 6; i++) many.push(m.create({ url: `https://many${i}.test/`, activate: false }));
@@ -119,19 +184,23 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   assert.equal(all().filter(t => /many|x\.test|y\.test/.test(t.url)).length, count + V.CAP - 1, 'adopted pages return on delete');
   assert.ok(ghosts.get(opened.id).closed && !all().some(t => t.url.includes('chat-opened')), 'chat-opened pages close on delete');
 
-  // A closing window only closes its pages (session restore keeps their URLs).
-  const chatTab3 = m.create({ url: tabs.CHAT_URL }), z = m.create({ url: 'https://z.test/', activate: false });
-  m.activate(chatTab3); V.showTabs(P, CHAT, W, m.wcOf(chatTab3), [z]);
-  win.isDestroyed = () => true; m.wcOf(chatTab3).close(); await settle();
-  assert.ok(!all().some(t => t.url === 'https://z.test/'), 'no tabs appear while the window goes'); win.isDestroyed = () => false;
+  // More than eight owned tabs: revisiting the first keeps it selected, without changing strip order.
+  const capChat = m.create({ url: tabs.CHAT_URL }), capSource = m.wcOf(capChat), capIds = [];
+  for (let i = 0; i < 9; i++) { const id = m.create({ url: `https://cap${i}.test/`, activate: false }); capIds.push(id); V.own(m, id, CHAT); }
+  await new Promise(r => setTimeout(r, 5)); m.activate(capIds[0]); m.activate(capChat);
+  assert.equal(await V.expand(P, W, CHAT, capChat), 8);
+  const capped = V.session(P, CHAT, W, capSource).state();
+  assert.equal(capped.pages.find(p => p.id === capped.active).url, 'https://cap0.test/', 'the most recent tab survives the cap');
+  assert.deepEqual(capped.pages.map(p => new URL(p.url).host), ['cap0.test', ...Array.from({ length: 7 }, (_, i) => `cap${i + 2}.test`)]);
+  V.closeChat(P, CHAT); for (const id of all().filter(t => /cap[0-9]/.test(t.url)).map(t => t.id)) m.close(id);
 
   // show_tabs consent: tabs the chat opened move without a card; the owner's tabs need an owner ask or a Yes; the dock has no viewer.
   const actions = require('../tab-actions'), takeover = require('../takeover'), realList = takeover.list;
   takeover.list = () => [{ tabs: [usedElsewhere] }];
   const o1 = m.create({ url: 'https://own1.test/', activate: false }), o2 = m.create({ url: 'https://own2.test/', activate: false }), c1 = m.create({ url: 'https://chat1.test/', activate: false });
-  const run = async ({ ids, owns = [], tainted = false, asked = true, answer = true, show = () => ({ ok: true }) }) => {
+  const run = async ({ ids, owns = [], tainted = false, asked = true, answer = true, show = () => ({ ok: true }), showTargets, taskId }) => {
     const cards = [], moved = [];
-    const edit = actions.chatTurn(P, m, { tainted: () => tainted, ownerAsked: () => asked, confirm: async req => { cards.push(req); return answer; }, chatOwns: id => owns.includes(id), show: show && (list => { moved.push(...list); return show(list); }) });
+    const edit = actions.chatTurn(P, m, { tainted: () => tainted, ownerAsked: () => asked, confirm: async req => { cards.push(req); return typeof answer === 'function' ? answer() : answer; }, chatOwns: id => owns.includes(id), showTargets, taskId, show: show && (list => { moved.push(...list); return show(list); }) });
     const result = await edit.call('show_tabs', { ids }).catch(e => e.message);
     return { result, cards, moved };
   };
@@ -151,7 +220,34 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   const racing = actions.chatTurn(P, m, { tainted: () => true, ownerAsked: () => true, confirm: async () => { m.pin(o2, true); return true; }, show: () => assert.fail('moved after a change') });
   assert.match(await racing.call('show_tabs', { ids: [o2] }).catch(e => e.message), /changed/);
 
+  // The full target set participates in consent, task checks and post-card site revalidation.
+  const consentChat = m.create({ url: tabs.CHAT_URL }), consentSource = m.wcOf(consentChat);
+  m.activate(consentChat); const splitOwner = m.create({ url: 'https://split-owner.test/', activate: false });
+  assert.ok(m.split(consentChat, splitOwner).ok);
+  const targets = ids => V.showTargets(W, consentSource, ids);
+  r = await run({ ids: [c1], owns: [c1], tainted: true, asked: false, showTargets: targets, answer: false });
+  assert.ok(r.cards.length === 1 && r.cards[0].detail.includes('split-owner.test') && /Show 2 tabs/.test(r.cards[0].question) && !r.moved.length, 'an implicit owner partner needs consent even for chat-owned requested tabs');
+  takeover.list = () => [{ id: 'request', tabs: [splitOwner] }, { id: 'other', tabs: [] }];
+  r = await run({ ids: [c1], owns: [c1], showTargets: targets, taskId: 'request' });
+  assert.ok(r.result.ok && r.moved.includes(splitOwner), 'the requesting task may move its own Send-time split page');
+  takeover.list = () => [{ id: 'request', tabs: [splitOwner] }, { id: 'other', tabs: [splitOwner] }];
+  r = await run({ ids: [c1], showTargets: targets, taskId: 'request' });
+  assert.match(r.result, /agent is using/, 'the exemption never covers another task');
+  takeover.list = () => [];
+  r = await run({ ids: [c1], owns: [c1], tainted: true, showTargets: targets, answer: () => { takeover.list = () => [{ id: 'other', tabs: [splitOwner] }]; return true; } });
+  assert.match(r.result, /in use/, 'the partner becoming busy while the card waits cancels the move');
+  takeover.list = () => [];
+  r = await run({ ids: [o1], tainted: true, answer: async () => { await m.wcOf(o1).loadURL('https://private.test/'); m.wcOf(o1).emit('did-navigate', {}, 'https://private.test/'); return true; } });
+  assert.match(r.result, /changed/, 'a Show Yes for one site cannot move a different site');
+  assert.ok(!r.moved.length && m.has(o1));
+  m.unsplit(consentChat);
   takeover.list = realList;
+  // A closing window only closes its pages (session restore keeps their URLs).
+  const chatTab3 = m.create({ url: tabs.CHAT_URL }), z = m.create({ url: 'https://z.test/', activate: false });
+  m.activate(chatTab3); V.showTabs(P, CHAT, W, m.wcOf(chatTab3), [z]);
+  win.isDestroyed = () => true; m.wcOf(chatTab3).close(); await settle();
+  assert.ok(!all().some(t => t.url === 'https://z.test/'), 'no tabs appear while the window goes'); win.isDestroyed = () => false;
+
   // The model is steered off /split in the full chat.
   await assert.rejects(require('../command-sources').run(P, { command: '/split' }, { fullChat: true }), /show_tabs, not \/split/);
   const plugin = JSON.parse(fs.readFileSync(path.join(__dirname, '../plugin-starters/skill-browsing/dot-plugin.json'), 'utf8'));
@@ -184,6 +280,7 @@ const settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
   // the pages' own wiring
   const page = fs.readFileSync(path.join(__dirname, '../pages/chat.js'), 'utf8');
   assert.ok(/api\.expand\(S\.chatId/.test(page) && /kind === 'show-new'/.test(page), 'the dock sends its chat; the tab shows a new chat for a new one');
+  await ghostRegressions();
   console.log('w9-viewer2 self-check ok');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

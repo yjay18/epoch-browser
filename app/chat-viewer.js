@@ -47,7 +47,7 @@ function shownIn(W, chatId) {
   return W.tabs.list().tabs.find(t => t.internal === 'chat' && showing.get(W.tabs.wcOf(t.id)) === chatId)?.id ??
     Object.values(W.tabs.listAll?.().spaces || {}).flatMap(s => s.tabs).find(t => t.internal === 'chat' && showing.get(W.tabs.wcOf(t.id)) === chatId)?.id ?? null;
 }
-const busyTabs = P => { try { return require('./takeover').list(P).flatMap(T => T.tabs || []); } catch { return []; } };
+const busyTabs = (P, taskId) => { try { return require('./takeover').list(P).filter(T => !taskId || T.id !== taskId).flatMap(T => T.tabs || []); } catch { return []; } };
 // A web tab that may move into a viewer: not pinned, split, audible, typed in or used by another task.
 const movable = (m, t, busy) => !!t && !t.pinned && !t.internal && !t.isHome && /^https?:/i.test(t.url || '') && !t.split && !m.isOwnerTyping?.(t.id) && !busy.includes(t.id);
 function detach(r, p) {
@@ -55,7 +55,7 @@ function detach(r, p) {
   p.view.setVisible(false); r.W.win.contentView.removeChildView(p.view); p.attached = false;
 }
 function sleep(r, p) {
-  if (!p.pg || p.driving || require('./takeover').ghostInfo(p.pg.id)) return;
+  if (p.adopted || !p.pg || p.driving || require('./takeover').ghostInfo(p.pg.id)) return;
   detach(r, p); p.clean?.();
   const pg = p.pg; p.pg = null; p.view = null; p.wc = null; pg.gone = true;
   pg.close();
@@ -78,7 +78,7 @@ function layout(W) {
         p.view.setBounds({ x: bounds.x + r.rect.x, y: bounds.y + r.rect.y, width: r.rect.width, height: r.rect.height }); p.view.setVisible(true);
       } else {
         detach(r, p);
-        if (p.pg && !p.timer) { p.timer = setTimeout(() => { p.timer = null; sleep(r, p); layout(W); }, SLEEP_MS); p.timer.unref?.(); }
+        if (!p.adopted && p.pg && !p.timer) { p.timer = setTimeout(() => { p.timer = null; sleep(r, p); layout(W); }, SLEEP_MS); p.timer.unref?.(); }
       }
     }
     if (visible) ctx?.raise?.(W);
@@ -128,7 +128,7 @@ function adoptInto(r, ids, front = ids.at(-1)) {
   for (const id of ids) {
     const t = rows.find(x => x.id === id); if (!t) continue;
     if (r.pages.length >= CAP) evict(r);
-    const p = { id: --seq, url: t.url, title: t.title || '', adopted: true };
+    const p = { id: --seq, url: t.url, title: t.title || '', adopted: true, sendTabId: id };
     r.pages.push(p);
     if (t.sleeping) m.close(id, { quiet: true }); // never loaded: it opens from its address when shown
     else if (!wake(r, p, id)) { r.pages = r.pages.filter(x => x !== p); continue; }
@@ -176,7 +176,8 @@ async function expand(P, W, chatId, tabId) {
   if (!ids.length) return 0;
   const saved = (await require('./chat-store').of(P).getChat(chatId)).chat?.viewerUrls;
   const r = record(P, chatId, W, source, saved), front = ids.reduce((a, t) => (t.lastActiveAt || 0) >= (a.lastActiveAt || 0) ? t : a);
-  return adoptInto(r, ids.slice(-CAP).map(t => t.id), front.id);
+  const selected = new Set([front, ...ids.filter(t => t !== front).reverse()].slice(0, CAP));
+  return adoptInto(r, ids.filter(t => selected.has(t)).map(t => t.id), front.id);
 }
 /** The full chat tab goes back to the dock: its pages go back to the strip as the chat's group, the shown one in front. */
 async function collapse(P, W, chatId, source) {
@@ -189,17 +190,22 @@ async function collapse(P, W, chatId, source) {
  * show_tabs: owner tabs (ids, already checked and approved by tab-actions) move into the viewer of the full chat tab source.
  * A Dot split beside a web page becomes one pane: that page goes in first. @returns {{ok, shown}}
  */
-function showTabs(P, chatId, W, source, ids) {
+function showTargets(W, source, ids) {
   if (!fullSender(W, source)) throw Error('show_tabs works in the full chat tab');
-  const m = W.tabs, me = m.idOf(source), space = m.spaceOf(me), busy = busyTabs(P), rows = Object.values(m.listAll().spaces).flatMap(s => s.tabs);
+  const m = W.tabs, me = m.idOf(source), s = m.splitOf?.(me), partner = s && (s.left === me ? s.right : s.left);
+  return partner != null && m.pageFor?.(partner) && !ids.includes(partner) ? [partner, ...ids] : ids;
+}
+function showTabs(P, chatId, W, source, ids, taskId) {
+  if (!fullSender(W, source)) throw Error('show_tabs works in the full chat tab');
+  const m = W.tabs, me = m.idOf(source), space = m.spaceOf(me), busy = busyTabs(P, taskId), rows = Object.values(m.listAll().spaces).flatMap(s => s.tabs);
   const s = m.splitOf?.(me), partner = s && (s.left === me ? s.right : s.left);
   const picked = ids.map(id => rows.find(t => t.id === id));
   if (picked.some(t => !t || t.space !== space)) throw Error('pick tabs of this space');
   if (picked.some(t => !movable(m, { ...t, split: t.id === partner ? null : t.split }, busy))) throw Error('pick web pages that are not pinned, typed in or in use');
-  // the page beside (possibly this turn's own Send-time page) joins first; its old tab handle then fails closed ('tab closed')
-  const beside = rows.find(t => t.id === partner), all = beside && m.pageFor?.(partner) && !ids.includes(partner) && movable(m, { ...beside, split: null }, []) ? [partner, ...ids] : ids;
+  // Never add an unapproved target here: tab-actions includes the partner before consent and revalidation.
+  if (showTargets(W, source, ids).length !== ids.length) throw Error('these tabs changed while asking');
   const r = record(P, chatId, W, source);
-  const n = adoptInto(r, all, ids.at(-1));
+  const n = adoptInto(r, ids, ids.at(-1));
   m.activate(me);
   return { ok: true, shown: n };
 }
@@ -219,14 +225,16 @@ function show(r, p) {
 function wake(r, p, tabId) {
   if (p.pg) return p.pg;
   const ghost = require('./ghost'), onEnd = () => { if (p.pg === pg && records.has(r)) closePage(r, p); };
-  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Dot chat', ownerKind: 'agent', space: r.W.tabs.spaceOf(r.tabId), isolated: false, embedded: true, onEnd })
-    : ghost.of(r.P).adopt(tabId, { owner: 'Dot chat', onEnd }); // an owner's tab moving in keeps its page and history
+  const origin = { manager: r.W.tabs, window: r.W.win };
+  const pg = tabId == null ? ghost.of(r.P).open({ owner: 'Dot chat', ownerKind: 'agent', space: r.W.tabs.spaceOf(r.tabId), isolated: false, embedded: true, onEnd, ...origin })
+    : ghost.of(r.P).adopt(tabId, { owner: 'Dot chat', onEnd, ...origin }); // an owner's tab moving in keeps its page and history
   if (!pg) return null;
   const { view, wc } = ghost.contents(pg.id, r.P);
   Object.assign(p, { pg, view, wc });
   const listeners = [], on = (event, fn) => { wc.on(event, fn); listeners.push([event, fn]); };
   p.clean = () => { for (const [event, fn] of listeners) wc.removeListener(event, fn); p.clean = null; };
   Object.assign(pg, { isViewer: true, tabId: p.id, hostTabId: r.tabId, show: () => show(r, p) }); // hostTabId: the chat tab a task's viewer page keeps busy
+  if (p.sendTabId != null) pg.sendTabId = p.sendTabId; // the new viewer id retains the original tab's identity for this turn's Send snapshot
   const update = () => {
     if (p.pg !== pg) return;
     p.url = /^https?:/i.test(wc.getURL()) ? wc.getURL() : p.url; p.title = wc.getTitle().slice(0, 200);
@@ -357,4 +365,4 @@ function register(c) {
   }, 'chat');
 }
 module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, beside, session, turn, register, layout, closeChat, closeWindow, paneRect,
-  own, ownerOf, shownIn, expand, collapse, showTabs };
+  own, ownerOf, shownIn, expand, collapse, showTargets, showTabs };

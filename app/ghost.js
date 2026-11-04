@@ -220,8 +220,8 @@ function thumbRound() {
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, embedded = false } = {}) {
-  const P = profile || fallbackP(), win = ctx && winOf(P);
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, embedded = false, manager, window } = {}) {
+  const P = profile || fallbackP(), win = window || ctx && winOf(P);
   if (!win) throw codeErr('internal', 'no window yet');
   if (!embedded && ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
   if (!KINDS.includes(ownerKind)) throw codeErr('bad-input', 'unknown owner kind');
@@ -245,7 +245,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
   const view = new WebContentsView({ webPreferences: { ...(ctx.isTest ? { offscreen: true } : {}), session: ses, sandbox: true,
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
-  const g = { id: ++seq, profile: P, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
+  const g = { id: ++seq, profile: P, manager: manager || T(P), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
     embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
@@ -299,7 +299,7 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
-  const exec = async code => { alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
+  const exec = async code => { await g.handle.ready; alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
@@ -308,7 +308,7 @@ function handleOf(g) {
     set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,
     navigating: () => require('./page-document').navigating(wc),
-    settle: () => require('./page-document').settle(wc),
+    settle: async () => { await g.handle.ready; return require('./page-document').settle(wc); },
     url: () => (wc.isDestroyed() ? '' : wc.getURL()),
     title: () => (wc.isDestroyed() ? '' : wc.getTitle()),
     exec,
@@ -320,10 +320,10 @@ function handleOf(g) {
       if (expected && g.gate !== expected) return false;
       require('./safe-browsing').markAgent(wc, !!fn);
       g.gate = typeof fn === 'function' ? fn : null; if (!g.gate) g.externalRefusal = '';
-      if (g.shownAs != null) { const pg = T(g.profile).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
+      if (g.shownAs != null) { const pg = (g.manager || T(g.profile)).pageFor(g.shownAs); if (pg) pg.setGate(g.gate); }
     },
     async navigate(input, { responseMeta = false } = {}) {
-      alive();
+      await g.handle.ready; alive();
       if (require('./external-apps').classify(input)) return { ok: false, error: 'owner', message: require('./external-apps').OWNER };
       const n = require('./tabs').normalizeInput(String(input));
       if (!n.ok) return n;
@@ -392,7 +392,7 @@ function end(g, reason, destroy = true) {
   g.listeners = [];
   g.kill(new Error('ghost tab closed'));
   if (destroy) {
-    const win = winOf(g.profile);
+    const win = g.window || winOf(g.profile);
     if (win && !win.isDestroyed()) win.contentView.removeChildView(g.view);
     if (!g.wc.isDestroyed()) g.wc.close();
     if (g.isolated) { g.ses.clearStorageData().catch(() => {}); g.ses.clearCache().catch(() => {}); } // the throwaway's cookies go with it
@@ -424,8 +424,8 @@ function close(id, reason = 'closed', P) { const g = ghosts.get(id); if (!g || !
 function surface(id, { activate = true } = {}, P) {
   const g = ghosts.get(id);
   if (!g || !same(g, P)) return NOT_FOUND;
-  if (g.shownAs != null) { if (activate) T(g.profile).activate(g.shownAs); return { ok: true, tabId: g.shownAs }; }
-  const tabs = T(g.profile), url = g.wc.getURL();
+  if (g.shownAs != null) { if (activate) (g.manager || T(g.profile)).activate(g.shownAs); return { ok: true, tabId: g.shownAs }; }
+  const tabs = (g.manager || T(g.profile)), url = g.wc.getURL();
   if (!tabs) return { ok: false, error: 'no-window', message: 'its window is closed' };
   if (peeking && peeking.id === id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
@@ -445,20 +445,26 @@ function surface(id, { activate = true } = {}, P) {
  * on its own view, so its page and history stay (no reload). A session with extensions opens the page again, with its
  * history, in a twin instead (31: extensions never run in a page an AI drives). @returns handle | null (no such web tab)
  */
-function adopt(tabId, { owner, onEnd } = {}, P) {
-  const m = T(P), wc = m?.wcOf(tabId), space = m?.spaceOf(tabId);
+function adopt(tabId, { owner, onEnd, manager, window } = {}, P) {
+  const m = manager || T(P), wc = m?.wcOf(tabId), space = m?.spaceOf(tabId);
   if (!wc || wc.isDestroyed() || !/^https?:/i.test(wc.getURL())) return null;
   const ext = require('./extensions');
   if (ext.inSession(wc.session)) {
     const h = wc.navigationHistory, history = { entries: h.getAllEntries(), index: h.getActiveIndex() }, url = wc.getURL();
-    const handle = open({ owner, ownerKind: 'agent', space, isolated: false, embedded: true, onEnd, profile: P }), g = ghosts.get(handle.id);
-    Promise.resolve(g.wc.navigationHistory.restore(history)).catch(() => g.wc.loadURL(url).catch(() => {}));
+    const handle = open({ owner, ownerKind: 'agent', space, isolated: false, embedded: true, onEnd, profile: P, manager: m, window }), g = ghosts.get(handle.id);
+    handle.ready = (async () => {
+      await g.twin?.ready;
+      if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed');
+      try { await g.wc.navigationHistory.restore(history); }
+      catch { if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed'); await g.wc.loadURL(url); }
+    })();
+    handle.ready.catch(() => {}); // callers await ready; closing during cookie seeding must not leave an unhandled rejection
     m.close(tabId, { quiet: true });
     return handle;
   }
   const view = m.detach(tabId);
   if (!view) return null;
-  const g = { id: ++seq, profile: P, owner: clip(owner, 80) || 'agent', ownerKind: 'agent', space, isolated: false, step: '', cost: 0, url: wc.getURL(), title: clip(wc.getTitle(), 200),
+  const g = { id: ++seq, profile: P, manager: m, window: window || winOf(P), owner: clip(owner, 80) || 'agent', ownerKind: 'agent', space, isolated: false, step: '', cost: 0, url: wc.getURL(), title: clip(wc.getTitle(), 200),
     embedded: true, view, wc, ses: wc.session, twin: null, hold: ext.holdSession(wc.session), gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false, replay: null };
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -466,7 +472,7 @@ function adopt(tabId, { owner, onEnd } = {}, P) {
   require('./safe-browsing').watch(P, wc);
   g.handle = handleOf(g);
   ghosts.set(g.id, g);
-  winOf(P)?.contentView.removeChildView(view); // the viewer attaches it where its pane is
+  g.window?.contentView.removeChildView(view); // the viewer attaches it where its pane is
   emitSoon();
   return g.handle;
 }
@@ -475,7 +481,7 @@ function submerge(id, P) {
   const g = ghosts.get(id);
   if (!g || !same(g, P)) return NOT_FOUND;
   if (g.shownAs == null) return { ok: true };
-  const view = T(g.profile).detach(g.shownAs);
+  const view = (g.manager || T(g.profile)).detach(g.shownAs);
   if (!view) return NOT_FOUND;
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn);
   g.listeners = [];
@@ -516,7 +522,7 @@ function release(g) {
  * session, in its place in the strip, and the twin goes (its cookies flushed back first). @returns {number|null} the tab
  */
 function toSpace(g, tabId) {
-  const m = T(g.profile), wc = m && tabId != null ? m.wcOf(tabId) : null;
+  const m = (g.manager || T(g.profile)), wc = m && tabId != null ? m.wcOf(tabId) : null;
   let n = null;
   if (m && wc && !wc.isDestroyed()) {
     const url = wc.getURL(), sp = m.spaceOf(tabId), at = ((m.listAll().spaces[sp] || {}).tabs || []).findIndex(t => t.id === tabId), act = m.activeId() === tabId;
@@ -538,7 +544,7 @@ function takeOver(id, P) {
   const g = ghosts.get(id);
   if (!g || !same(g, P)) return NOT_FOUND;
   if (g.shownAs != null) { const tabId = g.shownAs; end(g, 'takeover', false); return g.newTab != null ? { ok: true, tabId: g.newTab, adopted: false } : { ok: true, tabId, adopted: true }; } // a tab already
-  const tabs = T(g.profile), url = g.wc.getURL();
+  const tabs = (g.manager || T(g.profile)), url = g.wc.getURL();
   if (peeking && peeking.id === id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
   g.listeners = [];

@@ -87,7 +87,8 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   // A page there at Send (a tab, such as the one beside a chat in a split, or a kept viewer page) is read on the site it showed
   // at Send, unless the chat has moved it since (a task navigation, or the owner's hand-back).
   const atSend = new Map([...(state?.tabs || []), ...(chatPages?.() || [])].map(t => [t.id, documents.origin(t.url)])), moved = new Set();
-  const fromSend = (id, pg = tabs.pageFor(id)) => !atSend.has(id) || moved.has(id) || documents.origin(pg?.url()) === atSend.get(id);
+  const sendId = (id, pg) => atSend.has(id) ? id : pg?.sendTabId ?? id;
+  const fromSend = (id, pg = tabs.pageFor(id)) => !atSend.has(sendId(id, pg)) || moved.has(id) || documents.origin(pg?.url()) === atSend.get(sendId(id, pg));
   const grants = new Set(), declined = new Set();
   const key = t => JSON.stringify([t.id, documents.origin(t.url)]);
   const named = t => {
@@ -231,12 +232,12 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     return { page: compact.boundPage(out, readBudget), current: isCurrent };
   }
   async function readForAgent(pg, taskOpened = false) {
-    const selected = state?.tabs.find(t => t.id === pg?.tabId);
+    const selected = state?.tabs.find(t => t.id === sendId(pg?.tabId, pg));
     if (!selected && !taskOpened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
     // A Send-time page the chat moved reads only on the site it settled on after that move (as the chat read's opened.check):
     // a later redirect elsewhere needs a new question.
     const id = pg?.tabId;
-    if (atSend.has(id) && moved.has(id) ? !await opened.check(id) : !fromSend(id, pg)) throw new Error('The page changed. Send your question again.');
+    if (atSend.has(sendId(id, pg)) && moved.has(id) ? !await opened.check(id) : !fromSend(id, pg)) throw new Error('The page changed. Send your question again.');
     const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
     await allow([t], false, taskOpened, true);
     return read(pg, t, true);

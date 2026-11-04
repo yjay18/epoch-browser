@@ -6,6 +6,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen, ratio: settings.get('chatViewerRatio') };
   const queue = [], toolResults = [], hits = new Map(), chatIds = new Set(), made = new Set();
   let base;
+  const nativeTimeout = global.setTimeout, idleTimers = [];
   const server = http.createServer((req, res) => {
     if (req.method !== 'POST') {
       hits.set(req.url, (hits.get(req.url) || 0) + 1);
@@ -45,8 +46,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const id of research) if (id != null) made.add(id);
     const groupId = research[0] != null && tabs.list().tabs.find(t => t.id === research[0]).group;
     check('W9 Viewer2 docked chat groups its research tabs', research.every(id => id != null) && groupId != null && tabs.groupOf(groupId)?.tabs.length === 3, { research, tabs: tabs.list().tabs.map(t => [t.id, t.url, t.group]) });
-    const opikView = tabs.viewOf(research[2]), opikHits = hits.get('/opik-pricing');
+    const opikView = tabs.viewOf(research[2]), opikHits = hits.get('/opik-pricing'), opikWC = tabs.wcOf(research[2]);
+    await opikWC.executeJavaScript(`const draft=document.createElement('input');draft.id='unsaved';draft.value='owner draft';document.body.append(draft);true`);
     // 2. Expand: the full chat tab opens on the same conversation, and the research tabs move into its viewer without reloading.
+    global.setTimeout = (fn, ms, ...args) => { const t = nativeTimeout(fn, ms, ...args); if (ms === viewer.SLEEP_MS && new Error().stack.includes('chat-viewer.js:')) idleTimers.push({ fn: () => fn(...args), t }); return t; };
     await D("$('expand').click();true");
     full = await until(() => fullTab(), 10000);
     check('W9 Viewer2 expanding opens the full chat tab on the same chat', !!full && !!await until(() => F(`S.chatId===${JSON.stringify(chatId)}&&S.messages.length>=2`), 10000), { full, shown: full && await F('S.chatId') });
@@ -56,6 +59,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W9 Viewer2 moved tabs keep their page and history without a reload', !!opikPg && ghosts.contents(opikPg.id, P0).view === opikView && ghosts.contents(opikPg.id, P0).wc.navigationHistory.canGoBack() && hits.get('/opik-pricing') === opikHits,
       { same: opikPg && ghosts.contents(opikPg.id, P0).view === opikView, hits: hits.get('/opik-pricing'), opikHits });
     check('W9 Viewer2 the most recently used research page is shown', shownPage?.url === url('/opik-pricing') && !!await until(() => F("document.body.classList.contains('viewer-open')&&$('viewerTabs').querySelectorAll('[role=tab]').length===3")));
+    // Advance every viewer idle deadline while hidden; an adopted Chromium page must keep owner state.
+    tabs.activate(home); viewer.layout(W); global.setTimeout = nativeTimeout;
+    for (const { fn, t } of idleTimers) { clearTimeout(t); fn(); }
+    check('W9 Viewer2 hidden adopted pages survive idle sleep with unsaved form and history', !opikWC.isDestroyed() &&
+      await opikWC.executeJavaScript("document.querySelector('#unsaved')?.value==='owner draft'") && opikWC.navigationHistory.canGoBack() && hits.get('/opik-pricing') === opikHits);
+    tabs.activate(full); viewer.layout(W);
     // 3. Owner asks to see their own tabs here: show_tabs, no card for an owner-asked move.
     const own = []; for (const p of ['/o1', '/o2', '/o3', '/o4']) { const id = tabs.create({ url: url(p), activate: false }); made.add(id); own.push(id); await loaded(id); }
     tabs.activate(full);
@@ -85,7 +94,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     tabs.activate(full); const pair = tabs.split(full, beside);
     const o5 = tabs.create({ url: url('/o5'), activate: false }); made.add(o5); await loaded(o5); tabs.activate(full);
     queue.push(browsing, act('show_tabs', { ids: [o5] }));
-    await sendIn(F, 'Show o5 here too'); await answer(chatId, true);
+    const otherTask = require('../takeover').task({ profile: P0, owner: 'split partner regression', tabs: () => [tabs.pageFor(beside)] });
+    const beforeBusy = toolResults.length;
+    try {
+      await sendIn(F, 'Show o5 here too'); await idle(F);
+      check('W9 Viewer2 a busy split partner blocks the entire move', tabs.has(beside) && tabs.has(o5) && toolResults.slice(beforeBusy).some(t => /agent is using/.test(t)));
+    } finally { otherTask.end(); }
+    queue.push(browsing, act('show_tabs', { ids: [o5] }));
+    await sendIn(F, 'Show o5 here too'); const splitCard = await answer(chatId, true);
+    check('W9 Viewer2 consent includes the implicit split partner', /Show 2 tabs/.test(splitCard?.consentCards[0].question || '') && splitCard.consentCards[0].detail.includes('/beside') && splitCard.consentCards[0].detail.includes('/o5'));
     check('W9 Viewer2 show_tabs turn beside a page finishes', !!pair?.ok && !!await idle(F));
     const rows = session.state().pages.map(p => p.url);
     check('W9 Viewer2 a Dot split beside the chat dissolves into viewer tabs', tabs.splitOf(full) === null && !tabs.has(beside) && !tabs.has(o5) && rows.includes(url('/beside')) && rows.at(-1) === url('/o5') && tabs.activeId() === full, { rows, split: tabs.splitOf(full) });
@@ -114,8 +131,26 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await D("newChat();$('input').value='draft for later';$('expand').click();true");
     full = await until(() => fullTab(), 10000);
     check('W9 Viewer2 expanding a new chat opens a new chat with the draft', !!full && !!await until(() => F("S.chatId===null&&$('input').value==='draft for later'"), 10000));
+    // A second window becomes current while this viewer still belongs to the first.
+    const adoptedId = tabs.create({ url: url('/window-owner'), activate: false }); made.add(adoptedId); await loaded(adoptedId);
+    const originalView = tabs.viewOf(adoptedId), windowChat = 'cccccccccccccccc';
+    viewer.showTabs(P0, windowChat, W, tabs.wcOf(full), [adoptedId]);
+    let second;
+    try {
+      mainExports.newWindow(P0, () => {}); second = mainExports.windowOf(P0);
+      check('W9 Viewer2 another window is current before hand-back', second !== W);
+      viewer.closeChat(P0, windowChat);
+      const restored = tabs.list().tabs.find(t => t.url === url('/window-owner'));
+      if (restored) made.add(restored.id);
+      check('W9 Viewer2 deletion returns adopted pages to their original window', !!restored && tabs.viewOf(restored.id) === originalView &&
+        !second.tabs.list().tabs.some(t => t.url === url('/window-owner')) && viewer.ownerOf(tabs, restored.id) === windowChat);
+    } finally {
+      if (second && second !== W) second.win.close();
+      require('../tabs').setCurrent(tabs);
+    }
     check('W9 Viewer2 a web sender cannot move the chat', (await invoke('chat:collapse', tabs.wcOf(home), { chatId })).error === 'forbidden');
   } finally {
+    global.setTimeout = nativeTimeout; for (const { t } of idleTimers) clearTimeout(t);
     for (const id of chatIds) { await chat.stop(id); await chat.remove(id); }
     for (const t of tabs.list().tabs.filter(t => t.internal === 'chat')) tabs.close(t.id, { quiet: true });
     for (const id of made) if (tabs.has(id)) tabs.close(id, { quiet: true });

@@ -138,6 +138,25 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   at = 'https://fourth.test/'; token = {};
   await assert.rejects(chatMoved.readForAgent(readPage, true), /page changed/, 'a moved viewer page is read only on the site it settled on');
 
+  // Adoption changes the handle id, not the site's identity in the Send snapshot.
+  besideAt = 'https://beside.test/a'; besidePage.tabId = 4;
+  let adoptedNow = false;
+  const adoptedRows = () => adoptedNow ? [{ id: -4, url: besideAt, title: 'Adopted' }] : [];
+  const adoptedTabs = { list: () => ({ activeId: 7, tabs: adoptedNow ? adoptedRows() : [besideRow] }),
+    listAll: () => ({ spaces: { home: { tabs: adoptedNow ? adoptedRows() : [besideRow] } } }),
+    pageFor: id => id === (adoptedNow ? -4 : 4) ? besidePage : null };
+  const adoptionSession = () => require('../page-context').session({ tabs: adoptedTabs, state: adoptedTabs.list(), enabled: () => true, incognito: false,
+    currentId: adoptedNow ? -4 : 4, openedCurrent: () => adoptedNow ? -4 : undefined, chatOpened: id => adoptedNow && id === -4, chatPages: adoptedRows,
+    onRead() {}, readSource: '({url:location.href,title:document.title,text:"Adopted evidence"})' });
+  const adoptedRead = adoptionSession(), adoptedAgent = adoptionSession(), adoptedView = adoptionSession();
+  adoptedNow = true; besidePage.tabId = -4; besidePage.sendTabId = 4; besideAt = 'https://private.test/';
+  await assert.rejects(adoptedRead.call({}), /page changed/, 'read_page cannot bless a changed site by adopting it');
+  await assert.rejects(adoptedAgent.readForAgent(besidePage, true), /page changed/, 'the browsing read cannot bless the new negative id');
+  await assert.rejects(adoptedView.view({}), /page changed/, 'view_page retains Send provenance after adoption');
+  assert.equal((await adoptionSession().call({})).page.text, 'Adopted evidence', 'a fresh Send snapshots the viewer id on its current site');
+  adoptedAgent.renewOpened(-4);
+  assert.equal((await adoptedAgent.readForAgent(besidePage, true)).page.text, 'Adopted evidence', 'an explicit task navigation can renew the adopted page');
+
   const ghostSource = fs.readFileSync(path.join(__dirname, '../ghost.js'), 'utf8');
   let migration, migratedHistory, twinClosed = false;
   const history = { entries: [{ url: 'https://a.test/', title: 'A' }, { url: 'https://b.test/', title: 'B' }], index: 1 };
