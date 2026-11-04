@@ -39,6 +39,9 @@ async function settle(wc, max = 8000) {
   }
   // Slow images or frames may keep a committed page loading; only a document still being replaced is unreadable.
   if (wc.isDestroyed() || state.navigating) throw Error(RELOADING);
+  // Electron runs a script only once loading stops, so a page that never stops (a hung image, a stream) would time out
+  // every read: stop the rest of its load, as the Stop button does. The committed document stays.
+  if (wc.isLoading()) wc.stop?.();
 }
 async function read(page, run) {
   for (let attempt = 0; ; attempt++) {

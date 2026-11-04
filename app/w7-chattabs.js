@@ -25,7 +25,7 @@ function openedPages(tabs, available, signal) {
     }
     const t = tab(id), pg = tabs.pageFor(id);
     if (!t || !pg) return;
-    const entry = { document: null, wait: null, gen: 0 };
+    const entry = { document: null, wait: null, gen: 0, moves: pg.ownerMoves?.() };
     opened.set(id, entry);
     if (!number(id)) available.push({ ...t });
     // Start waiting at creation, so a later owner navigation cannot become the initial document at first read.
@@ -37,7 +37,7 @@ function openedPages(tabs, available, signal) {
     const entry = opened.get(id), pg = tabs.pageFor(id);
     if (!entry) return register(id);
     if (!pg) return number(id);
-    entry.document = null; entry.wait = null;
+    entry.document = null; entry.wait = null; entry.moves = pg.ownerMoves?.();
     settling(entry, pg);
     return number(id);
   }
@@ -50,8 +50,16 @@ function openedPages(tabs, available, signal) {
     if (!entry.document) await settling(entry, pg);
     if (signal?.aborted) throw Error('stopped');
     if (!entry.document) throw Error('Page still loading. Try again.');
-    const same = entry.document.document ? documents.origin(pg.url()) === documents.origin(entry.document.url) : documents.current(pg, entry.document);
-    if (!same) throw Error('The page changed. Send your question again.');
+    const same = () => entry.document.document ? documents.origin(pg.url()) === documents.origin(entry.document.url) : documents.current(pg, entry.document);
+    if (same()) return true;
+    // The page moved itself (a script or meta redirect after its load settled): the chat's own page on the site it settles
+    // on now. A click, key or bar navigation of the owner's since then (ownerMoves) means another site needs a new question.
+    if (typeof pg.ownerMoves !== 'function' || pg.ownerMoves() !== entry.moves) throw Error('The page changed. Send your question again.');
+    entry.document = null; entry.wait = null;
+    await settling(entry, pg);
+    if (signal?.aborted) throw Error('stopped');
+    if (!entry.document) throw Error('Page still loading. Try again.');
+    if (!same() || pg.ownerMoves() !== entry.moves) throw Error('The page changed. Send your question again.');
     return true;
   }
   return { register, renew, number, check, tab, has: id => opened.has(id) };

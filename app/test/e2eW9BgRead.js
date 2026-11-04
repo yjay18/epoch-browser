@@ -1,0 +1,110 @@
+// Docked chat research (ARCHITECTURE.md 116): tabs the chat opens (new_tab, open_tab, background ghosts) on loopback sites
+// that redirect, load slowly, never stop loading or change route, read by every path (read_page by number, in parallel
+// and in a batch, view_page, the browsing skill's read_page), early and again later. A scripted provider only.
+'use strict';
+const http = require('node:http');
+module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
+  const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), W = mainExports.windowOf(P0);
+  const saved = { ai: settings.get('ai'), chat: settings.get('chat'), bg: settings.get('backgroundAgent'), active: tabs.activeId(), dock: W.dockOpen };
+  const chatIds = [], sleep = ms => new Promise(r => setTimeout(r, ms));
+  let port, plan = [], step = 0, replies = 0, calls = [];
+  const page = (title, body, head = '') => `<!doctype html><html><head><title>${title}</title>${head}</head><body><main><h1>${title}</h1><p>${body}</p></main></body></html>`;
+  const at = host => `http://${host}:${port}/`;
+  const server = http.createServer((req, res) => {
+    const host = String(req.headers.host || '').replace(/:\d+$/, ''), html = s => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(s); };
+    if (req.url === '/hang') return; // never answers: its page keeps loading
+    if (host === 'apex.test') { res.writeHead(301, { location: at('www.apex.test') }); return res.end(); }
+    if (host === 'www.apex.test') return html(page('Apex observability', 'apex-feature-fixture tracing'));
+    if (host === 'jsr.test') return html(page('Loading', 'jsr-start-fixture', `<script>setTimeout(() => location.replace(${JSON.stringify(at('www.jsr.test'))}), 700)</script>`));
+    if (host === 'www.jsr.test') return html(page('Script redirect', 'jsr-feature-fixture analytics'));
+    if (host === 'meta.test') return html(page('Moving', 'meta-start-fixture', `<meta http-equiv="refresh" content="1;url=${at('www.meta.test')}">`));
+    if (host === 'www.meta.test') return html(page('Meta redirect', 'meta-feature-fixture dashboards'));
+    if (host === 'slow.test') return setTimeout(() => html(page('Slow site', 'slow-feature-fixture scale')), 3000);
+    if (host === 'poll.test') return html(page('Polling site', 'poll-feature-fixture realtime') + '<img src="/hang"><script>fetch("/hang").catch(() => {})</script>');
+    if (host === 'spa.test') return html(page('Single page app', 'spa-feature-fixture', `<script>setTimeout(() => { history.pushState({}, '', '/features'); document.querySelector('p').textContent = 'spa-feature-fixture features'; }, 500)</script>`));
+    if (host === 'owner.test' || host === 'elsewhere.test') return html(page(host === 'owner.test' ? 'Owner page' : 'Elsewhere', host.split('.')[0] + '-page-fixture'));
+    if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
+    let raw = ''; req.on('data', b => raw += b); req.on('end', async () => {
+      try {
+        const body = JSON.parse(raw);
+        for (const m of body.messages) if (m.role === 'tool') {
+          const c = calls.find(c => c.id === m.tool_call_id);
+          if (c && c.result === undefined) c.result = typeof m.content === 'string' ? m.content : (m.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+        }
+        const next = plan[step++], batch = next ? [].concat(await (typeof next === 'function' ? next() : next)).filter(Boolean) : [];
+        const tool_calls = batch.map((t, index) => { const id = 'bgread_' + ++replies; calls.push({ id, ...t }); return { index, id, function: { name: t.name, arguments: JSON.stringify(t.input) } }; });
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: ' + JSON.stringify({ choices: [{ delta: tool_calls.length ? { tool_calls } : { content: 'Done.' }, finish_reason: tool_calls.length ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 40, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
+      } catch { res.writeHead(500); res.end('{}'); }
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); port = server.address().port;
+  const skill = (action, input = {}) => ({ name: 'skill_call', input: { skill: 'browsing', action, input } });
+  const json = s => { try { return JSON.parse(s); } catch { return null; } };
+  const opened = () => Object.fromEntries(calls.filter(c => c.name === 'skill_call' && ['new_tab', 'open_tab'].includes(c.input.action)).map(c => [new URL(c.input.input.url).hostname, json(c.result)]));
+  const n = site => opened()[site]?.tab;
+  const read = (...sites) => sites.length > 1 ? { name: 'read_page', input: { tabs: sites.map(n) } } : { name: 'read_page', input: { tab: n(sites[0]) } };
+  const reads = () => calls.filter(c => ['read_page', 'view_page'].includes(c.name) || c.input.action === 'read_page');
+  const failed = () => reads().filter(c => /^error|"ok":false/.test(c.result || '')).map(c => [c.name, c.input, (c.result || '').slice(0, 120)]);
+  const has = (c, ...texts) => !!c && texts.every(t => (c.result || '').includes(t));
+  let wc, owner;
+  const C = code => wc.executeJavaScript(code);
+  const finishCards = () => { for (const p of [...W.prompts.values()]) if (['background', 'ghosts', 'tab-edits'].includes(p.ask.kind)) p.finish(p.ask.safe); };
+  const run = async (text, steps, { background = false } = {}) => {
+    for (const t of Object.values(tabs.listAll().spaces).flatMap(s => s.tabs)) if (t.id !== owner && /\.test:/.test(t.url || '')) tabs.close(t.id);
+    plan = steps; step = 0; calls = []; tabs.activate(owner);
+    await C(`newChat();S.provider='custom';S.model='claude-w9-bgread';$('bg').checked=${background};$('input').value=${JSON.stringify(text)};send();true`);
+    await until(() => C('!!S.chatId'), 30000); chatIds.push(await C('S.chatId'));
+    await until(() => C('!S.busy&&!S.live'), 120000); finishCards();
+  };
+  try {
+    chatModule._setDeps({ keys: { get: () => 'synthetic-bgread-key', readyFor: async () => {} } });
+    settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'claude-w9-bgread', baseUrl: `http://127.0.0.1:${port}/v1`, mode: 'paid' }); // claude-*: view_page is offered
+    settings.set('chat.readPages', true); settings.set('backgroundAgent', { ...(saved.bg || {}), enabled: true });
+    owner = tabs.create({ url: at('owner.test') }); await loaded(owner);
+    if (!W.dockOpen) await S('dot.chat.open()');
+    await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'")); wc = W.dock.webContents;
+    const ask = 'check their websites etc, do a research on features they offer, scale, different analysis types they provide etc';
+    const browsing = { name: 'use_skill', input: { name: 'browsing' } };
+
+    // Visible tabs (new_tab): read at once in parallel, then again once the script and meta redirects have run.
+    // meta.test opens last: the visible tab view_page pictures (a tab never shown has no picture to take).
+    await run(ask, [browsing, ...['apex.test', 'jsr.test', 'poll.test', 'meta.test'].map(s => skill('new_tab', { url: at(s) })),
+      () => ['apex.test', 'jsr.test', 'poll.test', 'meta.test'].map(s => read(s)), async () => { await sleep(1500); return [read('jsr.test'), { name: 'view_page', input: { tab: n('meta.test') } }]; }, skill('read_page')]);
+    const visible = reads();
+    check('W9 bgread visible tabs read early and late without a failure', !failed().length, failed());
+    check('W9 bgread a script or meta redirect after load is read on its new site', has(visible[4], 'jsr-feature-fixture') && has(visible[5], '"viewport"', 'www.meta.test') && has(visible[6], 'meta-feature-fixture'), visible.slice(4).map(c => c.result?.slice(0, 400)));
+    check('W9 bgread a page that never stops loading is read', has(visible[2], 'poll-feature-fixture'), visible[2]?.result?.slice(0, 400));
+    check('W9 bgread the owner tab stays where the owner left it', tabs.wcOf(owner)?.getURL() === at('owner.test'));
+
+    // Background tabs in the window (open_tab), the owner's page staying in front.
+    await run('Open these sites and ' + ask, [browsing, ...['slow.test', 'spa.test', 'jsr.test', 'meta.test'].map(s => skill('open_tab', { url: at(s) })),
+      () => ['slow.test', 'spa.test', 'jsr.test', 'meta.test'].map(s => read(s)), async () => { await sleep(1500); return read('jsr.test', 'meta.test'); }]);
+    const inWindow = reads();
+    check('W9 bgread open_tab pages are read without a failure, the owner page staying in front', !failed().length && tabs.activeId() === owner, failed());
+    check('W9 bgread open_tab reads reach each site, slow, single-page and redirected ones too', has(inWindow[0], 'slow-feature-fixture') && has(inWindow[1], 'spa-feature-fixture') && has(inWindow[4], 'jsr-feature-fixture', 'meta-feature-fixture'), inWindow.map(c => c.result?.slice(0, 400)));
+
+    // Background (ghost) pages: each one has its own read number; an earlier page is read by it, never an owner tab.
+    await run(ask, [browsing, ...['apex.test', 'jsr.test', 'meta.test'].map(s => skill('new_tab', { url: at(s) })),
+      () => ['apex.test', 'jsr.test', 'meta.test'].map(s => read(s)), async () => { await sleep(1500); return [read('jsr.test', 'meta.test'), { name: 'view_page', input: { tab: n('apex.test') } }]; }, skill('read_page')], { background: true });
+    const ghosts = reads();
+    check('W9 bgread background pages carry their own read numbers', ['apex.test', 'jsr.test', 'meta.test'].every(s => opened()[s]?.background && Number.isInteger(n(s))) && new Set(['apex.test', 'jsr.test', 'meta.test'].map(n)).size === 3, opened());
+    check('W9 bgread background pages are read by number without a failure', !failed().length && has(ghosts[0], 'apex-feature-fixture') && has(ghosts[3], 'jsr-feature-fixture', 'meta-feature-fixture') && has(ghosts[4], '"viewport"') && has(ghosts.at(-1), 'meta-feature-fixture'), [failed(), ghosts.map(c => c.result?.slice(0, 400))]);
+    check('W9 bgread background reads never touch the owner page', !ghosts.some(c => has(c, 'owner-page-fixture')) && tabs.wcOf(owner)?.getURL() === at('owner.test'));
+
+    // A tab the chat opened that the owner then moved to another site is refused.
+    let moved;
+    await run('Open jsr.test and ' + ask, [browsing, skill('open_tab', { url: at('jsr.test') }), async () => {
+      await sleep(1500); const id = opened()['jsr.test']?.id; tabs.activate(id); tabs.navigate(id, at('elsewhere.test')); await loaded(id); moved = id;
+      return read('jsr.test');
+    }]);
+    check('W9 bgread a tab the owner moved elsewhere needs a new question', !!moved && /The page changed\. Send your question again\./.test(reads()[0]?.result || '') && !reads().some(c => has(c, 'elsewhere-page-fixture')), reads().map(c => c.result));
+  } finally {
+    finishCards();
+    for (const id of chatIds) { await chat.stop(id); await chat.remove(id); }
+    chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('backgroundAgent', saved.bg);
+    for (const t of Object.values(tabs.listAll().spaces).flatMap(s => s.tabs)) if (/\.test:/.test(t.url || '') && tabs.has(t.id)) tabs.close(t.id);
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    server.closeAllConnections(); await new Promise(r => server.close(r));
+  }
+};

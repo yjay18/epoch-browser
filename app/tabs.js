@@ -448,7 +448,7 @@ function createManager(o) {
       if (leave) e.preventDefault();
     });
     on('input-event', (_e, i) => {
-      if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); focusSide(t); }
+      if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); t.ownerMoves = (t.ownerMoves || 0) + 1; focusSide(t); } // ownerMoves: a click or key may move the page (w7-chattabs)
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
@@ -920,6 +920,8 @@ function createManager(o) {
   }
 
   function stop(id) { return withTab(id, wc => wc.stop()); }
+  // The bar, menus, keys and voice move a tab for the owner; the agent's own loads go through pageFor().navigate.
+  const byOwner = fn => (id, ...rest) => { const t = tabs.get(id); if (t) t.ownerMoves = (t.ownerMoves || 0) + 1; return fn(id, ...rest); };
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
   function openInternal(name, dashboardId) {
@@ -1100,6 +1102,7 @@ function createManager(o) {
       document: () => require('./page-document').track(W()).token,
       navigating: () => require('./page-document').navigating(W()),
       settle: () => require('./page-document').settle(W()),
+      ownerMoves: () => t.ownerMoves || 0, // owner clicks, keys and bar navigations so far: a page that moved without one moved itself
       get isHome() { const wc = W(); return !wc.isDestroyed() && isHomeUrl(wc.getURL() || t.pending); },
       url: () => (W().isDestroyed() ? '' : W().getURL()),
       title: () => (W().isDestroyed() ? '' : W().getTitle()),
@@ -1417,7 +1420,7 @@ function createManager(o) {
         t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, activate, navigate, back, forward, reload, stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, activate, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -1757,6 +1760,7 @@ if (require.main === module) {
   const sset = D.openSettings(); D.split(r3, sset);
   assert.strictEqual(D.activeId(), sset, 'the active one of the two keeps focus');
   assert.strictEqual(D.lastWebTab(), r3, 'a Dot page split beside a page: the page beside it, not the last web tab shown');
+  { const moves = D.pageFor(r3).ownerMoves(); D.reload(r3); D.back(r3); assert.strictEqual(D.pageFor(r3).ownerMoves(), moves + 2, 'bar, menu and key navigations count as the owner moving the tab'); }
   D.navigate(sset, 'https://after.example/');
   const nw = D.activeId();
   assert.ok(nw !== sset && !D.has(sset) && D.wcOf(nw).getURL() === 'https://after.example/');

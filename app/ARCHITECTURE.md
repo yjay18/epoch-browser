@@ -10550,3 +10550,36 @@ Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, 
 `chat-consent.js`, `settings-store.js`, `pages/settings.html`, `pages/settings.js`, `shell/shell.js`, `shell/shell.css`,
 `plugin-starters/skill-browsing/{dot-plugin.json,instructions.md}`, `test/{w8-tabs2,e2eW8Tabs2,shotW8Tabs2}.js`,
 `package.json`, `test/e2e-suites.js`, `e2e.js`, `shot.js` and this section.
+
+## 116. Reading the tabs a chat opened
+
+Docked research turns failed most reads of the tabs they opened, and the model then moved the owner's own page from site
+to site. Four causes, all older than §114/§115 (the same loopback run fails the same way at `f0d6a5b`):
+
+- `w7-chattabs.js` pinned a tab the chat opened to the origin its load first settled on (§103), so a script or meta
+  redirect a moment after load (apex to www) read as "The page changed. Send your question again." forever. A page now
+  re-settles on such a move and stays the chat's own, unless the owner moved it: `tabs.pageFor` and ghost handles report
+  `ownerMoves`, a count of the owner's clicks and keys in the page (`input-event`) and of bar, menu, key and voice
+  navigations (the manager's exported `navigate`, `back`, `forward`, `reload`; the agent's own loads use
+  `pageFor().navigate`), and a surfaced ghost counts once. Any owner move since the chat's load or last renewal keeps the
+  old refusal. Handles without the count (viewer pages, test fakes) keep the old pinning. Send-time tabs (§114) are unchanged.
+- Electron runs `executeJavaScript*` only after loading stops, so a committed page that never stops (a hung image, a
+  stream) timed out every read ("page did not respond"). `page-document.settle` now stops the rest of such a load after
+  its eight-second budget, as the Stop button does; the committed document stays.
+- With Background on, `new_tab` returned `tab: <ghost count>`, which the chat's `read_page`/`view_page` took as an owner
+  tab number: "That page is not available", a Yes card for an unrelated tab, or the wrong page. `browserTools.adapter`
+  now lists this turn's ghosts beside the window's tabs (ids at or below `GHOST_IDS`, -1e9) for the chat's page session,
+  and a background `new_tab` registers its page there and returns that read number, so every page the turn opened is
+  read by number with the usual provenance, budget, refusals and redaction.
+- The tab-limit error said "keep working in the current tab", and the browsing guidance let the model act in the
+  current tab whenever it judged the page "about" the task. The limit now says to read the opened pages and reuse the
+  last one; a declined or unavailable background card says `new_tab` opens visible tabs; the browsing instructions,
+  `navigate`'s description and `PAGE_INSTRUCTIONS` say the owner's own page moves only when they asked, and a failed read
+  is retried or the site opened again in the chat's own tab.
+
+`test/w7-chattabs.js` adds a self-redirect read and view, an owner-moved refusal and numbered background reads;
+`tabs.js` checks the owner-move count. `test/e2eW9BgRead.js` is the `bgread` row of `test/e2e-suites.js` (after `tabs2`):
+loopback hosts through the harness's `*.test` mapping (a 301 apex, a script and a meta redirect after load, a slow
+response, a page with a request that never ends, a pushState route), visible `new_tab`, `open_tab` and background tabs,
+each read at once in parallel, in a batch and as a picture, again after the redirects, through the browsing skill too;
+the owner's page never moves; a tab the owner moved elsewhere is refused.

@@ -4,7 +4,7 @@ const { session } = require('../page-context'), { chatTurn, CHAT_TOOLS } = requi
 const D = require('../page-document');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const image = { getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('masked picture') };
-function fixture(options = {}) {
+function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages report owner clicks, keys and bar navigations, as tabs.js does
   let active = 1, next = 3, taints = 0, captures = 0;
   const rows = [{ id: 1, url: 'dot://dashboard/personal', title: 'Personal', internal: 'dashboard', space: 'home' },
     { id: 2, url: 'https://existing.test/', title: 'Existing', space: 'home' }];
@@ -15,6 +15,7 @@ function fixture(options = {}) {
       navigating: () => !!t.loading, settle: async () => { if (t.wait) await t.wait; if (t.loading) throw Error(D.RELOADING); },
       setGate: () => {}, navigate: async url => { t.url = url; t.token = {}; return { ok: true, url }; },
       frameUrls: () => t.frames || [], capture: async () => { captures++; return image; },
+      ...(ownerSignal ? { ownerMoves: () => t.moves || 0 } : {}),
       exec: async code => vm.runInNewContext(code, { URL, location: { href: t.url }, document: { title: t.title,
         querySelectorAll: () => t.password || t.payment ? [{ tagName: 'INPUT', type: t.password ? 'password' : 'text', autocomplete: t.payment ? 'cc-number' : '',
           ownerDocument: { defaultView: { getComputedStyle: () => ({ visibility: 'visible', display: 'block' }) } }, getClientRects: () => [1], getAttribute: () => '' }] : [] } }) };
@@ -97,6 +98,15 @@ function fixture(options = {}) {
   await overlapPage.navigate('https://elsewhere.test/');
   waits[0](); await tick();
   await assert.rejects(attested.check(2), /page changed/, 'the older settle cannot re-attest a cross-site page');
+  // A page the chat opened that redirects itself to another site after settling (apex to www by script or meta refresh)
+  // is the chat's own on the site it settles on; once the owner has clicked, typed or used the bar in it, another site is refused.
+  const moving = fixture({}, true), mo = moving.open('https://apex.test/'), mr = moving.rows.find(t => t.id === mo.id); await tick();
+  mr.token = {}; mr.url = 'https://www.apex.test/';
+  assert.equal((await moving.pagesSession.call({ tab: mo.tab })).page.url, 'https://www.apex.test/', 'its own later redirect stays readable');
+  assert.equal((await moving.pagesSession.view({ tab: mo.tab })).images[0].mime, 'image/jpeg', 'and viewable');
+  mr.moves = 1; mr.token = {}; mr.url = 'https://owner.test/';
+  await assert.rejects(moving.pagesSession.call({ tab: mo.tab }), /page changed/, 'the owner moved it to another site: a new question');
+  await assert.rejects(moving.pagesSession.view({ tab: mo.tab }), /page changed/);
   const stuck = fixture(), stuckOpen = stuck.open('https://research.test/'), stuckRow = stuck.rows.find(t => t.id === stuckOpen.id); stuckRow.loading = true;
   await assert.rejects(stuck.pagesSession.call({ tab: stuckOpen.tab }), /still loading/); stuckRow.loading = false;
   assert.equal((await stuck.pagesSession.call({ tab: stuckOpen.tab })).page.text, 'Release on Friday', 'loading failure is retryable');
@@ -129,6 +139,31 @@ function fixture(options = {}) {
     assert.equal((await browserFixture.pagesSession.view({ tab: research.tab })).images[0].mime, 'image/jpeg', 'owner open_tab registers through browserTools');
   } finally {
     await browser?.close(); tabs.of = original.tabs; profiles.windowOf = original.window; settings.of = original.settings;
+    safety.agentCheck = original.safe; ghosts.of = original.ghost; signin.check = original.signin;
+  }
+  // Background (ghost) pages the docked chat opens get read numbers of their own: an earlier one is read by number, never an owner tab.
+  const bgFixture = fixture(), image2 = image;
+  let bgSession, bg, seq = 0;
+  try {
+    tabs.of = () => bgFixture.m; profiles.windowOf = () => null; settings.of = () => ({ get: () => null });
+    safety.agentCheck = async () => {}; signin.check = async () => {};
+    ghosts.of = () => ({ open: () => {
+      const g = { id: ++seq, isGhost: true, at: 'about:blank', token: {}, url: () => g.at, title: () => 'Background ' + g.id, document: () => g.token,
+        navigating: () => false, settle: async () => {}, setGate() {}, ownerMoves: () => 0, frameUrls: () => [], capture: async () => image2, close() { g.gone = true; },
+        navigate: async url => { g.at = url; g.token = {}; return { ok: true, url }; },
+        exec: async code => vm.runInNewContext(code, { URL, location: { href: g.at }, document: { title: g.title(), querySelectorAll: () => [] } }) };
+      return g;
+    } });
+    bg = agent.browserTools({ profile: { id: 'test' }, goal: 'Research two sites', background: true, tabState: () => ({ ownerMessage: 'Research two sites', tabTainted: false }),
+      pageSession: () => bgSession, startTabId: 1, confirm: async () => { throw Error('unexpected card'); }, onStop() {} });
+    bgSession = session({ tabs: bg.adapter(bgFixture.m), enabled: () => true, readSource: '({url:location.href,title:document.title,text:"Background page"})', maxReads: 5, onRead: () => {} });
+    const first = await bg.call('new_tab', { url: 'https://first.test/' }), second = await bg.call('new_tab', { url: 'https://second.test/' });
+    assert.ok(first.background && second.background && first.tab !== second.tab && first.tab > 1, 'each background page gets its own read number');
+    assert.equal((await bgSession.call({ tab: first.tab })).page.url, 'https://first.test/', 'an earlier background page is read by its number');
+    assert.equal((await bgSession.call({ tabs: [first.tab, second.tab] })).pages[1].page.url, 'https://second.test/');
+    assert.equal((await bgSession.view({ tab: second.tab })).images[0].mime, 'image/jpeg');
+  } finally {
+    await bg?.close(); tabs.of = original.tabs; profiles.windowOf = original.window; settings.of = original.settings;
     safety.agentCheck = original.safe; ghosts.of = original.ghost; signin.check = original.signin;
   }
   const step = require('../chat-steps'); assert.equal(step.label(step.fromCall('switch_tab', { id: 1 })), 'Switched tab');
