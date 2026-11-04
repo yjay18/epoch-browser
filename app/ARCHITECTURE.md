@@ -10327,12 +10327,13 @@ while the machine has room.
 for it and holds it for the whole run, releasing it on exit, errors and Ctrl-C. Waiting is first come first served:
 each waiter drops a ticket (`<ms>-<pid>`) in `/tmp/dot-electron.queue`, and only the oldest live ticket may take the
 lock, so a run that just released it cannot take it straight back while others wait. `test/electron-lock.sh <cmd...>`
-does the same for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`). Older plain
-`until mkdir` loops still work; they simply take no ticket.
-Both implementations write `owner` (holder PID and start time in epoch milliseconds) inside the lock. Only the oldest
-live ticket reclaims a dead owner's lock, or an ownerless directory older than 10 seconds; live owners keep the lock.
+uses the same Node helper for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`);
+replace legacy `until mkdir` loops with this wrapper.
+The helper holds an OS advisory guard (Perl `flock`), atomically publishes PID/OS start time and worker pgids via
+temp-file rename, treats EPERM as alive, gives ownerless directories 30 minutes, and reclaims via unique-directory
+rename and owner re-verification (restore if changed), killing and waiting for recorded groups before removal.
 `DOT_LOCK` and `DOT_LOCK_QUEUE` override the paths. A chunk with no stdout/stderr for 8 minutes fails and its process
-group is killed (`DOT_E2E_IDLE_MIN` overrides this); the runner releases the lock when all chunks finish.
+group is killed; the buffered `shot` chunk gets 20 minutes (`DOT_E2E_IDLE_MIN` overrides either limit).
 The shell wrapper also accepts an optional `DOT_LOCK_MAX_MIN` wall-clock cap, killing the command's process group,
 exiting 124 and releasing the lock. Timeout values are positive minutes (fractions allowed).
 

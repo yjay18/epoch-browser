@@ -7,12 +7,11 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { execFileSync } = require('node:child_process');
 const suites = require('./e2e-suites');
 
 const APP = path.join(__dirname, '..');
-const LOCK = process.env.DOT_LOCK || '/tmp/dot-electron.lock'; // shared with every other Electron run on this Mac (mkdir-based)
-const QUEUE = process.env.DOT_LOCK_QUEUE || '/tmp/dot-electron.queue'; // first-come tickets for it (test/electron-lock.sh)
+const { lock, spawnLocked, killGroup } = require('./electron-lock');
 const CORES = os.cpus().length;
 const START_BELOW = 0.6 * CORES, HOLD_ABOVE = 1.2 * CORES, HIGH = 1.5 * CORES; // load average (1 min)
 const MIN_FREE = 2.5 * 2 ** 30, TICK = 10000, MAX_RERUN_WAIT = 180000;
@@ -48,30 +47,28 @@ function plan() {
   return out.sort((a, b) => b.ms - a.ms).map((c, i) => ({ ...c, id: i + 1 }));
 }
 
-const children = new Set();
-function killGroup(p) { if (p.pid) try { process.kill(-p.pid, 'SIGKILL'); } catch {} }
+const idleMinutes = chunk => process.env.DOT_E2E_IDLE_MIN ? IDLE_MIN : chunk.names.includes('shot') ? 20 : IDLE_MIN;
 /** Runs one chunk; resolves { checks, code, ms, maxLoad, stderr }. Never rejects. */
 function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) {
   const file = path.join(os.tmpdir(), `dot-e2e-chunk-${process.pid}-${chunk.id}-${Date.now()}.json`);
-  const t0 = Date.now();
+  const t0 = Date.now(), idleMin = idleMinutes(chunk);
   return new Promise(resolve => {
-    const p = spawn(command[0], command.slice(1), { cwd: APP, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    const p = spawnLocked(command, { cwd: APP,
       env: { ...process.env, DOT_E2E_SUITES: chunk.names.join(','), DOT_E2E_ONLY: '', DOT_E2E_TIMINGS: file } });
-    children.add(p);
     let err = '', out = '', maxLoad = sampleLoad(), lastOutput = Date.now(), timedOut = false;
     const watch = setInterval(() => { maxLoad = Math.max(maxLoad, sampleLoad()); }, TICK);
     const idle = setInterval(() => {
-      if (!timedOut && Date.now() - lastOutput >= IDLE_MIN * 60000) {
+      if (!timedOut && Date.now() - lastOutput >= idleMin * 60000) {
         timedOut = true;
-        log(`chunk ${chunk.id}: no output for ${IDLE_MIN} minutes; killing process group`);
+        log(`chunk ${chunk.id}: no output for ${idleMin} minutes; killing process group`);
         killGroup(p);
       }
-    }, Math.min(1000, IDLE_MIN * 60000));
+    }, Math.min(1000, idleMin * 60000));
     p.stdout.on('data', d => { out += d; lastOutput = Date.now(); });
     p.stderr.on('data', d => { err += d; lastOutput = Date.now(); });
     p.on('error', e => { err += `\nharness spawn: ${e.message}`; });
     p.on('close', code => {
-      clearInterval(watch); clearInterval(idle); children.delete(p);
+      clearInterval(watch); clearInterval(idle);
       let checks = null;
       try { checks = JSON.parse(fs.readFileSync(file, 'utf8')).checks; } catch {}
       fs.rmSync(file, { force: true });
@@ -81,7 +78,7 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
         err += `\nexit ${code}; stdout: ${out.slice(-400)}`;
       }
       if (timedOut) {
-        const name = `chunk ${chunk.id} idle timeout: no output for ${IDLE_MIN} minutes`;
+        const name = `chunk ${chunk.id} idle timeout: no output for ${idleMin} minutes`;
         checks.push({ name, ok: false, suite: '(runner)' });
         err += `\nFAIL ${name}\n`;
         code = 1;
@@ -89,48 +86,6 @@ function runChunk(chunk, sampleLoad, command = [require('electron'), 'e2e.js']) 
       resolve({ checks, code, timedOut, ms: Date.now() - t0, maxLoad: Math.max(maxLoad, sampleLoad()), stderr: err });
     });
   });
-}
-
-/** Waits for the shared Electron lock, first come first served (a ticket in QUEUE, as test/electron-lock.sh does), and
- *  holds it until this process exits (errors and Ctrl-C included). Plain `until mkdir` waiters still race for it. */
-async function lock() {
-  fs.mkdirSync(QUEUE, { recursive: true });
-  const ticket = path.join(QUEUE, `${Date.now()}-${process.pid}`);
-  fs.writeFileSync(ticket, '');
-  let said = false, held = false;
-  const release = () => {
-    for (const c of children) killGroup(c);
-    try { fs.rmSync(ticket, { force: true }); } catch {}
-    if (held) try { fs.unlinkSync(path.join(LOCK, 'owner')); fs.rmdirSync(LOCK); } catch {}
-  };
-  process.on('exit', release);
-  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => { log(`${sig}: stopping`); process.exit(130); });
-  for (;;) {
-    const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-    for (const t of fs.readdirSync(QUEUE)) if (!alive(Number(t.split('-')[1]))) fs.rmSync(path.join(QUEUE, t), { force: true });
-    const first = fs.readdirSync(QUEUE).sort()[0];
-    if (first === path.basename(ticket)) {
-      // Only the queue head inspects/removes stale ownership, before attempting mkdir again.
-      try {
-        let owner = '';
-        try { owner = fs.readFileSync(path.join(LOCK, 'owner'), 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-        const pid = Number(owner.trim().split(/\s+/)[0]);
-        if (pid > 0 ? !alive(pid) : Date.now() - fs.statSync(LOCK).mtimeMs > 10000) {
-          fs.rmSync(path.join(LOCK, 'owner'), { force: true });
-          fs.rmdirSync(LOCK);
-          log(`reclaimed stale lock ${LOCK}`);
-        }
-      } catch (e) { if (e.code !== 'ENOENT') throw e; }
-      try {
-        fs.mkdirSync(LOCK); held = true;
-        fs.writeFileSync(path.join(LOCK, 'owner'), `${process.pid} ${Date.now()}\n`);
-        fs.rmSync(ticket, { force: true }); break;
-      } catch (e) { if (e.code !== 'EEXIST') throw e; }
-    }
-    if (!said) { log(`waiting for ${LOCK} (${fs.readdirSync(QUEUE).length} in the queue)`); said = true; }
-    await new Promise(r => setTimeout(r, 2000));
-  }
-  process.on('uncaughtException', e => { log('runner crashed: ' + (e && e.stack || e)); process.exit(3); });
 }
 
 async function main() {
