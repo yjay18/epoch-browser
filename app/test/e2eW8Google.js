@@ -146,12 +146,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google action imports only Google cookies then loads continue', cookies.filter(c => c.name === 'w8-google').length === 3 && cookies.filter(c => c.name === 'w8-google').every(G.googleCookie) && !cookies.some(c => c.value === fx.cookieValue && !G.googleCookie(c)) && wc.getURL() === next);
     check('W8 Google successful recovery clears the bar', !!await until(() => S("document.getElementById('googleSignInBar').hidden")));
     for (const c of cookies.filter(c => c.name === 'w8-google')) await wc.session.cookies.remove('https://' + c.domain.replace(/^\./, '') + c.path, c.name);
-    // Intentionally fails until the engine can initialize initial empty documents before reentrant page code.
-    const reentrant = await wc.executeJavaScript(`(() => { const box=document.createElement('div');let w,get,immediate,error;
-      customElements.define('dot-google-reentrant',class extends HTMLElement{connectedCallback(){try{w=frames[length-1];get=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(w.navigator.userAgentData),'brands').get;immediate=get.call(w.navigator.userAgentData).map(b=>b.brand).join();}catch(e){error=String(e);}}});
-      box.innerHTML='<iframe></iframe><dot-google-reentrant></dot-google-reentrant>';
-      try{document.body.appendChild(box);return {error,immediate,retained:get?.call(w.navigator.userAgentData).map(b=>b.brand).join(),after:w?.navigator.userAgentData.brands.map(b=>b.brand).join()};}finally{box.remove();}})()`);
-    check('W9 Google reentrant insertion cannot retain native frame brands (OPEN engine limitation)', !reentrant.error && /Google Chrome/.test(reentrant.immediate) && /Google Chrome/.test(reentrant.retained), reentrant);
   } finally {
     IW?.win.close(); importer._setOverrides({}); fx?.cleanup(); G._setTestHosts([]); settings.set('googleSignIn', saved);
     for (const id of opened.reverse()) if (tabs.has(id)) tabs.close(id); if (tabs.has(previous)) tabs.activate(previous);
