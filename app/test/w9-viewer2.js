@@ -49,6 +49,28 @@ async function ghostRegressions() {
     }
   };
   const G = vm.runInNewContext(functions + ';({surface,adopt,submerge,keep,release,toSpace})', env);
+  // Actual tab restoration + actual ghost adoption: a woken page keeps its pending refresh and readiness.
+  const manager = tabs.createManager({ win: { getContentSize: () => [1000, 800], contentView: { addChildView() {}, removeChildView() {} } },
+    spaces: { ids: () => ['home'], list: () => [{ id: 'home', name: 'Home' }], has: () => true, defaultId: () => 'home', sessionFor: () => ({}) },
+    barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {}, onChange() {} });
+  manager.create();
+  const history = { entries: [{ url: 'https://restore.test/back' }, { url: 'https://restore.test/' }], index: 1 };
+  const pending = manager.create({ url: history.entries[1].url, history, lazy: true, activate: false }), pendingWC = manager.wcOf(pending);
+  let finishRestore, finishRefresh, refreshes = 0, restorationReady = false;
+  const restoreHistory = pendingWC.navigationHistory.restore;
+  pendingWC.navigationHistory.restore = h => { restoreHistory(h); return new Promise(resolve => { finishRestore = resolve; }); };
+  pendingWC.reload = () => { refreshes++; finishRefresh = () => pendingWC.emit('did-stop-loading'); };
+  manager.activate(pending);
+  const moved = G.adopt(pending, { manager });
+  assert.ok(!manager.has(pending));
+  assert.ok(moved.ready, 'adopted handles inherit restoration readiness');
+  moved.ready.then(() => { restorationReady = true; });
+  finishRestore(); await tick();
+  assert.equal(refreshes, 1, 'adoption must not suppress the restored page refresh');
+  assert.equal(restorationReady, false, 'adopted reads and hand-back wait for the refresh too');
+  finishRefresh(); await moved.ready; assert.equal(restorationReady, true);
+  assert.deepEqual(pendingWC.navigationHistory.getAllEntries(), history.entries, 'adoption retains back history');
+  pendingWC.close(); manager.dispose();
   const g = { id: 1, profile: {}, manager: A, wc, view, space: 'home', listeners: [], kill() {}, hold() {} }; ghosts.set(1, g);
   assert.equal(G.surface(1, { activate: false }).tabId, 10, 'surface uses the origin manager after focus changes');
   assert.equal(made[0].view, view);
@@ -429,22 +451,30 @@ async function ghostRegressions() {
   const slice = store.slice(store.indexOf('  const moveArgs ='), store.indexOf('  ready = new Promise'));
   assert.ok(slice.length > 100, 'expand carries the chat');
   const sends = [], activated = [], closed = [], collapsed = [], docked = [];
-  const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'dot://chat', send: (ch, d) => sends.push(d) });
-  let canLeave = true;
+  const wcFake = (loading = false) => Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => loading, getURL: () => loading ? '' : 'dot://chat', send: (ch, d) => sends.push(d),
+    executeJavaScript: async code => { const p = JSON.parse(code.slice('window.dotShowChat('.length, -1)); sends.push({ kind: p.chatId ? 'show' : 'show-new', ...p }); return canBind; } });
+  let canLeave = true, canBind = true;
   let shownIn = null, opened2 = 0; const tabWc = { 30: wcFake(), 31: wcFake(true), 12: wcFake() };
   const fakeTabs = { openChat: () => { opened2++; return 30; }, activate: id => activated.push(id), wcOf: id => tabWc[id], idOf: () => 12, activeId: () => 12, lastWebTab: () => 5, has: () => true, close: id => closed.push(id) };
   const ctx = { openDock: async () => docked.push(1) }, Wx = { tabs: fakeTabs, dock: { webContents: wcFake() } };
-  const fake = { viewer: { shownIn: () => shownIn, expand: async () => 0, fullSender: (_W, s) => s === 'full', collapse: async (...a) => collapsed.push(a) } };
+  let expansions = 0;
+  const fake = { viewer: { shownIn: () => shownIn, expand: async () => { expansions++; return 0; }, fullSender: (_W, s) => s === 'full', collapse: async (...a) => collapsed.push(a) } };
   const make = vm.runInNewContext(`(function(){ ${slice}; return { expand, collapse }; })`, { MAX_TEXT: 16000, idArg: v => (typeof v === 'string' && /^[a-f0-9]{16}$/.test(v) ? v : null),
     find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { if (name === './docs') return { beforeLeave: async () => canLeave }; assert.equal(name, './chat-viewer'); return fake.viewer; } });
   const C = make();
   assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true);
   assert.deepEqual({ ...sends.at(-1) }, { kind: 'show', chatId: CHAT, draft: '' }, 'the full chat tab is told which chat to show');
+  canBind = false; const beforeRejected = expansions;
+  assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, false);
+  assert.equal(expansions, beforeRejected, 'rejected conversation binds never adopt research'); canBind = true;
   shownIn = 12; await C.expand({ chatId: CHAT, draft: 'half typed' }, Wx, 'dock');
-  assert.ok(activated.includes(12) && opened2 === 1 && sends.at(-1).draft === 'half typed', 'a tab already showing it is focused');
+  assert.ok(activated.includes(12) && opened2 === 2 && sends.at(-1).draft === 'half typed', 'a tab already showing it is focused');
   shownIn = null; await C.expand({ chatId: null }, Wx, 'dock'); assert.equal(sends.at(-1).kind, 'show-new', 'a brand-new chat stays new');
-  fakeTabs.openChat = () => 31; const n = sends.length; await C.expand({ chatId: CHAT }, Wx, 'dock');
-  assert.equal(sends.length, n, 'a loading chat tab hears it once loaded'); tabWc[31].emit('did-finish-load'); assert.equal(sends.at(-1).chatId, CHAT);
+  fakeTabs.openChat = () => 31; const n = sends.length, beforeLoading = expansions, loadingExpand = C.expand({ chatId: CHAT }, Wx, 'dock');
+  assert.equal(sends.length, n, 'a loading chat tab hears it once loaded'); assert.equal(expansions, beforeLoading);
+  tabWc[31].emit('did-finish-load'); await loadingExpand; assert.equal(sends.at(-1).chatId, CHAT);
+  const closingExpand = C.expand({ chatId: CHAT }, Wx, 'dock'), beforeClosed = expansions;
+  tabWc[31].emit('destroyed'); assert.equal((await closingExpand).ok, false); assert.equal(expansions, beforeClosed);
   for (const bad of [{ chatId: 'x' }, { chatId: CHAT, extra: 1 }, { draft: 5 }, null]) assert.equal((await C.expand(bad, Wx, 'dock')).ok, false, JSON.stringify(bad));
   assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'dock')).error, 'forbidden', 'only the full chat tab goes back to the dock');
   canLeave = false;

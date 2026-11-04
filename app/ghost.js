@@ -469,7 +469,8 @@ function adopt(tabId, { owner, onEnd, manager, window } = {}, P) {
     handle.ready.catch(() => {}); // failed or cancelled adoption leaves the original tab and its history intact
     return handle;
   }
-  const view = m.detach(tabId);
+  let ready;
+  const view = m.detach(tabId, { onRestore: promise => { ready = promise; } });
   if (!view) return null;
   const g = { id: ++seq, profile: P, manager: m, window: window || winOf(P), owner: clip(owner, 80) || 'agent', ownerKind: 'agent', space, isolated: false, step: '', cost: 0, url: wc.getURL(), title: clip(wc.getTitle(), 200),
     embedded: true, view, wc, ses: wc.session, twin: null, hold: ext.holdSession(wc.session), gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false, replay: null };
@@ -478,6 +479,7 @@ function adopt(tabId, { owner, onEnd, manager, window } = {}, P) {
   wire(g);
   require('./safe-browsing').watch(P, wc);
   g.handle = handleOf(g);
+  g.handle.ready = ready;
   ghosts.set(g.id, g);
   g.window?.contentView.removeChildView(view); // the viewer attaches it where its pane is
   emitSoon();

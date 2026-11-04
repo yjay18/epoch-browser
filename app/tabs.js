@@ -382,17 +382,9 @@ function createManager(o) {
     on('destroyed', () => {
       if (managers.has(m) && tabs.get(t.id) === t && t.view === view && !t.discarding) close(t.id, { quiet: true });
     });
-    on('did-start-navigation', (e, url, inPlace, main) => {
-      const r = t.restoring;
-      if (!r || r.wc !== wc || !(e?.isMainFrame ?? main)) return;
-      if ((e?.isSameDocument ?? inPlace) && (e?.url || url) === r.url) return;
-      if (!r.started && (e?.url || url) === r.url) r.started = true;
-      else r.cancelled = true;
-    });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
-      if (t.restoring?.wc === wc) t.restoring.committed = true;
       t.favicon = undefined; t.blocked = 0; t.ownerTyping = false; t.mediaPlaying = false;
       const err = errorOf(url), target = err ? err.url : url;
       // Drop what failed loads of this URL left behind just before it: the blank entry Chromium commits for a failed URL
@@ -465,7 +457,6 @@ function createManager(o) {
     });
     on('input-event', (_e, i) => {
       if (GESTURES.has(i.type)) { t.gestureAt = Date.now(); require('./page-document').track(wc).ownerMoves++; focusSide(t); } // ownerMoves: a click or key may move the page (w7-chattabs)
-      if (t.restoring?.committed && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && GESTURES.has(i.type)) t.restoring.cancelled = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && ['keyDown', 'rawKeyDown'].includes(i.type) && !(i.modifiers || []).some(m => /control|meta|command/i.test(m))) t.ownerTyping = true;
       if (visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false && (GESTURES.has(i.type) || ['keyDown', 'rawKeyDown', 'mouseWheel', 'touchStart'].includes(i.type))) require('./tab-activity').touch(t);
       if (opts.onInput && visibleIds().includes(t.id) && t.view.getVisible() && i.isTrusted !== false) opts.onInput(t.id, { ...i, trusted: true, visible: true }); // trusted means Electron input-event (no isTrusted field); DOM events cannot reach it and the agent never uses sendInputEvent
@@ -521,7 +512,7 @@ function createManager(o) {
     if(homeDefault&&isHomeUrl(url)&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
     const open = internal && inSpace(space).find(x => x.internal === internal && (internal !== 'docs' || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
-    if (open) { if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
+    if (open) { cancelChatClose(open); if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : tabPrefs()), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
@@ -567,7 +558,19 @@ function createManager(o) {
     if(opts.profile&&require('./focus').blocks(opts.profile,url)){load(t,url);return;}
     const wc = t.view.webContents;
     const r = t.restoring = { wc, url: history.entries[history.index].url, started: false, cancelled: false };
-    const current = () => t.restoring === r && !r.cancelled && tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed();
+    const current = () => t.restoring === r && !r.cancelled && (r.detached || tabs.get(t.id) === t) && t.view.webContents === wc && !wc.isDestroyed();
+    // Restoration belongs to the page; its cancellation listeners survive adoption until readiness settles.
+    const listeners = [], on = (event, fn) => { wc.on(event, fn); listeners.push([event, fn]); };
+    on('did-start-navigation', (e, next, inPlace, main) => {
+      if (!(e?.isMainFrame ?? main)) return;
+      if ((e?.isSameDocument ?? inPlace) && (e?.url || next) === r.url) return;
+      if (!r.started && (e?.url || next) === r.url) r.started = true;
+      else r.cancelled = true;
+    });
+    on('did-navigate', () => { r.committed = true; });
+    on('input-event', (_e, i) => {
+      if (r.committed && (r.detached || visibleIds().includes(t.id)) && t.view.getVisible() && i.isTrusted !== false && GESTURES.has(i.type)) r.cancelled = true;
+    });
     t.pending = url; t.lazy = false; t.sleeping = false; delete t.savedHistory;
     t.view.setBackgroundColor('#ffffff');
     r.promise = wc.navigationHistory.restore({ entries: history.entries, index: history.index })
@@ -579,8 +582,9 @@ function createManager(o) {
           try { wc.reload(); } catch (e) { wc.removeListener('did-stop-loading', done); wc.removeListener('destroyed', done); reject(e); }
         });
       })
-      .catch(() => { if (current()) load(t, url); })
-      .finally(() => { if (t.restoring === r) delete t.restoring; });
+      .catch(() => { if (current()) return r.detached ? wc.loadURL(url) : load(t, url); })
+      .finally(() => { for (const [event, fn] of listeners) wc.removeListener(event, fn); if (t.restoring === r) delete t.restoring; });
+    r.promise.catch(() => {});
   }
 
   function replaceView(t, url, {history=null,fallback=false}={}) {
@@ -614,14 +618,21 @@ function createManager(o) {
     }
   }
 
-  function saveDocs(t, next) {
+  function cancelChatClose(t) {
+    if (t.internal === 'chat' && t.docsLeaving?.closing) t.docsLeaving.next = null;
+  }
+
+  function saveDocs(t, next, closing = false) {
     if (!['docs', 'chat'].includes(t.internal) || t.docsSaved || !alive(t)) return false;
+    // A new leave request can replace a close cancelled by reopening Chat during the same save.
+    if (t.docsLeaving && !t.docsLeaving.next) Object.assign(t.docsLeaving, { next, closing });
     if (!t.docsLeaving) {
-      const wc = t.view.webContents;
-      t.docsLeaving = require('./docs').beforeLeave([wc]).then(ok => {
+      const wc = t.view.webContents, leaving = t.docsLeaving = { next, closing };
+      require('./docs').beforeLeave([wc]).then(ok => {
         t.docsLeaving = null;
         if (!ok || tabs.get(t.id) !== t || t.view.webContents !== wc || wc.isDestroyed()) return;
-        t.docsSaved = true; try { next(); } finally { t.docsSaved = false; }
+        if (!leaving.next) { wc.executeJavaScript('window.DotDocs?.resume(); true').catch(() => {}); return; }
+        t.docsSaved = true; try { leaving.next(); } finally { t.docsSaved = false; }
       });
     }
     return true;
@@ -631,7 +642,7 @@ function createManager(o) {
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
-    if (saveDocs(t, () => close(id, { quiet }))) return true;
+    if (saveDocs(t, () => close(id, { quiet }), true)) return true;
     // A discarded renderer (or plugin teardown) may already be gone; finish the model even if native cleanup fails.
     const safely = fn => { try { return fn(); } catch {} };
     if (!quiet && opts.onClosed) safely(() => opts.onClosed(require('./nav-extras').snapshotTab(m, id)));
@@ -667,13 +678,15 @@ function createManager(o) {
    * pass 4.5 (17.6.4): take a web tab out of the strip WITHOUT closing its page, for ghost.submerge (a surfaced ghost
    * going back to being a ghost after hand back). Its listeners come off and its pop-ups are refused; the view stays in
    * the window, hidden, and the caller re-wires it. The usual neighbour (or a new home tab) takes over when it was active.
+   * onRestore transfers pending restoration and its readiness to the adopted handle.
    * @returns {import('electron').WebContentsView|null} null for an unknown, internal or closed tab
    */
-  function detach(id) {
+  function detach(id, { onRestore } = {}) {
     const t = tabs.get(id);
     if (!t || t.internal || !alive(t)) return null;
     if (fsId === id) endFs();
     const was = visibleIds(), s = dropPair(id), sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
+    if (t.restoring && onRestore) { t.restoring.detached = true; onRestore(t.restoring.promise); }
     tabs.delete(id);
     normalize(t.space); // 27.2: a group whose last tab left is gone
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
@@ -697,6 +710,7 @@ function createManager(o) {
   function activate(id) {
     const t = tabs.get(id);
     if (!t) return false;
+    cancelChatClose(t);
     if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
@@ -1268,9 +1282,10 @@ function createManager(o) {
   /** The tab to show when sib[i] goes: its split partner, else the next shown tab after it, else before it. */
   function nextOf(sib, i, s) {
     const id = sib[i].id, partner = s && tabs.get(s.left === id ? s.right : s.left);
-    if (partner && alive(partner)) return partner;
-    const live = x => tabs.has(x.id) && !hidden(x);
-    return sib.slice(i + 1).find(live) || sib.slice(0, i).reverse().find(live) || sib[i + 1] || sib[i - 1];
+    const available = x => x && tabs.has(x.id) && !(x.internal === 'chat' && x.docsLeaving?.closing && x.docsLeaving.next);
+    if (partner && alive(partner) && available(partner)) return partner;
+    const live = x => available(x) && !hidden(x);
+    return sib.slice(i + 1).find(live) || sib.slice(0, i).reverse().find(live) || [sib[i + 1], sib[i - 1]].find(available);
   }
   const tabOk = id => { const t = T(id); return t && alive(t) ? t : null; };
 
@@ -2086,6 +2101,46 @@ if (require.main === module) {
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
   (async () => {
+    { // Reopening Chat while its Docs save is pending must cancel the queued close.
+      const C = createManager({ ...base, spaces: mkSpaces(['home'], 'chat-close-'), onChange() {} });
+      const web = C.create({ url: 'https://keep.test/' });
+      const tick = () => new Promise(resolve => setImmediate(resolve));
+      try {
+        for (const reopen of [
+          id => C.openChat(),
+          id => C.openInternal('chat'),
+          id => C.create({ url: CHAT_URL, activate: false }),
+          id => { assert(C.activate(id)); return id; }
+        ]) {
+          const id = C.openChat(), wc = C.wcOf(id);
+          let release, saves = 0, resumed = 0;
+          wc.executeJavaScript = code => {
+            if (code.includes('resume')) { resumed++; return Promise.resolve(true); }
+            saves++; return new Promise(resolve => { release = resolve; });
+          };
+          C.close(id); C.close(id); C.activate(web);
+          assert.equal(saves, 1, 'repeated close shares the pending save');
+          assert.equal(reopen(id), id, 'reopen keeps the singleton and cancels its close');
+          release(true); await tick();
+          assert(C.has(id) && !wc.isDestroyed(), 'the chat handed to the caller survives the pending save');
+          assert.equal(resumed, 1, 'a cancelled close restores Docs editing');
+          wc.executeJavaScript = async () => true;
+          C.close(id); await tick();
+          assert(!C.has(id), 'a later close still works');
+          assert.notEqual(C.openChat(), id, 'a completed close opens a fresh Chat');
+        }
+        const id = C.openChat(), wc = C.wcOf(id);
+        let release;
+        wc.executeJavaScript = () => new Promise(resolve => { release = resolve; });
+        C.close(id); C.openChat(); C.close(id); release(true); await tick();
+        assert(!C.has(id), 'close after reopening during the same save is honoured');
+        const queued = C.openChat(), queuedWC = C.wcOf(queued);
+        C.activate(web);
+        queuedWC.executeJavaScript = () => new Promise(resolve => { release = resolve; });
+        C.close(queued); C.close(web); release(true); await tick();
+        assert(!C.has(queued), 'automatic neighbour selection must not cancel another queued close');
+      } finally { C.dispose(); }
+    }
     { // Native teardown can fail after discard or renderer destruction; the strip must still finish closing.
       let unhooked = 0, teardownFault = false;
       const C = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'close-'), onChange() {},
@@ -2149,6 +2204,21 @@ if (require.main === module) {
       assert.deepStrictEqual(restored.wc.restored, history, 'refresh retains both back and forward entries');
       F.activate(restored.id); await flush();
       assert.equal(restored.wc.reloads, 1, 'showing the restored tab again does not refresh it');
+
+      for (const action of ['refresh', 'navigate', 'input', 'destroy']) {
+        const x = lazy(); F.activate(x.id);
+        let ready, finished = false;
+        const view = F.detach(x.id, { onRestore: promise => { ready = promise; promise.then(() => { finished = true; }); } });
+        assert.equal(finished, false, 'adoption waits for restoration readiness');
+        view.setVisible(true);
+        if (action === 'navigate') x.wc.emit('did-start-navigation', { isMainFrame: true, url: 'https://fresh.example/new' });
+        if (action === 'input') { x.wc.emit('did-navigate', {}, history.entries[1].url); x.wc.emit('input-event', {}, { type: 'mouseDown' }); }
+        if (action === 'destroy') x.wc.close();
+        x.done.resolve(); await flush(); await ready;
+        assert.equal(x.wc.reloads, action === 'refresh' ? 1 : 0, `adopted restore preserves refresh and cancellation: ${action}`);
+        assert.ok(ready && finished, 'the adopted handle receives restoration readiness');
+        if (!x.wc.isDestroyed()) x.wc.close();
+      }
 
       for (const [input, committed, visible, reloads] of [
         [{ type: 'keyDown' }, true, true, 0],

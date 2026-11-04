@@ -1571,8 +1571,19 @@ function create(c = {}) {
     const have = chatId && W ? viewer.shownIn(W, chatId) : null; // a full chat tab already on it, else the space's chat tab
     const id = have ?? tabs.openChat();
     if (have != null) tabs.activate(have);
-    const wc = tabs.wcOf(id), show = () => { if (wc && !wc.isDestroyed()) wc.send('chat:update', chatId ? { kind: 'show', chatId, draft } : { kind: 'show-new', draft }); };
-    if (wc?.isLoading() || !wc?.getURL()) wc?.once('did-finish-load', show); else show();
+    const wc = tabs.wcOf(id);
+    let bound = false;
+    try {
+      if (wc && !wc.isDestroyed()) {
+        if (wc.isLoading() || !wc.getURL()) await new Promise((resolve, reject) => {
+          const done = () => { clean(); resolve(); }, gone = () => { clean(); reject(new Error('chat closed')); };
+          const clean = () => { wc.removeListener('did-finish-load', done); wc.removeListener('destroyed', gone); };
+          wc.once('did-finish-load', done); wc.once('destroyed', gone);
+        });
+        bound = await wc.executeJavaScript(`window.dotShowChat(${JSON.stringify({ chatId, draft })})`);
+      }
+    } catch {}
+    if (bound !== true) return bad('Chat could not be opened; check for unsaved Docs');
     const moved = chatId && W ? await viewer.expand(prof, W, chatId, id).catch(() => 0) : 0;
     return { ok: true, id, moved };
   }

@@ -264,7 +264,7 @@ async function openChat(id, inserted = false) {
 }
 function draftIn(text) { if (typeof text === 'string' && text && !$('input').value) { $('input').value = text.slice(0, 16000); autosize(); } }
 async function newChat() {
-  if (viewer?.hasDocs()) { if (!await viewer.bind(null)) return false; } else viewer?.bind(null);
+  if (viewer && !await viewer.bind(null)) return false;
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
@@ -286,6 +286,12 @@ async function newChat() {
   $('input').focus();
   return true;
 }
+// Main awaits this result before moving the docked conversation's research tabs.
+window.dotShowChat = async ({ chatId, draft }) => {
+  const ok = chatId ? await openChat(chatId) : await newChat();
+  if (ok) draftIn(draft);
+  return ok === true;
+};
 
 // ---------- the model button and its menu ----------
 // Free/Paid lives in Settings › AI: the catalog main sends already follows it, and a change there reloads it here.
@@ -563,8 +569,8 @@ function listen() {
       setBusy(false);
     }
     if (d.kind === 'start' && d.chatId === S.chatId && d.nonce !== S.nonce) return openChat(S.chatId, true); // sent from the other view
-    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) { if (await openChat(d.chatId)) draftIn(d.draft); return; } // 70: a Recall result; §121: the chat moving between dock and tab
-    if (d.kind === 'show-new') { if (await newChat()) draftIn(d.draft); return; }
+    if (d.kind === 'show' && typeof d.chatId === 'string' && /^[a-f0-9]{16}$/.test(d.chatId)) return window.dotShowChat(d); // 70: a Recall result; §121: the chat moving between dock and tab
+    if (d.kind === 'show-new') return window.dotShowChat({ chatId: null, draft: d.draft });
     if (d.kind === 'mode' || d.kind === 'models') return loadModels(true); // a key added or cleared, a list refreshed
     if (d.kind === 'list' && d.deleted && d.deleted === S.chatId) newChat();
     loadList();

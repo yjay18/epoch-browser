@@ -31,7 +31,7 @@ module.exports = async () => {
     bound = p.chatId; return { ok: true, chatId: bound, pages: bound ? pages : [], active: -1, open: !!bound, ratio: .5 };
   } }, status() {} });
   await viewer.bind(chatId); await Promise.resolve();
-  const editor = hostRoot.children[3];
+  let editor = hostRoot.children[3];
   const type = (text, name = 'Pane') => { const [, title, , editor] = hostRoot.children; title.value = name; title.oninput(); editor.value = text; editor.oninput(); };
   const update = api.update;
   api.update = async p => { if (delay) await delay; return update(p); };
@@ -48,6 +48,31 @@ module.exports = async () => {
   a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal(editor.readOnly, false);
   await vm.runInContext("openChat('bbbbbbbbbbbbbbbb')", context);
   a.equal(S.chatId, chatId, 'failed conversation selection keeps the conversation'); a.equal(hostRoot.hidden, false);
+  // Expand must hear the actual renderer reject B before moving its research out of the strip.
+  const main = fs.readFileSync(require.resolve('../chat-store'), 'utf8');
+  const expandSource = main.slice(main.indexOf('  const moveArgs ='), main.indexOf('  /** The full chat tab\'s way back:'));
+  const showSource = source.slice(source.indexOf("    if (d.kind === 'show'"), source.indexOf("    if (d.kind === 'mode'"));
+  let moved = 0, showPending;
+  const wc = { isDestroyed: () => false, isLoading: () => false, getURL: () => 'dot://chat',
+    send: (_channel, d) => { context.d = d; showPending = vm.runInContext('(async () => {' + showSource + '})()', context); },
+    executeJavaScript: code => Promise.resolve(vm.runInContext(code, context)) };
+  const W = { tabs: { openChat: () => 10, wcOf: () => wc } };
+  const expand = vm.runInNewContext('(function(){' + expandSource + '; return expand; })()', {
+    MAX_TEXT: 16000, idArg: v => v, find: () => true, bad: message => ({ ok: false, message }), prof: {},
+    require: () => ({ shownIn: () => null, expand: async () => { moved++; return 1; } })
+  });
+  const blocked = await expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
+  await showPending;
+  a.equal(blocked.ok, false, 'Expand reports a rejected Docs save'); a.equal(moved, 0, 'B research stays in the strip');
+  a.equal(S.chatId, chatId); a.equal(bound, chatId); a.equal(hostRoot.hidden, false); a.equal(editor.readOnly, false);
+  type('Saved for Expand'); delay = new Promise(r => release = r);
+  const expanding = expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
+  await new Promise(resolve => setImmediate(resolve));
+  a.equal(moved, 0, 'research stays in the strip while the Docs save is pending'); a.equal(S.chatId, chatId); a.equal(editor.readOnly, true);
+  release(); delay = null;
+  const expanded = await expanding; await showPending;
+  a.equal(expanded.ok, true); a.equal(moved, 1); a.equal(S.chatId, 'bbbbbbbbbbbbbbbb'); a.equal(fields.get('input').value, 'B draft');
+  await vm.runInContext('openChat("' + chatId + '")', context); await Promise.resolve(); editor = hostRoot.children[3];
   type('Saved on switch'); delay = new Promise(r => release = r);
   const switching = vm.runInContext('newChat()', context);
   a.equal(editor.readOnly, true, 'switch freezes outgoing input before awaiting IPC'); a.equal(S.chatId, chatId); a.equal(bound, chatId);
@@ -101,6 +126,14 @@ module.exports = async () => {
     a.equal(m.wcOf(m.activeId()).getURL(), tabs.normalizeInput('dot://docs').url);
     const chatTab = m.create({ url: tabs.CHAT_URL }); await viewer.bind(chatId); await Promise.resolve();
     const paneEditor = hostRoot.children[3], paneTitle = hostRoot.children[1];
+    type('Saved with draft'); delay = new Promise(r => release = r);
+    m.close(chatTab);
+    a.equal(paneEditor.readOnly, true, 'close freezes Docs while saving');
+    a.equal(m.openChat(), chatTab, 'reopen cancels the pending Chat close');
+    release(); delay = null; await new Promise(r => setImmediate(r));
+    a.equal(m.has(chatTab), true, 'reopened Chat survives the completed save');
+    a.equal(paneEditor.readOnly, false, 'cancelled close resumes the real Docs editor');
+    a.equal(store.get(d.id).markdown, 'Saved with draft', 'cancelling close still finishes the save');
     paneTitle.value = ''; paneTitle.oninput(); paneEditor.value = 'Pending close'; paneEditor.oninput();
     m.close(chatTab); await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal(paneEditor.readOnly, false);
@@ -112,7 +145,7 @@ module.exports = async () => {
     let releaseClose;
     oldWC.executeJavaScript = () => new Promise(resolve => { releaseClose = () => resolve(true); });
     m.close(retiring, { quiet: true });
-    a.equal(m.create({ url: tabs.CHAT_URL }), retiring, 'a pending close is still the space\'s singleton Chat');
+    a.equal(m.create({ url: tabs.CHAT_URL }), retiring, 'reopening the singleton cancels its pending close');
     const e2e = fs.readFileSync(require.resolve('./e2eW9Docs'), 'utf8');
     const setup = e2e.slice(e2e.indexOf('    // Chat is a singleton'), e2e.indexOf('    script ='));
     a.ok(setup.length > 100);
