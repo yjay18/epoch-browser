@@ -376,9 +376,10 @@ function createManager(o) {
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
-    on('did-start-navigation', (e, url, _inPlace, main) => {
+    on('did-start-navigation', (e, url, inPlace, main) => {
       const r = t.restoring;
       if (!r || r.wc !== wc || !(e?.isMainFrame ?? main)) return;
+      if ((e?.isSameDocument ?? inPlace) && (e?.url || url) === r.url) return;
       if (!r.started && (e?.url || url) === r.url) r.started = true;
       else r.cancelled = true;
     });
@@ -890,7 +891,6 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
-    if (t.restoring) t.restoring.cancelled = true;
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
@@ -907,6 +907,7 @@ function createManager(o) {
     }
     t.boundaryForward=[];
     if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending)) {
+      if (t.restoring) t.restoring.cancelled = true;
       const before=rendererState(t);
       afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);replaceView(t,url);});return true;
     }
@@ -2025,10 +2026,32 @@ if (require.main === module) {
       F.activate(restored.id); await flush();
       assert.equal(restored.wc.reloads, 1, 'showing the restored tab again does not refresh it');
 
-      for (const action of ['navigate', 'page', 'same-url', 'close', 'destroy', 'replace']) {
+      for (const positional of [false, true]) {
+        const x = lazy(); F.activate(x.id);
+        if (positional) x.wc.emit('did-start-navigation', {}, history.entries[1].url, true, true);
+        else x.wc.emit('did-start-navigation', { isMainFrame: true, url: history.entries[1].url, isSameDocument: true }, history.entries[1].url, false, true);
+        x.done.resolve(); await flush();
+        assert.equal(x.wc.reloads, 1, 'same-document startup replaceState at the restored URL keeps its refresh');
+      }
+      for (const existing of [false, true]) {
+        const x = lazy(); F.activate(x.id);
+        const settings = F.list().tabs.find(t => t.internal === 'settings')?.id;
+        assert.equal(!!settings, existing);
+        assert.ok(F.navigate(x.id, SETTINGS_URL));
+        assert.equal(F.list().tabs.find(t => t.id === F.activeId()).internal, 'settings');
+        if (existing) assert.equal(F.activeId(), settings, 'the existing Settings tab is activated');
+        x.done.resolve(); await flush();
+        F.activate(x.id); await flush();
+        assert.equal(x.wc.reloads, 1, 'opening or activating Settings keeps the original tab refresh');
+        assert.equal(x.wc.loads, 0, 'Settings never navigates the original tab');
+        assert.equal(x.wc.getURL(), history.entries[1].url);
+      }
+
+      for (const action of ['navigate', 'page', 'same-url', 'in-page', 'close', 'destroy', 'replace']) {
         const x = lazy(); F.activate(x.id);
         if (action === 'navigate') F.navigate(x.id, 'https://fresh.example/new');
         if (action === 'page' || action === 'same-url') x.wc.emit('did-start-navigation', { isMainFrame: true, url: action === 'same-url' ? history.entries[1].url : 'https://fresh.example/link' });
+        if (action === 'in-page') x.wc.emit('did-start-navigation', { isMainFrame: true, url: history.entries[1].url + '#next', isSameDocument: true });
         if (action === 'close') F.close(x.id);
         if (action === 'destroy') x.wc.close();
         if (action === 'replace') F.navigate(x.id, HOME_URL);
