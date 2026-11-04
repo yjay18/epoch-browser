@@ -10596,3 +10596,7 @@ An empty capture reports no painted frame and suggests `read_page` or showing th
 Research snapshots and fast reads now check ownership first, renderer navigation from outside the task document
 counts as an owner move, only a live owned settle of the expected navigation may stop loads (turn close or abort
 cancels its waits), and hand-back or chat navigation renews ghosts by their stable background read IDs.
+
+Owner counters live with the WebContents across surface/keep/submerge; every extraction attempt and result checks
+opened-page ownership (field-only reads included), kept ghosts retain their background read IDs, hand-back renews
+the driven page last, and early-returned viewer opens reserve their page and finish loading before subsequent actions.

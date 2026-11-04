@@ -1372,7 +1372,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
     return g;
   };
   env.open = dest => {
-    if (viewer) { const pg = used(viewer.open(dest)); pg.setGate?.(url => gate(url, pg)); return pg; }
+    if (viewer) { const pg = used(viewer.open(dest, env.opening?.has(env.page))); pg.setGate?.(url => gate(url, pg)); return pg; }
     if (env.background) return openGhost();
     const pg = front.open(dest, env.opening?.has(env.page) ? null : env.page);
     pg.setGate?.(url => gate(url, pg));
@@ -1388,8 +1388,11 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       env.page = front.opened.filter(pg => pg !== env.page && tabAlive(profile, pg.tabId)).at(-1) || front.first();
     for (const g of new Set([env.page, env.start, ...viewerPages, ...env.ghosts, ...front.opened])) if (g && !g.gone) g.setGate?.(url => gate(url, g));
     // The owner handed back these pages (the driven page, and every surviving viewer page the turn drove or only read): readable where they left them.
-    if (hb) for (const pg of new Set([env.page, ...env.ghosts, ...viewerPages, ...(viewer?.read?.() || [])]))
-      if (pg && !pg.gone && readId(pg) != null) pageSession?.()?.renewOpened?.(readId(pg));
+    if (hb) {
+      const pages = new Set([...env.ghosts, ...viewerPages, ...(viewer?.read?.() || [])]);
+      pages.delete(env.page); pages.add(env.page); // renew the driven page last: it remains the implicit read target
+      for (const pg of pages) if (pg && !pg.gone && readId(pg) != null) pageSession?.()?.renewOpened?.(readId(pg));
+    }
     return hb;
   };
   async function initialize() {
@@ -1439,6 +1442,7 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
         return tabEdits.call(name, input);
       }
       await initialize();
+      if (['navigate', 'click', 'type', 'login'].includes(name)) await guard(() => env.page.ready); // let an early-returned open enter history before the next action
       if (viewer) viewer.driving(env.page);
       const result = await runTool(name, input, { env, log, confirm, guard, jump, tk, settle, readPage });
       if (name === 'new_tab' && result?.ok) research?.sync();
@@ -1596,7 +1600,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     const identity = { tab: g.isGhost ? env.ghosts.length : (env.front ? env.front.opened.indexOf(g) + 1 : 1), id: g.tabId ?? g.id, ...(g.isGhost ? { background: true } : {}) };
     // Chat reads settle the document themselves; a hung load must not hide the new tab's identity.
     if (env.returnOnOpen) {
-      loading.catch(e => { if (!isStop(e)) log({ kind: 'info', text: short(String(e?.message || e), 160) }); });
+      g.ready = loading.catch(e => { if (!isStop(e)) log({ kind: 'info', text: short(String(e?.message || e), 160) }); });
       return { ok: true, ...identity, url: dest, loading: true };
     }
     const loaded = await loading;

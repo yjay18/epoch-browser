@@ -221,15 +221,75 @@ test('ghost hand-back and later chat navigation renew the stable background read
     let s; const b = browser({ background: true, pageSession: () => s }); s = f.make({ tabs: b.adapter(f.m) });
     const first = await b.call('new_tab', { url: 'https://first.test/' }); await tick();
     const last = await b.call('new_tab', { url: 'https://last.test/' }); await tick();
-    for (const g of opened) { g.moves++; g.at = 'https://returned.test/'; }
+    for (const g of opened) { g.moves++; g.at = 'https://returned.test/' + g.id; }
     await assert.rejects(s.call({ tab: last.tab }), /The page changed/);
     b.settle({ text: 'handed back' });
-    assert.equal((await s.call({ tab: first.tab })).page.url, 'https://returned.test/');
-    assert.equal((await s.view({ tab: last.tab })).url, 'https://returned.test/');
+    assert.equal((await s.call({})).page.url, opened.at(-1).at, 'hand-back preserves the driven implicit target');
+    assert.equal((await s.call({ tab: first.tab })).page.url, opened[1].at);
+    assert.equal((await s.view({ tab: last.tab })).url, opened.at(-1).at);
     opened.at(-1).moves++; opened.at(-1).at = 'https://owner-change.test/';
     await b.call('navigate', { url: 'https://next.test/' });
     assert.equal(s.tabNumber(last.id), last.tab);
     assert.equal((await s.call({})).page.url, 'https://next.test/');
+  });
+});
+for (const skill of [false, true]) for (const replaceDocument of [false, true]) {
+  test(`extraction checks ownership: skill=${skill}, replacement=${replaceDocument}`, async () => {
+    const f = fixture(), id = f.m.create({ url: 'https://research.test/article' }), pg = f.pages.get(id);
+    let token = {}, moves = 0, extracts = 0;
+    pg.document = () => token; pg.ownerMoves = () => moves;
+    const exec = pg.exec;
+    pg.exec = async code => {
+      extracts++; const result = await exec(code);
+      moves++; if (replaceDocument) token = {};
+      f.rows.find(t => t.id === id).url = 'https://research.test/owner-private';
+      return result;
+    };
+    const s = f.make(); s.registerOpened(id); await tick();
+    await assert.rejects(skill ? s.readForAgent(pg, true) : s.call({}), /The page changed/, JSON.stringify({ skill, replaceDocument }));
+    assert.equal(extracts, 1, 'the owner replacement is never extracted');
+  });
+}
+test('a kept background handle uses its stable read id for browsing ownership checks', async () => {
+  const f = fixture(), ghostId = -1000000001, id = f.m.create({ url: 'https://research.test/' }), pg = f.pages.get(id);
+  const m = { ...f.m, list: () => ({ activeId: 1, tabs: [f.rows[0]] }), pageFor: n => n === ghostId ? pg : n === id ? null : f.m.pageFor(n),
+    listAll: () => ({ spaces: { ghosts: { tabs: [{ ...f.rows[1], id: ghostId }] } } }) };
+  let moves = 0; pg.ownerMoves = () => moves; pg.isGhost = true;
+  const s = f.make({ tabs: m }); s.registerOpened(ghostId); await tick();
+  pg.tabId = 20; moves++;
+  await assert.rejects(s.readForAgent(pg, true), /The page changed/);
+});
+function viewerFixture(f) {
+  const pages = [], releases = [], histories = new Map(); let active;
+  const fresh = () => {
+    const id = f.m.create({ url: 'about:blank' }), pg = f.pages.get(id), row = f.rows.find(t => t.id === id), history = [];
+    pg.isGhost = true; pg.isViewer = true; pg.document = () => row.url;
+    pg.navigate = url => new Promise(resolve => {
+      const commit = () => { row.url = url; history.push(url); resolve({ ok: true, url }); };
+      if (url.endsWith('/one')) releases.push(commit); else commit();
+    });
+    histories.set(pg, history); pages.push(pg); active = pg; return pg;
+  };
+  return { pages, releases, histories, api: { first: () => active || fresh(), open: (url, force) => !force && active && (active.url() === 'about:blank' || active.url() === url) ? active : fresh(), driving() {}, end() {}, pages: () => pages } };
+}
+test('viewer new_tab never reuses an uncommitted page', async () => {
+  await browserFixture(async (f, browser) => {
+    const v = viewerFixture(f), b = browser({ viewer: v.api });
+    const first = await b.call('new_tab', { url: 'https://viewer.test/one' });
+    const second = await b.call('open_tab', { url: 'https://viewer.test/three' });
+    v.releases.forEach(release => release());
+    assert.notEqual(first.id, second.id, JSON.stringify({ first, second, pages: v.pages.map(p => p.url()) }));
+  });
+});
+test('viewer navigation waits for the early-returned new_tab load to enter history', async () => {
+  await browserFixture(async (f, browser) => {
+    const v = viewerFixture(f), b = browser({ viewer: v.api });
+    await b.call('new_tab', { url: 'https://viewer.test/one' });
+    const navigating = b.call('navigate', { url: 'https://viewer.test/two' }); await tick();
+    const before = [...v.histories.get(v.pages[0])];
+    v.releases.forEach(release => release()); await navigating;
+    assert.deepEqual(before, [], 'next navigation must not replace the initial load: ' + JSON.stringify(before));
+    assert.deepEqual(v.histories.get(v.pages[0]), ['https://viewer.test/one', 'https://viewer.test/two']);
   });
 });
 test('ending a browser turn cancels its pending research settle', async () => {

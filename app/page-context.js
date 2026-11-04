@@ -220,9 +220,12 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
       if (reason) throw new Error(reason);
     };
     const r = await documents.read(pg, async before => {
-      if (!fieldsOnly) await opened.check(t.id);
+      await opened.check(t.id);
       await route(pg.title?.()); pg.safety?.(safetyStart); frames(); // the route's own refusal first: the frame list includes the page itself
-      const extract = () => pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}), undefined, ${source === readSource && grants.has(accountKey(t))}, ${JSON.stringify(BANK_SITES)}, ${source === readSource ? `(${redactPage})` : 'undefined'})`);
+      const extract = async () => {
+        await opened.check(t.id);
+        return pg.exec(`(${guardedRead})(${JSON.stringify(before.url)}, ${JSON.stringify(sites)}, (${refusal}), ${fieldsOnly}, () => (${source}), undefined, ${source === readSource && grants.has(accountKey(t))}, ${JSON.stringify(BANK_SITES)}, ${source === readSource ? `(${redactPage})` : 'undefined'})`);
+      };
       let r = await extract();
       if (signal?.aborted) throw new Error('stopped');
       await route(pg.title?.() || r?.page?.title); pg.safety?.(safetyStart); frames();
@@ -235,9 +238,11 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
       if (!before.document && r.page?.url !== before.url) throw new Error('The page changed. Send your question again.');
       if (typeof r.page?.text !== 'string' || documents.origin(r.page.url) !== documents.origin(before.url)) throw new Error(documents.RELOADING);
       if (!before.document && pg.url() !== before.url) throw new Error('The page changed. Send your question again.');
+      await opened.check(t.id);
       r.page.url = pg.url();
       return r;
     }, { signal });
+    await opened.check(t.id);
     const isCurrent = t.id === (openedCurrent?.() ?? workingId ?? currentId);
     const page = { ...r.page, url: redactPage({ text: r.page.url }).text };
     if (mark) onRead(page, isCurrent);
@@ -245,7 +250,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     return { page: compact.boundPage(out, readBudget), current: isCurrent };
   }
   async function readForAgent(pg, taskOpened = false) {
-    const id = pg?.tabId ?? available.find(t => tabs.pageFor(t.id) === pg)?.id;
+    // A kept ghost gains a visible tabId, but keeps its registered background read id.
+    const id = pg?.isGhost && !pg.isViewer ? available.find(t => tabs.pageFor(t.id) === pg)?.id ?? pg.tabId
+      : pg?.tabId ?? available.find(t => tabs.pageFor(t.id) === pg)?.id;
     const selected = state?.tabs.find(t => t.id === id);
     if (!selected && !taskOpened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
     readLimit(1);

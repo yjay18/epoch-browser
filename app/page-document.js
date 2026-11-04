@@ -4,7 +4,7 @@ const documents = new WeakMap(), DOCUMENT = Symbol('document');
 const RELOADING = 'The page kept reloading · try again after it settles';
 function track(wc) {
   if (!documents.has(wc)) {
-    const state = { token: { id: 0 }, at: 0, navigating: false, navigation: 0, outsideMoves: 0 }; documents.set(wc, state);
+    const state = { token: { id: 0 }, at: 0, navigating: false, navigation: 0, ownerMoves: 0, outsideMoves: 0 }; documents.set(wc, state);
     wc.on?.('did-navigate', () => { state.token = { id: state.token.id + 1 }; state.at = Date.now(); state.navigating = false; });
     // A started main-frame load replaces this document unless it stops first (an app link, a download or a 204).
     wc.on?.('did-start-navigation', (e, _url, inPlace, main) => { if ((e?.isMainFrame ?? main) && !(e?.isSameDocument ?? inPlace)) { state.navigating = true; state.navigation++; } });
