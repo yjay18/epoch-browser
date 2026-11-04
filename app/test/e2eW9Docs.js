@@ -27,6 +27,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const metadata = (await chat.getChat(chatId)).chat.messages.at(-1).docs; docId = metadata?.[0]?.id; ids.push(docId); lastLink = docs.link(docId);
     check('W9 Docs full chat opens report in its pane', !!docId && !!await until(() => C("document.body.classList.contains('viewer-open')&&!!document.querySelector('#viewerContent .doc-markdown h1')")) && viewer.session(P0, chatId, W, wc).state().pages.some(p => p.docId === docId));
     check('W9 Docs hostile HTML stays inert', await C("!window.docsXss&&!document.querySelector('#viewerContent script')&&document.querySelector('#viewerContent .doc-markdown').textContent.includes('<script>')"));
+    check('W9 Docs pane keeps the chat page title', await C("document.title==='Chat'"));
     check('W9 Docs chat persists a link chip', await C("!!document.querySelector('.msg.ai .doc-chip')") && metadata[0].title === 'Research report');
     const count = tabs.list().tabs.length; await C("document.querySelector('.doc-chip').click();true"); check('W9 Docs full chat chip focuses the existing pane', tabs.list().tabs.length === count && tabs.activeId() === tab);
     const paneId = viewer.session(P0, chatId, W, wc).state().pages.find(p => p.docId === docId).id;
