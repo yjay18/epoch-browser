@@ -4,11 +4,19 @@ const http = require('node:http'), path = require('node:path');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const G = require('../google-signin'), settings = require('../settings-store').of(P0), importer = require('../importers');
   const previous = tabs.activeId(), saved = settings.get('googleSignIn'), opened = [], hits = [];
-  const snapshot = `({ua:navigator.userAgent,appVersion:navigator.appVersion,platform:navigator.platform,uad:typeof navigator.userAgentData,chrome:typeof globalThis.chrome,webdriver:navigator.webdriver})`;
+  const snapshot = `({ua:navigator.userAgent,appVersion:navigator.appVersion,platform:navigator.platform,uad:typeof navigator.userAgentData,brands:navigator.userAgentData?.brands.map(b=>b.brand).join(),chrome:typeof globalThis.chrome,webdriver:navigator.webdriver})`;
+  const frameSnapshot = `({ua:w.navigator.userAgent,brands:w.navigator.userAgentData.brands.map(b=>b.brand).join(),app:typeof w.chrome.app,webdriver:w.navigator.webdriver,
+    source:w.Function.prototype.toString.call(Function.prototype.toString),prototypes:[w.Function.prototype.toString,w.Object.getOwnPropertyDescriptor(w.Navigator.prototype,'userAgent').get,w.navigator.userAgentData.getHighEntropyValues,w.chrome.app.getDetails,w.chrome.loadTimes].every(fn=>Object.getPrototypeOf(fn)===w.Function.prototype),
+    objects:[w.chrome,w.chrome.app,w.chrome.app.InstallState,w.chrome.app.RunningState,w.chrome.csi(),w.chrome.loadTimes()].every(v=>Object.getPrototypeOf(v)===w.Object.prototype&&v.constructor===w.Object)})`;
+  const frameOK = v => v?.ua === chromeUA && /Google Chrome/.test(v.brands) && v.app === 'object' && v.webdriver === false && /\[native code\]/.test(v.source) && v.prototypes && v.objects;
   const server = http.createServer((req, res) => {
     hits.push({ host: req.headers.host.split(':')[0], path: req.url, headers: req.headers });
     const p = req.url.split('?')[0]; res.setHeader('Cache-Control', 'no-store');
-    if (p === '/worker.js' || p === '/module.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(`postMessage(${snapshot});`); }
+    if (/\/(worker|module|shared)\.js$/.test(p)) {
+      res.setHeader('Content-Type', 'text/javascript');
+      const report = `navigator.userAgentData.getHighEntropyValues(['uaFullVersion']).then(h=>({...${snapshot},version:h.uaFullVersion,scriptURL:location.href}))`;
+      return res.end(p.endsWith('/shared.js') ? `onconnect=e=>{${report}.then(v=>e.ports[0].postMessage(v));};` : `${report}.then(v=>postMessage(v));`);
+    }
     if (p === '/sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('message',e=>{e.ports[0].postMessage(${snapshot});fetch('/sw-request');});`); }
     res.setHeader('Content-Type', 'text/html'); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
     res.end(`<!doctype html><title>Google sign-in fixture</title><p>Sign-in fixture</p><img src="/pixel" alt="">${p === '/accounts' ? `<img src="http://localhost:${server.address().port}/delegated" alt="">` : ''}`);
@@ -19,7 +27,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const load = async (wc, url) => { await wc.loadURL(url); await until(() => !wc.isLoading()); };
   // Sign-in claims the Chrome the engine is, in every realm and request (the Firefox claim was contradicted by the same page's gstatic requests and script-made frames)
   const chromeUA = G.identity('https://accounts.google.com/').ua, hinted = h => /Google Chrome/.test(h?.['sec-ch-ua'] || '');
-  const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
+  const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && /Google Chrome/.test(v.brands) && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
   const HIGH = ['sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-full-version', 'sec-ch-ua-full-version-list', 'sec-ch-ua-model', 'sec-ch-ua-platform-version', 'sec-ch-ua-wow64', 'sec-ch-ua-form-factors'];
   let fx, IW;
   try {
@@ -35,12 +43,44 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       && hit.headers['sec-ch-ua-arch'] === `"${he.architecture}"` && hit.headers['sec-ch-ua-platform-version'] === `"${he.platformVersion}"` && hit.headers['sec-ch-ua-full-version'] === `"${he.uaFullVersion}"`, { headers: hit?.headers, he });
     await until(() => hits.some(h => h.path === '/pixel') && hits.some(h => h.path === '/delegated'));
     check('W8 Google subresources, other hosts included, use the same identity', hits.every(h => h.headers['user-agent'] === chromeUA && hinted(h.headers)) && HIGH.every(k => k in hits.find(h => h.path === '/delegated').headers));
-    const frame = await wc.executeJavaScript(`(() => { const f = document.createElement('iframe'); document.body.append(f); const w = f.contentWindow, d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent').get;
-      const r = { ua: w.navigator.userAgent, brands: w.navigator.userAgentData.brands.map(b => b.brand).join(), app: typeof w.chrome.app, loadTimes: typeof w.chrome.loadTimes, webdriver: w.navigator.webdriver, source: w.Function.prototype.toString.call(d) }; f.remove(); return r; })()`);
-    check('W8 Google script-made frames show the same Chrome, not Electron\'s empty window.chrome', frame.ua === chromeUA && /Google Chrome/.test(frame.brands) && frame.app === 'object' && frame.loadTimes === 'function' && frame.webdriver === false && frame.source === 'function get userAgent() { [native code] }', frame);
+    const frame = await wc.executeJavaScript(`(() => { const f = document.createElement('iframe'); document.body.append(f); const w = f.contentWindow;
+      try { return ${frameSnapshot}; } finally { f.remove(); } })()`);
+    check('W8 Google adopted functions and objects keep their own realm and native strings', frameOK(frame), frame);
+    const spoofed = await wc.executeJavaScript(`(() => { const saved=Object.getOwnPropertyDescriptor(window,'origin'),f=document.createElement('iframe');
+      try { window.origin='https://different.test';document.body.append(f);const w=frames[length-1];return ${frameSnapshot}; }
+      finally { f.remove();Object.defineProperty(window,'origin',saved); } })()`);
+    check('W9 Google replaced window.origin cannot skip indexed frame adoption', frameOK(spoofed), spoofed);
+    for (const insert of ['box.append(f)', 'box.appendChild(f)', 'box.insertBefore(f,null)', 'box.replaceChildren(f)',
+      "box.innerHTML='<iframe></iframe>'", "box.insertAdjacentHTML('beforeend','<iframe></iframe>')"]) {
+      const indexed = await wc.executeJavaScript(`(() => { const box=document.createElement('div'),f=document.createElement('iframe');document.body.append(box);
+        try { ${insert}; const w=window.frames[window.length-1]; return ${frameSnapshot}; } finally { box.remove(); } })()`);
+      check('W8 Google indexed frames are ready after ' + insert, frameOK(indexed), indexed);
+    }
+    const fragment = await wc.executeJavaScript(`(() => { const box=document.createElement('div'),part=document.createDocumentFragment();document.body.append(box);
+      part.append(document.createElement('iframe'));try { box.appendChild(part);const w=window[window.length-1];return ${frameSnapshot}; } finally { box.remove(); } })()`);
+    check('W8 Google fragment insertion adopts indexed frames', frameOK(fragment), fragment);
+    const beforePopup = new Set(tabs.list().tabs.map(t => t.id));
+    wc.sendInputEvent({ type: 'mouseDown', x: 20, y: 20, button: 'left', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: 20, y: 20, button: 'left', clickCount: 1 });
+    const popup = await wc.executeJavaScript(`(() => { const w=open('about:blank');if(!w)return null;try{return ${frameSnapshot};}finally{w.close();} })()`, true);
+    for (const t of tabs.list().tabs) if (!beforePopup.has(t.id)) opened.push(t.id);
+    check('W8 Google popup identity is ready when open returns', frameOK(popup), popup); tabs.activate(id);
+    for (const doc of ['blank', 'srcdoc']) for (const shared of [false, true]) for (const module of [false, true]) for (const absolute of [false, true]) {
+      const v = await wc.executeJavaScript(`(async()=>{const f=document.createElement('iframe');
+        const ready=${doc === 'srcdoc' ? "new Promise(r=>{f.onload=r;f.srcdoc='<!doctype html><title>Inherited</title>';})" : 'Promise.resolve()'};
+        document.body.append(f);await ready;const w=frames[length-1],base=w.document.createElement('base');base.href=location.origin+'/base/';w.document.head.append(base);
+        w.origin='https://different.test';
+        try{return await new Promise((resolve,reject)=>{const url=${absolute ? "location.origin+'/'" : "'./'"}+${JSON.stringify(shared ? 'shared.js' : module ? 'module.js' : 'worker.js')};
+          const worker=new w.${shared ? 'SharedWorker' : 'Worker'}(url,{type:${JSON.stringify(module ? 'module' : 'classic')}}),port=${shared ? 'worker.port' : 'worker'};
+          const stop=()=>${shared ? 'port.close()' : 'worker.terminate()'},t=setTimeout(()=>{stop();reject(Error('Inherited worker timed out'));},5000);
+          port.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};worker.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message))};});}finally{f.remove();}})()`);
+      const expected = at((absolute ? '/' : '/base/') + (shared ? 'shared.js' : module ? 'module.js' : 'worker.js'));
+      check(`W8 Google ${doc} ${shared ? 'shared' : 'dedicated'} ${module ? 'module' : 'classic'} ${absolute ? 'absolute' : 'relative'} worker`, signIn(v, true) && v.version === G.identity(at('/accounts')).version && v.scriptURL === expected, v);
+    }
     for (const module of [false, true]) {
-      const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new Worker('/${module ? 'module' : 'worker'}.js',${module ? "{type:'module'}" : '{}'});const t=setTimeout(()=>{w.terminate();reject(Error('Worker timed out'));},5000);w.onmessage=e=>{clearTimeout(t);w.terminate();resolve(e.data)};w.onerror=e=>{clearTimeout(t);reject(Error(e.message))};})`);
-      check('W8 Google ' + (module ? 'module' : 'classic') + ' worker matches the page', signIn(v, true), v);
+      const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const saved=Object.getOwnPropertyDescriptor(window,'origin');let w;
+        try{window.origin='https://different.test';w=new Worker('/${module ? 'module' : 'worker'}.js',${module ? "{type:'module'}" : '{}'});}finally{Object.defineProperty(window,'origin',saved);}
+        const t=setTimeout(()=>{w.terminate();reject(Error('Worker timed out'));},5000);w.onmessage=e=>{clearTimeout(t);w.terminate();resolve(e.data)};w.onerror=e=>{clearTimeout(t);w.terminate();reject(Error(e.message))};})`);
+      check('W9 Google ' + (module ? 'module' : 'classic') + ' worker matches the page after window.origin replacement', signIn(v, true) && v.version === G.identity(at('/accounts')).version, v);
     }
     const sw = await wc.executeJavaScript(`(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const registrations=await navigator.serviceWorker.getRegistrations();const worker=registrations[0].active;return new Promise((resolve,reject)=>{const p=new MessageChannel(),t=setTimeout(()=>reject(Error('Service worker timed out')),5000);p.port1.onmessage=e=>{clearTimeout(t);resolve(e.data)};worker.postMessage('identity',[p.port2]);});})()`);
     check('W8 Google service worker matches the page', signIn(sw, true), sw);

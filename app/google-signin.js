@@ -4,11 +4,16 @@
 /** Runs before site code, with serialisable facts from main; no page-to-main capability is exposed.
  * g: the realm (a script-made same-origin frame's window when adopted); names and outer: shared with the parent realm,
  * so either realm's toString prints the other's overrides as native. */
-function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null) {
+function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null, origin = Object.getOwnPropertyDescriptor(g, 'origin')?.get) {
   if (!o) return;
   const n = g.navigator, p = Object.getPrototypeOf(n), define = Object.defineProperty;
-  const apply = Reflect.apply, original = outer || g.Function.prototype.toString, page = 'document' in g;
-  const native = (fn, name) => { define(fn, 'name', { configurable: true, value: name }); names.set(fn, `function ${name}() { [native code] }`); return fn; };
+  const apply = Reflect.apply, local = g.Function.prototype.toString, original = outer || local, page = 'document' in g;
+  const native = (fn, name) => {
+    // A bound native target belongs to g's realm without eval (which the site's CSP can forbid).
+    const value = new Proxy(apply(g.Function.prototype.bind, local, [null]), { apply: (_target, self, args) => apply(fn, self, args) });
+    define(value, 'name', { configurable: true, value: name }); define(value, 'length', { configurable: true, value: fn.length });
+    names.set(value, `function ${name}() { [native code] }`); return value;
+  };
   define(g.Function.prototype, 'toString', { configurable: true, writable: true, value: native({ toString() { return names.get(this) || apply(original, this, []); } }.toString, 'toString') });
   const getter = (target, key, value) => {
     const original = Object.getOwnPropertyDescriptor(target, key)?.get;
@@ -37,27 +42,28 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     }
   }
   if (page) {
-    const chrome = g.chrome || (g.chrome = {});
+    const object = value => g.Object.assign(new g.Object(), value);
+    const chrome = g.chrome || (g.chrome = new g.Object());
     // No fake extension runtime: Chrome exposes runtime only where an extension connection is available.
-    if (!chrome.app) chrome.app = {
-      isInstalled: false, InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
-      RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' },
+    if (!chrome.app) chrome.app = object({
+      isInstalled: false, InstallState: object({ DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' }),
+      RunningState: object({ CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }),
       getDetails: native({ getDetails() { return null; } }.getDetails, 'getDetails'),
       getIsInstalled: native({ getIsInstalled() { return false; } }.getIsInstalled, 'getIsInstalled'),
       installState: native({ installState(cb) { if (typeof cb === 'function') queueMicrotask(() => cb('not_installed')); } }.installState, 'installState'),
       runningState: native({ runningState() { return 'cannot_run'; } }.runningState, 'runningState')
-    };
+    });
     const perf = g.performance;
     if (!chrome.csi) chrome.csi = native({ csi() {
-      const t = perf.timing; return { startE: t.navigationStart, onloadT: t.domContentLoadedEventEnd, pageT: Date.now() - t.navigationStart, tran: 15 };
+      const t = perf.timing; return object({ startE: t.navigationStart, onloadT: t.domContentLoadedEventEnd, pageT: Date.now() - t.navigationStart, tran: 15 });
     } }.csi, 'csi');
     if (!chrome.loadTimes) chrome.loadTimes = native({ loadTimes() {
       const t = perf.timing, nav = perf.getEntriesByType('navigation')[0], paint = perf.getEntriesByType('paint')[0];
-      return { requestTime: t.navigationStart / 1000, startLoadTime: t.navigationStart / 1000, commitLoadTime: t.responseStart / 1000,
+      return object({ requestTime: t.navigationStart / 1000, startLoadTime: t.navigationStart / 1000, commitLoadTime: t.responseStart / 1000,
         finishDocumentLoadTime: t.domContentLoadedEventEnd / 1000, finishLoadTime: t.loadEventEnd / 1000,
         firstPaintTime: paint ? (perf.timeOrigin + paint.startTime) / 1000 : 0, firstPaintAfterLoadTime: 0,
         navigationType: nav?.type === 'reload' ? 'Reload' : 'Other', wasFetchedViaSpdy: nav?.nextHopProtocol === 'h2',
-        wasNpnNegotiated: !!nav?.nextHopProtocol, npnNegotiatedProtocol: nav?.nextHopProtocol || 'unknown', wasAlternateProtocolAvailable: false, connectionInfo: nav?.nextHopProtocol || 'unknown' };
+        wasNpnNegotiated: !!nav?.nextHopProtocol, npnNegotiatedProtocol: nav?.nextHopProtocol || 'unknown', wasAlternateProtocolAvailable: false, connectionInfo: nav?.nextHopProtocol || 'unknown' });
     } }.loadTimes, 'loadTimes');
   }
   if (o.workerURL) {
@@ -75,15 +81,32 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     if (Request) g.Request = new Proxy(Request, { construct(target, args, newTarget) { return Reflect.construct(target, [typeof args[0] === 'string' ? resolve(args[0]) : args[0], ...args.slice(1)], newTarget); } });
   }
   if (o.frames && page) {
-    // A script-made frame's initial empty document never runs a preload: it showed Electron's empty window.chrome,
-    // Chromium's two brands and the pre-branch version. Adopt such same-origin realms when the page first reaches them.
-    // shortcut: window[i] / frames[i] cannot be intercepted; upgrade if Electron runs preloads in initial documents.
+    // shortcut: reentrant callbacks can read indexed frames before refresh; closing this needs an engine hook for initial empty documents.
     const toString = g.Function.prototype.toString;
-    const adopt = w => { try { if (w && w !== g && w.origin === g.origin && !(w.chrome && w.chrome.app)) installIdentity(o, w, names, toString); } catch {} };
+    const adopt = w => { try { if (w && w !== g && apply(origin, w, []) === apply(origin, g, []) && !(w.chrome && w.chrome.app)) installIdentity(o, w, names, toString, origin); } catch {} };
+    const refresh = () => { for (let i = 0; i < g.length; i++) adopt(g[i]); };
     for (const C of [g.HTMLIFrameElement, g.HTMLFrameElement]) for (const key of ['contentWindow', 'contentDocument']) {
       const d = C && Object.getOwnPropertyDescriptor(C.prototype, key); if (!d || !d.get) continue;
       define(C.prototype, key, { ...d, get: native(Object.getOwnPropertyDescriptor({ get [key]() { const v = apply(d.get, this, []); adopt(key === 'contentWindow' ? v : v && v.defaultView); return v; } }, key).get, 'get ' + key) });
     }
+    for (const [C, keys] of [[g.Node, ['appendChild', 'insertBefore', 'replaceChild']],
+      [g.Element, ['append', 'prepend', 'replaceChildren', 'before', 'after', 'replaceWith', 'insertAdjacentElement', 'insertAdjacentHTML', 'setHTMLUnsafe']],
+      [g.Document, ['append', 'prepend', 'replaceChildren', 'write', 'writeln']], [g.DocumentFragment, ['append', 'prepend', 'replaceChildren']],
+      [g.CharacterData, ['before', 'after', 'replaceWith']], [g.DocumentType, ['before', 'after', 'replaceWith']], [g.Range, ['insertNode', 'surroundContents']]]) {
+      for (const key of keys) {
+        const d = C && Object.getOwnPropertyDescriptor(C.prototype, key); if (!d || !d.value) continue;
+        const value = new Proxy(d.value, { apply(target, self, args) { const v = apply(target, self, args); refresh(); return v; } });
+        names.set(value, `function ${key}() { [native code] }`); define(C.prototype, key, { ...d, value });
+      }
+    }
+    for (const C of [g.Element, g.ShadowRoot]) for (const key of ['innerHTML', 'outerHTML']) {
+      const d = C && Object.getOwnPropertyDescriptor(C.prototype, key); if (!d || !d.set) continue;
+      const set = new Proxy(d.set, { apply(target, self, args) { const v = apply(target, self, args); refresh(); return v; } });
+      names.set(set, `function set ${key}() { [native code] }`); define(C.prototype, key, { ...d, set });
+    }
+    const open = g.open;
+    if (open) g.open = native({ open(...args) { const w = apply(open, this, args); adopt(w); return w; } }.open, 'open');
+    refresh();
   }
   // Keep Chromium's real PluginArray, MimeTypeArray and pdfViewerEnabled: they describe its working PDF viewer.
   // shortcut: blob workers need CSP permission and share within one document; replace when Electron adds worker preloads.
@@ -91,8 +114,8 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null)
     const C = g[key]; if (!C) continue;
     const shared = new Map();
     g[key] = new Proxy(C, { construct(target, args, newTarget) {
-      const url = new URL(String(args[0]), g.location.href);
-      if (url.origin !== g.location.origin && url.protocol !== 'blob:') return Reflect.construct(target, args, newTarget);
+      const url = new URL(String(args[0]), page ? g.document.baseURI : g.location.href);
+      if (url.origin !== (page ? apply(origin, g, []) : g.location.origin) && url.protocol !== 'blob:') return Reflect.construct(target, args, newTarget);
       const opts = args[1], module = opts && typeof opts === 'object' && opts.type === 'module';
       const cacheKey = JSON.stringify([url.href, opts]);
       if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), opts], newTarget);
