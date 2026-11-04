@@ -8,6 +8,7 @@ function fileUrl(input) {
     if (typeof input !== 'string' || input.includes('\0')) return null;
     if (input.startsWith('~/')) input = path.join(os.homedir(), input.slice(2));
     if (path.isAbsolute(input)) return pathToFileURL(input).href;
+    if (/^file:\/\/[^/]/i.test(input) || /%2f|%5c/i.test(input)) return null;
     const u = new URL(input);
     return u.protocol === 'file:' && !u.host && !u.username && !u.password && !fileURLToPath(u).includes('\0') ? u.href : null;
   } catch { return null; }

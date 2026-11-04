@@ -289,7 +289,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
@@ -299,9 +299,9 @@ function createWindow(P, { fill, body } = {}) {
     onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
     onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
-    onNavigated: (id, url) => { navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
+    onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
-    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
+    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
@@ -714,7 +714,7 @@ function handle(channel, fn, from = 'shell') {
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
         if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e)?.startsWith('shell/')) { via = 'shell'; break; } }
-        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'shell/index.html') { via = f; break; } }
+        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'pages/schedules-panel.html') { via = f; break; } }
         else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && internalPages.senderPage(e) === 'shell/read-player.html' : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }

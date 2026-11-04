@@ -26,7 +26,7 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 // A dropped File -> its absolute path (webUtils); never a path a page's text supplied. Guarded for older runtimes.
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
-if (trustedPage?.startsWith('shell/')) contextBridge.exposeInMainWorld('dot', {
+if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
   platform: process.platform,
   files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   image: { screenshot: () => call('image:screenshot', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
