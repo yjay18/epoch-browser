@@ -2,7 +2,7 @@
 'use strict';
 const WORLD = 1014, PAUSED_MS = 10 * 60 * 1000, AUDIBLE_MS = 3000, POLL_MS = 2000;
 const records = new WeakMap();
-function probe(sessionMetadata = false) {
+function probe(sessionMetadata = false, previouslyPlayed = false) {
   let playing = false, paused = false;
   const metadata = sessionMetadata || !!navigator.mediaSession?.metadata, media = document.querySelectorAll('audio,video');
   for (const m of media) {
@@ -11,7 +11,7 @@ function probe(sessionMetadata = false) {
     const video = m.tagName === 'VIDEO' && r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && s.opacity !== '0';
     if (!(m.duration >= 15 || m.duration === Infinity || m.srcObject || metadata || video)) continue;
     if (!m.paused) playing = true;
-    else if (m.currentTime > 0) paused = true;
+    else if (m.currentTime > 0 || previouslyPlayed) paused = true;
   }
   return { playing, paused, elements: media.length > 0 };
 }
@@ -35,7 +35,7 @@ function observe(wc, changed) {
         let page = { playing: false, paused: false };
         try {
           const session = await require('./media-player').session(wc, 'state');
-          const dom = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: '(' + probe + ')(' + (session?.metadata === true) + ')' }]);
+          const dom = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: '(' + probe + ')(' + (session?.metadata === true) + ', ' + (r.state.lastPlay != null) + ')' }]);
           if (dom && typeof dom.playing === 'boolean' && typeof dom.paused === 'boolean') page = dom;
           if (session?.metadata && !page.elements) page = { ...page, playing: page.playing || session.playing, paused: page.paused || session.paused };
         } catch {}

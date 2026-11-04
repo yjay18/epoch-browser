@@ -49,6 +49,33 @@ vm.runInNewContext(fs.readFileSync(path.join(P.APP_DIR, 'preload-page.js'), 'utf
 handlers.drop({ isTrusted: false, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/forged' }] } }); a.equal(ipc.length, 0);
 handlers.drop({ isTrusted: true, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/owner.html' }] }, preventDefault() {}, stopImmediatePropagation() {} });
 a.equal(JSON.stringify(ipc), JSON.stringify([['files:drop', ['/tmp/owner.html']]]));
+// Execute the web preload entry point as well as inPage: internal-page trust must not gate media IPC.
+for (const protocol of ['http:', 'https:']) {
+  const listeners = {}, replies = [], win = {}, main = vm.createContext({ DOMException });
+  vm.runInContext(`class MediaSession { setActionHandler() {} }
+    var navigator = { mediaSession: new MediaSession() }, next = 0, previous = 0;`, main);
+  const electron = { ipcRenderer: {
+    sendSync: ch => { a.ok(['dot:scriptlets', 'dot:privacy'].includes(ch)); return null; },
+    on: (ch, fn) => { listeners[ch] = fn; }, send: (...args) => replies.push(args)
+  }, contextBridge: {
+    exposeInMainWorld: () => a.fail('a web page gained a Dot bridge'),
+    executeInMainWorld: ({ func, args }) => { main.opts = args[0]; vm.runInContext('(' + func + ')(opts)', main); }
+  } };
+  vm.runInNewContext(fs.readFileSync(path.join(P.APP_DIR, 'preload-page.js'), 'utf8'), {
+    window: Object.assign(win, { top: win }), location: new URL(protocol + '//web.test/media'),
+    process: { argv: [] }, require: () => electron, addEventListener() {}
+  });
+  vm.runInContext(`navigator.mediaSession.metadata = { title: 'Evening radio' };
+    navigator.mediaSession.setActionHandler('nexttrack', () => next++);
+    navigator.mediaSession.setActionHandler('previoustrack', () => previous++);`, main);
+  const ask = op => { const n = replies.length + 1; listeners['dot:media']({}, n, op); const reply = replies.at(-1); a.equal(reply[0], 'dot:media-done'); a.equal(reply[1], n); return reply[2]; };
+  a.equal(ask('state').metadata, true);
+  for (const action of ['nexttrack', 'previoustrack']) { a.equal(ask('has:' + action), true); a.equal(ask('run:' + action), true); }
+  a.equal(vm.runInContext('next === 1 && previous === 1', main), true);
+  vm.runInContext(`navigator.mediaSession.setActionHandler('nexttrack', null)`, main);
+  a.equal(ask('has:nexttrack'), false); a.equal(ask('run:nexttrack'), false);
+  a.equal(vm.runInContext('next', main), 1);
+}
 a.equal(require('../blocker').verdict('https://ads.test/script.js', local, 'script', { enabled: true, exceptions: [] }, new Set(['ads.test'])), null);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-node-'));
 try {
