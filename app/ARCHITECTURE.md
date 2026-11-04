@@ -10585,7 +10585,9 @@ retained message chips reopen its saved document. Sleeping/crash recovery retain
 
 `docs-tools.js` declares and dispatches `doc_create`, `doc_update` (replace, append, rename), `doc_read` and
 `doc_list` (title metadata only). Chat advertises them in both dock and full tab; standalone interactive browsing
-runs advertise the same tools, using a run-local originating id. Routine runs retain their existing tools.
+runs advertise the same tools, using a run-local originating id. Successful foreground/background runs return
+deduplicated `{id,title}` metadata for written docs; the command-bar result panel shows links through the shell's
+sender-checked `docs:open` route. Routine runs retain their existing tools and cannot create docs.
 Creating and reading/updating AI docs from the same conversation need no card. Owner docs and docs originating
 elsewhere require a validated current-turn Docs @ pick or separate `Read “title”?` / `Edit “title”?` cards from
 §104. Decisions, including No, are cached only for this turn and target/action; Stop/close revoke pending cards.
@@ -10597,7 +10599,10 @@ The prompt asks for research notes and finished reports in Docs, followed by a s
 The §111 picker adds a Docs section from the sending profile's title inventory. Main revalidates doc identity and
 spans at Send; picks grant read/edit consent for that turn, share the existing five-attachment cap, and disappear
 with the draft. Textual @ names do not grant doc access. Main persists `{id,title}` doc-chip metadata on the assistant
-message after successful create/update; reloading the conversation preserves it. §99 only permits model-written
+message after successful create/update; reloading the conversation preserves it. Chips use the current title from
+chat's sender-checked `docs:list` inventory, falling back to the saved title. `docs:changed` refreshes titles and
+existence live; deleted docs retain muted, non-interactive chip text with no link role (the last seen title, or saved
+title after a fresh load). §99 only permits model-written
 `dot://docs/<id>` links when the renderer's main-supplied inventory contains the exact id; main checks again on click.
 All other dot:// URLs stay text, and deleting a doc removes its link authority.
 
@@ -10614,11 +10619,13 @@ create owner docs; `dot://docs` opens the list directly. No helper or explanator
 `test/w9-docs.js`, appended to `npm run check`, covers store validation, UTF-8/title caps, capacity refusal,
 revision bounds/restore, failed/stale edits, same/other-conversation/owner authority, validated picks, turn-local No,
 real Yes-card settlement, strict editor payloads, private no-read/no-write/drop, existing-id-only links and hostile
-Markdown/HTML. It also checks the real viewer's doc routing without native views and calls `w9-docs-editor.js` for
+Markdown/HTML. It also checks the real viewer's doc routing without native views and calls `w9-docs-links.js` for
+current-title chips, live rename/deletion and saved-title fallback, and `w9-docs-editor.js` for
 600 ms/blur saves, live updates, locks, in-flight input, failed saves, Cmd+S and disposal of the actual shared editor.
 `test/e2eW9Docs.js` is the independent `docs` suite in `test/e2e-suites.js`; it uses a scripted loopback SSE provider
 and hidden throwaway-profile windows. It covers tool creation, pane/chip routing, promotion, editing/autosave,
-AI live updates and dirty refusal, restore, @ attachment, forbidden web senders and private-store teardown.
+real Cmd+S/Escape events, live chip rename/deletion, standalone foreground/background result links, AI live updates
+and dirty refusal, restore, @ attachment, forbidden web senders and private-store teardown.
 `test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
 raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
 in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.

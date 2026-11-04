@@ -3,7 +3,7 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), docs = require('../docs'), store = docs.of(P0), viewer = require('../chat-viewer'), incognito = require('../incognito');
-  const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen };
+  const agent = require('../agent'), W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), backgroundAgent: settings.get('backgroundAgent'), active: tabs.activeId(), dock: W.dockOpen };
   let tab, wc, docId, docTab, privateW, privateP, phase = 0, script = [], lastLink = ''; const chats = [], ids = [], requests = [];
   const server = http.createServer((req, res) => {
     if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Docs fixture</title>'); }
@@ -40,13 +40,19 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const refused = await call('doc_update', { id: docId, markdown: 'Overwrite' }).then(() => '', e => e.message);
     check('W9 Docs AI refuses unsaved owner edits', refused === docs.EDITING);
     check('W9 Docs owner textarea autosaves', !!await until(() => store.get(docId).markdown.includes('Autosaved')));
-    await D("docsEditor.mode(false);true"); await until(() => D("document.querySelector('.doc-editor').hidden"));
+    await D("document.querySelector('.docs-host').addEventListener('keydown',e=>{if(e.metaKey&&e.key.toLowerCase()==='s')window.__docSaveKey=e.defaultPrevented;});document.querySelector('.doc-editor').value='# Owner edit\\n\\nAutosaved\\n\\nSaved with Cmd+S';document.querySelector('.doc-editor').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.doc-editor').focus();true");
+    dwc.focus(); for (const type of ['keyDown', 'char', 'keyUp']) dwc.sendInputEvent({ type, keyCode: 'S', modifiers: ['meta'] });
+    check('W9 Docs Cmd+S saves through real key events', !!await until(async () => store.get(docId).markdown.endsWith('Saved with Cmd+S') && await D("window.__docSaveKey===true&&!document.querySelector('.doc-editor').hidden")));
+    dwc.focus(); for (const type of ['keyDown', 'keyUp']) dwc.sendInputEvent({ type, keyCode: 'Escape' });
+    check('W9 Docs Escape leaves edit mode through real key events', !!await until(() => D("document.querySelector('.doc-editor').hidden&&document.querySelector('.docs-actions button').getAttribute('aria-pressed')==='false'")));
     tabs.activate(tab); await C("document.querySelector('.doc-chip').click();true");
     script = [{ name: 'doc_update', input: { id: docId, markdown: '# Live update\n\nAI updated the report.' } }]; phase = 0;
     await C("$('input').value='Update the report with the new local findings';send();true");
     check('W9 Docs AI update rerenders both open hosts live', !!await until(async () => await C("!S.busy&&document.querySelector('#viewerContent .doc-markdown h1')?.textContent==='Live update'") && await D("document.querySelector('.doc-markdown h1')?.textContent==='Live update'"), 30000));
     tabs.activate(docTab); await D("[...document.querySelectorAll('.docs-actions button')].find(b=>b.textContent==='Version history').click();true");
     check('W9 Docs history restores and records a new revision', !!await until(() => D("!!document.querySelector('.doc-history button')")) && (await D("document.querySelector('.doc-history button').click();true"), !!await until(() => store.get(docId).markdown.includes('Autosaved'))) && store.get(docId).revisions.at(-1).markdown.includes('Live update'));
+    store.update(docId, { title: 'Research report renamed' });
+    check('W9 Docs full chat chip follows live rename', !!await until(() => C("document.querySelector('.doc-chip')?.textContent==='▤ Research report renamed'")) && (await chat.getChat(chatId)).chat.messages[1].docs[0].title === 'Research report');
     tabs.activate(tab); await C("$('input').value='@Research';$('input').focus();$('input').setSelectionRange(9,9);$('input').dispatchEvent(new Event('input',{bubbles:true}));true");
     check('W9 Docs @ picker lists a Docs section', !!await until(() => C("!!document.querySelector('#mentionPicker [data-kind=doc]')&&document.querySelector('#mentionPicker').textContent.includes('Docs')")));
     await C("document.querySelector('#mentionPicker [data-kind=doc]').click();true");
@@ -68,6 +74,23 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const dockTab = await until(() => tabs.list().tabs.find(t => t.url === docs.link(dockDoc))); if (dockTab) ids.push({ tab: dockTab.id });
     check('W9 Docs dock chip opens a normal tab without a pane', !!dockTab && tabs.list().tabs.length === n + 1 && await K("!document.querySelector('#chatViewer')"));
     await K(`openChat('${dockId}').then(()=>true)`); check('W9 Docs chip survives conversation reload', await K("!!document.querySelector('.doc-chip')"));
+    store.update(dockDoc, { title: 'Dock report renamed' });
+    check('W9 Docs dock chip follows live rename', !!await until(() => K("document.querySelector('.doc-chip')?.textContent==='▤ Dock report renamed'")));
+    await K(`openChat('${dockId}').then(()=>true)`); check('W9 Docs renamed chip survives conversation reload', await K("document.querySelector('.doc-chip')?.textContent==='▤ Dock report renamed'"));
+    store.remove(dockDoc);
+    check('W9 Docs deleted chip keeps muted text without link semantics', !!await until(() => K("(()=>{const c=document.querySelector('.doc-chip');return c?.tagName==='SPAN'&&c.textContent==='▤ Dock report renamed'&&!c.hasAttribute('href')&&!c.hasAttribute('role')&&!c.hasAttribute('tabindex')&&!c.onclick&&getComputedStyle(c).cursor==='default';})()")));
+    const afterDelete = tabs.list().tabs.length; await K("document.querySelector('.doc-chip').click();true"); check('W9 Docs deleted chip cannot open a tab', tabs.list().tabs.length === afterDelete);
+    settings.set('backgroundAgent', { ...saved.backgroundAgent, enabled: true });
+    for (const background of [false, true]) {
+      tabs.activate(tab); let turn = 0; const title = background ? 'Background report' : 'Command report', before = new Set(tabs.list().tabs.map(t => t.id));
+      agent.setProvider({ name: 'docs-fixture', available: () => true, complete: async () => !turn++ ? { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'report', name: 'doc_create', input: { title, markdown: '# Result' } }] } : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Report ready.' }] } });
+      const r = await S(`agent('do',${JSON.stringify('Write a Docs report' + (background ? ' in background tabs' : ''))})`), report = r.docs?.[0]; if (report) ids.push(report.id);
+      for (const t of tabs.list().tabs) if (!before.has(t.id)) ids.push({ tab: t.id });
+      check('W9 Docs standalone result links its ' + (background ? 'background' : 'command-bar') + ' report', r.ok && report?.title === title && (background ? typeof r.url === 'string' : !Object.hasOwn(r, 'url')) && await S(`document.querySelector('#agentOut .agent-doc')?.getAttribute('href')===${JSON.stringify(docs.link(report.id))}`));
+      if (report) { await S("document.querySelector('#agentOut .agent-doc').click();true"); const opened = await until(() => tabs.list().tabs.find(t => t.url === docs.link(report.id))); if (opened) ids.push({ tab: opened.id }); check('W9 Docs standalone result link opens its doc ' + background, !!opened); }
+      agent.setProvider(null);
+    }
+    await S('closePanel();true');
     await S('dot.incognito.open()'); privateP = await until(() => incognito.childOf(P0)); privateW = mainExports.windowOf(privateP);
     const ps = docs.of(privateP), privateTool = require('../docs-tools').session({ profile: privateP, chatId: 'eeeeeeeeeeeeeeee' }), beforeFiles = fs.readdirSync(path.join(P0.dir, 'docs')).sort();
     const pd = await privateTool('doc_create', { title: 'Private report', markdown: 'private-memory-evidence' }); await privateTool('doc_update', { id: pd.id, append: '\nPrivate update' });
@@ -81,6 +104,6 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const x of ids) if (typeof x === 'string' && store.has(x)) store.remove(x); else if (x?.tab && tabs.has(x.tab)) tabs.close(x.tab, { quiet: true });
     for (const id of [docTab, tab]) if (id && tabs.has(id)) tabs.close(id, { quiet: true });
     if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
-    chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); server.closeAllConnections(); await new Promise(r => server.close(r));
+    agent.setProvider(null); chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); settings.set('backgroundAgent', saved.backgroundAgent); server.closeAllConnections(); await new Promise(r => server.close(r));
   }
 };

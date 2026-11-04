@@ -1222,7 +1222,8 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
       skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
       if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
-      const docTools = require('./docs-tools').session({ profile: P, chatId: require('node:crypto').randomBytes(8).toString('hex'), signal: sig,
+      const writtenDocs = new Map();
+      const docTools = require('./docs-tools').session({ profile: P, chatId: require('node:crypto').randomBytes(8).toString('hex'), signal: sig, onWrite: d => writtenDocs.set(d.id, { id: d.id, title: d.title }),
         consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question }) } : null,
         onRead: () => { skillSession.state.tabTainted = skillSession.state.viewTainted = skillSession.state.dashboardTainted = true; } });
       const tools = routine ? TOOLS : [...TOOLS, ...require('./docs-tools').TOOLS];
@@ -1263,9 +1264,10 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         if (res.stop_reason !== 'tool_use') {
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
             env.done = true;
-            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...dashboardOffer(said), steps, spend: spendOf(task) };
+            const docResult = writtenDocs.size ? { docs: [...writtenDocs.values()] } : {};
+            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
-            return { ok: true, summary: said || 'done', ...dashboardOffer(said), steps, url: env.page.url(), spend: spendOf(task) };
+            return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, url: env.page.url(), spend: spendOf(task) };
           }
           return { ok: false, error: 'api', message: `unexpected stop: ${res.stop_reason}` };
         }
@@ -1950,6 +1952,16 @@ if (require.main === module && process.argv.includes('--selftest')) {
     sent.length = 0;
     assert.equal((await ask({ question: 'q', page: null, log })).error, 'api');
     assert.equal(sent.length, 2);
+
+    const docProfile = { id: 'w9-agent-doc-result', incognito: true }, docStore = require('./docs').of(docProfile);
+    let docTurn = 0;
+    setProvider({ name: 'fake', available: () => true, complete: async () => {
+      if (!docTurn++) return { stop_reason: 'tool_use', content: [use('doc1', 'doc_create', { title: 'Draft', markdown: '# Report' })] };
+      if (docTurn === 2) return { stop_reason: 'tool_use', content: [use('doc2', 'doc_update', { id: docStore.list()[0].id, title: 'Final report' })] };
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Report ready.' }] };
+    } });
+    try { const report = await run({ goal: 'Write a research report', page, log, confirm, profile: docProfile }); assert.equal(report.ok, true); assert.deepEqual(report.docs, [{ id: docStore.list()[0].id, title: 'Final report' }], 'standalone results retain deduplicated doc links after rename'); }
+    finally { require('./docs').of.drop(docProfile.id); }
 
     // 6. Fake provider: step limit, refusal, busy, tool errors.
     let calls = 0;

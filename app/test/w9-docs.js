@@ -77,6 +77,7 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     const normalized = require('../tabs').normalizeInput(docs.link(owner.id)); a.equal(normalized.ok, true); a.equal(normalized.internal, 'docs'); a.ok(normalized.url.endsWith('docs.html?id=' + owner.id));
     a.ok(require('../session').cleanSpace({ tabs: [{ url: docs.link(owner.id) }] }).list.every(t => !t.url.includes('docs.html')), 'internal docs tabs follow the existing no-restore rule');
     await require('./w9-docs-editor')();
-    console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM');
+    await require('./w9-docs-links')();
+    console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM, live chips');
   } finally { docs.of.drop(P.id); docs.of.drop(privateP.id); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

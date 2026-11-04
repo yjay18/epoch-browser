@@ -7,8 +7,8 @@ let selection = null;
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
-let docIds = new Set();
-const refreshDocs = async () => { const r = await window.dotDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
+let docIds = new Set(); const docTitles = new Map();
+const refreshDocs = async () => { const r = await window.dotDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const d of r.docs) docTitles.set(d.id, d.title); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
 window.dotDocs?.onChange(refreshDocs); refreshDocs();
 const $ = id => document.getElementById(id);
 let mention;
@@ -139,7 +139,7 @@ function fillReply(node, m) {
   const consentFocus = document.activeElement?.closest?.('.chat-consent') && node.contains(document.activeElement) ? document.activeElement : null;
   const body = el('div', 'md');
   if (m.text) body.append(md(m.text, !!m.streaming));
-  for (const d of m.docs || []) { if (!docIds.has(d.id)) continue; const a = el('a', 'doc-chip', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); api.openLink(a.href, S.chatId); }; body.append(a); }
+  for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'dot://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
   if (m.streaming && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming && !m.consentCards?.some(c => !c.answer))); // screen readers hear the reply once it is complete

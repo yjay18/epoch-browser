@@ -16,6 +16,7 @@
 .docs-row { display: flex; align-items: baseline; gap: 16px; border-bottom: 1px solid var(--line); padding: 20px 0; }.docs-row a { flex: 1; overflow-wrap: anywhere; }.docs-row time, .docs-row span { color: var(--muted); font: 11px var(--mono); }
 .docs-row a, .doc-chip { color: var(--accent); text-decoration: none; cursor: pointer; }.docs-row a:hover, .doc-chip:hover { text-decoration: underline; }
 .doc-chip { display: inline-flex; gap: 7px; align-items: center; padding: 6px 0; font: 13px var(--sans); margin-right: 16px; max-width: 100%; overflow-wrap: anywhere; }
+span.doc-chip, span.doc-chip:hover { color: var(--muted); cursor: default; text-decoration: none; }
 .docs-host :focus-visible, .docs-page :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
 #viewerContent:has(.docs-host) { overflow: auto; }#viewerContent > .docs-host { min-height: 100%; }
 @media (max-width: 600px) { .docs-page, .docs-host { padding: 22px 18px 50px; }.docs-row { flex-wrap: wrap; }.docs-row time { width: 100%; } }
