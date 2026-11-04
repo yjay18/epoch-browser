@@ -353,6 +353,7 @@ function createManager(o) {
 
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url) {
+    if (t.restoring) t.restoring.cancelled = true;
     const focusUrl=opts.profile&&require('./focus').page(opts.profile,url,t.id);
     if(focusUrl){t.internal='focus';replaceView(t,focusUrl);return Promise.resolve();}
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
@@ -375,6 +376,12 @@ function createManager(o) {
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
+    on('did-start-navigation', (e, url, _inPlace, main) => {
+      const r = t.restoring;
+      if (!r || r.wc !== wc || !(e?.isMainFrame ?? main)) return;
+      if (!r.started && (e?.url || url) === r.url) r.started = true;
+      else r.cancelled = true;
+    });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
@@ -546,12 +553,24 @@ function createManager(o) {
     h.entries.every(e => e && typeof e.url === 'string' && e.url.length <= MAX_INPUT && !isInternalUrl(e.url));
   /** A web tab comes back with its back and forward list (as replaceView does); url when Chromium refuses it. */
   function restoreHistory(t, history, url) {
+    if (t.internal || t.plugin || isHomeUrl(url) || isInternalUrl(url)) { load(t, url); return; }
     if(opts.profile&&require('./focus').blocks(opts.profile,url)){load(t,url);return;}
     const wc = t.view.webContents;
+    const r = t.restoring = { wc, url: history.entries[history.index].url, started: false, cancelled: false };
+    const current = () => t.restoring === r && !r.cancelled && tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed();
     t.pending = url; t.lazy = false; t.sleeping = false; delete t.savedHistory;
     t.view.setBackgroundColor('#ffffff');
-    wc.navigationHistory.restore({ entries: history.entries, index: history.index })
-      .catch(() => { if (tabs.get(t.id) === t && t.view.webContents === wc && !wc.isDestroyed()) load(t, url); });
+    r.promise = wc.navigationHistory.restore({ entries: history.entries, index: history.index })
+      .then(() => {
+        // Chromium's RESTORE load can leave a stale blank page; revalidate without losing back/forward entries.
+        if (current() && !t.internal && !t.plugin && !isHomeUrl(wc.getURL()) && !isInternalUrl(wc.getURL())) return new Promise((resolve, reject) => {
+          const done = () => { wc.removeListener('did-stop-loading', done); wc.removeListener('destroyed', done); resolve(); };
+          wc.once('did-stop-loading', done); wc.once('destroyed', done);
+          try { wc.reload(); } catch (e) { wc.removeListener('did-stop-loading', done); wc.removeListener('destroyed', done); reject(e); }
+        });
+      })
+      .catch(() => { if (current()) load(t, url); })
+      .finally(() => { if (t.restoring === r) delete t.restoring; });
   }
 
   function replaceView(t, url, {history=null,fallback=false}={}) {
@@ -571,7 +590,7 @@ function createManager(o) {
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
     wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
-    if(history && !plugin && t.view.webContents.navigationHistory.restore) { const restored=t.view.webContents; restored.navigationHistory.restore(history).catch(()=>{if(t.view.webContents===restored&&!restored.isDestroyed())load(t,url);}); }
+    if(history && !plugin && t.view.webContents.navigationHistory.restore) restoreHistory(t,history,url);
     else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
   }
   function refreshBackgrounds() {
@@ -871,6 +890,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
+    if (t.restoring) t.restoring.cancelled = true;
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
@@ -907,6 +927,7 @@ function createManager(o) {
     } else commit();
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
+    if (t.restoring) t.restoring.cancelled = true;
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
@@ -916,10 +937,10 @@ function createManager(o) {
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
+    return withTab(id, (wc, t) => { if (t.restoring) t.restoring.cancelled = true; const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
   }
 
-  function stop(id) { return withTab(id, wc => wc.stop()); }
+  function stop(id) { return withTab(id, (wc, t) => { if (t.restoring) t.restoring.cancelled = true; wc.stop(); }); }
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
   function openInternal(name, dashboardId) {
@@ -1049,10 +1070,14 @@ function createManager(o) {
     const wc = t.view.webContents;
     if (wc.isDestroyed()) return Promise.reject(new Error('tab closed'));
     if (t.lazy) { if (t.savedHistory) restoreHistory(t, t.savedHistory, t.pending); else load(t, t.pending); }
-    if (!wc.isLoading() && wc.getURL()) return Promise.resolve(true);
     let timer;
     return Promise.race([
-      new Promise(resolve => { wc.once('did-stop-loading', () => resolve(true)); timer = setTimeout(resolve, ms, false); }),
+      (async () => {
+        if (t.restoring) await t.restoring.promise;
+        if (!wc.isLoading() && wc.getURL()) return true;
+        return new Promise(resolve => wc.once('did-stop-loading', () => resolve(true)));
+      })(),
+      new Promise(resolve => { timer = setTimeout(resolve, ms, false); }),
       t.closed
     ]).finally(() => clearTimeout(timer));
   }
@@ -1111,7 +1136,7 @@ function createManager(o) {
         alive();
         require('./safe-browsing').assertPage(W());
         await require('./safe-browsing').agentCheck(W().getURL(), opts.profile, W());
-        if (t.lazy) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
+        if (t.lazy || t.restoring) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
         const result = await bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
         if (t.externalRefusal) { const message = t.externalRefusal; t.externalRefusal = ''; throw Error(message); }
         return result;
@@ -1567,12 +1592,13 @@ if (require.main === module) {
         on: (n, fn) => { (ev[n] = ev[n] || []).push(fn); }, once: (n, fn) => { (ev[n] = ev[n] || []).push(fn); },
         removeListener: (n, fn) => { ev[n] = (ev[n] || []).filter(f => f !== fn); }, listeners: n => ev[n] || [],
         emit: (n, ...a) => { for (const fn of [...(ev[n] || [])]) fn(...a); },
-        isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => false, focus() {},
+        isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => !!wc.loading, focus() {},
         navigationHistory: { canGoBack: () => false, canGoForward: () => false,
-          restore: h => { wc.restored = h; wc.url = h.entries[h.index].url; return Promise.resolve(); } },
+          getAllEntries: () => wc.restored?.entries || [{ url: wc.url }], getActiveIndex: () => wc.restored?.index || 0,
+          restore: h => { wc.restored = h; wc.url = h.entries[h.index].url; wc.emit('did-start-navigation', { isMainFrame: true, url: wc.url }); return wc.restoreWait || Promise.resolve(); } },
         getZoomFactor: () => 1, setWindowOpenHandler() {}, muted: false, isAudioMuted: () => wc.muted, setAudioMuted: v => { wc.muted = v; },
-        loadURL: u => { wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
-        send: (ch, d) => wc.sent.push([ch, d]), reload() {}, stop() { wc.stopped = true; },
+        loads: 0, loadURL: u => { wc.loads++; wc.url = u; return Promise.resolve(); }, loadFile: (f, q) => { wc.url = f; wc.query = q; return Promise.resolve(); },
+        send: (ch, d) => wc.sent.push([ch, d]), reloads: 0, reload() { wc.reloads++; Promise.resolve().then(() => wc.emit('did-stop-loading')); }, stop() { wc.stopped = true; },
         close: () => { wc.destroyed = true; for (const fn of ev.destroyed || []) fn(); } };
       wc.mainFrame = { url: '' };
       this.visible = false;
@@ -1978,6 +2004,73 @@ if (require.main === module) {
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
   (async () => {
+    {
+      const F = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'fresh-'), onChange() {} });
+      F.create();
+      const history = { entries: [{ url: 'https://fresh.example/back' }, { url: 'https://fresh.example/' }, { url: 'https://fresh.example/forward' }], index: 1 };
+      const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+      const flush = () => new Promise(resolve => setImmediate(resolve));
+      const lazy = (url = history.entries[1].url, h = history) => {
+        const id = F.create({ url, history: h, lazy: true, activate: false }), wc = F.wcOf(id), done = deferred();
+        wc.restoreWait = done.promise;
+        return { id, wc, done };
+      };
+      const restored = lazy();
+      assert.equal(restored.wc.reloads, 0, 'background lazy tabs do not refresh before activation');
+      F.activate(restored.id);
+      assert.equal(restored.wc.reloads, 0, 'refresh waits for history restore to resolve');
+      restored.done.resolve(); await flush();
+      assert.equal(restored.wc.reloads, 1, 'activation refreshes restored history exactly once');
+      assert.deepStrictEqual(restored.wc.restored, history, 'refresh retains both back and forward entries');
+      F.activate(restored.id); await flush();
+      assert.equal(restored.wc.reloads, 1, 'showing the restored tab again does not refresh it');
+
+      for (const action of ['navigate', 'page', 'same-url', 'close', 'destroy', 'replace']) {
+        const x = lazy(); F.activate(x.id);
+        if (action === 'navigate') F.navigate(x.id, 'https://fresh.example/new');
+        if (action === 'page' || action === 'same-url') x.wc.emit('did-start-navigation', { isMainFrame: true, url: action === 'same-url' ? history.entries[1].url : 'https://fresh.example/link' });
+        if (action === 'close') F.close(x.id);
+        if (action === 'destroy') x.wc.close();
+        if (action === 'replace') F.navigate(x.id, HOME_URL);
+        x.done.resolve(); await flush();
+        assert.equal(x.wc.reloads, 0, `${action} during restore cancels its refresh`);
+      }
+      for (const url of [HOME_URL, SETTINGS_URL, 'dot-plugin://test/__dot_home__.html']) {
+        const x = lazy(url); F.activate(x.id); x.done.resolve(); await flush();
+        assert.equal(x.wc.restored, undefined, 'home, internal and plugin pages load normally');
+        assert.equal(x.wc.reloads, 0, 'home, internal and plugin pages do not auto-refresh');
+      }
+      const plain = lazy('https://fresh.example/plain', null); F.activate(plain.id); await flush();
+      assert.equal(plain.wc.reloads, 0, 'normal lazy loads are not loaded twice');
+      assert.equal(plain.wc.loads, 1, 'normal lazy loads loadURL exactly once');
+      const failed = lazy(); F.activate(failed.id); failed.done.reject(Error('restore failed')); await flush();
+      assert.equal(failed.wc.getURL(), history.entries[1].url, 'a failed history restore falls back to loadURL');
+      assert.equal(failed.wc.loads, 1, 'a failed restore loads the fallback URL once');
+      assert.equal(failed.wc.reloads, 0, 'the fallback load does not auto-refresh');
+
+      F.activate(plain.id);
+      assert.ok(await F.discard(restored.id), 'a background web tab can sleep');
+      const sleeping = F.wcOf(restored.id), wake = deferred(); sleeping.restoreWait = wake.promise;
+      F.activate(restored.id);
+      assert.equal(sleeping.reloads, 0, 'sleeping history waits for restore');
+      wake.resolve(); await flush();
+      assert.equal(sleeping.reloads, 1, 'waking a sleeping tab refreshes it exactly once');
+      assert.deepStrictEqual(sleeping.restored, history, 'sleep and wake retain history');
+
+      const read = lazy(); let executed = false;
+      read.wc.reload = () => { read.wc.reloads++; read.wc.loading = true; };
+      read.wc.executeJavaScriptInIsolatedWorld = async () => { executed = true; return 'fresh body'; };
+      const result = F.pageFor(read.id).exec('document.body.innerText');
+      await flush(); read.wc.emit('did-stop-loading'); await flush();
+      assert.equal(executed, false, 'background reads wait for history restore');
+      read.done.resolve(); await flush();
+      assert.equal(read.wc.reloads, 1, 'background reads refresh restored history too');
+      assert.equal(executed, false, 'background reads wait for the refresh to load');
+      read.wc.loading = false; read.wc.emit('did-stop-loading');
+      assert.equal(await result, 'fresh body', 'background reads resolve after the refresh');
+      F.dispose();
+    }
+
     const R = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'undo-'), onChange() {} });
     setCurrent(R);
     const pin = R.create(), a = R.create({ url: 'https://undo.example/a' }), b = R.create({ url: 'https://undo.example/b' }), c = R.create({ url: 'https://undo.example/c' }), d = R.create({ url: 'https://undo.example/d', space: 'work' });

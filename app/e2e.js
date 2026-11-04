@@ -1077,6 +1077,8 @@ async function main() {
   check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act(WORK) === BASE + '/?work' && back.current === WORK, back);
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
   check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
+  const restoredPages = back && Object.values(back.spaces).flat().filter(t => t.url.startsWith(BASE));
+  check('restored tabs show page content without a manual reload', restoredPages?.length === 3 && restoredPages.every(t => t.hasContent), restoredPages);
   check('a damaged filter-list cache falls back to the shipped lists', hadCache && !!back && back.blocker === 'shipped', back && back.blocker);
   check('31 an installed extension comes back after a relaunch, loaded and pinned', !!extId && !!back && back.extensions.loaded.includes(extId)
     && back.extensions.saved.some(x => x.id === extId && x.enabled && x.pinned), back && back.extensions);
@@ -1155,7 +1157,8 @@ if (PROBE) smokeP.then(async code => {
   const layout = shape(all), others = mainExports.windowsOf(first.profile).filter(x => x !== first).map(x => shape(x.tabs.listAll()));
   const now = tabs.listAll(), spaces = {};
   for (const [name, s] of Object.entries(now.spaces)) if (s.tabs.length) {
-    spaces[name] = s.tabs.map((t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i], split: t.split || null }));
+    spaces[name] = await Promise.all(s.tabs.map(async (t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i], split: t.split || null,
+      hasContent: await tabs.wcOf(t.id).executeJavaScript('!!document.body?.innerText.trim()').catch(() => false) })));
   }
   const blocker = require(APP + '/blocker.js'); await until(() => blocker.status().source !== 'domains', 30000); // pass D1: which engine loaded
   const homeSes = require(APP + '/spaces.js').of(first.profile).sessionFor('home'), saved = require(APP + '/extensions.js').of(first.profile).items; // 31
