@@ -68,33 +68,36 @@ if (typeof window === 'undefined') module.exports = { inPage, bannerChoice, BANN
 // 31: never in an extension's own pages (they share the space's session; electron-chrome-extensions' preload serves them)
 else if (location.protocol !== 'chrome-extension:') {
   const { contextBridge, ipcRenderer, webFrame } = require('electron');
-  const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
-  // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
-  // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
-  let sl = null;
-  try { sl = ipcRenderer.sendSync('dot:scriptlets'); } catch {}
-  const ghost = process.argv.includes('--dot-ghost');
-  // 34: the Chrome Web Store's top frame only; main says whether its shim runs here (the tab, its profile's session, the
-  // exact origin). The shim reaches main only through `store`: install and removal need the page's user activation here,
-  // and a real click or key in the tab again in main, which checks everything else itself
-  let store = null, listen = null;
-  const storeOrigin = location.origin === 'https://chromewebstore.google.com';
-  if (storeOrigin && window === window.top && !ghost) {
-    let ok = false;
-    try { ok = ipcRenderer.sendSync('dot:store') === true; } catch {}
-    if (ok) store = (op, arg) => (op !== 'install' && op !== 'uninstall') || navigator.userActivation.isActive
-      ? ipcRenderer.invoke('dot:store-call', String(op), { id: String(arg && arg.id) })
-      : Promise.resolve({ ok: false, error: 'user_gesture_required', message: 'Needs a click on the page' });
-    // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
-    if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
+  const policy = ipcRenderer.sendSync('dot:page-policy') || {};
+  if (!policy.native) {
+    const arg = name => { const a = process.argv.find(x => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };
+    // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
+    // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
+    let sl = null;
+    try { sl = ipcRenderer.sendSync('dot:scriptlets'); } catch {}
+    const ghost = process.argv.includes('--dot-ghost');
+    // 34: the Chrome Web Store's top frame only; main says whether its shim runs here (the tab, its profile's session, the
+    // exact origin). The shim reaches main only through `store`: install and removal need the page's user activation here,
+    // and a real click or key in the tab again in main, which checks everything else itself
+    let store = null, listen = null;
+    const storeOrigin = location.origin === 'https://chromewebstore.google.com';
+    if (storeOrigin && window === window.top && !ghost) {
+      let ok = false;
+      try { ok = ipcRenderer.sendSync('dot:store') === true; } catch {}
+      if (ok) store = (op, arg) => (op !== 'install' && op !== 'uninstall') || navigator.userActivation.isActive
+        ? ipcRenderer.invoke('dot:store-call', String(op), { id: String(arg && arg.id) })
+        : Promise.resolve({ ok: false, error: 'user_gesture_required', message: 'Needs a click on the page' });
+      // installs and removals anywhere in Dot, told by main (it checks this page again first): onInstalled / onUninstalled
+      if (ok) listen = cb => { ipcRenderer.on('dot:store-event', (_e, d) => { try { cb(d); } catch {} }); };
+    }
+    // 68/84: top-frame media actions answer booleans; state answers three bounded flags.
+    const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
+    // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
+    let guard = null;
+    try { guard = ipcRenderer.sendSync('dot:privacy'); } catch {}
+    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null }] });
+    if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
   }
-  // 68/84: top-frame media actions answer booleans; state answers three bounded flags.
-  const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
-  // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
-  let guard = null;
-  try { guard = ipcRenderer.sendSync('dot:privacy'); } catch {}
-  contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null }] });
-  if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
 }
 
 /** Main world, once per frame. Overrides go through `kit` so they look native and never call what the page can patch. */
@@ -120,7 +123,7 @@ function inPage(opts) {
   // opts (built from process.argv above, where streaming.pageArgs sets the arguments, or from the scriptlets IPC) ----
   passkeys(kit);
   if (opts.fp) fingerprint(kit, opts.fp);
-  chromeBrands(kit, opts);
+  if (opts.identity !== false) chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
   if (typeof opts.media === 'function') mediaActions(kit, opts.media);
   if (opts.scriptlets) scriptlets(kit, opts.scriptlets);
@@ -1102,7 +1105,7 @@ function inPage(opts) {
         const parts = U.split(K.getCookie(), ';');
         for (let j = 0; j < parts.length; j++) {
           const part = parts[j], i = U.indexOf(part, '='), name = U.trim(i < 0 ? part : U.slice(part, 0, i));
-          if (!name || !m(name)) continue;
+          if (!name || name === 'cf_clearance' || name === '__cf_bm' || !m(name)) continue;
           for (let d = 0; d < doms.length; d++) { K.setCookie(`${name}=; Max-Age=0; path=/${doms[d] ? '; domain=' + doms[d] : ''}`); K.setCookie(`${name}=; Max-Age=0${doms[d] ? '; domain=' + doms[d] : ''}`); }
         }
       };
@@ -1115,7 +1118,7 @@ function inPage(opts) {
     function setCookie(K, name, value, path, ...toks) {
       const U = K.U, v = U.str(value == null ? '' : value);
       name = K.unquote(name);
-      if (!name || U.test(/[;=\s]/, name)) return;
+      if (!name || name === 'cf_clearance' || name === '__cf_bm' || U.test(/[;=\s]/, name)) return;
       if (!(K.smallInt(v, -32767) || U.includes(K.cookieWords, U.lower(v)))) return;
       const o = K.opts(toks), before = K.cookieOf(encodeURIComponent(name));
       if (before !== null && o.dontOverwrite === '1') return;

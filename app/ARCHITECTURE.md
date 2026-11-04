@@ -7217,6 +7217,9 @@ are the sandbox gates; native e2e/shots and actual macOS Handoff/Dock delivery r
 
 ## 69. Wave 3: privacy depth and password health
 
+Cloudflare verification documents are exempt from fingerprint and cookie-banner patches (112.1). Ordinary pages keep
+the configured protection, including pages embedding a Turnstile widget; only its verification frame is exempt.
+
 - **Settings.** New per-profile keys: `fingerprint = {level:'standard', off:[]}` (`off|standard|strict`), `cookieBanners =
   {enabled:true, off:[]}`, `httpsOnly = {enabled:false, always:[]}` (each list: up to 500 registrable sites, validated like
   blocker exceptions, including canonical bracketed IPv6 literals) and `passwordHealth = {weekly:false}`.
@@ -10225,27 +10228,52 @@ owner-only recovery. `streaming.js` remains the sole web-session header listener
 No main-process HTTP is added (§55). All changes use the existing sandbox/context isolation; pages and workers get
 no Node, IPC object, importer, credentials or profile paths. No dependency is added.
 
-**Identity findings and changes.** These are source findings, not a live fingerprint comparison or a claim that
-Google's private rejection checks have been reverse engineered:
+**Live finding (2026-11-04): the Firefox identity was self-contradictory, so sign-in now claims Chrome.** A hidden
+throwaway-profile run loaded `accounts.google.com/ServiceLogin?continue=…mail…` (302 to `/v3/signin/identifier`) and the
+identifier page directly, typing nothing, recording requests with `webRequest.onSendHeaders` (after this module's
+headers) plus a net log, and probing every frame. With the old Firefox mode, the document and accounts.google.com /
+accounts.youtube.com requests said Firefox 159 with no client hints, but the same page's 12 www.gstatic.com scripts
+(the sign-in bundle), fonts, www.google.com and three play.google.com log pings said Chrome 156 with `"Google Chrome"`
+hints; a script-made `about:blank` iframe (no preload runs in an initial empty document) reported the Chrome UA,
+Chromium's two brands, the pre-branch `156.0.8077.0` and Electron's empty `window.chrome`; the main world itself had
+V8 facts (`Error.captureStackTrace`, "Cannot read properties of null", `    at` stacks, `productSub` 20030107 where
+Firefox says 20100101, `deviceMemory`, `connection`, `webkitTemporaryStorage`, no `InstallTrigger`), and the transport
+was Chromium's own h2/TLS. Another child realm's `Function.prototype.toString` also printed the overrides' source.
+Google's page asks for every high-entropy client hint (`Accept-CH` arch, bitness, full version (list), model, wow64,
+form factors, platform version, delegated with `ch-ua-*=*`); Dot sent only the full version list. Public reports agree
+in direction: an Electron app found a correct Chrome UA, hints and brands still blocked at identifier submit until
+`window.chrome` was populated (Notihub v1.3.5, 2026), and Rambox noted that custom user agents break Google SSO. The
+rejection itself happens only after an identifier is submitted, which this run deliberately did not do, so whether
+Google now accepts the session is confirmed only by the owner trying it.
+
+**Identity findings and changes.** The bullets below are the earlier source findings, updated for the Chrome identity:
 
 - **UA / appVersion:** the fallback stripped Electron and the app token and reduced Chrome's version, but there was
   no per-origin identity policy. Main keeps that Chrome reduction. Every web request (including isolated ghost sessions), including redirects,
   subresources and requests without a WebContents (service workers), now uses the same policy as the frame preload.
-  `navigator.userAgent`, `appVersion` and `platform` are set together, before page scripts. Normal hosts retain the
-  reduced Chrome UA and MacIntel; compatibility hosts use Firefox's macOS UA, `5.0 (Macintosh)` and MacIntel.
+  `navigator.userAgent`, `appVersion` and `platform` are set together, before page scripts. Every host, sign-in
+  included, uses the reduced Chrome UA and MacIntel (the Firefox UA and its `5.0 (Macintosh)` are gone).
 - **UA data:** the original frame preload changed Chromium's two brands into Chrome's three and changed full
   versions, but did not run in workers. The new service-worker preload and dedicated/module/shared worker bootstrap
   apply the same three brands, `toJSON`, `getHighEntropyValues.fullVersionList` and `uaFullVersion`. Chrome versions
-  still follow `streaming.CHROME_FULL` and its existing Chrome-major check. Compatibility origins return undefined
-  for `navigator.userAgentData`, with no client-hint headers. `vendor` also follows the selected identity.
-- **Headers:** the existing request listener already had no resource-type restriction. Its policy now removes every
-  `Sec-CH-UA*` header, regardless of casing, in Firefox mode and sets the Firefox UA. Other destinations use Chrome's
-  existing low-entropy hints and first-party Accept-CH full-version-list opt-in. A Google page's third-party assets
-  retain the identity of their own destination; mail.google.com and Google search remain Chrome.
+  still follow `streaming.CHROME_FULL` and its existing Chrome-major check. `vendor` is `Google Inc.`; brands and
+  high-entropy results are built in the page's own realm (`JSON.parse` there), not the preload's.
+- **Headers:** the existing request listener already had no resource-type restriction. Its policy removes every
+  `Sec-CH-UA*` header, regardless of casing, and sets one Chrome UA everywhere with Chrome's low-entropy hints and the
+  first-party Accept-CH full-version-list opt-in. With compatibility on, a request to a sign-in host, or from a tab
+  whose top document is one (gstatic scripts, play.google.com pings, fonts), also carries the high-entropy set Google
+  asks for: `arch` (`arm`/`x86` from `process.arch`), `bitness` 64, `full-version`, `full-version-list`, `model` "",
+  `platform-version` (`process.getSystemVersion()`, three parts as Chromium reports it), `wow64` ?0 and `form-factors`
+  Desktop, the same values the page's `getHighEntropyValues` returns (hidden e2e compares them).
 - **window.chrome:** previously there was no browser-shape repair beyond UA data. Normal pages preserve an existing
   working extension runtime, fill absent `chrome.app` (uninstalled state), `chrome.csi` and `chrome.loadTimes` using
   actual performance timing. No fake runtime or extension messaging is advertised on pages without that facility.
-  Firefox compatibility frames remove `window.chrome`.
+- **Script-made frames:** with compatibility on, sign-in pages patch `HTMLIFrameElement`/`HTMLFrameElement`
+  `contentWindow`/`contentDocument`; the first read of a same-origin (`window.origin`; an initial `about:blank`'s
+  `location.origin` is "null") realm without `chrome.app` runs the same identity there: UA, brands, full versions,
+  `window.chrome` app/csi/loadTimes, webdriver, workers, nested frames. Both realms share one table of overrides, so
+  either realm's `toString` prints the other's (and the page preload's) overrides as native. `window[i]`/`frames[i]`
+  cannot be intercepted and the adopted functions still belong to the parent realm; those are the remaining limits.
 - **Automation:** `AutomationControlled` is appended to the existing disabled Blink features before app-ready,
   preserving other switches. Frame `navigator.webdriver` reads false. There is no remote debugging port or new
   `Runtime.enable` call in this implementation.
@@ -10259,19 +10287,40 @@ Google's private rejection checks have been reverse engineered:
   installed build's enabled viewer and five standard PDF plugin entries/two MIME entries.
 
 **Compatibility setting.** Settings › Privacy has `Google sign-in compatibility`, on by default, persisted as the
-validated boolean `googleSignIn.enabled`. Private settings use the existing in-memory copy. It applies on the next
-request/document/worker creation; changing it does not interrupt a page by reloading an in-progress form. The exact
-HTTPS hosts are `accounts.google.com` and `accounts.youtube.com` (HTTP identity is also used for the loopback-only
-fixtures). Other Google properties keep Chrome. Firefox 159 was the stable release on 2026-11-03:
-[Mozilla release notes](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/159). This compatibility UA
-must be refreshed when it ages; it does not turn Chromium into Gecko or guarantee Google will accept the session.
+validated boolean `googleSignIn.enabled` (the stored value keeps its meaning: on = sign-in help, now Chrome-shaped).
+Private settings use the existing in-memory copy. It applies on the next request/document/worker creation; changing it
+does not interrupt a page by reloading an in-progress form. The exact HTTPS hosts are `accounts.google.com` and
+`accounts.youtube.com` (HTTP identity is also used for the loopback-only fixtures). On, they get the high-entropy hints
+and script-made frame adoption above; off, they get the plain Chrome identity every page gets. Neither turns
+Electron into Google Chrome or guarantees Google will accept the session; `chrome.runtime` stays absent (no fake
+extension runtime), which is the one public-report difference left.
+
+### 112.1 Cloudflare verification
+
+`cloudflare.js` exempts `challenges.cloudflare.com`, `/cdn-cgi/challenge-platform/` documents and their descendants,
+and document responses with `cf-mitigated: challenge` (including the site's original URL). Streaming observes the
+response before preloads; the next main-frame response resets the document exemption. Both frame preloads skip
+main-world patches there: no identity/brand/chrome fill-ins, Function.toString shim, fingerprint noise, scriptlets,
+banner clicks or cosmetic CSS. Challenge-path service workers skip the identity preload too. The blocker allows
+verification requests and their dependencies; HTTPS-only and Safe Browsing retain their existing checks. Streaming
+passes the engine's request headers through in verification contexts, preserving Cookie and Set-Cookie. No new
+cookie policy, storage partition or automatic retry/reload is introduced. Cookie scriptlets preserve `cf_clearance`
+and `__cf_bm` on ordinary pages too. Other pages retain their existing identity.
+
+`test/probe-cloudflare.js` boots `main.js --smoke` with its own freshly allocated `DOT_TEST_USER_DATA`, mock Keychain
+and downloads. Its normal active tab uses a real, mapped window at (-32000,-32000), opacity 0, non-focusable and absent
+from the taskbar; background throttling is disabled for this test only. It samples main/challenge frame APIs without
+CDP and prints one JSON line after up to 60 seconds of navigation. `DOT_PROBE_OFF=identity,noise,blocker,scriptlets,shield,securedns`
+selects test-only bisections (settings where available, otherwise hooks confined to the probe). The probe never reads
+this env in production modules. See `test/cloudflare-audit.md` for the audit, exact switch meanings and limitations.
+`node test/cloudflare.js` covers request, response, frame/preload exemptions, ordinary tracker protection and probe policy.
 
 **Workers and limits.** Service workers use Electron's registered `service-worker` preload and per-worker synchronous
 IPC, checking the owning session and worker; facts come from the worker's own script URL. Electron answers a
 synchronous IPC with the first `returnValue` assignment, so both handlers compute the reply and assign it exactly once
 (an early `null` default had answered every frame and worker with no identity in real Electron). Frames use the registered
 web session and actual sender frame URL, never a renderer-supplied origin. Preloaded about:blank/srcdoc frames inherit their closest parent document’s policy;
-initial empty documents where Chromium does not run a preload can still expose native values. Dedicated and shared workers have no native
+initial empty documents where Chromium does not run a preload expose native values unless adopted (script-made frames above; elsewhere, and through `window[i]`, they remain native). Dedicated and shared workers have no native
 Electron preload API, so same-origin/blob worker constructors bootstrap the same identity before the original classic
 script (`importScripts`) or module (`import`). Site CSP is never relaxed. Cross-origin workers retain native behavior;
 CSP that forbids blob workers can prevent the bootstrap. The bootstrap preserves worker location getters and relative fetch/Request/importScripts bases, and reuses shared
@@ -10280,7 +10329,10 @@ Firefox equivalence. Existing service workers need restarting to receive changed
 preload timing and real Google acceptance require the integrator's native run.
 
 **Rejected sign-in and consent.** A top-level `/signin/rejected` or `/vN/signin/rejected` on a compatibility host shows a small dot-art strip inside that tab's address bar. Its only action is
-`Import Google sign-in from Chrome`. Native buttons provide Tab/Enter, arrows focus the action, and Escape dismisses
+`Import Google sign-in from Chrome`, a filled button (sans 12.5 px/500, 28 px tall, label in `--bg` on the accent
+pulled 15% toward `--fg`: 7.8:1 in Dot dark, 5.0:1 in Dot light), not the muted mono `.tk` text it was, which the owner
+read as placeholder text. Native tab tooltips drop into this row and covered it, so while the strip shows, hovering a
+tab parks its `title` in `data-gsi-title` and restores it on leave. Native buttons provide Tab/Enter, arrows focus the action, and Escape dismisses
 it for that tab and restores the address field (the bar stops the key so the shell's own Escape handler cannot blur the field again). Focus rings use `:focus-visible`; the strip consumes §76 time/curve
 and theme tokens, with no transitions under reduced motion. Only an actual import displays progress or failure.
 The strip never appears in private windows and import is also refused in main and the importer.
@@ -10303,16 +10355,21 @@ failed or cancelled imports leave the rejected tab in place with a fixed error. 
 but cannot navigate the changed tab; it remains confined to the captured profile/space.
 
 **Validation.** `test/w8-google.js` is appended to `npm run check`: exact host boundaries, casing/all client hints,
-Chrome/Firefox main-world and worker realms, native PDF objects, settings validation, rejected/continue URL safety,
+one Chrome UA for sign-in, other hosts, compatibility off and delegated subresources, the high-entropy set only where
+asked, Chrome main-world and worker realms, script-made frame adoption (both `contentWindow` and `contentDocument`,
+once, same origin only, gated by the setting, cross-realm `toString`), native PDF objects, settings validation, rejected/continue URL safety,
 CDP navigation refusal, identity sender/session checks and a real disposable Chromium import through a memory cookie
 jar, including backup-before-write and unrelated-host exclusion. No owner browser profile, Keychain, test-keys.env,
 Application Support/Dot or Applications folder is read by these tests.
 
 `test/e2eW8Google.js` is registered in full e2e and `DOT_E2E_ONLY=google`. Its `W8 Google …` checks cover loopback
-Firefox navigator/request identity, subresources, classic/module/service workers and service-worker fetch, normal
-Chrome/PDF identity, the Privacy toggle, private identity/import refusal, rejected-bar copy, untrusted senders,
+Chrome navigator/request identity with the high-entropy hints matching `getHighEntropyValues`, a cross-host
+subresource, a script-made iframe, classic/module/service workers and service-worker fetch, normal
+Chrome/PDF identity, the Privacy toggle (Chrome without the extras), private identity/import refusal, rejected-bar copy,
+the filled button's contrast in dark and light, quiet tab tooltips, untrusted senders,
 debugger refusal, Escape/arrows/Enter, Google-only fixture import and continue reload. All windows remain hidden.
-`passW8Google` adds `w8-google-rejected` through `test/shotW8Google.js`, one loopback-only rejected-sign-in scene.
+`passW8Google` adds `w8-google-rejected` through `test/shotW8Google.js`, one loopback-only rejected-sign-in scene
+(a light page shaped like Google's own rejected card).
 The baseline is **308 PNGs** (307 + 1), in `shot.js` and the e2e assertion/header. Electron e2e, native screenshots,
 real Keychain consent and actual Google sign-in are not run in this environment.
 

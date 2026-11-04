@@ -227,6 +227,11 @@ if (require.main === module) (async () => {
     ok(/consent=Accepted/.test(g.document.cookie) && !/bad=/.test(g.document.cookie) && g.evs.reloads === 1, 'set-cookie: words and reload');
     ok(!/trk=/.test(g.document.cookie) && /_pkc=/.test(g.document.cookie) && /keep=3/.test(g.document.cookie), 'remove-cookie');
     ev(g, `window.dispatchEvent({ type: 'scroll' })`); g.timers.at(-1).f(); ok(!/_pkc=/.test(g.document.cookie), 'remove-cookie when'); }
+  { const g = page(); g.document.cookie = 'cf_clearance=clearance'; g.document.cookie = '__cf_bm=bot'; g.document.cookie = 'tracker=1';
+    run([{ name: 'remove-cookie', args: [''] }, { name: 'set-cookie', args: ['cf_clearance', '0', '/', 'reload', '1'] },
+      { name: 'set-cookie', args: ['__cf_bm', '0'] }], g);
+    ok(/cf_clearance=clearance/.test(g.document.cookie) && /__cf_bm=bot/.test(g.document.cookie) && !/tracker=/.test(g.document.cookie), 'Cloudflare cookies survive broad removal and overwrite rules');
+    ok(!g.evs.reloads, 'Cloudflare cookie rules never reload the page'); }
 
   // nowebrtc, refresh-defuser, prevent-innerHTML (on a fake Element)
   { const g = page('site.test', { RTCPeerConnection: function RTCPeerConnection() { this.real = true; } });

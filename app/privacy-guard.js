@@ -35,6 +35,7 @@ function bannersFor(P, topUrl) {
 function forFrame(wc, frame) {
   try {
     if (!wc || !frame || wc.isDestroyed()) return null;
+    if (require('./cloudflare').forFrame(wc, frame)) return null;
     const url = String(frame.url || ''), top = String((frame.top || frame).url || '');
     if (!web(top) || !(web(url) || /^about:(blank|srcdoc)/.test(url))) return null;
     const P = profiles.ofWebContents(wc), fp = fingerprintFor(P, top), banners = web(url) && bannersFor(P, top);

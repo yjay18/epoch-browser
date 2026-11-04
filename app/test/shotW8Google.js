@@ -5,7 +5,8 @@ module.exports = async ({ p, profile, tabs, S, loaded, until, shoot, sleep, sett
   const previous = tabs.activeId(), saved = settings.get('googleSignIn'); let id;
   const server = http.createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html');
-    res.end('<!doctype html><meta charset="utf-8"><title>Google sign-in</title><style>body{margin:0;background:#171717;color:#eee;font:16px system-ui;display:grid;place-items:center;height:100vh}main{max-width:480px}h1{font-size:30px;font-weight:500}p{color:#aaa;line-height:1.6}</style><main><h1>Couldn’t sign you in</h1><p>This browser or app may not be secure.</p></main>');
+    // shaped like Google's own rejected page (light, card in the middle), so the strip is judged against what the owner sees
+    res.end('<!doctype html><meta charset="utf-8"><title>Sign in - Google Accounts</title><style>body{margin:0;background:#f0f4f9;color:#1f1f1f;font:16px system-ui;display:grid;place-items:center;height:100vh}main{width:min(840px,90vw);background:#fff;border-radius:28px;padding:36px 40px}h1{font-size:36px;font-weight:400;margin:24px 0 12px}p{color:#444;line-height:1.6}a{color:#0b57d0}</style><main><h1>Couldn’t sign you in</h1><p>This browser or app may not be secure. <a href="#">Learn more</a></p><p>Try using a different browser. If you’re already using a supported browser, you can try again to sign in.</p></main>');
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   try {
