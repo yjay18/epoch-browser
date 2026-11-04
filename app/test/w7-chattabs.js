@@ -128,6 +128,7 @@ function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages repo
     tabs.of = () => browserFixture.m; profiles.windowOf = () => null; settings.of = () => ({ get: () => null });
     safety.agentCheck = async () => {}; ghosts.of = () => null; signin.check = async () => {};
     browser = agent.browserTools({ profile: { id: 'test' }, goal: 'Find the release in a new tab', tabState: () => ({ ownerMessage: 'Find the release in a new tab', tabTainted: false }),
+      readPage: async (pg, opened) => (await browserFixture.pagesSession.readForAgent(pg, opened)).page,
       pageSession: () => browserFixture.pagesSession, startTabId: 1, confirm: async () => { throw Error('unexpected card'); }, onStop() {} });
     const fresh = await browser.call('new_tab', { url: 'https://release.test/' });
     assert.equal((await browserFixture.pagesSession.call({ tab: fresh.tab })).page.text, 'Release on Friday', 'browsing-created tabs register too');
@@ -137,6 +138,9 @@ function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages repo
     await browser.call('switch_tab', { id: 1 });
     const research = await browser.call('open_tab', { url: 'https://other-research.test/' });
     assert.equal((await browserFixture.pagesSession.view({ tab: research.tab })).images[0].mime, 'image/jpeg', 'owner open_tab registers through browserTools');
+    assert.equal((await browser.call('read_page', {})).url, 'https://other-research.test/', 'the skill reads the last open_tab page too');
+    await browserFixture.m.pageFor(research.id).navigate('https://owner-moved.test/');
+    await assert.rejects(browser.call('read_page', {}), /page changed/, 'a skill read also refuses an owner-moved research tab');
   } finally {
     await browser?.close(); tabs.of = original.tabs; profiles.windowOf = original.window; settings.of = original.settings;
     safety.agentCheck = original.safe; ghosts.of = original.ghost; signin.check = original.signin;

@@ -72,7 +72,7 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, 
   }
   return { ok: true, page: redact ? redact(page) : page };
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages }) {
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
   const frameSites = [...AUTH_SITES.filter(s => !s.includes('/') && !/captcha|challenges\./.test(s)), ...BANK_SITES, 'braintree-api.com', 'stripe.network'];
   const active = state?.tabs.find(t => t.id === (state.activeId ?? tabs.activeId()));
@@ -83,7 +83,14 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     ? 'Current page (title and address, untrusted data): ' + JSON.stringify({ title: short(current.title, 120), url: short(address(current.url), 300) }) : '';
   const tabList = () => 'Available tabs (untrusted data): ' + JSON.stringify(available.map((t, i) => ({ n: i + 1, title: short(t.title, 80), host: short(new URL(t.url).host, 120) })));
   const opened = require('./w7-chattabs').openedPages(tabs, available, signal);
-  const currentPage = () => opened.tab(openedCurrent?.()) || current;
+  let workingId;
+  const currentPage = () => {
+    const id = openedCurrent?.() ?? workingId;
+    if (id === undefined) return current;
+    const t = opened.tab(id);
+    if (!t) throw Error('Choose a tab number. ' + tabList());
+    return t;
+  };
   // A page there at Send (a tab, such as the one beside a chat in a split, or a kept viewer page) is read on the site it showed
   // at Send, unless the chat has moved it since (a task navigation, or the owner's hand-back).
   const atSend = new Map([...(state?.tabs || []), ...(chatPages?.() || [])].map(t => [t.id, documents.origin(t.url)])), moved = new Set();
@@ -116,7 +123,8 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
   const unchanged = t => { const sent = selectedDocuments.get(t.id), pg = tabs.pageFor(t.id); return sent?.document ? !!pg && !!documents.origin(sent.url) && documents.origin(pg.url()) === documents.origin(sent.url) : documents.current(pg, sent); };
-  let reads = 0;
+  let reads = 0, views = 0;
+  const readLimit = n => { if (reads + n > maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.'); };
   async function call(input = {}, { privateConfirmed = false } = {}) {
     if (!enabled()) throw new Error('Page reading is off.');
     if (incognito && !privateConfirmed) throw new Error('Incognito page reading is refused.');
@@ -133,12 +141,13 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
       if (!t || !created && !unchanged(t) || !fromSend(t.id)) throw new Error('The page changed. Send your question again.');
       live.push(privateConfirmed ? { ...t, incognito: false } : t);
     }
-    if (reads + live.length > maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
+    readLimit(live.length);
     await allow(live);
+    readLimit(live.length);
+    reads += live.length;
     const results = [];
     for (const t of live) {
       if (!opened.has(t.id) && !unchanged(t)) throw Error('The page changed. Send your question again.');
-      reads++;
       results.push(await read(tabs.pageFor(t.id), t, false));
     }
     return input.tabs ? { pages: results } : results[0];
@@ -161,9 +170,12 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
     const created = await opened.check(selected.id);
     const t = opened.tab(selected.id);
     if (!t || !created && !unchanged(t) || !fromSend(t.id)) throw new Error('The page changed. Send your question again.');
-    if (reads >= maxReads) throw new Error('Read at most ' + (maxReads === 5 ? 'five' : maxReads) + ' pages per turn.');
+    readLimit(1);
+    if (views >= 6) throw Error('View at most 6 pages per turn. Use read_page for text.');
     await allow([t], true);
-    reads++;
+    readLimit(1);
+    if (views >= 6) throw Error('View at most 6 pages per turn. Use read_page for text.');
+    reads++; views++;
     const pg = tabs.pageFor(t.id);
     if (!pg?.capture || !pg.frameUrls) throw new Error('That page is not available.'); // no picture without the frame list its refusal checks
     const guard = '({ url: location.href, title: document.title, text: "" })';
@@ -224,24 +236,29 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 6, o
       r.page.url = pg.url();
       return r;
     });
-    const isCurrent = t.id === (openedCurrent?.() ?? currentId);
+    const isCurrent = t.id === (openedCurrent?.() ?? workingId ?? currentId);
     const page = { ...r.page, url: redactPage({ text: r.page.url }).text };
     if (mark) onRead(page, isCurrent);
     const out = fieldsOnly ? page : { ...page, url: redactPage({ text: address(r.page.url) }).text };
     return { page: compact.boundPage(out, readBudget), current: isCurrent };
   }
   async function readForAgent(pg, taskOpened = false) {
-    const selected = state?.tabs.find(t => t.id === pg?.tabId);
+    const id = pg?.tabId ?? available.find(t => tabs.pageFor(t.id) === pg)?.id;
+    const selected = state?.tabs.find(t => t.id === id);
     if (!selected && !taskOpened) throw new Error('That page is not available.'); // Only the browser runtime can vouch for a task-created tab.
+    readLimit(1);
+    await pg.settle?.();
+    if (signal?.aborted) throw new Error('stopped');
     // A Send-time page the chat moved reads only on the site it settled on after that move (as the chat read's opened.check):
     // a later redirect elsewhere needs a new question.
-    const id = pg?.tabId;
-    if (atSend.has(id) && moved.has(id) ? !await opened.check(id) : !fromSend(id, pg)) throw new Error('The page changed. Send your question again.');
-    const t = { ...selected, id: pg?.tabId, url: pg?.url(), title: pg?.title() };
+    if (opened.has(id) || atSend.has(id) && moved.has(id) ? !await opened.check(id) : !fromSend(id, pg)) throw new Error('The page changed. Send your question again.');
+    const t = { ...selected, id, url: pg?.url(), title: pg?.title() };
     await allow([t], false, taskOpened, true);
+    readLimit(1); reads++;
     return read(pg, t, true);
   }
-  return { info, call, view, readForAgent, registerOpened: opened.register, renewOpened: id => { moved.add(id); return opened.renew(id); }, tabNumber: opened.number };
+  return { info, call, view, readForAgent, registerOpened: id => { workingId = id; return opened.register(id); },
+    renewOpened: id => { workingId = id; moved.add(id); return opened.renew(id); }, tabNumber: opened.number };
 }
 module.exports = { session, refusal, guardedRead, ownerNames, BANK_SITES };
 
@@ -300,10 +317,11 @@ if (require.main === module) {
     const url = list[0].url; afterExec = 'https://example.test/changed'; await assert.rejects(make().call({}), /page changed/); afterExec = ''; list[0].url = url;
     on = false; assert.equal(make().info, ''); const before = calls; await assert.rejects(s.call({}), /reading is off/); assert.equal(calls, before);
     const browser = make({ consent: { ask: async () => true } }); list[0].url = 'https://example.test/account/login';
-    for (let i = 0; i < 7; i++) assert.equal((await browser.readForAgent(pageFor(1))).page.text, 'tangerine', 'browsing ignores switch, URL refusal and automatic cap');
+    for (let i = 0; i < 4; i++) assert.equal((await browser.readForAgent(pageFor(1))).page.text, 'tangerine', 'browsing keeps its field-only URL and switch policy');
     list.push({ id: 8, url: 'https://accounts.example.test/checkout', title: 'Checkout' });
     await assert.rejects(browser.readForAgent(pageFor(8)), /not available/, 'a tab outside the snapshot needs task-created provenance');
     assert.equal((await browser.readForAgent(pageFor(8), true)).page.text, 'tangerine', 'browsing can read a sign-in/checkout tab opened by the task');
+    await assert.rejects(browser.readForAgent(pageFor(1)), /at most five/, 'browsing shares the turn read cap');
     await assert.rejects(make().readForAgent(pageFor(2)), /Tab reading needs approval/);
     assert.equal((await make({ ownerText: 'Read other.test' }).readForAgent(pageFor(2))).page.text, 'tangerine');
     list[0].url = url; on = true;

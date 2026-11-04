@@ -879,7 +879,7 @@ function create(c = {}) {
       const pagesOn = () => setting('chat.readPages') !== false;
       const pages = require('./page-context').session({ tabs: viewer ? viewer.adapter(pageTabs) : pageTabs && browser?.adapter?.(pageTabs) || pageTabs, openedCurrent: () => viewer?.activeId, chatOpened: id => viewer?.owns(id), chatPages: () => viewer?.state().pages || [], state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
         currentId: viewer?.activeId ?? currentPageId, ownerText: text, readBudget, consent, ownerIds: attached.filter(r => r.picked && !r.panel).map(r => r.tabId),
-        readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: 6 - attached.length, safetyStart,
+        readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: 12 - attached.length, safetyStart,
         onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
       skills.state.siteStyles = prof && require('./site-styles').ownerTurn(prof, {
         m: pageTabs, t: pageState?.tabs.find(t => t.id === currentPageId), text, signal: ctrl.signal, prompt: turnPrompt, consent, canRead: pagesOn, state: skills.state,

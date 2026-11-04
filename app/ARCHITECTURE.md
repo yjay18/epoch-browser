@@ -10161,8 +10161,9 @@ codes beside `code`, and other email addresses from text, titles, clickables and
 account email identified by an Account/Signed in as label or a semantic account-label element is retained; no input
 values are inspected. Returned URLs are checked first, then scrubbed too. Account-card No sends no page content.
 All automatic text reads share the redactor, including a page that changes route during extraction. Tool results
-keep the existing untrusted-data wrappers, taint and saved-read omission. Chat allows six reads minus existing
-attachments and caps each batch's combined text at the existing 30,000-character per-tool reserve.
+keep the existing untrusted-data wrappers, taint and saved-read omission. Chat allows twelve reads minus existing
+attachments, with at most six `view_page` calls within that total, and caps each batch's combined text at the existing
+30,000-character per-tool reserve.
 
 The existing §104 card renderer supplies both themes, §76 motion/reduced-motion tokens, focus-visible rings and
 Tab/Enter/Escape/arrows. Refusals are short statements without attachment phrase gates. No HTTP path changes;
@@ -10583,3 +10584,11 @@ loopback hosts through the harness's `*.test` mapping (a 301 apex, a script and 
 response, a page with a request that never ends, a pushState route), visible `new_tab`, `open_tab` and background tabs,
 each read at once in parallel, in a batch and as a picture, again after the redirects, through the browsing skill too;
 the owner's page never moves; a tab the owner moved elsewhere is refused.
+
+Chat `new_tab` now returns its id and read number as soon as navigation starts, with `loading: true`; reads settle the
+page separately. The turn remembers the last tab it opened or navigated for both no-number read tools. A missing
+working tab asks for a tab number instead of falling back to the owner's Send-time page. The start-page ghost copy
+is excluded from the four research slots. Text reads and pictures share twelve reads per turn (minus attachments),
+including browsing-skill reads; pictures have a separate six-view ceiling. `context-compact.js` still bounds context.
+An empty capture reports no painted frame and suggests `read_page` or showing the tab; no offscreen rendering is added.
+`test/w9-bgread.js` covers hung/failed opens, turn targeting, the four research slots and both read limits in Node.

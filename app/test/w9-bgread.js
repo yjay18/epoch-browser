@@ -1,0 +1,146 @@
+// Synthetic pages only: no Electron, profile files or provider calls.
+'use strict';
+const assert = require('node:assert/strict'), vm = require('node:vm'), { test } = require('node:test');
+const { session } = require('../page-context'), agent = require('../agent');
+const tabs = require('../tabs'), profiles = require('../profiles'), settings = require('../settings-store');
+const safety = require('../safe-browsing'), ghosts = require('../ghost'), signin = require('../trusted-signin');
+const image = { getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('masked picture') };
+const readSource = '({url:location.href,title:document.title,text:location.href})';
+function fixture() {
+  const rows = [], pages = new Map(); let active;
+  const create = ({ url }) => {
+    const id = rows.length + 1, row = { id, url, title: 'Page ' + id };
+    rows.push(row); active = id;
+    pages.set(id, { tabId: id, url: () => row.url, title: () => row.title, ownerMoves: () => 0,
+      setGate() {}, settle: async () => {}, frameUrls: () => [], capture: async () => image,
+      navigate: async url => { row.url = url; return { ok: true, url }; },
+      exec: async code => vm.runInNewContext(code, { URL, location: { href: row.url }, document: { title: row.title, querySelectorAll: () => [] } }) });
+    return id;
+  };
+  const m = { create, pageFor: id => pages.get(id), activeId: () => active, currentSpace: () => 'home',
+    list: () => ({ activeId: active, tabs: rows.map(t => ({ ...t })) }),
+    listAll: () => ({ spaces: { home: { tabs: rows.map(t => ({ ...t })) } } }),
+    activate: id => { active = id; return pages.has(id); }, has: id => pages.has(id) };
+  create({ url: 'https://owner.test/' });
+  return { m, rows, pages, make: extra => session({ tabs: m, enabled: () => true, onRead() {}, readSource, ...extra }) };
+}
+async function browserFixture(run) {
+  const original = { tabs: tabs.of, window: profiles.windowOf, settings: settings.of, safe: safety.agentCheck, ghost: ghosts.of, signin: signin.check };
+  const f = fixture(), browsers = [];
+  try {
+    tabs.of = () => f.m; profiles.windowOf = () => null; settings.of = () => ({ get: () => null });
+    safety.agentCheck = async () => {}; signin.check = async () => {}; ghosts.of = () => null;
+    await run(f, options => { const browser = agent.browserTools({ profile: { id: 'synthetic-bgread' }, goal: 'Research sites', startTabId: 1,
+      tabState: () => ({ ownerMessage: 'Research sites', tabTainted: false }), confirm: async () => true, onStop() {}, ...options }); browsers.push(browser); return browser; });
+  } finally {
+    for (const b of browsers) await b.close();
+    tabs.of = original.tabs; profiles.windowOf = original.window; settings.of = original.settings;
+    safety.agentCheck = original.safe; ghosts.of = original.ghost; signin.check = original.signin;
+  }
+}
+test('new_tab returns id and read number before a hung load ends; failed loads retain identity', async () => {
+  await browserFixture(async (f, browser) => {
+    const create = f.m.create, releases = [];
+    f.m.create = input => {
+      const id = create(input), pg = f.pages.get(id);
+      pg.navigate = url => { f.rows.find(t => t.id === id).url = url; return url.includes('failed.test') ? Promise.resolve({ ok: false, error: 'timeout' }) : new Promise(resolve => releases.push(resolve)); };
+      return id;
+    };
+    const s = f.make(), b = browser({ pageSession: () => s });
+    let timer;
+    try {
+      const result = await Promise.race([b.call('new_tab', { url: 'https://hung.test/' }), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('new_tab waited for load end')), 300); })]);
+      assert.equal(result.loading, true); assert.equal(result.id, 2); assert.equal(result.tab, s.tabNumber(2));
+      assert.equal((await s.call({})).page.url, 'https://hung.test/');
+      assert.equal((await s.view({})).url, 'https://hung.test/');
+      const failed = await b.call('new_tab', { url: 'https://failed.test/' });
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(failed.id, 3); assert.equal(failed.tab, s.tabNumber(3));
+      assert.equal((await s.call({})).page.url, 'https://failed.test/');
+      f.pages.delete(failed.id); f.rows.splice(2);
+      await assert.rejects(s.call({}), /Choose a tab number/);
+      await assert.rejects(s.view({}), /Choose a tab number/);
+    } finally { clearTimeout(timer); for (const resolve of releases) resolve({ ok: false, error: 'timeout' }); }
+  });
+});
+test('new_tab reuses a blank Send-time tab and returns its read number', async () => {
+  await browserFixture(async (f, browser) => {
+    f.rows[0].url = 'about:blank';
+    const s = f.make(), b = browser({ pageSession: () => s });
+    const result = await b.call('new_tab', { url: 'https://research.test/' });
+    assert.equal(result.id, 1); assert.equal(result.tab, s.tabNumber(1));
+    assert.equal((await s.call({})).page.url, 'https://research.test/');
+  });
+});
+test('successive new_tab calls keep separate tabs while earlier pages have not committed', async () => {
+  await browserFixture(async (f, browser) => {
+    const create = f.m.create, releases = [], timers = [];
+    f.m.create = input => {
+      const id = create(input);
+      f.pages.get(id).navigate = url => new Promise(resolve => {
+        const release = () => { f.rows.find(t => t.id === id).url = url; resolve({ ok: true, url }); };
+        releases.push(release); timers.push(setTimeout(release, 300));
+      });
+      return id;
+    };
+    const s = f.make(), b = browser({ pageSession: () => s });
+    try {
+      const first = await b.call('new_tab', { url: 'https://one.test/' });
+      assert.equal(f.rows.find(t => t.id === first.id).url, 'about:blank', 'identity arrives before the first commit');
+      const second = await b.call('new_tab', { url: 'https://two.test/' });
+      assert.notEqual(first.id, second.id); assert.notEqual(first.tab, second.tab);
+      releases.forEach(resolve => resolve()); await new Promise(resolve => setImmediate(resolve));
+      assert.equal((await s.call({ tab: first.tab })).page.url, 'https://one.test/');
+      assert.equal((await s.call({})).page.url, 'https://two.test/');
+    } finally { timers.forEach(clearTimeout); releases.forEach(resolve => resolve()); }
+  });
+});
+test('implicit reads follow the last opened or navigated page and never guess after it closes', async () => {
+  const f = fixture(), s = f.make();
+  assert.equal((await s.call({})).page.url, 'https://owner.test/');
+  const first = f.m.create({ url: 'https://one.test/' }); s.registerOpened(first);
+  const last = f.m.create({ url: 'https://two.test/' }); s.registerOpened(last); f.m.activate(1);
+  assert.equal((await s.call({})).page.url, 'https://two.test/');
+  assert.equal((await s.view({})).url, 'https://two.test/');
+  await f.pages.get(first).navigate('https://one.test/next'); s.renewOpened(first);
+  assert.equal((await s.call({})).page.url, 'https://one.test/next');
+  f.pages.delete(first); f.rows.splice(f.rows.findIndex(t => t.id === first), 1);
+  await assert.rejects(s.call({}), /Choose a tab number/); await assert.rejects(s.view({}), /Choose a tab number/);
+  assert.equal((await s.call({ tab: s.tabNumber(last) })).page.url, 'https://two.test/');
+});
+test('a start-page ghost copy leaves all four research slots available', async () => {
+  await browserFixture(async (f, browser) => {
+    let seq = 0; const counts = [];
+    ghosts.of = () => ({ open: ({ taskCount }) => {
+      counts.push(taskCount);
+      if (taskCount >= 4) throw Object.assign(Error('ghost tab limit reached (4 per task)'), { code: 'quota' });
+      let at = 'about:blank'; const g = { id: ++seq, isGhost: true, url: () => at, title: () => 'Ghost', setGate() {}, close() { g.gone = true; },
+        settle: async () => {}, ownerMoves: () => 0, frameUrls: () => [], capture: async () => image,
+        navigate: async url => { at = url; return { ok: true, url }; },
+        exec: async code => vm.runInNewContext(code, { URL, location: { href: at }, document: { title: 'Ghost', querySelectorAll: () => [] } }) };
+      return g;
+    } });
+    let s; const b = browser({ background: true, pageSession: () => s }); s = f.make({ tabs: b.adapter(f.m) });
+    const results = [];
+    for (let i = 1; i <= 4; i++) results.push(await b.call('new_tab', { url: 'https://research' + i + '.test/' }));
+    assert.deepEqual(counts, [0, 0, 1, 2, 3]); assert.equal(new Set(results.map(r => r.tab)).size, 4);
+    assert(results.every(r => Number.isInteger(r.id) && Number.isInteger(r.tab)));
+    assert.equal((await s.call({})).page.url, 'https://research4.test/');
+    await assert.rejects(b.call('new_tab', { url: 'https://fifth.test/' }), /limit reached/);
+    assert.equal(counts.at(-1), 4); assert.equal(f.rows[0].url, 'https://owner.test/');
+  });
+});
+test('twelve combined reads, at most six views, including skill reads and parallel calls', async () => {
+  const f = fixture(), s = f.make();
+  for (let i = 0; i < 6; i++) await s.view({});
+  await assert.rejects(s.view({}), /View at most 6/);
+  for (let i = 0; i < 6; i++) await s.call({});
+  await assert.rejects(s.call({}), /at most 12/);
+  const skill = f.make();
+  for (let i = 0; i < 12; i++) await skill.readForAgent(f.pages.get(1));
+  await assert.rejects(skill.call({}), /at most 12/); await assert.rejects(skill.readForAgent(f.pages.get(1)), /at most 12/);
+  const parallel = f.make(), results = await Promise.allSettled(Array.from({ length: 13 }, () => parallel.call({})));
+  assert.equal(results.filter(r => r.status === 'fulfilled').length, 12);
+  assert.match(results.find(r => r.status === 'rejected').reason.message, /at most 12/);
+  assert.match(require('node:fs').readFileSync(require.resolve('../chat-store'), 'utf8'), /maxReads: 12 - attached.length/);
+});

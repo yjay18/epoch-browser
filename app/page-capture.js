@@ -112,7 +112,7 @@ async function captureFrame(wc, area) {
   }
   const after = await scan(wc);
   if(JSON.stringify(before.masks)!==JSON.stringify(after.masks))throw Error('Fields moved · try again');
-  if (raw.isEmpty() && documents.current(wc, document)) throw Error('a tab never shown has nothing painted · switch to it first, or read it'); // a background tab
+  if (raw.isEmpty() && documents.current(wc, document)) throw Error('No painted frame. Use read_page for text, or switch to this tab first.');
   if (!documents.current(wc, document) || before.width !== after.width || before.height !== after.height || raw.isEmpty()) throw Error('Page changed · select again');
   const { nativeImage } = require('electron'), img = nativeImage.createFromBuffer(raw.toPNG());
   const size = img.getSize(), buf = img.toBitmap();

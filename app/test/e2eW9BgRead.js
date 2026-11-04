@@ -72,10 +72,24 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await run(ask, [browsing, ...['apex.test', 'jsr.test', 'poll.test', 'meta.test'].map(s => skill('new_tab', { url: at(s) })),
       () => ['apex.test', 'jsr.test', 'poll.test', 'meta.test'].map(s => read(s)), async () => { await sleep(1500); return [read('jsr.test'), { name: 'view_page', input: { tab: n('meta.test') } }]; }, skill('read_page')]);
     const visible = reads();
+    check('W9 bgread new_tab identifies every page before load end', ['apex.test', 'jsr.test', 'poll.test', 'meta.test'].every(s => Number.isInteger(opened()[s]?.id) && Number.isInteger(n(s)) && opened()[s]?.loading === true), opened());
     check('W9 bgread visible tabs read early and late without a failure', !failed().length, failed());
     check('W9 bgread a script or meta redirect after load is read on its new site', has(visible[4], 'jsr-feature-fixture') && has(visible[5], '"viewport"', 'www.meta.test') && has(visible[6], 'meta-feature-fixture'), visible.slice(4).map(c => c.result?.slice(0, 400)));
     check('W9 bgread a page that never stops loading is read', has(visible[2], 'poll-feature-fixture'), visible[2]?.result?.slice(0, 400));
     check('W9 bgread the owner tab stays where the owner left it', tabs.wcOf(owner)?.getURL() === at('owner.test'));
+
+    // A hung response still returns its tab identity. No-number reads must refuse that page, never read the owner.
+    await run(ask, [browsing, skill('new_tab', { url: at('poll.test') + 'hang' }), () => {
+      tabs.activate(owner); return { name: 'read_page', input: {} };
+    }, { name: 'view_page', input: {} }, skill('read_page')]);
+    const hung = opened()['poll.test'], hungReads = reads();
+    check('W9 bgread a never-ending response returns its id and read number', Number.isInteger(hung?.id) && Number.isInteger(hung?.tab) && hung?.loading === true, hung);
+    check('W9 bgread implicit reads of a still-loading tab never fall back to the owner', hungReads.length === 3 && hungReads.every(c => /^error/.test(c.result || '') && /loading|reloading|not available|cannot be read|did not respond/.test(c.result || '') && !has(c, 'owner-page-fixture')), hungReads.map(c => c.result));
+
+    await run(ask, [browsing, skill('new_tab', { url: at('poll.test') }), () => {
+      tabs.activate(owner); return { name: 'read_page', input: {} };
+    }, skill('read_page')]);
+    check('W9 bgread implicit top-level and skill reads follow the turn despite an owner tab switch', reads().every(c => has(c, 'poll-feature-fixture') && !has(c, 'owner-page-fixture')) && !failed().length, reads().map(c => c.result?.slice(0, 400)));
 
     // Background tabs in the window (open_tab), the owner's page staying in front.
     await run('Open these sites and ' + ask, [browsing, ...['slow.test', 'spa.test', 'jsr.test', 'meta.test'].map(s => skill('open_tab', { url: at(s) })),
@@ -85,11 +99,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W9 bgread open_tab reads reach each site, slow, single-page and redirected ones too', has(inWindow[0], 'slow-feature-fixture') && has(inWindow[1], 'spa-feature-fixture') && has(inWindow[4], 'jsr-feature-fixture', 'meta-feature-fixture'), inWindow.map(c => c.result?.slice(0, 400)));
 
     // Background (ghost) pages: each one has its own read number; an earlier page is read by it, never an owner tab.
-    await run(ask, [browsing, ...['apex.test', 'jsr.test', 'meta.test'].map(s => skill('new_tab', { url: at(s) })),
-      () => ['apex.test', 'jsr.test', 'meta.test'].map(s => read(s)), async () => { await sleep(1500); return [read('jsr.test', 'meta.test'), { name: 'view_page', input: { tab: n('apex.test') } }]; }, skill('read_page')], { background: true });
+    await run(ask, [browsing, ...['apex.test', 'jsr.test', 'meta.test', 'spa.test'].map(s => skill('new_tab', { url: at(s) })),
+      () => ['apex.test', 'jsr.test', 'meta.test', 'spa.test'].map(s => read(s)), async () => { await sleep(1500); return [read('jsr.test', 'meta.test'), { name: 'view_page', input: { tab: n('apex.test') } }]; }, skill('read_page')], { background: true });
     const ghosts = reads();
-    check('W9 bgread background pages carry their own read numbers', ['apex.test', 'jsr.test', 'meta.test'].every(s => opened()[s]?.background && Number.isInteger(n(s))) && new Set(['apex.test', 'jsr.test', 'meta.test'].map(n)).size === 3, opened());
-    check('W9 bgread background pages are read by number without a failure', !failed().length && has(ghosts[0], 'apex-feature-fixture') && has(ghosts[3], 'jsr-feature-fixture', 'meta-feature-fixture') && has(ghosts[4], '"viewport"') && has(ghosts.at(-1), 'meta-feature-fixture'), [failed(), ghosts.map(c => c.result?.slice(0, 400))]);
+    check('W9 bgread all four background research pages fit and carry their own read numbers', ['apex.test', 'jsr.test', 'meta.test', 'spa.test'].every(s => opened()[s]?.background && Number.isInteger(n(s))) && new Set(['apex.test', 'jsr.test', 'meta.test', 'spa.test'].map(n)).size === 4, opened());
+    const unpainted = c => c?.name === 'view_page' && has(c, 'No painted frame', 'read_page');
+    check('W9 bgread background pages read by number; an unpainted tab suggests read_page', !failed().some(([name]) => name !== 'view_page' || !unpainted(ghosts[5])) && has(ghosts[0], 'apex-feature-fixture') && has(ghosts[4], 'jsr-feature-fixture', 'meta-feature-fixture') && (has(ghosts[5], '"viewport"') || unpainted(ghosts[5])) && has(ghosts.at(-1), 'spa-feature-fixture'), [failed(), ghosts.map(c => c.result?.slice(0, 400))]);
     check('W9 bgread background reads never touch the owner page', !ghosts.some(c => has(c, 'owner-page-fixture')) && tabs.wcOf(owner)?.getURL() === at('owner.test'));
 
     // A tab the chat opened that the owner then moved to another site is refused.
