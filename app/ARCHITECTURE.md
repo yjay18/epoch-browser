@@ -10329,6 +10329,12 @@ each waiter drops a ticket (`<ms>-<pid>`) in `/tmp/dot-electron.queue`, and only
 lock, so a run that just released it cannot take it straight back while others wait. `test/electron-lock.sh <cmd...>`
 does the same for any other command (`test/electron-lock.sh ./node_modules/.bin/electron e2e.js`). Older plain
 `until mkdir` loops still work; they simply take no ticket.
+Both implementations write `owner` (holder PID and start time in epoch milliseconds) inside the lock. Only the oldest
+live ticket reclaims a dead owner's lock, or an ownerless directory older than 10 seconds; live owners keep the lock.
+`DOT_LOCK` and `DOT_LOCK_QUEUE` override the paths. A chunk with no stdout/stderr for 8 minutes fails and its process
+group is killed (`DOT_E2E_IDLE_MIN` overrides this); the runner releases the lock when all chunks finish.
+The shell wrapper also accepts an optional `DOT_LOCK_MAX_MIN` wall-clock cap, killing the command's process group,
+exiting 124 and releasing the lock. Timeout values are positive minutes (fractions allowed).
 
 - `npm run e2e` = `node test/run-parallel.js`: adaptive parallel run, up to 4 chunks at once. The gate before an install.
 - `npm run e2e:serial` = `node test/run-parallel.js --serial`: the same chunks, one at a time (for a busy machine).
