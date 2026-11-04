@@ -262,7 +262,7 @@ function createManager(o) {
   let emitTimer = null;
   function emitSoon() { if (!emitTimer) emitTimer = setTimeout(() => { emitTimer = null; emit(); }, 250); }
 
-  const alive = t => !t.view.webContents.isDestroyed();
+  const alive = t => { try { const wc = t?.view?.webContents; return !!wc && !wc.isDestroyed(); } catch { return false; } };
   const inSpace = s => [...tabs.values()].filter(t => t.space === s && alive(t));
   const norm = input => {
     const hit = require('./site-keywords').resolve(input, require('./settings-store').of(opts.profile).get('siteKeywords'));
@@ -589,19 +589,34 @@ function createManager(o) {
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
-    if (fsId === id) endFs();
-    if (!quiet && opts.onClosed && alive(t)) { try { opts.onClosed(require('./nav-extras').snapshotTab(m, id)); } catch {} }
-    const was = visibleIds(), s = dropPair(id); // a split side closing: the other side fills the frame (25.5)
-    const sib = inSpace(t.space), i = sib.indexOf(t);
+    // A discarded renderer (or plugin teardown) may already be gone; finish the model even if native cleanup fails.
+    const safely = fn => { try { return fn(); } catch {} };
+    if (!quiet && opts.onClosed) safely(() => opts.onClosed(require('./nav-extras').snapshotTab(m, id)));
+    const was = visibleIds(), s = pairs.get(id), sib = [...tabs.values()].filter(x => x.space === t.space && (x === t || alive(x))), i = sib.indexOf(t);
+    if (fsId === id) { safely(endFs); fsId = null; }
     tabs.delete(id);
-    normalize(t.space); // 27.2: a group whose last tab closed is gone
     if (lastActive.get(t.space) === id) lastActive.delete(t.space);
-    opts.win.contentView.removeChildView(t.view);
-    if (t.plugin) t.plugin.close(); else t.view.webContents.close();
-    if (active !== id) { if (s) showOnly(was); emit(); return true; }
-    const next = nextOf(sib, i, s);
-    if (next) activate(next.id);
-    else { active = null; create({ space: t.space }); }
+    if (lastWeb.get(t.space) === id) lastWeb.delete(t.space);
+    if (s) {
+      pairs.delete(s.left); pairs.delete(s.right);
+      for (const x of [s.left, s.right]) if (tabs.has(x)) safely(() => place(tabs.get(x)));
+    }
+    normalize(t.space); // 27.2: a group whose last tab closed is gone
+    safely(() => t.discarding?.(false));
+    safely(() => t.stopMedia?.()); t.stopMedia = null;
+    safely(() => t.unhook?.()); t.unhook = null;
+    const view = safely(() => t.view), wc = safely(() => view?.webContents);
+    for (const [ev, fn] of t.listeners || []) safely(() => wc?.removeListener(ev, fn));
+    t.listeners = []; t.gate = null;
+    if (view) { safely(() => view.setVisible(false)); safely(() => opts.win.contentView.removeChildView(view)); }
+    if (t.plugin) safely(() => t.plugin.close());
+    if (wc) safely(() => { if (!wc.isDestroyed()) wc.close(); });
+    if (active === id || (current === t.space && !alive(tabs.get(active)))) {
+      const next = nextOf(sib, i, s);
+      if (next) safely(() => activate(next.id));
+      else { active = null; safely(() => create({ space: t.space })); }
+    } else if (s || was.includes(id)) safely(() => showOnly(was));
+    safely(emit);
     return true;
   }
 
@@ -1187,7 +1202,7 @@ function createManager(o) {
     setOrder(space, out.map(e => e.id));
     for (const g of [...gmap.values()]) if (g.space === space && !out.some(e => e.group === g.id)) gmap.delete(g.id);
     const a = T(active);
-    if (a && a.space === space && a.group != null) gmap.get(a.group).collapsed = false; // invariant 4
+    if (a && a.space === space && a.group != null && gmap.has(a.group)) gmap.get(a.group).collapsed = false; // invariant 4
   }
   const snap = space => JSON.stringify([inSpace(space).map(t => [t.id, !!t.pinned, t.group]), groups(space)]);
   /** Runs fn on space's strip, restores the invariants, and tells the bar when anything changed. @returns fn's result */
@@ -1200,7 +1215,7 @@ function createManager(o) {
   /** The tab to show when sib[i] goes: its split partner, else the next shown tab after it, else before it. */
   function nextOf(sib, i, s) {
     const id = sib[i].id, partner = s && tabs.get(s.left === id ? s.right : s.left);
-    if (partner) return partner;
+    if (partner && alive(partner)) return partner;
     const live = x => tabs.has(x.id) && !hidden(x);
     return sib.slice(i + 1).find(live) || sib.slice(0, i).reverse().find(live) || sib[i + 1] || sib[i - 1];
   }
@@ -1978,6 +1993,49 @@ if (require.main === module) {
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
   (async () => {
+    { // Native teardown can fail after discard or renderer destruction; the strip must still finish closing.
+      let unhooked = 0, teardownFault = false;
+      const C = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'close-'), onChange() {},
+        onWebContents: () => () => { unhooked++; if (teardownFault) throw Error('hook already gone'); }, onFullscreenEnd: () => { throw Error('fullscreen renderer gone'); } });
+      const keep = C.create({ url: 'https://keep.test/' }), sleeping = C.create({ url: 'https://sleep.test/', activate: false });
+      const old = C.wcOf(sleeping), history = { entries: [{ url: 'https://sleep.test/' }], index: 0 };
+      old.navigationHistory.getAllEntries = () => history.entries; old.navigationHistory.getActiveIndex = () => 0;
+      assert.equal(await C.discard(sleeping), true);
+      assert(C.list().tabs.find(t => t.id === sleeping).sleeping && old.isDestroyed());
+      assert.deepStrictEqual(C.savedHistoryOf(sleeping), history);
+      teardownFault = true;
+      const dormant = C.viewOf(sleeping);
+      Object.defineProperty(dormant, 'webContents', { get() { throw Error('discarded view'); } });
+      assert(C.close(sleeping) && !C.has(sleeping) && C.activeId() === keep, 'a sleeping tab with no accessible renderer still closes');
+      for (const fault of ['destroyed', 'remove', 'close', 'split', 'fullscreen']) {
+        const id = C.create({ url: 'https://' + fault + '.test/' }), view = C.viewOf(id), wc = view.webContents;
+        const gid = C.group([id], { name: fault }), remove = win.contentView.removeChildView;
+        if (fault === 'destroyed') { wc.destroyed = true; wc.close = () => { throw Error('already destroyed'); }; }
+        if (fault === 'remove') win.contentView.removeChildView = v => { if (v === view) throw Error('not a child'); remove.call(win.contentView, v); };
+        if (fault === 'close') wc.close = () => { throw Error('native close'); };
+        if (fault === 'split') { C.split(id, keep); view.setBounds = () => { throw Error('closing split view'); }; }
+        if (fault === 'fullscreen') { C.setFullscreen(id); view.setBounds = () => { throw Error('closing fullscreen view'); }; }
+        try { assert.equal(C.close(id), true, fault); } finally { win.contentView.removeChildView = remove; }
+        assert(!C.has(id) && !C.groupOf(gid)?.tabs.includes(id) && C.activeId() === keep && C.splitOf(keep) === null && C.fullscreenId() === null, fault + ': selection, split and group repaired');
+        // Even a failed native close has no tab listeners left to re-enter the model.
+        assert.equal(wc.listeners('focus').length, 0); assert.equal(view.visible, false);
+      }
+      const broken = C.create({ url: 'https://broken.test/' }), mate = C.create({ url: 'https://mate.test/', activate: false });
+      C.split(broken, mate); const brokenGroup = C.group([broken, mate]);
+      const brokenWC = C.wcOf(broken), mateWC = C.wcOf(mate); brokenWC.destroyed = true; mateWC.destroyed = true;
+      assert(C.close(mate) && C.activeId() === keep && C.groupOf(brokenGroup) === null, 'a dead active split partner cannot break normalization or become the next tab');
+      assert(C.close(broken));
+      const plugins = require('./plugins'), host = require('./plugin-host'), initialized = plugins.isInitialized, background = host.background;
+      let pluginClosed = 0;
+      const view = new FakeView(), plugin = { view, url: 'https://plugin.test/', close() { pluginClosed++; throw Error('plugin already gone'); } };
+      plugins.isInitialized = () => true; host.background = () => plugin;
+      let id;
+      try { id = C.create(); } finally { plugins.isInitialized = initialized; host.background = background; }
+      assert(C.close(id) && !C.has(id) && view.webContents.isDestroyed() && pluginClosed === 1, 'plugin failure still removes the tab and closes its renderer');
+      assert(unhooked >= 7, 'hook cleanup runs even when it throws');
+      assert(C.close(keep) && C.has(C.activeId()), 'closing the last tab creates a home tab');
+      C.dispose();
+    }
     const R = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'undo-'), onChange() {} });
     setCurrent(R);
     const pin = R.create(), a = R.create({ url: 'https://undo.example/a' }), b = R.create({ url: 'https://undo.example/b' }), c = R.create({ url: 'https://undo.example/c' }), d = R.create({ url: 'https://undo.example/d', space: 'work' });

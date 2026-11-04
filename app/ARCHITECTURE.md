@@ -10489,7 +10489,7 @@ in memory, and the fade preference uses the private profile's memory settings co
 `list_tabs` adds `lastActive` (elapsed minutes, possibly fractional), `sleeping`, `audible` and `space`; existing group,
 pinned, active, start and read-number fields remain. Its optional `inactiveFor` accepts a finite nonnegative number
 of minutes and rejects unknown fields. It excludes the active, pinned, audible and owner-typing tabs, and never
-infers inactivity from sleeping alone. It also excludes tabs a live (running or paused) task uses: a full chat tab counts
+infers inactivity from sleeping alone. It also excludes tabs a running task uses: a full chat tab counts
 whenever its in-chat viewer page (§114) is driven, because `chat-viewer.js` gives each viewer page its `hostTabId` and
 `takeover.list` reports that chat tab among the task's tabs, so every busy check (close cards before and after the Yes,
 menus, sleep, archive) keeps it. Both halves of a split holding a busy tab are left out too (a chat split beside the
@@ -10500,6 +10500,8 @@ Activity, audibility, pin, typing and exact layout are checked again after appro
 the close. The Yes covers the tabs as listed: the card key (in `tab-actions.js` and in the chat's card cache) carries
 each target's listed activity, and every tab card key carries a count of tab changes cancelled after a Yes (any post-approval check, layout included), so a retry asks again. Existing Stop/No behavior, sender/profile/main-frame checks, Undo and reopen paths remain. Page/model
 metadata conveys no authority, and no new IPC, page content, network request or persisted grant is introduced.
+
+Group, other-tab and right-tab closes guard native teardown per tab, retain pinned/owner-typing/running-task tabs with a shell notice, and record one reopen batch for the closed tabs even when another tab or its snapshot fails.
 
 Only docked owner chat (including bar-origin turns) creates a research tracker. The second real HTTP(S) tab opened
 by the turn creates one group from the chat title (sentence case, at most 40 characters) and the next existing palette
