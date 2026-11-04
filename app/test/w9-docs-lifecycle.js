@@ -53,13 +53,13 @@ module.exports = async () => {
   const expandSource = main.slice(main.indexOf('  const moveArgs ='), main.indexOf('  /** The full chat tab\'s way back:'));
   const showSource = source.slice(source.indexOf("    if (d.kind === 'show'"), source.indexOf("    if (d.kind === 'mode'"));
   let moved = 0, showPending;
-  const wc = { isDestroyed: () => false, isLoading: () => false, getURL: () => 'dot://chat',
+  const wc = Object.assign(new EventEmitter(), { isDestroyed: () => false, isLoading: () => false, getURL: () => 'dot://chat',
     send: (_channel, d) => { context.d = d; showPending = vm.runInContext('(async () => {' + showSource + '})()', context); },
-    executeJavaScript: code => Promise.resolve(vm.runInContext(code, context)) };
+    executeJavaScript: code => Promise.resolve(vm.runInContext(code, context)) });
   const W = { tabs: { openChat: () => 10, wcOf: () => wc } };
   const expand = vm.runInNewContext('(function(){' + expandSource + '; return expand; })()', {
-    MAX_TEXT: 16000, idArg: v => v, find: () => true, bad: message => ({ ok: false, message }), prof: {},
-    require: () => ({ shownIn: () => null, expand: async () => { moved++; return 1; } })
+    AbortController, MAX_TEXT: 16000, idArg: v => v, find: () => true, bad: message => ({ ok: false, message }), prof: {},
+    require: name => name === './contents-wait' ? require('../contents-wait') : ({ shownIn: () => null, expand: async () => { moved++; return 1; } })
   });
   const blocked = await expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
   await showPending;
@@ -96,12 +96,62 @@ module.exports = async () => {
   S.chatId = chatId; fields.get('input').value = 'Dock draft';
   a.equal(await vm.runInContext('newChat()', context), true); a.equal(S.chatId, null); a.equal(fields.get('input').value, '');
 
+  // New chat followed immediately by draft/send is also used by the command and screenshot flows.
+  const sendSource = source.slice(source.indexOf('async function send()'), source.indexOf('async function stop()'));
+  const sent = [];
+  Object.assign(context, { currentModel: () => S.model, status() {}, loadList() {},
+    api: { closeConsent() {}, send: (text, options) => { sent.push({ text, options }); return new Promise(() => {}); } },
+    setBusy: on => { S.busy = on; context.$('stop').hidden = !on; },
+    dashboardContext: id => { S.dashboardId = id; }, setBg: on => { context.$('bg').checked = on; } });
+  elements.lab = context.$('lab');
+  vm.runInContext(sendSource, context);
+  for (const dock of [true, false]) {
+    let finishBind;
+    context.viewer = dock ? window.DotChatViewer.install({ api: {}, dock: true }) : {
+      hasDocs: () => false, bind: () => new Promise(resolve => { finishBind = resolve; })
+    };
+    S.chatId = chatId; S.messages = [{ role: 'assistant', text: 'Previous answer' }];
+    S.live = { chatId, messageId: 'old-reply' }; S.busy = true; S.continueFrom = chatId; S.dashboardId = 'previous-dashboard';
+    context.selection = { id: 'old-image' };
+    let attached = true;
+    context.mention = { reset: () => { attached = false; }, payload: () => attached ? { docs: ['old-doc'] } : {} };
+    context.$('bg').checked = true;
+    fields.get('input').value = 'Old draft';
+    const fresh = vm.runInContext('newChat()', context);
+    a.equal(S.chatId, null, 'New chat clears the previous wire synchronously, even while the viewer bind is pending');
+    a.equal(S.messages.length, 0); a.equal(S.live, null); a.equal(S.busy, false); a.equal(S.continueFrom, undefined);
+    a.equal(fields.get('bg').checked, false);
+    const beforeSend = sent.length;
+    vm.runInContext("S.provider='custom';S.model='fixture';$('bg').checked=true;$('lab').checked=true;$('input').value='Fresh request';send();true", context);
+    a.equal(sent.length, beforeSend + 1);
+    a.equal(sent.at(-1).text, 'Fresh request');
+    a.equal(sent.at(-1).options.chatId, undefined); a.equal(sent.at(-1).options.continueFrom, undefined);
+    a.equal(sent.at(-1).options.dashboardId, undefined); a.equal(sent.at(-1).options.selectionId, undefined); a.equal(sent.at(-1).options.docs, undefined);
+    a.equal(sent.at(-1).options.background, true); a.equal(sent.at(-1).options.lab, true);
+    a.equal(S.busy, true); a.equal(fields.get('stop').hidden, false, 'the new send keeps Stop available');
+    finishBind?.(true); a.equal(await fresh, true);
+    a.equal(fields.get('input').value, 'Fresh request', 'a late bind cannot erase a newer draft'); a.equal(S.busy, true);
+    a.equal(fields.get('bg').checked, true); a.equal(fields.get('lab').checked, true);
+  }
+  // Expand still waits for a real bind acknowledgement even when no Docs need saving.
+  let finishBind;
+  context.viewer = { hasDocs: () => false, bind: () => new Promise(resolve => { finishBind = resolve; }) };
+  S.chatId = chatId;
+  let showResult;
+  const show = vm.runInContext("window.dotShowChat({chatId:null,draft:'Expanded draft'})", context).then(ok => { showResult = ok; });
+  await Promise.resolve(); a.equal(showResult, undefined); a.equal(fields.get('input').value, '');
+  finishBind(false); await show;
+  a.equal(showResult, false, 'a rejected viewer bind is not reported as a successful Expand');
+  a.equal(fields.get('input').value, '', 'a rejected Expand does not insert its draft');
+  context.viewer = window.DotChatViewer.install({ api: {}, dock: true });
+
   let seq = 0;
   class Contents extends EventEmitter {
     constructor() { super(); this.id = ++seq; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false }; }
     isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return ''; } isLoading() { return !!this.loading; }
     isAudioMuted() { return false; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {}
     loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { return this.loadURL(require('node:url').pathToFileURL(file).href); }
+    reload() { this.reloads = (this.reloads || 0) + 1; }
     close() { this.destroyed = true; this.emit('destroyed'); }
     executeJavaScript(code) { return Promise.resolve(vm.runInContext(code, context)); }
   }
@@ -140,16 +190,44 @@ module.exports = async () => {
     paneTitle.value = 'Pane'; paneTitle.oninput(); m.close(chatTab); await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), false, 'chat closes without depending on beforeunload'); a.equal(store.get(d.id).markdown, 'Pending close'); a.equal(store.get(d.id).revisions.at(-1).markdown, 'Saved with draft');
 
+    // A silent save never closes/reloads the real editor, and subsequent requests can retry.
+    const { mock } = require('node:test'), tick = () => new Promise(r => setImmediate(r));
+    const reclosed = m.openChat();
+    type('Saved after reclose'); delay = new Promise(r => release = r);
+    m.close(reclosed); m.openChat(); m.close(reclosed); await tick();
+    a.equal(hostRoot.children[3].readOnly, true, '2: cancelled old leaves cannot unfreeze a newer save');
+    release(); delay = null; await tick();
+    a.equal(m.has(reclosed), false, '2: reopening and reclosing uses a fresh operation');
+    for (const failure of ['timeout', 'reload', 'crash']) {
+      const id = m.openChat(), wc = m.wcOf(id), before = store.get(d.id).markdown;
+      type('Kept after ' + failure); delay = new Promise(r => release = r);
+      mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        m.close(id); m.reload(id); // Reload must not bypass a pending save either.
+        if (failure === 'timeout') mock.timers.tick(15001);
+        else wc.emit(failure === 'reload' ? 'did-start-loading' : 'render-process-gone', {}, { reason: 'crashed' });
+        await tick();
+        a.equal(m.has(id), true, '2: ' + failure + ' retains the Chat and its unsaved Docs');
+        a.equal(store.get(d.id).markdown, before, '2: failure never counts as save success');
+        a.equal(hostRoot.children[3].value, 'Kept after ' + failure);
+        a.equal(hostRoot.children[3].readOnly, false, '2: a failed leave resumes editing');
+        a.equal(wc.reloads || 0, 0, '2: failed save never runs the queued Reload');
+        release(); delay = null; await tick();
+        a.equal(m.has(id), true, '2: late save completion cannot revive a timed-out close');
+        m.reload(id); await tick(); a.equal(wc.reloads, 1, '2: failed pending state is cleared so Reload can retry');
+        m.close(id); await tick(); a.equal(m.has(id), false, '2: a later close can retry');
+      } finally { mock.timers.reset(); }
+    }
     // Run the Docs suite's actual setup after Chatview requests an asynchronous Chat close.
     const retiring = m.create({ url: tabs.CHAT_URL }), oldWC = m.wcOf(retiring);
     let releaseClose;
-    oldWC.executeJavaScript = () => new Promise(resolve => { releaseClose = () => resolve(true); });
+    oldWC.executeJavaScript = code => code.includes('resume') ? Promise.resolve(true) : new Promise(resolve => { releaseClose = () => resolve(true); });
     m.close(retiring, { quiet: true });
     a.equal(m.create({ url: tabs.CHAT_URL }), retiring, 'reopening the singleton cancels its pending close');
     const e2e = fs.readFileSync(require.resolve('./e2eW9Docs'), 'utf8');
     const setup = e2e.slice(e2e.indexOf('    // Chat is a singleton'), e2e.indexOf('    script ='));
     a.ok(setup.length > 100);
-    const tick = () => new Promise(r => setImmediate(r)), loadURL = Contents.prototype.loadURL;
+    const loadURL = Contents.prototype.loadURL;
     let fresh, probes = 0, settled = false;
     Contents.prototype.loadURL = function(url) {
       if (url !== tabs.CHAT_URL) return loadURL.call(this, url);

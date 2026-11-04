@@ -264,7 +264,9 @@ async function openChat(id, inserted = false) {
 }
 function draftIn(text) { if (typeof text === 'string' && text && !$('input').value) { $('input').value = text.slice(0, 16000); autosize(); } }
 async function newChat() {
-  if (viewer && !await viewer.bind(null)) return false;
+  let bound = true;
+  // Only a Docs save can defer resetting the composer; an immediate send must see a fresh chat.
+  if (viewer?.hasDocs()) { if (!await viewer.bind(null)) return false; } else if (viewer) bound = viewer.bind(null);
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
@@ -284,7 +286,7 @@ async function newChat() {
   renderList();
   closeSide();
   $('input').focus();
-  return true;
+  return bound;
 }
 // Main awaits this result before moving the docked conversation's research tabs.
 window.dotShowChat = async ({ chatId, draft }) => {

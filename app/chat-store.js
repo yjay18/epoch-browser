@@ -1562,6 +1562,7 @@ function create(c = {}) {
   }
   const moveArgs = (p, keys) => !!p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(k => keys.includes(k)) && (p.chatId == null || !!idArg(p.chatId)) &&
     (p.draft === undefined || (typeof p.draft === 'string' && p.draft.length <= MAX_TEXT));
+  const expanding = new WeakMap();
   /** The dock's expand: the full chat tab opens on the dock's own conversation (a new chat stays new), and that chat's tabs move into its viewer (§121). */
   async function expand(p = {}, W, sender) {
     if (!moveArgs(p, ['chatId', 'draft'])) return bad('invalid chat');
@@ -1572,17 +1573,15 @@ function create(c = {}) {
     const id = have ?? tabs.openChat();
     if (have != null) tabs.activate(have);
     const wc = tabs.wcOf(id);
+    if (!wc || wc.isDestroyed()) return bad('Chat could not be opened');
+    expanding.get(wc)?.abort();
+    const controller = new AbortController(), { wait } = require('./contents-wait');
+    expanding.set(wc, controller);
     let bound = false;
     try {
-      if (wc && !wc.isDestroyed()) {
-        if (wc.isLoading() || !wc.getURL()) await new Promise((resolve, reject) => {
-          const done = () => { clean(); resolve(); }, gone = () => { clean(); reject(new Error('chat closed')); };
-          const clean = () => { wc.removeListener('did-finish-load', done); wc.removeListener('destroyed', gone); };
-          wc.once('did-finish-load', done); wc.once('destroyed', gone);
-        });
-        bound = await wc.executeJavaScript(`window.dotShowChat(${JSON.stringify({ chatId, draft })})`);
-      }
-    } catch {}
+      if (wc.isLoading() || !wc.getURL()) await wait(wc, 'did-finish-load', { signal: controller.signal, cancel: ['destroyed', 'render-process-gone', 'did-fail-load'] });
+      bound = await wait(wc, () => wc.executeJavaScript(`window.dotShowChat(${JSON.stringify({ chatId, draft })})`), { signal: controller.signal });
+    } catch {} finally { if (expanding.get(wc) === controller) expanding.delete(wc); }
     if (bound !== true) return bad('Chat could not be opened; check for unsaved Docs');
     const moved = chatId && W ? await viewer.expand(prof, W, chatId, id).catch(() => 0) : 0;
     return { ok: true, id, moved };

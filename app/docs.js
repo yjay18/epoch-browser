@@ -94,10 +94,18 @@ function register(c) {
   H('link', ['url'], ({ url }, { W }, s) => { const id = linkId(url); if (id && s.has(id)) return open(W, id); if (typeof url !== 'string' || url.length > 8192 || !/^https?:\/\//i.test(url)) throw Error('Invalid doc'); const u = new URL(url); if (!u.hostname || u.username || u.password) throw Error('Invalid doc'); return { ok: true, tabId: W.tabs.create({ url: u.href }) }; });
 }
 // Only trusted Docs/chat contents reach this handshake; an error keeps their renderer alive.
-async function beforeLeave(contents) {
-  const results = await Promise.all(contents.map(async wc => { try { return await wc.executeJavaScript('window.DotDocs?.leave() ?? true'); } catch { return false; } }));
+const leaving = new WeakMap();
+function resume(contents) {
+  for (const wc of contents) require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {});
+}
+async function beforeLeave(contents, { signal } = {}) {
+  const operation = {};
+  for (const wc of contents) leaving.set(wc, operation);
+  const results = await Promise.all(contents.map(async wc => { try { return await require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.leave() ?? true'), { signal }); } catch { return false; } }));
   const ok = results.every(r => r === true);
-  if (!ok) await Promise.all(contents.map(async wc => { try { await wc.executeJavaScript('window.DotDocs?.resume(); true'); } catch {} }));
+  const current = contents.filter(wc => leaving.get(wc) === operation);
+  for (const wc of current) leaving.delete(wc);
+  if (!ok) resume(current);
   return ok;
 }
 module.exports = { beforeLeave, create, of, register, open, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

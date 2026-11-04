@@ -78,5 +78,16 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/docs'
   const wc = result => ({ executeJavaScript: async code => { calls.push(code); return result; } });
   a.equal(await require('../docs').beforeLeave([wc(true), wc(false)]), false); a.equal(calls.filter(s => s.includes('resume')).length, 2);
   a.equal(await require('../docs').beforeLeave([{ executeJavaScript() { throw Error('IPC failed'); } }]), false);
+  const { mock } = require('node:test'), { EventEmitter } = require('node:events');
+  const silent = Object.assign(new EventEmitter(), { executeJavaScript: () => new Promise(() => {}) });
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let result;
+    const leaving = require('../docs').beforeLeave([silent]).then(ok => { result = ok; });
+    mock.timers.tick(15001); await new Promise(resolve => setImmediate(resolve));
+    a.equal(result, false, '2: neither a silent leave nor a silent resume can hang beforeLeave'); await leaving;
+    mock.timers.tick(15001); await new Promise(resolve => setImmediate(resolve));
+    a.equal(silent.listenerCount('destroyed'), 0, '2: failed save and resume remove lifecycle listeners');
+  } finally { mock.timers.reset(); }
   if (errors.length) throw new AggregateError(errors, errors.map(e => e.message).join('\n'));
 };

@@ -148,11 +148,11 @@ function adoptInto(r, ids, front = ids.at(-1)) {
   let shown = null, last = null, n = 0;
   for (const id of ids) {
     const t = rows.find(x => x.id === id); if (!t) continue;
-    if (r.pages.filter(p => !p.returning).length >= CAP) evict(r);
     const p = { id: --seq, url: t.url, title: t.title || '', adopted: true, sendTabId: id };
     r.pages.push(p);
     if (t.sleeping || t.lazy) { p.history = m.savedHistoryOf(id); m.close(id, { quiet: true }); } // cold: keep the pending address and history
     else if (!wake(r, p, id)) { r.pages = r.pages.filter(x => x !== p); continue; }
+    if (r.pages.filter(p => !p.returning).length > CAP) evict(r);
     last = p; n++; if (id === front) shown = p;
   }
   shown ||= last;

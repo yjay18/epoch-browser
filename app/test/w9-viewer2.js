@@ -37,18 +37,18 @@ async function ghostRegressions() {
   const ext = { inSession: () => extension, holdSession: () => () => {} };
   const env = { ghosts, kept, T: () => B, NOT_FOUND: { ok: false }, same: () => true, peeking: null, wire() {}, emitSoon() {},
     winOf: () => null, handleOf: g => ({ id: g.id }), seq: 10, clip: s => s, Promise, clearInterval, thumbTimer: null, area: () => ({}),
-    require: name => { if (name === './extensions') return ext; if (name === './safe-browsing') return { watch() {} }; if (name === './page-document') return require('../page-document'); assert.fail(name); },
+    require: name => { if (name === './contents-wait') return require('../contents-wait'); if (name === './extensions') return ext; if (name === './safe-browsing') return { watch() {} }; if (name === './page-document') return require('../page-document'); assert.fail(name); },
     open: o => {
       const ready = new Promise(r => resolveSeed = () => { seeded = true; r(); });
-      twinG = { id: 40, profile: {}, manager: o.manager, twin: { ready }, wc: {
+      twinG = { id: 40, profile: {}, manager: o.manager, twin: { ready }, wc: Object.assign(new EventEmitter(), {
         isDestroyed: () => false,
         navigationHistory: { restore: async () => { assert.ok(seeded); restoreCalls++; if (failRestore) throw Error('restore failed'); } },
         loadURL: async () => { assert.ok(seeded); fallbackCalls++; }
-      } };
+      }) };
       ghosts.set(twinG.id, twinG); return { id: twinG.id };
     }
   };
-  const G = vm.runInNewContext(functions + ';({surface,adopt,submerge,keep,release,toSpace})', env);
+  const G = vm.runInNewContext('const adopting = new WeakMap();' + functions + ';({surface,adopt,submerge,keep,release,toSpace})', env);
   // Actual tab restoration + actual ghost adoption: a woken page keeps its pending refresh and readiness.
   const manager = tabs.createManager({ win: { getContentSize: () => [1000, 800], contentView: { addChildView() {}, removeChildView() {} } },
     spaces: { ids: () => ['home'], list: () => [{ id: 'home', name: 'Home' }], has: () => true, defaultId: () => 'home', sessionFor: () => ({}) },
@@ -85,6 +85,7 @@ async function ghostRegressions() {
   let closed = 0;
   const origin = { wcOf: () => wc, spaceOf: () => 'home', close: () => closed++ };
   let pg = G.adopt(5, { manager: origin });
+  assert.equal(G.adopt(5, { manager: origin }), null, '3: a pending extension transfer reserves its manager/tab pair');
   assert.ok(pg.ready && typeof pg.ready.then === 'function', 'adoption exposes cookie and history readiness');
   assert.equal(closed, 0, 'original remains during seeding');
   await tick(); assert.equal(restoreCalls, 0, 'history cannot request a page before cookie seeding');
@@ -97,6 +98,21 @@ async function ghostRegressions() {
   assert.equal(restoreCalls, 2); assert.equal(fallbackCalls, 1); assert.equal(closed, 2, 'cancelled adoption leaves the original');
   seeded = false; pg = G.adopt(5, { manager: origin }); twinG.wc.loadURL = async () => { throw Error('offline'); }; resolveSeed();
   await assert.rejects(pg.ready, /offline/); assert.equal(closed, 2, 'failed restoration and fallback keep the original history');
+  const { mock } = require('node:test');
+  for (const failure of ['timeout', 'destroyed', 'render-process-gone']) {
+    seeded = false; const before = restoreCalls;
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      pg = G.adopt(5, { manager: origin }); let error;
+      const pending = pg.ready.catch(e => { error = e; });
+      if (failure === 'timeout') mock.timers.tick(15001); else twinG.wc.emit(failure);
+      await tick();
+      assert.ok(error, `3: ${failure} bounds/cancels extension adoption`); await pending;
+      assert.equal(closed, 2, '3: failed adoption keeps the original tab');
+      resolveSeed(); await tick();
+      assert.equal(restoreCalls, before, '3: late cookie seeding cannot restore or close a cancelled original');
+    } finally { mock.timers.reset(); }
+  }
 
   // Adoption readiness must retain background settling's cancellation and ownership guards.
   const start = src.indexOf('function handleOf('), documents = require('../page-document');
@@ -144,13 +160,17 @@ async function ghostRegressions() {
     adopt(tabId, o) {
       const manager = o.manager || m, wc = manager.wcOf(tabId), space = manager.spaceOf(tabId);
       if (!/^https?:/.test(wc?.getURL() || '')) return null;
+      if ([...ghosts.values()].some(g => g.manager === manager && g.pg.originalTabId === tabId)) return null;
       if (delayAdoption) {
         const pg = handle(new View(), { ...o, space }), history = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
         pg.originalTabId = tabId;
         pg.ready = new Promise(resolve => seed = resolve).then(async () => { await pg.restore(history, wc.getURL()); manager.close(tabId, { quiet: true }); pg.originalTabId = null; });
         return pg;
       }
-      const view = manager.detach(tabId); return view ? handle(view, { ...o, space }) : null;
+      let ready;
+      const view = manager.detach(tabId, { onRestore: promise => { ready = promise; } });
+      if (!view) return null;
+      const pg = handle(view, { ...o, space }); pg.ready = ready; return pg;
     },
     surface(id) { const g = ghosts.get(id), tabId = g.manager.create({ url: g.wc.getURL() || undefined, space: g.space, view: g.view, activate: false }); g.shownAs = tabId; return { ok: true, tabId }; },
     keep(id) { ghosts.get(id).kept = true; return { ok: true }; }
@@ -223,13 +243,56 @@ async function ghostRegressions() {
       const pg = s.first(); await pg.ready;
       assert.match(pg.url(), /cold-[ab]/);
     }
+    if (n === 6) {
+      const { mock } = require('node:test');
+      for (const stall of ['restore', 'refresh']) {
+        const host = stall === 'restore' ? chatTab : m.create({ url: tabs.CHAT_URL, space: 'work' });
+        const tab = m.create({ url: history.entries[1].url, history, space: 'work', lazy: true, activate: false }), wc = m.wcOf(tab), view = m.viewOf(tab);
+        const later = m.create({ url: 'https://history.test/later', space: 'work', activate: false });
+        wc.unsaved = 'live form';
+        let finish;
+        if (stall === 'restore') {
+          const restore = wc.navigationHistory.restore;
+          wc.navigationHistory.restore = h => { restore(h); return new Promise(resolve => { finish = resolve; }); };
+        } else wc.reload = () => {};
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+          m.activate(tab); await settle();
+          V.showTabs(P, id, W, m.wcOf(host), [tab, later]);
+          m.close(host); await settle();
+          assert.ok(!m.has(host) && !m.has(tab), '1: Chat closes while transferred restoration is pending');
+          mock.timers.tick(15001); await settle();
+          const returned = all().find(t => m.viewOf(t.id) === view);
+          assert.ok(returned, `1: ${stall} timeout returns the exact live view to the strip`);
+          assert.equal(wc.unsaved, 'live form'); assert.ok(!wc.isDestroyed());
+          assert.deepEqual(wc.navigationHistory.getAllEntries(), history.entries);
+          assert.ok(all().some(t => t.url === 'https://history.test/later'), '1: a stalled first page never blocks subsequent hand-back');
+          assert.ok(!wc.listeners('did-stop-loading').some(fn => fn.name === 'done'), '1: temporary readiness listeners are removed');
+          finish?.(); await settle();
+          m.activate(returned.id); assert.equal(view.getVisible(), true, '1: returned tabs can be shown');
+        } finally { mock.timers.reset(); }
+      }
+    }
+    if (n === 7) {
+      const tab = m.create({ url: history.entries[1].url, history, space: 'work', activate: false }); await settle();
+      V.own(m, tab, id); delayAdoption = true;
+      try {
+        assert.equal(await V.expand(P, W, id, chatTab), 1);
+        const before = ghosts.size;
+        assert.equal(await V.expand(P, W, id, chatTab), 0, '3: repeated Expand excludes the pending original');
+        assert.equal(s.state().pages.length, 1, '3: repeated Expand adds no duplicate viewer page');
+        assert.equal(ghosts.size, before, '3: repeated Expand creates no second twin');
+        const ready = s.pages()[0].ready; seed(); await ready;
+        assert.equal((await V.collapse(P, W, id, source)).length, 1, '3: hand-back creates exactly one tab');
+      } finally { delayAdoption = false; }
+    }
     await V.closeChat(P, id); if (m.has(chatTab)) m.close(chatTab); await settle();
     for (const t of all().filter(t => /history.test|cold-[ab]|idle[0-9]/.test(t.url))) m.close(t.id);
     m.setSpace('home');
     console.log('viewer regression ' + n + ' ok');
   }
   if (process.argv[2]) { await regression(Number(process.argv[2])); process.exit(0); }
-  for (let n = 1; n <= 5; n++) await regression(n);
+  for (let n = 1; n <= 7; n++) await regression(n);
 
   // Run the Electron check with its real harness shape: bindTabs spreads the manager into a facade.
   const e2e = fs.readFileSync(path.join(__dirname, 'e2eW9Viewer2.js'), 'utf8');
@@ -459,8 +522,8 @@ async function ghostRegressions() {
   const ctx = { openDock: async () => docked.push(1) }, Wx = { tabs: fakeTabs, dock: { webContents: wcFake() } };
   let expansions = 0;
   const fake = { viewer: { shownIn: () => shownIn, expand: async () => { expansions++; return 0; }, fullSender: (_W, s) => s === 'full', collapse: async (...a) => collapsed.push(a) } };
-  const make = vm.runInNewContext(`(function(){ ${slice}; return { expand, collapse }; })`, { MAX_TEXT: 16000, idArg: v => (typeof v === 'string' && /^[a-f0-9]{16}$/.test(v) ? v : null),
-    find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { if (name === './docs') return { beforeLeave: async () => canLeave }; assert.equal(name, './chat-viewer'); return fake.viewer; } });
+  const make = vm.runInNewContext(`(function(){ ${slice}; return { expand, collapse }; })`, { AbortController, MAX_TEXT: 16000, idArg: v => (typeof v === 'string' && /^[a-f0-9]{16}$/.test(v) ? v : null),
+    find: id => id === CHAT, bad: message => ({ ok: false, error: 'bad-input', message }), tabsOf: () => fakeTabs, prof: P, ctx, require: name => { if (name === './contents-wait') return require('../contents-wait'); if (name === './docs') return { beforeLeave: async () => canLeave }; assert.equal(name, './chat-viewer'); return fake.viewer; } });
   const C = make();
   assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true);
   assert.deepEqual({ ...sends.at(-1) }, { kind: 'show', chatId: CHAT, draft: '' }, 'the full chat tab is told which chat to show');
@@ -475,6 +538,35 @@ async function ghostRegressions() {
   tabWc[31].emit('did-finish-load'); await loadingExpand; assert.equal(sends.at(-1).chatId, CHAT);
   const closingExpand = C.expand({ chatId: CHAT }, Wx, 'dock'), beforeClosed = expansions;
   tabWc[31].emit('destroyed'); assert.equal((await closingExpand).ok, false); assert.equal(expansions, beforeClosed);
+  // Failed initial loads, silent renderer binds, and replaced Expand calls always settle without moving research.
+  const { mock } = require('node:test');
+  for (const failure of ['load-timeout', 'load-failed', 'bind-timeout', 'reload', 'crash', 'superseded']) {
+    const wc = tabWc[32] = wcFake(failure.startsWith('load'));
+    fakeTabs.openChat = () => 32;
+    let answer;
+    if (!failure.startsWith('load')) wc.executeJavaScript = () => new Promise(resolve => { answer = resolve; });
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let result;
+      const pending = C.expand({ chatId: CHAT }, Wx, 'dock').then(r => { result = r; });
+      await tick(); const moved = expansions;
+      if (failure === 'load-failed') wc.emit('did-fail-load', {}, -105, 'DNS', '', true);
+      else if (failure === 'reload') wc.emit('did-start-loading');
+      else if (failure === 'crash') wc.emit('render-process-gone');
+      else if (failure === 'superseded') {
+        wc.executeJavaScript = async () => true;
+        assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true);
+      } else mock.timers.tick(15001);
+      await tick();
+      assert.equal(result?.ok, false, `2: ${failure} releases Expand`); await pending;
+      assert.equal(expansions, moved + (failure === 'superseded' ? 1 : 0));
+      answer?.(true); await tick();
+      assert.equal(expansions, moved + (failure === 'superseded' ? 1 : 0), '2: late bind answers cannot adopt research');
+      for (const event of ['did-finish-load', 'did-fail-load', 'destroyed', 'render-process-gone', 'did-start-loading']) assert.equal(wc.listenerCount(event), 0, '2: wait listeners are removed');
+      wc.isLoading = () => false; wc.getURL = () => 'dot://chat'; wc.executeJavaScript = async () => true;
+      assert.equal((await C.expand({ chatId: CHAT }, Wx, 'dock')).ok, true, '2: a later Expand can retry');
+    } finally { mock.timers.reset(); }
+  }
   for (const bad of [{ chatId: 'x' }, { chatId: CHAT, extra: 1 }, { draft: 5 }, null]) assert.equal((await C.expand(bad, Wx, 'dock')).ok, false, JSON.stringify(bad));
   assert.equal((await C.collapse({ chatId: CHAT }, Wx, 'dock')).error, 'forbidden', 'only the full chat tab goes back to the dock');
   canLeave = false;

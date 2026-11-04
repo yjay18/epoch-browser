@@ -22,6 +22,7 @@ const clip = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().sl
 //   onEnd, closed, kill, shownAs?: tabId while surfaced, kept?: true once it is the owner's tab for good }
 let seq = 0;              // one counter for every profile: ghost ids are unique across windows
 const ghosts = new Map(); // id -> ghost
+const adopting = new WeakMap(); // manager -> original tab ids reserved until their extension twins settle
 const kept = new Map();   // id -> ghost kept as a normal tab at hand back: no longer listed, its handle valid until released
 let ctx = null;
 let peeking = null;       // { id, timer } while one ghost is shown full-size
@@ -445,12 +446,17 @@ function surface(id, { activate = true } = {}, P) {
 }
 /** Restore a cold page only after its authentication cookies arrive. */
 async function restore(g, history, url) {
-  await g.twin?.ready;
-  const alive = () => { if (ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed'); };
-  alive();
-  try { if (history) await g.wc.navigationHistory.restore(history); else await g.wc.loadURL(url); }
-  catch { alive(); await g.wc.loadURL(url); }
-  alive();
+  let cancelled = false;
+  const alive = () => { if (cancelled || ghosts.get(g.id) !== g || g.wc.isDestroyed()) throw Error('ghost tab closed'); };
+  try {
+    await require('./contents-wait').wait(g.wc, async () => {
+      await g.twin?.ready;
+      alive();
+      try { if (history) await g.wc.navigationHistory.restore(history); else await g.wc.loadURL(url); }
+      catch { alive(); await g.wc.loadURL(url); }
+      alive();
+    }, { cancel: ['destroyed', 'render-process-gone'] });
+  } finally { cancelled = true; }
 }
 /**
  * The inverse of surface for the in-chat viewer (§121): the owner's web tab leaves the strip and becomes an embedded ghost
@@ -459,13 +465,17 @@ async function restore(g, history, url) {
  */
 function adopt(tabId, { owner, onEnd, manager, window } = {}, P) {
   const m = manager || T(P), wc = m?.wcOf(tabId), space = m?.spaceOf(tabId);
+  if (adopting.get(m)?.has(tabId)) return null;
   if (!wc || wc.isDestroyed() || !/^https?:/i.test(wc.getURL())) return null;
   const ext = require('./extensions');
   if (ext.inSession(wc.session)) {
     const h = wc.navigationHistory, history = { entries: h.getAllEntries(), index: h.getActiveIndex() }, url = wc.getURL();
     const handle = open({ owner, ownerKind: 'agent', space, isolated: false, embedded: true, onEnd, profile: P, manager: m, window }), g = ghosts.get(handle.id);
     handle.originalTabId = tabId;
-    handle.ready = restore(g, history, url).then(() => { m.close(tabId, { quiet: true }); handle.originalTabId = null; });
+    if (!adopting.has(m)) adopting.set(m, new Set());
+    adopting.get(m).add(tabId);
+    handle.ready = restore(g, history, url).then(() => { m.close(tabId, { quiet: true }); handle.originalTabId = null; })
+      .finally(() => adopting.get(m).delete(tabId));
     handle.ready.catch(() => {}); // failed or cancelled adoption leaves the original tab and its history intact
     return handle;
   }

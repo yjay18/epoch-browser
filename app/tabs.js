@@ -355,7 +355,7 @@ function createManager(o) {
 
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url) {
-    if (t.restoring) t.restoring.cancelled = true;
+    t.restoring?.cancel();
     const focusUrl=opts.profile&&require('./focus').page(opts.profile,url,t.id);
     if(focusUrl){t.internal='focus';replaceView(t,focusUrl);return Promise.resolve();}
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
@@ -557,7 +557,10 @@ function createManager(o) {
     if (t.internal || t.plugin || isHomeUrl(url) || isInternalUrl(url)) { load(t, url); return; }
     if(opts.profile&&require('./focus').blocks(opts.profile,url)){load(t,url);return;}
     const wc = t.view.webContents;
-    const r = t.restoring = { wc, url: history.entries[history.index].url, started: false, cancelled: false };
+    t.restoring?.cancel();
+    const controller = new AbortController();
+    const r = t.restoring = { wc, url: history.entries[history.index].url, started: false, cancelled: false,
+      cancel() { r.cancelled = true; controller.abort(); } };
     const current = () => t.restoring === r && !r.cancelled && (r.detached || tabs.get(t.id) === t) && t.view.webContents === wc && !wc.isDestroyed();
     // Restoration belongs to the page; its cancellation listeners survive adoption until readiness settles.
     const listeners = [], on = (event, fn) => { wc.on(event, fn); listeners.push([event, fn]); };
@@ -565,24 +568,29 @@ function createManager(o) {
       if (!(e?.isMainFrame ?? main)) return;
       if ((e?.isSameDocument ?? inPlace) && (e?.url || next) === r.url) return;
       if (!r.started && (e?.url || next) === r.url) r.started = true;
-      else r.cancelled = true;
+      else if (!(r.refreshing && (e?.url || next) === r.url)) r.cancel();
     });
     on('did-navigate', () => { r.committed = true; });
     on('input-event', (_e, i) => {
-      if (r.committed && (r.detached || visibleIds().includes(t.id)) && t.view.getVisible() && i.isTrusted !== false && GESTURES.has(i.type)) r.cancelled = true;
+      if (r.committed && (r.detached || visibleIds().includes(t.id)) && t.view.getVisible() && i.isTrusted !== false && GESTURES.has(i.type)) r.cancel();
     });
     t.pending = url; t.lazy = false; t.sleeping = false; delete t.savedHistory;
     t.view.setBackgroundColor('#ffffff');
-    r.promise = wc.navigationHistory.restore({ entries: history.entries, index: history.index })
-      .then(() => {
-        // Chromium's RESTORE load can leave a stale blank page; revalidate without losing back/forward entries.
-        if (current() && !t.internal && !t.plugin && !isHomeUrl(wc.getURL()) && !isInternalUrl(wc.getURL())) return new Promise((resolve, reject) => {
-          const done = () => { wc.removeListener('did-stop-loading', done); wc.removeListener('destroyed', done); resolve(); };
-          wc.once('did-stop-loading', done); wc.once('destroyed', done);
-          try { wc.reload(); } catch (e) { wc.removeListener('did-stop-loading', done); wc.removeListener('destroyed', done); reject(e); }
-        });
-      })
-      .catch(() => { if (current()) return r.detached ? wc.loadURL(url) : load(t, url); })
+    const { wait } = require('./contents-wait');
+    const options = { signal: controller.signal, cancel: ['destroyed', 'render-process-gone'] };
+    r.promise = wait(wc, async () => {
+      try { await wc.navigationHistory.restore({ entries: history.entries, index: history.index }); }
+      catch { if (current()) await (r.detached ? wc.loadURL(url) : load(t, url)); return; }
+      // Chromium's RESTORE load can leave a stale blank page; revalidate without losing back/forward entries.
+      if (current() && !t.internal && !t.plugin && !isHomeUrl(wc.getURL()) && !isInternalUrl(wc.getURL())) {
+        r.refreshing = true;
+        const loaded = wait(wc, 'did-stop-loading', options);
+        try { wc.reload(); } catch { r.cancel(); }
+        await loaded;
+      }
+    }, options)
+      // A stalled restore/refresh keeps the live view and history available for hand-back.
+      .catch(() => { r.cancel(); })
       .finally(() => { for (const [event, fn] of listeners) wc.removeListener(event, fn); if (t.restoring === r) delete t.restoring; });
     r.promise.catch(() => {});
   }
@@ -619,19 +627,20 @@ function createManager(o) {
   }
 
   function cancelChatClose(t) {
-    if (t.internal === 'chat' && t.docsLeaving?.closing) t.docsLeaving.next = null;
+    if (t.internal === 'chat' && t.docsLeaving?.closing) {
+      t.docsLeaving.controller.abort();
+      t.docsLeaving = null;
+    }
   }
 
   function saveDocs(t, next, closing = false) {
     if (!['docs', 'chat'].includes(t.internal) || t.docsSaved || !alive(t)) return false;
-    // A new leave request can replace a close cancelled by reopening Chat during the same save.
-    if (t.docsLeaving && !t.docsLeaving.next) Object.assign(t.docsLeaving, { next, closing });
     if (!t.docsLeaving) {
-      const wc = t.view.webContents, leaving = t.docsLeaving = { next, closing };
-      require('./docs').beforeLeave([wc]).then(ok => {
+      const wc = t.view.webContents, leaving = t.docsLeaving = { next, closing, controller: new AbortController() };
+      require('./docs').beforeLeave([wc], { signal: leaving.controller.signal }).then(ok => {
+        if (t.docsLeaving !== leaving) return;
         t.docsLeaving = null;
         if (!ok || tabs.get(t.id) !== t || t.view.webContents !== wc || wc.isDestroyed()) return;
-        if (!leaving.next) { wc.executeJavaScript('window.DotDocs?.resume(); true').catch(() => {}); return; }
         t.docsSaved = true; try { leaving.next(); } finally { t.docsSaved = false; }
       });
     }
@@ -960,7 +969,7 @@ function createManager(o) {
     }
     t.boundaryForward=[];
     if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending)) {
-      if (t.restoring) t.restoring.cancelled = true;
+      t.restoring?.cancel();
       const before=rendererState(t);
       afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);replaceView(t,url);});return true;
     }
@@ -981,7 +990,7 @@ function createManager(o) {
     } else commit();
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
-    if (t.restoring) t.restoring.cancelled = true;
+    t.restoring?.cancel();
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
@@ -991,10 +1000,10 @@ function createManager(o) {
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; if (t.restoring) t.restoring.cancelled = true; const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
+    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; t.restoring?.cancel(); const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url)) load(t, err.url); else wc.reload(); });
   }
 
-  function stop(id) { return withTab(id, (wc, t) => { if (t.restoring) t.restoring.cancelled = true; wc.stop(); }); }
+  function stop(id) { return withTab(id, (wc, t) => { t.restoring?.cancel(); wc.stop(); }); }
   // The bar, menus, keys and voice move a tab for the owner; the agent's own loads go through pageFor().navigate.
   const byOwner = fn => (id, ...rest) => { const t = tabs.get(id); if (t) require('./page-document').track(t.view.webContents).ownerMoves++; return fn(id, ...rest); };
 
@@ -1282,11 +1291,11 @@ function createManager(o) {
   /** The tab to show when sib[i] goes: its split partner, else the next shown tab after it, else before it. */
   function nextOf(sib, i, s) {
     const id = sib[i].id, partner = s && tabs.get(s.left === id ? s.right : s.left);
-    const available = x => x && tabs.has(x.id) && !(x.internal === 'chat' && x.docsLeaving?.closing && x.docsLeaving.next);
     if (partner && alive(partner) && available(partner)) return partner;
     const live = x => available(x) && !hidden(x);
     return sib.slice(i + 1).find(live) || sib.slice(0, i).reverse().find(live) || [sib[i + 1], sib[i - 1]].find(available);
   }
+  const available = x => x && tabs.has(x.id) && !(x.internal === 'chat' && x.docsLeaving?.closing);
   const tabOk = id => { const t = T(id); return t && alive(t) ? t : null; };
 
   /** @returns {boolean} id's unit lands at index of the space's strip without it; group: number joins, null leaves, omitted keeps */
@@ -1434,7 +1443,8 @@ function createManager(o) {
     g.collapsed = true;
     if (!a || a.group !== g.id) return;
     const sib = inSpace(g.space), [s, e] = span(sib.map(t => t.id), g.id);
-    const n = sib.slice(e).find(x => !hidden(x)) || sib.slice(0, s).reverse().find(x => !hidden(x));
+    const live = x => available(x) && !hidden(x);
+    const n = sib.slice(e).find(live) || sib.slice(0, s).reverse().find(live);
     if (here) { if (n) activate(n.id); else create({ space: g.space }); }
     else if (n) lastActive.set(g.space, n.id); else lastActive.delete(g.space);
   }
@@ -2140,6 +2150,25 @@ if (require.main === module) {
         C.close(queued); C.close(web); release(true); await tick();
         assert(!C.has(queued), 'automatic neighbour selection must not cancel another queued close');
       } finally { C.dispose(); }
+    }
+    { // Collapsing a group must not focus a Chat whose successful save is meant to close it.
+      for (const neighbour of ['after', 'before', 'none']) {
+        const C = createManager({ ...base, spaces: mkSpaces(['home'], 'collapse-close-'), onChange() {} });
+        const web = C.create({ url: 'https://group.test/' }), group = C.group([web]);
+        const chat = C.openChat(), wc = C.wcOf(chat);
+        const next = neighbour === 'none' ? null : C.create({ url: 'https://neighbour.test/' });
+        if (neighbour === 'before') C.move(next, 0);
+        C.activate(web);
+        let finish;
+        wc.executeJavaScript = code => code.includes('resume') ? Promise.resolve(true) : new Promise(resolve => { finish = resolve; });
+        C.close(chat); C.updateGroup(group, { collapsed: true });
+        assert.notEqual(C.activeId(), chat, '4: group collapse excludes a Chat with a queued close');
+        if (next != null) assert.equal(C.activeId(), next, '4: choose the available neighbour');
+        finish(true); await new Promise(resolve => setImmediate(resolve));
+        assert(!C.has(chat), '4: automatic group selection cannot cancel the queued close');
+        assert(C.has(C.activeId()), '4: even with no neighbour a visible tab remains');
+        C.dispose();
+      }
     }
     { // Native teardown can fail after discard or renderer destruction; the strip must still finish closing.
       let unhooked = 0, teardownFault = false;
