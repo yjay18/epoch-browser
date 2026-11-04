@@ -1325,7 +1325,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
-  const guard = guardFor(signal), env = { returnOnOpen: true, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  const guard = guardFor(signal), env = { returnOnOpen: !viewer, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [], viewerPages = []; // every viewer page this turn drove, so pausing, promoting and safety checks reach each one

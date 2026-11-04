@@ -266,29 +266,34 @@ function viewerFixture(f) {
     pg.isGhost = true; pg.isViewer = true; pg.document = () => row.url;
     pg.navigate = url => new Promise(resolve => {
       const commit = () => { row.url = url; history.push(url); resolve({ ok: true, url }); };
-      if (url.endsWith('/one')) releases.push(commit); else commit();
+      if (url.endsWith('/one') || url.endsWith('/four')) releases.push(commit); else commit();
     });
     histories.set(pg, history); pages.push(pg); active = pg; return pg;
   };
   return { pages, releases, histories, api: { first: () => active || fresh(), open: (url, force) => !force && active && (active.url() === 'about:blank' || active.url() === url) ? active : fresh(), driving() {}, end() {}, pages: () => pages } };
 }
-test('viewer new_tab never reuses an uncommitted page', async () => {
+test('viewer new_tab and open_tab wait for their pages before the turn can finish', async () => {
   await browserFixture(async (f, browser) => {
     const v = viewerFixture(f), b = browser({ viewer: v.api });
-    const first = await b.call('new_tab', { url: 'https://viewer.test/one' });
-    const second = await b.call('open_tab', { url: 'https://viewer.test/three' });
-    v.releases.forEach(release => release());
+    let returned = false;
+    const opening = b.call('new_tab', { url: 'https://viewer.test/one' }).then(r => { returned = true; return r; });
+    await tick(); assert.equal(returned, false, 'new_tab must wait for the viewer load');
+    v.releases.shift()(); const first = await opening;
+    returned = false;
+    const last = b.call('open_tab', { url: 'https://viewer.test/four' }).then(r => { returned = true; return r; });
+    await tick(); assert.equal(returned, false, 'the final open_tab must wait too');
+    v.releases.shift()(); const second = await last;
     assert.notEqual(first.id, second.id, JSON.stringify({ first, second, pages: v.pages.map(p => p.url()) }));
+    await b.close();
+    assert.deepEqual(v.pages.map(p => p.url()), ['https://viewer.test/one', 'https://viewer.test/four']);
   });
 });
-test('viewer navigation waits for the early-returned new_tab load to enter history', async () => {
+test('viewer navigation retains the completed new_tab load in history', async () => {
   await browserFixture(async (f, browser) => {
     const v = viewerFixture(f), b = browser({ viewer: v.api });
-    await b.call('new_tab', { url: 'https://viewer.test/one' });
-    const navigating = b.call('navigate', { url: 'https://viewer.test/two' }); await tick();
-    const before = [...v.histories.get(v.pages[0])];
-    v.releases.forEach(release => release()); await navigating;
-    assert.deepEqual(before, [], 'next navigation must not replace the initial load: ' + JSON.stringify(before));
+    const opening = b.call('new_tab', { url: 'https://viewer.test/one' }); await tick();
+    v.releases.shift()(); await opening;
+    await b.call('navigate', { url: 'https://viewer.test/two' });
     assert.deepEqual(v.histories.get(v.pages[0]), ['https://viewer.test/one', 'https://viewer.test/two']);
   });
 });
