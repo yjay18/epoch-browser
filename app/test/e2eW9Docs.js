@@ -1,0 +1,85 @@
+// Scripted loopback model, real owner editor and hidden private window; no live provider or native save dialog.
+'use strict';
+const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
+module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
+  const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), docs = require('../docs'), store = docs.of(P0), viewer = require('../chat-viewer'), incognito = require('../incognito');
+  const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen };
+  let tab, wc, docId, docTab, privateW, privateP, phase = 0, script = [], lastLink = ''; const chats = [], ids = [], requests = [];
+  const server = http.createServer((req, res) => {
+    if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<title>Docs fixture</title>'); }
+    let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
+      const body = JSON.parse(raw); requests.push(body);
+      const tool = body.tools?.length ? script[phase++] : null;
+      const delta = tool ? { tool_calls: [{ index: 0, id: 'docs_' + phase, function: { name: tool.name, arguments: JSON.stringify(tool.input) } }] } : { content: 'Report ready.' + (lastLink ? ' [Report](' + lastLink + ')' : '') };
+      res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: tool ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 50, completion_tokens: 20 } }) + '\n\ndata: [DONE]\n\n');
+    });
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = 'http://127.0.0.1:' + server.address().port;
+  try {
+    check('W9 Docs runner stays hidden', !W.win.isVisible());
+    chatModule._setDeps({ keys: { get: () => 'synthetic-docs-key', readyFor: async () => {} } });
+    settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w9-docs-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', false);
+    tab = tabs.create({ url: require('../tabs').CHAT_URL }); await loaded(tab); wc = tabs.wcOf(tab); const C = js => wc.executeJavaScript(js);
+    await until(() => C("typeof send==='function'&&!!window.dotDocs&&!!window.DotDocs"));
+    script = [{ name: 'doc_create', input: { title: 'Research report', markdown: '# Findings\n\n| Source | Result |\n|---|---|\n| Local fixture | Verified |\n\n<script>window.docsXss=true</script>' } }]; phase = 0;
+    await C("newChat();S.provider='custom';S.model='w9-docs-model';$('input').value='Research the local fixture and create a report';send();true");
+    check('W9 Docs creates via scripted chat tool', !!await until(() => C('!!S.chatId&&!S.busy&&!S.live'), 30000)); const chatId = await C('S.chatId'); chats.push(chatId);
+    const metadata = (await chat.getChat(chatId)).chat.messages.at(-1).docs; docId = metadata?.[0]?.id; ids.push(docId); lastLink = docs.link(docId);
+    check('W9 Docs full chat opens report in its pane', !!docId && !!await until(() => C("document.body.classList.contains('viewer-open')&&!!document.querySelector('#viewerContent .doc-markdown h1')")) && viewer.session(P0, chatId, W, wc).state().pages.some(p => p.docId === docId));
+    check('W9 Docs hostile HTML stays inert', await C("!window.docsXss&&!document.querySelector('#viewerContent script')&&document.querySelector('#viewerContent .doc-markdown').textContent.includes('<script>')"));
+    check('W9 Docs chat persists a link chip', await C("!!document.querySelector('.msg.ai .doc-chip')") && metadata[0].title === 'Research report');
+    const count = tabs.list().tabs.length; await C("document.querySelector('.doc-chip').click();true"); check('W9 Docs full chat chip focuses the existing pane', tabs.list().tabs.length === count && tabs.activeId() === tab);
+    const paneId = viewer.session(P0, chatId, W, wc).state().pages.find(p => p.docId === docId).id;
+    await invoke('chat:viewer', wc, { chatId, action: 'promote', id: paneId }); docTab = tabs.list().tabs.find(t => t.url === lastLink)?.id; await loaded(docTab);
+    const dwc = tabs.wcOf(docTab), D = js => dwc.executeJavaScript(js); await until(() => D("!!window.docsEditor&&!!document.querySelector('.doc-markdown h1')"));
+    check('W9 Docs Open as tab opens the doc route', !!docTab && await D("!!window.dotDocs&&!window.dotChat&&document.title==='Research report'"));
+    await D("document.querySelector('.docs-actions button').click();true"); await until(() => D("!document.querySelector('.doc-editor').hidden"));
+    await D("document.querySelector('.doc-editor').value='# Owner edit\\n\\nAutosaved';document.querySelector('.doc-editor').dispatchEvent(new Event('input',{bubbles:true}));true");
+    const call = require('../docs-tools').session({ profile: P0, chatId });
+    const refused = await call('doc_update', { id: docId, markdown: 'Overwrite' }).then(() => '', e => e.message);
+    check('W9 Docs AI refuses unsaved owner edits', refused === docs.EDITING);
+    check('W9 Docs owner textarea autosaves', !!await until(() => store.get(docId).markdown.includes('Autosaved')));
+    await D("docsEditor.mode(false);true"); await until(() => D("document.querySelector('.doc-editor').hidden"));
+    tabs.activate(tab); await C("document.querySelector('.doc-chip').click();true");
+    script = [{ name: 'doc_update', input: { id: docId, markdown: '# Live update\n\nAI updated the report.' } }]; phase = 0;
+    await C("$('input').value='Update the report with the new local findings';send();true");
+    check('W9 Docs AI update rerenders both open hosts live', !!await until(async () => await C("!S.busy&&document.querySelector('#viewerContent .doc-markdown h1')?.textContent==='Live update'") && await D("document.querySelector('.doc-markdown h1')?.textContent==='Live update'"), 30000));
+    tabs.activate(docTab); await D("[...document.querySelectorAll('.docs-actions button')].find(b=>b.textContent==='Version history').click();true");
+    check('W9 Docs history restores and records a new revision', !!await until(() => D("!!document.querySelector('.doc-history button')")) && (await D("document.querySelector('.doc-history button').click();true"), !!await until(() => store.get(docId).markdown.includes('Autosaved'))) && store.get(docId).revisions.at(-1).markdown.includes('Live update'));
+    tabs.activate(tab); await C("$('input').value='@Research';$('input').focus();$('input').setSelectionRange(9,9);$('input').dispatchEvent(new Event('input',{bubbles:true}));true");
+    check('W9 Docs @ picker lists a Docs section', !!await until(() => C("!!document.querySelector('#mentionPicker [data-kind=doc]')&&document.querySelector('#mentionPicker').textContent.includes('Docs')")));
+    await C("document.querySelector('#mentionPicker [data-kind=doc]').click();true");
+    const picked = await C('mention.payload(true)');
+    check('W9 Docs @ picker attaches the exact doc', picked.mentions.some(m => m.kind === 'doc' && m.id === docId));
+    const owner = store.add({ title: 'Owner attachment', markdown: 'owner-attachment-evidence' }); ids.push(owner.id);
+    const rows = await invoke('chat:mentions', wc, {}); check('W9 Docs metadata inventory contains titles only', rows.rows.some(r => r.id === owner.id && r.kind === 'doc' && r.markdown === undefined));
+    const attachText = '@Owner attachment Summarise this doc'; phase = 0; script = [{ name: 'doc_update', input: { id: owner.id, append: '\nAttached turn update' } }];
+    await C(`$('input').value=${JSON.stringify(attachText)};dotChat.send($('input').value,{chatId:S.chatId,provider:'custom',model:'w9-docs-model',mentions:[{kind:'doc',id:'${owner.id}'}],mentionSpans:[{start:0,end:17}]});true`);
+    check('W9 Docs attached owner doc reaches the model and edits without a card', !!await until(() => store.get(owner.id).markdown.includes('Attached turn update'), 30000) && requests.some(r => JSON.stringify(r.messages).includes('owner-attachment-evidence')));
+    await until(() => C('!S.busy'), 10000);
+    const badTab = tabs.create({ url: base + '/web' }); await loaded(badTab);
+    for (const channel of ['docs:list', 'docs:get', 'docs:update', 'docs:save', 'docs:lock']) check('W9 Docs rejects web sender ' + channel, (await invoke(channel, tabs.wcOf(badTab), { id: docId })).error === 'forbidden'); tabs.close(badTab, { quiet: true });
+    await S('dot.chat.open()'); await until(() => W.dock && !W.dock.webContents.isLoading() && W.dock.webContents.executeJavaScript("typeof send==='function'&&!!window.dotDocs"));
+    const K = js => W.dock.webContents.executeJavaScript(js); script = [{ name: 'doc_create', input: { title: 'Dock report', markdown: '# Dock report\n\nLocal evidence.' } }]; phase = 0;
+    await K("newChat();S.provider='custom';S.model='w9-docs-model';$('input').value='Write a short doc about the fixture';send();true");
+    await until(() => K('!!S.chatId&&!S.busy&&!S.live'), 30000); const dockId = await K('S.chatId'); chats.push(dockId); const dockDoc = (await chat.getChat(dockId)).chat.messages.at(-1).docs?.[0]?.id; ids.push(dockDoc);
+    const n = tabs.list().tabs.length; await K("document.querySelector('.doc-chip').click();true");
+    const dockTab = await until(() => tabs.list().tabs.find(t => t.url === docs.link(dockDoc))); if (dockTab) ids.push({ tab: dockTab.id });
+    check('W9 Docs dock chip opens a normal tab without a pane', !!dockTab && tabs.list().tabs.length === n + 1 && await K("!document.querySelector('#chatViewer')"));
+    await K(`openChat('${dockId}').then(()=>true)`); check('W9 Docs chip survives conversation reload', await K("!!document.querySelector('.doc-chip')"));
+    await S('dot.incognito.open()'); privateP = await until(() => incognito.childOf(P0)); privateW = mainExports.windowOf(privateP);
+    const ps = docs.of(privateP), privateTool = require('../docs-tools').session({ profile: privateP, chatId: 'eeeeeeeeeeeeeeee' }), beforeFiles = fs.readdirSync(path.join(P0.dir, 'docs')).sort();
+    const pd = await privateTool('doc_create', { title: 'Private report', markdown: 'private-memory-evidence' }); await privateTool('doc_update', { id: pd.id, append: '\nPrivate update' });
+    check('W9 Docs private window uses only its memory store', !privateW.win.isVisible() && ps.get(pd.id).markdown.includes('Private update') && !store.has(pd.id) && JSON.stringify(beforeFiles) === JSON.stringify(fs.readdirSync(path.join(P0.dir, 'docs')).sort()));
+    privateW.win.close(); await until(() => !incognito.childOf(P0)); await incognito.closed(privateP); check('W9 Docs private window close drops documents', ps.list().length === 0);
+    privateW = null;
+    check('W9 Docs model calls stayed on loopback', requests.length > 0 && requests.some(r => r.tools?.some(t => t.function?.name === 'doc_create')));
+  } finally {
+    if (privateW && !privateW.win.isDestroyed()) privateW.win.close();
+    for (const id of chats) { await chat.stop(id); await chat.remove(id); }
+    for (const x of ids) if (typeof x === 'string' && store.has(x)) store.remove(x); else if (x?.tab && tabs.has(x.tab)) tabs.close(x.tab, { quiet: true });
+    for (const id of [docTab, tab]) if (id && tabs.has(id)) tabs.close(id, { quiet: true });
+    if (tabs.has(saved.active)) tabs.activate(saved.active); if (!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+    chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); server.closeAllConnections(); await new Promise(r => server.close(r));
+  }
+};

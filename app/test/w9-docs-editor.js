@@ -1,0 +1,46 @@
+// The real shared editor against a tiny DOM and the real memory store, including in-flight save races.
+'use strict';
+const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+class Node {
+  constructor(tag) { this.tagName = tag; this.children = []; this.hidden = false; this.className = ''; this.value = ''; this.handlers = {}; this.attrs = {}; this.classList = { add: x => this.className += ' ' + x }; }
+  append(...kids) { this.children.push(...kids); } replaceChildren(...kids) { this.children = kids; } setAttribute(k, v) { this.attrs[k] = v; }
+  addEventListener(k, fn) { this.handlers[k] = fn; } remove() { this.removed = true; } focus() { this.focused = true; }
+  showModal() { this.open = true; } close() { this.open = false; this.onclose?.(); }
+}
+module.exports = async () => {
+  const timers = new Map(), listeners = new Set(), s = require('../docs').create({ incognito: true }); let seq = 0, pause, pending, writes = 0, locks = [];
+  const d = s.add({ title: 'Original', markdown: '# Original' });
+  const api = {
+    list: async () => ({ ok: true, docs: s.list() }), get: async id => ({ ok: true, doc: s.get(id) }),
+    lock: async (id, dirty) => { locks.push(dirty); s.lock(id, 'editor', dirty); return { ok: true }; },
+    update: async p => { writes++; if (pause) await new Promise(r => pending = r); try { return { ok: true, doc: s.update(p.id, { title: p.title, markdown: p.markdown }, 'owner', p.expected) }; } catch (e) { return { ok: false, message: e.message }; } },
+    restore: async (id, i, expected) => { try { return { ok: true, doc: s.restore(id, i, expected) }; } catch (e) { return { ok: false, message: e.message }; } }, remove: async id => { s.remove(id); return { ok: true }; },
+    onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }, open() {}, link() {}, copy: async () => ({ ok: true }), save: async () => ({ ok: true })
+  };
+  const document = { createElement: tag => new Node(tag), getElementById: () => null, title: '' }, window = { DotChatMarkdown: { render: md => ({ textContent: md }) } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs'), 'utf8'), { window, document, URL, setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id) });
+  const root = new Node('main'), host = window.DotDocs.mount(root, api), [bar, title, body, textarea, history, status] = root.children;
+  await host.load(d.id); a.equal(title.value, d.title); a.equal(textarea.hidden, true); a.equal(body.children[0].textContent, d.markdown);
+  await host.mode(true); a.equal(textarea.hidden, false); a.equal(body.hidden, true);
+  textarea.value = '# Owner'; textarea.oninput(); a.equal(s.editing(d.id), true); a.equal([...timers.values()][0].ms, 600);
+  await [...timers.values()][0].fn(); a.equal(s.get(d.id).markdown, '# Owner'); a.equal(s.editing(d.id), false);
+  title.value = 'Owner title'; title.oninput(); await title.onblur(); a.equal(s.get(d.id).title, 'Owner title');
+  s.update(d.id, { markdown: '# AI live' }, 'ai'); for (const fn of listeners) await fn({ id: d.id }); a.equal(body.children[0].textContent, '# AI live'); a.equal(textarea.value, '# AI live');
+  await bar.children.find(b => b.textContent === 'Version history').onclick();
+  const oldRestore = history.children[0].children[1]; s.update(d.id, { markdown: '# Later revision' }, 'ai'); for (const fn of listeners) await fn({ id: d.id }); await oldRestore.onclick();
+  a.equal(s.get(d.id).markdown, '# Later revision', 'a history row never restores a different revision after indices shift'); a.match(status.textContent, /Doc changed/);
+  // Input arriving during an earlier save must be saved in a second write, with the new version token.
+  pause = true; textarea.value = '# First'; textarea.oninput(); const first = host.flush(); await Promise.resolve();
+  textarea.value = '# Second'; textarea.oninput(); pause = false; pending(); await first; a.equal(s.get(d.id).markdown, '# Second'); a.equal(s.editing(d.id), false); a.ok(writes >= 4);
+  // An out-of-date owner save fails without throwing away the local buffer or its lock.
+  s.update(d.id, { markdown: '# External' }, 'ai'); textarea.value = '# Unsaved'; textarea.oninput(); a.equal(await host.flush(), false); a.equal(textarea.value, '# Unsaved'); a.equal(s.editing(d.id), true); a.match(status.textContent, /Your edits are kept/);
+  // Retry/flush cannot spin forever on an error. A caller observing an in-flight failed save gets false too.
+  const failed = host.flush(), again = host.flush(); a.equal(await failed, false); a.equal(await again, false);
+  a.equal(await host.dispose(), false); a.equal(root.removed, undefined);
+  await host.load(d.id); await host.flush(); await host.mode(false);
+  let prevented = false; await root.handlers.keydown({ key: 's', metaKey: true, preventDefault() { prevented = true; }, stopPropagation() {} }); a.equal(prevented, true);
+  // Clear the local conflict by reloading in this test; dispose releases the main-process lock.
+  await host.dispose(); a.equal(root.removed, true); a.equal(s.editing(d.id), false);
+  a.ok(locks.includes(true) && locks.includes(false));
+  const missingRoot = new Node('main'), missing = window.DotDocs.mount(missingRoot, { ...api, get: async () => ({ ok: false, message: 'Doc not found' }) }); await missing.load('missing'); a.equal(missingRoot.children[0].hidden, true); await missing.dispose();
+};

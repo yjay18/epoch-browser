@@ -1,7 +1,7 @@
 // Composer-only tokens and caret-anchored page picker. Nothing survives the draft.
 (function (root) {
   'use strict';
-  const SECTIONS = ['This page', 'Tabs', 'Groups', 'Spaces', 'Side panels'];
+  const SECTIONS = ['This page', 'Tabs', 'Groups', 'Spaces', 'Side panels', 'Docs'];
   const normal = s => String(s || '').normalize('NFKD').toLowerCase();
   function score(query, value) {
     const q = normal(query).trim(), s = normal(value);

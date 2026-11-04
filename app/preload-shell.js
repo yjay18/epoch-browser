@@ -26,6 +26,7 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
 contextBridge.exposeInMainWorld('dot', {
+  docs: { new: () => ipcRenderer.invoke('docs:new', {}), open: () => ipcRenderer.invoke('docs:open', {}) },
   platform: process.platform,
   image: { screenshot: () => call('image:screenshot', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
   voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },

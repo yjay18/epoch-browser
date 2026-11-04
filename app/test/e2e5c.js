@@ -350,7 +350,7 @@ module.exports = async h => {
     check(
       '5c streamed native tools remain fixed',
       wire.every(q => JSON.stringify(q.tools) === JSON.stringify(wire[0].tools)) &&
-        wire[0].tools.map(t => t.function.name).join(',') === ['read_page', 'remember', 'skill_call', 'use_skill', ...require('../schedules-chat').TOOLS.map(t => t.name)].sort().join(','),
+        wire[0].tools.map(t => t.function.name).join(',') === ['read_page', 'remember', 'skill_call', 'use_skill', ...require('../schedules-chat').TOOLS.map(t => t.name), ...require('../docs-tools').TOOLS.map(t => t.name)].sort().join(','),
       wire.map(q => (q.tools || []).map(t => t.function.name).join(','))
     );
     r = await W(chatTab).executeJavaScript(`dotChat.get(${JSON.stringify(r.chatId)})`);

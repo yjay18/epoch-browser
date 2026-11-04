@@ -970,6 +970,7 @@ addEventListener('resize', () => { if (!tabSearch.hidden) placeTabSearch(); });
 // ---------- row 2: commands ----------
 const commandHandlers = {
   '/captions': () => window.dotListenStart('captions'),
+  '/new doc': () => window.dot.docs.new(),
   '/meeting notes': () => window.dotListenStart('sheet'),
   '/notes': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),

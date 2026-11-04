@@ -28,7 +28,7 @@ function ratio(P) { return P?.incognito ? .5 : require('./settings-store').of(P)
 function state(r) {
   return { chatId: r.chatId, open: r.open, ratio: ratio(r.P), active: r.active, pages: r.pages.map(p => {
     const wc = p.wc, task = p.pg && require('./takeover').ghostInfo(p.pg.id);
-    return { id: p.id, url: p.url, title: p.title || p.url || 'New page', favicon: p.favicon || '', ghostId: p.pg?.id, driving: !!p.driving, working: !!p.driving && !!task && !task.paused,
+    return { id: p.id, url: p.url, ...(p.docId ? { docId: p.docId } : {}), title: p.title || p.url || 'New page', favicon: p.favicon || '', ghostId: p.pg?.id, driving: !!p.driving, working: !!p.driving && !!task && !task.paused,
       back: !!wc && wc.navigationHistory.canGoBack(), forward: !!wc && wc.navigationHistory.canGoForward() };
   }) };
 }
@@ -53,7 +53,7 @@ function layout(W) {
     const bounds = W.tabs.viewOf(r.tabId)?.getBounds();
     const visible = bounds && W.tabs.activeId() === r.tabId && !W.win.isMinimized() && !W.ghostsOpen && W.tabs.fullscreenId() == null && r.open && rectInside(r.rect, bounds);
     for (const p of r.pages) {
-      const on = visible && p.id === r.active;
+      const on = visible && p.id === r.active && !p.docId;
       if (on && !p.pg && !p.waking) {
         p.waking = true;
         Promise.resolve().then(async () => { if (!records.has(r) || !r.pages.includes(p)) return; const pg = wake(r, p); await pg.navigate(p.url); }).catch(() => {}).finally(() => { p.waking = false; emit(r); layout(W); });
@@ -82,6 +82,10 @@ function dispose(r) {
   if (!records.delete(r)) return;
   for (const p of r.pages) { clearTimeout(p.timer); detach(r, p); p.clean?.(); if (p.pg) { p.pg.gone = true; p.pg.close(); } }
   r.source.removeListener('destroyed', r.destroyed); r.source.removeListener('did-start-loading', r.loading);
+}
+function docChanged(P, id) {
+  const s = require('./docs').of(P);
+  for (const r of records) if (r.P === P) { const p = r.pages.find(p => p.docId === id); if (p) { if (!s.has(id)) closePage(r, p); else { p.title = s.get(id).title; emit(r); } } }
 }
 function closeChat(P, chatId) { for (const r of [...records]) if (r.P === P && r.chatId === chatId) dispose(r); }
 function closeWindow(W) { for (const r of [...records]) if (r.W === W) dispose(r); }
@@ -154,7 +158,7 @@ function session(P, chatId, W, source, saved = []) {
   const api = {
     open(dest, fresh = false) {
       if (!records.has(r)) throw Error('The chat is closed');
-      let p = !fresh && r.pages.find(p => p.id === r.active && (!p.url || p.url === dest));
+      let p = !fresh && r.pages.find(p => !p.docId && p.id === r.active && (!p.url || p.url === dest));
       if (!p) {
         if (r.pages.length >= CAP) closePage(r, eviction(r.pages, r.active));
         p = { id: --seq, url: '', title: '' }; r.pages.push(p);
@@ -164,31 +168,37 @@ function session(P, chatId, W, source, saved = []) {
       const pg = wake(r, p); p.driving = true;
       emit(r); layout(W); return pg;
     },
+    doc(id) {
+      const d = require('./docs').of(P).get(id);
+      let p = r.pages.find(p => p.docId === id);
+      if (!p) { if (r.pages.length >= CAP) closePage(r, eviction(r.pages, r.active)); p = { id: --seq, docId: id, url: require('./docs').link(id), title: d.title }; r.pages.push(p); }
+      p.title = d.title; r.active = p.id; r.open = true; emit(r); layout(W);
+    },
     first() {
       if (!records.has(r)) throw Error('The chat is closed');
-      const p = r.pages.find(p => p.id === r.active);
+      const p = r.pages.find(p => p.id === r.active && !p.docId) || r.pages.find(p => !p.docId);
       if (!p) return api.open('');
       const cold = !p.pg, pg = wake(r, p); for (const page of r.pages) page.driving = page === p;
       if (cold && p.url) pg.ready = pg.navigate(p.url);
       return pg;
     },
-    owns: id => r.pages.some(p => p.id === id),
+    owns: id => r.pages.some(p => p.id === id && !p.docId),
     driving(pg) { for (const p of r.pages) p.driving = p.pg === pg; if (pg) { const p = r.pages.find(p => p.pg === pg); if (p) r.active = p.id; } emit(r); layout(W); },
     end() { for (const p of r.pages) p.driving = false; emit(r); layout(W); },
     pages: () => r.pages.filter(p => p.pg).map(p => p.pg),
     read: () => [...read].filter(pg => !pg.gone),
     adapter(tabs) {
-      const rows = () => r.pages.map(p => ({ id: p.id, title: p.title, url: p.url }));
+      const rows = () => r.pages.filter(p => !p.docId).map(p => ({ id: p.id, title: p.title, url: p.url }));
       return { list: () => ({ ...tabs.list(), tabs: [...tabs.list().tabs, ...rows()] }),
         listAll: () => ({ spaces: { viewer: { tabs: [...Object.values(tabs.listAll().spaces).flatMap(s => s.tabs), ...rows()] } } }),
         pageFor: id => {
-          const p = r.pages.find(p => p.id === id);
+          const p = r.pages.find(p => p.id === id && !p.docId);
           if (!p) return tabs.pageFor(id);
           if (!p.pg) { const pg = wake(r, p); if (p.url) pg.ready = pg.navigate(p.url); }
           read.add(p.pg); return p.pg;
-        }, activeId: () => r.active ?? tabs.activeId(), lastWebTab: () => r.active ?? tabs.lastWebTab() };
+        }, activeId: () => api.activeId ?? tabs.activeId(), lastWebTab: () => api.activeId ?? tabs.lastWebTab() };
     },
-    get activeId() { return r.active; },
+    get activeId() { return r.pages.find(p => p.id === r.active && !p.docId)?.id ?? null; },
     state: () => state(r)
   };
   return api;
@@ -222,6 +232,12 @@ function register(c) {
     }
     const page = r.pages.find(x => x.id === p.id);
     if (!Number.isInteger(p.id) || !page) return BAD;
+    if (page.docId) {
+      if (p.action === 'select') { r.active = page.id; r.open = true; emit(r); layout(W); return { ok: true }; }
+      if (p.action === 'close') { closePage(r, page); return { ok: true }; }
+      if (p.action === 'promote') { const result = require('./docs').open(W, page.docId); closePage(r, page); return result; }
+      return BAD;
+    }
     if (p.action === 'focus') { if (!page.attached) return GONE; page.wc.focus(); return { ok: true }; }
     if (p.action === 'select') { r.active = page.id; emit(r); layout(W); return { ok: true }; }
     if (p.action === 'close') { closePage(r, page); return { ok: true }; }
@@ -246,4 +262,4 @@ function register(c) {
     return BAD;
   }, 'chat');
 }
-module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, beside, session, turn, register, layout, closeChat, closeWindow, paneRect };
+module.exports = { CAP, SLEEP_MS, route, eviction, urlsOnly, rectInside, fullSender, beside, session, turn, register, layout, closeChat, closeWindow, paneRect, docChanged };

@@ -27,6 +27,7 @@ function snapshot(W, tabs = W?.tabs) {
   rows.push(...tabRows, ...groupRows, ...spaceRows);
   const panel = W && require('./sidebar').ownerPanel(W);
   if (panel) rows.push({ kind: 'panel', id: panel.panelId, section: 'Side panels', title: short(panel.title), host: host(panel.url), ...panel });
+  if (W?.profile) for (const d of require('./docs').of(W.profile).list()) rows.push({ kind: 'doc', id: d.id, section: 'Docs', title: short(d.title), url: require('./docs').link(d.id) });
   return rows;
 }
 
@@ -38,7 +39,7 @@ function resolve(text, mentions, spans, W, tabs, max) {
   let end = 0, masked = '';
   for (let i = 0; i < mentions.length; i++) {
     const m = mentions[i], span = spans?.[i];
-    if (!m || Object.keys(m).length !== 2 || !['tab', 'group', 'space', 'panel', 'page'].includes(m.kind) ||
+    if (!m || Object.keys(m).length !== 2 || !['tab', 'group', 'space', 'panel', 'page', 'doc'].includes(m.kind) ||
         !(['tab', 'group', 'page'].includes(m.kind) ? Number.isSafeInteger(m.id) && m.id > 0 : typeof m.id === 'string' && m.id.length > 0 && m.id.length <= 64)) invalid();
     if (spans !== undefined && (!span || Object.keys(span).length !== 2 || !Number.isInteger(span.start) || !Number.isInteger(span.end) ||
         span.start < end || span.end <= span.start + 1 || span.end > text.length || span.end - span.start > 100 ||
@@ -50,11 +51,11 @@ function resolve(text, mentions, spans, W, tabs, max) {
     if (!target) invalid();
     if (span) { masked += text.slice(end, span.start) + ' '.repeat(span.end - span.start); end = span.end; }
     const add = (t, panel = false) => {
-      const key = (panel ? 'panel:' : 'tab:') + t.id;
+      const key = (t.kind === 'doc' ? 'doc:' : panel ? 'panel:' : 'tab:') + t.id;
       if (refs.length >= max || ids.has(key)) return;
       ids.add(key);
       refs.push({ ref: span ? text.slice(span.start + 1, span.end) : target.title, picked: true, title: t.title, url: t.url,
-        ...(panel ? { panel: true, panelId: t.id } : { tabId: t.id, page: m.kind === 'page' }) });
+        ...(t.kind === 'doc' ? { docId: t.id } : panel ? { panel: true, panelId: t.id } : { tabId: t.id, page: m.kind === 'page' }) });
     };
     if (target.members) for (const t of target.members) add(t);
     else add(target, m.kind === 'panel');

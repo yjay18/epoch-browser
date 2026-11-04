@@ -10550,3 +10550,75 @@ Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, 
 `chat-consent.js`, `settings-store.js`, `pages/settings.html`, `pages/settings.js`, `shell/shell.js`, `shell/shell.css`,
 `plugin-starters/skill-browsing/{dot-plugin.json,instructions.md}`, `test/{w8-tabs2,e2eW8Tabs2,shotW8Tabs2}.js`,
 `package.json`, `test/e2e-suites.js`, `e2e.js`, `shot.js` and this section.
+
+## 116. Docs
+
+`docs.js` stores editable Markdown separately from Meeting notes (§79). Each profile has `docs/<16-hex-id>.json`,
+written with `store.writePrivate` (0600 atomic replacement); the directory is 0700. Records contain id, plain-text
+title, Markdown, creation/update timestamps, creator (`owner|ai`), optional originating chat id and the last 30
+pre-change snapshots. Each snapshot records title, Markdown, timestamp and the actor making the change. Restore
+is another edit and retains the state it replaces. Titles are nonempty, single-line strings of at most 200 characters;
+Markdown is at most 1 MiB in UTF-8, including appended text. All payloads, ids, revisions and loaded records are
+validated. At 1000 docs creation returns the fixed `Docs storage is full` error without eviction. Failed writes leave
+the previous record in memory and on disk. Private profiles never construct a storage path, read or write a file;
+`incognito.closed` drops their store. Their existing AI opt-in gate still applies to chat and agent use.
+
+`dot://docs` lists titles, update times and `by AI`, with search, New doc and confirmed deletion. `dot://docs/<id>`
+normalizes to the trusted `pages/docs.html?id=<id>` file, with a distinct tab for each document and the list. Existing
+file/main-frame/window/profile membership checks select `preload-docs.js`; context isolation, sandbox and the Notes
+page's strict CSP remain. `dotDocs` exposes only list/get/create/update/lock/restore/delete/copy/save/open/link and
+change events. Every `docs:*` handler rejects unknown fields and validates values. Editor-only handlers accept only
+Docs or chat documents, shell accepts only open/new. Save as uses an owner-invoked Markdown save dialog, hidden and refused in private windows to keep docs memory-only; tools have
+no export/delete/restore channel. HTTP(S) links open Dot tabs; exact existing profile-local doc links open docs;
+other schemes remain inert. No HTTP transport or dependency is added (§55).
+
+`pages/docs.js` is the shared DOM editor for the page and chat host. View mode uses §99's safe Markdown renderer;
+HTML and image syntax remain text. Inline title editing and a monospace Markdown textarea autosave after 600 ms
+and on blur, with Cmd/Ctrl+S and Escape. Editing is serialized: input arriving during an in-flight save queues a
+second write. Main holds per-sender dirty locks until saving succeeds, reload or sender destruction. AI writes
+recheck those locks after any permission wait and return `The owner is editing this doc`. Owner saves/restores also
+carry `updatedAt` as an optimistic version; stale writes retain the local buffer and refuse to overwrite newer
+content. Copy markdown, Save as…, version history and restore use the same store. Shared fonts, Looks light/dark
+tokens, motion.css, focus-visible rings and reduced-motion rules cover the page and embedded editor. Internal tab
+labels follow existing session policy: Docs, like chat and the other dot:// pages, is not restored on relaunch;
+retained message chips reopen its saved document. Sleeping/crash recovery retains the doc id within a live session.
+
+`docs-tools.js` declares and dispatches `doc_create`, `doc_update` (replace, append, rename), `doc_read` and
+`doc_list` (title metadata only). Chat advertises them in both dock and full tab; standalone interactive browsing
+runs advertise the same tools, using a run-local originating id. Routine runs retain their existing tools.
+Creating and reading/updating AI docs from the same conversation need no card. Owner docs and docs originating
+elsewhere require a validated current-turn Docs @ pick or separate `Read “title”?` / `Edit “title”?` cards from
+§104. Decisions, including No, are cached only for this turn and target/action; Stop/close revoke pending cards.
+Standalone browsing uses its existing checked confirmation callback when a card is needed. No owner-wording regex
+provides doc authority. Reads use `context-compact.boundPage`, explicit untrusted-data envelopes and the existing
+page/dashboard taint flags; attached doc contents also enter context as untrusted data. Titles never grant authority.
+The prompt asks for research notes and finished reports in Docs, followed by a short reply and doc link.
+
+The §111 picker adds a Docs section from the sending profile's title inventory. Main revalidates doc identity and
+spans at Send; picks grant read/edit consent for that turn, share the existing five-attachment cap, and disappear
+with the draft. Textual @ names do not grant doc access. Main persists `{id,title}` doc-chip metadata on the assistant
+message after successful create/update; reloading the conversation preserves it. §99 only permits model-written
+`dot://docs/<id>` links when the renderer's main-supplied inventory contains the exact id; main checks again on click.
+All other dot:// URLs stay text, and deleting a doc removes its link authority.
+
+Full chat opens a changed doc as another entry in §114's page-tab strip. Its body is a **lightweight shared DOM
+host** inside the existing split pane, rather than an internal page loaded into a web ghost. That keeps the browser
+viewer's HTTP(S), origin/document attestation and consent rules intact: doc entries never enter its browsing
+adapter, native views, page reads, ghost/task registry or persisted `viewerUrls`. The exact same owner editor API is
+exposed to the already-trusted chat preload, with chat's usual main-frame sender checks. Selecting a doc detaches
+native web content; selecting a web entry restores its normal placement. Doc links focus/open that pane, including
+when the chat sits beside an owner page. Open as tab opens/focuses the normal Docs tab and removes the pane entry.
+Docked chat has no viewer; its chip opens/focuses a normal doc tab. `/new doc` and the app menu's New doc command
+create owner docs; `dot://docs` opens the list directly. No helper or explanatory UI copy is added.
+
+`test/w9-docs.js`, appended to `npm run check`, covers store validation, UTF-8/title caps, capacity refusal,
+revision bounds/restore, failed/stale edits, same/other-conversation/owner authority, validated picks, turn-local No,
+real Yes-card settlement, strict editor payloads, private no-read/no-write/drop, existing-id-only links and hostile
+Markdown/HTML. It also checks the real viewer's doc routing without native views and calls `w9-docs-editor.js` for
+600 ms/blur saves, live updates, locks, in-flight input, failed saves, Cmd+S and disposal of the actual shared editor.
+`test/e2eW9Docs.js` is the independent `docs` suite in `test/e2e-suites.js`; it uses a scripted loopback SSE provider
+and hidden throwaway-profile windows. It covers tool creation, pane/chip routing, promotion, editing/autosave,
+AI live updates and dirty refusal, restore, @ attachment, forbidden web senders and private-store teardown.
+`test/shotW9Docs.js` adds `w9-docs-report-dark` (full chat plus report) and `w9-docs-edit-light` (standalone editor),
+raising the fixed shot constant/header/e2e assertion exactly **319 → 321**. Electron aborts before test assertions
+in this builder sandbox (exit 134), so runtime interaction, screenshot capture and visual QA remain integrator checks.

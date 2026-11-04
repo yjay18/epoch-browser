@@ -106,6 +106,7 @@ function closed(Pi) {
         try { await ses[m](); } catch (e) { process.stderr.write(`incognito wipe: ${m} failed\n`); }
       }
     }
+    require('./docs').of.drop(Pi.id);
     profiles().dropEphemeral(Pi);
   })().finally(() => wiping.delete(Pi.id));
   wiping.set(Pi.id, run);

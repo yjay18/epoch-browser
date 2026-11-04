@@ -7,6 +7,9 @@ let selection = null;
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
+let docIds = new Set();
+const refreshDocs = async () => { const r = await window.dotDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
+window.dotDocs?.onChange(refreshDocs); refreshDocs();
 const $ = id => document.getElementById(id);
 let mention;
 const DOCK = new URLSearchParams(location.search).get('dock') === '1';
@@ -64,7 +67,7 @@ function link(text, url) {
   const a = el('a', 'link', text);
   a.href = url; // the Markdown parser admits only http(s); clicks open a new web tab through main
   a.title = url;
-  a.addEventListener('click', e => { e.preventDefault(); call(api.openLink(url)).then(r => { if (!r.ok) status(errText(r), true); }); });
+  a.addEventListener('click', e => { e.preventDefault(); call(api.openLink(url, S.chatId)).then(r => { if (!r.ok) status(errText(r), true); }); });
   return a;
 }
 function codeBlock(lang, text) {
@@ -77,7 +80,7 @@ function codeBlock(lang, text) {
   return el('div', 'code', null, el('div', 'code-head', null, el('span', 'lang mono', lang || 'Code'), copy), pre);
 }
 function md(src, streaming = false) {
-  return window.DotChatMarkdown.render(src, { document, link, codeBlock, streaming });
+  return window.DotChatMarkdown.render(src, { docExists: id => docIds.has(id), document, link, codeBlock, streaming });
 }
 
 // ---------- messages ----------
@@ -136,6 +139,7 @@ function fillReply(node, m) {
   const consentFocus = document.activeElement?.closest?.('.chat-consent') && node.contains(document.activeElement) ? document.activeElement : null;
   const body = el('div', 'md');
   if (m.text) body.append(md(m.text, !!m.streaming));
+  for (const d of m.docs || []) { if (!docIds.has(d.id)) continue; const a = el('a', 'doc-chip', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); api.openLink(a.href, S.chatId); }; body.append(a); }
   if (m.streaming && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming && !m.consentCards?.some(c => !c.answer))); // screen readers hear the reply once it is complete
@@ -541,6 +545,7 @@ function listen() {
     if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); node.querySelector('.chat-consent:last-of-type')?.scrollIntoView({ block: 'nearest' }); } } return; }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
+    if (d.kind === 'docs' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.docs = d.docs; for (const doc of d.docs) docIds.add(doc.id); if (node) fillReply(node, m); } return; }
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
     if (d.kind === 'schedule' && d.chatId === S.chatId && d.message) {
       const i = S.messages.findIndex(m => m.id === d.message.id);
