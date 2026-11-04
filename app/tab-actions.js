@@ -46,12 +46,12 @@ function info(m, id) {
 }
 /** The tab and its split partner (a unit, 27.2). */
 const unitOf = (m, id) => { const p = m.splitOf(id); return p ? [p.left, p.right] : [id]; };
-const others = (m, id, i) => { const u = unitOf(m, id); return i.strip.filter(t => !t.pinned && !u.includes(t.id)).map(t => t.id); };
+const others = (m, id, i) => { const u = unitOf(m, id); return i.strip.filter(t => !u.includes(t.id)).map(t => t.id); };
 const rightOf = (m, id, i) => {
   const u = unitOf(m, id), end = Math.max(...u.map(x => i.strip.findIndex(t => t.id === x)));
-  return i.strip.slice(end + 1).filter(t => !t.pinned).map(t => t.id);
+  return i.strip.slice(end + 1).map(t => t.id);
 };
-const busyTabs = P => { try { return (tasksOf(P) || []).flatMap(T => T.tabs || []); } catch { return []; } };
+const busyTabs = P => { try { return (tasksOf(P) || []).filter(T => T.state === 'running' || T.state === 'pausing').flatMap(T => T.tabs || []); } catch { return []; } };
 
 /** Why ids (whole units) cannot go to a new window, or null. */
 function refuseMove(P, m, ids, total, kind) {
@@ -106,15 +106,38 @@ function moveGroupOut(P, m, gid, ctx) {
  * Closes ids (tabs of one space) as one ⌘⇧T entry (27.7): each tab's address, place and group, so one reopen brings them
  * all back where they were. Closes in the order given. @returns {number} how many closed
  */
-function closeMany(P, m, ids, record) {
-  const state = m.listAll(), nav = require('./nav-extras');
-  const batch = ids.map(id => nav.snapshotTab(m, id, state)).filter(Boolean);
-  const closed = batch.filter(t => m.close(t.id, { quiet: true }));
+function closeMany(P, m, ids, record, focus) {
+  const nav = require('./nav-extras'), busy = busyTabs(P), reasons = new Set(), snapshots = new Map();
+  let state;
+  try { state = m.listAll(); } catch {}
+  const rows = new Map(Object.values(state?.spaces || {}).flatMap(s => s.tabs).map(t => [t.id, t]));
+  const targets = [...new Set(ids)].filter(id => {
+    if (!m.has(id)) return false;
+    const unit = unitOf(m, id);
+    const reason = unit.some(id => rows.get(id)?.pinned) ? 'pinned tabs stay' : unit.some(id => m.isOwnerTyping?.(id)) ? 'the owner is typing in this tab' : unit.some(id => busy.includes(id)) ? BUSY.message : null;
+    if (reason) { reasons.add(reason); return false; }
+    try { snapshots.set(id, nav.snapshotTab(m, id, state)); } catch {}
+    if (!snapshots.get(id)) { reasons.add('could not save a tab for reopening'); return false; }
+    return true;
+  });
+  // Read typing protection before switching away: isOwnerTyping only covers visible tabs.
+  if (focus != null && (!ids.includes(m.activeId()) || targets.includes(m.activeId()))) {
+    try { m.activate(focus); } catch { reasons.add('could not switch tabs'); }
+  }
+  let count = 0;
+  const closed = [];
+  for (const id of targets) {
+    let gone = false;
+    try { gone = m.close(id, { quiet: true }); } catch { gone = !m.has(id); }
+    if (gone) { count++; if (snapshots.get(id)) closed.push(snapshots.get(id)); }
+    else if (m.has(id)) reasons.add('a tab could not be closed');
+  }
   if (closed.length) {
     const entry = remember(P, closed);
     if (record) record(closed, entry);
   }
-  return closed.length;
+  if (reasons.size) pc(P)?.send?.('listen:error', { ok: false, message: [...reasons].join(' · ') });
+  return count;
 }
 
 const groupState = (m, gid) => { const g = gid != null ? m.groupOf(gid) : null; return g ? { id: g.id, name: g.name, color: g.color, collapsed: g.collapsed } : null; };
@@ -150,15 +173,11 @@ const RUN = {
   // never pinned tabs, never asks (every closed tab comes back with ⌘⇧T); the menu's tab ends up active
   'close-others'(P, m, id, i) {
     const gone = others(m, id, i);
-    m.activate(id);
-    closeMany(P, m, gone);
-    return { ok: true, closed: gone.length };
+    return { ok: true, closed: closeMany(P, m, gone, null, id) };
   },
   'close-right'(P, m, id, i) {
     const gone = rightOf(m, id, i);
-    if (gone.includes(m.activeId())) m.activate(id);
-    closeMany(P, m, gone);
-    return { ok: true, closed: gone.length };
+    return { ok: true, closed: closeMany(P, m, gone, null, gone.includes(m.activeId()) ? id : null) };
   },
 
   'move-window'(P, m, id, i, _t, ctx) {
@@ -232,7 +251,7 @@ function preview(P, command) {
   if (q !== '/close others' && q !== '/close right') return null;
   const m = tabsOf(P), id = m ? m.activeId() : null, i = id == null ? null : info(m, id);
   if (!i) return null;
-  const n = (q === '/close others' ? others : rightOf)(m, id, i).length, tabs = n === 1 ? '1 tab' : n + ' tabs';
+  const n = (q === '/close others' ? others : rightOf)(m, id, i).filter(id => !i.strip.find(t => t.id === id)?.pinned).length, tabs = n === 1 ? '1 tab' : n + ' tabs';
   let host = ''; try { const u = new URL(i.s.url); if (/^https?:$/.test(u.protocol)) host = ' (' + u.host + ')'; } catch {}
   if (!n) return { result: { ok: true, closed: 0, message: q === '/close others' ? 'no other tab to close' : 'no tab to the right to close' } };
   return { text: q === '/close others' ? `Close ${n === 1 ? '1 other tab' : n + ' other tabs'}? This tab${host} and pinned tabs stay.` : `Close ${tabs} to the right of this tab${host}?` };
@@ -380,7 +399,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const q = text.trim(), id = m.activeId(), i = info(m, id);
     if (!i) return NO_TAB;
     if (/^\/close (others|right)$/i.test(q)) {
-      const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i);
+      const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i).filter(id => !i.strip.find(t => t.id === id)?.pinned);
       return ids.length ? call('close_tabs', { ids }) : { ok: true, closed: 0 };
     }
     if (/^\/group(?: |$)/i.test(q)) {
@@ -454,8 +473,8 @@ function menuItems(m, id, P, { split = [], W } = {}) {
     ],
     [
       { label: 'Close tab', click: live(() => m.close(id)) },
-      { label: 'Close other tabs', enabled: others(m, id, i).length > 0, click: run('close-others') },
-      { label: 'Close tabs to the right', enabled: rightOf(m, id, i).length > 0, click: run('close-right') }
+      { label: 'Close other tabs', enabled: others(m, id, i).some(id => !i.strip.find(t => t.id === id)?.pinned), click: run('close-others') },
+      { label: 'Close tabs to the right', enabled: rightOf(m, id, i).some(id => !i.strip.find(t => t.id === id)?.pinned), click: run('close-right') }
     ]
   );
 }
@@ -553,10 +572,10 @@ if (require.main === module) {
   };
   const P = { id: 'aaaaaaaa' }, INC = { id: 'iiiiiiii', incognito: true };
   const wins = [], sent = [];
-  let busy = [], refuseWindow = null;
+  let busy = [], taskState = 'running', refuseWindow = null;
   const pctx = { send: (ch, d) => sent.push([ch, d]), win: () => 'the window',
     newWindow: (Q, fill) => { if (Q.incognito) return INCOGNITO; if (refuseWindow) return refuseWindow; const n = fake(); n.active = null; fill(n); if (n.active == null) n.create({}); wins.push(n); return { ok: true }; } };
-  tasksOf = () => busy.map(tabs => ({ tabs }));
+  tasksOf = () => busy.map(tabs => ({ state: taskState, tabs }));
   const batches = []; remember = (Q, b) => batches.push([Q, b]);
   let M = null;
   tabsOf = Q => (Q === P || Q === INC ? M : null);
@@ -629,6 +648,50 @@ if (require.main === module) {
     M = strip6();
     assert.deepEqual(await call({ op: 'close-right', id: 5 }), { ok: true, closed: 0 });
     assert.ok(M.tabs.some(t => t.id === 6), 'a pinned tab after it stays');
+
+    // A bad renderer loses only optional history; every removed tab enters one batch.
+    {
+      M = fake([1, 2, 3, 4, 5, 6].map(id => ({ id, group: 7 })), [{ id: 7, name: 'Research', color: G }]);
+      const wcOf = M.wcOf, close = M.close, before = batches.length;
+      M.close = (id, o) => { if (id === 2) throw Error('stale view'); const r = close(id, o); if (id === 3) throw Error('native teardown'); return r; };
+      M.wcOf = id => { if (id === 4) throw Error('destroyed contents'); const wc = wcOf(id); if (id === 5) wc.navigationHistory.getAllEntries = () => { throw Error('destroyed history'); }; return wc; };
+      sent.length = 0;
+      assert.equal(closeMany(P, M, [1, 2, 3, 4, 5, 6]), 5);
+      assert.deepEqual(M.tabs.map(t => t.id), [2]);
+      assert.equal(batches.length, before + 1);
+      assert.deepEqual(batches.at(-1)[1].map(t => [t.id, t.at, t.group.name, t.group.color]), [1, 3, 4, 5, 6].map(id => [id, id - 1, 'Research', G]));
+      assert.equal(sent.at(-1)[0], 'listen:error'); assert.match(sent.at(-1)[1].message, /could not be closed/);
+    }
+    {
+      M = fake([{ id: 1 }, { id: 2 }]);
+      const nav = require('./nav-extras'), snapshot = nav.snapshotTab, before = batches.length;
+      nav.snapshotTab = () => null;
+      try { assert.equal(closeMany(P, M, [2]), 0); } finally { nav.snapshotTab = snapshot; }
+      assert(M.has(2), 'a tab without a recoverable snapshot stays open'); assert.equal(batches.length, before);
+      assert.match(sent.at(-1)[1].message, /reopening/);
+    }
+    for (const op of ['close-others', 'close-right', 'group']) {
+      M = fake([{ id: 0 }, { id: 1, pinned: true, group: 7 }, ...[2, 3, 4, 5, 6].map(id => ({ id, group: 7 }))], [{ id: 7 }]);
+      M.active = 2; M.isOwnerTyping = id => id === 2 && M.active === 2;
+      const tasks = tasksOf;
+      tasksOf = () => [{ state: 'running', tabs: [3] }, { state: 'paused', tabs: [4] }, { state: 'ended', tabs: [5] }];
+      sent.length = 0;
+      try {
+        if (op === 'group') groupMenuItems(M, 7, P).find(i => i.label === 'Close group').click();
+        else assert.deepEqual(await call({ op, id: 0 }), { ok: true, closed: 3 });
+      } finally { tasksOf = tasks; }
+      assert.deepEqual(M.tabs.map(t => t.id), [0, 1, 2, 3], op + ': only pinned, typing and running-task tabs stay');
+      assert.equal(M.active, 2, 'typing protection is checked before switching tabs');
+      assert.equal(sent.at(-1)[0], 'listen:error');
+      for (const reason of ['pinned', 'typing', 'agent']) assert(sent.at(-1)[1].message.includes(reason));
+    }
+    for (const state of ['running', 'pausing', 'paused', 'ended']) {
+      M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }], [{ id: 7 }]); busy = [[2]]; taskState = state;
+      const edit = chatTurn(P, M, { tainted: () => false });
+      if (state === 'running' || state === 'pausing') await assert.rejects(edit.call('close_group', { group: 7 }), /agent/);
+      else assert.equal((await edit.call('close_group', { group: 7 })).closed, 2, state + ' tasks do not hold a group open');
+    }
+    busy = []; taskState = 'running';
 
     // move to new window: refusals first (nothing moves), then live pages move, the start page reopens, pins and pairs stay
     M = fake([{ id: 1 }, { id: 2 }]);
@@ -746,6 +809,16 @@ if (require.main === module) {
     M = fake([{ id: 1 }]);
     t = menuItems(M, 1, P);
     assert.deepEqual(['Move to new window', 'Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false, false], 'the only tab');
+    M = fake([{ id: 1, pinned: true }, { id: 2, pinned: true }, { id: 3 }, { id: 4 }]);
+    await call({ op: 'close-others', id: 3 });
+    assert.deepEqual(M.tabs.map(t => t.id), [1, 2, 3]);
+    t = menuItems(M, 3, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false], 'only pinned tabs remain beside the menu tab');
+    t = menuItems(M, 1, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [true, true], 'a pinned tab can close other unpinned tabs');
+    await call({ op: 'close-right', id: 1 });
+    t = menuItems(M, 1, P);
+    assert.deepEqual(['Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false], 'only pinned tabs remain, including to the right');
     busy = [[2]]; M = fake([{ id: 1 }, { id: 2 }]);
     assert.equal(menuItems(M, 2, P).find(i => i.label === 'Move to new window').enabled, false, 'a tab the agent uses'); busy = [];
     assert.deepEqual(menuItems(M, 9, P), [], 'a gone tab: split.js shows its own menu');

@@ -75,6 +75,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' });
     await until(() => C('!S.busy&&!S.live'), 30000);
     check('W8 Tabs2 Yes closes only the selected inactive tabs', idleIds.every(id => !tabs.has(id)) && tabs.has(front) && tabs.has(pinned) && research.every(t => tabs.has(t.id)) && await C("S.messages.at(-1).consentCards[0].answer==='Yes'"));
+    {
+      const actions = require('../tab-actions'), nav = require('../nav-extras'), ids = tabs.groupOf(group.id).tabs.slice();
+      const left = await make('/source-a'), right = await make('/source-b'); tabs.addToGroup([left, right], group.id);
+      check('W8 Tabs2 research close fixture has a discarded member', await tabs.discard(ids[1]));
+      check('W8 Tabs2 research close fixture has a split pair', tabs.split(left, right, { ratio: 0.6, activate: false }).ok);
+      tabs.activate(ids[0]);
+      const members = tabs.groupOf(group.id).tabs, before = nav.of(P0).closed.slice();
+      check('W8 Tabs2 research close fixture includes the active tab and sleeping tab', members.includes(tabs.activeId()) && tabs.list().tabs.some(t => t.id === ids[1] && t.sleeping));
+      const opened = await S(`dot.groups.menu(${group.id})`), menu = actions._lastMenu(), close = menu?.find(i => i.label === 'Close group');
+      check('W8 Tabs2 group menu records a Close group click', opened.ok && !!close);
+      close?.click();
+      check('W8 Tabs2 Close group removes every member and the group', members.every(id => !tabs.has(id)) && !tabs.groupOf(group.id));
+      const entry = nav.of(P0).closed.at(-1);
+      check('W8 Tabs2 Close group records one complete reopen batch', nav.of(P0).closed.filter(e => !before.includes(e)).length === 1 && entry?.batch.length === members.length && members.every(id => entry.batch.some(t => t.id === id)));
+      nav.reopen(P0);
+      const restored = tabs.groupOf(group.id), restoredTabs = restored?.tabs.map(id => tabs.list().tabs.find(t => t.id === id)) || [];
+      check('W8 Tabs2 one reopen restores the research group name and colour', restored?.name === group.name && restored?.color === group.color && restoredTabs.length === members.length);
+      check('W8 Tabs2 reopen restores the split pair', restoredTabs.filter(t => t.split?.ratio === 0.6).length === 2);
+    }
   } finally {
     for (const id of chats) { await chat.stop(id); await chat.remove(id); }
     if (space) { const mine = tabs.listAll().spaces[space]?.tabs || []; tabs.setSpace(saved.space); spaces.remove(space); for (const t of mine) if (tabs.has(t.id)) tabs.close(t.id, { quiet: true }); }
