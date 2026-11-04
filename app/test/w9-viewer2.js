@@ -189,6 +189,31 @@ async function ghostRegressions() {
   if (process.argv[2]) { await regression(Number(process.argv[2])); process.exit(0); }
   for (let n = 1; n <= 5; n++) await regression(n);
 
+  // Run the Electron check with its real harness shape: bindTabs spreads the manager into a facade.
+  const e2e = fs.readFileSync(path.join(__dirname, 'e2eW9Viewer2.js'), 'utf8');
+  const windowCase = e2e.slice(e2e.indexOf('    // A second window'), e2e.indexOf("    check('W9 Viewer2 a web sender"));
+  assert.ok(windowCase.includes('await viewer.closeChat'), 'the second-window deletion check is exercised');
+  const full = m.create({ url: tabs.CHAT_URL }), made = new Set();
+  let currentWindow = W;
+  const mainExports = {
+    windowOf: () => currentWindow,
+    newWindow() {
+      const win2 = Object.assign(new EventEmitter(), { ...win });
+      const m2 = tabs.createManager({ profile: P, win: win2, spaces, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {}, onChange() {} });
+      win2.close = () => { m2.dispose(); currentWindow = W; };
+      currentWindow = { profile: P, win: win2, tabs: m2 }; tabs.setCurrent(m2);
+    }
+  };
+  await vm.runInNewContext(`(async () => { ${windowCase} })()`, {
+    tabs: { ...tabs, ...m }, P0: P, W, viewer: V, full, made, mainExports,
+    url: p => 'https://window.test' + p, loaded: settle,
+    check: (name, ok, info) => assert.ok(ok, name + ' :: ' + JSON.stringify(info)),
+    require: name => { assert.equal(name, '../tabs'); return tabs; }
+  });
+  assert.equal(tabs.of(P), m, 'the original manager is current after second-window cleanup');
+  for (const id of made) if (m.has(id)) m.close(id);
+  m.close(full); await settle();
+
   // The docked chat opened four research tabs (one pinned later) and the owner has a tab of their own.
   const a = m.create({ url: 'https://agentops.test/' }), b = m.create({ url: 'https://braintrust.test/' }), c = m.create({ url: 'https://opik.test/' });
   const pinned = m.create({ url: 'https://pinned.test/' }), mine = m.create({ url: 'https://owner.test/' }), usedElsewhere = m.create({ url: 'https://used.test/' });

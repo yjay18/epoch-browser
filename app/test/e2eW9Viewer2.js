@@ -143,11 +143,18 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       await viewer.closeChat(P0, windowChat);
       const restored = tabs.list().tabs.find(t => t.url === url('/window-owner'));
       if (restored) made.add(restored.id);
-      check('W9 Viewer2 deletion returns adopted pages to their original window', !!restored && tabs.viewOf(restored.id) === originalView &&
-        !second.tabs.list().tabs.some(t => t.url === url('/window-owner')) && viewer.ownerOf(tabs, restored.id) === windowChat);
+      // bindTabs passes a spread facade; ownership is keyed by the actual window's manager.
+      const returned = !!restored && tabs.viewOf(restored.id) === originalView &&
+        !second.tabs.list().tabs.some(t => t.url === url('/window-owner')) && viewer.ownerOf(W.tabs, restored.id) === windowChat;
+      check('W9 Viewer2 deletion returns adopted pages to their original window', returned, returned ? undefined : {
+        adoptedId, expectedWindowId: W.win.id, chatId: windowChat,
+        windows: [W, second].map(w => ({ windowId: w.win.id, original: w === W, activeTabId: w.tabs.activeId(),
+          tabs: Object.values(w.tabs.listAll().spaces).flatMap(s => s.tabs).map(t => ({ id: t.id, url: t.url,
+            originalView: w.tabs.viewOf(t.id) === originalView, owner: viewer.ownerOf(w.tabs, t.id) })) }))
+      });
     } finally {
       if (second && second !== W) second.win.close();
-      require('../tabs').setCurrent(tabs);
+      require('../tabs').setCurrent(W.tabs);
     }
     check('W9 Viewer2 a web sender cannot move the chat', (await invoke('chat:collapse', tabs.wcOf(home), { chatId })).error === 'forbidden');
   } finally {
