@@ -129,10 +129,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       return { browser, reader };
     };
     const refused = async action => { try { await action(); return false; } catch (e) { return /The page changed/.test(e.message); } };
-    const click = async contents => {
-      const point = await contents.executeJavaScript('(()=>{const b=document.querySelector("button").getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}})()');
-      const zoom = contents.getZoomFactor(); contents.focus();
-      for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: Math.round(point.x * zoom), y: Math.round(point.y * zoom), button: 'left', clickCount: 1 });
+    const pressButton = async contents => {
+      // The hidden window drops native presses before the DOM (e2ePanels, e2eW6Browse): main still records the owner's press, and the click carries its user activation.
+      for (const type of ['mouseDown', 'mouseUp']) contents.sendInputEvent({ type, x: 30, y: 30, button: 'left', clickCount: 1 });
+      await contents.executeJavaScript('document.querySelector("button").click();true', true);
     };
     {
       const { browser, reader } = direct();
@@ -141,7 +141,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         await until(() => tabs.wcOf(opened.id)?.getURL().endsWith('/opener') && !tabs.wcOf(opened.id).isLoading());
         tabs.activate(opened.id); const research = tabs.wcOf(opened.id), ids = new Set(tabs.list().tabs.map(t => t.id));
         const inputs = [], input = (_e, i) => inputs.push(i.type); research.on('input-event', input);
-        await click(research);
+        await pressButton(research);
         const popup = await until(() => tabs.list().tabs.find(t => !ids.has(t.id) && t.url.includes('/popup')));
         research.removeListener('input-event', input);
         const retainedOpener = popup && await tabs.wcOf(popup.id).executeJavaScript('!!window.opener');
@@ -150,7 +150,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         if (popup) {
           await loaded(popup.id); browser.settle({ text: 'owner handed back the research page' });
           check('W9 bgread hand-back re-attests the research page before popup input', !!(await reader.call({ tab: opened.tab })).page);
-          tabs.activate(popup.id); await click(tabs.wcOf(popup.id));
+          tabs.activate(popup.id); await pressButton(tabs.wcOf(popup.id));
           await until(() => research.getURL() === at('elsewhere.test') && !research.isLoading());
           check('W9 bgread popup-driven opener navigation refuses both reads and pictures', research.getURL() === at('elsewhere.test') &&
             await refused(() => reader.call({ tab: opened.tab })) && await refused(() => reader.view({ tab: opened.tab })),
