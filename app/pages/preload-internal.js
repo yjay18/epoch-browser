@@ -2,9 +2,10 @@
 // OWNER: PAGES builder (pass 4.5). Contract: ARCHITECTURE.md 14.7, 16.8 and 17.10. Main checks every call's sender and
 // its profile too (tabs.isInternalSender, profiles.ofSender): a page only ever reaches its own window's profile.
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // Defense in depth: expose nothing unless this document is one of the two pages, and each page only its own calls.
-const page = location.protocol === 'file:' && (/\/pages\/(settings|import)\.html$/.exec(location.pathname) || [])[1];
+const page = (['pages/settings.html', 'pages/import.html'].includes(trustedPage) ? trustedPage.slice(6, -5) : null);
 if (page) {
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const prov = p => (typeof p === 'string' ? { provider: p } : {});
@@ -171,7 +172,7 @@ if (page) {
 }
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:shell\/[^/]+|pages\/(?:settings|chat|dashboard))\.html$/.test(location.pathname)) {
+if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
   contextBridge.exposeInMainWorld('dotMedia', {
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
     transcribe: value => ipcRenderer.invoke('media:transcribe', value),

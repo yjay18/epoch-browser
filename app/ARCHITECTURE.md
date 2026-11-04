@@ -10550,3 +10550,43 @@ Files: `tab-activity.js`, `tabs.js`, `session.js`, `main.js`, `tab-actions.js`, 
 `chat-consent.js`, `settings-store.js`, `pages/settings.html`, `pages/settings.js`, `shell/shell.js`, `shell/shell.css`,
 `plugin-starters/skill-browsing/{dot-plugin.json,instructions.md}`, `test/{w8-tabs2,e2eW8Tabs2,shotW8Tabs2}.js`,
 `package.json`, `test/e2e-suites.js`, `e2e.js`, `shot.js` and this section.
+
+## 119. Local files
+
+The owner can open a local HTML, image, PDF, text or video file in a normal tab through `nav:go`/the address bar
+(`file:///…`, `/Users/…`, `~/…`), a native file drop on the bar/tab strip or page, or File → Open file… (`Cmd+O`).
+The menu uses main's `dialog.showOpenDialog`; drops use `webUtils.getPathForFile`. Known slash commands still run as
+commands; use `file:///…` for a root file whose name collides with a command. The bar shows the real file URL and a
+“Local file” indicator. Untitled files use their filename, with its initial as the favicon fallback. Directory listing
+is left to Chromium. PDFs keep the existing `plugins:true` viewer path. No file-origin or web-security switches change.
+
+- `local-files.js` validates local file URLs (no remote hosts, encoded slashes or NULs), expands `~/`, and
+  encodes absolute paths with `pathToFileURL`. `normalizeInput` parses owner file input. Parsing alone grants no renderer
+  access: `isAllowedUrl(url, {owner:true})` permits owner loads; `{from}` permits files only from a local file page,
+  with the initiating frame checked for frame navigation. Web, data, blob, about and extension sources cannot navigate
+  to files; HTTP redirects cannot acquire file access. Chromium's unchanged origin policy blocks file fetches and
+  frames from web content. A page that leaves a file for HTTP(S) loses file navigation rights. Relative file resources,
+  links, back/forward and reload work normally. A file page can link to HTTP(S).
+- Ordinary file tabs have no view-specific preload and use their profile/space session with `sandbox:true`,
+  `contextIsolation:true`, `nodeIntegration:false`. The session's `preload-page.js` skips all identity, scriptlet,
+  cookie-banner and media injections on files. Its isolated-world native-drop listener exposes no page API: only trusted
+  DOM drops with real File paths reach `files:drop`, whose main handler requires the registered tab's main frame and an
+  unlocked profile. Shell drops use shell-only `files:open`. Page scripts cannot manufacture an owner navigation.
+- `internal-pages.js` resolves a file URL against the exact installed `paths.PAGES_DIR` or `APP_DIR/shell` directory;
+  a filename suffix never establishes trust. Main answers `dot:internal-page` synchronously for the main frame only.
+  Every privileged pages/shell preload gates its bridge with this answer. Shell, selection, fill and site-app IPC also
+  check the exact app page and registered WebContents; tab internal senders keep their existing exact file mapping and
+  registered tab/dock checks. `/tmp/x/pages/chat.html` is an ordinary file and receives no Dot bridge.
+- Sessions save and restore file URLs as owner-opened tabs. Private windows keep their existing memory-only sessions
+  and never persist them. File contents are never serialized. `page-context.js` continues to classify file pages as
+  private/unreadable automatically; this feature adds no AI reading or attachment permission. Agent and MCP navigation
+  remain HTTP(S)-only. Extensions still load with `allowFileAccess:false` and never match file URLs. The blocker skips
+  file pages, including their outgoing resource requests.
+
+`node test/w9-file.js` runs in `npm run check`: owner normalization, source navigation rules, exact internal paths,
+main-frame checks, real preload execution against lookalike URLs, injection exclusion, trusted drops and session URLs.
+The hidden `file` suite (`test/e2eW9File.js`) uses only temporary files and loopback: local JS/CSS/image loads, links,
+history/reload, real address-bar IPC, title/indicator, lookalike-page bridge/IPC refusals, web file navigation/open/frame/
+fetch refusals, leaving a file for the web, and a save/restore round trip. The old core `nav:go` outside-file refusal now
+checks a remote-host file URL because owner local-file navigation is supported; its web-to-file refusal stays in place.
+Electron e2e execution is the integrator's check.

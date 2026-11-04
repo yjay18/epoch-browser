@@ -7,6 +7,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
 const tabs = require('./tabs');
+const internalPages = require('./internal-pages');
+const localFiles = require('./local-files');
+internalPages.register(ipcMain);
 const navigation = require('./navigation');
 const motion = require('./motion');
 const agent = require('./agent');
@@ -710,9 +713,9 @@ function handle(channel, fn, from = 'shell') {
       if (!X.tabs) continue;
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
-        if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame) { via = 'shell'; break; } }
-        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && e.senderFrame === e.sender.mainFrame) { via = f; break; } }
-        else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && e.senderFrame === e.sender.mainFrame : X.tabs.isInternalSender(e, f)) { via = f; break; }
+        if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e)?.startsWith('shell/')) { via = 'shell'; break; } }
+        else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'shell/index.html') { via = f; break; } }
+        else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && internalPages.senderPage(e) === 'shell/read-player.html' : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
       if (via) { W = X; break; }
     }
@@ -896,8 +899,26 @@ function stopAgent(W) {
 const slotFor = (provider, P) => (provider === 'google-safe-browsing' ? safeBrowsing.SLOT : provider === undefined ? agent.keySlot(undefined, P)
   : typeof provider === 'string' ? (providers.slotOf(provider) || agent.keySlot(provider, P)) : null);
 
+function openFiles(W, paths) {
+  if (!Array.isArray(paths) || !paths.length || paths.length > 32) return BAD;
+  const urls = paths.map(p => typeof p === 'string' && p.length <= 2048 && path.isAbsolute(p) ? localFiles.fileUrl(p) : null);
+  if (urls.some(u => !u || internalPages.pageOf(u) || tabs.isHomeUrl(u))) return BAD;
+  const ids = urls.map(url => W.tabs.create({ url }));
+  return { ok: true, ids };
+}
+async function openFile(W) {
+  const r = await require('electron').dialog.showOpenDialog(W.win, { title: 'Open file', properties: ['openFile', 'multiSelections'] });
+  if (!r.canceled && alive(W)) return openFiles(W, r.filePaths);
+}
+
 function registerIpc() {
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
+  handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
+  ipcMain.on('files:drop', (e, paths) => {
+    if (e.senderFrame !== e.sender.mainFrame) return;
+    const W = [...allW].find(W => W.tabs.idOf(e.sender) != null && !tabs.isInternalUrl(e.senderFrame.url));
+    if (W && profiles.isUnlocked(W.profile)) openFiles(W, paths);
+  });
   handle('tabs:new', ({ url }, meta) => {
     const m = M(meta);
     if (url == null) return { ok: true, id: m.create() };
@@ -1049,6 +1070,7 @@ function buildMenu(target = focusedW()) {
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    { label: 'File', submenu: [{ label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }] },
     { role: 'editMenu' }, // copy/paste need it on macOS
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',

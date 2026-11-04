@@ -400,7 +400,7 @@ function register(c) {
   ctx = c;
   require('electron').ipcMain.handle('fill:pick', (e, payload) => {
     for (const [win, p] of popups) {
-      if (e.sender !== p.view.webContents || e.senderFrame !== e.sender.mainFrame) continue;
+      if (e.sender !== p.view.webContents || require('./internal-pages').senderPage(e) !== 'shell/fill.html') continue;
       return p.open && Date.now() - p.open.at < ARM_MS ? { ok: false, error: 'early' } : pick(win, payload && payload.i);
     }
     return { ok: false, error: 'forbidden' };

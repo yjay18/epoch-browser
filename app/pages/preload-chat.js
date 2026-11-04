@@ -2,9 +2,10 @@
 // Contract: ARCHITECTURE.md 16.3. Main checks every call's sender too (tabs.isInternalSender(e, 'chat')).
 // Every channel here is chat-store's own ('chat' sender), so the page never needs a shell or settings channel.
 const { contextBridge, ipcRenderer } = require('electron');
+const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // Defense in depth: expose nothing unless this document is the chat page itself.
-if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathname)) {
+if (trustedPage === 'pages/chat.html') {
   const EVENTS = ['chat:delta', 'chat:update','prompt:ask','prompt:settled','takeover:update', 'voice:realtime-ended', 'voice:settings', 'voice:realtime-visibility', 'voice:closed', 'chat:viewer-update']; // streamed reply text; chat start/done, list, mode changes; the live step and paused state
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
@@ -63,7 +64,7 @@ if (location.protocol === 'file:' && /\/pages\/chat\.html$/.test(location.pathna
 }
 
 // Wave 5 media bridge: fixed channels only; main validates the exact sender and every payload.
-if (typeof location !== 'undefined' && location.protocol === 'file:' && /\/(?:shell\/[^/]+|pages\/(?:settings|chat|dashboard))\.html$/.test(location.pathname)) {
+if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.html', 'pages/dashboard.html'].includes(trustedPage))) {
   contextBridge.exposeInMainWorld('dotMedia', {
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),
     transcribe: value => ipcRenderer.invoke('media:transcribe', value),

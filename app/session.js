@@ -20,7 +20,7 @@ const { writePrivate } = require('./store'); // re-exported below for keys.js (p
 
 // dot://home or a web/project URL; never the settings page (it is never restored, 14.4).
 const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
-  (url === HOME_LABEL || (isAllowedUrl(url) && !isSettingsUrl(url)));
+  (url === HOME_LABEL || (isAllowedUrl(url, { owner: true }) && !isSettingsUrl(url)));
 
 /**
  * One saved tab list -> normalized, home first, exactly one active; [] if not an array or over MAX_TABS entries (13.4).
@@ -217,7 +217,7 @@ if (require.main === module) {
     put({ v: 2, tabs: [] }); assert.deepStrictEqual(load(dir), []);
     put({ v: 1, tabs: Array(MAX_TABS + 1).fill({ url: HOME_LABEL }) }); assert.deepStrictEqual(load(dir), []);
     // bad entries are dropped; home is inserted first; the first entry is active when none is saved
-    put({ v: 1, tabs: [{ url: 'javascript:alert(1)', active: true }, { url: 'file:///etc/passwd' }, { url: 42 },
+    put({ v: 1, tabs: [{ url: 'javascript:alert(1)', active: true }, { url: 'file://remote-host/etc/passwd' }, { url: 42 },
       { url: 'https://a.com/' + 'x'.repeat(MAX_URL) }, null, { url: 'https://a.com/' }] });
     assert.deepStrictEqual(load(dir), [{ url: HOME_URL, active: true }, { url: 'https://a.com/', active: false }]);
     // home saved later in the list moves to the front; only the first saved active tab stays active

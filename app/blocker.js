@@ -112,7 +112,7 @@ function pageAllowed(topUrl, engine = S.engine) {
  * page's top URL as the source.
  */
 function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
-  if (type === 'mainFrame' || !cfg || !cfg.enabled) return null;
+  if (type === 'mainFrame' || /^file:/i.test(topUrl) || !cfg || !cfg.enabled) return null;
   const top = siteOf(topUrl);
   if (top && cfg.exceptions.includes(top)) return null;
   if (isAuth(reqUrl, AUTH_TO) || isAuth(topUrl, AUTH_FROM)) return null;

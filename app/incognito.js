@@ -152,14 +152,14 @@ if (require.main === module) {
   assert.equal(refuse('lab:run', P0).error, 'incognito');
   assert.equal(refuse('keys:set', P0).message, 'not in an incognito window');
   assert.equal(refuse('looks:change', P0).message, 'not in an incognito window', 'a look edit would change the parent\'s saved look');
-  for (const ch of ['nav:go', 'nav:stop', 'tabs:new', 'bookmarks:list', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
+  for (const ch of ['nav:go', 'files:open', 'nav:stop', 'tabs:new', 'bookmarks:list', 'settings:set', 'blocker:toggle-site', 'pip:toggle', 'split:new', ...STOPS]) assert.equal(refuse(ch, P0), null, ch);
   for (const ch of ['bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle']) assert.equal(refuse(ch, P0).error, 'incognito', ch);
   assert.ok(setAi(P0, true) && refuse('chat:send', P0) === null && refuse('lab:run', P0) !== null, 'AI on still keeps lab off');
   assert.ok(!setAi(B0, true));
   ai.delete(P0.id);
 
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
-  const ALLOWED = new Set(('ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
+  const ALLOWED = new Set(('files:open ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
     'shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +

@@ -193,7 +193,7 @@ async function main() {
 
   // --- IPC contract through window.dot
   let r = await S(`dot.nav.go('javascript:alert(1)')`); check('nav:go javascript: blocked', r.error === 'blocked-url', r);
-  r = await S(`dot.nav.go('file:///etc/passwd')`); check('nav:go outside file blocked', r.error === 'blocked-url', r);
+  r = await S(`dot.nav.go('file://remote-host/etc/passwd')`); check('nav:go remote file blocked', r.error === 'blocked-url', r);
   r = await S(`dot.nav.go('/time')`); check('nav:go /x is command', r.error === 'command', r);
   r = await S(`dot.tabs.close(-1)`); check('tabs:close bad id', r.error === 'bad-input', r);
   r = await S(`dot.tabs.activate(999)`); check('tabs:activate unknown', r.error === 'no-tab', r);

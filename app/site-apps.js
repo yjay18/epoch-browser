@@ -166,7 +166,7 @@ function register(c) {
   c.handle('site-apps:cancel', (_p, { W }) => { delete W.siteAppEdit; return { ok: true }; });
   c.handle('site-apps:manage', (p, { W }) => manage(W, p));
   require('electron').ipcMain.handle('site-app:action', (e, payload) => {
-    const r = [...live.values()].find(r => r.chrome.webContents === e.sender && e.senderFrame === e.sender.mainFrame && profiles.isUnlocked(r.profile));
+    const r = [...live.values()].find(r => r.chrome.webContents === e.sender && require('./internal-pages').senderPage(e) === 'shell/site-app.html' && profiles.isUnlocked(r.profile));
     if (!r) return { ok: false, error: 'forbidden' };
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return BAD;
     const { op } = payload;

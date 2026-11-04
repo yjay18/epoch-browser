@@ -96,7 +96,9 @@ barMode.onclick = () => {
   if (document.activeElement === cmd) enterBar(); else cmd.focus();
 };
 // Explicit addresses stay navigation in either mode. Words and sentences are Ask input only in Ask mode.
+const fileInput = text => /^(?:file:|~\/)/i.test(text) || text.startsWith('/') && text !== '/' && !['/time', ...commands().map(c => c.c.split(' ')[0]), ...homeCmds.map(c => c.c.split(' ')[0])].includes(text.split(/\s/)[0].toLowerCase());
 const typedAddress = text =>
+  fileInput(text) ||
   (typeof window !== 'undefined' && !!window.dotWave2?.siteSearch(text)) ||
   /^[a-z][a-z0-9+.-]*:(?!\s|$)/i.test(text) ||
   /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
@@ -219,11 +221,12 @@ function renderLabel(n, g, count) {
   n.querySelector('.gn').textContent = g.name;
   n.querySelector('.gc').textContent = g.collapsed ? String(count) : '';
 }
-function setIcon(n, fav) {
-  if (n.fav === fav) return;
-  n.fav = fav;
+function setIcon(n, fav, file = '') {
+  const key = fav || file;
+  if (n.fav === key) return;
+  n.fav = key;
   const ico = n.querySelector('.ico');
-  if (!fav) return ico.replaceChildren(el('i', 'led'));
+  if (!fav) return ico.replaceChildren(file ? el('span', 'file-icon', file[0].toUpperCase()) : el('i', 'led'));
   const img = el('img'); img.alt = ''; img.draggable = false; img.src = fav;   // nothing is dragged out of Dot (27.0)
   img.onerror = () => img.replaceWith(el('i', 'led'));
   ico.replaceChildren(img);
@@ -273,7 +276,7 @@ function renderTabs() {
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
     if (t.pageGlyph && window.dotPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.dotPanelPresets.addMasks({ ['page-' + (t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.dotPanelPresets.symbol('page-' + (t.internal || 'home')); } }
-    else setIcon(n, favOk(t.favicon) ? t.favicon : '');   // keep the real favicon while loading; a dot is the fallback
+    else { let file = ''; try { if (/^file:/i.test(t.url)) file = decodeURIComponent(new URL(t.url).pathname).split('/').pop() || '/'; } catch {} setIcon(n, favOk(t.favicon) ? t.favicon : '', file); }   // keep the real favicon while loading; a dot is the fallback
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
   const live = new Set(tabs.map(t => t.id)), liveGroups = new Set(seq.filter(n => n.classList.contains('glabel')).map(n => +n.dataset.group));
@@ -651,6 +654,7 @@ function renderNav() {
   spaceBtn.setAttribute('aria-label', 'Space · ' + (spaceLabel || labelOf(space)) + ' · click to switch');
   // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
   const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
+  $('#localFile').hidden = !/^file:/i.test(t?.url || '') || !!t?.internal || !!t?.isHome;
   blockedBtn.hidden = typeof t?.blocking !== 'boolean' || !!t?.isHome || !!t?.internal || !!t?.error || !/^https?:/.test(t?.url || '');
   $('#blockedCount').textContent = off ? 'off' : b || '';
   blockedBtn.setAttribute('aria-label', 'Site settings · ' + (off ? 'blocking off' : b + ' blocked'));
@@ -745,7 +749,7 @@ cmd.addEventListener('keydown', e => {
 // Words and addresses keep their text on a refusal (a blocked address stays, so it can be fixed); commands and keys clear it.
 async function submit(v, pick) {
   const text = v.trim();
-  if (!text || text.startsWith('/') || KEYISH.test(text) || (askMode && !typedAddress(text))) {
+  if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !typedAddress(text))) {
     cmd.value = '';
     const r = run(v, pick);
     if (document.activeElement === cmd && !cmd.value) cmd.blur();   // done: the address comes back (a command that wants more text refilled it)
@@ -1493,20 +1497,14 @@ async function showBookmarks(text = '') {
 }
 dot.on('bookmarks:update', () => loadBookmarks(true));
 
-// ---------- import: a passwords .csv or bookmarks .html dropped on the bar opens the import preview ----------
-const IMPORTABLE = /\.(csv|html?)$/i;
+// ---------- owner files dropped on the bar or tab strip ----------
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
-addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });   // never navigate the bar to a file
-addEventListener('dragenter', e => { if (hasFiles(e) && !shownPrompt) echo('Drop a passwords .csv or a bookmarks .html to import it', 1500); });
+addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
 addEventListener('drop', async e => {
-  if (!hasFiles(e)) return;
+  if (!e.isTrusted || !hasFiles(e)) return;
   e.preventDefault();
-  const files = [...e.dataTransfer.files].filter(f => IMPORTABLE.test(f.name));
-  if (!files.length) return echo('Only a passwords .csv or a bookmarks .html can be imported', 4000);
-  const r = await call(dot.import.files(files));   // the preload turns each File into its path; nothing is read here
-  if (!r.ok) return echo(errText(r), 4000);
-  call(dot.import.open());   // the preview lives on the import page; nothing is imported until ticked there
-  echo('✓ ' + (files.length === 1 ? files[0].name : files.length + ' files') + ' · tick what to import', 3200);
+  const r = await call(dot.files.open([...e.dataTransfer.files]));
+  if (!r.ok) echo(errText(r), 4000);
 });
 
 // ---------- downloads ----------

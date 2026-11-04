@@ -68,7 +68,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-d-'));
     assert.equal((await isolatedHandler({sender:{},senderFrame:{}},{commit:true,x:1,y:1})).ok,false,'a page cannot invoke the picker IPC');
   } finally { Module._load=load; }
   const source = fs.readFileSync(path.join(__dirname, '../pages/preload-selection.js'), 'utf8');
-  assert.ok(source.includes("location.protocol === 'file:'") && source.includes('selection:pick'));
+  assert.ok(source.includes("trustedPage === 'pages/selection.html'") && source.includes('selection:pick'));
   const chat = require('../chat-store');
   const blocks = [{ role: 'user', content: [{ type: 'text', text: 'A fact' }, { type: 'image', source: { data: 'private-image' } }] }];
   assert.ok(!JSON.stringify(chat.textWire(blocks)).includes('private-image'), 'selection images never enter persisted tool history');

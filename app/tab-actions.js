@@ -288,7 +288,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
           if (g.tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('this group is in use');
         }
       }
-    } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !m.normalizeInput(input.url).ok)) throw new Error('invalid tab address');
+    } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !/^https?:/i.test(m.normalizeInput(input.url).url || ''))) throw new Error('invalid tab address');
     if (name === 'ungroup_tabs') {
       ids = ids.filter(id => info(m, id).s.group != null);
       if (!ids.length) return { ok: true, count: 0 };
@@ -836,6 +836,9 @@ if (require.main === module) {
     await assert.rejects(edits.call('close_tabs', { ids: [2] }), /typing/);
     delete M.tabs.find(t => t.id === 2).typing;
     busy = [[3]]; await assert.rejects(edits.call('close_tabs', { ids: [3] }), /agent/); busy = [];
+    const normalize = M.normalizeInput; M.normalizeInput = require('./tabs').normalizeInput;
+    for (const url of ['file:///tmp/scene.html', '/tmp/scene.html', '~/scene.html']) await assert.rejects(edits.call('open_tab', { url }), /invalid tab address/);
+    M.normalizeInput = normalize;
     assert.equal((await edits.call('open_tab', { url: 'https://opened.example/' })).ok, true);
     assert.equal((await edits.call('group_tabs', { ids: [3, 4], name: 'Research', color: PALETTE[3], group: 7 })).group.name, 'Research');
     await edits.call('ungroup_tabs', { ids: [3] });

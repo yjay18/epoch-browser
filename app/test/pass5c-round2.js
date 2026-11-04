@@ -275,7 +275,7 @@ module.exports = async ({ P, check, reject }) => {
   // Run the production routing functions with a tiny fake shell, without Electron.
   const source = fs.readFileSync(require.resolve('../shell/shell.js'), 'utf8');
   const mode = source.slice(
-    source.indexOf('const typedAddress ='),
+    source.indexOf('const fileInput ='),
     source.indexOf('// name: provider label')
   );
   const routing = source.slice(
