@@ -75,7 +75,6 @@ const forget = ses => { optIns.delete(ses); };
 function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onHeadersReceived({ urls: URLS }, (d, cb) => {
     require('./cloudflare').response(d);
-    require('./google-signin').response(d);
     if (d.resourceType && d.resourceType !== 'mainFrame') return cb({});
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (d.resourceType === 'mainFrame' && o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
@@ -91,6 +90,7 @@ function hook(ses, privateWindow = false, profile = null) {
   });
   ses.webRequest.onCompleted({ urls: URLS }, d => require('./autofill').onResponse(d));
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
+    require('./autofill').onRequest(d);
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
     cb({ requestHeaders: require('./cloudflare').forRequest(d) ? d.requestHeaders
       : require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top) });

@@ -34,7 +34,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke }) => {
       if (login) saved.push(login);
       check('SPA save stores the account password and never the Secret Key ' + query, !!login && await vault.secret(login.id) === 'spa-fixture-password');
     }
-    for (const query of ['?reject', '?keep']) {
+    for (const query of ['?reject', '?keep', '?error200']) {
       const { wc } = await open(query); await enter(wc, 'rejected@example.test'); await sleep(2300);
       check('SPA ' + query + ' never offers a save', !prompt() && !vault.listFor(base).some(l => l.username === 'rejected@example.test'));
     }

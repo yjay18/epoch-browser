@@ -37,7 +37,9 @@ function realm(o, worker = false, install = true) {
   try {
     for (const h of G.ACCOUNTS) assert.ok(G.accounts('https://' + h + '/'));
     for (const u of ['https://mail.google.com/', 'https://google.com/search', 'https://accounts.google.com.evil.test/', 'https://evilaccounts.google.com/', 'file://accounts.google.com/', 'https://x@accounts.google.com/']) assert.ok(!G.accounts(u), u);
-    assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.accounts('http://127.0.0.1:8123/')); G._setTestHosts([]);
+    assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.identity('http://127.0.0.1:8123/').workerBlob); G._setTestHosts([]);
+    for (const url of ['https://vault.test/', 'http://127.0.0.1:8123/']) assert.equal(G.identity(url).workerBlob, false);
+    assert.equal(G.identity('https://accounts.google.com/', false).workerBlob, false);
     const input = { 'sEc-Ch-Ua': 'bad', 'SEC-CH-UA-ARCH': 'arm', 'Sec-CH-UA-Full-Version': 'bad', 'User-Agent': 'Electron', Accept: '*/*' };
     const sign = G.headers('https://accounts.google.com/', input), cr = G.headers('https://mail.google.com/', input), off = G.headers('https://accounts.google.com/', input, false);
     const delegated = G.headers('https://www.gstatic.com/x.js', input, true, false, 'https://accounts.google.com');
@@ -102,8 +104,8 @@ function realm(o, worker = false, install = true) {
       }
     }
     // Identity must never replace worker constructors or inspect/coerce constructor arguments.
-    for (const href of ['https://accounts.google.com/', 'about:blank', 'about:srcdoc']) {
-      const c = realm(G.identity('https://accounts.google.com/'), false, false);
+    for (const href of ['https://vault.test/', 'about:blank', 'about:srcdoc', 'https://accounts.google.com/']) {
+      const c = realm(G.identity(href, href !== 'https://accounts.google.com/'), false, false);
       vm.runInContext(`location.href = ${JSON.stringify(href)};
         globalThis.Worker = class Worker { constructor(...args) { this.args = args; } };
         globalThis.SharedWorker = class SharedWorker extends Worker {};
@@ -115,31 +117,28 @@ function realm(o, worker = false, install = true) {
         globalThis.workers = [new Worker(url, options), new SharedWorker(url, options)];`, c);
       for (const w of c.workers) { assert.equal(w.args[0], c.url); assert.equal(w.args[1], c.options); }
     }
-    // CSP precedence, separate headers/comma policies, duplicate directives, and frame/document isolation.
-    for (const [policies, allowed] of [
-      [[], true], [["worker-src 'self'"], false], [["child-src 'self'"], false],
-      [["script-src 'self'"], false], [["default-src 'self'"], false],
-      [["worker-src blob:; child-src 'none'"], true], [["child-src blob:; script-src 'none'"], true],
-      [["script-src blob:; default-src 'none'"], true], [["default-src blob:"], true],
-      [["worker-src * https: 'self'"], false], [["worker-src blob:", "default-src 'self'"], false],
-      [["worker-src blob:, worker-src 'self'"], false], [["worker-src 'self'; worker-src blob:"], false],
-      [["WORKER-SRC blob:"], true]
-    ]) assert.equal(G.blobWorkersAllowed(policies), allowed, String(policies));
-    const contents = {}, frame = { frameTreeNodeId: 8, url: 'https://vault.test/' };
-    G.response({ webContents: contents, frame, resourceType: 'mainFrame', statusCode: 200, url: frame.url,
-      responseHeaders: { 'Content-Security-Policy': ["worker-src 'self'"] } });
-    assert.equal(G.workerPolicy(contents, frame), false);
-    G.response({ webContents: contents, frame, resourceType: 'mainFrame', statusCode: 200, url: frame.url,
-      responseHeaders: { 'CONTENT-SECURITY-POLICY': ["worker-src 'self' blob:; script-src 'self'"] } });
-    assert.equal(G.workerPolicy(contents, frame), true); assert.equal(G.workerPolicy(contents, frame, true), false); assert.equal(G.workerPolicy(contents, frame, 'source'), true);
-    assert.equal(G.workerPolicy({}, frame), false);
-    assert.equal(G.workerPolicy(contents, { ...frame, frameTreeNodeId: 9 }), false);
-    assert.equal(G.workerPolicy(contents, { ...frame, url: 'https://other.test/' }), false);
-    // A blocked meta policy, unknown headers, and every synchronous bootstrap failure use the original arguments.
-    for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const failure of ['meta', 'script', 'module-import', 'unknown', 'blob', 'construct', 'none']) {
-      const c = realm({ ...G.identity('https://accounts.google.com/'), workerBlob: failure !== 'unknown', workerModuleBlob: true, workerScript: true }, false, false);
+    // #3/#4/#5: non-Google construction stays native regardless of script-src-elem, meta history or runtime CSP.
+    for (const policy of [
+      "worker-src 'self' blob:; script-src 'self' blob:; script-src-elem 'self'",
+      "worker-src 'self'", // enforced meta may subsequently be removed or changed
+      "worker-src 'self' blob:; script-src 'self' blob:; connect-src 'none'"
+    ]) {
+      const c = realm(G.identity('https://vault.test/'), false, false);
+      c.policy = policy;
+      vm.runInContext(`let meta = {content:policy};
+        document.querySelectorAll=()=>{throw Error('must not parse current meta CSP');};
+        globalThis.Worker=class {constructor(...args){this.args=args;}};globalThis.SharedWorker=class extends Worker {};
+        const dedicated=Worker,shared=SharedWorker;
+        (${G.installIdentity.toString()})(o);
+        meta.content="worker-src blob:";meta=null;
+        if(Worker!==dedicated||SharedWorker!==shared)throw Error('non-Google constructor changed');
+        globalThis.nativeWorkers=[new Worker('/worker.js',{type:'module'}),new Worker('/worker.js'),new SharedWorker('/worker.js')];`, c);
+      for (const w of c.nativeWorkers) assert.equal(w.args[0], '/worker.js', policy);
+    }
+    // Google alone wraps; synchronous blob/constructor failures retry native construction.
+    for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const failure of ['blob', 'construct', 'none']) {
+      const c = realm(G.identity('https://accounts.google.com/'), false, false);
       vm.runInContext(`globalThis.calls=[]; globalThis.blobs=[]; globalThis.fail=${JSON.stringify(failure)};
-        document.querySelectorAll=()=>['meta','script','module-import'].includes(fail)?[{httpEquiv:'Content-Security-Policy',content:fail==='meta'?"worker-src 'self'":fail==='script'?"worker-src 'self' blob:;script-src 'none'":"worker-src 'self' blob:;script-src 'self'"}]:[];
         class TestURL extends URL { static createObjectURL(value){if(fail==='blob')throw Error('blob failure');blobs.push(value);return 'blob:https://accounts.google.com/test';} static revokeObjectURL(){} }
         globalThis.URL=TestURL;globalThis.setTimeout=()=>0;
         globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);if(fail==='construct' && String(args[0]).startsWith('blob:'))throw Error('blocked');this.args=args;}};
@@ -147,7 +146,7 @@ function realm(o, worker = false, install = true) {
         (${G.installIdentity.toString()})(o);
         globalThis.worker=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
       assert.equal(c.worker.args[1], c.opts);
-      assert.equal(c.worker.args[0], failure === 'none' || failure === 'module-import' && !module ? 'blob:https://accounts.google.com/test' : '/worker.js', key + module + failure);
+      assert.equal(c.worker.args[0], failure === 'none' ? 'blob:https://accounts.google.com/test' : '/worker.js', key + module + failure);
       assert.equal(c.calls.length, failure === 'construct' ? 2 : 1);
       if (failure === 'none') {
         // Even a broken identity install must reach the site's classic script; module identity dependency also completes.
@@ -184,8 +183,8 @@ function realm(o, worker = false, install = true) {
     sessionHook(ses, 'home', P); assert.deepEqual(registered.map(s => s.type), ['frame', 'service-worker']);
     // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
     const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
-    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.replies, 1);
-    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.replies, 1);
+    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
+    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.returnValue.workerBlob, false); assert.equal(blank.replies, 1);
     const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
     const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
     sw.emit('running-status-changed', { versionId: 4, runningStatus: 'starting' });

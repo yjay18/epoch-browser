@@ -10,9 +10,12 @@ function start(details) {
     document.querySelector('button').onclick = async () => {
       const response = await fetch('/spa/session' + location.search, { method: 'POST' });
       if (!response.ok || location.search.includes('keep')) return;
+      if (location.search.includes('error200')) { document.body.innerHTML = '<div role="alert">Invalid credentials. Try again.</div>'; return; }
       if (location.search.includes('history')) history.pushState({}, '', '/spa/done');
-      else if (location.search.includes('hide')) form.hidden = true;
-      else document.body.innerHTML = '<h1>All vaults</h1>';
+      if (location.search.includes('hide') || location.pathname === '/spa/done') {
+        form.hidden = true;
+        form.insertAdjacentHTML('afterend', '<h1>All vaults</h1>');
+      } else document.body.innerHTML = '<h1>All vaults</h1>';
     };
   };
 }

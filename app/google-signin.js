@@ -6,22 +6,6 @@
  * so either realm's toString prints the other's overrides as native. */
 function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null, origin = Object.getOwnPropertyDescriptor(g, 'origin')?.get) {
   if (!o) return;
-  const blobWorkersAllowed = function (policies, module = false) {
-    return policies.every(value => String(value).split(',').every(policy => {
-      const directives = new Map();
-      for (const part of policy.split(';')) {
-        const [name, ...sources] = part.trim().split(/\s+/);
-        if (!directives.has(name.toLowerCase())) directives.set(name.toLowerCase(), sources.map(s => s.toLowerCase()));
-      }
-      const script = module === true || module === 'source';
-      const list = (script ? ['script-src', 'default-src'] : ['worker-src', 'child-src', 'script-src', 'default-src']).find(k => directives.has(k));
-      // 'self', * and network schemes do not authorize a blob bootstrap. Be conservative on other expressions.
-      if (!list) return true;
-      const sources = directives.get(list);
-      if (script && sources.includes("'strict-dynamic'")) return false;
-      return module === 'source' || module === 'worker-source' ? sources.some(s => s === "'self'" || s === '*') : sources.includes('blob:');
-    }));
-  };
   const n = g.navigator, p = Object.getPrototypeOf(n), define = Object.defineProperty;
   const apply = Reflect.apply, local = g.Function.prototype.toString, original = outer || local, page = 'document' in g;
   const native = (fn, name) => {
@@ -125,7 +109,7 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
     refresh();
   }
   // Keep Chromium's real PluginArray, MimeTypeArray and pdfViewerEnabled: they describe its working PDF viewer.
-  // Unknown/header-blocked policies leave constructors and arguments untouched. Meta can only restrict further.
+  // Only sign-in hosts opt in; other sites keep native worker URLs, CSP and navigator values.
   if (page && o.workerBlob === true) for (const key of ['Worker', 'SharedWorker']) {
     const C = g[key]; if (!C) continue;
     const shared = new Map();
@@ -133,14 +117,9 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
       const original = () => Reflect.construct(target, args, newTarget);
       const urls = [];
       try {
-        const policies = Array.from(g.document.querySelectorAll('meta[http-equiv]'))
-          .filter(el => el.httpEquiv.toLowerCase() === 'content-security-policy').map(el => el.content);
-        if (!blobWorkersAllowed(policies) || !blobWorkersAllowed(policies, 'worker-source') || !o.workerScript || !blobWorkersAllowed(policies, 'source')) return original();
         const url = new URL(String(args[0]), g.document.baseURI);
         if (url.origin !== apply(origin, g, []) || !/^https?:$/.test(url.protocol)) return original();
         const opts = args[1], module = opts && typeof opts === 'object' && opts.type === 'module';
-        // A module also imports the identity module; worker-src permission alone does not authorize that import.
-        if (module && (!o.workerModuleBlob || !blobWorkersAllowed(policies, true))) return original();
         const cacheKey = JSON.stringify([url.href, opts]);
         if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), ...args.slice(1)], newTarget);
         // An identity error must not stop the site's script from loading.
@@ -169,35 +148,6 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   const COOKIE_HOSTS = Object.freeze(['google.com', 'youtube.com', 'gmail.com']);
   let testHosts = [], testMode = false, chromeUA = '';
   const sessions = new WeakMap();
-  const documents = new WeakMap(); // WebContents -> frame tree node -> response policy, never keyed just by URL
-  const blobWorkersAllowed = function (policies, module = false) {
-    return policies.every(value => String(value).split(',').every(policy => {
-      const directives = new Map();
-      for (const part of policy.split(';')) {
-        const [name, ...sources] = part.trim().split(/\s+/);
-        if (!directives.has(name.toLowerCase())) directives.set(name.toLowerCase(), sources.map(s => s.toLowerCase()));
-      }
-      const script = module === true || module === 'source';
-      const list = (script ? ['script-src', 'default-src'] : ['worker-src', 'child-src', 'script-src', 'default-src']).find(k => directives.has(k));
-      // 'self', * and network schemes do not authorize a blob bootstrap. Be conservative on other expressions.
-      if (!list) return true;
-      const sources = directives.get(list);
-      if (script && sources.includes("'strict-dynamic'")) return false;
-      return module === 'source' || module === 'worker-source' ? sources.some(s => s === "'self'" || s === '*') : sources.includes('blob:');
-    }));
-  };
-  function response(d) {
-    if (!['mainFrame', 'subFrame'].includes(d.resourceType) || !d.webContents || !d.frame || d.statusCode < 200 || d.statusCode >= 300) return;
-    let frames = documents.get(d.webContents);
-    if (!frames) documents.set(d.webContents, frames = new Map());
-    const policies = Object.entries(d.responseHeaders || {}).filter(([k]) => k.toLowerCase() === 'content-security-policy').flatMap(([, v]) => v);
-    if (frames.size > 1000) frames.clear();
-    frames.set(d.frame.frameTreeNodeId, { url: d.url, blob: blobWorkersAllowed(policies) && blobWorkersAllowed(policies, 'worker-source'), moduleBlob: blobWorkersAllowed(policies, true), script: blobWorkersAllowed(policies, 'source') });
-  }
-  function workerPolicy(wc, frame, module = false) {
-    const doc = documents.get(wc)?.get(frame.frameTreeNodeId);
-    return !!doc && doc.url === frame.url && (module === 'source' ? doc.script : module ? doc.moduleBlob : doc.blob);
-  }
   const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.hostname : ''; } catch { return ''; } };
   const accounts = url => (/^https:\/\//i.test(String(url)) && ACCOUNTS.includes(hostOf(url))) || testHosts.includes(hostOf(url));
   const googleCookie = c => {
@@ -210,7 +160,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   function identity(url, on = true, ua = chromeUA || `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${parseInt(require('./package.json').chromeStable, 10)}.0.0.0 Safari/537.36`) {
     const value = chromeUserAgent(ua), s = require('./streaming'), version = s.CHROME_FULL || require('./package.json').chromeStable;
     return { ua: value, appVersion: value.replace(/^Mozilla\//, ''), platform: 'MacIntel', version,
-      brands: s.brands(version), fullBrands: s.brands(version, true), frames: on && accounts(url) };
+      brands: s.brands(version), fullBrands: s.brands(version, true), frames: on && accounts(url), workerBlob: on && accounts(url) };
   }
   // macOS as Chromium reports it (major.minor.bugfix); the page's getHighEntropyValues reads the same native value.
   const osVersion = () => { const v = typeof process.getSystemVersion === 'function' ? String(process.getSystemVersion()) : ''; return v ? [...v.split('.'), '0', '0'].slice(0, 3).join('.') : ''; };
@@ -284,7 +234,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
         const P = sessions.get(e.sender.session), f = e.senderFrame;
         let frame = f;
         while (frame && /^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
-        if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = { ...identity(frame.url, enabled(P)), workerBlob: f === frame && workerPolicy(e.sender, frame), workerModuleBlob: f === frame && workerPolicy(e.sender, frame, true), workerScript: f === frame && workerPolicy(e.sender, frame, 'source') };
+        if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = { ...identity(frame.url, enabled(P)), workerBlob: f === frame && enabled(P) && accounts(frame.url) };
       } catch {}
       e.returnValue = value;
     });
@@ -309,5 +259,5 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
       finally { busy.delete(P); }
     }, 'shell');
   }
-  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, response, workerPolicy, blobWorkersAllowed, installIdentity, guardDebugger, hook, register, _setTestHosts };
+  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, _setTestHosts };
 }

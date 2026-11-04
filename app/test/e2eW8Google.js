@@ -25,7 +25,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const at = (p, host = '127.0.0.1') => `http://${host}:${server.address().port}${p}`;
   const owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
   const load = async (wc, url) => { await wc.loadURL(url); await until(() => !wc.isLoading()); };
-  // Frame/request identity is Chrome-shaped; dedicated/shared workers keep Chromium's native identity.
+  // Sign-in frames/requests/workers use Chrome identity; inherited-frame workers remain native.
   const chromeUA = G.identity('https://accounts.google.com/').ua, hinted = h => /Google Chrome/.test(h?.['sec-ch-ua'] || '');
   const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && /Google Chrome/.test(v.brands) && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
   const nativeWorker = v => /Chrome\//.test(v.ua) && v.uad === 'object' && /Chromium/.test(v.brands) && v.chrome === 'undefined';
@@ -71,7 +71,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new ${shared ? 'SharedWorker' : 'Worker'}('/${shared ? 'shared' : module ? 'module' : 'worker'}.js',{type:'${module ? 'module' : 'classic'}'}),p=${shared ? 'w.port' : 'w'};
         const stop=()=>${shared ? 'p.close()' : 'w.terminate()'},t=setTimeout(()=>{stop();reject(Error('worker timeout'));},5000);
         p.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};w.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message||'worker failed'))};${shared ? 'p.start();' : ''}})`);
-      check('W9 blob-permitted ' + (shared ? 'shared' : 'dedicated') + ' ' + (module ? 'module' : 'classic') + ' worker identity matches the page', signIn(v, true), v);
+      check('W9 Google sign-in ' + (shared ? 'shared' : 'dedicated') + ' ' + (module ? 'module' : 'classic') + ' worker identity matches the page', signIn(v, true), v);
     }
     for (const doc of ['blank', 'srcdoc']) for (const shared of [false, true]) for (const module of [false, true]) for (const absolute of [false, true]) {
       const step = `W8 Google ${doc} ${shared ? 'shared' : 'dedicated'} ${module ? 'module' : 'classic'} ${absolute ? 'absolute' : 'relative'} worker`;

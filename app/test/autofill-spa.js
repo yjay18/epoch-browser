@@ -1,131 +1,198 @@
-// Execute the production isolated-world hook/fill and the browser fixture handler in a small DOM. No Electron.
+// Execute the production isolated-world hook/fill and SPA fixture, including native request-id correlation.
 'use strict';
 const assert = require('node:assert/strict'), vm = require('node:vm');
 const autofill = require('../autofill'), { EMAIL, DETAILS, start } = require('./fixtures/spa-signin');
 function realm(query = '') {
-  const listeners = new Map();
+  const listeners = new Map(), forms = [], ids = new Map();
   const window = { addEventListener: (t, fn) => listeners.set(t, [...listeners.get(t) || [], fn]) };
-  const emit = (t, target) => { for (const fn of listeners.get(t) || []) fn({ target }); };
-  let fields = [], button, connected = true;
+  const emit = (t, target, extra = {}) => { const e = { target, ...extra }; for (const fn of listeners.get(t) || []) fn(e); return e; };
   const location = new URL('http://127.0.0.1:1234/spa/signin' + query);
+  let bodyText = '', errors = [], nextId = 0, network = null, startRequest, completeRequest;
   class Input {
-    constructor(attrs, label) {
-      Object.assign(this, { type: 'text', name: '', id: '', value: '', labels: [{ innerText: label }], form });
+    constructor(attrs, label, form) {
+      Object.assign(this, { tagName: 'INPUT', type: 'text', name: '', id: '', value: '', labels: [{ innerText: label }], form });
       for (const [, k, v] of attrs.matchAll(/([\w-]+)="([^"]*)"/g)) this[k] = v;
     }
     getAttribute(k) { return this[k] || ''; }
-    getClientRects() { return this.isConnected && !form.hidden ? [1] : []; }
-    get isConnected() { return connected && fields.includes(this); }
-    compareDocumentPosition(other) { return fields.indexOf(this) < fields.indexOf(other) ? 4 : 2; }
+    setAttribute(k, v) { this[k] = v; }
+    getClientRects() { return this.isConnected && !this.form.hidden ? [1] : []; }
+    get isConnected() { return this.form.connected && this.form.fields.includes(this); }
+    compareDocumentPosition(other) { return this.form.fields.indexOf(this) < this.form.fields.indexOf(other) ? 4 : 2; }
     focus() {} dispatchEvent(e) { emit(e.type, this); }
+    closest(s) { return s.startsWith('form') ? this.form : null; }
   }
   Object.defineProperty(Input.prototype, 'value', { get() { return this.v || ''; }, set(v) { this.v = v; } });
   class Form {
-    constructor() { this.action = location.href; }
+    constructor() { this.action = location.href; this.connected = true; this.fields = []; forms.push(this); }
     set innerHTML(html) {
-      fields = [...html.matchAll(/<label>([^<]*) <input ([^>]+)>/g)].map(([, label, attrs]) => new Input(attrs, label));
-      button = { type: 'button', innerText: 'Continue', form: this, getClientRects: () => [1], click() { emit('click', button); return this.onclick?.(); } };
+      this.fields = [...html.matchAll(/<label>([^<]*) <input ([^>]+)>/g)].map(([, label, attrs]) => new Input(attrs, label, this));
+      const form = this;
+      this.button = { type: 'button', innerText: /Sign in/.test(html) ? 'Sign in' : 'Continue', form, getAttribute: () => '',
+        getClientRects: () => form.connected && !form.hidden ? [1] : [], closest: s => s.startsWith('form') ? form : form.button,
+        click() { emit('click', this); form.pending = this.onclick?.(); return form.pending; } };
     }
-    querySelectorAll(s) { return s === 'input' || s === 'input, select' ? fields : s.includes('button') ? [button] : []; }
+    querySelectorAll(s) { return s === 'input' || s === 'input, select' ? this.fields : s.includes('button') ? [this.button] : []; }
+    insertAdjacentHTML(_where, html) { bodyText += html.replace(/<[^>]*>/g, ''); }
   }
   const form = new Form(); form.innerHTML = EMAIL;
   const document = {
-    addEventListener() {}, querySelectorAll: s => form.querySelectorAll(s),
-    querySelector: s => s === 'form' ? form : s === 'button' ? button : fields.find(el => s === `[name=${el.name}]`),
-    body: { set innerHTML(_html) { connected = false; fields = []; } }
+    addEventListener() {}, getElementById: id => ids.get(id),
+    querySelectorAll: s => s.startsWith('[role=alert]') ? errors : forms.filter(f => f.connected).flatMap(f => f.querySelectorAll(s)),
+    querySelector: s => s === 'form' ? form : s === 'button' ? form.button : form.fields.find(el => s === `[name=${el.name}]`),
+    body: { get innerText() { return bodyText; }, set innerHTML(html) { for (const f of forms) f.connected = false; bodyText = html.replace(/<[^>]*>/g, ''); } }
   };
-  let network = null;
   const c = vm.createContext({ window, document, location, URL, HTMLInputElement: Input, HTMLFormElement: Form,
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, Event: class { constructor(type) { this.type = type; } },
-    setTimeout, getComputedStyle: () => ({ visibility: form.invisible ? 'hidden' : 'visible' }),
+    setTimeout, getComputedStyle: el => ({ visibility: el.form?.invisible ? 'hidden' : 'visible' }),
     history: { pushState(_s, _t, path) { location.href = new URL(path, location).href; } },
-    fetch: async () => { network = { resourceType: 'xhr', statusCode: query.includes('reject') ? 401 : 200 }; return { ok: network.statusCode === 200 }; }
+    fetch: async (url, opts) => {
+      const request = { id: ++nextId, url: new URL(url, location).href, method: opts.method, resourceType: 'xhr', statusCode: query.includes('reject') ? 401 : 200 };
+      network = request;
+      if (startRequest) await startRequest(request); else run('request', request);
+      if (completeRequest) await completeRequest(request); else run('response', request);
+      return { ok: request.statusCode === 200 };
+    }
   });
   const run = (op, args) => vm.runInContext(autofill._src(op, { site: location.host, ...args }), c);
   run('hook', { nonce: 'fixture' }); vm.runInContext(`(${start})(${JSON.stringify(DETAILS)})`, c);
-  return { run, form, c, emit, location, document, get fields() { return fields; }, get network() { return network; },
-    click: () => button.click(), put(name, value) { const el = fields.find(el => el.name === name); el.value = value; emit('input', el); } };
+  return { run, form, c, emit, location, document, ids, Form, get fields() { return form.fields; }, get network() { return network; },
+    setNetwork(start, complete) { startRequest = start; completeRequest = complete; },
+    error(text) { bodyText = text; errors = [{ innerText: text, getClientRects: () => [1], getAttribute: () => '' }]; },
+    success() { document.body.innerHTML = '<h1>All vaults</h1>'; },
+    click: () => form.button.click(), put(name, value) { const el = form.fields.find(el => el.name === name); el.value = value; emit('input', el); } };
+}
+async function ready(q = realm()) {
+  q.put('email', 'owner@example.test'); await q.click(); q.put('password', 'account-password'); return q;
 }
 (async () => {
-  for (const query of ['', '?hide', '?history', '?reject', '?keep']) {
-    const r = realm(query);
-    r.put('email', 'owner@example.test'); await r.click();
-    r.put('secret-key', 'A3-NEVER-SAVE-THIS'); r.put('password', 'account-password');
-    await r.click();
-    assert.ok(r.network);
-    const got = r.run(r.network.statusCode === 200 ? 'spa' : 'take');
-    if (/reject|keep/.test(query)) assert.equal(got.login, null, 'rejection or still-visible form never saves');
+  for (const query of ['', '?hide', '?history', '?reject', '?keep', '?error200']) {
+    const r = await ready(realm(query)); r.put('secret-key', 'A3-NEVER-SAVE-THIS'); await r.click();
+    const got = r.run('spa');
+    if (/reject|keep|error200/.test(query)) assert.equal(got.login, null, 'rejection or still-visible form never saves');
     else {
       assert.equal(got.login.username, 'owner@example.test'); assert.equal(got.login.password, 'account-password');
       assert.ok(!JSON.stringify(got).includes('A3-NEVER-SAVE-THIS')); assert.equal(r.run('spa').login, null, 'consumed once');
     }
   }
-  const waiting = realm('?delay');
-  const advancing = waiting.click();
-  assert.equal(waiting.fields[0].name, 'email'); await advancing;
-  assert.equal(waiting.fields[0].name, 'secret-key');
-  const disabled = realm(); disabled.put('email', 'a@b.test'); await disabled.click(); disabled.put('password', 'stay-visible');
-  disabled.fields[1].disabled = true; assert.equal(disabled.run('spa').login, null, 'disabling a form is not disappearance');
-  assert.equal(disabled.run('probe').passwordVisible, true);
-  const r = realm();
-  assert.equal(r.run('probe').username, true);
-  r.run('fill', { username: 'saved@example.test' }); // fills email and advances to the later password step
-  assert.equal(r.fields[0].name, 'secret-key');
-  r.fields[0].value = 'OWNER-KEY';
+  const waiting = realm('?delay'), advancing = waiting.click();
+  assert.equal(waiting.fields[0].name, 'email'); await advancing; assert.equal(waiting.fields[0].name, 'secret-key');
+  const disabled = await ready(); disabled.fields[1].disabled = true;
+  assert.equal(disabled.run('spa').login, null); assert.equal(disabled.run('probe').passwordVisible, true);
+  const r = realm(); r.run('fill', { username: 'saved@example.test' }); r.fields[0].value = 'OWNER-KEY';
   const got = r.run('fill', { username: 'saved@example.test', password: 'saved-password' });
   assert.equal(got.ok, true); assert.equal(r.fields[0].value, 'OWNER-KEY'); assert.equal(r.fields[1].value, 'saved-password');
-  for (const label of ['Secret Key', 'Account Key', 'secret_key', 'accountKey']) {
-    const q = realm(); q.run('fill', { username: 'a@b.test' });
-    q.fields[0].name = label; q.fields[0].autocomplete = 'one-time-code'; q.fields[0].labels[0].innerText = label;
-    q.fields[1].type = 'hidden';
-    assert.equal(q.run('probe').password, false, label);
-    assert.equal(q.run('probe').code, false, label);
-    assert.equal(q.run('code', { code: '123456' }).ok, false, 'a Secret Key is not an OTP target');
-    assert.equal(q.run('fill', { password: 'do-not-fill' }).ok, false);
-    q.put(label, 'never-save'); q.document.body.innerHTML = ''; assert.equal(q.run('spa').login, null);
-    assert.ok(autofill.isSensitiveField({ type: 'text', names: [label] }));
-    assert.equal(require('../owner-fill').fieldKind({ type: 'text', autocomplete: 'email', names: [label] }), '');
+  // #1: masked OTP names normalize underscores and camel case identically for fill and capture.
+  for (const name of ['otp_code', 'otpCode', 'totpCode', 'OTPCode', 'TOTPCode']) {
+    const q = await ready(); const pw = q.fields[1]; pw.name = name; pw.labels = [{ innerText: 'Code' }]; pw.autocomplete = '';
+    assert.equal(q.run('probe').password, false, name);
+    assert.equal(q.run('fill', { password: 'vault-password' }).ok, false, name);
+    assert.equal(pw.value, 'account-password');
+    await q.click(); assert.equal(q.run('spa').login, null, name + ' never captured');
+    assert.ok(autofill.isSensitiveField({ type: 'text', names: [name] }));
   }
-  // Drive the main-process response hook through its real take/formBack/prompt/save path.
+  // #2: resolve all accessible labels, including multiple aria-labelledby references.
+  for (const label of ['Secret Key', 'Account Key', 'secret_key', 'accountKey']) for (const source of ['labels', 'aria-label', 'aria-labelledby']) {
+    const q = await ready(), key = q.fields[0]; key.name = 'key'; key.autocomplete = ''; key.labels = [];
+    if (source === 'labels') key.labels = [{ innerText: label }];
+    else if (source === 'aria-label') key[source] = label;
+    else { key[source] = 'intro k'; q.ids.set('intro', { innerText: 'Your' }); q.ids.set('k', { innerText: label }); }
+    key.value = 'NEVER-KEY'; q.run('fill', { password: 'vault-password' });
+    assert.equal(key.value, 'NEVER-KEY'); assert.equal(q.fields[1].value, 'vault-password');
+    await q.form.pending; assert.equal(q.run('spa').login.password, 'vault-password', source + label);
+    const code = await ready(), k = code.fields[0]; k.name = label; k.labels = [{ innerText: label }]; code.fields[1].type = 'hidden';
+    assert.equal(code.run('probe').code, false); assert.equal(code.run('code', { code: '123456' }).ok, false);
+  }
+  // #6: no attempt, cancellation, unrelated response, explicit errors and ambiguous disappearance.
+  const request = { id: 1, method: 'POST', url: 'http://127.0.0.1:1234/spa/session', statusCode: 200 };
+  for (const mode of ['no-attempt', 'cancel', 'escape', 'hidden-before-request', 'analytics', 'error', 'ambiguous', 'failed', 'no-response', 'prevented-submit']) {
+    const q = await ready();
+    if (mode === 'prevented-submit') q.emit('submit', q.form, { defaultPrevented: true });
+    else if (mode !== 'no-attempt') q.emit('click', q.form.button);
+    if (mode === 'cancel') { q.form.button.innerText = 'Cancel'; q.emit('click', q.form.button); }
+    if (mode === 'escape') q.emit('keydown', q.fields[1], { key: 'Escape' });
+    if (mode === 'hidden-before-request') q.form.hidden = true;
+    if (mode !== 'prevented-submit') q.run('request', { ...request, url: mode === 'analytics' ? 'http://127.0.0.1:1234/analytics' : request.url });
+    if (mode !== 'no-response') q.run('response', { ...request, statusCode: mode === 'failed' ? 401 : 200 });
+    if (mode === 'error') { q.success(); q.error('Invalid credentials. Try again.'); }
+    else if (mode === 'ambiguous') q.document.body.innerHTML = '<h1>Closed</h1>';
+    else q.success();
+    assert.equal(q.run('spa').login, null, mode);
+    assert.equal(q.run('take').login, null, mode + ' cannot bypass response/outcome via navigation');
+  }
+  // Existing success text cannot turn a subsequently hidden sign-in dialog into a new success.
+  {
+    const q = await ready(); q.form.insertAdjacentHTML('afterend', '<a>Sign out</a>');
+    q.emit('click', q.form.button); q.run('request', request); q.run('response', request); q.form.hidden = true;
+    assert.equal(q.run('spa').login, null);
+  }
+  {
+    const q = await ready(); q.emit('submit', q.form, { defaultPrevented: false });
+    assert.equal(q.run('take').login.password, 'account-password', 'real native submit retains navigation capture');
+  }
+  // #7: a different form (even one with new-password) cannot supply or alter this attempt.
+  {
+    const q = await ready(), signup = new q.Form();
+    signup.innerHTML = '<label>Email <input name="email" type="email"></label><label>Password <input name="password" type="password" autocomplete="new-password"></label>';
+    signup.fields[0].value = 'other@example.test'; signup.fields[1].value = 'unrelated-new-password';
+    q.emit('click', q.form.button); q.run('request', request); q.run('response', request); q.success();
+    const login = q.run('spa').login; assert.equal(login.password, 'account-password'); assert.equal(login.username, 'owner@example.test');
+    const change = await ready(); change.fields[1].autocomplete = 'new-password'; await change.click();
+    assert.equal(change.run('spa').login, null, 'password change is not a sign-in attempt');
+  }
+  // Real main-process request -> response -> timers -> formBack -> prompt/vault, with a fake clock for #8.
   const tabs = require('../tabs'), vault = require('../vault'), settings = require('../settings-store');
   const oldTabs = tabs.of, oldVault = vault.of, oldSettings = settings.of;
   const { EventEmitter } = require('node:events');
   const saved = [], asks = [], P = { id: 'spa-unit' };
+  const nativeTimeout = global.setTimeout, nativeClear = global.clearTimeout;
+  let now = 0, timers = new Set();
+  const advance = async to => {
+    while (true) {
+      const timer = [...timers].filter(t => t.at <= to).sort((a, b) => a.at - b.at)[0]; if (!timer) break;
+      now = timer.at; timers.delete(timer); await timer.fn(); for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+    now = to;
+  };
   try {
-    const q = realm(), wc = new EventEmitter(); let reads = 0;
-    Object.assign(wc, { mainFrame: { frameTreeNodeId: 7 }, isDestroyed: () => false, isLoading: () => false,
-      getURL: () => q.location.href,
-      executeJavaScriptInIsolatedWorld: async (_world, scripts) => { reads++; return vm.runInContext(scripts[0].code, q.c); } });
+    global.setTimeout = (fn, ms) => { const t = { fn, at: now + ms }; timers.add(t); return t; };
+    global.clearTimeout = t => timers.delete(t);
+    const q = await ready(), wc = new EventEmitter();
+    Object.assign(wc, { mainFrame: { frameTreeNodeId: 7 }, isDestroyed: () => false, isLoading: () => false, getURL: () => q.location.href,
+      executeJavaScriptInIsolatedWorld: async (_world, scripts) => vm.runInContext(scripts[0].code, q.c) });
     tabs.of = () => ({ wcOf: () => wc, pageFor: () => ({}) });
     vault.of = () => ({ ready: Promise.resolve(), listFor: () => [], save: async login => saved.push(login) });
     settings.of = () => ({ get: () => ({ enabled: true }) });
-    autofill.register({ prompt: async ask => { asks.push(ask); return 'save'; } });
-    autofill.onNavigated(71, wc.getURL(), P);
-    q.put('email', 'owner@example.test'); await q.click();
-    q.put('secret-key', 'A3-NEVER-SAVE-THIS'); q.put('password', 'account-password'); await q.click();
-    const response = { webContents: wc, frame: wc.mainFrame, resourceType: 'xhr', statusCode: 200 };
-    const before = reads;
-    autofill.onResponse({ ...response, statusCode: 401 });
-    autofill.onResponse({ ...response, frame: { frameTreeNodeId: 8 } });
-    autofill.onResponse({ ...response, resourceType: 'script' });
-    await new Promise(r => setTimeout(r, 150)); assert.equal(reads, before);
-    autofill.onResponse(response);
-    for (let i = 0; i < 30 && !saved.length; i++) await new Promise(r => setTimeout(r, 50));
-    assert.equal(saved.length, 1); assert.equal(saved[0].username, 'owner@example.test');
-    assert.equal(saved[0].password, 'account-password');
-    assert.ok(!JSON.stringify(asks).includes('account-password') && !JSON.stringify(saved).includes('A3-NEVER-SAVE-THIS'));
+    autofill.register({ prompt: async ask => { asks.push(ask); return 'save'; } }); autofill.onNavigated(71, wc.getURL(), P);
+    const response = { ...request, webContents: wc, frame: wc.mainFrame, resourceType: 'xhr' };
+    // Background response at 0; relevant response at 1450; UI at 1550. Background again must not cancel checks.
+    await autofill.onResponse({ ...response, id: 99 }); await advance(1450);
+    q.emit('click', q.form.button); autofill.onRequest(response); await autofill.onResponse(response);
+    await autofill.onResponse({ ...response, id: 100 }); await advance(1550);
+    assert.equal(saved.length, 0); q.success(); await advance(2400);
+    assert.equal(saved.length, 1); assert.equal(saved[0].username, 'owner@example.test'); assert.equal(saved[0].password, 'account-password');
+    assert.ok(!JSON.stringify(asks).includes('account-password'));
+    await advance(3100);
+    // A late explicit error also vetoes an already-promoted candidate during formBack's render wait.
+    const lateError = await ready();
+    wc.executeJavaScriptInIsolatedWorld = async (_w, scripts) => vm.runInContext(scripts[0].code, lateError.c);
+    lateError.emit('click', lateError.form.button); autofill.onRequest(response); await autofill.onResponse(response);
+    lateError.success(); await advance(3200); lateError.error('Invalid credentials. Try again.'); await advance(5000);
+    assert.equal(saved.length, 1); assert.equal(asks.length, 1); assert.equal(timers.size, 0);
+    // Failure completion invalidates a bound attempt, and iframe traffic never binds it.
+    const failed = await ready(); wc.executeJavaScriptInIsolatedWorld = async (_w, scripts) => vm.runInContext(scripts[0].code, failed.c);
+    failed.emit('click', failed.form.button); autofill.onRequest({ ...response, frame: { frameTreeNodeId: 8 } });
+    await autofill.onResponse(response); assert.equal(timers.size, 0);
+    autofill.onRequest(response); await autofill.onResponse({ ...response, statusCode: 401 }); failed.success();
+    assert.equal(failed.run('spa').login, null); assert.equal(timers.size, 0);
     wc.emit('destroyed');
     const privateWC = new EventEmitter(); let privateReads = 0;
-    Object.assign(privateWC, { getURL: () => q.location.href, isDestroyed: () => false,
-      executeJavaScriptInIsolatedWorld: async () => { privateReads++; } });
+    Object.assign(privateWC, { getURL: () => q.location.href, isDestroyed: () => false, executeJavaScriptInIsolatedWorld: async () => { privateReads++; } });
     tabs.of = () => ({ wcOf: () => privateWC, pageFor: () => ({}) });
-    autofill.onNavigated(72, q.location.href, { id: 'private', incognito: true });
-    autofill.onResponse({ ...response, webContents: privateWC });
-    assert.equal(privateReads, 0); assert.equal(saved.length, 1);
+    autofill.onNavigated(72, q.location.href, { id: 'private', incognito: true }); autofill.onRequest({ ...response, webContents: privateWC });
+    await autofill.onResponse({ ...response, webContents: privateWC }); assert.equal(privateReads, 0);
   } finally {
+    global.setTimeout = nativeTimeout; global.clearTimeout = nativeClear;
     tabs.of = oldTabs; vault.of = oldVault; settings.of = oldSettings; autofill.register(null);
   }
-  // The main-process success filter ignores rejected/subframe requests and private/unregistered tabs.
-  autofill.onResponse({ webContents: {}, resourceType: 'xhr', statusCode: 200 });
   console.log('autofill-spa self-check ok');
 })().catch(e => { console.error(e); process.exitCode = 1; });
