@@ -370,13 +370,17 @@ function createManager(o) {
   }
 
   function wire(t) {
-    const wc = t.view.webContents;
+    const view = t.view, wc = view.webContents;
     require('./page-document').track(wc);
     const mine = () => tabs.get(t.id) === t && !wc.isDestroyed();
     const changed = () => { if (tabs.get(t.id) === t) emit(); };
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
+    // A popup can close itself; Electron then clears view.webContents. Discard replaces its own destroyed view.
+    on('destroyed', () => {
+      if (managers.has(m) && tabs.get(t.id) === t && t.view === view && !t.discarding) close(t.id, { quiet: true });
+    });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
     on('did-navigate', (_e, url) => {
@@ -1622,6 +1626,25 @@ if (require.main === module) {
     has: id => l.some(x => x.id === id), defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
   const base = { win, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {} };
+  {
+    const M = createManager({ ...base, spaces: mkSpaces(['home'], 'popup-'), onChange() {} });
+    const first = M.create({ url: 'https://first.test/' }), opener = M.create({ url: 'https://opener.test/' });
+    const popup = M.create({ url: 'about:blank', opener }), view = M.viewOf(popup), wc = view.webContents;
+    const next = M.create({ url: 'https://next.test/', activate: false });
+    // Electron drops the getter's WebContents on renderer-initiated window.close().
+    view.webContents = undefined; wc.destroyed = true; wc.emit('destroyed');
+    assert.ok(!M.has(popup), 'a self-closing popup is removed from the map, not merely filtered out');
+    assert.equal(M.activeId(), next, 'its next neighbour becomes active');
+    assert.ok(!win.contentView.children.includes(view));
+    M.wcOf(opener).emit('did-stop-loading');
+    assert.deepStrictEqual(M.list().tabs.map(t => t.id), [first, opener, next], 'later emits still list every live tab');
+    assert.ok(M.close(next));
+    const detached = M.create({ url: 'https://detached.test/' }), detachedView = M.detach(detached);
+    detachedView.webContents.close(); assert.ok(!M.has(detached), 'a detached view no longer belongs to this manager');
+    M.close(first); const lastWC = M.wcOf(opener); lastWC.close();
+    assert.ok(!M.has(opener) && M.list().tabs.length === 1 && M.list().tabs[0].isHome, 'external close of the last tab opens Home');
+    M.dispose();
+  }
   const A = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'a-'), onChange: () => changes.a++ });
   const B = createManager({ ...base, profile: PB, spaces: mkSpaces(['home'], 'b-'), onChange: () => changes.b++ });
   assert.strictEqual(of(PA), A); assert.strictEqual(of(PB), B); assert.strictEqual(of({ id: 'nope' }), null); assert.strictEqual(of(null), null);

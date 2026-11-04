@@ -130,6 +130,33 @@ test('a start-page ghost copy leaves all four research slots available', async (
     assert.equal(counts.at(-1), 4); assert.equal(f.rows[0].url, 'https://owner.test/');
   });
 });
+test('successful background turns finish early-returned loads before offering Keep these tabs', async () => {
+  await browserFixture(async (f, browser) => {
+    const opened = [], releases = [], cards = [], kept = [];
+    ghosts.of = () => ({ open: () => {
+      const g = { id: opened.length + 1, isGhost: true, at: 'about:blank', url: () => g.at, title: () => 'Ghost', setGate() {}, exec: async () => false,
+        close() { g.gone = true; }, navigate: url => new Promise(resolve => releases.push(() => { g.at = url; resolve({ ok: true, url }); })) };
+      opened.push(g); return g;
+    }, takeOver: id => { kept.push(id); opened.find(g => g.id === id).gone = true; return { ok: true, tabId: id + 10 }; } });
+    agent.register({ handle() {}, prompt: async req => { cards.push(req); return 'keep'; } });
+    try {
+      const b = browser();
+      await b.call('use_background', { reason: 'compare two lists' });
+      assert.equal(opened.length, 0, 'asking does not open a ghost');
+      const first = await b.call('new_tab', { url: 'https://lists.test/a' });
+      assert.equal(first.loading, true); releases.shift()(); await tick();
+      const last = await b.call('new_tab', { url: 'https://lists.test/b' });
+      assert.equal(last.loading, true); assert.equal(opened[1].url(), 'about:blank');
+      const closing = b.close({ ok: true });
+      try {
+        await tick();
+        assert.equal(opened.filter(g => !g.gone).length, 2, 'turn cleanup must not cancel or close the uncommitted page');
+      } finally { releases.splice(0).forEach(release => release()); await closing; }
+      assert.deepEqual(cards.map(c => [c.kind, c.text]), [['ghosts', '2 background tabs · lists.test']]);
+      assert.deepEqual(kept, [1, 2]); assert.equal(f.rows.length, 1, 'no visible tab opens before Keep');
+    } finally { agent.register({ handle() {} }); }
+  });
+});
 test('twelve combined reads, at most six views, including skill reads and parallel calls', async () => {
   const f = fixture(), s = f.make();
   for (let i = 0; i < 6; i++) await s.view({});

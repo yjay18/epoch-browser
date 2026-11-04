@@ -1473,8 +1473,12 @@ function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => 
       return result;
     },
     /** The turn ended: gates off; background tabs close with a note, or the owner may keep them (ok: it finished). */
-    close({ ok = false, note } = {}) {
+    async close({ ok = false, note } = {}) {
       if (research) { if (tabEdits) tabEdits.ownLayout(() => research.sync()); else research.sync(); }
+      // new_tab returns before commit; finish successful background loads before aborting them or counting keepable pages.
+      const pending = ok && env.ghosts.length > 1 ? env.ghosts.filter(g => !g.gone && g.ready).map(g => g.ready) : [];
+      if (pending.length) await Promise.allSettled(pending);
+      if (signal.aborted) ok = false;
       jump.closed = true; own.abort();
       try { pageSession?.()?.close?.(); } catch {} // the turn may have failed before its page session was created
       viewer?.end();

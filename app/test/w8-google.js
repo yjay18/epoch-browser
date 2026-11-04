@@ -131,6 +131,38 @@ function realm(o, worker = false, install = true) {
     vm.runInContext(`importScripts('./nested.js');fetch('./request');`, worker);
     assert.deepEqual(Array.from(worker.seen), ['https://accounts.google.com/workers/child.js', 'https://accounts.google.com/workers/nested.js', 'https://accounts.google.com/workers/request']);
     URL.revokeObjectURL(c.child.url); URL.revokeObjectURL(c.sharedA.url);
+    // Evaluate the generated module graph: identity and onconnect must be ready before evaluation yields.
+    for (const C of ['Worker', 'SharedWorker']) {
+      vm.runInContext(`globalThis.moduleWorker = new ${C}('./shared.js', {type:'module'});`, c);
+      const source = await require('node:buffer').resolveObjectURL(c.moduleWorker.url).text();
+      const blobs = [...source.matchAll(/import "(blob:[^"]+)"/g)].map(m => m[1]);
+      const graph = Object.fromEntries(await Promise.all(blobs.map(async url => [url, await require('node:buffer').resolveObjectURL(url).text()])));
+      graph[c.moduleWorker.url] = source;
+      graph['https://accounts.google.com/shared.js'] = `if(navigator.userAgent!==${JSON.stringify(G.identity('https://accounts.google.com/').ua)})throw Error('identity installed too late');onconnect=e=>e.ports[0].postMessage(navigator.userAgent);`;
+      require('node:child_process').execFileSync(process.execPath, ['--experimental-vm-modules', '-e', `
+        const assert=require('node:assert/strict'),vm=require('node:vm');
+        const {graph,entry,ua}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+        const c=vm.createContext({URL,Blob,setTimeout,onconnect:null});
+        vm.runInContext("globalThis.Function=Function;globalThis.Object=Object;globalThis.JSON=JSON;class Navigator{}globalThis.navigator=new Navigator();class WorkerLocation{}globalThis.location=new WorkerLocation();",c);
+        const modules=new Map(),get=url=>{if(!modules.has(url))modules.set(url,new vm.SourceTextModule(graph[url],{context:c,identifier:url,
+          importModuleDynamically:async url=>{const m=get(url);await m.link(url=>get(url));await m.evaluate();return m;}}));return modules.get(url);};
+        (async()=>{const main=get(entry);await main.link(url=>get(url));const evaluated=main.evaluate();
+          let seen;c.onconnect?.({ports:[{postMessage:v=>seen=v}]});
+          assert.equal(seen,ua,'the initial shared-worker connection must not be lost during an async bootstrap');await evaluated;
+        })().catch(e=>{console.error(e);process.exitCode=1;});
+      `], { input: JSON.stringify({ graph, entry: c.moduleWorker.url, ua: G.identity('https://accounts.google.com/').ua }), stdio: ['pipe', 'pipe', 'pipe'] });
+      for (const url of [c.moduleWorker.url, ...blobs]) URL.revokeObjectURL(url);
+    }
+    {
+      const original = new Error('original worker failure'), cleanup = new Error('close failed'), cleaned = [];
+      await assert.rejects(require('./e2eW8Google')({ P0: P, check() {},
+        mainExports: { windowOf: () => ({ win: { isVisible: () => false }, shellView: { webContents: {} } }) },
+        tabs: { activeId: () => 1, create: () => 2, has: () => true,
+          close: id => { cleaned.push(id); throw cleanup; }, activate: id => cleaned.push(id) },
+        loaded: async () => { throw original; }
+      }), error => error === original, 'tab cleanup must not mask the try-block error');
+      assert.deepEqual(cleaned, [2, 1], 'cleanup continues after a tab fails to close');
+    }
     const S = settings.of(P); assert.equal(S.get('googleSignIn').enabled, true); assert.ok(S.set('googleSignIn', { enabled: false }).ok); assert.equal(G.enabled(P), false);
     assert.ok(!S.set('googleSignIn', { enabled: 'yes' }).ok); assert.ok(S.set('googleSignIn', { enabled: true }).ok); assert.equal(G.enabled(P), true);
     const next = 'https://mail.google.com/mail/u/0/', rejected = 'https://accounts.google.com/v3/signin/rejected?continue=' + encodeURIComponent(next);
