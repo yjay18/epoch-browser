@@ -75,6 +75,21 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' });
     await until(() => C('!S.busy&&!S.live'), 30000);
     check('W8 Tabs2 Yes closes only the selected inactive tabs', idleIds.every(id => !tabs.has(id)) && tabs.has(front) && tabs.has(pinned) && research.every(t => tabs.has(t.id)) && await C("S.messages.at(-1).consentCards[0].answer==='Yes'"));
+    { // PROBE
+      const take = require('../takeover'), ta = require('../tab-actions');
+      check('PROBE tasks', true, JSON.stringify(take.list(P0).map(T => ({ id: T.id, state: T.state, tabs: T.tabs }))));
+      const ids = tabs.groupOf(group.id).tabs.slice(); const extra = await make('/source-a'); tabs.addToGroup([extra], group.id); const extra2 = await make('/source-b'); tabs.addToGroup([extra2], group.id);
+      check('PROBE discard', true, await tabs.discard(ids[1]));
+      check('PROBE split', true, JSON.stringify(tabs.split(extra, extra2, { activate: false })));
+      tabs.activate(ids[0]);
+      const all = tabs.groupOf(group.id).tabs;
+      const tk = take.task({ profile: P0, owner: 'probe', tabs: () => [{ tabId: ids[0] }] });
+      check('PROBE before', true, { tabs: tabs.list().tabs.map(t => [t.id, t.group, t.sleeping, t.split && t.split.with, t.url]), active: tabs.activeId(), same: tabs === W.tabs, busy: take.list(P0).map(T => T.tabs) });
+      const item = ta.groupMenuItems(tabs, group.id, P0).find(i => i.label === 'Close group');
+      let err; try { item.click(); } catch (e) { err = e.stack; }
+      check('PROBE err', true, err);
+      check('PROBE after', true, { tabs: tabs.list().tabs.map(t => [t.id, t.group]), left: all.filter(id => tabs.has(id)), group: tabs.groupOf(group.id) }); tk.end();
+    }
   } finally {
     for (const id of chats) { await chat.stop(id); await chat.remove(id); }
     if (space) { const mine = tabs.listAll().spaces[space]?.tabs || []; tabs.setSpace(saved.space); spaces.remove(space); for (const t of mine) if (tabs.has(t.id)) tabs.close(t.id, { quiet: true }); }
