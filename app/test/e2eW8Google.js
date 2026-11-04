@@ -18,7 +18,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       return res.end(p.endsWith('/shared.js') ? `onconnect=e=>{${report}.then(v=>e.ports[0].postMessage(v));};` : `${report}.then(v=>postMessage(v));`);
     }
     if (p === '/sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('message',e=>{e.ports[0].postMessage(${snapshot});fetch('/sw-request');});`); }
-    res.setHeader('Content-Type', 'text/html'); res.setHeader('Content-Security-Policy', "worker-src 'self' blob:; script-src 'self' blob:"); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
+    res.setHeader('Content-Type', 'text/html'); if (p !== '/accounts') res.setHeader('Content-Security-Policy', "worker-src 'self' blob:; script-src 'self' blob:"); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
     res.end(`<!doctype html><title>Google sign-in fixture</title><p>Sign-in fixture</p><img src="/pixel" alt="">${p === '/accounts' ? `<img src="http://localhost:${server.address().port}/delegated" alt="">` : ''}`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -103,7 +103,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google normal host retains Chrome identity', /Chrome\//.test(chrome.ua) && chrome.uad === 'object' && chrome.chrome === 'object' && chrome.webdriver === false && /Google Chrome/.test(nh?.headers['sec-ch-ua']) && nh.headers['user-agent'] === chrome.ua);
     check('W8 Google native PDF lists stay available', await nwc.executeJavaScript('navigator.pdfViewerEnabled && navigator.plugins instanceof PluginArray && navigator.plugins.length===5 && navigator.mimeTypes instanceof MimeTypeArray && navigator.mimeTypes.length===2'));
     const chromeWorker = await nwc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new Worker('/worker.js');w.onmessage=e=>{w.terminate();resolve(e.data)};w.onerror=e=>reject(Error(e.message));setTimeout(()=>reject(Error('Worker timed out')),5000);})`);
-    check('W8 Google normal blob-permitted workers retain Chrome identity', signIn(chromeWorker, true));
+    check('W8 Google normal blob-permitted workers retain native identity', nativeWorker(chromeWorker));
     const setTab = tabs.openSettings(); opened.push(setTab); await loaded(setTab);
     await tabs.wcOf(setTab).executeJavaScript("openSettingsSection('privacy');true");
     await until(() => tabs.wcOf(setTab).executeJavaScript("document.getElementById('googleSignInOn').checked"));

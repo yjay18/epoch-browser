@@ -75,6 +75,7 @@ const forget = ses => { optIns.delete(ses); };
 function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onHeadersReceived({ urls: URLS }, (d, cb) => {
     require('./cloudflare').response(d);
+    require('./google-signin').response(d);
     if (d.resourceType && d.resourceType !== 'mainFrame') return cb({});
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (d.resourceType === 'mainFrame' && o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);

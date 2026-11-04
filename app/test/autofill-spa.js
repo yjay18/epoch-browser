@@ -7,7 +7,20 @@ function realm(query = '') {
   const window = { addEventListener: (t, fn) => listeners.set(t, [...listeners.get(t) || [], fn]) };
   const emit = (t, target, extra = {}) => { const e = { target, ...extra }; for (const fn of listeners.get(t) || []) fn(e); return e; };
   const location = new URL('http://127.0.0.1:1234/spa/signin' + query);
-  let bodyText = '', errors = [], nextId = 0, network = null, startRequest, completeRequest;
+  let bodyText = '', controls = [], errors = [], nextId = 0, network = null, startRequest, completeRequest;
+  const render = (html, append = false) => {
+    bodyText = (append ? bodyText : '') + html.replace(/<[^>]*>/g, '');
+    const ui = [...html.matchAll(/<(h1|h2|a|button)([^>]*)>([^<]*)<\/\1>/g)].map(([, tag, attrs, label]) => ({
+      innerText: label, getAttribute: () => '', getClientRects: () => [1],
+      matches: selector => tag === 'a' ? /a\[href\]/.test(selector) && /href=/.test(attrs) : selector.split(', ').includes(tag)
+    }));
+    controls = append ? controls.concat(ui) : ui;
+  };
+  class Container {
+    constructor() { this.children = []; }
+    contains(form) { return this.children.includes(form); }
+    querySelectorAll() { return this.children; }
+  }
   class Input {
     constructor(attrs, label, form) {
       Object.assign(this, { tagName: 'INPUT', type: 'text', name: '', id: '', value: '', labels: [{ innerText: label }], form });
@@ -31,20 +44,22 @@ function realm(query = '') {
         getClientRects: () => form.connected && !form.hidden ? [1] : [], closest: s => s.startsWith('form') ? form : form.button,
         click() { emit('click', this); form.pending = this.onclick?.(); return form.pending; } };
     }
+    closest(s) { return s.startsWith('dialog') ? this.container || null : this; }
+    get isConnected() { return this.connected; }
     querySelectorAll(s) { return s === 'input' || s === 'input, select' ? this.fields : s.includes('button') ? [this.button] : []; }
-    insertAdjacentHTML(_where, html) { bodyText += html.replace(/<[^>]*>/g, ''); }
+    insertAdjacentHTML(_where, html) { render(html, true); }
   }
   const form = new Form(); form.innerHTML = EMAIL;
   const document = {
     addEventListener() {}, getElementById: id => ids.get(id),
-    querySelectorAll: s => s.startsWith('[role=alert]') ? errors : forms.filter(f => f.connected).flatMap(f => f.querySelectorAll(s)),
+    querySelectorAll: s => s.startsWith('[role=alert]') ? errors : s.startsWith('a[href]') ? controls : forms.filter(f => f.connected).flatMap(f => f.querySelectorAll(s)),
     querySelector: s => s === 'form' ? form : s === 'button' ? form.button : form.fields.find(el => s === `[name=${el.name}]`),
-    body: { get innerText() { return bodyText; }, set innerHTML(html) { for (const f of forms) f.connected = false; bodyText = html.replace(/<[^>]*>/g, ''); } }
+    body: { get innerText() { return bodyText; }, set innerHTML(html) { for (const f of forms) f.connected = false; render(html); } }
   };
   const c = vm.createContext({ window, document, location, URL, HTMLInputElement: Input, HTMLFormElement: Form,
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 }, Event: class { constructor(type) { this.type = type; } },
     setTimeout, getComputedStyle: el => ({ visibility: el.form?.invisible ? 'hidden' : 'visible' }),
-    history: { pushState(_s, _t, path) { location.href = new URL(path, location).href; } },
+    history: { pushState(_s, _t, path) { location.href = new URL(path, location).href; run('history', { href: location.href }); } },
     fetch: async (url, opts) => {
       const request = { id: ++nextId, url: new URL(url, location).href, method: opts.method, resourceType: 'xhr', statusCode: query.includes('reject') ? 401 : 200 };
       network = request;
@@ -55,7 +70,7 @@ function realm(query = '') {
   });
   const run = (op, args) => vm.runInContext(autofill._src(op, { site: location.host, ...args }), c);
   run('hook', { nonce: 'fixture' }); vm.runInContext(`(${start})(${JSON.stringify(DETAILS)})`, c);
-  return { run, form, c, emit, location, document, ids, Form, get fields() { return form.fields; }, get network() { return network; },
+  return { run, form, c, emit, location, document, ids, Form, Container, get fields() { return form.fields; }, get network() { return network; },
     setNetwork(start, complete) { startRequest = start; completeRequest = complete; },
     error(text) { bodyText = text; errors = [{ innerText: text, getClientRects: () => [1], getAttribute: () => '' }]; },
     success() { document.body.innerHTML = '<h1>All vaults</h1>'; },
@@ -102,15 +117,33 @@ async function ready(q = realm()) {
     const code = await ready(), k = code.fields[0]; k.name = label; k.labels = [{ innerText: label }]; code.fields[1].type = 'hidden';
     assert.equal(code.run('probe').code, false); assert.equal(code.run('code', { code: '123456' }).ok, false);
   }
+  // Review #2: every credential-only description is excluded from capture and both fill paths.
+  for (const label of ['securityCode', 'security_code', 'Security code', 'passcode', 'passCode', 'verificationCode', '2FA', 'authenticator', 'one-time', 'OTP', 'PIN', 'Secret Key', 'Account Key']) {
+    for (const source of ['name', 'id', 'labels', 'aria-label', 'aria-labelledby', 'placeholder']) {
+      const q = await ready(), pw = q.fields[1]; pw.name = ''; pw.id = ''; pw.labels = []; pw.autocomplete = '';
+      if (source === 'labels') pw.labels = [{ innerText: label }];
+      else if (source === 'aria-labelledby') { pw[source] = 'first second'; q.ids.set('first', { textContent: label }); q.ids.set('second', { textContent: 'field' }); }
+      else pw[source] = label;
+      assert.equal(q.run('probe').password, false, label + source);
+      assert.equal(q.run('fill', { password: 'vault-password' }).ok, false, label + source);
+      assert.equal(pw.value, 'account-password');
+      q.emit('click', q.form.button); q.run('request', { id: 1, method: 'POST', url: q.location.origin + '/spa/session' });
+      q.run('response', { id: 1, statusCode: 200 }); q.success(); assert.equal(q.run('spa').login, null, label + source);
+      assert.ok(autofill.isSensitiveField({ type: 'text', names: [label] }), label);
+      const owner = require('../owner-fill');
+      for (const type of ['text', 'password']) for (const autocomplete of ['email', 'name', 'street-address']) {
+        assert.equal(owner.fieldKind({ type, autocomplete, names: [label] }), '', label + autocomplete);
+      }
+    }
+  }
   // #6: no attempt, cancellation, unrelated response, explicit errors and ambiguous disappearance.
   const request = { id: 1, method: 'POST', url: 'http://127.0.0.1:1234/spa/session', statusCode: 200 };
-  for (const mode of ['no-attempt', 'cancel', 'escape', 'hidden-before-request', 'analytics', 'error', 'ambiguous', 'failed', 'no-response', 'prevented-submit']) {
+  for (const mode of ['no-attempt', 'cancel', 'escape', 'analytics', 'error', 'ambiguous', 'failed', 'no-response', 'prevented-submit']) {
     const q = await ready();
     if (mode === 'prevented-submit') q.emit('submit', q.form, { defaultPrevented: true });
     else if (mode !== 'no-attempt') q.emit('click', q.form.button);
     if (mode === 'cancel') { q.form.button.innerText = 'Cancel'; q.emit('click', q.form.button); }
     if (mode === 'escape') q.emit('keydown', q.fields[1], { key: 'Escape' });
-    if (mode === 'hidden-before-request') q.form.hidden = true;
     if (mode !== 'prevented-submit') q.run('request', { ...request, url: mode === 'analytics' ? 'http://127.0.0.1:1234/analytics' : request.url });
     if (mode !== 'no-response') q.run('response', { ...request, statusCode: mode === 'failed' ? 401 : 200 });
     if (mode === 'error') { q.success(); q.error('Invalid credentials. Try again.'); }
@@ -121,7 +154,7 @@ async function ready(q = realm()) {
   }
   // Existing success text cannot turn a subsequently hidden sign-in dialog into a new success.
   {
-    const q = await ready(); q.form.insertAdjacentHTML('afterend', '<a>Sign out</a>');
+    const q = await ready(); q.form.insertAdjacentHTML('afterend', '<a href="/logout">Sign out</a>');
     q.emit('click', q.form.button); q.run('request', request); q.run('response', request); q.form.hidden = true;
     assert.equal(q.run('spa').login, null);
   }
@@ -138,6 +171,54 @@ async function ready(q = realm()) {
     const login = q.run('spa').login; assert.equal(login.password, 'account-password'); assert.equal(login.username, 'owner@example.test');
     const change = await ready(); change.fields[1].autocomplete = 'new-password'; await change.click();
     assert.equal(change.run('spa').login, null, 'password change is not a sign-in attempt');
+  }
+  // Review #1: free text and checkbox instructions never attest to authentication.
+  for (const text of ['You are not signed in.', 'Not logged in', 'signed in', 'Keep me signed in', 'All vaults', 'Sign out']) {
+    const q = await ready(); q.emit('click', q.form.button); q.run('request', request); q.run('response', request);
+    q.document.body.innerHTML = '<p>' + text + '</p>';
+    assert.equal(q.run('spa').login, null, text);
+  }
+  {
+    const q = await ready(); q.form.insertAdjacentHTML('afterend', '<label><input type="checkbox">Keep me signed in</label>');
+    q.emit('click', q.form.button); q.run('request', request); q.run('response', request); q.success();
+    assert.equal(q.run('spa').login.password, 'account-password', 'checkbox text does not suppress capture');
+  }
+  // Review #4: explicitly advance in a stable dialog/main; replace the actual form object.
+  for (const mode of ['replacement', 'other-container', 'same-main-unrelated-form', 'no-explicit-advance']) {
+    const q = realm(), container = new q.Container(); q.form.container = container; container.children = [q.form];
+    q.put('email', 'owner@example.test');
+    if (mode !== 'no-explicit-advance') q.emit('click', q.form.button);
+    const details = new q.Form(); details.container = mode === 'other-container' ? new q.Container() : container;
+    if (mode !== 'same-main-unrelated-form') { q.form.connected = false; container.children = []; }
+    details.container.children.push(details); details.innerHTML = DETAILS; details.fields[1].value = 'replacement-password';
+    q.emit('click', details.button); q.run('request', request); q.run('response', request);
+    q.document.body.innerHTML = '<p>Ready</p>'; vm.runInContext("history.pushState({}, '', '/home')", q.c);
+    const login = q.run('spa').login;
+    if (mode === 'replacement') { assert.equal(login.username, 'owner@example.test'); assert.equal(login.password, 'replacement-password'); }
+    else assert.equal(login, null, mode + ' cannot borrow the username');
+  }
+  // Review #5: capture while visible, then permit loading to hide/remove/show the form before dispatch.
+  for (const mode of ['hidden', 'removed', 'reshown', 'hidden-before-capture']) {
+    const q = await ready(); if (mode === 'hidden-before-capture') q.form.hidden = true;
+    q.emit('click', q.form.button); q.form.hidden = true;
+    if (mode === 'removed') q.form.connected = false;
+    if (mode === 'reshown') q.form.hidden = false;
+    q.run('request', request); q.run('response', request); q.success();
+    const login = q.run('spa').login;
+    if (mode === 'hidden-before-capture') assert.equal(login, null);
+    else assert.equal(login.password, 'account-password', mode);
+  }
+  for (const mode of ['before-request', 'signin-path', 'query-only', 'error', 'still-visible', 'success']) {
+    const q = await ready(); q.emit('click', q.form.button);
+    const move = () => vm.runInContext(`history.pushState({}, '', ${JSON.stringify(mode === 'signin-path' ? '/login/password' : mode === 'query-only' ? '?done' : '/home')})`, q.c);
+    if (mode === 'before-request') move();
+    q.run('request', request); q.run('response', request);
+    if (mode !== 'before-request') move();
+    if (mode !== 'still-visible') q.form.hidden = true;
+    if (mode === 'error') q.error('Invalid credentials');
+    const login = q.run('spa').login;
+    if (mode === 'success') { assert.equal(login.password, 'account-password'); assert.equal(q.run('probe').loginOutcome, 'success'); }
+    else assert.equal(login, null, mode);
   }
   // Real main-process request -> response -> timers -> formBack -> prompt/vault, with a fake clock for #8.
   const tabs = require('../tabs'), vault = require('../vault'), settings = require('../settings-store');

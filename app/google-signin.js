@@ -110,12 +110,32 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
   }
   // Keep Chromium's real PluginArray, MimeTypeArray and pdfViewerEnabled: they describe its working PDF viewer.
   // Only sign-in hosts opt in; other sites keep native worker URLs, CSP and navigator values.
+  let metaCSP = false, policies;
+  if (page && o.workerBlob === true) {
+    const inspect = node => {
+      if (node?.localName === 'meta' && /^content-security-policy$/i.test(node.getAttribute('http-equiv') || '')) metaCSP = true;
+      for (const el of node?.querySelectorAll?.('meta[http-equiv]') || []) inspect(el);
+    };
+    const changes = records => { for (const r of records) {
+      inspect(r.target);
+      if (r.attributeName === 'http-equiv' && /^content-security-policy$/i.test(r.oldValue || '')) metaCSP = true;
+      for (const node of [...r.addedNodes || [], ...r.removedNodes || []]) inspect(node);
+    } };
+    try {
+      inspect(g.document);
+      policies = new g.MutationObserver(changes);
+      policies.observe(g.document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['http-equiv', 'content'] });
+      policies.check = () => { changes(policies.takeRecords()); inspect(g.document); return metaCSP; };
+    } catch { metaCSP = true; }
+  }
   if (page && o.workerBlob === true) for (const key of ['Worker', 'SharedWorker']) {
     const C = g[key]; if (!C) continue;
     const shared = new Map();
     g[key] = new Proxy(C, { construct(target, args, newTarget) {
       const original = () => Reflect.construct(target, args, newTarget);
       const urls = [];
+      // CSP failures arrive asynchronously; without proof of an unrestricted document, keep the native URL.
+      if (metaCSP || policies?.check()) return original();
       try {
         const url = new URL(String(args[0]), g.document.baseURI);
         if (url.origin !== apply(origin, g, []) || !/^https?:$/.test(url.protocol)) return original();
@@ -148,6 +168,11 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   const COOKIE_HOSTS = Object.freeze(['google.com', 'youtube.com', 'gmail.com']);
   let testHosts = [], testMode = false, chromeUA = '';
   const sessions = new WeakMap();
+  const workerDocuments = new WeakMap(); // authoritative main-frame response, before preloads run
+  function response(d) {
+    if (!d.webContents || d.resourceType !== 'mainFrame') return;
+    workerDocuments.set(d.webContents, { url: d.url, unrestricted: !!d.responseHeaders && !Object.keys(d.responseHeaders).some(k => k.toLowerCase() === 'content-security-policy') });
+  }
   const hostOf = url => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.hostname : ''; } catch { return ''; } };
   const accounts = url => (/^https:\/\//i.test(String(url)) && ACCOUNTS.includes(hostOf(url))) || testHosts.includes(hostOf(url));
   const googleCookie = c => {
@@ -234,7 +259,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
         const P = sessions.get(e.sender.session), f = e.senderFrame;
         let frame = f;
         while (frame && /^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
-        if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = { ...identity(frame.url, enabled(P)), workerBlob: f === frame && enabled(P) && accounts(frame.url) };
+        if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = { ...identity(frame.url, enabled(P)), workerBlob: f === frame && !f.parent && enabled(P) && accounts(frame.url) && workerDocuments.get(e.sender)?.url === frame.url && workerDocuments.get(e.sender)?.unrestricted === true };
       } catch {}
       e.returnValue = value;
     });
@@ -259,5 +284,5 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
       finally { busy.delete(P); }
     }, 'shell');
   }
-  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, _setTestHosts };
+  module.exports = { ACCOUNTS, COOKIE_HOSTS, accounts, googleCookie, chromeUserAgent, identity, headers, rejected, isRejected, enabled, installIdentity, guardDebugger, hook, register, response, _setTestHosts };
 }

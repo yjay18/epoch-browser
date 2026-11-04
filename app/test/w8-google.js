@@ -23,7 +23,7 @@ const fakeNavigator = `globalThis.Function = Function; globalThis.Object = Objec
     navigator.plugins = {length:5}; navigator.mimeTypes = {length:2}; navigator.pdfViewerEnabled = true;`;
 function realm(o, worker = false, install = true) {
   const c = vm.createContext({ o, URL, Blob, setTimeout });
-  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = { baseURI: location.href }; globalThis.chrome = {};')
+  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = { baseURI: location.href, querySelectorAll: () => [] }; globalThis.MutationObserver = class { observe() {} takeRecords() { return []; } }; globalThis.chrome = {};')
     + 'globalThis.HTMLIFrameElement = class { get contentWindow() { return this.w; } get contentDocument() { return { defaultView: this.w }; } };'
     + `globalThis.length = 0; globalThis.frames = globalThis;
       globalThis.Node = class { appendChild(f) { globalThis[length++] = f.w; return f; } };
@@ -155,6 +155,34 @@ function realm(o, worker = false, install = true) {
         assert.deepEqual(imports, module ? [] : ['https://accounts.google.com/worker.js']);
       }
     }
+    // Review #6: CSP can fail blob startup asynchronously. Never dispatch a blob under an enforced meta policy.
+    for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const mode of ['current', 'removed', 'changed', 'uninspectable']) {
+      const c = realm(G.identity('https://accounts.google.com/'), false, false);
+      vm.runInContext(`globalThis.calls=[];
+        const meta={localName:'meta',getAttribute:()=> 'Content-Security-Policy'};
+        let records=[];
+        document.querySelectorAll=()=>${mode === 'current' ? '[meta]' : '[]'};
+        if(${JSON.stringify(mode)}==='uninspectable') document.querySelectorAll=()=>{throw Error('unavailable')};
+        MutationObserver=class {observe(){} takeRecords(){const out=records;records=[];return out;}};
+        globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);this.args=args;this.failed=String(args[0]).startsWith('blob:');}};
+        (${G.installIdentity.toString()})(o);
+        if(${JSON.stringify(mode)}==='removed') records=[{target:document,removedNodes:[meta]}];
+        if(${JSON.stringify(mode)}==='changed') records=[{target:{getAttribute:()=>'',localName:'meta'},attributeName:'http-equiv',oldValue:'Content-Security-Policy'}];
+        globalThis.opts={type:${JSON.stringify(module ? 'module' : 'classic')}};
+        globalThis.w=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+      assert.equal(c.w.args[0], '/worker.js', key + mode); assert.equal(c.w.args[1], c.opts); assert.equal(c.w.failed, false);
+      vm.runInContext(`globalThis.again=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+      assert.equal(c.again.args[0], '/worker.js', 'removed CSP stays enforced');
+    }
+    // Review #7: execute the actual ordinary-host e2e assertion with native worker identity.
+    {
+      const source = fs.readFileSync(path.join(__dirname, 'e2eW8Google.js'), 'utf8');
+      const declarations = ['signIn', 'nativeWorker'].map(name => source.match(new RegExp('  const ' + name + ' = [^\\n]+'))[0]).join('\n');
+      const assertion = source.split('\n').find(line => line.includes("check('W8 Google normal blob-permitted workers"));
+      vm.runInNewContext(declarations + '\n' + assertion, { chromeUA: G.identity('https://accounts.google.com/').ua,
+        chromeWorker: { ua: 'Mozilla/5.0 Chrome/156.0.0.0', uad: 'object', brands: 'Chromium,Not:A-Brand', chrome: 'undefined' },
+        check: (_name, ok) => assert.equal(ok, true, 'non-opted host must accept native identity') });
+    }
     {
       const original = new Error('original worker failure'), cleanup = new Error('close failed'), cleaned = [];
       await assert.rejects(require('./e2eW8Google')({ P0: P, check() {},
@@ -183,7 +211,16 @@ function realm(o, worker = false, install = true) {
     sessionHook(ses, 'home', P); assert.deepEqual(registered.map(s => s.type), ['frame', 'service-worker']);
     // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
     const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
-    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
+    const sender = { session: ses }; G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: {} });
+    const e = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
+    for (const policy of ["worker-src 'self'", "worker-src 'self' blob:; script-src 'self' blob:", "default-src 'none'", "script-src 'self'"]) {
+      G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy': [policy] } });
+      const limited = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](limited);
+      assert.equal(limited.returnValue.workerBlob, false, policy);
+    }
+    G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy-Report-Only': ["default-src 'none'"] } });
+    const reporting = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](reporting); assert.equal(reporting.returnValue.workerBlob, true);
+    const unknown = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](unknown); assert.equal(unknown.returnValue.workerBlob, false);
     const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.returnValue.workerBlob, false); assert.equal(blank.replies, 1);
     const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
     const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
