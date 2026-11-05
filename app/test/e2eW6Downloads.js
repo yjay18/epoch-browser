@@ -15,7 +15,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
   server.on('connection', s => { streams.add(s); s.on('close', () => streams.delete(s)); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
-  let web, all, Pi, IW;
+  let web, all, Pi, IW, secondWindow;
   const inst = downloads.of(P0), initial = new Set(inst.list().map(d => d.id)), files = [];
   ipc._setDeps({ shell: { openPath: async file => { calls.push(['open', file]); return ''; }, showItemInFolder: file => calls.push(['reveal', file]) }, drag: file => calls.push(['drag', file]) });
   const shell = mainExports.windowOf(P0).shellView.webContents;
@@ -27,11 +27,32 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
   try {
     await until(() => S('!!window.dotDownloadsPanel'));
     web = tabs.create({ url: base + '/' }); await loaded(web);
-    for (const ch of ['list', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'clear', 'folder', 'show-all', 'drag']) check('W6 Downloads refuses web sender ' + ch, (await invoke('downloads:' + ch, W(web), { id: 1 })).error === 'forbidden');
+    for (const ch of ['list', 'acknowledge', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'clear', 'folder', 'show-all', 'drag']) check('W6 Downloads refuses web sender ' + ch, (await invoke('downloads:' + ch, W(web), { id: 1 })).error === 'forbidden');
     W(web).downloadURL(base + '/file?token=synthetic'); await confirm(S);
     const active = await until(() => inst.list().find(d => !initial.has(d.id) && d.state === 'progressing')); const id = active.id;
     check('W6 Downloads button and ring track progress', !!await until(() => S("!document.getElementById('dl').hidden && !document.querySelector('.downloads-ring').hidden && +document.querySelector('.downloads-ring').getAttribute('aria-valuenow') > 0")));
+    await invoke('downloads:pause', shell, { id });
+    const openSecond = async () => {
+      const before = new Set(mainExports.windowsOf(P0));
+      mainExports.newWindow(P0, m => m.create({ url: 'about:blank' }));
+      secondWindow = mainExports.windowsOf(P0).find(W => !before.has(W));
+      if (!secondWindow) throw Error('Second downloads window missing');
+      await secondWindow.shellReady;
+      await until(() => secondWindow.shellView.webContents.executeJavaScript('!!window.dotDownloadsPanel'));
+    };
+    const secondState = () => secondWindow.shellView.webContents.executeJavaScript("document.getElementById('dl').dataset.downloadState");
+    const closeSecond = async () => {
+      const closed = new Promise(resolve => secondWindow.win.once('closed', resolve));
+      secondWindow.win.close(); await closed; secondWindow = null;
+    };
+    await openSecond();
+    check('W10 Downloads a new window inherits unseen activity', !!await until(async () => await secondState() === 'attention'));
     await invoke('shortcuts:run', shell, { id: '/downloads' });
+    check('W10 Downloads opening in A acknowledges B', !!await until(async () => await secondState() === 'recent'));
+    const deadline = inst.attention().recentUntil;
+    await closeSecond(); await openSecond();
+    check('W10 Downloads recreated window keeps Recent and its absolute deadline', !!await until(async () => await secondState() === 'recent') && inst.attention().recentUntil === deadline);
+    await closeSecond();
     check('W6 Downloads shortcut opens its panel', !!await until(() => S("!document.getElementById('downloadsPanel').hidden")));
     check('W6 Downloads panel lists the active file', !!await until(() => S(`!!document.querySelector('#downloadsPanel [data-id="${id}"] progress')`)));
     await invoke('downloads:pause', shell, { id }); check('W6 Downloads pauses', inst.list().find(d => d.id === id).state === 'paused');
@@ -74,6 +95,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
     check('W6 Downloads private list vanishes on close', !fs.existsSync(path.join(P0.dir, 'downloads-staging-incognito', Pi.id)));
   } finally {
     for (const d of inst.list()) if (!initial.has(d.id)) { inst.cancel(d.id); const file = inst.file(d.id); if (file && !files.includes(file)) files.push(file); inst.remove(d.id); }
+    if (secondWindow && !secondWindow.win.isDestroyed()) secondWindow.win.close();
     ipc._setDeps(null); if (IW && !IW.win.isDestroyed()) IW.win.close();
     for (const id of [web, all]) if (id && tabs.has(id)) tabs.close(id);
     if (tabs.has(previous)) tabs.activate(previous);

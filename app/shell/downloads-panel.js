@@ -4,7 +4,7 @@
   if (new URLSearchParams(location.search).has('rail')) return;
   const button = document.getElementById('dl'); if (!button) return;
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'downloads-panel.css'; document.head.append(css);
-  for (const src of ['../pages/downloads-format.js', '../pages/downloads-rows.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../downloads-attention.js', '../pages/downloads-format.js', '../pages/downloads-rows.js']) await new Promise((resolve, reject) => {
     const s = document.createElement('script'); s.src = src; s.onload = resolve; s.onerror = reject; document.head.append(s);
   });
   const make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls || ''; if (text) n.textContent = text; return n; };
@@ -15,8 +15,26 @@
   head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
   let items = [], turn = 0, fixture = false, animationTimer, entering = false;
+  let attention = { unseen: [], recentUntil: 0, revision: -1 }, fixtureState, recentTimer;
   const report = text => { status.textContent = text; };
-  function paint() {
+  function setAttention(next) {
+    if (!next || next.revision < attention.revision) return;
+    attention = next; paint();
+    if (!panel.hidden && attention.unseen.length) acknowledge();
+  }
+  async function acknowledge() {
+    if (fixture) { fixtureState.acknowledge(items.length > 0); return; }
+    const r = await dot.downloads.acknowledge();
+    if (!fixture && r.ok) setAttention(r.attention);
+  }
+  function paintButton(now = Date.now()) {
+    clearTimeout(recentTimer);
+    if (now >= attention.recentUntil) attention.recentUntil = 0;
+    button.dataset.downloadState = attention.unseen.length ? 'attention' : attention.recentUntil ? 'recent' : 'rest';
+    if (!attention.unseen.length && attention.recentUntil) recentTimer = setTimeout(paintButton, attention.recentUntil - now);
+  }
+  function paint(now = Date.now()) {
+    paintButton(now);
     const live = items.filter(DotDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
     button.hidden = !items.length && panel.hidden; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
     const pct = total ? Math.min(100, Math.floor(received / total * 100)) : 0;
@@ -26,17 +44,18 @@
   }
   async function refresh() {
     if (fixture) return; const ticket = ++turn, r = await call(dot.downloads.list()); if (ticket !== turn || !r.ok) return;
-    dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
+    dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor'); items = r.items; setAttention(r.attention); paint();
   }
   function anchor() {
     const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
     panel.style.right = Math.max(8, innerWidth - b.right) + 'px'; panel.style.top = bottom ? 'auto' : Math.max(b.bottom, bar.bottom) + 8 + 'px'; panel.style.bottom = bottom ? innerHeight - Math.min(b.top, bar.top) + 8 + 'px' : 'auto';
     panel.style.transformOrigin = bottom ? 'right bottom' : 'right top';
   }
-  function hide(focus = false) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); syncOverlay(); if (focus) button.focus(); }
+  function hide(focus = false) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); paint(); syncOverlay(); if (focus) button.focus(); }
   async function show() {
     closeMenu(); closeList(); closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch(); closeCommands();
-    entering = true; panel.hidden = false; status.textContent = ''; button.setAttribute('aria-expanded', 'true'); paint(); anchor(); syncOverlay(); await refresh();
+    entering = true; panel.hidden = false;
+    status.textContent = ''; button.setAttribute('aria-expanded', 'true'); paint(); anchor(); syncOverlay(); await acknowledge(); await refresh();
     if (!panel.hidden) (rows.querySelector('.download-row') || foot.querySelector('button')).focus();
   }
   button.onclick = () => panel.hidden ? show() : hide(true);
@@ -49,7 +68,8 @@
   addEventListener('resize', anchor);
   dot.on('ui:focus', d => { if (d.target === 'downloads') show(); });
   dot.on('downloads:changed', refresh);
-  dot.on('shortcuts:update', paint);
+  dot.on('downloads:attention', state => { if (!fixture) setAttention(state); });
+  dot.on('shortcuts:update', () => paint());
   dot.on('downloads:update', d => {
     const old = items.find(x => x.id === d.id);
     if (d.state === 'completed' && old?.state !== 'completed') {
@@ -57,6 +77,17 @@
     if (d.state === 'interrupted' && old?.state !== 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
     items = [d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id); paint();
   });
-  window.dotDownloadsPanel = { show, hide, refresh, fixture: async data => { const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; turn++; if (data) { dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads'); items = data; paint(); } else await refresh(); } };
+  window.dotDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {
+    const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; turn++;
+    if (data) {
+      if (!fixtureState) {
+        attention = { unseen: [], recentUntil: 0, revision: -1 };
+        fixtureState = window.DotDownloadsAttention.create(setAttention);
+        fixtureState.replace([]);
+      }
+      dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor');
+      items = data; fixtureState.replace(data); paint(now);
+    } else { fixtureState = null; attention = { unseen: [], recentUntil: 0, revision: -1 }; items = []; await refresh(); }
+  } };
   await refresh();
 })();

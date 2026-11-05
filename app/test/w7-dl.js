@@ -1,9 +1,13 @@
-// Renderer-only checks: no Electron, network, filesystem fixtures or native file actions.
+// Node renderer and shared-state checks: no Electron, network or native file actions.
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const F = require('../pages/downloads-format');
 async function selftest() {
   let document;
+  let now = 100000, timerId = 0;
+  const timers = new Map(), apiEvents = {};
+  const setTimer = (fn, ms) => { const id = ++timerId; timers.set(id, { fn, at: now + ms }); return id; };
+  const advance = ms => { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.fn(); } };
   class Node {
     constructor(tag) { this.tag = tag; this.children = []; this.dataset = {}; this.attrs = {}; this.className = ''; this._text = ''; this.hidden = false; this.style = { setProperty() {} }; this.classList = { add: name => { this.className += ' ' + name; }, toggle() {}, remove() {}, contains: name => this.className.split(' ').includes(name) }; }
     get textContent() { return this._text + this.children.map(n => n.textContent).join(''); }
@@ -24,13 +28,71 @@ async function selftest() {
   const button = new Node('button'), spend = new Node('button'), bar = new Node('div'), body = new Node('body'); bar.className = 'bar'; bar.rect = { top: 0, bottom: 81 }; bar.append(button, spend); body.append(bar);
   const root = new Node('html'), events = {}, window = { DotDownloadsFormat: F, dotPanelPresets: { symbol: () => '' } }, items = [], actions = [];
   document = { body, head: new Node('head'), documentElement: root, activeElement: button, createElement: tag => new Node(tag), getElementById: id => id === 'dl' ? button : id === 'spend' ? spend : body.children.find(n => n.id === id), querySelector: s => body.querySelector(s), addEventListener: (name, fn) => { events[name] = fn; } };
-  let pending;
-  const downloads = { list: () => pending || Promise.resolve({ ok: true, isTest: true, items, symbols: {} }), folder: async () => { actions.push('folder'); return { ok: true }; }, showAll: async () => { actions.push('showAll'); return { ok: true }; } };
-  const ctx = { window, document, location: { search: '' }, URLSearchParams, innerWidth: 1280, innerHeight: 800, DotDownloadsFormat: F, dotPanelPresets: { symbol: () => '', addMasks() {} }, dot: { downloads, on() {} }, call: async p => p, addEventListener() {}, syncOverlay() {}, motionDuration: () => 0, echo() {}, clearTimeout, setTimeout, queueMicrotask };
+  let pending, listStarted;
+  const initialListStarted = new Promise(resolve => { listStarted = resolve; });
+  const freshAttention = () => require('../downloads-attention').create(state => apiEvents['downloads:attention']?.(state), () => now);
+  let sharedAttention = freshAttention();
+  const downloads = { list: async () => { listStarted(); const r = await (pending || Promise.resolve({ ok: true, isTest: true, items: items.map(d => ({ ...d })), symbols: {} })); return r.ok ? { ...r, attention: sharedAttention.replace(items) } : r; }, acknowledge: async () => ({ ok: true, attention: sharedAttention.acknowledge(items.length > 0) }), folder: async () => { actions.push('folder'); return { ok: true }; }, showAll: async () => { actions.push('showAll'); return { ok: true }; } };
+  const ctx = { window, document, location: { search: '' }, URLSearchParams, innerWidth: 1280, innerHeight: 800, DotDownloadsFormat: F, dotPanelPresets: { symbol: () => '', addMasks() {} }, dot: { downloads, on: (ch, fn) => { apiEvents[ch] = fn; } }, call: async p => p, addEventListener() {}, syncOverlay() {}, motionDuration: () => 0, echo() {}, Date: class extends Date { static now() { return now; } }, clearTimeout: id => timers.delete(id), setTimeout: setTimer, queueMicrotask };
   for (const name of ['closeMenu', 'closeList', 'closeSuggest', 'closeProfileMenu', 'closeStartPanel', 'closeShield', 'closeTabSearch', 'closeCommands']) ctx[name] = () => {};
-  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/downloads-rows.js'), 'utf8'), ctx); ctx.DotDownloadsRows = window.DotDownloadsRows;
-  await vm.runInContext(fs.readFileSync(path.join(__dirname, '../shell/downloads-panel.js'), 'utf8'), ctx);
+  vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../downloads-attention.js'), 'utf8'), ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/downloads-rows.js'), 'utf8'), ctx); ctx.DotDownloadsRows = window.DotDownloadsRows;
+  const starting = vm.runInContext(fs.readFileSync(path.join(__dirname, '../shell/downloads-panel.js'), 'utf8'), ctx);
+  // Keep the first list pending while a live event precedes restored history.
+  const history = { id: 1, filename: 'old.zip', state: 'completed', received: 100, total: 100, at: 1 };
+  const startupLive = { ...history, id: 9, filename: 'startup.zip', state: 'progressing', received: 0 };
+  items.push(history);
+  let firstList; pending = new Promise(resolve => { firstList = resolve; });
+  await initialListStarted;
+  items.push(startupLive); sharedAttention.update(startupLive); apiEvents['downloads:update'](startupLive);
+  firstList({ ok: true, isTest: true, items: items.map(d => ({ ...d })), symbols: {} });
+  await starting; pending = null;
+  assert.equal(button.dataset.downloadState, 'attention', 'live activity survives the first list baseline');
+  assert.deepEqual(sharedAttention.snapshot().unseen, [9], 'restored history never becomes unseen after a startup update');
+  items.pop(); await window.dotDownloadsPanel.refresh(); advance(30000);
+  assert.equal(button.dataset.downloadState, 'rest', 'removing the startup transfer leaves old history quiet');
+  items.length = 0; await window.dotDownloadsPanel.refresh();
   const panel = document.getElementById('downloadsPanel'), rows = panel.querySelector('ol'), foot = panel.querySelector('footer');
+  const state = () => button.dataset.downloadState;
+  const live = { id: 2, filename: 'live.zip', state: 'progressing', received: 0, total: 100, at: now };
+  const update = d => { const i = items.findIndex(x => x.id === d.id); if (i < 0) items.push(d); else items[i] = d; sharedAttention.update(d); apiEvents['downloads:update'](d); };
+  assert.equal(state(), 'rest');
+  update(live); assert.equal(state(), 'attention', 'a new in-progress download is unseen');
+  advance(60000); assert.equal(state(), 'attention', 'unseen downloads never time out');
+  const olderAttention = sharedAttention.snapshot();
+  sharedAttention.acknowledge(items.length > 0); assert.equal(state(), 'recent', 'acknowledgement in another window reaches this renderer');
+  apiEvents['downloads:attention'](olderAttention); assert.equal(state(), 'recent', 'late list/event snapshots cannot undo acknowledgement');
+  await window.dotDownloadsPanel.show(); assert.equal(state(), 'recent', 'opening the panel acknowledges a live transfer');
+  window.dotDownloadsPanel.hide(); advance(29999); assert.equal(state(), 'recent');
+  advance(1); assert.equal(state(), 'rest', 'the 30-second timeout is a single scheduled repaint');
+  update({ ...live, received: 50 }); assert.equal(state(), 'recent', 'progress on a seen transfer only renews recent');
+  advance(20000); update({ ...live, received: 60 }); advance(10001); assert.equal(state(), 'recent', 'latest activity extends the deadline');
+  update({ ...live, id: 3 }); assert.equal(state(), 'attention', 'a new download during recent takes priority');
+  await window.dotDownloadsPanel.show(); window.dotDownloadsPanel.hide();
+  update({ ...live, state: 'completed', received: 100 }); assert.equal(state(), 'attention', 'finishing after the panel closes needs acknowledgement');
+  await window.dotDownloadsPanel.show();
+  update({ ...live, id: 4 }); assert.equal(state(), 'recent', 'activity visible in the open panel is already seen');
+  update({ ...live, id: 4, state: 'completed', received: 100 }); assert.equal(state(), 'recent');
+  window.dotDownloadsPanel.hide(); advance(30000); assert.equal(state(), 'rest');
+  await window.dotDownloadsPanel.refresh(); assert.equal(state(), 'rest', 'an unchanged list does not restart recent');
+  update({ ...live, id: 5 }); assert.equal(state(), 'attention');
+  items.splice(items.findIndex(d => d.id === 5), 1); await window.dotDownloadsPanel.refresh(); assert.equal(state(), 'recent', 'removed rows cannot keep unseen attention');
+  window.dotDownloadsPanel.hide();
+  items.length = 0; items.push({ ...live, state: 'completed', received: 100 });
+  sharedAttention = freshAttention();
+  await window.dotDownloadsPanel.fixture(null); assert.equal(state(), 'rest', 'restored completed history starts quiet');
+  items.length = 0; items.push(live);
+  sharedAttention = freshAttention();
+  await window.dotDownloadsPanel.fixture(null); assert.equal(state(), 'attention', 'an existing live transfer remains unseen in a fresh profile instance');
+  items.length = 0; await window.dotDownloadsPanel.fixture(null); assert.equal(state(), 'rest');
+  assert.equal(timers.size, 0, 'no recent timer remains for an empty list');
+  const shotData = [{ ...live, state: 'completed', received: 100 }];
+  await window.dotDownloadsPanel.fixture(shotData, now + 60000);
+  assert.equal(state(), 'attention', 'fixture time cannot expire unseen attention');
+  await window.dotDownloadsPanel.show(); window.dotDownloadsPanel.hide();
+  await window.dotDownloadsPanel.fixture(shotData, now + 60000);
+  assert.equal(state(), 'rest', 'shot/e2e fixtures can deterministically paint after the recent deadline');
+  apiEvents['shortcuts:update']({}); assert.equal(state(), 'rest', 'a repaint cannot revive expired recent state');
+  await window.dotDownloadsPanel.fixture(null);
   assert.equal(panel.querySelector('.dot-close'), undefined); assert.equal(panel.querySelector('header').textContent, 'Downloads');
   assert.deepEqual(foot.children.map(n => n.textContent), ['Open Downloads folder', 'Show all']); assert.ok(!panel.textContent.includes('Clear list'));
   await button.onclick(); assert.equal(panel.hidden, false); assert.equal(button.hidden, false); assert.equal(panel.style.top, '89px'); assert.equal(document.activeElement, foot.children[0]);

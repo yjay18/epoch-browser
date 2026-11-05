@@ -7,6 +7,16 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   const data = [finished, { ...finished, id: 8702, host: 'very-long-source-host.'.repeat(8) + 'example.test' }, { ...finished, id: 8703, state: 'progressing', total: 9000000, speed: 120000, canResume: true }, { ...finished, id: 8704, state: 'interrupted', error: 'Download interrupted' }];
   const key = async keyCode => { shell.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode === 'Return') shell.sendInputEvent({ type: 'char', keyCode: '\r' }); shell.sendInputEvent({ type: 'keyUp', keyCode }); };
   const opened = () => S("!document.getElementById('downloadsPanel').hidden");
+  const buttonState = async (theme, state) => check('W10 Downloads ' + theme + ' ' + state + ' button, glyph and progress colours', !!await until(() => S(`(() => {
+    const b=document.getElementById('dl'), c=getComputedStyle(b), probe=document.createElement('span');
+    probe.style.color=${JSON.stringify({ attention: 'var(--fg)', recent: 'color-mix(in srgb,var(--fg) 65%,var(--muted))', rest: 'var(--muted)' }[state])};
+    document.body.append(probe); const expected=getComputedStyle(probe).color;
+    probe.style.color=${JSON.stringify({ attention: 'var(--accent)', recent: 'color-mix(in srgb,var(--accent) 70%,var(--muted))', rest: 'var(--muted)' }[state])};
+    const accent=getComputedStyle(probe).color; probe.remove();
+    const glyph=b.querySelector('.downloads-glyph circle');
+    return b.dataset.downloadState===${JSON.stringify(state)} && c.color===expected && !!glyph && getComputedStyle(glyph).fill===expected
+      && getComputedStyle(b.querySelector('.downloads-ring')).color===accent && getComputedStyle(b.querySelector('.downloads-count')).backgroundColor===accent && c.boxShadow==='none' && c.filter==='none';
+  })()`)));
   let page;
   try {
     check('W7 Downloads host stays hidden', !owner.win.isVisible());
@@ -16,7 +26,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     for (const theme of ['dark', 'light']) {
       plugins.configure({ theme: 'dot-' + theme });
       await until(() => S(`document.documentElement.dataset.dotTheme === 'dot-${theme}'`));
+      await S(`dotDownloadsPanel.fixture([]).then(() => dotDownloadsPanel.fixture(${JSON.stringify(data)}))`);
+      await buttonState(theme, 'attention');
       await S("document.getElementById('dl').click();true"); await until(opened);
+      await buttonState(theme, 'recent');
       check('W7 Downloads ' + theme + ' has no close or Clear list', await S("!document.querySelector('#downloadsPanel .dot-close,#downloadsPanel [aria-label=\"Close downloads\"],#downloadsPanel [data-action=clear]') && !document.getElementById('downloadsPanel').textContent.includes('Clear list') && [...document.querySelectorAll('#downloadsPanel footer button')].map(n=>n.textContent).join('|') === 'Open Downloads folder|Show all'"));
       {const okv=!!await until(() => S(`(() => {
         const b=document.getElementById('dl'),p=document.getElementById('downloadsPanel'),r=b.getBoundingClientRect(),v=p.getBoundingClientRect(),bar=document.querySelector('.bar').getBoundingClientRect();
@@ -34,6 +47,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       })()`));
       await S("document.getElementById('dl').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.getElementById('dl').click();true");
       check('W7 Downloads ' + theme + ' arrow toggles closed and takes focus', await S("document.getElementById('downloadsPanel').hidden && document.activeElement===document.getElementById('dl') && document.getElementById('dl').getAttribute('aria-expanded')==='false'"));
+      await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)}, Date.now()+30001)`);
+      await buttonState(theme, 'rest');
     }
     await key('Return'); check('W7 Downloads Enter opens from its arrow', !!await until(opened));
     await S("document.querySelector('#downloadsPanel .download-row').focus();true"); await key('Down');

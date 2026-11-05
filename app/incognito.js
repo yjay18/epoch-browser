@@ -163,7 +163,7 @@ if (require.main === module) {
   const ALLOWED = new Set(('files:open ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
     'shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
-    'downloads:list downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
+    'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +

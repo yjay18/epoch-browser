@@ -96,11 +96,13 @@ function create(c) {
     if (!c.windows) return c.send(ch, data);
     for (const W of c.windows()) if (W.profile === P && !W.shellView?.webContents.isDestroyed()) W.shellView?.webContents.send(ch, data);
   };
-  const changed = () => { send('downloads:changed', {}); (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', {}); };
+  const attention = require('./downloads-attention').create(state => send('downloads:attention', state));
+  const changed = () => { attention.prune(items.map(x => x.d)); send('downloads:changed', {}); (c.sendToAll || c.sendTo)?.('downloads', 'downloads:changed', {}); };
   const view = x => ({ ...x.d, canRetry: recent.retryable(x), canResume: !x.ended && !!x.item?.canResume?.() });
   const emit = d => {
     const x = find(d.id);
     if (savedStates.get(d.id) !== d.state) { savedStates.set(d.id, d.state); history.save(); }
+    attention.update(d);
     send('downloads:update', x ? view(x) : { ...d });
     changed();
     for (const fn of updateHooks) { try { fn(P, { ...d }); } catch {} } // pass 4.5: takeover lists downloads made during a pause
@@ -198,6 +200,8 @@ function create(c) {
   };
   return {
     profile: P, onDownload, blocked,
+    attention: () => attention.replace(items.map(x => x.d)),
+    acknowledge: () => attention.acknowledge(items.length > 0),
     list: () => items.map(view).reverse(),
     file: id => find(id)?.file,
     control(id, action) {

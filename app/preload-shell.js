@@ -5,7 +5,7 @@ const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
 const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
-  'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update',
+  'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
@@ -157,6 +157,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   prompt: { reply: (id, choice) => call('prompt:reply', { id, choice }) },
   downloads: {
     list: () => call('downloads:list', {}),
+    acknowledge: () => call('downloads:acknowledge', {}),
     cancel: id => call('downloads:cancel', { id }),
     open: id => call('downloads:open', { id }),
     reveal: id => call('downloads:reveal', { id }),

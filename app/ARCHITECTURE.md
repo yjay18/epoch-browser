@@ -8758,7 +8758,9 @@ keeps active transfers manageable until they end. Remove/Clear list and the conf
 “Download list” choice remove finished metadata only, preserving active transfers and every saved file.
 
 `downloads-ipc.js` registers `downloads:list`, `:cancel`, `:pause`, `:resume`, `:retry`, `:remove`, `:clear`, `:folder`,
-`:show-all`, `:open`, `:reveal` and `:drag` for `['shell', 'downloads']`. Main's existing profile/main-frame ownership
+`:show-all`, `:open`, `:reveal` and `:drag` for `['shell', 'downloads']`, plus empty-payload `:acknowledge` for shells.
+Lists include `{unseen, recentUntil, revision}` button state; `downloads:attention` broadcasts newer state to the profile's shells.
+Main's existing profile/main-frame ownership
 checks apply; web pages, extensions, other internal pages and subframes cannot call them. Payloads accept only bounded
 positive integer ids, or an empty object for list/footer actions. No caller chooses a path or URL. Every open, reveal
 or native drag rechecks file existence, publishing “Moved or deleted” when absent; risky files use the unchanged
@@ -8801,6 +8803,25 @@ line with a shrinking, ellipsized host between fixed size/time spans. `test/w7-d
 `test/e2eW7Dl.js` (`DOT_E2E_ONLY=dl`) covers toggle/focus, opacity in both themes and an alpha token, 1280×800
 metadata, keyboard actions and the full page's Clear list. Existing Wave 6 screenshots cover these fixes; no PNGs
 are added. Electron checks remain for the integrator.
+
+The bar arrow has three `data-download-state` values. `downloads-attention.js` holds acknowledgement and the absolute
+30-second deadline in the main-process download service for each profile; private profiles have independent instances.
+Windows receive broadcasts and initialise from list responses without restarting the deadline; revisions reject stale
+responses. **Attention** keeps the existing foreground glyph and accent ring/count until the panel opens: new starts and terminal state changes while
+closed are unseen, including active transfers at the first successful list baseline. Live updates before that baseline
+retain their unseen IDs while restored finished history stays quiet. Opening by arrow, command or shortcut
+acknowledges all rows; activity arriving while open is seen. **Recent** uses a softer foreground/accent for 30 seconds
+after opening or the latest seen activity; progress on an acknowledged transfer extends it without creating unseen
+attention. **Rest** uses the spend meter's `--muted` token with no glow. Persisted finished history starts at rest;
+removing unseen rows drops their attention. No seen marker is written to disk. The glyph inherits `currentColor`;
+colour/opacity transitions use §76's quick/out tokens and become instant with reduced motion or hidden documents.
+`test/w7-dl.js` exercises the real renderer with a fake clock, including exact timeout and startup update/list races.
+`test/w6-downloads.js` covers profile broadcasts, window recreation, shared deadlines and private isolation; the downloads
+e2e also checks acknowledgement and window recreation across two shells.
+The `dl` e2e suite checks state and computed button/glyph colours in both themes. The test-only panel fixture accepts
+an optional paint timestamp for deterministic expiry; the existing idle shot now captures Rest and open-panel shots
+capture Recent. The six downloads scenes and total screenshot count stay unchanged; these changed scenes need the
+integrator's screenshot review.
 
 ## 93. Reading changing pages and opening other apps
 

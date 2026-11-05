@@ -17,7 +17,92 @@ function item(name = 'report.txt') {
     finish(s = 'completed') { state = s; received = 100; x.emit('done', {}, s); }, advance(n) { received = n; x.emit('updated', {}, state); } });
   return x;
 }
+async function attentionChecks() {
+  const originalNow = Date.now;
+  let clock = 100000;
+  Date.now = () => clock;
+  const profiles = ['shared', 'other', 'private-a', 'private-b'].map(id => ({ id, dir: path.join(root, id) }));
+  const [shared, other, privateA, privateB] = profiles;
+  for (const profile of profiles) fs.mkdirSync(profile.dir);
+  for (const profile of [privateA, privateB]) Object.assign(profile, { incognito: true, parent: shared });
+  const windows = [];
+  const makeWindow = profile => {
+    const events = [];
+    const W = { profile, events, shellView: { webContents: { isDestroyed: () => false, send: (ch, data) => events.push([ch, data]) } } };
+    windows.push(W); return W;
+  };
+  const A = makeWindow(shared), B = makeWindow(shared), O = makeWindow(other), I = makeWindow(privateA), J = makeWindow(privateB);
+  const history = recent.create({ dir: shared.dir });
+  history.items.push({ d: { id: 1, filename: 'old.txt', host: 'files.test', total: 10, received: 10, state: 'completed', at: 1 }, file: path.join(out, 'old.txt') }); history.save();
+  const otherHistory = recent.create({ dir: other.dir }); otherHistory.items.push(history.items[0]); otherHistory.save();
+  const instances = new Map(profiles.map(profile => [profile, downloads.create({ ...context(profile), windows: () => windows })]));
+  const handlers = {};
+  let releaseIcon, iconStarted;
+  const iconPending = new Promise(resolve => { releaseIcon = resolve; }), iconLookup = new Promise(resolve => { iconStarted = resolve; });
+  ipc.register({ isTest: true, handle: (ch, fn) => { handlers[ch] = fn; }, app: { getFileIcon: async () => { iconStarted(); await iconPending; return { toDataURL: () => '' }; } } }, profile => instances.get(profile), downloads.isRisky);
+  const invoke = (name, W, payload = {}) => handlers['downloads:' + name](payload, { profile: W.profile, W });
+  const latest = W => W.events.filter(([ch]) => ch === 'downloads:attention').at(-1)?.[1];
+  try {
+    const pendingHistory = invoke('list', O);
+    await iconLookup;
+    const opened = (await invoke('acknowledge', O)).attention;
+    a.deepEqual(opened.unseen, []);
+    a.equal(opened.recentUntil, clock + 30000, 'opening before the first list acknowledges restored history as recent');
+    clock += 1000; releaseIcon();
+    a.deepEqual((await pendingHistory).attention, opened, 'the delayed baseline preserves the acknowledgement and its deadline');
+    O.events.length = 0;
+    const service = instances.get(shared);
+    // The initial list has captured history and is awaiting icons when the live event arrives.
+    const firstList = invoke('list', A);
+    service.blocked('https://files.test/live', 'live.txt', { list: 'fixture' });
+    const liveId = service.list()[0].id;
+    a.deepEqual((await firstList).attention.unseen, [liveId], 'a live event before the first successful list cannot mark restored history unseen');
+    a.deepEqual(latest(A).unseen, [liveId]); a.deepEqual(latest(B), latest(A), 'activity reaches both windows in the profile');
+    a.equal(latest(O), undefined); a.equal(latest(I), undefined); a.equal(latest(J), undefined);
+    a.equal((await invoke('acknowledge', A, { id: liveId })).error, 'bad-input');
+    const acknowledged = await invoke('acknowledge', A), deadline = clock + 30000;
+    a.deepEqual(acknowledged.attention.unseen, []); a.equal(acknowledged.attention.recentUntil, deadline);
+    a.deepEqual(latest(B), latest(A), 'acknowledging in A clears attention in B');
+    clock += 1000;
+    windows.splice(windows.indexOf(A), 1);
+    const reopened = makeWindow(shared), restored = (await invoke('list', reopened)).attention;
+    a.deepEqual(restored.unseen, []); a.equal(restored.recentUntil, deadline, 'a recreated window keeps the original absolute deadline');
+    a.equal((await invoke('list', B)).attention.recentUntil, deadline, 'listing in another window never renews recent');
+    const privateService = instances.get(privateA);
+    privateService.blocked('https://files.test/private', 'private.txt', { list: 'fixture' });
+    a.equal(latest(I).unseen.length, 1); a.equal(latest(J), undefined);
+    await invoke('acknowledge', B);
+    a.equal((await invoke('list', I)).attention.unseen.length, 1, 'parent acknowledgement cannot clear private activity');
+    const parentDeadline = latest(B).recentUntil;
+    clock += 1000; await invoke('acknowledge', I);
+    a.equal(latest(B).recentUntil, parentDeadline, 'private acknowledgement cannot renew the parent deadline');
+    a.deepEqual((await invoke('list', J)).attention.unseen, [], 'separate private profiles stay isolated');
+    a.equal(require('../incognito').refuse('downloads:acknowledge', privateA), null);
+    service.blocked('https://files.test/new', 'new.txt', { list: 'fixture' });
+    const newId = service.list()[0].id;
+    a.deepEqual(latest(B).unseen, [newId]); service.remove(newId);
+    a.deepEqual(latest(B).unseen, [], 'removing an unseen row clears it in every window');
+    clock = latest(B).recentUntil;
+    a.equal((await invoke('list', reopened)).attention.recentUntil, clock, 'the main-process deadline does not restart at expiry');
+    const disk = fs.readFileSync(path.join(shared.dir, 'downloads.json'), 'utf8');
+    a(!disk.includes('unseen') && !disk.includes('recentUntil'), 'acknowledgement and deadlines never persist to disk');
+    while (windows.filter(W => W.profile === shared).length < 8) makeWindow(shared);
+    const sharedWindows = windows.filter(W => W.profile === shared), transfer = item('progress.txt');
+    await service.onDownload(transfer, { isDestroyed: () => true });
+    for (const W of sharedWindows) W.events.length = 0;
+    clock += 250; transfer.advance(50);
+    const progressAttention = latest(B);
+    const messages = () => sharedWindows.reduce((n, W) => n + W.events.filter(([ch]) => ch === 'downloads:attention').length, 0);
+    a.equal(messages(), 8, 'one progress tick publishes once to each window');
+    const refreshed = await Promise.all(sharedWindows.map(W => invoke('list', W)));
+    for (const result of refreshed) a.deepEqual(result.attention, progressAttention, 'unchanged lists preserve the revision and attention');
+    a.equal(messages(), 8, 'eight list refreshes add no redundant attention broadcasts');
+    a.deepEqual((await invoke('list', B)).attention, progressAttention);
+    a.equal(messages(), 8, 'repeated lists remain silent');
+  } finally { for (const inst of instances.values()) inst.dispose(); Date.now = originalNow; }
+}
 (async () => {
+  await attentionChecks();
   const store = recent.create({ dir });
   for (let id = 1; id <= 205; id++) store.items.push({ d: { id, filename: 'r.txt', host: 'files.test', total: 12, state: 'completed', at: 10 }, file: path.join(out, 'r.txt'), url: 'https://files.test/path?token=secret', session: {} });
   store.save(); const raw = fs.readFileSync(path.join(dir, 'downloads.json'), 'utf8'), persisted = JSON.parse(raw);
@@ -50,9 +135,9 @@ function item(name = 'report.txt') {
   a.equal(recent.create({ dir }).items.at(-1).d.state, 'interrupted');
   const handlers = {}, calls = []; let icons = 0;
   ipc._setDeps({ shell: { openPath: async f => { calls.push(['open', f]); return ''; }, showItemInFolder: f => calls.push(['reveal', f]) }, app: { getFileIcon: async () => { icons++; return { toDataURL: () => 'data:image/png;base64,AA==' }; } }, drag: f => calls.push(['drag', f]) });
-  ipc.register({ isTest: true, handle: (ch, fn, from) => { a.deepEqual(from, ['shell', 'downloads']); handlers[ch] = fn; } }, () => inst, downloads.isRisky);
+  ipc.register({ isTest: true, handle: (ch, fn, from) => { a.deepEqual(from, ch === 'downloads:acknowledge' ? 'shell' : ['shell', 'downloads']); handlers[ch] = fn; } }, () => inst, downloads.isRisky);
   const meta = { profile: P, sender: {}, W: { tabs: { openInternal: name => (a.equal(name, 'downloads'), 8) } } };
-  for (const ch of ['list', 'clear', 'folder', 'show-all']) a.equal((await handlers['downloads:' + ch]({ url: 'https://evil.test/' }, meta)).error, 'bad-input');
+  for (const ch of ['list', 'acknowledge', 'clear', 'folder', 'show-all']) a.equal((await handlers['downloads:' + ch]({ url: 'https://evil.test/' }, meta)).error, 'bad-input');
   for (const ch of ['open', 'reveal', 'drag', 'pause', 'resume', 'cancel', 'retry', 'remove']) {
     for (const id of [null, 0, -1, 1.5, '1', Number.MAX_SAFE_INTEGER + 1]) a.equal((await handlers['downloads:' + ch]({ id }, meta)).error, 'bad-input');
     a.equal((await handlers['downloads:' + ch]({ id: 1, path: '/fake' }, meta)).error, 'bad-input');
