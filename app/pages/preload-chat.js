@@ -21,6 +21,7 @@ if (trustedPage === 'pages/chat.html') {
     dictationState: () => call('chat:dictation-state', {}),
     dictation: () => call('chat:dictation', {}),
     stop: chatId => call('chat:stop', { chatId: s(chatId) }),
+    restyle: (chatId, messageId, op) => call('chat:restyle', { chatId, messageId, op }),
     undoMemory: id => call('memory:delete', { id: s(id) }),
     list: query => call('chat:list', { query: s(query) }),
     history: () => call('chat:history', {}),

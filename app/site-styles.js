@@ -5,6 +5,7 @@ const { readJson, writePrivate } = require('./store');
 const F = require('./site-style-format');
 const policy = require('./page-context');
 const compare = require('./site-style-compare');
+const review = require('./site-style-review');
 const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
 const sites = [...AUTH_SITES, ...AUTH_HOSTS, ...policy.BANK_SITES];
 const watchers = new Set();
@@ -34,16 +35,22 @@ function create({ profile: P, userData }) {
   // an endless load) must not hold up Keep or the chat turn that applied the draft; its refresh still lands when it answers.
   const changed = host => Promise.all([...watchers].filter(s => s.P === P && F.host(s.wc.getURL()) === host)
     .map(s => new Promise(resolve => { const t = setTimeout(resolve, REFRESH_MS); refresh(s).finally(() => { clearTimeout(t); resolve(); }); })));
-  const get = host => drafts.get(host) || saved.get(host);
+  const previews = new Set(), originals = new Map();
+  const get = host => previews.has(host) ? originals.get(host) : drafts.get(host) || saved.get(host);
   return {
     privateConfirmed: false,
     get,
+    draftRow: host => drafts.get(host),
+    beginReview(host) { originals.set(host, get(host)); previews.delete(host); },
+    async restore(host, row) { previews.delete(host); if (row) drafts.set(host, row); else drafts.delete(host); await changed(host); },
+    async preview(host, before) { if (before) previews.add(host); else previews.delete(host); await changed(host); },
     list: () => [...saved.values()].map(({ host, enabled }) => ({ host, enabled })),
     state: host => ({ saved: saved.has(host), enabled: get(host)?.enabled === true, draft: drafts.has(host), draftId: drafts.get(host)?.draftId }),
     async draft(host, css) {
       if (F.host('https://' + host) !== host) bad('Choose an exact web host');
       if (!saved.has(host) && !drafts.has(host) && saved.size + drafts.size >= 100) bad('Remove a saved site style first');
       F.userCSS(css);
+      previews.delete(host);
       drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed(host);
       return { ok: true, host, draft: true };
     },
@@ -54,9 +61,10 @@ function create({ profile: P, userData }) {
       if (op === 'undo') drafts.delete(host);
       if (op === 'remove') { saved.delete(host); drafts.delete(host); persist(); }
       if (op === 'on' || op === 'off') { if (drafts.has(host)) bad('Keep or Undo the draft first'); const row = saved.get(host); if (!row) bad('No saved site style'); saved.set(host, { ...row, enabled: op === 'on' }); persist(); }
+      previews.delete(host); originals.delete(host);
       await changed(host); return { ok: true };
     },
-    dispose() { drafts.clear(); saved.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
+    dispose() { drafts.clear(); saved.clear(); previews.clear(); originals.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
   };
 }
 const of = require('./profiles').scoped(create);
@@ -85,8 +93,7 @@ function view(s) {
 }
 async function refresh(s) {
   const seq = ++s.seq;
-  const remove = async () => { const key = s.key; s.key = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
-  await remove();
+  const remove = async () => { const key = s.key; s.key = null; s.css = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
   if (s.wc.isDestroyed() || s.disposed || seq !== s.seq) return;
   await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {});
   try {
@@ -97,9 +104,12 @@ async function refresh(s) {
       if (seq !== s.seq || s.disposed || s.wc.getURL() !== t.url) return;
       await require('./reading').restyled(s.wc, true);
       if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) return;
-      const key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'author' });
+      let key;
+      try { key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'author' }); } catch { return; } // Keep the last complete sheet if insertion fails.
       if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) { if (!s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); return; }
-      s.key = key;
+      const previous = s.key; s.key = key; s.css = row.css;
+      if (previous) await s.wc.removeInsertedCSS(previous).catch(() => {});
+      if (seq !== s.seq || s.disposed || s.wc.isDestroyed()) return;
       const code = `(${safetyWatch})(${JSON.stringify(t.url)},${JSON.stringify(sites)},(${policy.refusal}),(${policy.guardedRead}),${JSON.stringify(require('./autofill').PAYMENT.source)})`;
       s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code }]).then(async unsafe => {
         if (!unsafe || seq !== s.seq || s.disposed) return;
@@ -107,8 +117,8 @@ async function refresh(s) {
         if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {});
         if (!s.wc.isDestroyed()) s.send('site-styles:update', view(s));
       }).catch(() => {});
-    }
-  } catch {} // Fail closed on navigation, unsafe pages and destroyed tabs.
+    } else await remove();
+  } catch { if (seq === s.seq) await remove(); } // Fail closed on navigation, unsafe pages and destroyed tabs.
   if (!s.disposed && seq === s.seq && !s.wc.isDestroyed()) {
     if (!s.key) await require('./reading').restyled(s.wc, false);
     if (seq === s.seq) s.send('site-styles:update', view(s));
@@ -135,9 +145,10 @@ function watch(P, id, wc, send, m) {
   wc.on('destroyed', s.dispose); return s.dispose;
 }
 // The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
-function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget }) {
+function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget, revise, progress = () => {}, completed = () => {} }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
   const frontOnly = F.restyleCommand(text);
+  let readGranted = false, reviewing = false, reviewed = false;
   return async (op, input = {}) => {
     if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
     const host = F.host(t.url), store = of(P);
@@ -165,7 +176,56 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       store.privateConfirmed = true;
     }
     await guard(P, m, t, signal, frontOnly);
-    if (op === 'context') return require('./context-compact').boundPage({ ...(await read()).page, host, css: store.get(host)?.css || '' }, readBudget);
+    if (op === 'context') {
+      const result = await read(); readGranted = true;
+      return require('./context-compact').boundPage({ ...result.page, host, css: store.get(host)?.css || '' }, readBudget);
+    }
+    if (revise && reviewed) bad('This restyle has already been reviewed');
+    if (revise && !reviewing) {
+      if (!canRead()) bad('Page reading is off');
+      if (!readGranted) { await read(); readGranted = true; }
+      reviewing = reviewed = true;
+      store.beginReview(host);
+      const wc = m.wcOf(t.id), originalDraft = store.draftRow(host);
+      const documents = require('./page-document'), document = documents.snapshot(wc);
+      let expected = store.state(host).draftId;
+      const unchanged = () => store.state(host).draftId === expected;
+      const check = async () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); await guard(P, m, t, signal, frontOnly); };
+      let lastRow = originalDraft;
+      try {
+        const baseline = await review.audit(wc, true);
+        const original = await review.pictures(wc, check);
+        let dropped = clean.dropped;
+        const result = await review.run({ css: clean.css, signal, progress,
+          apply: async css => {
+            await check();
+            const cleaned = F.sanitize(css); dropped = [...dropped, ...cleaned.dropped].slice(0, 20);
+            const applying = store.draft(host, cleaned.css);
+            expected = store.state(host).draftId;
+            await applying;
+            const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === wc);
+            await check();
+            if (!watched?.key || watched.css !== cleaned.css) bad('Could not apply the site style');
+            return cleaned.css;
+          },
+          inspect: async () => {
+            await check();
+            const audit = review.score(await review.audit(wc), baseline);
+            if (audit.ok) lastRow = store.draftRow(host);
+            return { audit, original, current: await review.pictures(wc, check) };
+          },
+          revise: evidence => revise({ request: text, ...evidence }),
+          restore: async () => { if (unchanged()) { await store.restore(host, lastRow); expected = store.state(host).draftId; } }
+        });
+        const target = { tabId: t.id, url: t.url, draftId: store.state(host).draftId };
+        return { ok: true, host, draft: !!target.draftId, ...result, dropped };
+      } finally {
+        reviewing = false; progress(null);
+        const draftId = store.state(host).draftId;
+        if (draftId && draftId !== originalDraft?.draftId) completed({ tabId: t.id, url: t.url, draftId });
+        if (!wc.isDestroyed()) wc.executeJavaScriptInIsolatedWorld(1001, [{ code: 'delete globalThis.__dotStyleAudit; true' }]).catch(() => {});
+      }
+    }
     const result = await store.draft(host, clean.css);
     const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
     await guard(P, m, t, signal, frontOnly);

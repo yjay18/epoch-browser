@@ -10,7 +10,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     if (req.url.startsWith('/site')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>Stuck fixture</title><main><h1>Plain page</h1><p>Some text.</p></main>'); }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', async () => {
-      requests.push(JSON.parse(raw));
+      const request = JSON.parse(raw); requests.push(request); if (require('./restyle-review-script').respond(request, res)) return;
       const next = queue.shift() || { text: 'Done.' };
       if (next.hold) await next.hold;
       const chunks = [];
@@ -37,11 +37,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const tasksOf = () => require('../takeover').list(P0).filter(t => t.owner === 'Dot chat');
     const color = () => page('getComputedStyle(document.body).backgroundColor');
 
-    // Restyle, Keep while the turn still runs, a refused declaration, then a corrected apply: the turn must end by itself.
+    // Keep while the turn still runs: later model applies cannot exceed the reviewed loop or overwrite Keep.
     for (const lab of [false, true]) {
       const name = 'W7 stuck' + (lab ? ' (Lab on)' : '') + ': ';
       let release; const kept = new Promise(r => { release = r; });
-      queue.push(load, apply('body{background:rgb(20,40,60)}'), { hold: kept, ...apply('body{opacity:0.1}') },
+      queue.push(load, apply('body{background:rgb(20,40,60);color:#fafafa}'), { hold: kept, ...apply('body{opacity:0.1}') },
         { text: 'The stylesheet validator rejected `opacity`, so let me use an allowed alternative.', ...apply('body{background:rgb(30,50,70)}h1{text-shadow:0 1px 2px rgb(0,0,0)}') },
         { text: 'Restyled.' });
       const id = await begin('Restyle this site', lab);
@@ -58,9 +58,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       const reply = chat._chats().find(c => c.id === id)?.messages.at(-1);
       check(name + 'the turn ends on its own after the refusal and the retry', !!ended && !reply?.streaming && !chat.busy() && !tasksOf().length,
         { ended, streaming: reply?.streaming, busy: chat.busy(), tasks: tasksOf().length, text: reply?.text, error: reply?.error });
-      check(name + 'the refusal names the opacity range and the retry applied', requests.some(r => r.messages.some(m => m.role === 'tool' && /opacity from 0\.2 to 1/.test(m.content))) && await color() === 'rgb(30, 50, 70)' && styles.state(host).draft);
+      check(name + 'later applies cannot overwrite the kept review', requests.some(r => r.messages.some(m => m.role === 'tool' && /already been reviewed/.test(m.content))) && await color() === 'rgb(20, 40, 60)' && styles.state(host).saved && !styles.state(host).draft);
       tabs.wcOf(busy).forcefullyCrashRenderer(); tabs.close(busy);
-      await S("document.getElementById('siteStyleUndo').click();true"); await until(() => !styles.state(host).draft);
       await styles.resolve(host, 'remove');
     }
 

@@ -260,7 +260,8 @@
         "shell/site-styles.js",
         "site-style-compare.js",
         "site-style-format.js",
-        "site-styles.js"
+        "site-styles.js",
+        "site-style-review.js"
       ]
     },
     "privacy-blocking": {
@@ -867,7 +868,9 @@
         "test/wave5-listen.js",
         "test/wave5-security.js",
         "test/wave5-voice.js",
-        "test/widgets60.js"
+        "test/widgets60.js",
+        "test/w11-restyle.js",
+        "test/restyle-review-script.js"
       ]
     }
   },
@@ -2442,6 +2445,23 @@
           "kind": "amends",
           "target": "60",
           "scope": "remove automatic dashboard offer; owner widgets and saved types remain"
+        }
+      ]
+    },
+    "133": {
+      "summary": "Restyle visual critique and bounded revision passes",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "providers-spend",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "107",
+          "scope": "bounded visual review, atomic sheet replacement and in-chat Before/After"
         }
       ]
     }

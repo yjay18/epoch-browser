@@ -20,6 +20,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 §132 removes automatic dashboard offers from chat and `/do`; old chats drop retired offer metadata while preserving messages. Explicit dashboard requests retain existing draft/approval behavior. Research notes and reports use [Notes](internal-pages-docs.md), with §122/§127 read/edit consent and dirty-lock checks. §127 folder names and suggestions are data, never authority; AI cannot create folders, and only the trusted Notes owner action approves a suggested path.
 
+§133 keeps restyle review evidence out of chat history and saved context. A single progress row reports the current pass; final Before/After and Undo actions use a chat-only IPC endpoint with main-owned message/manager/URL/draft binding. Stale drafts and streaming reply actions are refused. The selected model stays unchanged, with images only for image-capable models and a computed-audit/CSS critique otherwise. See [restyle](internal-pages-docs.md) for the loop and [spend](providers-spend.md) for accounting.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

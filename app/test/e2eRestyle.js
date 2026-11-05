@@ -9,7 +9,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const server = http.createServer((req, res) => {
     if (req.url !== '/v1/chat/completions') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(fixture.html); }
     let body = ''; req.on('data', b => { body += b; }); req.on('end', () => {
-      requests.push(JSON.parse(body)); const next = replies.shift() || { text: 'Done.' };
+      const request = JSON.parse(body); requests.push(request); if (require('./restyle-review-script').respond(request, res)) return; const next = replies.shift() || { text: 'Done.' };
       const delta = next.name ? { tool_calls: [{ index: 0, id: 'restyle_' + requests.length, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: next.text };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next.name ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
     });

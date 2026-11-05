@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+The §133 restyle controller/audit regressions run through `node test/w11-restyle.js` and the required Node gate. `test/w8-restyle.js` covers guarded apply, rollback, preview and concurrent Keep with fake capture adapters; `node chat-store.js` checks streaming fake-provider calls, vision/text fallback, caps and aggregate costs. Hidden `restyle2` coverage scripts three passes, checks the progress row, feeds unreadable CSS into the audit and verifies corrected CSS plus Before/After and chat Undo. Legacy loopback providers route review calls separately from tool queues.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -164,6 +166,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
+- [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
@@ -212,6 +215,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/w10-passkey.js](../../test/w10-passkey.js) — Run the actual document-start patch in isolated realms, with a controllable native credentials implementation.
 - [test/w10-stt-regressions.js](../../test/w10-stt-regressions.js) — No leading header comment &#40;js&#41;.
 - [test/w10-stt.js](../../test/w10-stt.js) — No leading header comment &#40;js&#41;.
+- [test/w11-restyle.js](../../test/w11-restyle.js) — Pure controller, audit and capture-boundary regressions; no Electron, network or owner data.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

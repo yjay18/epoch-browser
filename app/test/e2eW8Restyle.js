@@ -5,31 +5,54 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), styles = require('../site-styles').of(P0), reading = require('../reading');
   const W = mainExports.windowOf(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen, requestText: chat.requestText };
   const originals = new Map(chat._chats().map(c => [c.id, structuredClone(c)])), opened = [], queue = [], requests = [];
-  let translationCalls = 0;
-  const fixture = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Le journal</title><style>body{background:white;color:black;font:16px Arial}h1{font-size:30px}main{padding:20px}</style><main class="story"><h1 id="title">Bonjour le monde</h1><p id="intro">Une histoire dans la ville.</p><button id="more">Lire la suite</button></main><script>window.heading=document.getElementById("title");window.marker=17;</script></html>';
+  let translationCalls = 0, reviewCalls = 0, sawProgress = false, caughtContrast = false;
+  const finalCSS = '*{font-family:Georgia}body{background:#171717;color:#fafafa;padding:24px}h1{font-size:42px}button{color:#111;background:#eee}';
+  const fixture = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Le journal</title><style>body{background:white;color:black;font:16px Arial}h1{font-size:30px}main{padding:20px}</style><main class="story"><h1 id="title">Bonjour le monde</h1><p id="intro">Une histoire dans la ville.</p><button id="more">Lire la suite</button><div style="height:1600px"></div></main><script>window.heading=document.getElementById("title");window.marker=17;</script></html>';
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/story')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fixture); }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
-    let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
-      requests.push(JSON.parse(raw));
+    let raw = ''; req.on('data', b => raw += b); req.on('end', async () => {
+      const body = JSON.parse(raw); requests.push(body);
+      if (require('./restyle-review-script').isReview(body)) {
+        reviewCalls++;
+        const evidence = JSON.parse(body.messages.at(-1).content.find(b => b.type === 'text').text);
+        if (evidence.pass === 2) {
+          caughtContrast ||= evidence.audit.findings.some(f => /contrast|invisible/.test(f.issue));
+          sawProgress ||= !!await until(() => W.dock.webContents.executeJavaScript("document.querySelector('.restyle-progress')?.textContent==='Restyling · pass 2 of 3'"));
+        }
+        return require('./restyle-review-script').send(res, { critique: evidence.pass === 1 ? 'Try a lighter palette.' : 'Low contrast detected; restore readable text and coherent spacing.', done: false, css: evidence.pass === 1 ? '*{color:#fff;background:#fff}h1{font-size:39px}' : finalCSS });
+      }
       const next = queue.shift(), delta = next ? { tool_calls: [{ index: 0, id: 'restyle2_' + requests.length, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: 'Restyled.' };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
     });
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r)); const base = 'http://127.0.0.1:' + server.address().port, host = new URL(base).host;
   const tool = (action, input = {}) => ({ name: 'skill_call', input: { skill: 'site-styles', action, input } });
-  const flow = () => queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, tool('context'), tool('apply', { css: 'body{background:#111;color:#eee;position:fixed}h1{font-size:38px}', hide: [] }), tool('apply', { css: '*{font-family:Georgia}body{background:#171717;color:#fafafa;padding:24px}h1{font-size:42px}', hide: [] }));
+  const flow = () => queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, tool('context'), tool('apply', { css: 'body{background:#111;color:#eee;position:fixed}h1{font-size:38px}', hide: [] }));
   try {
     chatModule._setDeps({ keys: { get: () => 'synthetic-restyle2-key', readyFor: async () => {} } });
-    settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w8-restyle-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
+    settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'gpt-4o-restyle-fixture', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     const web = tabs.create({ url: base + '/story' }); opened.push(web); await loaded(web);
     const page = js => tabs.wcOf(web).executeJavaScript(js);
     await S('dot.chat.open()'); const C = js => W.dock.webContents.executeJavaScript(js);
     await until(() => !W.dock.webContents.isLoading() && C("typeof send==='function'"));
     flow(); const r = await S("run('/restyle make this whole page cleaner')");
     check('W8 Restyle chat drafts have no card', r.ok && await C('!S.messages.at(-1).consentCards?.length'));
-    check('W8 Restyle second apply replaces the first draft', styles.get(host).css.includes('42px') && !styles.get(host).css.includes('38px') && await page("getComputedStyle(document.querySelector('h1')).fontSize") === '42px');
+    check('W11 Restyle final pass replaces earlier CSS', styles.get(host).css.includes('42px') && !styles.get(host).css.includes('38px') && await page("getComputedStyle(document.querySelector('h1')).fontSize") === '42px');
     check('W8 Restyle model receives a dropped declaration list', requests.some(r => r.messages.some(m => m.role === 'tool' && /"dropped"/.test(m.content) && /position/.test(m.content))));
+    check('W11 Restyle runs all three passes with one compact progress row', reviewCalls === 2 && sawProgress && await C("document.querySelectorAll('.restyle-progress').length===0 && document.querySelectorAll('.restyle-actions').length===1"));
+    check('W11 Restyle audit catches unreadable CSS and the next pass corrects it', caughtContrast && await page("getComputedStyle(document.body).color==='rgb(250, 250, 250)'"));
+    check('W11 Restyle vision review receives original and current images', requests.filter(require('./restyle-review-script').isReview).every(r => r.messages.at(-1).content.filter(b => b.type === 'image_url').length === 4));
+    const reviewIds = await C('({chatId:S.chatId,messageId:S.messages.at(-1).id})');
+    check('W11 Restyle webpage cannot invoke review controls', (await invoke('chat:restyle', tabs.wcOf(web), { ...reviewIds, op: 'before' })).error === 'forbidden');
+    await C("document.querySelector('.restyle-actions button:nth-child(1)').click();true");
+    check('W11 Restyle Before restores the original look', !!await until(() => page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'")));
+    await C("document.querySelector('.restyle-actions button:nth-child(2)').click();true");
+    check('W11 Restyle After restores the final pass', !!await until(() => page("getComputedStyle(document.querySelector('h1')).fontSize==='42px'")));
+    await C("document.querySelector('.restyle-actions button:nth-child(3)').click();true");
+    check('W11 Restyle chat Undo restores the original in one step', !!await until(() => !styles.state(host).draft) && await page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'"));
+    check('W11 Restyle stale review controls refuse after Undo', !(await chat.restyle({ ...reviewIds, op: 'after' })).ok);
+    flow(); await S("run('/restyle')");
     await S("document.getElementById('siteStyleCompare').click();true");
     await until(() => tabs.list().tabs.find(t => t.id === web)?.split?.side === 'right');
     const original = tabs.list().tabs.find(t => t.id === web).split.with; opened.push(original); await loaded(original);

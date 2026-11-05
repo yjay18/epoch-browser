@@ -18,6 +18,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §19 owns local plugins and theme grammar; §21 owns approved skill APIs. §31 owns verified CRX loading and §41 adds the store’s narrowly scoped shim. §104 preserves two extension-install approvals before download and activation. §85 loads extensions once per profile session.
 
+§133's built-in Site styles apply runs the main-owned review loop. The skill supplies one complete stylesheet per owner turn; later same-turn apply calls cannot create additional review loops. External skills/plugins still cannot acquire owner-turn authority. See [restyle](internal-pages-docs.md).
+
 ## Verification
 
 `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).

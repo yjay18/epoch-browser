@@ -18,6 +18,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §55 overrides earlier Node fetch paths: main HTTP uses cookie-free Chromium transport. §18 owns plan/report accounting, §53 prompt caching, §89 settings role selection and §90 effort. §77 adds media roles. §104 pins translation consent to the chosen provider identity.
 
+§133's restyle review calls reuse the selected chat provider/model, wire transport, pre-call/streaming cap gate and usage recorder. Both review requests contribute input/output tokens, cache/plan provenance and cost to the existing reply total; image input is included in estimates. No model switch, alternate key path or separate cost display is introduced.
+
 ## Verification
 
 `node providers.js`, `node http.js`, `node usage.js`, `node test/prompt-cache.js`, `node test/w6-reasoning.js`; suites `pass4,pass46,aiset,reasoning,base`. See [test selection](../testing.md).

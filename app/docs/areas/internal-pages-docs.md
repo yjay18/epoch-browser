@@ -28,9 +28,13 @@ AI may file new docs into existing folders when Auto-sort new docs is on, or sug
 
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
 
+§133 adds main-owned visual review to chat restyles: capture the original and each applied pass through `page-capture` (viewport plus one scrolled viewport for long pages), then critique against the original, current CSS and computed audit. Run at least two and at most three complete CSS passes; only a fully passing critique and audit after pass two can stop early. A broken final pass or interrupted/failed review restores the last audited good draft or original draft/base. A trusted Keep/Undo or changed document interrupts the loop without overwriting that decision. Each new sheet is inserted whole before retiring the previous key; failed insertion retains the previous sheet. Sensitive guards, private confirmation, read consent and CSS sanitisation remain mandatory.
+
+The isolated audit samples at most 120 text elements without exporting text, selectors or field values. It reports contrast below 4.5:1, new clipping/overflow and newly invisible text; transparent ancestor backgrounds and opacity are composited. It is a sample, not a complete accessibility/layout certification. Chat shows one compact pass row and transient Before/After and Undo buttons bound to the exact live draft. Before uses the pre-loop effective style; Undo keeps the saved-base behavior. Existing Keep/Undo/Compare bar controls remain available.
+
 ## Verification
 
-`node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
@@ -56,5 +60,6 @@ Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-
 - [shell/site-styles.js](../../shell/site-styles.js) — Trusted bar controls. The draft never places its own Keep button inside an untrusted page.
 - [site-style-compare.js](../../site-style-compare.js) — Compare belongs to a live tab manager, never to a profile or saved style.
 - [site-style-format.js](../../site-style-format.js) — A deliberately small CSS grammar: no fetches, generated text or positioned overlays.
+- [site-style-review.js](../../site-style-review.js) — Bounded owner-chat design review; screenshots and audit evidence never enter saved history.
 - [site-styles.js](../../site-styles.js) — Owner chat drafts only. Saved bases stay on disk until the owner clicks Keep in trusted chrome.
 <!-- generated:files:end -->
