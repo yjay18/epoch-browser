@@ -10,7 +10,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     store.preferences({ sidebarHidden: false, width: 270, collapsed: [], sort: 'updated' }); plugins.configure({ theme: 'dot-dark' });
     tab = docs.open(require('../profiles').windowOf(profile), doc.id).tabId; await loaded(tab); wc = tabs.wcOf(tab); await fit(wc, tabs.viewOf(tab).getBounds());
     await until('W10 Notes workspace ready', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark'&&!!document.querySelector('.notes-tree [data-kind=folder]')&&document.querySelector('.doc-title')?.value==='A quieter web'&&!!document.querySelector('.doc-markdown table')"));
-    await sleep(settle); await shoot(p + 'w10-notes-workspace-dark');
+    await wc.executeJavaScript('docsEditor.focus();true'); await sleep(settle); await shoot(p + 'w10-notes-workspace-dark');
   } finally {
     if (wc && !wc.isDestroyed()) await unfit(wc).catch(() => {});
     if (tab && tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until('W10 Notes scene closed', () => !tabs.has(tab)); }

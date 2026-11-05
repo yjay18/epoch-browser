@@ -11443,3 +11443,49 @@ Explicit `/dash` creation and owner-requested dashboard tools remain available w
 Accept/Discard and Lab approval boundaries. Research notes and finished reports belong in Notes (product Docs);
 document read/edit consent remains unchanged. `chat-store.js`, `test/widgets60.js` and `test/pass5b.js`
 cover legacy loading, offer removal and explicit dashboard creation.
+
+
+## 133. In-place Markdown block editing (amends §122 and §127)
+
+All document hosts now mount the same always-editable body: the Notes workspace, native Notes panel and full chat's
+lightweight document entry. There is no Edit/Done toggle, separate read body or monospace textarea. The inline title,
+Copy markdown, Save as…, Version history, Delete and host-specific Open controls retain their existing meanings.
+The toolbar is quiet until hover or keyboard focus. No store/preload/IPC schema, dependencies or CSP changes.
+
+`pages/docs-blocks.js` parses Markdown into a flat ordered block model: paragraph, heading (1–3), list/task item with
+indent/marker, quote, code with language, rule, table with rows/alignment, or raw. Each block retains its original
+source, preceding separator and semantic signature; the document retains its trailing bytes. Serialization reuses
+unchanged slices exactly, including unknown syntax, whitespace and CRLF. Edited known blocks serialize to canonical
+Markdown. Unclosed fences, unsupported headings, HTML, definitions, complex list continuations and nested block
+quotes remain editable raw Markdown rather than being discarded. Parse/serialize/parse is stable without migrating
+stored documents. Images remain inert inline Markdown text under §122's existing no-image-loading policy.
+
+`pages/docs-block-editor.js` mounts a single contenteditable document with semantic block elements, native cross-block
+selection and a shared Markdown serializer. Task checkboxes stay clickable and inline. Tables have editable cells,
+Tab navigation and keyboard-reachable hover row/column controls. Code remains monospace, exposes a language control
+and inserts spaces on Tab. Enter splits/continues blocks and exits empty lists; Backspace at a block start unwraps
+or merges. Cmd/Ctrl+Enter creates a paragraph after any block. Line-start shortcuts convert headings, lists, tasks,
+quotes, fences and rules; a filterable slash list uses arrows, Enter and Escape. Inline Markdown renders as typed;
+Cmd/Ctrl+B/I/E applies formatting and Cmd/Ctrl+K edits validated links. Plain link clicks retain editing; modified
+or middle clicks use the existing sender-checked open route. §99's renderer gains an inline-only DOM path; normal
+chat rendering remains unchanged. Only HTTP(S) and exact existing profile-local doc links gain link authority.
+
+Clipboard copy serializes selected Markdown; the toolbar exports the whole current local buffer, even after a save
+conflict. Plain/Markdown paste goes through the block parser. HTML paste is tokenized into an inert bounded data tree,
+with active containers dropped and supported formatting converted to Markdown. It never creates a browser HTML
+document, inserts HTML, executes code or fetches remote media. All display uses text nodes and the existing safe DOM
+renderer. Form values, event attributes and arbitrary URLs do not become executable UI or prompts.
+
+The §122 save controller retains its 600 ms debounce, blur/Cmd+S saves, queued writes, expected-version check,
+conflict recovery, revisions/restores, local exports and frozen save-before-leave handshake. Document history includes
+title/body and selection, groups typing, and handles Cmd/Ctrl+Z/Shift+Cmd/Ctrl+Z independently of browser DOM history.
+Locks now cover editor/title focus as well as pending edits, including clean autosaved focus. Clean element or native
+surface blur releases them; unsaved or failed buffers remain locked. Clean live updates preserve selection when
+available; dirty/saving/restoring/resolving hosts retain their buffer. No owner-wording gates or new AI authority.
+
+Node checks cover every block, exact unknown/CRLF preservation, malformed/nested/table cases, deterministic fuzz
+round trips, shortcuts, hostile HTML paste, undo grouping and production DOM handlers. Existing save/lifecycle races
+are retained against the new body interface. `test/e2eW11Editor.js` is exercised by `docs`, `notes` and `notespanel`
+for actual in-place typing, formatting, slash selection, nesting, task toggles, revisions, focused AI refusal, Markdown
+copy and undo/redo. The existing Docs and Notes screenshot scenes now focus the in-place body; their names and
+EXPECTED_PNGS are unchanged. Hidden Electron interactions, captures and visual review remain integrator-only.

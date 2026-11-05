@@ -62,7 +62,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   async function newDoc(parent = folderId) {
     if (leaving || switching || editor && !await editor.flush()) return;
     const r = await api.create({ title: 'Untitled', markdown: '', folderId: parent }); if (!result(r)) return;
-    await refresh(); if (leaving) return; await open(r.doc.id); if (!editor || selected !== r.doc.id) return; await editor.mode(true); document.querySelector('.notes-document .doc-title')?.focus();
+    await refresh(); if (leaving) return; await open(r.doc.id); if (!editor || selected !== r.doc.id) return; document.querySelector('.notes-document .doc-title')?.focus();
   }
   function form(title, control, submit) {
     const dialog = node('dialog', 'doc-confirm notes-dialog'), h = node('h2', '', title), form = node('form'), actions = node('div', 'notes-dialog-actions'), error = node('p', 'doc-status');

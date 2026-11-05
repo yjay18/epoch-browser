@@ -16,12 +16,13 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/docs'
       restore: async (id, index, expected) => { if (restore) await restore; return { ok: true, doc: store.restore(id, index, expected) }; },
       copy: async (id, markdown) => { copied = markdown; return { ok: true }; }, save: async (id, title, markdown) => { saved = { title, markdown }; return { ok: true }; }
     };
-    const window = { DotChatMarkdown: { render: textContent => ({ textContent }) }, addEventListener: (key, fn) => events[key] = fn };
+    const window = { addEventListener: (key, fn) => events[key] = fn };
     const document = { createElement: tag => new Node(tag), getElementById: () => null };
-    vm.runInNewContext(source, { window, document, setTimeout: fn => { const id = {}; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) });
-    const root = new Node('main'), host = window.DotDocs.mount(root, api), [bar, title, , editor, history] = root.children;
-    await host.load(d.id); await host.mode(true);
-    const type = text => { if (!editor.readOnly) { editor.value = text; editor.oninput(); } };
+    require('./docs-editor-fixture')(window);
+  vm.runInNewContext(source, { window, document, setTimeout: fn => { const id = {}; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id) });
+    const root = new Node('main'), host = window.DotDocs.mount(root, api), [bar, title, editor, history] = root.children;
+    await host.load(d.id);
+    const type = text => { if (editor.contentEditable !== 'false') { editor.textContent = text; editor.oninput(); } };
     const click = label => { const b = bar.children.find(b => b.textContent === label && !b.hidden); a.ok(b, label + ' is offered'); return b.onclick(); };
     return { store, d, host, title, editor, history, type, click, window, events, timers, copied: () => copied, saved: () => saved, api, delayUpdate: p => update = p, delayRestore: p => restore = p };
   }
@@ -34,33 +35,33 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/docs'
       release({ ok: true, doc: newer }); await history;
       f.type('Local based on original');
       a.equal(await f.host.flush(), false, 'history must not advance the editor version');
-      a.equal(f.store.get(f.d.id).markdown, 'Other host'); a.equal(f.editor.value, 'Local based on original');
+      a.equal(f.store.get(f.d.id).markdown, 'Other host'); a.equal(f.editor.textContent, 'Local based on original');
     },
     async leave() {
       const f = await fixture(); f.type('Before the timer');
       let prevented = false; f.events.beforeunload?.({ preventDefault() { prevented = true; } }); a.ok(prevented, 'native teardown is vetoed while dirty');
       let release; f.delayUpdate(new Promise(r => release = r));
-      const leaving = f.window.DotDocs.leave(); a.equal(f.editor.readOnly, true, 'typing is held across the leave handshake');
+      const leaving = f.window.DotDocs.leave(); a.equal((f.editor.contentEditable === 'false'), true, 'typing is held across the leave handshake');
       f.type('Too late'); release(); a.equal(await leaving, true); a.equal(f.store.get(f.d.id).markdown, 'Before the timer'); a.equal(f.store.get(f.d.id).revisions.at(-1).markdown, 'Original');
     },
     async failedLeave() {
       const f = await fixture(); f.store.update(f.d.id, { markdown: 'Other host' }); f.type('Local');
-      a.equal(await f.window.DotDocs.leave(), false, 'a failed save blocks teardown'); a.equal(f.editor.readOnly, false); a.equal(f.editor.value, 'Local');
+      a.equal(await f.window.DotDocs.leave(), false, 'a failed save blocks teardown'); a.equal((f.editor.contentEditable === 'false'), false); a.equal(f.editor.textContent, 'Local');
     },
     async rejectedSave() {
       const f = await fixture(); f.type('Local after IPC failure');
       let reject; f.delayUpdate(new Promise((_r, no) => reject = no));
       const leaving = f.window.DotDocs.leave(); reject(Error('IPC failed'));
-      a.equal(await leaving, false); a.equal(f.editor.readOnly, false); a.equal(f.editor.value, 'Local after IPC failure');
+      a.equal(await leaving, false); a.equal((f.editor.contentEditable === 'false'), false); a.equal(f.editor.textContent, 'Local after IPC failure');
       f.delayUpdate(null); a.equal(await f.host.flush(), true); a.equal(f.store.get(f.d.id).markdown, 'Local after IPC failure');
     },
     async restore() {
       const f = await fixture(); f.type('Saved'); await f.host.flush(); await f.click('Version history');
       let release; f.delayRestore(new Promise(r => release = r));
       const restoring = f.history.children[0].children[1].onclick(); await Promise.resolve(); await Promise.resolve();
-      a.equal(f.editor.readOnly, true, 'restore holds body input'); a.equal(f.title.readOnly, true, 'restore holds title input');
-      a.equal(await f.window.DotDocs.leave(), false, 'leaving during restore keeps the editor alive'); a.equal(f.editor.readOnly, true, 'a cancelled leave cannot unlock an active restore');
-      f.type('Intervening input'); release(); await restoring; a.equal(f.editor.readOnly, false); a.equal(f.store.get(f.d.id).markdown, 'Original');
+      a.equal((f.editor.contentEditable === 'false'), true, 'restore holds body input'); a.equal(f.title.readOnly, true, 'restore holds title input');
+      a.equal(await f.window.DotDocs.leave(), false, 'leaving during restore keeps the editor alive'); a.equal((f.editor.contentEditable === 'false'), true, 'a cancelled leave cannot unlock an active restore');
+      f.type('Intervening input'); release(); await restoring; a.equal((f.editor.contentEditable === 'false'), false); a.equal(f.store.get(f.d.id).markdown, 'Original');
     },
     async conflict() {
       const f = await fixture(); f.store.update(f.d.id, { markdown: 'Other host' }); f.type('Local'); f.title.value = 'Local title'; f.title.oninput();
@@ -69,7 +70,7 @@ module.exports = async (source = fs.readFileSync(require.resolve('../pages/docs'
       a.equal(f.store.get(f.d.id).markdown, 'Other host', 'exports never overwrite the store');
       await f.click('Keep my edits'); a.equal(f.store.get(f.d.id).markdown, 'Local'); a.equal(f.store.get(f.d.id).revisions.at(-1).markdown, 'Other host');
       f.store.update(f.d.id, { markdown: 'Newest host' }); f.type('Discard me'); a.equal(await f.host.flush(), false);
-      await f.click('Use saved version'); a.equal(f.editor.value, 'Newest host'); a.equal(await f.host.flush(), true);
+      await f.click('Use saved version'); a.equal(f.editor.textContent, 'Newest host'); a.equal(await f.host.flush(), true);
     }
   };
   const errors = [];

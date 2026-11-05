@@ -15,8 +15,10 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await wc.executeJavaScript(`document.querySelector('[data-id="${doc.id}"]').click();true`);
     await until('Notes sidebar light doc', () => wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-light'&&document.querySelector('.doc-title')?.value==='Research notebook'&&!!document.querySelector('.notes-back')"));
     for (const view of [tabs.viewOf(tab), W.notesView, W.panelBar, W.panelFrame, W.panelDivider, W.sidebarView]) if (view?.getVisible()) { await fit(view.webContents, view.getBounds()); fitted.push(view.webContents); }
-    await sleep(settle); await shoot(p + 'w10-notes-sidebar-light');
+    await wc.executeJavaScript('docsEditor.focus();true'); await sleep(settle); await shoot(p + 'w10-notes-sidebar-light');
   } finally {
+    if (W.notesView && !W.notesView.webContents.isDestroyed()) await W.notesView.webContents.executeJavaScript('document.activeElement?.blur();true').catch(() => {});
+    if (doc) await until('Notes sidebar focus released', () => !docs.editing(doc.id));
     sidebar.close(W); for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     if (tab && tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until('Notes sidebar web fixture closed', () => !tabs.has(tab)); }
     if (doc && docs.has(doc.id)) docs.remove(doc.id); settings.set('sidebar', saved.sidebar); plugins.configure({ theme: saved.theme }); if (tabs.has(saved.active)) tabs.activate(saved.active);

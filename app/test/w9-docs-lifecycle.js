@@ -20,7 +20,7 @@ module.exports = async () => {
     lock: async (id, dirty) => { store.lock(id, window, dirty); return { ok: true }; },
     update: async p => { try { return { ok: true, doc: store.update(p.id, { title: p.title, markdown: p.markdown }, 'owner', p.expected) }; } catch (e) { return { ok: false, message: e.message }; } }
   };
-  window.dotDocs = api; run('../pages/docs'); run('../pages/chat-viewer');
+  require('./docs-editor-fixture')(window); window.dotDocs = api; run('../pages/docs'); run('../pages/chat-viewer');
   let bound = null, release, delay, rejectBind = false;
   const chatId = 'aaaaaaaaaaaaaaaa', pages = [{ id: -1, docId: d.id, title: d.title }];
   let hostRoot; const mount = window.DotDocs.mount;
@@ -31,8 +31,8 @@ module.exports = async () => {
     bound = p.chatId; return { ok: true, chatId: bound, pages: bound ? pages : [], active: -1, open: !!bound, ratio: .5 };
   } }, status() {} });
   await viewer.bind(chatId); await Promise.resolve();
-  let editor = hostRoot.children[3];
-  const type = (text, name = 'Pane') => { const [, title, , editor] = hostRoot.children; title.value = name; title.oninput(); editor.value = text; editor.oninput(); };
+  let editor = hostRoot.children[2];
+  const type = (text, name = 'Pane') => { const [, title, editor] = hostRoot.children; title.value = name; title.oninput(); editor.textContent = text; editor.oninput(); };
   const update = api.update;
   api.update = async p => { if (delay) await delay; return update(p); };
   type('Recoverable buffer', '');
@@ -45,7 +45,7 @@ module.exports = async () => {
     renderLog() {}, renderList() {}, closeSide() {}, closeChatMenus() {}, status() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
   vm.runInContext(source.slice(source.indexOf('async function openChat('), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
   await vm.runInContext('newChat()', context);
-  a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal(editor.readOnly, false);
+  a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal((editor.contentEditable === 'false'), false);
   await vm.runInContext("openChat('bbbbbbbbbbbbbbbb')", context);
   a.equal(S.chatId, chatId, 'failed conversation selection keeps the conversation'); a.equal(hostRoot.hidden, false);
   // Expand must hear the actual renderer reject B before moving its research out of the strip.
@@ -64,22 +64,22 @@ module.exports = async () => {
   const blocked = await expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
   await showPending;
   a.equal(blocked.ok, false, 'Expand reports a rejected Docs save'); a.equal(moved, 0, 'B research stays in the strip');
-  a.equal(S.chatId, chatId); a.equal(bound, chatId); a.equal(hostRoot.hidden, false); a.equal(editor.readOnly, false);
+  a.equal(S.chatId, chatId); a.equal(bound, chatId); a.equal(hostRoot.hidden, false); a.equal((editor.contentEditable === 'false'), false);
   type('Saved for Expand'); delay = new Promise(r => release = r);
   const expanding = expand({ chatId: 'bbbbbbbbbbbbbbbb', draft: 'B draft' }, W);
   await new Promise(resolve => setImmediate(resolve));
-  a.equal(moved, 0, 'research stays in the strip while the Docs save is pending'); a.equal(S.chatId, chatId); a.equal(editor.readOnly, true);
+  a.equal(moved, 0, 'research stays in the strip while the Docs save is pending'); a.equal(S.chatId, chatId); a.equal((editor.contentEditable === 'false'), true);
   release(); delay = null;
   const expanded = await expanding; await showPending;
   a.equal(expanded.ok, true); a.equal(moved, 1); a.equal(S.chatId, 'bbbbbbbbbbbbbbbb'); a.equal(fields.get('input').value, 'B draft');
-  await vm.runInContext('openChat("' + chatId + '")', context); await Promise.resolve(); editor = hostRoot.children[3];
+  await vm.runInContext('openChat("' + chatId + '")', context); await Promise.resolve(); editor = hostRoot.children[2];
   type('Saved on switch'); delay = new Promise(r => release = r);
   const switching = vm.runInContext('newChat()', context);
-  a.equal(editor.readOnly, true, 'switch freezes outgoing input before awaiting IPC'); a.equal(S.chatId, chatId); a.equal(bound, chatId);
+  a.equal((editor.contentEditable === 'false'), true, 'switch freezes outgoing input before awaiting IPC'); a.equal(S.chatId, chatId); a.equal(bound, chatId);
   release(); delay = null; await switching;
   a.equal(S.chatId, null); a.equal(bound, null); a.equal(hostRoot.removed, true); a.equal(store.get(d.id).markdown, 'Saved on switch'); a.equal(store.editing(d.id), false);
   await viewer.bind(chatId); await Promise.resolve(); type('Bind retry'); rejectBind = true;
-  a.equal(await viewer.bind(null), false); a.equal(hostRoot.hidden, false); a.equal(hostRoot.children[3].readOnly, false);
+  a.equal(await viewer.bind(null), false); a.equal(hostRoot.hidden, false); a.equal((hostRoot.children[2].contentEditable === 'false'), false);
   rejectBind = false; await viewer.bind(null);
   // viewer2's show-new event waits for the Docs save before inserting the dock's draft.
   const showNew = source.slice(source.indexOf("    if (d.kind === 'show-new')"), source.indexOf("    if (d.kind === 'mode'"));
@@ -175,18 +175,18 @@ module.exports = async () => {
     m.navigate(docTab, tabs.normalizeInput('dot://docs').url); a.notEqual(m.activeId(), docTab, 'Docs list has its own tab');
     a.equal(m.wcOf(m.activeId()).getURL(), tabs.normalizeInput('dot://docs').url);
     const chatTab = m.create({ url: tabs.CHAT_URL }); await viewer.bind(chatId); await Promise.resolve();
-    const paneEditor = hostRoot.children[3], paneTitle = hostRoot.children[1];
+    const paneEditor = hostRoot.children[2], paneTitle = hostRoot.children[1];
     type('Saved with draft'); delay = new Promise(r => release = r);
     m.close(chatTab);
-    a.equal(paneEditor.readOnly, true, 'close freezes Docs while saving');
+    a.equal((paneEditor.contentEditable === 'false'), true, 'close freezes Docs while saving');
     a.equal(m.openChat(), chatTab, 'reopen cancels the pending Chat close');
     release(); delay = null; await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), true, 'reopened Chat survives the completed save');
-    a.equal(paneEditor.readOnly, false, 'cancelled close resumes the real Docs editor');
+    a.equal((paneEditor.contentEditable === 'false'), false, 'cancelled close resumes the real Docs editor');
     a.equal(store.get(d.id).markdown, 'Saved with draft', 'cancelling close still finishes the save');
-    paneTitle.value = ''; paneTitle.oninput(); paneEditor.value = 'Pending close'; paneEditor.oninput();
+    paneTitle.value = ''; paneTitle.oninput(); paneEditor.textContent = 'Pending close'; paneEditor.oninput();
     m.close(chatTab); await new Promise(r => setImmediate(r));
-    a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal(paneEditor.readOnly, false);
+    a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal((paneEditor.contentEditable === 'false'), false);
     paneTitle.value = 'Pane'; paneTitle.oninput(); m.close(chatTab); await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), false, 'chat closes without depending on beforeunload'); a.equal(store.get(d.id).markdown, 'Pending close'); a.equal(store.get(d.id).revisions.at(-1).markdown, 'Saved with draft');
 
@@ -195,7 +195,7 @@ module.exports = async () => {
     const reclosed = m.openChat();
     type('Saved after reclose'); delay = new Promise(r => release = r);
     m.close(reclosed); m.openChat(); m.close(reclosed); await tick();
-    a.equal(hostRoot.children[3].readOnly, true, '2: cancelled old leaves cannot unfreeze a newer save');
+    a.equal((hostRoot.children[2].contentEditable === 'false'), true, '2: cancelled old leaves cannot unfreeze a newer save');
     release(); delay = null; await tick();
     a.equal(m.has(reclosed), false, '2: reopening and reclosing uses a fresh operation');
     for (const failure of ['timeout', 'reload', 'crash']) {
@@ -209,8 +209,8 @@ module.exports = async () => {
         await tick();
         a.equal(m.has(id), true, '2: ' + failure + ' retains the Chat and its unsaved Docs');
         a.equal(store.get(d.id).markdown, before, '2: failure never counts as save success');
-        a.equal(hostRoot.children[3].value, 'Kept after ' + failure);
-        a.equal(hostRoot.children[3].readOnly, false, '2: a failed leave resumes editing');
+        a.equal(hostRoot.children[2].textContent, 'Kept after ' + failure);
+        a.equal((hostRoot.children[2].contentEditable === 'false'), false, '2: a failed leave resumes editing');
         a.equal(wc.reloads || 0, 0, '2: failed save never runs the queued Reload');
         release(); delay = null; await tick();
         a.equal(m.has(id), true, '2: late save completion cannot revive a timed-out close');

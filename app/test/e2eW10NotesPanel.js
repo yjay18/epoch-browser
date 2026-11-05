@@ -1,5 +1,6 @@
 // The owner adds/removes the native Notes panel from quick settings; all content is local.
 'use strict';
+const { replace } = require('./docs-input-fixture');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const W = mainExports.windowOf(P0), sidebar = require('../sidebar'), settings = require('../settings-store').of(P0), docs = require('../docs'), store = docs.of(P0);
   const saved = { sidebar: settings.get('sidebar'), active: tabs.activeId(), prefs: store.workspace().preferences }, ids = [], folders = []; let tab;
@@ -16,19 +17,21 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await N("[...document.querySelectorAll('.notes-toolbar button')].find(b=>b.textContent==='New doc').click();true");
     await until(() => N("!!window.docsEditor&&!document.querySelector('.doc-editor').hidden"));
     const id = await N("new URL(location.href).searchParams.get('id')"); ids.push(id);
-    await N("document.querySelector('.doc-title').value='Sidebar notebook';document.querySelector('.doc-title').dispatchEvent(new Event('input'));document.querySelector('.doc-editor').value='# Sidebar draft\\n\\nWritten beside the page.';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
+    await N("document.querySelector('.doc-title').value='Sidebar notebook';document.querySelector('.doc-title').dispatchEvent(new Event('input'));true");
+    await N(replace('.doc-editor', '# Sidebar draft\n\nWritten beside the page.'));
     check('W10 Notes panel blocks AI while the owner edits', !!await until(() => store.editing(id)));
     let refused = false; try { store.update(id, { append: 'AI edit' }, 'ai'); } catch (e) { refused = e.message === docs.EDITING; } check('W10 Notes panel owner-editing refusal', refused);
     check('W10 Notes panel autosaves', !!await until(() => store.get(id).title === 'Sidebar notebook' && store.get(id).markdown.includes('Written beside the page.') && !store.editing(id)));
     check('W10 Notes panel creation syncs to the open Notes tab', !!await until(() => T(`document.querySelector('[data-id="${id}"]')?.textContent.includes('Sidebar notebook')`)));
     await T(`document.querySelector('[data-id="${id}"]').click();true`); await until(() => T("!!window.docsEditor&&document.querySelector('.doc-title').value==='Sidebar notebook'"));
-    await N("document.querySelector('.doc-editor').value='# Updated in the panel';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
-    check('W10 Notes panel edits sync to the tab editor', !!await until(() => T("document.querySelector('.doc-editor').value==='# Updated in the panel'")));
-    await T("docsEditor.mode(true).then(()=>{document.querySelector('.doc-editor').value='# Updated in the tab';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));return true})");
-    check('W10 Notes tab edits sync to the panel editor', !!await until(() => N("document.querySelector('.doc-editor').value==='# Updated in the tab'")));
+    await N(replace('.doc-editor', '# Updated in the panel'));
+    check('W10 Notes panel edits sync to the tab editor', !!await until(() => T("window.docsEditor.markdown==='# Updated in the panel'")));
+    await T(replace('.doc-editor', '# Updated in the tab'));
+    check('W10 Notes tab edits sync to the panel editor', !!await until(() => N("window.docsEditor.markdown==='# Updated in the tab'")));
     await N("[...document.querySelectorAll('.docs-actions button')].find(b=>b.textContent==='Version history').click();true");
     check('W10 Notes panel history is accessible', !!await until(() => N("!document.querySelector('.doc-history').hidden&&!!document.querySelector('.doc-version')")));
-    store.update(id, { append: '\n\nAI update' }, 'ai'); check('W10 Notes AI updates sync to the panel', !!await until(() => N("document.querySelector('.doc-editor').value.includes('AI update')")));
+    store.update(id, { append: '\n\nAI update' }, 'ai'); check('W10 Notes AI updates sync to the panel', !!await until(() => N("window.docsEditor.markdown.includes('AI update')")));
+    await require('./e2eW11Editor')({ wc, store, id, check, until, label: 'Notes panel' });
     const folder = store.folderAdd({ name: 'Panel sync folder' }); folders.push(folder.id);
     check('W10 Notes folders sync to the tab', !!await until(() => T(`!!document.querySelector('[data-id="${folder.id}"]')`)));
     await N("document.querySelector('.notes-back').click();true");

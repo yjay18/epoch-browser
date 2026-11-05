@@ -241,6 +241,7 @@
       }
       return fragment;
     }
+    if (options.inlineOnly) { const fragment = document.createDocumentFragment(); inline(fragment, String(source)); return fragment; }
     return blocks(String(source).replace(/\r\n?/g, '\n').split('\n'));
   }
   const api = { render, safeUrl };

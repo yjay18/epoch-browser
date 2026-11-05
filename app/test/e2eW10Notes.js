@@ -24,6 +24,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await N("document.querySelector('.notes-dialog input').value='Workspace fixture';document.querySelector('.notes-dialog form').requestSubmit();true");
     const folder = await until(() => store.workspace().folders.find(f => f.name === 'Workspace fixture')); check('W10 creates a folder through the sidebar menu', !!folder);
     const doc = store.add({ title: 'Drag fixture', markdown: '# Notes\n\nA movable doc.' });
+    await until(() => N(`!!document.querySelector('[data-id="${doc.id}"]')`)); await N(`document.querySelector('[data-id="${doc.id}"]').click();true`);
+    await until(() => N("!!window.docsEditor&&document.querySelector('.doc-title')?.value==='Drag fixture'"));
+    await require('./e2eW11Editor')({ wc, store, id: doc.id, check, until, label: 'Notes workspace' });
     await until(() => N(`!!document.querySelector('[data-id="${doc.id}"]')&&!!document.querySelector('[data-id="${folder.id}"]')`));
     await N(`{const from=document.querySelector('[data-id="${doc.id}"]'),to=document.querySelector('[data-id="${folder.id}"]'),dataTransfer=new DataTransfer();from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));to.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer}));to.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer}));}true`);
     check('W10 drops a doc into a folder', !!await until(() => store.get(doc.id).folderId === folder.id));

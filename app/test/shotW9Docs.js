@@ -24,9 +24,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const W = require('../profiles').windowOf(profile);
     docTab = require('../docs').open(W, doc.id).tabId; await loaded(docTab); dwc = tabs.wcOf(docTab); await fit(dwc, tabs.viewOf(docTab).getBounds());
     plugins.configure({ theme: 'dot-light' }); await until('W9 Docs light editor ready', () => dwc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-light'&&!!window.docsEditor&&document.querySelector('.doc-title').value==='A quieter web'"));
-    await dwc.executeJavaScript('docsEditor.mode(true).then(()=>true)'); await sleep(settle); await shoot(p + 'w9-docs-edit-light');
+    await dwc.executeJavaScript('docsEditor.focus();true'); await sleep(settle); await shoot(p + 'w9-docs-edit-light');
   } finally {
     for (const content of [wc, dwc]) if (content && !content.isDestroyed()) await unfit(content).catch(() => {});
+    for (const current of [wc, dwc]) if (current && !current.isDestroyed()) await current.executeJavaScript('document.activeElement?.blur();true').catch(() => {});
+    if (doc) await until('Docs scene focus released', () => !store.editing(doc.id));
     await chat.remove(chatId); if (doc && store.has(doc.id)) store.remove(doc.id);
     for (const id of [docTab, tab]) if (id && tabs.has(id)) tabs.close(id, { quiet: true });
     if (tabs.has(saved.active)) tabs.activate(saved.active); plugins.configure({ theme: saved.theme });
