@@ -41,13 +41,13 @@ function verification({ frame, script, markup, otp = false, password = false, so
 }
 async function passkeyWrapper(privateWindow) {
   const timers = new Map(), notes = []; let seq = 0;
-  const context = vm.createContext({ AbortController, DOMException,
+  const context = vm.createContext({ AbortController, AbortSignal, DOMException,
     setTimeout: fn => { const id = ++seq; timers.set(id, fn); return id; }, clearTimeout: id => timers.delete(id),
     document: { createElement: () => ({ setAttribute() {}, style: {}, remove() {} }), documentElement: { append: note => notes.push(note.textContent) } } });
   vm.runInContext(`let calls=0; class CredentialsContainer { get(options) { calls++; return Promise.reject(new DOMException('native unavailable','NotAllowedError')); } create(options) { return this.get(options); } } const navigator={credentials:new CredentialsContainer()}; (${require('../preload-page').inPage})({privateWindow:${privateWindow}});`, context);
   await a.rejects(vm.runInContext('navigator.credentials.get({publicKey:{challenge:new Uint8Array([1])}})', context), e => e.name === 'NotAllowedError');
   a.equal(vm.runInContext('calls', context), privateWindow ? 0 : 1);
-  if (!privateWindow) a.deepEqual(notes, ['Passkey unavailable. Use a password or a security key.']);
+  a.deepEqual(notes, [], 'sites own their sign-in fallback; no injected toast');
 }
 (async () => {
   for (const frame of ['https://www.google.com/recaptcha/api2/anchor', 'https://newassets.hcaptcha.com/captcha', 'https://challenges.cloudflare.com/turnstile/v0', 'https://client-api.arkoselabs.com/fc/']) a.equal(verification({ frame }).kind, 'verification check');
