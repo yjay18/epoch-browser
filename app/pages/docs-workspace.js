@@ -66,10 +66,13 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   }
   function form(title, control, submit) {
     const dialog = node('dialog', 'doc-confirm notes-dialog'), h = node('h2', '', title), form = node('form'), actions = node('div', 'notes-dialog-actions'), error = node('p', 'doc-status');
-    control.setAttribute('aria-label', title); const cancel = button('Cancel', () => dialog.close()), save = button(title, null); save.type = 'submit';
+    const previous = document.activeElement;
+    // Chromium queues close events; remove now so a later form cannot hit a stale dialog or lose focus to it.
+    const close = () => { dialog.onclose = null; dialog.close(); dialog.remove(); if (previous?.isConnected) previous.focus(); };
+    control.setAttribute('aria-label', title); const cancel = button('Cancel', close), save = button(title, null); save.type = 'submit';
     actions.append(cancel, save); form.append(control, error, actions); dialog.append(h, form); root.append(dialog);
-    form.onsubmit = async e => { e.preventDefault(); save.disabled = true; try { const r = await submit(control.value); if (r?.ok === false) { error.textContent = r.message || 'Could not save'; return; } dialog.close(); await refresh(); } finally { save.disabled = false; } };
-    const previous = document.activeElement; dialog.onclose = () => { dialog.remove(); if (previous?.isConnected) previous.focus(); }; dialog.showModal(); control.focus(); control.select?.();
+    form.onsubmit = async e => { e.preventDefault(); save.disabled = true; try { const r = await submit(control.value); if (r?.ok === false) { error.textContent = r.message || 'Could not save'; return; } close(); await refresh(); } finally { save.disabled = false; } };
+    dialog.onclose = close; dialog.oncancel = e => { e.preventDefault(); close(); }; dialog.showModal(); control.focus(); control.select?.();
   }
   function newFolder(parent = folderId) { const input = node('input'); input.maxLength = 100; form('New folder', input, name => api.folderCreate({ name, parentId: parent })); }
   function rename(item) {

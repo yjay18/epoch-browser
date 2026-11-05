@@ -10,7 +10,7 @@
   }
   if (!surface && !isRail && !isSplit) {
     const row = document.createElement('label'); row.className = 'site-row'; row.textContent = 'Notes';
-    toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.id = 'quickNotes'; toggle.setAttribute('aria-label', 'Notes in sidebar');
+    toggle = document.createElement('input'); toggle.type = 'checkbox'; toggle.id = 'quickNotes'; toggle.setAttribute('role', 'switch'); toggle.setAttribute('aria-label', 'Notes in sidebar');
     row.append(toggle); document.getElementById('quickBrowser').append(row);
     toggle.onchange = async () => {
       toggle.disabled = true;

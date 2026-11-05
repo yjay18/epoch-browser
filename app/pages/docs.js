@@ -22,7 +22,7 @@ window.DotDocs = {
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const link = (text, url) => { const a = node('a', 'link', text); a.href = url; a.onclick = e => { e.preventDefault(); const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); }; return a; };
   const render = () => { if (!doc || dead) return; body.replaceChildren(window.DotChatMarkdown.render(doc.markdown, { link, docExists: id => ids.has(id) })); };
-  const paint = () => { bar.hidden = title.hidden = false; body.hidden = editing; editor.hidden = !editing; title.value = doc.title; editor.value = doc.markdown; render(); if (root.closest?.('#docsPage')) document.title = doc.title + ' · Notes'; }; // the chat pane host keeps the chat page's title
+  const paint = () => { bar.hidden = title.hidden = false; body.hidden = editing; editor.hidden = !editing; title.value = doc.title; editor.value = doc.markdown; render(); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; title.readOnly = editor.readOnly = value; for (const b of bar.children) b.disabled = value; };
   async function flush() {
     clearTimeout(timer);

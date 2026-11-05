@@ -61,7 +61,7 @@ const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-notes-pa
  const dot = { on: (ch, fn) => events[ch] = fn, sidebar: { state: async () => call('state', {}), notes: enabled => call('notes', { enabled }), notesOpen: () => call('notes-open', {}) } };
  const source = fs.readFileSync(require.resolve('../shell/notes-panel'), 'utf8'), presets = require('../pages/panel-presets');
  const ui = surface => vm.runInNewContext(source, { URLSearchParams, location: { search: surface ? '?surface=' + surface : '' }, isRail: false, isSplit: false, document: { createElement: make, getElementById: id => nodes.get(id) }, dot, dotPanelPresets: presets });
- ui(''); const checkbox = nodes.get('quickBrowser').children[0].children[0]; checkbox.checked = true; await checkbox.onchange(); a.equal(settings.of(P).get('sidebar').notes, true);
+ ui(''); const checkbox = nodes.get('quickBrowser').children[0].children[0]; a.equal(checkbox.role, 'switch'); checkbox.checked = true; await checkbox.onchange(); a.equal(settings.of(P).get('sidebar').notes, true);
  ui('sidebar'); await new Promise(setImmediate); a.match(nodes.get('notesOpen').innerHTML, /<circle/); await nodes.get('notesOpen').onclick();
  checkbox.checked = false; await checkbox.onchange(); a.equal(settings.of(P).get('sidebar').notes, false);
  for (const w of windows) sidebar.dispose(w); docs.of.drop(P.id); docs.of.drop(Pi.id); settings.of.drop?.(P.id); settings.of.drop?.(Pi.id); profiles.dropEphemeral(Pi);

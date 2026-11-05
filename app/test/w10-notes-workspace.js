@@ -2,7 +2,7 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 module.exports = async (panel = false) => {
-  let document;
+  let document; const closeEvents = [];
   class Node {
     constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.dataset = {}; this.props = {}; this.value = ''; this.className = ''; this.hidden = false; this.style = { setProperty: (k, v) => this.props[k] = v, getPropertyValue: k => this.props[k] }; this.classList = { add: name => { this.className += ' ' + name; }, remove: name => { this.className = this.className.split(' ').filter(x => x !== name).join(' '); }, toggle: (name, on) => { this.classList.remove(name); if (on) this.classList.add(name); }, contains: name => this.className.split(' ').includes(name) }; }
     append(...nodes) { for (const n of nodes) { n.remove(); n.parent = this; this.children.push(n); } }
@@ -17,7 +17,7 @@ module.exports = async (panel = false) => {
     matches(selector) { return selector === ':focus-within' ? this.contains(document.activeElement) : selector.startsWith('.') && this.classList.contains(selector.slice(1)); }
     querySelector(selector) { return all(this).find(n => n !== this && n.matches(selector)) || null; }
     getBoundingClientRect() { return { left: 12, bottom: 45 }; }
-    showModal() { this.open = true; } close() { this.open = false; this.onclose?.(); } showPopover() { this.open = true; } hidePopover() { this.open = false; }
+    showModal() { this.open = true; } close() { if (this.open) { this.open = false; closeEvents.push(() => this.onclose?.()); } } showPopover() { this.open = true; } hidePopover() { this.open = false; }
   }
   const all = n => [n, ...n.children.flatMap(all)], root = new Node('main'); root.id = 'docsPage'; if (panel) root.className = 'docs-page notes-panel';
   document = { activeElement: null, title: 'Notes', createElement: tag => new Node(tag), getElementById: id => id === 'docsPage' ? root : null, querySelector: selector => root.querySelector(selector.split(' ').at(-1)) };
@@ -45,7 +45,14 @@ module.exports = async (panel = false) => {
   from.ondragstart(event(from, { dataTransfer })); await to.ondrop(event(to, { dataTransfer })); a.equal(store.get(unsorted.id).folderId, folder.id);
   await changed({ id: unsorted.id, filed: folder.id, folder: '<Research>', previous: null }); a.match(find('notes-toast').textContent, /Filed in <Research>/);
   const toast = find('notes-toast'); await toast.children[1].onclick(); a.equal(store.get(unsorted.id).folderId, null);
+  more.onclick(event(more)); await find('notes-menu').children.find(n => n.textContent === 'New folder').onclick();
+  const creation = find('notes-dialog'); all(creation).find(n => n.tagName === 'INPUT').value = 'Created before rename';
+  await all(creation).find(n => n.tagName === 'FORM').onsubmit(event(creation));
+  a.equal(creation.isConnected, false, 'successful forms leave the DOM before the queued close event');
   item(folder.id).onkeydown(event(item(folder.id), { key: 'F2' })); const dialog = find('notes-dialog'), input = all(dialog).find(n => n.tagName === 'INPUT'); input.value = 'Renamed'; await all(dialog).find(n => n.tagName === 'FORM').onsubmit(event(dialog)); a.equal(store.workspace().folders[0].name, 'Renamed');
+  a.equal(dialog.isConnected, false); search.focus(); for (const dispatch of closeEvents.splice(0)) dispatch();
+  a.equal(document.activeElement, search, 'a delayed close event cannot steal focus from the next action');
+  a.equal(store.workspace().folders.length, 2, 'rename never submits the previous New folder form');
   store.preferences({ autoSort: true });
   const suggested = store.add({ title: 'Suggested doc', markdown: 'Retained', ...store.aiPlacement('', 'Renamed/<Browsers>') }, 'ai');
   await changed({ id: suggested.id }); a.ok(item(suggested.id).children.some(n => n.classList.contains('notes-suggestion-marker')));

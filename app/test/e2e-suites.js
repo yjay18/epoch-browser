@@ -86,6 +86,7 @@ const SUITES = [
   ['chatview', 'e2eW8ChatView.js', 'W8 Chatview checks ran to the end'],
   ['docs', 'e2eW9Docs.js', 'W9 Docs checks ran to the end'],
   ['notes', 'e2eW10Notes.js', 'W10 Notes checks ran to the end'],
+  ['notespanel', 'e2eW10NotesPanel.js', 'W10 Notes panel checks ran to the end'],
   ['tabs2', 'e2eW8Tabs2.js', 'W8 Tabs2 checks ran to the end'],
   ['bgread', 'e2eW9BgRead.js', 'W9 bgread checks ran to the end'],
   ['viewer2', 'e2eW9Viewer2.js', 'W9 Viewer2 checks ran to the end'],
@@ -151,6 +152,8 @@ if (require.main === module) { // node test/e2e-suites.js: self-check
   const a = require('node:assert');
   a.deepStrictEqual(expand('wave5,ui'), ['ui', 'base', 'listen', 'image', 'voice']);
   a.deepStrictEqual(expand('aiset', true), ['aiset']);
+  a.deepStrictEqual(expand('notespanel', true), ['notespanel']);
+  a.equal(SUITES.find(s => s.name === 'notespanel').file, 'e2eW10NotesPanel.js');
   a.throws(() => expand('nope'));
   const all = SUITES.map(s => s.name), c = chunks(3, { core: 500000 });
   a.deepStrictEqual(c.flatMap(b => b.names).sort(), [...all].sort(), 'every suite in exactly one chunk');
