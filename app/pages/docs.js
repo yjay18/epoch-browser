@@ -3,6 +3,7 @@
 const docHosts = new Set();
 window.addEventListener('beforeunload', e => { if ([...docHosts].some(h => h.pending())) { e.preventDefault(); e.returnValue = ''; } });
 window.DotDocs = {
+  guard(host) { docHosts.add(host); },
   async leave() {
     for (const h of docHosts) h.freeze(true);
     const ok = (await Promise.all([...docHosts].map(h => h.flush()))).every(Boolean);
@@ -21,7 +22,7 @@ window.DotDocs = {
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const link = (text, url) => { const a = node('a', 'link', text); a.href = url; a.onclick = e => { e.preventDefault(); const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); }; return a; };
   const render = () => { if (!doc || dead) return; body.replaceChildren(window.DotChatMarkdown.render(doc.markdown, { link, docExists: id => ids.has(id) })); };
-  const paint = () => { bar.hidden = title.hidden = false; body.hidden = editing; editor.hidden = !editing; title.value = doc.title; editor.value = doc.markdown; render(); if (root.id === 'docsPage') document.title = doc.title; }; // the chat pane host keeps the chat page's title
+  const paint = () => { bar.hidden = title.hidden = false; body.hidden = editing; editor.hidden = !editing; title.value = doc.title; editor.value = doc.markdown; render(); if (root.closest?.('#docsPage')) document.title = doc.title + ' · Notes'; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; title.readOnly = editor.readOnly = value; for (const b of bar.children) b.disabled = value; };
   async function flush() {
     clearTimeout(timer);
@@ -75,7 +76,7 @@ window.DotDocs = {
     const dialog = node('dialog', 'doc-confirm'), question = node('p', '', 'Delete “' + doc.title + '”?'), yes = node('button', 'doc-button', 'Delete'), no = node('button', 'doc-button', 'Cancel');
     yes.type = no.type = 'button'; dialog.append(question, no, yes); root.append(dialog);
     no.onclick = () => dialog.close(); dialog.onclose = () => { dialog.remove(); del.focus(); };
-    yes.onclick = async () => { const r = await api.remove(doc.id); if (!r.ok) return error(r); dialog.close(); removed(doc.id); };
+    yes.onclick = async () => { const r = await api.remove(doc.id); if (!r.ok) return error(r); dialog.close(); removed(doc.id, r.undo); };
     dialog.showModal(); no.focus();
   });
   root.addEventListener('keydown', e => { if (e.target?.closest?.('dialog')) return; if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); flush(); } else if (e.key === 'Escape' && editing) { e.preventDefault(); e.stopPropagation(); mode(false); } });
@@ -95,19 +96,3 @@ window.DotDocs = {
   };
   docHosts.add(host); return host;
 } };
-if (window.dotDocs && document.getElementById('docsPage')) (async () => {
-  const api = window.dotDocs, root = document.getElementById('docsPage'), id = new URL(location.href).searchParams.get('id');
-  if (id) { window.docsEditor = window.DotDocs.mount(root, api, { removed: () => api.open() }); await window.docsEditor.load(id); return; }
-  const node = (tag, text) => { const e = document.createElement(tag); if (text) e.textContent = text; return e; };
-  const header = node('header'), h = node('h1', 'Docs'), add = node('button', 'New doc'), search = node('input'), list = node('div'), status = node('p');
-  header.className = 'docs-list-head'; add.className = 'doc-button'; search.type = 'search'; search.placeholder = 'Search docs'; search.setAttribute('aria-label', 'Search docs'); search.maxLength = 200; status.setAttribute('role', 'status');
-  root.append(header, search, list, status); header.append(h, add);
-  let seq = 0;
-  async function render() { const version = ++seq, r = await api.list(search.value); if (version !== seq) return; if (!r.ok) { status.textContent = r.message; return; } list.replaceChildren(); for (const d of r.docs) {
-    const row = node('div'), link = node('a', d.title), time = node('time', new Date(d.updatedAt).toLocaleString()), by = node('span', d.by === 'ai' ? 'by AI' : ''); row.className = 'docs-row'; link.href = 'dot://docs/' + d.id; link.onclick = e => { e.preventDefault(); api.open(d.id); }; time.dateTime = new Date(d.updatedAt).toISOString(); const del = node('button', 'Delete'); del.className = 'doc-button'; del.type = 'button'; del.onclick = () => {
-      const dialog = node('dialog'), question = node('p', 'Delete “' + d.title + '”?'), yes = node('button', 'Delete'), no = node('button', 'Cancel'); dialog.className = 'doc-confirm'; yes.className = no.className = 'doc-button'; yes.type = no.type = 'button'; dialog.append(question, no, yes); root.append(dialog); no.onclick = () => dialog.close(); dialog.onclose = () => { dialog.remove(); del.focus(); }; yes.onclick = async () => { const r = await api.remove(d.id); if (r.ok) { dialog.close(); render(); } else status.textContent = r.message; }; dialog.showModal(); no.focus();
-    }; row.append(link, by, time, del); list.append(row);
-  } }
-  add.onclick = async () => { const r = await api.create({ title: 'Untitled', markdown: '' }); if (r.ok) api.open(r.doc.id); else status.textContent = r.message; };
-  search.oninput = render; api.onChange(render); await render();
-})();

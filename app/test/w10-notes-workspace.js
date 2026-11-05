@@ -1,0 +1,53 @@
+// Exercise the workspace's production handlers without starting Electron.
+'use strict';
+const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+module.exports = async () => {
+  let document;
+  class Node {
+    constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.dataset = {}; this.props = {}; this.value = ''; this.className = ''; this.hidden = false; this.style = { setProperty: (k, v) => this.props[k] = v, getPropertyValue: k => this.props[k] }; this.classList = { add: name => { this.className += ' ' + name; }, remove: name => { this.className = this.className.split(' ').filter(x => x !== name).join(' '); }, toggle: (name, on) => { this.classList.remove(name); if (on) this.classList.add(name); }, contains: name => this.className.split(' ').includes(name) }; }
+    append(...nodes) { for (const n of nodes) { n.remove(); n.parent = this; this.children.push(n); } }
+    replaceChildren(...nodes) { for (const n of this.children) n.parent = null; this.children = []; this.append(...nodes); }
+    remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this); this.parent = null; }
+    get isConnected() { return this === root || !!this.parent?.isConnected; }
+    get firstChild() { return this.children[0]; }
+    get textContent() { return this.text || this.children.map(n => n.textContent).join(''); } set textContent(text) { this.text = text; this.children = []; }
+    setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k] ?? null; }
+    contains(n) { return n === this || this.children.some(c => c.contains(n)); }
+    focus() { document.activeElement = this; this.onfocus?.(); } select() {} addEventListener() {}
+    matches(selector) { return selector === ':focus-within' ? this.contains(document.activeElement) : selector.startsWith('.') && this.classList.contains(selector.slice(1)); }
+    querySelector(selector) { return all(this).find(n => n !== this && n.matches(selector)) || null; }
+    getBoundingClientRect() { return { left: 12, bottom: 45 }; }
+    showModal() { this.open = true; } close() { this.open = false; this.onclose?.(); } showPopover() { this.open = true; } hidePopover() { this.open = false; }
+  }
+  const all = n => [n, ...n.children.flatMap(all)], root = new Node('main'); root.id = 'docsPage';
+  document = { activeElement: null, title: 'Notes', createElement: tag => new Node(tag), getElementById: id => id === 'docsPage' ? root : null, querySelector: selector => root.querySelector(selector.split(' ').at(-1)) };
+  const store = require('../docs').create({ incognito: true }), folder = store.folderAdd({ name: '<Research>' }), doc = store.add({ title: 'Selected', markdown: 'Saved', folderId: folder.id }), unsorted = store.add({ title: 'Unsorted doc', markdown: '' });
+  let changed, allowSave = true, disposed = 0, mode = false, loaded;
+  const ok = fn => async (...args) => { try { return { ok: true, ...fn(...args) }; } catch (e) { return { ok: false, message: e.message }; } };
+  const api = { list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), preferences: ok(p => store.preferences(p)), folderCreate: ok(p => ({ folder: store.folderAdd(p) })), folderUpdate: ok(p => { const { id, ...fields } = p; store.folderUpdate(id, fields); }), folderDelete: ok(id => ({ undo: store.folderDelete(id) })), create: ok(p => ({ doc: store.add(p) })), move: ok(p => ({ doc: store.move(p.id, p.folderId, 'owner', p.order) })), get: ok(id => ({ doc: store.get(id) })), update: ok(p => ({ doc: store.update(p.id, { title: p.title }, 'owner', p.expected) })), remove: ok(id => ({ undo: store.remove(id) })), undo: ok(token => store.undo(token)), onChange: fn => { changed = fn; }, meetings() {} };
+  const location = { href: 'file:///test/docs.html?id=' + doc.id }, history = { replaceState: (_state, _title, url) => location.href = url };
+  const window = { dotDocs: api, DotDocs: { guard: host => window.guard = host, mount: host => ({ load: async id => { loaded = id; const title = new Node('input'); title.className = 'doc-title'; title.value = store.get(id).title; host.append(title); return true; }, flush: async () => allowSave, dispose: async () => { if (!allowSave) return false; disposed++; host.remove(); return true; }, mode: async value => mode = value }) } };
+  const context = vm.createContext({ window, document, location, history, URL, innerWidth: 1100, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
+  await vm.runInContext(fs.readFileSync(require.resolve('../pages/docs-workspace'), 'utf8'), context);
+  const find = cls => all(root).find(n => n.classList.contains(cls)), rows = () => find('notes-tree').children, item = id => rows().find(n => n.dataset.id === id), tick = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
+  a.equal(loaded, doc.id); a.equal(item(doc.id).getAttribute('aria-selected'), 'true'); a.equal(rows()[0].textContent, '◫Unsorted1'); a.equal(item(folder.id).children[1].textContent, '<Research>');
+  const event = (target, extra = {}) => ({ currentTarget: target, target, type: 'click', preventDefault() {}, stopPropagation() {}, ...extra });
+  item(folder.id).onclick(); await tick(); a.equal(item(folder.id).getAttribute('aria-expanded'), 'false'); a.ok(!item(doc.id));
+  item(folder.id).onkeydown(event(item(folder.id), { key: 'ArrowRight' })); await tick(); a.ok(item(doc.id));
+  item(folder.id).onkeydown(event(item(folder.id), { key: 'ArrowRight' })); a.equal(document.activeElement, item(doc.id));
+  item(doc.id).onkeydown(event(item(doc.id), { key: 'ArrowLeft' })); a.equal(document.activeElement, item(folder.id));
+  const search = find('notes-search'); search.value = 'Unsorted doc'; search.oninput(); a.ok(!item(doc.id)); a.ok(item(unsorted.id)); search.value = ''; search.oninput();
+  allowSave = false; item(unsorted.id).onclick(); await tick(); a.equal(loaded, doc.id); a.equal(disposed, 0); allowSave = true; item(unsorted.id).onclick(); await tick(); a.equal(loaded, unsorted.id); a.equal(disposed, 1); a.match(location.href, new RegExp(unsorted.id));
+  const more = all(root).find(n => n.getAttribute('aria-label') === 'Notes menu'); more.onclick(event(more));
+  const popup = find('notes-menu'); a.ok(popup.children.some(n => n.textContent === 'Auto-sort new docs')); a.ok(!popup.textContent.includes('Sort unsorted'));
+  await popup.children.find(n => n.textContent === 'Auto-sort new docs').onclick(); await tick(); a.equal(store.workspace().preferences.autoSort, false);
+  const from = item(unsorted.id), to = item(folder.id), data = {}; const dataTransfer = { setData: (key, value) => data[key] = value, getData: key => data[key], types: ['application/x-dot-note'] };
+  from.ondragstart(event(from, { dataTransfer })); await to.ondrop(event(to, { dataTransfer })); a.equal(store.get(unsorted.id).folderId, folder.id);
+  await changed({ id: unsorted.id, filed: folder.id, folder: '<Research>', previous: null }); a.match(find('notes-toast').textContent, /Filed in <Research>/);
+  const toast = find('notes-toast'); await toast.children[1].onclick(); a.equal(store.get(unsorted.id).folderId, null);
+  item(folder.id).onkeydown(event(item(folder.id), { key: 'F2' })); const dialog = find('notes-dialog'), input = all(dialog).find(n => n.tagName === 'INPUT'); input.value = 'Renamed'; await all(dialog).find(n => n.tagName === 'FORM').onsubmit(event(dialog)); a.equal(store.workspace().folders[0].name, 'Renamed');
+  const separator = find('notes-resize'); separator.onkeydown(event(separator, { key: 'End' })); await tick(); a.equal(store.workspace().preferences.width, 420);
+  const toggle = all(root).find(n => n.getAttribute('aria-label') === 'Toggle sidebar'); await toggle.onclick(); a.equal(store.workspace().preferences.sidebarHidden, true); a.equal(find('notes-sidebar').hidden, true);
+  window.guard.freeze(true); a.equal(root.inert, true); a.equal(await window.guard.flush(), true); window.guard.freeze(false); a.equal(root.inert, false);
+  a.equal(mode, false);
+};

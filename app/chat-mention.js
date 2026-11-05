@@ -27,7 +27,7 @@ function snapshot(W, tabs = W?.tabs) {
   rows.push(...tabRows, ...groupRows, ...spaceRows);
   const panel = W && require('./sidebar').ownerPanel(W);
   if (panel) rows.push({ kind: 'panel', id: panel.panelId, section: 'Side panels', title: short(panel.title), host: host(panel.url), ...panel });
-  if (W?.profile) for (const d of require('./docs').of(W.profile).list()) rows.push({ kind: 'doc', id: d.id, section: 'Docs', title: short(d.title), url: require('./docs').link(d.id) });
+  if (W?.profile) for (const d of require('./docs').of(W.profile).list()) rows.push({ kind: 'doc', id: d.id, section: 'Notes', title: short(d.title), url: require('./docs').link(d.id) });
   return rows;
 }
 

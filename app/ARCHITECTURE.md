@@ -10996,3 +10996,78 @@ for web and local tabs, cancellation after moving, grant-safe Duplicate and bulk
 with local boundary history, non-owner file boundaries, and production Docs/viewer/expand sender scopes. It also
 covers lazy moves and closing a replacement during an agent load. It runs in `npm run check`.
 Electron e2e execution is the integrator's check.
+
+## 124. Notes workspace (overrides §122's standalone list)
+
+`dot://docs` is named **Notes** and hosts a two-pane workspace; the chat @ picker also labels its docs section Notes. `/notes` and the app menu's Notes item focus an
+existing Notes tab in the sending window, or open one. `/meetings` opens the unchanged `dot://notes` Meeting notes
+page; `/meeting notes` still starts capture. The sidebar's bottom Meeting notes row opens the same page and is
+hidden in private windows. Address/bookmark routing for `dot://docs` and `dot://docs/<id>` remains exact: the latter
+selects its document in a workspace. Selecting a sidebar doc replaces the current page's id query after flushing
+its outgoing editor; explicit address navigation can still open a distinct matching-doc tab. There is no new page,
+preload or trust exception: `pages/docs.html`/`preload-docs.js` retain §123's exact-path admission and strict CSP.
+
+`docs-folders.js` validates nested folders: `{id,name,parentId,createdAt,order}`, with 16-hex ids, a null root parent,
+nonempty plain-text names of at most 100 UTF-16 characters, no control characters or path separators, a maximum of
+500 folders and eight levels including the root. Cycles, missing parents, duplicate sibling names (case-insensitive)
+and invalid orders are refused. AI folder paths use `/` between validated names; `.`/`..` and empty segments are
+refused. Missing path components are validated as a whole before writing. `docs.js` keeps the folder tree and
+workspace preferences in `docs/folders.json` through `writePrivate` (0600 replacement, 0700 directory). Private
+profiles never construct that path or perform filesystem reads/writes; dropping the docs store clears folders,
+preferences and Undo state as well. Doc JSON adds optional `folderId` and manual `order`; old records load into
+Unsorted with order zero. Missing folder references are shown in Unsorted. Doc content, caps, revisions, edit locks,
+optimistic saves, consent, chips and link authority remain §122's contracts.
+
+Folder deletion reparents direct docs and subfolders to the deleted folder's parent, preserving all content and
+subtrees. A sibling name collision gets a numeric suffix on the moved child. Undo restores the original names and
+placement; it refuses if affected children or doc placement changed meanwhile, retaining newer content edits.
+Deletion/move metadata never rewrites Markdown or its revision history. The store keeps at most 30 profile-local,
+memory-only Undo operations. Doc deletion Undo also respects the doc cap and restores to Unsorted if its old folder
+has since disappeared. Failed individual writes retain the previous in-memory record. Folder deletion rolls back
+already-written doc placements if a later write fails; this remains a set of atomic file replacements, not a
+cross-file crash transaction.
+
+`pages/docs-workspace.js` wraps the existing shared `DotDocs` editor only on the standalone page. Full chat continues
+to mount that editor directly, with no tree, workspace script or native web view. The sidebar contains search,
+Unsorted with a count, expandable folders and their docs. Docs sort by updated time or manual order. Drag a doc to
+a folder/Unsorted to move it; in manual order, dropping on another doc inserts it before that doc. Folder drops
+nest folders; Shift-drop on another folder orders it before that sibling. Context menus provide New doc, New folder,
+Rename, Move to… and Delete for applicable targets. Move to… is a keyboard-reachable folder picker. The tree uses
+roving focus, Up/Down/Home/End, Left/Right to collapse/expand or reach parents/children, Enter to open and F2 to rename.
+Search includes doc titles and matching folder names; names are always text nodes. New doc uses the current folder.
+The empty pane contains one New doc button. Menus/dialogs/toasts add no explanatory subtext.
+
+Sidebar collapse, collapsed-folder ids, width (200–420 px), sort mode and the default-on **Auto-sort new docs** toggle
+are profile preferences in the same folder record. A focusable separator supports pointer resize and Left/Right/
+Home/End. Existing light/dark tokens, `:focus-visible`, §76 timing tokens and reduced-motion rules are reused.
+`DotDocs.guard` includes workspace switching in save-before-leave: the workspace becomes inert while leaving and
+waits for an in-flight doc switch before flushing its current editor. A failed save resumes it.
+
+New workspace IPC routes are `docs:workspace`, `docs:preferences`, `docs:folder-create`, `docs:folder-update`,
+`docs:folder-delete`, `docs:move`, `docs:undo` and `docs:meetings`, restricted to registered Docs main frames;
+`docs:workspace-open` is shell-only. All use main's own-window/profile/exact-path sender checks, reject unknown
+payload keys and validate values in the store. `docs:create` optionally accepts a validated `folderId`.
+`docs:changed` also carries AI-create filing metadata; an open workspace shows “Filed in <path>” with Undo to
+Unsorted. Its Undo checks that the doc is still in the filed folder. Folder/doc context deletion also shows Undo.
+The compact editor's save, history, copy and Save as behavior is preserved, including private export refusal.
+
+`doc_create` accepts optional `folder`. With auto-sort on it creates/uses that validated path (Research when omitted);
+with auto-sort off it ignores the path and creates in Unsorted. `doc_list` returns untrusted doc metadata plus a
+folder inventory containing names/paths only and the current auto-sort flag. Chat and standalone browsing share
+updated tool descriptions/system instructions to consult that inventory and use the best existing folder or a short
+new topic name. Folder names/paths never grant authority and listing still taints context. `doc_move {id,folder}`
+uses the same current-conversation/attachment/turn-local Edit consent as `doc_update`, including lock revalidation
+after approval; an empty folder means Unsorted. Creating/filing a new AI doc needs no card. Other doc operations,
+private AI gating, cancellation and untrusted-content envelopes are unchanged. No bulk “Sort unsorted” item is
+exposed: there is no existing workspace bulk-chat action to reuse without new orchestration.
+
+`test/w10-notes.js` is appended to `npm run check`; it checks folder validation, nesting/cycles, depth/cap refusal,
+reparent/delete/Undo/collisions, private no-stat/read/write, old-doc loading, persistence, failed writes, AI on/off/
+fallback filing, names-only inventory, move consent/dirty refusal (including after approval), IPC scopes and command
+routing/reuse. It runs `w10-notes-workspace.js` against production renderer handlers for URL selection, tree keys,
+collapse, search, failed-save switch refusal, drag/drop, toggle, toast Undo, F2 rename and resize/collapse preferences.
+`test/e2eW10Notes.js` is the independent `notes` suite: hidden throwaway windows and a scripted loopback provider
+cover `/notes` reuse, `/meetings`, folder creation, doc drag/drop, F2 rename, folder deletion/Undo, model filing,
+toggle-off Unsorted, doc URL selection, compact viewer and forged web senders. `test/shotW10Notes.js` adds one dark
+workspace scene with nested folders and an open doc, wired through `shot.js`; fixed constant/header/e2e assertion
+increase exactly **321 → 322**. Electron e2e, screenshots and visual QA are integrator-only in this sandbox.

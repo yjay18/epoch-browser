@@ -69,7 +69,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     store.update(docId, { title: 'Research report renamed' });
     check('W9 Docs full chat chip follows live rename', !!await until(() => C("document.querySelector('.doc-chip')?.textContent==='▤ Research report renamed'")) && (await chat.getChat(chatId)).chat.messages[1].docs[0].title === 'Research report');
     tabs.activate(tab); await C("$('input').value='@Research';$('input').focus();$('input').setSelectionRange(9,9);$('input').dispatchEvent(new Event('input',{bubbles:true}));true");
-    check('W9 Docs @ picker lists a Docs section', !!await until(() => C("!!document.querySelector('#mentionPicker [data-kind=doc]')&&document.querySelector('#mentionPicker').textContent.includes('Docs')")));
+    check('W9 Docs @ picker lists a Notes section', !!await until(() => C("!!document.querySelector('#mentionPicker [data-kind=doc]')&&document.querySelector('#mentionPicker').textContent.includes('Notes')")));
     await C("document.querySelector('#mentionPicker [data-kind=doc]').click();true");
     const picked = await C('mention.payload(true)');
     check('W9 Docs @ picker attaches the exact doc', picked.mentions.some(m => m.kind === 'doc' && m.id === docId));

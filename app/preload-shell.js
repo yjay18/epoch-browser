@@ -27,7 +27,7 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
 if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
-  docs: { new: () => ipcRenderer.invoke('docs:new', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
+  docs: { workspace: () => ipcRenderer.invoke('docs:workspace-open', {}), new: () => ipcRenderer.invoke('docs:new', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
   platform: process.platform,
   files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   image: { screenshot: () => call('image:screenshot', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },

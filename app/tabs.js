@@ -31,7 +31,7 @@ const INTERNAL = {
   ghosts: { label: 'dot://ghosts', url: pathToFileURL(P.GHOSTS_FILE).href, file: P.GHOSTS_FILE, preload: P.PRELOAD_GHOST, title: 'Ghost tabs' },
   focus: {label:'dot://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'},
   captions: { label: 'dot://captions', url: pathToFileURL(path.join(P.PAGES_DIR, 'captions.html')).href, file: path.join(P.PAGES_DIR, 'captions.html'), preload: path.join(P.PAGES_DIR, 'preload-listen.js'), title: 'Live captions' },
-  docs: { label: 'dot://docs', url: pathToFileURL(path.join(P.PAGES_DIR, 'docs.html')).href, file: path.join(P.PAGES_DIR, 'docs.html'), preload: path.join(P.PAGES_DIR, 'preload-docs.js'), title: 'Docs' },
+  docs: { label: 'dot://docs', url: pathToFileURL(path.join(P.PAGES_DIR, 'docs.html')).href, file: path.join(P.PAGES_DIR, 'docs.html'), preload: path.join(P.PAGES_DIR, 'preload-docs.js'), title: 'Notes' },
   notes: { label: 'dot://notes', url: pathToFileURL(path.join(P.PAGES_DIR, 'notes.html')).href, file: path.join(P.PAGES_DIR, 'notes.html'), preload: path.join(P.PAGES_DIR, 'preload-notes.js'), title: 'Meeting notes' },
   art: { label: 'dot://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Make art' },
   'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' },
@@ -272,7 +272,7 @@ function createManager(o) {
     const url = warning ? warning.displayUrl : home ? HOME_LABEL : t.internal === 'docs' ? 'dot://docs' + (/^[a-f0-9]{16}$/.test(parse(raw)?.searchParams.get('id') || '') ? '/' + parse(raw).searchParams.get('id') : '') : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return require('./page-document').stamp({
       id: t.id, lastActiveAt: visibleIds().includes(t.id) ? Date.now() : t.lastActiveAt,
-      title: home ? 'Home' : t.internal === 'docs' ? (title || 'Docs') : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
+      title: home ? 'Home' : t.internal === 'docs' ? (title || 'Notes') : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
       ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}),
