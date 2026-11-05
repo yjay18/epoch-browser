@@ -52,6 +52,7 @@ async function loop(reviews, options = {}) {
     assert.equal(R.score([], original).ok, false, 'removed visible text invalidates the review');
     assert.equal(R.score([{ id: 2, visible: true, ratio: 21 }], original).ok, false, 'new text cannot stand in for a lost sample');
     assert.equal(R.score([], [{ ...original[0], visible: false }]).ok, true);
+    assert.equal(R.score([{ id: 1, detached: true }], original).ok, true, 'text the page itself removed is not a restyle defect');
   });
   // Execute the production probe in a tiny DOM, including transparent and translucent ancestor backgrounds.
   const body = { parentElement: null, style: { backgroundColor: 'rgb(255,255,255)' } };
@@ -67,7 +68,7 @@ async function loop(reviews, options = {}) {
       };
     }
   }
-  const context = vm.createContext({ OffscreenCanvas, globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, createTreeWalker() { const nodes = [{ parentElement: text, textContent: 'Fixture text' }, { parentElement: field, textContent: 'Never read' }]; let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
+  const context = vm.createContext({ OffscreenCanvas, globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, createTreeWalker() { const nodes = [{ parentElement: text, textContent: 'Fixture text' }, { parentElement: field, textContent: 'Never read' }].filter(n => n.parentElement.isConnected !== false); let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
     getComputedStyle: el => ({ opacity: '1', display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: 'visible', color: 'rgb(0,0,0)', backgroundColor: 'rgba(0,0,0,0)', ...el.style }) });
   const probe = start => JSON.parse(JSON.stringify(vm.runInContext(`(${R.probe})(${start}, (${R.contrast}))`, context)));
   const baseline = probe(true); assert.equal(baseline.length, 1); assert.equal(baseline[0].ratio, 21);
@@ -91,6 +92,16 @@ async function loop(reviews, options = {}) {
     container.style.opacity = '1'; text.style.opacity = '.5';
     assert.ok(probe(false)[0].ratio > 5, 'child opacity is applied before the opaque parent background');
     text.parentElement = body; text.style.opacity = '1';
+  });
+  await regression('page-removed text is detached, not judged', () => {
+    text.isConnected = false;
+    assert.deepEqual(probe(false), [{ id: 0, detached: true }]); assert.equal(R.score(probe(false), baseline).ok, true);
+    text.isConnected = true;
+  });
+  await regression('hide list is deliberate, not lost content', () => {
+    text.closest = selector => selector === '.ad' ? text : null;
+    assert.equal(vm.runInContext(`(${R.probe})(true, (${R.contrast}), [".ad"])`, context).length, 0, 'text under a hide selector leaves the sample');
+    text.closest = () => null;
   });
   const capture = require('../page-capture'), realCapture = capture.capture, wc = new (require('node:events').EventEmitter)();
   wc.getURL = () => 'https://fixture.test/story'; wc.isDestroyed = () => false;

@@ -127,7 +127,7 @@ function sanitize(value, hide = []) {
   if (hidden.length) result += (result ? '\n' : '') + hidden.join(',') + '{display:none!important}';
   if (!result) bad('No usable site CSS' + (dropped[0] ? ': ' + dropped[0].reason : ''));
   if (Buffer.byteLength(result) > MAX) bad('Site CSS exceeds 64 KB');
-  return { css: result, dropped };
+  return { css: result, dropped, hidden };
 }
 const css = (value, hide) => sanitize(value, hide).css;
 function host(url) { try { const u = new URL(url); return /^https?:$/.test(u.protocol) && !u.username && !u.password ? u.host.toLowerCase() : ''; } catch { return ''; } }

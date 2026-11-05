@@ -7,7 +7,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const originals = new Map(chat._chats().map(c => [c.id, structuredClone(c)])), opened = [], queue = [], requests = [];
   let translationCalls = 0, reviewCalls = 0, sawProgress = false, caughtContrast = false;
   const finalCSS = '*{font-family:Georgia}body{background:#171717;color:#fafafa;padding:24px}h1{font-size:42px}button{color:#111;background:#eee}';
-  const fixture = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Le journal</title><style>body{background:white;color:black;font:16px Arial}h1{font-size:30px}main{padding:20px}</style><main class="story"><h1 id="title">Bonjour le monde</h1><p id="intro">Une histoire dans la ville.</p><button id="more">Lire la suite</button><div style="height:1600px"></div></main><script>window.heading=document.getElementById("title");window.marker=17;</script></html>';
+  const fixture = '<!doctype html><html lang="fr"><meta charset="utf-8"><title>Le journal</title><style>body{background:white;color:black;font:16px Arial}h1{font-size:30px}main{padding:20px}</style><main class="story"><h1 id="title">Bonjour le monde</h1><p id="intro">Une histoire dans la ville.</p><button id="more">Lire la suite</button></main><div style="height:1600px"></div><script>window.heading=document.getElementById("title");window.marker=17;</script></html>';
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/story')) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(fixture); }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
@@ -15,7 +15,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const body = JSON.parse(raw); requests.push(body);
       if (require('./restyle-review-script').isReview(body)) {
         reviewCalls++;
-        const evidence = JSON.parse(body.messages.at(-1).content.find(b => b.type === 'text').text);
+        const evidence = require('./restyle-review-script').evidenceOf(body);
         if (evidence.pass === 2) {
           caughtContrast ||= evidence.audit.findings.some(f => /contrast|invisible/.test(f.issue));
           sawProgress ||= !!await until(() => W.dock.webContents.executeJavaScript("document.querySelector('.restyle-progress')?.textContent==='Restyling · pass 2 of 3'"));
@@ -50,7 +50,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await C("document.querySelector('.restyle-actions button:nth-child(2)').click();true");
     check('W11 Restyle After restores the final pass', !!await until(() => page("getComputedStyle(document.querySelector('h1')).fontSize==='42px'")));
     await C("document.querySelector('.restyle-actions button:nth-child(3)').click();true");
-    check('W11 Restyle chat Undo restores the original in one step', !!await until(() => !styles.state(host).draft) && await page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'"));
+    check('W11 Restyle chat Undo restores the original in one step', !!await until(async () => !styles.state(host).draft && await page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'")));
     check('W11 Restyle stale review controls refuse after Undo', !(await chat.restyle({ ...reviewIds, op: 'after' })).ok);
     flow(); await S("run('/restyle')");
     await S("document.getElementById('siteStyleCompare').click();true");

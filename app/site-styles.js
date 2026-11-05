@@ -195,16 +195,19 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       const check = async () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); await guard(P, m, t, signal, frontOnly); };
       let lastRow = originalDraft;
       try {
-        const baseline = await review.audit(wc, true);
+        const baseline = await review.audit(wc, true, clean.hidden);
         const original = await review.pictures(wc, check);
-        let dropped = clean.dropped;
+        let dropped = clean.dropped, mine;
         const result = await review.run({ css: clean.css, signal, progress,
           apply: async css => {
             await check();
             const cleaned = F.sanitize(css); dropped = [...dropped, ...cleaned.dropped].slice(0, 20);
-            const applying = store.draft(host, cleaned.css, binding);
-            expected = store.state(host).draftId;
-            await applying;
+            // An unchanged pass keeps its draft id: an owner Keep of the draft on screen is not refused as stale.
+            if (!mine || store.draftRow(host) !== mine || mine.css !== cleaned.css) {
+              const applying = store.draft(host, cleaned.css, binding);
+              mine = store.draftRow(host); expected = mine.draftId;
+              await applying;
+            }
             const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === wc);
             await check();
             if (!watched?.key || watched.css !== cleaned.css) bad('Could not apply the site style');
@@ -212,7 +215,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
           },
           inspect: async () => {
             await check();
-            const audit = review.score(await review.audit(wc), baseline);
+            const audit = review.score(await review.audit(wc, false, clean.hidden), baseline);
             if (audit.ok) lastRow = store.draftRow(host);
             return { audit, original, current: await review.pictures(wc, check) };
           },

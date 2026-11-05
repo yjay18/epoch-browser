@@ -34,6 +34,8 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 §134 hardens the review sample: Chromium converts CSS Color 4 colours to sRGB, unknown colour formats fail closed, and foreground/background groups composite through each ancestor opacity. Missing originally visible sample IDs invalidate the audit. Before belongs to the draft row; a failed new baseline/capture preserves earlier controls. Hidden scrolled captures rely on `capturePage` painting rather than animation frames, and redundant same-turn applies refuse before touching a renderer.
 
+§135 keeps the audit on what the style changed: hide-selector text and text the page itself removed are not judged, the original sample is re-measured every pass, and an unchanged pass keeps its draft id so Keep during review is not refused as stale.
+
 ## Verification
 
 `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).

@@ -42,6 +42,7 @@ function score(rows, baseline = []) {
   const current = new Set(rows.map(r => r.id));
   for (const old of baseline) if (old.visible && !current.has(old.id)) findings.push({ id: old.id, issue: 'visible content missing from sample' });
   for (const r of rows) {
+    if (r.detached) continue;
     const old = previous.get(r.id);
     if (old?.visible && !r.visible) findings.push({ id: r.id, issue: 'became invisible' });
     if (!r.hidden && r.ratio < 4.5) findings.push({ id: r.id, issue: 'text contrast below 4.5:1', ratio: +r.ratio.toFixed(2) });
@@ -51,15 +52,17 @@ function score(rows, baseline = []) {
   return { ok: findings.length === 0, sampled: rows.length, findings: findings.slice(0, 40) };
 }
 // Runs only in world 1001. Retains element references, never text, labels, selectors or field values.
-function probe(start, contrast) {
-  if (start) globalThis.__dotStyleAudit = { ids: new WeakMap(), next: 0 };
+// hide: the apply's sanitised hide selectors; text the owner or model deliberately hid is not lost content.
+function probe(start, contrast, hide = []) {
+  if (start) globalThis.__dotStyleAudit = { ids: new WeakMap(), next: 0, base: null };
   const state = globalThis.__dotStyleAudit;
   if (!state) throw Error('Restyle audit expired');
   const nodes = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let scanned = 0;
+  const chosen = el => { try { return hide.length > 0 && !!el.closest(hide.join(',')); } catch { return false; } };
   while (walk.nextNode() && scanned++ < 2400 && nodes.length < 120) {
     const el = walk.currentNode.parentElement;
-    if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
+    if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && !chosen(el) && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
   }
   let canvas;
   const color = value => {
@@ -81,9 +84,13 @@ function probe(start, contrast) {
     const a = front[3] + back[3] * (1 - front[3]);
     return [...front.slice(0, 3).map((v, i) => a ? (v * front[3] + back[i] * back[3] * (1 - front[3])) / a : 0), a];
   };
-  return nodes.map(el => {
-    if (!state.ids.has(el)) state.ids.set(el, state.next++);
-    const id = state.ids.get(el);
+  // Every pass re-measures the original sample, so new page content cannot displace it. Text the page itself removed
+  // (live feeds, rewritten DOM) is reported as detached, never judged: CSS cannot remove elements.
+  state.base ||= nodes.slice();
+  const key = el => { if (!state.ids.has(el)) state.ids.set(el, state.next++); return state.ids.get(el); };
+  const detached = state.base.filter(el => !el.isConnected).map(el => ({ id: key(el), detached: true }));
+  return [...detached, ...[...new Set([...state.base.filter(el => el.isConnected), ...nodes])].map(el => {
+    const id = key(el);
     const s = getComputedStyle(el), b = el.getBoundingClientRect();
     let fg = color(s.color), background = [0, 0, 0, 0], known = !!fg;
     let opacity = 1, hidden = !el.isConnected, clipped = false;
@@ -99,9 +106,9 @@ function probe(start, contrast) {
     }
     const white = [255, 255, 255, 1], ratio = known ? contrast(over(fg, white), over(background, white)) : 0;
     return { id, hidden, visible: !hidden && opacity > 0 && b.width > 0 && b.height > 0 && ratio > 1.01, clipped: clipped || b.left < -2 || b.right > innerWidth + 2, ratio };
-  });
+  })];
 }
-const audit = (wc, start = false) => wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${probe})(${!!start}, (${contrast}))` }]);
+const audit = (wc, start = false, hidden = []) => wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${probe})(${!!start}, (${contrast}), ${JSON.stringify(hidden)})` }]);
 // Reuse the pixel-masking/closed-shadow/frame boundary for every image, including the scrolled view.
 async function pictures(wc, check) {
   const documents = require('./page-document'), token = documents.snapshot(wc);

@@ -2481,6 +2481,20 @@
           "scope": "trusted capture, rendered contrast, draft identity and failed-call accounting"
         }
       ]
+    },
+    "135": {
+      "summary": "Restyle review judges only what the style changed",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "134",
+          "scope": "hide selectors and page-detached text leave the audit; unchanged passes keep their draft id"
+        }
+      ]
     }
   },
   "fileSummaries": {
