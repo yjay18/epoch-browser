@@ -140,7 +140,7 @@ The editor supports title changes, autosave, history and restore, with safe Mark
 Owner edits are locked against AI writes while dirty; version checks preserve concurrent edits.
 A failed save keeps the editor open with the local buffer rather than discarding it.
 Saved doc links in chat reopen that document; the @ picker provides turn-bound read/edit consent.
-AI can create research notes and reports; unrelated owner docs need an explicit pick or card.
+AI can create research notes and reports. Send from docked chat over the Notes workspace or open Notes sidebar panel to read/edit any note without a card; the open note is included as context. Edits keep version history and refuse while you are typing. This access lasts only for that turn; elsewhere owner notes need an explicit @ pick or card. Chat cannot delete notes or create folders.
 Save as exports Markdown through the owner dialog and is unavailable in private windows.
 
 ## Skills and the lab
