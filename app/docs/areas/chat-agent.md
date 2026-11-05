@@ -26,16 +26,16 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 <!-- generated:files:start -->
 - [agent-confirm.js](../../agent-confirm.js) — Shared card/native answer race. Electron is injected so Node checks never send real notifications.
-- [agent.js](../../agent.js) — AI module, runs in the main process (API keys never reach a renderer).
-- [chat-consent.js](../../chat-consent.js) — Turn-bound owner decisions. Only chat-store's checked chat sender can settle a waiting card.
-- [chat-layout.js](../../chat-layout.js) — Chat list geometry belongs to the sending profile, never to a web page's storage.
+- [agent.js](../../agent.js) — AI module, runs in the main process &#40;API keys never reach a renderer&#41;.
+- [chat-consent.js](../../chat-consent.js) — Turn-bound owner decisions. Only chat-store&#39;s checked chat sender can settle a waiting card.
+- [chat-layout.js](../../chat-layout.js) — Chat list geometry belongs to the sending profile, never to a web page&#39;s storage.
 - [chat-mention.js](../../chat-mention.js) — Window-local mention metadata and attachment validation. No reads, storage or network.
 - [chat-steps.js](../../chat-steps.js) — Bounded transcript metadata, shared by the store and the chat renderer.
-- [chat-store.js](../../chat-store.js) — Encrypted local chat storage + the chat send/stream IPC. Chats are saved with safeStorage (like keys.bin), auto-deleted after a retention window…
+- [chat-store.js](../../chat-store.js) — Encrypted local chat storage + the chat send/stream IPC. Chats are saved with safeStorage &#40;like keys.bin&#41;, auto-deleted after a retention window…
 - [chat-title.js](../../chat-title.js) — Request-only chat titles: never part of the pinned prompt or retained transcript.
 - [contents-wait.js](../../contents-wait.js) — Bound a WebContents operation to its renderer lifetime; late answers cannot complete it twice.
 - [context-compact.js](../../context-compact.js) — Shared request compaction. The default /do path retains its original ordering and hand-back rules.
-- [page-context.js](../../page-context.js) — Chat metadata and automatic reads are separate from the browsing agent's field-only read policy.
+- [page-context.js](../../page-context.js) — Chat metadata and automatic reads are separate from the browsing agent&#39;s field-only read policy.
 - [page-document.js](../../page-document.js) — Main-frame commits define a document; History API and fragment changes do not.
 - [pages/chat-consent.css](../../pages/chat-consent.css) — Styles for chat consent.
 - [pages/chat-consent.js](../../pages/chat-consent.js) — Structured main-owned cards only. Reply Markdown cannot create a permission control.
@@ -43,24 +43,24 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 - [pages/chat-context.js](../../pages/chat-context.js) — Quiet context recovery inside the existing transcript; no page text or summary reaches this view.
 - [pages/chat-list.css](../../pages/chat-list.css) — History titles keep the row width; the options trigger sits beside the metadata.
 - [pages/chat-list.js](../../pages/chat-list.js) — Full-tab list preferences and the history row menu; docked history remains a temporary drawer.
-- [pages/chat-markdown.css](../../pages/chat-markdown.css) — Reply content stays still as chunks arrive (§76).
+- [pages/chat-markdown.css](../../pages/chat-markdown.css) — Reply content stays still as chunks arrive &#40;§76&#41;.
 - [pages/chat-markdown.js](../../pages/chat-markdown.js) — Reply Markdown only: model text never becomes HTML, attributes or image requests.
-- [pages/chat-mention.css](../../pages/chat-mention.css) — Caret popover; the page's shared tokens supply both themes and reduced motion.
+- [pages/chat-mention.css](../../pages/chat-mention.css) — Caret popover; the page&#39;s shared tokens supply both themes and reduced motion.
 - [pages/chat-mention.js](../../pages/chat-mention.js) — Composer-only tokens and caret-anchored page picker. Nothing survives the draft.
 - [pages/chat-steps.css](../../pages/chat-steps.css) — Styles for chat steps.
 - [pages/chat-steps.js](../../pages/chat-steps.js) — One disclosure above each tool-using answer; its open state belongs only to this DOM node.
 - [pages/chat.css](../../pages/chat.css) — dot://chat and the docked chat panel.
 - [pages/chat.html](../../pages/chat.html) — Markup for Chat.
-- [pages/chat.js](../../pages/chat.js) — dot://chat and the docked chat panel (?dock=1): history sidebar, one model button (Free/Paid follows Settings), streaming replies, safe Markdown,…
-- [pages/preload-chat.js](../../pages/preload-chat.js) — Preload for the chat internal page (pages/chat.html) only. Web tabs never get a preload.
+- [pages/chat.js](../../pages/chat.js) — dot://chat and the docked chat panel &#40;?dock=1&#41;: history sidebar, one model button &#40;Free/Paid follows Settings&#41;, streaming replies, safe Markdown,…
+- [pages/preload-chat.js](../../pages/preload-chat.js) — Preload for the chat internal page &#40;pages/chat.html&#41; only. Web tabs never get a preload.
 - [pages/skills-settings.js](../../pages/skills-settings.js) — Settings list and approval controls for enabled skill APIs.
-- [sensitive-page.js](../../sensitive-page.js) — §70's single page/field policy. Sent as source to isolated worlds; never returns field values.
+- [sensitive-page.js](../../sensitive-page.js) — §70&#39;s single page/field policy. Sent as source to isolated worlds; never returns field values.
 - [shell/consent-sheet.css](../../shell/consent-sheet.css) — A prompt keeps its IDs and reply controls when it moves out of the one-line bar.
 - [shell/consent-sheet.js](../../shell/consent-sheet.js) — The existing prompt owns the queue and replies; this only gives long questions room to be read.
 - [skill-format.js](../../skill-format.js) — Bounded JSON Schema subset, shared by package validation and calls at the core API boundary.
-- [skills.js](../../skills.js) — Two fixed tools. A conversation pins its index; instructions arrive only in use_skill results.
+- [skills.js](../../skills.js) — Two fixed tools. A conversation pins its index; instructions arrive only in use&#95;skill results.
 - [tab-aliases.js](../../tab-aliases.js) — Owner words only: these aliases never come from page content or model tool arguments.
 - [tab-read-redaction.js](../../tab-read-redaction.js) — Self-contained for the isolated-world guard; no field values are read.
 - [w7-chattabs.js](../../w7-chattabs.js) — Turn-local provenance for research tabs; it never reaches a profile store or renderer.
-- [write-ai.js](../../write-ai.js) — AI where you type (70): rewrite a field's text, ask about the tabs of a space, summarise a video from its own captions. Owner-only: the trusted…
+- [write-ai.js](../../write-ai.js) — AI where you type &#40;70&#41;: rewrite a field&#39;s text, ask about the tabs of a space, summarise a video from its own captions. Owner-only: the trusted…
 <!-- generated:files:end -->

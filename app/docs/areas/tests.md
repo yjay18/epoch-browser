@@ -22,32 +22,34 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §126, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
 
+§127 adds staged external root-instruction symlinks, nonregular instruction files, CRLF checkout conversion with and without LF attributes, escaped header summaries, code-example links/reachability and newly named runtime skill Markdown to the Node regressions.
+
 ## Files
 
 <!-- generated:files:start -->
-- [e2e.js](../../e2e.js) — End-to-end check (hidden window): boots the real app via --smoke, then drives real IPC through the shell's window.dot, the agent tool loop (fake…
+- [e2e.js](../../e2e.js) — End-to-end check &#40;hidden window&#41;: boots the real app via --smoke, then drives real IPC through the shell&#39;s window.dot, the agent tool loop &#40;fake…
 - [external-apps-test.js](../../external-apps-test.js) — Installed before any test window: no OS protocol handler or Finder can run.
-- [shot.js](../../shot.js) — Screenshot QA mode: electron . --shot <dir> (main.js calls run). Five scenes at two window sizes plus six pass-3, eight pass-4, seven pass-4.5…
+- [shot.js](../../shot.js) — Screenshot QA mode: &#96;electron . --shot &#60;dir&#62;&#96; &#40;main.js calls run&#41;. Five scenes at two window sizes plus six pass-3, eight pass-4, seven pass-4.5…
 - [test/autofill-spa.js](../../test/autofill-spa.js) — Execute the production isolated-world hook/fill and SPA fixture, including native request-id correlation.
 - [test/chat-title.js](../../test/chat-title.js) — Checks auto-title cadence, wire handling and cache behavior.
 - [test/cloudflare.js](../../test/cloudflare.js) — Checks verification URL policy, descendants and protection exemptions.
 - [test/context-size.js](../../test/context-size.js) — Measures on-demand skill context against the earlier request fixture.
-- [test/credential-masking.js](../../test/credential-masking.js) — Run both production screenshot descriptors, including Chromium's closed-shadow-root callback.
+- [test/credential-masking.js](../../test/credential-masking.js) — Run both production screenshot descriptors, including Chromium&#39;s closed-shadow-root callback.
 - [test/dashboard-chat.js](../../test/dashboard-chat.js) — Current-owner authority, dashboard-only capture and provider image blocks; no Electron or network.
-- [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer's updates and native picker cancellation.
+- [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer&#39;s updates and native picker cancellation.
 - [test/docs-drift.js](../../test/docs-drift.js) — Node-only docs regressions: in-memory mutations and disposable Git/symlink fixtures, never Electron.
-- [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order (ARCHITECTURE.md 113). Plain Node: e2e.js and test/run-parallel.js both read it. [name, file in test/ (null:…
+- [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order &#40;ARCHITECTURE.md 113&#41;. Plain Node: e2e.js and test/run-parallel.js both read it. &#91;name, file in test/ &#40;null:…
 - [test/e2e1Password.js](../../test/e2e1Password.js) — Real profile tab hooks, strict CSP and native worker sharing; loopback only, hidden like google/stream.
-- [test/e2e4.js](../../test/e2e4.js) — Pass-4 end-to-end checks (ARCHITECTURE.md 16.10), run by e2e.js inside its booted test-mode app with its helpers. Only local fakes: fake…
-- [test/e2e45.js](../../test/e2e45.js) — Pass-4.5 end-to-end checks (ARCHITECTURE.md 17.14), run by e2e.js inside its booted test-mode app with its helpers: the search-first bar, hidden…
-- [test/e2e46.js](../../test/e2e46.js) — Pass-4.6 end-to-end checks (ARCHITECTURE.md 18), run by e2e.js inside its booted test-mode app with its helpers. Only local fakes…
+- [test/e2e4.js](../../test/e2e4.js) — Pass-4 end-to-end checks &#40;ARCHITECTURE.md 16.10&#41;, run by e2e.js inside its booted test-mode app with its helpers. Only local fakes: fake…
+- [test/e2e45.js](../../test/e2e45.js) — Pass-4.5 end-to-end checks &#40;ARCHITECTURE.md 17.14&#41;, run by e2e.js inside its booted test-mode app with its helpers: the search-first bar, hidden…
+- [test/e2e46.js](../../test/e2e46.js) — Pass-4.6 end-to-end checks &#40;ARCHITECTURE.md 18&#41;, run by e2e.js inside its booted test-mode app with its helpers. Only local fakes…
 - [test/e2e5a.js](../../test/e2e5a.js) — Real-view tests for pass 5a, deliberately not run by the restricted builder. All files/profiles/providers are fakes.
 - [test/e2e5b.js](../../test/e2e5b.js) — Native proof for the main session to run. Local pages, fake models, throwaway profiles; no real AI or notifications.
 - [test/e2e5c.js](../../test/e2e5c.js) — Native-only pass 5c proof. The restricted builder never executes this file.
-- [test/e2e5d.js](../../test/e2e5d.js) — Pass 5d (ARCHITECTURE.md 22): the one bar, the chat model button, the one-time key import. Fixtures, fakes and the throwaway profile only: the key…
-- [test/e2e5e.js](../../test/e2e5e.js) — Pass 5e (ARCHITECTURE.md 23): the bar's suggestions in the real shell. The throwaway profile, the local fixture server and fixture hosts only; the…
-- [test/e2e5f.js](../../test/e2e5f.js) — Pass 5f (ARCHITECTURE.md 24): the Hong Kong street as start page and transition, its live signs, the weather from a local stand-in for Open-Meteo…
-- [test/e2e6.js](../../test/e2e6.js) — Pass 6 (ARCHITECTURE.md 26): front screen first. Chat, Ask and /do act on the visible browser; simple commands are one direct action; the owner's…
+- [test/e2e5d.js](../../test/e2e5d.js) — Pass 5d &#40;ARCHITECTURE.md 22&#41;: the one bar, the chat model button, the one-time key import. Fixtures, fakes and the throwaway profile only: the key…
+- [test/e2e5e.js](../../test/e2e5e.js) — Pass 5e &#40;ARCHITECTURE.md 23&#41;: the bar&#39;s suggestions in the real shell. The throwaway profile, the local fixture server and fixture hosts only; the…
+- [test/e2e5f.js](../../test/e2e5f.js) — Pass 5f &#40;ARCHITECTURE.md 24&#41;: the Hong Kong street as start page and transition, its live signs, the weather from a local stand-in for Open-Meteo…
+- [test/e2e6.js](../../test/e2e6.js) — Pass 6 &#40;ARCHITECTURE.md 26&#41;: front screen first. Chat, Ask and /do act on the visible browser; simple commands are one direct action; the owner&#39;s…
 - [test/e2eA.js](../../test/e2eA.js) — Phase A integration: hidden windows, local HTTP fixtures, throwaway profiles and no real permission grants.
 - [test/e2eAsks.js](../../test/e2eAsks.js) — Permission review regressions: real focus/IPC and DOM, injected notifications and local fixtures only.
 - [test/e2eAutofillSpa.js](../../test/e2eAutofillSpa.js) — Called by the fill suite. Real tab/preload/network hooks, local fixture and existing Yes/No save UI.
@@ -55,23 +57,23 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/e2eC.js](../../test/e2eC.js) — Hidden Electron fixtures only. Native sheets and notifications are faked; the integrator runs this file via e2e.js.
 - [test/e2eContext.js](../../test/e2eContext.js) — Chat page context beside a real fixture, with a local streaming fake model; run by e2e.js, never a live provider.
 - [test/e2eD.js](../../test/e2eD.js) — Phase D: real picker view, masked captures, draft actions and replay player. Hidden harness only.
-- [test/e2eD1.js](../../test/e2eD1.js) — Pass D1 (ARCHITECTURE.md 25): picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker blocking. Only fakes…
-- [test/e2eD3.js](../../test/e2eD3.js) — Pass D3 (ARCHITECTURE.md 42): the owner's autofill of saved addresses and cards. Local fixture pages on 127.0.0.1 (and localhost for a…
+- [test/e2eD1.js](../../test/e2eD1.js) — Pass D1 &#40;ARCHITECTURE.md 25&#41;: picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker blocking. Only fakes…
+- [test/e2eD3.js](../../test/e2eD3.js) — Pass D3 &#40;ARCHITECTURE.md 42&#41;: the owner&#39;s autofill of saved addresses and cards. Local fixture pages on 127.0.0.1 &#40;and localhost for a…
 - [test/e2eDash.js](../../test/e2eDash.js) — Dashboard renderer/report/capture contract. Throwaway profile, localhost images and no model calls.
 - [test/e2eE.js](../../test/e2eE.js) — Hidden Electron integration: semantic recording, exact-draft save, owner-only channels and run surfaces.
-- [test/e2eExt.js](../../test/e2eExt.js) — Chrome extensions (ARCHITECTURE.md 31), in the first profile's window: Load unpacked (a fixture MV3 extension copied into the throwaway profile),…
+- [test/e2eExt.js](../../test/e2eExt.js) — Chrome extensions &#40;ARCHITECTURE.md 31&#41;, in the first profile&#39;s window: Load unpacked &#40;a fixture MV3 extension copied into the throwaway profile&#41;,…
 - [test/e2eF.js](../../test/e2eF.js) — Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
-- [test/e2eFS.js](../../test/e2eFS.js) — Pass FS (ARCHITECTURE.md 28): a page's full screen and macOS full screen. Every window stays hidden: macOS full screen is never reached in a test…
+- [test/e2eFS.js](../../test/e2eFS.js) — Pass FS &#40;ARCHITECTURE.md 28&#41;: a page&#39;s full screen and macOS full screen. Every window stays hidden: macOS full screen is never reached in a test…
 - [test/e2ePanels.js](../../test/e2ePanels.js) — Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
 - [test/e2ePermissions.js](../../test/e2ePermissions.js) — Agent permissions: real settings IPC/DOM, document-bound forms, page input and redirect policy; local fixtures only.
 - [test/e2eR4.js](../../test/e2eR4.js) — R4 hidden app checks. Voice uses a text-only fake host; native dictation remains unavailable.
 - [test/e2eRestyle.js](../../test/e2eRestyle.js) — Real chat dispatch and real DOM hit testing, with a loopback streaming model only. Runs hidden from e2e.js.
 - [test/e2eSafe.js](../../test/e2eSafe.js) — Safe Browsing: real session interception and owner clicks; local feeds and a fake Google v4 service only.
-- [test/e2eScriptlets.js](../../test/e2eScriptlets.js) — Scriptlets (ARCHITECTURE.md 33): ##+js(...) rules run Dot's own scriptlets in a real page and its frames, before their scripts, through the…
-- [test/e2eStore.js](../../test/e2eStore.js) — The Chrome Web Store's own button (ARCHITECTURE.md 41), in the first profile's window: a local fixture store page whose script calls…
-- [test/e2eStream.js](../../test/e2eStream.js) — Pass Streaming (ARCHITECTURE.md 30): Widevine from castLabs' Electron; DRM in normal and incognito tabs, never in an AI's ghost tab (nor in any…
-- [test/e2eTabs.js](../../test/e2eTabs.js) — The tab pass (ARCHITECTURE.md 27): drag to reorder (the top row and the rail), groups, pinned tabs, tab search, the tab and group menus and their…
-- [test/e2eTabsFix.js](../../test/e2eTabsFix.js) — The tab pass review fixes: each check reproduces one finding of the pass's security and real-use reviews and shows it fixed. A profile of its own…
+- [test/e2eScriptlets.js](../../test/e2eScriptlets.js) — Scriptlets &#40;ARCHITECTURE.md 33&#41;: &#96;&#35;&#35;+js&#40;...&#41;&#96; rules run Dot&#39;s own scriptlets in a real page and its frames, before their scripts, through the…
+- [test/e2eStore.js](../../test/e2eStore.js) — The Chrome Web Store&#39;s own button &#40;ARCHITECTURE.md 41&#41;, in the first profile&#39;s window: a local fixture store page whose script calls…
+- [test/e2eStream.js](../../test/e2eStream.js) — Pass Streaming &#40;ARCHITECTURE.md 30&#41;: Widevine from castLabs&#39; Electron; DRM in normal and incognito tabs, never in an AI&#39;s ghost tab &#40;nor in any…
+- [test/e2eTabs.js](../../test/e2eTabs.js) — The tab pass &#40;ARCHITECTURE.md 27&#41;: drag to reorder &#40;the top row and the rail&#41;, groups, pinned tabs, tab search, the tab and group menus and their…
+- [test/e2eTabsFix.js](../../test/e2eTabsFix.js) — The tab pass review fixes: each check reproduces one finding of the pass&#39;s security and real-use reviews and shows it fixed. A profile of its own…
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
@@ -93,7 +95,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/e2eW6Widget.js](../../test/e2eW6Widget.js) — Hidden dashboard chat, real recipe navigation and a loopback-only fake provider.
 - [test/e2eW7ChatTabs.js](../../test/e2eW7ChatTabs.js) — Hidden dashboard research round trip, with loopback pages and a scripted streaming provider.
 - [test/e2eW7Dl.js](../../test/e2eW7Dl.js) — Existing hidden runner and test-only renderer fixtures; no network or native file actions.
-- [test/e2eW7LabClean.js](../../test/e2eW7LabClean.js) — Hidden settings and real workspace files, only in the harness's temporary profile tree.
+- [test/e2eW7LabClean.js](../../test/e2eW7LabClean.js) — Hidden settings and real workspace files, only in the harness&#39;s temporary profile tree.
 - [test/e2eW7Polish.js](../../test/e2eW7Polish.js) — Hidden, bridge-free dashboard fixture; file assets only, no store or external actions.
 - [test/e2eW7Restyle.js](../../test/e2eW7Restyle.js) — Hidden address-bar routing against a loopback site and a scripted provider.
 - [test/e2eW7Stuck.js](../../test/e2eW7Stuck.js) — Hidden end-to-end: a restyle turn kept mid-turn always ends, and Stop always settles a turn. Loopback site and scripted model only.
@@ -108,17 +110,17 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/e2eW8Tabs2.js](../../test/e2eW8Tabs2.js) — Hidden tab activity and docked research, with loopback pages and a scripted provider only.
 - [test/e2eW8TabsRead.js](../../test/e2eW8TabsRead.js) — Hidden chat round trips: loopback fixtures and a scripted provider, with no real account or network.
 - [test/e2eW8Widgets.js](../../test/e2eW8Widgets.js) — Hidden fixture-only design turn, Undo, toolbar geometry and recipe OG covers.
-- [test/e2eW9BgRead.js](../../test/e2eW9BgRead.js) — Docked chat research (ARCHITECTURE.md 116): tabs the chat opens (new_tab, open_tab, background ghosts) on loopback sites that redirect, load…
+- [test/e2eW9BgRead.js](../../test/e2eW9BgRead.js) — Docked chat research &#40;ARCHITECTURE.md 116&#41;: tabs the chat opens &#40;new&#95;tab, open&#95;tab, background ghosts&#41; on loopback sites that redirect, load…
 - [test/e2eW9Docs.js](../../test/e2eW9Docs.js) — Scripted loopback model, real owner editor and hidden private window; no live provider or native save dialog.
 - [test/e2eW9File.js](../../test/e2eW9File.js) — Hidden windows, temporary local files and loopback only; no owner data or services.
-- [test/e2eW9Viewer2.js](../../test/e2eW9Viewer2.js) — §121: the chat's tabs move between the strip and the full chat tab's viewer. Scripted provider, loopback pages, hidden test profile.
-- [test/e2eWait.js](../../test/e2eWait.js) — The chat's first wait vs mid-reply silence, and view_page, against a local fake model (scaled-down clocks); run by e2e.js, never a live provider.…
-- [test/e2eWave2.js](../../test/e2eWave2.js) — Hidden Electron integration; only the e2e harness's local HTTP fixture and throwaway profiles.
+- [test/e2eW9Viewer2.js](../../test/e2eW9Viewer2.js) — §121: the chat&#39;s tabs move between the strip and the full chat tab&#39;s viewer. Scripted provider, loopback pages, hidden test profile.
+- [test/e2eWait.js](../../test/e2eWait.js) — The chat&#39;s first wait vs mid-reply silence, and view&#95;page, against a local fake model &#40;scaled-down clocks&#41;; run by e2e.js, never a live provider.…
+- [test/e2eWave2.js](../../test/e2eWave2.js) — Hidden Electron integration; only the e2e harness&#39;s local HTTP fixture and throwaway profiles.
 - [test/e2eWave2Apps.js](../../test/e2eWave2Apps.js) — Wave 2 integration: every window stays hidden and every page comes from this loopback server.
 - [test/e2eWave3Ai.js](../../test/e2eWave3Ai.js) — 70: hidden Electron integration for local recall and AI where you type; local pages and a local fake model only.
-- [test/e2eWave3Guard.js](../../test/e2eWave3Guard.js) — Wave 3 (ARCHITECTURE.md 69) hidden Electron integration: a local fixture server for every page, a fake k-anonymity range server, a fake Touch ID…
-- [test/e2eWave3Import.js](../../test/e2eWave3Import.js) — Hidden native coverage: only synthetic browser profiles and the e2e harness's throwaway Dot sessions.
-- [test/e2eWave4Layout.js](../../test/e2eWave4Layout.js) — Hidden native dashboard input/IPC checks. All data belongs to the harness's temporary profiles.
+- [test/e2eWave3Guard.js](../../test/e2eWave3Guard.js) — Wave 3 &#40;ARCHITECTURE.md 69&#41; hidden Electron integration: a local fixture server for every page, a fake k-anonymity range server, a fake Touch ID…
+- [test/e2eWave3Import.js](../../test/e2eWave3Import.js) — Hidden native coverage: only synthetic browser profiles and the e2e harness&#39;s throwaway Dot sessions.
+- [test/e2eWave4Layout.js](../../test/e2eWave4Layout.js) — Hidden native dashboard input/IPC checks. All data belongs to the harness&#39;s temporary profiles.
 - [test/e2eWave4Local.js](../../test/e2eWave4Local.js) — The shared native harness keeps every fixture hidden; no external URLs are allowed to load.
 - [test/e2eWave4Sources.js](../../test/e2eWave4Sources.js) — Hidden Electron integration. All accounts point at local HTTPS/TLS fixtures; no owner data or real services.
 - [test/e2eWave5Base.js](../../test/e2eWave5Base.js) — Hidden Electron integration only. No live models, capture or sound; settings use the e2e profile.
@@ -127,13 +129,13 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/e2eWave5Voice.js](../../test/e2eWave5Voice.js) — Integrator-only hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
 - [test/e2eWidgets.js](../../test/e2eWidgets.js) — Phase 60. Native renderer/IPC, Settings form and Lab template execution in the hidden test profile.
 - [test/electron-lock-test.js](../../test/electron-lock-test.js) — Disposable Node/shell lock fixtures; called by run-parallel.js --selftest. No Electron or real profiles.
-- [test/electron-lock.js](../../test/electron-lock.js) — Shared dev-test lock for the parallel runner and shell entry point (ARCHITECTURE.md 113).
-- [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command (ARCHITECTURE.md 113). test/electron-lock.sh ./node_modules/.bin/electron e2e.js
+- [test/electron-lock.js](../../test/electron-lock.js) — Shared dev-test lock for the parallel runner and shell entry point &#40;ARCHITECTURE.md 113&#41;.
+- [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command &#40;ARCHITECTURE.md 113&#41;. test/electron-lock.sh ./node&#95;modules/.bin/electron e2e.js
 - [test/electron-watchdog-test.js](../../test/electron-watchdog-test.js) — Advance the runner clock without waiting twenty minutes or launching Electron.
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
-- [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker (ARCHITECTURE.md 17.5.6): runs an OLD commit's own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
-- [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Dot's sign-in grants and routines: node app/test/manual-site.js [port] Serves on 127.0.0.1 only. /login takes…
+- [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
+- [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Dot&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…
 - [test/media-fake.js](../../test/media-fake.js) — Local-only OpenAI media fixture. Never records auth values or retains uploaded audio/image bytes.
 - [test/motion-pages.js](../../test/motion-pages.js) — Production motion helpers: state changes stay synchronous and refreshed lists never re-enter.
 - [test/motion-shell.js](../../test/motion-shell.js) — Real renderer functions with deterministic timers; no Electron or owner data.
@@ -152,17 +154,17 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/phaseE.js](../../test/phaseE.js) — Plain Node, temporary stores, fake notifications/provider/DOM. Never a real session or Keychain.
 - [test/phaseR4.js](../../test/phaseR4.js) — Phase R4 uses temporary profiles, a mock cipher, fake text ranges and fake timers. No Electron or network.
 - [test/plugins-settings.js](../../test/plugins-settings.js) — Plain Node: run the actual Settings controller with a stalled scene read and profile update events.
-- [test/probe-1password.js](../../test/probe-1password.js) — cd app && test/electron-lock.sh ./node_modules/.bin/electron test/probe-1password.js
-- [test/probe-cloudflare.js](../../test/probe-cloudflare.js) — cd app && test/electron-lock.sh ./node_modules/.bin/electron test/probe-cloudflare.js https://frame.work/
+- [test/probe-1password.js](../../test/probe-1password.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-1password.js
+- [test/probe-cloudflare.js](../../test/probe-cloudflare.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-cloudflare.js https://frame.work/
 - [test/prompt-cache.js](../../test/prompt-cache.js) — No provider calls. Exercises raw wire shapes and money, not an imitation cache server.
-- [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app (real tabs, chat dock, dashboards, translation, Teach, the agent through the shell). Loaded by real-keys.js…
+- [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
-- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads ~/.config/dot/test-keys.env…
-- [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner (ARCHITECTURE.md 113). Splits the suites of e2e.js into chunks (whole dependency groups, balanced by…
+- [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
+- [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
-- [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run's disposable profile. No model calls, jobs, imports or page actions are sent.
-- [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run's throwaway profile only.
+- [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
+- [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
 - [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.
@@ -175,13 +177,13 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/shotW6Spaces.js](../../test/shotW6Spaces.js) — Existing Settings surfaces, with the shared-profile copy in both themes. No data is cleared.
 - [test/shotW6Tabs.js](../../test/shotW6Tabs.js) — Nine hidden captures in a separate temporary window; no sound, canvases or external actions.
 - [test/shotW6Ui.js](../../test/shotW6Ui.js) — Four hidden frames, with synthetic consent text and browser profiles only.
-- [test/shotW6Widget.js](../../test/shotW6Widget.js) — One dark dashboard scene, including its tested draft and the chat's quiet step lines.
-- [test/shotW7LabClean.js](../../test/shotW7LabClean.js) — One settings scene; real stores in the shot harness's temporary profile, no execution or network.
+- [test/shotW6Widget.js](../../test/shotW6Widget.js) — One dark dashboard scene, including its tested draft and the chat&#39;s quiet step lines.
+- [test/shotW7LabClean.js](../../test/shotW7LabClean.js) — One settings scene; real stores in the shot harness&#39;s temporary profile, no execution or network.
 - [test/shotW7Restyle.js](../../test/shotW7Restyle.js) — Two command-catalogue scenes; no Send, provider call or page action.
 - [test/shotW7Wcar.js](../../test/shotW7Wcar.js) — Four carousel scenes. Synthetic cover PNGs are served from loopback; no public site is fetched.
 - [test/shotW7Wview.js](../../test/shotW7Wview.js) — Four renderer-only widget view scenes. No source refresh or provider request.
 - [test/shotW7YesCards.js](../../test/shotW7YesCards.js) — Five renderer-only consent scenes. No tool, permission or external action is run.
-- [test/shotW8ChatView.js](../../test/shotW8ChatView.js) — Two scenes: a real embedded fixture with six page tabs (the strip scrolls, §121), then the collapsed viewer in light mode.
+- [test/shotW8ChatView.js](../../test/shotW8ChatView.js) — Two scenes: a real embedded fixture with six page tabs &#40;the strip scrolls, §121&#41;, then the collapsed viewer in light mode.
 - [test/shotW8Google.js](../../test/shotW8Google.js) — One failed-sign-in scene. Loopback only; never opens Chrome or invokes an importer.
 - [test/shotW8Mention.js](../../test/shotW8Mention.js) — One dark picker scene with renderer-only inventory. No Send, reads or network.
 - [test/shotW8Restyle.js](../../test/shotW8Restyle.js) — One local Compare scene with the original on the left and the trusted draft bar.
@@ -193,7 +195,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/shotWave5Image.js](../../test/shotWave5Image.js) — Seven frames in the hidden shot profile. Model output and the page are entirely synthetic/loopback.
 - [test/shotWave5Listen.js](../../test/shotWave5Listen.js) — Seven frames in the hidden shot profile. Synthetic transcripts only; no real media or sound.
 - [test/shotWave5Voice.js](../../test/shotWave5Voice.js) — Seven hidden, deterministic surfaces. Fake microphones/transports; no provider calls, sound or owner data.
-- [test/similarity.js](../../test/similarity.js) — Clean-room check (ARCHITECTURE.md 33.4): how much of Dot's scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
+- [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
@@ -213,7 +215,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/w6-spaces.js](../../test/w6-spaces.js) — Offline cookie/store migration and fake-clock sleep checks. Every file lives in a temporary profile.
 - [test/w6-steps.js](../../test/w6-steps.js) — Production transcript rendering and persistence, with a tiny DOM and disposable storage only.
 - [test/w6-tabs.js](../../test/w6-tabs.js) — Offline media decisions and the real observer, with synthetic pages and no Electron windows.
-- [test/w6-ui.js](../../test/w6-ui.js) — Plain Node: disposable profiles, actual import controls and the consent card's shared decisions.
+- [test/w6-ui.js](../../test/w6-ui.js) — Plain Node: disposable profiles, actual import controls and the consent card&#39;s shared decisions.
 - [test/w6-widget.js](../../test/w6-widget.js) — Real stores and refresh handlers, with a fake ghost/provider. No Electron, owner data or network.
 - [test/w7-chattabs.js](../../test/w7-chattabs.js) — Checks owner-turn research provenance, reads and tab-edit protections.
 - [test/w7-dl.js](../../test/w7-dl.js) — Renderer-only checks: no Electron, network, filesystem fixtures or native file actions.
@@ -241,7 +243,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/w9-file-round2.js](../../test/w9-file-round2.js) — Production managers/controllers with fake Electron surfaces; no Electron launch or owner files.
 - [test/w9-file.js](../../test/w9-file.js) — Node-only file navigation and actual preload trust checks; no owner files or Electron launch.
 - [test/w9-shot-regressions.js](../../test/w9-shot-regressions.js) — Real shell/voice/chat renderer code with a small DOM; no Electron or provider calls.
-- [test/w9-viewer2.js](../../test/w9-viewer2.js) — §121 offline: the chat's tabs move between the strip and the full chat tab's viewer, against real tab managers and fake views.
+- [test/w9-viewer2.js](../../test/w9-viewer2.js) — §121 offline: the chat&#39;s tabs move between the strip and the full chat tab&#39;s viewer, against real tab managers and fake views.
 - [test/watch-page.js](../../test/watch-page.js) — Execute the production isolated-world script against a small hostile page DOM, under plain Node.
 - [test/wave1.js](../../test/wave1.js) — Wave 1: run the actual replay player against delayed/missing frames and check all built-in tool names.
 - [test/wave2-apps.js](../../test/wave2-apps.js) — Offline reference matrices, temporary launcher/profile data, fake windows and owner-only media/Handoff checks.
@@ -249,7 +251,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/wave2-nav.js](../../test/wave2-nav.js) — Plain Node: temp profile stores, production rules, isolated input collector and navigation controller with fake views.
 - [test/wave2-ui.js](../../test/wave2-ui.js) — Run the production shell controller with a tiny DOM and an explicit clock.
 - [test/wave3-ai.js](../../test/wave3-ai.js) — 70: plain Node, disposable directories and fake encryption only. Never Electron, Keychain, network or a real profile.
-- [test/wave3-guard.js](../../test/wave3-guard.js) — Wave 3 (ARCHITECTURE.md 69) Node checks: temporary profile folders, fake WebContents, a fake resolver and a local fake range server only. No…
+- [test/wave3-guard.js](../../test/wave3-guard.js) — Wave 3 &#40;ARCHITECTURE.md 69&#41; Node checks: temporary profile folders, fake WebContents, a fake resolver and a local fake range server only. No…
 - [test/wave3-import.js](../../test/wave3-import.js) — Synthetic browser files and fake Safe Storage only. Never opens Electron, real browser files or the Keychain.
 - [test/wave3-ui.js](../../test/wave3-ui.js) — Exercise production Import controls without Electron, real profiles or a browser dependency.
 - [test/wave4-fixes.js](../../test/wave4-fixes.js) — Wave 4 integration/security regressions. Node, temporary profiles and synthetic Chromium events only.

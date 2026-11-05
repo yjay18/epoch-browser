@@ -31,7 +31,7 @@ Stage files privately until save approval. Preserve requesting profile and sourc
 - [pages/downloads-format.js](../../pages/downloads-format.js) — Shared presentation rules for the panel, page and Node checks.
 - [pages/downloads-rows.css](../../pages/downloads-rows.css) — Styles for downloads rows.
 - [pages/downloads-rows.js](../../pages/downloads-rows.js) — One row implementation for the bar popover and the full downloads page.
-- [pages/downloads.css](../../pages/downloads.css) — downloadsPage { max-width:820px; margin:48px auto; padding:0 32px 48px; } downloadsPage .top { display:block; } downloadsPage h1 { display:flex;…
+- [pages/downloads.css](../../pages/downloads.css) — downloadsPage &#123; max-width:820px; margin:48px auto; padding:0 32px 48px; &#125; downloadsPage .top &#123; display:block; &#125; downloadsPage h1 &#123; display:flex;…
 - [pages/downloads.html](../../pages/downloads.html) — Markup for Downloads.
 - [pages/downloads.js](../../pages/downloads.js) — Grouped searchable download history and list actions.
 - [pages/preload-downloads.js](../../pages/preload-downloads.js) — dot://downloads alone gets this id-only bridge. Main verifies the owning main frame again.

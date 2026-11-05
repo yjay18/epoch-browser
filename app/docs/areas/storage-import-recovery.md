@@ -27,12 +27,12 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 <!-- generated:files:start -->
 - [backup.js](../../backup.js) — Portable local archives. Only Dot-owned stores enter; browser partitions, credentials and symlinks never do.
 - [importers/chromium.js](../../importers/chromium.js) — Main-only browser readers. Every database is opened from a private, disposable copy, including its WAL/journal.
-- [importers/files.js](../../importers/files.js) — File import: a passwords CSV and a bookmarks HTML export dropped onto Dot. Pure parsers (no Electron, no disk here — the caller reads the file and…
+- [importers/files.js](../../importers/files.js) — File import: a passwords CSV and a bookmarks HTML export dropped onto Dot. Pure parsers &#40;no Electron, no disk here — the caller reads the file and…
 - [importers/index.js](../../importers/index.js) — Main-only import orchestration. Shell IPC, fixture-only tests, one target, one backup, isolated categories.
-- [importers/safari.js](../../importers/safari.js) — Main only. Safari's protected files are read from disposable copies; no Keychain access.
+- [importers/safari.js](../../importers/safari.js) — Main only. Safari&#39;s protected files are read from disposable copies; no Keychain access.
 - [importers/source-path.js](../../importers/source-path.js) — Reject links before reading any source profile, metadata or SQLite sidecar.
 - [importers/temp-copies.js](../../importers/temp-copies.js) — Only marked, private Dot import directories are recovered; source paths never enter this registry.
-- [migrate.js](../../migrate.js) — The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile (Profiles/default): stage copies, verify them…
+- [migrate.js](../../migrate.js) — The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile &#40;Profiles/default&#41;: stage copies, verify them…
 - [pages/import-samples.js](../../pages/import-samples.js) — Preview formatting is shared with the reader so duplicates are removed before the five-row limit.
 - [pages/import.css](../../pages/import.css) — Styles for import.
 - [pages/import.html](../../pages/import.html) — Markup for Import.

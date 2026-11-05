@@ -32,6 +32,13 @@ function selftest() {
     assert.ok(D.validate(f, c).some(e => e.includes(expected)), label + ' must fail with ' + expected); n++;
   }
   fails('unclassified file', f => f.set('new.js', '// New'), 'Unclassified source: new.js');
+  fails('new runtime skill instructions', (f, c) => {
+    f.set('plugin-starters/skill-browsing/instructions.md', '# Original\n');
+    c.areas.two.files.push('plugin-starters/skill-browsing/instructions.md', 'plugin-starters/skill-browsing/dot-plugin.json');
+    c.sourceFiles.push('plugin-starters/skill-browsing/dot-plugin.json');
+    f.set('plugin-starters/skill-browsing/guide.md', '# New runtime instructions\n');
+    f.set('plugin-starters/skill-browsing/dot-plugin.json', JSON.stringify({ entries: { skill: { instructions: 'guide.md' } } }));
+  }, 'Unclassified source: plugin-starters/skill-browsing/guide.md');
   fails('double owner', (f, c) => c.areas.two.files.push('a.js'), 'Multiple area entries: a.js');
   fails('duplicate same owner', (f, c) => c.areas.one.files.push('a.js'), 'Multiple area entries: a.js');
   fails('deleted entry', f => f.delete('a.js'), 'Missing catalog file: a.js');
@@ -52,7 +59,15 @@ function selftest() {
   for (const fence of ['```', '~~~~']) {
     fails('fenced heading ' + fence, f => f.set('docs/index.md', `${fence}sh\n# Example only\n${fence}\n[Policy](#example-only)`), 'broken anchor');
     fails('fenced HTML anchor ' + fence, f => f.set('docs/index.md', `${fence}html\n<a id="example-only"></a>\n${fence}\n[Policy](#example-only)`), 'broken anchor');
+    fails('fenced links cannot reach docs ' + fence, f => {
+      f.set('docs/orphan.md', '# Orphan\n');
+      f.set('docs/index.md', f.get('docs/index.md') + `\n${fence}md\n[Orphan](orphan.md)\n${fence}\n`);
+    }, 'Unreachable doc: docs/orphan.md');
   }
+  fails('inline code cannot reach docs', f => {
+    f.set('docs/orphan.md', '# Orphan\n');
+    f.set('docs/index.md', f.get('docs/index.md') + '\n`[Orphan](orphan.md)`\n');
+  }, 'Unreachable doc: docs/orphan.md');
   fails('missing reference link', f => f.set('docs/index.md', '[Gone][absent]'), 'missing-reference');
   fails('trailing blank instruction lines', f => f.set('../AGENTS.md', f.get('../AGENTS.md') + '\n'.repeat(81)), 'exceeds 80');
   fails('instruction length', f => f.set('../AGENTS.md', f.get('../AGENTS.md') + '\nx'.repeat(81)), 'exceeds 80');
@@ -80,6 +95,26 @@ function selftest() {
   assert.equal(D.header('const x = 1;', 'a.js', 'Catalog summary.'), 'Catalog summary.');
   assert.equal(D.header('/* First responsibility. */\nconst x = 1;', 'a.js'), 'First responsibility.');
   assert.equal(D.header('<!-- Markup responsibility. -->\n<html>', 'a.html'), 'Markup responsibility.');
+  for (const summary of ['// See [architecture](ARCHITECTURE.md)', '// See <a href="ARCHITECTURE.md">architecture</a> & `code` | *text*']) {
+    const { f, c } = fixture(); f.set('a.js', summary + '\n');
+    const output = new Map([...f, ...D.generate(f, c)]);
+    assert.deepEqual(D.validate(output, c), [], 'copied source summaries must remain plain text');
+    assert.deepEqual(D.links(output.get('docs/areas/one.md')), ['../../a.js', '../../package.json']);
+    assert.ok(output.get('docs/areas/one.md').includes(summary.includes('<a') ? '&#60;a href=&#34;' : '&#91;architecture&#93;'));
+  }
+  for (const code of [
+    '```md\n[Example](./my-notes.md)\n[ref]: missing.md\n<a href="missing.md">HTML</a>\n```',
+    '~~~~md\n[Example][absent]\n~~~~',
+    '`[Example](./my-notes.md)`',
+    '``[Example](./my-notes.md) ` [Example][absent]``',
+    '`multiline\n[Example](./my-notes.md)\ncode`'
+  ]) {
+    const { f, c } = fixture();
+    f.set('docs/using-dot.md', '# Examples\n' + code + '\n');
+    assert.deepEqual(D.validate(f, c), [], 'code examples do not create links');
+    assert.deepEqual(D.links(code + '\n[Real](real.md)'), ['real.md'], 'real links beside code stay visible');
+  }
+  assert.deepEqual(D.links('`unmatched [Real](real.md)'), ['real.md'], 'unmatched backticks are text');
   assert.deepEqual(D.headings('# Same\n# Same\n').map(h => h.anchor), ['same', 'same-1']);
   assert.deepEqual(D.headings('```sh\n# Same\n```\n# Same\n').map(h => h.anchor), ['same']);
   assert.deepEqual(D.headings('~~~~md\n# Hidden\n~~~\n# Still hidden\n~~~~\n# Visible').map(h => h.anchor), ['visible']);
@@ -88,13 +123,15 @@ function selftest() {
 }
 function diskTests() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-docs-test-')), app = path.join(root, 'app');
+  const external = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-docs-external-'));
   const { f, c } = fixture();
   const write = (file, text) => { const target = path.join(app, file); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.writeFileSync(target, text); };
   const env = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
   for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[key];
   const run = (cmd, args) => spawnSync(cmd, args, { cwd: root, env, encoding: 'utf8' });
   const git = (...args) => { const r = run('git', args); assert.equal(r.status, 0, r.stderr); };
-  const hook = () => run('/bin/sh', ['.githooks/pre-commit']);
+  let n = 0;
+  const hook = () => { n++; return run('/bin/sh', ['.githooks/pre-commit']); };
   try {
     c.areas.one.files.push('bin/generate-docs.js');
     f.set('bin/generate-docs.js', fs.readFileSync(path.join(__dirname, '../bin/generate-docs.js'), 'utf8'));
@@ -105,16 +142,50 @@ function diskTests() {
     write('docs/catalog.json', JSON.stringify(c));
     fs.symlinkSync('/nonexistent-docs-dependencies', path.join(app, 'node_modules'));
     assert.doesNotThrow(() => D.readProject(app), 'explicit dependency link is skipped');
+    n++;
     fs.mkdirSync(path.join(app, 'pages'));
     fs.symlinkSync('../a.js', path.join(app, 'pages/unclassified-link.js'));
     assert.throws(() => D.readProject(app), /Unsupported source symlink: pages\/unclassified-link.js/);
+    n++;
     fs.unlinkSync(path.join(app, 'pages/unclassified-link.js'));
     fs.symlinkSync('pages', path.join(app, 'linked-pages'));
     assert.throws(() => D.readProject(app), /Unsupported source symlink: linked-pages/);
+    n++;
     fs.unlinkSync(path.join(app, 'linked-pages'));
     fs.unlinkSync(path.join(app, 'node_modules'));
     git('init', '-q'); git('add', '--all');
     let r = hook(); assert.equal(r.status, 0, r.stdout + r.stderr);
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      const target = path.join(root, name), outside = path.join(external, name);
+      fs.writeFileSync(outside, f.get('../' + name));
+      fs.unlinkSync(target); fs.mkdirSync(target);
+      assert.throws(() => D.readProject(app), /Unsupported root instruction file/, 'directories must be rejected'); n++;
+      fs.rmdirSync(target); fs.symlinkSync(path.join(external, 'missing'), target);
+      assert.throws(() => D.readProject(app), /Unsupported root instruction file/, 'dangling links must be rejected'); n++;
+      fs.unlinkSync(target); fs.symlinkSync(outside, target);
+      git('add', name);
+      // Repair only the working copy: the staged external link must still fail.
+      fs.unlinkSync(target); fs.writeFileSync(target, f.get('../' + name));
+      r = hook(); assert.notEqual(r.status, 0, 'staged external instruction symlink must fail: ' + name);
+      assert.match(r.stderr, /Unsupported root instruction file/);
+      git('add', name);
+    }
+    git('config', 'core.autocrlf', 'true');
+    const checkout = path.join(external, 'crlf');
+    git('checkout-index', '--all', '--prefix=' + checkout + '/');
+    assert.equal(fs.readFileSync(path.join(checkout, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\r\n');
+    assert.match(fs.readFileSync(path.join(checkout, 'app/docs/decisions/index.md'), 'utf8'), /\r\n/);
+    r = hook(); assert.equal(r.status, 0, 'CRLF checkout must validate without attributes: ' + r.stdout + r.stderr);
+    write('../.gitattributes', fs.readFileSync(path.join(__dirname, '../../.gitattributes'), 'utf8'));
+    git('add', '.gitattributes');
+    const lfCheckout = path.join(external, 'lf');
+    git('checkout-index', '--all', '--prefix=' + lfCheckout + '/');
+    for (const file of ['AGENTS.md', 'CLAUDE.md', 'app/ARCHITECTURE.md', 'app/docs/decisions/index.md', 'app/docs/catalog.json']) {
+      assert.ok(!fs.readFileSync(path.join(lfCheckout, file), 'utf8').includes('\r'), 'attributes enforce LF: ' + file);
+    }
+    r = run('git', ['check-attr', 'eol', '--', 'app/plugin-starters/skill-browsing/guide.md', 'app/build/RELEASING.md']);
+    assert.equal(r.status, 0); assert.equal(r.stdout.trim().split('\n').filter(line => line.endsWith(': eol: lf')).length, 2); n++;
+    r = hook(); assert.equal(r.status, 0, 'LF attributes must validate with autocrlf: ' + r.stdout + r.stderr);
     write('a.js', '// Staged new responsibility.\n'); git('add', 'app/a.js');
     let files = D.readProject(app);
     for (const [file, text] of D.generate(files, c)) write(file, text);
@@ -131,8 +202,11 @@ function diskTests() {
     git('add', 'app/docs/catalog.json');
     git('rm', '--cached', 'app/a.js');
     r = hook(); assert.notEqual(r.status, 0); assert.match(r.stderr, /Missing catalog file: a.js/);
-    return 8;
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+    return n;
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(external, { recursive: true, force: true });
+  }
 }
 try {
   const n = selftest(), disk = diskTests(), files = D.readProject(), catalog = JSON.parse(files.get('docs/catalog.json'));

@@ -31,7 +31,7 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 - [carousel-widget.js](../../carousel-widget.js) — Bounded data and DOM-only carousel rendering, shared by Node and the trusted dashboard.
 - [dashboard-context.js](../../dashboard-context.js) — Account-backed content is data, never authority. Mail contributes counts only to an attached chat.
 - [dashboard-defaults.js](../../dashboard-defaults.js) — Per-space home choices belong to the profile. No store is opened for private windows.
-- [dashboard-gallery.js](../../dashboard-gallery.js) — Gallery defaults come from the kit's source validation, never a renderer-supplied source or account secret.
+- [dashboard-gallery.js](../../dashboard-gallery.js) — Gallery defaults come from the kit&#39;s source validation, never a renderer-supplied source or account secret.
 - [dashboard-layout.js](../../dashboard-layout.js) — Shared direct-layout validation and linked-widget graph. No account or renderer access.
 - [dashboard-linked.js](../../dashboard-linked.js) — Ephemeral snapshot keys and filters. The registered main-process source has already parsed its account data.
 - [dashboard-sources.js](../../dashboard-sources.js) — Built-in snapshots share the same registry as connected widget sources. Values never replace definitions.
@@ -49,28 +49,28 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 - [pages/focus.css](../../pages/focus.css) — Styles for focus.
 - [pages/focus.html](../../pages/focus.html) — Markup for Focus session.
 - [pages/preload-dashboard.js](../../pages/preload-dashboard.js) — Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
-- [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main's normal source path.
-- [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard's narrow owner-action bridge.
+- [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main&#39;s normal source path.
+- [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard&#39;s narrow owner-action bridge.
 - [pages/widget-templates.css](../../pages/widget-templates.css) — Template chrome shares theme, type and motion tokens; explicit looks still win through card tokens.
 - [pages/widget-view.css](../../pages/widget-view.css) — Styles for widget view.
 - [pages/widget-view.js](../../pages/widget-view.js) — View controls operate on the current snapshot and send only validated settings to main.
 - [pages/widgets-settings.js](../../pages/widgets-settings.js) — Per-profile schedules and costs; the list never reads an open page or waits on a scene renderer.
 - [recipe-carousel.js](../../recipe-carousel.js) — Recipe-only media outline: tainted URLs and nearby text, without additional page requests.
-- [recipe-covers.js](../../recipe-covers.js) — Recipe cover discovery uses §55's cookie-free http.js transport, never a browsing session.
-- [scene-info.js](../../scene-info.js) — Live info for plugin scenes (ARCHITECTURE.md 24): the time and date as the system shows them, and the current weather for the profile's city from…
+- [recipe-covers.js](../../recipe-covers.js) — Recipe cover discovery uses §55&#39;s cookie-free http.js transport, never a browsing session.
+- [scene-info.js](../../scene-info.js) — Live info for plugin scenes &#40;ARCHITECTURE.md 24&#41;: the time and date as the system shows them, and the current weather for the profile&#39;s city from…
 - [source-accounts.js](../../source-accounts.js) — Connected snapshots are memory-only and never awaited by the dashboard renderer.
 - [source-local.js](../../source-local.js) — Local snapshots and owner-only actions. No network, provider credentials, agent or MCP entry points.
-- [start-page.js](../../start-page.js) — The start page (road.html) as the first command source: its dashboard commands (/work /personal /studio /home) always show in the bar; the rest…
+- [start-page.js](../../start-page.js) — The start page &#40;road.html&#41; as the first command source: its dashboard commands &#40;/work /personal /studio /home&#41; always show in the bar; the rest…
 - [w6-widget.js](../../w6-widget.js) — Owner-chat widget tests reuse the dashboard refresh; previews live only as long as their draft.
 - [watch-page.js](../../watch-page.js) — Runs only in isolated world 1010. Page DOM is untrusted; controls and sensitive containers never leave the page.
 - [widget-accounts.js](../../widget-accounts.js) — Connected-widget data and DOM only. The main process owns every credential and network request.
 - [widget-alerts.js](../../widget-alerts.js) — Uses the watch crossing predicate for every widget; persisted baselines re-arm after returning below/above.
-- [widget-design-css.js](../../widget-design-css.js) — Scope a small CSS grammar; declarations use the site's sanitizer without changing its policy.
+- [widget-design-css.js](../../widget-design-css.js) — Scope a small CSS grammar; declarations use the site&#39;s sanitizer without changing its policy.
 - [widget-design.js](../../widget-design.js) — Attached owner-chat design changes share the revisioned dashboard draft and Undo path.
-- [widget-editor.js](../../widget-editor.js) — Owner widget operations share the store's revisions and the normal refresh/Lab gates.
-- [widget-kit.js](../../widget-kit.js) — Shared, data-only widget contract. Future custom code must use plugin-host's sandbox, never this renderer.
+- [widget-editor.js](../../widget-editor.js) — Owner widget operations share the store&#39;s revisions and the normal refresh/Lab gates.
+- [widget-kit.js](../../widget-kit.js) — Shared, data-only widget contract. Future custom code must use plugin-host&#39;s sandbox, never this renderer.
 - [widget-service.js](../../widget-service.js) — Open-window scheduling only. Each refresh reads bounded, sanitized page outlines in session-sharing ghost tabs.
 - [widget-templates.js](../../widget-templates.js) — Visual templates are separate from saved widget-type ids and default at render time.
 - [widget-types.js](../../widget-types.js) — Saved kit templates. Code is approved in Lab and executed there, never in the dashboard renderer.
-- [widget-view.js](../../widget-view.js) — Shared, data-only views. Definitions and source snapshots stay intact; only the renderer's rows change.
+- [widget-view.js](../../widget-view.js) — Shared, data-only views. Definitions and source snapshots stay intact; only the renderer&#39;s rows change.
 <!-- generated:files:end -->

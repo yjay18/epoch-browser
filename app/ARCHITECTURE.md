@@ -11088,3 +11088,16 @@ and runs that snapshot's generator in read-only check mode. Staged source, catal
 are checked together; unstaged repairs cannot satisfy it. No node_modules or Electron is needed. The full Node
 gate still runs separately. Docs regressions exercise source/header drift, staged catalog and generated files,
 unstaged breakage and staged deletion in a disposable Git repository; they never modify the owner's index.
+
+## 127. Documentation snapshot and Markdown boundaries
+
+Amends §126: root AGENTS.md and CLAUDE.md must be regular files before any read, including in staged snapshots.
+Text reads normalize CRLF and CR to LF so checkout conversion cannot create instruction or projection drift.
+Root attributes enforce LF for the root instructions, app Markdown, docs and bundled skill Markdown.
+Copied source-header and fallback summaries render as escaped plain text, preserving their literal content
+without creating links relative to generated area pages. Fenced and inline code examples create neither links
+nor reachability edges. Markdown beneath plugin-starters is source-covered automatically, so newly named
+runtime instructions require exactly one catalog owner even when the old instructions remain present.
+
+Node regressions exercise these boundaries in memory and through disposable staged Git snapshots, including
+external instruction symlinks, nonregular files and core.autocrlf conversion with and without attributes.

@@ -26,19 +26,19 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 <!-- generated:files:start -->
 - [chat-viewer.js](../../chat-viewer.js) — Chat-owned ghost pages. Only a full chat document can bind or position its viewer.
-- [ghost.js](../../ghost.js) — Ghost-tab manager: hidden WebContentsViews that AIs (Dot's own agent, plugins, MCP) drive instead of the owner's visible tabs. Ghosts are VISIBLE…
+- [ghost.js](../../ghost.js) — Ghost-tab manager: hidden WebContentsViews that AIs &#40;Dot&#39;s own agent, plugins, MCP&#41; drive instead of the owner&#39;s visible tabs. Ghosts are VISIBLE…
 - [page-capture.js](../../page-capture.js) — Shared isolated-world probe and main-process pixel masks. No field values are read.
 - [page-selection.js](../../page-selection.js) — Owner-only picker in a separate trusted view. Attachment bytes stay in memory in the sending window.
-- [pages/chat-viewer.css](../../pages/chat-viewer.css) — The native page fits #viewerContent; all chrome stays in the chat document.
+- [pages/chat-viewer.css](../../pages/chat-viewer.css) — The native page fits &#35;viewerContent; all chrome stays in the chat document.
 - [pages/chat-viewer.js](../../pages/chat-viewer.js) — The pane is HTML chrome; main places one sandboxed ghost view over its content rectangle.
 - [pages/ghost.css](../../pages/ghost.css) — dot://ghosts.
 - [pages/ghost.html](../../pages/ghost.html) — Markup for Ghost tabs.
-- [pages/ghost.js](../../pages/ghost.js) — The ghost panel (dot://ghosts): one card per ghost tab with a live thumbnail, who owns it, its current step and cost, and Watch (pass 6: the old…
-- [pages/preload-ghost.js](../../pages/preload-ghost.js) — Preload for the ghost-panel internal page (pages/ghost.html) only. Web tabs never get a preload.
+- [pages/ghost.js](../../pages/ghost.js) — The ghost panel &#40;dot://ghosts&#41;: one card per ghost tab with a live thumbnail, who owns it, its current step and cost, and Watch &#40;pass 6: the old…
+- [pages/preload-ghost.js](../../pages/preload-ghost.js) — Preload for the ghost-panel internal page &#40;pages/ghost.html&#41; only. Web tabs never get a preload.
 - [pages/preload-selection.js](../../pages/preload-selection.js) — Exact-page selection bridge for picks and captured-image display.
 - [pages/selection.css](../../pages/selection.css) — Styles for selection.
 - [pages/selection.html](../../pages/selection.html) — Markup for Select on page.
 - [pages/selection.js](../../pages/selection.js) — Pointer rectangle and hover selection over a captured page image.
 - [replays.js](../../replays.js) — Per-profile encrypted replay frames. Nothing, including an index, is written for incognito.
-- [takeover.js](../../takeover.js) — Agent takeover: the owner pauses an AI task (Dot's /do or an outside MCP agent), drives, and hands back. Snapshots (before/after outlines, never…
+- [takeover.js](../../takeover.js) — Agent takeover: the owner pauses an AI task &#40;Dot&#39;s /do or an outside MCP agent&#41;, drives, and hands back. Snapshots &#40;before/after outlines, never…
 <!-- generated:files:end -->

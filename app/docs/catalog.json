@@ -11,17 +11,7 @@
     ".json"
   ],
   "sourceFiles": [
-    "package.json",
-    "plugin-starters/skill-bookmarks-history/instructions.md",
-    "plugin-starters/skill-browsing/instructions.md",
-    "plugin-starters/skill-commands/instructions.md",
-    "plugin-starters/skill-dashboards/instructions.md",
-    "plugin-starters/skill-lab/instructions.md",
-    "plugin-starters/skill-logins/instructions.md",
-    "plugin-starters/skill-looks/instructions.md",
-    "plugin-starters/skill-settings/instructions.md",
-    "plugin-starters/skill-site-styles/instructions.md",
-    "plugin-starters/skill-watch/instructions.md"
+    "package.json"
   ],
   "exclusions": [
     {
@@ -2331,6 +2321,19 @@
       "areas": [
         "build-install",
         "tests"
+      ]
+    },
+    "127": {
+      "summary": "Documentation snapshot and Markdown boundaries",
+      "areas": [
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "126"
+        }
       ]
     }
   },

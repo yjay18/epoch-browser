@@ -25,11 +25,11 @@ Validate packages and permissions before activation. Local plugin art receives n
 ## Files
 
 <!-- generated:files:start -->
-- [crx.js](../../crx.js) — Chrome Web Store packages (CRX3): download, signature check, a safe unzip, the store's update check. No Electron, no dependency.
-- [extensions.js](../../extensions.js) — Chrome extensions, per profile: installed from the Chrome Web Store (crx.js) or loaded unpacked, loaded into each of the profile's shared session,…
-- [look-editor.js](../../look-editor.js) — The model only receives the selected plugin's public look data, never a tab, key or another profile.
+- [crx.js](../../crx.js) — Chrome Web Store packages &#40;CRX3&#41;: download, signature check, a safe unzip, the store&#39;s update check. No Electron, no dependency.
+- [extensions.js](../../extensions.js) — Chrome extensions, per profile: installed from the Chrome Web Store &#40;crx.js&#41; or loaded unpacked, loaded into each of the profile&#39;s shared session,…
+- [look-editor.js](../../look-editor.js) — The model only receives the selected plugin&#39;s public look data, never a tab, key or another profile.
 - [looks.js](../../looks.js) — Applies only validated tokens and decorative, surface-prefixed skin rules to trusted app views.
-- [pages/extensions-settings.js](../../pages/extensions-settings.js) — Settings › Extensions (ARCHITECTURE.md 31): this profile's Chrome extensions.
+- [pages/extensions-settings.js](../../pages/extensions-settings.js) — Settings › Extensions &#40;ARCHITECTURE.md 31&#41;: this profile&#39;s Chrome extensions.
 - [pages/plugins-settings.js](../../pages/plugins-settings.js) — Settings-only controls. Package/model text always becomes text nodes, never HTML.
 - [plugin-format.js](../../plugin-format.js) — Untrusted plugin packages and AI patches meet the same small, deliberately restrictive grammar.
 - [plugin-host.js](../../plugin-host.js) — No plugin preload, IPC, default session or browsing partition. The only bridge is browser postMessage.
@@ -56,7 +56,7 @@ Validate packages and permissions before activation. Local plugin art receives n
 - [plugin-starters/paper/tabs.css](../../plugin-starters/paper/tabs.css) — Styles for tabs in the paper plugin.
 - [plugin-starters/road/background.html](../../plugin-starters/road/background.html) — Markup for Road in the road plugin.
 - [plugin-starters/road/dot-plugin.json](../../plugin-starters/road/dot-plugin.json) — Bundled plugin manifest: Road.
-- [plugin-starters/skill-bookmarks-history/dot-plugin.json](../../plugin-starters/skill-bookmarks-history/dot-plugin.json) — Bundled plugin manifest: Bookmarks & history.
+- [plugin-starters/skill-bookmarks-history/dot-plugin.json](../../plugin-starters/skill-bookmarks-history/dot-plugin.json) — Bundled plugin manifest: Bookmarks &#38; history.
 - [plugin-starters/skill-bookmarks-history/instructions.md](../../plugin-starters/skill-bookmarks-history/instructions.md) — On-demand bookmarks-history skill instructions and API usage.
 - [plugin-starters/skill-browsing/dot-plugin.json](../../plugin-starters/skill-browsing/dot-plugin.json) — Bundled plugin manifest: Browsing.
 - [plugin-starters/skill-browsing/instructions.md](../../plugin-starters/skill-browsing/instructions.md) — On-demand browsing skill instructions and API usage.

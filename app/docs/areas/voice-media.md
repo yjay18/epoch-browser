@@ -27,15 +27,15 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 <!-- generated:files:start -->
 - [art.js](../../art.js) — Per-profile PNG library and owner-only art/editor IPC. Generated art never enters the shared plugin library.
 - [captions.js](../../captions.js) — Owner-only live sessions. All model work stays behind media-ai; captions never persist.
-- [dictation.js](../../dictation.js) — macOS system dictation for the chat composer. Electron 45 accepts Menu.sendActionToFirstResponder('startDictation:') without throwing (probed in…
+- [dictation.js](../../dictation.js) — macOS system dictation for the chat composer. Electron 45 accepts Menu.sendActionToFirstResponder&#40;&#39;startDictation:&#39;&#41; without throwing &#40;probed in…
 - [image-actions.js](../../image-actions.js) — Owner image actions and shell result card. Page bytes/answers stay bound to the exact window and document.
-- [image-describe.js](../../image-describe.js) — On-demand visible image descriptions. Snapshot bytes are always cropped from page-capture's masked frame.
-- [image-source.js](../../image-source.js) — Image fetches use the chosen tab's Chromium session through http.js/globalThis.fetch. Never execute SVG.
+- [image-describe.js](../../image-describe.js) — On-demand visible image descriptions. Snapshot bytes are always cropped from page-capture&#39;s masked frame.
+- [image-source.js](../../image-source.js) — Image fetches use the chosen tab&#39;s Chromium session through http.js/globalThis.fetch. Never execute SVG.
 - [image-tools.js](../../image-tools.js) — Shared local image math and editor history. No DOM, network, profiles or Electron at load time.
-- [media-ai.js](../../media-ai.js) — Main-only voice/image transport. Lanes call this API, never providers or key slots themselves (§77). No Electron at load time. Raw audio/images…
+- [media-ai.js](../../media-ai.js) — Main-only voice/image transport. Lanes call this API, never providers or key slots themselves &#40;§77&#41;. No Electron at load time. Raw audio/images…
 - [media-config.js](../../media-config.js) — Shared settings data for voice and images; no keys, network or platform access.
 - [media-ipc.js](../../media-ipc.js) — Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.
-- [media-player.js](../../media-player.js) — Media controls stay in their owner's WebContents. No page metadata enters agent adapters.
+- [media-player.js](../../media-player.js) — Media controls stay in their owner&#39;s WebContents. No page metadata enters agent adapters.
 - [media-state.js](../../media-state.js) — Reconciled, transient media state shared by the player and tab sleeping.
 - [media-text.js](../../media-text.js) — Shared media secret boundary: owner input is refused; captured/model text is redacted.
 - [meeting-notes.js](../../meeting-notes.js) — Per-profile owner notes. Audio never reaches storage. Model input remains untrusted and tool-free.
@@ -43,11 +43,11 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 - [pages/art.html](../../pages/art.html) — Markup for Make art.
 - [pages/art.js](../../pages/art.js) — Original pixels stay in memory; Dot style uses the current look palette and no model call.
 - [pages/audio-capture.css](../../pages/audio-capture.css) — Styles for audio capture.
-- [pages/audio-capture.js](../../pages/audio-capture.js) — Shared renderer audio. Load audio-capture.css too; callers place controller.meter in their listening surface. Main's test flag is checked BEFORE…
+- [pages/audio-capture.js](../../pages/audio-capture.js) — Shared renderer audio. Load audio-capture.css too; callers place controller.meter in their listening surface. Main&#39;s test flag is checked BEFORE…
 - [pages/captions.css](../../pages/captions.css) — Styles for captions.
 - [pages/captions.html](../../pages/captions.html) — Markup for Live captions.
 - [pages/chat-voice-host.js](../../pages/chat-voice-host.js) — Trusted chat host for the two engines. All provider exchanges and transcript persistence stay in main.
-- [pages/chat-voice.css](../../pages/chat-voice.css) — Engine choice shares the round voice button's action slot and disappears with it while typing.
+- [pages/chat-voice.css](../../pages/chat-voice.css) — Engine choice shares the round voice button&#39;s action slot and disappears with it while typing.
 - [pages/chat-voice.js](../../pages/chat-voice.js) — Text-only voice loop. The host owns system dictation; synthesis uses local system voices only.
 - [pages/image-edit.css](../../pages/image-edit.css) — Styles for image edit.
 - [pages/image-edit.html](../../pages/image-edit.html) — Markup for Image editor.
@@ -62,23 +62,23 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 - [pages/preload-image.js](../../pages/preload-image.js) — Only the two local image pages receive these fixed owner actions. Main validates main frame/profile again.
 - [pages/preload-listen.js](../../pages/preload-listen.js) — Only the registered internal captions main frame receives this bridge.
 - [pages/realtime-client.js](../../pages/realtime-client.js) — Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
-- [pip.js](../../pip.js) — Picture in picture: the bar's PiP button, /pip, the video context-menu entry and auto picture in picture on a tab switch.
-- [print.js](../../print.js) — Print, Save as PDF, the built-in PDF viewer flag and the macOS spellchecker in web forms (with its context-menu entries).
-- [read-aloud-page.js](../../read-aloud-page.js) — Isolated world 1009, beside Reader's closed root. No website bridge, attributes, control values or HTML sinks.
+- [pip.js](../../pip.js) — Picture in picture: the bar&#39;s PiP button, /pip, the video context-menu entry and auto picture in picture on a tab switch.
+- [print.js](../../print.js) — Print, Save as PDF, the built-in PDF viewer flag and the macOS spellchecker in web forms &#40;with its context-menu entries&#41;.
+- [read-aloud-page.js](../../read-aloud-page.js) — Isolated world 1009, beside Reader&#39;s closed root. No website bridge, attributes, control values or HTML sinks.
 - [read-aloud.js](../../read-aloud.js) — Owner-only read-aloud extraction and player lifetime. Text stays in memory; the website never receives media IPC.
 - [shell/captions.css](../../shell/captions.css) — Native plates fill their views; the options popover is a separate tight view, never transparent padding.
 - [shell/captions.js](../../shell/captions.js) — Trusted native captions overlay. No page JS, HTML or audio reaches a model from this renderer.
-- [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Dot's shell.
+- [shell/listen.js](../../shell/listen.js) — Chosen-tab recording indicators and owner entry points. This script lives only in Dot&#39;s shell.
 - [shell/preload-read-player.js](../../shell/preload-read-player.js) — Only this small trusted player can read the session text and highlight it. No browser, keys or model endpoints.
 - [shell/read-player.css](../../shell/read-player.css) — Styles for read player.
 - [shell/read-player.html](../../shell/read-player.html) — Markup for Read aloud.
 - [shell/read-player.js](../../shell/read-player.js) — Playback belongs to a trusted Dot document, never to the website. Nothing persists beyond this view.
 - [shell/voice-pill.css](../../shell/voice-pill.css) — Styles for voice pill.
 - [shell/voice-pill.js](../../shell/voice-pill.js) — The owner sees every understood utterance before a command runs; a close plan needs a real button press.
-- [shell/wave5-image.css](../../shell/wave5-image.css) — imagePopover{position:fixed;z-index:32;width:360px;max-width:calc(100vw - 24px);max-height:calc(100vh -…
+- [shell/wave5-image.css](../../shell/wave5-image.css) — imagePopover&#123;position:fixed;z-index:32;width:360px;max-width:calc&#40;100vw - 24px&#41;;max-height:calc&#40;100vh -…
 - [shell/wave5-image.js](../../shell/wave5-image.js) — Shell-only result card; page/model strings are text nodes and every action carries the main-owned token.
-- [streaming.js](../../streaming.js) — Streaming (ARCHITECTURE.md 30): Widevine comes from castLabs' Electron (main.js waits for it), and every web session presents Google Chrome's…
-- [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Dot's dedicated isolated world. There is no main-world bridge or page IPC.
+- [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30&#41;: Widevine comes from castLabs&#39; Electron &#40;main.js waits for it&#41;, and every web session presents Google Chrome&#39;s…
+- [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Dot&#39;s dedicated isolated world. There is no main-world bridge or page IPC.
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
 - [voice-realtime.js](../../voice-realtime.js) — Chat-only Realtime authority. Call ids, tools, transcript ids and budgets are bound to one main-frame renderer.

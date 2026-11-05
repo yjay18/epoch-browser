@@ -25,14 +25,14 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 ## Files
 
 <!-- generated:files:start -->
-- [command-list.js](../../command-list.js) — Shared names and help for the bar and the model's command index.
-- [command-menu.js](../../command-menu.js) — Shared grouping for the owner's compact command menu. Unknown sources retain their own category.
-- [command-sources.js](../../command-sources.js) — Where the bar's commands come from, and whether each source's commands show in the bar, per profile. Dot's own commands (source 'dot') always…
-- [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site's current document.
-- [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile's safe background tabs are candidates.
+- [command-list.js](../../command-list.js) — Shared names and help for the bar and the model&#39;s command index.
+- [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
+- [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
+- [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
+- [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
 - [motion.js](../../motion.js) — Native views move at their final size; layout always owns the destination.
-- [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site's other remembered permissions.
+- [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site&#39;s other remembered permissions.
 - [pages/fonts.css](../../pages/fonts.css) — Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt.
 - [pages/link-rules.js](../../pages/link-rules.js) — Shared by Settings and main: ordered hostname rules, with no renderer or Electron authority.
 - [pages/local-settings.js](../../pages/local-settings.js) — Settings checkbox for the profile site-time journal.
@@ -46,16 +46,16 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [pages/settings-groups.js](../../pages/settings-groups.js) — Section selection stays in the window, never in profile storage.
 - [pages/settings.css](../../pages/settings.css) — dot://settings.
 - [pages/settings.html](../../pages/settings.html) — Markup for Settings.
-- [pages/settings.js](../../pages/settings.js) — dot://settings. Talks to main only through window.dotInternal (preload-internal.js); main checks the sender too.
+- [pages/settings.js](../../pages/settings.js) — dot://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.
 - [pages/ui-copy.js](../../pages/ui-copy.js) — Presentation for status/error prose only. Do not apply to page, model, plugin or user content.
 - [pages/wave2-settings.js](../../pages/wave2-settings.js) — The existing settings writer validates the complete keyword/shortcut table before persisting it.
 - [pages/wave2.css](../../pages/wave2.css) — Styles for wave2.
-- [paths.js](../../paths.js) — Where things live, in development and inside the packaged app. No Electron import (node tabs.js uses it).
+- [paths.js](../../paths.js) — Where things live, in development and inside the packaged app. No Electron import &#40;node tabs.js uses it&#41;.
 - [phone.js](../../phone.js) — Handoff is app-wide: only the focused Dot window may publish its active web tab.
-- [preload-shell.js](../../preload-shell.js) — Preload for the shell view (the top bar) only. Web tabs get no preload; the settings page has its own (pages/). This file is the shell<->main…
+- [preload-shell.js](../../preload-shell.js) — Preload for the shell view &#40;the top bar&#41; only. Web tabs get no preload; the settings page has its own &#40;pages/&#41;. This file is the shell&#60;-&#62;main…
 - [qr.js](../../qr.js) — Byte-mode QR, error correction M, versions 1–15. No renderer or network dependencies.
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
-- [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet { position:fixed; z-index:135; top:calc(var(--bar-h) + 10px); width:min(420px,calc(100vw - 24px)); max-height:calc(100vh -…
+- [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
 - [shell/motion.css](../../shell/motion.css) — Styles for motion.
@@ -63,19 +63,19 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/navigation.css](../../shell/navigation.css) — Styles for navigation.
 - [shell/navigation.html](../../shell/navigation.html) — Markup for Preview.
 - [shell/navigation.js](../../shell/navigation.js) — Trusted navigation chrome; page pixels live in a separate sandboxed view.
-- [shell/performance-choices.css](../../shell/performance-choices.css) — performance .performance-choices { display:flex; align-items:center; gap:4px; box-sizing:border-box; width:112px; max-width:100%; height:32px;…
+- [shell/performance-choices.css](../../shell/performance-choices.css) — performance .performance-choices &#123; display:flex; align-items:center; gap:4px; box-sizing:border-box; width:112px; max-width:100%; height:32px;…
 - [shell/performance-choices.js](../../shell/performance-choices.js) — Compact owner controls, shared with plain-Node checks. Settings writes stay in phase-a.js.
 - [shell/phase-a.js](../../shell/phase-a.js) — Owner UI for site settings, panel pins and resource controls. No web content enters this renderer.
-- [shell/quick-settings.css](../../shell/quick-settings.css) — quickSettings .quick-note { margin:4px 0 8px; color:var(--muted); font:11px/1.4 var(--sans); } quickPageLegend { max-width:100%; overflow:hidden;…
+- [shell/quick-settings.css](../../shell/quick-settings.css) — quickSettings .quick-note &#123; margin:4px 0 8px; color:var&#40;--muted&#41;; font:11px/1.4 var&#40;--sans&#41;; &#125; quickPageLegend &#123; max-width:100%; overflow:hidden;…
 - [shell/quick-settings.js](../../shell/quick-settings.js) — Page actions and compact pickers reuse the trusted reading and sidebar handlers.
 - [shell/shell.css](../../shell/shell.css) — Styles for shell.
 - [shell/shell.js](../../shell/shell.js) — Top bar UI.
 - [shell/wave2-apps.js](../../shell/wave2-apps.js) — Owner-only phone and media UI; page strings are always text.
 - [shell/wave2.css](../../shell/wave2.css) — Styles for wave2.
 - [shell/wave2.js](../../shell/wave2.js) — These pages are painted by the shell. Their backing tabs have no preload, page adapter or IPC.
-- [shell/wave3-ai.css](../../shell/wave3-ai.css) — 70: the AI card and the bar's Recall rows. Look tokens only, so every look and the light theme carry over.
-- [shell/wave3-ai.js](../../shell/wave3-ai.js) — 70: the AI card (rewrite, ask about this space, video summary) and the bar's Recall rows. Model and page text are always text nodes; main keeps…
-- [shortcuts.js](../../shortcuts.js) — One command table drives menu accelerators, recording and the shell's shortcut hints.
+- [shell/wave3-ai.css](../../shell/wave3-ai.css) — 70: the AI card and the bar&#39;s Recall rows. Look tokens only, so every look and the light theme carry over.
+- [shell/wave3-ai.js](../../shell/wave3-ai.js) — 70: the AI card &#40;rewrite, ask about this space, video summary&#41; and the bar&#39;s Recall rows. Model and page text are always text nodes; main keeps…
+- [shortcuts.js](../../shortcuts.js) — One command table drives menu accelerators, recording and the shell&#39;s shortcut hints.
 - [sidebar.js](../../sidebar.js) — Owner-only web panels, outside the tab/agent registry. Panels share the profile session.
 - [task-manager.js](../../task-manager.js) — Owner-only process inventory. End resolves an opaque row again; a shell never supplies an OS PID.
 - [w6-memory.js](../../w6-memory.js) — One row per OS process; view owners and idle lifetimes stay in main.

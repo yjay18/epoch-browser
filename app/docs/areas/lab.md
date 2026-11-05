@@ -29,7 +29,7 @@ JavaScript/Python web requests use the local-address and DNS checks in `lab-sand
 ## Files
 
 <!-- generated:files:start -->
-- [lab-cleanup.js](../../lab-cleanup.js) — Workspace retention is independent of Lab's per-run scratch and process cleanup.
+- [lab-cleanup.js](../../lab-cleanup.js) — Workspace retention is independent of Lab&#39;s per-run scratch and process cleanup.
 - [lab-code.js](../../lab-code.js) — A disposable, no-preload renderer. Only local runtime bytes and a bounded workspace snapshot cross the boundary.
 - [lab-command.js](../../lab-command.js) — Commands never share a writable directory with the privileged file bridge. Seal their namespace before copying out.
 - [lab-processes.js](../../lab-processes.js) — A command keeps its lease until repeated sweeps find no live processes from the job. Process environments and cwd records stay here; neither is…

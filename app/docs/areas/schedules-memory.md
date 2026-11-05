@@ -33,22 +33,22 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [pages/notes.html](../../pages/notes.html) — Markup for Meeting notes.
 - [pages/notes.js](../../pages/notes.js) — Model and transcript content always render as text, never HTML.
 - [pages/preload-notes.js](../../pages/preload-notes.js) — Minimal owner notes bridge; no media, agent or generic IPC access.
-- [pages/preload-recall.js](../../pages/preload-recall.js) — 70: dot://recall only. Main checks every call's sender (tabs.isInternalSender 'recall') and refuses private windows.
+- [pages/preload-recall.js](../../pages/preload-recall.js) — 70: dot://recall only. Main checks every call&#39;s sender &#40;tabs.isInternalSender &#39;recall&#39;&#41; and refuses private windows.
 - [pages/preload-resume.js](../../pages/preload-resume.js) — Exact-page bridge for listing and applying saved resume states.
-- [pages/recall-page.js](../../pages/recall-page.js) — 70: dot://recall. Results are the owner's own text from main; every string is a text node, highlights are <mark>.
-- [pages/recall.css](../../pages/recall.css) — 70: dot://recall. The settings page's language: calm rows, one orange highlight.
+- [pages/recall-page.js](../../pages/recall-page.js) — 70: dot://recall. Results are the owner&#39;s own text from main; every string is a text node, highlights are &#60;mark&#62;.
+- [pages/recall.css](../../pages/recall.css) — 70: dot://recall. The settings page&#39;s language: calm rows, one orange highlight.
 - [pages/recall.html](../../pages/recall.html) — Markup for Recall.
 - [pages/resume.html](../../pages/resume.html) — Markup for Resume.
 - [pages/resume.js](../../pages/resume.js) — Saved-session cards and selected-tab restoration controls.
 - [pages/routines-editor.js](../../pages/routines-editor.js) — The Settings and sidebar editors share trigger fields, caps and the exact-test save flow.
 - [pages/routines-settings.js](../../pages/routines-settings.js) — The owner reviews the exact draft, tests it in watched ghosts, then saves that version.
-- [pages/routines.css](../../pages/routines.css) — routineEditor{margin-top:24px}#routineEditor label[for],#routineEditor h3{display:block;margin:18px 0 8px}#routineEditor…
+- [pages/routines.css](../../pages/routines.css) — routineEditor&#123;margin-top:24px&#125;&#35;routineEditor label&#91;for&#93;,&#35;routineEditor h3&#123;display:block;margin:18px 0 8px&#125;&#35;routineEditor…
 - [pages/schedule-fields.js](../../pages/schedule-fields.js) — Display and start-page editing for the existing routine shape; main owns validation.
 - [pages/schedules-panel.css](../../pages/schedules-panel.css) — Styles for schedules panel.
 - [pages/schedules-panel.html](../../pages/schedules-panel.html) — Markup for Schedules.
 - [pages/schedules-panel.js](../../pages/schedules-panel.js) — Owner sidebar editor on the same test/save contract as Settings.
 - [pages/wave3-settings.js](../../pages/wave3-settings.js) — 70: Settings › Recall through the existing validated settings writer; Clear all asks twice.
-- [recall.js](../../recall.js) — Local recall (70): an encrypted, on-device full-text index of pages the owner read, searched together with their own chats and history titles.…
+- [recall.js](../../recall.js) — Local recall &#40;70&#41;: an encrypted, on-device full-text index of pages the owner read, searched together with their own chats and history titles.…
 - [resume.js](../../resume.js) — One latest meaningful state per active hour and space, bounded by age and total bytes.
 - [routine-format.js](../../routine-format.js) — Owner-authored routines use the same bounded skill schemas as bundled and plugin skills.
 - [routines.js](../../routines.js) — Profile-local, owner-edited skills and open-app schedules. Pages and models never configure this store.
