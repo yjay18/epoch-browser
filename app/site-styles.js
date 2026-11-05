@@ -96,11 +96,14 @@ function view(s) {
 async function refresh(s) {
   const seq = ++s.seq;
   const remove = async () => { const key = s.key; s.key = null; s.css = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
+  const wanted = () => { const host = F.host(s.wc.getURL()), row = of(s.P).get(host); return !compare.bypassed(s.m, s.id, host) && row?.enabled && (!s.P.incognito || of(s.P).privateConfirmed) ? row : null; };
+  // Undo, Off and Before queue the removal ahead of any other renderer call; only a replacement keeps the old sheet until the new one is in.
+  if (!s.wc.isDestroyed() && !wanted()) await remove();
   if (s.wc.isDestroyed() || s.disposed || seq !== s.seq) return;
   await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {});
   try {
-    const host = F.host(s.wc.getURL()), row = of(s.P).get(host);
-    if (!compare.bypassed(s.m, s.id, host) && row?.enabled && (!s.P.incognito || of(s.P).privateConfirmed)) {
+    const row = wanted();
+    if (row) {
       const t = { id: s.id, url: s.wc.getURL(), title: s.wc.getTitle() };
       await guard(s.P, s.m, t);
       if (seq !== s.seq || s.disposed || s.wc.getURL() !== t.url) return;

@@ -50,7 +50,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await C("document.querySelector('.restyle-actions button:nth-child(2)').click();true");
     check('W11 Restyle After restores the final pass', !!await until(() => page("getComputedStyle(document.querySelector('h1')).fontSize==='42px'")));
     await C("document.querySelector('.restyle-actions button:nth-child(3)').click();true");
-    check('W11 Restyle chat Undo restores the original in one step', !!await until(async () => !styles.state(host).draft && await page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'")));
+    check('W11 Restyle chat Undo restores the original in one step', !!await until(() => !styles.state(host).draft) && await page("getComputedStyle(document.querySelector('h1')).fontSize==='30px'"));
     check('W11 Restyle stale review controls refuse after Undo', !(await chat.restyle({ ...reviewIds, op: 'after' })).ok);
     flow(); await S("run('/restyle')");
     await S("document.getElementById('siteStyleCompare').click();true");

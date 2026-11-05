@@ -34,7 +34,7 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 §134 hardens the review sample: Chromium converts CSS Color 4 colours to sRGB, unknown colour formats fail closed, and foreground/background groups composite through each ancestor opacity. Missing originally visible sample IDs invalidate the audit. Before belongs to the draft row; a failed new baseline/capture preserves earlier controls. Hidden scrolled captures rely on `capturePage` painting rather than animation frames, and redundant same-turn applies refuse before touching a renderer.
 
-§135 keeps the audit on what the style changed: hide-selector text and text the page itself removed are not judged, the original sample is re-measured every pass, and an unchanged pass keeps its draft id so Keep during review is not refused as stale.
+§135 keeps the audit on what the style changed: hide-selector text and text the page itself removed are not judged, the original sample is re-measured every pass, and an unchanged pass keeps its draft id so Keep during review is not refused as stale. Undo, Off and Before remove the sheet before any other renderer call.
 
 ## Verification
 
