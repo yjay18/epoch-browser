@@ -978,7 +978,8 @@ const commandHandlers = {
   '/captions': () => window.dotListenStart('captions'),
   '/new doc': () => window.dot.docs.new(),
   '/meeting notes': () => window.dotListenStart('sheet'),
-  '/notes': () => window.dotListen.openNotes(),
+  '/notes': () => window.dot.docs.workspace(),
+  '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
   '/art': opener(() => dot.image.art()),
   '/describe images': () => dot.image.describe(),
@@ -2474,3 +2475,5 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Built-in Schedules pin and toolbar label.
 { const script = document.createElement('script'); script.src = 'schedules.js'; document.body.append(script); }
+
+{ const script = document.createElement('script'); script.src = 'notes-panel.js'; document.body.append(script); }

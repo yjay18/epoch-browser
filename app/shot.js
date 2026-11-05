@@ -1,6 +1,6 @@
 // Screenshot QA mode: `electron . --shot <dir>` (main.js calls run). Five scenes at two window sizes plus six pass-3,
 // eight pass-4, seven pass-4.5 and five pass-4.6 scenes at the first size, plus six pass-5a, seven pass-5b, seven pass-5c, five pass-5d,
-// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat UI and three Wave 6 AI settings scenes and one reasoning picker scene and one Wave 6 Widget scene and three Wave 6 Memory and six Wave 6 Schedules scenes and four Wave 7 Widget view scenes and four Wave 7 Carousel scenes and one Lab workspaces scene and five W7 Yes cards and two W7 Restyle scenes and one W8 Restyle Compare scene and one W8 Mention scene and one W8 Google scene and six W8 Widget design scenes and two W8 Chatview scenes and one W8 Tabs2 scene and two W9 Docs scenes (320 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
+// one pass-5e, six pass-5f, seven pass-D1, six pass-6, six tab-pass, three pass-FS, two extension, two autofill, twelve Phase A, four Phase B, nine Phase C, five Phase D, five Phase E and ten Phase F, nine R4 chat, three Phase 60, four restyle, one first-answer wait, two Wave 1 bar, three Wave 1 dashboard and four Wave 1 UI, six Wave 2 navigation, eight Wave 2 keys, seven Wave 2 apps, four Wave 3 guard, six Wave 3 AI and four Wave 3 import and nine Wave 4 Layout and six Wave 4 Sources and nine Wave 4 Local scenes and two Wave 5 Base settings scenes and seven Wave 5 Listen and seven Wave 5 Image and seven Wave 5 Voice and nine W6 Tabs scenes and four Wave 6 UI scenes and two Wave 6 Spaces copy and six Wave 6 Downloads and four Wave 6 Browse and four Wave 6 Chat UI and three Wave 6 AI settings scenes and one reasoning picker scene and one Wave 6 Widget scene and three Wave 6 Memory and six Wave 6 Schedules scenes and four Wave 7 Widget view scenes and four Wave 7 Carousel scenes and one Lab workspaces scene and five W7 Yes cards and two W7 Restyle scenes and one W8 Restyle Compare scene and one W8 Mention scene and one W8 Google scene and six W8 Widget design scenes and two W8 Chatview scenes and one W8 Tabs2 scene and two W9 Docs scenes and one W10 Notes workspace scene and one W10 Notes sidebar scene (322 PNGs; --motion adds slow-motion frames with their own manifests), each one PNG of the whole window (tab view, side panel or peeked ghost,
 // and the shell view composited). OWNER: INTEGRATOR (was MAIN builder). Contract: ARCHITECTURE.md 13.6 and 16.10.
 // Pass-4 scenes use only local fakes (a tiny streaming chat server, a fixture import profile, a fake key in the
 // throwaway profile's mock keychain); nothing real is called.
@@ -13,7 +13,7 @@ const { nativeImage } = require('electron');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 320; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 322; // --motion frames (§76) keep their own manifests
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -213,7 +213,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const PR = on ? on.profile : profile, TB = on ? on.tabs : tabs, SV = on ? on.shellView : shellView, WIN = on ? on.win : win;
     const windowRecord = require('./profiles').windowOf(PR), tr = require('./plugin-host').transitions.get(PR.id);
     if (!name.includes('w2-hover')) require('./navigation').hideHover(windowRecord);
-    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view, windowRecord.performanceView, windowRecord.schedulesView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.webContents && !v.webContents.isDestroyed() && v.getVisible()), ...(tr ? [tr.view] : [])])];
+    extra = [...new Set([...extra, ...[windowRecord.sidebarView, windowRecord.tabRail, windowRecord.panelFrame, ...windowRecord.panels?.values() || [], windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view, windowRecord.performanceView, windowRecord.schedulesView, windowRecord.notesView, windowRecord.panelBar, windowRecord.panelDivider].filter(v => v?.webContents && !v.webContents.isDestroyed() && v.getVisible()), ...(tr ? [tr.view] : [])])];
     extra = extra.filter(v => v?.webContents && !v.webContents.isDestroyed());   // a closing peek or transition may leave a view without a page
     const top = new Set([windowRecord.navigationView, require('./navigation').state(windowRecord).peek?.view]);
     const tab = TB.viewOf(TB.activeId());
@@ -1705,6 +1705,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
   async function passW9Docs(p) {
     await require('./test/shotW9Docs')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+    await require('./test/shotW10Notes')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+    await require('./test/shotW10NotesPanel')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
   async function passW8Tabs2(p) {

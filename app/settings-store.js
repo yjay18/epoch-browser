@@ -30,7 +30,7 @@ const DEFAULTS = Object.freeze({
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
-  sidebar: { enabled: false, panels: [], width: 760 },
+  sidebar: { enabled: false, notes: false, panels: [], width: 760 },
   reading: { size: 19, width: 720, language: 'en' },
   limiter: { ramGB: 0, sleepMinutes: 0, cpu: false },
   teaching: { recording: false },
@@ -213,7 +213,7 @@ const VALIDATE = {
       const zoom = p.zoom === undefined ? (['whatsapp', 'messenger'].includes(preset) ? .8 : 1) : oneOf(p.zoom, require('./nav-extras').FACTORS, 'panel zoom');
       return { id, name, url: u.href, showUnread: p.showUnread === undefined ? true : bool(p.showUnread, 'show unread'), keepRunning: p.keepRunning === undefined ? false : bool(p.keepRunning, 'keep running'), ...(p.favicon ? { favicon: p.favicon } : {}), ...(p.icon ? { icon: { kind: p.icon.kind, value: p.icon.value } } : {}), ...(p.color ? { color: p.color.toLowerCase() } : {}), width: int(p.width === undefined ? 760 : p.width, 360, 10000, 'panel width'), zoom };
     });
-    return { enabled: bool(v.enabled, 'enabled'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
+    return { enabled: bool(v.enabled, 'enabled'), notes: bool(v.notes, 'notes'), panels, width: Math.max(360, int(v.width, 280, 10000, 'panel width')) };
   },
   reading(v) {
     v = withDefaults('reading', v);

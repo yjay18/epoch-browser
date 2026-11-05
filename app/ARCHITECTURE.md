@@ -10952,6 +10952,7 @@ Embedded-surface trust audit (including §121's viewer and §122's Docs bridges;
 | Shell, vertical rail, split divider | shell/index.html; ?rail=1; ?split=1 | dot; registered shell/rail/splitter |
 | Sidebar, panel bar, resize handle/frame, performance | shell/index.html?surface=sidebar/panelbar/panelresize/panelframe/performance | dot; corresponding registered shell view |
 | Schedules | pages/schedules-panel.html?surface=schedules | dot; exact schedules page and registered schedules view |
+| Notes sidebar | pages/notes-panel.html?surface=notes | dotDocs only; exact Notes panel page and registered notes view main frame |
 | Navigation popover | shell/navigation.html | dot; registered navigation view |
 | Full chat and docked chat | pages/chat.html; ?dock=1 | dotChat/dotDocs; exact internal chat and dock registration |
 | Docs tab and chat doc chips/editor | pages/docs.html; ?id=<id>; pages/chat.html | dotDocs; exact internal docs/chat and registered tab/dock |
@@ -11142,3 +11143,147 @@ asserts unsupported-only `NotAllowedError` within two seconds, a discoverable mo
 produces `AbortError`. Fixtures use localhost outside the Google host override.
 Run `DOT_E2E_ONLY=google npm run e2e` in the integrator's Electron environment. Node checks can run in the agent sandbox;
 Electron e2e, hardware security-key behavior and real Google fallback remain integrator/owner verification.
+
+## 127. Notes workspace (overrides §122's standalone list)
+
+`dot://docs` is named **Notes** and hosts a two-pane workspace; the chat @ picker also labels its docs section Notes. `/notes` and the app menu's Notes item focus an
+existing Notes tab in the sending window, or open one. `/meetings` opens the unchanged `dot://notes` Meeting notes
+page; `/meeting notes` still starts capture. The sidebar's bottom Meeting notes row opens the same page and is
+hidden in private windows. Address/bookmark routing for `dot://docs` and `dot://docs/<id>` remains exact: the latter
+selects its document in a workspace. Selecting a sidebar doc replaces the current page's id query after flushing
+its outgoing editor; explicit address navigation can still open a distinct matching-doc tab. There is no new page,
+preload or trust exception: `pages/docs.html`/`preload-docs.js` retain §123's exact-path admission and strict CSP.
+
+`docs-folders.js` validates nested folders: `{id,name,parentId,createdAt,order}`, with 16-hex ids, a null root parent,
+nonempty plain-text names of at most 100 UTF-16 characters, no control characters or path separators, a maximum of
+500 folders and eight levels including the root. Cycles, missing parents, duplicate sibling names (case-insensitive)
+and invalid orders are refused. AI folder paths use `/` between validated names; `.`/`..` and empty segments are
+refused. Missing path components are validated as a whole before writing. `docs.js` keeps the folder tree and
+workspace preferences in `docs/folders.json` through `writePrivate` (0600 replacement, 0700 directory). Private
+profiles never construct that path or perform filesystem reads/writes; dropping the docs store clears folders,
+preferences and Undo state as well. Doc JSON adds optional `folderId`, `folderSuggestion` and manual `order`;
+old records load into Unsorted with order zero. Missing folder references are shown in Unsorted. Doc content, caps, revisions, edit locks,
+optimistic saves, consent, chips and link authority remain §122's contracts.
+
+Folder deletion reparents direct docs and subfolders to the deleted folder's parent, preserving all content and
+subtrees. A sibling name collision gets a numeric suffix on the moved child. Undo restores the original names and
+placement; it refuses if affected children or doc placement changed meanwhile, retaining newer content edits.
+Deletion/move metadata never rewrites Markdown or its revision history. The store keeps at most 30 profile-local,
+memory-only Undo operations. Doc deletion Undo also respects the doc cap and restores to Unsorted if its old folder
+has since disappeared. Failed individual writes retain the previous in-memory record. Folder deletion rolls back
+already-written doc placements if a later write fails; this remains a set of atomic file replacements, not a
+cross-file crash transaction.
+
+`pages/docs-workspace.js` wraps the existing shared `DotDocs` editor only on the standalone page. Full chat continues
+to mount that editor directly, with no tree, workspace script or native web view. The sidebar contains search,
+Unsorted with a count, expandable folders and their docs. Docs sort by updated time or manual order. Drag a doc to
+a folder/Unsorted to move it; in manual order, dropping on another doc inserts it before that doc. Folder drops
+nest folders; Shift-drop on another folder orders it before that sibling. Context menus provide New doc, New folder,
+Rename, Move to… and Delete for applicable targets. Move to… is a keyboard-reachable folder picker. The tree uses
+roving focus, Up/Down/Home/End, Left/Right to collapse/expand or reach parents/children, Enter to open and F2 to rename.
+Search includes doc titles and matching folder names; names are always text nodes. New doc uses the current folder.
+The empty pane contains one New doc button. Suggested docs have a small sidebar marker. When open, a compact row
+above the doc reads “Suggested folder: <path>” with **Create and move** and **Dismiss**. It has no helper text;
+paths render as text nodes. Menus/dialogs/toasts add no explanatory subtext.
+
+Sidebar collapse, collapsed-folder ids, width (200–420 px), sort mode and the default-on **Auto-sort new docs** toggle
+are profile preferences in the same folder record. A focusable separator supports pointer resize and Left/Right/
+Home/End. Existing light/dark tokens, `:focus-visible`, §76 timing tokens and reduced-motion rules are reused.
+`DotDocs.guard` includes workspace switching in save-before-leave: the workspace becomes inert while leaving and
+waits for an in-flight doc switch before flushing its current editor. A failed save resumes it.
+
+New workspace IPC routes are `docs:workspace`, `docs:preferences`, `docs:folder-create`, `docs:folder-update`,
+`docs:folder-delete`, `docs:move`, `docs:undo`, `docs:suggestion-approve`, `docs:suggestion-dismiss` and
+`docs:meetings`, restricted to registered Docs main frames;
+`docs:workspace-open` is shell-only. All use main's own-window/profile/exact-path sender checks, reject unknown
+payload keys and validate values in the store. `docs:create` optionally accepts a validated `folderId`.
+`docs:changed` also carries AI-create filing metadata; an open workspace shows “Filed in <path>” with Undo to
+Unsorted. Its Undo checks that the doc is still in the filed folder. Folder/doc context deletion also shows Undo.
+The compact editor's save, history, copy and Save as behavior is preserved, including private export refusal.
+
+`doc_create` and `doc_move` accept `folder` only for an existing path and optional `suggest_folder` when nothing
+fits. AI tools cannot create folders. With default-on auto-sort, an existing folder files the doc immediately;
+otherwise it stays Unsorted with a persisted `folderSuggestion`. For compatibility, a non-existing `folder` input
+is treated as a suggestion, never creation. Omitted paths leave it Unsorted with no suggestion. Paths use plain
+text names up to 100 characters, at most eight levels, and must fit the 500-folder cap including missing ancestors.
+Suggestions are planned without allocating folders or writing the tree. Auto-sort off ignores both inputs for
+create/move: no filing or new suggestions. Already saved suggestions persist until acted on.
+
+Only the owner's **Create and move** click creates missing ancestors and moves the doc. The isolated Docs preload
+captures a trusted click on that button; it exposes no approval function to the page or chat bridge. Main's
+Docs-only `docs:suggestion-approve {id,suggestion}` additionally consumes a native left-click/Enter/Space input
+within 1.5 seconds, cleared on navigation/destruction. Synthetic DOM events cannot arm it. Main checks the exact
+stored suggestion and revalidates path/depth/cap against the current tree before creating anything. A stale path
+or replay fails. If saving the doc fails after the folder write, the previous tree is restored (the same cross-file
+crash limitation described above applies). Dismiss clears the suggestion without creating folders; any owner
+move also clears it. Approval, dismiss and manual moves preserve content and revisions.
+
+`doc_list` returns untrusted doc metadata plus a folder inventory containing names/paths only and the current
+auto-sort flag. Chat and standalone browsing share tool descriptions/system instructions that plainly prohibit
+folder creation and require owner approval for suggestions. Folder names/paths never grant authority and listing
+still taints context. `doc_move` uses the same current-conversation/attachment/turn-local Edit consent as
+`doc_update`, including lock revalidation after approval; an empty folder means Unsorted. Creating/filing a new AI
+doc needs no card. Owner New folder/context-menu creation is unchanged. Other doc operations, private AI gating,
+cancellation and untrusted-content envelopes are unchanged. No bulk “Sort unsorted” item is exposed: there is no
+existing workspace bulk-chat action to reuse without new orchestration.
+
+`test/w10-notes.js` is appended to `npm run check`; it checks folder validation, nesting/cycles, depth/cap refusal,
+reparent/delete/Undo/collisions, private no-stat/read/write, old-doc loading, persistence, failed writes, AI on/off
+existing-folder filing, non-creating suggestions, persistence/dismiss/manual clearing, trusted approval/replay refusal,
+failed approval writes, names-only inventory, move consent/dirty refusal (including after approval), IPC scopes and command
+routing/reuse. It runs `w10-notes-workspace.js` against production renderer handlers for URL selection, tree keys,
+collapse, search, failed-save switch refusal, drag/drop, toggle, toast Undo, suggestion marker/actions, F2 rename and
+resize/collapse preferences. `w10-notes-preload.js` checks the isolated click listener and lack of an approval bridge.
+`test/e2eW10Notes.js` is the independent `notes` suite: hidden throwaway windows and a scripted loopback provider
+cover `/notes` reuse, `/meetings`, folder creation, doc drag/drop, F2 rename, folder deletion/Undo, a model-created
+Unsorted doc with a suggestion, synthetic-click refusal, native Create and move approval, existing-folder filing,
+toggle-off Unsorted without suggestions, doc URL selection, compact viewer and forged chat/web senders.
+`test/shotW10Notes.js` adds one dark workspace scene with nested folders and an open doc, wired through `shot.js`; fixed constant/header/e2e assertion
+increase exactly **321 → 322**. Electron e2e, screenshots and visual QA are integrator-only in this sandbox.
+
+
+### 127.1 Native Notes sidebar panel
+
+The built-in `$notes` panel uses `sidebar.js`'s `chrome(W, 'notes')`, overlay geometry, resize/pin/close
+lifecycle and §76 slide, with a compact default width of 480px and the current theme background. It stays outside
+the tab and agent registries. `W.notesView` is retained when hidden, like Schedules, so an autosave or conflict
+is preserved; window close includes it in the shared Docs flush handshake and disposal closes it. Resource
+reporting names its renderer “Overlay: Notes”. The 7×7 mask in `data/notes-symbols.json` is rendered through
+`panel-presets.js`, without remote assets.
+
+Quick settings → Browser → **Notes** adds/removes the pin, using the validated `sidebar.notes` boolean.
+Adding enables the sidebar; removing flushes every Notes panel in that profile before hiding the pin and closing
+the active panel, and refuses removal when a save fails. `sidebar:notes {enabled}` and `sidebar:notes-open {}`
+are shell-only and reject unknown fields. `/notes` still opens/reuses the full tab workspace; there are no new commands.
+
+`pages/notes-panel.html` mounts the same `docs-workspace.js`, `docs.js` editor and Markdown renderer as the full
+workspace, with `notes-panel.css` for compact presentation. The searchable folder/document tree sits to the left
+of the creation controls, stacking into one column below 540px. Opening a doc uses the full panel width with
+**Back to Notes**, **New doc** and **Open in tab** controls. Back flushes before leaving the editor; Open in tab
+flushes then opens the normal `dot://docs/<id>` tab. Reading, editing, autosave, conflict resolution, version history,
+folder operations, auto-sort suggestions, trusted **Create and move** and **Dismiss** reuse the tab implementation.
+The panel ignores the tab's persisted tree-width/hidden preference so a collapsed tab sidebar cannot hide its navigation.
+
+Main admits `notes-panel` only when `sidebar.isNotesSender` matches `W.notesView.webContents` and
+`internal-pages.senderPage(e)` returns the exact installed `pages/notes-panel.html` for that contents' own main
+frame (§123). `preload-docs.js` exposes only `dotDocs` on that exact page; it exposes no `dot` shell bridge or
+folder-approval method. Existing Docs IPC admits this sender alongside its existing Docs/chat callers, retaining
+fixed-field and store validation and native-input suggestion approval. Navigation, redirects and popups are blocked.
+Web pages, lookalike paths, other windows and subframes cannot impersonate the panel.
+
+`docs:changed` broadcasts now include every open Notes panel alongside Docs/chat tabs in the same profile, so
+AI/tab/panel edits and folder changes refresh the others. The shared dirty lock includes the panel editor and releases
+on reload/destruction; AI edits/moves retain the existing owner-editing refusal. Private windows allow a Notes-only
+sidebar with their own in-memory settings, Docs store and internal-page session. Site panels and Schedules/Performance
+remain unavailable there. Only resize/pin actions on an active `$notes` panel bypass the existing private sidebar
+refusal; panel settings and docs never write to the parent profile.
+
+`test/w10-notes-panel.js` is included in `npm run check`: fake native views cover registration, navigation blocking,
+exact-path/main-frame/window trust, geometry, pin/resize/close, save-failure removal, quick-settings add/remove,
+profile-scoped sync, dirty locks and private isolation. It also runs the production workspace in panel mode for
+Back/Open in tab, search, folder and suggestion handling. The preload regression checks the panel's narrow bridge.
+`test/e2eW10NotesPanel.js` runs inside the `notes` suite before the existing workspace checks: quick-settings add,
+pin open, create/edit/autosave, live updates to/from an open Notes tab and AI, folder sync, search/back/history,
+Open in tab, shell IPC refusal and quick-settings removal. `test/shotW10NotesPanel.js` adds exactly one light scene
+of the Notes panel beside a local web page, wired through `shot.js`. The shot header, `EXPECTED_PNGS` and e2e
+assertion increase exactly **322 → 323**. Electron e2e, captures and visual review remain integrator-only here.

@@ -848,7 +848,7 @@ async function main() {
   check('/do through the openai-compatible translation', r && r.ok && r.summary === 'the secret is tangerine' && oai.length === 2, r);
   const [q1, q2] = oai;
   check('chat request shape: system, tools, tool_choice auto, no key', !!q1 && q1.url === '/v1/chat/completions' && q1.body.model === 'm' && q1.body.messages[0].role === 'system'
-    && q1.body.tool_choice === 'auto' && q1.body.tools.map(t=>t.function.name).join(',')==='doc_create,doc_list,doc_read,doc_update,skill_call,use_skill' && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
+    && q1.body.tool_choice === 'auto' && q1.body.tools.map(t=>t.function.name).join(',')==='doc_create,doc_list,doc_move,doc_read,doc_update,skill_call,use_skill' && !q1.auth && !(q2 && q2.auth), q1 && q1.body.tools);
   const toolMsg = q2 && q2.body.messages.find(m => m.role === 'tool');
   check('the tool result goes back as a role:tool message', !!toolMsg && toolMsg.tool_call_id === 'call_1' && /tangerine/.test(toolMsg.content)
     && q2.body.messages.some(m => m.role === 'assistant' && m.tool_calls && m.tool_calls[0].id === 'call_1'), toolMsg);
@@ -1100,13 +1100,13 @@ async function main() {
   };
 
   INLINE.shot = async () => {
-  // --- screenshot mode: a separate run that must write 320 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene and 5 W7 Yes cards and 2 W7 Restyle and 6 W8 Widget design scenes and 1 W8 Restyle Compare scene and 1 W8 Mention scene and 1 W8 Google scene and 2 W8 Chatview scenes and 1 W8 Tabs2 scene and 2 W9 Docs scenes at the first)
+  // --- screenshot mode: a separate run that must write 322 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene and 5 W7 Yes cards and 2 W7 Restyle and 6 W8 Widget design scenes and 1 W8 Restyle Compare scene and 1 W8 Mention scene and 1 W8 Google scene and 2 W8 Chatview scenes and 1 W8 Tabs2 scene and 2 W9 Docs scenes and 2 W10 Notes scenes at the first)
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 320 PNGs', shot.code === 0 && out && out.ok && out.files.length === 320 && pngs.length === 320
+    check('--shot exits 0 with 322 PNGs', shot.code === 0 && out && out.ok && out.files.length === 322 && pngs.length === 322
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   };

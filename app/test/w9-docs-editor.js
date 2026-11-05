@@ -19,8 +19,12 @@ module.exports = async () => {
   };
   const document = { createElement: tag => new Node(tag), getElementById: () => null, title: '' }, window = { addEventListener() {}, DotChatMarkdown: { render: md => ({ textContent: md }) } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs'), 'utf8'), { window, document, URL, setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { fn, ms }); return id; }, clearTimeout: id => timers.delete(id) });
-  const root = new Node('main'), host = window.DotDocs.mount(root, api), [bar, title, body, textarea, history, status] = root.children;
+  const root = new Node('main'); root.closest = selector => selector === '#docsPage' ? root : null;
+  const host = window.DotDocs.mount(root, api), [bar, title, body, textarea, history, status] = root.children;
   await host.load(d.id); a.equal(title.value, d.title); a.equal(textarea.hidden, true); a.equal(body.children[0].textContent, d.markdown);
+  a.equal(document.title, d.title, 'a document tab keeps its document title');
+  const pane = window.DotDocs.mount(new Node('aside'), api); document.title = 'Chat'; await pane.load(d.id);
+  a.equal(document.title, 'Chat', 'the compact chat pane leaves its host title alone'); await pane.dispose();
   await host.mode(true); a.equal(textarea.hidden, false); a.equal(body.hidden, true);
   textarea.value = '# Owner'; textarea.oninput(); a.equal(s.editing(d.id), true); a.equal([...timers.values()][0].ms, 600);
   await [...timers.values()][0].fn(); a.equal(s.get(d.id).markdown, '# Owner'); a.equal(s.editing(d.id), false);
