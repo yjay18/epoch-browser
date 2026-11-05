@@ -13,7 +13,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   const result = r => { if (!r?.ok) { showToast(r?.message || 'Could not save'); return false; } return true; };
   const depthOf = id => { let depth = 0, f = folders.find(f => f.id === id); while (f) { depth++; f = folders.find(p => p.id === f.parentId); } return depth; };
   const pathOf = id => { const parts = []; let f = folders.find(f => f.id === id); while (f) { parts.unshift(f.name); f = folders.find(p => p.id === f.parentId); } return parts.join('/'); };
-  const savePrefs = async p => { const r = await api.preferences(p); if (result(r)) { prefs = r.preferences; layout(); paintTree(); } };
+  const savePrefs = async p => { const r = await api.preferences(p); if (result(r)) { prefs = r.preferences; layout(); paintTree(); paintSuggestion(); } };
   const toggle = button('☰', () => savePrefs({ sidebarHidden: !prefs.sidebarHidden }), 'Toggle sidebar'); toggle.setAttribute('aria-expanded', 'true');
   const more = button('⋯', e => menu(e, null, true), 'Notes menu');
   heading.append(node('h1', '', 'Notes'), more); sidebar.append(heading, search, tree);
@@ -27,7 +27,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   if (panel) toolbar.append(back, button('New doc', () => newDoc()), inTab);
   toolbar.append(toggle); empty.append(button('New doc', () => newDoc())); pane.append(empty); content.append(toolbar, suggestion, pane); root.append(sidebar, resize, content, toast);
   function paintSuggestion() {
-    const doc = docs.find(d => d.id === selected), path = doc?.folderSuggestion;
+    const doc = docs.find(d => d.id === selected), path = prefs?.autoSort && doc?.folderSuggestion;
     suggestion.hidden = !path; suggestion.replaceChildren(); if (!path) return;
     const create = button('Create and move', null); create.classList.add('notes-suggestion-create'); create.dataset.id = doc.id; create.dataset.suggestion = path;
     suggestion.append(node('span', '', 'Suggested folder: ' + path), create, button('Dismiss', async () => { if (result(await api.dismissSuggestion(doc.id, path))) await refresh(); }));
@@ -95,7 +95,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   async function move(item, parent) {
     const previous = item.kind === 'folder' ? item.parentId : item.folderId;
     const r = item.kind === 'folder' ? await api.folderUpdate({ id: item.id, parentId: parent }) : await api.move({ id: item.id, folderId: parent });
-    if (r.ok) { if (parent) await savePrefs({ collapsed: prefs.collapsed.filter(id => id !== parent) }); showToast('Moved', () => item.kind === 'folder' ? api.folderUpdate({ id: item.id, parentId: previous }) : api.move({ id: item.id, folderId: previous, expectedFolder: parent })); await refresh(); } return r;
+    if (r.ok) { if (parent) await savePrefs({ collapsed: prefs.collapsed.filter(id => id !== parent) }); showToast('Moved', () => item.kind === 'folder' ? api.folderUpdate({ id: item.id, parentId: previous, expectedPlacement: r.folder.placementVersion }) : api.move({ id: item.id, folderId: previous, expectedFolder: parent })); await refresh(); } return r;
   }
   async function remove(item) {
     if (item.kind === 'doc' && selected === item.id && editor && !await editor.flush()) return;
@@ -117,7 +117,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   function paintTree() {
     const focused = tree.contains(document.activeElement), query = search.value.trim().toLowerCase(); tree.replaceChildren();
     const shown = new Set(), matches = docs.filter(d => d.title.toLowerCase().includes(query));
-    if (query) for (const f of folders) if (f.name.toLowerCase().includes(query)) { shown.add(f.id); for (const d of docs) if (d.folderId === f.id && !matches.includes(d)) matches.push(d); }
+    if (query) for (const f of folders) if (f.name.toLowerCase().includes(query)) { let parent = f; while (parent) { shown.add(parent.id); parent = folders.find(p => p.id === parent.parentId); } for (const d of docs) if (d.folderId === f.id && !matches.includes(d)) matches.push(d); }
     for (const d of matches) { let f = folders.find(f => f.id === d.folderId); while (f) { shown.add(f.id); f = folders.find(p => p.id === f.parentId); } }
     function row(item, level, parentKey) {
       const key = item.kind === 'unsorted' ? 'unsorted' : item.kind + ':' + item.id, r = node('div', 'notes-tree-row'), label = node('span', 'notes-tree-label', item.name || item.title || 'Unsorted');
@@ -127,7 +127,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
       if (item.kind === 'folder') { const collapsed = !query && prefs.collapsed.includes(item.id); r.setAttribute('aria-expanded', String(!collapsed)); const chevron = node('span', 'notes-chevron', collapsed ? '›' : '⌄'); chevron.setAttribute('aria-hidden', 'true'); r.append(chevron); }
       else r.append(node('span', 'notes-chevron', item.kind === 'doc' ? '▤' : '◫'));
       r.append(label); if (item.kind === 'unsorted') r.append(node('span', 'notes-count', String(docs.filter(d => !d.folderId).length)));
-      if (item.kind === 'doc' && item.folderSuggestion) { const marker = node('span', 'notes-suggestion-marker', '•'); marker.title = 'Suggested folder: ' + item.folderSuggestion; marker.setAttribute('aria-label', marker.title); r.append(marker); r.setAttribute('aria-label', label.textContent + ', ' + marker.title); }
+      if (item.kind === 'doc' && prefs.autoSort && item.folderSuggestion) { const marker = node('span', 'notes-suggestion-marker', '•'); marker.title = 'Suggested folder: ' + item.folderSuggestion; marker.setAttribute('aria-label', marker.title); r.append(marker); r.setAttribute('aria-label', label.textContent + ', ' + marker.title); }
       const choose = () => { focusKey = key; if (item.kind === 'doc') open(item.id); else { folderId = item.id ?? null; if (item.kind === 'folder') savePrefs({ collapsed: prefs.collapsed.includes(item.id) ? prefs.collapsed.filter(id => id !== item.id) : [...prefs.collapsed, item.id] }); } };
       r.onclick = choose; r.onfocus = () => { focusKey = key; for (const n of tree.children) n.tabIndex = n === r ? 0 : -1; }; r.oncontextmenu = e => { r.focus(); folderId = item.kind === 'doc' ? item.folderId : item.id ?? null; menu(e, item); };
       r.onkeydown = e => {
@@ -148,10 +148,10 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
         if (data.kind === 'folder' && descendant(source.id, parent)) return;
         if (item.kind === 'doc' && data.kind === 'doc' && prefs.sort === 'manual') {
           const siblings = docs.filter(d => d.folderId === parent && d.id !== source.id).sort((a, b) => a.order - b.order); siblings.splice(siblings.findIndex(d => d.id === item.id), 0, source);
-          for (let i = 0; i < siblings.length; i++) if (!result(await api.move({ id: siblings[i].id, folderId: parent, order: i }))) return; await refresh();
+          for (let i = 0; i < siblings.length; i++) if (!result(await (siblings[i].folderId !== parent ? api.move({ id: siblings[i].id, folderId: parent, order: i }) : api.order({ id: siblings[i].id, order: i })))) return; await refresh();
         } else if (item.kind === 'folder' && data.kind === 'folder' && e.shiftKey) {
           const siblings = folders.filter(f => f.parentId === item.parentId && f.id !== source.id).sort((a, b) => a.order - b.order); siblings.splice(siblings.findIndex(f => f.id === item.id), 0, source);
-          for (let i = 0; i < siblings.length; i++) if (!result(await api.folderUpdate({ id: siblings[i].id, parentId: item.parentId, order: i }))) return; await refresh();
+          for (let i = 0; i < siblings.length; i++) if (!result(await api.folderUpdate({ id: siblings[i].id, ...(siblings[i].parentId !== item.parentId ? { parentId: item.parentId } : {}), order: i }))) return; await refresh();
         } else result(await move(dragged, parent));
       };
       tree.append(r); return key;

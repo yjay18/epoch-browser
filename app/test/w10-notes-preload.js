@@ -13,6 +13,7 @@ module.exports = async () => {
   await click({ target, isTrusted: true, button: 2 }); a.equal(calls.length, 0);
   button.disabled = true; await click({ target, isTrusted: true, button: 0 }); a.equal(calls.length, 0); button.disabled = false;
   await click({ target, isTrusted: true, button: 0 }); a.equal(calls.length, 1); a.equal(calls[0][0], 'docs:suggestion-approve'); a.equal(calls[0][1].suggestion, 'Research/Browsers'); a.equal(result.ok, true); a.equal(button.disabled, false);
+  await api.order({ id: button.dataset.id, order: 3 }); a.equal(calls[1][0], 'docs:order'); a.deepEqual(calls[1][1], { id: button.dataset.id, order: 3 });
   let panelAPI;
   vm.runInNewContext(source, { require: () => ({ ipcRenderer: { ...ipcRenderer, sendSync: () => 'pages/notes-panel.html' }, contextBridge: { exposeInMainWorld: (name, value) => { a.equal(name, 'dotDocs'); panelAPI = value; } } }), document: { addEventListener() {} } });
   a.equal(typeof panelAPI.update, 'function'); a.equal(typeof panelAPI.open, 'function'); a.equal(panelAPI.approveSuggestion, undefined); a.equal(panelAPI.sidebar, undefined);

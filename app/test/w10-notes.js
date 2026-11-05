@@ -17,6 +17,13 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     a.throws(() => s.add({ title: 'Bad', markdown: '', folderId: 'f'.repeat(16) }));
     const token = s.folderDelete(child.id); a.equal(s.get(d.id).folderId, root.id); a.equal(s.workspace().folders.find(f => f.id === nested.id).parentId, root.id);
     s.update(d.id, { markdown: 'Newer evidence' }); s.undo(token); a.equal(s.get(d.id).folderId, child.id); a.equal(s.get(d.id).markdown, 'Newer evidence'); a.equal(s.workspace().folders.find(f => f.id === nested.id).parentId, child.id); a.throws(() => s.undo(token));
+    // A document's placement version catches an intervening move out and back.
+    const placementStore = docs.create({ incognito: true }), A = placementStore.folderAdd({ name: 'A' }), B = placementStore.folderAdd({ name: 'B' }), movedDoc = placementStore.add({ title: 'Moved', markdown: '', folderId: A.id });
+    const staleDelete = placementStore.folderDelete(A.id), afterDelete = placementStore.get(movedDoc.id).placementVersion;
+    placementStore.update(movedDoc.id, { append: 'New content' }); a.equal(placementStore.get(movedDoc.id).placementVersion, afterDelete);
+    placementStore.move(movedDoc.id, B.id); placementStore.move(movedDoc.id, null);
+    a.throws(() => placementStore.undo(staleDelete), /Folder changed/); a.equal(placementStore.get(movedDoc.id).folderId, null); a.ok(!placementStore.workspace().folders.some(f => f.id === A.id)); a.equal(placementStore.get(movedDoc.id).markdown, 'New content');
+    const validDelete = placementStore.folderDelete(B.id); placementStore.undo(validDelete); a.ok(placementStore.workspace().folders.some(f => f.id === B.id));
     const deletion = s.remove(d.id); s.undo(deletion); a.equal(s.get(d.id).markdown, 'Newer evidence');
     const same = s.folderAdd({ name: 'Engines', parentId: root.id }); const collision = s.folderDelete(child.id); a.equal(s.workspace().folders.find(f => f.id === nested.id).name, 'Engines (2)'); s.undo(collision); a.equal(s.workspace().folders.find(f => f.id === nested.id).name, 'Engines'); a.ok(s.workspace().folders.some(f => f.id === same.id));
     let parentId = null; const deep = docs.create({ incognito: true });
@@ -31,9 +38,13 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     const max = folders.lookup(cap.workspace().folders, 'Folder 0'); a.ok(max); a.equal(cap.workspace().folders.length, 500);
     s.preferences({ collapsed: [root.id], sidebarHidden: true, width: 310, sort: 'manual' });
     const reloaded = docs.create(P); a.deepEqual(reloaded.workspace(), s.workspace()); a.equal(reloaded.get(d.id).folderId, child.id);
+    a.equal(reloaded.get(d.id).placementVersion, s.get(d.id).placementVersion);
     for (const p of [{ width: 199 }, { width: 421 }, { width: 200.5 }, { autoSort: 1 }, { collapsed: ['bad'] }, { sort: 'bad' }, { sidebarHidden: null }, { arbitrary: true }]) a.throws(() => s.preferences(p));
-    const old = { ...d }; delete old.folderId; delete old.order; fs.writeFileSync(path.join(dir, 'docs', old.id + '.json'), JSON.stringify(old));
+    const old = { ...d }; delete old.folderId; delete old.order; delete old.placementVersion; fs.writeFileSync(path.join(dir, 'docs', old.id + '.json'), JSON.stringify(old));
     a.equal(docs.create(P).get(old.id).folderId, null); a.equal(docs.validate(old).order, 0);
+    a.equal(docs.validate(old).placementVersion, 0);
+    const legacyFolder = { ...root }; delete legacyFolder.placementVersion; a.equal(folders.validate([legacyFolder])[0].placementVersion, 0);
+    for (const placementVersion of [-1, null, '1', 0.5]) { a.throws(() => docs.validate({ ...old, placementVersion })); a.throws(() => folders.validate([{ ...legacyFolder, placementVersion }])); }
     const originalWrite = store.writePrivate; let attempts = 0;
     store.writePrivate = () => { attempts++; throw Error('Disk failed'); };
     try { a.throws(() => s.folderAdd({ name: 'Unsaved' })); a.throws(() => s.preferences({ autoSort: false })); a.throws(() => s.move(d.id, null)); } finally { store.writePrivate = originalWrite; }
@@ -76,7 +87,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     try { const privateStore = docs.create({ incognito: true, dir: '/unusable' }), f = privateStore.folderAdd({ name: 'Private' }); privateStore.preferences({ autoSort: false }); const doc = privateStore.add({ title: 'Private', markdown: '', folderId: f.id }); privateStore.move(doc.id, null); privateStore.folderDelete(f.id); a.equal(reads, 0); a.equal(writes, 0); } finally { store.readJson = read; store.writePrivate = write; fs.existsSync = exists; }
     const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
     const meta = { profile: { id: 'w10-ipc', incognito: true }, sender: new EventEmitter() };
-    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs', 'notes-panel']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
+    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'order', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs', 'notes-panel']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
     const ipc = (name, p) => handlers.get('docs:' + name).fn(p, meta); a.equal((await ipc('workspace', {})).canMeetings, false);
     a.equal((await ipc('folder-create', { name: ['bad'] })).ok, false); a.equal((await ipc('preferences', { width: null })).ok, false); a.equal((await ipc('move', { id: d.id, folderId: null })).ok, false);
     const F = (await ipc('folder-create', { name: 'IPC' })).folder, D = (await ipc('create', { title: 'Owner', markdown: '', folderId: F.id })).doc; a.equal(D.folderId, F.id);
@@ -84,6 +95,14 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     const ipcStore = docs.of(meta.profile), aiIPC = tools.session({ profile: meta.profile, chatId, store: ipcStore });
     const suggestionDoc = await aiIPC('doc_create', { title: 'Pending owner click', markdown: 'Keep content', suggest_folder: 'IPC/Child' });
     const approval = { id: suggestionDoc.id, suggestion: 'IPC/Child' };
+    // Even a trusted owner click cannot approve an old suggestion while auto-sort is off.
+    await ipc('preferences', { autoSort: false }); const beforeOff = ipcStore.workspace().folders;
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); a.equal((await ipc('suggestion-approve', approval)).message, 'Auto-sort is off');
+    a.deepEqual(ipcStore.workspace().folders, beforeOff); a.equal(ipcStore.get(suggestionDoc.id).folderId, null); a.equal(ipcStore.get(suggestionDoc.id).folderSuggestion, 'IPC/Child');
+    await ipc('preferences', { autoSort: true });
+    const beforeOrder = ipcStore.get(suggestionDoc.id);
+    a.equal((await ipc('order', { id: suggestionDoc.id, order: 0 })).ok, true); a.equal(ipcStore.get(suggestionDoc.id).folderSuggestion, beforeOrder.folderSuggestion); a.equal(ipcStore.get(suggestionDoc.id).placementVersion, beforeOrder.placementVersion);
+    for (const order of [-1, 0.5, null, '1']) a.equal((await ipc('order', { id: suggestionDoc.id, order })).ok, false);
     a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden'); a.equal(ipcStore.workspace().folders.length, 1);
     meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); meta.sender.emit('did-start-loading'); a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden');
     meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); const now = Date.now; Date.now = () => now() + 2000;
@@ -110,6 +129,17 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     a.throws(() => raceStore.approveSuggestion(raceDoc.id, 'Pending/Child')); a.equal(raceStore.workspace().folders.length, 499); a.equal(raceStore.get(raceDoc.id).folderId, null); a.equal(raceStore.get(raceDoc.id).folderSuggestion, 'Pending/Child');
     const keyboardDoc = await aiIPC('doc_create', { title: 'Keyboard approval', markdown: '', suggest_folder: 'Keyboard' });
     meta.sender.emit('before-input-event', {}, { type: 'keyDown', key: 'Enter' }); a.equal((await ipc('suggestion-approve', { id: keyboardDoc.id, suggestion: 'Keyboard' })).ok, true);
+    // Main validates stale folder Undo, including moves that return to the expected parent.
+    const ipcA = (await ipc('folder-create', { name: 'A' })).folder, ipcB = (await ipc('folder-create', { name: 'B' })).folder, ipcC = (await ipc('folder-create', { name: 'C' })).folder;
+    const firstMove = await ipc('folder-update', { id: ipcA.id, parentId: ipcB.id });
+    const undoMove = { id: ipcA.id, parentId: null, expectedPlacement: firstMove.folder.placementVersion };
+    await ipc('folder-update', { id: ipcA.id, parentId: ipcC.id }); a.equal((await ipc('folder-update', undoMove)).message, 'Folder changed');
+    await ipc('folder-update', { id: ipcA.id, parentId: ipcB.id }); a.equal((await ipc('folder-update', undoMove)).message, 'Folder changed');
+    a.equal(ipcStore.workspace().folders.find(f => f.id === ipcA.id).parentId, ipcB.id);
+    const currentPlacement = ipcStore.workspace().folders.find(f => f.id === ipcA.id).placementVersion;
+    await ipc('folder-update', { id: ipcA.id, name: 'Renamed A', order: 0 });
+    a.equal((await ipc('folder-update', { ...undoMove, expectedPlacement: currentPlacement })).ok, true);
+    for (const expectedPlacement of [-1, null, '1']) a.equal((await ipc('folder-update', { ...undoMove, expectedPlacement })).ok, false);
     await require('./w10-notes-preload')();
     const commands = require('../command-list'); a.ok(commands.some(c => c.c === '/notes' && c.d === 'Notes')); a.ok(commands.some(c => c.c === '/meetings' && c.d === 'Meeting notes'));
     const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8'), source = shell.slice(shell.indexOf("  '/notes':"), shell.indexOf("  '/screenshot ask':")); const routed = [];

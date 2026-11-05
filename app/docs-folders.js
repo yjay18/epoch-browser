@@ -8,7 +8,7 @@ function validate(folders) {
   if (!Array.isArray(folders) || folders.length > MAX_FOLDERS) throw Error('Invalid folders');
   const ids = new Map();
   for (const f of folders) {
-    if (!f || Object.keys(f).some(k => !['id', 'name', 'parentId', 'createdAt', 'order'].includes(k)) || (typeof f.id !== 'string' || !ID.test(f.id)) || !nameOK(f.name) || f.parentId !== null && (typeof f.parentId !== 'string' || !ID.test(f.parentId)) || !Number.isSafeInteger(f.createdAt) || f.createdAt < 0 || !Number.isSafeInteger(f.order) || f.order < 0 || ids.has(f.id)) throw Error('Invalid folder');
+    if (!f || Object.keys(f).some(k => !['id', 'name', 'parentId', 'createdAt', 'order', 'placementVersion'].includes(k)) || (typeof f.id !== 'string' || !ID.test(f.id)) || !nameOK(f.name) || f.parentId !== null && (typeof f.parentId !== 'string' || !ID.test(f.parentId)) || !Number.isSafeInteger(f.createdAt) || f.createdAt < 0 || !Number.isSafeInteger(f.order) || f.order < 0 || f.placementVersion !== undefined && (!Number.isSafeInteger(f.placementVersion) || f.placementVersion < 0) || ids.has(f.id)) throw Error('Invalid folder');
     ids.set(f.id, f);
   }
   const siblings = new Set();
@@ -17,7 +17,7 @@ function validate(folders) {
     while (p) { if (++depth > MAX_DEPTH) throw Error('Folder depth limit'); if (p.parentId !== null && !ids.has(p.parentId)) throw Error('Folder not found'); p = ids.get(p.parentId); }
     const key = f.parentId + '/' + f.name.trim().toLowerCase(); if (siblings.has(key)) throw Error('Folder already exists'); siblings.add(key);
   }
-  return folders.map(f => ({ ...f, name: f.name.trim() }));
+  return folders.map(f => ({ ...f, name: f.name.trim(), placementVersion: f.placementVersion ?? 0 }));
 }
 function preferences(p, base = defaults()) {
   if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).some(k => !Object.hasOwn(base, k))) throw Error('Invalid workspace preferences');
