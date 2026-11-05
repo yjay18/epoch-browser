@@ -1,0 +1,62 @@
+# tabs-navigation
+
+Owns tab managers, safe URL input, navigation state, groups, splits and owner tab actions.
+
+## Entry points
+
+`tabs.js`, `navigation.js`, `tab-actions.js`, `tab-groups.js`, `tab-activity.js`, `session.js`.
+
+## Dependencies and consumers
+
+Consumes profile sessions, history and bookmarks; shell renders snapshots; chat and ghost adapters use attested page handles.
+
+## Invariants and impact
+
+Never restore form values in navigation state. Keep pinned tabs and busy/typing split units safe from bulk closes. Group and space ids belong to their window/profile. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§27 defines groups and reopen batches; §117 amends bulk closing and protection rules. §115 separates lastActiveAt from sleep timing. §85 replaces space isolation with a shared profile session. §66 owns Peek and archive; §123 owns local-file routing in internal-pages-docs.
+
+## Verification
+
+`node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [archived-tabs.js](../../archived-tabs.js) — Auto-archived URLs belong to their profile. No page content, images or private-window history is saved.
+- [bookmarks.js](../../bookmarks.js) — Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not secret, so plain JSON…
+- [history.js](../../history.js) — Browsing history (per profile) and the address bar's suggestions. No Electron at the top level.
+- [nav-extras.js](../../nav-extras.js) — Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
+- [navigation-page.js](../../navigation-page.js) — Runs only in an isolated world of an owner's tab. Native events wake main; there is no page IPC.
+- [navigation-state.js](../../navigation-state.js) — Persist URLs and titles only: Chromium's serialized page state may contain form values.
+- [navigation.js](../../navigation.js) — Owner-only navigation surfaces. Peek never enters the tab registry or an agent page adapter.
+- [pages/dangerous.css](../../pages/dangerous.css) — Styles for dangerous.
+- [pages/dangerous.html](../../pages/dangerous.html) — Markup for Dangerous site.
+- [pages/dangerous.js](../../pages/dangerous.js) — No preload or IPC. Main binds these links to this document and an owner input event.
+- [pages/error.css](../../pages/error.css) — Error page.
+- [pages/error.html](../../pages/error.html) — Markup for Can't load this page.
+- [pages/error.js](../../pages/error.js) — OWNER: NAV builder.
+- [pages/reading-list.html](../../pages/reading-list.html) — Markup for Reading list.
+- [pages/start.css](../../pages/start.css) — Styles for start.
+- [pages/start.html](../../pages/start.html) — Markup for Home.
+- [pages/start.js](../../pages/start.js) — Minimal fallback start-page command/state bridge.
+- [pages/tasks.html](../../pages/tasks.html) — Markup for Task manager.
+- [preload-site-app.js](../../preload-site-app.js) — Only the installed app's own title bar gets this bridge.
+- [reading-list.js](../../reading-list.js) — Offline copies belong to the profile; neither pages nor agents receive this store.
+- [session.js](../../session.js) — Session restore: which tabs were open (URL only), which one was active, per space. Main process, no Electron.
+- [shell/site-app.css](../../shell/site-app.css) — Styles for site app.
+- [shell/site-app.html](../../shell/site-app.html) — Markup for Site app.
+- [shell/site-app.js](../../shell/site-app.js) — Installed site-app title, Back, Reload and Open controls.
+- [shell/w6-tabs.css](../../shell/w6-tabs.css) — Calm tabs, straight separators and joined group labels (§105).
+- [site-apps.js](../../site-apps.js) — Owner-installed site windows. They never enter the tab, agent or MCP registries.
+- [site-keywords.js](../../site-keywords.js) — Site search is shared by navigation and suggestions; slash commands always win.
+- [site-time.js](../../site-time.js) — Foreground dwell only. A minute journal bounds writes; idle/lock never backfill time.
+- [space-sleep.js](../../space-sleep.js) — A space is a set of tabs. Give its pages a minute to settle before asking tabs.discard to put them to sleep.
+- [split.js](../../split.js) — Split view: two tabs side by side in one window; the bar acts on the focused side. IPC and the tab context menu.
+- [tab-actions.js](../../tab-actions.js) — Tab actions: the tab and group menus (native, built here, shown by main), duplicate, close others / to the right, move to a new window, mute, and…
+- [tab-activity.js](../../tab-activity.js) — Owner activity and turn-local research groups. No Electron, timers, storage or page content.
+- [tab-groups.js](../../tab-groups.js) — Tab groups: names, colours, the order rules and the tab model's IPC (drag commits, group edits, the tab search list).
+- [tabs.js](../../tabs.js) — Tab managers (one per window, pass 4.5) + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
+<!-- generated:files:end -->

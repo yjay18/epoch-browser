@@ -1,0 +1,63 @@
+# schedules-memory
+
+Owns owner-authored memories, local recall/resume, routines, teaching and open-app schedules.
+
+## Entry points
+
+`memories.js`, `recall.js`, `resume.js`, `routines.js`, `teach.js`, `schedules-chat.js`, `schedules-panel.js`.
+
+## Dependencies and consumers
+
+Consumes profile storage, bounded skill schemas and spend controls; chat creates main-validated schedule drafts, owner settings/panel controls their definitions.
+
+## Invariants and impact
+
+Model memories select exact owner excerpts, never tool/page facts. Keep routine authority separate from ordinary chat. No closed-app scheduler or catch-up backlog; closing the profile stops work. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§51 defines routines/Teach and bounded execution. §52 defines memory and resume; §70 keeps recall encrypted and local. §91 owns the Schedules panel and §96 adds chat draft cards: only a live validated owner answer can mutate the routine store.
+
+## Verification
+
+`node memories.js`, `node resume.js`, `node test/w6-mem.js`, `node test/w6-sched.js`, `node test/w6-sched-panel.js`; suites `phaseE,w3ai,mem,sched,schedpanel`. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [ics.js](../../ics.js) — Bounded iCalendar expansion. Wall-clock recurrence keeps its named zone through daylight-saving changes.
+- [memories.js](../../memories.js) — Owner-authored facts only. The model selects an exact excerpt; it cannot invent or import a fact from tools.
+- [pages/chat-schedules.css](../../pages/chat-schedules.css) — Styles for chat schedules.
+- [pages/chat-schedules.js](../../pages/chat-schedules.js) — Structured schedule cards are main-owned; Markdown and page content can never create their actions.
+- [pages/notes.css](../../pages/notes.css) — The shared page tokens and Looks supply both themes.
+- [pages/notes.html](../../pages/notes.html) — Markup for Meeting notes.
+- [pages/notes.js](../../pages/notes.js) — Model and transcript content always render as text, never HTML.
+- [pages/preload-notes.js](../../pages/preload-notes.js) — Minimal owner notes bridge; no media, agent or generic IPC access.
+- [pages/preload-recall.js](../../pages/preload-recall.js) — 70: dot://recall only. Main checks every call's sender (tabs.isInternalSender 'recall') and refuses private windows.
+- [pages/preload-resume.js](../../pages/preload-resume.js) — Exact-page bridge for listing and applying saved resume states.
+- [pages/recall-page.js](../../pages/recall-page.js) — 70: dot://recall. Results are the owner's own text from main; every string is a text node, highlights are <mark>.
+- [pages/recall.css](../../pages/recall.css) — 70: dot://recall. The settings page's language: calm rows, one orange highlight.
+- [pages/recall.html](../../pages/recall.html) — Markup for Recall.
+- [pages/resume.html](../../pages/resume.html) — Markup for Resume.
+- [pages/resume.js](../../pages/resume.js) — Saved-session cards and selected-tab restoration controls.
+- [pages/routines-editor.js](../../pages/routines-editor.js) — The Settings and sidebar editors share trigger fields, caps and the exact-test save flow.
+- [pages/routines-settings.js](../../pages/routines-settings.js) — The owner reviews the exact draft, tests it in watched ghosts, then saves that version.
+- [pages/routines.css](../../pages/routines.css) — routineEditor{margin-top:24px}#routineEditor label[for],#routineEditor h3{display:block;margin:18px 0 8px}#routineEditor…
+- [pages/schedule-fields.js](../../pages/schedule-fields.js) — Display and start-page editing for the existing routine shape; main owns validation.
+- [pages/schedules-panel.css](../../pages/schedules-panel.css) — Styles for schedules panel.
+- [pages/schedules-panel.html](../../pages/schedules-panel.html) — Markup for Schedules.
+- [pages/schedules-panel.js](../../pages/schedules-panel.js) — Owner sidebar editor on the same test/save contract as Settings.
+- [pages/wave3-settings.js](../../pages/wave3-settings.js) — 70: Settings › Recall through the existing validated settings writer; Clear all asks twice.
+- [recall.js](../../recall.js) — Local recall (70): an encrypted, on-device full-text index of pages the owner read, searched together with their own chats and history titles.…
+- [resume.js](../../resume.js) — One latest meaningful state per active hour and space, bounded by age and total bytes.
+- [routine-format.js](../../routine-format.js) — Owner-authored routines use the same bounded skill schemas as bundled and plugin skills.
+- [routines.js](../../routines.js) — Profile-local, owner-edited skills and open-app schedules. Pages and models never configure this store.
+- [schedules-chat.js](../../schedules-chat.js) — Main-chat schedule drafts. Only an exact, live owner card can mutate the routine store.
+- [schedules-panel.js](../../schedules-panel.js) — Built-in owner panel routing. Definitions and execution still belong to routines.js.
+- [shell/routines.js](../../shell/routines.js) — Teach and routine entry points are owner controls in the agent strip.
+- [shell/schedules.js](../../shell/schedules.js) — Append the built-in pin without changing the shared shell markup.
+- [shell/w6-memory-ui.js](../../shell/w6-memory-ui.js) — Shared process totals and the task page use the existing shell theme and controls.
+- [shell/w6-memory.css](../../shell/w6-memory.css) — Styles for w6 memory.
+- [teach-page.js](../../teach-page.js) — Semantic owner events only, in a private isolated world. No page body, clipboard text or sensitive value is read.
+- [teach.js](../../teach.js) — Short-lived recordings and draft routines. Only trusted shell/settings IPC can start, stop or read them.
+<!-- generated:files:end -->

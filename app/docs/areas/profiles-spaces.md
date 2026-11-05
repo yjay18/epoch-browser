@@ -1,0 +1,32 @@
+# profiles-spaces
+
+Owns browser identity folders, unlock/window binding, shared space sessions and private windows.
+
+## Entry points
+
+`profiles.js`, `spaces.js`, `space-merge.js`, `incognito.js`.
+
+## Dependencies and consumers
+
+Consumes storage/migration helpers; tabs, panels, site apps and web-session hooks use its profile identity. Identity and settings stores remain profile-bound.
+
+## Invariants and impact
+
+Profiles never share browsing sessions. Private windows use memory sessions and no migration. Failed space consolidation prevents the profile window opening; retain source partitions for recovery. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§85 overrides §14.6 and §17.3.4 isolation: every space in a saved profile shares Home’s sign-ins, history and site storage. Spaces organize tabs/bookmarks/dashboard metadata. §17 retains unlock and sender ownership; §25 retains private-window restrictions.
+
+## Verification
+
+`node profiles.js`, `node spaces.js`, `node incognito.js`, `node test/w6-spaces.js`; suites `pass45,spaces,d1,migration,relaunch`. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [incognito.js](../../incognito.js) — Incognito windows: one per saved profile, an in-memory session, nothing written to disk, AI and agents off until the owner turns them on for that…
+- [profiles.js](../../profiles.js) — Browser profiles (Chromium-style, one window per profile): the registry, folders, window binding, sender -> profile,…
+- [space-merge.js](../../space-merge.js) — One-time move to the profile's Home session. Old Chromium partitions stay on disk for recovery.
+- [spaces.js](../../spaces.js) — Spaces: named sets of tabs inside a profile, sharing its Home browsing session and sign-ins. Each has a home tab. Each profile keeps its own list…
+<!-- generated:files:end -->

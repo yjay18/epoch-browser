@@ -1,3 +1,6 @@
+> Historical, append-only decision log. Current rules live in [docs/areas](docs/index.md).
+> Append new decisions using the next free section number; never renumber existing sections.
+
 # dot browser: app shell contract
 
 > **Chrome extensions are section 31** (store installs, Load unpacked, the bar's action buttons and menu, Settings ›

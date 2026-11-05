@@ -1,0 +1,45 @@
+# storage-import-recovery
+
+Owns atomic private storage, migration, importer staging, backups, recovery and updates.
+
+## Entry points
+
+`store.js`, `store-transaction.js`, `migrate.js`, `importers/index.js`, `backup.js`, `recovery.js`, `updates.js`.
+
+## Dependencies and consumers
+
+Consumes explicit profile paths, importer fixtures and signed build metadata; profile/identity stores rely on its atomic writes and transaction rollback.
+
+## Invariants and impact
+
+Never run importers on real browser profiles in tests. Stage and verify before switching; preserve recovery copies. Backups exclude keys/tokens and updates verify identity before swapping bundles. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§17 defines byte-verified profile migration and retained originals. §52 owns encrypted backup, opt-in reason-only crash logs and signed/notarized update verification. §71 expands import sources; §83 revises import presentation. §85 owns session consolidation in profiles-spaces, including retained old partitions.
+
+## Verification
+
+`node store.js`, `node migrate.js`, `node importers/index.js`, `node backup.js`, `node recovery.js`, `node updates.js`, `node test/wave3-import.js`; suites `migration,crash,phaseF,w3import`. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [backup.js](../../backup.js) — Portable local archives. Only Dot-owned stores enter; browser partitions, credentials and symlinks never do.
+- [importers/chromium.js](../../importers/chromium.js) — Main-only browser readers. Every database is opened from a private, disposable copy, including its WAL/journal.
+- [importers/files.js](../../importers/files.js) — File import: a passwords CSV and a bookmarks HTML export dropped onto Dot. Pure parsers (no Electron, no disk here — the caller reads the file and…
+- [importers/index.js](../../importers/index.js) — Main-only import orchestration. Shell IPC, fixture-only tests, one target, one backup, isolated categories.
+- [importers/safari.js](../../importers/safari.js) — Main only. Safari's protected files are read from disposable copies; no Keychain access.
+- [importers/source-path.js](../../importers/source-path.js) — Reject links before reading any source profile, metadata or SQLite sidecar.
+- [importers/temp-copies.js](../../importers/temp-copies.js) — Only marked, private Dot import directories are recovered; source paths never enter this registry.
+- [migrate.js](../../migrate.js) — The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile (Profiles/default): stage copies, verify them…
+- [pages/import-samples.js](../../pages/import-samples.js) — Preview formatting is shared with the reader so duplicates are removed before the five-row limit.
+- [pages/import.css](../../pages/import.css) — Styles for import.
+- [pages/import.html](../../pages/import.html) — Markup for Import.
+- [pages/import.js](../../pages/import.js) — Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
+- [recovery.js](../../recovery.js) — A per-profile dirty marker. Logs contain process reasons only, never page data, and are opt-in.
+- [shell/import-view.js](../../shell/import-view.js) — Import is painted in the trusted shell; its backing tab has no bridge.
+- [store-transaction.js](../../store-transaction.js) — Vault/wallet writes and pre-import snapshots share one profile transaction.
+- [store.js](../../store.js) — Tiny shared file helpers for everything under userData.
+- [updates.js](../../updates.js) — Private GitHub updates, no service or runtime dependency. A release must pass hash, identity, Gatekeeper and VMP gates.
+<!-- generated:files:end -->

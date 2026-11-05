@@ -1,0 +1,41 @@
+# providers-spend
+
+Owns provider routing, model roles, key access, HTTP transport, token/cost accounting and caps.
+
+## Entry points
+
+`providers.js`, `keys.js`, `http.js`, `usage.js`, `pricing-lookup.js`, `reasoning.js`, `prompt-cache.js`.
+
+## Dependencies and consumers
+
+Consumes profile settings and encrypted key storage; chat, widgets, reading, media and background jobs consume checked provider calls and budget decisions.
+
+## Invariants and impact
+
+Never log credentials or raw sensitive responses. Bind approval to provider/model/endpoints. Count calls against caps before proceeding; preserve provenance for reported versus estimated prices. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§55 overrides earlier Node fetch paths: main HTTP uses cookie-free Chromium transport. §18 owns plan/report accounting, §53 prompt caching, §89 settings role selection and §90 effort. §77 adds media roles. §104 pins translation consent to the chosen provider identity.
+
+## Verification
+
+`node providers.js`, `node http.js`, `node usage.js`, `node test/prompt-cache.js`, `node test/w6-reasoning.js`; suites `pass4,pass46,aiset,reasoning,base`. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [ai-settings.js](../../ai-settings.js) — Profile-owned model recommendations. No credentials or network; providers owns the live catalog.
+- [http.js](../../http.js) — Main-process HTTP through Chromium's network stack (Electron session.fetch) instead of Node's own: AI providers, Safe Browsing and list updates,…
+- [keys.js](../../keys.js) — Stored API keys, one per slot, encrypted with the OS keychain (Electron safeStorage). Main process only.
+- [pages/ai-reasoning.css](../../pages/ai-reasoning.css) — Labels and values only; inherits the parent menu's theme, origin and §76 motion.
+- [pages/ai-reasoning.js](../../pages/ai-reasoning.js) — Four choices shared by AI defaults and the composer's existing model menu.
+- [pages/ai-settings.css](../../pages/ai-settings.css) — AI page; shared colours and §76 timing also cover standalone light Looks.
+- [pages/ai-settings.js](../../pages/ai-settings.js) — Calm AI settings over the existing secure key forms and profile settings.
+- [pages/spend-words.js](../../pages/spend-words.js) — The words for a spend, in ONE place (pass 4.6 review): main (usage.spendTag: cards, notifications, /usage) requires it, and the bar, the chat, the…
+- [pricing-lookup.js](../../pricing-lookup.js) — Ghost-tab price / free-flag lookup: when the owner presses "refresh", a cheap model reads a provider's own official pricing/models page (never the…
+- [prompt-cache.js](../../prompt-cache.js) — Raw HTTP prompt caching. Automatic placement rolls forward without changing old message blocks.
+- [providers.js](../../providers.js) — Provider registry, free/paid presets, live model lists (cache + manual refresh), prices and free flags with their provenance, base-URL probing,…
+- [reasoning.js](../../reasoning.js) — Owner-selected effort at the provider edge. Auto leaves each caller's existing body untouched.
+- [usage.js](../../usage.js) — Spend tracking: per-call tokens + USD, rolled up by task, chat, session, today, month, provider, model and feature; per-task / monthly /…
+<!-- generated:files:end -->

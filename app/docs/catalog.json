@@ -1,0 +1,2448 @@
+{
+  "sourceRoots": [
+    "."
+  ],
+  "sourceExtensions": [
+    ".js",
+    ".css",
+    ".html",
+    ".sh",
+    ".plist",
+    ".json"
+  ],
+  "sourceFiles": [
+    "package.json",
+    "plugin-starters/skill-bookmarks-history/instructions.md",
+    "plugin-starters/skill-browsing/instructions.md",
+    "plugin-starters/skill-commands/instructions.md",
+    "plugin-starters/skill-dashboards/instructions.md",
+    "plugin-starters/skill-lab/instructions.md",
+    "plugin-starters/skill-logins/instructions.md",
+    "plugin-starters/skill-looks/instructions.md",
+    "plugin-starters/skill-settings/instructions.md",
+    "plugin-starters/skill-site-styles/instructions.md",
+    "plugin-starters/skill-watch/instructions.md"
+  ],
+  "exclusions": [
+    {
+      "pattern": "node_modules/**",
+      "reason": "Installed dependencies; symlink is never traversed.",
+      "scan": false
+    },
+    {
+      "pattern": "dist/**",
+      "reason": "Generated build output.",
+      "scan": false
+    },
+    {
+      "pattern": "docs/**",
+      "reason": "Documentation validated separately."
+    },
+    {
+      "pattern": "lab-runtime/pyodide/**",
+      "reason": "Vendored Python/Wasm runtime.",
+      "scan": false
+    },
+    {
+      "pattern": "adblock-lists/**",
+      "reason": "Vendored filter lists and upstream fixtures.",
+      "scan": false
+    },
+    {
+      "pattern": "data/**",
+      "reason": "Bundled data, not executable source.",
+      "scan": false
+    },
+    {
+      "pattern": "pages/fonts/**",
+      "reason": "Vendored fonts and licenses.",
+      "scan": false
+    },
+    {
+      "pattern": "test/*fixture*",
+      "reason": "Synthetic fixture helpers, not production ownership."
+    },
+    {
+      "pattern": "importers/fixture.js",
+      "reason": "Synthetic import fixture."
+    },
+    {
+      "pattern": "package-lock.json",
+      "reason": "Generated dependency resolution; package.json owns declared dependencies.",
+      "scan": false
+    },
+    {
+      "pattern": "test/e2e-timings.json",
+      "reason": "Generated timing measurements."
+    },
+    {
+      "pattern": "test/fixtures/**",
+      "reason": "Synthetic fixture assets."
+    },
+    {
+      "pattern": "test/context-before5c.json",
+      "reason": "Historical request-size fixture."
+    },
+    {
+      "pattern": "test/qr-vectors.json",
+      "reason": "QR test vectors."
+    }
+  ],
+  "areas": {
+    "shell-ipc": {
+      "files": [
+        "command-list.js",
+        "command-menu.js",
+        "command-sources.js",
+        "external-apps.js",
+        "limiter.js",
+        "main.js",
+        "motion.js",
+        "pages/external-apps.js",
+        "pages/fonts.css",
+        "pages/link-rules.js",
+        "pages/local-settings.js",
+        "pages/motion.css",
+        "pages/motion.js",
+        "pages/panel-presets.css",
+        "pages/panel-presets.js",
+        "pages/performance-gauges.js",
+        "pages/phase-f-settings.js",
+        "pages/phase-f.css",
+        "pages/settings-groups.js",
+        "pages/settings.css",
+        "pages/settings.html",
+        "pages/settings.js",
+        "pages/ui-copy.js",
+        "pages/wave2-settings.js",
+        "pages/wave2.css",
+        "paths.js",
+        "phone.js",
+        "preload-shell.js",
+        "qr.js",
+        "settings-store.js",
+        "shell/external-apps.css",
+        "shell/external-apps.js",
+        "shell/index.html",
+        "shell/motion.css",
+        "shell/motion.js",
+        "shell/navigation.css",
+        "shell/navigation.html",
+        "shell/navigation.js",
+        "shell/performance-choices.css",
+        "shell/performance-choices.js",
+        "shell/phase-a.js",
+        "shell/quick-settings.css",
+        "shell/quick-settings.js",
+        "shell/shell.css",
+        "shell/shell.js",
+        "shell/wave2-apps.js",
+        "shell/wave2.css",
+        "shell/wave2.js",
+        "shell/wave3-ai.css",
+        "shell/wave3-ai.js",
+        "shortcuts.js",
+        "sidebar.js",
+        "task-manager.js",
+        "w6-memory.js"
+      ]
+    },
+    "tabs-navigation": {
+      "files": [
+        "archived-tabs.js",
+        "bookmarks.js",
+        "history.js",
+        "nav-extras.js",
+        "navigation-page.js",
+        "navigation-state.js",
+        "navigation.js",
+        "pages/dangerous.css",
+        "pages/dangerous.html",
+        "pages/dangerous.js",
+        "pages/error.css",
+        "pages/error.html",
+        "pages/error.js",
+        "pages/reading-list.html",
+        "pages/start.css",
+        "pages/start.html",
+        "pages/start.js",
+        "pages/tasks.html",
+        "preload-site-app.js",
+        "reading-list.js",
+        "session.js",
+        "shell/site-app.css",
+        "shell/site-app.html",
+        "shell/site-app.js",
+        "shell/w6-tabs.css",
+        "site-apps.js",
+        "site-keywords.js",
+        "site-time.js",
+        "space-sleep.js",
+        "split.js",
+        "tab-actions.js",
+        "tab-activity.js",
+        "tab-groups.js",
+        "tabs.js"
+      ]
+    },
+    "chat-agent": {
+      "files": [
+        "agent-confirm.js",
+        "agent.js",
+        "chat-consent.js",
+        "chat-layout.js",
+        "chat-mention.js",
+        "chat-steps.js",
+        "chat-store.js",
+        "chat-title.js",
+        "contents-wait.js",
+        "context-compact.js",
+        "page-context.js",
+        "page-document.js",
+        "pages/chat-consent.css",
+        "pages/chat-consent.js",
+        "pages/chat-context.css",
+        "pages/chat-context.js",
+        "pages/chat-list.css",
+        "pages/chat-list.js",
+        "pages/chat-markdown.css",
+        "pages/chat-markdown.js",
+        "pages/chat-mention.css",
+        "pages/chat-mention.js",
+        "pages/chat-steps.css",
+        "pages/chat-steps.js",
+        "pages/chat.css",
+        "pages/chat.html",
+        "pages/chat.js",
+        "pages/preload-chat.js",
+        "pages/skills-settings.js",
+        "sensitive-page.js",
+        "shell/consent-sheet.css",
+        "shell/consent-sheet.js",
+        "skill-format.js",
+        "skills.js",
+        "tab-aliases.js",
+        "tab-read-redaction.js",
+        "w7-chattabs.js",
+        "write-ai.js"
+      ]
+    },
+    "ghost-viewer": {
+      "files": [
+        "chat-viewer.js",
+        "ghost.js",
+        "page-capture.js",
+        "page-selection.js",
+        "pages/chat-viewer.css",
+        "pages/chat-viewer.js",
+        "pages/ghost.css",
+        "pages/ghost.html",
+        "pages/ghost.js",
+        "pages/preload-ghost.js",
+        "pages/preload-selection.js",
+        "pages/selection.css",
+        "pages/selection.html",
+        "pages/selection.js",
+        "replays.js",
+        "takeover.js"
+      ]
+    },
+    "internal-pages-docs": {
+      "files": [
+        "docs-tools.js",
+        "docs.js",
+        "internal-pages.js",
+        "local-file-session.js",
+        "local-files.js",
+        "pages/docs.css",
+        "pages/docs.html",
+        "pages/docs.js",
+        "pages/preload-docs.js",
+        "pages/preload-internal.js",
+        "reading-page.js",
+        "reading.js",
+        "shell/reading.js",
+        "shell/site-styles.js",
+        "site-style-compare.js",
+        "site-style-format.js",
+        "site-styles.js"
+      ]
+    },
+    "privacy-blocking": {
+      "files": [
+        "blocker.js",
+        "cloudflare.js",
+        "https-only.js",
+        "pages/wave3-guard-settings.js",
+        "permissions.js",
+        "preload-page.js",
+        "privacy-guard.js",
+        "privacy.js",
+        "safe-browsing.js",
+        "scriptlets.js",
+        "secure-dns.js",
+        "site-shield.js"
+      ]
+    },
+    "profiles-spaces": {
+      "files": [
+        "incognito.js",
+        "profiles.js",
+        "space-merge.js",
+        "spaces.js"
+      ]
+    },
+    "downloads": {
+      "files": [
+        "downloads-ipc.js",
+        "downloads-recent.js",
+        "downloads.js",
+        "pages/downloads-format.js",
+        "pages/downloads-rows.css",
+        "pages/downloads-rows.js",
+        "pages/downloads.css",
+        "pages/downloads.html",
+        "pages/downloads.js",
+        "pages/preload-downloads.js",
+        "shell/downloads-panel.css",
+        "shell/downloads-panel.js"
+      ]
+    },
+    "lab": {
+      "files": [
+        "lab-cleanup.js",
+        "lab-code.js",
+        "lab-command.js",
+        "lab-processes.js",
+        "lab-runtime/provenance.json",
+        "lab-runtime/runner.html",
+        "lab-runtime/runner.js",
+        "lab-runtime/worker.js",
+        "lab-sandbox.js",
+        "lab-sanitize.js",
+        "lab-workspace.js",
+        "lab.js",
+        "pages/lab-cleanup-settings.css",
+        "pages/lab-cleanup-settings.js",
+        "pages/lab.css",
+        "pages/lab.html",
+        "pages/lab.js",
+        "pages/preload-lab.js"
+      ]
+    },
+    "dashboards-widgets": {
+      "files": [
+        "accounts.js",
+        "carousel-display.js",
+        "carousel-map.js",
+        "carousel-widget.js",
+        "dashboard-context.js",
+        "dashboard-defaults.js",
+        "dashboard-gallery.js",
+        "dashboard-layout.js",
+        "dashboard-linked.js",
+        "dashboard-sources.js",
+        "dashboards.js",
+        "focus.js",
+        "imap.js",
+        "local-widget-kit.js",
+        "pages/accounts-settings.js",
+        "pages/carousel.css",
+        "pages/dashboard-layout.js",
+        "pages/dashboard.css",
+        "pages/dashboard.html",
+        "pages/dashboard.js",
+        "pages/focus-page.js",
+        "pages/focus.css",
+        "pages/focus.html",
+        "pages/preload-dashboard.js",
+        "pages/widget-editor.js",
+        "pages/widget-local.js",
+        "pages/widget-templates.css",
+        "pages/widget-view.css",
+        "pages/widget-view.js",
+        "pages/widgets-settings.js",
+        "recipe-carousel.js",
+        "recipe-covers.js",
+        "scene-info.js",
+        "source-accounts.js",
+        "source-local.js",
+        "start-page.js",
+        "w6-widget.js",
+        "watch-page.js",
+        "widget-accounts.js",
+        "widget-alerts.js",
+        "widget-design-css.js",
+        "widget-design.js",
+        "widget-editor.js",
+        "widget-kit.js",
+        "widget-service.js",
+        "widget-templates.js",
+        "widget-types.js",
+        "widget-view.js"
+      ]
+    },
+    "voice-media": {
+      "files": [
+        "art.js",
+        "captions.js",
+        "dictation.js",
+        "image-actions.js",
+        "image-describe.js",
+        "image-source.js",
+        "image-tools.js",
+        "media-ai.js",
+        "media-config.js",
+        "media-ipc.js",
+        "media-player.js",
+        "media-state.js",
+        "media-text.js",
+        "meeting-notes.js",
+        "pages/art.css",
+        "pages/art.html",
+        "pages/art.js",
+        "pages/audio-capture.css",
+        "pages/audio-capture.js",
+        "pages/captions.css",
+        "pages/captions.html",
+        "pages/chat-voice-host.js",
+        "pages/chat-voice.css",
+        "pages/chat-voice.js",
+        "pages/image-edit.css",
+        "pages/image-edit.html",
+        "pages/image-edit.js",
+        "pages/image.css",
+        "pages/media-chrome.css",
+        "pages/media-image-settings.js",
+        "pages/media-listen-settings.js",
+        "pages/media-settings.css",
+        "pages/media-settings.js",
+        "pages/media-voice-settings.js",
+        "pages/preload-image.js",
+        "pages/preload-listen.js",
+        "pages/realtime-client.js",
+        "pip.js",
+        "print.js",
+        "read-aloud-page.js",
+        "read-aloud.js",
+        "shell/captions.css",
+        "shell/captions.js",
+        "shell/listen.js",
+        "shell/preload-read-player.js",
+        "shell/read-player.css",
+        "shell/read-player.html",
+        "shell/read-player.js",
+        "shell/voice-pill.css",
+        "shell/voice-pill.js",
+        "shell/wave5-image.css",
+        "shell/wave5-image.js",
+        "streaming.js",
+        "tab-audio-page.js",
+        "tab-audio.js",
+        "voice-command.js",
+        "voice-realtime.js"
+      ]
+    },
+    "extensions-plugins": {
+      "files": [
+        "crx.js",
+        "extensions.js",
+        "look-editor.js",
+        "looks.js",
+        "pages/extensions-settings.js",
+        "pages/plugins-settings.js",
+        "plugin-format.js",
+        "plugin-host.js",
+        "plugin-starters/dot-dark/dot-plugin.json",
+        "plugin-starters/dot-dark/tokens.json",
+        "plugin-starters/dot-dissolve/dot-plugin.json",
+        "plugin-starters/dot-dissolve/transition.css",
+        "plugin-starters/dot-dissolve/transition.html",
+        "plugin-starters/dot-dissolve/transition.js",
+        "plugin-starters/dot-light/dot-plugin.json",
+        "plugin-starters/dot-light/tokens.json",
+        "plugin-starters/fade/dot-plugin.json",
+        "plugin-starters/fade/transition.css",
+        "plugin-starters/fade/transition.html",
+        "plugin-starters/fade/transition.js",
+        "plugin-starters/hk-street/background.html",
+        "plugin-starters/hk-street/dot-plugin.json",
+        "plugin-starters/hk-street/preview.html",
+        "plugin-starters/hk-street/street.css",
+        "plugin-starters/hk-street/street.js",
+        "plugin-starters/hk-street/transition.html",
+        "plugin-starters/paper/bar.css",
+        "plugin-starters/paper/dot-plugin.json",
+        "plugin-starters/paper/tabs.css",
+        "plugin-starters/road/background.html",
+        "plugin-starters/road/dot-plugin.json",
+        "plugin-starters/skill-bookmarks-history/dot-plugin.json",
+        "plugin-starters/skill-bookmarks-history/instructions.md",
+        "plugin-starters/skill-browsing/dot-plugin.json",
+        "plugin-starters/skill-browsing/instructions.md",
+        "plugin-starters/skill-commands/dot-plugin.json",
+        "plugin-starters/skill-commands/instructions.md",
+        "plugin-starters/skill-dashboards/dot-plugin.json",
+        "plugin-starters/skill-dashboards/instructions.md",
+        "plugin-starters/skill-lab/dot-plugin.json",
+        "plugin-starters/skill-lab/instructions.md",
+        "plugin-starters/skill-logins/dot-plugin.json",
+        "plugin-starters/skill-logins/instructions.md",
+        "plugin-starters/skill-looks/dot-plugin.json",
+        "plugin-starters/skill-looks/instructions.md",
+        "plugin-starters/skill-settings/dot-plugin.json",
+        "plugin-starters/skill-settings/instructions.md",
+        "plugin-starters/skill-site-styles/dot-plugin.json",
+        "plugin-starters/skill-site-styles/instructions.md",
+        "plugin-starters/skill-watch/dot-plugin.json",
+        "plugin-starters/skill-watch/instructions.md",
+        "plugins.js"
+      ]
+    },
+    "identity-autofill": {
+      "files": [
+        "autofill.js",
+        "credential-fields.js",
+        "google-signin.js",
+        "onepassword.js",
+        "owner-fill.js",
+        "passkeys.js",
+        "password-health.js",
+        "shell/fill.css",
+        "shell/fill.html",
+        "shell/fill.js",
+        "shell/google-signin.css",
+        "shell/google-signin.js",
+        "shell/preload-fill.js",
+        "totp.js",
+        "trusted-signin.js",
+        "twofactor.js",
+        "vault.js",
+        "wallet.js"
+      ]
+    },
+    "providers-spend": {
+      "files": [
+        "ai-settings.js",
+        "http.js",
+        "keys.js",
+        "pages/ai-reasoning.css",
+        "pages/ai-reasoning.js",
+        "pages/ai-settings.css",
+        "pages/ai-settings.js",
+        "pages/spend-words.js",
+        "pricing-lookup.js",
+        "prompt-cache.js",
+        "providers.js",
+        "reasoning.js",
+        "usage.js"
+      ]
+    },
+    "storage-import-recovery": {
+      "files": [
+        "backup.js",
+        "importers/chromium.js",
+        "importers/files.js",
+        "importers/index.js",
+        "importers/safari.js",
+        "importers/source-path.js",
+        "importers/temp-copies.js",
+        "migrate.js",
+        "pages/import-samples.js",
+        "pages/import.css",
+        "pages/import.html",
+        "pages/import.js",
+        "recovery.js",
+        "shell/import-view.js",
+        "store-transaction.js",
+        "store.js",
+        "updates.js"
+      ]
+    },
+    "schedules-memory": {
+      "files": [
+        "ics.js",
+        "memories.js",
+        "pages/chat-schedules.css",
+        "pages/chat-schedules.js",
+        "pages/notes.css",
+        "pages/notes.html",
+        "pages/notes.js",
+        "pages/preload-notes.js",
+        "pages/preload-recall.js",
+        "pages/preload-resume.js",
+        "pages/recall-page.js",
+        "pages/recall.css",
+        "pages/recall.html",
+        "pages/resume.html",
+        "pages/resume.js",
+        "pages/routines-editor.js",
+        "pages/routines-settings.js",
+        "pages/routines.css",
+        "pages/schedule-fields.js",
+        "pages/schedules-panel.css",
+        "pages/schedules-panel.html",
+        "pages/schedules-panel.js",
+        "pages/wave3-settings.js",
+        "recall.js",
+        "resume.js",
+        "routine-format.js",
+        "routines.js",
+        "schedules-chat.js",
+        "schedules-panel.js",
+        "shell/routines.js",
+        "shell/schedules.js",
+        "shell/w6-memory-ui.js",
+        "shell/w6-memory.css",
+        "teach-page.js",
+        "teach.js"
+      ]
+    },
+    "build-install": {
+      "files": [
+        "agents-registry.js",
+        "bin/dot-mcp.js",
+        "bin/generate-docs.js",
+        "bin/mcp-tools.js",
+        "bin/release.js",
+        "build/after-pack.js",
+        "build/entitlements.mac.plist",
+        "build/make-icon.js",
+        "mcp-server.js",
+        "package.json"
+      ]
+    },
+    "tests": {
+      "files": [
+        "e2e.js",
+        "external-apps-test.js",
+        "shot.js",
+        "test/autofill-spa.js",
+        "test/chat-title.js",
+        "test/cloudflare.js",
+        "test/context-size.js",
+        "test/credential-masking.js",
+        "test/dashboard-chat.js",
+        "test/dashboard-ui.js",
+        "test/docs-drift.js",
+        "test/e2e-suites.js",
+        "test/e2e1Password.js",
+        "test/e2e4.js",
+        "test/e2e45.js",
+        "test/e2e46.js",
+        "test/e2e5a.js",
+        "test/e2e5b.js",
+        "test/e2e5c.js",
+        "test/e2e5d.js",
+        "test/e2e5e.js",
+        "test/e2e5f.js",
+        "test/e2e6.js",
+        "test/e2eA.js",
+        "test/e2eAsks.js",
+        "test/e2eAutofillSpa.js",
+        "test/e2eB.js",
+        "test/e2eC.js",
+        "test/e2eContext.js",
+        "test/e2eD.js",
+        "test/e2eD1.js",
+        "test/e2eD3.js",
+        "test/e2eDash.js",
+        "test/e2eE.js",
+        "test/e2eExt.js",
+        "test/e2eF.js",
+        "test/e2eFS.js",
+        "test/e2ePanels.js",
+        "test/e2ePermissions.js",
+        "test/e2eR4.js",
+        "test/e2eRestyle.js",
+        "test/e2eSafe.js",
+        "test/e2eScriptlets.js",
+        "test/e2eStore.js",
+        "test/e2eStream.js",
+        "test/e2eTabs.js",
+        "test/e2eTabsFix.js",
+        "test/e2eTitles.js",
+        "test/e2eW6Aiset.js",
+        "test/e2eW6Browse.js",
+        "test/e2eW6Chat.js",
+        "test/e2eW6ChatUi.js",
+        "test/e2eW6Copy.js",
+        "test/e2eW6Downloads.js",
+        "test/e2eW6Markdown.js",
+        "test/e2eW6Mem.js",
+        "test/e2eW6Performance.js",
+        "test/e2eW6QuickSettings.js",
+        "test/e2eW6Reasoning.js",
+        "test/e2eW6Sched.js",
+        "test/e2eW6SchedPanel.js",
+        "test/e2eW6Spaces.js",
+        "test/e2eW6Steps.js",
+        "test/e2eW6Tabs.js",
+        "test/e2eW6Ui.js",
+        "test/e2eW6Widget.js",
+        "test/e2eW7ChatTabs.js",
+        "test/e2eW7Dl.js",
+        "test/e2eW7LabClean.js",
+        "test/e2eW7Polish.js",
+        "test/e2eW7Restyle.js",
+        "test/e2eW7Stuck.js",
+        "test/e2eW7Wcar.js",
+        "test/e2eW7Wview.js",
+        "test/e2eW7YesCards.js",
+        "test/e2eW8ChatView.js",
+        "test/e2eW8Ctx.js",
+        "test/e2eW8Google.js",
+        "test/e2eW8Mention.js",
+        "test/e2eW8Restyle.js",
+        "test/e2eW8Tabs2.js",
+        "test/e2eW8TabsRead.js",
+        "test/e2eW8Widgets.js",
+        "test/e2eW9BgRead.js",
+        "test/e2eW9Docs.js",
+        "test/e2eW9File.js",
+        "test/e2eW9Viewer2.js",
+        "test/e2eWait.js",
+        "test/e2eWave2.js",
+        "test/e2eWave2Apps.js",
+        "test/e2eWave3Ai.js",
+        "test/e2eWave3Guard.js",
+        "test/e2eWave3Import.js",
+        "test/e2eWave4Layout.js",
+        "test/e2eWave4Local.js",
+        "test/e2eWave4Sources.js",
+        "test/e2eWave5Base.js",
+        "test/e2eWave5Image.js",
+        "test/e2eWave5Listen.js",
+        "test/e2eWave5Voice.js",
+        "test/e2eWidgets.js",
+        "test/electron-lock-test.js",
+        "test/electron-lock.js",
+        "test/electron-lock.sh",
+        "test/electron-watchdog-test.js",
+        "test/history-scale.js",
+        "test/lab-native-probes.js",
+        "test/make-legacy.js",
+        "test/manual-site.js",
+        "test/media-fake.js",
+        "test/motion-pages.js",
+        "test/motion-shell.js",
+        "test/onepassword-workers.js",
+        "test/overlay-panels.js",
+        "test/panel-resize.js",
+        "test/pass5b.js",
+        "test/pass5c-native-followup.js",
+        "test/pass5c-round2.js",
+        "test/pass5c.js",
+        "test/phase-a.js",
+        "test/phase-b.js",
+        "test/phase-f.js",
+        "test/phaseC.js",
+        "test/phaseD.js",
+        "test/phaseE.js",
+        "test/phaseR4.js",
+        "test/plugins-settings.js",
+        "test/probe-1password.js",
+        "test/probe-cloudflare.js",
+        "test/prompt-cache.js",
+        "test/real-keys-app.js",
+        "test/real-keys-realtime.js",
+        "test/real-keys.js",
+        "test/run-parallel.js",
+        "test/settings-groups.js",
+        "test/shotMotionNative.js",
+        "test/shotMotionPages.js",
+        "test/shotMotionShell.js",
+        "test/shotW6Aiset.js",
+        "test/shotW6Browse.js",
+        "test/shotW6Chat.js",
+        "test/shotW6ChatUi.js",
+        "test/shotW6Downloads.js",
+        "test/shotW6Mem.js",
+        "test/shotW6Reasoning.js",
+        "test/shotW6Sched.js",
+        "test/shotW6SchedPanel.js",
+        "test/shotW6Spaces.js",
+        "test/shotW6Tabs.js",
+        "test/shotW6Ui.js",
+        "test/shotW6Widget.js",
+        "test/shotW7LabClean.js",
+        "test/shotW7Restyle.js",
+        "test/shotW7Wcar.js",
+        "test/shotW7Wview.js",
+        "test/shotW7YesCards.js",
+        "test/shotW8ChatView.js",
+        "test/shotW8Google.js",
+        "test/shotW8Mention.js",
+        "test/shotW8Restyle.js",
+        "test/shotW8Tabs2.js",
+        "test/shotW8Widgets.js",
+        "test/shotW9Docs.js",
+        "test/shotWave4Local.js",
+        "test/shotWave5Base.js",
+        "test/shotWave5Image.js",
+        "test/shotWave5Listen.js",
+        "test/shotWave5Voice.js",
+        "test/similarity.js",
+        "test/site-styles.js",
+        "test/voice-geometry.js",
+        "test/w6-aiset.js",
+        "test/w6-browse.js",
+        "test/w6-chat.js",
+        "test/w6-chatui.js",
+        "test/w6-consent-dom.js",
+        "test/w6-copy.js",
+        "test/w6-downloads.js",
+        "test/w6-markdown.js",
+        "test/w6-mem.js",
+        "test/w6-performance.js",
+        "test/w6-quick-settings.js",
+        "test/w6-reasoning.js",
+        "test/w6-sched-panel.js",
+        "test/w6-sched.js",
+        "test/w6-spaces.js",
+        "test/w6-steps.js",
+        "test/w6-tabs.js",
+        "test/w6-ui.js",
+        "test/w6-widget.js",
+        "test/w7-chattabs.js",
+        "test/w7-dl.js",
+        "test/w7-labclean.js",
+        "test/w7-polish.js",
+        "test/w7-restyle.js",
+        "test/w7-wcar.js",
+        "test/w7-wview-ui.js",
+        "test/w7-wview.js",
+        "test/w7-yescards.js",
+        "test/w8-chatview.js",
+        "test/w8-ctx.js",
+        "test/w8-google.js",
+        "test/w8-mention.js",
+        "test/w8-restyle.js",
+        "test/w8-tabs2.js",
+        "test/w8-tabsread.js",
+        "test/w8-widgets.js",
+        "test/w9-bgread.js",
+        "test/w9-docs-editor.js",
+        "test/w9-docs-lifecycle.js",
+        "test/w9-docs-links.js",
+        "test/w9-docs-races.js",
+        "test/w9-docs.js",
+        "test/w9-file-round2.js",
+        "test/w9-file.js",
+        "test/w9-shot-regressions.js",
+        "test/w9-viewer2.js",
+        "test/watch-page.js",
+        "test/wave1.js",
+        "test/wave2-apps.js",
+        "test/wave2-keys.js",
+        "test/wave2-nav.js",
+        "test/wave2-ui.js",
+        "test/wave3-ai.js",
+        "test/wave3-guard.js",
+        "test/wave3-import.js",
+        "test/wave3-ui.js",
+        "test/wave4-fixes.js",
+        "test/wave4-integration.js",
+        "test/wave4-layout.js",
+        "test/wave4-local.js",
+        "test/wave4-sources.js",
+        "test/wave5-base.js",
+        "test/wave5-design.js",
+        "test/wave5-image.js",
+        "test/wave5-listen.js",
+        "test/wave5-security.js",
+        "test/wave5-voice.js",
+        "test/widgets60.js"
+      ]
+    }
+  },
+  "sections": {
+    "1": {
+      "summary": "Process layout",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "2": {
+      "summary": "File ownership",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "3": {
+      "summary": "Constants",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "4": {
+      "summary": "Data shapes",
+      "areas": [
+        "tabs-navigation"
+      ]
+    },
+    "5": {
+      "summary": "IPC contract",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "6": {
+      "summary": "Overlay (menus and agent panel over the page)",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "7": {
+      "summary": "URL rules (tabs.normalizeInput, tabs.isAllowedUrl)",
+      "areas": [
+        "tabs-navigation"
+      ]
+    },
+    "8": {
+      "summary": "Main process (MAIN builder)",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "9": {
+      "summary": "Keyboard",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "10": {
+      "summary": "Shell UI (SHELL builder)",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "11": {
+      "summary": "Agent module (AGENT builder): agent.js",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "12": {
+      "summary": "Out of scope for this pass",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "13": {
+      "summary": "Browser tools, streaming replies, cards and early tab contracts",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation",
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "1"
+        },
+        {
+          "kind": "overrides",
+          "target": "2"
+        },
+        {
+          "kind": "overrides",
+          "target": "3"
+        },
+        {
+          "kind": "overrides",
+          "target": "4"
+        },
+        {
+          "kind": "overrides",
+          "target": "5"
+        },
+        {
+          "kind": "overrides",
+          "target": "6"
+        },
+        {
+          "kind": "overrides",
+          "target": "7"
+        },
+        {
+          "kind": "overrides",
+          "target": "8"
+        },
+        {
+          "kind": "overrides",
+          "target": "9"
+        },
+        {
+          "kind": "overrides",
+          "target": "10"
+        },
+        {
+          "kind": "overrides",
+          "target": "11"
+        },
+        {
+          "kind": "overrides",
+          "target": "12"
+        }
+      ]
+    },
+    "14": {
+      "summary": "Everyday browser modules, per-site state, downloads, blocking and initial spaces",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation",
+        "privacy-blocking",
+        "profiles-spaces",
+        "downloads",
+        "providers-spend",
+        "storage-import-recovery"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "1"
+        },
+        {
+          "kind": "overrides",
+          "target": "2"
+        },
+        {
+          "kind": "overrides",
+          "target": "3"
+        },
+        {
+          "kind": "overrides",
+          "target": "4"
+        },
+        {
+          "kind": "overrides",
+          "target": "5"
+        },
+        {
+          "kind": "overrides",
+          "target": "6"
+        },
+        {
+          "kind": "overrides",
+          "target": "7"
+        },
+        {
+          "kind": "overrides",
+          "target": "8"
+        },
+        {
+          "kind": "overrides",
+          "target": "9"
+        },
+        {
+          "kind": "overrides",
+          "target": "10"
+        },
+        {
+          "kind": "overrides",
+          "target": "11"
+        },
+        {
+          "kind": "overrides",
+          "target": "12"
+        },
+        {
+          "kind": "overrides",
+          "target": "13"
+        }
+      ]
+    },
+    "16": {
+      "summary": "AI chat, ghost tabs, providers, spend, credentials and outside-agent bridge",
+      "areas": [
+        "chat-agent",
+        "ghost-viewer",
+        "identity-autofill",
+        "providers-spend",
+        "storage-import-recovery",
+        "build-install"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "1"
+        },
+        {
+          "kind": "overrides",
+          "target": "2"
+        },
+        {
+          "kind": "overrides",
+          "target": "3"
+        },
+        {
+          "kind": "overrides",
+          "target": "4"
+        },
+        {
+          "kind": "overrides",
+          "target": "5"
+        },
+        {
+          "kind": "overrides",
+          "target": "6"
+        },
+        {
+          "kind": "overrides",
+          "target": "7"
+        },
+        {
+          "kind": "overrides",
+          "target": "8"
+        },
+        {
+          "kind": "overrides",
+          "target": "9"
+        },
+        {
+          "kind": "overrides",
+          "target": "10"
+        },
+        {
+          "kind": "overrides",
+          "target": "11"
+        },
+        {
+          "kind": "overrides",
+          "target": "12"
+        },
+        {
+          "kind": "overrides",
+          "target": "13"
+        },
+        {
+          "kind": "overrides",
+          "target": "14"
+        }
+      ]
+    },
+    "17": {
+      "summary": "Profile identities, verified migration, takeover and sender-bound windows",
+      "areas": [
+        "profiles-spaces",
+        "ghost-viewer",
+        "storage-import-recovery",
+        "identity-autofill",
+        "shell-ipc"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "1"
+        },
+        {
+          "kind": "overrides",
+          "target": "2"
+        },
+        {
+          "kind": "overrides",
+          "target": "3"
+        },
+        {
+          "kind": "overrides",
+          "target": "4"
+        },
+        {
+          "kind": "overrides",
+          "target": "5"
+        },
+        {
+          "kind": "overrides",
+          "target": "6"
+        },
+        {
+          "kind": "overrides",
+          "target": "7"
+        },
+        {
+          "kind": "overrides",
+          "target": "8"
+        },
+        {
+          "kind": "overrides",
+          "target": "9"
+        },
+        {
+          "kind": "overrides",
+          "target": "10"
+        },
+        {
+          "kind": "overrides",
+          "target": "11"
+        },
+        {
+          "kind": "overrides",
+          "target": "12"
+        },
+        {
+          "kind": "overrides",
+          "target": "13"
+        },
+        {
+          "kind": "overrides",
+          "target": "14"
+        },
+        {
+          "kind": "overrides",
+          "target": "16"
+        }
+      ]
+    },
+    "18": {
+      "summary": "Provider session headers, plan costs, task caps and check-ins",
+      "areas": [
+        "providers-spend",
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "1"
+        },
+        {
+          "kind": "overrides",
+          "target": "2"
+        },
+        {
+          "kind": "overrides",
+          "target": "3"
+        },
+        {
+          "kind": "overrides",
+          "target": "4"
+        },
+        {
+          "kind": "overrides",
+          "target": "5"
+        },
+        {
+          "kind": "overrides",
+          "target": "6"
+        },
+        {
+          "kind": "overrides",
+          "target": "7"
+        },
+        {
+          "kind": "overrides",
+          "target": "8"
+        },
+        {
+          "kind": "overrides",
+          "target": "9"
+        },
+        {
+          "kind": "overrides",
+          "target": "10"
+        },
+        {
+          "kind": "overrides",
+          "target": "11"
+        },
+        {
+          "kind": "overrides",
+          "target": "12"
+        },
+        {
+          "kind": "overrides",
+          "target": "13"
+        },
+        {
+          "kind": "overrides",
+          "target": "14"
+        },
+        {
+          "kind": "overrides",
+          "target": "16"
+        },
+        {
+          "kind": "overrides",
+          "target": "17"
+        }
+      ]
+    },
+    "19": {
+      "summary": "Local theme/art plugins, validation, sandboxing and profile versions",
+      "areas": [
+        "extensions-plugins",
+        "shell-ipc"
+      ]
+    },
+    "20": {
+      "summary": "On-demand skills and source-backed dashboard widgets",
+      "areas": [
+        "chat-agent",
+        "dashboards-widgets"
+      ]
+    },
+    "21": {
+      "summary": "Sandboxed Lab jobs, workspace files and computed widget approval",
+      "areas": [
+        "lab",
+        "dashboards-widgets",
+        "chat-agent"
+      ]
+    },
+    "22": {
+      "summary": "One bar, model selection and owner-only key import",
+      "areas": [
+        "shell-ipc",
+        "providers-spend"
+      ]
+    },
+    "23": {
+      "summary": "Settings-only Free/Paid mode and browser-grade suggestions",
+      "areas": [
+        "providers-spend",
+        "tabs-navigation"
+      ]
+    },
+    "24": {
+      "summary": "Pass 5f: the Hong Kong street start page, live signs, weather",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "25": {
+      "summary": "PiP, incognito, split view, print/spelling and full filter lists",
+      "areas": [
+        "voice-media",
+        "profiles-spaces",
+        "tabs-navigation",
+        "privacy-blocking"
+      ]
+    },
+    "26": {
+      "summary": "Front screen first",
+      "areas": [
+        "chat-agent",
+        "ghost-viewer"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "16",
+          "scope": "16.2, 16.4"
+        },
+        {
+          "kind": "overrides",
+          "target": "17",
+          "scope": "17.6"
+        },
+        {
+          "kind": "overrides",
+          "target": "21",
+          "scope": "21.1"
+        }
+      ]
+    },
+    "27": {
+      "summary": "Tab management contract (the tab pass)",
+      "areas": [
+        "tabs-navigation"
+      ]
+    },
+    "28": {
+      "summary": "Full screen (pass FS; overrides 14.0's shortcut list, 19.5 and 27 where they differ)",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "14",
+          "scope": "14.0 shortcut list"
+        },
+        {
+          "kind": "overrides",
+          "target": "19",
+          "scope": "19.5"
+        },
+        {
+          "kind": "overrides",
+          "target": "27",
+          "scope": "full-screen layout"
+        }
+      ]
+    },
+    "29": {
+      "summary": "Dashboards are edited by chat only",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "30": {
+      "summary": "Streaming (pass Streaming; overrides 14.0, 16 and 25.0 where they differ)",
+      "areas": [
+        "voice-media",
+        "identity-autofill"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "14",
+          "scope": "14.0"
+        },
+        {
+          "kind": "overrides",
+          "target": "16",
+          "scope": "web session identity"
+        },
+        {
+          "kind": "overrides",
+          "target": "25",
+          "scope": "25.0"
+        }
+      ]
+    },
+    "31": {
+      "summary": "Chrome extensions",
+      "areas": [
+        "extensions-plugins"
+      ]
+    },
+    "32": {
+      "summary": "Safe Browsing",
+      "areas": [
+        "privacy-blocking"
+      ]
+    },
+    "33": {
+      "summary": "Scriptlets",
+      "areas": [
+        "privacy-blocking"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "14",
+          "scope": "14.0 preload policy"
+        },
+        {
+          "kind": "overrides",
+          "target": "25",
+          "scope": "25.0, 25.8, 25.13"
+        },
+        {
+          "kind": "overrides",
+          "target": "30",
+          "scope": "30.4"
+        }
+      ]
+    },
+    "34": {
+      "summary": "Deterministic history and readiness checks",
+      "areas": [
+        "tests",
+        "tabs-navigation"
+      ]
+    },
+    "35": {
+      "summary": "Dashboard clock, time until and chat inspection",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "36": {
+      "summary": "Dashboard review fixes",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "37": {
+      "summary": "Page context in chat",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "38": {
+      "summary": "Page-context review fixes",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "37"
+        }
+      ]
+    },
+    "39": {
+      "summary": "Agent permissions and owner input",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "26",
+          "scope": "26.3"
+        }
+      ]
+    },
+    "40": {
+      "summary": "Agent permission review fixes",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "39"
+        }
+      ]
+    },
+    "41": {
+      "summary": "The Chrome Web Store's own button",
+      "areas": [
+        "extensions-plugins"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "31",
+          "scope": "31.5 store API"
+        },
+        {
+          "kind": "overrides",
+          "target": "30",
+          "scope": "30.4"
+        },
+        {
+          "kind": "overrides",
+          "target": "33",
+          "scope": "store top-frame channel"
+        }
+      ]
+    },
+    "42": {
+      "summary": "Owner autofill: addresses and cards",
+      "areas": [
+        "identity-autofill"
+      ]
+    },
+    "43": {
+      "summary": "Bar polish",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "44": {
+      "summary": "Dashboard looks, drafts and faster scenes",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "45": {
+      "summary": "Spaces control and chat tab tools",
+      "areas": [
+        "profiles-spaces",
+        "tabs-navigation"
+      ]
+    },
+    "46": {
+      "summary": "Polish: header controls, faster scenes, ghost view, bar spacing",
+      "areas": [
+        "shell-ipc",
+        "ghost-viewer"
+      ]
+    },
+    "47": {
+      "summary": "Site shield, sidebar and limiter",
+      "areas": [
+        "privacy-blocking",
+        "shell-ipc"
+      ]
+    },
+    "48": {
+      "summary": "Trusted agent sign-in, handoffs and passkeys",
+      "areas": [
+        "identity-autofill"
+      ]
+    },
+    "49": {
+      "summary": "Reader mode, in-place translation and bookmarks in quick settings",
+      "areas": [
+        "internal-pages-docs",
+        "tabs-navigation"
+      ]
+    },
+    "50": {
+      "summary": "Select on page and ghost tab replay",
+      "areas": [
+        "ghost-viewer"
+      ]
+    },
+    "51": {
+      "summary": "Routines, Teach Dot and scheduled runs",
+      "areas": [
+        "schedules-memory"
+      ]
+    },
+    "52": {
+      "summary": "Memory, resume, backup, crash recovery and updates",
+      "areas": [
+        "schedules-memory",
+        "storage-import-recovery"
+      ]
+    },
+    "53": {
+      "summary": "Prompt caching",
+      "areas": [
+        "providers-spend"
+      ]
+    },
+    "54": {
+      "summary": "Street flights to each sign",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "55": {
+      "summary": "Main-process HTTP through Chromium",
+      "areas": [
+        "providers-spend"
+      ]
+    },
+    "56": {
+      "summary": "Panel context, resizable panels, panel symbols, collapsible settings",
+      "areas": [
+        "shell-ipc",
+        "chat-agent"
+      ]
+    },
+    "57": {
+      "summary": "Live real-key test of the AI features",
+      "areas": [
+        "providers-spend",
+        "tests"
+      ]
+    },
+    "58": {
+      "summary": "Overlay panels, panel header, Performance gauges",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "59": {
+      "summary": "Model defaults, translate animation, composer and voice, command menu, deleting spaces",
+      "areas": [
+        "providers-spend",
+        "voice-media",
+        "shell-ipc",
+        "profiles-spaces"
+      ]
+    },
+    "60": {
+      "summary": "Editable checklists and notes, saved widget types, the dashboard offer",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "61": {
+      "summary": "Site restyling by chat",
+      "areas": [
+        "internal-pages-docs"
+      ]
+    },
+    "62": {
+      "summary": "Waiting for the first answer, dead connections, and view_page",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "63": {
+      "summary": "Wave 1 polish: bar, tabs and popovers",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation"
+      ]
+    },
+    "64": {
+      "summary": "Wave 1 polish: dashboards and widgets",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "65": {
+      "summary": "Wave 1 polish: settings, sidebar, ghosts, light theme",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "66": {
+      "summary": "Wave 2: link routing, Peek, auto-archive, swipe and hover previews",
+      "areas": [
+        "tabs-navigation"
+      ]
+    },
+    "67": {
+      "summary": "Wave 2: shortcuts, site keywords, reading list, task manager",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc"
+      ]
+    },
+    "68": {
+      "summary": "Wave 2: site apps, phone handoff, mini-player, panel unread counts",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc",
+        "voice-media"
+      ]
+    },
+    "69": {
+      "summary": "Wave 3: privacy depth and password health",
+      "areas": [
+        "privacy-blocking",
+        "identity-autofill"
+      ]
+    },
+    "70": {
+      "summary": "Wave 3: local recall and AI where you type",
+      "areas": [
+        "schedules-memory",
+        "chat-agent"
+      ]
+    },
+    "71": {
+      "summary": "Wave 3: full import from other browsers",
+      "areas": [
+        "storage-import-recovery"
+      ]
+    },
+    "72": {
+      "summary": "Wave 4: connected accounts and their widgets",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "73": {
+      "summary": "Wave 4: local widgets, focus sessions and alerts",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "74": {
+      "summary": "Wave 4: direct layout, freshness and linked widgets",
+      "areas": [
+        "dashboards-widgets"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "29",
+          "scope": "pointer layout editing"
+        }
+      ]
+    },
+    "76": {
+      "summary": "Motion and polish pass",
+      "areas": [
+        "shell-ipc",
+        "internal-pages-docs"
+      ]
+    },
+    "77": {
+      "summary": "Wave 5 foundation: voice and image models",
+      "areas": [
+        "voice-media",
+        "providers-spend"
+      ]
+    },
+    "78": {
+      "summary": "Wave 5: talk to Dot, read aloud, voice chat",
+      "areas": [
+        "voice-media"
+      ]
+    },
+    "79": {
+      "summary": "Wave 5: live captions and meeting notes",
+      "areas": [
+        "voice-media"
+      ]
+    },
+    "80": {
+      "summary": "Wave 5: screenshots, image actions, Dot art and image edits",
+      "areas": [
+        "voice-media"
+      ]
+    },
+    "81": {
+      "summary": "Wave 5 design review fixes",
+      "areas": [
+        "voice-media"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "77"
+        },
+        {
+          "kind": "amends",
+          "target": "78"
+        },
+        {
+          "kind": "amends",
+          "target": "79"
+        },
+        {
+          "kind": "amends",
+          "target": "80"
+        }
+      ]
+    },
+    "82": {
+      "summary": "Downloads button and panel",
+      "areas": [
+        "downloads"
+      ]
+    },
+    "83": {
+      "summary": "Readable consent sheets and a clearer import",
+      "areas": [
+        "shell-ipc",
+        "storage-import-recovery"
+      ]
+    },
+    "84": {
+      "summary": "Honest media player, tab strip dividers, new-tab button and tab groups",
+      "areas": [
+        "voice-media",
+        "tabs-navigation"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "27"
+        }
+      ]
+    },
+    "85": {
+      "summary": "Spaces share the profile's sign-ins",
+      "areas": [
+        "profiles-spaces",
+        "tabs-navigation"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "14",
+          "scope": "14.6 space isolation"
+        },
+        {
+          "kind": "overrides",
+          "target": "17",
+          "scope": "17.3.4 space isolation"
+        }
+      ]
+    },
+    "86": {
+      "summary": "Chat keeps working when browsing fills its context",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "87": {
+      "summary": "Performance segmented choices",
+      "areas": [
+        "shell-ipc"
+      ]
+    },
+    "88": {
+      "summary": "Quick settings page actions and Browser tiles",
+      "areas": [
+        "shell-ipc",
+        "internal-pages-docs"
+      ]
+    },
+    "89": {
+      "summary": "A simpler AI settings page",
+      "areas": [
+        "providers-spend"
+      ]
+    },
+    "90": {
+      "summary": "Reasoning levels",
+      "areas": [
+        "providers-spend"
+      ]
+    },
+    "91": {
+      "summary": "Built-in Schedules sidebar panel",
+      "areas": [
+        "schedules-memory"
+      ]
+    },
+    "92": {
+      "summary": "Wave 5 and 6 copy cleanup",
+      "areas": [
+        "shell-ipc",
+        "voice-media",
+        "schedules-memory"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "59"
+        },
+        {
+          "kind": "amends",
+          "target": "77"
+        },
+        {
+          "kind": "amends",
+          "target": "78"
+        },
+        {
+          "kind": "amends",
+          "target": "79"
+        },
+        {
+          "kind": "amends",
+          "target": "80"
+        },
+        {
+          "kind": "amends",
+          "target": "89"
+        },
+        {
+          "kind": "amends",
+          "target": "91"
+        }
+      ]
+    },
+    "93": {
+      "summary": "Reading changing pages and opening other apps",
+      "areas": [
+        "chat-agent",
+        "shell-ipc"
+      ]
+    },
+    "94": {
+      "summary": "Chat tests the widgets it builds",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "95": {
+      "summary": "Dot's own memory: load on use, sleep when hidden, show every process",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation"
+      ]
+    },
+    "96": {
+      "summary": "Schedules from chat",
+      "areas": [
+        "schedules-memory"
+      ]
+    },
+    "97": {
+      "summary": "Performance steppers",
+      "areas": [
+        "shell-ipc"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "87",
+          "scope": "limit control geometry"
+        }
+      ]
+    },
+    "98": {
+      "summary": "Chat tool steps above the answer",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "99": {
+      "summary": "Chat Markdown",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "100": {
+      "summary": "Full chat list and compact composer",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "101": {
+      "summary": "Widget filters, editor, highlights, grouping, actions and dashboard looks",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "102": {
+      "summary": "Carousel widgets",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "103": {
+      "summary": "Chat moves between tabs",
+      "areas": [
+        "chat-agent",
+        "tabs-navigation"
+      ]
+    },
+    "104": {
+      "summary": "Yes cards in chat replies",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "39"
+        },
+        {
+          "kind": "amends",
+          "target": "40"
+        },
+        {
+          "kind": "amends",
+          "target": "61"
+        }
+      ]
+    },
+    "105": {
+      "summary": "Group label and Doto accent",
+      "areas": [
+        "tabs-navigation",
+        "dashboards-widgets"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "84",
+          "scope": "expanded group pill"
+        },
+        {
+          "kind": "overrides",
+          "target": "44",
+          "scope": "big-value font"
+        }
+      ]
+    },
+    "106": {
+      "summary": "Lab workspace cleanup",
+      "areas": [
+        "lab"
+      ]
+    },
+    "107": {
+      "summary": "Restyle drafts, Compare and translated pages",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "61",
+          "scope": "restyle approval"
+        },
+        {
+          "kind": "overrides",
+          "target": "104",
+          "scope": "restyle approval"
+        }
+      ]
+    },
+    "108": {
+      "summary": "Turn context stays small",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "86"
+        }
+      ]
+    },
+    "109": {
+      "summary": "Widget templates and design freedom",
+      "areas": [
+        "dashboards-widgets"
+      ]
+    },
+    "110": {
+      "summary": "Reading the owner's tabs",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "103"
+        }
+      ]
+    },
+    "111": {
+      "summary": "@ picker",
+      "areas": [
+        "chat-agent"
+      ]
+    },
+    "112": {
+      "summary": "Google sign-in",
+      "areas": [
+        "identity-autofill",
+        "privacy-blocking"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "30"
+        },
+        {
+          "kind": "amends",
+          "target": "48"
+        }
+      ]
+    },
+    "113": {
+      "summary": "Parallel e2e runs",
+      "areas": [
+        "tests"
+      ]
+    },
+    "114": {
+      "summary": "In-chat browser viewer",
+      "areas": [
+        "ghost-viewer"
+      ]
+    },
+    "115": {
+      "summary": "Tab activity, research groups and fading",
+      "areas": [
+        "tabs-navigation"
+      ]
+    },
+    "116": {
+      "summary": "W9 Electron test lock and stalled-run recovery",
+      "areas": [
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "113"
+        }
+      ]
+    },
+    "117": {
+      "summary": "W9 group and bulk tab closing",
+      "areas": [
+        "tabs-navigation"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "27"
+        },
+        {
+          "kind": "amends",
+          "target": "115"
+        }
+      ]
+    },
+    "118": {
+      "summary": "W9 Google sign-in identity follow-up",
+      "areas": [
+        "identity-autofill"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "112"
+        }
+      ]
+    },
+    "119": {
+      "summary": "W9 Cloudflare verification exemptions",
+      "areas": [
+        "privacy-blocking"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "112"
+        }
+      ]
+    },
+    "120": {
+      "summary": "Reading the tabs a chat opened",
+      "areas": [
+        "chat-agent",
+        "ghost-viewer"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "103"
+        },
+        {
+          "kind": "amends",
+          "target": "114"
+        },
+        {
+          "kind": "amends",
+          "target": "115"
+        }
+      ]
+    },
+    "121": {
+      "summary": "The chat's tabs follow it between the dock and the full chat tab",
+      "areas": [
+        "ghost-viewer"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "114"
+        },
+        {
+          "kind": "amends",
+          "target": "115"
+        }
+      ]
+    },
+    "122": {
+      "summary": "Docs",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "104"
+        }
+      ]
+    },
+    "123": {
+      "summary": "Local files",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "7"
+        }
+      ]
+    },
+    "124": {
+      "summary": "W9 strict-CSP workers and the 1Password investigation",
+      "areas": [
+        "identity-autofill"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "112"
+        },
+        {
+          "kind": "amends",
+          "target": "118"
+        }
+      ]
+    },
+    "125": {
+      "summary": "SPA credential capture and multi-step web sign-ins",
+      "areas": [
+        "identity-autofill"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "48"
+        },
+        {
+          "kind": "amends",
+          "target": "124"
+        }
+      ]
+    },
+    "75-integration": {
+      "summary": "Wave 4 integration fixes and response guards",
+      "areas": [
+        "dashboards-widgets"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "72"
+        },
+        {
+          "kind": "amends",
+          "target": "73"
+        },
+        {
+          "kind": "amends",
+          "target": "74"
+        }
+      ]
+    },
+    "75-polish": {
+      "summary": "Wave 4 screenshot polish",
+      "areas": [
+        "dashboards-widgets"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "72"
+        },
+        {
+          "kind": "amends",
+          "target": "73"
+        },
+        {
+          "kind": "amends",
+          "target": "74"
+        }
+      ]
+    }
+  },
+  "fileSummaries": {
+    "pages/local-settings.js": "Settings checkbox for the profile site-time journal.",
+    "pages/motion.css": "Styles for motion.",
+    "pages/panel-presets.css": "Styles for panel presets.",
+    "pages/phase-f-settings.js": "Settings controls for memory, resume, backup, crash reporting and updates.",
+    "pages/phase-f.css": "Styles for phase f.",
+    "pages/settings.html": "Markup for Settings.",
+    "pages/wave2.css": "Styles for wave2.",
+    "shell/index.html": "Markup for Dot.",
+    "shell/motion.css": "Styles for motion.",
+    "shell/navigation.css": "Styles for navigation.",
+    "shell/navigation.html": "Markup for Preview.",
+    "shell/shell.css": "Styles for shell.",
+    "shell/wave2.css": "Styles for wave2.",
+    "pages/dangerous.css": "Styles for dangerous.",
+    "pages/dangerous.html": "Markup for Dangerous site.",
+    "pages/error.html": "Markup for Can't load this page.",
+    "pages/reading-list.html": "Markup for Reading list.",
+    "pages/start.css": "Styles for start.",
+    "pages/start.html": "Markup for Home.",
+    "pages/start.js": "Minimal fallback start-page command/state bridge.",
+    "pages/tasks.html": "Markup for Task manager.",
+    "shell/site-app.css": "Styles for site app.",
+    "shell/site-app.html": "Markup for Site app.",
+    "shell/site-app.js": "Installed site-app title, Back, Reload and Open controls.",
+    "pages/chat-consent.css": "Styles for chat consent.",
+    "pages/chat-context.css": "Styles for chat context.",
+    "pages/chat-steps.css": "Styles for chat steps.",
+    "pages/chat.html": "Markup for Chat.",
+    "pages/skills-settings.js": "Settings list and approval controls for enabled skill APIs.",
+    "pages/ghost.html": "Markup for Ghost tabs.",
+    "pages/preload-selection.js": "Exact-page selection bridge for picks and captured-image display.",
+    "pages/selection.css": "Styles for selection.",
+    "pages/selection.html": "Markup for Select on page.",
+    "pages/selection.js": "Pointer rectangle and hover selection over a captured page image.",
+    "pages/docs.html": "Markup for Docs.",
+    "pages/downloads-rows.css": "Styles for downloads rows.",
+    "pages/downloads.html": "Markup for Downloads.",
+    "pages/downloads.js": "Grouped searchable download history and list actions.",
+    "shell/downloads-panel.css": "Styles for downloads panel.",
+    "lab-runtime/provenance.json": "Bundled Python runtime version, source and integrity provenance.",
+    "lab-runtime/runner.html": "Markup for Lab runtime.",
+    "lab-runtime/runner.js": "Creates a worker for each Lab payload and terminates it on completion/error.",
+    "lab-workspace.js": "Bounded profile workspace paths, files, writes and filesystem validation.",
+    "pages/lab-cleanup-settings.css": "Styles for lab cleanup settings.",
+    "pages/lab.css": "Styles for lab.",
+    "pages/lab.html": "Markup for Lab.",
+    "pages/lab.js": "Workspace file browser, editor, jobs and owner controls.",
+    "pages/preload-lab.js": "Exact-page bridge for workspace file operations and Lab job controls.",
+    "pages/carousel.css": "Styles for carousel.",
+    "pages/dashboard.css": "Styles for dashboard.",
+    "pages/dashboard.html": "Markup for Dashboard.",
+    "pages/dashboard.js": "Dashboard state, widget rendering and owner editing controls.",
+    "pages/focus-page.js": "Formats the focus session return time from the page URL.",
+    "pages/focus.css": "Styles for focus.",
+    "pages/focus.html": "Markup for Focus session.",
+    "pages/widget-view.css": "Styles for widget view.",
+    "pages/art.css": "Styles for art.",
+    "pages/art.html": "Markup for Make art.",
+    "pages/audio-capture.css": "Styles for audio capture.",
+    "pages/captions.css": "Styles for captions.",
+    "pages/captions.html": "Markup for Live captions.",
+    "pages/image-edit.css": "Styles for image edit.",
+    "pages/image-edit.html": "Markup for Image editor.",
+    "pages/image.css": "Styles for image.",
+    "pages/media-settings.css": "Styles for media settings.",
+    "shell/read-player.css": "Styles for read player.",
+    "shell/read-player.html": "Markup for Read aloud.",
+    "shell/voice-pill.css": "Styles for voice pill.",
+    "plugin-starters/dot-dark/dot-plugin.json": "Bundled plugin manifest: Dot dark.",
+    "plugin-starters/dot-dark/tokens.json": "Theme color and typography tokens for dot-dark.",
+    "plugin-starters/dot-dissolve/dot-plugin.json": "Bundled plugin manifest: Dot dissolve.",
+    "plugin-starters/dot-dissolve/transition.css": "Styles for transition in the dot-dissolve plugin.",
+    "plugin-starters/dot-dissolve/transition.html": "Markup for Dot dissolve in the dot-dissolve plugin.",
+    "plugin-starters/dot-light/dot-plugin.json": "Bundled plugin manifest: Dot light.",
+    "plugin-starters/dot-light/tokens.json": "Theme color and typography tokens for dot-light.",
+    "plugin-starters/fade/dot-plugin.json": "Bundled plugin manifest: Fade.",
+    "plugin-starters/fade/transition.css": "Styles for transition in the fade plugin.",
+    "plugin-starters/fade/transition.html": "Markup for Fade in the fade plugin.",
+    "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
+    "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
+    "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
+    "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
+    "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
+    "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",
+    "plugin-starters/paper/dot-plugin.json": "Bundled plugin manifest: Paper.",
+    "plugin-starters/paper/tabs.css": "Styles for tabs in the paper plugin.",
+    "plugin-starters/road/background.html": "Markup for Road in the road plugin.",
+    "plugin-starters/road/dot-plugin.json": "Bundled plugin manifest: Road.",
+    "plugin-starters/skill-bookmarks-history/dot-plugin.json": "Bundled plugin manifest: Bookmarks & history.",
+    "plugin-starters/skill-bookmarks-history/instructions.md": "On-demand bookmarks-history skill instructions and API usage.",
+    "plugin-starters/skill-browsing/dot-plugin.json": "Bundled plugin manifest: Browsing.",
+    "plugin-starters/skill-browsing/instructions.md": "On-demand browsing skill instructions and API usage.",
+    "plugin-starters/skill-commands/dot-plugin.json": "Bundled plugin manifest: Commands.",
+    "plugin-starters/skill-commands/instructions.md": "On-demand commands skill instructions and API usage.",
+    "plugin-starters/skill-dashboards/dot-plugin.json": "Bundled plugin manifest: Dashboards.",
+    "plugin-starters/skill-dashboards/instructions.md": "On-demand dashboards skill instructions and API usage.",
+    "plugin-starters/skill-lab/dot-plugin.json": "Bundled plugin manifest: Lab.",
+    "plugin-starters/skill-lab/instructions.md": "On-demand lab skill instructions and API usage.",
+    "plugin-starters/skill-logins/dot-plugin.json": "Bundled plugin manifest: Logins.",
+    "plugin-starters/skill-logins/instructions.md": "On-demand logins skill instructions and API usage.",
+    "plugin-starters/skill-looks/dot-plugin.json": "Bundled plugin manifest: Looks.",
+    "plugin-starters/skill-looks/instructions.md": "On-demand looks skill instructions and API usage.",
+    "plugin-starters/skill-settings/dot-plugin.json": "Bundled plugin manifest: Settings.",
+    "plugin-starters/skill-settings/instructions.md": "On-demand settings skill instructions and API usage.",
+    "plugin-starters/skill-site-styles/dot-plugin.json": "Bundled plugin manifest: Site styles.",
+    "plugin-starters/skill-site-styles/instructions.md": "On-demand site-styles skill instructions and API usage.",
+    "plugin-starters/skill-watch/dot-plugin.json": "Bundled plugin manifest: Watch.",
+    "plugin-starters/skill-watch/instructions.md": "On-demand watch skill instructions and API usage.",
+    "shell/fill.html": "Markup for Autofill.",
+    "pages/import.css": "Styles for import.",
+    "pages/import.html": "Markup for Import.",
+    "pages/chat-schedules.css": "Styles for chat schedules.",
+    "pages/notes.html": "Markup for Meeting notes.",
+    "pages/preload-resume.js": "Exact-page bridge for listing and applying saved resume states.",
+    "pages/recall.html": "Markup for Recall.",
+    "pages/resume.html": "Markup for Resume.",
+    "pages/resume.js": "Saved-session cards and selected-tab restoration controls.",
+    "pages/schedules-panel.css": "Styles for schedules panel.",
+    "pages/schedules-panel.html": "Markup for Schedules.",
+    "shell/w6-memory.css": "Styles for w6 memory.",
+    "build/entitlements.mac.plist": "Hardened-runtime entitlements used for application signing.",
+    "package.json": "Pinned dependencies, Node gates, development scripts and Mac packaging configuration.",
+    "test/chat-title.js": "Checks auto-title cadence, wire handling and cache behavior.",
+    "test/cloudflare.js": "Checks verification URL policy, descendants and protection exemptions.",
+    "test/context-size.js": "Measures on-demand skill context against the earlier request fixture.",
+    "test/phase-b.js": "Checks Reader, translation, highlights and bookmark controls with fake DOM.",
+    "test/w7-chattabs.js": "Checks owner-turn research provenance, reads and tab-edit protections."
+  }
+}

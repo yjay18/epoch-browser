@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fast documentation gate only; run the full Node gate separately.
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root/app"
+if ! npm run check:docs; then
+  echo 'Documentation check failed; commit stopped.' >&2
+  exit 1
+fi

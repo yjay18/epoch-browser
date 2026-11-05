@@ -1,0 +1,93 @@
+# Testing
+
+Root [AGENTS.md](../../AGENTS.md) owns the non-negotiable test safety contract.
+Use only disposable data/download/workspace folders, synthetic inputs and local fake providers.
+The standard Node gate does not launch Electron:
+
+```sh
+cd app
+npm run check
+npm run check:docs
+npm run docs:generate
+```
+
+`check:docs` compares generated output in memory and never repairs it.
+`docs:generate` writes only the decision index and generated area file blocks.
+Enable the optional fast pre-commit guard from the repository root:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The hook runs only `check:docs`; run the full Node gate before delivery.
+For focused Node checks, use the relevant area page’s commands, then the required gate.
+Do not run the legacy real-key driver: only `node test/real-keys.js --selftest` is fixture-only.
+The key-file path mentioned in that script is never an approved test input.
+
+## Hidden native checks
+
+Only run these when native execution is in scope; a Node-only task stops above.
+Never run e2e while another agent edits the same worktree, even with the shared lock.
+The lock serializes Electron runs; it cannot freeze source files.
+From `app/`, select comma-separated suite names from [e2e-suites.js](../test/e2e-suites.js):
+
+```sh
+node test/run-parallel.js --only <suites> [--no-shots]
+node test/run-parallel.js --serial --only <suites> --no-shots
+test/electron-lock.sh npm run smoke
+test/electron-lock.sh npm run shot -- <dir>
+```
+
+`run-parallel.js` acquires the shared lock itself; do not wrap it in a second lock.
+Use an absolute output directory for screenshots. See [shot.js](../shot.js) `EXPECTED_PNGS`
+for the current expected count; do not copy a count into documentation.
+`--no-shots` skips screenshot coverage; report that limitation explicitly.
+The `packaged` suite inspects package paths/fuses; it never launches the packaged application.
+Native harnesses must retain hidden windows, mock Keychain, device stubs and throwaway paths.
+Do not run live camera, microphone, picture-in-picture or real macOS full-screen experiments as tests.
+
+## Suite routing by area
+
+These are exact names, not inferred from filenames; [the suite table](../test/e2e-suites.js) is canonical.
+The runner expands a requested suite to its whole dependency group in serial order.
+`main` and `chattail` are group identifiers, not selectable suite names.
+
+| Area | Suites to consider for the changed behavior |
+| --- | --- |
+| shell-ipc | `core,pass45,pass5d,panels,ui,performance,quick,w2keys,polish` |
+| tabs-navigation | `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs,w2apps,relaunch` |
+| chat-agent | `pass4,pass46,pass5b,pass6,context,wait,asks,permissions,chat,steps,markdown,chattabs,chatui,yescards,stuck,ctx,tabsread,mention,bgread,titles` |
+| ghost-viewer | `phaseD,pass45,chatview,viewer2,bgread` |
+| internal-pages-docs | `docs,file,siterestyle,restyle,restyle2,phaseB` |
+| privacy-blocking | `core,safe,scriptlets,w3guard,permissions,google` |
+| profiles-spaces | `pass45,spaces,d1,migration,relaunch` |
+| downloads | `core,downloads,dl` |
+| lab | `pass5c,labclean` |
+| dashboards-widgets | `dash,pass5f,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local` |
+| voice-media | `base,listen,image,voice,stream,d1,copy` |
+| extensions-plugins | `pass5a,ext,store` |
+| identity-autofill | `fill,phaseC,google,onepassword` |
+| providers-spend | `pass4,pass46,pass5e,aiset,reasoning,base` |
+| storage-import-recovery | `migration,crash,phaseF,w3import` |
+| schedules-memory | `phaseE,w3ai,mem,sched,schedpanel` |
+| build-install | `mcp,packaged,phaseF` |
+| tests | `core,shot,phaseA,r4` plus every changed harness’s suite |
+
+Light depth selects affected checks; full depth includes boundary consumers and broad regressions.
+The mandatory Node gate stays the same. Native omissions must remain visible in the report.
+`test/lab-native-probes.js --native` is a separate macOS sandbox probe, not a Node-safe command.
+Read its fixture setup and security limitations in §21 before a separately authorized native run.
+
+## Load-sensitive failures and cleanup
+
+§113 defines adaptive concurrency and a single isolated rerun after high-load failures.
+§116 amends stale-lock reclamation and descendant process cleanup.
+The lock uses `/tmp/dot-electron.lock` with PID/start-time identity and ordered tickets.
+Do not delete a live lock or kill unrelated Electron processes to make progress.
+The runner’s default idle limits are eight minutes per chunk and twenty for screenshots.
+`DOT_E2E_IDLE_MIN` can explicitly change that timeout; it is not a correctness fix.
+Known timing-sensitive checks include `test/w9-bgread.js` (300 ms races),
+`test/wave5-base.js` (25/80 ms abort race) and Electron readiness/animation captures.
+If a check fails under load, retain the failure, rerun it alone after work settles and report both results.
+A repeatable isolated failure is a real failure; do not loosen assertions or add sleeps blindly.
+Hidden captures omit native traffic lights and cannot prove real window dragging/full-screen transitions.
