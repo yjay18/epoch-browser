@@ -79,7 +79,7 @@ const tests = {
     const f = fixture(); f.editor.set('link tail'); f.editor.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 4 } });
     // Use an element range just as native selection of the rendered label does.
     const text = f.root.children[0].firstChild; f.window.getSelection().setBaseAndExtent(text, 0, text, 4);
-    f.key('k', { metaKey: true }); const dialog = f.parent.querySelector('dialog'); dialog.querySelector('input').value = 'https://example.test/a)'; dialog.querySelector('form').onsubmit({ preventDefault() {} });
+    f.key('k', { metaKey: true }); const dialog = f.parent.querySelector('.doc-link-dialog'); dialog.querySelector('input').value = 'https://example.test/a)'; dialog.querySelector('form').onsubmit({ preventDefault() {} });
     f.caret(0, f.root.children[0].textContent.length); f.type('!'); f.editor.set(f.editor.markdown); a.equal(f.root.querySelector('a').getAttribute('href'), 'https://example.test/a)'); a.equal(f.root.children[0].textContent, 'link tail!');
     for (const href of ['https://example.test/a(', 'https://example.test/a(b)c)', 'https://example.test/(a)']) { f.editor.set('[link](' + f.window.DotDocsBlocks.destination(href) + ')'); a.equal(f.root.querySelector('a').getAttribute('href'), href); }
   },
@@ -100,6 +100,90 @@ const tests = {
     let synced = 0; const domInline = f.window.DotDocsBlocks.domInline; f.window.DotDocsBlocks.domInline = (...args) => { if (args[0] === f.root.children[1] || args[0] === f.root.children[2]) synced++; return domInline(...args); };
     try { f.caret(0, 6); f.type('?'); void f.editor.markdown; a.equal(synced, 0, 'unaffected blocks are never synchronized'); } finally { f.window.DotDocsBlocks.domInline = domInline; }
   },
+  R1() {
+    const f = fixture();
+    for (const inputType of ['insertText', 'insertReplacementText', 'insertCompositionText']) {
+      f.editor.set('Alpha\n\nBeta\n\nGamma'); f.editor.restore({ anchor: { block: 0, offset: 2 }, focus: { block: 2, offset: 2 } });
+      let prevented = false;
+      f.root.onbeforeinput({ inputType, data: 'X', isComposing: inputType === 'insertCompositionText', cancelable: true, preventDefault() { prevented = true; } });
+      if (!prevented) { const first = f.root.children[0]; first.textContent = 'AlXmma'; f.root.children[1].remove(); f.root.children[1].remove(); f.window.getSelection().setBaseAndExtent(first.firstChild, 3, first.firstChild, 3); f.root.oninput({ target: f.root }); }
+      a.equal(f.editor.markdown, 'AlXmma'); a.equal(f.root.textContent, 'AlXmma');
+    }
+    // Non-cancelable native/IME replacement must reconcile even before an input event or save.
+    f.editor.set('Alpha\n\nBeta\n\nGamma'); f.editor.restore({ anchor: { block: 0, offset: 2 }, focus: { block: 2, offset: 2 } });
+    f.root.onbeforeinput({ inputType: 'insertCompositionText', data: 'X', isComposing: true, cancelable: false, preventDefault() { throw Error('non-cancelable'); } });
+    const first = f.root.children[0]; first.textContent = 'AlXmma'; f.root.children[1].remove(); f.root.children[1].remove();
+    f.window.getSelection().setBaseAndExtent(first.firstChild, 3, first.firstChild, 3); a.equal(f.editor.markdown, 'AlXmma');
+    f.editor.set('Alpha\n\nBeta\n\nGamma\n\n_Untouched_'); f.editor.restore({ anchor: { block: 0, offset: 2 }, focus: { block: 2, offset: 2 } });
+    f.root.onbeforeinput({ inputType: 'insertCompositionText', data: 'X', isComposing: true, cancelable: false });
+    const surviving = f.root.children[0]; surviving.textContent = 'AlXmma'; f.root.children[1].remove(); f.root.children[1].remove(); f.window.getSelection().setBaseAndExtent(surviving.firstChild, 3, surviving.firstChild, 3);
+    a.equal(f.editor.markdown, 'AlXmma\n\n_Untouched_');
+    f.editor.set('Alpha\n\nBeta\n\nGamma'); f.editor.restore({ anchor: { block: 0, offset: 2 }, focus: { block: 2, offset: 2 } }); f.root.oncompositionstart(); f.type('X'); f.root.oncompositionend(); a.equal(f.editor.markdown, 'AlXmma');
+  },
+  R2() {
+    const f = fixture();
+    for (const mark of ['**', '*', '~~', '`']) for (const table of [false, true]) for (const key of ['Backspace', 'Delete']) {
+      const md = mark + 'abcd' + mark; f.editor.set(table ? '| ' + md + ' |\n| --- |\n| other |' : md);
+      const cell = table ? { row: 0, col: 0 } : {};
+      f.editor.restore({ anchor: { block: 0, offset: 1, ...cell }, focus: { block: 0, offset: 3, ...cell } }); f.key(key);
+      a.equal(f.editor.markdown, table ? '| ' + mark + 'ad' + mark + ' |\n| --- |\n| other |' : mark + 'ad' + mark);
+      const saved = f.editor.markdown; f.editor.set(saved); a.equal((table ? f.root.querySelector('th') : f.root.children[0]).textContent, 'ad');
+    }
+    f.editor.set('**abcd**'); f.editor.restore({ anchor: { block: 0, offset: 1 }, focus: { block: 0, offset: 3 } }); f.paste('X'); a.equal(f.editor.markdown, '**aXd**');
+    f.editor.set('**ab*cd*ef**'); f.editor.restore({ anchor: { block: 0, offset: 1 }, focus: { block: 0, offset: 5 } }); f.key('Backspace'); a.equal(f.editor.markdown, '**af**');
+  },
+  R3() {
+    const f = fixture(); f.editor.set('---\n\nKeep this text'); f.caret(1, 0); f.key('Backspace'); f.key('Delete');
+    a.equal(f.editor.markdown, 'Keep this text'); a.equal(f.root.textContent, 'Keep this text');
+    f.editor.set('| A |\n| --- |\n| B |\n\nKeep'); const table = f.root.children[0]; f.window.getSelection().setBaseAndExtent(table, table.childNodes.length, table, table.childNodes.length); f.key('Delete'); a.ok(f.editor.markdown.endsWith('\n\nKeep'));
+  },
+  async R4() {
+    const f = fixture(true); f.run('docs'); const doc = { id: 'aaaaaaaaaaaaaaaa', title: 'History', markdown: 'one', updatedAt: 1 };
+    const host = f.window.DotDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {} }); await host.load(doc.id);
+    const body = f.parent.querySelector('.doc-editor'), text = body.children[0].firstChild; body.focus(); f.window.getSelection().setBaseAndExtent(text, 3, text, 3);
+    body.onkeydown({ key: 'Enter', target: body, preventDefault() {}, stopPropagation() {} }); const empty = body.children[1]; empty.textContent = 'two'; f.window.getSelection().setBaseAndExtent(empty.firstChild, 3, empty.firstChild, 3); body.oninput({ target: body });
+    f.parent.onkeydown({ key: 'z', metaKey: true, target: body, preventDefault() {}, stopPropagation() {} });
+    a.equal(body.children.length, 2); a.equal(body.children[1].textContent, ''); a.equal(f.window.getSelection().anchorNode, body.children[1]);
+  },
+  R5() {
+    const f = fixture(); for (const dispatch of [false, true]) {
+      f.editor.set('First\n\nSecond'); f.caret(0, 0); f.type('/task');
+      f.caret(1, 3); if (dispatch) f.document.dispatchEvent({ type: 'selectionchange' }); f.key('Enter');
+      a.equal(f.editor.markdown, '/taskFirst\n\nSec\n\nond');
+    }
+    f.editor.set('First'); f.caret(0, 0); f.type('/task'); const choice = f.parent.querySelector('.doc-slash').children[0]; f.caret(0, 1); choice.onclick(); a.equal(f.editor.markdown, '/taskFirst');
+  },
+  R6() {
+    const M = require('../pages/docs-blocks'); let visits = 0;
+    M.pasteHTML('<ol><li>'.repeat(12) + '<a href="dot://docs/aaaaaaaaaaaaaaaa">x</a>' + '</li></ol>'.repeat(12), () => { visits++; return true; }); a.equal(visits, 1, 'each subtree is converted once');
+    a.ok(M.pasteHTML('<ol><li>'.repeat(24) + 'x' + '</li></ol>'.repeat(24)).includes('x'));
+  },
+  R7() {
+    const M = require('../pages/docs-blocks');
+    for (const text of ['a\n\n\nb', '\n\n a\n\n\nb \n\n', 'a\n```\n\n\nb']) {
+      const result = M.pasteHTML('<p>Before</p><pre>' + text + '</pre><p>After</p>');
+      a.equal(M.parse(result).blocks.find(b => b.type === 'code').text, text); a.ok(result.startsWith('Before\n\n')); a.ok(result.endsWith('\n\nAfter'));
+    }
+  },
+  L() {
+    const f = fixture(); f.editor.set('**Label** tail'); f.editor.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 5 } }); f.key('k', { metaKey: true });
+    let d = f.root.querySelector('.doc-link-dialog'); a.ok(d, 'link entry is inside the editor'); a.equal(d.tagName, 'DIV'); a.equal(d.contentEditable, 'false');
+    const input = d.querySelector('input'); f.root.onbeforeinput({ target: input, inputType: 'insertParagraph', preventDefault() { throw Error('popover input became a body edit'); } }); f.root.oncompositionstart({ target: input }); a.equal(f.editor.composing, false); input.value = 'javascript:bad()'; d.querySelector('form').onsubmit({ preventDefault() {} }); a.equal(f.root.querySelector('a'), null); a.ok(f.root.contains(d));
+    const range = f.document.createRange(); range.selectNodeContents(f.root); f.window.getSelection().removeAllRanges(); f.window.getSelection().addRange(range);
+    let copied; f.root.oncopy({ preventDefault() {}, clipboardData: { setData: (_, text) => copied = text } }); a.equal(copied, '**Label** tail', 'popover controls never enter whole-document copy');
+    d.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); a.equal(f.root.querySelector('.doc-link-dialog'), null); a.equal(f.editor.selection().focus.offset, 5);
+    f.key('k', { metaKey: true }); d = f.root.querySelector('.doc-link-dialog'); d.querySelector('input').value = 'https://example.test/notes'; d.querySelector('form').onsubmit({ preventDefault() {} });
+    a.equal(f.editor.markdown, '**[Label](https://example.test/notes)** tail'); a.equal(f.root.querySelector('.doc-link-dialog'), null);
+    f.key('k', { metaKey: true }); f.editor.freeze(true); a.equal(f.root.querySelector('.doc-link-dialog'), null);
+  },
+  async C() {
+    const f = fixture(true); f.run('docs'); let copied, doc = { id: 'aaaaaaaaaaaaaaaa', title: 'Copy', markdown: '# Heading\n\n**Strong** `code`\n\n- [ ] Task', updatedAt: 1 };
+    const host = f.window.DotDocs.mount(f.parent, { list: async () => ({ ok: true, docs: [doc] }), get: async () => ({ ok: true, doc }), onChange: () => () => {}, lock: async () => {}, update: async p => ({ ok: true, doc: doc = { ...doc, markdown: p.markdown, updatedAt: doc.updatedAt + 1 } }), copy: async (id, markdown) => { a.equal(id, doc.id); copied = markdown; return { ok: true }; } }); await host.load(doc.id);
+    const body = f.parent.querySelector('.doc-editor'), box = body.querySelector('input'); box.checked = true; box.onchange(); await host.flush();
+    const range = f.document.createRange(); range.selectNodeContents(body); f.window.getSelection().removeAllRanges(); f.window.getSelection().addRange(range);
+    let serialized; body.oncopy({ preventDefault() {}, clipboardData: { setData: (_, text) => serialized = text } });
+    await f.parent.querySelector('.docs-actions').children[0].onclick(); a.equal(copied, serialized); a.equal(serialized, host.markdown); a.equal(serialized, doc.markdown);
+  },
   A() {
     const f = fixture(); f.editor.set(''); f.caret(0, 0); f.type('## '); f.type('Live heading'); a.equal(f.root.querySelector('h2').textContent, 'Live heading', 'native BR placeholder does not become a newline');
     f.key('Enter'); f.type('**Strong** *emphasis* `inline` ~~strike~~');
@@ -107,7 +191,7 @@ const tests = {
     f.key('Enter'); f.type('Keyboard formatting');
     const p = f.root.children.at(-1), range = f.document.createRange(); range.selectNodeContents(p); f.window.getSelection().removeAllRanges(); f.window.getSelection().addRange(range);
     for (const k of ['b', 'i', 'e', 'e', 'k']) f.key(k, { metaKey: true });
-    const dialog = f.parent.querySelector('dialog'); a.ok(dialog); dialog.querySelector('input').value = 'https://example.test/notes'; dialog.querySelector('form').onsubmit({ preventDefault() {} }); a.equal(f.root.querySelector('a').getAttribute('href'), 'https://example.test/notes');
+    const dialog = f.parent.querySelector('.doc-link-dialog'); a.ok(dialog); dialog.querySelector('input').value = 'https://example.test/notes'; dialog.querySelector('form').onsubmit({ preventDefault() {} }); a.equal(f.root.querySelector('a').getAttribute('href'), 'https://example.test/notes'); a.ok(f.editor.markdown.includes('](https://example.test/notes)'));
     // Native ArrowRight collapses a selection to its end before Enter creates the next block.
     const s = f.window.getSelection(); s.setBaseAndExtent(s.focusNode, s.focusOffset, s.focusNode, s.focusOffset); f.document.dispatchEvent({ type: 'selectionchange' });
     f.key('Enter'); f.type('/task'); a.equal(f.parent.querySelector('.doc-slash').textContent, 'Task list'); f.key('Enter'); f.type('Finish'); a.ok(f.editor.markdown.endsWith('\n\n- [ ] Finish'));

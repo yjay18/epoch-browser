@@ -20,10 +20,10 @@ window.DotDocs = {
   let doc, dirty = false, generation = 0, timer, saving, restoring = false, resolving = false, dead = false, surfaceFocused = true, ids = new Set();
   const error = r => { if (r?.error === 'conflict' && dirty) keep.hidden = reload.hidden = false; status.textContent = r?.message || 'Doc could not be saved'; return false; };
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
-  const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement) || !!root.querySelector?.('.doc-link-dialog[open]'));
+  const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement));
   const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || focused()));
   const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
-  const snapshot = () => ({ title: title.value, markdown: blocks.markdown, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
+  const snapshot = () => ({ title: title.value, markdown: blocks.markdown, body: blocks.state, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
@@ -87,7 +87,7 @@ window.DotDocs = {
     dialog.showModal(); no.focus();
   });
   root.addEventListener('keydown', e => {
-    if (e.target?.closest?.('dialog')) return;
+    if (e.target?.closest?.('dialog,.doc-link-dialog')) return;
     const command = e.metaKey || e.ctrlKey;
     if (command && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); flush(); }
     else if (command && e.key.toLowerCase() === 'z' && !title.readOnly) {
@@ -97,7 +97,7 @@ window.DotDocs = {
   function restoreHistory(redo) {
     if (title.readOnly) return;
     const value = redo ? undo.redo() : undo.undo(); if (!value) return;
-    title.value = value.title; blocks.set(value.markdown); if (value.titleSelection) { title.focus(); title.setSelectionRange(...value.titleSelection); } else blocks.restore(value.selection);
+    title.value = value.title; blocks.set(value.markdown, false, value.body); if (value.titleSelection) { title.focus(); title.setSelectionRange(...value.titleSelection); } else blocks.restore(value.selection);
     generation++; dirty = true; updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600);
   }
   const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); };

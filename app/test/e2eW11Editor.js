@@ -30,7 +30,8 @@ module.exports = async ({ wc, store, id, check, until, label, selector = '.doc-e
   check(label + ' refuses AI while focused with edits', refused);
   const serialized = await run(`(()=>{const e=document.querySelector(${sel});const s=window.getSelection();const r=document.createRange();r.selectNodeContents(e);s.removeAllRanges();s.addRange(r);const data=new DataTransfer();e.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));return data.getData('text/plain');})()`);
   await run(`document.querySelector(${sel}).closest('.docs-host').querySelector('.docs-actions button').click();true`);
-  check(label + ' Copy markdown equals serialized text', !!await until(() => require('electron').clipboard.readText() === serialized) && serialized === store.get(id).markdown);
+  const clipboardMatches = !!await until(() => require('electron').clipboard.readText() === serialized), savedMatches = serialized === store.get(id).markdown;
+  check(label + ' Copy markdown equals serialized text', clipboardMatches && savedMatches, { clipboardMatches, savedMatches });
   await key('Z', ['meta']); check(label + ' document undo restores the checkbox', !!await until(() => !store.get(id).markdown.includes('- [x]')));
   await key('Z', ['meta', 'shift']); check(label + ' document redo restores the checkbox', !!await until(() => store.get(id).markdown.includes('- [x]')));
   await run(`document.querySelector(${sel}).blur();true`); await until(() => !store.editing(id));

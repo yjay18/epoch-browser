@@ -109,19 +109,27 @@
     }
     return { source: raw, offsets: raw.length === text.length ? null : boundaries(raw) };
   }
-  function domInline(node, start = 0, end = Infinity) {
-    let offset = 0;
+  function domInline(node, start = 0, end = Infinity, edit) {
+    let offset = 0, inserted = false;
+    function readText(n, code = false) {
+      const base = offset, length = n.textContent.length, from = Math.max(0, start - base), to = Math.min(length, end - base); offset += length;
+      if (from > to) return '';
+      const value = code ? { source: n.textContent } : literal(n);
+      const slice = (a, z) => value.source.slice(value.offsets ? value.offsets[a] : a, value.offsets ? value.offsets[z] : z);
+      if (!edit) return slice(from, to);
+      const clip = point => Math.max(from, Math.min(to, point - base));
+      let replacement = '';
+      if (!inserted && edit.start >= base + from && edit.start <= base + to) { replacement = edit.text; inserted = true; }
+      return slice(from, clip(edit.start)) + replacement + slice(clip(edit.end), to);
+    }
     function visit(n) {
       if (n.dataset?.editorControl !== undefined || (n.dataset?.editorPending !== undefined && n.textContent === '\u200b')) return '';
       if (n.nodeType === 3 || n.tagName === '#TEXT') {
-        const from = Math.max(0, start - offset), to = Math.min(n.textContent.length, end - offset); offset += n.textContent.length;
-        if (from >= to) return '';
-        const value = literal(n); return value.source.slice(value.offsets ? value.offsets[from] : from, value.offsets ? value.offsets[to] : to);
+        return readText(n);
       }
       if (n.tagName === 'BR') return '';
       if (n.tagName === 'CODE') {
-        const from = Math.max(0, start - offset), to = Math.min(n.textContent.length, end - offset); offset += n.textContent.length;
-        return from < to ? codeSpan(n.textContent.slice(from, to)) : '';
+        const raw = readText(n, true); return raw ? codeSpan(raw) : '';
       }
       const text = Array.from(n.childNodes || []).map(visit).join(''); if (!text) return '';
       switch (n.tagName?.toUpperCase()) {
@@ -132,7 +140,7 @@
         default: return text;
       }
     }
-    return visit(node);
+    const result = visit(node); return result + (edit && !inserted ? edit.text : '');
   }
   function sourceOffset(node, point) {
     if (node.nodeType === 3 || node.tagName === '#TEXT') return domInline(node, 0, point).length;
@@ -170,7 +178,8 @@
     const plain = n => typeof n === 'string' ? n : n.children.map(plain).join('');
     function md(n, depth = 0) {
       if (typeof n === 'string') return escape(n);
-      const t = n.children.map(c => md(c, depth + (n.tag === 'ul' || n.tag === 'ol' ? 1 : 0))).join('');
+      if (n.tag === 'ol') n.children.filter(c => c.tag === 'li').forEach((c, i) => c.ordered = i + 1);
+      const t = ['pre', 'code', 'table'].includes(n.tag) ? '' : n.children.map(c => md(c, depth + (n.tag === 'ul' || n.tag === 'ol' ? 1 : 0))).join('');
       switch (n.tag) {
         case 'strong': case 'b': return '**' + t + '**';
         case 'em': case 'i': return '*' + t + '*';
@@ -183,7 +192,7 @@
         case 'br': return '\n'; case 'hr': return '\n\n---\n\n';
         case 'h1': case 'h2': case 'h3': return '\n\n' + '#'.repeat(Number(n.tag[1])) + ' ' + t.trim() + '\n\n';
         case 'li': return '  '.repeat(Math.max(0, depth - 1)) + (n.ordered ? n.ordered + '. ' : '- ') + t.trim() + '\n';
-        case 'ol': n.children.filter(c => c.tag === 'li').forEach((c, i) => c.ordered = i + 1); return '\n' + n.children.map(c => md(c, depth + 1)).join('') + '\n';
+        case 'ol': return '\n' + t + '\n';
         case 'ul': return '\n' + t + '\n';
         case 'blockquote': return '\n\n' + t.trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
         case 'table': { const rows = []; const walk = n => { if (n.tag === 'tr') rows.push(n.children.filter(c => c.tag === 'td' || c.tag === 'th').map(c => c.children.map(x => md(x)).join('').trim())); else if (n.children) n.children.forEach(walk); }; walk(n); if (!rows.length) return ''; const width = rows.reduce((width, row) => Math.max(width, row.length), 0); rows.forEach(r => { while (r.length < width) r.push(''); }); return '\n\n' + format({ type: 'table', rows, align: Array(width).fill('---') }) + '\n\n'; }
@@ -191,7 +200,9 @@
         default: return t;
       }
     }
-    return md(tree).replace(/\n{3,}/g, '\n\n').trim();
+    const converted = parse(md(tree).trim());
+    for (const b of converted.blocks) b.before = b.before.replace(/\n{3,}/g, '\n\n');
+    return serialize(converted);
   }
   class History {
     constructor(value) { this.reset(value); }

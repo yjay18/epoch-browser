@@ -3,8 +3,8 @@
 (function() {
   const M = window.DotDocsBlocks; let nextEditorId = 0;
   window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, breakGroup = () => {} }) {
-    let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', choices = [], lastSelection, restoringSelection = false;
-    const dirtyNodes = new Set(), rendered = new Map();
+    let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', menuSelection = '', choices = [], lastSelection, restoringSelection = false;
+    const dirtyNodes = new Set(), rendered = new Map(); let popover;
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     root.contentEditable = 'true'; root.spellcheck = true; root.setAttribute('role', 'textbox'); root.setAttribute('aria-multiline', 'true'); root.setAttribute('aria-label', 'Doc body');
     const editorId = 'doc-block-editor-' + (++nextEditorId);
@@ -75,9 +75,13 @@
     }
     function location(node, offset) {
       if (node === root || (['UL', 'OL'].includes(node?.tagName) && node.dataset.block === undefined)) {
-        const atEnd = offset >= node.childNodes.length, container = node.childNodes[Math.min(offset, node.childNodes.length - 1)]; if (!container) return null;
-        const candidates = [container, ...container.querySelectorAll('[data-block]')].filter(n => n.dataset.block !== undefined), n = atEnd ? candidates.at(-1) : candidates[0]; if (!n) return null;
-        return { block: Number(n.dataset.block), offset: atEnd ? leaf(n).textContent.length : 0 };
+        const atEnd = offset >= node.childNodes.length;
+        for (let i = Math.min(offset, node.childNodes.length - 1); i >= 0 && i < node.childNodes.length; i += atEnd ? -1 : 1) {
+          const container = node.childNodes[i], candidates = [container, ...container.querySelectorAll?.('[data-block]') || []].filter(n => n.dataset?.block !== undefined);
+          const n = atEnd ? candidates.at(-1) : candidates[0];
+          if (n) return { block: Number(n.dataset.block), offset: atEnd ? leaf(n).textContent.length : 0 };
+        }
+        return null;
       }
       const element = node?.nodeType === 3 ? node.parentElement : node;
       const block = element?.closest?.('[data-block]'); if (!block || !root.contains(block)) return null;
@@ -109,6 +113,13 @@
     }
     function sync() {
       if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before: '' });
+      // Non-cancelable native edits (including IME) can remove whole rendered blocks.
+      const surviving = model.blocks.filter(b => { const n = rendered.get(b)?.node; return !n || root.contains(n); });
+      if (surviving.length !== model.blocks.length) {
+        model.blocks = surviving; const indices = new Map(surviving.map((b, i) => [b, i]));
+        for (const [b, entry] of rendered) { if (!root.contains(entry.node)) rendered.delete(b); else { entry.node.dataset.block = indices.get(b); } }
+        if (!model.blocks.length) { model.blocks.push({ type: 'paragraph', text: '', before: '' }); render({ block: 0, offset: 0 }); }
+      }
       for (const n of dirtyNodes) {
         const b = model.blocks[Number(n.dataset.block)]; if (!b || !root.contains(n)) continue;
         if (b.type === 'table') b.rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(cell => M.domInline(cell)));
@@ -118,18 +129,18 @@
       dirtyNodes.clear();
     }
     function syncSelection() { touch(); sync(); }
-    function closeMenu() { menu.hidden = true; menuBlock = -1; root.removeAttribute('aria-activedescendant'); }
+    function closeMenu() { menu.hidden = true; menuBlock = -1; menuSelection = ''; root.removeAttribute('aria-activedescendant'); }
     function showMenu() {
       const s = selection(), b = s && model.blocks[s.focus.block];
-      if (!b || ['code', 'raw', 'table', 'rule'].includes(b.type)) { closeMenu(); return; }
+      if (!b || JSON.stringify(s.anchor) !== JSON.stringify(s.focus) || ['code', 'raw', 'table', 'rule'].includes(b.type)) { closeMenu(); return; }
       const [command, remaining] = sliceAt(s.focus);
       if (!/^\/[\w ]*$/.test(command)) { closeMenu(); return; }
       menuRemainder = remaining;
-      const filter = command.slice(1).toLowerCase(); choices = types.filter(([label]) => label.toLowerCase().includes(filter)); menuBlock = s.focus.block; menuIndex = Math.min(menuIndex, Math.max(0, choices.length - 1));
+      const filter = command.slice(1).toLowerCase(); choices = types.filter(([label]) => label.toLowerCase().includes(filter)); menuBlock = s.focus.block; menuSelection = JSON.stringify(s); menuIndex = Math.min(menuIndex, Math.max(0, choices.length - 1));
       menu.hidden = !choices.length; menu.replaceChildren(); choices.forEach(([label], i) => { const item = el('button', 'doc-slash-item', label); item.type = 'button'; item.id = editorId + '-option-' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(menuIndex === i)); item.onmousedown = e => e.preventDefault(); item.onclick = () => choose(i); menu.append(item); });
       if (choices.length) root.setAttribute('aria-activedescendant', menu.children[menuIndex].id);
     }
-    function choose(index) { if (frozen || !choices[index]) return; const i = menuBlock, before = model.blocks[i].before, remainder = menuRemainder; model.blocks[i] = { ...structuredClone(choices[index][1]), before }; if (model.blocks[i].type === 'table') model.blocks[i].rows[0][0] = remainder; else model.blocks[i].text = remainder; if (model.blocks[i].type === 'rule') insertAfter(i, { type: 'paragraph', text: remainder }); commit({ block: i + (model.blocks[i].type === 'rule' ? 1 : 0), offset: 0 }, 'block'); }
+    function choose(index) { const s = selection(); if (frozen || !choices[index] || !s || JSON.stringify(s) !== menuSelection) { closeMenu(); return; } const i = menuBlock, before = model.blocks[i].before, remainder = menuRemainder; model.blocks[i] = { ...structuredClone(choices[index][1]), before }; if (model.blocks[i].type === 'table') model.blocks[i].rows[0][0] = remainder; else model.blocks[i].text = remainder; if (model.blocks[i].type === 'rule') insertAfter(i, { type: 'paragraph', text: remainder }); commit({ block: i + (model.blocks[i].type === 'rule' ? 1 : 0), offset: 0 }, 'block'); }
     function insertAfter(i, b) { b.before = b.type === 'list' || b.type === 'task' ? '\n' : '\n\n'; model.blocks.splice(i + 1, 0, b); }
     function commit(point, group = '') { render(point); change(group); }
     function readSelection() { sync(); const s = selection(); if (s) lastSelection = s; return s; }
@@ -143,12 +154,19 @@
       return raw ? [target.textContent.slice(0, p.offset), target.textContent.slice(p.offset)] : [M.domInline(target, 0, p.offset), M.domInline(target, p.offset)];
     }
 
+    function editInline(a, z, text = '') {
+      const b = model.blocks[a.block], n = root.querySelector('[data-block="' + a.block + '"]');
+      const target = a.row === undefined ? leaf(n) : n.querySelector('[data-row="' + a.row + '"][data-col="' + a.col + '"]');
+      const value = ['code', 'raw'].includes(b.type) ? target.textContent.slice(0, a.offset) + text + target.textContent.slice(z.offset) : M.domInline(target, 0, Infinity, { start: a.offset, end: z.offset, text });
+      if (a.row === undefined) b.text = value; else b.rows[a.row][a.col] = value;
+    }
     function removeSelection(s) {
       const native = window.getSelection();
       if (native.anchorNode === root && native.focusNode === root && Math.min(native.anchorOffset, native.focusOffset) === 0 && Math.max(native.anchorOffset, native.focusOffset) === root.childNodes.length) {
         model = { blocks: [{ type: 'paragraph', text: '', before: '' }], trailing: '' }; render({ block: 0, offset: 0 }); return { block: 0, offset: 0 };
       }
       const [a, z] = orderedPoints(s); if (JSON.stringify(a) === JSON.stringify(z)) return a;
+      if (a.block === z.block && a.row === z.row && a.col === z.col) { editInline(a, z); render(a); return a; }
       if (a.row !== undefined || z.row !== undefined) {
         const start = model.blocks[a.block], end = model.blocks[z.block], left = sliceAt(a)[0], right = sliceAt(z)[1];
         if (a.block === z.block) {
@@ -162,8 +180,7 @@
         render(a); return a;
       }
       const [left] = sliceAt(a), [, right] = sliceAt(z), b = model.blocks[a.block];
-      if (a.block === z.block) b.text = left + right;
-      else { b.type = b.type === 'rule' || b.type === 'table' ? 'paragraph' : b.type; b.text = left + right; model.blocks.splice(a.block + 1, z.block - a.block); }
+      b.type = b.type === 'rule' ? 'paragraph' : b.type; b.text = left + right; model.blocks.splice(a.block + 1, z.block - a.block);
       render(a); return a;
     }
     function insertText(text, group = '', markdown = false) {
@@ -171,7 +188,7 @@
       const point = removeSelection(s), b = model.blocks[point.block], [left, right] = sliceAt(point);
       const pasted = markdown ? M.parse(text) : null, structural = pasted && (/[\r\n]/.test(text) || !left && !right && pasted.blocks.some(block => block.type !== 'paragraph'));
       if (point.row !== undefined || ['code', 'raw'].includes(b.type) || !structural) {
-        if (point.row !== undefined) b.rows[point.row][point.col] = left + text.replace(/\n/g, ' ') + right; else b.text = left + text + right;
+        editInline(point, point, point.row !== undefined ? text.replace(/\n/g, ' ') : text);
         commit({ ...point, offset: point.offset + text.length }, group); return;
       }
       const combined = M.parse(left + text + right), blocks = combined.blocks;
@@ -219,8 +236,16 @@
       wrapper.append(range.extractContents()); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); syncSelection(); lastSelection = selection(); change('format');
     }
     function dialog(label, value, apply, invalid = 'Enter an http, https or existing doc link') {
-      lastSelection = selection() || lastSelection; const d = el('dialog', 'doc-confirm doc-link-dialog'), form = el('form'), input = el('input'); input.value = value; input.setAttribute('aria-label', label); const save = el('button', 'doc-button', 'Save'), cancel = el('button', 'doc-button', 'Cancel'); save.type = 'submit'; cancel.type = 'button'; form.append(input, cancel, save); d.append(form); root.parentElement.append(d);
-      input.oninput = () => input.setCustomValidity(''); cancel.onclick = () => d.close(); d.onclose = () => { d.remove(); restore(lastSelection); }; form.onsubmit = e => { e.preventDefault(); if (!frozen && apply(input.value)) d.close(); else input.setCustomValidity(invalid); input.reportValidity(); }; d.showModal(); input.focus(); input.select();
+      popover?.remove(); closeMenu();
+      const saved = selection() || lastSelection, d = el('div', 'doc-link-dialog'), form = el('form'), input = el('input');
+      popover = d; d.contentEditable = 'false'; d.dataset.editorControl = ''; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', label);
+      input.value = value; input.setAttribute('aria-label', label); const save = el('button', 'doc-button', 'Save'), cancel = el('button', 'doc-button', 'Cancel'); save.type = 'submit'; cancel.type = 'button';
+      form.append(input, cancel, save); d.append(form); root.append(d);
+      const close = point => { d.remove(); popover = null; restore(point); };
+      input.oninput = () => input.setCustomValidity(''); cancel.onclick = () => close(saved);
+      d.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(saved); } };
+      form.onsubmit = e => { e.preventDefault(); if (!frozen && apply(input.value)) close(selection() || saved); else { input.setCustomValidity(invalid); input.reportValidity(); } };
+      input.focus(); input.select();
     }
     function editLink() {
       const s = readSelection(); if (!s || s.anchor.block !== s.focus.block || ['code', 'raw', 'rule'].includes(model.blocks[s.focus.block]?.type) || s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col) return;
@@ -231,22 +256,22 @@
         const url = value ? M.safeUrl(value, docExists) : ''; if (value && !url) return false; restore(s);
         if (a && root.contains(a)) { if (url) a.href = url; else a.replaceWith(...Array.from(a.childNodes)); }
         else if (url) { const range = window.getSelection().getRangeAt(0), anchor = el('a', 'link'); anchor.href = url; anchor.append(range.extractContents()); if (!anchor.textContent) anchor.textContent = url; range.insertNode(anchor); range.selectNodeContents(anchor); window.getSelection().removeAllRanges(); window.getSelection().addRange(range); }
-        syncSelection(); change('link'); return true;
+        touch(s); sync(); lastSelection = selection(); change('link'); return true;
       });
     }
     function language(i) {
       dialog('Code language', model.blocks[i].language, value => { if (/[\r\n`]/.test(value)) return false; model.blocks[i].language = value.trim(); commit({ block: i, offset: 0 }, 'language'); return true; }, 'Enter a language without line breaks or backticks');
     }
-    root.oncompositionstart = () => { composing = true; breakGroup(); };
-    root.oncompositionend = () => { if (!composing) return; composing = false; input(); breakGroup(); };
+    root.oncompositionstart = e => { if (e?.target?.closest?.('[data-editor-control]')) return; const s = readSelection(); if (s && s.anchor.block !== s.focus.block) { const point = removeSelection(s); commit(point, 'composition'); } composing = true; breakGroup(); };
+    root.oncompositionend = e => { if (e?.target?.closest?.('[data-editor-control]')) return; if (!composing) return; composing = false; input(); breakGroup(); };
     function commitComposition() { if (composing) { touch(); sync(); change('composition'); breakGroup(); } }
     function input(e) {
       if (frozen || e?.target?.closest?.('[data-editor-control]')) return;
       const before = selection(); touch(before);
       if (composing || e?.isComposing) return;
-      sync(); let point = before, structural = false;
-      if (before) {
-        const i = before.focus.block, b = model.blocks[i];
+      sync(); let point = selection(), structural = false;
+      if (point) {
+        const i = point.focus.block, b = model.blocks[i];
         if (b?.type === 'paragraph') {
           const conversion = M.shortcut(b.text);
           if (conversion) { model.blocks[i] = { ...conversion, before: b.before }; point = { block: i, offset: 0 }; structural = true; if (conversion.type === 'rule') { insertAfter(i, { type: 'paragraph', text: '' }); point.block++; } }
@@ -279,7 +304,11 @@
     }
     root.oninput = input;
     root.onbeforeinput = e => {
+      if (e.target?.closest?.('[data-editor-control]')) return;
       if (frozen) { e.preventDefault(); return; }
+      const current = selection();
+      if (e.cancelable !== false && e.inputType.startsWith('insert') && e.data != null && current && current.anchor.block !== current.focus.block) { e.preventDefault(); insertText(e.data, composing || e.isComposing ? 'composition' : 'typing'); return; }
+      touch(current);
       if (composing || e.isComposing) return;
       if (JSON.stringify(selection()) !== JSON.stringify(lastSelection)) breakGroup();
       for (const range of e.getTargetRanges?.() || []) {
@@ -306,6 +335,7 @@
       if (frozen || composing || e.isComposing || e.target.closest('[data-editor-control]')) return;
       if (/^(?:Arrow|Home|End|Page)/.test(e.key)) breakGroup();
       const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
+      if (!menu.hidden && JSON.stringify(selection()) !== menuSelection) closeMenu();
       if (!menu.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') closeMenu(); else if (e.key === 'Enter') choose(menuIndex); else { menuIndex = (menuIndex + (e.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length; showMenu(); } return; }
       if (command && ['b', 'i', 'e', 'k'].includes(key)) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code' }[key]); return; }
       if (command && key === 'a') { e.preventDefault(); e.stopPropagation(); const r = document.createRange(); r.selectNodeContents(root); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return; }
@@ -325,6 +355,12 @@
       if (e.key === 'Backspace' || e.key === 'Delete') {
         if (!collapsed) { e.preventDefault(); const point = removeSelection(s); commit(point, 'delete'); return; }
         if (a.row !== undefined) return;
+        if (e.key === 'Delete' && b.type === 'table') { e.preventDefault(); if (model.blocks[a.block + 1]) restore({ block: a.block + 1, offset: 0 }); return; }
+        if (e.key === 'Delete' && b.type === 'rule') {
+          e.preventDefault(); const before = b.before; model.blocks.splice(a.block, 1);
+          if (model.blocks[a.block]) model.blocks[a.block].before = before; else if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before });
+          commit({ block: Math.min(a.block, model.blocks.length - 1), offset: 0 }, 'delete'); return;
+        }
         if (e.key === 'Backspace' && a.offset === 0) {
           e.preventDefault();
           if (!['paragraph', 'raw'].includes(b.type)) { model.blocks[a.block] = { type: 'paragraph', text: b.type === 'table' ? M.format(b) : b.text || '', before: a.block ? '\n\n' : b.before }; commit(a, 'unwrap'); }
@@ -343,25 +379,26 @@
         else if (e.key === 'ArrowRight' && a.offset >= n.textContent.length && a.block + 1 < model.blocks.length) { e.preventDefault(); restore({ block: a.block + 1, offset: 0 }); }
       }
     };
-    root.oncopy = e => { sync(); const s = selection(); if (!s) return; e.preventDefault(); e.clipboardData.setData('text/plain', selectedMarkdown()); };
-    root.oncut = e => { if (frozen) return; root.oncopy(e); const s = selection(); if (s) { const p = removeSelection(s); commit(p, 'cut'); } };
-    root.onpaste = e => { e.preventDefault(); if (frozen) return; const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'); insertText(html ? M.pasteHTML(html, docExists) : text, 'paste', true); };
+    root.oncopy = e => { if (e.target?.closest?.('[data-editor-control]')) return; sync(); const s = selection(); if (!s) return; e.preventDefault(); e.clipboardData.setData('text/plain', selectedMarkdown()); };
+    root.oncut = e => { if (frozen || e.target?.closest?.('[data-editor-control]')) return; root.oncopy(e); const s = selection(); if (s) { const p = removeSelection(s); commit(p, 'cut'); } };
+    root.onpaste = e => { if (e.target?.closest?.('[data-editor-control]')) return; e.preventDefault(); if (frozen) return; const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'); insertText(html ? M.pasteHTML(html, docExists) : text, 'paste', true); };
     root.ondrop = e => e.preventDefault();
     const clickLink = e => { const a = e.target.closest('a'); if (!a || !root.contains(a)) return; e.preventDefault(); if (e.metaKey || e.ctrlKey || e.button === 1) { const url = M.safeUrl(a.getAttribute('href'), docExists); if (url) link(url); } };
     root.onclick = clickLink; root.onauxclick = clickLink;
-    const remember = () => { const s = selection(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
-    root.onfocus = root.onblur = () => breakGroup(); document.addEventListener('selectionchange', remember);
+    const remember = () => { const s = selection(); if (!menu.hidden && (!s || JSON.stringify(s) !== menuSelection)) closeMenu(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
+    root.onfocus = () => breakGroup(); root.onblur = () => { closeMenu(); breakGroup(); }; document.addEventListener('selectionchange', remember);
     render();
     return {
       get composing() { return composing; },
       commitComposition,
       get markdown() { sync(); return M.serialize(model); },
-      set(markdown, preserve = false) { const s = preserve ? selection() : null; model = M.parse(markdown); render(s); breakGroup(); },
+      get state() { sync(); return structuredClone(model); },
+      set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); render(s); breakGroup(); },
       selection, restore,
       refreshLinks() { if (composing) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); rendered.clear(); render(s); },
-      freeze(value) { if (value) { commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
+      freeze(value) { if (value) { popover?.remove(); popover = null; commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
       focus() { restore(lastSelection || { block: 0, offset: 0 }); },
-      dispose() { document.removeEventListener('selectionchange', remember); menu.remove(); }
+      dispose() { popover?.remove(); document.removeEventListener('selectionchange', remember); menu.remove(); }
     };
   } };
 })();

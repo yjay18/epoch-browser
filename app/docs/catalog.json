@@ -2490,6 +2490,21 @@
           "scope": "preserve literal source and native placeholders, commit composition before freezing, isolate typing groups and synchronize only changed blocks"
         }
       ]
+    },
+    "135": {
+      "summary": "Model range edits, transient block history, inline link entry and single-traversal HTML paste",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "134",
+          "scope": "reconcile native removals, preserve formatting and empty history blocks, expire stale slash choices and use inline link entry"
+        }
+      ]
     }
   },
   "fileSummaries": {

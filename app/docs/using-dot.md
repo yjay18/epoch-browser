@@ -139,6 +139,7 @@ Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for p
 Edit the title or body directly; Notes keeps the same layout while reading and typing.
 Type Markdown shortcuts or `/` for blocks. Use Tab/Shift+Tab for nested lists, Tab in code/tables,
 Cmd/Ctrl+B/I/E for inline formatting, Cmd/Ctrl+K for links, and Cmd/Ctrl+Enter to add a paragraph after any block.
+Enter saves the inline link field; Escape cancels it.
 Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z undo/redo the document. Markdown autosaves, with history and restore.
 Owner edits are locked against AI writes while focused or dirty; version checks preserve concurrent edits.
 A failed save keeps the editor open with the local buffer rather than discarding it.

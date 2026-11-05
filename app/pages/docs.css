@@ -68,7 +68,8 @@ main.docs-page { display: flex; max-width: none; height: 100vh; margin: 0; paddi
 .doc-slash { position: sticky; bottom: 16px; z-index: 2; max-height: 280px; overflow: auto; width: min(260px, 100%); padding: 5px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--page-shadow); }
 .doc-slash-item { display: block; width: 100%; border: 0; border-radius: 4px; padding: 8px 10px; background: transparent; color: var(--fg); text-align: left; font: 13px var(--sans); cursor: pointer; }
 .doc-slash-item:hover, .doc-slash-item[aria-selected=true] { background: var(--hover); }
-.doc-link-dialog input { display: block; width: min(360px, 70vw); margin-bottom: 16px; }
+.doc-link-dialog { position: sticky; bottom: 16px; z-index: 3; width: fit-content; max-width: 100%; padding: 12px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: var(--page-shadow); white-space: normal; }
+.doc-link-dialog input { display: block; width: min(360px, 70vw); margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) { .docs-actions { transition: none; } }
 
 @media (hover: none) { .docs-actions { opacity: 1; } }

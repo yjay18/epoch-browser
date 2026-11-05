@@ -11521,3 +11521,30 @@ placeholder/heading/link/slash sequence. Each numbered regression was observed f
 source. Node fixtures model live element/text range endpoints, BR placeholders and checkbox input-before-change.
 The native interaction driver retains its real Electron events and assertions. The required Node gate includes
 the regressions; Electron, screenshots and installation remain separate evidence.
+
+
+## 135. Block range edits, transient history and inline link entry (amends §134)
+
+Cancelable replacement across blocks uses model operations rather than native structural editing. Composition
+starts by replacing any cross-block selection with one insertion point; non-cancelable native removals are reconciled
+against rendered block identities before serialization. Same-leaf deletion and insertion project edits into one
+inline serialization pass, preserving surviving bold, italic, strike, code and link wrappers, including table cells.
+Rules and tables never receive paragraph text through the generic forward merge.
+
+Document history snapshots retain the in-memory block structure as well as Markdown and selection. Undo restores
+transient empty insertion paragraphs without relying on Markdown reparsing to recover them. Slash choices belong
+to their exact current selection and expire on caret relocation or blur, including before a queued menu key/click.
+
+Link and code-language entry use a nonmodal inline popover within the editor. Enter submits and Escape cancels;
+the captured document selection can be restored without targeting an inert modal background. Controls are excluded
+from Markdown and body input/clipboard/composition handling. Validated link changes synchronize their known block
+before history/save. Whole-document toolbar copy continues to use the existing Docs IPC clipboard path, including
+unsaved or conflicted local text; no navigator.clipboard permission or new bridge is involved.
+
+Inert HTML paste assigns ordered-list numbering before traversing children once. Code/pre/table subtrees avoid
+unused preliminary conversions. Separator normalization applies to parsed block boundaries, preserving blank lines
+inside fenced code. URL validation, inert media, profile isolation and authority boundaries remain unchanged.
+
+Node regressions cover all seven range/history/paste cases, inline link validation/cancel/apply, and equality between
+whole-document clipboard serialization, the host buffer and the existing copy API payload. Native Electron input,
+IME ordering, clipboard interaction and visual layout remain separate integrator checks.

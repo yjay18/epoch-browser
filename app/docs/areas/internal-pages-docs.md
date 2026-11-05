@@ -57,6 +57,17 @@ snapshots. Caret/selection/focus relocation ends typing groups. Composition coun
 before flush/freeze; autosave retains pending composition until its native end, and failed writes resume the local buffer. Native IME event ordering still requires hidden Electron
 verification.
 
+§135 amends range editing and history: cancelable cross-block replacement updates the model; composition starts
+from a reconciled insertion block, and synchronization removes detached native blocks before snapshots or saves.
+Inline deletion/replacement serializes each surviving formatting wrapper once, including table cells. Forward Delete
+handles rules and table boundaries separately from text merges. History retains transient block structure and caret
+positions. Slash choices are tied to the current selection and close on relocation or blur.
+
+Link and code-language entry use an inline popover inside the editor, with Enter to save and Escape to cancel;
+controls remain outside Markdown serialization and native editing events. Copy markdown retains the existing Docs
+clipboard bridge and exports the local serialized buffer. Inert HTML conversion numbers ordered lists before a single
+child traversal and normalizes block separators without rewriting fenced code contents.
+
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
 
 ## Verification
