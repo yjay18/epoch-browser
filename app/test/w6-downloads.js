@@ -34,12 +34,23 @@ async function attentionChecks() {
   const A = makeWindow(shared), B = makeWindow(shared), O = makeWindow(other), I = makeWindow(privateA), J = makeWindow(privateB);
   const history = recent.create({ dir: shared.dir });
   history.items.push({ d: { id: 1, filename: 'old.txt', host: 'files.test', total: 10, received: 10, state: 'completed', at: 1 }, file: path.join(out, 'old.txt') }); history.save();
+  const otherHistory = recent.create({ dir: other.dir }); otherHistory.items.push(history.items[0]); otherHistory.save();
   const instances = new Map(profiles.map(profile => [profile, downloads.create({ ...context(profile), windows: () => windows })]));
   const handlers = {};
-  ipc.register({ isTest: true, handle: (ch, fn) => { handlers[ch] = fn; }, app: { getFileIcon: async () => ({ toDataURL: () => '' }) } }, profile => instances.get(profile), downloads.isRisky);
+  let releaseIcon, iconStarted;
+  const iconPending = new Promise(resolve => { releaseIcon = resolve; }), iconLookup = new Promise(resolve => { iconStarted = resolve; });
+  ipc.register({ isTest: true, handle: (ch, fn) => { handlers[ch] = fn; }, app: { getFileIcon: async () => { iconStarted(); await iconPending; return { toDataURL: () => '' }; } } }, profile => instances.get(profile), downloads.isRisky);
   const invoke = (name, W, payload = {}) => handlers['downloads:' + name](payload, { profile: W.profile, W });
   const latest = W => W.events.filter(([ch]) => ch === 'downloads:attention').at(-1)?.[1];
   try {
+    const pendingHistory = invoke('list', O);
+    await iconLookup;
+    const opened = (await invoke('acknowledge', O)).attention;
+    a.deepEqual(opened.unseen, []);
+    a.equal(opened.recentUntil, clock + 30000, 'opening before the first list acknowledges restored history as recent');
+    clock += 1000; releaseIcon();
+    a.deepEqual((await pendingHistory).attention, opened, 'the delayed baseline preserves the acknowledgement and its deadline');
+    O.events.length = 0;
     const service = instances.get(shared);
     // The initial list has captured history and is awaiting icons when the live event arrives.
     const firstList = invoke('list', A);
@@ -75,6 +86,19 @@ async function attentionChecks() {
     a.equal((await invoke('list', reopened)).attention.recentUntil, clock, 'the main-process deadline does not restart at expiry');
     const disk = fs.readFileSync(path.join(shared.dir, 'downloads.json'), 'utf8');
     a(!disk.includes('unseen') && !disk.includes('recentUntil'), 'acknowledgement and deadlines never persist to disk');
+    while (windows.filter(W => W.profile === shared).length < 8) makeWindow(shared);
+    const sharedWindows = windows.filter(W => W.profile === shared), transfer = item('progress.txt');
+    await service.onDownload(transfer, { isDestroyed: () => true });
+    for (const W of sharedWindows) W.events.length = 0;
+    clock += 250; transfer.advance(50);
+    const progressAttention = latest(B);
+    const messages = () => sharedWindows.reduce((n, W) => n + W.events.filter(([ch]) => ch === 'downloads:attention').length, 0);
+    a.equal(messages(), 8, 'one progress tick publishes once to each window');
+    const refreshed = await Promise.all(sharedWindows.map(W => invoke('list', W)));
+    for (const result of refreshed) a.deepEqual(result.attention, progressAttention, 'unchanged lists preserve the revision and attention');
+    a.equal(messages(), 8, 'eight list refreshes add no redundant attention broadcasts');
+    a.deepEqual((await invoke('list', B)).attention, progressAttention);
+    a.equal(messages(), 8, 'repeated lists remain silent');
   } finally { for (const inst of instances.values()) inst.dispose(); Date.now = originalNow; }
 }
 (async () => {

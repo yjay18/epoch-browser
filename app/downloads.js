@@ -201,7 +201,7 @@ function create(c) {
   return {
     profile: P, onDownload, blocked,
     attention: () => attention.replace(items.map(x => x.d)),
-    acknowledge: () => attention.acknowledge(),
+    acknowledge: () => attention.acknowledge(items.length > 0),
     list: () => items.map(view).reverse(),
     file: id => find(id)?.file,
     control(id, action) {

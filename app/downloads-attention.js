@@ -27,9 +27,15 @@
       snapshot,
       update(d) { activity(d); return publish(); },
       // Only a successful list establishes history; live updates never complete this baseline.
-      replace(items) { for (const d of items) activity(d, !initialized); initialized = true; prune(items); return publish(); },
+      replace(items) {
+        const previous = snapshot();
+        for (const d of items) activity(d, !initialized);
+        initialized = true; prune(items);
+        if (recentUntil === previous.recentUntil && unseen.size === previous.unseen.length && previous.unseen.every(id => unseen.has(id))) return previous;
+        return publish();
+      },
       prune(items) { if (prune(items)) publish(); },
-      acknowledge() { unseen.clear(); recentUntil = known.size ? now() + 30000 : 0; return publish(); }
+      acknowledge(hasItems) { unseen.clear(); recentUntil = hasItems ? now() + 30000 : 0; return publish(); }
     };
   }
   if (typeof module === 'object' && module.exports) module.exports = { create };

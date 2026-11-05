@@ -32,7 +32,7 @@ async function selftest() {
   const initialListStarted = new Promise(resolve => { listStarted = resolve; });
   const freshAttention = () => require('../downloads-attention').create(state => apiEvents['downloads:attention']?.(state), () => now);
   let sharedAttention = freshAttention();
-  const downloads = { list: async () => { listStarted(); const r = await (pending || Promise.resolve({ ok: true, isTest: true, items: items.map(d => ({ ...d })), symbols: {} })); return r.ok ? { ...r, attention: sharedAttention.replace(items) } : r; }, acknowledge: async () => ({ ok: true, attention: sharedAttention.acknowledge() }), folder: async () => { actions.push('folder'); return { ok: true }; }, showAll: async () => { actions.push('showAll'); return { ok: true }; } };
+  const downloads = { list: async () => { listStarted(); const r = await (pending || Promise.resolve({ ok: true, isTest: true, items: items.map(d => ({ ...d })), symbols: {} })); return r.ok ? { ...r, attention: sharedAttention.replace(items) } : r; }, acknowledge: async () => ({ ok: true, attention: sharedAttention.acknowledge(items.length > 0) }), folder: async () => { actions.push('folder'); return { ok: true }; }, showAll: async () => { actions.push('showAll'); return { ok: true }; } };
   const ctx = { window, document, location: { search: '' }, URLSearchParams, innerWidth: 1280, innerHeight: 800, DotDownloadsFormat: F, dotPanelPresets: { symbol: () => '', addMasks() {} }, dot: { downloads, on: (ch, fn) => { apiEvents[ch] = fn; } }, call: async p => p, addEventListener() {}, syncOverlay() {}, motionDuration: () => 0, echo() {}, Date: class extends Date { static now() { return now; } }, clearTimeout: id => timers.delete(id), setTimeout: setTimer, queueMicrotask };
   for (const name of ['closeMenu', 'closeList', 'closeSuggest', 'closeProfileMenu', 'closeStartPanel', 'closeShield', 'closeTabSearch', 'closeCommands']) ctx[name] = () => {};
   vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../downloads-attention.js'), 'utf8'), ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/downloads-rows.js'), 'utf8'), ctx); ctx.DotDownloadsRows = window.DotDownloadsRows;
@@ -59,7 +59,7 @@ async function selftest() {
   update(live); assert.equal(state(), 'attention', 'a new in-progress download is unseen');
   advance(60000); assert.equal(state(), 'attention', 'unseen downloads never time out');
   const olderAttention = sharedAttention.snapshot();
-  sharedAttention.acknowledge(); assert.equal(state(), 'recent', 'acknowledgement in another window reaches this renderer');
+  sharedAttention.acknowledge(items.length > 0); assert.equal(state(), 'recent', 'acknowledgement in another window reaches this renderer');
   apiEvents['downloads:attention'](olderAttention); assert.equal(state(), 'recent', 'late list/event snapshots cannot undo acknowledgement');
   await window.dotDownloadsPanel.show(); assert.equal(state(), 'recent', 'opening the panel acknowledges a live transfer');
   window.dotDownloadsPanel.hide(); advance(29999); assert.equal(state(), 'recent');

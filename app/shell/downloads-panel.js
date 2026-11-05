@@ -23,7 +23,7 @@
     if (!panel.hidden && attention.unseen.length) acknowledge();
   }
   async function acknowledge() {
-    if (fixture) { fixtureState.acknowledge(); return; }
+    if (fixture) { fixtureState.acknowledge(items.length > 0); return; }
     const r = await dot.downloads.acknowledge();
     if (!fixture && r.ok) setAttention(r.attention);
   }
