@@ -25,7 +25,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const realtimeGeo = await C('(' + require('./voice-geometry') + ')()'); if (!realtimeGeo.inside || !realtimeGeo.phase || !realtimeGeo.cost || !realtimeGeo.oneRow) throw Error('Realtime footer/cost is outside the shot');
     await sleep(settle); await shoot(p + 'w5-voice-realtime-speaking');
     await C("document.getElementById('voiceEngineButton').click();true"); await sleep(settle); const menuGeo = await C('(' + require('./voice-geometry') + ')()'); if (!menuGeo.inside || !menuGeo.menuAnchored) throw Error('Voice engine menu is outside the shot'); if (await C("!!document.querySelector('#voiceEngineMenu small')")) throw Error('Voice engine menu contains helper copy'); await shoot(p + 'w5-voice-engine-menu');
-    await C('dotVoiceChat.stop();true');
+    await C("document.getElementById('voiceEngineButton').click();dotVoiceChat.stop();true");
   } finally {
     if (player && !player.isDestroyed()) await unfit(player);
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('dotVoiceChat?.stop();true').catch(() => {});

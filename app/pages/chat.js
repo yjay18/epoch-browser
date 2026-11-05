@@ -244,6 +244,7 @@ async function openChat(id, inserted = false) {
   const r = await call(api.get(id));
   if (!r.ok) { status(errText(r), true); return loadList(); }
   if (viewer && !await viewer.bind(r.chat.id)) return;
+  closeChatMenus(); status('');
   if (S.chatId && S.chatId !== id) api.closeConsent(S.chatId);
   voice.stop(); selection = null; renderSelection();
   S.chatId = r.chat.id;
@@ -267,6 +268,7 @@ async function newChat() {
   let bound = true;
   // Only a Docs save can defer resetting the composer; an immediate send must see a fresh chat.
   if (viewer?.hasDocs()) { if (!await viewer.bind(null)) return false; } else if (viewer) bound = viewer.bind(null);
+  closeChatMenus(); status('');
   if (S.chatId) api.closeConsent(S.chatId);
   delete S.continueFrom;
   $('input').value = '';
@@ -526,6 +528,7 @@ function setBg(on) { $('bg').checked = on; document.body.classList.toggle('bg-on
 
 // ---------- events from main ----------
 function listen() {
+  api.on('voice:closed', closeChatMenus);
   api.on('chat:update', async d => {
     if (!d) return;
     if (d.kind === 'models') readMedia();
@@ -609,6 +612,10 @@ function autosize() {
 }
 function openSide() { chatList.setOpen(true); }
 function closeSide() { chatList.closeDrawer(); }
+function closeChatMenus() {
+  closeMenu(); mention?.close(); chatList.closeMenu();
+  $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');
+}
 
 // Owner-picked content remains attached until Send or Remove.
 
@@ -683,9 +690,9 @@ const chatList = window.DotChatList.install({ api, dock: DOCK, rename: renameRow
   if (S.chatId === c.id) newChat();
   await loadList(); return true;
 } });
-addEventListener('pagehide', () => { voice.stop(); if (S.chatId) api.closeConsent(S.chatId); });
+addEventListener('pagehide', () => { closeChatMenus(); voice.stop(); if (S.chatId) api.closeConsent(S.chatId); });
 addEventListener('pageshow', resync); document.addEventListener('visibilitychange', () => { if (!document.hidden) resync(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden && !voice.isRealtime?.()) voice.stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { closeChatMenus(); if (!voice.isRealtime?.()) voice.stop(); } });
 function init() {
   if (!api) { status('This page only works inside Dot', true); return; }
   emptyEl = $('empty');

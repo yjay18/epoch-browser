@@ -25,7 +25,8 @@
     controls.after(card);
     function paintEngine() { if (engine === 'realtime' && !caps?.stt) engine = 'standard'; for (const b of menu.querySelectorAll('button')) { b.hidden = b.dataset.engine === 'realtime' && !caps?.stt; b.setAttribute('aria-checked', String(b.dataset.engine === engine)); } menuButton.title = 'Voice engine · ' + (engine === 'realtime' ? 'Realtime' : 'Standard'); onEngineChange(); }
     menuButton.onclick = () => { menu.hidden = !menu.hidden; menuButton.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('button[aria-checked="true"]').focus(); };
-    menu.onkeydown = e => { const buttons = [...menu.querySelectorAll('button')].filter(b => !b.hidden); if (e.key === 'Escape') { e.stopPropagation(); menu.hidden = true; menuButton.focus(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = buttons.indexOf(document.activeElement); buttons[(n + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus(); } };
+    function closeMenu() { menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); }
+    menu.onkeydown = e => { const buttons = [...menu.querySelectorAll('button')].filter(b => !b.hidden); if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); menuButton.focus(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); const n = buttons.indexOf(document.activeElement); buttons[(n + (e.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length].focus(); } };
     document.addEventListener('pointerdown', e => { if (!menu.contains(e.target) && !menuButton.contains(e.target)) { menu.hidden = true; menuButton.setAttribute('aria-expanded', 'false'); } });
     function cancelSpeech() { playback?.stop(); playback = null; window.speechSynthesis?.cancel(); speech?.(); speech = null; }
     async function say(text) {
@@ -58,6 +59,7 @@
     });
     function costPaint() { const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000)); costLine.textContent = 'Realtime · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · $' + cost.toFixed(2) + ' so far · est.'; }
     function stop() {
+      closeMenu();
       epoch++; connecting = false; current.stop(); capture?.close(); capture = null; client?.stop(); client = null; pc?.close(); pc = null; testTransport = null;
       stream?.getTracks().forEach(t => t.stop()); stream = null; if (remote) { remote.pause(); remote.srcObject = null; remote.remove(); remote = null; }
       if (callId) media.realtimeHangup(callId); callId = null; clearInterval(clock); controls.hidden = card.hidden = true; cancelSpeech(); media.stop(); state(false, ''); line.textContent = '';
@@ -126,6 +128,7 @@
     api.on('voice:closed', stop);
     api.on('voice:realtime-ended', ({ message }) => { if (client || connecting) { status(message, true); stop(); } });
     function visibility(visible) {
+      if (!visible) closeMenu();
       if (client || connecting && engine === 'realtime') { media.realtimeVisible(visible); if (!visible) { stream?.getTracks().forEach(t => t.stop()); muted = true; mute.textContent = 'Unmute mic'; remote?.pause(); } }
       else if (!visible) stop();
     }

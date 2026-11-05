@@ -666,9 +666,11 @@ function renderNav() {
   const z = Number(t?.zoom) || 100;
   zoomBtn.hidden = z === 100;
   if (z !== 100) zoomBtn.textContent = z + '%';
-  // Never overwrite while focused; otherwise only when the tab or its URL changed, so a just-typed address
-  // is not flashed back to the old URL by did-start-loading.
-  if (document.activeElement !== cmd && (t?.id !== shown.id || t?.url !== shown.url)) restoreBar();
+  // Focus protects edits on this tab only; keyboard/programmatic switches can leave the shell focused.
+  if ((t?.id || 0) !== shown.id) {
+    submitted = false; closeSuggest(); closeMenu();
+    restoreBar();
+  } else if (document.activeElement !== cmd && t?.url !== shown.url) restoreBar();
 }
 $('#back').onclick = () => call(dot.nav.back());
 $('#forward').onclick = () => call(dot.nav.forward());

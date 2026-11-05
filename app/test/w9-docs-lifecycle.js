@@ -42,7 +42,7 @@ module.exports = async () => {
   Object.assign(context, { viewer, S, api: { get: async id => ({ ok: true, chat: { id, messages: [], title: 'Other' } }), closeConsent() {} },
     $: id => { if (!fields.has(id)) fields.set(id, new Node('div')); return fields.get(id); },
     call: x => x, voice: { stop() {} }, selection: null, renderSelection() {}, dashboardContext() {}, setBg() {}, setBusy() {},
-    renderLog() {}, renderList() {}, closeSide() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
+    renderLog() {}, renderList() {}, closeSide() {}, closeChatMenus() {}, status() {}, autosize() {}, ctxTimer: null, loadModels() {}, mention: null });
   vm.runInContext(source.slice(source.indexOf('async function openChat('), source.indexOf('// ----------', source.indexOf('function newChat('))), context);
   await vm.runInContext('newChat()', context);
   a.equal(S.chatId, chatId, 'failed New chat keeps the conversation'); a.equal(bound, chatId); a.equal(hostRoot.hidden, false, 'failed switch keeps recovery controls visible'); a.equal(editor.readOnly, false);

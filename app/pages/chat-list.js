@@ -113,5 +113,5 @@ window.DotChatList = { install({ api, dock, rename, remove, status }) {
     if (shortcut) trigger.setAttribute('aria-keyshortcuts', 'Meta+Alt+S'); paint();
   }).catch(() => status('Could not load chat layout', true));
   paint();
-  return { ready, rowMenu, clear, isOpen, setOpen, width, closeDrawer: () => { if (overlay()) setOpen(false, false); } };
+  return { ready, rowMenu, clear, closeMenu, isOpen, setOpen, width, closeDrawer: () => { if (overlay()) setOpen(false, false); } };
 } };

@@ -663,6 +663,7 @@ function createManager(o) {
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
     if (!t) return false;
+    if (t.internal === 'chat' && alive(t)) { try { t.view.webContents.send('voice:closed', {}); } catch {} }
     if (saveDocs(t, () => close(id, { quiet }), true)) return true;
     // A discarded renderer (or plugin teardown) may already be gone; finish the model even if native cleanup fails.
     const safely = fn => { try { return fn(); } catch {} };
@@ -2152,12 +2153,14 @@ if (require.main === module) {
           id => { assert(C.activate(id)); return id; }
         ]) {
           const id = C.openChat(), wc = C.wcOf(id);
-          let release, saves = 0, resumed = 0;
+          let release, saves = 0, resumed = 0, dismissed = 0;
+          wc.send = channel => { if (channel === 'voice:closed') dismissed++; };
           wc.executeJavaScript = code => {
             if (code.includes('resume')) { resumed++; return Promise.resolve(true); }
             saves++; return new Promise(resolve => { release = resolve; });
           };
           C.close(id); C.close(id); C.activate(web);
+          assert.equal(dismissed, 2, 'close dismisses transient chat UI even before the Docs save settles');
           assert.equal(saves, 1, 'repeated close shares the pending save');
           assert.equal(reopen(id), id, 'reopen keeps the singleton and cancels its close');
           release(true); await tick();

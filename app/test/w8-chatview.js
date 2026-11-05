@@ -38,6 +38,14 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   const V = mod.exports;
   V.register({ handle: (ch, fn, from) => { channels[ch] = fn; assert.equal(from, 'chat'); }, forProfile: () => ({ raiseShell() {} }) });
   const call = p => channels['chat:viewer'](p, { profile: P, W, sender: source });
+  const currentList = W.tabs.list;
+  W.tabs.listAll = () => ({ spaces: { home: currentList(), research: { tabs: [{ id: 12, url: 'https://research.test/' }] } } });
+  W.tabs.list = () => W.tabs.listAll().spaces.research;
+  assert.equal((await call({ chatId: 'aaaaaaaaaaaaaaaa', action: 'bind' })).ok, true, 'Chat can bind while its space is in the background');
+  assert.equal((await call({ chatId: null, action: 'bind' })).ok, true, 'deletion cleanup can unbind after switching to the research space');
+  assert.equal((await channels['chat:viewer']({ chatId: null, action: 'bind' }, { profile: P, W, sender: dock })).error, 'forbidden', 'a dock does not become a full tab');
+  W.tabs.list = currentList;
+  delete W.tabs.listAll;
   assert.equal(V.session(P, 'aaaaaaaaaaaaaaaa', W, dock), null, 'dock never gets a viewer');
   W.tabs.splitOf = id => [7, 9].includes(id) ? { left: 7, right: 9 } : null; W.tabs.pageFor = id => id === 9 ? {} : null;
   assert.equal(V.turn(P, 'aaaaaaaaaaaaaaaa', W, source), null, 'a chat tab split beside a web page drives that page, not a viewer');

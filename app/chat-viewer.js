@@ -23,7 +23,9 @@ function paneRect(rect, bounds, zoom = 1) {
 }
 function fullSender(W, sender) {
   const id = W?.tabs?.idOf?.(sender);
-  return id != null && W.tabs.list().tabs.some(t => t.id === id && t.internal === 'chat');
+  // IPC from a Chat in another space can finish after a space switch (including its deletion/unbind).
+  const rows = W?.tabs?.listAll ? Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs) : W?.tabs?.list().tabs || [];
+  return id != null && rows.some(t => t.id === id && t.internal === 'chat');
 }
 // One record per chat per full chat tab: the same conversation in a second tab never closes the first tab's live pages.
 const find = (P, id, source) => [...records].find(r => r.P === P && r.chatId === id && r.source === source);
