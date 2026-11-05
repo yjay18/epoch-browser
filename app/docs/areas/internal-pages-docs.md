@@ -65,7 +65,8 @@ positions. Slash choices are tied to the current selection and close on relocati
 
 Link and code-language entry use an inline popover inside the editor, with Enter to save and Escape to cancel;
 controls remain outside Markdown serialization and native editing events. Copy markdown retains the existing Docs
-clipboard bridge and exports the local serialized buffer. Inert HTML conversion numbers ordered lists before a single
+clipboard bridge and exports the local serialized buffer; it reports success only after Electron 45's promise-based
+clipboard write commits. Inert HTML conversion numbers ordered lists before a single
 child traversal and normalizes block separators without rewriting fenced code contents.
 
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
