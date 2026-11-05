@@ -1,0 +1,288 @@
+# Using Dot
+
+For implementation contracts and exceptions, use the [area router](index.md).
+Available controls depend on this profile’s enabled features and configured models.
+
+## Search, Ask and commands
+
+The leading bar icon switches Search and Ask; Search is the default, saved per profile.
+In Search, plain words search the web and addresses open directly.
+In Ask, plain words open a streamed reply in the chat; addresses and slash commands still work.
+Cmd+L selects the address in either mode. Type slash to open the command menu;
+Up/Down move, Enter runs and Escape closes. Start-page-only commands are hidden until enabled.
+Use the menu for the live command inventory rather than assuming a fixed list.
+
+| Command | Purpose |
+| --- | --- |
+| `/new`, `/close`, `/reload` | Tab basics |
+| `/tabs [words]` | Search this window’s tabs |
+| `/space [name]` | List or switch spaces |
+| `/space new <name>`, `/space rename <name>` | Organize this profile’s tab sets |
+| `/work`, `/personal`, `/studio`, `/home` | Open dashboards or return home |
+| `/history [words]`, `/bookmarks [words]` | Find saved pages |
+| `/settings`, `/downloads`, `/import` | Open browser tools |
+| `/chat`, `/ask <question>`, `/tldr` | Open chat or ask about the page |
+| `/do <task>`, `/ghosts` | Run browser work or inspect background pages |
+| `/pause`, `/see` | Pause tasks or show the agent what you do |
+| `/usage`, `/model [provider [model]]` | Inspect spend or choose a model |
+| `/pip`, `/split [tab]`, `/print`, `/pdf` | Page/media tools |
+| `/incognito` | Open this profile’s private window |
+| `/look <change>`, `/restyle <change>` | Edit browser looks or draft page styling |
+| `/notes`, `/meetings`, `/meeting notes` | Open Notes, open Meeting notes, or start meeting capture |
+| `/files`, `/lab <task>` | Open workspace files or run a Lab task |
+
+## Profiles and spaces
+
+The profile menu switches identities and opens profile management in Settings.
+Profiles keep separate cookies, history, bookmarks, chats, settings and saved logins.
+AI keys and the local plugin library can be shared; a profile can use its own provider key.
+Touch ID locking is an optional privacy lock, not an additional encryption layer.
+Only the last-used profile opens at launch.
+
+A space is a named tab set. All spaces inside one profile share its sign-ins,
+history and site storage; different profiles remain separate.
+Use `/space work` to switch a tab set; `/work` opens the Work dashboard.
+Deleting a space preserves shared site storage. Profile deletion uses the macOS Trash.
+
+## Tabs and navigation
+
+Drag tabs or group labels to reorder; Escape cancels the drag.
+Right-click a tab to pin, duplicate, mute, group, move to another window or close a batch.
+Pins stay out of Close other tabs and Close tabs to the right.
+Cmd+Shift+T reopens the last closed batch with its groups and order.
+Collapsed groups expand when a matching tab is selected from tab search.
+Group, split, busy-task and owner-typing protections also constrain bulk closes.
+
+Saved sessions restore URLs/titles, tab order, groups, pins and splits.
+Only active restored tabs load immediately; background pages load on demand.
+Split view places two tabs of the same space side by side; the bar controls the focused pane.
+The divider can be dragged or adjusted from the keyboard.
+
+Cmd+T opens a tab, Cmd+W closes it, Cmd+R reloads, Cmd+F finds and Cmd+D bookmarks.
+Cmd+Plus/Minus/0 controls zoom, Cmd+P prints and Cmd+Option+I opens developer tools.
+Custom shortcut settings and the command menu are the current shortcut inventory.
+
+## Downloads, permissions and privacy
+
+Downloads stage privately while the save decision is pending.
+The Downloads button opens the panel; the full Downloads page has list management.
+It highlights unseen activity until you open the panel, stays recent for 30 seconds, then rests muted.
+Progress and the active count remain visible during downloads; an empty closed panel has no button.
+Site permissions are decided through trusted browser controls, not page-created dialogs.
+The shield exposes blocking and site policy for the live page.
+Clear browsing data applies to the profile’s shared browsing session.
+
+Ad/tracker filters and scriptlets are bundled with update support.
+Compatibility exceptions can preserve site verification while ordinary protection stays active.
+Safe Browsing remains active for those verification paths.
+Use private windows for memory-only browsing; their optional AI use has its own consent boundary.
+Private windows do not install extensions or retain product Docs on disk.
+
+## Media, files and reading
+
+Playing video can use picture in picture; Settings controls automatic behavior.
+A page’s full screen fills the content area; window full screen keeps browser chrome available.
+PDFs open in Chromium’s viewer unless the site serves them as a download.
+Print uses the native print dialog; Save as PDF asks for a destination.
+Web-form spelling suggestions use the macOS spellchecker.
+
+Open local HTML, images, PDFs, text and video with File → Open file, Cmd+O,
+a supported file path in the address bar, or a file drop.
+Local web files have an isolated session and receive no trusted Dot bridge.
+Reader and Translate are owner tools; translation uses the selected provider and its consent gate.
+Restyle creates a host draft; Keep saves it and Undo restores the base.
+A private session asks once before its first restyle and retains no saved style on disk.
+
+## Transcription and site captions
+
+Owner-started captions, meeting notes, dictation and Standard voice use streaming transcription when available,
+showing interim text as it arrives. A failed streaming connection shows the chunked fallback status.
+Notes with a microphone label final speech Tab or Mic; only completed speech enters saved notes.
+
+Dot style for site captions is separate and defaults off. Enable it in Listen settings or use a tab’s
+Dot captions menu item when usable subtitle tracks exist. It styles site cues without capturing audio or using AI.
+Stop restores the site’s captions and suppresses automatic styling for that tab until navigation or a new setting action.
+Site translation starts only when you choose Translate and uses the existing AI consent/spending controls.
+
+## AI chat and browser work
+
+Configure provider keys, model roles and spending caps in Settings.
+Free/Paid choices and model prices come from the registry’s current information.
+Estimates may differ from final provider billing; caps can pause the next call.
+API credentials stay in main-process storage, outside page/model context.
+
+Chat can live beside browsing or in a full chat tab; Expand keeps the conversation and draft.
+The full chat tab’s viewer holds research pages, with address, Back/Forward and Open as tab.
+Expansion moves up to eight eligible chat-owned web pages in that space, including the most recently used one.
+Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip.
+Ordinary live transfers keep the page and history; tabs whose session runs extensions reload in an extension-free twin with restored history.
+The @ picker attaches this page, selected tabs/groups/spaces/panels or Notes.
+An ordinary textual @ name alone does not grant access to a saved doc.
+
+Browser work uses the visible page unless Background is enabled or separately approved.
+Background pages appear in the ghost panel; inspect, stop or take over them there.
+Clicking, scrolling or typing in an agent-controlled page pauses its task.
+Take over can pause or record a masked demonstration; Hand back resumes with your note
+and a bounded before/after outline. Secrets and payment fields are excluded.
+Stop/Escape ends a task and withdraws outstanding permission cards.
+Security-sensitive operations keep their exact target and trusted-sender checks.
+
+## Notes
+
+Use `/notes`, the app menu or `dot://docs` for the profile’s Markdown workspace.
+Search folders/documents, move them by drag/drop or context menu, and choose updated-time or manual order.
+Quick settings → Browser → Notes adds its sidebar pin; the panel shares the editor and folders,
+with Back to Notes and Open in tab controls. Removing the pin waits for saves.
+Auto-sort new docs lets AI file into existing folders. Suggested folders need your Create and move click;
+Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for placement changes.
+`/meetings` opens Meeting notes (`dot://notes`); `/meeting notes` starts capture.
+The editor supports title changes, autosave, history and restore, with safe Markdown rendering.
+Owner edits are locked against AI writes while dirty; version checks preserve concurrent edits.
+A failed save keeps the editor open with the local buffer rather than discarding it.
+Saved doc links in chat reopen that document; the @ picker provides turn-bound read/edit consent.
+AI can create research notes and reports; unrelated owner docs need an explicit pick or card.
+Save as exports Markdown through the owner dialog and is unavailable in private windows.
+
+## Skills and the lab
+
+Chat and `/do` load app knowledge on demand through `use_skill` and `skill_call`. The tool list stays fixed. The
+built-in browsing, settings, looks, dashboards, watch, lab, bookmarks/history and logins skills are read-only.
+Settings › Skills lists them and lets you approve individual declared APIs for owner plugins. Updating a plugin
+invalidates those approvals. Unused instructions stay out of the conversation.
+
+Turn on **Lab** in the chat composer or agent panel, or use `/lab <task>`. The agent can also ask **Use the lab for
+this? Yes / No**. `/files` opens the lab panel: jobs, cost, command log, Stop all, Pause the agent / Show the agent what I do, and Files. Workspaces
+belong to the profile at `Workspaces/<name>`, default `main`. Files opens text, CSV, JSON and images in Dot, saves
+text edits, creates files and moves deletions to Trash. Export requires Yes and a Save dialog.
+
+JavaScript uses `await workspace.read(path)`, `await workspace.write(path,text)` and a JSON return value. Python uses
+`/workspace` and a final expression; pinned Pyodide 0.29.3 is bundled for offline startup. Jobs have fresh memory,
+a 30-second wall limit, bounded memory/output and a kill switch. Workspace files persist. Commands run automatically
+under macOS sandbox-exec with a scrubbed environment and a private job workspace; there is no unsandboxed fallback.
+Successful validated files replace the workspace, while failures or concurrent owner changes preserve the old files.
+Public networking is on. JavaScript/Python web requests need a separate Yes for local endpoints.
+Raw commands deny localhost until that approval, but can reach LAN and link-local addresses without it.
+See [Lab security limits](areas/lab.md#security-limits).
+
+In Files, select a script and choose **Use as a computed widget**. Yes approves a stat/chart/table/list widget for
+that script hash. Changing the script needs a new approval. JavaScript/Python return kit JSON; commands print it.
+Refresh is manual by default or scheduled while the profile window is open. Last good data survives a failure.
+Local execution has no model charge; the agent's reasoning uses the existing spending/step caps.
+
+
+## Dashboards and widgets
+
+`/work`, `/personal` and `/studio` are saved dashboards for this profile. `/home` returns to the start page.
+`/dash new Reading desk` creates an empty dashboard; `/reading-desk` opens it from any tab. Dashboard commands always
+appear in the `/` menu. **Change with chat** opens the side panel with this dashboard attached. Ask to add,
+remove, move or resize widgets, rename the dashboard or change its background. **Undo** restores a prior
+configuration (up to ten). Revision checks prevent a stale edit replacing a newer refresh.
+
+Every widget needs a real source: an AI recipe, a `/watch` selection, an approved Lab script, Dot's history,
+bookmarks, downloads, spend or tabs, a live clock/timer/countdown/weather source, or note text/checklist items you
+give explicitly, or an empty owner note/checklist. Chat asks for a source instead of inventing figures. Existing unbacked widgets stay saved and
+show **No data source · Ask chat to connect one**. New starter dashboards use the local clock, configured weather,
+recent history, bookmarks and today's profile spend.
+
+The kit includes stat with a last-value delta, SVG line/bar/sparkline charts, tables, lists, feeds, safe Markdown
+notes, checklists, timers/countdowns, multi-zone clocks, weather, bookmark links, images, watches and AI summaries.
+Owner checklists have + Add item (Enter), check/uncheck, double-click editing, hover delete and drag reorder. Owner notes have an editable text area. Direct edits save immediately, outside chat drafts.
+All use the active theme tokens. Recipes show no figures until a successful refresh. Generated executable artifacts
+are reserved for a future custom slot in the existing plugin sandbox.
+
+On a web page, `/watch optional note` highlights the element under the pointer. Click a value; Esc cancels.
+Passwords, one-time codes, payment fields and sensitive containers are refused. Dot saves CSS, stable attributes,
+a nearby text anchor and the value pattern. Checks use a hidden ghost with the **profile’s shared login session**;
+the normal checks use no AI. The widget shows the last value, change time and a numeric sparkline or text history.
+Its schedule is 30 minutes by default (5 minutes–24 hours), with **Check now** and change/threshold/text alert rules.
+An alert has one card and, if enabled, one notification per check.
+
+A lost watch first tries the other locator parts for free. **Re-find with AI** shows an estimated price before one
+bounded extraction, then shows a proposed value for your confirmation. **Pick again** reopens the source page.
+**Auto re-find with AI** is off until you enable it and uses the same spending caps.
+
+`/widget what you want` creates a kit widget and a recipe: source URLs, extraction instructions and an output
+shape. You can also explicitly ask chat to make a widget. Refresh reads sanitized page outlines in a ghost tab,
+uses the cheapest available model (or your chosen widget model), validates JSON and retains the previous value on
+failure. Schedules default to two hours, allow 15 minutes–one day or **Manual only**, and show an estimated monthly
+cost based on model prices before a first refresh and the last ten billed refresh costs afterwards. A cap pauses the
+profile's widget refreshes while its existing cap card waits. Stop retains the pause until you resume the widget.
+These are bounded read-only extractions, below the agent's minimum step/check-in limits; recipes do not click or
+fill forms. Page text is untrusted data.
+
+`/dash your goal` asks AI to build a dashboard of kit widgets. Chat and `/do` keep research notes and finished reports in Notes; the automatic dashboard offer has been removed.
+
+Chat and Settings › **Dashboards & widgets** can save reusable widget types: named input fields, a kit renderer, a look, a Lab script and a refresh schedule. Lab Yes approves the code; new instances reference the saved type and run only after Accept. Types stay in this profile and Settings can delete them. Enabled plugins can supply validated types, with Lab approval on first use.
+Settings › **Dashboards & widgets** controls default intervals, model, watch notifications and **Pause all**, and lists
+watches/recipes with their schedule, last check and monthly estimate. Everything is per profile. Checks run only
+while that profile's window is open, with one widget task at a time; closing it aborts work. There is no closed-app
+helper or catch-up backlog.
+
+Widget content scrolls while actions stay visible. Chat edits and direct layout controls share the revisioned
+dashboard definition; filters, grouping and visual templates change the displayed view without rewriting source data.
+
+## Looks and local plugins
+
+Open Settings › **Looks** for Dot dark (the default), Dot light, Paper on the bar/tabs, or a different installed
+background. Selections preview live. Top/bottom bar, auto-hide, vertical tabs and compact mode keep the existing
+keyboard commands. Automatic switching uses local day/night (07:00–19:00), macOS appearance, or your own schedule.
+Pick a default transition, a random set, or an override for each `from > to` pair. Esc or **skip** ends one at once;
+a crashing or stuck transition is removed after ten seconds and the destination remains available.
+
+Settings › **Plugins** shows a local shared library. **Load unpacked…** chooses a directory with `dot-plugin.json`;
+Dot watches it. Themes/skins are validated data/CSS and update live with undo. Background/transition code changes
+wait for a separate sandboxed **preview**, then **Apply** or **Discard**. The last ten versions are kept separately
+for each profile; any can be restored. **Remove** moves the library entry to the macOS Trash and leaves an unpacked
+source folder alone. Settings and the old Start page panel both control the wrapped Road plugin. Its extra commands
+stay hidden unless **Show in bar** is on.
+
+Plugins can draw canvas, WebGL, SVG, video or HTML/CSS, but cannot read browser data, call IPC/Node, reach other
+profiles, or use the network. Their only browser API is `dotPlugin.ready/done/getContext/onContext/settings/onSettings/log`,
+plus `openDashboard(name)`, which Dot honours only for a start-page background right after a real click and only for
+one of your own dashboards. Requested sound needs the owner's switch; interactive controls can also be switched off.
+The bundled transitions are the Hong Kong street (the default), Fade (0.4 s) and Dot dissolve (about 1.5 s), which
+makes dots from space names without reading page pictures.
+
+## Login vault
+
+When you sign in on a page, Dot offers to save the login (never on a payment form). Logins are encrypted with the
+macOS safe storage. Settings → Passwords lists them, deletes them, and shows a password only after Touch ID. AIs never see
+a password: they get a `login(site)` tool, Dot fills your saved username and password into the page itself, and the
+AI only hears "signed in as <username>" or why it failed. Owner address/card autofill is a separate feature; full card numbers never reach AI. If the
+1Password command-line tool `op` is installed and you turn it on in settings, Dot can ask 1Password for a login instead
+(you approve it in 1Password); the same rule holds.
+
+## Import and bookmarks
+
+`/import` opens the trusted import controls. Choose a source browser/profile and a target Dot profile.
+Chromium sources include Chrome, Brave, Edge, Arc, Vivaldi and Comet; Safari has a separate importer.
+Select only the categories you want: passwords, bookmarks, history, cookies, addresses, cards,
+search engines or extensions where the source supports them. Cookies/cards are separate opt-ins;
+session-only cookies have their own option. Previews never show passwords or full card numbers.
+Dot reads disposable source copies and leaves the original browser unchanged. Encrypted Chromium data
+can require owner approval to read that browser’s Safe Storage key. Safari may require macOS file access.
+CSV password and HTML bookmark exports can also be dropped onto the bar. Test fixtures never use real sources.
+
+⌘D bookmarks the page (⌘D again removes it). `/bookmarks [words]` lists and searches them, bookmarks show up in the
+address suggestions, and settings can turn on a bookmarks bar under the command box.
+
+## Use Dot from Claude Code (MCP)
+
+Outside agents reach Dot through a small bridge program that talks to the running Dot over a private local socket.
+Add it to Claude Code once, for every project folder (`--scope user`):
+
+```sh
+claude mcp add --scope user dot -- node /absolute/path/to/dot/app/bin/dot-mcp.js --name claude-code
+# packaged app:
+claude mcp add --scope user dot -- node "/Applications/Dot.app/Contents/Resources/app.asar.unpacked/bin/dot-mcp.js" --name claude-code
+```
+
+Claude Code can start before Dot: the bridge answers Claude Code's handshake itself, and a tool call made while Dot is
+closed says "open Dot" instead of breaking the connection. The agent's first tool call shows an approval card in Dot's
+bar; the name on it is the one the program gave itself, so allow only what you just started. A card left unanswered is
+asked again on the next call (it is not a "no"). After you allow it, the bridge keeps its own token in
+`~/.config/dot/mcp/claude-code.token`, and each site it signs in to with `login` asks you once more. A second Claude
+Code session under the same name gets its own approval and never locks out the first. Settings → outside agents lists
+approved agents and revokes them (a revoke cuts a live connection at once). Tools include `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
+`ghost_type`, `ghost_screenshot`, `ghost_close` and `login`. An outside agent never sees passwords, keys, the vault or
+your history, cannot type into password or card fields, and cannot press pay or buy buttons.

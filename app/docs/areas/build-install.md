@@ -1,0 +1,42 @@
+# build-install
+
+Owns package/build/release tooling, local MCP transport and repository docs generation.
+
+## Entry points
+
+`package.json`, `build/after-pack.js`, `bin/release.js`, `bin/dot-mcp.js`, `mcp-server.js`, `bin/generate-docs.js`.
+
+## Dependencies and consumers
+
+Consumes bundled shell/pages/runtime and protected road assets read-only; MCP dispatches ghost tools through approved profile tokens. Docs tooling reads repository source, docs, instruction rules and catalog metadata. The pre-commit hook exports the Git index into a disposable checkout and runs the staged generator’s read-only check there, without dependencies or working-tree content.
+
+## Invariants and impact
+
+Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP names never substitute for authentication. Node docs commands must never import Electron or read user data. Changes affect the consumers above; include their boundary checks when selecting tests.
+
+## Current rules
+
+§16 and §17 define outside-agent approval, token/profile binding and takeover. §30 sets the castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
+
+§129 owns documentation validation: every hard root rule is listed in the checker, decision keys are unique except the two named legacy 75 headings, and full subsection identifiers must exist outside code fences. Source symlinks outside explicit scan exclusions fail closed. Repository-local Node commands and npm scripts must resolve; absolute installation examples are outside that inventory.
+
+§130 requires regular root instruction files, normalizes text line endings before validation and enforces LF for docs/instructions through root attributes. Copied file summaries render as escaped plain text. Link extraction and reachability ignore fenced and inline code. Every Markdown file under plugin-starters is covered automatically and needs exactly one area owner.
+
+## Verification
+
+`node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).
+
+## Files
+
+<!-- generated:files:start -->
+- [agents-registry.js](../../agents-registry.js) — Outside-agent registry: each MCP agent &#40;Claude Code, other AIs, plugins&#41; is APPROVED once in Dot and gets a per-agent token. Approvals + token…
+- [bin/dot-mcp.js](../../bin/dot-mcp.js) — Dot MCP bridge: a tiny stdio &#60;-&#62; Unix-socket relay that an outside agent &#40;Claude Code, etc.&#41; launches. It finds the running Dot via the discovery…
+- [bin/generate-docs.js](../../bin/generate-docs.js) — Deterministic documentation projections; validation and tests use the same in-memory snapshot.
+- [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Dot offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Dot&#41; and bin/dot-mcp.js &#40;the…
+- [bin/release.js](../../bin/release.js) — Owner-run only: build &#40;afterPack fuses + VMP&#41;, Apple sign + notarize, verify, manifest, private GitHub upload.
+- [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
+- [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
+- [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
+- [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
+- [package.json](../../package.json) — Pinned dependencies, Node gates, development scripts and Mac packaging configuration.
+<!-- generated:files:end -->

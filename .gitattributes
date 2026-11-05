@@ -1,0 +1,4 @@
+/AGENTS.md text eol=lf
+/CLAUDE.md text eol=lf
+/app/**/*.md text eol=lf
+/app/docs/** text eol=lf

@@ -1,3 +1,6 @@
+> Historical, append-only decision log. Current rules live in [docs/areas](docs/index.md).
+> Append new decisions using the next free section number; never renumber existing sections.
+
 # dot browser: app shell contract
 
 > **Chrome extensions are section 31** (store installs, Load unpacked, the bar's action buttons and menu, Settings ›
@@ -11387,3 +11390,56 @@ same fixture using the real Chromium WebSocket transport and fake capture: shell
 labelled notes, failure status, private sender boundaries and real text-track restoration on silent local media.
 Electron, live-provider credentials, device/VAD quality, permissions and Mac proxy behavior require integrator e2e
 and manual verification; this worktree is checked with Node only.
+
+## 129. Documentation guard and staged commits
+
+The area router and catalog project file ownership and decision history. The Node-only docs guard validates every
+hard AGENTS.md rule from one explicit checker list, with an independent deletion regression for each rule.
+Decision keys must be unique; only the two named legacy section 75 headings have separate supported keys.
+Subsection citations resolve complete numbered headings or explicit bold subsection identifiers, never just their
+parent section. Markdown headings and HTML anchor targets inside fenced code do not create link targets.
+Source symlinks outside explicit catalog scan exclusions fail closed, including links to directories.
+Documented repository-local Node script paths and npm script names must resolve. Absolute installation/example
+paths remain outside the repository command inventory.
+
+The POSIX pre-commit hook exports the complete Git index with checkout-index into a disposable temporary directory
+and runs that snapshot's generator in read-only check mode. Staged source, catalog, instructions and projections
+are checked together; unstaged repairs cannot satisfy it. No node_modules or Electron is needed. The full Node
+gate still runs separately. Docs regressions exercise source/header drift, staged catalog and generated files,
+unstaged breakage and staged deletion in a disposable Git repository; they never modify the owner's index.
+
+## 130. Documentation snapshot and Markdown boundaries
+
+Amends §129: root AGENTS.md and CLAUDE.md must be regular files before any read, including in staged snapshots.
+Text reads normalize CRLF and CR to LF so checkout conversion cannot create instruction or projection drift.
+Root attributes enforce LF for the root instructions, app Markdown, docs and bundled skill Markdown.
+Copied source-header and fallback summaries render as escaped plain text, preserving their literal content
+without creating links relative to generated area pages. Fenced and inline code examples create neither links
+nor reachability edges. Markdown beneath plugin-starters is source-covered automatically, so newly named
+runtime instructions require exactly one catalog owner even when the old instructions remain present.
+
+Node regressions exercise these boundaries in memory and through disposable staged Git snapshots, including
+external instruction symlinks, nonregular files and core.autocrlf conversion with and without attributes.
+
+## 131. Downloads button activity states
+
+Amends §82: the Downloads button has three states: attention for unseen download events, recent for
+30 seconds after activity or acknowledgement, and rest after that interval. Unseen events retain attention
+until the owner opens the Downloads panel. The in-memory attention state belongs to the profile's
+download service and synchronizes across that profile's windows; it never persists or leaks across profiles.
+Loaded historical downloads alone do not create unseen events. Live progress retains the aggregate progress
+ring and active count. The button hides when there are no items and its panel is closed.
+
+`downloads-attention.js` owns state reduction; `downloads-ipc.js` admits acknowledgement only from the
+trusted shell. Existing download approval, staging and save rules remain unchanged.
+`test/w6-downloads.js` and `test/w7-dl.js` cover state transitions and IPC; the `downloads` and `dl` suites
+cover hidden renderer behavior.
+
+## 132. Retire the automatic dashboard offer
+
+Amends §60's dashboard offer: chat and `/do` no longer offer “Make a dashboard from this?” after research
+or structured results. Retired offer fields are dropped when old chats are loaded, preserving their messages.
+Explicit `/dash` creation and owner-requested dashboard tools remain available with their existing draft,
+Accept/Discard and Lab approval boundaries. Research notes and finished reports belong in Notes (product Docs);
+document read/edit consent remains unchanged. `chat-store.js`, `test/widgets60.js` and `test/pass5b.js`
+cover legacy loading, offer removal and explicit dashboard creation.
