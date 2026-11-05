@@ -23,12 +23,12 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     for (let i = 0; i < 8; i++) parentId = deep.folderAdd({ name: 'Level ' + i, parentId }).id;
     a.throws(() => deep.folderAdd({ name: 'Too deep', parentId }), /depth/);
     const extra = deep.folderAdd({ name: 'Extra' }); a.throws(() => deep.folderUpdate(extra.id, { parentId }), /depth/);
-    a.equal(deep.ensureFolder('Level 0/Level 1'), deep.workspace().folders[1].id);
-    a.throws(() => deep.ensureFolder('1/2/3/4/5/6/7/8/9')); a.throws(() => deep.ensureFolder('A//B')); a.throws(() => deep.ensureFolder('../A'));
+    a.equal(folders.lookup(deep.workspace().folders, 'Level 0/Level 1').id, deep.workspace().folders[1].id);
+    a.throws(() => folders.lookup(deep.workspace().folders, '1/2/3/4/5/6/7/8/9')); a.throws(() => folders.lookup(deep.workspace().folders, 'A//B')); a.throws(() => folders.lookup(deep.workspace().folders, '../A'));
     const cap = docs.create({ incognito: true }); for (let i = 0; i < 500; i++) cap.folderAdd({ name: 'Folder ' + i });
-    a.throws(() => cap.folderAdd({ name: 'Overflow' })); a.throws(() => cap.ensureFolder('New/Child')); a.equal(cap.workspace().folders.length, 500);
+    a.throws(() => cap.folderAdd({ name: 'Overflow' })); a.throws(() => folders.lookup(cap.workspace().folders, 'New/Child')); a.equal(cap.workspace().folders.length, 500);
     const full = docs.create({ incognito: true }), first = full.add({ title: 'First', markdown: '' }), deleted = full.remove(first.id); for (let i = 0; i < docs.MAX_DOCS; i++) full.add({ title: 'Doc ' + i, markdown: '' }); a.throws(() => full.undo(deleted), e => e.message === docs.FULL);
-    const max = cap.ensureFolder('Folder 0'); a.ok(max); a.equal(cap.workspace().folders.length, 500);
+    const max = folders.lookup(cap.workspace().folders, 'Folder 0'); a.ok(max); a.equal(cap.workspace().folders.length, 500);
     s.preferences({ collapsed: [root.id], sidebarHidden: true, width: 310, sort: 'manual' });
     const reloaded = docs.create(P); a.deepEqual(reloaded.workspace(), s.workspace()); a.equal(reloaded.get(d.id).folderId, child.id);
     for (const p of [{ width: 199 }, { width: 421 }, { width: 200.5 }, { autoSort: 1 }, { collapsed: ['bad'] }, { sort: 'bad' }, { sidebarHidden: null }, { arbitrary: true }]) a.throws(() => s.preferences(p));
@@ -39,13 +39,34 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     try { a.throws(() => s.folderAdd({ name: 'Unsaved' })); a.throws(() => s.preferences({ autoSort: false })); a.throws(() => s.move(d.id, null)); } finally { store.writePrivate = originalWrite; }
     a.equal(attempts, 3); a.ok(!s.workspace().folders.some(f => f.name === 'Unsaved')); a.equal(s.workspace().preferences.autoSort, true); a.equal(s.get(d.id).folderId, child.id);
     const events = []; s.onChange((id, p) => events.push({ id, ...p })); const calls = [], consent = { ask: async (...args) => { calls.push(args); return true; } }, call = tools.session({ profile: P, chatId, store: s, consent });
+    const existing = s.folderAdd({ name: 'Browsers', parentId: root.id });
     const made = await call('doc_create', { title: 'AI report', markdown: 'Research', folder: 'Research/Browsers' }); a.equal(folders.folderPath(s.workspace().folders, s.get(made.id).folderId), 'Research/Browsers'); a.equal(calls.length, 0); a.ok(events.some(e => e.id === made.id && e.folder === 'Research/Browsers' && e.previous === null));
     const listed = await call('doc_list', {}), inventory = JSON.parse(listed.slice(listed.indexOf('\n') + 1)); a.equal(inventory.autoSort, true); a.ok(inventory.folders.some(f => f.path === 'Research/Browsers')); a.ok(inventory.folders.every(f => Object.keys(f).join(',') === 'name,path')); a.ok(inventory.docs.every(d => !Object.hasOwn(d, 'markdown')));
-    s.preferences({ autoSort: false }); const off = await call('doc_create', { title: 'One off', markdown: '', folder: '../ignored/unsafe' }); a.equal(s.get(off.id).folderId, null); a.ok(!s.workspace().folders.some(f => f.name === 'ignored'));
+    const beforeFolders = s.workspace().folders;
+    const proposed = await call('doc_create', { title: 'Suggestion', markdown: '', folder: 'New topic/Subtopic' });
+    a.equal(s.get(proposed.id).folderId, null); a.equal(s.get(proposed.id).folderSuggestion, 'New topic/Subtopic'); a.deepEqual(s.workspace().folders, beforeFolders);
+    a.equal(s.list().find(d => d.id === proposed.id).folderSuggestion, 'New topic/Subtopic'); a.equal(docs.create(P).get(proposed.id).folderSuggestion, 'New topic/Subtopic');
+    s.update(proposed.id, { append: 'Kept' }); a.equal(s.get(proposed.id).folderSuggestion, 'New topic/Subtopic');
+    s.preferences({ autoSort: false }); a.equal(s.get(proposed.id).folderSuggestion, 'New topic/Subtopic'); s.preferences({ autoSort: true });
+    s.dismissSuggestion(proposed.id, 'New topic/Subtopic'); a.equal(s.get(proposed.id).folderSuggestion, undefined); a.throws(() => s.approveSuggestion(proposed.id, 'New topic/Subtopic'));
+    const explicit = await call('doc_create', { title: 'Explicit suggestion', markdown: '', suggest_folder: ' research / New child ' });
+    a.equal(s.get(explicit.id).folderSuggestion, 'Research/New child'); a.deepEqual(s.workspace().folders, beforeFolders);
+    s.move(explicit.id, root.id); a.equal(s.get(explicit.id).folderSuggestion, undefined);
+    s.preferences({ autoSort: false }); const off = await call('doc_create', { title: 'One off', markdown: '', folder: '../ignored/unsafe', suggest_folder: 'New suggestion' }); a.equal(s.get(off.id).folderId, null); a.equal(s.get(off.id).folderSuggestion, undefined); a.deepEqual(s.workspace().folders, beforeFolders);
+    await call('doc_move', { id: made.id, folder: 'Research/Browsers', suggest_folder: 'Ignored' }); a.equal(s.get(made.id).folderId, null); a.equal(s.get(made.id).folderSuggestion, undefined);
     const plain = await call('doc_create', { title: 'Plain', markdown: '' }); a.equal(s.get(plain.id).folderId, null);
-    s.preferences({ autoSort: true }); const fallback = await call('doc_create', { title: 'Fallback', markdown: '' }); a.equal(s.get(fallback.id).folderId, root.id);
-    await a.rejects(call('doc_create', { title: 'Bad', markdown: '', folder: 'A//B' }));
-    await call('doc_move', { id: made.id, folder: 'Projects/Dot' }); a.equal(calls.length, 0); a.equal(folders.folderPath(s.workspace().folders, s.get(made.id).folderId), 'Projects/Dot');
+    s.preferences({ autoSort: true }); const fallback = await call('doc_create', { title: 'Fallback', markdown: '' }); a.equal(s.get(fallback.id).folderId, null); a.equal(s.get(fallback.id).folderSuggestion, undefined);
+    for (const invalid of ['A//B', '../A', 'A/..', 'x'.repeat(101), 'a\\b', 'bad\nname', '1/2/3/4/5/6/7/8/9']) {
+      await a.rejects(call('doc_create', { title: 'Bad', markdown: '', folder: invalid }));
+      await a.rejects(call('doc_create', { title: 'Bad', markdown: '', suggest_folder: invalid }));
+      await a.rejects(call('doc_move', { id: made.id, folder: '', suggest_folder: invalid }));
+    }
+    const capped = tools.session({ profile: P, chatId, store: cap }); await a.rejects(capped('doc_create', { title: 'Overflow', markdown: '', suggest_folder: 'New' })); a.equal(cap.workspace().folders.length, 500); a.equal(cap.list().length, 0);
+    await call('doc_move', { id: made.id, folder: 'Projects/Dot' }); a.equal(calls.length, 0); a.equal(s.get(made.id).folderId, null); a.equal(s.get(made.id).folderSuggestion, 'Projects/Dot'); a.deepEqual(s.workspace().folders, beforeFolders);
+    await call('doc_move', { id: made.id, folder: '', suggest_folder: 'Research/New child' }); a.equal(s.get(made.id).folderSuggestion, 'Research/New child'); a.deepEqual(s.workspace().folders, beforeFolders);
+    await call('doc_move', { id: made.id, folder: 'research/browsers', suggest_folder: 'Ignored' }); a.equal(s.get(made.id).folderId, existing.id); a.equal(s.get(made.id).folderSuggestion, undefined); a.deepEqual(s.workspace().folders, beforeFolders);
+    for (const name of ['folder_create', 'suggestion-approve', 'doc_approve']) await a.rejects(call(name, { id: made.id }), /Invalid/);
+    await a.rejects(call('doc_create', { title: 'Sneaky', markdown: '', approve: 'yes' }), /Invalid/);
     await call('doc_move', { id: d.id, folder: '' }); a.equal(calls.length, 1); a.equal(calls[0][0], 'doc_edit'); a.equal(s.get(d.id).folderId, null);
     const other = tools.session({ profile: P, chatId: 'b'.repeat(16), store: s }); await a.rejects(other('doc_move', { id: made.id, folder: 'No permission' }), /declined/); a.ok(!s.workspace().folders.some(f => f.name === 'No permission'));
     s.lock(made.id, 'owner', true); await a.rejects(call('doc_move', { id: made.id, folder: 'Locked' }), /owner is editing/); a.ok(!s.workspace().folders.some(f => f.name === 'Locked')); s.release('owner');
@@ -55,11 +76,41 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     try { const privateStore = docs.create({ incognito: true, dir: '/unusable' }), f = privateStore.folderAdd({ name: 'Private' }); privateStore.preferences({ autoSort: false }); const doc = privateStore.add({ title: 'Private', markdown: '', folderId: f.id }); privateStore.move(doc.id, null); privateStore.folderDelete(f.id); a.equal(reads, 0); a.equal(writes, 0); } finally { store.readJson = read; store.writePrivate = write; fs.existsSync = exists; }
     const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
     const meta = { profile: { id: 'w10-ipc', incognito: true }, sender: new EventEmitter() };
-    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'undo', 'meetings']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
+    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
     const ipc = (name, p) => handlers.get('docs:' + name).fn(p, meta); a.equal((await ipc('workspace', {})).canMeetings, false);
     a.equal((await ipc('folder-create', { name: ['bad'] })).ok, false); a.equal((await ipc('preferences', { width: null })).ok, false); a.equal((await ipc('move', { id: d.id, folderId: null })).ok, false);
     const F = (await ipc('folder-create', { name: 'IPC' })).folder, D = (await ipc('create', { title: 'Owner', markdown: '', folderId: F.id })).doc; a.equal(D.folderId, F.id);
     const removed = await ipc('folder-delete', { id: F.id }); a.ok(removed.undo); a.equal((await ipc('get', { id: D.id })).doc.folderId, null); a.equal((await ipc('undo', { token: removed.undo })).ok, true);
+    const ipcStore = docs.of(meta.profile), aiIPC = tools.session({ profile: meta.profile, chatId, store: ipcStore });
+    const suggestionDoc = await aiIPC('doc_create', { title: 'Pending owner click', markdown: 'Keep content', suggest_folder: 'IPC/Child' });
+    const approval = { id: suggestionDoc.id, suggestion: 'IPC/Child' };
+    a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden'); a.equal(ipcStore.workspace().folders.length, 1);
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); meta.sender.emit('did-start-loading'); a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden');
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); const now = Date.now; Date.now = () => now() + 2000;
+    try { a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden'); } finally { Date.now = now; }
+
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left', isTrusted: false }); a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden');
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); a.equal((await ipc('suggestion-approve', { ...approval, suggestion: 'Forged' })).ok, false); a.equal(ipcStore.workspace().folders.length, 1);
+    meta.sender.emit('input-event', {}, { type: 'mouseDown', button: 'left' }); a.equal((await ipc('suggestion-approve', approval)).ok, true);
+    a.equal(folders.folderPath(ipcStore.workspace().folders, ipcStore.get(suggestionDoc.id).folderId), 'IPC/Child'); a.equal(ipcStore.get(suggestionDoc.id).folderSuggestion, undefined); a.equal(ipcStore.get(suggestionDoc.id).markdown, 'Keep content');
+    a.equal((await ipc('suggestion-approve', approval)).error, 'forbidden');
+    meta.sender.emit('before-input-event', {}, { type: 'keyDown', key: 'Enter' }); a.equal((await ipc('suggestion-approve', approval)).ok, false); a.equal(ipcStore.workspace().folders.length, 2);
+    const dismissDoc = await aiIPC('doc_create', { title: 'Dismiss me', markdown: '', suggest_folder: 'Dismissed' });
+    a.equal((await ipc('suggestion-dismiss', { id: dismissDoc.id, suggestion: 'Dismissed' })).ok, true); a.equal(ipcStore.get(dismissDoc.id).folderSuggestion, undefined); a.ok(!ipcStore.workspace().folders.some(f => f.name === 'Dismissed'));
+    const manualDoc = await aiIPC('doc_create', { title: 'Move me', markdown: '', suggest_folder: 'Manual' });
+    a.equal((await ipc('move', { id: manualDoc.id, folderId: F.id })).ok, true); a.equal(ipcStore.get(manualDoc.id).folderSuggestion, undefined);
+    const failure = await call('doc_create', { title: 'Write failure', markdown: '', suggest_folder: 'Rollback/Child' });
+    const beforeFailure = s.workspace().folders;
+    store.writePrivate = (file, value) => { if (file.endsWith(failure.id + '.json')) throw Error('Disk failed'); originalWrite(file, value); };
+    try { a.throws(() => s.approveSuggestion(failure.id, 'Rollback/Child')); } finally { store.writePrivate = originalWrite; }
+    a.deepEqual(s.workspace().folders, beforeFailure); a.equal(s.get(failure.id).folderSuggestion, 'Rollback/Child'); a.deepEqual(docs.create(P).workspace().folders, beforeFailure);
+    const raceStore = docs.create({ incognito: true }), raceCall = tools.session({ profile: P, chatId, store: raceStore });
+    const raceDoc = await raceCall('doc_create', { title: 'Cap changed', markdown: '', suggest_folder: 'Pending/Child' });
+    for (let i = 0; i < 499; i++) raceStore.folderAdd({ name: 'Existing ' + i });
+    a.throws(() => raceStore.approveSuggestion(raceDoc.id, 'Pending/Child')); a.equal(raceStore.workspace().folders.length, 499); a.equal(raceStore.get(raceDoc.id).folderId, null); a.equal(raceStore.get(raceDoc.id).folderSuggestion, 'Pending/Child');
+    const keyboardDoc = await aiIPC('doc_create', { title: 'Keyboard approval', markdown: '', suggest_folder: 'Keyboard' });
+    meta.sender.emit('before-input-event', {}, { type: 'keyDown', key: 'Enter' }); a.equal((await ipc('suggestion-approve', { id: keyboardDoc.id, suggestion: 'Keyboard' })).ok, true);
+    await require('./w10-notes-preload')();
     const commands = require('../command-list'); a.ok(commands.some(c => c.c === '/notes' && c.d === 'Notes')); a.ok(commands.some(c => c.c === '/meetings' && c.d === 'Meeting notes'));
     const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8'), source = shell.slice(shell.indexOf("  '/notes':"), shell.indexOf("  '/screenshot ask':")); const routed = [];
     const handlersUI = vm.runInNewContext('({' + source + '})', { window: { dot: { docs: { workspace: () => routed.push('workspace') } }, dotListen: { openNotes: () => routed.push('meetings') } } }); handlersUI['/notes'](); handlersUI['/meetings'](); a.deepEqual(routed, ['workspace', 'meetings']);

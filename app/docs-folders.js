@@ -30,10 +30,26 @@ function folderPath(folders, id) {
   while (f) { names.unshift(f.name); f = folders.find(p => p.id === f.parentId); }
   return names.join('/');
 }
-function ensure(folders, value) {
+function pathParts(value) {
   if (typeof value !== 'string' || value.length > 807) throw Error('Invalid folder path');
-  if (!value) return { folders, id: null };
+  if (!value) return [];
   const parts = value.split('/'); if (parts.length > MAX_DEPTH || !parts.every(nameOK)) throw Error('Invalid folder path');
+  return parts.map(p => p.trim());
+}
+// Planning a suggestion must never allocate or persist folders.
+function lookup(folders, value) {
+  const parts = pathParts(value), names = []; let parentId = null, missing = 0;
+  for (const part of parts) {
+    const f = !missing && folders.find(f => f.parentId === parentId && f.name.toLowerCase() === part.toLowerCase());
+    names.push(f ? f.name : part); if (!f) missing++; parentId = f ? f.id : null;
+  }
+  if (folders.length + missing > MAX_FOLDERS) throw Error('Invalid folders');
+  return { id: missing ? null : parentId, path: names.join('/') };
+}
+// Called only after an owner approves a stored suggestion.
+function ensure(folders, value) {
+  lookup(folders, value);
+  const parts = pathParts(value);
   const next = folders.map(f => ({ ...f })); let parentId = null;
   for (const part of parts) {
     let f = next.find(f => f.parentId === parentId && f.name.toLowerCase() === part.trim().toLowerCase());
@@ -42,4 +58,4 @@ function ensure(folders, value) {
   }
   return { folders: validate(next), id: parentId };
 }
-module.exports = { validate, preferences, defaults, nameOK, folderPath, ensure, MAX_FOLDERS, MAX_DEPTH };
+module.exports = { validate, preferences, defaults, nameOK, folderPath, pathParts, lookup, ensure, MAX_FOLDERS, MAX_DEPTH };

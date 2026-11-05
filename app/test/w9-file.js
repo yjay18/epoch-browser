@@ -36,7 +36,7 @@ const preloads = [...fs.readdirSync(P.PAGES_DIR).filter(n => /^preload-.*\.js$/.
 function runPreload(file, url) {
   const exposed = [], frame = { url }, sender = { mainFrame: frame };
   const electron = { contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: ch => { a.equal(ch, 'dot:internal-page'); return trust.senderPage({ sender, senderFrame: frame }); } } };
-  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { require: () => electron, process: { platform: 'darwin' }, location: new URL(url) }, { filename: file });
+  vm.runInNewContext(fs.readFileSync(file, 'utf8'), { require: () => electron, process: { platform: 'darwin' }, location: new URL(url), document: { addEventListener() {} } }, { filename: file });
   return exposed;
 }
 for (const file of preloads) for (const target of ['pages/docs.html', 'pages/chat.html', 'pages/settings.html', 'pages/import.html', 'pages/dashboard.html', 'pages/art.html', 'pages/image-edit.html', 'pages/downloads.html', 'pages/ghost.html', 'pages/captions.html', 'pages/notes.html', 'pages/recall.html', 'pages/resume.html', 'pages/selection.html', 'pages/lab.html', 'pages/schedules-panel.html', 'shell/index.html', 'shell/read-player.html', 'shell/fill.html', 'shell/site-app.html']) a.deepEqual(runPreload(file, 'file:///tmp/x/' + target), [], path.basename(file) + ': ' + target);
