@@ -12,11 +12,11 @@ Consumes tabs and profile sessions; chat supplies turn ownership; main embeds na
 
 ## Invariants and impact
 
-Never expose a native page bridge to model content. Transfer existing handles without reload, preserving session/history. Pause agent actions during owner takeover; private replay remains memory-only. Changes affect the consumers above; include their boundary checks when selecting tests.
+Never expose a native page bridge to model content. Ordinary live transfers preserve the view and history without reload; adopting a tab whose session runs extensions reloads it in an extension-free twin with restored history. Pause agent actions during owner takeover; private replay remains memory-only. Changes affect the consumers above; include their boundary checks when selecting tests.
 
 ## Current rules
 
-§17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 amends it to move all research pages between dock and full chat. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extensions-free twins.
+§17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 moves up to eight eligible chat-owned web pages in the chat tab’s space on expansion, including the most recently used one. Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip. Other owner tabs need the existing checked request or Yes-card consent before moving in; Open as tab reverses the move. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extension-free twins.
 
 ## Verification
 

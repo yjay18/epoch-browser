@@ -11070,3 +11070,21 @@ submit event/navigation. `test/autofill-spa.js` executes the hook/fill and fixtu
 network, hidden/replaced/history outcomes, rejected/still-visible forms, save UI and multi-step saved-login fill.
 Run `DOT_E2E_ONLY=onepassword,google,fill npm run e2e` in the integrator's Electron environment. Live 1Password account
 verification remains with the owner; no credentials or account access are needed for the regression fixtures.
+
+
+## 126. Documentation guard and staged commits
+
+The area router and catalog project file ownership and decision history. The Node-only docs guard validates every
+hard AGENTS.md rule from one explicit checker list, with an independent deletion regression for each rule.
+Decision keys must be unique; only the two named legacy section 75 headings have separate supported keys.
+Subsection citations resolve complete numbered headings or explicit bold subsection identifiers, never just their
+parent section. Markdown headings and HTML anchor targets inside fenced code do not create link targets.
+Source symlinks outside explicit catalog scan exclusions fail closed, including links to directories.
+Documented repository-local Node script paths and npm script names must resolve. Absolute installation/example
+paths remain outside the repository command inventory.
+
+The POSIX pre-commit hook exports the complete Git index with checkout-index into a disposable temporary directory
+and runs that snapshot's generator in read-only check mode. Staged source, catalog, instructions and projections
+are checked together; unstaged repairs cannot satisfy it. No node_modules or Electron is needed. The full Node
+gate still runs separately. Docs regressions exercise source/header drift, staged catalog and generated files,
+unstaged breakage and staged deletion in a disposable Git repository; they never modify the owner's index.

@@ -19,7 +19,7 @@ Enable the optional fast pre-commit guard from the repository root:
 git config core.hooksPath .githooks
 ```
 
-The hook runs only `check:docs`; run the full Node gate before delivery.
+The hook exports the staged snapshot to a disposable checkout and runs `node bin/generate-docs.js --check` there. It validates staged source, catalog and generated docs without dependencies, self-tests or unstaged repairs; run the full Node gate before delivery. `check:docs` additionally runs in-memory regression tests and disposable Git/symlink fixtures, leaving the owner’s index untouched.
 For focused Node checks, use the relevant area page’s commands, then the required gate.
 Do not run the legacy real-key driver: only `node test/real-keys.js --selftest` is fixture-only.
 The key-file path mentioned in that script is never an approved test input.

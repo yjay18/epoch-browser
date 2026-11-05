@@ -99,7 +99,9 @@ API credentials stay in main-process storage, outside page/model context.
 
 Chat can live beside browsing or in a full chat tab; Expand keeps the conversation and draft.
 The full chat tab’s viewer holds research pages, with address, Back/Forward and Open as tab.
-Moving chat between dock and full tab transfers those pages without reloading them.
+Expansion moves up to eight eligible chat-owned web pages in that space, including the most recently used one.
+Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip.
+Ordinary live transfers keep the page and history; tabs whose session runs extensions reload in an extension-free twin with restored history.
 The @ picker attaches this page, selected tabs/groups/spaces/panels or product Docs.
 An ordinary textual @ name alone does not grant access to a saved doc.
 
@@ -138,7 +140,9 @@ JavaScript uses `await workspace.read(path)`, `await workspace.write(path,text)`
 a 30-second wall limit, bounded memory/output and a kill switch. Workspace files persist. Commands run automatically
 under macOS sandbox-exec with a scrubbed environment and a private job workspace; there is no unsandboxed fallback.
 Successful validated files replace the workspace, while failures or concurrent owner changes preserve the old files.
-Public networking is on; local web endpoints need a separate Yes. See the security limits below.
+Public networking is on. JavaScript/Python web requests need a separate Yes for local endpoints.
+Raw commands deny localhost until that approval, but can reach LAN and link-local addresses without it.
+See [Lab security limits](areas/lab.md#security-limits).
 
 In Files, select a script and choose **Use as a computed widget**. Yes approves a stat/chart/table/list widget for
 that script hash. Changing the script needs a new approval. JavaScript/Python return kit JSON; commands print it.

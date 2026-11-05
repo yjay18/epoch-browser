@@ -1609,6 +1609,18 @@
       "summary": "Main-process HTTP through Chromium",
       "areas": [
         "providers-spend"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "11",
+          "scope": "main-process provider HTTP transport; request and consent contracts unchanged"
+        },
+        {
+          "kind": "overrides",
+          "target": "25",
+          "scope": "25.8 main-process filter-list HTTP transport; list validation and update policy unchanged"
+        }
       ]
     },
     "56": {
@@ -2312,6 +2324,13 @@
           "kind": "amends",
           "target": "74"
         }
+      ]
+    },
+    "126": {
+      "summary": "Documentation guard and staged commits",
+      "areas": [
+        "build-install",
+        "tests"
       ]
     }
   },

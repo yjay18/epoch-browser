@@ -8,7 +8,7 @@ Owns Node regressions, hidden Electron harnesses, fixture routing and screenshot
 
 ## Dependencies and consumers
 
-Consumes source modules through fakes and disposable paths. Integrators use suite routing; docs drift consumes the generator’s pure in-memory projection.
+Consumes source modules through fakes and disposable paths. Integrators use suite routing; docs drift consumes the generator’s in-memory projection and uses a disposable Git repository for staged-hook and symlink regressions.
 
 ## Invariants and impact
 
@@ -20,7 +20,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Verification
 
-`npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. The drift check self-tests failure rules without disk writes. See [test selection](../testing.md).
+`npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §126, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
 
 ## Files
 
@@ -35,7 +35,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/credential-masking.js](../../test/credential-masking.js) — Run both production screenshot descriptors, including Chromium's closed-shadow-root callback.
 - [test/dashboard-chat.js](../../test/dashboard-chat.js) — Current-owner authority, dashboard-only capture and provider image blocks; no Electron or network.
 - [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer's updates and native picker cancellation.
-- [test/docs-drift.js](../../test/docs-drift.js) — Fast Node-only documentation gate; every failure-rule test mutates only an in-memory fixture.
+- [test/docs-drift.js](../../test/docs-drift.js) — Node-only docs regressions: in-memory mutations and disposable Git/symlink fixtures, never Electron.
 - [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order (ARCHITECTURE.md 113). Plain Node: e2e.js and test/run-parallel.js both read it. [name, file in test/ (null:…
 - [test/e2e1Password.js](../../test/e2e1Password.js) — Real profile tab hooks, strict CSP and native worker sharing; loopback only, hidden like google/stream.
 - [test/e2e4.js](../../test/e2e4.js) — Pass-4 end-to-end checks (ARCHITECTURE.md 16.10), run by e2e.js inside its booted test-mode app with its helpers. Only local fakes: fake…

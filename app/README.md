@@ -26,7 +26,7 @@ The two historical section 75 headings retain separate keys in the decision inde
 
 ## Development setup
 
-Use the Node version supported by the installed Electron tooling.
+Install Node.js 22.12 or newer before installing dependencies; the pinned Electron tooling requires it.
 The app uses the existing package-lock and pinned dependencies in package.json.
 macOS is the supported desktop target.
 

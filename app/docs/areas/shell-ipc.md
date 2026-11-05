@@ -20,7 +20,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Verification
 
-`node test/w6-memory.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
+`node test/w6-mem.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
 
 ## Files
 

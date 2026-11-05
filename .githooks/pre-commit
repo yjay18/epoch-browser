@@ -1,9 +1,14 @@
 #!/bin/sh
-# Fast documentation gate only; run the full Node gate separately.
+# Fast staged-snapshot documentation gate only; run the full Node gate separately.
 set -eu
 root=$(git rev-parse --show-toplevel)
-cd "$root/app"
-if ! npm run check:docs; then
+cd "$root"
+snapshot=$(node -e 'process.stdout.write(require("node:fs").mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "dot-docs-index-")))')
+trap 'rm -rf "$snapshot"' 0
+trap 'exit 1' HUP INT TERM
+git checkout-index --all --prefix="$snapshot/"
+cd "$snapshot/app"
+if ! node bin/generate-docs.js --check; then
   echo 'Documentation check failed; commit stopped.' >&2
   exit 1
 fi

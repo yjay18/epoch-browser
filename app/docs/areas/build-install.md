@@ -8,7 +8,7 @@ Owns package/build/release tooling, local MCP transport and repository docs gene
 
 ## Dependencies and consumers
 
-Consumes bundled shell/pages/runtime and protected road assets read-only; MCP dispatches ghost tools through approved profile tokens. Docs tooling reads source headers and catalog metadata only.
+Consumes bundled shell/pages/runtime and protected road assets read-only; MCP dispatches ghost tools through approved profile tokens. Docs tooling reads repository source, docs, instruction rules and catalog metadata. The pre-commit hook exports the Git index into a disposable checkout and runs the staged generator’s read-only check there, without dependencies or working-tree content.
 
 ## Invariants and impact
 
@@ -17,6 +17,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 ## Current rules
 
 §16 and §17 define outside-agent approval, token/profile binding and takeover. §30 sets the castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
+
+§126 owns documentation validation: every hard root rule is listed in the checker, decision keys are unique except the two named legacy 75 headings, and full subsection identifiers must exist outside code fences. Source symlinks outside explicit scan exclusions fail closed. Repository-local Node commands and npm scripts must resolve; absolute installation examples are outside that inventory.
 
 ## Verification
 

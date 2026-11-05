@@ -16,7 +16,7 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
-§104 owns main-created Yes cards, trusted clicks and exact target binding; §107 overrides its restyle gates. §108 compacts wire context without rewriting the transcript. §110 bounds owner-tab reads; §111 validates @ picks; §120 settles chat-opened tabs before reading. §99 renders Markdown with DOM nodes, never model HTML.
+§104 owns main-created Yes cards, trusted clicks and exact target binding; §107 overrides its restyle gates. §108 compacts wire context without rewriting the transcript. §110 bounds owner-tab reads and preserves current-turn permission for other owner tabs; §111 validates @ picks; §120 settles chat-opened tabs before reading. Owner requests do not bypass these read gates or the [Docs](internal-pages-docs.md) and [viewer transfer](ghost-viewer.md) consent policies. §99 renders Markdown with DOM nodes, never model HTML.
 
 ## Verification
 
