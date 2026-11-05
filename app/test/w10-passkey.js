@@ -10,7 +10,7 @@ function realm(privateWindow = false) {
     now += ms;
     for (const [id, timer] of timers) if (timer.at <= now) { timers.delete(id); timer.fn(); }
   } };
-  const c = vm.createContext({ DOMException, AbortController, privateWindow, clock,
+  const c = vm.createContext({ DOMException, AbortController, AbortSignal, Event, privateWindow, clock,
     setTimeout: (fn, ms) => { const id = ++next; timers.set(id, { fn, at: now + ms }); return id; },
     clearTimeout: id => timers.delete(id) });
   vm.runInContext(`
@@ -18,10 +18,12 @@ function realm(privateWindow = false) {
     class CredentialsContainer {
       get() {
         const options = arguments[0]; calls.push({self:this,options});
+        if (inspectOptions) inspectOptions(options);
+        const rawMediation = options?.mediation, mediation = rawMediation === undefined ? undefined : String(rawMediation);
         if (options?.signal?.aborted) return Promise.reject(options.signal.reason);
         if (nativeMode === 'throw') throw nativeError;
         if (nativeMode === 'reject') return Promise.reject(nativeError);
-        if (options?.mediation === 'conditional' || nativeMode === 'pending') return new Promise((resolve, reject) => {
+        if (mediation === 'conditional' || nativeMode === 'pending') return new Promise((resolve, reject) => {
           settlements.push({resolve,reject});
           if (!ignoreAbort) options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
         });
@@ -30,7 +32,7 @@ function realm(privateWindow = false) {
       create() { return Reflect.apply(nativeGet, this, arguments); }
     }
     const nativeGet = CredentialsContainer.prototype.get;
-    globalThis.nativeMode = 'success'; globalThis.ignoreAbort = false; globalThis.settlements = [];
+    globalThis.nativeMode = 'success'; globalThis.ignoreAbort = false; globalThis.settlements = []; globalThis.inspectOptions = null;
     globalThis.nativeError = new DOMException('native failure', 'NotAllowedError');
     globalThis.navigator = {credentials:new CredentialsContainer()};
     globalThis.PublicKeyCredential = class PublicKeyCredential {
@@ -129,12 +131,18 @@ function realm(privateWindow = false) {
       }
     }
     a.equal(c.clock.timers.size, 0, 'settled native requests clean up their deadlines');
-    // A site-provided signal and options pass through by identity, without a replacement signal or early rejection.
-    const pending = run(`globalThis.ctrl = new AbortController(); globalThis.request = {mediation:'conditional',signal:ctrl.signal,publicKey:{allowCredentials:[{transports:['internal']}]}};
+    // Conditional coercions run once, while native keeps the site's signal and passive lifetime.
+    const pending = run(`globalThis.ctrl = new AbortController(); globalThis.conditionalReads = {pk:0,mediation:0,list:0};
+      globalThis.request = {
+        mediation:{toString(){return ++conditionalReads.mediation === 1 ? 'conditional' : 'optional';}},signal:ctrl.signal,
+        get publicKey(){conditionalReads.pk++;return {get allowCredentials(){conditionalReads.list++;return [{transports:['internal']}];}};}
+      };
       globalThis.settled=false; navigator.credentials.get(request).finally(()=>{settled=true});`);
     c.clock.advance(16000); await Promise.resolve(); a.equal(c.settled, false);
     a.equal(c.clock.timers.size, 0, 'conditional mediation never starts a Dot deadline');
-    a.equal(run('calls.at(-1).options === request && calls.at(-1).self === navigator.credentials'), true);
+    a.equal(run(`calls.at(-1).options.signal === ctrl.signal && calls.at(-1).options.mediation === 'conditional' &&
+      calls.at(-1).options.publicKey.allowCredentials[0].transports[0] === 'internal' && calls.at(-1).self === navigator.credentials`), true);
+    a.deepEqual({...c.conditionalReads}, {pk:1,mediation:1,list:1});
     run(`globalThis.reason = new DOMException('cancelled by site','AbortError');ctrl.abort(reason)`);
     await a.rejects(pending, e => e === c.reason);
     for (const mediation of ['optional','conditional']) {
@@ -145,6 +153,67 @@ function realm(privateWindow = false) {
     run(`Promise.resolve=Promise.reject=Array.prototype.every=()=>{throw Error('page override')}`);
     a.equal(await run('PublicKeyCredential.isConditionalMediationAvailable()'), false);
     await a.rejects(run(get([['internal']])), e => e.name === 'NotAllowedError');
+  }
+  {
+    const c = realm(), run = code => vm.runInContext(code, c);
+    // Untouched dictionary getters must receive their original instance, including nested dictionaries.
+    run(`
+      class Descriptor {
+        #id = new Uint8Array([7]);
+        get id(){return this.#id;}
+        get type(){return this.#id.length === 1 ? 'public-key' : '';}
+        get transports(){return ['usb'];}
+      }
+      class Selection {
+        #residentKey = 'required';
+        get residentKey(){return this.#residentKey;}
+        get authenticatorAttachment(){return 'cross-platform';}
+      }
+      class KeyOptions {
+        #challenge = new Uint8Array([3]);
+        get challenge(){return this.#challenge;}
+        get allowCredentials(){return [new Descriptor()];}
+        get authenticatorSelection(){return new Selection();}
+      }
+      class Request {
+        #password = true;
+        get password(){return this.#password;}
+        get publicKey(){return new KeyOptions();}
+      }
+      globalThis.inspectOptions = options => {
+        if (!options.password || options.publicKey.challenge[0] !== 3) throw Error('lost request/key member');
+        if (options.publicKey.allowCredentials?.[0].id[0] !== 7 ||
+          options.publicKey.allowCredentials[0].type !== 'public-key') throw Error('lost descriptor member');
+        if (options.publicKey.authenticatorSelection.residentKey !== 'required') throw Error('lost selection member');
+      };
+      globalThis.request = new Request();`);
+    for (const op of ['get', 'create']) a.equal(await run(`navigator.credentials.${op}(request)`), 'native-success');
+    a.equal(c.clock.timers.size, 0);
+  }
+  for (const stopped of [false, true]) {
+    const c = realm(), run = code => vm.runInContext(code, c);
+    const pending = run(`nativeMode='pending';ignoreAbort=true;globalThis.ctrl=new AbortController();
+      ${stopped ? "ctrl.signal.addEventListener('abort', event=>event.stopImmediatePropagation());" : ''}
+      globalThis.state='pending';
+      globalThis.AbortSignal = {any(){throw Error('page override');}};
+      navigator.credentials.get({signal:ctrl.signal,publicKey:{}}).then(v=>{state=v;return v;},e=>{state=e;throw e;})`);
+    const delegated = c.calls.at(-1).options;
+    run(`ctrl.signal.dispatchEvent(new Event('abort'))`);
+    await Promise.resolve();
+    a.equal(c.state, 'pending', 'synthetic site event cannot cancel the request');
+    a.equal(delegated.signal.aborted, false);
+    delegated.signal.dispatchEvent(new Event('abort'));
+    await Promise.resolve();
+    a.equal(c.state, 'pending', 'synthetic composed event cannot settle the wrapper');
+    a.equal(c.clock.timers.size, 1, 'synthetic events leave the deadline active');
+    run(`ctrl.abort(nativeError)`);
+    a.equal(delegated.signal.aborted, true, 'native abort composition bypasses stopped site events');
+    await a.rejects(pending, e => e === c.nativeError);
+    a.equal(delegated.signal.reason, c.nativeError);
+    a.equal(c.clock.timers.size, 0);
+    a.equal(getEventListeners(delegated.signal, 'abort').length, 0, 'composed listener is removed on settlement');
+    c.clock.advance(15000);
+    a.equal(delegated.signal.reason, c.nativeError, 'deadline cannot replace the actual abort reason');
   }
   for (const [op, publicKey] of [
     ['get', `{challenge:new Uint8Array(32)}`],
@@ -160,7 +229,7 @@ function realm(privateWindow = false) {
       navigator.credentials.${op}(request).then(v=>{state='success';return v;},e=>{state=e.name;throw e;})`);
     const delegated = c.calls.at(-1).options;
     a.notEqual(delegated.signal, c.ctrl.signal, 'modal native request gets Dot signal');
-    a.equal(getEventListeners(c.ctrl.signal, 'abort').length, 1);
+    a.equal(getEventListeners(c.ctrl.signal, 'abort').length, 0, 'composition does not install a public site listener');
     c.clock.advance(14999); await Promise.resolve(); a.equal(c.state, 'pending');
     c.clock.advance(1);
     await a.rejects(pending, e => e.name === 'NotAllowedError' && e === delegated.signal.reason);

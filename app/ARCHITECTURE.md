@@ -11067,7 +11067,7 @@ hardware test.
 
 **Decision in `preload-page.js`.** The existing document-start `contextBridge.executeInMainWorld({func:inPage,…})`
 installs the wrapper in each preloaded frame. `get/create` with no `publicKey` stays native. Conditional mediation
-passes the original receiver/options/signal directly to Chromium, without a timer, injected message or early rejection;
+passes the original receiver/signal and cached converted options to Chromium, without a timer, injected message or early rejection;
 already-aborted signals also stay native, preserving the site's abort reason. Incognito's existing engine policy
 still applies. Other explicit incognito requests retain the existing `NotAllowedError` denial.
 
@@ -11081,15 +11081,16 @@ For normal explicit requests:
   missing/empty transport hint, unknown hint, or missing/empty allow list delegates to Chromium.
 - Classification uses one WebIDL-style converted snapshot: iterable allow lists and transport sequences (including
   Sets, generators and custom iterators), DOMString transports and authenticator attachment. Delegation forwards
-  those same converted values, preserving unrelated dictionary members; it never forwards an exhausted generator
+  those same converted values, preserving unrelated dictionary members with their original getter receivers; it never forwards an exhausted generator
   or reruns a relevant getter/string coercion. Invalid sequences or string conversions reject with `TypeError`.
 - Delegated modal requests have a **15-second Dot deadline**, defined once as `MODAL_WAIT_MS` in `preload-page.js`.
-  Dot provides its own `AbortController` signal to Chromium, chains the site's abort signal and reason, and preserves
+  Dot composes its deadline controller and the site's signal with captured `AbortSignal.any`, and preserves
   any earlier native result or error. If still pending at the deadline, Dot aborts native work and rejects with
-  `NotAllowedError`, as for cancellation. Timers and site abort listeners are removed on settlement. This includes
+  `NotAllowedError`, as for cancellation. Only the composed signal's actual abort reason settles cancellation;
+  stopped site events and synthetic abort events cannot interfere. Timers and composed abort listeners are removed on settlement. This includes
   discoverable/empty allow lists, missing/empty transports and cross-platform creation: Dot has no security-key UI,
   and Chromium clamps modal timeouts to at least three minutes, so a requested short timeout cannot bound the wait.
-  Conditional mediation is exempt: it retains the original options/signal, stays pending and honours site cancellation.
+  Conditional mediation is exempt: it retains the converted options and original signal, stays pending and honours site cancellation.
 - Rejections are page-realm `DOMException('The operation was not allowed.', 'NotAllowedError')` promises, with no
   Dot-specific content. There is no injected toast. Proxy wrappers preserve native name, length,
   prototype and nonconstructibility; the existing kit supplies native-looking `Function.toString` output, following
@@ -11102,7 +11103,8 @@ existing engine limitation (§112); this adds no new frame-adoption mechanism.
 **Validation and handoff.** `test/w10-passkey.js` is included in `npm run check`; it executes the real injection in
 Node VM realms and covers both operations, transport combinations and iterable/string snapshots, capability
 overrides with unrelated entries preserved, successful native USB results, the 15-second modal deadline with
-native abort and listener/timer cleanup, conditional pending past that deadline, site abort and pre-aborted reasons,
+native abort and listener/timer cleanup, conditional conversion once and pending past that deadline, private-field getters,
+stopped/synthetic abort events, site abort and pre-aborted reasons,
 incognito, non-public-key requests, function shape, captured intrinsics and preload exclusions.
 `test/phaseC.js` now expects no injected fallback toast. `test/e2eW10Passkey.js` is called by the
 existing `google` suite (`test/e2e-suites.js` → `test/e2eW8Google.js`): a loopback page's first inline script starts

@@ -132,8 +132,9 @@ function inPage(opts) {
 
   function passkeys(kit) {
     if (typeof navigator === 'undefined' || !navigator.credentials || typeof CredentialsContainer === 'undefined') return;
-    const resolve = Promise.resolve, every = Array.prototype.every, create = Object.create;
+    const resolve = Promise.resolve, every = Array.prototype.every, create = Object.create, read = Reflect.get;
     const MODAL_WAIT_MS = 15000, Controller = AbortController, abort = Controller.prototype.abort;
+    const Signals = AbortSignal, any = Signals.any;
     const schedule = setTimeout, cancel = clearTimeout, sample = new Controller().signal;
     const aborted = getDesc(Object.getPrototypeOf(sample), 'aborted').get;
     const reason = getDesc(Object.getPrototypeOf(sample), 'reason').get;
@@ -153,8 +154,10 @@ function inPage(opts) {
         }
       }));
     }
-    // Dictionary overlays preserve inherited members, without rereading the members used for classification.
-    const member = (source, key, value) => create(source ?? null, { [key]: { value, enumerable: true } });
+    // Untouched getters keep their original receiver; classified members are never read again.
+    const member = (source, key, value) => new Proxy(create(null), {
+      get(_target, name) { return name === key ? value : source == null ? undefined : read(source, name, source); }
+    });
     const sequence = (value, convert) => {
       if (value === null || (typeof value !== 'object' && typeof value !== 'function')) throw new TypeError('Expected an iterable object.');
       const result = [];
@@ -188,33 +191,31 @@ function inPage(opts) {
           const options = args[0], publicKey = options?.publicKey;
           if (!publicKey) return kit.apply(target, self, args);
           const rawMediation = options.mediation, mediation = rawMediation === undefined ? undefined : `${rawMediation}`, signal = options.signal;
-          // Native owns passive autofill and already-aborted requests, including the site's abort reason.
-          if (mediation === 'conditional' || (signal != null && kit.apply(aborted, signal, []))) return kit.apply(target, self, args);
           const pk = snapshot(op, publicKey);
+          const forwarded = member(member(member(options, 'publicKey', pk), 'mediation', mediation), 'signal', signal);
+          // Native owns passive autofill and already-aborted requests, including the site's abort reason.
+          if (mediation === 'conditional' || (signal != null && kit.apply(aborted, signal, []))) {
+            args[0] = forwarded;
+            return kit.apply(target, self, args);
+          }
           if (opts.privateWindow || unavailable(op, pk)) return kit.apply(kit.reject, kit.Promise, [denied()]);
           return new kit.Promise((resolve, reject) => {
             const controller = new Controller(); let settled = false, timer;
+            const composed = kit.apply(any, Signals, [signal == null ? [controller.signal] : [signal, controller.signal]]);
             const finish = (settle, value) => {
               if (settled) return;
               settled = true; cancel(timer);
-              if (signal != null) kit.apply(unlisten, signal, ['abort', siteAbort]);
+              kit.apply(unlisten, composed, ['abort', onAbort]);
               settle(value);
             };
-            const siteAbort = () => {
-              const error = kit.apply(reason, signal, []);
-              kit.apply(abort, controller, [error]); finish(reject, error);
+            const onAbort = () => {
+              if (kit.apply(aborted, composed, [])) finish(reject, kit.apply(reason, composed, []));
             };
-            if (signal != null) {
-              kit.apply(listen, signal, ['abort', siteAbort, { once: true }]);
-              if (kit.apply(aborted, signal, [])) { siteAbort(); return; }
-            }
-            timer = schedule(() => {
-              const error = denied();
-              kit.apply(abort, controller, [error]); finish(reject, error);
-            }, MODAL_WAIT_MS);
+            kit.apply(listen, composed, ['abort', onAbort]);
+            if (kit.apply(aborted, composed, [])) { onAbort(); return; }
+            timer = schedule(() => kit.apply(abort, controller, [denied()]), MODAL_WAIT_MS);
             try {
-              const forwarded = member(member(member(options, 'publicKey', pk), 'mediation', mediation), 'signal', controller.signal);
-              args[0] = forwarded;
+              args[0] = member(forwarded, 'signal', composed);
               kit.apply(kit.then, kit.apply(target, self, args), [
                 value => finish(resolve, value), error => finish(reject, error)
               ]);
