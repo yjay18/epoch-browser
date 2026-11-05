@@ -37,9 +37,9 @@ function fieldKind(f, classify = isSensitiveField) {
   if (ac.some(t => /^tel(-|$)/.test(t))) return 'tel';
   if (ac.some(t => /^(username|current-password|new-password|one-time-code)$/.test(t))) return '';
   const names = (Array.isArray(f && f.names) ? f.names : []).map(clean).filter(Boolean);
-  if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|\bpin\b|pass(word|code)|one.?time|\botp\b/.test(n))) return '';
+  if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|pass(word|wd|phrase)/.test(n))) return '';
   const RULES = [
-    ['cc-csc', /cvv|cvc|csc|cvn|security.?code|card.?verif|\bcid\b/],
+    ['cc-csc', /cvv|cvc|csc|cvn|card.?verif|\bcid\b/],
     ['cc-number', /card.?(num|no\b)|credit.?card|(^|[^a-z])cc.?num|\bpan\b/],
     ['cc-name', /name.?on.?card|card.?holder|(^|[^a-z])cc.?name/],
     ['cc-exp-month', /(exp|expiry|expiration|valid).{0,16}(month|\bmm\b)|(^|[^a-z])cc.?month/],

@@ -32,9 +32,49 @@ function realm(o, worker = false, install = true) {
     + (install ? `(${G.installIdentity.toString()})(o);` : ''), c);
   return c;
 }
+function review6() {
+  // Review #6: CSP can fail blob startup asynchronously. Never dispatch a blob under an enforced meta policy.
+  for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const mode of ['current', 'removed', 'changed', 'uninspectable', 'during-options']) {
+    const c = realm(G.identity('https://accounts.google.com/'), false, false);
+    vm.runInContext(`globalThis.calls=[]; globalThis.setTimeout=()=>0;
+      const meta={localName:'meta',getAttribute:()=> 'Content-Security-Policy'};
+      let records=[];
+      document.querySelectorAll=()=>${mode === 'current' ? '[meta]' : '[]'};
+      if(${JSON.stringify(mode)}==='uninspectable') document.querySelectorAll=()=>{throw Error('unavailable')};
+      MutationObserver=class {observe(){} takeRecords(){const out=records;records=[];return out;}};
+      globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);this.args=args;this.failed=String(args[0]).startsWith('blob:');}};
+      (${G.installIdentity.toString()})(o);
+      if(${JSON.stringify(mode)}==='removed') records=[{target:document,removedNodes:[meta]}];
+      if(${JSON.stringify(mode)}==='changed') records=[{target:{getAttribute:()=>'',localName:'meta'},attributeName:'http-equiv',oldValue:'Content-Security-Policy'}];
+      globalThis.opts={get type(){if(${JSON.stringify(mode)}==='during-options') records=[{target:meta}]; return ${JSON.stringify(module ? 'module' : 'classic')};}};
+      globalThis.w=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+    assert.equal(c.w.args[0], '/worker.js', key + mode); assert.equal(c.w.args[1], c.opts); assert.equal(c.w.failed, false);
+    vm.runInContext(`globalThis.again=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+    assert.equal(c.again.args[0], '/worker.js', 'removed CSP stays enforced');
+  }
+}
+function review7() {
+  // Review #7: execute the actual ordinary-host e2e assertion with native worker identity.
+  {
+    const source = fs.readFileSync(path.join(__dirname, 'e2eW8Google.js'), 'utf8');
+    const declarations = ['signIn', 'nativeWorker'].map(name => source.match(new RegExp('  const ' + name + ' = [^\\n]+'))[0]).join('\n');
+    const assertion = source.split('\n').find(line => line.includes("check('W8 Google normal blob-permitted workers"));
+    const evaluate = chromeWorker => {
+      let accepted;
+      vm.runInNewContext(declarations + '\n' + assertion, { chromeUA: G.identity('https://accounts.google.com/').ua,
+        chromeWorker, check: (_name, ok) => { accepted = ok; } });
+      return accepted;
+    };
+    const native = { ua: 'Mozilla/5.0 Chrome/156.0.0.0', uad: 'object', brands: 'Chromium,Not:A-Brand', chrome: 'undefined' };
+    assert.equal(evaluate(native), true, 'non-opted host must accept native identity');
+    assert.equal(evaluate({ ...native, brands: 'Chromium,Google Chrome' }), false, 'non-opted host must reject a spoofed worker');
+  }
+}
 (async () => {
   let fx;
   try {
+    const item = process.argv.find(a => a.startsWith('--review='))?.split('=')[1];
+    if (item) { assert.ok(['6', '7'].includes(item)); (item === '6' ? review6 : review7)(); console.log('review #' + item + ' ok'); return; }
     for (const h of G.ACCOUNTS) assert.ok(G.accounts('https://' + h + '/'));
     for (const u of ['https://mail.google.com/', 'https://google.com/search', 'https://accounts.google.com.evil.test/', 'https://evilaccounts.google.com/', 'file://accounts.google.com/', 'https://x@accounts.google.com/']) assert.ok(!G.accounts(u), u);
     assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.identity('http://127.0.0.1:8123/').workerBlob); G._setTestHosts([]);
@@ -155,34 +195,7 @@ function realm(o, worker = false, install = true) {
         assert.deepEqual(imports, module ? [] : ['https://accounts.google.com/worker.js']);
       }
     }
-    // Review #6: CSP can fail blob startup asynchronously. Never dispatch a blob under an enforced meta policy.
-    for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const mode of ['current', 'removed', 'changed', 'uninspectable']) {
-      const c = realm(G.identity('https://accounts.google.com/'), false, false);
-      vm.runInContext(`globalThis.calls=[];
-        const meta={localName:'meta',getAttribute:()=> 'Content-Security-Policy'};
-        let records=[];
-        document.querySelectorAll=()=>${mode === 'current' ? '[meta]' : '[]'};
-        if(${JSON.stringify(mode)}==='uninspectable') document.querySelectorAll=()=>{throw Error('unavailable')};
-        MutationObserver=class {observe(){} takeRecords(){const out=records;records=[];return out;}};
-        globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);this.args=args;this.failed=String(args[0]).startsWith('blob:');}};
-        (${G.installIdentity.toString()})(o);
-        if(${JSON.stringify(mode)}==='removed') records=[{target:document,removedNodes:[meta]}];
-        if(${JSON.stringify(mode)}==='changed') records=[{target:{getAttribute:()=>'',localName:'meta'},attributeName:'http-equiv',oldValue:'Content-Security-Policy'}];
-        globalThis.opts={type:${JSON.stringify(module ? 'module' : 'classic')}};
-        globalThis.w=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
-      assert.equal(c.w.args[0], '/worker.js', key + mode); assert.equal(c.w.args[1], c.opts); assert.equal(c.w.failed, false);
-      vm.runInContext(`globalThis.again=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
-      assert.equal(c.again.args[0], '/worker.js', 'removed CSP stays enforced');
-    }
-    // Review #7: execute the actual ordinary-host e2e assertion with native worker identity.
-    {
-      const source = fs.readFileSync(path.join(__dirname, 'e2eW8Google.js'), 'utf8');
-      const declarations = ['signIn', 'nativeWorker'].map(name => source.match(new RegExp('  const ' + name + ' = [^\\n]+'))[0]).join('\n');
-      const assertion = source.split('\n').find(line => line.includes("check('W8 Google normal blob-permitted workers"));
-      vm.runInNewContext(declarations + '\n' + assertion, { chromeUA: G.identity('https://accounts.google.com/').ua,
-        chromeWorker: { ua: 'Mozilla/5.0 Chrome/156.0.0.0', uad: 'object', brands: 'Chromium,Not:A-Brand', chrome: 'undefined' },
-        check: (_name, ok) => assert.equal(ok, true, 'non-opted host must accept native identity') });
-    }
+    review6(); review7();
     {
       const original = new Error('original worker failure'), cleanup = new Error('close failed'), cleaned = [];
       await assert.rejects(require('./e2eW8Google')({ P0: P, check() {},

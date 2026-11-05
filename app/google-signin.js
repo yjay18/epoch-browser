@@ -141,6 +141,8 @@ function installIdentity(o, g = globalThis, names = new WeakMap(), outer = null,
         if (url.origin !== apply(origin, g, []) || !/^https?:$/.test(url.protocol)) return original();
         const opts = args[1], module = opts && typeof opts === 'object' && opts.type === 'module';
         const cacheKey = JSON.stringify([url.href, opts]);
+        // URL/options coercion can install a policy after the first check.
+        if (metaCSP || policies?.check()) return original();
         if (key === 'SharedWorker' && shared.has(cacheKey)) return Reflect.construct(target, [shared.get(cacheKey), ...args.slice(1)], newTarget);
         // An identity error must not stop the site's script from loading.
         const boot = `try { (${installIdentity.toString()})(${JSON.stringify({ ...o, frames: false, workerBlob: false, workerURL: url.href })}); } catch {}`;

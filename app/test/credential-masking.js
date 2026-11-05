@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict'), vm = require('node:vm');
 const capture = require('../page-capture');
 (async () => {
-  for (const mode of ['document', 'open', 'closed', 'closed-frame']) for (const label of ['Secret Key', 'Account Key', 'securityCode', 'passcode', 'authenticator', 'PIN']) {
+  for (const mode of ['document', 'open', 'closed', 'closed-frame']) for (const label of ['Secret Key', 'Account Key', 'securityCode', 'security_code', 'passcode', 'passCode', 'verificationCode', '2FA', 'authenticator', 'one-time', 'OTP', 'PIN']) {
     const rect = { x: 10, y: 20, width: 120, height: 30 };
     const document = { nodeType: 9, getElementById: id => ({ textContent: id === 'intro' ? 'Your' : mode === 'document' ? label : 'Email' }) };
     const host = { nodeType: 1, getRootNode: () => document, getAttribute: () => '', matches: () => false };

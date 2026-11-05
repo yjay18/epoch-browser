@@ -28,7 +28,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   // Sign-in frames/requests/workers use Chrome identity; inherited-frame workers remain native.
   const chromeUA = G.identity('https://accounts.google.com/').ua, hinted = h => /Google Chrome/.test(h?.['sec-ch-ua'] || '');
   const signIn = (v, worker = false) => v.ua === chromeUA && v.appVersion === chromeUA.slice(8) && v.platform === 'MacIntel' && v.uad === 'object' && /Google Chrome/.test(v.brands) && v.webdriver === (worker ? undefined : false) && v.chrome === (worker ? 'undefined' : 'object');
-  const nativeWorker = v => /Chrome\//.test(v.ua) && v.uad === 'object' && /Chromium/.test(v.brands) && v.chrome === 'undefined';
+  const nativeWorker = v => /Chrome\//.test(v.ua) && v.uad === 'object' && /Chromium/.test(v.brands) && !/Google Chrome/.test(v.brands) && v.chrome === 'undefined';
   const HIGH = ['sec-ch-ua-arch', 'sec-ch-ua-bitness', 'sec-ch-ua-full-version', 'sec-ch-ua-full-version-list', 'sec-ch-ua-model', 'sec-ch-ua-platform-version', 'sec-ch-ua-wow64', 'sec-ch-ua-form-factors'];
   let fx, IW, failure;
   try {
@@ -93,6 +93,20 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
         const t=setTimeout(()=>{w.terminate();reject(Error('Worker timed out'));},5000);w.onmessage=e=>{clearTimeout(t);w.terminate();resolve(e.data)};w.onerror=e=>{clearTimeout(t);w.terminate();reject(Error(e.message))};})`);
       check('W9 Google ' + (module ? 'module' : 'classic') + ' worker identity survives window.origin replacement', signIn(v, true), v);
     }
+    // Blob CSP failures are asynchronous; these pages must reach the original script through native construction.
+    for (const policy of ['header', 'removed-meta']) {
+      await load(wc, at(policy === 'header' ? '/accounts-csp' : '/accounts'));
+      if (policy === 'removed-meta') await wc.executeJavaScript(`(() => { const meta=document.createElement('meta');
+        meta.httpEquiv='Content-Security-Policy';meta.content="worker-src 'self'; script-src 'self'";document.head.append(meta);meta.remove(); })()`);
+      for (const shared of [false, true]) for (const module of [false, true]) {
+        const v = await wc.executeJavaScript(`new Promise((resolve,reject)=>{const w=new ${shared ? 'SharedWorker' : 'Worker'}('/${shared ? 'shared' : module ? 'module' : 'worker'}.js',
+          {type:'${module ? 'module' : 'classic'}',name:'${policy}-${module}'}),p=${shared ? 'w.port' : 'w'};
+          const stop=()=>${shared ? 'p.close()' : 'w.terminate()'},t=setTimeout(()=>{stop();reject(Error('native worker timeout'));},5000);
+          p.onmessage=e=>{clearTimeout(t);stop();resolve(e.data)};w.onerror=e=>{clearTimeout(t);stop();reject(Error(e.message||'native worker failed'))};${shared ? 'p.start();' : ''}})`);
+        check('W9 Google ' + policy + ' ' + (shared ? 'shared' : 'dedicated') + ' ' + (module ? 'module' : 'classic') + ' worker stays native', nativeWorker(v), v);
+      }
+    }
+    await load(wc, at('/accounts'));
     const sw = await wc.executeJavaScript(`(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;const registrations=await navigator.serviceWorker.getRegistrations();const worker=registrations[0].active;return new Promise((resolve,reject)=>{const p=new MessageChannel(),t=setTimeout(()=>reject(Error('Service worker timed out')),5000);p.port1.onmessage=e=>{clearTimeout(t);resolve(e.data)};worker.postMessage('identity',[p.port2]);});})()`);
     check('W8 Google service worker matches the page', signIn(sw, true), sw);
     await until(() => hits.some(h => h.path === '/sw-request'));

@@ -22,7 +22,7 @@ function describeField(el) {
     return label ? label.textContent || label.innerText || '' : '';
   }).join(' ');
   return { type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '',
-    names: [el.name, el.id, el.getAttribute('name'), el.getAttribute('placeholder'), el.getAttribute('aria-label'), byIds,
+    names: [el.name, el.id, el.getAttribute('name'), el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'), el.title, byIds,
       ...Array.from(el.labels || [], l => l.textContent || l.innerText || '')].filter(Boolean) };
 }
 

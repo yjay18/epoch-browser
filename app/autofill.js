@@ -89,7 +89,12 @@ function inPage(op, a, classify, describe, fill, kind) {
       }
       return null; // no unambiguous authentication container
     };
-    const flowOf = scope => scope?.closest?.('dialog, [role=dialog], main, [role=main]');
+    const flowOf = scope => {
+      const parent = scope?.parentElement;
+      const flow = parent && parent !== document.body ? parent : scope?.closest?.('dialog, [role=dialog], main, [role=main]');
+      const forms = flow && Array.from(flow.querySelectorAll('form, [role=form]'));
+      return forms?.length === 1 && forms[0] === scope ? flow : null;
+    };
     const rememberUser = scope => {
       if (!scope) return;
       const u = userOf(scope, null, true);
@@ -106,8 +111,7 @@ function inPage(op, a, classify, describe, fill, kind) {
       const flow = flowOf(scope);
       // Carry an explicitly advanced username only across replacement in the same unambiguous auth container.
       const continued = remembered && Date.now() - remembered.at < 120000 && (remembered.scope === scope ||
-        flow && flow === remembered.flow && !flow.contains(remembered.scope) &&
-        Array.from(flow.querySelectorAll('form, [role=form]')).filter(f => inputs(f).some(el => password(el) || userOf(f, null, true) === el)).length === 1);
+        flow && flow === remembered.flow && remembered.scope.isConnected === false && !flow.contains(remembered.scope));
       const username = u ? u.value.trim() : continued ? remembered.value : '';
       if (!username) return;
       const login = { origin: location.origin, username, password: pw.value, at: Date.now(), owner: window.__dotOwnerUntil > Date.now(),
@@ -154,6 +158,7 @@ function inPage(op, a, classify, describe, fill, kind) {
             !/(?:^|[\/_-])(?:login|signin|sign-in|auth|authenticate|authentication|session|sessions|token)(?:[\/_.-]|$)/i.test(url.pathname)) return;
         candidate.request = request.id;
         candidate.requestURL = location.href;
+        candidate.earlySuccess = outcome() === 'success';
       } catch {}
     };
     window.__dotResponse = response => {
@@ -167,14 +172,14 @@ function inPage(op, a, classify, describe, fill, kind) {
       try {
         const url = new URL(href), before = new URL(candidate.requestURL);
         if (url.href === location.href && url.origin === candidate.login.origin && url.pathname !== before.pathname &&
-            !/(?:sign[ -]?in|log[ -]?in|auth|session|token|password|register|sign[ -]?up|verify|challenge|2fa|mfa|otp)/i.test(url.pathname)) candidate.history = url.href;
+            !/(?:sign[\s_.-]?in|log[\s_.-]?in|auth|session|token|password|register|sign[\s_.-]?up|verif|challenge|2fa|mfa|otp|sso|recover|reset)/i.test(decodeURIComponent(url.pathname))) candidate.history = url.href;
       } catch {}
     };
     window.__dotSPA = () => {
       if (!candidate || !candidate.response || Date.now() - candidate.login.at > 120000 || payIn(document)) return;
       const result = outcome();
       if (result === 'error') { candidate = null; return; }
-      if ((result === 'success' || candidate.history === location.href) && (candidate.pw.isConnected === false || !visible(candidate.pw))) {
+      if ((result === 'success' && !candidate.earlySuccess || candidate.history === location.href) && (candidate.pw.isConnected === false || !visible(candidate.pw))) {
         window.__dotAuthenticatedPath = candidate.history || null;
         window.__dotLastSubmit = { ...candidate.login, spa: true }; candidate = null;
       }
@@ -514,14 +519,6 @@ async function replyCode(page, at, text) {
 
 /** register(ctx): keeps ctx for each profile's prompt card. No IPC of its own (save-offer uses the shared prompt card). */
 function register(c) { ctx = c; }
-
-/**
- * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.6 and 17.9): is this field one whose typing must always be
- * masked (password, one-time code, card/payment, PIN, SSN, …)? f = { type, autocomplete, names: [label, name, id, …] }.
- * SELF-CONTAINED on purpose (no outside references): takeover injects String(isSensitiveField) into pages, so widen it
- * here, never narrow it, and keep it dependency-free.
- */
-
 
 /** pass 4.5: autofill keeps no per-profile state (each call names its profile); of(P) stays for shim callers. */
 function of(_P) { return module.exports; }
