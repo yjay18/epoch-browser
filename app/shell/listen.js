@@ -3,12 +3,19 @@
 (() => {
   const ownSurface = new URLSearchParams(location.search).get('surface');
   if (!window.dotListen || ownSurface && ownSurface !== 'sidebar' || isSplit) return;
-  function mini(s){queueMicrotask(()=>{const player=s.player;for(const id of ['mediaChip','mediaSidebar']){const box=$('#'+id);if(!box||box.hidden||!player?.tabId||box.querySelector('.listen-mini'))continue;const b=el('button','listen-mini');b.type='button';b.textContent='Captions';b.title='Live captions';b.setAttribute('aria-label','Live captions');b.onclick=()=>window.dotListen.start({mode:'captions',tabId:player.tabId}).then(r=>{if(!r.ok)echo(r.message||'Choose a web tab');});box.append(b);}});}
-  dot.on('media:update',mini);call(dot.media.state()).then(r=>{if(r.ok)mini(r);});
-  if(ownSurface==='sidebar')return;
+  if (ownSurface === 'sidebar') {
+    function mini(s) { queueMicrotask(() => {
+      const player = s.player, box = $('#mediaSidebar');
+      if (box.hidden || !player?.tabId || box.querySelector('.listen-mini')) return;
+      const b = el('button', 'listen-mini'); b.type = 'button'; b.textContent = 'Captions'; b.title = 'Live captions'; b.setAttribute('aria-label', 'Live captions');
+      b.onclick = () => window.dotListen.start({ mode: 'captions', tabId: player.tabId }).then(r => { if (!r.ok) echo(r.message || 'Choose a web tab'); }); box.append(b);
+    }); }
+    dot.on('media:update', mini); call(dot.media.state()).then(r => { if (r.ok) mini(r); });
+    return;
+  }
   const api=window.dotListen, css=el('link');css.rel='stylesheet';css.href='captions.css';document.head.append(css);
   const chip=el('div','listen-chip');chip.id='listenChip';chip.hidden=true;
-  const pulse=el('i','listen-dot'), title=el('button'), stop=el('button','','Stop');title.type=stop.type='button';stop.className='listen-stop';chip.append(pulse,title,stop);$('#mediaChip').after(chip);
+  const pulse=el('i','listen-dot'), title=el('button'), stop=el('button','','Stop');title.type=stop.type='button';stop.className='listen-stop';chip.append(pulse,title,stop);$('#dl').before(chip);
   const start=el('button','btn small','Take notes');start.id='listenStart';start.title='Take meeting notes';start.type='button';start.onclick=()=>window.dotListenStart('sheet');chip.after(start);start.hidden=true;
   stop.onclick=()=>api.stop();title.onclick=()=>{if(state?.mode==='notes')api.openNotes();else api.stop();};
   let state;

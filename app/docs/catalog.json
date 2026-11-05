@@ -2444,6 +2444,21 @@
           "scope": "remove automatic dashboard offer; owner widgets and saved types remain"
         }
       ]
+    },
+    "133": {
+      "summary": "Remove the address-bar background-media chip; retain sidebar and other media controls",
+      "areas": [
+        "shell-ipc",
+        "voice-media",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "68",
+          "scope": "background-media fallback chip in the address bar; sidebar controls remain"
+        }
+      ]
     }
   },
   "fileSummaries": {

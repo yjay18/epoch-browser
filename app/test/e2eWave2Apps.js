@@ -50,7 +50,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
       phone.update(Wi, true); check('W2 private navigation invalidates Handoff', phone.state() === ''); Wi.win.close(); privateP = null;
     }
     const mid = await make('/media'), mw = tabs.wcOf(mid); mw.setAudioMuted(true); await mw.executeJavaScript(`media.play().then(() => true)`, true); tabs.activate(id);
-    check('W2 background media appears in the bar chip', !!await until(async () => { await media.refresh(Wr); return S(`!document.getElementById('mediaChip').hidden && document.getElementById('mediaChip').textContent.includes('Evening radio')`); }));
+    check('W2 background media remains controllable without a bar player', !!await until(async () => (await invoke('media:state', Wr.shellView.webContents)).player?.tabId === mid) && await S(`!document.querySelector('#term .mini-player')`));
     check('W2 media controls reject a different tab', !(await invoke('media:action', Wr.shellView.webContents, { tabId: id, op: 'toggle' })).ok);
     r = await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'toggle' }); check('W2 mini-player pauses its own media only', r.ok && !!await until(() => mw.executeJavaScript('media.paused')));
     await invoke('media:action', Wr.shellView.webContents, { tabId: mid, op: 'toggle' }); check('W2 mini-player resumes its own media', !!await until(() => mw.executeJavaScript('!media.paused')));
@@ -65,7 +65,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, PB, mainExports, in
     check('W2 panel unread count uses the title', !!await until(() => Wr.sidebarView.webContents.executeJavaScript(`document.querySelector('.panel-unread')?.textContent === '3'`)));
     store.set('sidebar', { ...store.get('sidebar'), panels: store.get('sidebar').panels.map(p => ({ ...p, showUnread: false })) });
     check('W2 unread preference hides the badge', !!await until(() => Wr.sidebarView.webContents.executeJavaScript(`!document.querySelector('.panel-unread')`)) && settings.create({ userData: P0.dir }).get('sidebar').panels[0].showUnread === false);
-    check('W2 playing media moves to the sidebar bottom', !!await until(async () => { await media.refresh(Wr); return Wr.sidebarView.webContents.executeJavaScript(`!document.getElementById('mediaSidebar').hidden`); }));
+    check('W2 playing media appears at the sidebar bottom', !!await until(async () => { await media.refresh(Wr); return Wr.sidebarView.webContents.executeJavaScript(`!document.getElementById('mediaSidebar').hidden`); }));
     sidebar.close(Wr); await panel.loadURL(base + '/media'); await until(() => !panel.isLoading()); panel.setAudioMuted(true); await panel.executeJavaScript(`media.play().then(()=>true)`, true);
     check('W2 hidden panel media has a player', !!await until(async () => (await media.state(Wr))?.panelId === 'wave2mail'));
     await invoke('media:action', Wr.shellView.webContents, { panelId: 'wave2mail', op: 'go' }); check('W2 Go to panel opens its own panel', Wr.panelId === 'wave2mail');

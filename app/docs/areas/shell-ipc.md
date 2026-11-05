@@ -20,6 +20,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §127.1 adds the retained `$notes` overlay using the shared resize/pin/close lifecycle. It stays outside tab/agent registries; private windows allow Notes alone with memory-only settings. See [Notes](internal-pages-docs.md) for exact panel sender admission, save-before-removal, narrow preload and profile synchronization rules.
 
+§133 removes §68’s background-media chip from the address bar, including its rendering, subscriptions, motion and responsive styles. The shared shell preload retains media state/action IPC for the sidebar mini-player. Captions/notes recording controls remain in the address row independently of that player. See [Voice and media](voice-media.md).
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

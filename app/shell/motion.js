@@ -54,8 +54,8 @@
 // Small status controls move with an appearing chip; all geometry reads precede the animation writes.
 (() => {
   const row = document.getElementById('term'); if (!row) return;
-  const selector = '#dl,#spend,#zoom,#pip,#blocked,#mediaChip,#working';
-  const positions = () => new Map([...row.children].filter(n => n.matches('button,.meter,.mini-player,.working,.tkwrap') && !n.hidden && n.offsetWidth).map(n => [n, n.offsetLeft]));
+  const selector = '#dl,#spend,#zoom,#pip,#blocked,#working';
+  const positions = () => new Map([...row.children].filter(n => n.matches('button,.meter,.working,.tkwrap') && !n.hidden && n.offsetWidth).map(n => [n, n.offsetLeft]));
   let before = positions();
   new MutationObserver(records => {
     if (!records.some(r => (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.closest(selector))) return;

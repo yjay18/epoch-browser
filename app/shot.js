@@ -1885,7 +1885,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
-  /** Wave 2: shared install picker, installed window, Apps, phone, panel counts and both player locations. */
+  /** Wave 2: shared install picker, installed window, Apps, phone, panel counts, sidebar player and clear address bar. */
   async function passWave2Apps(p) {
     const apps = require('./site-apps'), media = require('./media-player'), sidebar = require('./sidebar'), wr = require('./profiles').windowOf(profile);
     const store = require('./settings-store').of(profile), saved = store.get('sidebar'), before = tabs.activeId(), made = [], fitted = new Set();
@@ -1921,8 +1921,8 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('sidebar mini player', async () => { await media.refresh(wr); return wr.sidebarView.webContents.executeJavaScript(`!document.getElementById('mediaSidebar').hidden`); });
       await fitView(wr.sidebarView); await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-sidebar');
       store.set('sidebar', { ...store.get('sidebar'), enabled: false }); layout();
-      await until('bar mini player', async () => { await media.refresh(wr); return S(`!document.getElementById('mediaChip').hidden`); });
-      await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-chip');
+      await until('background media without a bar player', async () => (await media.state(wr))?.tabId === mid && await S(`!document.querySelector('#term .mini-player')`));
+      await fitView(tabs.viewOf(web)); await sleep(SETTLE_MS); await shoot(p + 'w2-media-no-bar-player');
     } finally {
       await S('dotApps.closePhone(); dotPhaseA.closePanelEditor();true').catch(() => {});
       for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});

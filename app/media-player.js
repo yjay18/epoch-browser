@@ -41,7 +41,8 @@ async function refresh(W) {
   if (W.mediaDisposed || W.win?.isDestroyed?.()) return;
   const request = W.mediaRequest = (W.mediaRequest || 0) + 1, data = await state(W);
   if (W.mediaDisposed || W.mediaRequest !== request) return;
-  for (const v of [W.shellView, W.sidebarView]) if (v && !v.webContents.isDestroyed()) v.webContents.send('media:update', { player: data, sidebar: require('./sidebar').state(W).enabled });
+  const v = W.sidebarView;
+  if (v && !v.webContents.isDestroyed()) v.webContents.send('media:update', { player: data, sidebar: require('./sidebar').state(W).enabled });
 }
 async function action(W, p) {
   const r = candidate(W);

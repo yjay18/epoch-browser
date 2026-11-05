@@ -80,6 +80,8 @@ Private windows do not install extensions or retain product Docs on disk.
 
 ## Media, files and reading
 
+Background media controls appear in the sidebar mini-player when the sidebar is enabled.
+Live captions is available from a tab’s context menu, `/captions` or the sidebar mini-player.
 Playing video can use picture in picture; Settings controls automatic behavior.
 A page’s full screen fills the content area; window full screen keeps browser chrome available.
 PDFs open in Chromium’s viewer unless the site serves them as a download.

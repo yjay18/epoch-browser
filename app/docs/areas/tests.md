@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+§133 replaces the background-media bar-chip captures with clear-address-bar scenes while playback continues. The standard PNG count stays unchanged; the removed chip motion scenes use the separate generated motion manifest. W2 and W6 retain media state/action coverage, and W2 retains the visible sidebar player check.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
