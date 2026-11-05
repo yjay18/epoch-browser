@@ -1119,7 +1119,10 @@ if (require.main === module) {
       { names: ['Card number'] }, { names: ['CVC'] }, { names: ['IBAN'] }, { names: ['Verification code'] }, { names: ['Enter PIN'] }, { names: ['SSN'] }, { names: ['Name on card'] }]) assert.ok(masked(d), JSON.stringify(d));
     assert.ok(masked({ names: ['Notes'] }, true), 'in a form with a payment field');
     for (const d of [{ type: 'email', names: ['Email'] }, { type: 'text', names: ['Search'] }, { type: 'text', names: ['First name'] }]) assert.ok(!masked(d), JSON.stringify(d));
-    assert.ok(seeSource().startsWith('(function recorder(a, isSensitiveField)') && seeSource().includes('function isSensitiveField(f)'));
+    new Function(seeSource());
+    const injected = require('node:vm').runInNewContext(captureClassifierSource());
+    assert.ok(injected({ type: 'text', names: ['securityCode'] }));
+    assert.equal(injected({ type: 'email', names: ['Email'] }), false);
     assert.ok(secretText('4242 4242 4242 4242') && secretText('sk-ant-api03-' + 'a'.repeat(30)) && !secretText('ada@x.test') && !secretText('order 1234567890123'));
     // drained events are re-checked: a card number typed into an ordinary field is masked, junk dropped, strings clipped
     const T = { see: { events: [] } };

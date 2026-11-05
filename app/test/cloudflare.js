@@ -28,7 +28,7 @@ for (const url of [challenge, 'https://shop.test/cdn-cgi/challenge-platform/h/g/
 assert.deepEqual(blocker.verdict('https://tracker.test/ad.js', site, 'script', cfg, new Set(), engine), { cancel: true });
 // Exercise the real streaming hook: response observation and raw challenge headers, without replacing its listeners.
 let receive, send;
-const ses = { webRequest: { onHeadersReceived: (_f, cb) => { receive = cb; }, onBeforeSendHeaders: (_f, cb) => { send = cb; } }, getPreloadScripts: () => [], registerPreloadScript() {} };
+const ses = { webRequest: { onCompleted() {}, onHeadersReceived: (_f, cb) => { receive = cb; }, onBeforeSendHeaders: (_f, cb) => { send = cb; } }, getPreloadScripts: () => [], registerPreloadScript() {} };
 streaming.hook(ses);
 receive({ webContents: wc, resourceType: 'mainFrame', url: site, responseHeaders: { 'cf-mitigated': ['challenge'] } }, () => {});
 const raw = { 'User-Agent': 'native reduced UA', 'sec-ch-ua': 'native brands', Cookie: 'cf_clearance=fixture; __cf_bm=fixture' };

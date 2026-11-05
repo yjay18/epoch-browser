@@ -35,6 +35,7 @@ const PLAIN = `
   <label for=h1>Name on card</label><input id=h1 name="cardholder"><label for=v1>CVC</label><input id=v1 name="cvc">`;
 
 module.exports = async h => {
+  await require('./e2eAutofillSpa')(h);
   const { check, until, sleep, P0, mainExports, invoke } = h;
   const wallet = require('../wallet'), ownerFill = require('../owner-fill'), vault = require('../vault'), agent = require('../agent');
   const incognito = require('../incognito');

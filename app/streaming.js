@@ -75,6 +75,7 @@ const forget = ses => { optIns.delete(ses); };
 function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onHeadersReceived({ urls: URLS }, (d, cb) => {
     require('./cloudflare').response(d);
+    require('./google-signin').response(d);
     if (d.resourceType && d.resourceType !== 'mainFrame') return cb({});
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (d.resourceType === 'mainFrame' && o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
@@ -88,7 +89,9 @@ function hook(ses, privateWindow = false, profile = null) {
     }
     cb(headers ? { responseHeaders: headers } : {});
   });
+  ses.webRequest.onCompleted({ urls: URLS }, d => require('./autofill').onResponse(d));
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
+    require('./autofill').onRequest(d);
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
     cb({ requestHeaders: require('./cloudflare').forRequest(d) ? d.requestHeaders
       : require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top) });
@@ -134,7 +137,7 @@ if (require.main === module) {
   assert.deepStrictEqual(withoutDrm(undefined), { 'Permissions-Policy': ['encrypted-media=()'] });
   const ses0 = {}; optedIn(ses0).add('https://a.example'); forget(ses0); assert.strictEqual(optedIn(ses0).size, 0);
   let receive;
-  const privateSession = { webRequest: { onHeadersReceived: (_f, fn) => { receive = fn; }, onBeforeSendHeaders() {} }, getPreloadScripts: () => [], registerPreloadScript() {} };
+  const privateSession = { webRequest: { onHeadersReceived: (_f, fn) => { receive = fn; }, onBeforeSendHeaders() {}, onCompleted() {} }, getPreloadScripts: () => [], registerPreloadScript() {} };
   hook(privateSession, true);
   receive({ url: 'https://fixture.test', responseHeaders: { 'permissions-policy': ['publickey-credentials-get=(self), camera=()'] } }, r => {
     assert.ok(!r.responseHeaders['permissions-policy'][0].includes('get=(self)'));

@@ -23,7 +23,7 @@ const fakeNavigator = `globalThis.Function = Function; globalThis.Object = Objec
     navigator.plugins = {length:5}; navigator.mimeTypes = {length:2}; navigator.pdfViewerEnabled = true;`;
 function realm(o, worker = false, install = true) {
   const c = vm.createContext({ o, URL, Blob, setTimeout });
-  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = { baseURI: location.href }; globalThis.chrome = {};')
+  vm.runInContext(fakeNavigator + (worker ? '' : 'globalThis.window = globalThis; globalThis.document = { baseURI: location.href, querySelectorAll: () => [] }; globalThis.MutationObserver = class { observe() {} takeRecords() { return []; } }; globalThis.chrome = {};')
     + 'globalThis.HTMLIFrameElement = class { get contentWindow() { return this.w; } get contentDocument() { return { defaultView: this.w }; } };'
     + `globalThis.length = 0; globalThis.frames = globalThis;
       globalThis.Node = class { appendChild(f) { globalThis[length++] = f.w; return f; } };
@@ -32,12 +32,54 @@ function realm(o, worker = false, install = true) {
     + (install ? `(${G.installIdentity.toString()})(o);` : ''), c);
   return c;
 }
+function review6() {
+  // Review #6: CSP can fail blob startup asynchronously. Never dispatch a blob under an enforced meta policy.
+  for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const mode of ['current', 'removed', 'changed', 'uninspectable', 'during-options']) {
+    const c = realm(G.identity('https://accounts.google.com/'), false, false);
+    vm.runInContext(`globalThis.calls=[]; globalThis.setTimeout=()=>0;
+      const meta={localName:'meta',getAttribute:()=> 'Content-Security-Policy'};
+      let records=[];
+      document.querySelectorAll=()=>${mode === 'current' ? '[meta]' : '[]'};
+      if(${JSON.stringify(mode)}==='uninspectable') document.querySelectorAll=()=>{throw Error('unavailable')};
+      MutationObserver=class {observe(){} takeRecords(){const out=records;records=[];return out;}};
+      globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);this.args=args;this.failed=String(args[0]).startsWith('blob:');}};
+      (${G.installIdentity.toString()})(o);
+      if(${JSON.stringify(mode)}==='removed') records=[{target:document,removedNodes:[meta]}];
+      if(${JSON.stringify(mode)}==='changed') records=[{target:{getAttribute:()=>'',localName:'meta'},attributeName:'http-equiv',oldValue:'Content-Security-Policy'}];
+      globalThis.opts={get type(){if(${JSON.stringify(mode)}==='during-options') records=[{target:meta}]; return ${JSON.stringify(module ? 'module' : 'classic')};}};
+      globalThis.w=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+    assert.equal(c.w.args[0], '/worker.js', key + mode); assert.equal(c.w.args[1], c.opts); assert.equal(c.w.failed, false);
+    vm.runInContext(`globalThis.again=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+    assert.equal(c.again.args[0], '/worker.js', 'removed CSP stays enforced');
+  }
+}
+function review7() {
+  // Review #7: execute the actual ordinary-host e2e assertion with native worker identity.
+  {
+    const source = fs.readFileSync(path.join(__dirname, 'e2eW8Google.js'), 'utf8');
+    const declarations = ['signIn', 'nativeWorker'].map(name => source.match(new RegExp('  const ' + name + ' = [^\\n]+'))[0]).join('\n');
+    const assertion = source.split('\n').find(line => line.includes("check('W8 Google normal blob-permitted workers"));
+    const evaluate = chromeWorker => {
+      let accepted;
+      vm.runInNewContext(declarations + '\n' + assertion, { chromeUA: G.identity('https://accounts.google.com/').ua,
+        chromeWorker, check: (_name, ok) => { accepted = ok; } });
+      return accepted;
+    };
+    const native = { ua: 'Mozilla/5.0 Chrome/156.0.0.0', uad: 'object', brands: 'Chromium,Not:A-Brand', chrome: 'undefined' };
+    assert.equal(evaluate(native), true, 'non-opted host must accept native identity');
+    assert.equal(evaluate({ ...native, brands: 'Chromium,Google Chrome' }), false, 'non-opted host must reject a spoofed worker');
+  }
+}
 (async () => {
   let fx;
   try {
+    const item = process.argv.find(a => a.startsWith('--review='))?.split('=')[1];
+    if (item) { assert.ok(['6', '7'].includes(item)); (item === '6' ? review6 : review7)(); console.log('review #' + item + ' ok'); return; }
     for (const h of G.ACCOUNTS) assert.ok(G.accounts('https://' + h + '/'));
     for (const u of ['https://mail.google.com/', 'https://google.com/search', 'https://accounts.google.com.evil.test/', 'https://evilaccounts.google.com/', 'file://accounts.google.com/', 'https://x@accounts.google.com/']) assert.ok(!G.accounts(u), u);
-    assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.accounts('http://127.0.0.1:8123/')); G._setTestHosts([]);
+    assert.throws(() => G._setTestHosts(['accounts.evil.test'])); G._setTestHosts(['127.0.0.1']); assert.ok(G.identity('http://127.0.0.1:8123/').workerBlob); G._setTestHosts([]);
+    for (const url of ['https://vault.test/', 'http://127.0.0.1:8123/']) assert.equal(G.identity(url).workerBlob, false);
+    assert.equal(G.identity('https://accounts.google.com/', false).workerBlob, false);
     const input = { 'sEc-Ch-Ua': 'bad', 'SEC-CH-UA-ARCH': 'arm', 'Sec-CH-UA-Full-Version': 'bad', 'User-Agent': 'Electron', Accept: '*/*' };
     const sign = G.headers('https://accounts.google.com/', input), cr = G.headers('https://mail.google.com/', input), off = G.headers('https://accounts.google.com/', input, false);
     const delegated = G.headers('https://www.gstatic.com/x.js', input, true, false, 'https://accounts.google.com');
@@ -101,58 +143,59 @@ function realm(o, worker = false, install = true) {
         assert.equal(vm.runInContext('Object.getPrototypeOf(w.Function.prototype.toString) === w.Function.prototype', top), true);
       }
     }
-    for (const href of ['about:blank', 'about:srcdoc']) {
-      const top = realm(G.identity('https://accounts.google.com/')), child = realm(null, false, false);
-      child.setTimeout = () => 0; top.child = child;
-      vm.runInContext(`location.href = ${JSON.stringify(href)}; location.origin = 'null'; document.baseURI = 'https://accounts.google.com/base/';
-        globalThis.Worker = globalThis.SharedWorker = class { constructor(url) { this.url = url; } };`, child);
-      vm.runInContext("origin='https://different.test';child.origin='https://also-different.test';const f = new HTMLIFrameElement(); f.w = child; f.contentWindow;", top);
-      for (const C of ['Worker', 'SharedWorker']) for (const url of ['./worker.js', 'https://accounts.google.com/worker.js']) {
-        const blob = vm.runInContext(`new ${C}(${JSON.stringify(url)}).url`, child);
-        assert.match(blob, /^blob:/, href + ' ' + C + ' bootstraps relative and absolute same-origin URLs');
-        const source = await require('node:buffer').resolveObjectURL(blob).text();
-        assert.ok(source.endsWith(`importScripts(${JSON.stringify(new URL(url, child.document.baseURI).href)});`));
-        URL.revokeObjectURL(blob);
+    // Identity must never replace worker constructors or inspect/coerce constructor arguments.
+    for (const href of ['https://vault.test/', 'about:blank', 'about:srcdoc', 'https://accounts.google.com/']) {
+      const c = realm(G.identity(href, href !== 'https://accounts.google.com/'), false, false);
+      vm.runInContext(`location.href = ${JSON.stringify(href)};
+        globalThis.Worker = class Worker { constructor(...args) { this.args = args; } };
+        globalThis.SharedWorker = class SharedWorker extends Worker {};
+        globalThis.originals = [Worker, SharedWorker];`, c);
+      vm.runInContext(`(${G.installIdentity.toString()})(o);`, c);
+      assert.equal(c.Worker, c.originals[0]); assert.equal(c.SharedWorker, c.originals[1]);
+      vm.runInContext(`globalThis.url = { toString() { throw Error('premature coercion'); } };
+        globalThis.options = { get type() { throw Error('premature option access'); } };
+        globalThis.workers = [new Worker(url, options), new SharedWorker(url, options)];`, c);
+      for (const w of c.workers) { assert.equal(w.args[0], c.url); assert.equal(w.args[1], c.options); }
+    }
+    // #3/#4/#5: non-Google construction stays native regardless of script-src-elem, meta history or runtime CSP.
+    for (const policy of [
+      "worker-src 'self' blob:; script-src 'self' blob:; script-src-elem 'self'",
+      "worker-src 'self'", // enforced meta may subsequently be removed or changed
+      "worker-src 'self' blob:; script-src 'self' blob:; connect-src 'none'"
+    ]) {
+      const c = realm(G.identity('https://vault.test/'), false, false);
+      c.policy = policy;
+      vm.runInContext(`let meta = {content:policy};
+        document.querySelectorAll=()=>{throw Error('must not parse current meta CSP');};
+        globalThis.Worker=class {constructor(...args){this.args=args;}};globalThis.SharedWorker=class extends Worker {};
+        const dedicated=Worker,shared=SharedWorker;
+        (${G.installIdentity.toString()})(o);
+        meta.content="worker-src blob:";meta=null;
+        if(Worker!==dedicated||SharedWorker!==shared)throw Error('non-Google constructor changed');
+        globalThis.nativeWorkers=[new Worker('/worker.js',{type:'module'}),new Worker('/worker.js'),new SharedWorker('/worker.js')];`, c);
+      for (const w of c.nativeWorkers) assert.equal(w.args[0], '/worker.js', policy);
+    }
+    // Google alone wraps; synchronous blob/constructor failures retry native construction.
+    for (const key of ['Worker', 'SharedWorker']) for (const module of [false, true]) for (const failure of ['blob', 'construct', 'none']) {
+      const c = realm(G.identity('https://accounts.google.com/'), false, false);
+      vm.runInContext(`globalThis.calls=[]; globalThis.blobs=[]; globalThis.fail=${JSON.stringify(failure)};
+        class TestURL extends URL { static createObjectURL(value){if(fail==='blob')throw Error('blob failure');blobs.push(value);return 'blob:https://accounts.google.com/test';} static revokeObjectURL(){} }
+        globalThis.URL=TestURL;globalThis.setTimeout=()=>0;
+        globalThis[${JSON.stringify(key)}]=class {constructor(...args){calls.push(args);if(fail==='construct' && String(args[0]).startsWith('blob:'))throw Error('blocked');this.args=args;}};
+        globalThis.opts={type:${JSON.stringify(module ? 'module' : 'classic')}};
+        (${G.installIdentity.toString()})(o);
+        globalThis.worker=new globalThis[${JSON.stringify(key)}]('/worker.js',opts);`, c);
+      assert.equal(c.worker.args[1], c.opts);
+      assert.equal(c.worker.args[0], failure === 'none' ? 'blob:https://accounts.google.com/test' : '/worker.js', key + module + failure);
+      assert.equal(c.calls.length, failure === 'construct' ? 2 : 1);
+      if (failure === 'none') {
+        // Even a broken identity install must reach the site's classic script; module identity dependency also completes.
+        const bootstrap = await c.blobs[0].text(), imports = [];
+        vm.runInNewContext(bootstrap, { importScripts: url => imports.push(url) });
+        assert.deepEqual(imports, module ? [] : ['https://accounts.google.com/worker.js']);
       }
-      assert.equal(vm.runInContext("new Worker('https://other.test/worker.js').url", child), 'https://other.test/worker.js');
     }
-    // Execute the actual worker bootstrap and preserve relative import/fetch bases.
-    const c = realm(G.identity('https://accounts.google.com/', true));
-    c.setTimeout = () => 0;
-    vm.runInContext(`class FakeWorker { constructor(url, opts) { this.url = url; this.opts = opts; } } globalThis.Worker=FakeWorker; globalThis.SharedWorker=FakeWorker;`, c);
-    vm.runInContext(`(${G.installIdentity.toString()})(o);origin='https://different.test';globalThis.child = new Worker('./workers/child.js');globalThis.sharedA = new SharedWorker('./shared.js','owner');globalThis.sharedB = new SharedWorker('./shared.js','owner');`, c);
-    assert.equal(c.sharedA.url, c.sharedB.url);
-    const source = await require('node:buffer').resolveObjectURL(c.child.url).text();
-    const worker = vm.createContext({ URL, Blob, setTimeout: () => 0 });
-    vm.runInContext(`class Navigator {get userAgent(){return 'Electron'}get userAgentData(){return {}}}globalThis.navigator=new Navigator();class WorkerLocation {} globalThis.location=new WorkerLocation();globalThis.seen=[];globalThis.importScripts=(...urls)=>seen.push(...urls);globalThis.fetch=(url)=>{seen.push(url);return Promise.resolve(url)};`, worker);
-    vm.runInContext(source, worker);
-    assert.equal(worker.navigator.userAgent, G.identity('https://accounts.google.com/').ua); assert.equal(worker.location.href, 'https://accounts.google.com/workers/child.js');
-    assert.equal(vm.runInContext('String(location)', worker), 'https://accounts.google.com/workers/child.js');
-    vm.runInContext(`importScripts('./nested.js');fetch('./request');`, worker);
-    assert.deepEqual(Array.from(worker.seen), ['https://accounts.google.com/workers/child.js', 'https://accounts.google.com/workers/nested.js', 'https://accounts.google.com/workers/request']);
-    URL.revokeObjectURL(c.child.url); URL.revokeObjectURL(c.sharedA.url);
-    // Evaluate the generated module graph: identity and onconnect must be ready before evaluation yields.
-    for (const C of ['Worker', 'SharedWorker']) {
-      vm.runInContext(`globalThis.moduleWorker = new ${C}('./shared.js', {type:'module'});`, c);
-      const source = await require('node:buffer').resolveObjectURL(c.moduleWorker.url).text();
-      const blobs = [...source.matchAll(/import "(blob:[^"]+)"/g)].map(m => m[1]);
-      const graph = Object.fromEntries(await Promise.all(blobs.map(async url => [url, await require('node:buffer').resolveObjectURL(url).text()])));
-      graph[c.moduleWorker.url] = source;
-      graph['https://accounts.google.com/shared.js'] = `if(navigator.userAgent!==${JSON.stringify(G.identity('https://accounts.google.com/').ua)})throw Error('identity installed too late');onconnect=e=>e.ports[0].postMessage(navigator.userAgent);`;
-      require('node:child_process').execFileSync(process.execPath, ['--experimental-vm-modules', '-e', `
-        const assert=require('node:assert/strict'),vm=require('node:vm');
-        const {graph,entry,ua}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-        const c=vm.createContext({URL,Blob,setTimeout,onconnect:null});
-        vm.runInContext("globalThis.Function=Function;globalThis.Object=Object;globalThis.JSON=JSON;class Navigator{}globalThis.navigator=new Navigator();class WorkerLocation{}globalThis.location=new WorkerLocation();",c);
-        const modules=new Map(),get=url=>{if(!modules.has(url))modules.set(url,new vm.SourceTextModule(graph[url],{context:c,identifier:url,
-          importModuleDynamically:async url=>{const m=get(url);await m.link(url=>get(url));await m.evaluate();return m;}}));return modules.get(url);};
-        (async()=>{const main=get(entry);await main.link(url=>get(url));const evaluated=main.evaluate();
-          let seen;c.onconnect?.({ports:[{postMessage:v=>seen=v}]});
-          assert.equal(seen,ua,'the initial shared-worker connection must not be lost during an async bootstrap');await evaluated;
-        })().catch(e=>{console.error(e);process.exitCode=1;});
-      `], { input: JSON.stringify({ graph, entry: c.moduleWorker.url, ua: G.identity('https://accounts.google.com/').ua }), stdio: ['pipe', 'pipe', 'pipe'] });
-      for (const url of [c.moduleWorker.url, ...blobs]) URL.revokeObjectURL(url);
-    }
+    review6(); review7();
     {
       const original = new Error('original worker failure'), cleanup = new Error('close failed'), cleaned = [];
       await assert.rejects(require('./e2eW8Google')({ P0: P, check() {},
@@ -181,8 +224,17 @@ function realm(o, worker = false, install = true) {
     sessionHook(ses, 'home', P); assert.deepEqual(registered.map(s => s.type), ['frame', 'service-worker']);
     // Electron replies to a sync IPC on the first returnValue assignment; later assignments are lost.
     const sync = o => { const r = []; return Object.defineProperties(o, { returnValue: { set: v => r.push(v), get: () => r[0] }, replies: { get: () => r.length } }); };
-    const e = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.replies, 1);
-    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.replies, 1);
+    const sender = { session: ses }; G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: {} });
+    const e = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](e); assert.equal(e.returnValue.frames, true); assert.equal(e.returnValue.workerBlob, true); assert.equal(e.replies, 1);
+    for (const policy of ["worker-src 'self'", "worker-src 'self' blob:; script-src 'self' blob:", "default-src 'none'", "script-src 'self'"]) {
+      G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy': [policy] } });
+      const limited = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](limited);
+      assert.equal(limited.returnValue.workerBlob, false, policy);
+    }
+    G.response({ webContents: sender, resourceType: 'mainFrame', url: rejected, responseHeaders: { 'Content-Security-Policy-Report-Only': ["default-src 'none'"] } });
+    const reporting = sync({ sender, senderFrame: { url: rejected } }); ipc['dot:google-identity'](reporting); assert.equal(reporting.returnValue.workerBlob, true);
+    const unknown = sync({ sender: { session: ses }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](unknown); assert.equal(unknown.returnValue.workerBlob, false);
+    const blank = sync({ sender: { session: ses }, senderFrame: { url: 'about:blank', parent: { url: rejected } } }); ipc['dot:google-identity'](blank); assert.equal(blank.returnValue.frames, true); assert.equal(blank.returnValue.workerBlob, false); assert.equal(blank.replies, 1);
     const outsider = sync({ sender: { session: {} }, senderFrame: { url: rejected } }); ipc['dot:google-identity'](outsider); assert.equal(outsider.returnValue, null); assert.equal(outsider.replies, 1);
     const swMain = { ipc: new EventEmitter(), scriptURL: 'https://accounts.google.com/sw.js' }; sw.getWorkerFromVersionID = id => id === 4 ? swMain : undefined;
     sw.emit('running-status-changed', { versionId: 4, runningStatus: 'starting' });

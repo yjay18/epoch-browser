@@ -6,6 +6,7 @@
 'use strict';
 
 const profiles = require('./profiles');
+const { isSensitiveField, describeField } = require('./credential-fields');
 
 // A page's submitted-credential capture lives in its own isolated world (WORLD) as window.__dotLastSubmit; main takes
 // it when the tab starts its next navigation or changes URL in-page. WORLD is not the agent's 1001, so no agent or MCP
@@ -26,6 +27,7 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 let ctx = null;
 const offering = new Set(); // tab ids with a save card waiting: one at a time per tab (tab ids are unique across windows)
 const ownerInputs = new Map(); // native input evidence; never accepted from a page/bridge payload
+const captures = new WeakMap(); // WebContents -> tab/profile and bounded SPA response timers
 const nonces = new WeakMap(); // WebContents -> the bridge event name its capture world answers on
 
 /** Would a submitted form look like a sign-in (a password field, no payment fields)? Pure. */
@@ -37,14 +39,16 @@ function isLoginForm({ hasPassword, fieldNames = [] } = {}) {
 // ---------------------------------------------------------------------------------------------
 // In-page code, sent as source text into an isolated world. Self-contained; returns JSON-safe values; NEVER returns a
 // field value except the 'take' capture (to main only, from WORLD). Values for 'fill' arrive as arguments, once.
-function inPage(op, a, fill, kind) {
+function inPage(op, a, classify, describe, fill, kind) {
   const PAY = new RegExp(a.pay, 'i'), USER = new RegExp(a.user, 'i');
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const names = el => [el.name, el.id, el.getAttribute('autocomplete'), el.getAttribute('placeholder'), el.getAttribute('aria-label'),
-    ...Array.from(el.labels || [], l => l.innerText)].map(clean).filter(Boolean);
+  const names = el => describe(el).names.map(clean);
   const ac = el => String(el.getAttribute('autocomplete') || '').toLowerCase();
   const isPay = el => el.type !== 'hidden' && names(el).some(n => PAY.test(n));
-  const usable = el => !el.disabled && !el.readOnly && el.getClientRects().length > 0;
+  const visible = el => el.getClientRects().length > 0 && (typeof getComputedStyle !== 'function' || !/hidden|collapse/.test(getComputedStyle(el).visibility));
+  const usable = el => !el.disabled && !el.readOnly && visible(el);
+  const excluded = el => classify(describe(el), true);
+  const password = el => el.type === 'password' && !isPay(el) && !excluded(el);
   const inputs = scope => Array.from(scope.querySelectorAll('input'));
   const payIn = (scope, depth = 0) => {
     if (Array.from(scope.querySelectorAll('input, select')).some(isPay)) return true;
@@ -56,7 +60,7 @@ function inPage(op, a, fill, kind) {
   };
   // The username field: before the password field, strongly named first; with no password field only a strong match.
   const userOf = (scope, pw, filled) => {
-    const c = inputs(scope).filter(el => /^(text|email|tel)$/.test(el.type) && !isPay(el) && !/one-time-code|\b(?:otp|totp)\b|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test(names(el).join(' ')) && (filled ? !!el.value.trim() : usable(el)) &&
+    const c = inputs(scope).filter(el => /^(text|email|tel)$/.test(el.type) && !isPay(el) && !excluded(el) && (filled ? !!el.value.trim() : usable(el)) &&
       (!pw || !!(el.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING)));
     const strong = c.filter(el => /\b(username|email)\b/.test(ac(el)) || el.type === 'email' || names(el).some(n => USER.test(n)));
     return strong[strong.length - 1] || (pw ? c[c.length - 1] : null) || null;
@@ -71,19 +75,122 @@ function inPage(op, a, fill, kind) {
     if (window.__dotHooked) return true;
     window.__dotHooked = true;
     document.addEventListener(a.nonce, e => { // main's bridge, at navigation start
+      window.__dotNativeSubmit?.();
       const c = takeIt();
       if ((c.login || c.form) && e.relatedTarget && e.relatedTarget.setAttribute) e.relatedTarget.setAttribute('data-v', JSON.stringify(c));
     }, true);
+    let remembered = null, candidate = null;
+    const scopeOf = el => {
+      if (el?.form) return el.form;
+      const form = el?.closest?.('form, [role=form], [role=dialog]');
+      if (form) return form;
+      for (let scope = el?.parentElement; scope && scope !== document.body; scope = scope.parentElement) {
+        if (inputs(scope).some(password) || inputs(scope).some(el => /^(text|email|tel)$/.test(el.type) && names(el).some(n => USER.test(n)))) return scope;
+      }
+      return null; // no unambiguous authentication container
+    };
+    const flowOf = scope => {
+      const parent = scope?.parentElement;
+      const flow = parent && parent !== document.body ? parent : scope?.closest?.('dialog, [role=dialog], main, [role=main]');
+      const forms = flow && Array.from(flow.querySelectorAll('form, [role=form]'));
+      return forms?.length === 1 && forms[0] === scope ? flow : null;
+    };
+    const rememberUser = scope => {
+      if (!scope) return;
+      const u = userOf(scope, null, true);
+      if (u && usable(u)) remembered = { scope, flow: flowOf(scope), value: u.value.trim(), at: Date.now() };
+    };
+    const attempt = (scope, nativeEvent = null) => {
+      candidate = null;
+      if (!scope || payIn(document) || outcome() === 'success') return;
+      rememberUser(scope);
+      const pws = inputs(scope).filter(el => password(el) && usable(el));
+      // Ambiguous, registration and password-change forms do not supply sign-in credentials.
+      if (pws.length !== 1 || ac(pws[0]).includes('new-password') || !pws[0].value) return;
+      const pw = pws[0], u = userOf(scope, pw, true);
+      const flow = flowOf(scope);
+      // Carry an explicitly advanced username only across replacement in the same unambiguous auth container.
+      const continued = remembered && Date.now() - remembered.at < 120000 && (remembered.scope === scope ||
+        flow && flow === remembered.flow && remembered.scope.isConnected === false && !flow.contains(remembered.scope));
+      const username = u ? u.value.trim() : continued ? remembered.value : '';
+      if (!username) return;
+      const login = { origin: location.origin, username, password: pw.value, at: Date.now(), owner: window.__dotOwnerUntil > Date.now(),
+        action: pw.form ? pw.form.action : location.href,
+        fieldNames: inputs(scope).filter(el => el.type !== 'hidden' && !excluded(el)).flatMap(names).slice(0, 80) };
+      candidate = { login, pw, scope, nativeEvent, response: false };
+      window.__dotAuthenticatedPath = null;
+    };
+    for (const event of ['input', 'change']) window.addEventListener(event, e => {
+      const scope = scopeOf(e.target);
+      if (candidate && scope === candidate.scope) candidate = null; // edits require a fresh attempt
+    }, true);
+    window.addEventListener('click', e => {
+      const button = e.target?.closest?.('button, input[type=submit], input[type=image], [role=button]');
+      if (!button) return;
+      const label = clean(button.innerText || button.value || button.getAttribute('aria-label'));
+      if (/cancel|close|dismiss|back/i.test(label)) { candidate = null; return; }
+      if (/^(sign[ -]?in|log[ -]?in|continue|next|submit)\b/i.test(label)) attempt(scopeOf(button));
+    }, true);
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') candidate = null;
+      else if (e.key === 'Enter' && e.target?.tagName === 'INPUT') attempt(scopeOf(e.target));
+    }, true);
+    const outcome = () => {
+      const text = clean(document.body?.innerText);
+      const errors = Array.from(document.querySelectorAll('[role=alert], [aria-invalid=true], .error, [data-error]')).filter(visible);
+      if (errors.some(el => clean(el.innerText) || el.getAttribute('aria-invalid') === 'true') ||
+          /(?:incorrect|invalid|wrong) (?:password|credentials|code)|(?:sign[ -]?in|log[ -]?in|authentication) (?:failed|error)|unable to (?:sign|log)[ -]?in|try again/i.test(text)) return 'error';
+      const controls = Array.from(document.querySelectorAll('a[href], button, [role=button], h1, h2, [role=heading]')).filter(visible);
+      const authenticated = controls.some(el => {
+        const label = clean(el.getAttribute('aria-label') || el.innerText);
+        return /^(?:sign[ -]?out|log[ -]?out)$/i.test(label) && el.matches('a[href], button, [role=button]') ||
+          /^all vaults$/i.test(label) && el.matches('h1, h2, [role=heading]');
+      });
+      return authenticated || window.__dotAuthenticatedPath === location.href ? 'success' : 'unknown';
+    };
+    window.__dotOutcome = outcome;
+    window.__dotRequest = request => {
+      if (!candidate || candidate.request != null || Date.now() - candidate.login.at > 1500) return;
+      try {
+        const url = new URL(request.url);
+        // shortcut: only same-origin POST authentication endpoints; ambiguous SPA APIs need explicit support later.
+        if (request.method !== 'POST' || url.origin !== candidate.login.origin ||
+            !/(?:^|[\/_-])(?:login|signin|sign-in|auth|authenticate|authentication|session|sessions|token)(?:[\/_.-]|$)/i.test(url.pathname)) return;
+        candidate.request = request.id;
+        candidate.requestURL = location.href;
+        candidate.earlySuccess = outcome() === 'success';
+      } catch {}
+    };
+    window.__dotResponse = response => {
+      if (!candidate || candidate.request == null || candidate.request !== response.id) return false;
+      if (response.statusCode < 200 || response.statusCode >= 300) { candidate = null; return false; }
+      candidate.response = true;
+      return true;
+    };
+    window.__dotHistory = href => {
+      if (!candidate || candidate.request == null) return;
+      try {
+        const url = new URL(href), before = new URL(candidate.requestURL);
+        if (url.href === location.href && url.origin === candidate.login.origin && url.pathname !== before.pathname &&
+            !/(?:sign[\s_.-]?in|log[\s_.-]?in|auth|session|token|password|register|sign[\s_.-]?up|verif|challenge|2fa|mfa|otp|sso|recover|reset)/i.test(decodeURIComponent(url.pathname))) candidate.history = url.href;
+      } catch {}
+    };
+    window.__dotSPA = () => {
+      if (!candidate || !candidate.response || Date.now() - candidate.login.at > 120000 || payIn(document)) return;
+      const result = outcome();
+      if (result === 'error') { candidate = null; return; }
+      if ((result === 'success' && !candidate.earlySuccess || candidate.history === location.href) && (candidate.pw.isConnected === false || !visible(candidate.pw))) {
+        window.__dotAuthenticatedPath = candidate.history || null;
+        window.__dotLastSubmit = { ...candidate.login, spa: true }; candidate = null;
+      }
+    };
+    window.__dotNativeSubmit = () => {
+      if (candidate?.nativeEvent && !candidate.nativeEvent.defaultPrevented) {
+        window.__dotLastSubmit = candidate.login; candidate = null;
+      }
+    };
     window.addEventListener('submit', e => {
-      const form = e.target;
-      if (!(form instanceof HTMLFormElement) || payIn(document)) return; // a payment form is never offered
-      const pws = inputs(form).filter(el => el.type === 'password' && el.value && !isPay(el));
-      if (!pws.length) return;
-      const pw = pws.find(el => ac(el).includes('new-password')) || pws[0]; // sign-up / change password: the new one
-      const u = userOf(form, pw, true);
-      window.__dotLastSubmit = { origin: location.origin, username: u ? u.value.trim() : '', password: pw.value, at: Date.now(),
-        owner: window.__dotOwnerUntil > Date.now(), action: form.action,
-        fieldNames: inputs(form).filter(el => el.type !== 'hidden').flatMap(names).slice(0, 80) };
+      if (e.target instanceof HTMLFormElement) attempt(e.target, e);
     }, true);
     window.addEventListener('submit', e => { // an address or card for the owner's autofill: this world only, never the CVV
       if (!(e.target instanceof HTMLFormElement) || typeof fill !== 'function') return;
@@ -91,7 +198,11 @@ function inPage(op, a, fill, kind) {
     }, true);
     return true;
   }
-  if (op === 'take') return takeIt();
+  if (op === 'request') { window.__dotRequest?.(a); return; }
+  if (op === 'response') return window.__dotResponse?.(a) === true;
+  if (op === 'history') { window.__dotHistory?.(a.href); return; }
+  if (op === 'spa') { if (a.historyHref) window.__dotHistory?.(a.historyHref); window.__dotSPA?.(); return takeIt(); }
+  if (op === 'take') { window.__dotNativeSubmit?.(); return takeIt(); }
   if (op === 'owner') { window.__dotOwnerUntil = Date.now() + 30000; return true; }
 
   // the vault's site key (vault.siteKeyOf): this exact host and port
@@ -102,7 +213,7 @@ function inPage(op, a, fill, kind) {
     try { return !form || [form.action, ...Array.from(form.querySelectorAll('[formaction]'), el => el.formAction)].every(url => { const u = new URL(url || location.href, location.href); return u.host.toLowerCase().replace(/\.(?=:|$)/, '') === a.site && (u.protocol === 'https:' || (location.protocol === 'http:' && u.origin === location.origin)); }); } catch { return false; }
   };
   if (op === 'code') {
-    const field = inputs(document).find(el => usable(el) && /one-time-code|\botp\b|totp|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test(names(el).join(' ')));
+    const field = inputs(document).find(el => usable(el) && !/secret[\s_-]*key|account[\s_-]*key/i.test(names(el).join(' ')) && /one-time-code|\botp\b|totp|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test(names(el).join(' ')));
     if (!field || !validAction(field.form)) return { ok: false, error: 'no-code-field' };
     window.__dotOwnerUntil = 0; field.setAttribute('autocomplete', 'one-time-code'); field.style.webkitTextSecurity = 'disc';
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, a.code);
@@ -111,13 +222,13 @@ function inPage(op, a, fill, kind) {
     if (a.submit && field.form) field.form.requestSubmit();
     return { ok: true };
   }
-  const pws = inputs(document).filter(el => el.type === 'password' && usable(el) && !isPay(el));
+  const pws = inputs(document).filter(el => password(el) && usable(el));
   const pw = pws.find(el => ac(el).includes('current-password')) || pws[0] || null;
   let scope = (pw && pw.form) || document;
   const user = userOf(scope, pw, false);
   if (!pw && user && user.form) scope = user.form;
   if (!validAction((pw || user)?.form)) return { ok: false, error: 'off-site' };
-  if (op === 'probe') return { ok: true, password: !!pw, username: !!user, code: inputs(document).some(el => usable(el) && /one-time-code|\botp\b|totp|verification.?code/i.test(names(el).join(' '))), payment: payIn(scope) };
+  if (op === 'probe') return { ok: true, loginOutcome: window.__dotOutcome?.(), password: !!pw, passwordVisible: inputs(document).some(el => password(el) && visible(el)), username: !!user, code: inputs(document).some(el => usable(el) && !/secret[\s_-]*key|account[\s_-]*key/i.test(names(el).join(' ')) && /one-time-code|\botp\b|totp|verification.?code/i.test(names(el).join(' '))), payment: payIn(scope) };
   if (op === 'fill') {
     window.__dotOwnerUntil = 0;
     if (payIn(scope)) return { ok: false, error: 'payment' };
@@ -125,7 +236,7 @@ function inPage(op, a, fill, kind) {
     if (a.password && !pw) return { ok: false, error: 'no-password-field' };
     const put = (el, v) => { // native setter, so frameworks that track .value (React) see the change
       el.focus();
-      if (payIn(document) || !validAction(el.form) || (el === pw && a.password && el.type !== 'password')) return false;
+      if (payIn(document) || !validAction(el.form) || excluded(el) || (el === pw && a.password && !password(el))) return false;
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v);
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -134,7 +245,7 @@ function inPage(op, a, fill, kind) {
     if (user && a.username && user.value !== a.username && !put(user, a.username)) return { ok: false, error: 'off-site' };
     if (payIn(document) || !validAction((pw || user)?.form)) return { ok: false, error: 'off-site' };
     if (pw && a.password) {
-      if (pw.type !== 'password' || pw.isConnected === false || !usable(pw)) return { ok: false, error: 'no-password-field' };
+      if (!password(pw) || pw.isConnected === false || !usable(pw)) return { ok: false, error: 'no-password-field' };
       if (!put(pw, a.password)) return { ok: false, error: 'off-site' };
     }
     if (payIn(document) || !validAction((pw || user)?.form)) return { ok: false, error: 'off-site' };
@@ -149,7 +260,7 @@ function inPage(op, a, fill, kind) {
   return { ok: false, error: 'unknown op' };
 }
 const PAGE_SRC = String(inPage);
-const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })}${op === 'hook' ? ',' + require('./owner-fill').PAGE_ARGS : ''})`;
+const src = (op, a = {}) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringify({ pay: PAYMENT.source, user: USERNAME.source, ...a })},(${isSensitiveField}),(${describeField})${op === 'hook' ? ',' + require('./owner-fill').PAGE_ARGS : ''})`;
 
 // P's own stores and window (the shims answer with the module itself); without a profile, the deprecated module-level ones
 const ofP = (mod, P) => { const m = require(mod); return P && typeof m.of === 'function' ? m.of(P) : m; };
@@ -172,14 +283,20 @@ function onNavigated(tabId, url, P = profiles.fallback()) {
   const wc = tabs && tabs.wcOf(tabId);
   if (!wc || !tabs.pageFor(tabId) || !/^https?:/i.test(String(url))) return; // web tabs only, never internal pages
   if (!nonces.has(wc)) {
-    wc.once('destroyed', () => ownerInputs.delete(wc));
+    wc.once('destroyed', () => { ownerInputs.delete(wc); for (const t of captures.get(wc)?.timers || []) clearTimeout(t); captures.delete(wc); });
+    captures.set(wc, { tabId, P, timers: new Set(), generation: 0 });
     nonces.set(wc, 'dot-' + require('node:crypto').randomBytes(12).toString('hex'));
     wc.on('did-start-navigation', (d, _u, inPlace, isMain) => { // Electron 45: details object; older: positional args
       const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain;
       const same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
-      if (main && !same) take(tabId, wc, true, P);
+      if (main && !same) {
+        const capture = captures.get(wc);
+        for (const timer of capture?.timers || []) clearTimeout(timer);
+        if (capture) { capture.timers.clear(); capture.generation++; }
+        take(tabId, wc, true, P);
+      }
     });
-    wc.on('did-navigate-in-page', (_e, _u, isMain) => { if (isMain) take(tabId, wc, false, P); }); // a single-page app's sign-in
+    wc.on('did-navigate-in-page', (_e, href, isMain) => { if (isMain) take(tabId, wc, false, P, true, href); }); // a single-page app's sign-in
     wc.on('dom-ready', () => hook(wc, P));
   }
   hook(wc, P);
@@ -190,8 +307,37 @@ function hook(wc, P) {
   wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('hook', { nonce: nonces.get(wc) }) }]).catch(() => {});
 }
 
+/** Bind a native request id to the current sign-in attempt without reading bodies or credentials. */
+function requestCapture(d) {
+  const wc = d.webContents, capture = wc && captures.get(wc);
+  if (!capture || capture.P?.incognito || d.resourceType !== 'xhr' || d.id == null) return null;
+  try { if (!d.frame || d.frame.frameTreeNodeId !== wc.mainFrame.frameTreeNodeId) return null; } catch { return null; }
+  return capture;
+}
+function onRequest(d) {
+  if (!requestCapture(d)) return;
+  d.webContents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('request', { id: d.id, url: d.url, method: d.method }) }]).catch(() => {});
+}
+
+/** Each matching completion gets its own post-response checks; unrelated traffic cannot cancel them. */
+async function onResponse(d) {
+  const capture = requestCapture(d), wc = d.webContents;
+  if (!capture) return;
+  const generation = capture.generation;
+  const relevant = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('response', { id: d.id, statusCode: d.statusCode }) }]).catch(() => false);
+  if (!relevant || wc.isDestroyed() || captures.get(wc) !== capture || capture.generation !== generation) return;
+  // shortcut: allow 1.5 s for the site's success UI to render; longer/ambiguous results produce no offer.
+  for (const ms of [100, 500, 1500]) {
+    const timer = setTimeout(() => {
+      capture.timers.delete(timer);
+      take(capture.tabId, wc, false, capture.P, true).catch(() => {});
+    }, ms);
+    capture.timers.add(timer);
+  }
+}
+
 /** Read (and clear) a submitted login, address or card from the page, then offer to save it. early: at navigation start (the bridge). */
-async function take(tabId, wc, early, P) {
+async function take(tabId, wc, early, P, spa = false, historyHref = null) {
   if (wc.isDestroyed() || offering.has(tabId)) return;
   const at = wc.getURL(); // still the submitting document's address at navigation start
   let r, timer;
@@ -199,7 +345,7 @@ async function take(tabId, wc, early, P) {
     if (early) { // a frame torn down mid-call may never answer: give up after 2 s
       const s = await Promise.race([wc.mainFrame.executeJavaScript(bridge(nonces.get(wc))), new Promise(r => { timer = setTimeout(r, 2000, null); })]);
       r = typeof s === 'string' && s.length < 64 * 1024 ? JSON.parse(s) : null;
-    } else r = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('take') }]);
+    } else r = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src(spa ? 'spa' : 'take', { historyHref }) }]);
   } catch { return; } finally { clearTimeout(timer); }
   if (!r || typeof r !== 'object') return;
   const f = r.form;
@@ -213,7 +359,7 @@ async function take(tabId, wc, early, P) {
   if (!isLoginForm({ hasPassword: true, fieldNames })) return;
   const owner = ownerInputs.get(wc); ownerInputs.delete(wc);
   const ownerSubmit = owner && owner.origin === c.origin && Date.now() - owner.at < 30000 && c.owner === true;
-  if (await formBack(wc, c.origin)) return; // the site showed its sign-in form again: a wrong password is never offered
+  if (await formBack(wc, c.origin, c.spa === true)) return; // the site showed its sign-in form again: a wrong password is never offered
   let sameOrigin = false; try { sameOrigin = new URL(at).origin === c.origin && require('./vault').siteKeyOf(c.action || c.origin) === require('./vault').siteKeyOf(c.origin); } catch {}
   const result = await offerSave({ tabId, origin: c.origin, username: c.username.trim().slice(0, 256), password: c.password, profile: P });
   if (ownerSubmit && sameOrigin && secure(c.origin) && ['saved', 'updated', 'same'].includes(result)) {
@@ -222,16 +368,16 @@ async function take(tabId, wc, early, P) {
 }
 
 /** After a sign-in submit, wait for the site's answer: true when the same site shows a password field again (rejected). */
-async function formBack(wc, origin) {
+async function formBack(wc, origin, spa = false) {
   if (!wc.isDestroyed() && wc.isLoading()) {
     await new Promise(r => { const t = setTimeout(r, ANSWER_MS); wc.once('did-stop-loading', () => { clearTimeout(t); r(); }); });
   }
   await sleep(300); // a single-page app draws its "wrong password" after the load
   if (wc.isDestroyed()) return true; // the tab is gone: nobody to ask
   const vault = require('./vault'), site = vault.siteKeyOf(origin);
-  if (vault.siteKeyOf(wc.getURL()) !== site) return false;
+  if (vault.siteKeyOf(wc.getURL()) !== site) return spa;
   const p = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: src('probe', { site }) }]).catch(() => null);
-  return !!(p && p.ok && p.password);
+  return !p?.ok || p.loginOutcome === 'error' || (spa && p.loginOutcome !== 'success') || !!(p.passwordVisible ?? p.password);
 }
 
 /**
@@ -374,26 +520,10 @@ async function replyCode(page, at, text) {
 /** register(ctx): keeps ctx for each profile's prompt card. No IPC of its own (save-offer uses the shared prompt card). */
 function register(c) { ctx = c; }
 
-/**
- * pass 4.5 (architect first version, ARCHITECTURE.md 17.6.6 and 17.9): is this field one whose typing must always be
- * masked (password, one-time code, card/payment, PIN, SSN, …)? f = { type, autocomplete, names: [label, name, id, …] }.
- * SELF-CONTAINED on purpose (no outside references): takeover injects String(isSensitiveField) into pages, so widen it
- * here, never narrow it, and keep it dependency-free.
- */
-function isSensitiveField(f) {
-  const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
-  const type = clean(f && f.type), ac = clean(f && f.autocomplete).split(' ');
-  const names = Array.isArray(f && f.names) ? f.names.map(clean) : [];
-  if (type === 'password' || type === 'hidden') return true;
-  if (ac.some(t => t.startsWith('cc-') || t === 'current-password' || t === 'new-password' || t === 'one-time-code')) return true;
-  const SECRET = /pass(word|wd|code|phrase)|\bpin\b|card.?(num|no)|credit.?card|cvv|cvc|csc|cvn|\bexp(iry|iration)?\b|iban|routing|account.?number|card.?holder|name.?on.?card|valid.?thru|mm ?\/ ?yy|(^|[^a-z])cc.?(num|name|exp|month|year)|\bpan\b|exp(iry|iration)?.?(date|month|year)|\bssn\b|social.?security|\b(?:otp|totp)\b|one.?time|verification.?code|security.?code|\b2fa\b|\bmfa\b|\btan\b/;
-  return names.some(n => SECRET.test(n));
-}
-
 /** pass 4.5: autofill keeps no per-profile state (each call names its profile); of(P) stays for shim callers. */
 function of(_P) { return module.exports; }
 
-module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, offerSave, login, fillCode, replyCode, onOwnerInput, register, _src: src };
+module.exports = { of, isSensitiveField, WORLD, PAYMENT, USERNAME, isLoginForm, onNavigated, onRequest, onResponse, offerSave, login, fillCode, replyCode, onOwnerInput, register, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 // node autofill.js : the classifier, and login/offerSave against a fake page and a fake vault (no Electron, no DOM).

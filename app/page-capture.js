@@ -1,12 +1,12 @@
 // Shared isolated-world probe and main-process pixel masks. No field values are read.
 'use strict';
 const WORLD = 1012;
-function probe(a, sensitive) {
+const { describeField } = require('./credential-fields');
+function probe(a, sensitive, desc) {
   const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
   const masks = [], blocked = new Set();
   const rect = el => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
   const visible = el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
-  const desc = el => ({ type: el.type || '', autocomplete: el.getAttribute('autocomplete') || '', names: [el.id, el.getAttribute('name'), el.getAttribute('aria-label'), el.getAttribute('placeholder'), ...Array.from(el.labels || [], l => l.textContent)] });
   const field = el => el.matches('input,textarea,select,[contenteditable]');
   const scan = root => { for (const el of root.querySelectorAll('*')) {
     // Only sensitive fields are painted over. Every control stays unpickable and its text unread. Frames are masked when
@@ -40,7 +40,7 @@ function probe(a, sensitive) {
   }
   return { masks, width: innerWidth, height: innerHeight, selection: el && safe(el) ? { rect: rect(el), text: text(el), css: path(el), tag: el.localName, role: clean(el.getAttribute('role')), label: clean(el.getAttribute('aria-label')), links: [...(el.matches('a[href]')?[el]:[]),...el.querySelectorAll('a[href]')].filter(safe).slice(0, 20).map(n => ({ text: text(n), url: n.href })) } : null };
 }
-const source = a => `(${probe})(${JSON.stringify(a || {})}, ${require('./takeover').captureClassifierSource()})`;
+const source = a => `(${probe})(${JSON.stringify(a || {})}, ${require('./takeover').captureClassifierSource()}, (${describeField}))`;
 const inspect = (wc, a) => wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: source(a) }], true);
 function blacken(buf, width, height, masks, sx = 1, sy = sx) {
   for (const r of masks) {
@@ -56,9 +56,9 @@ function blacken(buf, width, height, masks, sx = 1, sy = sx) {
 // document, or a hit that cannot be read, masks every frame.
 const FIELDS = `function (...rest) { return [this, ...rest].map(n => { if (n.nodeType !== 1) return null; let closed = false; // text hits too
   for (let r = n.getRootNode(); r.nodeType === 11 && r.host; r = r.host.getRootNode()) if (r.mode === 'closed') closed = true;
-  const b = n.getBoundingClientRect(), a = k => n.getAttribute(k) || '';
+  const b = n.getBoundingClientRect();
   return { closed, top: n.ownerDocument === document, painted: n.getClientRects().length > 0, rect: { x: b.x, y: b.y, width: b.width, height: b.height },
-    desc: { type: a('type'), autocomplete: a('autocomplete'), names: [n.id, a('name'), a('aria-label'), a('placeholder'), ...Array.from(n.labels || [], l => l.textContent)] } }; }); }`;
+    desc: (${describeField})(n) }; }); }`;
 async function closedMasks(wc) {
   const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
   const out = { masks: [], frames: false }, objectGroup = 'dot-capture';

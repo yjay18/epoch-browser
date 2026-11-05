@@ -9,6 +9,7 @@
 
 const path = require('node:path');
 const wallet = require('./wallet');
+const { isSensitiveField, describeField } = require('./credential-fields');
 
 const WORLD = 1003;       // autofill's isolated world (autofill.js): the top frame's probe, fill and save capture
 const CALL_MS = 1500;     // one in-page call
@@ -23,10 +24,11 @@ const hostOf = url => { try { return new URL(url).host; } catch { return ''; } }
  * name, id, placeholder, …] }. The field's own autocomplete token wins; then name and label heuristics. 'cc-csc' is
  * returned so callers can skip it: a CVV is never filled or captured. SELF-CONTAINED: sent into pages as source.
  */
-function fieldKind(f) {
+function fieldKind(f, classify = isSensitiveField) {
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
   const type = clean(f && f.type), ac = clean(f && f.autocomplete).split(' ');
   if (/^(password|hidden|checkbox|radio|submit|button|reset|image|file|range|color|date|datetime-local|time|search|number)$/.test(type) && !(type === 'number' && ac.some(t => t.startsWith('cc-')))) return '';
+  if (classify(f, true)) return '';
   const TOKENS = ['name', 'given-name', 'additional-name', 'family-name', 'organization', 'street-address', 'address-line1', 'address-line2',
     'address-line3', 'address-level1', 'address-level2', 'postal-code', 'country', 'country-name', 'tel', 'email', 'cc-name', 'cc-given-name',
     'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-csc'];
@@ -35,9 +37,9 @@ function fieldKind(f) {
   if (ac.some(t => /^tel(-|$)/.test(t))) return 'tel';
   if (ac.some(t => /^(username|current-password|new-password|one-time-code)$/.test(t))) return '';
   const names = (Array.isArray(f && f.names) ? f.names : []).map(clean).filter(Boolean);
-  if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|\bpin\b|pass(word|code)|one.?time|\botp\b/.test(n))) return '';
+  if (names.some(n => /user.?name|log.?in|search|coupon|promo|voucher|captcha|pass(word|wd|phrase)/.test(n))) return '';
   const RULES = [
-    ['cc-csc', /cvv|cvc|csc|cvn|security.?code|card.?verif|\bcid\b/],
+    ['cc-csc', /cvv|cvc|csc|cvn|card.?verif|\bcid\b/],
     ['cc-number', /card.?(num|no\b)|credit.?card|(^|[^a-z])cc.?num|\bpan\b/],
     ['cc-name', /name.?on.?card|card.?holder|(^|[^a-z])cc.?name/],
     ['cc-exp-month', /(exp|expiry|expiration|valid).{0,16}(month|\bmm\b)|(^|[^a-z])cc.?month/],
@@ -65,11 +67,9 @@ function fieldKind(f) {
 // In-page code: the top frame runs it in WORLD; a child frame (a payment iframe) in that frame's own main world, so only
 // that frame's own scripts could see it, and they own the field anyway. Returns JSON-safe values. 'capture' is called by
 // autofill.js's submit hook in WORLD with the form element; it never reads a cc-csc field.
-function fillPage(op, a, fieldKind) {
+function fillPage(op, a, fieldKind, describe) {
   const clean = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const byIds = ids => clean(ids).split(' ').map(id => { const n = id && document.getElementById(id); return n ? n.innerText : ''; }).join(' ');
-  const names = el => [el.getAttribute('aria-label'), ...Array.from(el.labels || [], l => l.innerText), byIds(el.getAttribute('aria-labelledby')),
-    el.getAttribute('placeholder'), el.getAttribute('name'), el.id, el.title].map(clean).filter(Boolean);
+  const names = el => describe(el).names.map(clean).filter(Boolean);
   const tokenOf = el => {
     const t = fieldKind({ type: el.type, autocomplete: el.getAttribute('autocomplete'), names: names(el) });
     return t === 'address-line1' && el.tagName === 'TEXTAREA' ? 'street-address' : t;
@@ -189,8 +189,10 @@ function fillPage(op, a, fieldKind) {
   return null;
 }
 /** fillPage and fieldKind as call arguments, for autofill.js's submit hook in WORLD. */
-const PAGE_ARGS = `(${String(fillPage)}),(${String(fieldKind)})`;
-const src = (op, a = {}) => `(${String(fillPage)})(${JSON.stringify(op)},${JSON.stringify(a)},(${String(fieldKind)}))`;
+const KIND_SRC = `(f => (${fieldKind})(f, (${isSensitiveField})))`;
+const FILL_SRC = `(op, a, kind) => (${fillPage})(op, a, kind, (${describeField}))`;
+const PAGE_ARGS = `(${FILL_SRC}),(${KIND_SRC})`;
+const src = (op, a = {}) => `(${FILL_SRC})(${JSON.stringify(op)},${JSON.stringify(a)},(${KIND_SRC}))`;
 
 // ---------------------------------------------------------------------------------------------
 // What a pick sends into the page, and what the list shows (never a card number: its last 4 and expiry only)
@@ -424,7 +426,7 @@ if (require.main === module) {
   assert.equal(k('Card number', 'off'), 'cc-number', '"off" falls through to the heuristics');
   // heuristics by name and label
   const H = { 'Card number': 'cc-number', cardnumber: 'cc-number', 'Name on card': 'cc-name', cardholder: 'cc-name', 'Expiry date': 'cc-exp',
-    'MM / YY': 'cc-exp', 'exp-month': 'cc-exp-month', 'Expiration year': 'cc-exp-year', CVC: 'cc-csc', 'Security code': 'cc-csc',
+    'MM / YY': 'cc-exp', 'exp-month': 'cc-exp-month', 'Expiration year': 'cc-exp-year', CVC: 'cc-csc',
     'Email address': 'email', 'Phone number': 'tel', Company: 'organization', 'Address line 2': 'address-line2', 'Apartment, suite': 'address-line2',
     'Street address': 'address-line1', Address: 'address-line1', City: 'address-level2', 'State / Province': 'address-level1',
     'ZIP code': 'postal-code', Postcode: 'postal-code', 'Country / Region': 'country', 'First name': 'given-name', Surname: 'family-name',

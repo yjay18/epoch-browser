@@ -25,7 +25,7 @@ function probe() {
   const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const inputs = [...document.querySelectorAll('input')];
   const payment = inputs.some(el => /cc-|card.?num|cvv|cvc|iban|card.?holder|expiry/i.test([el.name, el.id, el.autocomplete, el.placeholder].join(' ')));
-  const otp = inputs.find(el => visible(el) && !el.disabled && /one-time-code|\botp\b|totp|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test([el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label')].join(' ')));
+  const otp = inputs.find(el => visible(el) && !el.disabled && !/secret[\s_-]*key|account[\s_-]*key/i.test([el.name, el.id, el.placeholder, el.getAttribute('aria-label'), ...Array.from(el.labels || [], l => l.innerText)].join(' ')) && /one-time-code|\botp\b|totp|one.?time|verification.?code|\b2fa\b|\bmfa\b/i.test([el.name, el.id, el.autocomplete, el.placeholder, el.getAttribute('aria-label')].join(' ')));
   const known = /google\.com\/recaptcha|recaptcha\.net|hcaptcha\.com|challenges\.cloudflare\.com|arkoselabs\.com|funcaptcha\.com|challenge-platform/i;
   const markup = [...document.querySelectorAll('.g-recaptcha,.h-captcha,.cf-turnstile,#challenge-running,#challenge-stage,[data-callback][data-sitekey],[id*="arkose"],[id*="funcaptcha"]')];
   const frames = [...document.querySelectorAll('iframe')].filter(el => known.test(el.src));
