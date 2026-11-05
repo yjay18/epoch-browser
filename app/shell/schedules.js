@@ -10,7 +10,7 @@
     pin.onclick = () => dot.schedules.open();
   }
   function update(s) {
-    if (pin) { dotPanelPresets.addMasks(s.scheduleSymbols); pin.innerHTML = dotPanelPresets.symbol('schedule'); }
+    if (pin) { pin.hidden = !!s.private; dotPanelPresets.addMasks(s.scheduleSymbols); pin.innerHTML = dotPanelPresets.symbol('schedule'); }
     pin?.setAttribute('aria-pressed', String(s.active === '$schedules'));
     if (s.active === '$schedules' && surface === 'panelbar') { document.getElementById('panelName').textContent = 'Schedules'; document.getElementById('panelMore').hidden = true; }
   }

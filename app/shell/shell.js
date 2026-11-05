@@ -2478,3 +2478,5 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Built-in Schedules pin and toolbar label.
 { const script = document.createElement('script'); script.src = 'schedules.js'; document.body.append(script); }
+
+{ const script = document.createElement('script'); script.src = 'notes-panel.js'; document.body.append(script); }

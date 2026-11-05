@@ -52,6 +52,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   phone: { send: target => call('phone:send', target) },
   media: { state: () => call('media:state', {}), action: (target, op) => call('media:action', { ...target, op }) },
   sidebar: {
+    notes: enabled => call('sidebar:notes', { enabled }), notesOpen: () => call('sidebar:notes-open', {}),
     state: () => call('sidebar:state', {}), toggle: () => call('sidebar:toggle', {}), open: id => call('sidebar:open', { id }),
     action: op => call('sidebar:action', { op }),
     resize: (width, active) => call('sidebar:resize', { width, active }),

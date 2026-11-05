@@ -270,15 +270,17 @@ async function senderGuards() {
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
   const sandbox = { ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => P, isUnlocked: () => true },
     windowsOf: () => [W], windows: new Map([[P.id, W]]), internalPages: trust, FORBIDDEN: { ok: false, error: 'forbidden' },
-    PASSIVE: new Set(), KEY_GUARDED: new Set(), ctx: { forProfile: () => ({}) }, CODES: new Set() };
+    sidebar: require('../sidebar'), PASSIVE: new Set(), KEY_GUARDED: new Set(), ctx: { forProfile: () => ({}) }, CODES: new Set() };
   vm.runInNewContext(main.slice(main.indexOf('function handle(channel,'), main.indexOf('// ---- prompts in the bar')), sandbox);
   // Use production channel registrations and sender scopes; only handler bodies are replaced.
   const context = { handle: (channel, _fn, from) => sandbox.handle(channel, () => ({ ok: true }), from) };
   require('../docs').register(context); require('../chat-viewer').register(context); require('../chat-store').register(context);
   W.shellView.webContents.mainFrame.url = url(path.join(__dirname, '../shell/index.html'));
   const shell = W.shellView.webContents;
+  W.notesView = new View(); const notes = W.notesView.webContents; notes.mainFrame.url = url(path.join(__dirname, '../pages/notes-panel.html'));
+  const otherNotes = new View().webContents; otherNotes.mainFrame.url = notes.mainFrame.url;
   const call = (channel, sender, senderFrame = sender.mainFrame) => handlers[channel]({ sender, senderFrame }, {});
-  for (const [channel, senders] of [['docs:list', [m.wcOf(docs), m.wcOf(chat), dock]], ['docs:open', [m.wcOf(docs), m.wcOf(chat), dock, shell]], ['docs:new', [shell]], ['chat:viewer', [m.wcOf(chat), dock]], ['chat:expand', [m.wcOf(chat), dock]]]) {
+  for (const [channel, senders] of [['docs:list', [m.wcOf(docs), m.wcOf(chat), dock, notes]], ['docs:open', [m.wcOf(docs), m.wcOf(chat), dock, shell, notes]], ['docs:new', [shell]], ['chat:viewer', [m.wcOf(chat), dock]], ['chat:expand', [m.wcOf(chat), dock]]]) {
     for (const sender of senders) {
       a.equal((await call(channel, sender)).ok, true, channel + ': registered internal sender');
       a.equal((await call(channel, sender, { url: sender.mainFrame.url })).error, 'forbidden', channel + ': subframe');
@@ -289,7 +291,9 @@ async function senderGuards() {
     a.equal((await call(channel, m.wcOf(localId))).error, 'forbidden', channel + ': local-file sender');
     m.close(localId, { quiet: true });
   }
-  m.dispose(); dock.close();
+  a.equal((await call('docs:list', otherNotes)).error, 'forbidden', 'another panel cannot borrow this window');
+  a.equal((await call('docs:new', notes)).error, 'forbidden', 'Notes panel is not a shell sender');
+  m.dispose(); dock.close(); notes.close(); otherNotes.close();
 }
 (async () => {
   try {

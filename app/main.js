@@ -316,7 +316,7 @@ function createWindow(P, { fill, body } = {}) {
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   win.on('close', e => {
-    const editors = [...m.internalContents('docs'), ...m.internalContents('chat')];
+    const editors = [...m.internalContents('docs'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed())];
     if (!W.docsSaved && editors.length) {
       e.preventDefault();
       if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) quitting = false; });
@@ -702,7 +702,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  * Every handler: the sender's profile first (17.3.2): none, or locked and not unlocked -> forbidden. The from-check then
  * runs against THAT profile's window only: 'shell' = its bar; an internal kind = its tabs' (and dock's) main frame of that
  * page. from: 'shell' | 'settings' | 'chat' | 'import' | 'ghosts' | 'both' (= shell+settings) | an array of those.
- * 'schedules' identifies only the built-in sidebar panel's main frame.
+ * 'schedules' and 'notes-panel' identify only their own registered built-in panel's main frame.
  * fn(payload, { from, profile, ctx: pctx, W }) resolves a Result and never throws (W: the sender's window).
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
@@ -720,6 +720,7 @@ function handle(channel, fn, from = 'shell') {
       for (const f of froms) {
         // the bar, the vertical tab rail and the split divider (pass D1) are this window's trusted shell views
         if (f === 'shell') { if ((e.sender === X.navigationView?.webContents || e.sender === X.shellView.webContents || e.sender === X.tabRail?.webContents || e.sender === X.sidebarView?.webContents || e.sender === X.panelBar?.webContents || e.sender === X.panelDivider?.webContents || e.sender === X.performanceView?.webContents || e.sender === X.panelFrame?.webContents || X.tabs.isSplitter(e.sender)) && e.senderFrame === e.sender.mainFrame && internalPages.senderPage(e)?.startsWith('shell/')) { via = 'shell'; break; } }
+        else if (f === 'notes-panel') { if (sidebar.isNotesSender(X, e)) { via = f; break; } }
         else if (f === 'schedules') { if (e.sender === X.schedulesView?.webContents && internalPages.senderPage(e) === 'pages/schedules-panel.html') { via = f; break; } }
         else if (f === 'read-player' ? e.sender === X.readAloudView?.webContents && internalPages.senderPage(e) === 'shell/read-player.html' : X.tabs.isInternalSender(e, f)) { via = f; break; }
       }
@@ -727,7 +728,7 @@ function handle(channel, fn, from = 'shell') {
     }
     if (!via) return FORBIDDEN;
     if (windows.get(P.id) !== W && !PASSIVE.has(channel)) setCurrent(W);
-    if (P.incognito) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
+    if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (KEY_GUARDED.has(channel) && Object.values(p).some(v => typeof v === 'string' && KEYISH.test(v))) return KEY_IN_TEXT;
     try { return await fn(p, { from: via, profile: P, ctx: ctx.forProfile(P), W, sender: e.sender }); }
@@ -1373,7 +1374,7 @@ app.on('web-contents-created', (_e, wc) => {
   });
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
-    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.notesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
     if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
     if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }

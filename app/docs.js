@@ -132,7 +132,7 @@ function register(c) {
   const subscribed = new WeakSet(), sources = new WeakSet(), gestures = new WeakMap();
   const own = fn => async (p, m) => {
     const s = of(m.profile);
-    if (!subscribed.has(s)) { subscribed.add(s); s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const kind of ['docs', 'chat']) for (const wc of W.tabs.internalContents(kind)) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
+    if (!subscribed.has(s)) { subscribed.add(s); s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
     if (!sources.has(m.sender)) {
       sources.add(m.sender);
       const clear = () => { s.release(m.sender); gestures.delete(m.sender); };
@@ -143,7 +143,7 @@ function register(c) {
     }
     try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
-  const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
+  const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
   H('workspace', [], (p, m, s) => ({ ok: true, ...s.workspace(), canMeetings: !m.profile.incognito }), ['docs']);
   H('preferences', ['autoSort', 'collapsed', 'sidebarHidden', 'width', 'sort'], (p, m, s) => ({ ok: true, ...s.preferences(p) }), ['docs']);

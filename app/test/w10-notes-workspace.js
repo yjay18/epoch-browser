@@ -1,7 +1,7 @@
 // Exercise the workspace's production handlers without starting Electron.
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
-module.exports = async () => {
+module.exports = async (panel = false) => {
   let document;
   class Node {
     constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.attrs = {}; this.dataset = {}; this.props = {}; this.value = ''; this.className = ''; this.hidden = false; this.style = { setProperty: (k, v) => this.props[k] = v, getPropertyValue: k => this.props[k] }; this.classList = { add: name => { this.className += ' ' + name; }, remove: name => { this.className = this.className.split(' ').filter(x => x !== name).join(' '); }, toggle: (name, on) => { this.classList.remove(name); if (on) this.classList.add(name); }, contains: name => this.className.split(' ').includes(name) }; }
@@ -19,12 +19,12 @@ module.exports = async () => {
     getBoundingClientRect() { return { left: 12, bottom: 45 }; }
     showModal() { this.open = true; } close() { this.open = false; this.onclose?.(); } showPopover() { this.open = true; } hidePopover() { this.open = false; }
   }
-  const all = n => [n, ...n.children.flatMap(all)], root = new Node('main'); root.id = 'docsPage';
+  const all = n => [n, ...n.children.flatMap(all)], root = new Node('main'); root.id = 'docsPage'; if (panel) root.className = 'docs-page notes-panel';
   document = { activeElement: null, title: 'Notes', createElement: tag => new Node(tag), getElementById: id => id === 'docsPage' ? root : null, querySelector: selector => root.querySelector(selector.split(' ').at(-1)) };
   const store = require('../docs').create({ incognito: true }), folder = store.folderAdd({ name: '<Research>' }), doc = store.add({ title: 'Selected', markdown: 'Saved', folderId: folder.id }), unsorted = store.add({ title: 'Unsorted doc', markdown: '' });
-  let changed, suggestionResult, allowSave = true, disposed = 0, mode = false, loaded;
+  let changed, suggestionResult, openedTab, allowSave = true, disposed = 0, mode = false, loaded;
   const ok = fn => async (...args) => { try { return { ok: true, ...fn(...args) }; } catch (e) { return { ok: false, message: e.message }; } };
-  const api = { list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), preferences: ok(p => store.preferences(p)), folderCreate: ok(p => ({ folder: store.folderAdd(p) })), folderUpdate: ok(p => { const { id, ...fields } = p; store.folderUpdate(id, fields); }), folderDelete: ok(id => ({ undo: store.folderDelete(id) })), create: ok(p => ({ doc: store.add(p) })), move: ok(p => ({ doc: store.move(p.id, p.folderId, 'owner', p.order) })), get: ok(id => ({ doc: store.get(id) })), update: ok(p => ({ doc: store.update(p.id, { title: p.title }, 'owner', p.expected) })), remove: ok(id => ({ undo: store.remove(id) })), undo: ok(token => store.undo(token)), onChange: fn => { changed = fn; }, onSuggestionResult: fn => { suggestionResult = fn; }, dismissSuggestion: ok((id, path) => ({ doc: store.dismissSuggestion(id, path) })), meetings() {} };
+  const api = { open: async id => openedTab = id, list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), preferences: ok(p => store.preferences(p)), folderCreate: ok(p => ({ folder: store.folderAdd(p) })), folderUpdate: ok(p => { const { id, ...fields } = p; store.folderUpdate(id, fields); }), folderDelete: ok(id => ({ undo: store.folderDelete(id) })), create: ok(p => ({ doc: store.add(p) })), move: ok(p => ({ doc: store.move(p.id, p.folderId, 'owner', p.order) })), get: ok(id => ({ doc: store.get(id) })), update: ok(p => ({ doc: store.update(p.id, { title: p.title }, 'owner', p.expected) })), remove: ok(id => ({ undo: store.remove(id) })), undo: ok(token => store.undo(token)), onChange: fn => { changed = fn; }, onSuggestionResult: fn => { suggestionResult = fn; }, dismissSuggestion: ok((id, path) => ({ doc: store.dismissSuggestion(id, path) })), meetings() {} };
   const location = { href: 'file:///test/docs.html?id=' + doc.id }, history = { replaceState: (_state, _title, url) => location.href = url };
   const window = { dotDocs: api, DotDocs: { guard: host => window.guard = host, mount: host => ({ load: async id => { loaded = id; const title = new Node('input'); title.className = 'doc-title'; title.value = store.get(id).title; host.append(title); return true; }, flush: async () => allowSave, dispose: async () => { if (!allowSave) return false; disposed++; host.remove(); return true; }, mode: async value => mode = value }) } };
   const context = vm.createContext({ window, document, location, history, URL, innerWidth: 1100, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
@@ -55,8 +55,15 @@ module.exports = async () => {
   store.approveSuggestion(suggested.id, create.dataset.suggestion); await suggestionResult({ ok: true }); await tick(); a.equal(suggestion.hidden, true); a.equal(item(suggested.id).children.some(n => n.classList.contains('notes-suggestion-marker')), false);
   const dismissed = store.add({ title: 'Dismissed doc', markdown: '', ...store.aiPlacement('', 'Dismissed') }, 'ai'); await changed({ id: dismissed.id }); item(dismissed.id).onclick(); await tick();
   await suggestion.children[2].onclick(); await tick(); a.equal(suggestion.hidden, true); a.equal(store.get(dismissed.id).folderSuggestion, undefined); a.ok(!store.workspace().folders.some(f => f.name === 'Dismissed'));
+  if (panel) {
+    a.equal(find('notes-sidebar').hidden, true); a.equal(root.classList.contains('notes-reading'), true);
+    await find('notes-open-tab').onclick(); a.equal(openedTab, dismissed.id);
+    allowSave = false; await find('notes-back').onclick(); a.equal(root.classList.contains('notes-reading'), true);
+    allowSave = true; await find('notes-back').onclick(); a.equal(root.classList.contains('notes-reading'), false); a.equal(find('notes-sidebar').hidden, false);
+    item(doc.id).onclick(); await tick(); a.equal(root.classList.contains('notes-reading'), true); a.equal(find('notes-sidebar').hidden, true);
+  }
   const separator = find('notes-resize'); separator.onkeydown(event(separator, { key: 'End' })); await tick(); a.equal(store.workspace().preferences.width, 420);
-  const toggle = all(root).find(n => n.getAttribute('aria-label') === 'Toggle sidebar'); await toggle.onclick(); a.equal(store.workspace().preferences.sidebarHidden, true); a.equal(find('notes-sidebar').hidden, true);
+  const toggle = all(root).find(n => n.getAttribute('aria-label') === 'Toggle sidebar'); if (!panel) { await toggle.onclick(); a.equal(store.workspace().preferences.sidebarHidden, true); a.equal(find('notes-sidebar').hidden, true); } else a.equal(toggle.hidden, true);
   window.guard.freeze(true); a.equal(root.inert, true); a.equal(await window.guard.flush(), true); window.guard.freeze(false); a.equal(root.inert, false);
   a.equal(mode, false);
 };

@@ -1,7 +1,7 @@
-// Only the standalone Notes page mounts a tree; chat keeps the shared compact editor.
+// The Notes tab and native panel share a workspace; chat keeps the compact editor.
 'use strict';
 if (window.dotDocs && document.getElementById('docsPage')) (async () => {
-  const api = window.dotDocs, root = document.getElementById('docsPage');
+  const api = window.dotDocs, root = document.getElementById('docsPage'), panel = root.classList.contains('notes-panel');
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const button = (text, fn, label) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; if (label) { b.setAttribute('aria-label', label); b.title = label; } return b; };
   const sidebar = node('aside', 'notes-sidebar'), heading = node('header', 'notes-heading'), tree = node('div', 'notes-tree'), search = node('input', 'notes-search'), content = node('div', 'notes-content'), toolbar = node('header', 'notes-toolbar'), pane = node('div', 'notes-pane'), empty = node('div', 'notes-empty'), toast = node('div', 'notes-toast'), resize = node('div', 'notes-resize');
@@ -19,6 +19,12 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   heading.append(node('h1', '', 'Notes'), more); sidebar.append(heading, search, tree);
   const meetings = button('Meeting notes', () => api.meetings()); meetings.classList.add('notes-meetings'); sidebar.append(meetings);
   const suggestion = node('div', 'notes-suggestion'); suggestion.hidden = true;
+  const back = button('‹ Notes', async () => {
+    if (switching || leaving || editor && !await editor.dispose()) return;
+    editor = window.docsEditor = null; selected = null; pane.replaceChildren(empty); empty.hidden = false; setURL(null); layout(); paintTree(); paintSuggestion(); tree.querySelector('[tabindex="0"]')?.focus();
+  }, 'Back to Notes'); back.classList.add('notes-back');
+  const inTab = button('Open in tab', async () => { if (selected && (!editor || await editor.flush())) api.open(selected); }); inTab.classList.add('notes-open-tab');
+  if (panel) toolbar.append(back, button('New doc', () => newDoc()), inTab);
   toolbar.append(toggle); empty.append(button('New doc', () => newDoc())); pane.append(empty); content.append(toolbar, suggestion, pane); root.append(sidebar, resize, content, toast);
   function paintSuggestion() {
     const doc = docs.find(d => d.id === selected), path = doc?.folderSuggestion;
@@ -27,7 +33,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     suggestion.append(node('span', '', 'Suggested folder: ' + path), create, button('Dismiss', async () => { if (result(await api.dismissSuggestion(doc.id, path))) await refresh(); }));
   }
   api.onSuggestionResult(r => { if (result(r)) refresh(); });
-  function layout() { root.style.setProperty('--sidebar-width', prefs.width + 'px'); root.classList.toggle('sidebar-hidden', prefs.sidebarHidden); sidebar.hidden = resize.hidden = prefs.sidebarHidden; toggle.setAttribute('aria-expanded', String(!prefs.sidebarHidden)); resize.setAttribute('aria-valuenow', String(prefs.width)); }
+  function layout() { if (panel) { root.classList.toggle('notes-reading', !!selected); sidebar.hidden = !!selected; resize.hidden = toggle.hidden = true; back.hidden = inTab.hidden = !selected; return; } root.style.setProperty('--sidebar-width', prefs.width + 'px'); root.classList.toggle('sidebar-hidden', prefs.sidebarHidden); sidebar.hidden = resize.hidden = prefs.sidebarHidden; toggle.setAttribute('aria-expanded', String(!prefs.sidebarHidden)); resize.setAttribute('aria-valuenow', String(prefs.width)); }
   async function refresh() {
     const version = ++seq, [r, w] = await Promise.all([api.list(), api.workspace()]); if (version !== seq) return;
     if (!result(r) || !result(w)) return; docs = r.docs; folders = w.folders; prefs = w.preferences;
@@ -50,7 +56,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
       selected = id; folderId = docs.find(d => d.id === id)?.folderId ?? null;
       let parent = folders.find(f => f.id === folderId); const expanded = new Set(); while (parent) { expanded.add(parent.id); parent = folders.find(f => f.id === parent.parentId); }
       if (prefs.collapsed.some(id => expanded.has(id))) await savePrefs({ collapsed: prefs.collapsed.filter(id => !expanded.has(id)) });
-      focusKey = 'doc:' + id; setURL(id); paintTree(); paintSuggestion();
+      focusKey = 'doc:' + id; setURL(id); layout(); paintTree(); paintSuggestion(); if (panel) back.focus();
     } finally { switching = false; } })(); return opening;
   }
   async function newDoc(parent = folderId) {
@@ -166,6 +172,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   resize.onpointerup = e => { resize.releasePointerCapture(e.pointerId); savePrefs({ width: parseInt(root.style.getPropertyValue('--sidebar-width')) }); };
   resize.onkeydown = e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) { e.preventDefault(); savePrefs({ width: e.key === 'Home' ? 200 : e.key === 'End' ? 420 : Math.min(420, Math.max(200, prefs.width + (e.key === 'ArrowLeft' ? -16 : 16))) }); } };
   window.DotDocs.guard({ freeze(value) { leaving = value; root.inert = value; }, pending: () => switching, async flush() { if (opening) await opening; return editor ? editor.flush() : true; } });
+  if (panel) root.addEventListener('keydown', e => { if (e.key === 'Escape' && selected && !e.defaultPrevented && !e.target.closest?.('dialog, [popover]') && !editor?.pending()) { e.preventDefault(); back.onclick(); } });
   api.onChange(async event => { await refresh(); if (event.filed) showToast('Filed in ' + event.folder, () => api.move({ id: event.id, folderId: event.previous, expectedFolder: event.filed })); });
   await refresh(); const id = new URL(location.href).searchParams.get('id'); if (id) await open(id);
 })();

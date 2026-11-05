@@ -124,7 +124,7 @@ function owners(P, windows, managers, contents) {
   const add = (wc, title, group = 'Dot', action, end, id) => { if (!wc || wc.isDestroyed() || seen.has(wc.id)) return; seen.add(wc.id); rows.push({ wc, id: id || 'contents:' + wc.id, title, group, kind: ({ Tabs: 'Tab', Panels: 'Panel', Extensions: 'Extension' })[group] || 'Dot', action, end }); };
   for (const W of windows) {
     const mine = W.profile === P;
-    for (const [key, name] of Object.entries({ shellView: 'Bar', dock: 'Chat', tabRail: 'Tab rail', ghostView: 'Overlay: Ghosts', sidebarView: 'Overlay: Sidebar', panelBar: 'Overlay: Panel header', panelDivider: 'Overlay: Panel resize', panelFrame: 'Overlay: Panel frame', performanceView: 'Overlay: Performance', navigationView: 'Overlay: Navigation', readAloudView: 'Overlay: Read aloud' })) {
+    for (const [key, name] of Object.entries({ shellView: 'Bar', dock: 'Chat', tabRail: 'Tab rail', ghostView: 'Overlay: Ghosts', sidebarView: 'Overlay: Sidebar', panelBar: 'Overlay: Panel header', panelDivider: 'Overlay: Panel resize', panelFrame: 'Overlay: Panel frame', performanceView: 'Overlay: Performance', notesView: 'Overlay: Notes', navigationView: 'Overlay: Navigation', readAloudView: 'Overlay: Read aloud' })) {
       const sleep = W[key] && key === 'dock' && !W.dockOpen && !chatBusy(W) ? () => sleepChat(W) : key === 'ghostView' && !W.ghostsOpen ? () => release(W, key) : null;
       add(W[key]?.webContents, name, 'Dot', mine && sleep ? 'Sleep' : null, mine ? sleep : null);
     }

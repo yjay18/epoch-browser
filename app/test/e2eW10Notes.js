@@ -15,6 +15,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   try {
+    await require('./e2eW10NotesPanel')({ S, check, until, tabs, loaded, P0, mainExports, invoke });
     check('W10 Notes windows stay hidden', !W.win.isVisible()); store.preferences({ sidebarHidden: false, collapsed: [], autoSort: true, sort: 'updated' });
     const opened = await S("run('/notes')"); notesTab = opened?.tabId || tabs.activeId(); await loaded(notesTab); const wc = tabs.wcOf(notesTab), N = code => wc.executeJavaScript(code);
     check('W10 /notes opens the workspace', !!await until(() => N("!!document.querySelector('.notes-tree')&&document.querySelector('.notes-heading h1')?.textContent==='Notes'")));

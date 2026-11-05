@@ -10967,6 +10967,7 @@ Embedded-surface trust audit (including §121's viewer and §122's Docs bridges;
 | Shell, vertical rail, split divider | shell/index.html; ?rail=1; ?split=1 | dot; registered shell/rail/splitter |
 | Sidebar, panel bar, resize handle/frame, performance | shell/index.html?surface=sidebar/panelbar/panelresize/panelframe/performance | dot; corresponding registered shell view |
 | Schedules | pages/schedules-panel.html?surface=schedules | dot; exact schedules page and registered schedules view |
+| Notes sidebar | pages/notes-panel.html?surface=notes | dotDocs only; exact Notes panel page and registered notes view main frame |
 | Navigation popover | shell/navigation.html | dot; registered navigation view |
 | Full chat and docked chat | pages/chat.html; ?dock=1 | dotChat/dotDocs; exact internal chat and dock registration |
 | Docs tab and chat doc chips/editor | pages/docs.html; ?id=<id>; pages/chat.html | dotDocs; exact internal docs/chat and registered tab/dock |
@@ -11093,3 +11094,50 @@ Unsorted doc with a suggestion, synthetic-click refusal, native Create and move 
 toggle-off Unsorted without suggestions, doc URL selection, compact viewer and forged chat/web senders.
 `test/shotW10Notes.js` adds one dark workspace scene with nested folders and an open doc, wired through `shot.js`; fixed constant/header/e2e assertion
 increase exactly **321 → 322**. Electron e2e, screenshots and visual QA are integrator-only in this sandbox.
+
+
+### 124.1 Native Notes sidebar panel
+
+The built-in `$notes` panel uses `sidebar.js`'s `chrome(W, 'notes')`, overlay geometry, resize/pin/close
+lifecycle and §76 slide, with a compact default width of 480px and the current theme background. It stays outside
+the tab and agent registries. `W.notesView` is retained when hidden, like Schedules, so an autosave or conflict
+is preserved; window close includes it in the shared Docs flush handshake and disposal closes it. Resource
+reporting names its renderer “Overlay: Notes”. The 7×7 mask in `data/notes-symbols.json` is rendered through
+`panel-presets.js`, without remote assets.
+
+Quick settings → Browser → **Notes** adds/removes the pin, using the validated `sidebar.notes` boolean.
+Adding enables the sidebar; removing flushes every Notes panel in that profile before hiding the pin and closing
+the active panel, and refuses removal when a save fails. `sidebar:notes {enabled}` and `sidebar:notes-open {}`
+are shell-only and reject unknown fields. `/notes` still opens/reuses the full tab workspace; there are no new commands.
+
+`pages/notes-panel.html` mounts the same `docs-workspace.js`, `docs.js` editor and Markdown renderer as the full
+workspace, with `notes-panel.css` for compact presentation. The searchable folder/document tree sits to the left
+of the creation controls, stacking into one column below 540px. Opening a doc uses the full panel width with
+**Back to Notes**, **New doc** and **Open in tab** controls. Back flushes before leaving the editor; Open in tab
+flushes then opens the normal `dot://docs/<id>` tab. Reading, editing, autosave, conflict resolution, version history,
+folder operations, auto-sort suggestions, trusted **Create and move** and **Dismiss** reuse the tab implementation.
+The panel ignores the tab's persisted tree-width/hidden preference so a collapsed tab sidebar cannot hide its navigation.
+
+Main admits `notes-panel` only when `sidebar.isNotesSender` matches `W.notesView.webContents` and
+`internal-pages.senderPage(e)` returns the exact installed `pages/notes-panel.html` for that contents' own main
+frame (§123). `preload-docs.js` exposes only `dotDocs` on that exact page; it exposes no `dot` shell bridge or
+folder-approval method. Existing Docs IPC admits this sender alongside its existing Docs/chat callers, retaining
+fixed-field and store validation and native-input suggestion approval. Navigation, redirects and popups are blocked.
+Web pages, lookalike paths, other windows and subframes cannot impersonate the panel.
+
+`docs:changed` broadcasts now include every open Notes panel alongside Docs/chat tabs in the same profile, so
+AI/tab/panel edits and folder changes refresh the others. The shared dirty lock includes the panel editor and releases
+on reload/destruction; AI edits/moves retain the existing owner-editing refusal. Private windows allow a Notes-only
+sidebar with their own in-memory settings, Docs store and internal-page session. Site panels and Schedules/Performance
+remain unavailable there. Only resize/pin actions on an active `$notes` panel bypass the existing private sidebar
+refusal; panel settings and docs never write to the parent profile.
+
+`test/w10-notes-panel.js` is included in `npm run check`: fake native views cover registration, navigation blocking,
+exact-path/main-frame/window trust, geometry, pin/resize/close, save-failure removal, quick-settings add/remove,
+profile-scoped sync, dirty locks and private isolation. It also runs the production workspace in panel mode for
+Back/Open in tab, search, folder and suggestion handling. The preload regression checks the panel's narrow bridge.
+`test/e2eW10NotesPanel.js` runs inside the `notes` suite before the existing workspace checks: quick-settings add,
+pin open, create/edit/autosave, live updates to/from an open Notes tab and AI, folder sync, search/back/history,
+Open in tab, shell IPC refusal and quick-settings removal. `test/shotW10NotesPanel.js` adds exactly one light scene
+of the Notes panel beside a local web page, wired through `shot.js`. The shot header, `EXPECTED_PNGS` and e2e
+assertion increase exactly **322 → 323**. Electron e2e, captures and visual review remain integrator-only here.

@@ -1,7 +1,7 @@
 // Narrow owner editor API; exact document and main-frame membership are checked again in main.
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
-if (ipcRenderer.sendSync('dot:internal-page') === 'pages/docs.html') {
+if (['pages/docs.html', 'pages/notes-panel.html'].includes(ipcRenderer.sendSync('dot:internal-page'))) {
   const call = (name, p) => ipcRenderer.invoke('docs:' + name, p);
   const suggestionResults = new Set();
   // Approval is deliberately absent from the bridge: only an actual Notes button click can invoke it.
