@@ -468,6 +468,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
     ],
     web(s) && W ? [
+      ...(require('./site-captions').has(W.tabs.wcOf(id)) ? [{ label: 'Dot captions', type: 'checkbox', checked: !!require('./captions').states.get(W)?.site && require('./captions').states.get(W)?.tab.id === id, click: live(() => require('./captions').beginSite(W, { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }] : []),
       { label: 'Live captions', click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
       { label: 'Take meeting notes', click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
     ] : [],

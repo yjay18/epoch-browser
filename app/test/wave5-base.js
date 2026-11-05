@@ -36,7 +36,7 @@ async function audioChecks() {
 async function ipcChecks() {
   const ipc = require('../media-ipc'), perms = require('../permissions'), handlers = {}, sender = new (require('node:events').EventEmitter)();
   sender.getURL = () => 'file:///synthetic/settings.html'; sender.isDestroyed = () => false;
-  const P = { id: 'fake' }, Pi = { id: 'private', incognito: true }, ctx = { isTest: true, windows: () => [{ shellView: { webContents: sender } }], handle: (ch, fn, from) => { assert(from.includes('shell') && from.includes('settings')); handlers[ch] = fn; } };
+  const P = { id: 'fake' }, Pi = { id: 'private', incognito: true }, ctx = { isTest: true, windows: () => [{ shellView: { webContents: sender } }], handle: (ch, fn, from) => { assert(from.includes('shell') && (ch.startsWith('media:stt-') ? from.includes('chat') && !from.includes('settings') : from.includes('settings'))); handlers[ch] = fn; } };
   ipc.register(ctx); const meta = { profile: P, sender };
   assert.equal((await handlers['media:arm-mic']({}, meta)).fake, true);
   assert.equal(perms.media.allowed(sender, { mediaTypes: ['audio'] }), false, 'test mode cannot grant real microphone');

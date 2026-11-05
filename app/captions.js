@@ -16,7 +16,7 @@ function prefs(P) {
 }
 const settings = P => require('./settings-store').of(P).get('media');
 function target(W, id) { const t = Object.values(W.tabs.listAll().spaces).flatMap(s => s.tabs).find(t => t.id === (id ?? W.tabs.activeId())); return t && !t.internal && !t.isHome && !t.error && /^https?:/.test(t.url) && W.tabs.wcOf(t.id) ? t : null; }
-function snapshot(s) { return { ok: true, mode: s.mode, menu: !!s.menu, active: s.active, stopping: !!s.stopping, tabId: s.tab.id, title: s.tab.title, started: s.started, elapsed: Math.max(0, Date.now() - s.started), message: s.message || '', lines: s.lines || [], transcript: s.mode === 'notes' ? s.transcript : undefined, usd: s.usd || 0, includeMic: s.includeMic, saveTranscript: s.saveTranscript, language: s.language, translateTo: s.translateTo, ...prefs(s.W.profile), dragWidth: s.dragWidth, dragHeight: s.dragHeight, symbols: require('./data/listen-symbols.json'), isTest: !!ctx.isTest }; }
+function snapshot(s) { return { ok: true, mode: s.mode, site: !!s.site, siteText: s.siteText || '', siteOriginal: s.siteOriginal || '', menu: !!s.menu, active: s.active, ready: !!s.capture, stopping: !!s.stopping, tabId: s.tab.id, title: s.tab.title, started: s.started, elapsed: Math.max(0, Date.now() - s.started), message: s.message || '', streaming: !!s.streaming, interim: Object.values(s.interim || {}).map(v => v.text).filter(Boolean).join(' '), lines: s.lines || [], transcript: s.mode === 'notes' ? s.transcript : undefined, usd: s.usd || 0, includeMic: s.includeMic, saveTranscript: s.saveTranscript, language: s.language, translateTo: s.translateTo, ...prefs(s.W.profile), dragWidth: s.dragWidth, dragHeight: s.dragHeight, symbols: require('./data/listen-symbols.json'), isTest: !!ctx.isTest }; }
 function publish(s) {
   const data = snapshot(s);
   for (const v of [s.W.shellView, s.W.tabRail, s.view, s.menuView]) if (v && !v.webContents.isDestroyed()) v.webContents.send('listen:update', (v === s.view || v === s.menuView) ? data : { ...data, lines: [], transcript: undefined });
@@ -36,6 +36,7 @@ function ensureView(s, menu = false) {
   s.W.win.contentView.addChildView(view); view.webContents.loadFile(path.join(__dirname, 'pages/captions.html'), { query: menu ? { menu: '1' } : {} }).catch(() => stop(s.W, 'Captions could not open')); layout(s.W);
 }
 function layout(W) {
+  require('./site-captions').refresh(W);
   const s = states.get(W); if (!s?.view || s.view.webContents.isDestroyed() || W.win.isDestroyed()) return;
   if (s.active && !target(W, s.tab.id)) { stop(W, 'Tab closed or moved', true); return; }
   const [width, height] = W.win.getContentSize(), p = prefs(W.profile), page = W.tabs.viewOf(s.tab.id)?.getBounds();
@@ -73,10 +74,15 @@ async function consume(s, value) {
   if (!s.active && !s.draining) return;
   if (!result.ok) { s.skipQueue = true; s.capHit = result.error === 'cap'; if (!s.stopping) stop(s.W, result.message, true); return; }
   s.usd += result.durationSec / 60 * media.PRICES.transcribePerMin;
-  const line = (s.mode === 'captions' ? dedupe(s.previous || '', result.text) : result.text.trim()).slice(0, 12000); s.previous = result.text.slice(-8000); if (!line) { publish(s); return; }
+  return completed(s, result.text);
+}
+async function completed(s, text, source = '') {
+  if (s.ctrl.signal.aborted || !s.active && !s.draining) return;
+  if (s.site && s.translateTo && s.W.profile.incognito && !require('./incognito').aiOn(s.W.profile)) { stop(s.W, 'AI is off in this private window'); return; }
+  const line = (s.mode === 'captions' && !s.site ? dedupe(s.previous || '', text) : text.trim()).slice(0, 12000); s.previous = text.slice(-8000); if (!line) { publish(s); return; }
   if (s.mode === 'notes') {
-    if (s.transcript.length + line.length + 1 > notes.MAX_TRANSCRIPT) { stop(s.W, 'Transcript limit reached', true); return; }
-    s.transcript += (s.transcript ? '\n' : '') + line;
+    if (s.transcript.length + source.length + line.length + 3 > notes.MAX_TRANSCRIPT) { stop(s.W, 'Transcript limit reached', true); return; }
+    s.transcript += (s.transcript ? '\n' : '') + (source ? source + ': ' : '') + line;
   } else {
     const row = { at: Date.now(), original: line, text: line };
     if (s.translateTo) { const t = await translate(s.W.profile, line, s.translateTo, media, s.ctrl.signal); if (!s.active) return; if (!t.ok) { stop(s.W, t.message, t.error === 'cap'); return; } row.text = t.text.slice(0, 12000); s.usd += t.usd || 0; }
@@ -88,6 +94,62 @@ function enqueue(s, value) {
   if (!s.active) { value.audio = null; return; }
   if (s.pending >= 3) { value.audio = null; stop(s.W, 'Audio processing fell behind', true); return; }
   s.pending++; s.queue = s.queue.then(() => consume(s, value)).catch(() => { if (s.active) stop(s.W, 'Audio processing stopped', true); }).finally(() => { value.audio = null; s.pending--; });
+}
+function segment(s, source, value) {
+  if ((!s.active && !s.draining) || s.ctrl.signal.aborted) return;
+  s.interim ||= {};
+  if (!value.done) { s.interim[source] = value; publish(s); return; }
+  delete s.interim[source];
+  if ((s.pending || 0) >= 3) { stop(s.W, 'Transcription processing fell behind', true); return; }
+  s.pending = (s.pending || 0) + 1;
+  s.queue = s.queue.then(() => completed(s, value.text, s.mode === 'notes' ? source : '')).catch(() => stop(s.W, 'Transcription stopped', true)).finally(() => s.pending--);
+}
+async function openStreaming(s) {
+  const fallback = message => {
+    if (!s.active || s.stopping) return;
+    s.streaming = false; s.stt?.stop(); s.micStt?.stop(); s.interim = {}; s.message = message;
+    s.capture?.fallback(); publish(s);
+  };
+  const open = source => media.streamTranscription(s.W.profile, { isTest: !!ctx.isTest, feature: s.mode === 'notes' ? 'notes' : 'captions', language: s.language, signal: s.ctrl.signal,
+    segment: value => segment(s, source, value), cost: usd => { s.usd += usd; }, fallback,
+    end: r => { s.capHit = r.error === 'cap'; stop(s.W, r.message, true); } });
+  s.stt = await open('Tab');
+  if (s.stt.ok && s.mode === 'notes' && s.includeMic) s.micStt = await open('Mic');
+  if (s.stt.ok && (!s.includeMic || s.mode !== 'notes' || s.micStt?.ok)) s.streaming = true;
+  else {
+    const r = !s.stt.ok ? s.stt : s.micStt; s.stt.stop(); s.micStt?.stop();
+    if (r.error === 'cap' || r.error === 'aborted') { s.capHit = r.error === 'cap'; throw Object.assign(Error(), { result: r }); }
+    s.message = 'Realtime unavailable · using chunked transcription';
+  }
+}
+function siteCue(s, text) {
+  if (!s.active || s.ctrl.signal.aborted) return;
+  text = require('./media-text').redact(text); s.siteText = s.siteOriginal = text; const revision = s.siteRevision = (s.siteRevision || 0) + 1; publish(s);
+  if (!text) return;
+  if ((s.pending || 0) >= 3) { s.message = 'Caption translation fell behind'; return; }
+  s.pending = (s.pending || 0) + 1;
+  s.queue = s.queue.then(async () => {
+    if (s.ctrl.signal.aborted || revision !== s.siteRevision) return;
+    await completed(s, text);
+    if (s.active && revision === s.siteRevision) { s.siteText = s.lines.at(-1)?.text || text; publish(s); }
+  }).catch(() => stop(s.W, 'Caption translation stopped')).finally(() => s.pending--);
+}
+async function beginSite(W, p = {}) {
+  const current = states.get(W);
+  if (current?.site && current.tab.id === (p.tabId ?? W.tabs.activeId())) return stop(W);
+  if (current?.active || starting.has(W)) return { ok: false, message: 'Stop the current captions first' };
+  const tab = target(W, p.tabId); if (!tab) return BAD;
+  const wc = W.tabs.wcOf(tab.id), opening = {}; starting.set(W, opening);
+  const s = { W, tab, mode: 'captions', site: true, active: true, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), lines: [], transcript: '', usd: 0, language: 'auto', translateTo: '', siteText: '' };
+  try {
+    const capture = await require('./site-captions').create(wc, text => siteCue(s, text), () => { if (states.get(W) === s) stop(W); });
+    if (!capture) return { ok: false, message: 'This tab has no caption track' };
+    if (starting.get(W) !== opening || wc.isDestroyed() || wc.getURL() !== tab.url || states.get(W)?.active) { capture.stop(); return BAD; }
+    if (current) destroy(current); s.capture = capture; states.set(W, s); ensureView(s);
+    const hide = () => stop(W); W.win.on('hide', hide); W.win.on('minimize', hide); s.unwatchWindow = () => { W.win.removeListener('hide', hide); W.win.removeListener('minimize', hide); };
+    s.timer = setInterval(() => tick(s), 1000); s.timer.unref?.(); publish(s); return { ok: true };
+  } catch { s.active = false; s.ctrl.abort(); s.capture?.stop(); if (states.get(W) === s) { destroy(s); states.delete(W); } return BAD; }
+  finally { if (starting.get(W) === opening) starting.delete(W); }
 }
 async function begin(W, mode, p = {}) {
   if (!['captions', 'sheet', 'notes'].includes(mode)) return BAD;
@@ -106,21 +168,23 @@ async function begin(W, mode, p = {}) {
     const hide = () => { if (states.get(W) === s) stop(W, 'Stopped when the window was hidden', true); };
     W.win.on('hide', hide); W.win.on('minimize', hide); s.unwatchWindow = () => { W.win.removeListener('hide', hide); W.win.removeListener('minimize', hide); };
     ensureView(s); if (mode === 'sheet') { publish(s); return { ok: true }; }
-    s.active = true; s.micAuthorization = mode === 'notes' && s.includeMic;
+    s.active = true; s.message = 'Connecting…'; s.micAuthorization = mode === 'notes' && s.includeMic; publish(s);
+    await openStreaming(s); if (s.ctrl.signal.aborted || states.get(W) !== s) return BAD; if (s.streaming) s.message = '';
     s.capture = audio.create({ wc: W.tabs.wcOf(tab.id), isTest: !!ctx.isTest, fakeSource: ctx.listenFakeSource,
+      streaming: !!s.streaming, onPCM: bytes => { if (s.streaming) s.stt.append(require('./transcription').resample16(bytes)); },
       chunkMs: mode === 'notes' ? audio.NOTES_MS : audio.CAPTIONS_MS, overlapMs: mode === 'notes' ? 0 : audio.OVERLAP_MS,
-      onChunk: value => { if (s.mode === 'notes' && s.includeMic) { if ((s.mixPending || 0) >= 3) return stop(W, 'Audio processing fell behind', true); s.mixPending = (s.mixPending || 0) + 1; s.view.webContents.send('listen:audio', { audio: Uint8Array.from(value.audio), mime: value.mime, ms: value.ms }); value.audio = null; } else enqueue(s, value); },
+      onChunk: value => { if (s.streaming) { value.audio = null; return; } if (s.mode === 'notes' && s.includeMic) { if ((s.mixPending || 0) >= 3) return stop(W, 'Audio processing fell behind', true); s.mixPending = (s.mixPending || 0) + 1; s.view.webContents.send('listen:audio', { audio: Uint8Array.from(value.audio), mime: value.mime, ms: value.ms }); value.audio = null; } else enqueue(s, value); },
       onWarning: message => { if (s.active) { s.message = message; publish(s); } },
       onStop: message => { if (s.active) stop(W, message, true); } });
     s.timer = setInterval(() => tick(s), 1000); s.timer.unref?.();
     if (W.profile.incognito) { s.expiry = setTimeout(() => stop(W, 'Confirm another private captions session'), 30 * 60 * 1000); s.expiry.unref?.(); }
     // Mic mode starts the tab only after the internal recording surface has visibly opened and armed the mic.
     publish(s); return { ok: true };
-  } catch { const s = states.get(W); if (s) { s.active = false; s.capture?.stop(); destroy(s); states.delete(W); } return { ok: false, message: 'Audio capture could not start' }; }
+  } catch (e) { const s = states.get(W); if (s) { s.active = false; s.ctrl.abort(); s.capture?.stop(); destroy(s); states.delete(W); } return e.result || { ok: false, message: 'Audio capture could not start' }; }
   finally { if (starting.get(W) === opening) starting.delete(W); }
 }
 async function stop(W, message = 'Stopped', save = true) {
-  const s = states.get(W); if (!s || s.stopping) return { ok: true }; s.stopping = true; s.stoppedAt ||= Date.now();
+  const s = states.get(W); if (!s || s.stopping) return { ok: true }; s.stopping = true; if (s.site) require('./site-captions').suppress(W.tabs.wcOf(s.tab.id)); s.stoppedAt ||= Date.now();
   s.draining = s.mode === 'notes' && save;
   s.message = 'Stopping…'; publish(s);
   const finalAudio = s.draining && !s.capHit ? s.capture?.finish?.() : null;
@@ -129,6 +193,8 @@ async function stop(W, message = 'Stopped', save = true) {
   }
   await finalAudio;
   s.capture?.stop();
+  if (s.draining && s.streaming && !s.capHit) await Promise.all([s.stt?.finish?.(), s.micStt?.finish?.()]);
+  s.stt?.stop(); s.micStt?.stop();
   if (s.draining && !s.capHit && s.mixPending) await new Promise(resolve => { const timer = setTimeout(resolve, 3000); s.mixed = () => { clearTimeout(timer); resolve(); }; });
   clearInterval(s.timer); clearTimeout(s.expiry);
   // No new capture is accepted after Stop. Let the already-sent chunk finish only when explicitly saving notes.
@@ -150,6 +216,7 @@ async function stop(W, message = 'Stopped', save = true) {
 function tick(s, now = Date.now()) { const ms = now - s.started; if (s.mode === 'notes' && ms >= notes.MAX_MS) { stop(s.W, 'Stopped at 3 hours', true); return; } if (s.mode === 'notes' && ms >= notes.WARN_MS) s.message = '10 minutes left · recording stops at 3 hours'; s.lines = s.lines.filter(r => r.at > now - 120000); publish(s); }
 function register(c) {
   ctx = c;
+  require('./settings-store').onAnyChange((P, key) => { if (key === 'media') for (const W of c.windows?.() || []) if (W.profile.id === P.id) require('./site-captions').refresh(W, true); });
   c.handle('listen:start', (p, { W }) => { if (p.anchor !== undefined && (!p.anchor || !Number.isFinite(p.anchor.x) || !Number.isFinite(p.anchor.bottom) || p.anchor.x < 0 || p.anchor.bottom < 0 || p.anchor.x > 20000 || p.anchor.bottom > 20000 || p.anchor.top !== undefined && (!Number.isFinite(p.anchor.top) || p.anchor.top < 0 || p.anchor.top > p.anchor.bottom))) return BAD; if (!['captions','sheet','notes'].includes(p.mode) || p.tabId !== undefined && !Number.isInteger(p.tabId) || ['includeMic','saveTranscript'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD; return begin(W, p.mode, p); }, ['shell']);
   c.handle('listen:state', (_p, { W }) => state(W), ['shell', 'captions']);
   c.handle('listen:stop', (_p, { W, sender, from }) => from === 'captions' && states.get(W)?.view?.webContents !== sender ? BAD : stop(W), ['shell', 'captions']);
@@ -157,20 +224,26 @@ function register(c) {
   c.handle('listen:arm-mic', async (_p, { W, sender }) => { const s = states.get(W); if (!s?.active || !s.micAuthorization || s.view?.webContents !== sender) return BAD; s.micAuthorization = false; return ctx.isTest ? { ok: true, fake: true } : media.armMic(sender); }, 'captions');
   c.handle('listen:mic-failed', (_p, { W, sender }) => { const s = states.get(W); if (!s || s.view?.webContents !== sender) return BAD; return stop(W, 'Microphone unavailable · check System Settings › Privacy & Security', !!s.transcript); }, 'captions');
   c.handle('listen:mic-flushed', (_p, { W, sender }) => { const s = states.get(W); if (!s?.stopping || s.view?.webContents !== sender) return BAD; s.micFlushed?.(); return { ok: true }; }, 'captions');
-  c.handle('listen:mic-ready', async (_p, { W }) => { const s = states.get(W); if (!s?.active || s.micReady) return BAD; s.micReady = true; try { await s.capture.start(); return { ok: true }; } catch { stop(W, 'Audio capture is unavailable', !!s.transcript); return { ok: false, message: 'Audio capture is unavailable' }; } }, 'captions');
+  c.handle('listen:mic-ready', async (_p, { W, sender }) => { const s = states.get(W); if (!s?.active || s.site || s.view?.webContents !== sender || s.micReady) return BAD; s.micReady = true; try { await s.capture.start(); return { ok: true }; } catch { stop(W, 'Audio capture is unavailable', !!s.transcript); return { ok: false, message: 'Audio capture is unavailable' }; } }, 'captions');
+  c.handle('listen:pcm', (p, { W, sender }) => { const s = states.get(W), b = require('./media-ipc').binary(p.audio, 48000); if (!s?.active || !s.streaming || !s.includeMic || !s.micReady || s.view?.webContents !== sender || !b || b.length % 2) return BAD; s.micStt?.append(b); return { ok: true }; }, 'captions');
   c.handle('listen:chunk', (p, { W }) => { const s = states.get(W), b = require('./media-ipc').binary(p.audio, media.MAX_AUDIO); if (!s?.active || s.mode !== 'notes' || !s.includeMic || !b || !['audio/wav','audio/webm;codecs=opus'].includes(p.mime) || !s.mixPending) return BAD; s.mixPending--; if (!s.mixPending) s.mixed?.(); enqueue(s, { audio: b, mime: p.mime }); return { ok: true }; }, 'captions');
-  c.handle('listen:options', (p, { W }) => {
+  c.handle('listen:options', async (p, { W }) => {
     const s = states.get(W); if (!s || Object.keys(p).some(k => !['x','y','size','showOriginal','language','translateTo','menu','live'].includes(k))) return BAD;
     if (['x','y'].some(k => p[k] !== undefined && (!Number.isFinite(p[k]) || p[k] < 0 || p[k] > 1)) || p.size !== undefined && !['S','M','L'].includes(p.size) || ['showOriginal','menu','live'].some(k => p[k] !== undefined && typeof p[k] !== 'boolean')) return BAD;
     if (p.language !== undefined && (typeof p.language !== 'string' || p.language.length > 40)) return BAD;
     if (p.language !== undefined && p.language !== 'auto' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.language) || p.translateTo !== undefined && (typeof p.translateTo !== 'string' || p.translateTo.length > 40 || p.translateTo !== '' && !/^[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(p.translateTo))) return BAD;
-    const pref = prefs(W.profile); for (const k of ['x','y','size','showOriginal']) if (p[k] !== undefined) pref[k] = p[k];
+    if (s.site && p.translateTo && W.profile.incognito && !s.privateTranslation) {
+      if (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Dot captions', text: 'Translate these private site captions with AI?', label: 'Allow once' })) return BAD;
+      if (!s.active || states.get(W) !== s) return BAD; s.privateTranslation = true;
+      s.expiry = setTimeout(() => stop(W), 30 * 60 * 1000); s.expiry.unref?.();
+    }
+    const previousTranslation = s.translateTo, pref = prefs(W.profile); for (const k of ['x','y','size','showOriginal']) if (p[k] !== undefined) pref[k] = p[k];
     if (!p.live && !W.profile.incognito && W.profile.dir) { try { require('./store').writePrivate(path.join(W.profile.dir, 'captions.json'), JSON.stringify(pref)); } catch { return { ok: false, message: 'Caption position could not save' }; } }
-    for (const k of ['language','translateTo','menu']) if (p[k] !== undefined) s[k] = p[k]; layout(W); publish(s); return { ok: true };
+    for (const k of ['language','translateTo','menu']) if (p[k] !== undefined) s[k] = p[k]; if (p.language !== undefined && s.streaming) { s.stt.language(p.language); s.micStt?.language(p.language); } if (s.site && previousTranslation !== s.translateTo) siteCue(s, s.siteOriginal); layout(W); publish(s); return { ok: true };
   }, 'captions');
   c.handle('listen:copy', (_p, { W }) => { const s = states.get(W); if (!s || s.mode !== 'captions') return BAD; const text = s.lines.filter(r => r.at > Date.now() - 120000).map(r => r.text).join('\n'); require('electron').clipboard.writeText(text); return { ok: true }; }, 'captions');
 }
 function closeWindow(W, { save = true } = {}) { starting.delete(W); W.listenLayout = W.listenRaise = null; const s = states.get(W); if (!s) return;
   if (save && s.mode === 'notes' && s.transcript.trim() && !W.profile.incognito) { try { if (s.unsaved?.note) notes.of(W.profile).add(s.unsaved.note); else notes.checkpoint(W.profile, { transcript: s.transcript, duration: Math.max(0, (s.stoppedAt || Date.now()) - s.started), tabTitle: s.tab.title, url: s.tab.url, date: s.started, saveTranscript: s.saveTranscript }); } catch {} }
   s.active = false; s.ctrl.abort(); s.capture?.stop(); s.transcript = ''; s.lines = []; destroy(s); states.delete(W); for (const view of [W.shellView,W.tabRail]) if (view && !view.webContents.isDestroyed()) view.webContents.send('listen:update',{ok:true,mode:'',active:false}); if (W.profile.incognito) preferences.delete(W.profile.id); }
-module.exports = { register, begin, stop, state, layout, raise, closeWindow, dedupe, translate, states, prefs, consume, enqueue, tick };
+module.exports = { register, begin, beginSite, stop, state, layout, raise, closeWindow, dedupe, translate, states, prefs, consume, completed, segment, siteCue, enqueue, tick };

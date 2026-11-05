@@ -58,6 +58,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
     check('Wave 5 Listen delete removes saved note', !!await until(() => N.of(P0).list().every(n => baseline.has(n.id))));
     for (const channel of ['listen:start','listen:state','listen:stop','listen:chunk','listen:options','listen:arm-mic','notes:list','notes:get','notes:delete','notes:copy','notes:checklist']) check('Wave 5 Listen rejects web sender ' + channel, (await invoke(channel, W(tab), {})).error === 'forbidden');
     check('Wave 5 Listen hidden tests made only loopback audio requests', fixture.fake.requests.every(r => r.path.endsWith('/audio/transcriptions')));
+    await require('./e2e-stt')({ check, until, P0, owner: wr, tab, invoke, lane: 'captions' });
   } finally {
     if (checklist) { const ds = require('../dashboards').of(P0), found = ds.find(checklist); if (found) ds.edit(found.dashboard.id, { widgetId: checklist, remove: true }, ds.state.revision); }
     C.closeWindow(wr, { save: false }); settings.set('media', saved); await fixture.close();

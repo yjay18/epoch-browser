@@ -7,7 +7,7 @@ const listenCall = (channel, payload = {}) => ipcRenderer.invoke(channel, payloa
 contextBridge.exposeInMainWorld('dotListen', {
   state: () => listenCall('listen:state'), start: p => listenCall('listen:start', p), stop: () => listenCall('listen:stop'),
   confirmNotes: p => listenCall('listen:confirm-notes', p), options: p => listenCall('listen:options', p), copy: () => listenCall('listen:copy'),
-  micReady: () => listenCall('listen:mic-ready'), micFailed: () => listenCall('listen:mic-failed'), micFlushed: () => listenCall('listen:mic-flushed'), chunk: p => listenCall('listen:chunk', p),
+  pcm: p => listenCall('listen:pcm', p), micReady: () => listenCall('listen:mic-ready'), micFailed: () => listenCall('listen:mic-failed'), micFlushed: () => listenCall('listen:mic-flushed'), chunk: p => listenCall('listen:chunk', p),
   openNotes: id => listenCall('notes:open', id ? { id } : {}),
   on: (event, fn) => { if (!['listen:update','listen:audio','listen:flush-mic'].includes(event)) return () => {}; const f = (_e, value) => fn(value); ipcRenderer.on(event, f); return () => ipcRenderer.removeListener(event, f); }
 });

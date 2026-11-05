@@ -55,11 +55,11 @@
         if (result === false || result?.ok === false) stop(result?.message || 'Speech stopped');
       });
     }
-    async function speech(blob) {
-      if (!active || !blob?.size) return;
+    async function speech(blob, transcript) {
+      if (!active || (!blob?.size && transcript === undefined)) return;
       idle(); const current = turn, g = generation; update('thinking');
       try {
-        const result = await transcribe(blob); blob = null;
+        const result = transcript === undefined ? await transcribe(blob) : { ok: true, text: transcript }; blob = null;
         if (!active || current !== turn || g !== generation) return;
         if (!result.ok) return stop(result.message);
         if (!result.text.trim()) { update('listening'); return; }
@@ -75,7 +75,7 @@
       async start() {
         if (active) return stop(); active = true; const g = ++generation; turn++; idle(); update('listening'); micPending = true;
         try {
-          const mic = await openMic({ vad: { silenceMs: 800, minSpeechMs: 180 }, onSpeechStart: barge, onSpeechEnd: speech, onClose: () => { if (!micPending && active && g === generation) stop(); } });
+          const mic = await openMic({ vad: { silenceMs: 800, minSpeechMs: 180 }, onSpeechStart: barge, onSpeechEnd: speech, onTranscript: value => { if (value.done) speech(null, value.text); }, onClose: () => { if (!micPending && active && g === generation) stop(); } });
           if (!active || g !== generation) { mic.close(); return; } capture = mic;
         } catch (e) { if (active && g === generation) stop(e.voiceMessage || 'Microphone could not start'); }
         finally { micPending = false; }

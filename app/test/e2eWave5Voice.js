@@ -96,6 +96,8 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await D('dotVoiceChat.stop();true'); if (!wasDockOpen) await invoke('chat:toggle',shell,{});
     for (const ch of ['voice:prepare', 'voice:execute', 'voice:dictation', 'read-aloud:start', 'read-aloud:data', 'media:realtime-connect', 'media:realtime-usage', 'media:realtime-heartbeat', 'media:realtime-tool', 'media:realtime-tool-confirm']) check('Wave 5 Voice rejects web sender ' + ch, (await invoke(ch, tabs.wcOf(web), {})).error === 'forbidden');
     await C('dotVoiceChat.stop();true');
+    tabs.activate(chat);
+    await require('./e2e-stt')({ check, until, P0, owner, tab: web, chat: cwc, invoke, lane: 'voice' });
   } finally {
     if (chat && tabs.has(chat)) await tabs.wcOf(chat).executeJavaScript('dotVoiceChat?.stop();true').catch(() => {});
     if (owner.dock && !owner.dock.webContents.isDestroyed()) await owner.dock.webContents.executeJavaScript('dotVoiceChat?.stop();true').catch(() => {});

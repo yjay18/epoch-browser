@@ -85,13 +85,17 @@ function register(ctx) {
   // a native menu over the window, at the mouse (tab titles are page text: native menu labels only, never markup)
   ctx.handle('tabs:menu', withTabs((m, p, meta) => {
     if (!Number.isInteger(p.id) || !m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
-    let template = null;
-    try { template = composeMenu(m, p.id, meta.profile, meta.W); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
-    if (!Array.isArray(template) || !template.length) template = menuItems(m, p.id);
-    const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
-    if (popup) popup(template, win);
-    else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
-    return { ok: true };
+    const show = () => {
+      if (!m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
+      let template = null;
+      try { template = composeMenu(m, p.id, meta.profile, meta.W); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
+      if (!Array.isArray(template) || !template.length) template = menuItems(m, p.id);
+      const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
+      if (popup) popup(template, win);
+      else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
+      return { ok: true };
+    };
+    return meta.W?.tabs ? require('./site-captions').probe(meta.W.tabs.wcOf(p.id)).then(show) : show();
   }));
 }
 

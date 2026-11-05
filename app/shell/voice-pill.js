@@ -10,11 +10,12 @@
   const words = document.createElement('p'); words.setAttribute('aria-live', 'polite');
   const status = document.createElement('p'), meter = document.createElement('div'), actions = document.createElement('div'); actions.className = 'voice-actions';
   status.setAttribute('role', 'status'); pill.append(head, meter, words, status, actions); document.body.append(pill);
+  let heldText = '';
   let capture, recording = false, push = false, generation = 0, pending = false, token, elapsed, timeout;
   const show = (text, result = '') => { pill.hidden = false; pill.dataset.phase = text === 'Listening' ? 'listening' : 'card'; words.textContent = text; status.textContent = result; status.hidden = !result; syncOverlay(); };
   function stop(hide = true) {
     generation++; recording = pending = false; capture?.close(); capture = null; clearTimeout(timeout); meter.replaceChildren(); actions.replaceChildren();
-    window.dotMedia.stop(); if (hide) { pill.hidden = true; syncOverlay(); }
+    window.DotAudio.close(); if (hide) { pill.hidden = true; syncOverlay(); }
   }
   function action(text, run, primary = false) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = text; if (primary) b.className = 'dot-primary';
@@ -51,7 +52,7 @@
     } catch { if (turn === generation) { pending = false; show('Could not hear that · try again'); } }
   }
   async function start(held = false) {
-    stop(); const turn = generation; pending = true; push = held; elapsed = performance.now();
+    stop(); heldText = ''; const turn = generation; pending = true; push = held; elapsed = performance.now();
     show('Listening');
     try {
       const [caps, state] = await Promise.all([window.dotMedia.capabilities(), dot.voice.state()]);
@@ -67,7 +68,10 @@
       if (!confirmed.ok) { pending = false; return show(confirmed.message); } token = confirmed.confirmationToken;
       const armed = await window.dotMedia.armMic(token); if (turn !== generation) return;
       if (!armed.ok) { pending = false; return show(armed.message); }
-      const controller = await window.DotAudio.openMic({ pushToTalk: held, capture: true, vad: { silenceMs: 850, minSpeechMs: 150 },
+      const controller = await window.DotAudio.transcribingMic({ confirmationToken: token, onStatus: message => { status.textContent = message; status.hidden = false; }, onTranscript: value => {
+        if (turn !== generation) return; words.textContent = (heldText ? heldText + ' ' : '') + value.text; if (value.done) heldText += (heldText ? ' ' : '') + value.text;
+        if (value.done && (!held || pending)) { recording = pending = false; capture?.close(); capture = null; clearTimeout(timeout); meter.replaceChildren(); understood(heldText || value.text); }
+      }, pushToTalk: held, capture: true, vad: { silenceMs: 850, minSpeechMs: 150 },
         onSpeechEnd: blob => { if (!held && recording) transcribe(blob, turn); },
         onClose: () => { if (recording && turn === generation && !pending) stop(); } });
       if (turn !== generation) { controller.close(); return; }
@@ -78,7 +82,9 @@
   async function release() {
     if (pending || !recording) { stop(); return; }
     const turn = generation; pending = true; recording = false;
-    const controller = capture; capture = null;
+    const controller = capture;
+    if (controller.streaming?.()) { if (heldText) { const text = heldText; heldText = ''; controller.close(); capture = null; pending = false; await understood(text); return; } controller.commit(); clearTimeout(timeout); timeout = setTimeout(() => stop(), 5000); return; }
+    capture = null;
     const blob = await controller.finish();
     if (!blob?.size) { pending = false; show('No words heard · try again'); return; }
     await transcribe(blob, turn);

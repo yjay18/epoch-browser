@@ -647,8 +647,9 @@ let mediaStt = false;
 // Re-read on show and on key changes: a key added while this panel is open must reveal voice without a reload.
 const readMedia = () => window.dotMedia?.capabilities().then(c => { mediaStt = !!(c?.ok && c.stt); renderAction(); }).catch(() => {});
 readMedia(); document.addEventListener('visibilitychange', () => { if (!document.hidden) readMedia(); });
-let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance;
+let dictationAvailable = false, dictationHelp = '', dictationTimer, utterance, dictationCapture, dictationStarting = false, dictationGeneration = 0;
 function renderAction() {
+  if ($('mic')) $('mic').hidden = !(dictationAvailable || mediaStt);
   const text = !!$('input').value.trim();
   const ready = !!S.provider && !!S.model;
   $('send').hidden = S.busy || !text;
@@ -657,8 +658,30 @@ function renderAction() {
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
   if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start
 }
+function stopDictation() {
+  dictationGeneration++; dictationStarting = false; clearTimeout(dictationTimer);
+  const capture = dictationCapture; dictationCapture = null; capture?.close(); window.DotAudio?.close(); $('voiceState').hidden = true;
+}
 // The native call cannot report success: if no text arrives within 8 s, stop and say where dictation is turned on.
 async function dictate() {
+  if (dictationCapture || dictationStarting) { stopDictation(); return false; }
+  const generation = ++dictationGeneration; dictationStarting = true;
+  const caps = await window.dotMedia.capabilities(); if (generation !== dictationGeneration) return false;
+  if (caps.stt) {
+    const r = await window.dotMedia.confirm('transcribe'); if (generation !== dictationGeneration) return false; if (!r.ok) { dictationStarting = false; status(r.message, true); return false; }
+    const armed = await window.dotMedia.armMic(r.confirmationToken); if (generation !== dictationGeneration) return false; if (!armed.ok) { dictationStarting = false; status(armed.message, true); return false; }
+    let prefix = $('input').value;
+    const insert = (text, done) => { if (generation !== dictationGeneration) return; clearTimeout(dictationTimer); dictationTimer = setTimeout(stopDictation, 120000); $('input').value = prefix + (prefix && !/\s$/.test(prefix) ? ' ' : '') + text; if (done) prefix = $('input').value; $('input').dispatchEvent(new Event('input', { bubbles: true })); };
+    try {
+      const capture = await window.DotAudio.transcribingMic({ confirmationToken: r.confirmationToken,
+        onTranscript: p => insert(p.text, p.done), onStatus: text => status(text),
+        onSpeechEnd: async blob => { const result = await window.dotMedia.transcribe({ audio: new Uint8Array(await blob.arrayBuffer()), mime: 'audio/webm', feature: 'voice', confirmationToken: r.confirmationToken }); if (result.ok) insert(result.text, true); else { status(result.message, true); dictationCapture?.close(); } },
+        onClose: () => { if (generation !== dictationGeneration) return; dictationGeneration++; dictationCapture = null; dictationStarting = false; clearTimeout(dictationTimer); $('voiceState').hidden = true; window.dotMedia.stop(); } });
+      if (generation !== dictationGeneration) { capture.close(); return false; } dictationCapture = capture; dictationStarting = false; $('voiceState').prepend(capture.meter); $('voiceState').hidden = false; dictationTimer = setTimeout(stopDictation, 120000);
+      return true;
+    } catch (e) { if (generation === dictationGeneration) { dictationStarting = false; status(e.voiceMessage || 'Microphone could not start', true); } return false; }
+  }
+  dictationStarting = false;
   const before = $('input').value;
   $('input').focus();
   const r = await call(api.dictation());
@@ -670,7 +693,7 @@ async function dictate() {
 const dictationVoice = window.DotVoice.create({
   input: () => $('input').value,
   listen: dictate,
-  stopListening: () => { clearTimeout(dictationTimer); $('input').blur(); },
+  stopListening: () => { stopDictation(); $('input').blur(); },
   send,
   cancelSpeech: () => window.speechSynthesis?.cancel(),
   state: active => { $('voiceState').hidden = !active; },
@@ -717,9 +740,9 @@ function init() {
   });
   $('composer').addEventListener('submit', e => { e.preventDefault(); send(); });
   $('voice').onclick = () => voice.start();
-  $('voiceState').onclick = () => voice.stop();
-  $('mic').onclick = () => { voice.stop(); dictate(); };
-  call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; dictationHelp = r.help || ''; $('mic').hidden = !dictationAvailable; renderAction(); });
+  $('voiceState').onclick = () => { if (dictationCapture || dictationStarting) stopDictation(); else voice.stop(); };
+  $('mic').onclick = () => { if (dictationCapture || dictationStarting) return stopDictation(); voice.stop(); dictate(); };
+  call(api.dictationState()).then(r => { dictationAvailable = r.ok && r.supported; dictationHelp = r.help || ''; $('mic').hidden = !(dictationAvailable || mediaStt); renderAction(); });
   $('stop').addEventListener('click', stop);
   $('input').addEventListener('input', e => { autosize(); previewContext(); voice.changed(e.isComposing); });
   $('input').addEventListener('compositionstart', () => voice.changed(true));
