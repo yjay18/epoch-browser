@@ -5,7 +5,8 @@ async function connect({ url, token, session, event, signal }) {
   const { WebContentsView, session: sessions } = require('electron');
   const view = new WebContentsView({ webPreferences: { session: sessions.fromPartition('dot-http'), sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
   const wc = view.webContents; let timer, polling = false, closed = false;
-  const close = () => { if (closed) return; closed = true; clearInterval(timer); signal?.removeEventListener('abort', close); if (!wc.isDestroyed()) wc.close(); };
+  // Retain the owning view while connected; its collection destroys the detached WebContents.
+  const close = () => { if (closed) return; closed = true; clearInterval(timer); signal?.removeEventListener('abort', close); if (!view.webContents.isDestroyed()) view.webContents.close(); };
   signal?.addEventListener('abort', close, { once: true });
   wc.setWindowOpenHandler(() => ({ action: 'deny' })); wc.on('will-navigate', e => e.preventDefault());
   const call = (op, arg) => wc.executeJavaScript(`window.dotSocket(${JSON.stringify(op)},${JSON.stringify(arg)})`);

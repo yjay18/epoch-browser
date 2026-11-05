@@ -174,6 +174,48 @@ async function bridges() {
     let value; const off = bridge.onSTT(p => value = p); events.get('media:stt')({}, { text: 'Words' }); assert.equal(value.text, 'Words'); off(); assert.equal(events.size, 0);
   }
 }
+async function ipcTranscripts() {
+  const { EventEmitter } = require('node:events'), handlers = {}, messages = [], sender = new EventEmitter(), P = { id: 'stt-ipc' };
+  Object.assign(sender, { isDestroyed: () => false, getURL: () => 'file:///shell/index.html', send: (ch, value) => { assert.equal(ch, 'media:stt'); messages.push(value); } });
+  require('../media-ipc').register({ isTest: true, windows: () => [{ shellView: { webContents: sender } }], handle: (ch, fn) => handlers[ch] = fn });
+  const fake = await require('./stt-fixture').create(), meta = { sender, profile: P };
+  media._setBase(fake.base); media._setDeps({ keys: { get: () => 'synthetic-stt-key' }, transcriptionTransport: require('./stt-fixture').nodeTransport,
+    usage: { capGate: async () => 'ok', record() {} } });
+  try {
+    assert((await handlers['media:arm-mic']({}, meta)).ok);
+    const r = await handlers['media:stt-start']({}, meta); assert(r.ok);
+    assert((await handlers['media:stt-audio']({ id: r.id, audio: new Uint8Array(Buffer.alloc(12000, 40)) }, meta)).ok);
+    await until(() => messages.some(p => !p.done));
+    await handlers['media:stt-commit']({ id: r.id }, meta); await until(() => messages.some(p => p.done));
+    assert(messages.every(p => p.id === r.id), 'turn IDs must not overwrite the session ID used by renderer listeners');
+    assert.equal(messages.at(-1).text, 'Words as you speak.');
+  } finally { await handlers['media:stt-stop']({ id: messages.at(-1)?.id }, meta); sender.emit('destroyed'); media._setDeps(null); media._setBase(null); await fake.close(); }
+}
+// Exercise the production transport and renderer, including ownership across GC, without launching Electron.
+async function socketLifetime() {
+  assert.equal(typeof global.gc, 'function');
+  let viewRef;
+  function contents() {
+    const context = vm.createContext({ window: {}, WebSocket, setTimeout, clearTimeout });
+    return { destroyed: false, setWindowOpenHandler() {}, on() {}, isDestroyed() { return this.destroyed; }, close() { this.destroyed = true; },
+      async loadFile() { vm.runInContext(fs.readFileSync(require.resolve('../pages/transport/transcription-socket'), 'utf8'), context); },
+      async executeJavaScript(code) { assert(!this.destroyed); return structuredClone(await vm.runInContext(code, context)); }
+    };
+  }
+  class View { constructor() { this.webContents = contents(); viewRef = new WeakRef(this); } }
+  require.cache[require.resolve('electron')] = { exports: { WebContentsView: View, session: { fromPartition: () => ({}) } } };
+  const fake = await require('./stt-fixture').create(), segments = [], ctrl = new AbortController(); let transport;
+  const client = protocol.create({ send: e => transport.send(e), close() {}, segment: p => segments.push(p), failure: () => assert.fail('socket failed') });
+  try {
+    transport = await require('../transcription-socket').connect({ url: fake.base.replace('http:', 'ws:') + '/realtime?intent=transcription', token: 'synthetic-stt', session: protocol.session(), event: client.event, signal: ctrl.signal });
+    for (let i = 0; i < 10; i++) { await new Promise(r => setImmediate(r)); global.gc(); }
+    assert(viewRef.deref(), 'the live transport must retain its owning WebContentsView');
+    client.append(Buffer.alloc(12000, 40)); await until(() => segments.some(p => !p.done));
+    client.commit(); await until(() => segments.some(p => p.done)); assert.equal(segments.at(-1).text, 'Words as you speak.');
+    const wc = viewRef.deref().webContents; ctrl.abort(); assert(wc.isDestroyed());
+    assert(fake.events.includes('session.update') && fake.events.includes('input_audio_buffer.append') && fake.events.includes('input_audio_buffer.commit'));
+  } finally { transport?.close(); await fake.close(); }
+}
 async function microphonePCM() {
   let hardware = 0, stopped = 0, resumed = 0, closed = 0, processor; const pcm = [];
   const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {}, connect() {}, disconnect() {} });
@@ -199,4 +241,10 @@ async function microphonePCM() {
   assert.equal(pcm[0].length, 10); const bytes = Buffer.from(pcm[0]); assert.deepEqual(Array.from({ length: 5 }, (_, i) => bytes.readInt16LE(i * 2)), [-32767, -16383, 0, 16384, 32767]);
   c.close(); assert.equal(stopped, 1); assert.equal(closed, 1);
 }
-(async () => { reducer(); site(); await bridges(); await microphonePCM(); await captions(); await dictation(); await transport(); console.log('w10-stt checks ok · bridges, PCM capture, realtime, interim/final, caps, fallback, owner starts and site captions'); })().catch(e => { console.error(e); process.exitCode = 1; });
+(async () => {
+  if (process.argv.includes('--socket-lifetime')) { await socketLifetime(); return; }
+  reducer(); site(); await bridges(); await microphonePCM(); await captions(); await dictation(); await transport(); await ipcTranscripts();
+  const child = require('node:child_process').spawnSync(process.execPath, ['--expose-gc', __filename, '--socket-lifetime'], { encoding: 'utf8', timeout: 15000 });
+  assert.equal(child.status, 0, child.stderr || child.error?.message);
+  console.log('w10-stt checks ok · bridges, socket lifetime, PCM capture, realtime, interim/final, caps, fallback, owner starts and site captions');
+})().catch(e => { console.error(e); process.exitCode = 1; });

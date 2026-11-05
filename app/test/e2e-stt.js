@@ -28,7 +28,9 @@ module.exports = async ctx => {
 };
 async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
   const media = require('../media-ai'), C = require('../captions'), settings = require('../settings-store').of(P0), saved = settings.get('media');
-  const fake = await require('./stt-fixture').create(), usage = [], original = tab && owner.tabs.wcOf(tab);
+  const fake = await require('./stt-fixture').create(), usage = [], original = tab && owner.tabs.wcOf(tab), wasMuted = original?.isAudioMuted();
+  const diagnostic = () => { const s = C.states.get(owner); return { streaming: s?.streaming, active: s?.active, micReady: s?.micReady, message: s?.message,
+    connections: fake.connections, sessions: fake.sessions.length, events: [...new Set(fake.events)] }; };
   const providers = require('../providers');
   media._setBase(fake.base); media._setDeps({ keys: { get: () => 'synthetic-loopback-stt' }, providers: { ...providers, keyAccepted() {}, keyRejected() {} },
     settings: { of: () => settings }, usage: { FEATURES: require('../usage').FEATURES, capGate: async () => 'ok', record: r => usage.push(r) } });
@@ -36,11 +38,13 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
     if (lane === 'captions') {
       await C.stop(owner, 'Stopped', false); settings.set('media', { ...saved, siteCaptions: false, translateTo: '' });
       check('STT site-caption preference is off by default', require('../media-config').DEFAULTS.siteCaptions === false);
-      check('STT captions open a loopback Realtime session', (await C.begin(owner, 'captions', { tabId: tab })).ok);
-      await until(() => C.states.get(owner)?.micReady); let s = C.states.get(owner);
+      const opened = await C.begin(owner, 'captions', { tabId: tab });
+      check('STT captions open a loopback Realtime session', opened.ok && C.states.get(owner)?.streaming, diagnostic());
+      check('STT captions recording surface is ready', !!await until(() => C.states.get(owner)?.micReady), diagnostic()); let s = C.states.get(owner);
       const plate = () => s.view.webContents.executeJavaScript("document.getElementById('captionLines')?.textContent");
       s.capture.pcm(Buffer.alloc(16000, 40));
-      check('STT caption plate shows deltas before commit', !!await until(async () => (await plate()).trim() === 'Words as you speak'));
+      check('STT caption PCM reaches the local socket', !!await until(() => fake.events.includes('input_audio_buffer.append')), diagnostic());
+      check('STT caption plate shows deltas before commit', !!await until(async () => (await plate()).trim() === 'Words as you speak'), diagnostic());
       check('STT interim captions are not completed history', s.lines.length === 0);
       s.stt.commit(); check('STT completion replaces the interim caption', !!await until(async () => (await plate()) === 'Words as you speak.' && s.lines.length === 1));
       fake.error(); check('STT failed socket falls back once with status', !!await until(() => !s.streaming && s.message.includes('chunked'))); await C.stop(owner);
@@ -49,9 +53,9 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
       await invoke('listen:pcm', s.view.webContents, { audio: new Uint8Array(Buffer.alloc(24000, 40)) }); s.micStt.commit();
       check('STT notes assemble labelled completed tab and mic segments', !!await until(() => s.transcript.includes('Tab: Words as you speak.') && s.transcript.includes('Mic: Words as you speak.')));
       await C.stop(owner, 'Stopped', false);
-      // A real text track on silent local media exercises Chromium activeCues and exact restoration.
-      const wav = Buffer.alloc(44 + 32000); wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
-      const playback = await original.executeJavaScript(`(async()=>{try{const v=document.createElement('audio');v.id='stt-site-video';v.muted=true;v.loop=true;v.src='data:audio/wav;base64,${wav.toString('base64')}';document.body.append(v);const t=v.addTextTrack('captions','Local captions','en');t.addCue(new VTTCue(0,10,'Site-owned words'));t.mode='showing';await v.play();return 'ok'}catch(e){return e.name+': '+e.message}})()`, true);
+      // Mute WebContents, as in the media suites: element muting lets Chromium pause hidden playback.
+      original.setAudioMuted(true); const wav = require('./w6-media-fixture').wav(1);
+      const playback = await original.executeJavaScript(`(async()=>{try{const v=document.createElement('audio');v.id='stt-site-video';v.loop=true;v.src='data:audio/wav;base64,${wav.toString('base64')}';document.body.append(v);const t=v.addTextTrack('captions','Local captions','en');t.addCue(new VTTCue(0,10,'Site-owned words'));t.mode='showing';await v.play();return 'ok'}catch(e){return e.name+': '+e.message}})()`, true);
       check('STT local cue media starts', playback === 'ok', playback);
       const before = fake.requests.length;
       check('STT site captions are available only with cues', await require('../site-captions').probe(original));
@@ -87,6 +91,10 @@ async function runLane({ check, until, P0, owner, tab, chat, invoke, lane }) {
     check('STT records estimated streaming usage', usage.some(r => r.model === require('../transcription').MODEL && r.est && r.usd > 0));
     check('STT auth and sockets stayed on the local fixture', fake.requests.every(r => r === '/v1/realtime/client_secrets') && fake.connections.length > 0 && fake.connections.every(r => r.host === new URL(fake.base).host && r.path === '/v1/realtime?intent=transcription'));
   } finally {
+    if (original && !original.isDestroyed()) {
+      if (lane === 'captions') await original.executeJavaScript("document.getElementById('stt-site-video')?.remove();true").catch(() => {});
+      original.setAudioMuted(wasMuted);
+    }
     if (lane === 'captions') C.closeWindow(owner, { save: false });
     else {
       await owner.shellView.webContents.executeJavaScript('dotVoicePill.stop();DotAudio.fake();true').catch(() => {});

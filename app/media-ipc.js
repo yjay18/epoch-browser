@@ -56,7 +56,7 @@ function register(ctx) {
     const s = session(sender), generation = s.generation;
     if (!s.capture || s.stt || s.sttOpening || !module.exports.privateUseAllowed(sender, P, 'transcribe', p.confirmationToken)) return denied('Start microphone input first');
     s.sttOpening = true; const id = crypto.randomUUID(), ctrl = s.sttCtrl = new AbortController();
-    const send = value => { if (!sender.isDestroyed() && generation === s.generation) sender.send('media:stt', { id, ...value }); };
+    const send = value => { if (!sender.isDestroyed() && generation === s.generation) sender.send('media:stt', { ...value, id }); };
     try {
       const result = await media.streamTranscription(P, { isTest: !!ctx.isTest, feature: 'voice', signal: ctrl.signal, segment: value => send(value), fallback: message => send({ fallback: true, message }), end: r => send({ ended: true, message: r.message }) });
       if (generation !== s.generation) { result.stop(); return { ok: false, error: 'aborted', message: 'Stopped' }; }
