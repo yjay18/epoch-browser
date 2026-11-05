@@ -50,11 +50,11 @@
     const audio = window.DotVoice.createAudio({
       openMic: async opts => {
         const armed = await media.armMic(transcribeToken); if (!armed.ok) throw Object.assign(Error(), { voiceMessage: armed.message });
-        capture = await window.DotAudio.openMic(opts); $('voiceState').prepend(capture.meter); return capture;
+        capture = await window.DotAudio.transcribingMic({ ...opts, confirmationToken: transcribeToken, onStatus: message => status(message), onTranscript: value => { if (!value.done) { input.value = value.text; input.dispatchEvent(new Event('input', { bubbles: true })); } opts.onTranscript?.(value); } }); $('voiceState').prepend(capture.meter); return capture;
       },
-      transcribe: async blob => { const audio = new Uint8Array(await blob.arrayBuffer()); blob = null; return media.transcribe({ audio, mime: 'audio/webm', feature: 'voice', confirmationToken: transcribeToken }); },
+      transcribe: async blob => { const mime = blob.type || 'audio/webm', audio = new Uint8Array(await blob.arrayBuffer()); blob = null; return media.transcribe({ audio, mime, feature: 'voice', confirmationToken: transcribeToken }); },
       send: async text => { const g = epoch, until = Date.now() + 5000; while (busy() && g === epoch && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 20)); if (g !== epoch || busy()) return ''; input.value = text; return send(); },
-      speak: say, cancelSend, cancelSpeech: () => { epoch++; cancelSpeech(); }, stopMedia: () => media.stop(),
+      speak: say, cancelSend, cancelSpeech: () => { epoch++; cancelSpeech(); }, stopMedia: () => window.DotAudio.close(),
       error: message => status(message, true), state: (active, phase) => { state(active, phase); line.textContent = phase ? ' · ' + ({ listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' }[phase] || phase) : ''; }
     });
     function costPaint() { const seconds = Math.max(0, Math.floor((Date.now() - started) / 1000)); costLine.textContent = 'Realtime · ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') + ' · $' + cost.toFixed(2) + ' so far · est.'; }

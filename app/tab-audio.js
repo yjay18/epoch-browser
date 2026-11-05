@@ -3,7 +3,14 @@
 const { tabAudioPage } = require('./tab-audio-page');
 const WORLD = 1020, CAPTIONS_MS = 4000, OVERLAP_MS = 500, NOTES_MS = 10000, SILENCE_MS = 10000;
 function sameSite(a, b) { try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && require('./agent').siteOf(a) === require('./agent').siteOf(b); } catch { return false; } }
-function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
+function watchDocument(wc, stop) {
+  const gone = () => stop('Tab closed or stopped'), navigation = (e, _next, inPlace, main) => {
+    if ((e?.isMainFrame ?? main) !== false && !(e?.isSameDocument ?? inPlace)) stop('Stopped when the page changed');
+  };
+  wc.on('did-start-navigation', navigation); wc.on('destroyed', gone); wc.on('render-process-gone', gone);
+  return () => { wc.removeListener('did-start-navigation', navigation); wc.removeListener('destroyed', gone); wc.removeListener('render-process-gone', gone); };
+}
+function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, streaming = false, onPCM = () => {}, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
   let closed = false, timer, polling = false, silentAt = clock(), started = false, warned = false, fake;
   let contextId;
   const url = wc.getURL(), listeners = [];
@@ -30,10 +37,10 @@ function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlap
     // Chromium's API spells this flag grantUniveralAccess. Only Dot's isolated world receives it.
     const world = await wc.debugger.sendCommand('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'dot-tab-audio', grantUniveralAccess: true });
     contextId = world.executionContextId;
-    if (closed) return; started = true; await call('start', { chunkMs, overlapMs }); if (closed) { await call('stop').catch(() => {}); return; }
+    if (closed) return; started = true; await call('start', { chunkMs, overlapMs, streaming }); if (closed) { await call('stop').catch(() => {}); return; }
     timer = setInterval(async () => { if (polling || closed) return; polling = true;
       try { const data = await call('poll'); if (closed) return; if (!data || data.error) return stop(data?.error || 'Audio capture stopped', true);
-        sample(data.level, data.reason); for (const item of data.chunks || []) { if (typeof item.data !== 'string' || item.data.length > 35 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(item.data)) return stop('Invalid audio chunk'); chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms }); }
+        sample(data.level, data.reason); for (const pcm of data.pcm || []) { if (typeof pcm !== 'string' || pcm.length > 64000 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(pcm)) return stop('Invalid audio'); const bytes = Buffer.from(pcm, 'base64'); if (!bytes.length || bytes.length > 32000 || bytes.length % 2) return stop('Invalid audio'); onPCM(bytes); } for (const item of data.chunks || []) { if (typeof item.data !== 'string' || item.data.length > 35 * 1024 * 1024 || !/^[a-zA-Z0-9+/]*={0,2}$/.test(item.data)) return stop('Invalid audio chunk'); chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms }); }
       } catch { stop('Audio capture stopped', true); } finally { polling = false; }
     }, 250); timer.unref?.();
   }
@@ -42,11 +49,12 @@ function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlap
     if (isTest) { fake?.flush?.(); stop(); return; }
     if (started && !wc.isDestroyed()) {
       try { const result = await Promise.race([call('finish'), new Promise(resolve => { const t = setTimeout(() => resolve([]), 3000); t.unref?.(); })]);
-        for (const item of result || []) if (typeof item.data === 'string' && item.data.length <= 35 * 1024 * 1024) chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms });
+        for (const pcm of result?.pcm || []) { if (typeof pcm === 'string' && pcm.length <= 43000) { const bytes = Buffer.from(pcm, 'base64'); if (bytes.length && bytes.length <= 32000 && !(bytes.length % 2)) onPCM(bytes); } }
+        for (const item of (Array.isArray(result) ? result : result?.chunks) || []) if (typeof item.data === 'string' && item.data.length <= 35 * 1024 * 1024) chunk({ audio: Buffer.from(item.data, 'base64'), mime: item.mime, ms: item.ms });
       } catch {}
     }
     stop();
   }
-  return { start, stop, finish, sample, chunk, get closed() { return closed; }, fake: isTest };
+  return { start, stop, finish, sample, chunk, pcm: onPCM, fallback: () => { streaming = false; if (started && !isTest && !closed) call('fallback').catch(() => stop('Audio capture stopped')); }, get closed() { return closed; }, fake: isTest };
 }
-module.exports = { create, sameSite, WORLD, CAPTIONS_MS, OVERLAP_MS, NOTES_MS, SILENCE_MS };
+module.exports = { create, watchDocument, sameSite, WORLD, CAPTIONS_MS, OVERLAP_MS, NOTES_MS, SILENCE_MS };

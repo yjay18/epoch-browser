@@ -8026,6 +8026,8 @@ require integrator verification; no live-provider, microphone, sound, GUI or mac
 
 ## 79. Wave 5: live captions and meeting notes
 
+Streaming transcription and the separate default-off site-caption override now follow §128. The windows below remain the fallback.
+
 **Capture and lifetime (`tab-audio.js`, `tab-audio-page.js`).** One owner-selected HTTP(S) tab per window is captured.
 The page script lives in a dedicated `dot-tab-audio` isolated world, created with Chromium's
 `Page.createIsolatedWorld` and its `grantUniveralAccess` flag. That world's privilege is never exposed through a
@@ -8352,6 +8354,8 @@ Speaking appear beside “Voice mode · tap to stop”. Escape, chat change, hid
 owner speech end it. No raw audio is written or retained after its transcription request.
 
 ### GPT Realtime
+
+§128 adds transcription-only streaming for Standard voice input, chat dictation and Talk to Dot; GPT Realtime conversation transport remains WebRTC.
 
 `pages/media-voice-settings.js` owns only `#media-voice` through `DotMediaSettings.register`. It adds Standard / Realtime
 segments, Realtime model, voice and time limit. The composer's attached menu remembers the same profile choice. Standard
@@ -11287,3 +11291,99 @@ pin open, create/edit/autosave, live updates to/from an open Notes tab and AI, f
 Open in tab, shell IPC refusal and quick-settings removal. `test/shotW10NotesPanel.js` adds exactly one light scene
 of the Notes panel beside a local web page, wired through `shot.js`. The shot header, `EXPECTED_PNGS` and e2e
 assertion increase exactly **322 → 323**. Electron e2e, captures and visual review remain integrator-only here.
+
+## 128. W10 streaming transcription and Dot captions
+
+This section overrides the chunk-only transcription descriptions in §77, §79 and §78's Standard voice input.
+Owner decisions: “switch to realtime speech to text for transcriptions in general” and “yes allow for dot caption
+override separately (dot never overlays own transcriptions or does transcriptions unless told to)”.
+
+**Protocol and transport.** `transcription.js` defines the sole streaming model constant, `MODEL = 'gpt-live-transcribe'`,
+`RATE = 24000`, the transcription-only session config and event reducer. It sends `session.update` with
+`session.type:'transcription'`, mono PCM16 `audio/pcm` at 24 kHz, `transcription.delay:'low'` and
+`turn_detection:null`. Audio travels in `input_audio_buffer.append`; client RMS VAD commits after 800 ms of silence,
+or at 15 seconds for uninterrupted speech, using `input_audio_buffer.commit`. Explicit mic utterance boundaries and
+hold-to-talk release can also commit. It handles `input_audio_buffer.committed`,
+`conversation.item.input_audio_transcription.delta`, `.completed`, `.failed`, and `error`. Item IDs reconcile deltas
+and final text; committed items drain in order even when their completions arrive out of order. Completed IDs and
+in-flight turns are bounded. As in GPT Realtime voice, unfinished word tokens are held before secret redaction, and
+completed text is redacted again. No automatic reconnect can restart capture; a socket failure switches once to the
+existing chunked path for the remainder of that explicit session.
+
+The existing GPT Realtime voice transport is WebRTC (§78), not a main-process WebSocket. Its existing
+`/realtime/client_secrets` auth path and Chromium-backed `globalThis.fetch` (§55) are reused by
+`media-ai.streamTranscription`. It uses the existing profile/shared OpenAI key, host allowlist, redirect refusal,
+private/transient usage and cap gates. The owner key stays in main. `transcription-socket.js` opens a disposable
+sandboxed `WebContentsView` in the in-memory `dot-http` session. Its internal `pages/transport/transcription-socket.*`
+document has no preload, app bridge, capture or storage. A short-lived session secret authenticates the Chromium
+WebSocket with `realtime` / `openai-insecure-api-key.<secret>` subprotocols at
+`wss://api.openai.com/v1/realtime?intent=transcription`. This keeps sockets on Chromium's Mac proxy/VPN path and adds
+no dependency. Main polls bounded events every 50 ms. Socket/open errors and raw provider bodies are never logged
+or returned. Test mode refuses non-loopback streaming endpoints.
+
+The model, event names, session shape and browser auth follow the official
+[Realtime transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription) and
+[Realtime WebSocket guide](https://developers.openai.com/api/docs/guides/voice-websockets?api=realtime), checked
+5 November 2026. `PRICES.realtimeTranscribePerMin = .017` in `media-ai.js` is the only live transcription estimate,
+from [OpenAI pricing](https://developers.openai.com/api/docs/pricing), also checked 5 November 2026. The existing
+`transcribePerMin` remains the chunked fallback estimate. UI costs say **est.** Streaming usage is computed from
+main-forwarded PCM duration, charged monotonically each second and on stop, with a next-ten-second reservation.
+Every auth attempt records a row, including zero-cost failures. `capGate(stopOnCap:true)` checks before opening and
+every second; a cap closes sockets/capture, without fallback or a waiting dialog. Streaming slots share the existing
+three-active-call limit and reservations. Abort/profile close removes sockets, timers and reservations; no audio
+files or logs are created. A normal Stop aborts; saving notes drains the last committed turn for at most two seconds
+before closing and using the unchanged summary flow.
+
+**Capture and surfaces.** `tab-audio-page.js` still captures only an owner-selected tab in its dedicated isolated
+world, scanning the same media elements/frames and cloning WebRTC tracks. Tab PCM is 16 kHz mono; main resamples
+it to 24 kHz for the wire. No WebM windows are recorded on the happy path. The old independent WebM windows start
+only if streaming is unavailable, with a small “Realtime unavailable · using chunked transcription” status. RMS
+warnings, queue bounds, Escape, hidden/minimized window, reload/cross-site, destroyed tab/view and private expiry
+stop conditions remain. The plate shows Connecting and Stop before the socket opens; capture begins only after
+the owner-created plate reports ready. `listen:mic-ready` validates that exact plate sender.
+
+`captions.js` publishes interim text immediately and replaces it with the completed, overlap-deduplicated row.
+Translation runs only for completed rows. The two-minute/byte-bounded history, Copy, size, drag/position, language,
+Stop and cost UI remain. Language changes update the existing transcription session without reopening capture. Notes use **two sessions**
+when the owner includes the mic: tab audio and 24 kHz mono microphone, with completed rows labelled `Tab:` and `Mic:`.
+No interim text enters the saved transcript or summary. If either session cannot open, both close and the previous
+16 kHz mono tab+mic WebM/WAV mixing path is used. Summary, transcript saving choice and private notes refusal are
+unchanged. `listen:pcm` accepts bounded, even-length bytes only from the active, armed notes plate.
+
+`pages/audio-capture.js` adds `transcribingMic`, shared by chat dictation, Standard voice speech input and the Talk
+to Dot command pill (including hold-to-talk). Callers confirm/arm only from their existing owner action. The helper
+opens streaming first, rearms before hardware access, streams PCM and commits speech boundaries; it retains the
+existing independently decodable WebM recorder only for fallback. `media-ipc.js` adds `media:stt-start|audio|commit|stop`
+and the `media:stt` event to the trusted chat/shell bridges. Main requires an owner-armed microphone session,
+profile/renderer binding, and unexpired private confirmation on every audio append. Stop/navigation/destruction
+revokes it. Chat dictation revises the composer as deltas arrive; Standard voice sends only completed speech to the
+existing chat/tool path. No-key Mac system dictation remains in `dictation.js` as the local fallback. GPT Realtime
+conversation output/tools and the existing selected voice engine are unchanged.
+
+**Site captions are separate and free.** `site-captions.js` reads only HTML text tracks with subtitle/caption cues,
+including accessible same-origin child documents, in isolated world 1021. It never captures audio or opens an AI
+session. “Dot style for site captions” is a boolean media setting defaulting to **false**, rendered in the Listen
+settings without helper subtext. Enabling it authorizes automatic styling of available tracks; a per-tab “Dot captions”
+checkbox in the existing native tab menu explicitly toggles it for one tab. Menu opening probes availability and
+hides the item when no usable track exists. The selected track (prefer the site's showing track) and any other
+showing caption tracks have their original modes saved, are set to `hidden`, and restore those exact modes on Stop,
+disable, page navigation, player removal, hidden window or close. Cues, overlapping text, seeks and empty intervals
+come from `activeCues`, displayed in the existing S/M/L draggable plate. An explicit per-tab Stop suppresses the
+saved setting for that tab/document until navigation or a new setting action. No YouTube/container scraping is
+attempted: those DOM contracts are not robust generic text tracks.
+
+Site translation defaults to Off independently of transcription translation preferences. Only selecting Translate
+in the plate menu authorizes the existing cheapest keyed text-chat path with caps. Private translation additionally
+requires private AI opt-in and Allow once, expiring after 30 minutes; un-translated site cues need no AI permission.
+Copy/history and all cue rendering use text nodes and bounded, redacted text.
+
+**Checks and handoff.** `test/w10-stt.js` is part of `npm run check`: pure protocol deltas/completions/order/stop,
+loopback socket auth/error/disconnect/fallback, no-key/caps/transient usage, captions final assembly/deduplication,
+notes labels, streaming dictation/Standard voice, default-off settings, isolated text-track cues/mode restoration,
+and refusal of follow-up capture IPC without an owner start. It also checks that automatic site-preference refresh
+cannot call any audio start. `test/stt-fixture.js` is a dependency-free HTTP + RFC6455 loopback fixture; it never
+retains PCM or auth headers. The independent `stt` suite in `test/e2e-suites.js` runs `test/e2e-stt.js` against the
+same fixture using the real Chromium WebSocket transport and fake capture: shell pill, interim/final plate and composer,
+labelled notes, failure status, private sender boundaries and real text-track restoration on silent local media.
+Electron, live-provider credentials, device/VAD quality, permissions and Mac proxy behavior require integrator e2e
+and manual verification; this worktree is checked with Node only.

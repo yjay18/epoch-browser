@@ -2,22 +2,24 @@
 'use strict';
 function tabAudioPage(op, arg = {}) {
   const key = '__dotTabAudio';
+  if (op === 'fallback') { globalThis[key]?.fallback(); return true; }
   if (op === 'stop') { globalThis[key]?.close(); delete globalThis[key]; return true; }
   if (op === 'finish') return globalThis[key]?.finish() || [];
-  if (op === 'poll') { const s = globalThis[key]; return s ? { chunks: s.chunks.splice(0), level: s.level, reason: s.reason, error: s.error } : null; }
+  if (op === 'poll') { const s = globalThis[key]; return s ? { chunks: s.chunks.splice(0), pcm: s.pcm.splice(0), level: s.level, reason: s.reason, error: s.error } : null; }
   if (op !== 'start' || globalThis[key]) return false;
   const context = new AudioContext({ sampleRate: 16000 }), destination = context.createMediaStreamDestination(), analyser = context.createAnalyser();
   destination.channelCount = 1; destination.channelCountMode = 'explicit'; analyser.fftSize = 512;
-  const s = globalThis[key] = { chunks: [], level: 0, reason: 'No playing media elements were found', error: '', closed: false };
+  const s = globalThis[key] = { chunks: [], pcm: [], level: 0, reason: 'No playing media elements were found', error: '', closed: false };
+  let processor, silent;
   const pending = new Set();
   const sources = new Map(), tracks = new Set(), observers = new Map(), recorders = new Set(), timers = new Set();
   const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); };
   s.close = () => { if (s.closed) return; s.closed = true; clearInterval(scanTimer); clearInterval(levelTimer); for (const t of timers) clearTimeout(t);
     for (const o of observers.values()) o.disconnect(); for (const r of recorders) if (r.state !== 'inactive') r.stop();
     for (const source of sources.values()) source.node.disconnect(); for (const t of tracks) t.stop(); destination.stream.getTracks().forEach(t => t.stop());
-    s.chunks = []; context.close().catch(() => {}); };
+    processor?.disconnect(); silent?.disconnect(); s.chunks = []; s.pcm = []; context.close().catch(() => {}); };
   s.finish = async () => {
-    if (s.closed) return []; s.finishing = true; for (const t of timers) clearTimeout(t); timers.clear();
+    if (s.closed) return []; if (arg.streaming) { const pcm = s.pcm.splice(0); s.close(); return { chunks: [], pcm }; } s.finishing = true; for (const t of timers) clearTimeout(t); timers.clear();
     const finishing = [...recorders].map(r => r.finished);
     for (const r of recorders) if (r.state !== 'inactive') r.stop();
     await Promise.all(finishing); await Promise.all([...pending]); const chunks = s.chunks.splice(0); s.close(); return chunks;
@@ -63,6 +65,18 @@ function tabAudioPage(op, arg = {}) {
   const levelTimer = setInterval(() => { analyser.getFloatTimeDomainData(samples); s.level = Math.sqrt(samples.reduce((n, v) => n + v * v, 0) / samples.length); }, 200);
   const scanTimer = setInterval(() => scan(), 1000);
   addEventListener('pagehide', s.close, { once: true }); addEventListener('beforeunload', s.close, { once: true });
-  scan(); context.resume().then(record).catch(() => { s.error = 'Audio capture is unavailable'; s.close(); }); return true;
+  s.fallback = () => { if (!arg.streaming || s.closed) return; arg.streaming = false; s.pcm = []; processor?.disconnect(); silent?.disconnect(); record(); };
+  if (arg.streaming) {
+    processor = context.createScriptProcessor(2048, 1, 1); silent = context.createGain(); silent.gain.value = 0;
+    const mixed = context.createMediaStreamSource(destination.stream); mixed.connect(processor); processor.connect(silent); silent.connect(context.destination);
+    processor.onaudioprocess = e => {
+      if (s.closed || !arg.streaming) return;
+      if (s.pcm.length >= 16) { s.error = 'Audio processing fell behind'; s.close(); return; }
+      const samples = e.inputBuffer.getChannelData(0), bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
+      for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
+      let binary = ''; for (const byte of bytes) binary += String.fromCharCode(byte); s.pcm.push(btoa(binary));
+    };
+  }
+  scan(); context.resume().then(() => { if (!arg.streaming) record(); }).catch(() => { s.error = 'Audio capture is unavailable'; s.close(); }); return true;
 }
 module.exports = { tabAudioPage };

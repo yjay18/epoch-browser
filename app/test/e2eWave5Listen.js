@@ -57,7 +57,7 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
     await nw.executeJavaScript("[...document.querySelectorAll('#noteView button')].find(b=>b.textContent==='Delete').click();true");
     check('Wave 5 Listen delete removes saved note', !!await until(() => N.of(P0).list().every(n => baseline.has(n.id))));
     for (const channel of ['listen:start','listen:state','listen:stop','listen:chunk','listen:options','listen:arm-mic','notes:list','notes:get','notes:delete','notes:copy','notes:checklist']) check('Wave 5 Listen rejects web sender ' + channel, (await invoke(channel, W(tab), {})).error === 'forbidden');
-    check('Wave 5 Listen hidden tests made only loopback audio requests', fixture.fake.requests.every(r => r.path.endsWith('/audio/transcriptions')));
+    check('Wave 5 Listen hidden tests made only loopback audio requests', fixture.fake.requests.every(r => r.headers.host === new URL(fixture.fake.base).host && ['/v1/audio/transcriptions', '/v1/realtime/client_secrets', '/v1/realtime?intent=transcription'].includes(r.path)));
   } finally {
     if (checklist) { const ds = require('../dashboards').of(P0), found = ds.find(checklist); if (found) ds.edit(found.dashboard.id, { widgetId: checklist, remove: true }, ds.state.revision); }
     C.closeWindow(wr, { save: false }); settings.set('media', saved); await fixture.close();

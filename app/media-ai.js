@@ -10,9 +10,9 @@ const AUDIO = Object.freeze({ 'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/w
 const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
 // Estimates, USD: mini transcription/minute, TTS/1K characters (~1000 chars/minute), medium PNG/image.
 // Model overrides, audio bitrate, input image tokens and transparent output can change the bill. Always show “est.”.
-// Reference: https://developers.openai.com/api/docs/pricing (2026-10-31); this is not a provider quote.
+// Reference: https://developers.openai.com/api/docs/pricing (2026-11-05); this is not a provider quote.
 // gpt-image-1 shut down on 2026-10-23 (models/gpt-image-1), so images use gpt-image-1.5; prices here are estimates.
-const PRICES = Object.freeze({ transcribePerMin: .003, ttsPer1kChars: .015, imagePerSize: Object.freeze({ '1024x1024': .042, '1536x1024': .063, '1024x1536': .063 }), editPerImage: .08, realtime: Object.freeze({ 'gpt-realtime': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 16, cachedAudioIn: .40 }), 'gpt-realtime-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: 10 }) }) });
+const PRICES = Object.freeze({ transcribePerMin: .003, realtimeTranscribePerMin: .017, ttsPer1kChars: .015, imagePerSize: Object.freeze({ '1024x1024': .042, '1536x1024': .063, '1024x1536': .063 }), editPerImage: .08, realtime: Object.freeze({ 'gpt-realtime': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 16, cachedAudioIn: .40 }), 'gpt-realtime-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: 10 }) }) });
 const MESSAGES = { 'no-key': 'Add an OpenAI key in Settings › AI', quota: 'Provider limit reached · try again shortly', cap: 'Stopped at your spending cap', api: 'The media request failed · try again', 'bad-input': 'Check the media input', aborted: 'Stopped' };
 const failure = error => error === 'key-in-text' ? { ...secret.KEY_IN_TEXT } : ({ ok: false, error, message: MESSAGES[error] || MESSAGES.api });
 let injected = {}, baseOverride = null;
@@ -372,3 +372,56 @@ module.exports._realtimeFixture = async (P, opts) => {
   startRealtime(P, id, model, { ...opts, fake: true });
   return { ok: true, sdp: 'v=0\r\ns=Dot fixture\r\n', callId: id, keyPattern: require('./history').KEYISH.source };
 };
+
+// Shared transcription lifetime; only owner-started lanes can supply audio. Failures switch once to chunked STT.
+async function streamTranscription(P, opts) {
+  if (!validProfile(P) || !opts || !['voice','captions','notes'].includes(opts.feature) || opts.signal !== undefined && !(opts.signal instanceof AbortSignal)) return { ...failure('bad-input'), stop() {} };
+  if (opts.signal?.aborted) return { ...failure('aborted'), stop() {} };
+  const protocol = require('./transcription'), ctrl = new AbortController(), job = { ctrl }, s = state(P);
+  let transport, client, timer, authSent = false, authRecorded = false, closed = false, seconds = 0, recorded = 0, checking = false;
+  const abort = () => stop();
+  const charge = () => { const total = seconds / 60 * PRICES.realtimeTranscribePerMin, delta = total - recorded;
+    if (delta > 0) { record(P, opts, protocol.MODEL, delta); recorded = total; opts.cost?.(delta); }
+  };
+  function stop() { if (closed) return; closed = true; clearInterval(timer); client?.stop(); transport?.close(); ctrl.abort(); opts.signal?.removeEventListener('abort', abort); reservations.delete(job); s.jobs.delete(job); if (job.active) { s.active--; drain(s); } charge(); if (!s.jobs.size) profiles.delete(P.id); }
+  const fallback = () => { if (closed) return; stop(); opts.fallback?.('Realtime unavailable · using chunked transcription'); };
+  if (s.jobs.size >= 3) return { ...failure('api'), stop };
+  s.jobs.add(job); s.active++; job.active = true; ctrl.signal.addEventListener('abort', stop, { once: true }); opts.signal?.addEventListener('abort', abort, { once: true });
+  const check = async () => {
+    if (checking || closed) return; checking = true;
+    try { charge(); await gate(P, opts, ctrl.signal, job, 'openai', PRICES.realtimeTranscribePerMin / 6); }
+    catch { if (!closed) { stop(); opts.end?.(failure('cap')); } }
+    finally { checking = false; }
+  };
+  try {
+    const e = openai(P); if (opts.isTest && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::|\/)/.test(e.base)) { stop(); return { ...failure('api'), stop }; } if (!e.key) { stop(); return { ...failure('no-key'), stop }; }
+    await gate(P, opts, ctrl.signal, job, 'openai', PRICES.realtimeTranscribePerMin / 6);
+    const config = protocol.session(opts.language);
+    authSent = true;
+    const r = await globalThis.fetch(e.base + '/realtime/client_secrets', { method: 'POST', redirect: 'error', credentials: 'omit', signal: AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
+      headers: { Authorization: 'Bearer ' + e.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ session: config }) });
+    if (!r.ok) {
+      if (r.status === 401) { try { deps().providers.keyRejected(e.slot, e.host, MESSAGES['no-key'], P); } catch {} }
+      record(P, opts, protocol.MODEL, 0); authRecorded = true; stop(); return { ...failure(r.status === 401 ? 'no-key' : r.status === 429 ? 'quota' : 'api'), stop };
+    }
+    const body = await r.text(); if (body.length > 64000) throw Error('Invalid session');
+    const j = JSON.parse(body); let token = j.value || j.client_secret?.value;
+    if (!textOk(token, 4096) || token === e.key) throw Error('Invalid session');
+    client = protocol.create({ send: event => transport?.send(event), close: () => transport?.close(), redact: secret.redact,
+      segment: value => { if (!closed) opts.segment?.(value); }, failure: fallback });
+    const url = new URL(e.base + '/realtime'); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; url.search = '?intent=transcription';
+    transport = await (deps().transcriptionTransport || require('./transcription-socket')).connect({ url: url.href, token, session: config, event: client.event, signal: ctrl.signal }); token = null;
+    if (closed || ctrl.signal.aborted) { transport.close(); return { ...failure('aborted'), stop }; }
+    record(P, opts, protocol.MODEL, 0); authRecorded = true;
+    const began = Date.now();
+    timer = setInterval(() => {
+      if (P.incognito && !require('./incognito').aiOn(P) || Date.now() - began >= (P.incognito ? 30 : 180) * 60000) { stop(); opts.end?.(failure('aborted')); return; }
+      check();
+    }, 1000); timer.unref?.();
+    return { ok: true, stop, language: value => { if (!closed) transport.send({ type: 'session.update', session: protocol.session(value) }); }, finish: async () => { client.commit(); const until = Date.now() + 2000; await new Promise(r => setTimeout(r, 100)); while (!closed && client.pending() && Date.now() < until) await new Promise(r => setTimeout(r, 25)); return !closed && !client.pending() ? { ok: true } : { ok: false, message: 'Transcription did not finish · try again' }; }, commit: () => client.commit(), append: audio => {
+      if (closed) return false; if (!client.append(audio)) return false;
+      seconds += audio.length / (protocol.RATE * 2); return true;
+    }, get active() { return !closed; } };
+  } catch (err) { if (authSent && !authRecorded) record(P, opts, protocol.MODEL, 0); const result = failure(ctrl.signal.aborted ? 'aborted' : err?.mediaError || 'api'); stop(); return { ...result, stop }; }
+}
+module.exports.streamTranscription = streamTranscription;

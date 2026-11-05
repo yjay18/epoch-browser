@@ -19,7 +19,7 @@ function register(ctx) {
     if (!owners.has(sender)) {
       const s = { tokens: new Map(), calls: new Set(), spoken: 0, generation: 0 };
       owners.set(sender, s);
-      const stop = () => { s.generation++; for (const c of s.calls) c.abort(); s.tokens.clear(); s.spoken = 0; s.capture = false; require('./permissions').media.disarmMic(sender); };
+      const stop = () => { s.generation++; s.stt?.stop(); s.stt = null; s.sttCtrl?.abort(); for (const c of s.calls) c.abort(); s.tokens.clear(); s.spoken = 0; s.capture = false; require('./permissions').media.disarmMic(sender); };
       sender.once('destroyed', stop); sender.on('did-start-navigation', (e, _url, inPlace, main) => { if ((e?.isMainFrame ?? main) && !(e?.isSameDocument ?? inPlace)) stop(); });
       s.stop = stop;
     }
@@ -52,6 +52,25 @@ function register(ctx) {
     } catch { return { ok: false, error: 'api', message: 'The media request failed · try again' }; }
     finally { s.calls.delete(ctrl); }
   };
+  ctx.handle('media:stt-start', async (p, { profile: P, sender }) => {
+    const s = session(sender), generation = s.generation;
+    if (!s.capture || s.stt || s.sttOpening || !module.exports.privateUseAllowed(sender, P, 'transcribe', p.confirmationToken)) return denied('Start microphone input first');
+    s.sttOpening = true; const id = crypto.randomUUID(), ctrl = s.sttCtrl = new AbortController();
+    const send = value => { if (!sender.isDestroyed() && generation === s.generation) sender.send('media:stt', { ...value, item_id: value.id, id }); };
+    try {
+      const result = await media.streamTranscription(P, { isTest: !!ctx.isTest, feature: 'voice', signal: ctrl.signal, segment: value => send(value), fallback: message => send({ fallback: true, message }), end: r => send({ ended: true, message: r.message }) });
+      if (generation !== s.generation) { result.stop(); return { ok: false, error: 'aborted', message: 'Stopped' }; }
+      if (!result.ok) return { ok: false, error: result.error, message: result.message };
+      s.stt = result; s.sttId = id; s.sttToken = p.confirmationToken; return { ok: true, id };
+    } finally { s.sttOpening = false; }
+  }, ['chat', 'shell']);
+  ctx.handle('media:stt-audio', (p, { profile: P, sender }) => {
+    const s = session(sender), b = binary(p.audio, 48000);
+    if (!s.capture || p.id !== s.sttId || !s.stt || !b || b.length % 2 || !module.exports.privateUseAllowed(sender, P, 'transcribe', s.sttToken)) { s.stt?.stop(); return denied('Start microphone input first'); }
+    const ok = s.stt.append(b); return s.stt.active ? { ok } : { ok: true, fallback: true };
+  }, ['chat', 'shell']);
+  ctx.handle('media:stt-commit', async (p, { sender }) => { const s = session(sender); if (p.id !== s.sttId || !s.stt) return denied('Start microphone input first'); if (p.drain === true) return s.stt.finish(); s.stt.commit(); return { ok: true }; }, ['chat', 'shell']);
+  ctx.handle('media:stt-stop', (p, { sender }) => { const s = session(sender); if (p.id === s.sttId) { s.stt?.stop(); s.stt = null; s.sttId = null; } return { ok: true }; }, ['chat', 'shell']);
   ctx.handle('media:transcribe', action('transcribe', 'transcribe'), SENDERS);
   ctx.handle('media:speak', action('speak', 'speak'), SENDERS);
   ctx.handle('media:see', action('see', 'see'), SENDERS);
