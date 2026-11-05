@@ -19,7 +19,7 @@ if (['pages/docs.html', 'pages/notes-panel.html'].includes(ipcRenderer.sendSync(
   }, true);
   contextBridge.exposeInMainWorld('dotDocs', {
     dismissSuggestion: (id, suggestion) => call('suggestion-dismiss', { id, suggestion }), onSuggestionResult: fn => { suggestionResults.add(fn); return () => suggestionResults.delete(fn); },
-    workspace: () => call('workspace', {}), preferences: p => call('preferences', p), folderCreate: p => call('folder-create', p), folderUpdate: p => call('folder-update', p), folderDelete: id => call('folder-delete', { id }), move: p => call('move', p), order: p => call('order', p), undo: token => call('undo', { token }), meetings: () => call('meetings', {}),
+    workspace: () => call('workspace', {}), preferences: p => call('preferences', p), folderCreate: p => call('folder-create', p), folderUpdate: p => call('folder-update', p), folderDelete: id => call('folder-delete', { id }), move: p => call('move', p), order: p => call('order', p), reorder: p => call('reorder', p), undo: token => call('undo', { token }), meetings: () => call('meetings', {}),
     list: query => call('list', query === undefined ? {} : { query }), get: id => call('get', { id }), create: p => call('create', p), update: p => call('update', p),
     lock: (id, dirty) => call('lock', { id, dirty }), restore: (id, index, expected) => call('restore', { id, index, expected }), remove: id => call('delete', { id }),
     copy: (id, markdown) => call('copy', { id, markdown }), save: (id, title, markdown) => call('save', { id, title, markdown }), open: id => call('open', id === undefined ? {} : { id }), link: url => call('link', { url }),

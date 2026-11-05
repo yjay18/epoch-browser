@@ -24,7 +24,7 @@ module.exports = async (panel = false) => {
   const store = require('../docs').create({ incognito: true }), folder = store.folderAdd({ name: '<Research>' }), doc = store.add({ title: 'Selected', markdown: 'Saved', folderId: folder.id }), unsorted = store.add({ title: 'Unsorted doc', markdown: '' });
   let changed, suggestionResult, openedTab, allowSave = true, disposed = 0, mode = false, loaded;
   const ok = fn => async (...args) => { try { return { ok: true, ...fn(...args) }; } catch (e) { return { ok: false, message: e.message }; } };
-  const api = { open: async id => openedTab = id, list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), preferences: ok(p => store.preferences(p)), folderCreate: ok(p => ({ folder: store.folderAdd(p) })), folderUpdate: ok(p => { const { id, expectedPlacement, ...fields } = p; return { folder: store.folderUpdate(id, fields, expectedPlacement) }; }), folderDelete: ok(id => ({ undo: store.folderDelete(id) })), create: ok(p => ({ doc: store.add(p) })), move: ok(p => ({ doc: store.move(p.id, p.folderId, 'owner', p.order) })), order: ok(p => ({ doc: store.order(p.id, p.order) })), get: ok(id => ({ doc: store.get(id) })), update: ok(p => ({ doc: store.update(p.id, { title: p.title }, 'owner', p.expected) })), remove: ok(id => ({ undo: store.remove(id) })), undo: ok(token => store.undo(token)), onChange: fn => { changed = fn; }, onSuggestionResult: fn => { suggestionResult = fn; }, dismissSuggestion: ok((id, path) => ({ doc: store.dismissSuggestion(id, path) })), meetings() {} };
+  const api = { open: async id => openedTab = id, list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), preferences: ok(p => store.preferences(p)), folderCreate: ok(p => ({ folder: store.folderAdd(p) })), folderUpdate: ok(p => { const { id, expectedPlacement, ...fields } = p; return { folder: store.folderUpdate(id, fields, expectedPlacement) }; }), folderDelete: ok(id => ({ undo: store.folderDelete(id) })), create: ok(p => ({ doc: store.add(p) })), move: ok(p => ({ doc: store.move(p.id, p.folderId, 'owner', p.order, undefined, p.expectedPlacement) })), order: ok(p => ({ doc: store.order(p.id, p.order) })), reorder: ok(p => store.reorder(p.kind, p.parentId, p.ids)), get: ok(id => ({ doc: store.get(id) })), update: ok(p => ({ doc: store.update(p.id, { title: p.title }, 'owner', p.expected) })), remove: ok(id => ({ undo: store.remove(id) })), undo: ok(token => store.undo(token)), onChange: fn => { changed = fn; }, onSuggestionResult: fn => { suggestionResult = fn; }, dismissSuggestion: ok((id, path) => ({ doc: store.dismissSuggestion(id, path) })), meetings() {} };
   const location = { href: 'file:///test/docs.html?id=' + doc.id }, history = { replaceState: (_state, _title, url) => location.href = url };
   const window = { dotDocs: api, DotDocs: { guard: host => window.guard = host, mount: host => ({ load: async id => { loaded = id; const title = new Node('input'); title.className = 'doc-title'; title.value = store.get(id).title; host.append(title); return true; }, flush: async () => allowSave, dispose: async () => { if (!allowSave) return false; disposed++; host.remove(); return true; }, mode: async value => mode = value }) } };
   const context = vm.createContext({ window, document, location, history, URL, innerWidth: 1100, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
@@ -43,7 +43,7 @@ module.exports = async (panel = false) => {
   await popup.children.find(n => n.textContent === 'Auto-sort new docs').onclick(); await tick(); a.equal(store.workspace().preferences.autoSort, false);
   const from = item(unsorted.id), to = item(folder.id), data = {}; const dataTransfer = { setData: (key, value) => data[key] = value, getData: key => data[key], types: ['application/x-dot-note'] };
   from.ondragstart(event(from, { dataTransfer })); await to.ondrop(event(to, { dataTransfer })); a.equal(store.get(unsorted.id).folderId, folder.id);
-  await changed({ id: unsorted.id, filed: folder.id, folder: '<Research>', previous: null }); a.match(find('notes-toast').textContent, /Filed in <Research>/);
+  await changed({ id: unsorted.id, filed: folder.id, folder: '<Research>', previous: null, placementVersion: store.get(unsorted.id).placementVersion }); a.match(find('notes-toast').textContent, /Filed in <Research>/);
   const toast = find('notes-toast'); await toast.children[1].onclick(); a.equal(store.get(unsorted.id).folderId, null);
   more.onclick(event(more)); await find('notes-menu').children.find(n => n.textContent === 'New folder').onclick();
   const creation = find('notes-dialog'); all(creation).find(n => n.tagName === 'INPUT').value = 'Created before rename';
@@ -66,13 +66,19 @@ module.exports = async (panel = false) => {
   more.onclick(event(more)); await find('notes-menu').children.find(n => n.textContent === 'Auto-sort new docs').onclick(); await tick(); a.equal(suggestion.hidden, false);
   // A manual reorder preserves the untouched suggestion and both placement versions.
   store.preferences({ sort: 'manual' }); await changed({});
+  let batches = 0, lists = 0, workspaces = 0, notifications = 0;
+  const reorder = api.reorder, list = api.list, workspace = api.workspace;
+  api.reorder = p => { batches++; return reorder(p); }; api.list = (...args) => { lists++; return list(...args); }; api.workspace = () => { workspaces++; return workspace(); };
+  const stopSync = store.onChange((id, event) => { notifications++; changed({ id, ...event }); });
   const placement = store.get(suggested.id).placementVersion, otherPlacement = store.get(unsorted.id).placementVersion;
   item(unsorted.id).ondragstart(event(item(unsorted.id), { dataTransfer })); await item(suggested.id).ondrop(event(item(suggested.id), { dataTransfer }));
   a.equal(store.get(suggested.id).folderSuggestion, 'Renamed/<Browsers>'); a.equal(store.get(suggested.id).placementVersion, placement); a.equal(store.get(unsorted.id).placementVersion, otherPlacement);
   a.ok(store.get(unsorted.id).order < store.get(suggested.id).order);
+  a.equal(batches, 1); a.equal(notifications, 1); a.equal(lists, 1); a.equal(workspaces, 1);
   // Cross-folder drag still files the source while preserving the target's suggestion.
   item(doc.id).ondragstart(event(item(doc.id), { dataTransfer })); await item(suggested.id).ondrop(event(item(suggested.id), { dataTransfer }));
   a.equal(store.get(doc.id).folderId, null); a.equal(store.get(suggested.id).folderSuggestion, 'Renamed/<Browsers>');
+  a.equal(batches, 2); a.equal(notifications, 2); a.equal(lists, 2); a.equal(workspaces, 2); stopSync();
   store.move(doc.id, folder.id); await changed({});
   store.approveSuggestion(suggested.id, create.dataset.suggestion); await suggestionResult({ ok: true }); await tick(); a.equal(suggestion.hidden, true); a.equal(item(suggested.id).children.some(n => n.classList.contains('notes-suggestion-marker')), false);
   const dismissed = store.add({ title: 'Dismissed doc', markdown: '', ...store.aiPlacement('', 'Dismissed') }, 'ai'); await changed({ id: dismissed.id }); item(dismissed.id).onclick(); await tick();
@@ -84,6 +90,23 @@ module.exports = async (panel = false) => {
   store.folderUpdate(A.id, { parentId: C.id }); await staleUndo();
   a.equal(store.workspace().folders.find(f => f.id === A.id).parentId, C.id); a.match(find('notes-toast').textContent, /Folder changed/);
   store.folderUpdate(A.id, { parentId: B.id }); await staleUndo(); a.equal(store.workspace().folders.find(f => f.id === A.id).parentId, B.id);
+  // Both document Undo toasts keep the captured placement version across a round trip.
+  const moving = store.add({ title: 'Round trip', markdown: '', folderId: B.id }); await changed({});
+  item(moving.id).ondragstart(event(item(moving.id), { dataTransfer })); await item(C.id).ondrop(event(item(C.id), { dataTransfer }));
+  const manualUndo = find('notes-toast').children[1].onclick;
+  store.move(moving.id, B.id); store.move(moving.id, C.id); await manualUndo();
+  a.equal(store.get(moving.id).folderId, C.id); a.match(find('notes-toast').textContent, /Doc changed/);
+  const filed = store.add({ title: 'Auto-filed', markdown: '', folderId: B.id }, 'ai');
+  await changed({ id: filed.id, filed: B.id, folder: 'B', previous: null, placementVersion: filed.placementVersion });
+  const autoUndo = find('notes-toast').children[1].onclick;
+  store.move(filed.id, C.id); store.move(filed.id, B.id); await autoUndo();
+  a.equal(store.get(filed.id).folderId, B.id); a.match(find('notes-toast').textContent, /Doc changed/);
+  // Folder reorder also crosses the bridge once and refreshes once.
+  await changed({}); batches = lists = workspaces = notifications = 0;
+  const off = store.onChange((id, event) => { notifications++; changed({ id, ...event }); });
+  item(C.id).ondragstart(event(item(C.id), { dataTransfer })); await item(B.id).ondrop(event(item(B.id), { dataTransfer, shiftKey: true }));
+  off(); a.equal(batches, 1); a.equal(notifications, 1); a.equal(lists, 1); a.equal(workspaces, 1);
+  a.ok(store.workspace().folders.find(f => f.id === C.id).order < store.workspace().folders.find(f => f.id === B.id).order);
   // Empty matching folders remain reachable through every unmatched, collapsed ancestor.
   const parent = store.folderAdd({ name: 'Parent' }), middle = store.folderAdd({ name: 'Middle', parentId: parent.id }), needle = store.folderAdd({ name: 'Needle', parentId: middle.id });
   store.preferences({ collapsed: [parent.id, middle.id] }); await changed({}); search.value = 'Needle'; search.oninput();

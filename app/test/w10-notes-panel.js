@@ -53,6 +53,11 @@ const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-notes-pa
  const d = (await run('create', { title: 'Panel doc', markdown: 'One' })).doc;
  for (const receiver of [wc, other.notesView.webContents, tab, chat]) a.ok(receiver.events.some(([ch, e]) => ch === 'docs:changed' && e.id === d.id));
  a.ok(!privateW.notesView.webContents.events.some(([ch, e]) => ch === 'docs:changed' && e.id === d.id));
+ const next = (await run('create', { title: 'Next doc', markdown: '' })).doc;
+ const receivers = [wc, other.notesView.webContents, tab, chat], beforeBatch = receivers.map(r => r.events.length), privateEvents = privateW.notesView.webContents.events.length;
+ a.equal((await run('reorder', { kind: 'doc', parentId: null, ids: [next.id, d.id] })).ok, true);
+ receivers.forEach((receiver, i) => { a.equal(receiver.events.length, beforeBatch[i] + 1); a.equal(receiver.events.at(-1)[0], 'docs:changed'); });
+ a.equal(privateW.notesView.webContents.events.length, privateEvents);
  await run('lock', { id: d.id, dirty: true }); a.throws(() => docs.of(P).update(d.id, { markdown: 'AI' }, 'ai'), /owner is editing/);
  wc.emit('destroyed'); a.equal(docs.of(P).editing(d.id), false);
  // Execute the quick-settings control and pin, using the actual sidebar handlers.

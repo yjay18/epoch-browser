@@ -95,7 +95,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   async function move(item, parent) {
     const previous = item.kind === 'folder' ? item.parentId : item.folderId;
     const r = item.kind === 'folder' ? await api.folderUpdate({ id: item.id, parentId: parent }) : await api.move({ id: item.id, folderId: parent });
-    if (r.ok) { if (parent) await savePrefs({ collapsed: prefs.collapsed.filter(id => id !== parent) }); showToast('Moved', () => item.kind === 'folder' ? api.folderUpdate({ id: item.id, parentId: previous, expectedPlacement: r.folder.placementVersion }) : api.move({ id: item.id, folderId: previous, expectedFolder: parent })); await refresh(); } return r;
+    if (r.ok) { if (parent) await savePrefs({ collapsed: prefs.collapsed.filter(id => id !== parent) }); showToast('Moved', () => item.kind === 'folder' ? api.folderUpdate({ id: item.id, parentId: previous, expectedPlacement: r.folder.placementVersion }) : api.move({ id: item.id, folderId: previous, expectedFolder: parent, expectedPlacement: r.doc.placementVersion })); await refresh(); } return r;
   }
   async function remove(item) {
     if (item.kind === 'doc' && selected === item.id && editor && !await editor.flush()) return;
@@ -148,10 +148,10 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
         if (data.kind === 'folder' && descendant(source.id, parent)) return;
         if (item.kind === 'doc' && data.kind === 'doc' && prefs.sort === 'manual') {
           const siblings = docs.filter(d => d.folderId === parent && d.id !== source.id).sort((a, b) => a.order - b.order); siblings.splice(siblings.findIndex(d => d.id === item.id), 0, source);
-          for (let i = 0; i < siblings.length; i++) if (!result(await (siblings[i].folderId !== parent ? api.move({ id: siblings[i].id, folderId: parent, order: i }) : api.order({ id: siblings[i].id, order: i })))) return; await refresh();
+          result(await api.reorder({ kind: 'doc', parentId: parent, ids: siblings.map(d => d.id) }));
         } else if (item.kind === 'folder' && data.kind === 'folder' && e.shiftKey) {
           const siblings = folders.filter(f => f.parentId === item.parentId && f.id !== source.id).sort((a, b) => a.order - b.order); siblings.splice(siblings.findIndex(f => f.id === item.id), 0, source);
-          for (let i = 0; i < siblings.length; i++) if (!result(await api.folderUpdate({ id: siblings[i].id, ...(siblings[i].parentId !== item.parentId ? { parentId: item.parentId } : {}), order: i }))) return; await refresh();
+          result(await api.reorder({ kind: 'folder', parentId: item.parentId, ids: siblings.map(f => f.id) }));
         } else result(await move(dragged, parent));
       };
       tree.append(r); return key;
@@ -176,6 +176,6 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   resize.onkeydown = e => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) { e.preventDefault(); savePrefs({ width: e.key === 'Home' ? 200 : e.key === 'End' ? 420 : Math.min(420, Math.max(200, prefs.width + (e.key === 'ArrowLeft' ? -16 : 16))) }); } };
   window.DotDocs.guard({ freeze(value) { leaving = value; root.inert = value; }, pending: () => switching, async flush() { if (opening) await opening; return editor ? editor.flush() : true; } });
   if (panel) root.addEventListener('keydown', e => { if (e.key === 'Escape' && selected && !e.defaultPrevented && !e.target.closest?.('dialog, [popover]') && !editor?.pending()) { e.preventDefault(); back.onclick(); } });
-  api.onChange(async event => { await refresh(); if (event.filed) showToast('Filed in ' + event.folder, () => api.move({ id: event.id, folderId: event.previous, expectedFolder: event.filed })); });
+  api.onChange(async event => { await refresh(); if (event.filed) showToast('Filed in ' + event.folder, () => api.move({ id: event.id, folderId: event.previous, expectedFolder: event.filed, expectedPlacement: event.placementVersion })); });
   await refresh(); const id = new URL(location.href).searchParams.get('id'); if (id) await open(id);
 })();

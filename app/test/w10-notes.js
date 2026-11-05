@@ -87,7 +87,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     try { const privateStore = docs.create({ incognito: true, dir: '/unusable' }), f = privateStore.folderAdd({ name: 'Private' }); privateStore.preferences({ autoSort: false }); const doc = privateStore.add({ title: 'Private', markdown: '', folderId: f.id }); privateStore.move(doc.id, null); privateStore.folderDelete(f.id); a.equal(reads, 0); a.equal(writes, 0); } finally { store.readJson = read; store.writePrivate = write; fs.existsSync = exists; }
     const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
     const meta = { profile: { id: 'w10-ipc', incognito: true }, sender: new EventEmitter() };
-    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'order', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs', 'notes-panel']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
+    for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'order', 'reorder', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs', 'notes-panel']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }
     const ipc = (name, p) => handlers.get('docs:' + name).fn(p, meta); a.equal((await ipc('workspace', {})).canMeetings, false);
     a.equal((await ipc('folder-create', { name: ['bad'] })).ok, false); a.equal((await ipc('preferences', { width: null })).ok, false); a.equal((await ipc('move', { id: d.id, folderId: null })).ok, false);
     const F = (await ipc('folder-create', { name: 'IPC' })).folder, D = (await ipc('create', { title: 'Owner', markdown: '', folderId: F.id })).doc; a.equal(D.folderId, F.id);
@@ -140,6 +140,7 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     await ipc('folder-update', { id: ipcA.id, name: 'Renamed A', order: 0 });
     a.equal((await ipc('folder-update', { ...undoMove, expectedPlacement: currentPlacement })).ok, true);
     for (const expectedPlacement of [-1, null, '1']) a.equal((await ipc('folder-update', { ...undoMove, expectedPlacement })).ok, false);
+    await require('./w10-notes-round2')();
     await require('./w10-notes-preload')();
     const commands = require('../command-list'); a.ok(commands.some(c => c.c === '/notes' && c.d === 'Notes')); a.ok(commands.some(c => c.c === '/meetings' && c.d === 'Meeting notes'));
     const shell = fs.readFileSync(require.resolve('../shell/shell'), 'utf8'), source = shell.slice(shell.indexOf("  '/notes':"), shell.indexOf("  '/screenshot ask':")); const routed = [];
