@@ -24,8 +24,9 @@ function register(ctx, of, isRisky) {
       }
       d.icon = await icons.get(ext);
     }));
-    return { ok: true, items, isTest: !!ctx.isTest, symbols: require('./data/downloads-symbols.json') };
+    return { ok: true, items, attention: inst.attention(), isTest: !!ctx.isTest, symbols: require('./data/downloads-symbols.json') };
   }, from);
+  ctx.handle('downloads:acknowledge', (p, { profile }) => empty(p) ? { ok: true, attention: of(profile).acknowledge() } : bad, 'shell');
   for (const [channel, action] of [['downloads:cancel', 'cancel'], ['downloads:pause', 'pause'], ['downloads:resume', 'resume'], ['downloads:retry', 'retry'], ['downloads:remove', 'remove']]) ctx.handle(channel, (p, { profile }) => {
     if (!valid(p) || Object.keys(p).some(k => k !== 'id')) return bad;
     const inst = of(profile), ok = ['pause', 'resume'].includes(action) ? inst.control(p.id, action) : inst[action](p.id);
