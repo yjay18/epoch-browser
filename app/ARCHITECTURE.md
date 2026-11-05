@@ -11443,3 +11443,38 @@ Explicit `/dash` creation and owner-requested dashboard tools remain available w
 Accept/Discard and Lab approval boundaries. Research notes and finished reports belong in Notes (product Docs);
 document read/edit consent remains unchanged. `chat-store.js`, `test/widgets60.js` and `test/pass5b.js`
 cover legacy loading, offer removal and explicit dashboard creation.
+
+
+## 133. Send-time Notes access for docked chat
+
+Amends §122's read/edit consent and §127's Notes surfaces only for docked chat sent over Notes.
+Before any await, `chat-store.js` captures `docs-tools.atSend` from the checked sender's own window:
+the dock must be open and the sender its registered WebContents, with the same profile. The active
+tab must be main-owned internal Docs with the exact installed `pages/docs.html` URL, or the visible
+`$notes` panel must be showing its exact installed `pages/notes-panel.html`. A retained hidden panel,
+Meeting notes, full chat, another window/profile, renderer payloads and owner/model wording grant nothing.
+When both Notes surfaces are present, the visible panel supplies the open note.
+
+The turn records `notes-workspace` or `notes-panel` as its grant reason. Its doc-tool session skips
+Read/Edit cards for all notes in that profile, including `doc_move`; no authority is retained in the
+conversation or reconstructed from history. Switching surfaces after Send neither revokes nor adds
+that turn's grant, matching page-context's send-time provenance. Private windows use only their own
+memory store and retain the existing private AI opt-in boundary.
+
+Main snapshots the open note's validated id, title and saved Markdown from the native surface URL
+at Send. It enters the turn in the same bounded, explicitly untrusted context path as an attached doc,
+deduplicated against an explicit attachment, and taints tool context. Without an open note, `doc_list`
+still supplies title/folder metadata; no note body is attached automatically. Text never becomes authority.
+
+Writes still use the existing store's dirty-lock refusal and pre-change revision history (the last
+30 snapshots), with restore unchanged. No delete tool exists: model calls cannot delete notes. Folder
+creation remains unavailable to AI; suggested paths still require the trusted owner Create and move
+action. All other surfaces retain §122's same-conversation, validated @ attachment or turn-local Yes-card
+rules, including new turns in a conversation previously granted Notes access.
+
+`test/w10-notes.js` checks surface/sender/profile admission, private memory, hidden panels, full chat and
+Meeting notes refusal, arbitrary grant rejection, all-note read/edit/move access, revisions, dirty locks,
+no deletion and non-creating folder suggestions. `chat-store.js`'s loopback self-check covers actual
+send-time snapshot/context wiring, mid-turn switches, no-card edits and a later web-tab Edit card.
+The hidden `notes` suite adds a scripted docked Notes edit, open-note context and prior history checks,
+then repeats the request over a web tab and requires an Edit card. Native execution remains an integrator check.

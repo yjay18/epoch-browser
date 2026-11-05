@@ -2444,6 +2444,25 @@
           "scope": "remove automatic dashboard offer; owner widgets and saved types remain"
         }
       ]
+    },
+    "133": {
+      "summary": "Docked chat captures turn-only Notes access and open-note context at Send",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "122",
+          "scope": "Notes send-time read/edit grant; locks, revisions, elsewhere consent and no delete tool remain"
+        },
+        {
+          "kind": "amends",
+          "target": "127",
+          "scope": "Notes workspace and visible sidebar supply main-attested open-note context; no AI folder creation"
+        }
+      ]
     }
   },
   "fileSummaries": {

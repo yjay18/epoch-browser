@@ -85,6 +85,44 @@ const docs = require('../docs'), folders = require('../docs-folders'), tools = r
     let reads = 0, writes = 0; const read = store.readJson, write = store.writePrivate, exists = fs.existsSync;
     store.readJson = () => { reads++; throw Error('Private read'); }; store.writePrivate = () => { writes++; throw Error('Private write'); }; fs.existsSync = () => { reads++; throw Error('Private stat'); };
     try { const privateStore = docs.create({ incognito: true, dir: '/unusable' }), f = privateStore.folderAdd({ name: 'Private' }); privateStore.preferences({ autoSort: false }); const doc = privateStore.add({ title: 'Private', markdown: '', folderId: f.id }); privateStore.move(doc.id, null); privateStore.folderDelete(f.id); a.equal(reads, 0); a.equal(writes, 0); } finally { store.readJson = read; store.writePrivate = write; fs.existsSync = exists; }
+    // Notes authority is captured from the sending dock's own main-process surfaces only.
+    const notesP = { id: 'w11-notes-grant', incognito: true, get dir() { throw Error('Private disk path'); } }, notesStore = docs.of(notesP);
+    const note = notesStore.add({ title: 'Open note', markdown: 'Before' }), otherNote = notesStore.add({ title: 'Other note', markdown: 'Other before' });
+    const { pathToFileURL } = require('node:url');
+    const nativeURL = name => pathToFileURL(path.resolve(__dirname, '../pages/' + name)).href;
+    let activeId = 1, url = nativeURL('docs.html') + '?id=' + note.id, panelURL = nativeURL('notes-panel.html') + '?id=' + otherNote.id;
+    const dock = { isDestroyed: () => false }, contents = { isDestroyed: () => false, getURL: () => url };
+    const notesW = { profile: notesP, dock: { webContents: dock }, dockOpen: true, tabs: {
+      list: () => ({ activeId, tabs: [{ id: 1, internal: 'docs' }, { id: 2, url: 'https://fixture.test/' }, { id: 3, internal: 'notes' }] }), wcOf: () => contents
+    }, notesView: { getVisible: () => true, webContents: { isDestroyed: () => false, getURL: () => panelURL } } };
+    const capture = () => tools.atSend(notesP, notesW, dock);
+    const grant = capture(); a.equal(grant.reason, 'notes-workspace'); a.deepEqual(grant.doc, { id: note.id, title: note.title, markdown: 'Before' });
+    activeId = 2; a.equal(capture(), null); // switching away does not revoke the captured turn
+    const noCards = { ask: async () => { throw Error('Unexpected Yes card'); } }, overNotes = tools.session({ profile: notesP, chatId, notesGrant: grant.reason, consent: noCards });
+    a.match(await overNotes('doc_read', { id: otherNote.id }), /Other before/);
+    await overNotes('doc_update', { id: note.id, markdown: 'After' }); await overNotes('doc_update', { id: otherNote.id, append: ' after' });
+    a.equal(notesStore.get(note.id).revisions.at(-1).markdown, 'Before'); a.equal(notesStore.get(otherNote.id).revisions.at(-1).markdown, 'Other before');
+    a.equal(grant.doc.markdown, 'Before', 'open note is a Send-time snapshot');
+    notesStore.lock(otherNote.id, 'owner', true); await a.rejects(overNotes('doc_update', { id: otherNote.id, append: ' blocked' }), /owner is editing/); await a.rejects(overNotes('doc_move', { id: otherNote.id, folder: '' }), /owner is editing/); notesStore.release('owner');
+    a.ok(!tools.TOOLS.some(t => t.name === 'doc_delete')); await a.rejects(overNotes('doc_delete', { id: note.id }), /Invalid doc tool/); a.ok(notesStore.has(note.id));
+    await overNotes('doc_move', { id: note.id, folder: 'Suggested only' }); a.equal(notesStore.workspace().folders.length, 0);
+    for (const notesGrant of [undefined, true, 'notes', 'notes-workspace-forged']) {
+      const asked = [], elsewhere = tools.session({ profile: notesP, chatId, notesGrant, consent: { ask: async action => { asked.push(action); return false; } } });
+      await a.rejects(elsewhere('doc_read', { id: note.id }), /declined/i); await a.rejects(elsewhere('doc_update', { id: note.id, append: ' blocked' }), /declined/i); a.deepEqual(asked, ['doc_read', 'doc_edit']);
+    }
+    activeId = 3; a.equal(capture(), null, 'Meeting notes is not the Notes workspace');
+    activeId = 1; notesW.dockOpen = false; a.equal(capture(), null); notesW.dockOpen = true;
+    a.equal(tools.atSend(notesP, notesW, {}), null, 'full chat or forged dock is refused'); a.equal(tools.atSend({ id: notesP.id }, notesW, dock), null, 'profile objects must match');
+    for (const fake of ['https://evil.test/docs.html', 'file:///tmp/docs.html']) { url = fake; a.equal(capture(), null); }
+    url = nativeURL('docs.html'); a.equal(capture().doc, null, 'Notes tree without an open doc still grants access');
+    activeId = 2; notesW.panelId = '$notes'; notesW.panelShowing = true;
+    const panelGrant = capture(); a.equal(panelGrant.reason, 'notes-panel'); a.equal(panelGrant.doc.id, otherNote.id);
+    await tools.session({ profile: notesP, chatId, notesGrant: panelGrant.reason, consent: noCards })('doc_update', { id: note.id, append: ' from panel' });
+    notesW.panelShowing = false; a.equal(capture(), null, 'retained hidden panel grants nothing'); notesW.panelShowing = true;
+    panelURL = nativeURL('docs.html'); a.equal(capture(), null, 'panel must be its exact installed page');
+    activeId = 1; a.equal(capture().reason, 'notes-workspace', 'a loading panel does not hide a valid Notes tab grant');
+    panelURL = nativeURL('notes-panel.html') + '?id=' + otherNote.id; a.equal(capture().doc.id, otherNote.id, 'visible panel wins when both Notes surfaces are open');
+    docs.of.drop(notesP.id);
     const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
     const meta = { profile: { id: 'w10-ipc', incognito: true }, sender: new EventEmitter() };
     for (const name of ['workspace', 'preferences', 'folder-create', 'folder-update', 'folder-delete', 'move', 'order', 'reorder', 'undo', 'meetings', 'suggestion-approve', 'suggestion-dismiss']) { const h = handlers.get('docs:' + name); a.deepEqual(h.from, ['docs', 'notes-panel']); a.equal((await h.fn({ extra: true }, meta)).ok, false); }

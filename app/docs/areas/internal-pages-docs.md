@@ -16,7 +16,7 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
-§122 owns Docs revisions, dirty locks, optimistic saves and turn-bound @/card consent; owner wording grants no doc authority. §123 owns local-file allowlists and isolated sessions. §107 overrides §61/§104 restyle cards: draft directly, Keep persists, Undo restores; private first-use confirmation remains. §49 retains Reader/translation sensitive-page and provider gates.
+§122 owns Docs revisions, dirty locks, optimistic saves and turn-bound @/card consent; §133 adds send-time Notes access below. Owner wording grants no doc authority. §123 owns local-file allowlists and isolated sessions. §107 overrides §61/§104 restyle cards: draft directly, Keep persists, Undo restores; private first-use confirmation remains. §49 retains Reader/translation sensitive-page and provider gates.
 
 §127 replaces §122's standalone list with **Notes**, a folder/document tree beside the shared editor. `/notes` and the app menu focus/reuse the full `dot://docs` workspace; `dot://docs/<id>` selects a document. `/meetings` opens the unchanged `dot://notes` Meeting notes page; `/meeting notes` starts capture. Switching documents flushes the outgoing editor and refuses to leave after a failed save. Search, keyboard tree navigation, drag/drop, context menus, manual/updated sorting, collapse and resize share profile-local preferences.
 
@@ -25,6 +25,8 @@ Folders are validated plain-text paths with bounded depth/count and no cycles or
 AI may file new docs into existing folders when Auto-sort new docs is on, or suggest a path; it cannot create folders. With auto-sort off, create/move adds neither filing nor suggestions. Only a trusted owner **Create and move** action can create suggested ancestors: exact Docs sender, recent native input, stored-suggestion matching and replay refusal are required. `doc_move` uses existing turn-bound Edit consent and revalidates dirty locks; folder inventories and suggestions are untrusted data.
 
 §127.1's `$notes` sidebar panel reuses the workspace/editor and save guards, with Back to Notes and Open in tab controls. Quick settings → Browser → Notes pins/removes it; removal flushes all profile panels and refuses on save failure. Its retained native view stays outside tab/agent registries and admits only its exact installed main frame in its owning window. The preload exposes only the Docs bridge; profile-scoped changes synchronize tabs, chat and panels. Private Notes panels use memory-only settings/store/session, never the parent profile. [Shell](shell-ipc.md) owns overlay geometry; this area owns the panel content and Docs authority.
+
+§133 grants docked chat read/edit access to every note in its sending profile for a turn sent over the active Notes workspace or visible `$notes` panel. Main captures the exact dock/window/profile and installed surface before any await; renderer claims and wording grant nothing. Switching away after Send retains that turn's grant; switching in later adds none. The native surface's open note id/title/saved Markdown enters bounded untrusted context at Send (the visible panel takes precedence); no open note leaves title/folder discovery to `doc_list`. Private access uses only the private memory store. Dirty locks and pre-change revision history remain; AI cannot delete notes or create folders. Elsewhere, the existing @/Yes-card rules remain, even in later turns of the same conversation.
 
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
 
@@ -36,7 +38,7 @@ Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-
 
 <!-- generated:files:start -->
 - [docs-folders.js](../../docs-folders.js) — Folder structure and workspace preferences share one profile-private atomic record.
-- [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes only from the current conversation, validated picks or a turn-local card.
+- [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
 - [local-file-session.js](../../local-file-session.js) — Each tab&#39;s file grants live in its own profile-namespaced, memory-only session.
