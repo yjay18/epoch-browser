@@ -5912,51 +5912,12 @@ Phase C. This overrides the sign-in site matching and confirmation rules in 16.6
 
 ### 48.4 Electron 45 / macOS passkeys and signing
 
-Research was checked against the pinned castLabs `45.0.0-alpha.14+wvcus` type declarations, Electron's matching
-[v45.0.0-alpha.14 implementation](https://github.com/electron/electron/tree/v45.0.0-alpha.14/shell/browser/webauthn),
-[the Electron API contract](https://www.electronjs.org/docs/latest/api/app#appconfigurewebauthnoptions-macos), and
-[Apple's browser entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential).
-These are three distinct paths:
-
-| Path | What Dot enables | Requirements and limits |
-| --- | --- | --- |
-| Touch ID / Secure Enclave | `app.configureWebAuthn({touchID:{keychainAccessGroup,promptReason}})` when the running app has a matching signed access group | Device-bound credentials, not iCloud sync. Needs a Secure Enclave Mac and a signed `keychain-access-groups` entry such as `<TEAM_ID>.com.yuuv.dotbrowser.webauthn`. Electron scopes metadata by session/partition. No browser passkey entitlement is needed for this path. |
-| iCloud / system credential providers | `platformPasskeys:true` only when the running app carries Apple's approved browser passkey entitlement | Electron 45 uses `ASAuthorizationController`. Generic Electron apps can use associated-domain/AASA provisioning for their own sites without the browser entitlement; that does not give a general browser access to arbitrary sites. Dot deliberately leaves this path off without the browser entitlement. Cross-origin ceremonies, PRF and required largeBlob have additional Electron limits. |
-| Roaming security key | Chromium's native WebAuthn transport, with account selection handled by Dot | USB keys that can complete without PIN collection use the existing path. The pinned Electron client explicitly rejects PIN-required fallback because it has no PIN-entry UI. NFC availability depends on hardware/Chromium; arbitrary NFC readers and phone/hybrid pairing are not promised. Cross-device choices in Apple's system sheet depend on that provider and its signing capabilities. |
-
-`passkeys.js` reads only the running application's signed entitlements via `codesign`/`plutil` at production startup;
-there is no invented Team ID or user/page-controlled capability switch. It enables the matching local Touch ID group
-and, separately, the approved system-provider capability. An unsigned/unentitled build retains the security-key path.
-Session `select-webauthn-account` and `select-webauthn-authenticator` handlers use the shared owner card and settle the
-native callback on selection, cancellation, navigation or prompt failure. Discoverable credentials otherwise fail
-without an Electron account-selection listener, even if only one account matches.
-
-The web preload bounds explicit `navigator.credentials.create/get` public-key ceremonies to at most 60 seconds with
-an AbortController, honors the page's shorter timeout and cancellation, and preserves successful native results.
-Unavailable/cancelled/unsupported/expired explicit requests show “Passkey unavailable. Use a password or a security
-key.” Conditional/autofill requests keep native conditional behavior rather than displaying unsolicited errors.
-Incognito public-key requests are denied in the preload and by Permissions-Policy on its web responses (including
-inherited child contexts); native selection events also cancel for incognito, preventing persistent authenticator
-writes. No API grants WebUSB/WebHID permission just to make WebAuthn work.
-
-**What the owner must request from Apple.** The Account Holder of an **organization** Apple Developer account must
-submit the [macOS Browsers Passkeys request](https://developer.apple.com/contact/request/macos-browsers-passkeys/)
-for Dot's App ID `com.yuuv.dotbrowser`, requesting the managed Boolean capability
-`com.apple.developer.web-browser.public-key-credential = true`. Apple reviews whether Dot qualifies as a web browser:
-its Info.plist must declare HTTP and HTTPS URL schemes, it must offer URL/search/bookmark navigation at launch, and
-it must render the requested destinations as a browser. After approval, enable the managed capability for this App ID,
-generate/download the corresponding provisioning profile, embed it at `Contents/embedded.provisionprofile`, and sign
-the main app with the approved entitlement plus the matching application identifier and team. A plist entry alone
-cannot obtain Apple's approval. For local device-bound Touch ID, also sign with the chosen keychain access group;
-Dot discovers the signed group at launch. Declare the HTTP/HTTPS handlers as part of that approved distribution.
-No provisioning profile, entitlement, Apple request, signing identity, installed app or Keychain was changed here.
-
-The pinned implementation documents an important remaining integration check: its system-provider adapter constructs
-`clientDataJSON.origin` from the RP ID and uses associated-domain authorization. Apple's approved browser capability
-and real relying-party origin validation must be checked on the signed build before claiming broad iCloud support;
-this JavaScript integration cannot turn the associated-domain implementation into Chrome's privileged browser UI.
-The entitlement alone is not proof that every site's passkey works. The owner must verify the provider sheet,
-subdomain/RP-ID combinations, cancellation and cross-device/hardware paths on that signed build.
+Dot currently serves roaming USB security keys through Chromium, with Dot's account-selection prompt where
+needed. It does not configure a platform authenticator. The previous entitlement-based activation and 60-second
+preload timeout have been replaced by the fail-fast policy in §126. That section records the pinned Electron and
+Chromium evidence, unavailable platform/hybrid/NFC paths, exact request decision and regression coverage.
+Incognito still denies explicit public-key requests and sends its existing restrictive Permissions-Policy; native
+selection callbacks still cancel there. No WebUSB/WebHID permission is granted for WebAuthn.
 
 ### 48.5 Tests and integration handoff
 
@@ -11067,3 +11028,71 @@ submit event/navigation. `test/autofill-spa.js` executes the hook/fill and fixtu
 network, hidden/replaced/history outcomes, rejected/still-visible forms, save UI and multi-step saved-login fill.
 Run `DOT_E2E_ONLY=onepassword,google,fill npm run e2e` in the integrator's Electron environment. Live 1Password account
 verification remains with the owner; no credentials or account access are needed for the regression fixtures.
+
+
+## 126. Unavailable passkeys fail fast
+
+**Owner decision:** let sites offer their other sign-in methods immediately when Dot cannot serve an explicit
+passkey request. This applies to all sites, including Google's `/v3/signin/challenge/pk`, independently of the Google
+sign-in compatibility setting. No sign-in UI, credential storage, dependency, entitlement or provisioning profile is added.
+This section supersedes the former platform-activation/60-second fallback description in §48.4 (amended above).
+
+**Source findings.** The installed `node_modules/electron/package.json` pins castLabs `45.0.0-alpha.14+wvcus`;
+its `electron.d.ts` (`configureWebAuthn`, around line 1054) says platform requests are not serviced until configured.
+Contrary to the initial diagnosis, this checkout's old `passkeys.js` did try to configure it at production startup,
+but an empty entitlement set enabled no authenticator. That attempt is removed: Touch ID needs the matching
+keychain access group/provisioning, and Electron's system passkey adapter needs provisioned Associated Domains plus
+RP-side AASA association. Dot cannot obtain arbitrary sites' association. A browser entitlement alone is not proof
+that this adapter can serve them. Both platform and conditional availability probes now resolve `false`.
+
+Evidence is pinned to
+[Electron v45.0.0-alpha.14's client delegate](https://github.com/electron/electron/blob/v45.0.0-alpha.14/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc),
+[its header](https://github.com/electron/electron/blob/v45.0.0-alpha.14/shell/browser/webauthn/electron_authenticator_request_client_delegate.h),
+[platform configuration](https://github.com/electron/electron/blob/v45.0.0-alpha.14/shell/browser/webauthn/electron_authenticator_request_delegate.cc),
+and Chromium `156.0.8077.0` (Electron's DEPS):
+[discovery factory](https://github.com/chromium/chromium/blob/156.0.8077.0/device/fido/fido_discovery_factory.cc) and
+[default client delegate](https://github.com/chromium/chromium/blob/156.0.8077.0/content/public/browser/authenticator_request_client_delegate.cc).
+The installed package contains declarations and the binary, not Chromium C++ sources; source inspection is not a
+hardware test.
+
+| Path | Current behavior without platform configuration |
+| --- | --- |
+| USB security key | Chromium creates HID discovery and auto-dispatches external authenticators (`EmbedderControlsAuthenticatorDispatch` returns false). Physical touch/built-in verification can work without a Chrome browser sheet. Dot retains its `select-webauthn-account` handler. PIN collection is unsupported (`SupportsPIN` false); Electron cancels PIN fallback. |
+| NFC, legacy BLE, smart card | The pinned discovery factory returns no discovery for these transports on this path. An NFC key plugged in over USB is still a USB authenticator. |
+| Hybrid / phone QR | The factory requires QR generator key/setup; Electron inherits an empty `ConfigureDiscoveries` and supplies neither QR pairing UI nor that configuration. This path cannot serve phone pairing here. |
+| Platform / internal | Neither Touch ID nor the system credential-provider discovery is configured. No platform sheet can serve these requests. |
+
+**Decision in `preload-page.js`.** The existing document-start `contextBridge.executeInMainWorld({func:inPage,…})`
+installs the wrapper in each preloaded frame. `get/create` with no `publicKey` stays native. Conditional mediation
+passes the original receiver/options/signal directly to Chromium, without a timer, injected message or early rejection;
+already-aborted signals also stay native, preserving the site's abort reason. Incognito's existing engine policy
+still applies. Other explicit incognito requests retain the existing `NotAllowedError` denial.
+
+For normal explicit requests:
+
+- `create`: immediately reject `authenticatorSelection.authenticatorAttachment === 'platform'`. Unspecified or
+  `cross-platform` attachment stays native: USB keys can create credentials, including discoverable/UV-capable keys.
+  Resident-key or user-verification requirements alone do not prove the request impossible on USB.
+- `get`: immediately reject only a nonempty `allowCredentials` array where **every** descriptor has a nonempty
+  transport array consisting solely of `internal`, `hybrid`, `nfc`, `ble` or `smart-card`. Any USB possibility,
+  missing/empty transport hint, unknown hint, or missing/empty allow list stays native. These hints cannot prove
+  that a USB-capable request is unavailable, so it keeps Chromium's own timeout, result and cancellation.
+- Rejections are page-realm `DOMException('The operation was not allowed.', 'NotAllowedError')` promises, with no
+  Dot-specific content. There is no injected toast or added timeout. Proxy wrappers preserve native name, length,
+  prototype and nonconstructibility; the existing kit supplies native-looking `Function.toString` output, following
+  the identity patch's proxy pattern. No global marker or page-to-main bridge is introduced.
+
+Cloudflare's `policy.native` gate, extensions, internal `file:` pages and the isolated local-file lane remain excluded.
+Loaded subframes inherit the existing preload coverage. Initial empty documents that receive no preload retain the
+existing engine limitation (§112); this adds no new frame-adoption mechanism.
+
+**Validation and handoff.** `test/w10-passkey.js` is included in `npm run check`; it executes the real injection in
+Node VM realms and covers both operations, transport combinations, successful native USB results, conditional
+pending/abort and pre-aborted reasons, incognito, non-public-key requests, function shape, captured intrinsics and
+preload exclusions. `test/phaseC.js` now expects no injected fallback toast. `test/e2eW10Passkey.js` is called by the
+existing `google` suite (`test/e2e-suites.js` → `test/e2eW8Google.js`): a loopback page's first inline script starts
+modal assertions, platform creation and conditional autofill in the main document and a loaded child frame. It
+asserts explicit `NotAllowedError` within two seconds, both availability probes false, and conditional pending for
+1.1 seconds before site abort produces `AbortError`. Fixtures use localhost outside the Google host override.
+Run `DOT_E2E_ONLY=google npm run e2e` in the integrator's Electron environment. Node checks can run in the agent sandbox;
+Electron e2e, hardware security-key behavior and real Google fallback remain integrator/owner verification.

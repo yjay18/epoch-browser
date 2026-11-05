@@ -132,28 +132,30 @@ function inPage(opts) {
 
   function passkeys(kit) {
     if (typeof navigator === 'undefined' || !navigator.credentials || typeof CredentialsContainer === 'undefined') return;
+    const resolve = Promise.resolve, isArray = Array.isArray, every = Array.prototype.every;
+    if (typeof PublicKeyCredential !== 'undefined') for (const key of ['isUserVerifyingPlatformAuthenticatorAvailable', 'isConditionalMediationAvailable']) {
+      if (typeof PublicKeyCredential[key] === 'function') kit.method(PublicKeyCredential, key, new Proxy(PublicKeyCredential[key], {
+        apply() { return kit.apply(resolve, kit.Promise, [false]); }
+      }));
+    }
+    // Electron auto-dispatches USB keys without a sheet. NFC/BLE discovery and hybrid QR pairing are unavailable (§126).
+    // Missing/empty/unknown transport hints may still reach USB; never impose a timer on that working native path.
+    const unavailable = (op, pk) => op === 'create' ? pk.authenticatorSelection?.authenticatorAttachment === 'platform'
+      : isArray(pk.allowCredentials) && pk.allowCredentials.length > 0 && kit.apply(every, pk.allowCredentials, [c =>
+        isArray(c?.transports) && c.transports.length > 0 && kit.apply(every, c.transports, [t =>
+          t === 'internal' || t === 'hybrid' || t === 'nfc' || t === 'ble' || t === 'smart-card'])]);
     const proto = CredentialsContainer.prototype;
     for (const op of ['create', 'get']) {
       const original = proto[op];
-      kit.method(proto, op, { [op](options) {
-        if (opts.privateWindow && options?.publicKey) return kit.reject.call(kit.Promise, new kit.DOMException('Passkeys are unavailable in incognito. Use a password.', 'NotAllowedError'));
-        if (!options?.publicKey || options.mediation === 'conditional') return kit.apply(original, this, [options]);
-        const ctrl = new AbortController(), signal = options.signal;
-        const abort = () => ctrl.abort();
-        if (signal?.aborted) ctrl.abort(); else signal?.addEventListener('abort', abort, { once: true });
-        const timer = setTimeout(abort, Math.max(1000, Math.min(60000, Number(options.publicKey.timeout) || 60000)));
-        const result = kit.apply(original, this, [{ ...options, signal: ctrl.signal }]);
-        return kit.apply(kit.then, result, [value => { clearTimeout(timer); signal?.removeEventListener('abort', abort); return value; }, error => {
-          clearTimeout(timer); signal?.removeEventListener('abort', abort);
-          if (!signal?.aborted && ['NotAllowedError', 'NotSupportedError', 'AbortError'].includes(error?.name)) {
-            const note = document.createElement('div'); note.setAttribute('role', 'status');
-            note.textContent = 'Passkey unavailable. Use a password or a security key.';
-            Object.assign(note.style, { position: 'fixed', bottom: '20px', left: '20px', padding: '12px 16px', background: '#18181b', color: '#fafafa', font: '14px system-ui', zIndex: '2147483647', borderRadius: '8px' });
-            document.documentElement.append(note); setTimeout(() => note.remove(), 8000);
-          }
-          throw error;
-        }]);
-      } }[op]);
+      kit.method(proto, op, new Proxy(original, { apply(target, self, args) {
+        const options = args[0];
+        // Native owns passive autofill and AbortSignal semantics, including already-aborted requests.
+        if (!options?.publicKey || options.mediation === 'conditional' || options.signal?.aborted) return kit.apply(target, self, args);
+        if (opts.privateWindow || unavailable(op, options.publicKey)) {
+          return kit.apply(kit.reject, kit.Promise, [new kit.DOMException('The operation was not allowed.', 'NotAllowedError')]);
+        }
+        return kit.apply(target, self, args);
+      } }));
     }
   }
 

@@ -18,7 +18,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       return res.end(p.endsWith('/shared.js') ? `onconnect=e=>{${report}.then(v=>e.ports[0].postMessage(v));};` : `${report}.then(v=>postMessage(v));`);
     }
     if (p === '/sw.js') { res.setHeader('Content-Type', 'text/javascript'); return res.end(`self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('message',e=>{e.ports[0].postMessage(${snapshot});fetch('/sw-request');});`); }
-    res.setHeader('Content-Type', 'text/html'); if (p !== '/accounts') res.setHeader('Content-Security-Policy', "worker-src 'self' blob:; script-src 'self' blob:"); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
+    res.setHeader('Content-Type', 'text/html');
+    if (p === '/passkey' || p === '/passkey-child') return res.end(require('./e2eW10Passkey').fixture(p === '/passkey-child'));
+    if (p !== '/accounts') res.setHeader('Content-Security-Policy', "worker-src 'self' blob:; script-src 'self' blob:"); res.setHeader('Accept-CH', 'Sec-CH-UA-Arch, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List');
     res.end(`<!doctype html><title>Google sign-in fixture</title><p>Sign-in fixture</p><img src="/pixel" alt="">${p === '/accounts' ? `<img src="http://localhost:${server.address().port}/delegated" alt="">` : ''}`);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -171,6 +173,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Google action imports only Google cookies then loads continue', cookies.filter(c => c.name === 'w8-google').length === 3 && cookies.filter(c => c.name === 'w8-google').every(G.googleCookie) && !cookies.some(c => c.value === fx.cookieValue && !G.googleCookie(c)) && wc.getURL() === next);
     check('W8 Google successful recovery clears the bar', !!await until(() => S("document.getElementById('googleSignInBar').hidden")));
     for (const c of cookies.filter(c => c.name === 'w8-google')) await wc.session.cookies.remove('https://' + c.domain.replace(/^\./, '') + c.path, c.name);
+    const passkeyTab = tabs.create({ url: at('/passkey', 'localhost') }); opened.push(passkeyTab); await loaded(passkeyTab);
+    await require('./e2eW10Passkey').verify(tabs.wcOf(passkeyTab), check);
   } catch (error) {
     failure = error;
   } finally {
