@@ -6,8 +6,9 @@ async function until(fn) { const end = Date.now() + 3000; while (!fn() && Date.n
 function reducer() {
   const sent = [], rows = []; let closed = 0, failed = 0;
   const c = protocol.create({ send: e => sent.push(e), close: () => closed++, segment: p => rows.push(p), failure: () => failed++, redact: require('../media-text').redact });
-  assert.equal(protocol.session('en').audio.input.transcription.model, protocol.MODEL);
-  assert.equal(protocol.session().audio.input.turn_detection, null);
+  assert.deepEqual(protocol.session('en'), { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: 24000 }, transcription: { model: 'gpt-live-transcribe', delay: 'low', languages: ['en'] }, turn_detection: null } } });
+  assert.equal(protocol.session('auto').audio.input.transcription.languages, undefined);
+  assert.equal(protocol.session().audio.input.transcription.language, undefined);
   c.event({ type: 'input_audio_buffer.committed', item_id: 'a' }); c.event({ type: 'input_audio_buffer.committed', item_id: 'b' });
   c.event({ type: protocol.EVENTS.delta, item_id: 'a', delta: 'hello ' }); c.event({ type: protocol.EVENTS.delta, item_id: 'a', delta: 'world' });
   assert.equal(rows.at(-1).text, 'hello '); assert.equal(rows.at(-1).done, false);
@@ -15,7 +16,16 @@ function reducer() {
   c.event({ type: protocol.EVENTS.completed, item_id: 'a', transcript: 'Hello world.' });
   assert.deepEqual(rows.filter(r => r.done).map(r => r.text), ['Hello world.', 'second']);
   c.event({ type: protocol.EVENTS.completed, item_id: 'a', transcript: 'duplicate' }); assert.equal(rows.filter(r => r.done).length, 2);
+  // A later turn's delta/completion may precede either commit acknowledgement.
+  c.event({ type: protocol.EVENTS.delta, item_id: 'd', content_index: 0, delta: 'later ' });
+  c.event({ type: protocol.EVENTS.completed, item_id: 'd', content_index: 0, transcript: 'fourth' });
+  c.event({ type: protocol.EVENTS.completed, item_id: 'c', content_index: 0, transcript: 'third' });
+  assert.equal(rows.filter(r => r.done).length, 2, 'unacknowledged completions wait for commit order');
+  c.event({ type: 'input_audio_buffer.committed', item_id: 'c' }); c.event({ type: 'input_audio_buffer.committed', item_id: 'd' });
+  assert.deepEqual(rows.filter(r => r.done).map(r => r.text), ['Hello world.', 'second', 'third', 'fourth']);
+  c.event({ type: protocol.EVENTS.delta, item_id: 'other-part', content_index: 1, delta: 'wrong audio ' }); assert(!rows.some(r => r.id === 'other-part'));
   c.append(Buffer.alloc(48000, 40)); c.append(Buffer.alloc(48000)); assert(sent.some(e => e.type === 'input_audio_buffer.append')); assert(sent.some(e => e.type === 'input_audio_buffer.commit'));
+  assert.equal(sent[0].audio, Buffer.alloc(48000, 40).toString('base64'));
   assert.equal(c.append(Buffer.alloc(48001)), false);
   c.event({ type: 'error' }); c.event({ type: 'error' }); assert.equal(closed, 1); assert.equal(failed, 1);
   const before = rows.length; c.event({ type: protocol.EVENTS.delta, item_id: 'late', delta: 'late' }); c.append(Buffer.alloc(24000)); assert.equal(rows.length, before);
@@ -25,6 +35,12 @@ function reducer() {
   clean.event({ type: protocol.EVENTS.delta, item_id: 'secret', delta: 'x'.repeat(45) + ' ' }); assert(!redacted.at(-1).includes('sk-ant'));
   clean.event({ type: protocol.EVENTS.completed, item_id: 'secret', transcript: 'sk-ant-' + 'x'.repeat(45) }); assert(!redacted.at(-1).includes('sk-ant')); clean.stop();
   const input = Buffer.alloc(3200); input.writeInt16LE(1000, 2); assert.equal(protocol.resample16(input).length, 4800);
+  const vad = [], v = protocol.create({ send: e => vad.push(e), close() {}, segment() {}, failure() {} });
+  v.append(Buffer.alloc(4800, 40)); v.append(Buffer.alloc(33600)); assert.equal(vad.filter(e => e.type === 'input_audio_buffer.commit').length, 0);
+  v.append(Buffer.alloc(4800)); assert.equal(vad.filter(e => e.type === 'input_audio_buffer.commit').length, 1, 'client commits at 800 ms of silence');
+  v.commit(); assert.equal(vad.filter(e => e.type === 'input_audio_buffer.commit').length, 1, 'no duplicate empty commit');
+  for (let i = 0; i < 15; i++) v.append(Buffer.alloc(48000, 40)); assert.equal(vad.filter(e => e.type === 'input_audio_buffer.commit').length, 2, 'continuous speech is segmented');
+  v.event({ type: protocol.EVENTS.failed, item_id: 'failed', content_index: 0, error: { message: 'synthetic' } }); assert(!v.active());
 }
 async function transport() {
   const fake = await require('./stt-fixture').create(), rows = [], gates = [], P = { id: 'w10-fake' }; let cap = false, keyed = true;
@@ -44,6 +60,16 @@ async function transport() {
     const privateP = { id: 'w10-private', incognito: true }; require('../incognito').setAi(privateP, true);
     const c4 = await media.streamTranscription(privateP, { feature: 'captions' }); c4.append(Buffer.alloc(24000)); c4.stop(); assert(rows.at(-1).transient); require('../incognito').setAi(privateP, false);
     assert(fake.requests.every(p => p === '/v1/realtime/client_secrets'));
+    assert.deepEqual(fake.sessions[0], protocol.session());
+    assert(fake.connections.length > 0 && fake.connections.every(r => r.host === new URL(fake.base).host && r.path === '/v1/realtime?intent=transcription'), 'sockets use the same override as auth, without a model query');
+    // The existing provider override also drives both transports when no media override is set.
+    const providers = require('../providers'); media._setBase(null); providers._setBase('openai', { baseUrl: fake.base });
+    try { const c5 = await media.streamTranscription(P, { feature: 'voice', isTest: true }); assert(c5.ok); c5.stop(); }
+    finally { providers._setBase('openai', null); }
+    const fetch = globalThis.fetch; let requests = 0;
+    globalThis.fetch = () => { requests++; throw Error('Tests must not reach the network'); };
+    try { assert.equal((await media.streamTranscription(P, { feature: 'captions', isTest: true })).ok, false); assert.equal(requests, 0, 'test mode refuses the real endpoint before auth or sockets'); }
+    finally { globalThis.fetch = fetch; }
   } finally { media._setDeps(null); media._setBase(null); await fake.close(); }
 }
 async function captions() {
@@ -106,10 +132,11 @@ async function dictation() {
   const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
   const window = { addEventListener: (k, v) => listeners[k] = v, dotMedia: { capabilities: async () => ({ ok: true, isTest: true }), armMic: async () => ({ ok: true }),
     onSTT: fn => { onSTT = fn; return () => { onSTT = null; }; }, sttStart: async () => { opened++; return { ok: true, id: 'one' }; }, sttStop: async () => stopped++, sttAudio: async () => ({ ok: true }), sttCommit: async () => {}, stop: async () => {} } };
-  const document = { hidden: false, body: { append() {} }, createElement: node, addEventListener: (k, v) => listeners[k] = v };
+  const document = { hidden: true, body: { append() {} }, createElement: node, addEventListener: (k, v) => listeners[k] = v };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), { window, document, Uint8Array, ArrayBuffer, DataView, Blob, queueMicrotask, setTimeout, clearTimeout, navigator: { mediaDevices: { getUserMedia() { mic++; throw Error('real microphone'); } } } });
   assert.equal(opened, 0, 'loading does not start transcription');
   const c = await window.DotAudio.transcribingMic({ onTranscript: p => { texts.push(p.text); if (p.done) final++; } });
+  assert.equal(c.fake, true, 'hidden Electron windows still use the fake mic');
   onSTT({ id: 'one', text: 'Words as', done: false }); assert.equal(texts.at(-1), 'Words as'); assert.equal(final, 0);
   onSTT({ id: 'one', text: 'Words as you speak.', done: true }); assert.equal(final, 1);
   onSTT({ id: 'one', fallback: true, message: 'fallback' }); assert.equal(c.streaming(), false); c.close(); assert.equal(stopped, 1); assert.equal(onSTT, null); assert.equal(mic, 0);
@@ -117,6 +144,10 @@ async function dictation() {
   const openingFallback = await window.DotAudio.transcribingMic({}); assert.equal(openingFallback.streaming(), false); openingFallback.close();
   window.dotMedia.armMic = async () => { onSTT({ id: 'one', ended: true, message: 'Stopped at your spending cap' }); return { ok: true }; };
   await assert.rejects(window.DotAudio.transcribingMic({}), e => e.voiceMessage === 'Stopped at your spending cap'); assert.equal(onSTT, null); assert.equal(mic, 0);
+  window.dotMedia.armMic = async () => ({ ok: true }); window.dotMedia.capabilities = async () => ({ ok: true, isTest: false });
+  // A new document has no sticky test flag: hidden real capture must still fail before hardware access.
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), { window, document, Uint8Array, ArrayBuffer, DataView, Blob, queueMicrotask, setTimeout, clearTimeout, navigator: { mediaDevices: { getUserMedia() { mic++; throw Error('real microphone'); } } } });
+  await assert.rejects(window.DotAudio.transcribingMic({}), /Stopped/); assert.equal(mic, 0); assert.equal(onSTT, null);
   // Exercise the actual chat composer revision and cancellation logic, without installing its UI.
   const chatSource = fs.readFileSync(require.resolve('../pages/chat'), 'utf8'), input = { value: 'Draft', dispatchEvent() {}, focus() {}, blur() {} }, state = { prepend() {}, hidden: true };
   let dictationOptions;
@@ -129,4 +160,43 @@ async function dictation() {
   const v = voice.createAudio({ openMic: async opts => { options = opts; return { close() {} }; }, transcribe: async () => { throw Error('Realtime must not upload'); }, send: async text => { sends.push(text); return ''; }, speak: async () => true, cancelSpeech() {}, state() {} });
   await v.start(); options.onTranscript({ text: 'interim', done: false }); assert.equal(sends.length, 0); await options.onTranscript({ text: 'final', done: true }); await pause(0); assert.deepEqual(sends, ['final']); v.stop();
 }
-(async () => { reducer(); site(); await captions(); await dictation(); await transport(); console.log('w10-stt checks ok · realtime, interim/final, caps, fallback, owner starts and site captions'); })().catch(e => { console.error(e); process.exitCode = 1; });
+async function bridges() {
+  for (const file of ['../preload-shell', '../pages/preload-chat', '../pages/preload-internal']) {
+    const source = fs.readFileSync(require.resolve(file), 'utf8'), start = source.indexOf("contextBridge.exposeInMainWorld('dotMedia', {");
+    const calls = [], events = new Map(); let bridge;
+    vm.runInNewContext(source.slice(start, source.indexOf('\n  });', start) + 7), {
+      contextBridge: { exposeInMainWorld: (_name, value) => bridge = value },
+      ipcRenderer: { invoke: async (ch, p) => { calls.push([ch, p]); return { ok: true }; }, on: (ch, fn) => events.set(ch, fn), removeListener: (ch, fn) => { assert.equal(events.get(ch), fn); events.delete(ch); } }
+    });
+    await bridge.sttStart({}); await bridge.sttAudio({ audio: new Uint8Array(2) }); await bridge.sttCommit('one'); await bridge.sttStop('one');
+    assert.deepEqual(calls.map(c => c[0]), ['media:stt-start', 'media:stt-audio', 'media:stt-commit', 'media:stt-stop'], file);
+    assert.equal(calls[2][1].id, 'one'); assert.equal(calls[3][1].id, 'one');
+    let value; const off = bridge.onSTT(p => value = p); events.get('media:stt')({}, { text: 'Words' }); assert.equal(value.text, 'Words'); off(); assert.equal(events.size, 0);
+  }
+}
+async function microphonePCM() {
+  let hardware = 0, stopped = 0, resumed = 0, closed = 0, processor; const pcm = [];
+  const node = () => ({ children: [], style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(n) { this.children.push(n); }, remove() {}, connect() {}, disconnect() {} });
+  const track = { stop() { stopped++; }, addEventListener() {} }, stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
+  class AudioContext {
+    constructor(opts) { assert.equal(opts.sampleRate, 24000); this.destination = node(); }
+    createMediaStreamSource(s) { assert.equal(s, stream); return node(); }
+    createAnalyser() { return { fftSize: 512, getFloatTimeDomainData: values => values.fill(0) }; }
+    createScriptProcessor(size, inputs, outputs) { assert.equal(size, 2048); assert.equal(inputs, 1); assert.equal(outputs, 1); return processor = node(); }
+    createGain() { return { ...node(), gain: { value: 1 } }; }
+    async resume() { resumed++; }
+    async close() { closed++; }
+  }
+  const window = { addEventListener() {}, dotMedia: { capabilities: async () => ({ ok: true, isTest: false }) } };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/audio-capture'), 'utf8'), {
+    window, document: { hidden: false, body: { append() {} }, createElement: node, addEventListener() {} },
+    navigator: { mediaDevices: { async getUserMedia(opts) { hardware++; assert.equal(opts.video, false); return stream; } } },
+    AudioContext, MediaRecorder: { isTypeSupported: () => true }, performance: { now: () => 0 }, requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    Uint8Array, ArrayBuffer, DataView, Blob, Float32Array, setTimeout, clearTimeout
+  });
+  const c = await window.DotAudio.openMic({ onPCM: bytes => pcm.push(bytes) }); assert.equal(c.fake, false); assert.equal(hardware, 1); assert.equal(resumed, 1);
+  processor.onaudioprocess({ inputBuffer: { getChannelData: channel => { assert.equal(channel, 0); return new Float32Array([-1, -.5, 0, .5, 1]); } } });
+  assert.equal(pcm[0].length, 10); const bytes = Buffer.from(pcm[0]); assert.deepEqual(Array.from({ length: 5 }, (_, i) => bytes.readInt16LE(i * 2)), [-32767, -16383, 0, 16384, 32767]);
+  c.close(); assert.equal(stopped, 1); assert.equal(closed, 1);
+}
+(async () => { reducer(); site(); await bridges(); await microphonePCM(); await captions(); await dictation(); await transport(); console.log('w10-stt checks ok · bridges, PCM capture, realtime, interim/final, caps, fallback, owner starts and site captions'); })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -49,6 +49,7 @@ const SUITES = [
   ['w4local', 'e2eWave4Local.js', 'Wave 4 Local checks ran to the end'],
   ['base', 'e2eWave5Base.js', 'Wave 5 Base checks ran to the end'],
   ['listen', 'e2eWave5Listen.js', 'Wave 5 Listen checks ran to the end'],
+  ['stt', 'e2e-stt.js', 'STT checks ran to the end'],
   ['image', 'e2eWave5Image.js', 'Wave 5 Image checks ran to the end'],
   ['voice', 'e2eWave5Voice.js', 'Wave 5 Voice checks ran to the end'],
   ['w6tabs', 'e2eW6Tabs.js', 'W6 Tabs checks ran to the end'],
@@ -151,6 +152,8 @@ if (require.main === module) { // node test/e2e-suites.js: self-check
   const a = require('node:assert');
   a.deepStrictEqual(expand('wave5,ui'), ['ui', 'base', 'listen', 'image', 'voice']);
   a.deepStrictEqual(expand('aiset', true), ['aiset']);
+  a.deepStrictEqual(expand('stt', true), ['stt']);
+  a.strictEqual(SUITES.find(s => s.name === 'stt').file, 'e2e-stt.js');
   a.throws(() => expand('nope'));
   const all = SUITES.map(s => s.name), c = chunks(3, { core: 500000 });
   a.deepStrictEqual(c.flatMap(b => b.names).sort(), [...all].sort(), 'every suite in exactly one chunk');

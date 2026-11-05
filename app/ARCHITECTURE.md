@@ -11162,8 +11162,8 @@ loopback socket auth/error/disconnect/fallback, no-key/caps/transient usage, cap
 notes labels, streaming dictation/Standard voice, default-off settings, isolated text-track cues/mode restoration,
 and refusal of follow-up capture IPC without an owner start. It also checks that automatic site-preference refresh
 cannot call any audio start. `test/stt-fixture.js` is a dependency-free HTTP + RFC6455 loopback fixture; it never
-retains PCM or auth headers. The existing `e2eWave5Listen` / `e2eWave5Voice` suites call `test/e2e-stt.js` against the
-same fixture using the real Chromium WebSocket transport and fake capture: interim/final plate and composer,
+retains PCM or auth headers. The independent `stt` suite in `test/e2e-suites.js` runs `test/e2e-stt.js` against the
+same fixture using the real Chromium WebSocket transport and fake capture: shell pill, interim/final plate and composer,
 labelled notes, failure status, private sender boundaries and real text-track restoration on silent local media.
 Electron, live-provider credentials, device/VAD quality, permissions and Mac proxy behavior require integrator e2e
 and manual verification; this worktree is checked with Node only.

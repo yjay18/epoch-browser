@@ -27,16 +27,19 @@ function create({ send, close, redact = s => s, segment, failure }) {
     const id = e.item_id;
     if (typeof id !== 'string' || !id || id.length > 180 || completed.has(id)) return;
     if (e.type === 'input_audio_buffer.committed') {
+      if (order.length >= 120 && !order.includes(id)) return fail();
       if (!order.includes(id)) order.push(id); drain(); return;
     }
     if (![EVENTS.delta, EVENTS.completed].includes(e.type)) return;
+    // PCM input creates one audio content part per item.
+    if (e.content_index !== undefined && e.content_index !== 0) return;
     if (items.size >= 120 || order.length > 120) return fail();
     const row = items.get(id) || { text: '', done: false };
     if (row.done) return;
     const done = e.type === EVENTS.completed, text = done ? e.transcript : row.text + (typeof e.delta === 'string' ? e.delta : '');
     if (typeof text !== 'string' || text.length > 64000) return fail();
     row.text = text; row.done = done; items.set(id, row);
-    if (!order.includes(id)) order.push(id);
+    // Only commit acknowledgements define turn order; transcript events can arrive first.
     if (done) drain(); else emit(id, text, false);
   }
   function commit() {

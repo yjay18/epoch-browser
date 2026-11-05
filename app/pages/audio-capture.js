@@ -44,7 +44,7 @@
       push(sample) {
         if (closed) return;
         const level = Math.max(0, Math.min(1, typeof sample === 'number' ? sample : sample.level || 0)), ms = typeof sample === 'object' ? sample.ms || 100 : 100;
-        if (streaming) opts.onPCM(new Uint8Array(Math.min(48000, Math.floor(ms * 24) * 2)));
+        if (streaming) { const pcm = new Int16Array(Math.min(24000, Math.floor(ms * 24))); pcm.fill(Math.round(level * 32767)); opts.onPCM(new Uint8Array(pcm.buffer)); }
         time += ms; chunkTime += ms; bytes.push(new Uint8Array([Math.round(level * 255)])); paint(node, level, opts); detect(level, ms);
         if (!streaming && chunkTime >= (opts.chunkMs || 1000)) { opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); chunkTime = 0; }
       },
@@ -149,7 +149,7 @@
     const closeSession = () => { if (closed) return; closed = true; off(); if (id) media.sttStop(id).catch(() => {}); };
     try {
       const r = await media.sttStart({ confirmationToken: opts.confirmationToken });
-      if (began !== epoch || document.hidden) { if (r.ok) media.sttStop(r.id); closeSession(); throw Error('Stopped'); }
+      if (began !== epoch || document.hidden && !await testMode()) { if (r.ok) media.sttStop(r.id); closeSession(); throw Error('Stopped'); }
       if (!r.ok && ['cap','aborted'].includes(r.error)) { closeSession(); throw Object.assign(Error(), { voiceMessage: r.message }); }
       rt = r.ok; id = r.id;
       const armed = await media.armMic(opts.confirmationToken); if (!armed.ok || began !== epoch) { closeSession(); throw Object.assign(Error(), { voiceMessage: ended || armed.message || 'Stopped' }); }
