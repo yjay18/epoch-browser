@@ -132,29 +132,95 @@ function inPage(opts) {
 
   function passkeys(kit) {
     if (typeof navigator === 'undefined' || !navigator.credentials || typeof CredentialsContainer === 'undefined') return;
-    const resolve = Promise.resolve, isArray = Array.isArray, every = Array.prototype.every;
+    const resolve = Promise.resolve, every = Array.prototype.every, create = Object.create;
+    const MODAL_WAIT_MS = 15000, Controller = AbortController, abort = Controller.prototype.abort;
+    const schedule = setTimeout, cancel = clearTimeout, sample = new Controller().signal;
+    const aborted = getDesc(Object.getPrototypeOf(sample), 'aborted').get;
+    const reason = getDesc(Object.getPrototypeOf(sample), 'reason').get;
+    const listen = sample.addEventListener, unlisten = sample.removeEventListener;
     if (typeof PublicKeyCredential !== 'undefined') for (const key of ['isUserVerifyingPlatformAuthenticatorAvailable', 'isConditionalMediationAvailable']) {
       if (typeof PublicKeyCredential[key] === 'function') kit.method(PublicKeyCredential, key, new Proxy(PublicKeyCredential[key], {
         apply() { return kit.apply(resolve, kit.Promise, [false]); }
       }));
     }
+    if (typeof PublicKeyCredential !== 'undefined' && typeof PublicKeyCredential.getClientCapabilities === 'function') {
+      kit.method(PublicKeyCredential, 'getClientCapabilities', new Proxy(PublicKeyCredential.getClientCapabilities, {
+        apply(target, self, args) {
+          return kit.apply(kit.then, kit.apply(target, self, args), [capabilities => ({ ...capabilities,
+            conditionalGet: false, conditionalCreate: false, hybridTransport: false,
+            userVerifyingPlatformAuthenticator: false, passkeyPlatformAuthenticator: false
+          })]);
+        }
+      }));
+    }
+    // Dictionary overlays preserve inherited members, without rereading the members used for classification.
+    const member = (source, key, value) => create(source ?? null, { [key]: { value, enumerable: true } });
+    const sequence = (value, convert) => {
+      if (value === null || (typeof value !== 'object' && typeof value !== 'function')) throw new TypeError('Expected an iterable object.');
+      const result = [];
+      for (const item of value) result[result.length] = convert(item);
+      return result;
+    };
+    const snapshot = (op, pk) => {
+      if (op === 'create') {
+        const selection = pk.authenticatorSelection, attachment = selection?.authenticatorAttachment;
+        return member(pk, 'authenticatorSelection', selection == null ? selection
+          : member(selection, 'authenticatorAttachment', attachment === undefined ? undefined : `${attachment}`));
+      }
+      const credentials = pk.allowCredentials;
+      return member(pk, 'allowCredentials', credentials === undefined ? undefined : sequence(credentials, credential => {
+        const transports = credential?.transports;
+        return member(credential, 'transports', transports === undefined ? undefined : sequence(transports, transport => `${transport}`));
+      }));
+    };
     // Electron auto-dispatches USB keys without a sheet. NFC/BLE discovery and hybrid QR pairing are unavailable (§126).
-    // Missing/empty/unknown transport hints may still reach USB; never impose a timer on that working native path.
+    // Give USB-capable modal requests a bounded chance; conditional autofill keeps its native lifetime.
     const unavailable = (op, pk) => op === 'create' ? pk.authenticatorSelection?.authenticatorAttachment === 'platform'
-      : isArray(pk.allowCredentials) && pk.allowCredentials.length > 0 && kit.apply(every, pk.allowCredentials, [c =>
-        isArray(c?.transports) && c.transports.length > 0 && kit.apply(every, c.transports, [t =>
+      : pk.allowCredentials?.length > 0 && kit.apply(every, pk.allowCredentials, [c =>
+        c.transports?.length > 0 && kit.apply(every, c.transports, [t =>
           t === 'internal' || t === 'hybrid' || t === 'nfc' || t === 'ble' || t === 'smart-card'])]);
+    const denied = () => new kit.DOMException('The operation was not allowed.', 'NotAllowedError');
     const proto = CredentialsContainer.prototype;
     for (const op of ['create', 'get']) {
       const original = proto[op];
       kit.method(proto, op, new Proxy(original, { apply(target, self, args) {
-        const options = args[0];
-        // Native owns passive autofill and AbortSignal semantics, including already-aborted requests.
-        if (!options?.publicKey || options.mediation === 'conditional' || options.signal?.aborted) return kit.apply(target, self, args);
-        if (opts.privateWindow || unavailable(op, options.publicKey)) {
-          return kit.apply(kit.reject, kit.Promise, [new kit.DOMException('The operation was not allowed.', 'NotAllowedError')]);
-        }
-        return kit.apply(target, self, args);
+        try {
+          const options = args[0], publicKey = options?.publicKey;
+          if (!publicKey) return kit.apply(target, self, args);
+          const rawMediation = options.mediation, mediation = rawMediation === undefined ? undefined : `${rawMediation}`, signal = options.signal;
+          // Native owns passive autofill and already-aborted requests, including the site's abort reason.
+          if (mediation === 'conditional' || (signal != null && kit.apply(aborted, signal, []))) return kit.apply(target, self, args);
+          const pk = snapshot(op, publicKey);
+          if (opts.privateWindow || unavailable(op, pk)) return kit.apply(kit.reject, kit.Promise, [denied()]);
+          return new kit.Promise((resolve, reject) => {
+            const controller = new Controller(); let settled = false, timer;
+            const finish = (settle, value) => {
+              if (settled) return;
+              settled = true; cancel(timer);
+              if (signal != null) kit.apply(unlisten, signal, ['abort', siteAbort]);
+              settle(value);
+            };
+            const siteAbort = () => {
+              const error = kit.apply(reason, signal, []);
+              kit.apply(abort, controller, [error]); finish(reject, error);
+            };
+            if (signal != null) {
+              kit.apply(listen, signal, ['abort', siteAbort, { once: true }]);
+              if (kit.apply(aborted, signal, [])) { siteAbort(); return; }
+            }
+            timer = schedule(() => {
+              const error = denied();
+              kit.apply(abort, controller, [error]); finish(reject, error);
+            }, MODAL_WAIT_MS);
+            try {
+              const forwarded = member(member(member(options, 'publicKey', pk), 'mediation', mediation), 'signal', controller.signal);
+              args[0] = forwarded;
+              kit.apply(kit.then, kit.apply(target, self, args), [
+                value => finish(resolve, value), error => finish(reject, error)
+              ]);
+            } catch (error) { finish(reject, error); }
+          });
+        } catch (error) { return kit.apply(kit.reject, kit.Promise, [error]); }
       } }));
     }
   }

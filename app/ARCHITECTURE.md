@@ -11044,6 +11044,9 @@ but an empty entitlement set enabled no authenticator. That attempt is removed: 
 keychain access group/provisioning, and Electron's system passkey adapter needs provisioned Associated Domains plus
 RP-side AASA association. Dot cannot obtain arbitrary sites' association. A browser entitlement alone is not proof
 that this adapter can serve them. Both platform and conditional availability probes now resolve `false`.
+`getClientCapabilities()` also reports `conditionalGet`, `conditionalCreate`, `hybridTransport`,
+`userVerifyingPlatformAuthenticator` and `passkeyPlatformAuthenticator` as `false`, preserving Chromium's other
+capabilities and extension entries.
 
 Evidence is pinned to
 [Electron v45.0.0-alpha.14's client delegate](https://github.com/electron/electron/blob/v45.0.0-alpha.14/shell/browser/webauthn/electron_authenticator_request_client_delegate.cc),
@@ -11071,14 +11074,24 @@ still applies. Other explicit incognito requests retain the existing `NotAllowed
 For normal explicit requests:
 
 - `create`: immediately reject `authenticatorSelection.authenticatorAttachment === 'platform'`. Unspecified or
-  `cross-platform` attachment stays native: USB keys can create credentials, including discoverable/UV-capable keys.
+  `cross-platform` attachment delegates to Chromium: USB keys can create credentials, including discoverable/UV-capable keys.
   Resident-key or user-verification requirements alone do not prove the request impossible on USB.
-- `get`: immediately reject only a nonempty `allowCredentials` array where **every** descriptor has a nonempty
-  transport array consisting solely of `internal`, `hybrid`, `nfc`, `ble` or `smart-card`. Any USB possibility,
-  missing/empty transport hint, unknown hint, or missing/empty allow list stays native. These hints cannot prove
-  that a USB-capable request is unavailable, so it keeps Chromium's own timeout, result and cancellation.
+- `get`: immediately reject only a nonempty `allowCredentials` sequence where **every** descriptor has a nonempty
+  transport sequence consisting solely of `internal`, `hybrid`, `nfc`, `ble` or `smart-card`. Any USB possibility,
+  missing/empty transport hint, unknown hint, or missing/empty allow list delegates to Chromium.
+- Classification uses one WebIDL-style converted snapshot: iterable allow lists and transport sequences (including
+  Sets, generators and custom iterators), DOMString transports and authenticator attachment. Delegation forwards
+  those same converted values, preserving unrelated dictionary members; it never forwards an exhausted generator
+  or reruns a relevant getter/string coercion. Invalid sequences or string conversions reject with `TypeError`.
+- Delegated modal requests have a **15-second Dot deadline**, defined once as `MODAL_WAIT_MS` in `preload-page.js`.
+  Dot provides its own `AbortController` signal to Chromium, chains the site's abort signal and reason, and preserves
+  any earlier native result or error. If still pending at the deadline, Dot aborts native work and rejects with
+  `NotAllowedError`, as for cancellation. Timers and site abort listeners are removed on settlement. This includes
+  discoverable/empty allow lists, missing/empty transports and cross-platform creation: Dot has no security-key UI,
+  and Chromium clamps modal timeouts to at least three minutes, so a requested short timeout cannot bound the wait.
+  Conditional mediation is exempt: it retains the original options/signal, stays pending and honours site cancellation.
 - Rejections are page-realm `DOMException('The operation was not allowed.', 'NotAllowedError')` promises, with no
-  Dot-specific content. There is no injected toast or added timeout. Proxy wrappers preserve native name, length,
+  Dot-specific content. There is no injected toast. Proxy wrappers preserve native name, length,
   prototype and nonconstructibility; the existing kit supplies native-looking `Function.toString` output, following
   the identity patch's proxy pattern. No global marker or page-to-main bridge is introduced.
 
@@ -11087,12 +11100,15 @@ Loaded subframes inherit the existing preload coverage. Initial empty documents 
 existing engine limitation (§112); this adds no new frame-adoption mechanism.
 
 **Validation and handoff.** `test/w10-passkey.js` is included in `npm run check`; it executes the real injection in
-Node VM realms and covers both operations, transport combinations, successful native USB results, conditional
-pending/abort and pre-aborted reasons, incognito, non-public-key requests, function shape, captured intrinsics and
-preload exclusions. `test/phaseC.js` now expects no injected fallback toast. `test/e2eW10Passkey.js` is called by the
+Node VM realms and covers both operations, transport combinations and iterable/string snapshots, capability
+overrides with unrelated entries preserved, successful native USB results, the 15-second modal deadline with
+native abort and listener/timer cleanup, conditional pending past that deadline, site abort and pre-aborted reasons,
+incognito, non-public-key requests, function shape, captured intrinsics and preload exclusions.
+`test/phaseC.js` now expects no injected fallback toast. `test/e2eW10Passkey.js` is called by the
 existing `google` suite (`test/e2e-suites.js` → `test/e2eW8Google.js`): a loopback page's first inline script starts
 modal assertions, platform creation and conditional autofill in the main document and a loaded child frame. It
-asserts explicit `NotAllowedError` within two seconds, both availability probes false, and conditional pending for
-1.1 seconds before site abort produces `AbortError`. Fixtures use localhost outside the Google host override.
+asserts unsupported-only `NotAllowedError` within two seconds, a discoverable modal request rejects within about
+16 seconds, all three capability probes agree, and conditional remains pending for 16 seconds before site abort
+produces `AbortError`. Fixtures use localhost outside the Google host override.
 Run `DOT_E2E_ONLY=google npm run e2e` in the integrator's Electron environment. Node checks can run in the agent sandbox;
 Electron e2e, hardware security-key behavior and real Google fallback remain integrator/owner verification.
