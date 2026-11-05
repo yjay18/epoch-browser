@@ -2464,6 +2464,23 @@
           "scope": "bounded visual review, atomic sheet replacement and in-chat Before/After"
         }
       ]
+    },
+    "134": {
+      "summary": "Restyle review failure and evidence boundaries",
+      "areas": [
+        "internal-pages-docs",
+        "providers-spend",
+        "ghost-viewer",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "133",
+          "scope": "trusted capture, rendered contrast, draft identity and failed-call accounting"
+        }
+      ]
     }
   },
   "fileSummaries": {

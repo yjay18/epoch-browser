@@ -54,7 +54,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-d-'));
   assert.deepEqual(await capture.closedMasks(fake({}, {})), { masks: [], frames: false });
   const frame = answer => ({ detached: false, executeJavaScript: async () => answer() });
   const withFrames = (...f) => { const main = {}; main.framesInSubtree = [main, ...f]; return { mainFrame: main }; };
-  assert.equal(await capture.framesSensitive(withFrames(frame(() => ({ masks: [] })))), false, 'ordinary frames stay visible');
+  assert.equal(await capture.framesSensitive(withFrames(frame(() => ({ masks: [] })))), true, 'unverified frames are masked even when main-world enumeration claims no fields');
   assert.equal(await capture.framesSensitive(withFrames(frame(() => ({ masks: [] })), frame(() => ({ masks: [{}] })))), true);
   assert.equal(await capture.framesSensitive(withFrames(frame(() => { throw Error('gone'); }))), true, 'an unreadable frame fails closed');
   const picker = require('../page-selection'), Module = require('node:module'), load = Module._load, channels = {};

@@ -39,6 +39,8 @@ function contrast(fg, bg) {
 }
 function score(rows, baseline = []) {
   const previous = new Map(baseline.map(r => [r.id, r])), findings = [];
+  const current = new Set(rows.map(r => r.id));
+  for (const old of baseline) if (old.visible && !current.has(old.id)) findings.push({ id: old.id, issue: 'visible content missing from sample' });
   for (const r of rows) {
     const old = previous.get(r.id);
     if (old?.visible && !r.visible) findings.push({ id: r.id, issue: 'became invisible' });
@@ -59,21 +61,43 @@ function probe(start, contrast) {
     const el = walk.currentNode.parentElement;
     if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
   }
-  const color = s => { const v = String(s).match(/[\d.]+/g)?.map(Number); return v?.length >= 3 ? [v[0], v[1], v[2], v[3] ?? 1] : null; };
+  let canvas;
+  const color = value => {
+    // Computed RGB is common; every other colour space is converted by Chromium into an sRGB pixel.
+    const rgb = String(value).match(/^rgba?\(\s*([\d.]+)[, ]+([\d.]+)[, ]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/i);
+    if (rgb) return [+rgb[1], +rgb[2], +rgb[3], +(rgb[4] ?? 1)];
+    try {
+      canvas ||= new OffscreenCanvas(1, 1).getContext('2d', { colorSpace: 'srgb', willReadFrequently: true });
+      canvas.fillStyle = '#010203'; canvas.fillStyle = value;
+      const first = canvas.fillStyle;
+      canvas.fillStyle = '#040506'; canvas.fillStyle = value;
+      if (canvas.fillStyle !== first) return null; // Unsupported input must never become a contrast pass.
+      canvas.clearRect(0, 0, 1, 1); canvas.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    } catch { return null; }
+  };
+  const over = (front, back) => {
+    const a = front[3] + back[3] * (1 - front[3]);
+    return [...front.slice(0, 3).map((v, i) => a ? (v * front[3] + back[i] * back[3] * (1 - front[3])) / a : 0), a];
+  };
   return nodes.map(el => {
     if (!state.ids.has(el)) state.ids.set(el, state.next++);
     const id = state.ids.get(el);
-    const s = getComputedStyle(el), b = el.getBoundingClientRect(), backgrounds = [];
+    const s = getComputedStyle(el), b = el.getBoundingClientRect();
+    let fg = color(s.color), background = [0, 0, 0, 0], known = !!fg;
     let opacity = 1, hidden = !el.isConnected, clipped = false;
     for (let n = el; n; n = n.parentElement) {
       const c = getComputedStyle(n), bg = color(c.backgroundColor);
-      if (bg) backgrounds.push(bg);
+      known &&= !!bg;
+      if (known) {
+        fg = over(fg, bg); background = over(background, bg);
+        fg[3] *= Number(c.opacity); background[3] *= Number(c.opacity);
+      }
       opacity *= Number(c.opacity); hidden ||= c.display === 'none' || c.visibility === 'hidden' || c.visibility === 'collapse';
       clipped ||= /hidden|clip|auto|scroll/.test(c.overflowX) && n.scrollWidth > n.clientWidth + 2 || /hidden|clip/.test(c.overflowY) && n.scrollHeight > n.clientHeight + 2;
     }
-    let bg = [255, 255, 255, 1];
-    for (const c of backgrounds.reverse()) bg = c.map((v, i) => i < 3 ? v * c[3] + bg[i] * (1 - c[3]) : 1);
-    const fg = color(s.color), ratio = fg ? contrast([fg[0], fg[1], fg[2], fg[3] * opacity], bg) : 0;
+    const white = [255, 255, 255, 1], ratio = known ? contrast(over(fg, white), over(background, white)) : 0;
     return { id, hidden, visible: !hidden && opacity > 0 && b.width > 0 && b.height > 0 && ratio > 1.01, clipped: clipped || b.left < -2 || b.right > innerWidth + 2, ratio };
   });
 }
@@ -91,7 +115,8 @@ async function pictures(wc, check) {
     await shot();
     if (position.long) {
       await verify();
-      await exec(`scrollTo({left:${position.x},top:${position.y + position.height},behavior:'instant'}); new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))`);
+      // capturePage supplies the paint; hidden renderers may never dispatch animation frames.
+      await exec(`scrollTo({left:${position.x},top:${position.y + position.height},behavior:'instant'}); true`);
       await shot();
     }
     return images;

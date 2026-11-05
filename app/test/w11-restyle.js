@@ -41,32 +41,81 @@ async function loop(reviews, options = {}) {
   assert.equal(R.contrast([0, 0, 0, 1], [255, 255, 255]), 21);
   assert.equal(R.contrast([255, 255, 255, 1], [255, 255, 255]), 1);
   assert.ok(R.contrast([0, 0, 0, .5], [255, 255, 255]) < 4.5);
+  const failures = [];
+  const regression = async (name, test) => { try { await test(); } catch (error) { failures.push(name + ': ' + error.message); } };
   const original = [{ id: 1, visible: true, ratio: 21, clipped: false }];
   assert.equal(R.score([{ ...original[0], ratio: 7 }], original).ok, true, 'AA contrast may use a different palette');
   assert.equal(R.score([{ ...original[0], ratio: 2 }], original).ok, false);
   for (const change of [{ visible: false }, { clipped: true }]) assert.equal(R.score([{ ...original[0], ...change }], original).ok, false);
   assert.equal(R.score([{ ...original[0], clipped: true }], [{ ...original[0], clipped: true }]).ok, true, 'existing clipping is distinguished');
+  await regression('B4 missing baseline content', () => {
+    assert.equal(R.score([], original).ok, false, 'removed visible text invalidates the review');
+    assert.equal(R.score([{ id: 2, visible: true, ratio: 21 }], original).ok, false, 'new text cannot stand in for a lost sample');
+    assert.equal(R.score([], [{ ...original[0], visible: false }]).ok, true);
+  });
   // Execute the production probe in a tiny DOM, including transparent and translucent ancestor backgrounds.
   const body = { parentElement: null, style: { backgroundColor: 'rgb(255,255,255)' } };
   const text = { parentElement: body, isConnected: true, style: {}, closest: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, right: 100 }), clientWidth: 100, scrollWidth: 100 };
   const field = { closest: () => true };
-  const context = vm.createContext({ globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, createTreeWalker() { const nodes = [{ parentElement: text, textContent: 'Fixture text' }, { parentElement: field, textContent: 'Never read' }]; let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
+  class OffscreenCanvas {
+    getContext(_kind, options) {
+      assert.equal(options.colorSpace, 'srgb');
+      return {
+        set fillStyle(value) { if (value.startsWith('#') || value === 'oklch(1 0 0)') this.value = value; },
+        get fillStyle() { return this.value; },
+        clearRect() {}, fillRect() {}, getImageData() { return { data: [255, 255, 255, 255] }; }
+      };
+    }
+  }
+  const context = vm.createContext({ OffscreenCanvas, globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, createTreeWalker() { const nodes = [{ parentElement: text, textContent: 'Fixture text' }, { parentElement: field, textContent: 'Never read' }]; let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
     getComputedStyle: el => ({ opacity: '1', display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: 'visible', color: 'rgb(0,0,0)', backgroundColor: 'rgba(0,0,0,0)', ...el.style }) });
   const probe = start => JSON.parse(JSON.stringify(vm.runInContext(`(${R.probe})(${start}, (${R.contrast}))`, context)));
   const baseline = probe(true); assert.equal(baseline.length, 1); assert.equal(baseline[0].ratio, 21);
   text.style.color = 'rgb(255,255,255)'; assert.equal(R.score(probe(false), baseline).ok, false);
   text.style.color = 'rgb(0,0,0)'; body.style.opacity = '0'; assert.equal(R.score(probe(false), baseline).findings[0].issue, 'became invisible');
   body.style.opacity = '1'; text.style.overflowX = 'hidden'; text.scrollWidth = 140; assert.equal(R.score(probe(false), baseline).ok, false);
+  text.style.overflowX = 'visible'; text.scrollWidth = 100;
+  await regression('B2 CSS Color 4', () => {
+    text.style.color = 'rgb(255,255,255)'; text.style.backgroundColor = 'oklch(1 0 0)';
+    assert.equal(probe(false)[0].ratio, 1, 'OKLCH white must be converted to sRGB white');
+    assert.equal(R.score(probe(false), baseline).ok, false);
+    text.style.backgroundColor = 'unsupported(255 255 255)';
+    assert.equal(probe(false)[0].ratio, 0, 'unknown formats fail closed rather than borrowing their numeric components');
+  });
+  await regression('B3 ancestor group opacity', () => {
+    const container = { parentElement: body, style: { opacity: '.5', backgroundColor: 'rgb(0,0,0)' } };
+    text.parentElement = container; text.style.backgroundColor = 'rgba(0,0,0,0)'; text.style.color = 'rgb(255,255,255)';
+    const row = probe(false)[0];
+    assert.ok(Math.abs(row.ratio - 3.97665) < .001, 'half-opacity black group over white is below AA: ' + row.ratio);
+    assert.equal(R.score([row], baseline).ok, false);
+    container.style.opacity = '1'; text.style.opacity = '.5';
+    assert.ok(probe(false)[0].ratio > 5, 'child opacity is applied before the opaque parent background');
+    text.parentElement = body; text.style.opacity = '1';
+  });
   const capture = require('../page-capture'), realCapture = capture.capture, wc = new (require('node:events').EventEmitter)();
   wc.getURL = () => 'https://fixture.test/story'; wc.isDestroyed = () => false;
   const scripts = []; wc.executeJavaScriptInIsolatedWorld = async (world, [{ code }]) => { assert.equal(world, 1001); scripts.push(code); return code.startsWith('({x:') ? { x: 0, y: 20, height: 600, long: true } : true; };
   let shots = 0;
   const image = { getSize: () => ({ width: 800 }), resize: () => image, toJPEG: () => Buffer.from('masked synthetic image') };
   capture.capture = async target => { assert.equal(target, wc); shots++; return image; };
+  await regression('B1 forged frame enumeration', async () => {
+    const main = {}, child = { detached: false, executeJavaScript: async code => {
+      return vm.runInNewContext(code, { document: { querySelectorAll: () => [] }, innerWidth: 800, innerHeight: 600 });
+    } };
+    main.framesInSubtree = [main, child];
+    assert.equal(await capture.framesSensitive({ mainFrame: main }), true, 'a main-world empty result cannot attest that embedded fields are safe');
+    main.framesInSubtree = [main]; assert.equal(await capture.framesSensitive({ mainFrame: main }), false);
+  });
   try {
     const pictures = await R.pictures(wc, async () => {});
     assert.equal(shots, 2); assert.equal(pictures.length, 2);
-    assert.ok(scripts.some(s => s.includes('top:620'))); assert.ok(scripts.at(-1).includes('top:20'), 'the owner scroll position is restored');
+    assert.ok(scripts.some(s => s.includes('top:620')));
+    await regression('A hidden capture paint', () => {
+      const scroll = scripts.find(s => s.includes('top:620'));
+      const result = vm.runInNewContext(scroll, { scrollTo() {}, requestAnimationFrame() {} });
+      assert.equal(result, true, 'capture must proceed when hidden animation frames never fire');
+    });
+    assert.ok(scripts.at(-1).includes('top:20'), 'the owner scroll position is restored');
     shots = 0;
     capture.capture = async () => { if (++shots === 2) throw Error('Fields moved'); return image; };
     await assert.rejects(R.pictures(wc, async () => {}), /Fields moved/);
@@ -75,5 +124,6 @@ async function loop(reviews, options = {}) {
     await assert.rejects(R.pictures(wc, async () => { throw Error('Page reading is off'); }), /reading is off/);
     assert.equal(shots, before, 'no raw fallback after a permission refusal');
   } finally { capture.capture = realCapture; }
+  assert.deepEqual(failures, [], 'review regressions');
   console.log('w11 restyle self-check ok · bounded passes, Stop, rollback, review charges and computed audit');
 })().catch(e => { console.error(e); process.exitCode = 1; });

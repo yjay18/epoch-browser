@@ -88,12 +88,10 @@ async function closedMasks(wc) {
     if (!wc.isDestroyed() && wc.debugger.isAttached()) { send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => {}); send('DOM.disable').catch(() => {}); } // no DOM event stream between captures
   }
 }
-// Each subframe runs the probe in its own main world: a frame can misreport only its own fields. A hit, or a frame that
-// does not answer, masks every frame.
+// WebFrameMain executes in the page's main world, where field enumeration can be forged.
+// Until subframes have an independently verified isolated probe, mask their entire viewport.
 async function framesSensitive(wc) {
-  const code = source({}), frames = wc.mainFrame.framesInSubtree.filter(f => f !== wc.mainFrame && !f.detached);
-  const hit = f => Promise.race([f.executeJavaScript(code).then(r => !Array.isArray(r?.masks) || r.masks.length > 0), new Promise(r => setTimeout(r, 1000, true))]).catch(() => true);
-  return (await Promise.all(frames.map(hit))).some(Boolean);
+  return wc.mainFrame.framesInSubtree.some(f => f !== wc.mainFrame && !f.detached);
 }
 async function scan(wc) {
   const closed = await closedMasks(wc), top = await inspect(wc, { frames: closed.frames || await framesSensitive(wc) });

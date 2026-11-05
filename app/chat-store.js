@@ -260,7 +260,7 @@ function toolContent(result,model){
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS }) {
+async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS, usage = {} }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -296,7 +296,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   const quiet = () => reached && !output ? fail('timeout', `${sel.label} received the request but sent no answer within ${FIRST_MS / 1000} s · nothing ran`)
     : fail('timeout', `${sel.label} went quiet for ${IDLE_MS / 1000} s mid-reply · the request reached it; the reply so far is kept and nothing from this step ran`);
   const toolCalls = new Map();
-  const out = { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
+  const out = Object.assign(usage, { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }); // reported: the provider's own cost numbers
   const rawUsage = {};
   const report = u => {
     Object.assign(rawUsage, u);
@@ -314,7 +314,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       // socket open but silent, and Chromium never errors it): the one retry then goes out on a fresh connection, so
       // it is not left only the end of the window.
       const attempt = new AbortController(), cut = setTimeout(() => attempt.abort(), ATTEMPT_MS);
-      try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
+      try { out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', nothingRan);
@@ -1010,8 +1010,8 @@ function create(c = {}) {
       const costs = [];
       const account = (res, rawText, error) => {
         const estimated = res.inTokens == null || res.outTokens == null;
-        const ti = res.inTokens ?? (rawText || !error ? estIn : 0),
-          to = res.outTokens ?? estTokens(rawText + JSON.stringify(res.tools || []));
+        const ti = res.inTokens ?? (res.sent || rawText || !error ? estIn : 0),
+          to = res.outTokens ?? estTokens(rawText + (res.tools?.length ? JSON.stringify(res.tools) : ''));
         const worth = worthOf(sel, ti, to, res.reported, res);
         inTokens += ti;
         outTokens += to;
@@ -1054,7 +1054,7 @@ function create(c = {}) {
         let raw = '', result = { inTokens: null, outTokens: null }, failure;
         try {
           if (!await gate()) throw fail('stopped', 'Stopped');
-          result = await abortable(stream({ sel, key, system, messages, signal: ctrl.signal, session: chat.id, tools: [], maxTokens: MAX_TOKENS,
+          result = await abortable(stream({ sel, key, system, messages, signal: ctrl.signal, session: chat.id, tools: [], maxTokens: MAX_TOKENS, usage: result,
             onText: async d => { raw += d; if (raw.length > 90000) return false; return gate(raw); }
           }), ctrl.signal);
           if (paused || ctrl.signal.aborted) throw fail('stopped', 'Stopped');
@@ -2346,6 +2346,43 @@ if (require.main === module) {
           assert.ok(!JSON.stringify(C._chats()).includes('b3JpZ2luYWw='), 'review evidence never persists');
           assert.ok(sent.some(([, e]) => e.kind === 'restyle' && e.chatId === result.chatId && e.restyle?.pass === 2));
         }
+        // B6: accepted review streams retain usage even when no text arrives; preflight refusals cost nothing.
+        const reviewFetch = globalThis.fetch, reviewGate = usage.capGate;
+        let inReview = false, failureMode;
+        stylesMod.ownerTurn = (_P, options) => async () => {
+          inReview = true;
+          try { return await options.revise({ request: 'Restyle fixture', css: 'body{color:black}', pass: 1, audit: { ok: true },
+            original: [{ mime: 'image/jpeg', data: 'b3JpZ2luYWw=' }], current: [{ mime: 'image/jpeg', data: 'Y3VycmVudA==' }] }); }
+          finally { inReview = false; }
+        };
+        globalThis.fetch = async (...args) => {
+          if (!inReview) return reviewFetch(...args);
+          return { ok: true, body: (async function* () {
+            if (failureMode === 'reported') yield Buffer.from('data: ' + JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 4321, cache_read_input_tokens: 123 } } }) + '\n\n');
+            throw Error('Synthetic disconnect before text');
+          })() };
+        };
+        usage.capGate = async q => inReview && failureMode === 'preflight' ? 'stop' : reviewGate(q);
+        try {
+          for (failureMode of ['reported', 'estimated', 'preflight']) {
+            const billed = spent.length;
+            pageScript.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: 'body{color:black}', hide: [] } } });
+            pageScript.push({ text: 'The review failed.' });
+            const result = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Restyle failure fixture' });
+            const rows = spent.slice(billed);
+            assert.equal(rows.length, failureMode === 'preflight' ? 3 : 4, 'only sent reviews are charged');
+            if (failureMode !== 'preflight') {
+              const row = rows[2];
+              assert.ok(row.inTokens >= 3200, 'B6 sent screenshot input survives a disconnect without text');
+              if (failureMode === 'reported') {
+                assert.equal(row.inTokens, 4444); assert.equal(row.cacheReadTokens, 123, 'reported cache provenance survives');
+              } else assert.equal(row.est, true);
+              assert.equal(row.outTokens, 0, 'an empty tool list is not one output token');
+              assert.equal(result.inTokens, rows.reduce((n, row) => n + row.inTokens, 0));
+              near(result.usd, rows.reduce((n, row) => n + row.usd, 0));
+            }
+          }
+        } finally { globalThis.fetch = reviewFetch; usage.capGate = reviewGate; }
       } finally { stylesMod.ownerTurn = realOwnerTurn; }
       for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });

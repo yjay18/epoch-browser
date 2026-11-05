@@ -117,11 +117,28 @@ const tick = () => new Promise(r => setImmediate(r));
       const make = (extra = {}) => styles.ownerTurn(P, { m, t: t(), text: 'review fixture', state: { ownerMessage: 'review fixture' },
         read: async () => { reads++; return { page: {} }; }, progress: pass => passes.push(pass),
         revise: async e => { evidence.push(e); return { critique: 'Correct contrast.', done: false, css: e.pass === 1 ? 'body{color:white;background:white}' : 'body{color:black;background:white}' }; }, ...extra });
-      await make()('apply', { css: 'body{color:blue}' });
+      const reviewedTurn = make();
+      await reviewedTurn('apply', { css: 'body{color:blue}' });
       assert.deepEqual(passes, [1, 2, 3, null]); assert.equal(reads, 1, 'apply cannot bypass the guarded page read');
       assert.equal(captures, 4, 'one original and one current capture per pass');
       assert.equal(evidence[1].audit.ok, false); assert.equal(store.get('example.test').css, 'body{color:black;background:white}');
       assert.equal(sheets.size, 1, 'every pass retires its previous sheet');
+      const draftA = store.state('example.test').draftId;
+      for (const stage of ['audit', 'capture']) {
+        R.audit = async (_wc, start) => { if (stage === 'audit' && start) throw Error('Initial audit failed'); return [base]; };
+        R.pictures = async () => { throw Error('Initial capture failed'); };
+        await assert.rejects(make()('apply', { css: 'body{color:red}' }), /Initial/);
+        assert.equal(store.state('example.test').draftId, draftA);
+        await store.preview('example.test', true);
+        assert.equal(store.get('example.test').css, before, 'B5 failed second review preserves the earlier Before binding');
+        await store.preview('example.test', false);
+      }
+      const exec = m.pageFor(1).exec;
+      m.pageFor(1).exec = () => { throw Error('A redundant apply must not access a busy renderer'); };
+      try { await assert.rejects(reviewedTurn('apply', { css: 'body{color:red}' }), /already been reviewed/); }
+      finally { m.pageFor(1).exec = exec; }
+      R.audit = async (_wc, start) => { if (start) { scans = 0; return [base]; } scans++; return [{ ...base, ratio: scans === 2 ? 1 : 21 }]; };
+      R.pictures = async (_wc, check) => { await check(); captures++; return [{ mime: 'image/jpeg', data: 'Zml4dHVyZQ==' }]; };
       await store.preview('example.test', true); assert.equal(store.get('example.test').css, before);
       await store.preview('example.test', false); assert.equal(store.get('example.test').css, 'body{color:black;background:white}');
       await store.resolve('example.test', 'undo'); assert.equal(store.get('example.test').css, before);

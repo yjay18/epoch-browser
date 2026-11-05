@@ -35,23 +35,25 @@ function create({ profile: P, userData }) {
   // an endless load) must not hold up Keep or the chat turn that applied the draft; its refresh still lands when it answers.
   const changed = host => Promise.all([...watchers].filter(s => s.P === P && F.host(s.wc.getURL()) === host)
     .map(s => new Promise(resolve => { const t = setTimeout(resolve, REFRESH_MS); refresh(s).finally(() => { clearTimeout(t); resolve(); }); })));
-  const previews = new Set(), originals = new Map();
-  const get = host => previews.has(host) ? originals.get(host) : drafts.get(host) || saved.get(host);
+  const previews = new Set(), originals = new WeakMap();
+  const get = host => previews.has(host) ? originals.get(drafts.get(host)) : drafts.get(host) || saved.get(host);
   return {
     privateConfirmed: false,
     get,
     draftRow: host => drafts.get(host),
-    beginReview(host) { originals.set(host, get(host)); previews.delete(host); },
+    beginReview(host) { return { original: get(host) }; },
     async restore(host, row) { previews.delete(host); if (row) drafts.set(host, row); else drafts.delete(host); await changed(host); },
     async preview(host, before) { if (before) previews.add(host); else previews.delete(host); await changed(host); },
     list: () => [...saved.values()].map(({ host, enabled }) => ({ host, enabled })),
     state: host => ({ saved: saved.has(host), enabled: get(host)?.enabled === true, draft: drafts.has(host), draftId: drafts.get(host)?.draftId }),
-    async draft(host, css) {
+    async draft(host, css, review) {
       if (F.host('https://' + host) !== host) bad('Choose an exact web host');
       if (!saved.has(host) && !drafts.has(host) && saved.size + drafts.size >= 100) bad('Remove a saved site style first');
       F.userCSS(css);
       previews.delete(host);
-      drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed(host);
+      const row = { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() };
+      if (review) originals.set(row, review.original);
+      drafts.set(host, row); await changed(host);
       return { ok: true, host, draft: true };
     },
     async resolve(host, op, draftId) {
@@ -61,10 +63,10 @@ function create({ profile: P, userData }) {
       if (op === 'undo') drafts.delete(host);
       if (op === 'remove') { saved.delete(host); drafts.delete(host); persist(); }
       if (op === 'on' || op === 'off') { if (drafts.has(host)) bad('Keep or Undo the draft first'); const row = saved.get(host); if (!row) bad('No saved site style'); saved.set(host, { ...row, enabled: op === 'on' }); persist(); }
-      previews.delete(host); originals.delete(host);
+      previews.delete(host);
       await changed(host); return { ok: true };
     },
-    dispose() { drafts.clear(); saved.clear(); previews.clear(); originals.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
+    dispose() { drafts.clear(); saved.clear(); previews.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
   };
 }
 const of = require('./profiles').scoped(create);
@@ -154,6 +156,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
     const host = F.host(t.url), store = of(P);
     if (!['reader', 'translate', 'context', 'apply'].includes(op)) bad('Unknown site style action');
     if (op === 'context' && !canRead()) bad('Page reading is off');
+    if (op === 'apply' && revise && reviewed) bad('This restyle has already been reviewed');
     const clean = op === 'apply' ? F.sanitize(input.css, input.hide || []) : null;
     await guard(P, m, t, signal, frontOnly);
     if (op === 'reader' || op === 'translate') {
@@ -180,12 +183,11 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       const result = await read(); readGranted = true;
       return require('./context-compact').boundPage({ ...result.page, host, css: store.get(host)?.css || '' }, readBudget);
     }
-    if (revise && reviewed) bad('This restyle has already been reviewed');
     if (revise && !reviewing) {
       if (!canRead()) bad('Page reading is off');
       if (!readGranted) { await read(); readGranted = true; }
       reviewing = reviewed = true;
-      store.beginReview(host);
+      const binding = store.beginReview(host);
       const wc = m.wcOf(t.id), originalDraft = store.draftRow(host);
       const documents = require('./page-document'), document = documents.snapshot(wc);
       let expected = store.state(host).draftId;
@@ -200,7 +202,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
           apply: async css => {
             await check();
             const cleaned = F.sanitize(css); dropped = [...dropped, ...cleaned.dropped].slice(0, 20);
-            const applying = store.draft(host, cleaned.css);
+            const applying = store.draft(host, cleaned.css, binding);
             expected = store.state(host).draftId;
             await applying;
             const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === wc);

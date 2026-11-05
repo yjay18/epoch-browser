@@ -20,6 +20,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §133's restyle review calls reuse the selected chat provider/model, wire transport, pre-call/streaming cap gate and usage recorder. Both review requests contribute input/output tokens, cache/plan provenance and cost to the existing reply total; image input is included in estimates. No model switch, alternate key path or separate cost display is introduced.
 
+§134 retains a live usage accumulator for restyle streams, including failed/aborted requests. Reported input/cache/cost provenance survives errors; requests handed to transport estimate missing input (including images) even without text. Preflight refusals record no request cost; empty output has no synthetic tool-list token.
+
 ## Verification
 
 `node providers.js`, `node http.js`, `node usage.js`, `node test/prompt-cache.js`, `node test/w6-reasoning.js`; suites `pass4,pass46,aiset,reasoning,base`. See [test selection](../testing.md).

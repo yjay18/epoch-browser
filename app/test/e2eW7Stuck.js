@@ -31,7 +31,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const C = js => wc.executeJavaScript(js), page = js => tabs.wcOf(web).executeJavaScript(js);
     await until(() => !wc.isLoading() && C("typeof send === 'function' && typeof stop === 'function'"));
     const begin = async (text, lab = false) => {
-      await C(`newChat();S.provider='custom';S.model='w7-stuck-model';$('lab').checked=${lab};$('input').value=${JSON.stringify(text)};send();true`);
+      await C(`(async()=>{if(!await newChat())throw Error("New chat refused");S.provider='custom';S.model='w7-stuck-model';$('lab').checked=${lab};$('input').value=${JSON.stringify(text)};send();return true;})()`);
       const id = await until(() => C('S.live && S.chatId'), 15000); chatIds.push(id); return id;
     };
     const tasksOf = () => require('../takeover').list(P0).filter(t => t.owner === 'Dot chat');
