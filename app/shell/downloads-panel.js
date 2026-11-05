@@ -15,8 +15,34 @@
   head.append(title); const rows = make('ol', 'downloads-rows'), empty = make('p', 'download-empty', 'No downloads yet'), status = make('p', 'download-message'); status.setAttribute('role', 'status');
   const foot = make('footer'); panel.append(head, rows, empty, status, foot); document.body.append(panel);
   let items = [], turn = 0, fixture = false, animationTimer, entering = false;
+  const unseen = new Set();
+  let initialized = false, recentUntil = 0, recentTimer;
   const report = text => { status.textContent = text; };
-  function paint() {
+  function replaceItems(next, baseline = false) {
+    const previous = new Map(items.map(d => [d.id, d]));
+    for (const d of next) {
+      const old = previous.get(d.id);
+      const activity = !old || old.state !== d.state || old.received !== d.received || old.total !== d.total;
+      // Restored history is quiet; live transfers and events arriving in this window need acknowledgement.
+      if (baseline ? DotDownloadsFormat.running(d) || !panel.hidden : activity) {
+        if (panel.hidden && (!old || old.state !== d.state && !DotDownloadsFormat.running(d))) unseen.add(d.id);
+        recentUntil = Date.now() + 30000;
+      }
+    }
+    items = next; initialized = true;
+    const ids = new Set(items.map(d => d.id));
+    for (const id of unseen) if (!ids.has(id)) unseen.delete(id);
+    if (!panel.hidden) unseen.clear();
+    if (!items.length) recentUntil = 0;
+  }
+  function paintButton(now = Date.now()) {
+    clearTimeout(recentTimer);
+    if (now >= recentUntil) recentUntil = 0;
+    button.dataset.downloadState = unseen.size ? 'attention' : recentUntil ? 'recent' : 'rest';
+    if (!unseen.size && recentUntil) recentTimer = setTimeout(paintButton, recentUntil - now);
+  }
+  function paint(now = Date.now()) {
+    paintButton(now);
     const live = items.filter(DotDownloadsFormat.running), total = live.reduce((n, d) => n + Math.max(d.total, d.received), 0), received = live.reduce((n, d) => n + d.received, 0);
     button.hidden = !items.length && panel.hidden; button.classList.toggle('downloading', !!live.length); count.hidden = live.length < 2; count.textContent = live.length;
     const pct = total ? Math.min(100, Math.floor(received / total * 100)) : 0;
@@ -26,17 +52,18 @@
   }
   async function refresh() {
     if (fixture) return; const ticket = ++turn, r = await call(dot.downloads.list()); if (ticket !== turn || !r.ok) return;
-    dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads'); items = r.items; paint();
+    dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor'); replaceItems(r.items, !initialized); paint();
   }
   function anchor() {
     const b = (button.hidden ? document.getElementById('spend') : button).getBoundingClientRect(), bar = document.querySelector('.bar').getBoundingClientRect(), bottom = document.documentElement.classList.contains('bar-bottom');
     panel.style.right = Math.max(8, innerWidth - b.right) + 'px'; panel.style.top = bottom ? 'auto' : Math.max(b.bottom, bar.bottom) + 8 + 'px'; panel.style.bottom = bottom ? innerHeight - Math.min(b.top, bar.top) + 8 + 'px' : 'auto';
     panel.style.transformOrigin = bottom ? 'right bottom' : 'right top';
   }
-  function hide(focus = false) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); syncOverlay(); if (focus) button.focus(); }
+  function hide(focus = false) { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); paint(); syncOverlay(); if (focus) button.focus(); }
   async function show() {
     closeMenu(); closeList(); closeSuggest(); closeProfileMenu(); closeStartPanel(); closeShield(); closeTabSearch(); closeCommands();
-    entering = true; panel.hidden = false; status.textContent = ''; button.setAttribute('aria-expanded', 'true'); paint(); anchor(); syncOverlay(); await refresh();
+    entering = true; panel.hidden = false; unseen.clear(); recentUntil = items.length ? Date.now() + 30000 : 0;
+    status.textContent = ''; button.setAttribute('aria-expanded', 'true'); paint(); anchor(); syncOverlay(); await refresh();
     if (!panel.hidden) (rows.querySelector('.download-row') || foot.querySelector('button')).focus();
   }
   button.onclick = () => panel.hidden ? show() : hide(true);
@@ -49,14 +76,18 @@
   addEventListener('resize', anchor);
   dot.on('ui:focus', d => { if (d.target === 'downloads') show(); });
   dot.on('downloads:changed', refresh);
-  dot.on('shortcuts:update', paint);
+  dot.on('shortcuts:update', () => paint());
   dot.on('downloads:update', d => {
     const old = items.find(x => x.id === d.id);
     if (d.state === 'completed' && old?.state !== 'completed') {
       echo('✓ saved “' + String(d.filename || 'download') + '”', 3200); button.classList.remove('download-finished'); void button.offsetWidth; button.classList.add('download-finished'); clearTimeout(animationTimer); animationTimer = setTimeout(() => button.classList.remove('download-finished'), motionDuration('--t-slow')); }
     if (d.state === 'interrupted' && old?.state !== 'interrupted') echo('Download failed · ' + String(d.error || 'interrupted'), 4000);
-    items = [d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id); paint();
+    replaceItems([d, ...items.filter(x => x.id !== d.id)].sort((a, b) => b.id - a.id)); paint();
   });
-  window.dotDownloadsPanel = { show, hide, refresh, fixture: async data => { const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; turn++; if (data) { dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads'); items = data; paint(); } else await refresh(); } };
+  window.dotDownloadsPanel = { show, hide, refresh, fixture: async (data, now = Date.now()) => {
+    const r = await dot.downloads.list(); if (!r.isTest) return; fixture = !!data; turn++;
+    if (data) { dotPanelPresets.addMasks(r.symbols); mark.innerHTML = dotPanelPresets.symbol('downloads', 'currentColor'); replaceItems(data); paint(now); }
+    else { unseen.clear(); recentUntil = 0; initialized = false; items = []; await refresh(); }
+  } };
   await refresh();
 })();

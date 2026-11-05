@@ -12,7 +12,9 @@ module.exports = async ({ p, profile, tabs, shell, loaded, until, fit, unfit, sh
     await until('downloads controls', () => S('!!window.dotDownloadsPanel'));
     await S('closeMenu();closeList();closePanel();closeStartPanel();closeProfileMenu();closeCommands();true');
     plugins.configure({ theme: 'dot-dark' });
-    await S(`dotDownloadsPanel.hide();dotDownloadsPanel.fixture(${JSON.stringify([finished])})`); await sleep(settle); await shoot(p + 'w6-downloads-button-idle');
+    await S(`dotDownloadsPanel.hide();dotDownloadsPanel.fixture(${JSON.stringify([finished])})`);
+    await S('dotDownloadsPanel.show().then(() => dotDownloadsPanel.hide())');
+    await S(`dotDownloadsPanel.fixture(${JSON.stringify([finished])}, Date.now()+60000)`); await sleep(settle); await shoot(p + 'w6-downloads-button-idle');
     await S(`dotDownloadsPanel.fixture(${JSON.stringify([active, { ...active, id: 8204, filename: 'Type index.zip', received: 4000000 }])})`); await sleep(settle); await shoot(p + 'w6-downloads-button-progress');
     await S(`dotDownloadsPanel.fixture(${JSON.stringify(data)})`);
     for (const mode of ['dark', 'light']) {

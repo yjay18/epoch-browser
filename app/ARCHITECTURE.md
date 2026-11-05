@@ -8802,6 +8802,20 @@ line with a shrinking, ellipsized host between fixed size/time spans. `test/w7-d
 metadata, keyboard actions and the full page's Clear list. Existing Wave 6 screenshots cover these fixes; no PNGs
 are added. Electron checks remain for the integrator.
 
+The bar arrow has three `data-download-state` values, held in memory per window's profile. **Attention** keeps the
+existing foreground glyph and accent ring/count until the panel opens: new starts and terminal state changes while
+closed are unseen, including active transfers when a window first loads. Opening by arrow, command or shortcut
+acknowledges all rows; activity arriving while open is seen. **Recent** uses a softer foreground/accent for 30 seconds
+after opening or the latest seen activity; progress on an acknowledged transfer extends it without creating unseen
+attention. **Rest** uses the spend meter's `--muted` token with no glow. Persisted finished history starts at rest;
+removing unseen rows drops their attention. No seen marker is written to disk. The glyph inherits `currentColor`;
+colour/opacity transitions use §76's quick/out tokens and become instant with reduced motion or hidden documents.
+`test/w7-dl.js` exercises the real renderer with a fake clock, including exact timeout and restart baselines.
+The `dl` e2e suite checks state and computed button/glyph colours in both themes. The test-only panel fixture accepts
+an optional paint timestamp for deterministic expiry; the existing idle shot now captures Rest and open-panel shots
+capture Recent. The six downloads scenes and total screenshot count stay unchanged; these changed scenes need the
+integrator's screenshot review.
+
 ## 93. Reading changing pages and opening other apps
 
 `page-document.js` owns one counter/token per WebContents. Only main-frame `did-navigate` commits replace the token;
