@@ -2,8 +2,9 @@
 'use strict';
 (function() {
   const M = window.DotDocsBlocks; let nextEditorId = 0;
-  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history }) {
-    let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', choices = [], lastSelection;
+  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, breakGroup = () => {} }) {
+    let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', choices = [], lastSelection, restoringSelection = false;
+    const dirtyNodes = new Set(), rendered = new Map();
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     root.contentEditable = 'true'; root.spellcheck = true; root.setAttribute('role', 'textbox'); root.setAttribute('aria-multiline', 'true'); root.setAttribute('aria-label', 'Doc body');
     const editorId = 'doc-block-editor-' + (++nextEditorId);
@@ -13,8 +14,8 @@
       ['Bulleted list', { type: 'list', marker: '-', indent: 0, text: '' }], ['Numbered list', { type: 'list', marker: '1.', indent: 0, text: '' }], ['Task list', { type: 'task', marker: '-', indent: 0, checked: false, text: '' }],
       ['Quote', { type: 'quote', text: '' }], ['Code block', { type: 'code', language: '', text: '' }], ['Horizontal rule', { type: 'rule', text: '' }], ['Table', { type: 'table', rows: [['', ''], ['', '']], align: ['---', '---'] }], ['Raw Markdown', { type: 'raw', text: '' }]
     ];
-    function inline(target, text) {
-      const fragment = window.DotChatMarkdown.render(text, { inlineOnly: true, docExists, link: (label, url) => { const a = el('a', 'link', label); a.href = url; return a; } });
+    function inline(target, text, mapOffsets = []) {
+      const fragment = window.DotChatMarkdown.render(text, { inlineOnly: true, editor: true, mapOffsets, docExists, link: (label, url) => { const a = el('a', 'link', label); a.href = url; return a; } });
       for (const br of fragment.querySelectorAll('br')) br.replaceWith(document.createTextNode('\n'));
       target.append(fragment);
       if (!target.childNodes.length) target.append(el('br'));
@@ -22,34 +23,40 @@
     function control(tag, label, fn) {
       const b = el(tag, 'doc-block-control', label); b.type = 'button'; b.contentEditable = 'false'; b.dataset.editorControl = ''; b.setAttribute('aria-label', label); b.onmousedown = e => e.preventDefault(); b.onclick = e => { e.preventDefault(); if (!frozen) fn(); }; return b;
     }
-    const fingerprint = n => JSON.stringify([n.nodeType === 3 ? '#text' : n.tagName, n.nodeType === 3 ? n.textContent : n.getAttribute?.('href'), Array.from(n.childNodes || []).filter(c => c.dataset?.editorControl === undefined).map(fingerprint)]);
+    const sameDOM = (a, b) => a.nodeType === b.nodeType && a.tagName === b.tagName && (a.nodeType === 3 ? a.textContent === b.textContent : a.getAttribute('href') === b.getAttribute('href') && a.childNodes.length === b.childNodes.length && Array.from(a.childNodes).every((n, i) => sameDOM(n, b.childNodes[i])));
     function leaf(n) { return n?.querySelector('[data-leaf]') || n; }
-    function render(selection) {
-      closeMenu(); const nodes = [], lists = [];
-      model.blocks.forEach((b, i) => {
+    function renderBlock(b, i, mapOffsets = []) {
         let n;
-        if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text); }
-        else if (b.type === 'quote') { n = el('blockquote'); inline(n, b.text); }
+        if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text, mapOffsets); }
+        else if (b.type === 'quote') { n = el('blockquote'); inline(n, b.text, mapOffsets); }
         else if (b.type === 'list' || b.type === 'task') {
           n = el('li', b.type === 'task' ? 'task-item' : ''); n.dataset.indent = b.indent || 0;
           const item = n;
           if (b.type === 'task') {
             const box = el('input'); box.type = 'checkbox'; box.checked = b.checked; box.contentEditable = 'false'; box.dataset.editorControl = ''; box.setAttribute('aria-label', 'Task complete'); box.disabled = frozen;
-            box.onchange = () => { if (frozen) return; b.checked = box.checked; change('checkbox'); }; item.append(box);
+            box.onchange = () => { if (frozen) return; b.checked = box.checked; commit(selection(), 'checkbox'); }; item.append(box);
           }
-          const label = el('span'); label.dataset.leaf = ''; inline(label, b.text); item.append(label);
+          const label = el('span'); label.dataset.leaf = ''; inline(label, b.text, mapOffsets); item.append(label);
         } else if (b.type === 'code') {
-          n = el('div', 'code doc-code'); const label = control('button', b.language || 'Code', () => language(i)); label.className += ' doc-language'; const pre = el('pre'), code = el('code', '', b.text); code.dataset.leaf = ''; if (!b.text) code.append(el('br')); pre.append(code); n.append(label, pre);
+          n = el('div', 'code doc-code'); const label = control('button', b.language || 'Code', () => language(Number(n.dataset.block))); label.className += ' doc-language'; const pre = el('pre'), code = el('code', '', b.text); code.dataset.leaf = ''; if (!b.text) code.append(el('br')); pre.append(code); n.append(label, pre);
         } else if (b.type === 'rule') {
           n = el('div', 'doc-rule'); n.append(el('hr')); n.setAttribute('aria-label', 'Horizontal rule');
         } else if (b.type === 'table') {
           n = el('div', 'markdown-table doc-table'); const table = el('table'), head = el('thead'), body = el('tbody');
           b.rows.forEach((row, r) => { const tr = el('tr'); row.forEach((text, c) => { const cell = el(r ? 'td' : 'th'); cell.dataset.row = r; cell.dataset.col = c; cell.setAttribute('aria-label', 'Row ' + (r + 1) + ', column ' + (c + 1)); if (!r) cell.setAttribute('scope', 'col'); const align = b.align[c]; cell.className = 'align-' + (align.startsWith(':') ? align.endsWith(':') ? 'center' : 'left' : align.endsWith(':') ? 'right' : 'left'); inline(cell, text.replace(/\\\|/g, '|')); tr.append(cell); }); (r ? body : head).append(tr); });
           table.append(head, body); const tools = el('div', 'doc-table-tools'); tools.contentEditable = 'false'; tools.dataset.editorControl = '';
-          tools.append(control('button', 'Add row', () => { sync(); b.rows.push(b.rows[0].map(() => '')); commit({ block: i, row: b.rows.length - 1, col: 0, offset: 0 }, 'table'); }));
-          if (b.align.length < 64) tools.append(control('button', 'Add column', () => { sync(); b.rows.forEach(r => r.push('')); b.align.push('---'); commit({ block: i, row: 0, col: b.align.length - 1, offset: 0 }, 'table'); })); n.append(table, tools);
-        } else { n = el('p', b.type === 'raw' ? 'doc-raw' : ''); if (b.type === 'raw') { n.textContent = b.text; if (!b.text) n.append(el('br')); } else inline(n, b.text); }
-        n.dataset.block = i; n.dataset.type = b.type;
+          tools.append(control('button', 'Add row', () => { sync(); b.rows.push(b.rows[0].map(() => '')); commit({ block: Number(n.dataset.block), row: b.rows.length - 1, col: 0, offset: 0 }, 'table'); }));
+          if (b.align.length < 64) tools.append(control('button', 'Add column', () => { sync(); b.rows.forEach(r => r.push('')); b.align.push('---'); commit({ block: Number(n.dataset.block), row: 0, col: b.align.length - 1, offset: 0 }, 'table'); })); n.append(table, tools);
+        } else { n = el('p', b.type === 'raw' ? 'doc-raw' : ''); if (b.type === 'raw') { n.textContent = b.text; if (!b.text) n.append(el('br')); } else inline(n, b.text, mapOffsets); }
+        n.dataset.block = i; n.dataset.type = b.type; return n;
+    }
+    function render(selection) {
+      closeMenu(); const nodes = [], lists = [], previous = new Map(rendered); rendered.clear();
+      model.blocks.forEach((b, i) => {
+        const old = previous.get(b), signature = M.signature(b);
+        const n = old && old.signature === signature ? old.node : renderBlock(b, i);
+        n.dataset.block = i; rendered.set(b, { node: n, signature });
+        for (const child of Array.from(n.children)) if (child.classList.contains('doc-list')) child.remove();
         if (b.type === 'list' || b.type === 'task') {
           const indent = b.indent || 0, ordered = /^\d/.test(b.marker);
           while (lists.length && (lists.at(-1).indent > indent || (lists.at(-1).indent === indent && lists.at(-1).ordered !== ordered))) lists.pop();
@@ -63,7 +70,7 @@
       });
       if (!nodes.length) { const p = el('p'); p.dataset.block = 0; p.dataset.type = 'paragraph'; p.append(el('br')); nodes.push(p); }
       root.replaceChildren(...nodes);
-      for (const n of root.querySelectorAll('[data-block]')) n._inlineSnapshot = fingerprint(n.dataset.type === 'table' ? n : leaf(n));
+      dirtyNodes.clear();
       if (selection) restore(selection);
     }
     function location(node, offset) {
@@ -94,20 +101,23 @@
     }
     function restore(value) {
       if (!value) return; const a = position(value.anchor || value), f = position(value.focus || value); if (!a || !f) return;
-      root.focus({ preventScroll: true }); window.getSelection().setBaseAndExtent(...a, ...f); lastSelection = selection();
+      restoringSelection = true; root.focus({ preventScroll: true }); window.getSelection().setBaseAndExtent(...a, ...f); lastSelection = selection(); restoringSelection = false;
+    }
+    function touch(s = selection()) {
+      if (!s) return;
+      for (const p of [s.anchor, s.focus]) { const n = root.querySelector('[data-block="' + p.block + '"]'); if (n) dirtyNodes.add(n); }
     }
     function sync() {
       if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before: '' });
-      for (const n of root.querySelectorAll('[data-block]')) {
-        const b = model.blocks[Number(n.dataset.block)]; if (!b) continue;
-        const current = fingerprint(b.type === 'table' ? n : leaf(n));
-        if (n._inlineSnapshot === current) continue;
-        if (b.type === 'table') b.rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(M.domInline));
+      for (const n of dirtyNodes) {
+        const b = model.blocks[Number(n.dataset.block)]; if (!b || !root.contains(n)) continue;
+        if (b.type === 'table') b.rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(cell => M.domInline(cell)));
         else if (b.type === 'code' || b.type === 'raw') b.text = leaf(n).textContent;
         else if (b.type !== 'rule') b.text = M.domInline(leaf(n));
-        n._inlineSnapshot = current;
       }
+      dirtyNodes.clear();
     }
+    function syncSelection() { touch(); sync(); }
     function closeMenu() { menu.hidden = true; menuBlock = -1; root.removeAttribute('aria-activedescendant'); }
     function showMenu() {
       const s = selection(), b = s && model.blocks[s.focus.block];
@@ -128,12 +138,16 @@
     // Map a visible caret to Markdown boundaries using the current inline DOM, preserving formatting at a split.
     function sliceAt(p) {
       const n = root.querySelector('[data-block="' + p.block + '"]'), target = p.row === undefined ? leaf(n) : n.querySelector('[data-row="' + p.row + '"][data-col="' + p.col + '"]');
-      const pos = position(p); if (!pos) return [textAt(p), ''];
-      const left = document.createRange(), right = document.createRange(); left.selectNodeContents(target); left.setEnd(...pos); right.selectNodeContents(target); right.setStart(...pos);
+      if (!target) return [textAt(p), ''];
       const raw = ['code', 'raw'].includes(model.blocks[p.block]?.type);
-      return [left, right].map(r => raw ? r.toString() : M.domInline(r.cloneContents()));
+      return raw ? [target.textContent.slice(0, p.offset), target.textContent.slice(p.offset)] : [M.domInline(target, 0, p.offset), M.domInline(target, p.offset)];
     }
+
     function removeSelection(s) {
+      const native = window.getSelection();
+      if (native.anchorNode === root && native.focusNode === root && Math.min(native.anchorOffset, native.focusOffset) === 0 && Math.max(native.anchorOffset, native.focusOffset) === root.childNodes.length) {
+        model = { blocks: [{ type: 'paragraph', text: '', before: '' }], trailing: '' }; render({ block: 0, offset: 0 }); return { block: 0, offset: 0 };
+      }
       const [a, z] = orderedPoints(s); if (JSON.stringify(a) === JSON.stringify(z)) return a;
       if (a.row !== undefined || z.row !== undefined) {
         const start = model.blocks[a.block], end = model.blocks[z.block], left = sliceAt(a)[0], right = sliceAt(z)[1];
@@ -155,20 +169,24 @@
     function insertText(text, group = '', markdown = false) {
       if (frozen) return; let s = readSelection(); if (!s) { restore(lastSelection || { block: model.blocks.length - 1, offset: 0 }); s = selection(); } if (!s) return;
       const point = removeSelection(s), b = model.blocks[point.block], [left, right] = sliceAt(point);
-      if (point.row !== undefined || ['code', 'raw'].includes(b.type) || (!markdown && !text.includes('\n'))) {
+      const pasted = markdown ? M.parse(text) : null, structural = pasted && (/[\r\n]/.test(text) || !left && !right && pasted.blocks.some(block => block.type !== 'paragraph'));
+      if (point.row !== undefined || ['code', 'raw'].includes(b.type) || !structural) {
         if (point.row !== undefined) b.rows[point.row][point.col] = left + text.replace(/\n/g, ' ') + right; else b.text = left + text + right;
         commit({ ...point, offset: point.offset + text.length }, group); return;
       }
-      const pasted = M.parse(left + text + right), blocks = pasted.blocks;
-      if (!blocks.length) { commit(point, group); return; }
-      blocks[0].before = b.before; model.blocks.splice(point.block, 1, ...blocks);
+      const combined = M.parse(left + text + right), blocks = combined.blocks;
+      if (!blocks.length) { b.text = ''; if (point.block + 1 < model.blocks.length) model.blocks[point.block + 1].before = combined.trailing + model.blocks[point.block + 1].before; else model.trailing = combined.trailing + model.trailing; commit(point, group); return; }
+      blocks[0].before = b.before + blocks[0].before;
+      const next = model.blocks[point.block + 1];
+      if (next) next.before = combined.trailing + next.before; else model.trailing = combined.trailing + model.trailing;
+      model.blocks.splice(point.block, 1, ...blocks);
       const last = blocks.at(-1); commit({ block: point.block + blocks.length - 1, offset: Math.max(0, (last.text || '').length - right.length) }, group);
     }
     function selectedMarkdown() {
       const s = selection(); if (!s) return ''; const native = window.getSelection(); if (native.anchorNode === root && native.focusNode === root && Math.min(native.anchorOffset, native.focusOffset) === 0 && Math.max(native.anchorOffset, native.focusOffset) === root.childNodes.length) return M.serialize(model); const [a, z] = orderedPoints(s);
       if (a.block === z.block) {
         if (a.row !== undefined || ['raw', 'code'].includes(model.blocks[a.block].type)) return window.getSelection().toString();
-        return M.domInline(window.getSelection().getRangeAt(0).cloneContents());
+        return M.domInline(leaf(root.querySelector('[data-block="' + a.block + '"]')), a.offset, z.offset);
       }
       const blocks = structuredClone(model.blocks.slice(a.block, z.block + 1));
       blocks[0].before = ''; if (blocks[0].type !== 'table' && blocks[0].type !== 'rule') blocks[0].text = sliceAt(a)[1];
@@ -185,7 +203,7 @@
           const first = i === a.block ? sliceAt(a) : ['', b.text], last = i === z.block ? sliceAt(z) : [b.text, ''];
           const selected = i === a.block && i === z.block ? '' : i === a.block ? first[1] : i === z.block ? last[0] : b.text;
           if (!selected) continue;
-          const mark = delimiter || '`'.repeat(Math.max(1, ...(selected.match(/`+/g) || []).map(x => x.length + 1)));
+          const mark = delimiter || '`'.repeat(M.longestRun(selected) + 1);
           b.text = first[0] + mark + selected + mark + last[1];
         }
         commit(s, 'format'); return;
@@ -195,10 +213,10 @@
       const ancestor = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
       if (model.blocks[s.focus.block]?.type === 'table' && (s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col)) return;
       const inlineCode = ancestor.closest('code');
-      if (inlineCode && tag !== 'code') { inlineCode.replaceWith(...Array.from(inlineCode.childNodes)); sync(); render(s); formatInline(tag); return; }
+      if (inlineCode && tag !== 'code') { inlineCode.replaceWith(...Array.from(inlineCode.childNodes)); syncSelection(); render(s); formatInline(tag); return; }
       const active = ancestor.closest(tag);
-      if (active && root.contains(active)) { active.replaceWith(...Array.from(active.childNodes)); sync(); render(s); change('format'); return; }
-      wrapper.append(range.extractContents()); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); sync(); lastSelection = selection(); change('format');
+      if (active && root.contains(active)) { active.replaceWith(...Array.from(active.childNodes)); syncSelection(); render(s); change('format'); return; }
+      wrapper.append(range.extractContents()); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); syncSelection(); lastSelection = selection(); change('format');
     }
     function dialog(label, value, apply, invalid = 'Enter an http, https or existing doc link') {
       lastSelection = selection() || lastSelection; const d = el('dialog', 'doc-confirm doc-link-dialog'), form = el('form'), input = el('input'); input.value = value; input.setAttribute('aria-label', label); const save = el('button', 'doc-button', 'Save'), cancel = el('button', 'doc-button', 'Cancel'); save.type = 'submit'; cancel.type = 'button'; form.append(input, cancel, save); d.append(form); root.parentElement.append(d);
@@ -207,48 +225,71 @@
     function editLink() {
       const s = readSelection(); if (!s || s.anchor.block !== s.focus.block || ['code', 'raw', 'rule'].includes(model.blocks[s.focus.block]?.type) || s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col) return;
       const node = window.getSelection().anchorNode, element = node.nodeType === 3 ? node.parentElement : node, code = element.closest('code');
-      if (code) { code.replaceWith(...Array.from(code.childNodes)); sync(); render(s); editLink(); return; }
+      if (code) { code.replaceWith(...Array.from(code.childNodes)); syncSelection(); render(s); editLink(); return; }
       const a = element.closest('a');
       dialog('Link', a?.getAttribute('href') || '', value => {
         const url = value ? M.safeUrl(value, docExists) : ''; if (value && !url) return false; restore(s);
         if (a && root.contains(a)) { if (url) a.href = url; else a.replaceWith(...Array.from(a.childNodes)); }
         else if (url) { const range = window.getSelection().getRangeAt(0), anchor = el('a', 'link'); anchor.href = url; anchor.append(range.extractContents()); if (!anchor.textContent) anchor.textContent = url; range.insertNode(anchor); range.selectNodeContents(anchor); window.getSelection().removeAllRanges(); window.getSelection().addRange(range); }
-        sync(); change('link'); return true;
+        syncSelection(); change('link'); return true;
       });
     }
     function language(i) {
       dialog('Code language', model.blocks[i].language, value => { if (/[\r\n`]/.test(value)) return false; model.blocks[i].language = value.trim(); commit({ block: i, offset: 0 }, 'language'); return true; }, 'Enter a language without line breaks or backticks');
     }
-    root.oncompositionstart = () => composing = true;
-    root.oncompositionend = () => { composing = false; input(); };
-    function input() {
-      if (frozen || composing) return;
-      const before = selection(); sync(); let point = before;
+    root.oncompositionstart = () => { composing = true; breakGroup(); };
+    root.oncompositionend = () => { if (!composing) return; composing = false; input(); breakGroup(); };
+    function commitComposition() { if (composing) { touch(); sync(); change('composition'); breakGroup(); } }
+    function input(e) {
+      if (frozen || e?.target?.closest?.('[data-editor-control]')) return;
+      const before = selection(); touch(before);
+      if (composing || e?.isComposing) return;
+      sync(); let point = before, structural = false;
       if (before) {
         const i = before.focus.block, b = model.blocks[i];
         if (b?.type === 'paragraph') {
           const conversion = M.shortcut(b.text);
-          if (conversion) { model.blocks[i] = { ...conversion, before: b.before }; point = { block: i, offset: 0 }; if (conversion.type === 'rule') { insertAfter(i, { type: 'paragraph', text: '' }); point.block++; } }
+          if (conversion) { model.blocks[i] = { ...conversion, before: b.before }; point = { block: i, offset: 0 }; structural = true; if (conversion.type === 'rule') { insertAfter(i, { type: 'paragraph', text: '' }); point.block++; } }
         }
       }
-      // Re-render inline delimiters immediately; the selection is mapped by visible text length.
-      if (point) {
-        const p = point.focus || point, n = root.querySelector('[data-block="' + p.block + '"]'), b = model.blocks[p.block];
-        if (b && !['code', 'raw', 'table', 'rule'].includes(b.type)) {
-          const scratch = el('span'); inline(scratch, b.text); const visible = leaf(n)?.textContent.length || 0, delta = scratch.textContent.length - visible;
-          if (point.focus && point.anchor.block === point.focus.block) { point.focus.offset = Math.max(0, point.focus.offset + delta); point.anchor.offset = Math.max(0, point.anchor.offset + delta); }
+      if (structural) render(point);
+      else if (point) {
+        for (const i of new Set([point.anchor.block, point.focus.block])) {
+          const b = model.blocks[i], n = root.querySelector('[data-block="' + i + '"]'); if (!b || !n) continue;
+          if (!['code', 'raw', 'rule'].includes(b.type)) {
+            const points = [point.anchor, point.focus].filter(p => p.block === i), targets = new Map();
+            for (const p of points) {
+              const target = p.row === undefined ? leaf(n) : n.querySelector('[data-row="' + p.row + '"][data-col="' + p.col + '"]');
+              if (target) { const entry = targets.get(target) || { text: p.row === undefined ? b.text : b.rows[p.row][p.col], points: [] }; entry.points.push(p); targets.set(target, entry); }
+            }
+            for (const [target, entry] of targets) {
+              // Plain typing already has the right DOM. Parse only when inline syntax is possible.
+              if (!/[\\`*_~[<]|https?:/i.test(entry.text) && !target.querySelector('a,strong,em,s,code')) continue;
+              const maps = entry.points.map(p => ({ point: p, source: M.sourceOffset(target, p.offset) }));
+              const replacement = el(target.tagName); inline(replacement, entry.text, maps);
+              if (!sameDOM(target, replacement)) { target.replaceChildren(...Array.from(replacement.childNodes)); for (const map of maps) map.point.offset = map.visible ?? map.point.offset; restore(point); }
+            }
+          }
+          rendered.set(b, { node: root.querySelector('[data-block="' + i + '"]'), signature: M.signature(b) });
         }
+        // Only a replaced block needs selection restoration; native typing keeps its live range.
+        const current = selection(); if (!current || JSON.stringify(current) !== JSON.stringify(point)) restore(point);
       }
-      render(point); showMenu(); change('typing');
+      lastSelection = selection(); showMenu(); change('typing');
     }
     root.oninput = input;
     root.onbeforeinput = e => {
       if (frozen) { e.preventDefault(); return; }
       if (composing || e.isComposing) return;
+      if (JSON.stringify(selection()) !== JSON.stringify(lastSelection)) breakGroup();
+      for (const range of e.getTargetRanges?.() || []) {
+        const anchor = location(range.startContainer, range.startOffset), focus = location(range.endContainer, range.endOffset);
+        if (anchor && focus) touch({ anchor, focus });
+      }
       if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') { e.preventDefault(); enter(e.inputType === 'insertLineBreak'); }
       else if (e.inputType === 'formatBold' || e.inputType === 'formatItalic') { e.preventDefault(); formatInline(e.inputType === 'formatBold' ? 'strong' : 'em'); }
       else if (e.inputType === 'historyUndo' || e.inputType === 'historyRedo') { e.preventDefault(); history?.(e.inputType === 'historyRedo'); }
-      else if (e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward') root.onkeydown({ key: e.inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete', target: root, preventDefault: () => e.preventDefault() });
+      else if (e.inputType === 'deleteContentBackward' || e.inputType === 'deleteContentForward') root.onkeydown({ key: e.inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete', target: root, preventDefault: () => e.preventDefault(), stopPropagation() {} });
       else if (e.inputType === 'insertFromDrop') e.preventDefault();
     };
     function enter(soft) {
@@ -263,6 +304,7 @@
     }
     root.onkeydown = e => {
       if (frozen || composing || e.isComposing || e.target.closest('[data-editor-control]')) return;
+      if (/^(?:Arrow|Home|End|Page)/.test(e.key)) breakGroup();
       const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
       if (!menu.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') closeMenu(); else if (e.key === 'Enter') choose(menuIndex); else { menuIndex = (menuIndex + (e.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length; showMenu(); } return; }
       if (command && ['b', 'i', 'e', 'k'].includes(key)) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code' }[key]); return; }
@@ -307,14 +349,17 @@
     root.ondrop = e => e.preventDefault();
     const clickLink = e => { const a = e.target.closest('a'); if (!a || !root.contains(a)) return; e.preventDefault(); if (e.metaKey || e.ctrlKey || e.button === 1) { const url = M.safeUrl(a.getAttribute('href'), docExists); if (url) link(url); } };
     root.onclick = clickLink; root.onauxclick = clickLink;
-    const remember = () => { const s = selection(); if (s) lastSelection = s; }; document.addEventListener('selectionchange', remember);
+    const remember = () => { const s = selection(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
+    root.onfocus = root.onblur = () => breakGroup(); document.addEventListener('selectionchange', remember);
     render();
     return {
+      get composing() { return composing; },
+      commitComposition,
       get markdown() { sync(); return M.serialize(model); },
-      set(markdown, preserve = false) { const s = preserve ? selection() : null; model = M.parse(markdown); render(s); },
+      set(markdown, preserve = false) { const s = preserve ? selection() : null; model = M.parse(markdown); render(s); breakGroup(); },
       selection, restore,
-      refreshLinks() { if (composing) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); render(s); },
-      freeze(value) { frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
+      refreshLinks() { if (composing) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); rendered.clear(); render(s); },
+      freeze(value) { if (value) { commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
       focus() { restore(lastSelection || { block: 0, offset: 0 }); },
       dispose() { document.removeEventListener('selectionchange', remember); menu.remove(); }
     };

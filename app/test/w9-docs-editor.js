@@ -35,7 +35,7 @@ module.exports = async () => {
   document.activeElement = null; root.handlers.focusout(); await Promise.resolve(); a.equal(s.editing(d.id), false, 'clean blur releases the owner lock');
   for (const fn of listeners) await fn({ id: d.id });
   root.handlers.keydown({ key: 'z', metaKey: true, preventDefault() {}, stopPropagation() {} });
-  a.equal(editor.textContent, '# Original', 'own save notifications do not reset document undo');
+  a.equal(editor.textContent, '# Owner', 'focus relocation ends typing groups without own save notifications resetting undo');
   root.handlers.keydown({ key: 'z', metaKey: true, shiftKey: true, preventDefault() {}, stopPropagation() {} });
   a.equal(editor.textContent, '# Focused owner'); await host.flush();
   title.value = 'Owner title'; title.oninput(); await title.onblur(); a.equal(s.get(d.id).title, 'Owner title');

@@ -11489,3 +11489,35 @@ are retained against the new body interface. `test/e2eW11Editor.js` is exercised
 for actual in-place typing, formatting, slash selection, nesting, task toggles, revisions, focused AI refusal, Markdown
 copy and undo/redo. The existing Docs and Notes screenshot scenes now focus the in-place body; their names and
 EXPECTED_PNGS are unchanged. Hidden Electron interactions, captures and visual review remain integrator-only.
+
+
+## 134. Block editor native input and source preservation (amends §133)
+
+The shared editor treats Chromium's contenteditable BR placeholders as empty; intentional soft breaks remain
+text nodes. Rendered literal text retains its Markdown source and decoded boundaries so native character edits,
+clipboard slices and adjacent formatting do not activate escaped syntax. Inline conversion projects each selection
+endpoint through the parser's consumed delimiters independently. Code fences use a bounded longest-run scan;
+inline code uses CommonMark boundary padding, and link destinations escape parentheses/backslashes before the
+safe inline parser consumes them. The existing URL validation and inert HTML/image rules remain.
+
+Plain inline paste retains the destination block's heading/list/task/quote metadata. Structural Markdown paste
+splices blocks and preserves leading/trailing separators, including CRLF. Whole-root deletion explicitly replaces
+tables/rules with an empty paragraph. Checkbox input bypasses body synchronization; its change handler commits
+both model and visible state. No authority, persistence format, preload, IPC or dependency changes.
+
+Ordinary input synchronizes only its affected blocks. Plain typing retains the native DOM and range; syntax
+conversion updates only the affected inline leaf, retaining task controls, nested lists and unrelated nodes.
+Structural commands reuse unchanged block nodes while rebuilding list topology. Save/history still serialize the
+current document; this does not claim constant-time whole-document snapshots. Link-authority refresh may rerender
+all blocks. Selection relocation, navigation and focus changes end typing groups.
+
+Composition is pending work in the host close guard. Flush/freeze commits the composing DOM before disabling the
+editor; later compositionend cannot discard that snapshot. Failed saves resume editing with the local buffer and
+lock intact. An autosave may snapshot composing text but keeps composition pending until native compositionend;
+subsequent IME input still receives its final save. Native IME completion ordering remains an integrator verification item.
+
+`test/w11-docs-regressions.js` runs production handlers for each of the twelve review defects plus the shared
+placeholder/heading/link/slash sequence. Each numbered regression was observed failing against §133's original
+source. Node fixtures model live element/text range endpoints, BR placeholders and checkbox input-before-change.
+The native interaction driver retains its real Electron events and assertions. The required Node gate includes
+the regressions; Electron, screenshots and installation remain separate evidence.

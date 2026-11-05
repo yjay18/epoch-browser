@@ -6,6 +6,7 @@ module.exports = window => {
     element.contentEditable = 'true'; element.oninput = () => change('typing');
     return {
       get markdown() { return element.textContent; },
+      commitComposition() {},
       set(text) { element.textContent = text; }, selection: () => null, restore() {}, refreshLinks() {},
       focus() { element.focus(); }, freeze(value) { element.contentEditable = String(!value); }, dispose() {}
     };

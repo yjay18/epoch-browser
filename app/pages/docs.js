@@ -21,13 +21,14 @@ window.DotDocs = {
   const error = r => { if (r?.error === 'conflict' && dirty) keep.hidden = reload.hidden = false; status.textContent = r?.message || 'Doc could not be saved'; return false; };
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement) || !!root.querySelector?.('.doc-link-dialog[open]'));
-  const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || focused()));
-  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
+  const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || focused()));
+  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
   const snapshot = () => ({ title: title.value, markdown: blocks.markdown, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
   async function flush() {
+    blocks.commitComposition();
     clearTimeout(timer);
     if (saving) { const ok = await saving; return ok && dirty ? flush() : ok; }
     if (!dirty || !doc) return true;
@@ -43,13 +44,13 @@ window.DotDocs = {
     if (ok && dirty) return flush();
     return ok;
   }
-  const change = (group = 'typing') => { if (!doc) return; undo.record(snapshot(), group); generation++; dirty = true; updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600); };
+  const change = (group = 'typing') => { if (!doc) return; generation++; dirty = true; undo.record(snapshot(), group); updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600); };
   title.oninput = () => change('title');
   title.onblur = flush;
-  root.addEventListener('focusin', () => { surfaceFocused = true; updateLock(); });
-  const surfaceBlur = () => { surfaceFocused = false; flush(); updateLock(); }, surfaceFocus = () => { surfaceFocused = true; updateLock(); };
+  root.addEventListener('focusin', () => { undo.breakGroup(); surfaceFocused = true; updateLock(); });
+  const surfaceBlur = () => { undo.breakGroup(); surfaceFocused = false; flush(); updateLock(); }, surfaceFocus = () => { surfaceFocused = true; updateLock(); };
   window.addEventListener('blur', surfaceBlur); window.addEventListener('focus', surfaceFocus);
-  root.addEventListener('focusout', () => { flush(); Promise.resolve().then(updateLock); });
+  root.addEventListener('focusout', () => { undo.breakGroup(); flush(); Promise.resolve().then(updateLock); });
   action('Copy markdown', async () => { const r = await api.copy(doc.id, blocks.markdown); if (!r.ok) error(r); });
   const saveAs = action('Save as…', async () => { const r = await api.save(doc.id, title.value, blocks.markdown); if (!r.ok) error(r); });
   async function resolve(keepLocal) {
@@ -101,13 +102,13 @@ window.DotDocs = {
   }
   const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); };
   const off = api.onChange(async ({ id }) => {
-    await refreshIds(); if (!doc || id !== doc.id || dirty || saving || restoring || resolving) return;
-    const r = await api.get(id); if (dead || dirty || saving || restoring || resolving) return;
+    await refreshIds(); if (!doc || id !== doc.id || blocks.composing || dirty || saving || restoring || resolving) return;
+    const r = await api.get(id); if (dead || blocks.composing || dirty || saving || restoring || resolving) return;
     if (r.ok) { const changed = r.doc.title !== doc.title || r.doc.markdown !== doc.markdown; doc = r.doc; if (changed) { history.hidden = true; paint(focused()); } } else { root.replaceChildren(node('p', 'doc-status', 'Doc not found')); }
   });
   refreshIds();
   const host = {
-    freeze, pending: () => dirty || !!saving || restoring || resolving,
+    freeze, pending: () => blocks.composing || dirty || !!saving || restoring || resolving,
     async flush() { if (restoring || resolving) return error({ message: 'Wait for the doc operation to finish' }); return flush(); },
     async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false; paint(); return true; },
     focus: () => blocks.focus(),

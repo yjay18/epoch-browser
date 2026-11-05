@@ -805,6 +805,7 @@
         "test/w10-stt.js",
         "test/w11-docs-blocks.js",
         "test/w11-docs-editor.js",
+        "test/w11-docs-regressions.js",
         "test/w6-aiset.js",
         "test/w6-browse.js",
         "test/w6-chat.js",
@@ -2472,6 +2473,21 @@
           "kind": "amends",
           "target": "99",
           "scope": "add safe inline-only DOM rendering for the Docs editor without changing chat Markdown"
+        }
+      ]
+    },
+    "134": {
+      "summary": "Native block input, literal source mappings, composition-safe saves and changed-block synchronization",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "133",
+          "scope": "preserve literal source and native placeholders, commit composition before freezing, isolate typing groups and synchronize only changed blocks"
         }
       ]
     }

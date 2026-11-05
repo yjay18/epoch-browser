@@ -46,11 +46,22 @@ and unsaved changes, persisting after autosave while focused; clean blur/surface
 preserve visible selection when possible and never overwrite a dirty buffer. Toolbar actions are quiet until hover
 or keyboard focus. No preload, IPC, store format, permission rule, CSP or dependency changes.
 
+§134 amends the block editor's input and preservation rules: native BR placeholders are empty, rendered literals
+retain source mappings, and inline conversion maps each caret endpoint independently. Inline paste retains its
+destination type; structural paste retains boundary separators. Code spans preserve boundary spaces, fence scans
+avoid unbounded argument spreads, and destinations escape parentheses. Root deletion removes tables/rules; task
+controls commit through change without body-input interference. Ordinary typing synchronizes only changed blocks
+and updates only changed inline leaves, retaining unrelated DOM, nested lists and selection. Structural commands
+reuse unchanged block nodes; link-authority refresh may render the document. History/saves still serialize complete
+snapshots. Caret/selection/focus relocation ends typing groups. Composition counts as pending and is committed
+before flush/freeze; autosave retains pending composition until its native end, and failed writes resume the local buffer. Native IME event ordering still requires hidden Electron
+verification.
+
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
 
 ## Verification
 
-`node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 

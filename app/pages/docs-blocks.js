@@ -58,13 +58,16 @@
     }
     return { blocks, trailing: source.slice(end) };
   }
+  function longestRun(text) { let longest = 0; for (const run of text.matchAll(/`+/g)) longest = Math.max(longest, run[0].length); return longest; }
+  const destination = url => url.replace(/[\\()]/g, '\\$&');
+  function codeSpan(raw) { const tick = '`'.repeat(longestRun(raw) + 1), pad = raw.includes('`') || /^ .* $/.test(raw) && /[^ ]/.test(raw); return tick + (pad ? ' ' + raw + ' ' : raw) + tick; }
   function format(b) {
     if (b.source !== undefined && b.original === signature(b)) return b.source;
     switch (b.type) {
       case 'heading': return '#'.repeat(b.level) + ' ' + b.text;
       case 'list': case 'task': return ' '.repeat(b.indent || 0) + (b.marker || '-') + ' ' + (b.type === 'task' ? '[' + (b.checked ? 'x' : ' ') + '] ' : '') + b.text;
       case 'quote': return b.text.split('\n').map(l => '> ' + l).join('\n');
-      case 'code': { const runs = b.text.match(/`+/g) || []; const fence = '`'.repeat(Math.max(3, ...runs.map(s => s.length + 1))); return fence + (b.language || '') + '\n' + b.text + '\n' + fence; }
+      case 'code': { const fence = '`'.repeat(Math.max(3, longestRun(b.text) + 1)); return fence + (b.language || '') + '\n' + b.text + '\n' + fence; }
       case 'rule': return '---';
       case 'table': { const row = r => '| ' + r.map(c => c.replace(/(?<!\\)\|/g, '\\|').replace(/\r?\n/g, ' ')).join(' | ') + ' |'; return [row(b.rows[0]), row(b.align), ...b.rows.slice(1).map(row)].join('\n'); }
       default: return b.text;
@@ -89,20 +92,61 @@
     try { const u = new URL(url); return u.hostname ? u.href : null; } catch { return null; }
   };
   const escape = text => text.replace(/[\\`*_{}\[\]<>~|]/g, '\\$&');
-  function domInline(node) {
-    if (node.nodeType === 3 || node.tagName === '#TEXT') return node.textContent || '';
-    if (node.dataset?.editorControl !== undefined || (node.dataset?.editorPending !== undefined && node.textContent === '\u200b')) return '';
-    const text = Array.from(node.childNodes || []).map(domInline).join('');
-    switch (node.tagName?.toUpperCase()) {
-      case 'BR': return '\n';
-      case 'STRONG': case 'B': return '**' + text + '**';
-      case 'EM': case 'I': return '*' + text + '*';
-      case 'S': case 'DEL': case 'STRIKE': return '~~' + text + '~~';
-      case 'CODE': { const raw = node.textContent, tick = '`'.repeat(Math.max(1, ...(raw.match(/`+/g) || []).map(x => x.length + 1))); return tick + (raw.includes('`') ? ' ' + raw + ' ' : raw) + tick; }
-      case 'A': return node.getAttribute('href') ? '[' + text + '](' + node.getAttribute('href') + ')' : text;
-      case 'DIV': case 'P': return text;
-      default: return text;
+  // Text nodes retain the source of rendered literals. Splice native edits into that source,
+  // so decoded escapes do not turn into active Markdown when adjacent text changes.
+  function literal(node) {
+    const text = node.textContent || '', old = node._markdownText, source = node._markdownSource;
+    const boundaries = raw => { const out = [0]; for (let i = 0; i < raw.length;) { if (raw[i] === '\\' && /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/.test(raw[i + 1] || '')) i++; out.push(++i); } return out; };
+    if (source === undefined) return { source: text, offsets: null };
+    let raw = source;
+    if (text !== old) {
+      let left = 0, right = 0;
+      while (left < old.length && left < text.length && old[left] === text[left]) left++;
+      while (right < old.length - left && right < text.length - left && old[old.length - 1 - right] === text[text.length - 1 - right]) right++;
+      const offsets = source.length === old.length ? null : boundaries(source);
+      raw = source.slice(0, offsets ? offsets[left] : left) + text.slice(left, text.length - right) + source.slice(offsets ? offsets[old.length - right] : old.length - right);
+      node._markdownSource = raw; node._markdownText = text;
     }
+    return { source: raw, offsets: raw.length === text.length ? null : boundaries(raw) };
+  }
+  function domInline(node, start = 0, end = Infinity) {
+    let offset = 0;
+    function visit(n) {
+      if (n.dataset?.editorControl !== undefined || (n.dataset?.editorPending !== undefined && n.textContent === '\u200b')) return '';
+      if (n.nodeType === 3 || n.tagName === '#TEXT') {
+        const from = Math.max(0, start - offset), to = Math.min(n.textContent.length, end - offset); offset += n.textContent.length;
+        if (from >= to) return '';
+        const value = literal(n); return value.source.slice(value.offsets ? value.offsets[from] : from, value.offsets ? value.offsets[to] : to);
+      }
+      if (n.tagName === 'BR') return '';
+      if (n.tagName === 'CODE') {
+        const from = Math.max(0, start - offset), to = Math.min(n.textContent.length, end - offset); offset += n.textContent.length;
+        return from < to ? codeSpan(n.textContent.slice(from, to)) : '';
+      }
+      const text = Array.from(n.childNodes || []).map(visit).join(''); if (!text) return '';
+      switch (n.tagName?.toUpperCase()) {
+        case 'STRONG': case 'B': return '**' + text + '**';
+        case 'EM': case 'I': return '*' + text + '*';
+        case 'S': case 'DEL': case 'STRIKE': return '~~' + text + '~~';
+        case 'A': return n.getAttribute('href') ? '[' + text + '](' + destination(n.getAttribute('href')) + ')' : text;
+        default: return text;
+      }
+    }
+    return visit(node);
+  }
+  function sourceOffset(node, point) {
+    if (node.nodeType === 3 || node.tagName === '#TEXT') return domInline(node, 0, point).length;
+    if (node.tagName === 'BR' || node.dataset?.editorControl !== undefined) return 0;
+    if (node.tagName === 'CODE') { const raw = node.textContent, span = codeSpan(raw); return (span.length - raw.length) / 2 + point; }
+    const prefix = { STRONG: '**', B: '**', EM: '*', I: '*', S: '~~', DEL: '~~', STRIKE: '~~', A: '[' }[node.tagName] || '';
+    let source = prefix.length;
+    for (const child of node.childNodes || []) {
+      if (child.dataset?.editorControl !== undefined) continue;
+      const length = child.textContent.length;
+      if (point <= length) return source + sourceOffset(child, point);
+      point -= length; source += domInline(child).length;
+    }
+    return source;
   }
   const decode = s => s.replace(/&(#x[\da-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi, (all, entity) => {
     const names = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }; if (names[entity.toLowerCase()] !== undefined) return names[entity.toLowerCase()];
@@ -131,10 +175,10 @@
         case 'strong': case 'b': return '**' + t + '**';
         case 'em': case 'i': return '*' + t + '*';
         case 's': case 'del': case 'strike': return '~~' + t + '~~';
-        case 'code': { const raw = plain(n), tick = '`'.repeat(Math.max(1, ...(raw.match(/`+/g) || []).map(x => x.length + 1))); return tick + (raw.includes('`') ? ' ' + raw + ' ' : raw) + tick; }
+        case 'code': { return codeSpan(plain(n)); }
         case 'pre': return '\n\n' + format({ type: 'code', language: '', text: plain(n) }) + '\n\n';
-        case 'a': { const url = safeUrl(n.attrs.href || '', docExists); return url ? '[' + t + '](' + url + ')' : t; }
-        case 'img': { const url = safeUrl(n.attrs.src || ''); return url ? '![' + escape(n.attrs.alt || '') + '](' + url + ')' : escape(n.attrs.alt || ''); }
+        case 'a': { const url = safeUrl(n.attrs.href || '', docExists); return url ? '[' + t + '](' + destination(url) + ')' : t; }
+        case 'img': { const url = safeUrl(n.attrs.src || ''); return url ? '![' + escape(n.attrs.alt || '') + '](' + destination(url) + ')' : escape(n.attrs.alt || ''); }
         case 'input': return n.attrs.type === 'checkbox' ? '[' + ('checked' in n.attrs ? 'x' : ' ') + '] ' : '';
         case 'br': return '\n'; case 'hr': return '\n\n---\n\n';
         case 'h1': case 'h2': case 'h3': return '\n\n' + '#'.repeat(Number(n.tag[1])) + ' ' + t.trim() + '\n\n';
@@ -142,7 +186,7 @@
         case 'ol': n.children.filter(c => c.tag === 'li').forEach((c, i) => c.ordered = i + 1); return '\n' + n.children.map(c => md(c, depth + 1)).join('') + '\n';
         case 'ul': return '\n' + t + '\n';
         case 'blockquote': return '\n\n' + t.trim().split('\n').map(l => '> ' + l).join('\n') + '\n\n';
-        case 'table': { const rows = []; const walk = n => { if (n.tag === 'tr') rows.push(n.children.filter(c => c.tag === 'td' || c.tag === 'th').map(c => c.children.map(x => md(x)).join('').trim())); else if (n.children) n.children.forEach(walk); }; walk(n); if (!rows.length) return ''; const width = Math.max(...rows.map(r => r.length)); rows.forEach(r => { while (r.length < width) r.push(''); }); return '\n\n' + format({ type: 'table', rows, align: Array(width).fill('---') }) + '\n\n'; }
+        case 'table': { const rows = []; const walk = n => { if (n.tag === 'tr') rows.push(n.children.filter(c => c.tag === 'td' || c.tag === 'th').map(c => c.children.map(x => md(x)).join('').trim())); else if (n.children) n.children.forEach(walk); }; walk(n); if (!rows.length) return ''; const width = rows.reduce((width, row) => Math.max(width, row.length), 0); rows.forEach(r => { while (r.length < width) r.push(''); }); return '\n\n' + format({ type: 'table', rows, align: Array(width).fill('---') }) + '\n\n'; }
         case 'div': case 'p': case 'section': case 'article': return '\n\n' + t.trim() + '\n\n';
         default: return t;
       }
@@ -153,9 +197,10 @@
     constructor(value) { this.reset(value); }
     reset(value) { this.value = value; this.past = []; this.future = []; this.group = ''; this.at = 0; }
     record(value, group = '', now = Date.now()) { if (value.title === this.value.title && value.markdown === this.value.markdown) { this.value = value; return; } if (!['typing', 'title'].includes(group) || group !== this.group || now - this.at > 800) this.past.push(this.value); this.past = this.past.slice(-100); this.value = value; this.future = []; this.group = group; this.at = now; }
+    breakGroup() { this.group = ''; }
     undo() { if (!this.past.length) return null; this.future.push(this.value); this.value = this.past.pop(); this.group = ''; return this.value; }
     redo() { if (!this.future.length) return null; this.past.push(this.value); this.value = this.future.pop(); this.group = ''; return this.value; }
   }
-  const api = { parse, serialize, format, signature, cells, shortcut, safeUrl, domInline, pasteHTML, History };
+  const api = { parse, serialize, format, signature, cells, shortcut, safeUrl, domInline, pasteHTML, History, longestRun, codeSpan, destination, sourceOffset };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DotDocsBlocks = api;
 })(typeof window === 'undefined' ? globalThis : window);

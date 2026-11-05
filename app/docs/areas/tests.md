@@ -22,6 +22,11 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 `e2eW11Editor.js` for native in-place typing, conversions, slash menu, nesting, tasks, autosave/revisions, focus locks,
 Markdown copy and undo/redo. Existing Docs/Notes screenshot names and EXPECTED_PNGS remain unchanged.
 
+§134 adds `test/w11-docs-regressions.js` to the Node gate: one regression per review defect and the native-style
+placeholder/heading/link/slash sequence, using both production editor/save handlers for IME close/save failures.
+Every numbered regression was observed failing against `e9644d1`. DOM retention and render/sync counts verify
+changed-block work without timing thresholds. The native driver and its assertions remain intact.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -219,6 +224,7 @@ Markdown copy and undo/redo. Existing Docs/Notes screenshot names and EXPECTED_P
 - [test/w10-stt.js](../../test/w10-stt.js) — No leading header comment &#40;js&#41;.
 - [test/w11-docs-blocks.js](../../test/w11-docs-blocks.js) — Lossless blocks, conversions, inert HTML paste and document undo; Node only.
 - [test/w11-docs-editor.js](../../test/w11-docs-editor.js) — Exercise the production block editor&#39;s DOM handlers without launching Electron.
+- [test/w11-docs-regressions.js](../../test/w11-docs-regressions.js) — Production-handler regressions for the editor review; Node only, with Chromium-style placeholder/control events.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.
