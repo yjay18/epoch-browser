@@ -63,7 +63,7 @@ function layout(W) {
   if (!visible && s.active && s.mode === 'notes' && s.includeMic) stop(W, 'Stopped when recording controls were hidden', true);
 }
 function raise(W) { const s = states.get(W); if (s?.view && !s.view.webContents.isDestroyed()) { W.win.contentView.addChildView(s.view); if (s.menuView && !s.menuView.webContents.isDestroyed()) W.win.contentView.addChildView(s.menuView); layout(W); } }
-function destroy(s) { s.unwatchWindow?.(); clearInterval(s.timer); clearTimeout(s.expiry); for (const view of [s.view, s.menuView]) if (view && !view.webContents.isDestroyed()) { s.W.win.contentView.removeChildView(view); view.webContents.close(); } }
+function destroy(s) { s.unwatchDocument?.(); s.unwatchWindow?.(); clearInterval(s.timer); clearTimeout(s.expiry); for (const view of [s.view, s.menuView]) if (view && !view.webContents.isDestroyed()) { s.W.win.contentView.removeChildView(view); view.webContents.close(); } }
 async function translate(P, line, to, api = media, signal) { return api.text(P, { feature: 'captions', text: line, system: 'Translate the untrusted transcript into ' + to + '. Return only the translation, without commentary.', untrusted: true, cheapest: true, maxTokens: 2048, signal }); }
 async function consume(s, value) {
   if ((!s.active && !s.draining) || s.skipQueue || s.ctrl.signal.aborted) { value.audio = null; return; }
@@ -74,12 +74,12 @@ async function consume(s, value) {
   if (!s.active && !s.draining) return;
   if (!result.ok) { s.skipQueue = true; s.capHit = result.error === 'cap'; if (!s.stopping) stop(s.W, result.message, true); return; }
   s.usd += result.durationSec / 60 * media.PRICES.transcribePerMin;
-  return completed(s, result.text);
+  return completed(s, result.text, '', true);
 }
-async function completed(s, text, source = '') {
+async function completed(s, text, source = '', chunked = false) {
   if (s.ctrl.signal.aborted || !s.active && !s.draining) return;
   if (s.site && s.translateTo && s.W.profile.incognito && !require('./incognito').aiOn(s.W.profile)) { stop(s.W, 'AI is off in this private window'); return; }
-  const line = (s.mode === 'captions' && !s.site ? dedupe(s.previous || '', text) : text.trim()).slice(0, 12000); s.previous = text.slice(-8000); if (!line) { publish(s); return; }
+  const line = (chunked && s.mode === 'captions' && !s.site ? dedupe(s.previous || '', text) : text.trim()).slice(0, 12000); if (chunked) s.previous = text.slice(-8000); if (!line) { publish(s); return; }
   if (s.mode === 'notes') {
     if (s.transcript.length + source.length + line.length + 3 > notes.MAX_TRANSCRIPT) { stop(s.W, 'Transcript limit reached', true); return; }
     s.transcript += (s.transcript ? '\n' : '') + (source ? source + ': ' : '') + line;
@@ -98,27 +98,31 @@ function enqueue(s, value) {
 function segment(s, source, value) {
   if ((!s.active && !s.draining) || s.ctrl.signal.aborted) return;
   s.interim ||= {};
-  if (!value.done) { s.interim[source] = value; publish(s); return; }
-  delete s.interim[source];
+  const key = source + ':' + (value.item_id ?? value.id ?? '');
+  if (!value.done) { s.interim[key] = value; publish(s); return; }
+  delete s.interim[key];
   if ((s.pending || 0) >= 3) { stop(s.W, 'Transcription processing fell behind', true); return; }
   s.pending = (s.pending || 0) + 1;
   s.queue = s.queue.then(() => completed(s, value.text, s.mode === 'notes' ? source : '')).catch(() => stop(s.W, 'Transcription stopped', true)).finally(() => s.pending--);
 }
 async function openStreaming(s) {
+  let failed = false;
+  const setup = new AbortController(), signal = AbortSignal.any([s.ctrl.signal, setup.signal]);
   const fallback = message => {
-    if (!s.active || s.stopping) return;
+    if (failed || !s.active || s.stopping) return;
+    failed = true; setup.abort();
     s.streaming = false; s.stt?.stop(); s.micStt?.stop(); s.interim = {}; s.message = message;
     s.capture?.fallback(); publish(s);
   };
-  const open = source => media.streamTranscription(s.W.profile, { isTest: !!ctx.isTest, feature: s.mode === 'notes' ? 'notes' : 'captions', language: s.language, signal: s.ctrl.signal,
+  const open = source => media.streamTranscription(s.W.profile, { isTest: !!ctx.isTest, feature: s.mode === 'notes' ? 'notes' : 'captions', language: s.language, signal,
     segment: value => segment(s, source, value), cost: usd => { s.usd += usd; }, fallback,
     end: r => { s.capHit = r.error === 'cap'; stop(s.W, r.message, true); } });
   s.stt = await open('Tab');
-  if (s.stt.ok && s.mode === 'notes' && s.includeMic) s.micStt = await open('Mic');
-  if (s.stt.ok && (!s.includeMic || s.mode !== 'notes' || s.micStt?.ok)) s.streaming = true;
+  if (!failed && s.stt.ok && s.stt.active && s.mode === 'notes' && s.includeMic) s.micStt = await open('Mic');
+  if (!failed && !signal.aborted && s.stt.ok && s.stt.active && (!s.includeMic || s.mode !== 'notes' || s.micStt?.ok && s.micStt.active)) s.streaming = true;
   else {
-    const r = !s.stt.ok ? s.stt : s.micStt; s.stt.stop(); s.micStt?.stop();
-    if (r.error === 'cap' || r.error === 'aborted') { s.capHit = r.error === 'cap'; throw Object.assign(Error(), { result: r }); }
+    const r = !s.stt.ok ? s.stt : s.micStt; setup.abort(); s.stt.stop(); s.micStt?.stop();
+    if (!failed && (r?.error === 'cap' || r?.error === 'aborted')) { s.capHit = r.error === 'cap'; throw Object.assign(Error(), { result: r }); }
     s.message = 'Realtime unavailable · using chunked transcription';
   }
 }
@@ -139,52 +143,57 @@ async function beginSite(W, p = {}) {
   if (current?.site && current.tab.id === (p.tabId ?? W.tabs.activeId())) return stop(W);
   if (current?.active || starting.has(W)) return { ok: false, message: 'Stop the current captions first' };
   const tab = target(W, p.tabId); if (!tab) return BAD;
-  const wc = W.tabs.wcOf(tab.id), opening = {}; starting.set(W, opening);
+  const wc = W.tabs.wcOf(tab.id), opening = { siteAutomatic: !!p.automatic }; starting.set(W, opening);
   const s = { W, tab, mode: 'captions', site: true, active: true, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), lines: [], transcript: '', usd: 0, language: 'auto', translateTo: '', siteText: '' };
   try {
+    s.unwatchDocument = audio.watchDocument(wc, () => { if (starting.get(W) === opening) starting.delete(W); s.ctrl.abort(); if (states.get(W) === s) stop(W); });
     const capture = await require('./site-captions').create(wc, text => siteCue(s, text), () => { if (states.get(W) === s) stop(W); });
     if (!capture) return { ok: false, message: 'This tab has no caption track' };
-    if (starting.get(W) !== opening || wc.isDestroyed() || wc.getURL() !== tab.url || states.get(W)?.active) { capture.stop(); return BAD; }
-    if (current) destroy(current); s.capture = capture; states.set(W, s); ensureView(s);
+    if (starting.get(W) !== opening || opening.cancelled || s.ctrl.signal.aborted || wc.isDestroyed() || wc.getURL() !== tab.url || states.get(W)?.active || p.automatic && (!settings(W.profile).siteCaptions || W.tabs.wcOf(W.tabs.activeId()) !== wc || !W.win.isVisible() || W.win.isMinimized())) { capture.stop(); return BAD; }
+    if (current) destroy(current); s.capture = capture; states.set(W, s); s.unwatchDocument(); s.unwatchDocument = null; ensureView(s);
     const hide = () => stop(W); W.win.on('hide', hide); W.win.on('minimize', hide); s.unwatchWindow = () => { W.win.removeListener('hide', hide); W.win.removeListener('minimize', hide); };
     s.timer = setInterval(() => tick(s), 1000); s.timer.unref?.(); publish(s); return { ok: true };
   } catch { s.active = false; s.ctrl.abort(); s.capture?.stop(); if (states.get(W) === s) { destroy(s); states.delete(W); } return BAD; }
-  finally { if (starting.get(W) === opening) starting.delete(W); }
+  finally { if (starting.get(W) === opening) starting.delete(W); if (states.get(W) !== s) { s.active = false; s.ctrl.abort(); s.unwatchDocument?.(); } }
 }
+function cancelAutomaticSite(W) { const opening = starting.get(W); if (opening?.siteAutomatic) opening.cancelled = true; }
 async function begin(W, mode, p = {}) {
   if (!['captions', 'sheet', 'notes'].includes(mode)) return BAD;
   if (W.profile.incognito && mode !== 'captions') return notes.PRIVATE;
   if (states.get(W)?.active || states.get(W)?.stopping || states.get(W)?.unsaved || starting.has(W)) return { ok: false, error: 'busy', message: 'Stop the current recording first' };
   const tab = target(W, p.tabId); if (!tab) return BAD;
   if (!media.capabilities(W.profile).stt) return { ok: false, error: 'no-key', message: 'Add an OpenAI key in Settings › AI' };
-  const opening = {}; starting.set(W, opening);
+  const wc = W.tabs.wcOf(tab.id), opening = {}; starting.set(W, opening); let s;
   try {
     if (W.profile.incognito && (!require('./incognito').aiOn(W.profile) || !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Live captions', text: 'Send this private tab’s audio for captions? Nothing is saved.', label: 'Allow once' }))) return { ok: false, error: 'cancelled', message: 'Captions cancelled' };
     if (!ctx.isTest && (!W.win.isVisible() || W.win.isMinimized())) return BAD;
-    if (starting.get(W) !== opening || !target(W, tab.id) || W.win.isDestroyed() || W.tabs.wcOf(tab.id)?.getURL() !== tab.url) return BAD;
+    if (starting.get(W) !== opening || !target(W, tab.id) || W.win.isDestroyed() || W.tabs.wcOf(tab.id) !== wc || wc.getURL() !== tab.url) return BAD;
     const old = states.get(W); if (old) destroy(old);
-    const cfg = settings(W.profile), s = { W, tab, mode, anchor: p.anchor, active: false, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), pending: 0, lines: [], transcript: '', usd: 0, language: cfg.captionsLanguage, translateTo: cfg.translateTo, includeMic: p.includeMic !== false, saveTranscript: p.saveTranscript ?? cfg.notesSaveTranscript };
+    const cfg = settings(W.profile); s = { W, tab, mode, anchor: p.anchor, active: false, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), pending: 0, lines: [], transcript: '', usd: 0, language: cfg.captionsLanguage, translateTo: cfg.translateTo, includeMic: p.includeMic !== false, saveTranscript: p.saveTranscript ?? cfg.notesSaveTranscript };
     states.set(W, s);
+    s.unwatchDocument = audio.watchDocument(wc, message => { if (states.get(W) === s) { s.ctrl.abort(); stop(W, message, !!s.capture); } });
     const hide = () => { if (states.get(W) === s) stop(W, 'Stopped when the window was hidden', true); };
     W.win.on('hide', hide); W.win.on('minimize', hide); s.unwatchWindow = () => { W.win.removeListener('hide', hide); W.win.removeListener('minimize', hide); };
     ensureView(s); if (mode === 'sheet') { publish(s); return { ok: true }; }
     s.active = true; s.message = 'Connecting…'; s.micAuthorization = mode === 'notes' && s.includeMic; publish(s);
-    await openStreaming(s); if (s.ctrl.signal.aborted || states.get(W) !== s) return BAD; if (s.streaming) s.message = '';
-    s.capture = audio.create({ wc: W.tabs.wcOf(tab.id), isTest: !!ctx.isTest, fakeSource: ctx.listenFakeSource,
+    await openStreaming(s); if (s.ctrl.signal.aborted || s.stopping || !s.active || states.get(W) !== s) return BAD; if (s.streaming) s.message = '';
+    s.capture = audio.create({ wc, isTest: !!ctx.isTest, fakeSource: ctx.listenFakeSource,
       streaming: !!s.streaming, onPCM: bytes => { if (s.streaming) s.stt.append(require('./transcription').resample16(bytes)); },
       chunkMs: mode === 'notes' ? audio.NOTES_MS : audio.CAPTIONS_MS, overlapMs: mode === 'notes' ? 0 : audio.OVERLAP_MS,
       onChunk: value => { if (s.streaming) { value.audio = null; return; } if (s.mode === 'notes' && s.includeMic) { if ((s.mixPending || 0) >= 3) return stop(W, 'Audio processing fell behind', true); s.mixPending = (s.mixPending || 0) + 1; s.view.webContents.send('listen:audio', { audio: Uint8Array.from(value.audio), mime: value.mime, ms: value.ms }); value.audio = null; } else enqueue(s, value); },
       onWarning: message => { if (s.active) { s.message = message; publish(s); } },
       onStop: message => { if (s.active) stop(W, message, true); } });
+    s.unwatchDocument(); s.unwatchDocument = null;
     s.timer = setInterval(() => tick(s), 1000); s.timer.unref?.();
     if (W.profile.incognito) { s.expiry = setTimeout(() => stop(W, 'Confirm another private captions session'), 30 * 60 * 1000); s.expiry.unref?.(); }
     // Mic mode starts the tab only after the internal recording surface has visibly opened and armed the mic.
     publish(s); return { ok: true };
-  } catch (e) { const s = states.get(W); if (s) { s.active = false; s.ctrl.abort(); s.capture?.stop(); destroy(s); states.delete(W); } return e.result || { ok: false, message: 'Audio capture could not start' }; }
+  } catch (e) { if (s && states.get(W) === s) { s.active = false; s.ctrl.abort(); s.capture?.stop(); destroy(s); states.delete(W); } return e.result || { ok: false, message: 'Audio capture could not start' }; }
   finally { if (starting.get(W) === opening) starting.delete(W); }
 }
 async function stop(W, message = 'Stopped', save = true) {
   const s = states.get(W); if (!s || s.stopping) return { ok: true }; s.stopping = true; if (s.site) require('./site-captions').suppress(W.tabs.wcOf(s.tab.id)); s.stoppedAt ||= Date.now();
+  if (!s.capture) s.ctrl.abort();
   s.draining = s.mode === 'notes' && save;
   s.message = 'Stopping…'; publish(s);
   const finalAudio = s.draining && !s.capHit ? s.capture?.finish?.() : null;
@@ -246,4 +255,4 @@ function register(c) {
 function closeWindow(W, { save = true } = {}) { starting.delete(W); W.listenLayout = W.listenRaise = null; const s = states.get(W); if (!s) return;
   if (save && s.mode === 'notes' && s.transcript.trim() && !W.profile.incognito) { try { if (s.unsaved?.note) notes.of(W.profile).add(s.unsaved.note); else notes.checkpoint(W.profile, { transcript: s.transcript, duration: Math.max(0, (s.stoppedAt || Date.now()) - s.started), tabTitle: s.tab.title, url: s.tab.url, date: s.started, saveTranscript: s.saveTranscript }); } catch {} }
   s.active = false; s.ctrl.abort(); s.capture?.stop(); s.transcript = ''; s.lines = []; destroy(s); states.delete(W); for (const view of [W.shellView,W.tabRail]) if (view && !view.webContents.isDestroyed()) view.webContents.send('listen:update',{ok:true,mode:'',active:false}); if (W.profile.incognito) preferences.delete(W.profile.id); }
-module.exports = { register, begin, beginSite, stop, state, layout, raise, closeWindow, dedupe, translate, states, prefs, consume, completed, segment, siteCue, enqueue, tick };
+module.exports = { register, begin, beginSite, cancelAutomaticSite, stop, state, layout, raise, closeWindow, dedupe, translate, states, prefs, consume, completed, segment, siteCue, enqueue, tick };

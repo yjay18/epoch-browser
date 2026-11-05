@@ -37,21 +37,22 @@
     return controller;
   }
   function fakeCapture(opts = {}, stream) {
-    const node = meter(); let streaming = !!opts.onPCM, closed = false, time = 0, chunkTime = 0, bytes = [];
+    const node = meter(); let streaming = !!opts.onPCM, closed = false, captureStopped = false, time = 0, chunkTime = 0, bytes = [];
     const end = () => { if (!closed) { opts.onSpeechEnd?.(streaming ? null : new Blob(bytes.length ? bytes : [new Uint8Array([0, 1, 2])], { type: 'audio/webm;codecs=opus' })); bytes = []; } };
     const detect = detector(opts, end);
     const controller = watch({ meter: node, fake: true, pushToTalk: opts.pushToTalk === true,
       push(sample) {
-        if (closed) return;
+        if (closed || captureStopped) return;
         const level = Math.max(0, Math.min(1, typeof sample === 'number' ? sample : sample.level || 0)), ms = typeof sample === 'object' ? sample.ms || 100 : 100;
         if (streaming) { const pcm = new Int16Array(Math.min(24000, Math.floor(ms * 24))); pcm.fill(Math.round(level * 32767)); opts.onPCM(new Uint8Array(pcm.buffer)); }
         time += ms; chunkTime += ms; bytes.push(new Uint8Array([Math.round(level * 255)])); paint(node, level, opts); detect(level, ms);
         if (!streaming && chunkTime >= (opts.chunkMs || 1000)) { opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); chunkTime = 0; }
       },
       fallback() { streaming = false; },
+      stopCapture() { if (captureStopped) return; captureStopped = true; stream?.getTracks().forEach(t => t.stop()); node.remove(); },
       async flush() { if (!closed && !streaming) opts.onChunk?.(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm;codecs=opus' })); controller.close(); },
       finish() { const blob = new Blob(bytes.length ? bytes : [new Uint8Array([0, 1, 2])], { type: 'audio/webm;codecs=opus' }); controller.close(); return Promise.resolve(blob); },
-      close() { if (closed) return; closed = true; bytes = []; stream?.getTracks().forEach(t => t.stop()); node.remove(); live.delete(controller); opts.onClose?.(); }
+      close() { if (closed) return; closed = true; bytes = []; controller.stopCapture(); live.delete(controller); opts.onClose?.(); }
     });
     queueMicrotask(() => { for (const sample of fakeSamples) controller.push(sample); });
     return controller;
@@ -61,17 +62,21 @@
     if (await testMode()) { stream?.getTracks().forEach(t => t.stop()); return fakeCapture(opts); }
     if (document.hidden || started !== epoch) { stream?.getTracks().forEach(t => t.stop()); throw Error('Stopped'); }
     if (!stream?.getAudioTracks().length || stream.getVideoTracks().length) { stream?.getTracks().forEach(t => t.stop()); throw Error('Choose an audio-only stream'); }
-    const node = meter(), recorders = new Set(); let streaming = !!opts.onPCM, closed = false, flushing = false, raf, context, processor, speech, last = performance.now();
+    const node = meter(), recorders = new Set(); let streaming = !!opts.onPCM, closed = false, captureStopped = false, flushing = false, raf, context, processor, speech, speaking = false, speechVoiced = false, last = performance.now();
     const controller = watch({ meter: node, fake: false, pushToTalk: opts.pushToTalk === true,
+      stopCapture() {
+        if (captureStopped) return; captureStopped = true; cancelAnimationFrame(raf); processor?.disconnect();
+        stream.getTracks().forEach(t => t.stop()); context?.close().catch(() => {}); node.remove();
+      },
       async flush() {
         if (closed || flushing) return; flushing = true;
         stream.getTracks().forEach(t => t.stop());
         await Promise.all([...recorders].map(r => new Promise(resolve => { const previous = r.onstop; r.onstop = () => { previous?.(); resolve(); }; if (r.state !== 'inactive') r.stop(); else resolve(); })));
         controller.close();
       }, close() {
-      if (closed) return; closed = true; cancelAnimationFrame(raf); processor?.disconnect();
+      if (closed) return; closed = true; controller.stopCapture();
       for (const r of recorders) if (r.state !== 'inactive') r.stop(); recorders.clear();
-      stream.getTracks().forEach(t => t.stop()); context?.close().catch(() => {}); node.remove(); live.delete(controller); opts.onClose?.();
+      live.delete(controller); opts.onClose?.();
     } });
     try {
       const mimeType = 'audio/webm;codecs=opus';
@@ -92,35 +97,41 @@
         timer = setTimeout(() => { if (r.state !== 'inactive') r.stop(); }, cycle ? Math.max(250, Math.min(60000, opts.chunkMs || 1000)) : 60000);
         return r;
       }
-      controller.fallback = () => { if (!streaming || closed) return; streaming = false; if (opts.onChunk) record(opts.onChunk, true); if (opts.capture) wholeCapture(); };
+      controller.fallback = () => { if (!streaming || closed) return; streaming = false; if (captureStopped) return; if (opts.onChunk) record(opts.onChunk, true); if (opts.onSpeechEnd && !speech) startSpeech(); };
       if (!streaming && opts.onChunk) record(opts.onChunk, true);
       function wholeCapture() {
         let resolve; const finished = new Promise(r => { resolve = r; });
         const whole = record(blob => resolve(blob));
-        controller.finish = async () => { if (closed) return null; if (whole.state !== 'inactive') whole.stop(); const blob = await finished; controller.close(); return blob; };
+        controller.finish = async () => { if (closed) return null; controller.stopCapture(); if (whole.state !== 'inactive') whole.stop(); const blob = await finished; controller.close(); return blob; };
         const close = controller.close;
         controller.close = () => { resolve(null); close(); };
       }
-      if (opts.capture && !streaming) wholeCapture();
+      if (opts.capture) wholeCapture();
+      // Keep the current turn's standalone audio until streaming succeeds or fallback takes over.
+      function startSpeech() {
+        speechVoiced = speaking;
+        speech = record(blob => { speech = null; if (!streaming && speechVoiced) opts.onSpeechEnd?.(blob); else if (streaming && !closed && !captureStopped) startSpeech(); });
+      }
+      if (streaming && opts.onSpeechEnd) startSpeech();
       const originalStart = opts.onSpeechStart;
-      const detect = detector({ ...opts, onSpeechStart: () => { if (!streaming) speech = record(blob => { speech = null; opts.onSpeechEnd?.(blob); }); originalStart?.(); } }, () => { if (streaming) opts.onSpeechEnd?.(null); else if (speech?.state === 'recording') speech.stop(); });
+      const detect = detector({ ...opts, onSpeechStart: () => { speaking = true; if (!speech && opts.onSpeechEnd) startSpeech(); speechVoiced = true; originalStart?.(); } }, () => { speaking = false; if (streaming) opts.onSpeechEnd?.(null); if (speech?.state === 'recording') speech.stop(); });
       context = new AudioContext({ sampleRate: 24000 }); const source = context.createMediaStreamSource(stream), analyser = context.createAnalyser();
       if (opts.onPCM) {
         processor = context.createScriptProcessor(2048, 1, 1); const silent = context.createGain(); silent.gain.value = 0;
         source.connect(processor); processor.connect(silent); silent.connect(context.destination);
         processor.onaudioprocess = e => {
-          if (!streaming || closed) return; const samples = e.inputBuffer.getChannelData(0), bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
+          if (!streaming || closed || captureStopped) return; const samples = e.inputBuffer.getChannelData(0), bytes = new Uint8Array(samples.length * 2), view = new DataView(bytes.buffer);
           for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, samples[i])) * 32767), true);
           opts.onPCM(bytes);
         };
       }
       analyser.fftSize = 512; source.connect(analyser); const values = new Float32Array(analyser.fftSize);
       const tick = () => {
-        if (closed) return;
+        if (closed || captureStopped) return;
         analyser.getFloatTimeDomainData(values); const rms = Math.sqrt(values.reduce((sum, x) => sum + x * x, 0) / values.length), now = performance.now();
         paint(node, Math.min(1, rms * 5), opts); detect(rms, Math.min(100, now - last)); last = now; raf = requestAnimationFrame(tick);
       };
-      for (const track of stream.getTracks()) track.addEventListener('ended', () => controller.close(), { once: true });
+      for (const track of stream.getTracks()) track.addEventListener('ended', () => { if (!captureStopped) controller.close(); }, { once: true });
       await context.resume(); tick(); return controller;
     } catch { controller.close(); throw Error('Audio recording is unavailable'); }
   }
@@ -169,6 +180,12 @@
       capture.close = () => { closeSession(); closeCapture(); };
       capture.streaming = () => rt;
       capture.commit = () => { if (rt) work = work.then(() => closed || !rt ? null : media.sttCommit(id)).catch(() => capture?.close()); };
+      capture.finishTranscription = async () => {
+        capture.stopCapture();
+        await work;
+        if (closed || !rt) return { ok: false, message: 'Transcription stopped · try again' };
+        return media.sttCommit(id, true);
+      };
       return capture;
     } catch (e) { closeSession(); if (began === epoch) media.stop?.().catch(() => {}); throw e; }
   }

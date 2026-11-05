@@ -43,7 +43,7 @@ function create({ send, close, redact = s => s, segment, failure }) {
     if (done) drain(); else emit(id, text, false);
   }
   function commit() {
-    if (!active || bytes < RATE / 5) return; // API requires at least 100 ms of PCM16.
+    if (!active || !voiced || bytes < RATE / 5) return; // API requires at least 100 ms of PCM16.
     commits++; send({ type: 'input_audio_buffer.commit' }); bytes = quiet = turnMs = 0; voiced = false;
   }
   function append(audio) {
@@ -51,9 +51,10 @@ function create({ send, close, redact = s => s, segment, failure }) {
     send({ type: 'input_audio_buffer.append', audio: audio.toString('base64') }); bytes += audio.length;
     const ms = audio.length / (RATE * 2) * 1000; let energy = 0;
     for (let i = 0; i < audio.length; i += 2) energy += (audio.readInt16LE(i) / 32768) ** 2;
-    if (Math.sqrt(energy / (audio.length / 2)) > .015) { voiced = true; quiet = 0; } else quiet += ms;
+    if (Math.sqrt(energy / (audio.length / 2)) > .015) { if (!voiced) turnMs = 0; voiced = true; quiet = 0; } else quiet += ms;
     turnMs += ms;
-    if (voiced && quiet >= 800 || turnMs >= 15000) commit();
+    if (voiced && (quiet >= 800 || turnMs >= 15000)) commit();
+    else if (!voiced && turnMs >= 1000) { send({ type: 'input_audio_buffer.clear' }); bytes = quiet = turnMs = 0; }
     return true;
   }
   return { event, append, commit, stop, fail, active: () => active, pending: () => Math.max(commits, order.length) };

@@ -248,7 +248,7 @@ if ((trustedPage?.startsWith('shell/') || ['pages/settings.html', 'pages/chat.ht
   contextBridge.exposeInMainWorld('dotMedia', {
     sttStart: p => ipcRenderer.invoke('media:stt-start', p),
     sttAudio: p => ipcRenderer.invoke('media:stt-audio', p),
-    sttCommit: id => ipcRenderer.invoke('media:stt-commit', { id }),
+    sttCommit: (id, drain = false) => ipcRenderer.invoke('media:stt-commit', { id, drain }),
     sttStop: id => ipcRenderer.invoke('media:stt-stop', { id }),
     onSTT: fn => { const cb = (_e, p) => fn(p); ipcRenderer.on('media:stt', cb); return () => ipcRenderer.removeListener('media:stt', cb); },
     capabilities: () => ipcRenderer.invoke('media:capabilities', {}),

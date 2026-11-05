@@ -3,6 +3,13 @@
 const { tabAudioPage } = require('./tab-audio-page');
 const WORLD = 1020, CAPTIONS_MS = 4000, OVERLAP_MS = 500, NOTES_MS = 10000, SILENCE_MS = 10000;
 function sameSite(a, b) { try { const x = new URL(a), y = new URL(b); return /^https?:$/.test(y.protocol) && x.protocol === y.protocol && require('./agent').siteOf(a) === require('./agent').siteOf(b); } catch { return false; } }
+function watchDocument(wc, stop) {
+  const gone = () => stop('Tab closed or stopped'), navigation = (e, _next, inPlace, main) => {
+    if ((e?.isMainFrame ?? main) !== false && !(e?.isSameDocument ?? inPlace)) stop('Stopped when the page changed');
+  };
+  wc.on('did-start-navigation', navigation); wc.on('destroyed', gone); wc.on('render-process-gone', gone);
+  return () => { wc.removeListener('did-start-navigation', navigation); wc.removeListener('destroyed', gone); wc.removeListener('render-process-gone', gone); };
+}
 function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlapMs = OVERLAP_MS, onChunk, streaming = false, onPCM = () => {}, onStop = () => {}, onWarning = () => {}, clock = Date.now }) {
   let closed = false, timer, polling = false, silentAt = clock(), started = false, warned = false, fake;
   let contextId;
@@ -50,4 +57,4 @@ function create({ wc, isTest = false, fakeSource, chunkMs = CAPTIONS_MS, overlap
   }
   return { start, stop, finish, sample, chunk, pcm: onPCM, fallback: () => { streaming = false; if (started && !isTest && !closed) call('fallback').catch(() => stop('Audio capture stopped')); }, get closed() { return closed; }, fake: isTest };
 }
-module.exports = { create, sameSite, WORLD, CAPTIONS_MS, OVERLAP_MS, NOTES_MS, SILENCE_MS };
+module.exports = { create, watchDocument, sameSite, WORLD, CAPTIONS_MS, OVERLAP_MS, NOTES_MS, SILENCE_MS };

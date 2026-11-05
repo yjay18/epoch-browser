@@ -418,7 +418,7 @@ async function streamTranscription(P, opts) {
       if (P.incognito && !require('./incognito').aiOn(P) || Date.now() - began >= (P.incognito ? 30 : 180) * 60000) { stop(); opts.end?.(failure('aborted')); return; }
       check();
     }, 1000); timer.unref?.();
-    return { ok: true, stop, language: value => { if (!closed) transport.send({ type: 'session.update', session: protocol.session(value) }); }, finish: async () => { client.commit(); const until = Date.now() + 2000; await new Promise(r => setTimeout(r, 100)); while (!closed && client.pending() && Date.now() < until) await new Promise(r => setTimeout(r, 25)); }, commit: () => client.commit(), append: audio => {
+    return { ok: true, stop, language: value => { if (!closed) transport.send({ type: 'session.update', session: protocol.session(value) }); }, finish: async () => { client.commit(); const until = Date.now() + 2000; await new Promise(r => setTimeout(r, 100)); while (!closed && client.pending() && Date.now() < until) await new Promise(r => setTimeout(r, 25)); return !closed && !client.pending() ? { ok: true } : { ok: false, message: 'Transcription did not finish · try again' }; }, commit: () => client.commit(), append: audio => {
       if (closed) return false; if (!client.append(audio)) return false;
       seconds += audio.length / (protocol.RATE * 2); return true;
     }, get active() { return !closed; } };

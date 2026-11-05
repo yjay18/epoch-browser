@@ -82,7 +82,7 @@ async function captions() {
   const s = { W, tab: { id: 1 }, mode: 'captions', active: true, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), lines: [], transcript: '', usd: 0, language: 'auto', translateTo: '' };
   C.segment(s, 'Tab', { id: 'one', text: 'as you', done: false }); assert.equal(events.at(-1).interim, 'as you'); assert.equal(s.lines.length, 0);
   C.segment(s, 'Tab', { id: 'one', text: 'As you speak.', done: true }); await s.queue; assert.equal(s.lines[0].text, 'As you speak.'); assert.equal(events.at(-1).interim, '');
-  C.segment(s, 'Tab', { id: 'two', text: 'you speak. Next line.', done: true }); await s.queue; assert.equal(s.lines.at(-1).text, 'Next line.');
+  C.segment(s, 'Tab', { id: 'two', text: 'you speak. Next line.', done: true }); await s.queue; assert.equal(s.lines.at(-1).text, 'you speak. Next line.');
   s.mode = 'notes'; s.lines = []; C.segment(s, 'Mic', { text: 'unfinished', done: false }); assert.equal(s.transcript, '');
   C.segment(s, 'Mic', { text: 'My words.', done: true }); C.segment(s, 'Tab', { text: 'Their words.', done: true }); await s.queue; assert.equal(s.transcript, 'Mic: My words.\nTab: Their words.');
   const siteState = { ...s, mode: 'captions', site: true, transcript: '', lines: [], queue: Promise.resolve(), ctrl: new AbortController(), translateTo: '' };
@@ -168,9 +168,9 @@ async function bridges() {
       contextBridge: { exposeInMainWorld: (_name, value) => bridge = value },
       ipcRenderer: { invoke: async (ch, p) => { calls.push([ch, p]); return { ok: true }; }, on: (ch, fn) => events.set(ch, fn), removeListener: (ch, fn) => { assert.equal(events.get(ch), fn); events.delete(ch); } }
     });
-    await bridge.sttStart({}); await bridge.sttAudio({ audio: new Uint8Array(2) }); await bridge.sttCommit('one'); await bridge.sttStop('one');
+    await bridge.sttStart({}); await bridge.sttAudio({ audio: new Uint8Array(2) }); await bridge.sttCommit('one', true); await bridge.sttStop('one');
     assert.deepEqual(calls.map(c => c[0]), ['media:stt-start', 'media:stt-audio', 'media:stt-commit', 'media:stt-stop'], file);
-    assert.equal(calls[2][1].id, 'one'); assert.equal(calls[3][1].id, 'one');
+    assert.equal(calls[2][1].id, 'one'); assert.equal(calls[2][1].drain, true); assert.equal(calls[3][1].id, 'one');
     let value; const off = bridge.onSTT(p => value = p); events.get('media:stt')({}, { text: 'Words' }); assert.equal(value.text, 'Words'); off(); assert.equal(events.size, 0);
   }
 }
@@ -186,8 +186,9 @@ async function ipcTranscripts() {
     const r = await handlers['media:stt-start']({}, meta); assert(r.ok);
     assert((await handlers['media:stt-audio']({ id: r.id, audio: new Uint8Array(Buffer.alloc(12000, 40)) }, meta)).ok);
     await until(() => messages.some(p => !p.done));
-    await handlers['media:stt-commit']({ id: r.id }, meta); await until(() => messages.some(p => p.done));
+    assert((await handlers['media:stt-commit']({ id: r.id, drain: true }, meta)).ok); assert(messages.some(p => p.done));
     assert(messages.every(p => p.id === r.id), 'turn IDs must not overwrite the session ID used by renderer listeners');
+    assert(messages.filter(p => p.text).every(p => p.item_id), 'renderer events retain the provider item ID');
     assert.equal(messages.at(-1).text, 'Words as you speak.');
   } finally { await handlers['media:stt-stop']({ id: messages.at(-1)?.id }, meta); sender.emit('destroyed'); media._setDeps(null); media._setBase(null); await fake.close(); }
 }

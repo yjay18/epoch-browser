@@ -56,7 +56,7 @@ function register(ctx) {
     const s = session(sender), generation = s.generation;
     if (!s.capture || s.stt || s.sttOpening || !module.exports.privateUseAllowed(sender, P, 'transcribe', p.confirmationToken)) return denied('Start microphone input first');
     s.sttOpening = true; const id = crypto.randomUUID(), ctrl = s.sttCtrl = new AbortController();
-    const send = value => { if (!sender.isDestroyed() && generation === s.generation) sender.send('media:stt', { ...value, id }); };
+    const send = value => { if (!sender.isDestroyed() && generation === s.generation) sender.send('media:stt', { ...value, item_id: value.id, id }); };
     try {
       const result = await media.streamTranscription(P, { isTest: !!ctx.isTest, feature: 'voice', signal: ctrl.signal, segment: value => send(value), fallback: message => send({ fallback: true, message }), end: r => send({ ended: true, message: r.message }) });
       if (generation !== s.generation) { result.stop(); return { ok: false, error: 'aborted', message: 'Stopped' }; }
@@ -69,7 +69,7 @@ function register(ctx) {
     if (!s.capture || p.id !== s.sttId || !s.stt || !b || b.length % 2 || !module.exports.privateUseAllowed(sender, P, 'transcribe', s.sttToken)) { s.stt?.stop(); return denied('Start microphone input first'); }
     const ok = s.stt.append(b); return s.stt.active ? { ok } : { ok: true, fallback: true };
   }, ['chat', 'shell']);
-  ctx.handle('media:stt-commit', (p, { sender }) => { const s = session(sender); if (p.id !== s.sttId || !s.stt) return denied('Start microphone input first'); s.stt.commit(); return { ok: true }; }, ['chat', 'shell']);
+  ctx.handle('media:stt-commit', async (p, { sender }) => { const s = session(sender); if (p.id !== s.sttId || !s.stt) return denied('Start microphone input first'); if (p.drain === true) return s.stt.finish(); s.stt.commit(); return { ok: true }; }, ['chat', 'shell']);
   ctx.handle('media:stt-stop', (p, { sender }) => { const s = session(sender); if (p.id === s.sttId) { s.stt?.stop(); s.stt = null; s.sttId = null; } return { ok: true }; }, ['chat', 'shell']);
   ctx.handle('media:transcribe', action('transcribe', 'transcribe'), SENDERS);
   ctx.handle('media:speak', action('speak', 'speak'), SENDERS);

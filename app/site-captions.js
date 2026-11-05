@@ -52,12 +52,12 @@ function refresh(W, reset = false) {
   if (!W?.tabs || !W.profile || W.win?.isDestroyed()) return;
   const on = require('./settings-store').of(W.profile).get('media').siteCaptions;
   let s = watching.get(W);
-  if (!on) { if (s) clearInterval(s.timer); watching.delete(W); const live = require('./captions').states.get(W); if (reset && live?.site) require('./captions').stop(W); return; }
+  if (!on) { if (s) clearInterval(s.timer); watching.delete(W); require('./captions').cancelAutomaticSite(W); const live = require('./captions').states.get(W); if (reset && live?.site) require('./captions').stop(W); return; }
   if (!s) { s = { busy: false }; watching.set(W, s); s.timer = setInterval(() => refresh(W), 1000); s.timer.unref?.(); W.win.once('closed', () => { clearInterval(s.timer); watching.delete(W); }); }
   if (s.busy) return;
   const wc = W.tabs.wcOf(W.tabs.activeId()); if (reset && wc) suppressed.delete(wc);
   if (!wc || suppressed.get(wc) === wc.getURL() || require('./captions').states.has(W) || !W.win.isVisible() || W.win.isMinimized()) return;
   s.busy = true;
-  probe(wc).then(yes => { if (yes && watching.get(W) === s && require('./settings-store').of(W.profile).get('media').siteCaptions && !W.win.isDestroyed() && !require('./captions').states.has(W) && wc === W.tabs.wcOf(W.tabs.activeId())) return require('./captions').beginSite(W); }).catch(() => {}).finally(() => { s.busy = false; });
+  probe(wc).then(yes => { if (yes && watching.get(W) === s && require('./settings-store').of(W.profile).get('media').siteCaptions && !W.win.isDestroyed() && !require('./captions').states.has(W) && wc === W.tabs.wcOf(W.tabs.activeId())) return require('./captions').beginSite(W, { automatic: true }); }).catch(() => {}).finally(() => { s.busy = false; });
 }
 module.exports = { sitePage, probe, has, create, refresh, suppress };

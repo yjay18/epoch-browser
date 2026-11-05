@@ -70,7 +70,7 @@
       if (!armed.ok) { pending = false; return show(armed.message); }
       const controller = await window.DotAudio.transcribingMic({ confirmationToken: token, onStatus: message => { status.textContent = message; status.hidden = false; }, onTranscript: value => {
         if (turn !== generation) return; words.textContent = (heldText ? heldText + ' ' : '') + value.text; if (value.done) heldText += (heldText ? ' ' : '') + value.text;
-        if (value.done && (!held || pending)) { recording = pending = false; capture?.close(); capture = null; clearTimeout(timeout); meter.replaceChildren(); understood(heldText || value.text); }
+        if (value.done && !held) { recording = pending = false; capture?.close(); capture = null; clearTimeout(timeout); meter.replaceChildren(); understood(heldText || value.text); }
       }, pushToTalk: held, capture: true, vad: { silenceMs: 850, minSpeechMs: 150 },
         onSpeechEnd: blob => { if (!held && recording) transcribe(blob, turn); },
         onClose: () => { if (recording && turn === generation && !pending) stop(); } });
@@ -83,7 +83,17 @@
     if (pending || !recording) { stop(); return; }
     const turn = generation; pending = true; recording = false;
     const controller = capture;
-    if (controller.streaming?.()) { if (heldText) { const text = heldText; heldText = ''; controller.close(); capture = null; pending = false; await understood(text); return; } controller.commit(); clearTimeout(timeout); timeout = setTimeout(() => stop(), 5000); return; }
+    if (controller.streaming?.()) {
+      clearTimeout(timeout); timeout = setTimeout(() => stop(), 5000);
+      let result;
+      try { result = await controller.finishTranscription(); } catch { result = { ok: false }; }
+      if (turn !== generation) return;
+      controller.close(); capture = null; pending = false; clearTimeout(timeout); meter.replaceChildren();
+      if (!result?.ok) { show(result?.message || 'Could not finish hearing that · try again'); return; }
+      const text = heldText; heldText = '';
+      if (!text.trim()) { show('No words heard · try again'); return; }
+      await understood(text); return;
+    }
     capture = null;
     const blob = await controller.finish();
     if (!blob?.size) { pending = false; show('No words heard · try again'); return; }
