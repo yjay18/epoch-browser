@@ -143,7 +143,6 @@ function fillReply(node, m) {
   if (m.streaming && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming && !m.consentCards?.some(c => !c.answer))); // screen readers hear the reply once it is complete
-  if(m.dashboardOffer){const offer=el('div','card dashboard-offer',null,el('p',null,'Make a dashboard from this?'));for(const [text,yes]of [['Yes',true],['No',false]])offer.append(button(text,'btn',text,async()=>{for(const b of offer.querySelectorAll('button'))b.disabled=true;const r=await call(api.dashboardOffer(m.dashboardOffer.id,yes));if(r.ok){delete m.dashboardOffer;offer.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this chat'));}else{offer.querySelector('p').textContent=errText(r);for(const b of offer.querySelectorAll('button'))b.disabled=false;}}));body.append(offer);}
   for (const id of m.memories || []) {
     if (undoneMemories.has(id)) { body.append(el('p', 'page-read mono', 'Memory removed')); continue; }
     const line = el('p', 'page-read mono', 'Saved to memory '), undo = el('button', 'btn quiet', 'Undo');

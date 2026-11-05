@@ -7,7 +7,7 @@ require('./dashboard-sources').install(registerSource);
 const clone=v=>JSON.parse(JSON.stringify(v));
 const RESERVED=new Set('home dash widget watch lab files new close reload undo look ask do tldr history downloads space block model key mode chat ghosts pause see usage bookmarks import settings time weather car pull tweak'.split(' '));
 const DEFAULTS={watchInterval:30,aiSchedule:120,model:'chat',notifications:true,paused:false};
-const backgrounds=new Map(),offers=new Map();
+const backgrounds=new Map();
 function name(s){s=K.str(s,64).trim();if(!s||!/[a-z0-9]/i.test(s))K.bad('name the dashboard');const slug=s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(RESERVED.has(slug))K.bad('that name is a browser command');return {name:s,slug};}
 function prefs(p){if(p?.watchInterval===0)K.bad('watch intervals start at five minutes');if(!K.plain(p))K.bad('invalid widget preferences');return {watchInterval:K.interval(p.watchInterval??30,5),aiSchedule:K.interval(p.aiSchedule??120),model:(p.model==='chat'||p.model==='cheap'||p.model===undefined||/^[a-z][a-z0-9-]*:[^\s]{1,160}$/.test(p.model))?K.str(p.model||'chat',200):K.bad('choose an AI widget model'),notifications:p.notifications!==false,paused:p.paused===true};}
 function locator(l){if(!K.plain(l)||!K.plain(l.attrs)||!K.plain(l.pattern))K.bad('invalid watch locator');const attrs={};for(const [k,v]of Object.entries(l.attrs)){if(!['id','data-testid','data-test','itemprop','aria-label','role'].includes(k))K.bad('invalid locator attribute');attrs[k]=K.str(v,200);}return {css:K.str(l.css,2048),tag:/^[a-z][a-z0-9-]*$/.test(l.tag)?l.tag:K.bad('invalid element tag'),attrs,anchor:K.str(l.anchor||'',160),pattern:{kind:['number','text'].includes(l.pattern.kind)?l.pattern.kind:K.bad('invalid pattern'),prefix:K.str(l.pattern.prefix||'',80),suffix:K.str(l.pattern.suffix||'',80)}};}
@@ -251,22 +251,6 @@ async function inspect(P,id,{model,offscreen=false}={}){
   }catch{return {ok:true,note:'Dashboard state unavailable; inspect again',...(require('./providers').acceptsImages({model})?{pictureNote:'Dashboard picture unavailable'}:{})};}
   finally{if(temporary&&host&&!host.isDestroyed())host.contentView.removeChildView(temporary);temporary?.webContents.close();}
 }
-// Offers depend on this turn's answer and actual tools, never a keyword in the owner's goal.
-function findings(goal,text,{dashboardId,tools=[],error,refusal}={}){
-  if(dashboardId||error||refusal||typeof text!=='string')return false;
-  const answer=text.trim();
-  if(!answer||/(?:^|\n)(?:which|what|would you|could you|can you|do you)\b[^\n]*\?/i.test(answer)||/\?\s*$/.test(answer)||/\b(?:can(?:not|[’']t)|couldn[’']t|unable to|sorry|declin(?:e|ed)|not supported|not possible|need (?:you|more)|which (?:source|page|items)|something went wrong|failed|error:)\b/i.test(answer))return false;
-  if(/\b(?:open|your|current|browser) tabs\s*:/i.test(answer))return false;
-  if(tools.some(t=>t.name==='list_tabs'||t.action==='list_tabs'||t.input?.action==='list_tabs'))return false;
-  if(tools.some(t=>t.error||t.ok===false))return false;
-  const lines=answer.split('\n'),list=lines.filter(l=>/^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l)).length,table=lines.filter(l=>/^\s*\|.*\|\s*$/.test(l)&&!/^\s*\|[ :|\-]+\|\s*$/.test(l)).length;
-  const figures=(answer.match(/(?:[$€£]\s*\d[\d,.]*|\b\d[\d,.]*\s*%)/g)||[]).length;
-  const schedule=lines.filter(l=>/\b(?:[01]?\d|2[0-3]):[0-5]\d\b/.test(l)).length;
-  const labelled=(answer.match(/\b[\p{L}][\p{L} _-]{1,40}[:=]\s*-?\d[\d,.]*/gu)||[]).length;
-  return list>=3||table>=4||figures>=2||labelled>=2||schedule>=3;
-}
-function offer(P,goal,text,context){if(!P||!findings(goal,text,context))return null;const id=crypto.randomUUID();offers.set(id,{profile:P.id,goal:goal.slice(0,4000),text:text.slice(0,12000)});for(const [k]of [...offers].slice(0,Math.max(0,offers.size-100)))offers.delete(k);return {id,text:'Make a dashboard from this?'};}
-async function respond(P,id,yes){const o=offers.get(id);if(!o||o.profile!==P.id)return {ok:false,error:'not-found'};if(!yes){offers.delete(id);return {ok:true};}if(o.inFlight)return {ok:false,error:'busy'};o.inFlight=true;try{const r=await require('./widget-service').generateDashboard(P,o.goal,{findings:o.text});if(r.ok)offers.delete(id);return r;}finally{o.inFlight=false;}}
 function register(c){
   require('./source-accounts').register(module.exports);
   require('./widget-types').register(c);
@@ -279,7 +263,6 @@ function register(c){
   c.handle('dashboards:undo',(_,{profile})=>{const r=of(profile).undo();syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['shell','dashboard','settings']);
   for(const verb of ['accept','discard'])c.handle('dashboards:'+verb,({id},{profile})=>{of(profile)[verb](K.str(id,80));const W=profiles.windowOf(profile),shown=of(profile).get(W?.dashboardId)||of(profile).state.dashboards[0];if(W&&shown){W.dashboardId=shown.id;W.dashboardName=shown.slug;}syncBackground(profile);return {...view(profile),backgroundId:backgrounds.get(profile.id)?.id||''};},['dashboard']);
   c.handle('dashboards:configure',({patch},{profile})=>{if(!K.plain(patch))K.bad('invalid preferences');const r=of(profile).configure(patch);if(r.prefs.paused)require('./widget-service').close(profile);return r;},['settings']);
-  c.handle('dashboards:offer',({id,yes},{profile})=>{if(typeof yes!=='boolean')K.bad('choose yes or no');return respond(profile,id,yes);},['shell','chat']);
   c.handle('dashboard:link',({url,video},{profile})=>{if(video!==undefined&&typeof video!=='boolean')K.bad('invalid link');return video?require('./carousel-display').trailer(profile,url):{ok:true,id:require('./tabs').of(profile).create({url:K.url(url)})};},['dashboard']);
   const privateCheck=P=>{if(P.incognito)K.bad('not in an incognito window');};
   c.handle('dashboards:layout',({id,change,revision},{profile,sender})=>{privateCheck(profile);if(of(profile).get(id)?.id!==(profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId))K.bad('change the displayed dashboard only');of(profile).ownerLayout(id,change,revision);return view(profile,id,{wait:true}).then(r=>({...r,id:of(profile).get(id).id,backgroundId:backgrounds.get(profile.id)?.id||''}));},['dashboard']);
@@ -291,4 +274,4 @@ function register(c){
   require('./widget-editor').register(c);
   c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);if(action!=='timer'){s.interact(id,action,value);return s.list();}s.update(id,w=>{if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
 }
-module.exports={registerSource,refresh,sourceRegistry,snapshotMeta,of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,offer,respond,findings,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};
+module.exports={registerSource,refresh,sourceRegistry,snapshotMeta,of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};

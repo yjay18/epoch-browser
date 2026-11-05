@@ -121,8 +121,7 @@ profile's widget refreshes while its existing cap card waits. Stop retains the p
 These are bounded read-only extractions, below the agent's minimum step/check-in limits; recipes do not click or
 fill forms. Page text is untrusted data.
 
-`/dash your goal` asks AI to build a dashboard of kit widgets. For comparison, research, tracking or list findings,
-chat and `/do` offer **Make a dashboard from this?** with **Yes / No** only for structured lists/tables, figures or schedules. Refusals, questions, failed tools, tab lists and dashboard chat never offer it; nothing is created before Yes.
+`/dash your goal` asks AI to build a dashboard of kit widgets. Chat and `/do` keep research notes and finished reports in Docs.
 
 Chat and Settings › **Dashboards & widgets** can save reusable widget types: named input fields, a kit renderer, a look, a Lab script and a refresh schedule. Lab Yes approves the code; new instances reference the saved type and run only after Accept. Types stay in this profile and Settings can delete them. Enabled plugins can supply validated types, with Lab approval on first use.
 Settings › **Dashboards & widgets** controls default intervals, model, watch notifications and **Pause all**, and lists

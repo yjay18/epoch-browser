@@ -33,7 +33,6 @@ if (trustedPage === 'pages/chat.html') {
     openLink: (url, chatId) => call('chat:open-link', { url: s(url), ...(chatId ? { chatId: s(chatId) } : {}) }),   // a link in a reply opens in a new web tab
     schedules: () => call('schedules:open', { view: 'list' }),
     schedule: (chatId, messageId, token, accept) => call('chat:schedule', { chatId, messageId, token, accept }),
-    dashboardOffer: (id, yes) => call('dashboards:offer', { id, yes }),
     // the reply's own task (takeover, own profile only): its live step, Hand back when the owner paused it by using the tab
     takeover: {
       list: () => call('takeover:list', {}),

@@ -12,7 +12,6 @@ class Element{
 }
 const document={createElement:t=>new Element(t,document),createTextNode:t=>{const n=new Element('#text',document);n.textContent=t;return n;}};
 const walk=n=>[n,...n.children.filter(c=>typeof c==='object').flatMap(walk)];
-const list='Results:\n- Alpha costs €20\n- Beta costs €30\n- Gamma costs €40';
 const spec={id:'double',name:'Double total',schema:{amount:{type:'number',default:6},caption:{type:'string',default:'Total'}},render:'stat',style:{font:'dot',accent:'#6dff8b'},layer:'javascript',code:'return {value:input.amount*2,label:input.caption};',schedule:15};
 (async()=>{let Pi;try{
  await profiles.init(tmp);plugins.init(tmp);const P=profiles.fallback(),Q=profiles.get((await profiles.create({name:'Other'})).id),s=D.of(P),board=s.create('Editable desk');
@@ -58,9 +57,6 @@ const spec={id:'double',name:'Double total',schema:{amount:{type:'number',defaul
  const directKept=s.add(direct.id,{type:'note',source:{kind:'owner'},data:{text:''}});s.ownerEdit(directKept.id,{title:'Saved direct title',data:{text:'Saved direct content'},style:{font:'dot'}},s.state.revision);
  D.of.drop(P.id);a.equal(D.of(P).find(directKept.id).widget.title,'Saved direct title');a.equal(D.of(P).find(directKept.id).widget.data.text,'Saved direct content');a.equal(D.of(P).find(directKept.id).widget.style.font,'dot');a.equal(D.of(P).find(w.id).widget.data.items.at(-1).text,'During a draft','direct edits survive reload');a.equal(D.of(Q).find(w.id),null);
  for(const font of K.FONTS){const rendered=K.render({...D.of(P).find(w.id).widget,style:{font}},document);a.ok(walk(rendered).some(n=>n.attrs['aria-label']==='Add item'));}
- // Reply structure, context and tools all meet at the offer decision.
- a.equal(D.findings('list please',list),true);a.equal(D.findings('compare','| Name | Price |\n|---|---|\n| A | 1 |\n| B | 2 |\n| C | 3 |'),true);a.equal(D.findings('', 'Revenue €120, costs €40.'),true);a.equal(D.findings('', 'Visitors: 1200\nSign-ups: 45'),true);a.equal(D.findings('', '09:00 Stand-up\n12:30 Lunch\n17:00 Close'),true);
- for(const [text,context]of [["I can't add an empty checklist. "+list,{}],['Which items should I add?',{}],['What source should I use?\n'+list,{}],['Error: failed to read.\n'+list,{}],[list,{error:true}],[list,{refusal:true}],[list,{dashboardId:board.id}],[list,{tools:[{name:'list_tabs'}]}],[list,{tools:[{name:'skill_call',input:{skill:'browsing',action:'list_tabs'}}]}],[list,{tools:[{name:'read_page',ok:false}]}],['I can help you compare the options. '.repeat(6),{}],['- A\n- B',{}],['Open tabs:\n- Alpha\n- Beta\n- Gamma',{}]])a.equal(D.findings('compare and list findings',text,context),false,text);
  // Templates validate before Lab Yes; they do no work until accepted and refreshed.
  const types=T.of(P);let approvals=0,executions=0;
  const task={prompt:async card=>{approvals++;a.equal(card.kind,'lab-widget');a.equal(card.safe,'no');a.ok(card.text.includes(spec.code));return 'yes';}};

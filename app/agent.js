@@ -1228,8 +1228,6 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         consent: confirm ? { ask: (action, id, options) => confirm({ action, target: id, question: options.question, reason: options.question, signal: sig }) } : null,
         onRead: () => { skillSession.state.tabTainted = skillSession.state.viewTainted = skillSession.state.dashboardTainted = true; } });
       const tools = routine ? TOOLS : [...TOOLS, ...require('./docs-tools').TOOLS];
-      const offerTools=[];let offerError=false;
-      const dashboardOffer=summary=>{const offer=P&&require('./dashboards').offer(P,goal,summary,{tools:offerTools,error:offerError});return offer?{dashboardOffer:offer}:{};};
       let steps = 0, limit = 0;
       for (let turn = 0; ; turn++) { // turn = model calls made so far: the step cap and the check-ins count those
         for (const pg of used()) pg.safety?.(safetyStart);
@@ -1266,9 +1264,9 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
             env.done = true;
             const docResult = writtenDocs.size ? { docs: [...writtenDocs.values()] } : {};
-            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, spend: spendOf(task) };
+            if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...docResult, steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
-            return { ok: true, summary: said || 'done', ...docResult, ...dashboardOffer(said), steps, url: env.page.url(), spend: spendOf(task) };
+            return { ok: true, summary: said || 'done', ...docResult, steps, url: env.page.url(), spend: spendOf(task) };
           }
           return { ok: false, error: 'api', message: `unexpected stop: ${res.stop_reason}` };
         }
@@ -1284,7 +1282,6 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           if (!hb) {
             try {
               const out = await guard(() => tk.busy(!routine && require('./docs-tools').TOOLS.some(t => t.name === call.name) ? docTools(call.name, call.input || {}) : skillSession.call(call.name,call.input||{})));
-              offerTools.push({name:call.name,input:call.input});if(out?.ok===false)offerError=true;
               steps++;
               results.push({ type: 'tool_result', tool_use_id: call.id, content: typeof out === 'string' ? out : JSON.stringify(out) });
               if (env.images) { tail.push(...env.images.map(imageBlock)); env.images = null; } // request_takeover's pictures
@@ -1294,7 +1291,6 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
               if (isStop(e) || sig.aborted) throw stopped(); // a stop is never a tool error
               if (e && e.code === HELD) hb = await cp();   // paused while its confirm card waited
               else {
-                offerError=true;
                 steps++;
                 const msg = short((e && e.message) || e, 200);
                 say({ kind: 'error', text: `${call.name} failed · ${msg}` });
