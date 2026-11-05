@@ -70,7 +70,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   schedules: { open: view => call('schedules:open', { view: view || 'list' }), pause: (id, version, paused) => call('schedules:pause', { id, version, paused }), run: (id, version, confirmed) => call('schedules:run-now', { id, version, confirmed }), replay: (run, id) => call('schedules:replay', { run, id }), chat: () => call('schedules:chat', {}) },
   teach: { state: () => call('teach:state', {}), toggle: () => call('teach:toggle', {}) },
   commands:{mode:mode=>call('bar:mode',{mode}),result:(id,result)=>call('commands:result',{id,result})},
-  dashboards: { undo: () => call('dashboards:undo', {}), home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }), offer: (id, yes) => call('dashboards:offer', { id, yes }) },
+  dashboards: { undo: () => call('dashboards:undo', {}), home: () => call('dashboards:home', {}), list: () => call('dashboards:list', {}), open: id => call('dashboards:open', { id }), create: name => call('dashboards:new', { name }), generate: goal => call('dashboard:generate', { goal }) },
   widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },
   tabs: {
     new: url => call('tabs:new', { url }),

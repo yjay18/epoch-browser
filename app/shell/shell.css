@@ -409,7 +409,6 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 .row1 { height: var(--row1-height,38px); }
 .row2 { height: var(--row2-height,42px); }
 .term { height: var(--term-height,34px); }
-.dashboard-offer{padding:12px;border:1px solid var(--line);border-radius:var(--radius,8px);margin-top:16px}.dashboard-offer .btn{margin:8px 8px 0 0}
 
 .lab-toggle{display:inline-flex;align-items:center;gap:6px;font:12px var(--mono,monospace);white-space:nowrap}.lab-toggle input{accent-color:var(--accent)}.lab-on .lab-toggle{color:var(--accent)}.lab-card{padding:14px;margin:12px 0;border:1px solid var(--accent);border-radius:10px}.lab-card button{margin-right:8px}
 

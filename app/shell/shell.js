@@ -1787,7 +1787,6 @@ async function agent(kind, text) {
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
-    if (r.dashboardOffer) agentOut.append(dashboardOfferCard(r.dashboardOffer));
   }
   loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
@@ -2318,10 +2317,6 @@ document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHi
 document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(edgeHides()&&!document.hasFocus())dot.ui.revealBar(false);},500);});
 window.addEventListener('blur',()=>{if(edgeHides())dot.ui.revealBar(false);});
 
-function dashboardOfferCard(offer) {
- const card=el('div','card dashboard-offer');card.append(el('p',null,'Make a dashboard from this?'));
- for(const [text,yes] of [['Yes',true],['No',false]]){const b=el('button','btn',text);b.onclick=async()=>{for(const n of card.querySelectorAll('button'))n.disabled=true;const r=await call(dot.dashboards.offer(offer.id,yes));if(r.ok)card.replaceChildren(el('p',null,yes?'Dashboard ready':'Kept in this conversation'));else{card.querySelector('p').textContent=errText(r);for(const n of card.querySelectorAll('button'))n.disabled=false;}};card.append(b);}return card;
-}
 async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
 dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();
 

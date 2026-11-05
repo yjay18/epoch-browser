@@ -2888,6 +2888,11 @@ remain ledger-accounted, including invalid JSON. Model changes apply on the next
 
 ### 20.5 Findings offers and settings
 
+**Removed by owner request (2026-11-05):** The research dashboard offer and its build IPC, message cards,
+heuristic, tests and one screenshot scene were removed. Notes and reports use Docs; explicit dashboard creation,
+widgets and dashboard tools remain. Old chats with the retired field load without a card. `EXPECTED_PNGS` is now
+**320** (321 minus one). The offer description below records the original implementation.
+
 A successful `/do` or chat answer with comparison/research/tracking/list findings (goal match and over 80 characters)
 gets an expiring-in-process, profile-bound, one-use offer id. The trusted agent/chat panel displays **Make a dashboard
 from this? Yes / No**. No merely renders a dismissal; Yes consumes that id and builds from those findings. Payload
@@ -6799,7 +6804,9 @@ renderer execution. New instances from chat are drafts, so neither Refresh nor s
 Accept. URL inputs join draft URL tracking. Saving a type does not execute it. Incognito lists no types and refuses
 creation/instantiation without writing files; other profiles cannot read these templates or approvals.
 
-The dashboard offer is decided by `dashboards.findings/offer` from the final reply and this turn's tool outcomes,
+The offer and its checks below are historical; section 20.5 records their removal by owner request.
+
+The dashboard offer was decided by `dashboards.findings/offer` from the final reply and this turn's tool outcomes,
 not keywords such as “list” in the owner's request. It requires 3+ list items, a table with 3+ data rows, 2+ monetary/
 percentage figures or labelled numeric metrics, or 3+ schedule entries. Refusals, follow-up questions, errors/failed tools, dashboard attachments
 and any list_tabs call suppress it. A no-tool reply with no structured data never qualifies. Chat passes its final

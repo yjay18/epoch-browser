@@ -8,7 +8,7 @@ const path = require('node:path');
 
 /** Refused in an incognito window unless the owner turned AI on for it. An entry ending in ':' is a prefix. */
 const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'selection:', 'ghosts:', 'takeover:', 'widget:generate',
-  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'dashboards:offer', 'ai:refresh-models', 'commands:result', 'media:transcribe', 'media:speak', 'media:see', 'media:arm-mic', 'media:confirm', 'listen:start', 'listen:mic-ready', 'listen:arm-mic', 'listen:chunk', 'image:screenshot', 'image:card-action', 'media:realtime-connect', 'media:realtime-tool', 'media:realtime-tool-confirm', 'media:realtime-transcript', 'voice:prepare', 'voice:execute', 'read-aloud:start', 'read-aloud:reader-request']);
+  'widget:refresh', 'widget:estimate', 'dashboard:generate', 'dashboard:chat', 'watch:', 'ai:refresh-models', 'commands:result', 'media:transcribe', 'media:speak', 'media:see', 'media:arm-mic', 'media:confirm', 'listen:start', 'listen:mic-ready', 'listen:arm-mic', 'listen:chunk', 'image:screenshot', 'image:card-action', 'media:realtime-connect', 'media:realtime-tool', 'media:realtime-tool-confirm', 'media:realtime-transcript', 'voice:prepare', 'voice:execute', 'read-aloud:start', 'read-aloud:reader-request']);
 /**
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.

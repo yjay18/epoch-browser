@@ -1334,13 +1334,6 @@ function create(c = {}) {
         if (m.context) m.context = 'Earlier attached content (untrusted data) omitted. Read again if needed.';
         if (m.wire) compact.compact(m.wire, { chat: true, stored: true });
       }
-      if (prof && !error && !paused && !ctrl.signal.aborted) {
-        const blocks=wire.slice(wireStart).flatMap(m=>Array.isArray(m.content)?m.content:[]);
-        const tools=blocks.filter(b=>b.type==='tool_use').map(b=>({name:b.name,input:b.input}));
-        const toolError=blocks.some(b=>b.type==='tool_result'&&(b.is_error||/\"ok\"\s*:\s*false/.test(typeof b.content==='string'?b.content:(b.content||[]).filter(x=>x.type==='text').map(x=>x.text).join('\n'))));
-        const offer = require('./dashboards').offer(prof, text, lastTurnText, {dashboardId:chat.dashboardId,tools,error:toolError||res.stop==='max_tokens'||!!res.tools?.length,refusal:res.stop==='refusal'});
-        if (offer) reply.dashboardOffer = offer;
-      }
       if (res.reasoning) reply.reasoning = res.reasoning; // kept (encrypted with the chat) only to echo back; never shown
       if (res.stop === 'max_tokens') reply.cut = true;
       if (paused) reply.paused = paused;
@@ -1948,7 +1941,12 @@ if (require.main === module) {
       const raw = fs.readFileSync(file, 'utf8');
       assert.ok(!raw.includes('tangerine') && !raw.includes('Hello'), 'chats.bin holds no plaintext');
       assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+      const legacy = JSON.parse((await fakeSafe.decryptStringAsync(Buffer.from(raw))).result);
+      const legacyMessages = structuredClone(legacy.chats[0].messages);
+      legacy.chats[0].messages.at(-1).dashboardOffer = { id: 'retired-offer', text: 'Make a dashboard from this?' };
+      fs.writeFileSync(file, await fakeSafe.encryptStringAsync(JSON.stringify(legacy)));
       await load();
+      assert.deepEqual((await C.getChat(legacy.chats[0].id)).chat.messages, legacyMessages.map(pub), 'old chats load with their messages intact and the retired offer field dropped');
       assert.equal(list().length, 1); assert.equal(list('WORLD').length, 1); assert.equal(list('nothing like it').length, 0);
       assert.equal((await handlers['chat:rename']({ id: r1.chatId, title: '  renamed  ' })).title, 'renamed');
 
