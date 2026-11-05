@@ -26,6 +26,8 @@ AI may file new docs into existing folders when Auto-sort new docs is on, or sug
 
 §127.1's `$notes` sidebar panel reuses the workspace/editor and save guards, with Back to Notes and Open in tab controls. Quick settings → Browser → Notes pins/removes it; removal flushes all profile panels and refuses on save failure. Its retained native view stays outside tab/agent registries and admits only its exact installed main frame in its owning window. The preload exposes only the Docs bridge; profile-scoped changes synchronize tabs, chat and panels. Private Notes panels use memory-only settings/store/session, never the parent profile. [Shell](shell-ipc.md) owns overlay geometry; this area owns the panel content and Docs authority.
 
+Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
+
 ## Verification
 
 `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).

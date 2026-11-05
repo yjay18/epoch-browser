@@ -53,6 +53,19 @@ assert.deepEqual(all(aligned, 'th').map(n => n.className), ['align-left', 'align
 assert.equal(all(aligned, 'code')[0].textContent, 'a|b'); assert.equal(all(aligned, 'a').length, 1);
 const tasks = render(fixtures.tasks);
 assert.deepEqual(all(tasks, 'input').map(n => n.checked), [false, true, true]); assert.equal(all(tasks, 'ul').length, 2); assert.equal(all(tasks, 'ol').length, 1);
+for (const item of all(tasks, 'li').filter(n => n.className === 'task-item')) {
+  assert.equal(item.firstChild.tagName, 'INPUT');
+  assert.equal(item.childNodes[1].tagName, '#TEXT', 'task label stays inline after its checkbox');
+}
+const markdownCss = fs.readFileSync(require.resolve('../pages/chat-markdown.css'), 'utf8');
+const taskStyle = markdownCss.match(/\.md \.task-item > input\s*\{([^}]+)\}/)[1];
+assert.match(taskStyle, /display:\s*inline-grid\s*;/, 'task checkbox keeps the LED grid inline');
+assert.match(taskStyle, /padding:\s*0\s*;/, 'task checkbox overrides Docs text-field padding');
+assert.match(taskStyle, /vertical-align:\s*middle\s*;/);
+assert.match(taskStyle, /margin:\s*0 7px 0 -20px\s*;/, 'task labels keep their list indent and checkbox gap');
+for (const page of ['docs', 'notes-panel', 'chat']) {
+  assert.ok(fs.readFileSync(require.resolve('../pages/' + page + '.html'), 'utf8').includes('href="chat-markdown.css"'), page + ' uses shared task styles');
+}
 const blocks = render(fixtures.blocks);
 for (let i = 1; i <= 4; i++) assert.equal(all(blocks, 'h' + i).length, 1);
 assert.equal(all(blocks, 'blockquote').length, 1); assert.equal(all(blocks, 'hr').length, 1); assert.equal(all(blocks, 'br').length, 1);

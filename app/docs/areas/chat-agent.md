@@ -22,7 +22,7 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Verification
 
-`node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread`. See [test selection](../testing.md).
+`node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).
 
 ## Files
 
