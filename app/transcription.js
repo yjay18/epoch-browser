@@ -6,19 +6,19 @@ function session(language) {
   return { type: 'transcription', audio: { input: { format: { type: 'audio/pcm', rate: RATE }, transcription: { model: MODEL, delay: 'low', ...(language && language !== 'auto' ? { languages: [language] } : {}) }, turn_detection: null } } };
 }
 function create({ send, close, redact = s => s, segment, failure }) {
-  let active = true, bytes = 0, quiet = 0, voiced = false, turnMs = 0, commits = 0;
-  const items = new Map(), order = [], completed = new Set();
-  function stop() { if (!active) return; active = false; items.clear(); order.length = 0; completed.clear(); close(); }
+  let active = true, bytes = 0, quiet = 0, voiced = false, turnMs = 0, commits = 0, totalBytes = 0;
+  const items = new Map(), order = [], completed = new Set(), boundaries = new Map(), pendingBoundaries = [];
+  function stop() { if (!active) return; active = false; items.clear(); order.length = 0; completed.clear(); boundaries.clear(); pendingBoundaries.length = 0; close(); }
   function fail() { if (!active) return; stop(); failure(); }
   function emit(id, text, done) {
     // Hold unfinished tokens to avoid exposing a credential split across arbitrary deltas.
-    segment({ id, text: redact(done ? text : text.replace(/[A-Za-z0-9_-]+$/, '')), done });
+    segment({ id, text: redact(done ? text : text.replace(/[A-Za-z0-9_-]+$/, '')), done, ...(done ? { audioEndBytes: boundaries.get(id) } : {}) });
   }
   function drain() {
     while (order.length && items.get(order[0])?.done) {
       const id = order.shift(), row = items.get(id); items.delete(id); completed.add(id);
       if (completed.size > 2000) completed.delete(completed.values().next().value);
-      commits = Math.max(0, commits - 1); emit(id, row.text, true);
+      commits = Math.max(0, commits - 1); emit(id, row.text, true); boundaries.delete(id);
     }
   }
   function event(e) {
@@ -28,7 +28,7 @@ function create({ send, close, redact = s => s, segment, failure }) {
     if (typeof id !== 'string' || !id || id.length > 180 || completed.has(id)) return;
     if (e.type === 'input_audio_buffer.committed') {
       if (order.length >= 120 && !order.includes(id)) return fail();
-      if (!order.includes(id)) order.push(id); drain(); return;
+      if (!order.includes(id)) { order.push(id); boundaries.set(id, pendingBoundaries.shift()); } drain(); return;
     }
     if (![EVENTS.delta, EVENTS.completed].includes(e.type)) return;
     // PCM input creates one audio content part per item.
@@ -44,11 +44,11 @@ function create({ send, close, redact = s => s, segment, failure }) {
   }
   function commit() {
     if (!active || !voiced || bytes < RATE / 5) return; // API requires at least 100 ms of PCM16.
-    commits++; send({ type: 'input_audio_buffer.commit' }); bytes = quiet = turnMs = 0; voiced = false;
+    commits++; pendingBoundaries.push(totalBytes); send({ type: 'input_audio_buffer.commit' }); bytes = quiet = turnMs = 0; voiced = false;
   }
   function append(audio) {
     if (!active || !Buffer.isBuffer(audio) || !audio.length || audio.length > RATE * 2 || audio.length % 2) return false;
-    send({ type: 'input_audio_buffer.append', audio: audio.toString('base64') }); bytes += audio.length;
+    totalBytes += audio.length; send({ type: 'input_audio_buffer.append', audio: audio.toString('base64') }); bytes += audio.length;
     const ms = audio.length / (RATE * 2) * 1000; let energy = 0;
     for (let i = 0; i < audio.length; i += 2) energy += (audio.readInt16LE(i) / 32768) ** 2;
     if (Math.sqrt(energy / (audio.length / 2)) > .015) { if (!voiced) turnMs = 0; voiced = true; quiet = 0; } else quiet += ms;

@@ -141,7 +141,7 @@ function siteCue(s, text) {
 async function beginSite(W, p = {}) {
   const current = states.get(W);
   if (current?.site && current.tab.id === (p.tabId ?? W.tabs.activeId())) return stop(W);
-  if (current?.active || starting.has(W)) return { ok: false, message: 'Stop the current captions first' };
+  if (current?.active || current?.stopping || current?.unsaved || starting.has(W)) return { ok: false, message: 'Stop the current recording first' };
   const tab = target(W, p.tabId); if (!tab) return BAD;
   const wc = W.tabs.wcOf(tab.id), opening = { siteAutomatic: !!p.automatic }; starting.set(W, opening);
   const s = { W, tab, mode: 'captions', site: true, active: true, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), lines: [], transcript: '', usd: 0, language: 'auto', translateTo: '', siteText: '' };

@@ -11,7 +11,7 @@ function load(file, deps = {}) {
   vm.runInNewContext(source(file), { module, exports: module.exports, require: name => name in deps ? deps[name] : require(name.startsWith('.') ? path.resolve(app, path.dirname(file), name) : name), __dirname: app, Buffer, URL, AbortController, AbortSignal, setTimeout, clearTimeout, setInterval, clearInterval, console }, { filename: file });
   return module.exports;
 }
-function captionsFixture() {
+function captionsFixture(noteDeps = {}) {
   let enabled = true, opens = [], captures = [];
   const wc = new EventEmitter(); Object.assign(wc, { isDestroyed: () => false, getURL: () => 'https://example.test/', executeJavaScriptInIsolatedWorld: async () => true });
   const tab = { id: 1, url: wc.getURL(), title: 'Original' }, win = new EventEmitter();
@@ -24,7 +24,7 @@ function captionsFixture() {
   const media = { capabilities: () => ({ stt: true }), PRICES: { transcribePerMin: 0 }, streamTranscription: (_P, opts) => { const ready = deferred(); opens.push({ opts, ready }); return ready.promise; }, transcribe: async () => ({ ok: true, text: 'Yes. Please continue.', durationSec: 1 }) };
   let C;
   const site = load('site-captions.js', { './settings-store': settings, './captions': new Proxy({}, { get: (_t, key) => C[key] }) });
-  C = load('captions.js', { './tab-audio': audio, './media-ai': media, './settings-store': settings, './site-captions': { ...site, refresh() {} }, './meeting-notes': { MAX_TRANSCRIPT: 100000, MAX_MS: 10000000 }, './profiles': { tag() {} }, './looks': { attach() {} }, electron: { WebContentsView: View } });
+  C = load('captions.js', { './tab-audio': audio, './media-ai': media, './settings-store': settings, './site-captions': { ...site, refresh() {} }, './meeting-notes': { MAX_TRANSCRIPT: 100000, MAX_MS: 10000000, ...noteDeps }, './profiles': { tag() {} }, './looks': { attach() {} }, electron: { WebContentsView: View } });
   C.register({ isTest: true, handle() {} });
   return { C, site, media, wc, W, opens, captures, updates, enable: value => enabled = value,
     state: () => ({ W, tab, mode: 'captions', active: true, started: Date.now(), ctrl: new AbortController(), queue: Promise.resolve(), pending: 0, lines: [], transcript: '', usd: 0, language: 'auto', translateTo: '' }),
@@ -33,7 +33,7 @@ function captionsFixture() {
 function session() { return { ok: true, active: true, stop() { this.active = false; }, append() {}, commit() {} }; }
 function audioFixture(pill = false) {
   let listener, processor, frame, level = 0, now = 0, stopped = 0, sessionStops = 0;
-  const commits = [], prepared = [], recorders = [], audio = [], drain = deferred(), handlers = {};
+  const commits = [], prepared = [], recorders = [], audio = [], uploads = [], drain = deferred(), handlers = {};
   const node = () => ({ children: [], dataset: {}, style: { setProperty() {} }, classList: { toggle() {} }, setAttribute() {}, append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, remove() {}, before() {}, connect() {}, disconnect() {} });
   const track = { stop() { stopped++; }, addEventListener() {} }, stream = { getAudioTracks: () => [track], getVideoTracks: () => [], getTracks: () => [track] };
   class Recorder {
@@ -51,13 +51,13 @@ function audioFixture(pill = false) {
     async resume() {} async close() {}
   }
   const document = { hidden: false, hasFocus: () => true, head: node(), body: node(), createElement: node, getElementById: () => node(), addEventListener() {} };
-  const media = { capabilities: async () => ({ ok: true, stt: true, isTest: false, symbols: {} }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), onSTT: fn => { listener = fn; return () => listener = null; }, sttStart: async () => ({ ok: true, id: 'session' }), sttAudio: async p => { audio.push(p); return { ok: true }; }, sttCommit: (id, wait) => { commits.push({ id, wait }); return wait ? drain.promise : Promise.resolve({ ok: true }); }, sttStop: async () => sessionStops++, stop: async () => {} };
+  const media = { capabilities: async () => ({ ok: true, stt: true, isTest: false, symbols: {} }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), onSTT: fn => { listener = fn; return () => listener = null; }, sttStart: async () => ({ ok: true, id: 'session' }), sttAudio: async p => { audio.push(p); return { ok: true }; }, sttCommit: (id, wait) => { commits.push({ id, wait }); return wait ? drain.promise : Promise.resolve({ ok: true }); }, sttStop: async () => sessionStops++, stop: async () => {}, transcribe: async p => { uploads.push(p); return { ok: true, text: 'the remaining words' }; } };
   const window = { dotMedia: media, addEventListener() {}, dotPanelPresets: { addMasks() {}, symbol: () => '' } };
   const dot = { on: (name, fn) => handlers[name] = fn, voice: { state: async () => ({}), prepare: async text => { prepared.push(text); return { ok: true, route: { kind: 'ignore' } }; } } };
   const sandbox = { window, document, dot, syncOverlay() {}, location: { search: '' }, URLSearchParams, navigator: { mediaDevices: { getUserMedia: async () => stream } }, AudioContext: Context, MediaRecorder: Recorder, performance: { now: () => now }, requestAnimationFrame: fn => { frame = fn; return 1; }, cancelAnimationFrame() {}, Uint8Array, Int16Array, ArrayBuffer, DataView, Blob, Float32Array, queueMicrotask, setTimeout, clearTimeout };
   vm.createContext(sandbox); vm.runInContext(source('pages/audio-capture.js'), sandbox);
   if (pill) vm.runInContext(source('shell/voice-pill.js'), sandbox);
-  return { window, commits, prepared, recorders, audio, drain, stopped: () => stopped, sessionStops: () => sessionStops,
+  return { window, commits, prepared, recorders, audio, uploads, drain, stopped: () => stopped, sessionStops: () => sessionStops,
     emit: p => listener?.({ id: 'session', ...p }),
     tick(value) { level = value; now += 100; for (const r of recorders) if (r.state === 'recording') r.samples.push(value); processor?.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(2400).fill(value) } }); frame?.(); },
     close() { drain.resolve({ ok: true }); if (pill) window.dotVoicePill.stop(); window.DotAudio.close(); } };
@@ -118,7 +118,9 @@ test('4 mid-utterance fallback retains recorded speech before and after the hand
     for (let i = 0; i < 4; i++) f.tick(.3);
     f.emit({ fallback: true }); for (let i = 0; i < 4; i++) f.tick(.4); for (let i = 0; i < 8; i++) f.tick(0);
     assert.equal(delivered.length, 1, 'fallback must finish the utterance already in progress');
-    const text = await delivered[0].text(); assert(text.includes('0.3'), 'pre-handoff speech must survive'); assert(text.includes('0.4'), 'post-handoff speech must survive');
+    const audio = Buffer.from(await delivered[0].arrayBuffer()), samples = [];
+    for (let i = 44; i < audio.length; i += 2) samples.push(audio.readInt16LE(i));
+    assert(samples.includes(Math.round(.3 * 32767)), 'pre-handoff speech must survive'); assert(samples.includes(Math.round(.4 * 32767)), 'post-handoff speech must survive');
     c.close();
   } finally { f.close(); }
   const silent = audioFixture(), silence = [];
@@ -177,4 +179,111 @@ test('9 completing an earlier item retains a later item interim on the same sour
   assert.equal(f.updates.at(-1).interim, 'Second ');
   f.C.segment(s, 'Mic', { item_id: 'b', text: 'Mic ', done: false }); f.C.segment(s, 'Tab', { item_id: 'b', text: 'Second final.', done: true }); await s.queue;
   assert.equal(f.updates.at(-1).interim, 'Mic ');
+});
+
+test('10 site captions cannot replace notes while summarising or awaiting a save retry', async () => {
+  const summary = deferred(), saved = [], f = captionsFixture({ summarise: () => summary.promise, of: () => ({ add: note => { saved.push(note); return { ok: true }; } }), open() {} });
+  try {
+    const s = { ...f.state(), mode: 'notes', includeMic: false, transcript: 'Keep these notes', capture: { stop() {} } };
+    f.C.states.set(f.W, s);
+    const stopping = f.C.stop(f.W); await settle();
+    assert.equal(s.active, false); assert.equal(s.stopping, true);
+    assert.equal((await f.C.beginSite(f.W)).ok, false); assert.equal(f.C.states.get(f.W), s);
+    summary.resolve({ ok: true, note: { id: 'saved' } }); await stopping;
+    assert.deepEqual(saved, [{ id: 'saved' }]);
+    const unsaved = { ...f.state(), mode: 'notes', active: false, unsaved: { ok: true, note: { id: 'retry' } } };
+    f.C.states.set(f.W, unsaved);
+    assert.equal((await f.C.beginSite(f.W, { automatic: true })).ok, false); assert.equal(f.C.states.get(f.W), unsaved);
+  } finally { summary.resolve({ ok: false }); f.close(); }
+});
+
+test('11 non-held voice waits for real speech end and drains every completed item once', async () => {
+  for (const outcome of ['success', 'failed', 'cancelled']) {
+    const f = audioFixture(true);
+    try {
+      await f.window.dotVoicePill.start();
+      for (let i = 0; i < 150; i++) { f.tick(.3); await settle(); }
+      f.emit({ item_id: 'first', text: 'Search for cats', done: true }); await settle();
+      assert.equal(f.stopped(), 0, 'a 15-second commit must keep the microphone open'); assert.equal(f.prepared.length, 0);
+      for (let i = 0; i < 3; i++) { f.tick(.4); await settle(); }
+      f.emit({ item_id: 'second', text: 'Actually dogs', done: true });
+      for (let i = 0; i < 9; i++) { f.tick(0); await settle(); }
+      assert.equal(f.stopped(), 1); assert.equal(f.commits.at(-1)?.wait, true); assert.equal(f.prepared.length, 0);
+      f.emit({ item_id: 'tail', text: 'with spots', done: true });
+      if (outcome === 'cancelled') f.window.dotVoicePill.stop();
+      f.drain.resolve({ ok: outcome !== 'failed' }); await settle();
+      assert.deepEqual(f.prepared, outcome === 'success' ? ['Search for cats Actually dogs with spots'] : []);
+    } finally { f.close(); }
+  }
+});
+
+test('12 fallback trims at the finalized commit boundary, preserving audio recorded while its result was pending', async () => {
+  const protocol = load('transcription.js'), rows = [], sent = [];
+  const c = protocol.create({ send: e => sent.push(e), close() {}, segment: p => rows.push(p), failure() {} });
+  // Include cleared silence, automatic 15-second commits, and out-of-order results.
+  c.append(Buffer.alloc(48000));
+  for (let i = 0; i < 30; i++) c.append(Buffer.alloc(48000, 40));
+  c.event({ type: 'input_audio_buffer.committed', item_id: 'first' }); c.event({ type: 'input_audio_buffer.committed', item_id: 'second' });
+  c.event({ type: protocol.EVENTS.completed, item_id: 'second', transcript: 'Second' }); assert.equal(rows.length, 0);
+  c.event({ type: protocol.EVENTS.completed, item_id: 'first', transcript: 'First' });
+  assert.deepEqual(Array.from(rows, r => r.audioEndBytes), [16 * 48000, 31 * 48000]); c.stop();
+  for (const fake of [false, true]) for (const finish of [false, true]) {
+    const f = audioFixture(), blobs = [];
+    try {
+      if (fake) f.window.DotAudio.fake();
+      const mic = await f.window.DotAudio.transcribingMic({ capture: finish, onSpeechEnd: blob => { if (blob) blobs.push(blob); } });
+      const tick = async value => { if (fake) mic.push(value); else f.tick(value); await settle(); };
+      for (let i = 0; i < 4; i++) await tick(.3);
+      const boundary = f.audio.reduce((n, p) => n + p.audio.byteLength, 0);
+      for (let i = 0; i < 4; i++) await tick(.4);
+      f.emit({ item_id: 'first', text: 'Already delivered', done: true, audioEndBytes: boundary });
+      f.emit({ fallback: true });
+      for (let i = 0; i < 4; i++) await tick(.5);
+      if (finish) blobs.push(await mic.finish()); else for (let i = 0; i < 8; i++) await tick(0);
+      assert.equal(blobs.length, 1); assert.equal(blobs[0].type, 'audio/wav');
+      const wav = Buffer.from(await blobs[0].arrayBuffer()); assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+      const samples = []; for (let i = 44; i < wav.length; i += 2) samples.push(wav.readInt16LE(i));
+      assert(!samples.includes(Math.round(.3 * 32767)), 'finalized speech must not be replayed');
+      assert(samples.includes(Math.round(.4 * 32767)), 'speech captured before the delayed final must survive');
+      assert(samples.includes(Math.round(.5 * 32767)), 'speech captured after fallback must survive');
+      mic.close();
+    } finally { f.close(); }
+  }
+});
+
+test('13 notes reconcile fallback while the microphone is opening before reporting it ready', async () => {
+  const opening = deferred(), handlers = {}, events = [];
+  const node = () => ({ dataset: {}, children: [], classList: { add() {} }, append(...nodes) { this.children.push(...nodes); }, replaceChildren(...nodes) { this.children = nodes; }, setAttribute() {}, querySelector: () => node() });
+  const host = node(), document = { body: node(), createElement: node, createTextNode: text => ({ textContent: text }), getElementById: id => id === 'listenSurface' ? host : null, addEventListener() {} };
+  const initial = { mode: 'notes', title: 'Meeting', active: true, ready: true, includeMic: true, streaming: true, lines: [], symbols: {} };
+  const api = { state: async () => initial, on: (name, fn) => handlers[name] = fn, micReady: async () => { events.push('ready'); return { ok: true }; }, micFailed: () => events.push('failed'), stop() {} };
+  const window = { dotListen: api, dotMedia: { armMic: async () => ({ ok: true }) }, DotAudio: { openMic: () => { events.push('opening'); return opening.promise; }, close() {} }, dotPanelPresets: { addMasks() {}, symbol: () => '' } };
+  vm.runInNewContext(source('shell/captions.js'), { window, document, location: { search: '' }, URLSearchParams, addEventListener() {}, setTimeout, clearTimeout });
+  await settle(); assert.deepEqual(events, ['opening']);
+  handlers['listen:update']({ ...initial, streaming: false });
+  opening.resolve({ meter: {}, fallback() { events.push('fallback'); }, close() {} }); await settle();
+  assert.deepEqual(events, ['opening', 'fallback', 'ready']);
+});
+
+test('14 voice fallback combines finalized text with only the tail, including a held pause before release', async () => {
+  for (const held of [false, true]) for (const hasTail of [false, true]) {
+    const f = audioFixture(true);
+    try {
+      await f.window.dotVoicePill.start(held);
+      for (let i = 0; i < 4; i++) { f.tick(.3); await settle(); }
+      f.emit({ item_id: 'first', text: 'Search for dogs', done: true, audioEndBytes: f.audio.reduce((n, p) => n + p.audio.byteLength, 0) });
+      f.emit({ fallback: true });
+      if (hasTail) for (let i = 0; i < 4; i++) { f.tick(.4); await settle(); }
+      for (let i = 0; i < 9; i++) { f.tick(0); await settle(); }
+      if (held) { assert.equal(f.prepared.length, 0); await f.window.dotVoicePill.release(); }
+      await settle();
+      assert.deepEqual(f.prepared, ['Search for dogs' + (hasTail ? ' the remaining words' : '')]);
+      assert.equal(f.uploads.length, hasTail ? 1 : 0);
+      if (hasTail) {
+        assert.equal(f.uploads[0].mime, 'audio/wav');
+        const wav = Buffer.from(f.uploads[0].audio), samples = []; for (let i = 44; i < wav.length; i += 2) samples.push(wav.readInt16LE(i));
+        assert(!samples.includes(Math.round(.3 * 32767))); assert(samples.includes(Math.round(.4 * 32767)));
+      }
+    } finally { f.close(); }
+  }
 });

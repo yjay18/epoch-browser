@@ -675,7 +675,7 @@ async function dictate() {
     try {
       const capture = await window.DotAudio.transcribingMic({ confirmationToken: r.confirmationToken,
         onTranscript: p => insert(p.text, p.done), onStatus: text => status(text),
-        onSpeechEnd: async blob => { const result = await window.dotMedia.transcribe({ audio: new Uint8Array(await blob.arrayBuffer()), mime: 'audio/webm', feature: 'voice', confirmationToken: r.confirmationToken }); if (result.ok) insert(result.text, true); else { status(result.message, true); dictationCapture?.close(); } },
+        onSpeechEnd: async blob => { const result = await window.dotMedia.transcribe({ audio: new Uint8Array(await blob.arrayBuffer()), mime: blob.type || 'audio/webm', feature: 'voice', confirmationToken: r.confirmationToken }); if (result.ok) insert(result.text, true); else { status(result.message, true); dictationCapture?.close(); } },
         onClose: () => { if (generation !== dictationGeneration) return; dictationGeneration++; dictationCapture = null; dictationStarting = false; clearTimeout(dictationTimer); $('voiceState').hidden = true; window.dotMedia.stop(); } });
       if (generation !== dictationGeneration) { capture.close(); return false; } dictationCapture = capture; dictationStarting = false; $('voiceState').prepend(capture.meter); $('voiceState').hidden = false; dictationTimer = setTimeout(stopDictation, 120000);
       return true;

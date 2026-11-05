@@ -72,7 +72,7 @@ else (() => {
     openingMic=true;const turn=generation;
     try { const r=await window.dotMedia.armMic();if(!r.ok)throw Error(r.message||'Microphone unavailable');if(turn!==generation)return;
       const c=await window.DotAudio.openMic({...(state.streaming?{onPCM:audio=>api.pcm({audio})}:{}),chunkMs:10000,onChunk:blob=>{micQueue.push(blob);if(micQueue.length>3)micQueue.shift();},onClose:()=>{if(state?.active && !closed)api.stop();}});
-      if(turn!==generation||closed||!state?.active){c.close();return;}mic=c;plate.querySelector('header').append(c.meter);const ready=await api.micReady();if(!ready.ok)throw Error();
+      if(turn!==generation||closed||!state?.active){c.close();return;}if(!state.streaming)c.fallback();mic=c;plate.querySelector('header').append(c.meter);const ready=await api.micReady();if(!ready.ok)throw Error();
     }catch{message.textContent='Microphone unavailable · check System Settings › Privacy & Security';api.micFailed();}
     finally{openingMic=false;}
   }
