@@ -20,12 +20,12 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     const front = await make('/blank'), beep = await make('/beep'), wc = tabs.wcOf(beep); wc.setAudioMuted(true);
     await until(() => wc.executeJavaScript('media.readyState >= 2')); await wc.executeJavaScript('media.play().then(()=>true)', true); tabs.activate(front);
     await mediaState.reconcile(wc); await media.refresh(owner);
-    check('W6 one-second beep never creates a mini-player', (await media.state(owner))?.tabId !== beep && !tabs.resourceTabs().find(t => t.id === beep).mediaPlaying && await S('document.getElementById("mediaChip").hidden'));
+    check('W6 one-second beep never creates a mini-player', (await media.state(owner))?.tabId !== beep && !tabs.resourceTabs().find(t => t.id === beep).mediaPlaying);
     await until(() => wc.executeJavaScript('media.ended')); await mediaState.reconcile(wc);
     check('W6 ended beep cannot block tab sleeping', !tabs.resourceTabs().find(t => t.id === beep).mediaPlaying && (await media.state(owner))?.tabId !== beep);
     const long = await make('/long'), lw = tabs.wcOf(long); lw.setAudioMuted(true); await until(() => lw.executeJavaScript('media.readyState >= 2'));
     await lw.executeJavaScript('media.play().then(()=>true)', true); tabs.activate(front);
-    check('W6 long media shows a player', !!await until(async () => { await mediaState.reconcile(lw); await media.refresh(owner); return (await media.state(owner))?.tabId === long && await S('!document.getElementById("mediaChip").hidden'); }));
+    check('W6 long media remains available to the player', !!await until(async () => { await mediaState.reconcile(lw); await media.refresh(owner); return (await media.state(owner))?.tabId === long; }));
     await until(() => lw.executeJavaScript('media.currentTime > 0')); await lw.executeJavaScript('media.pause();true'); await mediaState.reconcile(lw);
     check('W6 paused long media remains available', (await media.state(owner))?.paused === true && tabs.resourceTabs().find(t => t.id === long).mediaPlaying);
     check('W6 media channels refuse a page and a subframe', (await invoke('media:state', lw)).error === 'forbidden' && (await require('electron').ipcMain._invokeHandlers.get('media:action')({ sender: owner.shellView.webContents, senderFrame: {} }, { tabId: long, op: 'go' })).ok === false);

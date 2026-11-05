@@ -27,19 +27,19 @@ function mediaIcon(d, filled) {
   svg.append(path); return svg;
 }
 function renderMedia(s) {
-  for (const [id, show] of [['mediaSidebar', s.sidebar && surface === 'sidebar'], ['mediaChip', !s.sidebar && !surface && !isRail && !isSplit]]) {
-    const box = $('#' + id), p = s.player; box.hidden = !show || !p; box.replaceChildren(); if (!p || !show) continue;
-    box.title = p.title;
-    if (/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(p.favicon || '')) { const image = el('img'); image.src = p.favicon; image.alt = ''; box.append(image); }
-    if (!box.querySelector('img')) box.append(el('span', 'mini-mark', '●'));
-    const title = el('span', 'mini-title', p.title); box.append(title);
-    for (const [op, d, label] of [['previous', 'M3 2.5v9M11 2.5 6 7l5 4.5', 'Previous track'], ['toggle', p.paused ? 'M4.5 2.5v9l7-4.5z' : 'M4.5 2.5v9M9.5 2.5v9', p.paused ? 'Play' : 'Pause'], ['next', 'M11 2.5v9M3 2.5 8 7l-5 4.5', 'Next track'], ['go', 'M4 10l6-6M5.5 4H10v4.5', p.panelId ? 'Go to panel' : 'Go to tab']]) {
-      if (['previous', 'next'].includes(op) && !p[op]) continue;
-      const button = el('button'); button.type = 'button'; button.append(mediaIcon(d, op === 'toggle' && p.paused)); button.title = label; button.setAttribute('aria-label', label);
-      button.onclick = async () => { const r = await call(dot.media.action({ tabId: p.tabId, panelId: p.panelId }, op)); if (!r.ok) echo(refusal(r)); }; box.append(button);
-    }
+  if (surface !== 'sidebar') return;
+  const box = $('#mediaSidebar'), p = s.player; box.hidden = !s.sidebar || !p; box.replaceChildren(); if (box.hidden) return;
+  box.title = p.title;
+  if (/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(p.favicon || '')) { const image = el('img'); image.src = p.favicon; image.alt = ''; box.append(image); }
+  if (!box.querySelector('img')) box.append(el('span', 'mini-mark', '●'));
+  for (const [op, d, label] of [['previous', 'M3 2.5v9M11 2.5 6 7l5 4.5', 'Previous track'], ['toggle', p.paused ? 'M4.5 2.5v9l7-4.5z' : 'M4.5 2.5v9M9.5 2.5v9', p.paused ? 'Play' : 'Pause'], ['next', 'M11 2.5v9M3 2.5 8 7l-5 4.5', 'Next track'], ['go', 'M4 10l6-6M5.5 4H10v4.5', p.panelId ? 'Go to panel' : 'Go to tab']]) {
+    if (['previous', 'next'].includes(op) && !p[op]) continue;
+    const button = el('button'); button.type = 'button'; button.append(mediaIcon(d, op === 'toggle' && p.paused)); button.title = label; button.setAttribute('aria-label', label);
+    button.onclick = async () => { const r = await call(dot.media.action({ tabId: p.tabId, panelId: p.panelId }, op)); if (!r.ok) echo(refusal(r)); }; box.append(button);
   }
 }
-dot.on('media:update', renderMedia);
-call(dot.media.state()).then(r => { if (r.ok) renderMedia(r); });
+if (surface === 'sidebar') {
+  dot.on('media:update', renderMedia);
+  call(dot.media.state()).then(r => { if (r.ok) renderMedia(r); });
+}
 window.dotApps = { sendPhone, closePhone, renderMedia };

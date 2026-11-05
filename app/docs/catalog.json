@@ -2463,6 +2463,21 @@
           "scope": "Notes workspace and visible sidebar supply main-attested open-note context; no AI folder creation"
         }
       ]
+    },
+    "134": {
+      "summary": "Remove the address-bar background-media chip; retain sidebar and other media controls",
+      "areas": [
+        "shell-ipc",
+        "voice-media",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "68",
+          "scope": "background-media fallback chip in the address bar; sidebar controls remain"
+        }
+      ]
     }
   },
   "fileSummaries": {

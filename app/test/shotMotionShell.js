@@ -52,7 +52,6 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       for(const [id,text]of [['agentQ','Summarise these notes'],['agentOut','The design notes are ready for review.'],['listTitle','Reading list'],['shieldDomain','design.dot.test'],['shieldConnection','Connection is secure'],['shieldCount','7 blocked on this page'],['phoneUrl','https://design.dot.test/notes'],['aiQuestion','Rewrite the selected text'],['aiMessage','Draft ready'],['confirmWhat','Open the next page'],['confirmWhy','Continue reviewing the design notes.'],['promptText','design.dot.test wants to show notifications'],['takeoverText','Paused · You have the wheel'],['dl','35% · Notes.pdf'],['spend','$0.02 today'],['zoom','110%']])__moPut(id,document.createTextNode(text));
       __moPut('promptChoices',el('button','btn','Deny'),el('button','btn lead','Allow'));
       const ext=el('button','icon ext');ext.title='Motion fixture extension';ext.append(glyph('g-ext'),el('span','xbadge','7'));__moPut('exts',ext);
-      __moPut('mediaChip',el('span','mini-title','Harbour radio'),el('button',null,'Ⅱ'));
       __moPut('aiDraft',document.createTextNode('Thanks for the notes. I will review them this afternoon.'));$('#aiDraft').hidden=false;$('#aiActions').hidden=false;
       $('#panelEditorName').value='Design notes';$('#shieldPrint').hidden=false;$('#shieldBanners').hidden=false;$('#tabQuery').value='';
       ${hide}`);
@@ -72,7 +71,6 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
       ['paused', `$('#takeover').hidden=false;term.classList.add('paused')`, `$('#takeover').hidden=true;term.classList.remove('paused')`, '--t-slow'],
       ['chips', `for(const id of ['dl','spend','zoom','pip','blocked'])$('#'+id).hidden=false`, `for(const id of ['dl','spend','zoom','pip','blocked'])$('#'+id).hidden=true`, '--t-base'],
       ['extensions', `extsEl.hidden=false`, `extsEl.hidden=true`, '--t-base'],
-      ['media', `$('#mediaChip').hidden=false`, `$('#mediaChip').hidden=true`, '--t-base'],
       ['loading', `bar.classList.add('loading');term.classList.add('busy')`, `bar.classList.remove('loading');term.classList.remove('busy')`, '--t-base'],
       ['confirm', `panel.hidden=false;confirmEl.hidden=false;syncOverlay()`, `confirmEl.hidden=true;panel.hidden=true;syncOverlay()`, '--t-slow']
     ];

@@ -34,8 +34,8 @@ module.exports = async ({ p, profile, win, until, fit, unfit, shoot, sleep, sett
     await capture('beep-hidden'); await until('W6 beep ended', () => bw.executeJavaScript('media.ended'));
     const long = await make('/long'), lw = tabs.wcOf(long); lw.setAudioMuted(true); await until('W6 long media ready', () => lw.executeJavaScript('media.readyState >= 2'));
     await lw.executeJavaScript('media.play().then(()=>true)', true); tabs.activate(front);
-    await until('W6 long media player', async () => { await mediaState.reconcile(lw); await media.refresh(owner); return S('!document.getElementById("mediaChip").hidden'); });
-    await capture('long-media-shown');
+    await until('W6 long media player', async () => { await mediaState.reconcile(lw); await media.refresh(owner); return (await media.state(owner))?.tabId === long && await S(`!document.querySelector('#term .mini-player')`); });
+    await capture('long-media-no-bar-player');
   } finally {
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     owner.win.close(); plugins.configure({ theme: saved.theme, layout: saved.layout }); store.set('sidebar', saved.sidebar);

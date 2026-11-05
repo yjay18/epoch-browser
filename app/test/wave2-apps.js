@@ -78,6 +78,11 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     phone.update({ ...W, profile: { incognito: true } }, true); assert.equal(activity.at(-1), null); wc.url = 'file:///tmp/test'; phone.update(W, true); assert.equal(activity.at(-1), null); wc.url = 'https://a.test/';
     media.watch(W, wc, { tabId: 1 }); media.watch(W, other, { panelId: 'mail' }); wc.emit('media-started-playing'); await require('../media-state').reconcile(wc); assert.equal(await media.state(W), null, 'active views are excluded'); active = 2;
     let player = await media.state(W); assert.equal(player.tabId, 1); assert.equal(player.next, false);
+    W.sidebarView = new View({ webPreferences: {} });
+    const shellMessage = W.shellView.webContents.last; await media.refresh(W);
+    assert.equal(W.sidebarView.webContents.last.channel, 'media:update');
+    assert.equal(W.sidebarView.webContents.last.value.player.tabId, 1, 'sidebar receives background media');
+    assert.equal(W.shellView.webContents.last, shellMessage, 'address bar receives no player updates');
     assert.equal((await media.action(W, { tabId: 2, op: 'toggle' })).ok, false);
     assert.equal((await media.action(W, { tabId: 1, op: 'next' })).ok, false); wc.hasSession = true;
     assert.equal((await media.action(W, { tabId: 1, op: 'next' })).ok, true, 'the page main frame runs its own handler'); assert.deepEqual(wc.keys, [], 'no global/native media keys or focus changes');
@@ -89,6 +94,7 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     media.dispose(W); wc.close(); other.close();
     const s = settings.of(actual); assert.equal(s.set('sidebar', { enabled: true, panels: [{ id: 'mail', name: 'Mail', url: 'https://mail.test/', showUnread: false }] }).ok, true); assert.equal(settings.create(pc(actual)).get('sidebar').panels[0].showUnread, false); assert.equal(s.set('sidebar', { enabled: true, panels: [{ id: 'mail', name: 'Mail', url: 'https://mail.test/', showUnread: 'yes' }] }).ok, false);
     const source = fs.readFileSync(path.join(__dirname, '../shell/index.html'), 'utf8');
+    assert.ok(!source.includes('id="mediaChip"'), 'address bar has no background-media chip');
     for (const file of ['wave2-apps.js']) for (const [, id] of fs.readFileSync(path.join(__dirname, '../shell', file), 'utf8').matchAll(/\$\('(#[-a-zA-Z0-9]+)'\)/g)) assert.ok(source.includes(`id="${id.slice(1)}"`));
     console.log('wave 2 self-check ok · 120 QR vectors, temporary launchers, profiles, stale/private refusals, Handoff, unread counts and isolated media controls');
   } finally {

@@ -11478,3 +11478,18 @@ no deletion and non-creating folder suggestions. `chat-store.js`'s loopback self
 send-time snapshot/context wiring, mid-turn switches, no-card edits and a later web-tab Edit card.
 The hidden `notes` suite adds a scripted docked Notes edit, open-note context and prior history checks,
 then repeats the request over a web tab and requires an Edit card. Native execution remains an integrator check.
+
+## 134. Remove the address-bar background-media chip
+
+Overrides §68’s fallback bar chip when the sidebar is hidden. The address bar has no background-media player,
+metadata, controls or player update subscription. `media-player.js` publishes `media:update` only to the sidebar;
+shared trusted state/action IPC and its sender/source checks remain for the sidebar mini-player.
+The sidebar retains playback, next/previous, go-to-source and Live captions controls when enabled. Media keys,
+tab audio indicators/mute, Picture in Picture, the tab-menu and `/captions` entry points remain unchanged.
+Active captions/notes recording indicators and controls retain their address-row placement beside Downloads,
+independently of the removed chip.
+
+`test/wave2-apps.js` covers sidebar-only update delivery with fake views. W2/W6 native checks retain media
+state/action coverage, and W2 retains the sidebar player check. Standard screenshots replace the chip scenes
+with background playback and a clear address bar, preserving EXPECTED_PNGS; chip-only motion scenes are removed
+from their separate manifest. Native e2e and visual review remain integrator checks when Electron cannot run.
