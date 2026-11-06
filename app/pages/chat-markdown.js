@@ -36,12 +36,14 @@
     const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
     const textNode = text => document.createTextNode(text);
     function inline(parent, text, links = true, mapOffsets = options.mapOffsets || [], sourceBase = 0) {
+      const noteTokens = new Map((options.notesSyntax?.inline(text) || []).map(t => [t.start, t]));
       const { ends, nextTick, angles } = pairs(text), tokens = [], active = [];
       const openers = Object.fromEntries(['*', '_', '~', '='].map(c => [c, Array.from({ length: 6 }, () => [])]));
       let buffer = [], bufferStart = 0;
       const flush = end => { if (buffer.length) { tokens.push({ text: buffer.join(''), source: text.slice(bufferStart, end), start: bufferStart, end }); buffer = []; } bufferStart = end; };
       for (let i = 0; i < text.length;) {
-        const c = text[i];
+        const c = text[i], note = noteTokens.get(i);
+        if (note && links) { flush(i); tokens.push({ tag: 'span', cls: note.type === 'tag' ? 'doc-tag' : 'doc-wikilink', noteTitle: note.type === 'link' ? note.value : undefined, text: text.slice(i, note.end), start: i, end: note.end }); i = note.end; bufferStart = i; continue; }
         if (c === '\\' && /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/.test(text[i + 1] || '')) { buffer.push(text[i + 1]); i += 2; continue; }
         if (c === '\n') { flush(i); tokens.push({ tag: 'br', start: i, end: i + 1 }); i++; bufferStart = i; continue; }
         if (c === '`') {
@@ -149,6 +151,11 @@
           }
         } else if (token.tag === 'a') {
           parents.at(-1).append(anchor);
+        } else if (token.tag === 'span' && token.cls) {
+          const n = el('span', token.cls), literal = textNode(token.text); literal._markdownSource = literal._markdownText = token.text; n.append(literal);
+          if (options.editor) literal._markdownStart = sourceBase + token.start;
+          if (token.noteTitle) { n.dataset.noteTitle = token.noteTitle; n.setAttribute('role', 'link'); n.tabIndex = 0; }
+          parents.at(-1).append(n);
         } else if (token.tag) {
           const node = el(token.tag, token.cls, token.text);
           if (options.editor && token.tag === 'code') { node._markdownStart = sourceBase + token.start; node._markdownEnd = sourceBase + token.end; }

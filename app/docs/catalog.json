@@ -240,6 +240,7 @@
     "internal-pages-docs": {
       "files": [
         "docs-folders.js",
+        "docs-templates.js",
         "docs-tools.js",
         "docs.js",
         "internal-pages.js",
@@ -251,8 +252,11 @@
         "pages/docs.css",
         "pages/docs.html",
         "pages/docs.js",
+        "pages/notes-organise.css",
+        "pages/notes-organise.js",
         "pages/notes-panel.css",
         "pages/notes-panel.html",
+        "pages/notes-syntax.js",
         "pages/preload-docs.js",
         "pages/preload-internal.js",
         "reading-page.js",
@@ -689,6 +693,7 @@
         "test/e2eW10NotesPanel.js",
         "test/e2eW10Passkey.js",
         "test/e2eW11Editor.js",
+        "test/e2eW16NotesB.js",
         "test/e2eW6Aiset.js",
         "test/e2eW6Browse.js",
         "test/e2eW6Chat.js",
@@ -782,6 +787,7 @@
         "test/shotMotionShell.js",
         "test/shotW10Notes.js",
         "test/shotW10NotesPanel.js",
+        "test/shotW16NotesB.js",
         "test/shotW6Aiset.js",
         "test/shotW6Browse.js",
         "test/shotW6Chat.js",
@@ -826,6 +832,7 @@
         "test/w11-docs-blocks.js",
         "test/w11-docs-editor.js",
         "test/w11-docs-regressions.js",
+        "test/w16-notes-b.js",
         "test/w6-aiset.js",
         "test/w6-browse.js",
         "test/w6-chat.js",
@@ -2801,6 +2808,36 @@
           "kind": "amends",
           "target": "99",
           "scope": "inert highlight marks in shared Markdown rendering"
+        }
+      ]
+    },
+    "151": {
+      "summary": "Notes pins, derived tags and links, revisioned rename propagation, reversible Trash and profile-local templates",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "122",
+          "scope": "reversible deletion, Trash exclusion, pins, derived syntax and template persistence"
+        },
+        {
+          "kind": "amends",
+          "target": "127",
+          "scope": "shared organisation controls in both Notes surfaces"
+        },
+        {
+          "kind": "amends",
+          "target": "133",
+          "scope": "exclude Trash from Notes grants and preserve per-note authority for linked renames"
+        },
+        {
+          "kind": "amends",
+          "target": "135",
+          "scope": "inert tag chips, internal title links and title autocomplete"
         }
       ]
     }

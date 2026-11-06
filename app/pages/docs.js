@@ -18,17 +18,17 @@ window.DotDocs = {
   title.setAttribute('aria-label', 'Doc title'); title.maxLength = 200;
   status.setAttribute('role', 'status'); history.setAttribute('aria-label', 'Version history');
   bar.hidden = title.hidden = editor.hidden = history.hidden = true; root.classList.add('docs-host'); root.append(bar, title, editor, history, status);
-  let doc, dirty = false, generation = 0, timer, saving, restoring = false, resolving = false, dead = false, surfaceFocused = true, ids = new Set();
+  let doc, dirty = false, generation = 0, timer, saving, restoring = false, resolving = false, dead = false, surfaceFocused = true, ids = new Set(), noteTitles = [];
   const error = r => { if (r?.error === 'conflict' && dirty) keep.hidden = reload.hidden = false; status.textContent = r?.message || 'Doc could not be saved'; return false; };
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement) || root.querySelector?.('.doc-format-bar')?.contains(document.activeElement) || root.querySelector?.('.doc-find-bar')?.contains(document.activeElement));
   const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || focused()));
-  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
+  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), noteTitles: () => noteTitles, noteLink: title => organising?.link(title), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
   const tools = window.DotDocsEditorTools?.mount(root, editor, blocks, title);
   const snapshot = () => ({ title: title.value, markdown: blocks.markdown, body: blocks.state, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
-  const freeze = value => { value ||= restoring || resolving; title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
+  const freeze = value => { value ||= restoring || resolving; if (value) organising?.freeze(); title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
   async function flush() {
     blocks.commitComposition();
     clearTimeout(timer);
@@ -80,20 +80,12 @@ window.DotDocs = {
       row.append(label, restore); history.append(row);
     }
   });
-  if (focusMode) action('More', () => {
-    root.querySelector('.doc-more-menu')?.remove();
-    const menu = node('div', 'notes-menu doc-more-menu'); menu.setAttribute('popover', 'auto'); menu.setAttribute('role', 'menu');
-    const item = node('button', 'doc-button', 'Focus mode'); item.type = 'button'; item.setAttribute('role', 'menuitem'); item.onclick = () => { menu.hidePopover(); menu.remove(); focusMode(); blocks.focus(); }; menu.append(item); root.append(menu);
-    menu.showPopover(); const r = bar.getBoundingClientRect(); menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8) + 'px'; item.focus();
-  });
-  const del = action('Delete', async () => {
+  action('Delete', async () => {
     if (!await flush()) return;
-    const dialog = node('dialog', 'doc-confirm'), question = node('p', '', 'Delete “' + doc.title + '”?'), yes = node('button', 'doc-button', 'Delete'), no = node('button', 'doc-button', 'Cancel');
-    yes.type = no.type = 'button'; dialog.append(question, no, yes); root.append(dialog);
-    no.onclick = () => dialog.close(); dialog.onclose = () => { dialog.remove(); del.focus(); };
-    yes.onclick = async () => { const r = await api.remove(doc.id); if (!r.ok) return error(r); dialog.close(); removed(doc.id, r.undo); };
-    dialog.showModal(); no.focus();
+    await api.lock(doc.id, false); const r = await api.remove(doc.id); if (!r.ok) { updateLock(); return error(r); } removed(doc.id, r.undo);
   });
+  const organising = window.DotNotesOrganise?.editor({ root, bar, api, current: () => doc, flush, report: r => r?.ok || error(r), open, titles: () => noteTitles, focusMode: focusMode && (() => { focusMode(); blocks.focus(); }) });
+
   root.addEventListener('keydown', e => {
     if (e.target?.closest?.('dialog,.doc-link-dialog')) return;
     const command = e.metaKey || e.ctrlKey;
@@ -108,10 +100,10 @@ window.DotDocs = {
     title.value = value.title; blocks.set(value.markdown, false, value.body); if (value.titleSelection) { title.focus(); title.setSelectionRange(...value.titleSelection); } else blocks.restore(value.selection);
     generation++; dirty = true; updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600);
   }
-  const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); };
+  const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; noteTitles = r.docs; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); organising?.refresh(); };
   const off = api.onChange(async ({ id }) => {
-    await refreshIds(); if (!doc || id !== doc.id || blocks.composing || dirty || saving || restoring || resolving) return;
-    const r = await api.get(id); if (dead || blocks.composing || dirty || saving || restoring || resolving) return;
+    await refreshIds(); if (!doc || id !== null && id !== doc.id || blocks.composing || dirty || saving || restoring || resolving) return;
+    const r = await api.get(doc.id); if (dead || blocks.composing || dirty || saving || restoring || resolving) return;
     if (r.ok) { const changed = r.doc.title !== doc.title || r.doc.markdown !== doc.markdown; doc = r.doc; if (changed) { history.hidden = true; paint(focused()); } } else { root.replaceChildren(node('p', 'doc-status', 'Doc not found')); }
   });
   refreshIds();
@@ -119,10 +111,10 @@ window.DotDocs = {
     findFocused: () => !!tools && root.contains(document.activeElement) && tools.openFind(),
     freeze, pending: () => blocks.composing || dirty || !!saving || restoring || resolving,
     async flush() { if (restoring || resolving) return error({ message: 'Wait for the doc operation to finish' }); return flush(); },
-    async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false; paint(); return true; },
+    async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false; paint(); organising?.refresh(); return true; },
     focus: () => blocks.focus(),
     get markdown() { return blocks.markdown; },
-    async dispose() { if (!await host.flush()) return false; dead = true; docHosts.delete(host); clearTimeout(timer); window.removeEventListener?.('blur', surfaceBlur); window.removeEventListener?.('focus', surfaceFocus); tools?.dispose(); blocks.dispose(); off(); if (doc) await api.lock(doc.id, false); root.remove(); return true; }
+    async dispose() { if (!await host.flush()) return false; dead = true; docHosts.delete(host); clearTimeout(timer); window.removeEventListener?.('blur', surfaceBlur); window.removeEventListener?.('focus', surfaceFocus); tools?.dispose(); blocks.dispose(); organising?.dispose(); off(); if (doc) await api.lock(doc.id, false); root.remove(); return true; }
   };
   docHosts.add(host); return host;
 } };
