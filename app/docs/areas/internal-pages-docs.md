@@ -91,6 +91,9 @@ document undo entry; backwards model splices preserve original untouched block s
 Code/raw/table matches remain editable. No new dependency, remote request, store schema or IPC is introduced.
 Table replacements keep cell pipes escaped before retaining source. Inline-code replacements splice literal code
 through `codeSpan` with mapped delimiters; mixed formatting selections remove selected wrappers before applying one mark.
+Code keywords, strings, numbers, calls, properties and comments use six non-accent Look tokens with at least 4.5:1
+contrast on code backgrounds. The floating bar stays inside the visible editor column and host width, wraps in narrow
+panels, and flips below the selection only when it cannot fit above; it hides when neither side fits.
 
 The tab and panel remember focus mode separately for their workspace session. More → Focus mode and
 Cmd/Ctrl+Shift+Enter toggle it; Escape exits after local tool dismissal. Tabs hide surrounding Notes chrome and centre
@@ -117,6 +120,7 @@ are immutable. Owner template deletion confirms once. Creation fills local `{{da
 
 The editor has one More menu with Focus mode, the available Pin/Unpin and Save as template actions, and nonprivate PDF/Markdown exports.
 Tag and wiki-link text retains source offsets so local replacements preserve surrounding Markdown and highlights.
+Wiki links show neutral underlined titles, revealing their source brackets only with the caret inside the focused link.
 
 §152 adds native **Add to note** capture on selected HTTP(S) page text, hidden in private profiles and internal pages.
 A per-profile queue freezes/flushes every Notes/chat host before a revisioned append, rejecting any unreachable lock.

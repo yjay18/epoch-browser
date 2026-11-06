@@ -52,6 +52,37 @@ editor.set('TARGET target a.b a*b İx target'); a.equal(T.find(editor.entries(),
 a.equal(T.words("Hello, world! Don't re-enter 42."), 5); a.equal(T.words(''), 0); a.equal(T.words('日本語 café Привет'), 3); a.equal(T.countLabel(412), '412 words · 2 min');
 for (const [lang, code, kind] of [['js', 'const n = 12; // hello', 'comment'], ['ts', 'interface X { value: string }', 'keyword'], ['json', '{"value": 12, "ok": true}', 'number'], ['python', 'def f():\n  return "safe" # comment', 'comment'], ['css', 'body { color: "red"; width: 12px; }', 'property'], ['html', '<p class="x">text</p><!-- inert -->', 'keyword'], ['shell', 'echo "$HOME" # comment', 'string']]) { const tokens = T.tokenize(code, lang); a.ok(tokens.some(t => t.kind === kind), lang); a.ok(tokens.every(t => t.start >= 0 && t.end <= code.length && t.start < t.end)); }
 a.deepEqual(T.tokenize('plain text', 'unknown'), []); a.equal(T.tokenize('"return // inert"', 'js').length, 1); a.ok(T.tokenize('a { color: #fff; width: 12px; }', 'css').some(t => t.kind === 'number'));
+for (const lang of ['js', 'ts']) {
+  const code = 'const n = Math.ceil(item.value - 220); if (n) run("safe"); const text = `hello ${n}`; // quiet';
+  const tokens = T.tokenize(code, lang), values = kind => tokens.filter(t => t.kind === kind).map(t => code.slice(t.start, t.end));
+  a.deepEqual(values('function'), ['ceil', 'run']); a.deepEqual(values('property'), ['value']);
+  a.deepEqual(values('string'), ['"safe"', '`hello ${n}`']); a.deepEqual(values('number'), ['220']);
+  a.ok(values('keyword').includes('if')); a.deepEqual(values('comment'), ['// quiet']);
+  a.ok(tokens.every(t => !/[();.]/.test(code.slice(t.start, t.end)) || t.kind === 'string'), 'punctuation stays plain');
+}
+for (const [lang, code, expected] of [
+  ['python', 'def greet(user):\n  print(user.name, "hello") # quiet', { greet: 'function', print: 'function', name: 'property', '"hello"': 'string', '# quiet': 'comment' }],
+  ['json', '{"title": "hello", "count": 12, "ok": true}', { '"title"': 'property', '"hello"': 'string', '12': 'number', true: 'keyword' }],
+  ['css', 'a { font-family: "Geist"; width: calc(12px); } /* quiet */', { 'font-family': 'property', '"Geist"': 'string', calc: 'function', '12': 'number', '/* quiet */': 'comment' }],
+  ['html', '<p data-name="hello">text</p><!-- quiet -->', { p: 'keyword', 'data-name': 'property', '"hello"': 'string', '<!-- quiet -->': 'comment' }],
+  ['shell', 'curl "$HOME" $FILE 12 # quiet', { curl: 'function', '"$HOME"': 'string', '$FILE': 'property', '12': 'number', '# quiet': 'comment' }]
+]) {
+  const tokens = T.tokenize(code, lang);
+  for (const [value, kind] of Object.entries(expected)) a.ok(tokens.some(t => t.kind === kind && code.slice(t.start, t.end) === value), lang + ' ' + value + ' is ' + kind);
+}
+// Both Look palettes must remain readable on the existing composited code backgrounds.
+const css = fs.readFileSync(require.resolve('../pages/docs.css'), 'utf8');
+const luminance = hex => {
+  const rgb = hex.slice(1).match(/../g).map(c => parseInt(c, 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+};
+for (const kind of ['keyword', 'string', 'number', 'function', 'property', 'comment']) {
+  const [, light, dark] = css.match(new RegExp('--doc-code-' + kind + ': light-dark\\((#[a-f0-9]{6}), (#[a-f0-9]{6})\\)'));
+  for (const [fg, bg] of [[light, '#eceae3'], [dark, '#1a1a1a']]) {
+    const values = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+    a.ok((values[0] + .05) / (values[1] + .05) >= 4.5, kind + ' ' + fg + ' contrast on ' + bg);
+  }
+}
 async function nativeFindRoute() {
   const source = fs.readFileSync(require.resolve('../main'), 'utf8'), start = source.indexOf('async function focusShell('), end = source.indexOf('// ---- one-time key import', start);
   let focused, handled = true, sameFocus = true, queried = 0, shellFocus = 0, sent = 0;
@@ -68,17 +99,28 @@ async function nativeFindRoute() {
 async function toolsUI() {
   const timers = new Map(); let timerId = 0;
   const win = document.defaultView = Object.assign(window, { innerWidth: 1000, innerHeight: 800, setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, getComputedStyle: () => ({ overflowY: 'visible' }), CSS: { highlights: new Map() }, Highlight: class extends Set {}, MutationObserver: class { observe() {} disconnect() {} }, addEventListener() {}, removeEventListener() {} });
-  const createRange = document.createRange; document.createRange = () => { const r = createRange(); r.getBoundingClientRect = () => ({ top: 300, bottom: 320, left: 100, width: 100 }); return r; };
+  let selectionRect = { top: 300, bottom: 320, left: 460, width: 100 }, columnRect = { top: 200, bottom: 750, left: 450, right: 950 }, hostRect = { top: 0, bottom: 800, left: 400, right: 980 };
+  const createRange = document.createRange; document.createRange = () => { const r = createRange(); r.getBoundingClientRect = () => selectionRect; return r; };
   Object.defineProperty(Node.prototype, 'ownerDocument', { configurable: true, get: () => document });
   Object.defineProperty(Node.prototype, 'offsetWidth', { configurable: true, get: () => 300 }); Object.defineProperty(Node.prototype, 'offsetHeight', { configurable: true, get: () => 32 });
   Node.prototype.before = function(n) { const p = this.parentNode, i = p.childNodes.indexOf(this); n.remove(); p.childNodes.splice(i, 0, n); n.parentNode = p; };
   Node.prototype.scrollIntoView = function() { this.scrolled = true; };
   const host = new Node('main'), title = new Node('input'), body = new Node('article'); host.append(title, body);
+  host.getBoundingClientRect = () => hostRect; body.getBoundingClientRect = () => columnRect;
   let commits = 0; const block = window.DotDocsBlockEditor.mount(body, { change: () => commits++, link() {}, docExists: () => false });
   const ui = T.mount(host, body, block, title); block.set('hello target target\n\n```js\nconst n = 42;\n```'); block.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 0, offset: 5 } });
   const tick = () => { const work = [...timers.values()]; timers.clear(); work.forEach(fn => fn()); };
   const event = (key, target = body, extra = {}) => ({ key, target, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}, ...extra });
   tick(); tick(); const bar = host.querySelector('.doc-format-bar'); a.equal(bar.hidden, false); a.equal(bar.style.top, '260px'); a.equal(host.querySelector('.doc-word-count').textContent, '1 word · 1 min'); a.ok(win.CSS.highlights.get('doc-number').size);
+  a.equal(bar.style.left, '450px', 'toolbar cannot cover the sidebar or editor gutter'); a.equal(bar.style.maxWidth, '500px');
+  selectionRect = { top: 10, bottom: 30, left: 940, width: 10 }; document.dispatchEvent({ type: 'selectionchange' });
+  a.equal(bar.style.top, '38px', 'toolbar flips below when there is no space above'); a.equal(bar.style.left, '650px', 'right edge stays inside the column');
+  hostRect = { top: 0, bottom: 800, left: 500, right: 850 }; columnRect = { top: 0, bottom: 750, left: 490, right: 900 };
+  document.dispatchEvent({ type: 'selectionchange' }); a.equal(bar.style.maxWidth, '350px'); a.equal(bar.style.left, '550px', 'panel width also bounds the toolbar');
+  win.getComputedStyle = () => ({ overflowY: 'auto', overflowX: 'hidden' }); hostRect.bottom = 60;
+  document.dispatchEvent({ type: 'selectionchange' }); a.equal(bar.hidden, true, 'hide when neither side fits without covering the selection');
+  hostRect.bottom = 800; win.getComputedStyle = () => ({ overflowY: 'visible' }); selectionRect = { top: 300, bottom: 320, left: 520, width: 100 };
+  document.dispatchEvent({ type: 'selectionchange' });
   const tab = event('Tab'); host.onkeydown(tab); a.equal(tab.prevented, true); a.equal(document.activeElement.textContent, 'Bold');
   document.activeElement.onclick(); a.equal(block.markdown, '**hello** target target\n\n```js\nconst n = 42;\n```', 'keyboard-reached toolbar restores and formats its saved selection'); a.equal(commits, 1);
   block.set('hello target target\n\n```js\nconst n = 42;\n```'); block.restore({ anchor: { block: 0, offset: 1 }, focus: { block: 0, offset: 5 } }); document.dispatchEvent({ type: 'selectionchange' }); tick(); host.onkeydown(event('Tab'));

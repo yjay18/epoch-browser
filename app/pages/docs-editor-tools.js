@@ -2,23 +2,27 @@
 'use strict';
 (function(scope) {
   const aliases = { javascript: 'js', jsx: 'js', typescript: 'js', ts: 'js', tsx: 'js', py: 'python', sh: 'shell', bash: 'shell', zsh: 'shell', xml: 'html', htm: 'html' };
-  const keywords = new Set('async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield as interface type implements private public readonly def elif except False None True and assert del global is lambda nonlocal not or pass raise range with print echo export fi then done esac local sudo'.split(' '));
+  const keywords = new Set('async await break case catch class const continue debugger default delete do else export extends false finally for from function if import in instanceof let new null of return static super switch this throw true try typeof undefined var void while with yield as interface type implements private public readonly def elif except False None True and assert del global is lambda nonlocal not or pass raise fi then done esac local'.split(' '));
   function tokenize(text, language = '') {
     const lang = aliases[language.toLowerCase()] || language.toLowerCase();
     if (!['js', 'json', 'python', 'css', 'html', 'shell'].includes(lang)) return [];
     // Alternatives consume strings/comments whole, so their contents cannot become active tokens.
-    const literals = /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?|<\/?[A-Za-z][\w:-]*|\b(?:0x[\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\$\{?[\w]+\}?|--?[\w-]+|[A-Za-z_$][\w$-]*/g;
+    const literals = /"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?|<\/?[A-Za-z][\w:-]*|\b(?:0x[\da-fA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\$\{?[\w]+\}?|[A-Za-z_$][\w$]*/g;
     const tokens = [];
     const comments = lang === 'html' ? /<!--[\s\S]*?(?:-->|$)|/.source : ['js', 'css'].includes(lang) ? /\/\*[\s\S]*?(?:\*\/|$)|/.source + (lang === 'js' ? /\/\/[^\n]*|/.source : '') : ['python', 'shell'].includes(lang) ? /#[^\n]*|/.source : '';
-    const grammar = new RegExp(comments + literals.source, 'g');
+    const identifiers = ['css', 'html', 'shell'].includes(lang) ? literals.source.replace('[A-Za-z_$][\\w$]*', '--?[\\w-]+|[A-Za-z_$][\\w$-]*') : literals.source;
+    const grammar = new RegExp(comments + identifiers, 'g');
     for (const m of text.matchAll(grammar)) {
-      const value = m[0]; let kind;
+      const value = m[0], before = text.slice(0, m.index), previous = before.trimEnd(), after = text.slice(m.index + value.length); let kind, start = m.index;
       if (value.startsWith('<!--') && lang === 'html' || value.startsWith('/*') && ['js', 'css'].includes(lang) || value.startsWith('//') && lang === 'js' || value.startsWith('#') && ['python', 'shell'].includes(lang)) kind = 'comment';
-      else if (/^["'`]/.test(value)) kind = 'string';
+      else if (/^["'`]/.test(value)) kind = lang === 'json' && /^\s*:/.test(after) ? 'property' : 'string';
       else if (/^\d/.test(value)) kind = 'number';
-      else if (value.startsWith('<') && lang === 'html' || keywords.has(value) || lang === 'json' && /^(true|false|null)$/.test(value)) kind = 'keyword';
-      else if (lang === 'css' && /^\s*:/.test(text.slice(m.index + value.length)) || lang === 'shell' && value.startsWith('$')) kind = 'property';
-      if (kind) tokens.push({ start: m.index, end: m.index + value.length, kind });
+      else if (value.startsWith('<') && lang === 'html') { kind = 'keyword'; start += value.startsWith('</') ? 2 : 1; }
+      else if (['js', 'python', 'css', 'shell'].includes(lang) && !keywords.has(value) && /^\s*\(/.test(after)) kind = 'function';
+      else if (['js', 'python'].includes(lang) && previous.endsWith('.') || ['json', 'css', 'js'].includes(lang) && /^\s*:/.test(after) || lang === 'html' && /^\s*=/.test(after) || lang === 'shell' && value.startsWith('$')) kind = 'property';
+      else if (keywords.has(value)) kind = 'keyword';
+      else if (lang === 'shell' && (!previous || /[;|&]$/.test(previous) || before.slice(previous.length).includes('\n'))) kind = 'function';
+      if (kind) tokens.push({ start, end: m.index + value.length, kind });
     }
     return tokens;
   }
@@ -66,7 +70,7 @@
     }
     function paint() {
       if (!win.CSS?.highlights || !win.Highlight) return;
-      const categories = ['comment', 'keyword', 'string', 'number', 'property', 'find', 'current'];
+      const categories = ['comment', 'keyword', 'string', 'number', 'function', 'property', 'find', 'current'];
       for (const kind of categories) {
         const h = new win.Highlight();
         for (const data of painters.values()) for (const r of data[kind] || []) h.add(r);
@@ -105,11 +109,19 @@
       const points = [s.anchor, s.focus];
       if (points.some(p => ['code', 'raw', 'rule'].includes(root.querySelector('[data-block="' + p.block + '"]')?.dataset.type)) || s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col) { format.hidden = true; return; }
       savedSelection = s; format.querySelector('[data-mark="link"]').hidden = s.anchor.block !== s.focus.block;
-      const rect = win.getSelection().getRangeAt(0).getBoundingClientRect(); let top = 0, bottom = win.innerHeight;
-      for (let p = root.parentElement; p; p = p.parentElement) { if (/(auto|scroll|hidden)/.test(win.getComputedStyle(p).overflowY)) { const r = p.getBoundingClientRect(); top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); } }
-      format.hidden = false; const height = format.offsetHeight, width = format.offsetWidth;
-      if (rect.top - height - 8 < top || rect.bottom > bottom) { format.hidden = true; return; }
-      format.style.top = rect.top - height - 8 + 'px'; format.style.left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, win.innerWidth - width - 8)) + 'px';
+      const rect = win.getSelection().getRangeAt(0).getBoundingClientRect(), column = root.getBoundingClientRect(), hostRect = host.getBoundingClientRect();
+      let top = 0, bottom = win.innerHeight, left = Math.max(8, column.left, hostRect.left), right = Math.min(win.innerWidth - 8, column.right, hostRect.right);
+      for (let p = root.parentElement; p; p = p.parentElement) {
+        const style = win.getComputedStyle(p), r = p.getBoundingClientRect();
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowY)) { top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+        if (/(auto|scroll|hidden|clip)/.test(style.overflowX)) { left = Math.max(left, r.left); right = Math.min(right, r.right); }
+      }
+      if (right <= left || rect.top < top || rect.bottom > bottom) { format.hidden = true; return; }
+      format.style.maxWidth = right - left + 'px'; format.hidden = false;
+      const height = format.offsetHeight, width = format.offsetWidth, above = rect.top - height - 8;
+      const y = above >= top ? above : rect.bottom + 8;
+      if (y + height > bottom || width > right - left) { format.hidden = true; return; }
+      format.style.top = y + 'px'; format.style.left = Math.max(left, Math.min(rect.left + rect.width / 2 - width / 2, right - width)) + 'px';
     }
     function refresh() {
       if (dead) return;

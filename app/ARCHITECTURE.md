@@ -11776,6 +11776,12 @@ Return's character event, as native button activation requires, and reports focu
 failure. The reported Pyodide native timeout is not reproduced by the existing Node suite or a local browser-loader
 worker probe; native rerun and visual review remain unverified in this sandbox.
 
+**Visual polish.** Fenced code uses six non-accent Look tokens with at least 4.5:1 contrast on the code backgrounds;
+the offline tokenizer also identifies calls, properties and string/template literals. The formatting bar wraps and
+clamps to the visible editor column and host width, preferring above the selection, flipping below when needed and
+hiding if neither side fits. Internal note links use neutral underlined titles; their source brackets reveal only
+with a caret inside the focused link. Delimiter text/source mappings preserve stored Markdown and local replacements.
+
 ## 151. Notes organisation, linked notes, Trash and templates
 
 Amends §122, §127, §133 and §135. Both the Notes workspace and retained `$notes` panel share

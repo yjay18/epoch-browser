@@ -152,8 +152,16 @@
         } else if (token.tag === 'a') {
           parents.at(-1).append(anchor);
         } else if (token.tag === 'span' && token.cls) {
-          const n = el('span', token.cls), literal = textNode(token.text); literal._markdownSource = literal._markdownText = token.text; n.append(literal);
-          if (options.editor) literal._markdownStart = sourceBase + token.start;
+          const n = el('span', token.cls);
+          const parts = token.noteTitle ? [token.text.slice(0, 2), token.text.slice(2, -2), token.text.slice(-2)] : [token.text];
+          let offset = token.start;
+          parts.forEach((part, i) => {
+            const literal = textNode(part); literal._markdownSource = literal._markdownText = part;
+            if (options.editor) literal._markdownStart = sourceBase + offset;
+            if (token.noteTitle && i !== 1) { const delimiter = el('span', 'doc-wiki-delimiter'); delimiter.append(literal); n.append(delimiter); }
+            else n.append(literal);
+            offset += part.length;
+          });
           if (token.noteTitle) { n.dataset.noteTitle = token.noteTitle; n.setAttribute('role', 'link'); n.tabIndex = 0; }
           parents.at(-1).append(n);
         } else if (token.tag) {

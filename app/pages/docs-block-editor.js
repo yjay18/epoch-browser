@@ -113,7 +113,7 @@
     }
     function restore(value) {
       if (!value) return; const a = position(value.anchor || value), f = position(value.focus || value); if (!a || !f) return;
-      restoringSelection = true; root.focus({ preventScroll: true }); window.getSelection().setBaseAndExtent(...a, ...f); lastSelection = selection(); restoringSelection = false;
+      restoringSelection = true; root.focus({ preventScroll: true }); window.getSelection().setBaseAndExtent(...a, ...f); lastSelection = selection(); restoringSelection = false; revealNoteLink();
     }
     function touch(s = selection()) {
       if (!s) return;
@@ -459,8 +459,14 @@
     root.ondrop = e => { e.preventDefault(); if (frozen || importing || !imagePaste) return; const range = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (range && root.contains(range.startContainer)) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); } importImages(Array.from(e.dataTransfer.files || [])); };
     const clickLink = e => { const note = e.target.closest('[data-note-title]'); if (note && root.contains(note)) { e.preventDefault(); if (!frozen) noteLink(note.dataset.noteTitle); return; } const a = e.target.closest('a'); if (!a || !root.contains(a)) return; e.preventDefault(); if (e.metaKey || e.ctrlKey || e.button === 1) { const url = M.safeUrl(a.getAttribute('href'), docExists); if (url) link(url); } };
     root.onclick = clickLink; root.onauxclick = clickLink;
-    const remember = () => { const s = selection(); if (!menu.hidden && (!s || JSON.stringify(s) !== menuSelection)) closeMenu(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
-    root.onfocus = () => breakGroup(); root.onblur = () => { closeMenu(); breakGroup(); }; document.addEventListener('selectionchange', remember);
+    function revealNoteLink() {
+      const s = window.getSelection(), active = document.activeElement;
+      const caret = s?.rangeCount && s.anchorNode === s.focusNode && s.anchorOffset === s.focusOffset && (active === root || root.contains(active));
+      const node = s?.focusNode, link = caret && (node.nodeType === 3 ? node.parentElement : node)?.closest('.doc-wikilink');
+      for (const n of root.querySelectorAll('.doc-wikilink')) n.dataset.editing = String(n === link);
+    }
+    const remember = () => { revealNoteLink(); const s = selection(); if (!menu.hidden && (!s || JSON.stringify(s) !== menuSelection)) closeMenu(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
+    root.onfocus = () => { revealNoteLink(); breakGroup(); }; root.onblur = () => { for (const n of root.querySelectorAll('.doc-wikilink')) n.dataset.editing = 'false'; closeMenu(); breakGroup(); }; document.addEventListener('selectionchange', remember);
     render();
     return {
       get pending() { return importing; },

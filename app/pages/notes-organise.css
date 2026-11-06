@@ -6,6 +6,8 @@
 .notes-trash { text-align: left; border: 0; color: var(--muted); }
 .doc-tag { background: var(--hover); border-radius: 4px; padding: 1px 3px; color: var(--soft); }
 .doc-wikilink { color: var(--fg); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; cursor: pointer; }
+.doc-wiki-delimiter { display: none; }
+.doc-wikilink[data-editing=true] .doc-wiki-delimiter { display: inline; }
 .notes-backlinks { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
 .notes-backlinks h2 { font: 12px var(--sans); color: var(--muted); margin-bottom: 8px; }
 .notes-backlinks .doc-button { border: 0; color: var(--muted); display: block; text-align: left; }
