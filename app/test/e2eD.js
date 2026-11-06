@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     check('D: ordinary controls and canvas stay visible', !(await boxes('#q,#cv')).some(masked(bits, width)));
     await wc.executeJavaScript(`new Promise(r=>{const f=document.querySelector('iframe');f.onload=()=>r(true);f.srcdoc='<p>plain frame</p>';})`);
     const plain = await require('../page-capture').capture(wc);
-    check('D: a frame without sensitive fields stays visible', !(await boxes('iframe')).some(masked(plain.toBitmap(), plain.getSize().width)));
+    check('D: a frame without sensitive fields is still masked (§140: frames cannot attest their own fields)', (await boxes('iframe')).every(masked(plain.toBitmap(), plain.getSize().width)));
     const store = D.of(P0), dashboard = store.get('work'), baseline = structuredClone(store.get(dashboard.id));
     const made = require('../widget-service').fromSelection(P0, a, 'widget');
     check('D: Make a widget creates a ready, tainted draft targeting the selected element', made.ok && made.widget.recipe.selector === '#metric' && store.draftOf(dashboard.id)?.ready && store.draftOf(dashboard.id)?.tainted);
