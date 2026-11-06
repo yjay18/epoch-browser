@@ -11711,9 +11711,9 @@ Amends §34 and §145 for disposable test harnesses. General Home readiness foll
 
 ## 147. Dotted navigation generations and visible presentation lifetime
 
-Amends §143. Queued Home/dashboard navigation captures a per-tab navigation generation. New navigation, renderer replacement, history, reload or stop invalidates it. Recheck after geometry and again after unloading before replacing the renderer; stale work cannot unload a newer page or install an older destination.
+Amends §143. Every arrival, dashboard open/switch/Home request and page moment captures one per-tab origin token at the owner action. Geometry, navigation completion, unloading, load readiness and presentation retain and check that same token. New navigation, activation, another request, history, reload or stop cancels it; internal renderer/tab replacement and loading preserve it. Stale work cannot unload, replace or animate a newer page.
 
-Presentation belongs to its originating activation. Main tracks visibility and presentation generations, invalidates them on tab activation and rechecks after asynchronous configuration and deferred load readiness. The host rejects hidden play requests (test freeze remains available). A Home loaded in the background settles immediately when activated, with no saved launch moment; foreground arrivals retain their animation.
+Main cancels the origin on lost visibility or plain tab activation and rechecks after asynchronous configuration and deferred load readiness. The host also checks the origin id and rejects hidden or superseded playback and late configuration (test freeze remains available). Background Home activation clears the original arrival eligibility even before did-finish-load; foreground creation preserves its launch origin through its initial activation. Plain activation never creates a moment.
 
 The first hosted surface initializes a missing design using the same equal-weight pool, including a dashboard opened directly after switching from City. This surface event never consumes subsequent timed shuffle; only Home/new-window arrivals do. Pin and shape rules remain unchanged.
 

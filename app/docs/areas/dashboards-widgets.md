@@ -24,7 +24,7 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 `home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Pin and Shuffle are in Looks. Look colour tokens remain separate. Shell/tabs route home and dashboards through the same tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.
 
-§147 initializes a missing design on the first hosted surface, including a dashboard opened directly after City, with equal weight. Later surface configuration never consumes timed shuffle. Hidden play requests are rejected; delayed presentation is scoped to its originating activation and canceled when visibility or activation changes. Background Home loads activate instantly; visible arrivals retain their moments.
+§147 initializes a missing design on the first hosted surface, including a dashboard opened directly after City, with equal weight. Later surface configuration never consumes timed shuffle. Every arrival, dashboard open/switch/Home request and page moment retains the origin token captured at the owner action through geometry, navigation, load readiness and host playback. Newer actions or lost visibility cancel it; the host rejects stale configuration/playback as well as hidden requests. Background Home activation clears pending arrival eligibility before or after load; foreground creation preserves its launch origin.
 
 ### How to port a design
 

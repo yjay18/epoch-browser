@@ -347,13 +347,12 @@ function createManager(o) {
   /** Tabs fill everything below the bar. Call on window resize. */
   function layout() { for (const t of tabs.values()) place(t); syncSplit(); }
 
-  function invalidateNavigation(t) { return t.navigationGeneration = (t.navigationGeneration || 0) + 1; }
+  function invalidateNavigation(t) { t.origin?.cancel(); return t.origin = require('./home-themes').request(opts.profile, opts.win, t.id); }
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
-  function load(t, url) {
-    invalidateNavigation(t);
+  function load(t, url, origin = invalidateNavigation(t)) {
     t.restoring?.cancel();
     const focusUrl=opts.profile&&require('./focus').page(opts.profile,url,t.id);
-    if(focusUrl){t.internal='focus';replaceView(t,focusUrl);return Promise.resolve();}
+    if(focusUrl){t.internal='focus';replaceView(t,focusUrl,{origin});return Promise.resolve();}
     if (!url.startsWith(require('./safe-browsing').WARNING)) require('./safe-browsing').clearWarning(t.view.webContents);
     t.pending = url;
     t.sleeping = false;
@@ -512,7 +511,7 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     if(homeDefault&&isHomeUrl(url)&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
@@ -537,11 +536,12 @@ function createManager(o) {
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     if (handoff) { Object.assign(t, handoff); if (t.restoring?.settled) delete t.restoring; else if (t.restoring) t.restoring.tab = t; }
     tabs.set(t.id, t);
+    const origin = t.origin = suppliedOrigin || invalidateNavigation(t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
     wire(t);
     if (internal && opts.profile) require('./looks').attach(view.webContents, opts.profile, internal);
-    if (opts.profile && (internal === 'dashboard' || !homePlugin && isHomeUrl(url))) require('./home-themes').attach(opts.profile, opts.win, view, internal === 'dashboard' ? 'dashboard' : 'home');
+    if (opts.profile && (internal === 'dashboard' || !homePlugin && isHomeUrl(url))) require('./home-themes').attach(opts.profile, opts.win, view, internal === 'dashboard' ? 'dashboard' : 'home', 'launch', origin);
     if (internal === 'dashboard') view.setBackgroundColor('#00000000');
     view.setVisible(false);
     opts.win.contentView.addChildView(view);
@@ -554,9 +554,9 @@ function createManager(o) {
       if (opts.titleOf) { try { t.savedTitle = String(opts.titleOf(space, url) || '').slice(0, 300); } catch {} }
     }
     else if (!internal && !homePlugin && !isHomeUrl(url) && okHistory(history)) restoreHistory(t, history, url); // 27.2: Duplicate
-    else load(t, url);
+    else load(t, url, origin);
     if (t.plugin) t.plugin.view = t.view;
-    if (act || (active == null && !t.lazy)) activate(t.id); else emit(); // restore activates the saved active tab itself
+    if (act || (active == null && !t.lazy)) activate(t.id, origin); else emit(); // restore activates the saved active tab itself
     return t.id;
   }
 
@@ -609,8 +609,7 @@ function createManager(o) {
     r.promise.catch(() => {});
   }
 
-  function replaceView(t, url, {history=null,fallback=false}={}) {
-    invalidateNavigation(t);
+  function replaceView(t, url, {history=null,fallback=false,origin=invalidateNavigation(t),moment='frompage'}={}) {
     t.restoring?.cancel();
     const blocked=opts.profile&&require('./focus').page(opts.profile,url,t.id);if(blocked){url=blocked;history=null;t.internal='focus';}
     if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
@@ -618,7 +617,7 @@ function createManager(o) {
     t.stopMedia?.(); t.stopMedia = null;
     if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; }
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
-    const exiting = !isHomeUrl(url) && !internalOf(url) && require('./home-themes').exit(opts.profile, opts.win, old, opts.raiseShell);
+    const exiting = !isHomeUrl(url) && !internalOf(url) && require('./home-themes').exit(opts.profile, opts.win, old, opts.raiseShell, false, origin);
     if (!exiting) { opts.win.contentView.removeChildView(old); if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close(); }
     t.internal = internalOf(url);
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
@@ -628,11 +627,11 @@ function createManager(o) {
     if(t.internal&&opts.profile)require('./looks').attach(t.view.webContents,opts.profile,t.internal);
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
     wire(t);
-    if (opts.profile && (t.internal === 'dashboard' || home && !plugin)) require('./home-themes').attach(opts.profile, opts.win, t.view, t.internal === 'dashboard' ? 'dashboard' : 'home', 'frompage');
+    if (opts.profile && (t.internal === 'dashboard' || home && !plugin)) require('./home-themes').attach(opts.profile, opts.win, t.view, t.internal === 'dashboard' ? 'dashboard' : 'home', moment, origin);
     opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
     if(history && !plugin && t.view.webContents.navigationHistory.restore) restoreHistory(t,history,url);
-    else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
+    else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url, origin); emit();
   }
   function refreshBackgrounds() {
     if (!opts.profile) return;
@@ -691,7 +690,8 @@ function createManager(o) {
     const view = safely(() => t.view), wc = safely(() => view?.webContents);
     for (const [ev, fn] of t.listeners || []) safely(() => wc?.removeListener(ev, fn));
     t.listeners = []; t.gate = null;
-    const themeExit = t.themeExit && require('./home-themes').exit(opts.profile, opts.win, view, opts.raiseShell, true);
+    const themeExit = t.themeExit && require('./home-themes').exit(opts.profile, opts.win, view, opts.raiseShell, true, t.origin);
+    if (!themeExit) t.origin?.cancel();
     if (view && !themeExit) { safely(() => view.setVisible(false)); safely(() => opts.win.contentView.removeChildView(view)); }
     if (t.plugin) safely(() => t.plugin.close());
     if (wc && !themeExit) safely(() => { if (!wc.isDestroyed()) wc.close(); });
@@ -742,12 +742,12 @@ function createManager(o) {
   }
 
   /** Activating a tab of another space switches to that space. @returns {boolean} false if unknown */
-  function activate(id) {
+  function activate(id, origin = null) {
     const t = tabs.get(id);
     if (!t) return false;
     cancelChatClose(t);
     require('./home-themes').cancelExit(opts.profile);
-    require('./home-themes').cancelPresentation(opts.profile, opts.win);
+    require('./home-themes').cancelPresentation(opts.profile, opts.win, origin);
     if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
@@ -761,7 +761,7 @@ function createManager(o) {
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
     if (!t.internal) lastWeb.set(t.space, id);
-    showOnly(wasVisible);
+    showOnly(wasVisible, origin);
     t.view.webContents.focus();
     opts.onActive(id);
     emit();
@@ -770,7 +770,7 @@ function createManager(o) {
   /** The tabs on screen: the active one, plus its split partner (25.5). */
   function visibleIds() { if (fsId != null) return [fsId]; const s = shownPair(); return s ? [s.left, s.right] : active == null ? [] : [active]; }
   /** Shows exactly visibleIds() (a restored tab loads when first shown); tabs that stop showing hear it first. */
-  function showOnly(wasVisible) {
+  function showOnly(wasVisible, origin = null) {
     const shown = visibleIds();
     for (const x of shown) { const v = tabs.get(x); if (v && v.lazy) { if (v.sleeping && isHomeUrl(v.pending)) replaceView(v, HOME_URL); else if (v.savedHistory) restoreHistory(v, v.savedHistory, v.pending); else load(v, v.pending); } }
     // pass D1 (25.2): tabs that stop being visible hear it before their view hides (auto picture in picture)
@@ -780,7 +780,7 @@ function createManager(o) {
       if (wasVisible.includes(x.id) || shown.includes(x.id)) require('./tab-activity').touch(x);
       x.view.setVisible(shown.includes(x.id));
     }
-    if (opts.profile) require('./home-themes').sync(opts.profile);
+    if (opts.profile) require('./home-themes').sync(opts.profile, origin);
     if (opts.onVisibility) opts.onVisibility();
     syncSplit();
   }
@@ -981,20 +981,20 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
-    invalidateNavigation(t);
+    const origin = invalidateNavigation(t);
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated, owner }))) return true;
     if (t.internal === 'dashboard' && opts.profile) t.themeExit = true;
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
-      const s = pairs.get(id), n = create({ url, space: t.space, activate: !s, owner }), tn = tabs.get(n);
+      const s = pairs.get(id), n = create({ url, space: t.space, activate: !s, owner, origin }), tn = tabs.get(n);
       tn.pinned = t.pinned; tn.group = t.group; moveAfter(n, id); // 27.2: it takes the tab's place, pin and group
       if (s) {
         const was = visibleIds();
         pairs.delete(id); pairs.set(n, s); s[s.left === id ? 'left' : 'right'] = n;
         place(tn);
-        if (active === id) activate(n); else { showOnly(was); emit(); }
+        if (active === id) activate(n, origin); else { showOnly(was, origin); emit(); }
       }
       close(id); return true;
     }
@@ -1007,24 +1007,25 @@ function createManager(o) {
     if ((t.plugin || isHomeUrl(t.pending) && opts.profile && require('./home-themes').usesHost(opts.profile)) && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
       t.restoring?.cancel();
       const before=rendererState(t, fileBoundary);
-      t.navigation = afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);return replaceView(t,url);});
+      t.navigation = afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);return replaceView(t,url,{origin});});
       t.navigation.catch(() => {}); return true;
     }
-    load(t, url);
+    load(t, url, origin);
     t.navigation = Promise.resolve();
     return true;
   }
-  function themedSurface(dashboardId = null, geometry = Promise.resolve()) {
+  function themedSurface(dashboardId = null, geometry = Promise.resolve(), origin = null) {
     let t = tabs.get(active);
     if (!t) { const id = create({ homeDefault: false }); t = tabs.get(id); }
     const id = t.id, url = dashboardId ? INTERNAL.dashboard.url : HOME_URL;
-    if (saveDocs(t, () => themedSurface(dashboardId))) return id;
-    const generation = invalidateNavigation(t);
+    origin ||= invalidateNavigation(t);
+    if (!origin.valid) return id;
+    if (saveDocs(t, () => { if (origin.valid) themedSurface(dashboardId, geometry, origin); })) return id;
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
     if (!dashboardId && isHomeUrl(t.pending)) return id;
     t.dashboardId = dashboardId;
     const before = rendererState(t);
-    t.navigation = geometry.then(() => { if (tabs.get(id) !== t || t.navigationGeneration !== generation) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url); }); });
+    t.navigation = geometry.then(() => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url, {origin, moment: null}); }); });
     t.navigation.catch(() => {}); return id;
   }
   function rendererState(t, truncateForward = false) {
@@ -1034,20 +1035,20 @@ function createManager(o) {
     return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved};
   }
   function afterUnload(t,url,commit) {
-    const wc=t.view.webContents, generation=t.navigationGeneration;
-    const current=()=>tabs.get(t.id)===t&&t.navigationGeneration===generation&&t.view.webContents===wc&&!wc.isDestroyed();
+    const wc=t.view.webContents, origin=t.origin;
+    const current=()=>tabs.get(t.id)===t&&origin.valid&&t.view.webContents===wc&&!wc.isDestroyed();
     // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
     if(!t.internal&&!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||internalOf(url)==='dashboard'||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
       return wc.loadURL('about:blank').then(()=>{if(current()&&wc.getURL()==='about:blank')return commit();});
     } else return Promise.resolve(current() ? commit() : undefined);
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
-    invalidateNavigation(t);
+    const origin = invalidateNavigation(t);
     t.restoring?.cancel();
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
-    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);return replaceView(t,target.url,{history:target.history});}).catch(()=>{});
+    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);return replaceView(t,target.url,{history:target.history,origin});}).catch(()=>{});
   }); }
   function back(id) { return historyStep(id,'back'); }
   function forward(id) { return historyStep(id,'forward'); }
@@ -1539,7 +1540,7 @@ function createManager(o) {
     managers.delete(m);
     if (m.profile && currentOf.get(m.profile.id) === m) currentOf.delete(m.profile.id);
     clearTimeout(emitTimer);
-    for (const t of tabs.values()) { try { t.restoring?.cancel(); if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} t.localFiles?.close(); }
+    for (const t of tabs.values()) { try { t.origin?.cancel(); t.restoring?.cancel(); if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} t.localFiles?.close(); }
     try { if (splitter && !splitter.webContents.isDestroyed()) splitter.webContents.close(); } catch {}
     tabs.clear();
     docked.clear();
@@ -1563,7 +1564,7 @@ function createManager(o) {
       }
       return all;
     }, activeId, currentSpace, setSpace, create, close, activate, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
-    dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
+    dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     dashboardIdOf: wc => tabs.get(idOf(wc))?.dashboardId || null,
@@ -1727,7 +1728,7 @@ if (require.main === module) {
     }
     getVisible() { return this.visible; } setVisible(v) { this.visible = v; } setBounds(b) { this.bounds = b; } getBounds() { return this.bounds; } setBackgroundColor() {}
   }
-  require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true, exports: { WebContentsView: FakeView, session: { fromPartition(partition) {
+  require.cache[require.resolve('electron')] = { id: 'electron', filename: require.resolve('electron'), loaded: true, exports: { WebContentsView: FakeView, nativeTheme: { shouldUseDarkColors: true }, session: { fromPartition(partition) {
     const ses = { partition, protocol: { handle: (scheme, handler) => { assert.equal(scheme, 'file'); ses.fileHandler = handler; } },
       setPermissionRequestHandler() {}, setPermissionCheckHandler() {}, on() {} };
     for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method] = async () => {};
@@ -2523,6 +2524,47 @@ if (require.main === module) {
         T.navigate(id, 'https://newest-owner-navigation.test/'); finishUnload(); await unloading;
         assert.equal(T.wcOf(id), wc, 'superseded unload must not install the old dashboard');
       } finally { T.dispose(); }
+    }
+    {
+      const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-presentation-'));
+      const profile = { id: 'presentation-fixture', name: 'Fixture', dir };
+      const testWin = { ...win, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false };
+      const T = createManager({ ...base, win: testWin, profile, spaces: mkSpaces(['home'], 'dotted-presentation-'), onChange() {} });
+      const windowOf = profiles.windowOf;
+      profiles.windowOf = () => ({ win: testWin, tabs: T });
+      try {
+        Home.of(profile).configure({ pinned: 'kinetic' });
+        const id = T.create({ homeDefault: false }), source = T.wcOf(id);
+        let resolveGeometry;
+        source.executeJavaScript = code => code.includes('?.rects') ? new Promise(resolve => { resolveGeometry = resolve; }) : Promise.resolve();
+        const dashboard = D.of(profile).create('Stale presentation fixture');
+        D.open(profile, dashboard.id); const stale = T.navigationOf(id);
+        T.navigate(id, 'https://newer-renderer.test/');
+        T.navigate(id, HOME_URL); await T.navigationOf(id);
+        const plays = [], current = T.wcOf(id);
+        current.executeJavaScript = code => { if (code.includes('?.play')) plays.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
+        current.emit('did-finish-load');
+        await new Promise(resolve => setImmediate(resolve)); plays.length = 0;
+        resolveGeometry([]); await stale; await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(plays, [], 'superseded dashboard geometry cannot play against the newer Home');
+        for (const foreground of [true, false]) {
+          const arrival = T.create({ homeDefault: false, activate: foreground }), page = T.wcOf(arrival), moments = [];
+          page.executeJavaScript = code => { if (code.includes('?.play')) moments.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
+          if (!foreground) T.activate(arrival);
+          page.emit('did-finish-load'); await new Promise(resolve => setImmediate(resolve));
+          assert.deepEqual(moments, foreground ? ['launch'] : [], 'only foreground creation preserves arrival eligibility before load');
+        }
+        D.open(profile, dashboard.id); await T.navigationOf(T.activeId());
+        const destination = T.wcOf(T.activeId()), moments = [];
+        destination.executeJavaScript = code => { if (code.includes('?.play')) moments.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
+        destination.emit('did-finish-load'); await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(moments, ['open'], 'a current dashboard request keeps its origin through replacement and readiness');
+        T.navigate(T.activeId(), 'https://leaving-dashboard.test/'); await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(moments, ['open', 'topage'], 'internal replacement-tab creation preserves the navigation origin for topage');
+        T.navigate(T.activeId(), 'https://newer-page.test/');
+        assert.equal(destination.isDestroyed(), true, 'new navigation cancels the retained outgoing art');
+      } finally { T.dispose(); profiles.windowOf = windowOf; D.of.drop(profile.id); Home.of.drop(profile.id); fs.rmSync(dir, { recursive: true, force: true }); }
     }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');

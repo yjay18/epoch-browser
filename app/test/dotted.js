@@ -165,6 +165,14 @@ console.log('Dotted selection, persistence and design contract checks ok');
   a.equal(host.status().active, null, 'a hidden Home must reject arrival playback');
   host.configure({ visible: true }); step(); a.equal(host.status().mounted, true);
   a.equal(host.status().active, null, 'activating a background Home must be instant');
+  host.configure({ origin: 100 });
+  host.play('launch', { state: 'blank' }, { state: 'home' }, 99);
+  a.equal(host.status().active, null, 'host rejects a superseded origin');
+  host.play('launch', { state: 'blank' }, { state: 'home' }, 100);
+  a.equal(host.status().active, 'launch');
+  host.settle(101); host.configure({ origin: 100 });
+  host.play('open', { state: 'home' }, { state: 'dashboard' }, 100);
+  a.equal(host.status().active, null, 'late configuration and playback cannot revive a canceled origin');
   doc.hidden = true;
   host.play('launch', { state: 'blank' }, { state: 'home' });
   a.equal(host.status().active, null, 'Chromium-hidden Home must reject playback too');
@@ -207,9 +215,9 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     require: name => name === './scene-info' ? { weather: () => null, country: () => '', hour12: () => false } : require(name.startsWith('.') ? path.join(__dirname, '..', name) : name),
     setTimeout, clearTimeout, setInterval, setImmediate });
   const Home = homeModule.exports;
-  for (const scenario of ['background', 'reactivation', 'split-activation', 'dashboard', 'foreground']) {
+  for (const scenario of ['background', 'reactivation', 'split-activation', 'activation-before-load', 'dashboard', 'foreground']) {
     const P = { id: 'dotted-arrival-' + scenario, locked: false };
-    let visible = scenario !== 'background', finishConfigure;
+    let visible = !['background', 'activation-before-load'].includes(scenario), finishConfigure;
     const plays = [], configs = [], wc = new EventEmitter();
     wc.isDestroyed = () => false;
     wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages', scenario === 'dashboard' ? 'dashboard.html' : 'start.html')).href;
@@ -222,7 +230,9 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     const view = { webContents: wc, getVisible: () => visible };
     const win = { isVisible: () => true, isMinimized: () => false };
     if (scenario === 'dashboard') { Home.of(P).configure({ theme: 'city' }); Home.of(P).configure({ theme: 'dotted' }); }
-    Home.attach(P, win, view, scenario === 'dashboard' ? 'dashboard' : 'home'); wc.emit('did-finish-load');
+    Home.attach(P, win, view, scenario === 'dashboard' ? 'dashboard' : 'home');
+    if (scenario === 'activation-before-load') { visible = true; Home.cancelPresentation(P, win); Home.sync(P); }
+    wc.emit('did-finish-load');
     const finishArrival = finishConfigure;
     if (scenario === 'reactivation') { visible = false; Home.sync(P); visible = true; Home.sync(P); }
     if (scenario === 'split-activation') Home.cancelPresentation(P, win);
@@ -239,14 +249,14 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     wc.close = () => { wc.closed = true; wc.emit('destroyed'); };
     const view = { webContents: wc, getVisible: () => true, setVisible() {}, setBackgroundColor() {} };
     const win = { isVisible: () => true, isMinimized: () => false, isDestroyed: () => false, contentView: { addChildView() {}, removeChildView() { throw Error('already removed'); } } };
-    H.attach(profile, win, view, 'home'); return { wc, view, win };
+    Home.attach(profile, win, view, 'home'); return { wc, view, win };
   }
   const first = fixture();
-  a.equal(H.exit(profile, first.win, first.view, () => {}), true);
+  a.equal(Home.exit(profile, first.win, first.view, () => {}), true);
   a.equal(first.wc.closed, undefined, 'exit starts without awaiting the hung renderer');
   await new Promise(resolve => setTimeout(resolve, 420));
   a.equal(first.wc.closed, true, 'deadline closes even when removing the native view throws');
-  const second = fixture(); H.exit(profile, second.win, second.view, () => {}); H.cancelExit(profile);
+  const second = fixture(); Home.exit(profile, second.win, second.view, () => {}); Home.cancelExit(profile);
   a.equal(second.wc.closed, true, 'tab activation cancels a retained exit immediately');
   console.log('Dotted topage deadline and cancellation checks ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

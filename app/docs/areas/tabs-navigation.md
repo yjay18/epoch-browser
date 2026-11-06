@@ -20,7 +20,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §143 routes Dotted home/dashboard commands through a fresh destination renderer at the same tab id with its own preload/session. Tab activation does not animate or shuffle. Topage lasts at most 360 ms and never holds navigation. See [home themes](dashboards-widgets.md).
 
-§147 binds queued theme navigation to a per-tab generation, checked after geometry and unloading. New navigation, replacement, history, reload or stop supersedes it; stale work cannot unload or replace the newer page. Tab activation invalidates pending presentation even when split views stay visible.
+§147 binds every theme request to one per-tab origin token, checked after geometry, unloading, navigation completion, load readiness and host playback. New navigation, activation, another request, history, reload or stop supersedes it; internal renderer/tab replacement and loading preserve it. Stale work cannot unload, replace or animate the newer page. Plain activation cancels pending moments even before load or when split views stay visible; foreground creation preserves its initial launch origin.
 
 ## Verification
 

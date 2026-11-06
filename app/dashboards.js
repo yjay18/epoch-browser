@@ -188,17 +188,17 @@ const shown=(P,W)=>[W.tabs.viewOf(W.tabs.activeId()),backgrounds.get(P.id)?.view
 function open(P,id){
  const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');const W=profiles.windowOf(P);if(!W)K.bad('open this profile first');
  const active=W.tabs.list().tabs.find(t=>t.id===W.tabs.activeId()),from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W);
- const geometry=require('./home-themes').geometry(W.tabs.wcOf(W.tabs.activeId()));
- W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=require('./home-themes').usesHost(P)?W.tabs.themedSurface(d.id,geometry):W.tabs.openInternal('dashboard',d.id);W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);
- if(require('./home-themes').usesHost(P))geometry.then(sourceRects=>require('./home-themes').transition(P,from,d.slug,{sourceRects,tabId}));else require('./plugin-host').startTransition(P,from,d.slug,{hold});
+ const origin=require('./home-themes').usesHost(P)?W.tabs.presentationRequest(W.tabs.activeId()):null,geometry=require('./home-themes').geometry(W.tabs.wcOf(W.tabs.activeId()),origin);
+ W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=require('./home-themes').usesHost(P)?W.tabs.themedSurface(d.id,geometry,origin):W.tabs.openInternal('dashboard',d.id);W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);
+ if(require('./home-themes').usesHost(P))geometry.then(sourceRects=>require('./home-themes').transition(P,from,d.slug,{sourceRects,tabId,origin}));else require('./plugin-host').startTransition(P,from,d.slug,{hold});
  return {ok:true,tabId,dashboard:clone(d)};
 }
 function home(P) {
  const m=require('./tabs').of(P),id=require('./dashboard-defaults').chosen(P,m.currentSpace());if(id)return open(P,id);
  const W=profiles.windowOf(P),active=m.list().tabs.find(t=>t.id===m.activeId());
- const from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W),geometry=require('./home-themes').geometry(m.wcOf(m.activeId()));
- const tabId=require('./home-themes').usesHost(P)?m.themedSurface(null,geometry):m.homeTab({create:true});m.activate(tabId);W.dashboardName='home';syncBackground(P);
- if(require('./home-themes').usesHost(P)){require('./home-themes').arrival(P);geometry.then(sourceRects=>require('./home-themes').transition(P,from,'home',{sourceRects,tabId}));}else require('./plugin-host').startTransition(P,from,'home',{hold});
+ const from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W),origin=require('./home-themes').usesHost(P)?m.presentationRequest(m.activeId()):null,geometry=require('./home-themes').geometry(m.wcOf(m.activeId()),origin);
+ const tabId=require('./home-themes').usesHost(P)?m.themedSurface(null,geometry,origin):m.homeTab({create:true});if(!origin)m.activate(tabId);W.dashboardName='home';syncBackground(P);
+ if(require('./home-themes').usesHost(P)){require('./home-themes').arrival(P);geometry.then(sourceRects=>require('./home-themes').transition(P,from,'home',{sourceRects,tabId,origin}));}else require('./plugin-host').startTransition(P,from,'home',{hold});
  return {ok:true,tabId};
 }
 function closeBackground(P){const b=backgrounds.get(P.id);if(b){try{profiles.windowOf(P)?.win.contentView.removeChildView(b.view);}catch{}b.close();backgrounds.delete(P.id);}}

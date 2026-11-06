@@ -93,13 +93,14 @@
     for (const el of document.querySelectorAll('[data-dotted-date]')) el.textContent = frozen ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : date;
     wake();
   }
-  function play(name, from, to) {
-    if (!registry.moments.includes(name) || !available()) return;
+  function play(name, from, to, origin = config.origin) {
+    if (origin !== config.origin || !registry.moments.includes(name) || !available()) return;
     const destination = { ...to, rects: to.rects || (to.state === 'dashboard' ? rects() : []) };
     animation = { name, from: { ...from, rects: from.rects || [] }, to: destination }; elapsed = 0;
     design?.moment(name, animation.from, animation.to, timing()); wake();
   }
   function configure(value) {
+    if (value.origin !== undefined && value.origin < (config.origin || 0)) return;
     config = { ...config, ...value }; reduced = config.fallback || media.matches;
     document.documentElement.dataset.homeTheme = config.theme;
     document.documentElement.dataset.themeHost = String(hosted());
@@ -111,7 +112,7 @@
   window.DotThemeHost = {
     configure, play, rects,
     dashboardRendered() { if (animation?.to.state === 'dashboard') { animation.to.rects = rects(); design?.moment(animation.name, animation.from, animation.to, timing()); } wake(); },
-    settle() { animation = null; elapsed = 0; if (content) content.style.opacity = ''; if (state !== 'home') { release(); stage.hidden = true; } else wake(); },
+    settle(origin = config.origin) { if (origin < (config.origin || 0)) return; config.origin = origin; animation = null; elapsed = 0; if (content) content.style.opacity = ''; if (state !== 'home') { release(); stage.hidden = true; } else wake(); },
     freeze(value) {
       if (!config.testing) return false;
       if (!value) { frozen = null; release(); configure(config); return true; }
