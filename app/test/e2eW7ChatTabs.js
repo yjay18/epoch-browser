@@ -65,6 +65,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     } else check('W7 Chat tabs web sender cannot reach chat tools', false);
   } finally {
     if (chatId) { await chat.stop(chatId); await chat.remove(chatId); }
+    // The turn's opened-tab Keep/Undo card would otherwise hold the bar in prompting mode for its 60 s timeout.
+    for (const p of [...wr.prompts.values()]) if (p.ask.kind === 'tab-edits') p.finish(p.ask.safe);
     if (dashboard && store.get(dashboard.id)) store.remove(dashboard.id, store.state.revision);
     chatModule._setDeps(null); settings.set('ai', saved.ai); settings.set('chat', saved.chat); store.configure(saved.prefs); wr.dashboardId = saved.dashboard;
     for (const id of [opened?.id, dashboardTab]) if (id && tabs.has(id)) tabs.close(id);

@@ -5,6 +5,7 @@ const { readJson, writePrivate } = require('./store');
 const F = require('./site-style-format');
 const policy = require('./page-context');
 const compare = require('./site-style-compare');
+const review = require('./site-style-review');
 const { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
 const sites = [...AUTH_SITES, ...AUTH_HOSTS, ...policy.BANK_SITES];
 const watchers = new Set();
@@ -24,7 +25,7 @@ function safetyWatch(expected, sites, refuse, guarded, payment) {
   });
 }
 function create({ profile: P, userData }) {
-  const file = path.join(userData, 'site-styles.json'), saved = new Map(), drafts = new Map();
+  const file = path.join(userData, 'site-styles.json'), saved = new Map(), drafts = new Map(), revisions = new Map();
   const rows = !P.incognito && readJson(file, 16 * 1024 * 1024);
   if (Array.isArray(rows)) for (const row of rows.slice(0, 100)) {
     try { if (F.host('https://' + row.host) === row.host && typeof row.enabled === 'boolean') saved.set(row.host, { host: row.host, css: F.css(row.css), enabled: row.enabled }); } catch {}
@@ -32,19 +33,29 @@ function create({ profile: P, userData }) {
   const persist = () => { if (!P.incognito) writePrivate(file, JSON.stringify([...saved.values()])); };
   // Only that host's tabs, each waited on for at most REFRESH_MS: a tab whose renderer never answers (a busy script, a dialog,
   // an endless load) must not hold up Keep or the chat turn that applied the draft; its refresh still lands when it answers.
-  const changed = host => Promise.all([...watchers].filter(s => s.P === P && F.host(s.wc.getURL()) === host)
-    .map(s => new Promise(resolve => { const t = setTimeout(resolve, REFRESH_MS); refresh(s).finally(() => { clearTimeout(t); resolve(); }); })));
-  const get = host => drafts.get(host) || saved.get(host);
+  const changed = (host, removeFirst = false) => Promise.all([...watchers].filter(s => s.P === P && F.host(s.wc.getURL()) === host)
+    .map(s => new Promise(resolve => { const t = setTimeout(resolve, REFRESH_MS); refresh(s, removeFirst).finally(() => { clearTimeout(t); resolve(); }); })));
+  const touch = host => revisions.set(host, (revisions.get(host) || 0) + 1);
+  const previews = new Set(), originals = new WeakMap();
+  const get = host => previews.has(host) ? originals.get(drafts.get(host)) : drafts.get(host) || saved.get(host);
   return {
     privateConfirmed: false,
     get,
+    draftRow: host => drafts.get(host),
+    revision: host => revisions.get(host) || 0,
+    beginReview(host) { return { original: get(host) }; },
+    async restore(host, row) { previews.delete(host); if (row) drafts.set(host, row); else drafts.delete(host); touch(host); await changed(host); },
+    async preview(host, before) { if (before) previews.add(host); else previews.delete(host); touch(host); await changed(host, before); },
     list: () => [...saved.values()].map(({ host, enabled }) => ({ host, enabled })),
     state: host => ({ saved: saved.has(host), enabled: get(host)?.enabled === true, draft: drafts.has(host), draftId: drafts.get(host)?.draftId }),
-    async draft(host, css) {
+    async draft(host, css, review) {
       if (F.host('https://' + host) !== host) bad('Choose an exact web host');
       if (!saved.has(host) && !drafts.has(host) && saved.size + drafts.size >= 100) bad('Remove a saved site style first');
       F.userCSS(css);
-      drafts.set(host, { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() }); await changed(host);
+      previews.delete(host);
+      const row = { host, css: F.css(css), enabled: true, draftId: require('node:crypto').randomUUID() };
+      if (review) originals.set(row, review.original);
+      drafts.set(host, row); touch(host); await changed(host);
       return { ok: true, host, draft: true };
     },
     async resolve(host, op, draftId) {
@@ -54,9 +65,10 @@ function create({ profile: P, userData }) {
       if (op === 'undo') drafts.delete(host);
       if (op === 'remove') { saved.delete(host); drafts.delete(host); persist(); }
       if (op === 'on' || op === 'off') { if (drafts.has(host)) bad('Keep or Undo the draft first'); const row = saved.get(host); if (!row) bad('No saved site style'); saved.set(host, { ...row, enabled: op === 'on' }); persist(); }
-      await changed(host); return { ok: true };
+      previews.delete(host);
+      touch(host); await changed(host, ['undo', 'off', 'remove'].includes(op)); return { ok: true };
     },
-    dispose() { drafts.clear(); saved.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
+    dispose() { drafts.clear(); saved.clear(); previews.clear(); revisions.clear(); for (const s of [...watchers]) if (s.P === P) s.dispose(); }
   };
 }
 const of = require('./profiles').scoped(create);
@@ -83,23 +95,28 @@ function view(s) {
   const host = F.host(s.wc.getURL()), state = of(s.P).state(host);
   return { tabId: s.id, url: s.wc.getURL(), host, ...state, comparing: compare.active(s.m, s.id), ...(compare.bypassed(s.m, s.id, host) ? { draft: false, saved: false } : {}), applied: !!s.key };
 }
-async function refresh(s) {
+async function refresh(s, removeFirst = false) {
   const seq = ++s.seq;
-  const remove = async () => { const key = s.key; s.key = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
-  await remove();
+  const remove = async () => { const key = s.key; s.key = null; s.css = null; if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); };
+  const wanted = () => { const host = F.host(s.wc.getURL()), row = of(s.P).get(host); return !compare.bypassed(s.m, s.id, host) && row?.enabled && (!s.P.incognito || of(s.P).privateConfirmed) ? row : null; };
+  // Undo, Off and Before queue the removal ahead of any other renderer call; only a replacement keeps the old sheet until the new one is in.
+  if (!s.wc.isDestroyed() && (removeFirst || !wanted())) await remove();
   if (s.wc.isDestroyed() || s.disposed || seq !== s.seq) return;
   await s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code: 'globalThis.__dotRestyleWatch?.(); true' }]).catch(() => {});
   try {
-    const host = F.host(s.wc.getURL()), row = of(s.P).get(host);
-    if (!compare.bypassed(s.m, s.id, host) && row?.enabled && (!s.P.incognito || of(s.P).privateConfirmed)) {
+    const row = wanted();
+    if (row) {
       const t = { id: s.id, url: s.wc.getURL(), title: s.wc.getTitle() };
       await guard(s.P, s.m, t);
       if (seq !== s.seq || s.disposed || s.wc.getURL() !== t.url) return;
       await require('./reading').restyled(s.wc, true);
       if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) return;
-      const key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'author' });
+      let key;
+      try { key = await s.wc.insertCSS(F.userCSS(row.css), { cssOrigin: 'author' }); } catch { return; } // Keep the last complete sheet if insertion fails.
       if (seq !== s.seq || s.disposed || s.wc.isDestroyed() || s.wc.getURL() !== t.url) { if (!s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {}); return; }
-      s.key = key;
+      const previous = s.key; s.key = key; s.css = row.css;
+      if (previous) await s.wc.removeInsertedCSS(previous).catch(() => {});
+      if (seq !== s.seq || s.disposed || s.wc.isDestroyed()) return;
       const code = `(${safetyWatch})(${JSON.stringify(t.url)},${JSON.stringify(sites)},(${policy.refusal}),(${policy.guardedRead}),${JSON.stringify(require('./autofill').PAYMENT.source)})`;
       s.wc.executeJavaScriptInIsolatedWorld?.(1001, [{ code }]).then(async unsafe => {
         if (!unsafe || seq !== s.seq || s.disposed) return;
@@ -107,8 +124,8 @@ async function refresh(s) {
         if (key && !s.wc.isDestroyed()) await s.wc.removeInsertedCSS(key).catch(() => {});
         if (!s.wc.isDestroyed()) s.send('site-styles:update', view(s));
       }).catch(() => {});
-    }
-  } catch {} // Fail closed on navigation, unsafe pages and destroyed tabs.
+    } else await remove();
+  } catch { if (seq === s.seq) await remove(); } // Fail closed on navigation, unsafe pages and destroyed tabs.
   if (!s.disposed && seq === s.seq && !s.wc.isDestroyed()) {
     if (!s.key) await require('./reading').restyled(s.wc, false);
     if (seq === s.seq) s.send('site-styles:update', view(s));
@@ -135,40 +152,101 @@ function watch(P, id, wc, send, m) {
   wc.on('destroyed', s.dispose); return s.dispose;
 }
 // The callback is minted by chat-store for one Send, never by /do, MCP, a page or a plugin.
-function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget }) {
+function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget, revise, progress = () => {}, completed = () => {} }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
   const frontOnly = F.restyleCommand(text);
+  let readGranted = false, reviewing = false, reviewed = false;
   return async (op, input = {}) => {
     if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
     const host = F.host(t.url), store = of(P);
     if (!['reader', 'translate', 'context', 'apply'].includes(op)) bad('Unknown site style action');
     if (op === 'context' && !canRead()) bad('Page reading is off');
+    if (op === 'apply' && revise && reviewed) bad('This restyle has already been reviewed');
     const clean = op === 'apply' ? F.sanitize(input.css, input.hide || []) : null;
-    await guard(P, m, t, signal, frontOnly);
+    const originalDraft = store.draftRow(host);
+    let expected = store.revision(host);
+    const unchanged = () => store.revision(host) === expected;
+    const currentAction = () => { if (op === 'apply' && !unchanged()) bad('The page or draft changed'); };
+    const preflight = async () => { currentAction(); await guard(P, m, t, signal, frontOnly); currentAction(); };
+    await preflight();
     if (op === 'reader' || op === 'translate') {
       const fast = !(state.viewTainted ?? state.tabTainted) && F.viewRequested(text, op);
       const provider = op === 'translate' && consent ? await require('./chat-store').of(P).textProvider() : null;
       if (consent) await consent.require(op === 'reader' ? 'Use reader on' : 'Translate', host, { fast, origin: host,
         question: op === 'translate' ? 'Translate ' + host + ' with ' + require('./chat-consent').quote(provider.label) + '?' : 'Use reader on ' + host + '?' });
       else if (!fast) bad('Ask for this view change in a fresh owner turn');
-      await guard(P, m, t, signal, frontOnly);
+      await preflight();
       return require('./reading')[op](P, { tabId: t.id, url: t.url, ...input, start: true }, m, provider?.token);
     }
     if (!confirmed) {
       if (consent) {
         await consent.require('Restyle', host, { origin: host, question: 'Restyle ' + host + ' in this private session?' });
-        confirmed = true;
+        currentAction(); confirmed = true;
       } else {
         confirmed = await prompt?.({ kind: 'action', origin: host, text: 'Restyle this site in this incognito session?', choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal }) === 'yes';
+        currentAction();
         if (!confirmed) bad('Incognito restyling was not confirmed');
       }
       store.privateConfirmed = true;
     }
-    await guard(P, m, t, signal, frontOnly);
-    if (op === 'context') return require('./context-compact').boundPage({ ...(await read()).page, host, css: store.get(host)?.css || '' }, readBudget);
-    const result = await store.draft(host, clean.css);
+    await preflight();
+    if (op === 'context') {
+      const result = await read(); readGranted = true;
+      return require('./context-compact').boundPage({ ...result.page, host, css: store.get(host)?.css || '' }, readBudget);
+    }
+    if (revise && !reviewing) {
+      if (!canRead()) bad('Page reading is off');
+      if (!readGranted) { await read(); currentAction(); readGranted = true; }
+      reviewing = reviewed = true;
+      const binding = store.beginReview(host);
+      const wc = m.wcOf(t.id);
+      const documents = require('./page-document'), document = documents.snapshot(wc);
+      const still = () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); };
+      // Rechecked after the guard's renderer round trip: an owner Keep or Undo landing during it must stop the next pass.
+      const check = async () => { still(); await guard(P, m, t, signal, frontOnly); still(); };
+      let lastRow = originalDraft;
+      try {
+        const baseline = await review.audit(wc, true, clean.hidden);
+        const original = await review.pictures(wc, check);
+        let dropped = clean.dropped, mine;
+        const result = await review.run({ css: clean.css, signal, progress,
+          apply: async css => {
+            await check();
+            const cleaned = F.sanitize(css); dropped = [...dropped, ...cleaned.dropped].slice(0, 20);
+            // An unchanged pass keeps its draft id: an owner Keep of the draft on screen is not refused as stale.
+            if (!mine || store.draftRow(host) !== mine || mine.css !== cleaned.css) {
+              const applying = store.draft(host, cleaned.css, binding);
+              mine = store.draftRow(host); expected = store.revision(host);
+              await applying;
+            }
+            const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === wc);
+            await check();
+            if (!watched?.key || watched.css !== cleaned.css) bad('Could not apply the site style');
+            return cleaned.css;
+          },
+          inspect: async () => {
+            await check();
+            const audit = review.score(await review.audit(wc, false, clean.hidden), baseline);
+            if (audit.ok) lastRow = store.draftRow(host);
+            return { audit, original, current: await review.pictures(wc, check) };
+          },
+          revise: evidence => revise({ request: text, ...evidence }),
+          restore: async () => { if (unchanged()) { await store.restore(host, lastRow); expected = store.revision(host); } }
+        });
+        const target = { tabId: t.id, url: t.url, draftId: store.state(host).draftId };
+        return { ok: true, host, draft: !!target.draftId, ...result, dropped };
+      } finally {
+        reviewing = false; progress(null);
+        const draftId = store.state(host).draftId;
+        if (draftId && draftId !== originalDraft?.draftId) completed({ tabId: t.id, url: t.url, draftId });
+        if (!wc.isDestroyed()) wc.executeJavaScriptInIsolatedWorld(1001, [{ code: 'delete globalThis.__dotStyleAudit; true' }]).catch(() => {});
+      }
+    }
+    if (clean.hidden.length) { await review.audit(m.wcOf(t.id), true, clean.hidden); await preflight(); }
+    const applying = store.draft(host, clean.css); expected = store.revision(host);
+    const result = await applying;
     const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
-    await guard(P, m, t, signal, frontOnly);
+    await preflight();
     if (!watched?.key) bad('Could not apply the site style');
     return { ...result, dropped: clean.dropped };
   };

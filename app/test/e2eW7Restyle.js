@@ -11,7 +11,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>Story</title><main><h1>Story</h1><p>Local fixture.</p></main>');
     }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
-    req.resume(); req.on('end', () => {
+    let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
+      if (require('./restyle-review-script').respond(JSON.parse(raw), res)) return;
       requests++;
       const next = queue.shift(), delta = next ? { tool_calls: [{ index: 0, id: 'restyle_' + requests, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: 'Done.' };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');

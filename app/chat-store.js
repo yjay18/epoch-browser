@@ -260,7 +260,7 @@ function toolContent(result,model){
  * One streamed call. onText(delta) may return a promise (the cap gate pauses reading); returning false stops the stream.
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
-async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS }) {
+async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS, usage = {} }) {
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -296,7 +296,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   const quiet = () => reached && !output ? fail('timeout', `${sel.label} received the request but sent no answer within ${FIRST_MS / 1000} s · nothing ran`)
     : fail('timeout', `${sel.label} went quiet for ${IDLE_MS / 1000} s mid-reply · the request reached it; the reply so far is kept and nothing from this step ran`);
   const toolCalls = new Map();
-  const out = { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }; // reported: the provider's own cost numbers
+  const out = Object.assign(usage, { tools: [], inTokens: null, outTokens: null, stop: 'end_turn', reported: {}, reasoning: '' }); // reported: the provider's own cost numbers
   const rawUsage = {};
   const report = u => {
     Object.assign(rawUsage, u);
@@ -314,7 +314,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       // socket open but silent, and Chromium never errors it): the one retry then goes out on a fresh connection, so
       // it is not left only the end of the window.
       const attempt = new AbortController(), cut = setTimeout(() => attempt.abort(), ATTEMPT_MS);
-      try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
+      try { out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', nothingRan);
@@ -437,6 +437,7 @@ function create(c = {}) {
     const pc = pctx(prof); pc?.sendToAll?.('settings', 'routines:update', {}); pc?.sendToAll?.('ghosts', 'routines:update', {}); pc?.send?.('routines:update', {});
   } });
   const consents = new Map();
+  const restyleReviews = new Map();
   const streams = new Map(); // chatId -> AbortController of the reply being streamed
 
   function setting(dotted) { // settings-store key 'chat.retention', or a nested { chat: { retention } }
@@ -487,7 +488,7 @@ function create(c = {}) {
     const snapshot = () => {
       let keep = chats.slice(0, MAX_CHATS), json;
       // shortcut: past ~58 MB the oldest chats are left out (a bigger file could not be read back); upgrade to per-chat files if that ever matters
-      while ((json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })).length > MAX_FILE * 0.9 && keep.length > 1) keep = keep.slice(0, Math.ceil(keep.length * 0.9));
+      while ((json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, restyle, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })).length > MAX_FILE * 0.9 && keep.length > 1) keep = keep.slice(0, Math.ceil(keep.length * 0.9));
       return json;
     };
     queue = queue.then(async () => {
@@ -891,8 +892,13 @@ function create(c = {}) {
         currentId: viewer?.activeId ?? currentPageId, ownerText: text, readBudget, consent, ownerIds: attached.filter(r => r.picked && !r.panel && !r.docId).map(r => r.tabId),
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: 12 - attached.length, safetyStart,
         onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
+      let reviseStyle;
+      const styleUpdate = () => emit('chat:update', { kind: 'restyle', chatId: chat.id, messageId: reply.id, restyle: reply.restyle });
       skills.state.siteStyles = prof && require('./site-styles').ownerTurn(prof, {
         m: pageTabs, t: pageState?.tabs.find(t => t.id === currentPageId), text, signal: ctrl.signal, prompt: turnPrompt, consent, canRead: pagesOn, state: skills.state,
+        revise: input => reviseStyle(input),
+        progress: pass => { reply.restyle = { ...reply.restyle, pass }; styleUpdate(); },
+        completed: target => { restyleReviews.set(reply.id, { chatId: chat.id, m: pageTabs, target }); reply.restyle = { pass: null, ready: true, before: false }; styleUpdate(); },
         read: () => { pageCalls.add(toolCallId); return pages.call({}, { privateConfirmed: !!prof.incognito }); }, readBudget
       });
       let { context, refs } = await abortable(readContext(text, ctrl.signal, attached, ownerWindow, safetyStart, readBudget), ctrl.signal);
@@ -1009,8 +1015,8 @@ function create(c = {}) {
       const costs = [];
       const account = (res, rawText, error) => {
         const estimated = res.inTokens == null || res.outTokens == null;
-        const ti = res.inTokens ?? (rawText || !error ? estIn : 0),
-          to = res.outTokens ?? estTokens(rawText + JSON.stringify(res.tools || []));
+        const ti = res.inTokens ?? (res.sent || rawText || !error ? estIn : 0),
+          to = res.outTokens ?? estTokens(rawText + (res.tools?.length ? JSON.stringify(res.tools) : ''));
         const worth = worthOf(sel, ti, to, res.reported, res);
         inTokens += ti;
         outTokens += to;
@@ -1040,6 +1046,26 @@ function create(c = {}) {
               ...(estimated ? { est: true } : {})
             });
           } catch {}
+      };
+      reviseStyle = async ({ request, css, pass, audit, original, current }) => {
+        const review = require('./site-style-review');
+        const system = review.SYSTEM + '\n' + require('node:fs').readFileSync(require('node:path').join(__dirname, 'plugin-starters/skill-site-styles/instructions.md'), 'utf8');
+        const messages = [{ role: 'user', content: [
+          { type: 'text', text: JSON.stringify({ ownerRequest: request, pass, currentCSS: css, audit }) },
+          ...(sees ? [{ type: 'text', text: 'Original viewport, then original scrolled viewport if present:' }, ...original.map(im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } })), { type: 'text', text: 'Current viewport, then current scrolled viewport if present:' }, ...current.map(im => ({ type: 'image', source: { type: 'base64', media_type: im.mime, data: im.data } }))] : [])
+        ] }];
+        const priorEst = estIn;
+        estIn = estTokens(system) + wireTokens(messages) + (sees ? (original.length + current.length) * 1600 : 0);
+        let raw = '', result = { inTokens: null, outTokens: null }, failure;
+        try {
+          if (!await gate()) throw fail('stopped', 'Stopped');
+          result = await abortable(stream({ sel, key, system, messages, signal: ctrl.signal, session: chat.id, tools: [], maxTokens: MAX_TOKENS, usage: result,
+            onText: async d => { raw += d; if (raw.length > 90000) return false; return gate(raw); }
+          }), ctrl.signal);
+          if (paused || ctrl.signal.aborted) throw fail('stopped', 'Stopped');
+          return review.parse(raw);
+        } catch (e) { failure = e; throw e; }
+        finally { account(result, raw, failure); estIn = priorEst; }
       };
       let summaries = 0, previousSummary = '';
       wire.splice(0, wire.length, ...compact.shrinkRounds(wire));
@@ -1612,11 +1638,27 @@ function create(c = {}) {
   } catch { /* settings without onChange: retention applies at the next start */ }
   const inst = { busy: () => streams.size > 0, requestText, textProvider, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
     answerConsent: (input, trusted) => consents.get(input?.chatId)?.answer(input, trusted) || { ok: false, error: 'expired' },
+    async restyle(input) {
+      const { chatId, messageId, op } = input || {};
+      const r = restyleReviews.get(messageId), message = find(chatId)?.messages.find(m => m.id === messageId);
+      if (!r || r.chatId !== chatId || !message || message.streaming || !['before', 'after', 'undo'].includes(op)) return bad('Restyle unavailable');
+      const { m, target } = r, t = m.list().tabs.find(t => t.id === target.tabId && t.url === target.url), store = require('./site-styles').of(prof);
+      const host = require('./site-style-format').host(target.url);
+      if (!t || m.wcOf(t.id)?.getURL() !== t.url || store.state(host).draftId !== target.draftId) return bad('The draft changed');
+      if (op === 'undo') { require('./site-style-compare').close(m, t.id); await store.resolve(host, 'undo', target.draftId); restyleReviews.delete(messageId); message.restyle = null; }
+      else {
+        await require('./site-styles').guard(prof, m, t);
+        if (store.state(host).draftId !== target.draftId) return bad('The draft changed');
+        await store.preview(host, op === 'before'); message.restyle.before = op === 'before';
+      }
+      emit('chat:update', { kind: 'restyle', chatId, messageId, restyle: message.restyle });
+      return { ok: true };
+    },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
     saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
-    dispose() { schedules.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
+    dispose() { schedules.clear(); restyleReviews.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
   return inst;
 }
@@ -1636,6 +1678,7 @@ function register(c) {
   const H = (ch, fn) => c.handle(ch, (p, meta = {}) => fn(of(meta.profile), p, meta), 'chat');
   H('chat:send', (C, p, meta) => C.send(p, meta.W?.tabs, meta.W, meta.sender));
   H('chat:lab',(C,{chatId,on})=>C.setLab(chatId,on));
+  H('chat:restyle', (C, p) => C.restyle(p));
   H('chat:stop', (C, { chatId }) => C.stop(chatId));
   // store: 'locked' (the Keychain would not unlock chats.bin: new chats are not saved yet) | 'reset' (it was damaged, set aside) | 'ok'
   H('chat:list', (C, { query }) => C.listView(query));
@@ -2319,6 +2362,73 @@ if (require.main === module) {
       try { await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '/restyle cleaner' }, { ...chatTabs, splitOf: () => ({ left: 9, right: 1 }), pageFor: id => (id === 9 ? null : {}) }); }
       finally { stylesMod.guard = realGuard; }
       assert.deepEqual(guarded, [1], '/restyle from a full chat split beside a page checks that page, not the chat');
+      // Exercise review transport, image capability, cap gates and the real aggregate reply accounting.
+      const realOwnerTurn = stylesMod.ownerTurn;
+      stylesMod.ownerTurn = (_P, options) => async op => {
+        assert.equal(op, 'apply');
+        const R = require('./site-style-review');
+        return R.run({ css: 'body{color:black}', signal: options.signal, progress: options.progress,
+          apply: async css => css, restore: async () => {},
+          inspect: async () => ({ audit: { ok: true, findings: [] }, original: [{ mime: 'image/jpeg', data: 'b3JpZ2luYWw=' }], current: [{ mime: 'image/jpeg', data: 'Y3VycmVudA==' }] }),
+          revise: evidence => options.revise({ request: 'Restyle fixture', ...evidence }) });
+      };
+      try {
+        for (const [provider, model] of [['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/z']]) {
+          const first = reqs.length, billed = spent.length, gates = gated.length;
+          pageScript.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: 'body{color:black}', hide: [] } } },
+            { text: JSON.stringify({ critique: 'Improve rhythm.', css: 'body{color:black;padding:20px}', done: false }) },
+            { text: JSON.stringify({ critique: 'All rubric items pass.', done: true }) }, { text: 'Restyled.' });
+          const result = await C.send({ provider, model, text: 'Restyle fixture' });
+          assert.ok(result.ok, JSON.stringify(result));
+          const reviews = reqs.slice(first).filter(r => JSON.stringify(r.body.system || r.body.messages[0]).includes('Critique and revise a live page restyle'));
+          assert.equal(reviews.length, 2);
+          assert.equal(JSON.stringify(reviews).includes('b3JpZ2luYWw='), provider === 'anthropic', 'only a vision model receives images');
+          assert.ok(reviews.every(r => !r.body.tools?.length), 'review calls have no tools');
+          assert.ok(gated.length >= gates + 5, 'every wire call reaches the existing cap gate');
+          const rows = spent.slice(billed); assert.equal(rows.length, 5);
+          near(result.usd, rows.reduce((n, row) => n + row.usd, 0));
+          assert.equal(result.inTokens, rows.reduce((n, row) => n + row.inTokens, 0));
+          assert.ok(!JSON.stringify(C._chats()).includes('b3JpZ2luYWw='), 'review evidence never persists');
+          assert.ok(sent.some(([, e]) => e.kind === 'restyle' && e.chatId === result.chatId && e.restyle?.pass === 2));
+        }
+        // B6: accepted review streams retain usage even when no text arrives; preflight refusals cost nothing.
+        const reviewFetch = globalThis.fetch, reviewGate = usage.capGate;
+        let inReview = false, failureMode;
+        stylesMod.ownerTurn = (_P, options) => async () => {
+          inReview = true;
+          try { return await options.revise({ request: 'Restyle fixture', css: 'body{color:black}', pass: 1, audit: { ok: true },
+            original: [{ mime: 'image/jpeg', data: 'b3JpZ2luYWw=' }], current: [{ mime: 'image/jpeg', data: 'Y3VycmVudA==' }] }); }
+          finally { inReview = false; }
+        };
+        globalThis.fetch = async (...args) => {
+          if (!inReview) return reviewFetch(...args);
+          return { ok: true, body: (async function* () {
+            if (failureMode === 'reported') yield Buffer.from('data: ' + JSON.stringify({ type: 'message_start', message: { usage: { input_tokens: 4321, cache_read_input_tokens: 123 } } }) + '\n\n');
+            throw Error('Synthetic disconnect before text');
+          })() };
+        };
+        usage.capGate = async q => inReview && failureMode === 'preflight' ? 'stop' : reviewGate(q);
+        try {
+          for (failureMode of ['reported', 'estimated', 'preflight']) {
+            const billed = spent.length;
+            pageScript.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: 'body{color:black}', hide: [] } } });
+            pageScript.push({ text: 'The review failed.' });
+            const result = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Restyle failure fixture' });
+            const rows = spent.slice(billed);
+            assert.equal(rows.length, failureMode === 'preflight' ? 3 : 4, 'only sent reviews are charged');
+            if (failureMode !== 'preflight') {
+              const row = rows[2];
+              assert.ok(row.inTokens >= 3200, 'B6 sent screenshot input survives a disconnect without text');
+              if (failureMode === 'reported') {
+                assert.equal(row.inTokens, 4444); assert.equal(row.cacheReadTokens, 123, 'reported cache provenance survives');
+              } else assert.equal(row.est, true);
+              assert.equal(row.outTokens, 0, 'an empty tool list is not one output token');
+              assert.equal(result.inTokens, rows.reduce((n, row) => n + row.inTokens, 0));
+              near(result.usd, rows.reduce((n, row) => n + row.usd, 0));
+            }
+          }
+        } finally { globalThis.fetch = reviewFetch; usage.capGate = reviewGate; }
+      } finally { stylesMod.ownerTurn = realOwnerTurn; }
       for (const t of [{ id: 1, url: 'dot://settings', internal: 'settings' }, { id: 1, url: 'https://aib.ie/', title: 'Bank' }, { id: 1, url: 'https://example.test/', incognito: true }]) {
         const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'A general question' }, { ...tabs, list: () => ({ activeId: 1, tabs: [t] }) });
         assert.ok(r.ok);

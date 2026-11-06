@@ -92,7 +92,7 @@ Open local HTML, images, PDFs, text and video with File → Open file, Cmd+O,
 a supported file path in the address bar, or a file drop.
 Local web files have an isolated session and receive no trusted Dot bridge.
 Reader and Translate are owner tools; translation uses the selected provider and its consent gate.
-Restyle creates a host draft; Keep saves it and Undo restores the base.
+Restyle reviews the page through two or three passes and creates a host draft. Use Before/After in the reply to compare, Keep in the bar to save, or Undo to restore the base.
 A private session asks once before its first restyle and retains no saved style on disk.
 
 ## Transcription and site captions

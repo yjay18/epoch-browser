@@ -33,6 +33,8 @@ changed-block work without timing thresholds. The native driver and its assertio
 
 §138 covers image clipboard completion and failures in `test/wave5-image.js` with a fake Electron module. The image e2e replaces all six supported clipboard methods with an in-memory implementation, uses async `write`/`read` and real `ClipboardItem` objects, checks PNG copies from the card and editor, and restores methods in `finally` without reading or writing the system clipboard.
 
+The §139 restyle controller/audit regressions run through `node test/w11-restyle.js` and the required Node gate. `test/w8-restyle.js` covers guarded apply, rollback, preview and concurrent Keep with fake capture adapters; `node chat-store.js` checks streaming fake-provider calls, vision/text fallback, caps and aggregate costs. Hidden `restyle2` coverage scripts three passes, checks the progress row, feeds unreadable CSS into the audit and verifies corrected CSS plus Before/After and chat Undo. Legacy loopback providers route review calls separately from tool queues. §142 adds current hide exemptions, retained baseline coverage, protected hide scopes and empty-audit refusals, stalled-renderer removal order, and Keep during initial preflight/consent/read. Node coverage executes the yes-cards page's DOM/stylesheet rewrite callback and judges equivalent replacements ahead of fillers, rejecting unreadable replacements beyond the ordinary sample. The hidden post-navigation Undo waits for the bar's bound URL and clicks once; a Node replay must fail when that click is dropped, with stale-target refusal tested separately.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -180,6 +182,7 @@ changed-block work without timing thresholds. The native driver and its assertio
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
+- [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
@@ -231,6 +234,7 @@ changed-block work without timing thresholds. The native driver and its assertio
 - [test/w11-docs-blocks.js](../../test/w11-docs-blocks.js) — Lossless blocks, conversions, inert HTML paste and document undo; Node only.
 - [test/w11-docs-editor.js](../../test/w11-docs-editor.js) — Exercise the production block editor&#39;s DOM handlers without launching Electron.
 - [test/w11-docs-regressions.js](../../test/w11-docs-regressions.js) — Production-handler regressions for the editor review; Node only, with Chromium-style placeholder/control events.
+- [test/w11-restyle.js](../../test/w11-restyle.js) — Pure controller, audit and capture-boundary regressions; no Electron, network or owner data.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

@@ -13,6 +13,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
+      if (require('./restyle-review-script').respond(JSON.parse(raw), res)) return;
       const next = queue.shift(), delta = next ? { tool_calls: [{ index: 0, id: 'yescard_' + ++replies, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: 'Done.' };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
     });
@@ -36,7 +37,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
       await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     };
-    const flow = (color = 'rgb(16,32,48)') => queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'context', input: {} } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: `body{background:${color}}h1{color:rgb(200,100,50)}`, hide: [] } } });
+    const flow = (color = 'rgb(16,32,48)') => queue.push({ name: 'use_skill', input: { name: 'site-styles' } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'context', input: {} } }, { name: 'skill_call', input: { skill: 'site-styles', action: 'apply', input: { css: `body{background:${color}}h1{color:rgb(220,130,80)}`, hide: [] } } });
     const color = () => page('getComputedStyle(document.body).backgroundColor'), initial = await color();
     const draft = async text => {
       await C(`newChat();S.provider='custom';S.model='w7-yescards-model';$('input').value=${JSON.stringify(text)};send();true`);
@@ -45,7 +46,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     flow(); await draft('yes');
     check('W8 Restyle vague owner turn applies a draft without a card', styles.state(host).draft && await color() === 'rgb(16, 32, 48)' && await C('!S.messages.at(-1).consentCards?.length'));
     const rewrites = await page('window.rewrites'); await until(() => page('window.rewrites>' + rewrites));
-    check('W7 Yes cards restyle survives DOM and stylesheet rewrites', await color() === 'rgb(16, 32, 48)' && await page("getComputedStyle(document.querySelector('h1')).color") === 'rgb(200, 100, 50)');
+    check('W7 Yes cards restyle survives DOM and stylesheet rewrites', await color() === 'rgb(16, 32, 48)' && await page("getComputedStyle(document.querySelector('h1')).color") === 'rgb(220, 130, 80)');
     check('W7 Yes cards Restyled bar appears', !!await until(() => S("!document.getElementById('siteStyleDraft').hidden")));
     await S("document.getElementById('siteStyleUndo').click();true"); check('W7 Yes cards Undo restores the original page', !!await until(async () => await color() === initial));
     flow();

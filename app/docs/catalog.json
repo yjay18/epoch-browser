@@ -262,7 +262,8 @@
         "shell/site-styles.js",
         "site-style-compare.js",
         "site-style-format.js",
-        "site-styles.js"
+        "site-styles.js",
+        "site-style-review.js"
       ]
     },
     "privacy-blocking": {
@@ -873,7 +874,9 @@
         "test/wave5-listen.js",
         "test/wave5-security.js",
         "test/wave5-voice.js",
-        "test/widgets60.js"
+        "test/widgets60.js",
+        "test/w11-restyle.js",
+        "test/restyle-review-script.js"
       ]
     }
   },
@@ -2551,6 +2554,73 @@
           "kind": "amends",
           "target": "80",
           "scope": "image card and editor clipboard API, completion and failure handling"
+        }
+      ]
+    },
+    "139": {
+      "summary": "Restyle visual critique and bounded revision passes",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "providers-spend",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "107",
+          "scope": "bounded visual review, atomic sheet replacement and in-chat Before/After"
+        }
+      ]
+    },
+    "140": {
+      "summary": "Restyle review failure and evidence boundaries",
+      "areas": [
+        "internal-pages-docs",
+        "providers-spend",
+        "ghost-viewer",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "139",
+          "scope": "trusted capture, rendered contrast, draft identity and failed-call accounting"
+        }
+      ]
+    },
+    "141": {
+      "summary": "Restyle review judges only what the style changed",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "140",
+          "scope": "hide selectors and page-detached text leave the audit; unchanged passes keep their draft id"
+        }
+      ]
+    },
+    "142": {
+      "summary": "Restyle audits fail closed on lost evidence and owner actions",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "141",
+          "scope": "hide exemptions and detached baseline coverage"
+        },
+        {
+          "kind": "amends",
+          "target": "139",
+          "scope": "early action revisions and explicit sheet removal intent"
         }
       ]
     }

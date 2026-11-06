@@ -140,7 +140,19 @@ function fillReply(node, m) {
   const body = el('div', 'md');
   if (m.text) body.append(md(m.text, !!m.streaming));
   for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'dot://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
-  if (m.streaming && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
+  if (m.restyle?.pass) body.append(el('p', 'restyle-progress mono', 'Restyling · pass ' + m.restyle.pass + ' of 3'));
+  if (m.restyle?.ready) {
+    const row = el('div', 'restyle-actions');
+    for (const [op, label] of [['before', 'Before'], ['after', 'After'], ['undo', 'Undo']]) {
+      const button = el('button', 'btn quiet', label);
+      if (op !== 'undo') button.setAttribute('aria-pressed', String(op === (m.restyle.before ? 'before' : 'after')));
+      button.disabled = !!m.streaming;
+      button.onclick = async () => { const r = await api.restyle(S.chatId, m.id, op); if (!r.ok) status(errText(r), true); };
+      row.append(button);
+    }
+    body.append(row);
+  }
+  if (m.streaming && !m.restyle?.pass && !m.consentCards?.some(c => !c.answer) && (m.waiting || !m.text)) body.append(el('p', 'wait', m.waiting || 'Thinking…')); // "Waiting for Anthropic…" until its first output
   const note = noteOf(m);
   node.setAttribute('aria-busy', String(!!m.streaming && !m.consentCards?.some(c => !c.answer))); // screen readers hear the reply once it is complete
   for (const id of m.memories || []) {
@@ -565,6 +577,7 @@ function listen() {
     if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); node.querySelector('.chat-consent:last-of-type')?.scrollIntoView({ block: 'nearest' }); } } return; }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
+    if (d.kind === 'restyle' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.restyle = d.restyle; if (node) fillReply(node, m); } return; }
     if (d.kind === 'docs' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.docs = d.docs; for (const doc of d.docs) docIds.add(doc.id); if (node) fillReply(node, m); } return; }
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
     if (d.kind === 'schedule' && d.chatId === S.chatId && d.message) {

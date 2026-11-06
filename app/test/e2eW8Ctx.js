@@ -18,7 +18,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     }
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
     let raw = ''; req.on('data', b => { raw += b; }); req.on('end', () => {
-      const body = JSON.parse(raw); requests.push(body);
+      const body = JSON.parse(raw); requests.push(body); if (require('./restyle-review-script').respond(body, res)) return;
       const summary = body.messages[0].content.startsWith('Summarize progress');
       if (summary) summaryCalls++;
       const tool = summary ? null : mode === 'loop' ? queue.shift() : mode === 'exhaust' ? { name: 'read_page', input: {} } : null;

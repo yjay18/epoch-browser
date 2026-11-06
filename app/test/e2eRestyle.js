@@ -9,7 +9,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
   const server = http.createServer((req, res) => {
     if (req.url !== '/v1/chat/completions') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end(fixture.html); }
     let body = ''; req.on('data', b => { body += b; }); req.on('end', () => {
-      requests.push(JSON.parse(body)); const next = replies.shift() || { text: 'Done.' };
+      const request = JSON.parse(body); requests.push(request); if (require('./restyle-review-script').respond(request, res)) return; const next = replies.shift() || { text: 'Done.' };
       const delta = next.name ? { tool_calls: [{ index: 0, id: 'restyle_' + requests.length, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: next.text };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next.name ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
     });
@@ -24,7 +24,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports }) => {
     const D = js => W.dock.webContents.executeJavaScript(js, true), wc = tabs.wcOf(tab), page = js => wc.executeJavaScript(js, true);
     await until(() => !W.dock.webContents.isLoading() && D(`typeof send === 'function'`));
     const say = async text => {
-      await D(`newChat(); S.provider='custom'; S.model='restyle-chat'; document.getElementById('input').value=${JSON.stringify(text)}; send(); true`);
+      await D(`(async()=>{if(!await newChat())throw Error("New chat refused"); S.provider='custom'; S.model='restyle-chat'; document.getElementById('input').value=${JSON.stringify(text)}; send(); return true;})()`);
       await until(() => D('!S.busy && !S.live'), 15000); ids.push(await D('S.chatId'));
     };
     const tool = (action, input = {}) => ({ name: 'skill_call', input: { skill: 'site-styles', action, input } });
