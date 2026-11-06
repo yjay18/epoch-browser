@@ -250,7 +250,7 @@ function register(c) {
     if (!p.live && !W.profile.incognito && W.profile.dir) { try { require('./store').writePrivate(path.join(W.profile.dir, 'captions.json'), JSON.stringify(pref)); } catch { return { ok: false, message: 'Caption position could not save' }; } }
     for (const k of ['language','translateTo','menu']) if (p[k] !== undefined) s[k] = p[k]; if (p.language !== undefined && s.streaming) { s.stt.language(p.language); s.micStt?.language(p.language); } if (s.site && previousTranslation !== s.translateTo) siteCue(s, s.siteOriginal); layout(W); publish(s); return { ok: true };
   }, 'captions');
-  c.handle('listen:copy', (_p, { W }) => { const s = states.get(W); if (!s || s.mode !== 'captions') return BAD; const text = s.lines.filter(r => r.at > Date.now() - 120000).map(r => r.text).join('\n'); require('electron').clipboard.writeText(text); return { ok: true }; }, 'captions');
+  c.handle('listen:copy', async (_p, { W }) => { const s = states.get(W); if (!s || s.mode !== 'captions') return BAD; const text = s.lines.filter(r => r.at > Date.now() - 120000).map(r => r.text).join('\n'); await require('electron').clipboard.writeText(text); return { ok: true }; }, 'captions');
 }
 function closeWindow(W, { save = true } = {}) { starting.delete(W); W.listenLayout = W.listenRaise = null; const s = states.get(W); if (!s) return;
   if (save && s.mode === 'notes' && s.transcript.trim() && !W.profile.incognito) { try { if (s.unsaved?.note) notes.of(W.profile).add(s.unsaved.note); else notes.checkpoint(W.profile, { transcript: s.transcript, duration: Math.max(0, (s.stoppedAt || Date.now()) - s.started), tabTitle: s.tab.title, url: s.tab.url, date: s.started, saveTranscript: s.saveTranscript }); } catch {} }
