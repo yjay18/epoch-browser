@@ -125,14 +125,12 @@ async function main() {
   const P0 = profiles.lastUsed(), pdir = P0.dir; // the first (fresh) profile: its own files live in Profiles/default
   check('a fresh install is one profile, "main", with one space', P0.id === 'default' && P0.name === 'main' && JSON.stringify(tabs.spaces.ids()) === '["home"]', tabs.spaces.ids());
   check('a fresh profile defaults to Dotted', require('./home-themes').of(P0).state.theme === 'dotted');
-  // Legacy City suites explicitly select their fixture theme; Dotted has its own independent suite.
-  require('./home-themes').configure(P0, { theme: 'city' });
-  // Pass 5f (24): a fresh profile starts on the Hong Kong street. The suites before 5f test the Road start page's own
-  // APIs and controls, so they choose Road first; test/e2e5f.js checks the street.
-  { const looks = require(APP + '/plugins.js').of(P0);
+  const { homeReady, withCity } = require('./test/home-harness');
+  const { EXPECTED_PNGS } = require('./shot');
+  { const looks = require('./plugins').of(P0);
     check('legacy plugin defaults retain the street and its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
-    looks.configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
-    await until(() => webContents.getAllWebContents().some(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html') && !w.isLoading()), 15000); }
+    looks.configure({ transitions: { default: 'fade', random: [], pairs: {} } });
+    await until(() => homeReady(tabs.wcOf(tabs.homeTab({ create: true })), P0), 15000); }
   const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
   const S = js => shell.executeJavaScript(js, true);
   const shellH = () => mainExports.firstWindow().shellView.getBounds().height; // the first window's bar (a second profile's window opens later)
@@ -190,7 +188,8 @@ async function main() {
   check('the shell starts without requesting Google Fonts', fontRequests.length === 0, fontRequests);
 
   // --- home tab
-  const home = webContents.getAllWebContents().find(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html'));
+  const home = tabs.wcOf(tabs.homeTab({ create: true }));
+  await until(() => homeReady(home, P0));
   check('home url has embed=1', /__dot_home__\.html\?embed=1$/.test(home.getURL()), home.getURL());
   check('home page own top bar hidden', await home.executeJavaScript(`[...document.querySelectorAll('.chrome,.hud')].every(n=>getComputedStyle(n).display==='none')`));
 
@@ -1103,13 +1102,13 @@ async function main() {
   };
 
   INLINE.shot = async () => {
-  // --- screenshot mode: a separate run that must write 322 PNGs (5 scenes at two sizes, 6 pass-3, 8 pass-4, 7 pass-4.5, 5 pass-4.6, 6 pass-5a, 7 pass-5b, 7 pass-5c, 5 pass-5d, 1 pass-5e, 6 pass-5f, 7 pass-D1, 6 pass-6, 6 tab-pass, 3 pass-FS, 2 extension, 2 autofill, 12 Phase A, 4 Phase B, 9 Phase C, 5 Phase D, 5 Phase E and 10 Phase F, 9 round-4 chat, 3 Phase 60, 4 restyle, 1 first-answer wait, 2 Wave 1 bar, 3 Wave 1 dashboard and 4 Wave 1 UI, 6 Wave 2 navigation, 8 Wave 2 keys, 7 Wave 2 apps, 4 Wave 3 guard, 6 Wave 3 AI and 4 Wave 3 import and 9 Wave 4 Layout and 6 Wave 4 Sources and 9 Wave 4 Local and 2 Wave 5 Base settings scenes and 7 Wave 5 Listen and 7 Wave 5 Image and 7 Wave 5 Voice and 9 W6 Tabs and 4 Wave 6 UI and 2 Wave 6 Spaces copy and 6 Wave 6 Downloads and 4 Wave 6 Browse and 4 Wave 6 Chat UI and 3 Wave 6 Memory and 3 Wave 6 AI settings and 1 reasoning picker and 6 Wave 6 Schedules scenes and 1 Wave 6 Widget scene and 4 Wave 7 Widget view scenes and 4 Wave 7 Carousel scenes and 1 Lab workspaces scene and 5 W7 Yes cards and 2 W7 Restyle and 6 W8 Widget design scenes and 1 W8 Restyle Compare scene and 1 W8 Mention scene and 1 W8 Google scene and 2 W8 Chatview scenes and 1 W8 Tabs2 scene and 2 W9 Docs scenes and 2 W10 Notes scenes at the first)
+  // --- screenshot mode: a separate run must write exactly shot.js EXPECTED_PNGS, including the Dotted Home scenes.
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-shot-'));
   try {
     const shot = await child(['.', '--shot', shotDir], {}, 920000);
     let out = null; try { out = JSON.parse(shot.out.trim().split('\n').pop()); } catch {}
     const pngs = fs.readdirSync(shotDir).filter(f => f.endsWith('.png'));
-    check('--shot exits 0 with 322 PNGs', shot.code === 0 && out && out.ok && out.files.length === 322 && pngs.length === 322
+    check(`--shot exits 0 with ${EXPECTED_PNGS} PNGs`, shot.code === 0 && out && out.ok && out.files.length === EXPECTED_PNGS && pngs.length === EXPECTED_PNGS
       && out.files.every(f => fs.statSync(f).size > 10000), out || shot.err.slice(-400));
   } finally { fs.rmSync(shotDir, { recursive: true, force: true }); }
   };
@@ -1130,7 +1129,13 @@ async function main() {
     if (s.index > consoleEnd) consoleOpen = false;
     current = s.name; const t0 = Date.now(), n0 = results.length;
     try {
-      const out = await (s.file ? require(APP + '/test/' + s.file)(ctx) : INLINE[s.name]());
+      const run = () => s.file ? require(APP + '/test/' + s.file)(ctx) : INLINE[s.name]();
+      const city = ['core', 'pass45', 'pass46', 'pass5a', 'pass5b', 'pass5c', 'pass5f'].includes(s.name);
+      const out = await (city ? withCity(P0, async () => {
+        const home = tabs.homeTab({ create: true, startPage: true });
+        await until(() => homeReady(tabs.wcOf(home), P0), 15000);
+        return run();
+      }) : run());
       if (out && out.PB) ctx.PB = out.PB;
       if (out && out.extId) ctx.extId = out.extId;
     } catch (e) { check(s.label, false, e.stack); }

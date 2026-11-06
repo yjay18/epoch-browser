@@ -39,6 +39,8 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 
 §145 makes Look contracts compare recorded rendering state, with Nebula-only assertions scoped to Nebula. `test/shotDotted.js` adds 24 full Home captures (11 designs × 2 Looks plus 2 dark open moments); EXPECTED_PNGS increases by 24 to cover HTML placement and prototype layers together.
 
+§146 makes generic Home waits follow Dotted/City readiness, scopes legacy scene suites and shots to City with theme/background restoration, and shares shot.js's EXPECTED_PNGS with the screenshot e2e. `test/home-harness.js` is harness-only; Node coverage in `test/w9-shot-regressions.js` checks renderer readiness and cleanup without Electron.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -161,6 +163,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command &#40;ARCHITECTURE.md 113&#41;. test/electron-lock.sh ./node&#95;modules/.bin/electron e2e.js
 - [test/electron-watchdog-test.js](../../test/electron-watchdog-test.js) — Advance the runner clock without waiting twenty minutes or launching Electron.
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
+- [test/home-harness.js](../../test/home-harness.js) — Home readiness and scoped legacy City scenes for disposable screenshot/e2e profiles only.
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
 - [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
 - [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Dot&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…

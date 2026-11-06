@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 const { nativeImage } = require('electron');
+const { homeReady, withCity } = require('./test/home-harness');
 
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
@@ -433,6 +434,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     // the start-page panel, on the home tab
     const home = tabs.homeTab({ create: true });
     tabs.activate(home);
+    await until('the City home', () => homeReady(tabs.wcOf(home), profile));
     await tabs.homeState(home);
     const homeWC = tabs.wcOf(home);
     await fit(homeWC, tabs.viewOf(home).getBounds());
@@ -494,6 +496,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         await wc.executeJavaScript(`openSettingsSection('${id}'); true`);await sleep(SETTLE_MS);await shoot(p+name);
       }
       tabs.activate(tabs.homeTab({create:true}));
+      await until('the City home', () => homeReady(tabs.wcOf(tabs.activeId()), profile));
       store.configure({layout:{position:'top',verticalTabs:true,autoHide:false,compact:false}});layout();
       const rail=require('./profiles').windowOf(profile).tabRail;
       await until('vertical rail',()=>rail&&!rail.webContents.isLoading()&&rail.webContents.executeJavaScript(`document.querySelectorAll('.tab').length>0`));
@@ -506,7 +509,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('light theme',()=>wc.executeJavaScript(`document.documentElement.dataset.dotTheme==='dot-light'`));
       await wc.executeJavaScript(`openSettingsSection('looks'); true`);await until('the Looks section',()=>wc.executeJavaScript(`!document.getElementById('s-looks').hidden`));await sleep(800);await shoot(p+'36-light-theme');
       store.configure({theme:'dot-dark',transitions:{default:'dot-dissolve',random:[],pairs:{}}});store.set('dot-dissolve',{settings:{duration:3}});
-      tabs.activate(tabs.homeTab({create:true}));await until('road background',()=>!tabs.wcOf(tabs.activeId()).isLoading());
+      tabs.activate(tabs.homeTab({create:true}));await until('the City home',()=>homeReady(tabs.wcOf(tabs.activeId()),profile));
       const tr=host.startTransition(profile,'home','work');await until('transition frame',()=>tr&&!tr.view.webContents.isLoading());await sleep(350);await shoot(p+'37-transition');host.endTransition(profile);
     } finally { host.endTransition(profile);Object.assign(store.data,saved);store.save();require('./looks').refresh(profile);layout();tabs.close(set);tabs.activate(web); }
   }
@@ -2132,8 +2135,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     }
   }
 
-  // The scenes before pass 5f document the Road start page and its own controls; pass5f shows the street (the default).
-  require('./plugins').of(profile).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
+  require('./plugins').of(profile).configure({ transitions: { default: 'fade', random: [], pairs: {} } });
   try {
     for (const [w, h] of SIZES) {
       const p = `${w}x${h}-`;
@@ -2145,11 +2147,11 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       // 1 · home tab idle
       const home = tabs.homeTab({ create: true });
       tabs.activate(home);
-      await until('the Road start page', () => tabs.wcOf(home).getURL().startsWith('dot-plugin://road/') && !tabs.wcOf(home).isLoading());
+      await until('the selected home page', () => homeReady(tabs.wcOf(home), profile));
       await tabs.homeState(home);
       await overlay(false);
       await S('document.fonts.ready.then(() => true)');
-      // Offscreen Electron frames default to the whole window, which cropped the Road car below the tab.
+      // Offscreen Electron frames default to the whole window, cropping the home below the tab.
       // Fit its actual content bounds, as the side-panel and layout scenes already do.
       const homeWC = tabs.wcOf(home);
       await fit(homeWC, tabs.viewOf(home).getBounds());
@@ -2211,7 +2213,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
-      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await pass45(p, web); await pass46(p, web); await pass5a(p, web); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await pass5f(p, web); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
+      if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
         await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); }
       tabs.close(web);
@@ -2221,7 +2223,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
   } finally { server.close(); }
 }
 
-module.exports = { run };
+module.exports = { run, EXPECTED_PNGS };
 
 // `node shot.js`: assert-based check of the compositing (plain Node; capture itself needs `npm run shot`).
 if (require.main === module) {

@@ -896,7 +896,8 @@
         "test/w11-restyle.js",
         "test/restyle-review-script.js",
         "test/dotted.js",
-        "test/e2eDotted.js"
+        "test/e2eDotted.js",
+        "test/home-harness.js"
       ]
     }
   },
@@ -2697,6 +2698,24 @@
           "kind": "amends",
           "target": "144",
           "scope": "prototype alpha layering, solar raster coverage, per-design clock and volume metadata, behavioural contracts and real Home captures"
+        }
+      ]
+    },
+    "146": {
+      "summary": "Theme-aware Home harness readiness and scoped City fixtures",
+      "areas": [
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "34",
+          "scope": "wait for the selected Home renderer and isolate legacy City scenes"
+        },
+        {
+          "kind": "amends",
+          "target": "145",
+          "scope": "share the screenshot count with e2e and restore Dotted after City fixtures"
         }
       ]
     }
