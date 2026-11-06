@@ -21,13 +21,14 @@ window.DotDocs = {
   const error = r => { if (r?.error === 'conflict' && dirty) keep.hidden = reload.hidden = false; status.textContent = r?.message || 'Doc could not be saved'; return false; };
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement));
-  const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || focused()));
-  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
+  const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || blocks.pending || focused()));
+  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), pendingChange: () => updateLock(), imageRead: api.imageRead, imagePaste: api.imageAdd && (bytes => api.imageAdd(doc.id, bytes)), imageError: () => error({ message: 'Image could not be added' }), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
   const snapshot = () => ({ title: title.value, markdown: blocks.markdown, body: blocks.state, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
   const freeze = value => { value ||= restoring || resolving; title.readOnly = value; blocks.freeze(value); for (const b of bar.children) b.disabled = value; };
   async function flush() {
+    if (blocks.pending) await blocks.pending;
     blocks.commitComposition();
     clearTimeout(timer);
     if (saving) { const ok = await saving; return ok && dirty ? flush() : ok; }
@@ -53,6 +54,19 @@ window.DotDocs = {
   root.addEventListener('focusout', () => { undo.breakGroup(); flush(); Promise.resolve().then(updateLock); });
   action('Copy markdown', async () => { const r = await api.copy(doc.id, blocks.markdown); if (!r.ok) error(r); });
   const saveAs = action('Save as…', async () => { const r = await api.save(doc.id, title.value, blocks.markdown); if (!r.ok) error(r); });
+  const more = api.export && action('More', () => {
+    const menu = node('div', 'notes-menu doc-export-menu'); menu.setAttribute('popover', 'auto');
+    const item = (label, fn) => { const b = node('button', 'doc-button', label); b.type = 'button'; b.onclick = () => { menu.hidePopover(); fn(); }; menu.append(b); };
+    const output = async (format, folder = false) => { if (blocks.pending) await blocks.pending; const r = await api.export({ id: doc.id, title: title.value, markdown: blocks.markdown, format, folder }); if (!r.ok) error(r); };
+    item('Export as PDF', () => output('pdf'));
+    item('Export as Markdown', () => {
+      if (!/dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)/.test(blocks.markdown)) return output('markdown');
+      const choices = node('div', 'notes-menu doc-export-menu'); choices.setAttribute('popover', 'auto');
+      for (const [label, folder] of [['Markdown only', false], ['Markdown with images', true]]) { const b = node('button', 'doc-button', label); b.onclick = () => { choices.hidePopover(); output('markdown', folder); }; choices.append(b); }
+      root.append(choices); choices.addEventListener('toggle', e => { if (e.newState === 'closed') choices.remove(); }); choices.showPopover();
+    });
+    root.append(menu); menu.addEventListener('toggle', e => { if (e.newState === 'closed') menu.remove(); }); menu.showPopover();
+  });
   async function resolve(keepLocal) {
     if (restoring || resolving) return; resolving = true; freeze(true);
     try {
@@ -102,15 +116,15 @@ window.DotDocs = {
   }
   const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); };
   const off = api.onChange(async ({ id }) => {
-    await refreshIds(); if (!doc || id !== doc.id || blocks.composing || dirty || saving || restoring || resolving) return;
-    const r = await api.get(id); if (dead || blocks.composing || dirty || saving || restoring || resolving) return;
+    await refreshIds(); if (!doc || id !== doc.id || blocks.composing || blocks.pending || dirty || saving || restoring || resolving) return;
+    const r = await api.get(id); if (dead || blocks.composing || blocks.pending || dirty || saving || restoring || resolving) return;
     if (r.ok) { const changed = r.doc.title !== doc.title || r.doc.markdown !== doc.markdown; doc = r.doc; if (changed) { history.hidden = true; paint(focused()); } } else { root.replaceChildren(node('p', 'doc-status', 'Doc not found')); }
   });
   refreshIds();
   const host = {
-    freeze, pending: () => blocks.composing || dirty || !!saving || restoring || resolving,
+    freeze, pending: () => !!blocks.pending || blocks.composing || dirty || !!saving || restoring || resolving,
     async flush() { if (restoring || resolving) return error({ message: 'Wait for the doc operation to finish' }); return flush(); },
-    async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false; paint(); return true; },
+    async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false || !!api.export; if (more) more.hidden = r.canSave === false; paint(); return true; },
     focus: () => blocks.focus(),
     get markdown() { return blocks.markdown; },
     async dispose() { if (!await host.flush()) return false; dead = true; docHosts.delete(host); clearTimeout(timer); window.removeEventListener?.('blur', surfaceBlur); window.removeEventListener?.('focus', surfaceFocus); blocks.dispose(); off(); if (doc) await api.lock(doc.id, false); root.remove(); return true; }

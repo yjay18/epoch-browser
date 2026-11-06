@@ -149,7 +149,7 @@ function contextMenuItems(tabId, p, P) {
   const pr = extra('./print', {}), pip = extra('./pip', []), codes = extra('./twofactor', []), write = extra('./write-ai', []); // 70: Rewrite with AI
   const image = extra('./image-actions', []), at = edit.findIndex(i => i.label === 'Save image') + 1; // wave 5: image tools sit with Save image
   edit.splice(at, 0, ...image);
-  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem];
+  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./docs-capture', []), ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem];
   return groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 

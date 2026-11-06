@@ -1,0 +1,55 @@
+// Native output writes only to owner-selected destinations; content is never HTML.
+'use strict';
+const fs = require('node:fs'), path = require('node:path'), assets = require('./docs-assets');
+function filename(title) {
+  const clean = title.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '_'); let name = '';
+  for (const letter of clean) { if (Buffer.byteLength(name + letter) > 180) break; name += letter; }
+  return name.replace(/[. ]+$/g, '') || 'Untitled';
+}
+function bundle(P, title, markdown, parent) {
+  const name = filename(title), folder = fs.mkdtempSync(path.join(parent, name + '-'));
+  try {
+    const ids = assets.refs(markdown), assetName = name + ' assets';
+    // A new directory owns both outputs, so no existing file or symlink can be overwritten.
+    fs.mkdirSync(path.join(folder, assetName), { mode: 0o700 });
+    for (const id of ids) { const { bytes } = assets.read(P, assets.reference(id)); fs.writeFileSync(path.join(folder, assetName, id), bytes, { flag: 'wx', mode: 0o600 }); markdown = markdown.split(assets.reference(id)).join(encodeURIComponent(assetName).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + '/' + id); }
+    fs.writeFileSync(path.join(folder, name + '.md'), markdown, { flag: 'wx', mode: 0o600 }); return folder;
+  } catch (e) { fs.rmSync(folder, { recursive: true, force: true }); throw e; }
+}
+async function pdf(P, doc) {
+  const { BrowserWindow } = require('electron');
+  const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'notes-print-' + require('node:crypto').randomBytes(12).toString('hex') } });
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', e => e.preventDefault());
+    // Only installed print resources and in-memory images are admitted, including stylesheet fetches.
+    const pages = require('node:url').pathToFileURL(path.join(__dirname, 'pages') + path.sep).href;
+    win.webContents.session.webRequest.onBeforeRequest((details, done) => done({ cancel: !details.url.startsWith(pages) && !details.url.startsWith('data:image/') }));
+    await win.loadFile(path.join(__dirname, 'pages', 'docs-print.html'));
+    const look = require('./plugins').look(P, new Date(), false);
+    // Retain the Look's typography and spacing, with legible light print colours.
+    Object.assign(look.tokens, { bg: '#ffffff', fg: '#171717', soft: '#333333', muted: '#666666', hover: '#f4f4f4', line: '#dddddd', 'line-strong': '#bbbbbb', 'color-scheme': 'light' });
+    await win.webContents.insertCSS(require('./looks').cssFor(look, 'docs'), { cssOrigin: 'user' });
+    const images = Object.fromEntries(assets.refs(doc.markdown).map(id => [id, assets.dataURL(P, assets.reference(id))]));
+    await win.webContents.executeJavaScript('window.renderNote(' + JSON.stringify({ title: doc.title, markdown: doc.markdown, images }) + ')');
+    return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+  } finally { if (!win.isDestroyed()) win.destroy(); }
+}
+async function run({ W, profile }, doc, format, folder = false) {
+  const { dialog } = require('electron');
+  if (profile.incognito) throw Error('Export unavailable');
+  if (format === 'markdown' && folder) {
+    const result = await dialog.showOpenDialog(W.win, { properties: ['openDirectory', 'createDirectory'] });
+    if (!result.canceled && result.filePaths.length === 1) bundle(profile, doc.title, doc.markdown, result.filePaths[0]);
+  } else {
+    const ext = format === 'pdf' ? 'pdf' : 'md', bytes = format === 'pdf' ? await pdf(profile, doc) : doc.markdown;
+    const result = await dialog.showSaveDialog(W.win, { defaultPath: filename(doc.title) + '.' + ext, filters: [{ name: format === 'pdf' ? 'PDF' : 'Markdown', extensions: [ext] }] });
+    if (!result.canceled && result.filePath) {
+      // Do not follow a pre-existing symlink after the native overwrite decision.
+      const fd = fs.openSync(result.filePath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
+      try { fs.writeFileSync(fd, bytes); } finally { fs.closeSync(fd); }
+    }
+  }
+  return { ok: true };
+}
+module.exports = { filename, bundle, pdf, run };

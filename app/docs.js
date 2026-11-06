@@ -22,13 +22,16 @@ const link = id => 'dot://docs/' + id;
 const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.test(url) ? url.slice(11) : null;
 const clone = x => x && structuredClone(x);
 function create(P) {
-  const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
+  const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map(), deleted = new Set();
   let tree = [], prefs = folders.defaults();
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
-  const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
+  const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
+  const cleanup = d => { try { require('./docs-assets').cleanup(P, assetMarkdown(d), [...docs.values(), ...deleted].map(assetMarkdown)); } catch {} };
+  const retireDeleted = () => { for (const d of [...deleted]) { deleted.delete(d); cleanup(d); } };
+  const remember = (fn, retired = () => {}) => { const token = crypto.randomBytes(8).toString('hex'); fn.retired = retired; undos.set(token, fn); if (undos.size > 30) { const first = undos.keys().next().value; const old = undos.get(first); undos.delete(first); old.retired(); } return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
     try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file === d.id + '.json') docs.set(d.id, d); } catch {}
   }
@@ -51,6 +54,7 @@ function create(P) {
   const editing = id => !!locks.get(id)?.size;
   return {
     list(query = '') { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); return [...docs.values()].filter(d => d.title.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(folderSuggestion ? { folderSuggestion } : {}) })); },
+    editingOutside: (id, sources) => [...locks.get(id) || []].some(source => !sources.includes(source)),
     get: id => clone(get(id)), has: id => idOK(id) && docs.has(id), editing,
     add(p, by = 'owner', chatId) {
       check(p, ['title', 'markdown', 'folderId', 'folderSuggestion']); target(p.folderId ?? null); content({ ...p, by }); if (chatId !== undefined && !idOK(chatId)) throw Error('Invalid conversation');
@@ -69,7 +73,8 @@ function create(P) {
       return save({ ...old, title, markdown, updatedAt: Math.max(Date.now(), old.updatedAt + 1), revisions: [...old.revisions, { title: old.title, markdown: old.markdown, at: old.updatedAt, by }].slice(-MAX_REVISIONS) });
     },
     restore(id, index, expected) { const d = get(id); if (!Number.isInteger(index) || !d.revisions[index]) throw Error('Invalid revision'); const { title, markdown } = d.revisions[index]; return this.update(id, { title, markdown }, 'owner', expected); },
-    remove(id) { const old = clone(get(id)); if (editing(id)) throw Error(EDITING); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); changed(id); return remember(() => { if (docs.has(id)) throw Error('Doc changed'); if (docs.size >= MAX_DOCS) throw Error(FULL); save({ ...old, folderId: tree.some(f => f.id === old.folderId) ? old.folderId : null }); }); },
+    remove(id) { const old = clone(get(id)); if (editing(id)) throw Error(EDITING); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); deleted.add(old); changed(id); return remember(() => { if (docs.has(id)) throw Error('Doc changed'); if (docs.size >= MAX_DOCS) throw Error(FULL); save({ ...old, folderId: tree.some(f => f.id === old.folderId) ? old.folderId : null }); deleted.delete(old); }, () => { deleted.delete(old); cleanup(old); }); },
+    hardDelete(id) { const old = clone(get(id)); if (editing(id)) throw Error(EDITING); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); cleanup(old); changed(id); },
     workspace() { return { folders: clone(tree), preferences: clone(prefs) }; },
     preferences(p) { writeTree(tree, folders.preferences(p, prefs)); changed(null); return this.workspace(); },
     folderAdd(p) {
@@ -145,7 +150,8 @@ function create(P) {
     lock(id, source, dirty) { get(id); if (typeof dirty !== 'boolean') throw Error('Invalid edit lock'); if (!locks.has(id)) locks.set(id, new Set()); dirty ? locks.get(id).add(source) : locks.get(id).delete(source); },
     release(source) { for (const set of locks.values()) set.delete(source); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    dispose() { docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
+    retireDeleted,
+    dispose() { retireDeleted(); docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
   };
 }
 const instances = new Map();
@@ -161,6 +167,8 @@ function newDoc(W) {
   try { return open(W, of(W.profile).add({ title: 'Untitled', markdown: '' }).id); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Doc could not be saved' }; }
 }
 function register(c) {
+  require('./docs-capture').register(c);
+  c.app?.once('will-quit', () => { for (const s of instances.values()) s.retireDeleted(); });
   const subscribed = new WeakSet(), sources = new WeakSet(), gestures = new WeakMap();
   const own = fn => async (p, m) => {
     const s = of(m.profile);
@@ -176,6 +184,13 @@ function register(c) {
     try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
+  H('image-add', ['id', 'bytes'], ({ id, bytes }, { profile }, s) => { s.get(id); return { ok: true, reference: require('./docs-assets').put(profile, bytes) }; }, ['docs']);
+  H('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: require('./docs-assets').dataURL(profile, reference) }), ['docs']);
+  H('export', ['id', 'title', 'markdown', 'format', 'folder'], (p, m, s) => {
+    s.get(p.id);
+    if (!titleOK(p.title) || !markdownOK(p.markdown) || !['pdf', 'markdown'].includes(p.format) || typeof p.folder !== 'boolean' || p.format === 'pdf' && p.folder) throw Error('Invalid doc');
+    return require('./docs-output').run(m, p, p.format, p.folder);
+  }, ['docs']);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
   H('workspace', [], (p, m, s) => ({ ok: true, ...s.workspace(), canMeetings: !m.profile.incognito }), ['docs']);
   H('preferences', ['autoSort', 'collapsed', 'sidebarHidden', 'width', 'sort'], (p, m, s) => ({ ok: true, ...s.preferences(p) }), ['docs']);
@@ -216,7 +231,7 @@ function register(c) {
 // Only trusted Docs/chat contents reach this handshake; an error keeps their renderer alive.
 const leaving = new WeakMap();
 function resume(contents) {
-  for (const wc of contents) require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {});
+  return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {})));
 }
 async function beforeLeave(contents, { signal } = {}) {
   const operation = {};
@@ -228,4 +243,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { resume, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

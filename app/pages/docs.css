@@ -75,3 +75,9 @@ main.docs-page { display: flex; max-width: none; height: 100vh; margin: 0; paddi
 @media (prefers-reduced-motion: reduce) { .docs-actions { transition: none; } }
 
 @media (hover: none) { .docs-actions { opacity: 1; } }
+
+/* Local images are atomic blocks; remote Markdown images remain text. */
+.doc-editor .doc-image { margin: 16px 0; padding: 4px; border-radius: 6px; cursor: default; user-select: all; }
+.doc-image img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
+.doc-editor .doc-image:focus { background: var(--hover); outline: 1.5px solid var(--muted); outline-offset: 2px; }
+.doc-export-menu { inset: 80px 24px auto auto; }

@@ -263,7 +263,13 @@
         "site-style-compare.js",
         "site-style-format.js",
         "site-styles.js",
-        "site-style-review.js"
+        "site-style-review.js",
+        "docs-assets.js",
+        "docs-capture.js",
+        "docs-output.js",
+        "pages/docs-print.html",
+        "pages/docs-print.css",
+        "pages/docs-print.js"
       ]
     },
     "privacy-blocking": {
@@ -897,7 +903,10 @@
         "test/restyle-review-script.js",
         "test/dotted.js",
         "test/e2eDotted.js",
-        "test/home-harness.js"
+        "test/home-harness.js",
+        "test/w16-notes-c.js",
+        "test/e2eW16NotesC.js",
+        "test/shotW16NotesC.js"
       ]
     }
   },
@@ -2778,6 +2787,32 @@
           "scope": "share the screenshot count with e2e and restore Dotted after City fixtures"
         }
       ]
+    },
+    "152": {
+      "summary": "Notes page capture, native output and profile-local images",
+      "areas": [
+        "internal-pages-docs",
+        "tabs-navigation",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "122",
+          "scope": "Notes-only local image references and native export; remote images stay inert"
+        },
+        {
+          "kind": "amends",
+          "target": "127",
+          "scope": "native selection capture and output in both Notes surfaces"
+        },
+        {
+          "kind": "amends",
+          "target": "135",
+          "scope": "atomic local image blocks and pending-import save guards"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2862,7 +2897,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",
@@ -2908,6 +2943,15 @@
     "test/cloudflare.js": "Checks verification URL policy, descendants and protection exemptions.",
     "test/context-size.js": "Measures on-demand skill context against the earlier request fixture.",
     "test/phase-b.js": "Checks Reader, translation, highlights and bookmark controls with fake DOM.",
-    "test/w7-chattabs.js": "Checks owner-turn research provenance, reads and tab-edit protections."
+    "test/w7-chattabs.js": "Checks owner-turn research provenance, reads and tab-edit protections.",
+    "docs-assets.js": "Profile-local Notes image storage, validated references and shared-reference cleanup.",
+    "docs-capture.js": "Native selection capture flushes all Notes buffers before a revisioned append.",
+    "docs-output.js": "Hidden inert PDF printing and native-dialog Markdown output with local asset bundles.",
+    "pages/docs-print.html": "Installed print-only document with strict CSP and no Dot bridge.",
+    "pages/docs-print.css": "Light print document layout without application chrome.",
+    "pages/docs-print.js": "Inert Markdown print rendering with validated local asset images.",
+    "test/w16-notes-c.js": "Node checks for Notes capture, output, images, migration and IPC.",
+    "test/e2eW16NotesC.js": "Hidden native Notes capture, image paste/drop and output suite.",
+    "test/shotW16NotesC.js": "Dark export and light panel local-image capture fixtures."
   }
 }

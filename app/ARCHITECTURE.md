@@ -11732,3 +11732,50 @@ Node coverage uses fake views/sessions and production renderer handlers for read
 Amends §143 and §147. A live WebContents does not guarantee its WebContentsView or BrowserWindow survives. Home theme visibility treats destroyed or throwing native surfaces as hidden and removes records whose window is gone. Attach/load handlers, visibility synchronization, asynchronous presentation and retained exits must recheck native lifetime before use; teardown failures cannot crash the main process.
 
 Amends §145. The Dotted shot pass configures the disposable profile's Look, explicitly applies it to Home through `looks.apply`, waits for `dataset.dotTheme`, then freezes and waits for `window.__frameReady`. A Look update must land before the frozen frame is declared ready. Both waits report observed frame readiness, Look dataset and `DotThemeHost.status()` on timeout. Node regressions use throwing native fakes and run the shipped shot pass with asynchronous Look application; Electron capture and visual evidence remain separate.
+
+## 152. Notes capture, output and profile-local images (amends §122, §127 and §135)
+
+`docs-capture.js` adds the native page menu's **Add to note** submenu for nonempty selected text on HTTP(S)
+pages in ordinary profiles. New note and the five most recently edited notes capture plain text as escaped
+Markdown quote lines followed by an escaped title/source link. Captures serialize per profile, freeze and flush
+all live Docs/chat/panel hosts through the existing save-before-leave handshake, reject unreachable edit locks,
+and append through the revisioned, optimistic owner save path. Failed flushes retain the buffer. The shell's
+existing transient echo reports completion and offers Open through its existing sender-checked Docs route.
+Private profiles, internal pages and empty selections expose no capture item.
+
+Both Notes surfaces expose **Export as PDF** and **Export as Markdown** under More. Main validates the complete
+local snapshot and format before output. `docs-output.js` prints title/body in a hidden, sandboxed offscreen
+window with an ephemeral session, installed print resources, the inert renderer, the current Look's typography
+and neutral light print colours. The session refuses nonlocal requests; the window has no preload or Dot bridge
+and is always destroyed. Images/fonts finish loading before printToPDF. Only then does the native Save dialog
+select the PDF destination. Markdown uses a native Save dialog; notes containing asset references additionally
+offer Markdown with images. That form uses a native directory chooser and creates a fresh uniquely named
+bundle directory inside it, containing the sanitized-title `.md` and `<title> assets/` with relative encoded links.
+Existing bundles cannot be overwritten. Single-file writes refuse symlinks. Export stays unavailable in private
+profiles; chat retains its existing text-only Save as and Copy markdown routes.
+
+`docs-assets.js` stores random validated-id files in `<profile>/docs/assets/` (0700 directory, 0600 files).
+Uploads accept at most 10 MiB of bytes, sniff PNG/JPEG/GIF/WebP signatures, and re-encode stills through
+nativeImage to PNG without source metadata. Animated GIF and WebP retain their original bytes to preserve
+animation. No filename or filesystem path comes from a renderer. Exact Notes and owning Notes-panel senders
+alone may invoke image-add/read; main resolves validated `dot-asset:<32-hex-id>.<extension>` references within
+that profile's assets directory, refuses symbolic links and bounds reads. No protocol is exposed to web pages,
+chat or another profile. Private stores never construct an assets path. The Notes CSP already allows data images;
+only this narrow handler supplies their bytes. There are no remote image requests.
+
+Standalone `![](dot-asset:...)` blocks render as width-bounded images in the shared Notes editor. Paste/drop
+imports hold the editor until storage completes; flush, close and note switching await imports. Images are
+selectable atomic blocks and Backspace removes them. Remote image syntax and HTML remain inert text; the
+shared chat renderer, Copy markdown and AI doc tools receive references only, never bytes. Existing document
+records migrate unchanged: assets require no new doc fields. Revisions retain their referenced assets.
+
+The store's `hardDelete(id)` path calls `assets.cleanup(profile, markdown, remainingMarkdowns)` after removal,
+including all surviving revisions. Today's undoable deletion retains its image references until Undo retires;
+normal app exit retires pending delete Undo records. Shared assets survive until their last note/revision/Undo reference is
+gone. A Trash hard-delete can reuse the same cleanup hook with its remaining live and trashed records.
+
+Node proof: `test/w16-notes-c.js` covers capture escaping and pending-buffer merge, legacy record migration,
+image sniffing/size/re-encoding, profile/traversal isolation, revisions/Undo cleanup, relative output, editor
+paste/drop/deletion and strict IPC payload/source lists. Hidden native suite `notes16c` exercises the page menu,
+both Notes surfaces, real printToPDF with fake destination dialogs, and sender rejection. `shotW16NotesC.js`
+adds a dark export-menu and light panel image scene; native execution and visual review remain separate gates.
