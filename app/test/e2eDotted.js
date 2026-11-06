@@ -7,9 +7,13 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
   let home, dashboard, wc;
   const listen = view => view.on('console-message', e => { if (e.level === 'error' || e.level === 3 || /shader|GL_INVALID|Dotted renderer/i.test(e.message || '')) errors.push(e.message); });
   const js = code => wc.executeJavaScript(code);
-  const freeze = async (design, look, moment, state = 'start', shape = 1) => {
+  // DOT_DOTTED_SHOTS=<dir> saves each frozen frame for visual review; off in normal runs.
+  const shot = async name => { const dir = process.env.DOT_DOTTED_SHOTS; if (!dir) return; // hidden views cannot capturePage: read the frozen canvas (preserved buffer) over the page background
+    const url = await js(`(() => { const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2'),w=c.width,h=c.height,o=document.createElement('canvas');o.width=w;o.height=h;const x=o.getContext('2d');x.fillStyle=getComputedStyle(document.body).backgroundColor||getComputedStyle(document.documentElement).backgroundColor;x.fillRect(0,0,w,h);const t=document.createElement('canvas');t.width=w;t.height=h;const y=t.getContext('2d');if(gl){const p=new Uint8ClampedArray(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);const f=new Uint8ClampedArray(w*h*4);for(let r=0;r<h;r++)f.set(p.subarray((h-1-r)*w*4,(h-r)*w*4),r*w*4);y.putImageData(new ImageData(f,w,h),0,0);}else y.drawImage(c,0,0);x.drawImage(t,0,0);return o.toDataURL('image/png'); })()`);
+    require('fs').writeFileSync(require('path').join(dir, name + '.png'), Buffer.from(url.split(',')[1], 'base64')); };
+  const freeze = async (design, look, moment, state = 'start', shape = 1, t = .5) => {
     if (activeLook !== look) { looks.configure({ theme: look === 'light' ? 'dot-light' : 'dot-dark', auto: { ...savedLook.auto, mode: 'off' } }); activeLook = look; }
-    const args = { design, look, moment, state, shape, t: .5, time: Date.UTC(2026, 10, 5, 14, 22) };
+    const args = { design, look, moment, state, shape, t, time: Date.UTC(2026, 10, 5, 14, 22) };
     const accepted = await js(`DotThemeHost.freeze(${JSON.stringify(args)})`);
     await until(() => js('window.__frameReady === true'));
     return accepted;
@@ -24,6 +28,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
       await freeze(design.id, look, 'launch');
       const nonblank = await js(`(() => { const c=document.querySelector('.dotted-stage canvas'),gl=c.getContext('webgl2');if(DotThemeHost.status().fallback)return false;const data=gl?new Uint8Array(c.width*c.height*4):c.getContext('2d').getImageData(0,0,c.width,c.height).data;if(gl)gl.readPixels(0,0,c.width,c.height,gl.RGBA,gl.UNSIGNED_BYTE,data);let count=0;for(let i=3;i<data.length;i+=4)if(data[i])count++;return count>100&&(!gl||gl.getError()===gl.NO_ERROR); })()`);
       check(`Dotted ${design.id} Home is nonblank in ${look}`, nonblank);
+      if (process.env.DOT_DOTTED_SHOTS) { await shot(`${design.id}-${look}-launch`); await freeze(design.id, look, 'launch', 'start', 1, 1); await shot(`${design.id}-${look}-rest`); }
     }
     for (let shape = 1; shape <= 5; shape++) check(`Dotted kinetic shape ${shape} renders`, await freeze('kinetic', 'dark', 'launch', 'start', shape));
     await js('DotThemeHost.freeze(null)');
@@ -32,7 +37,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
     await tabs.navigationOf(dashboard); await loaded(dashboard); wc = tabs.wcOf(dashboard); listen(wc);
     await until(() => js("document.querySelectorAll('.widget-card').length > 0"));
     for (const { id } of R.designs) for (const look of ['dark', 'light']) for (const moment of R.moments) {
-      await freeze(id, look, moment, 'dash');
+      await freeze(id, look, moment, 'dash'); await shot(`${id}-${look}-${moment}`);
       check(`Dotted ${id} ${moment} in ${look} has no GL error`, await js("(() => { const gl=document.querySelector('.dotted-stage canvas').getContext('webgl2');return !DotThemeHost.status().fallback && (!gl || gl.getError()===0); })()"));
     }
     check('Dotted samples real dashboard rectangles', (await js('DotThemeHost.rects()')).length > 0);
