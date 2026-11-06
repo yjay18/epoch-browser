@@ -1,0 +1,26 @@
+// The same inert Markdown renderer; only validated local asset data gets an image element.
+'use strict';
+window.decodeNoteImage = async source => {
+  const image = new Image(); image.src = source; await image.decode();
+  if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 40 * 1024 * 1024) throw Error('Invalid image');
+  const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+  canvas.getContext('2d').drawImage(image, 0, 0);
+  return canvas.toDataURL('image/png');
+};
+window.renderNote = async ({ title, markdown, images }) => {
+  document.querySelector('#title').textContent = title;
+  const body = document.querySelector('#body'), pending = [], model = window.DotDocsBlocks.parse(markdown);
+  let blocks = [];
+  const flush = trailing => { if (blocks.length) body.append(window.DotChatMarkdown.render(window.DotDocsBlocks.serialize({ blocks, trailing }), { notesSyntax: window.DotNotesSyntax })); blocks = []; };
+  body.replaceChildren();
+  for (const b of model.blocks) {
+    const id = b.type === 'image' && b.text.slice(10);
+    if (id && images[id]) {
+      flush(b.before || '');
+      const img = document.createElement('img'); img.alt = ''; img.src = images[id]; body.append(img); pending.push(img.decode().catch(() => {}));
+    } else blocks.push(b);
+  }
+  flush(model.trailing);
+  for (const link of body.querySelectorAll('[data-note-title]')) { link.textContent = link.dataset.noteTitle; link.removeAttribute('role'); link.removeAttribute('tabindex'); link.removeAttribute('data-note-title'); }
+  await Promise.all(pending); await document.fonts.ready; return true;
+};

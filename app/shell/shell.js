@@ -414,6 +414,10 @@ function editGroup(gid) {
 // Only the view that shows the strip renames: the bar, or the rail while vertical tabs are on
 const showsStrip = () => isRail === document.documentElement.classList.contains('vertical-tabs');
 dot.on('tabs:edit-group', d => { if (Number.isInteger(d?.group) && showsStrip()) editGroup(d.group); });
+dot.on('docs:clipped', result => {
+  echo(result.error ? 'Note could not be saved' : 'Added to note', 4500);
+  if (result.id) { const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Open'; b.className = 'clip-open'; b.onmousedown = e => e.stopPropagation(); b.onclick = e => { e.stopPropagation(); dot.docs.open(result.id); unecho(); }; echoEl.append(' ', b); }
+});
 
 // ---------- drag to reorder (27.5): pointer events only, nothing is draggable; main's model decides where things land ----------
 // A press then 4 px of movement starts a drag. The unit (a tab, a split pair, or a group label with its tabs) follows the

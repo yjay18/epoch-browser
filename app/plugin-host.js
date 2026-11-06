@@ -140,10 +140,12 @@ function preview(P, id) {
   closePreview(P); const W = require('./profiles').windowOf(P); if (!W) F.error('open this profile first');
   const s = plugins.of(P).edit(id).pending; if (!s) F.error('no preview waiting');
   const slot = s.manifest.provides.includes('background') ? 'background' : s.manifest.provides.includes('transition') ? 'transition' : 'data-preview', r = make(P, id, slot, { preview: true, prefs: W.viewPrefs, context: { from: 'preview', to: 'preview' } });
-  r.stop=()=>closePreview(P);
+  // Late load/crash callbacks from a retired preview must not close its replacement.
+  const close = () => { if (previews.get(P.id) === r) closePreview(P); };
+  r.stop=close;
   previews.set(P.id, r); W.win.contentView.addChildView(r.view); layout(P); W.win.contentView.addChildView(W.shellView); W.shellView.webContents.send('plugin:preview', { active: true, id });
-  r.view.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); closePreview(P); } });
-  r.view.webContents.loadURL(r.url).catch(() => closePreview(P)); return { ok: true };
+  r.view.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); close(); } });
+  r.view.webContents.loadURL(r.url).catch(close); return { ok: true };
 }
 function closePreview(P) { const r = previews.get(P.id); if (!r) return; previews.delete(P.id); const W = require('./profiles').windowOf(P); try { W?.win.contentView.removeChildView(r.view); } catch {} r.close(); W?.shellView.webContents.send('plugin:preview', { active: false }); }
 function layout(P) { const W = require('./profiles').windowOf(P); if (!W) return; const b = W.tabs.viewOf(W.tabs.activeId())?.getBounds(); if (b) for (const r of [transitions.get(P.id), previews.get(P.id)]) r?.view.setBounds(b); }

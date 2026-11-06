@@ -2,10 +2,10 @@
 'use strict';
 (function() {
   const M = window.DotDocsBlocks; let nextEditorId = 0;
-  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, noteTitles = () => [], noteLink = () => {}, breakGroup = () => {} }) {
+  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, imageRead, imagePaste, imageError = () => {}, pendingChange = () => {}, noteTitles = () => [], noteLink = () => {}, breakGroup = () => {} }) {
     let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', menuSelection = '', choices = [], lastSelection, restoringSelection = false;
     let wikiChoice = null;
-    const dirtyNodes = new Set(), rendered = new Map(); let popover;
+    const dirtyNodes = new Set(), rendered = new Map(); let popover, importing;
     const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
     root.contentEditable = 'true'; root.spellcheck = true; root.setAttribute('role', 'textbox'); root.setAttribute('aria-multiline', 'true'); root.setAttribute('aria-label', 'Doc body');
     const editorId = 'doc-block-editor-' + (++nextEditorId);
@@ -28,7 +28,14 @@
     function leaf(n) { return n?.querySelector('[data-leaf]') || n; }
     function renderBlock(b, i, mapOffsets = []) {
         let n;
-        if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text, mapOffsets); }
+        if (b.type === 'image' && imageRead) {
+          n = el('figure', 'doc-image'); n.contentEditable = 'false'; n.tabIndex = 0; n.setAttribute('aria-label', 'Image');
+          const img = el('img'); img.alt = ''; img.draggable = false; n.append(img);
+          n.onclick = e => { e.preventDefault(); const range = document.createRange(); range.selectNode(n); const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); n.focus(); };
+          imageRead(b.text).then(r => { if (r?.ok && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url)) img.src = r.url; else img.alt = 'Image unavailable'; }).catch(() => { img.alt = 'Image unavailable'; });
+        }
+        else if (b.type === 'image') { n = el('p', 'doc-raw', M.format(b)); }
+        else if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text, mapOffsets); }
         else if (b.type === 'quote') { n = el('blockquote'); inline(n, b.text, mapOffsets); }
         else if (b.type === 'list' || b.type === 'task') {
           n = el('li', b.type === 'task' ? 'task-item' : ''); n.dataset.indent = b.indent || 0;
@@ -125,7 +132,7 @@
         const b = model.blocks[Number(n.dataset.block)]; if (!b || !root.contains(n)) continue;
         if (b.type === 'table') b.rows = Array.from(n.querySelectorAll('tr')).map(tr => Array.from(tr.children).map(cell => M.domInline(cell)));
         else if (b.type === 'code' || b.type === 'raw') b.text = leaf(n).textContent;
-        else if (b.type !== 'rule') b.text = M.domInline(leaf(n));
+        else if (!['rule', 'image'].includes(b.type)) b.text = M.domInline(leaf(n));
       }
       dirtyNodes.clear();
     }
@@ -133,7 +140,7 @@
     function closeMenu() { menu.hidden = true; wikiChoice = null; menuBlock = -1; menuSelection = ''; root.removeAttribute('aria-activedescendant'); }
     function showMenu() {
       const s = selection(), b = s && model.blocks[s.focus.block];
-      if (!b || JSON.stringify(s.anchor) !== JSON.stringify(s.focus) || ['code', 'raw', 'table', 'rule'].includes(b.type)) { closeMenu(); return; }
+      if (!b || JSON.stringify(s.anchor) !== JSON.stringify(s.focus) || ['code', 'raw', 'table', 'rule', 'image'].includes(b.type)) { closeMenu(); return; }
       const [command, remaining] = sliceAt(s.focus);
       const wiki = /\[\[([^\[\]\n]{0,200})$/.exec(command);
       if (wiki && !window.getSelection()?.anchorNode?.parentElement?.closest('code,a') && window.DotNotesSyntax?.inline(command + 'x]]').some(t => t.type === 'link' && t.start === wiki.index && t.end === command.length + 3)) {
@@ -172,6 +179,7 @@
         model = { blocks: [{ type: 'paragraph', text: '', before: '' }], trailing: '' }; render({ block: 0, offset: 0 }); return { block: 0, offset: 0 };
       }
       const [a, z] = orderedPoints(s); if (JSON.stringify(a) === JSON.stringify(z)) return a;
+      if (model.blocks[a.block]?.type === 'image' && a.block === z.block) { model.blocks.splice(a.block, 1, { type: 'paragraph', text: '', before: model.blocks[a.block].before }); render(a); return a; }
       if (a.block === z.block && a.row === z.row && a.col === z.col) { editInline(a, z); render(a); return a; }
       if (a.row !== undefined || z.row !== undefined) {
         const start = model.blocks[a.block], end = model.blocks[z.block], left = sliceAt(a)[0], right = sliceAt(z)[1];
@@ -186,12 +194,14 @@
         render(a); return a;
       }
       const [left] = sliceAt(a), [, right] = sliceAt(z), b = model.blocks[a.block];
-      b.type = b.type === 'rule' ? 'paragraph' : b.type; b.text = left + right; model.blocks.splice(a.block + 1, z.block - a.block);
+      b.type = ['rule', 'image'].includes(b.type) ? 'paragraph' : b.type; b.text = left + right; model.blocks.splice(a.block + 1, z.block - a.block);
       render(a); return a;
     }
     function insertText(text, group = '', markdown = false) {
       if (frozen) return; let s = readSelection(); if (!s) { restore(lastSelection || { block: model.blocks.length - 1, offset: 0 }); s = selection(); } if (!s) return;
-      const point = removeSelection(s), b = model.blocks[point.block], [left, right] = sliceAt(point);
+      let point = removeSelection(s);
+      if (model.blocks[point.block]?.type === 'image') { insertAfter(point.block, { type: 'paragraph', text: '' }); point = { block: point.block + 1, offset: 0 }; render(point); }
+      const b = model.blocks[point.block], [left, right] = sliceAt(point);
       const pasted = markdown ? M.parse(text) : null, structural = pasted && (/[\r\n]/.test(text) || !left && !right && pasted.blocks.some(block => block.type !== 'paragraph'));
       if (point.row !== undefined || ['code', 'raw'].includes(b.type) || !structural) {
         editInline(point, point, point.row !== undefined ? text.replace(/\n/g, ' ') : text);
@@ -206,14 +216,17 @@
       const last = blocks.at(-1); commit({ block: point.block + blocks.length - 1, offset: Math.max(0, (last.text || '').length - right.length) }, group);
     }
     function selectedMarkdown() {
-      const s = selection(); if (!s) return ''; const native = window.getSelection(); if (native.anchorNode === root && native.focusNode === root && Math.min(native.anchorOffset, native.focusOffset) === 0 && Math.max(native.anchorOffset, native.focusOffset) === root.childNodes.length) return M.serialize(model); const [a, z] = orderedPoints(s);
+      const s = selection(); if (!s) return ''; const native = window.getSelection(); if (native.anchorNode === root && native.focusNode === root && Math.min(native.anchorOffset, native.focusOffset) === 0 && Math.max(native.anchorOffset, native.focusOffset) === root.childNodes.length) return M.serialize(model);
+      const activeImage = document.activeElement?.closest?.('.doc-image'); if (activeImage && root.contains(activeImage)) return M.format(model.blocks[Number(activeImage.dataset.block)]);
+      const [a, z] = orderedPoints(s);
       if (a.block === z.block) {
+        if (model.blocks[a.block].type === 'image') return M.format(model.blocks[a.block]);
         if (a.row !== undefined || ['raw', 'code'].includes(model.blocks[a.block].type)) return window.getSelection().toString();
         return M.domInline(leaf(root.querySelector('[data-block="' + a.block + '"]')), a.offset, z.offset);
       }
       const blocks = structuredClone(model.blocks.slice(a.block, z.block + 1));
-      blocks[0].before = ''; if (blocks[0].type !== 'table' && blocks[0].type !== 'rule') blocks[0].text = sliceAt(a)[1];
-      if (blocks.at(-1).type !== 'table' && blocks.at(-1).type !== 'rule') blocks.at(-1).text = sliceAt(z)[0];
+      blocks[0].before = ''; if (!['table', 'rule', 'image'].includes(blocks[0].type)) blocks[0].text = sliceAt(a)[1];
+      if (!['table', 'rule', 'image'].includes(blocks.at(-1).type)) blocks.at(-1).text = sliceAt(z)[0];
       return M.serialize({ blocks, trailing: '' });
     }
     function unmarkSelection(tag, s) {
@@ -231,7 +244,7 @@
       if (s.anchor.block !== s.focus.block) {
         const [a, z] = orderedPoints(s), delimiter = { strong: '**', em: '*', s: '~~', mark: '==' }[tag], parts = [];
         for (let i = a.block; i <= z.block; i++) {
-          const b = model.blocks[i]; if (['code', 'raw', 'rule', 'table'].includes(b.type)) continue;
+          const b = model.blocks[i]; if (['code', 'raw', 'rule', 'table', 'image'].includes(b.type)) continue;
           const target = leaf(root.querySelector('[data-block="' + i + '"]')), start = i === a.block ? a.offset : 0, end = i === z.block ? z.offset : target.textContent.length;
           if (start === end) continue;
           const fragment = el('span'); inline(fragment, M.domInline(target, start, end));
@@ -249,7 +262,7 @@
         }
         commit(s, 'format'); return;
       }
-      if (['code', 'raw', 'rule'].includes(model.blocks[s.focus.block]?.type)) return;
+      if (['code', 'raw', 'rule', 'image'].includes(model.blocks[s.focus.block]?.type)) return;
       const wrapper = el(tag, tag === 'code' ? 'ic' : '');
       const ancestor = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
       if (model.blocks[s.focus.block]?.type === 'table' && (s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col)) return;
@@ -272,7 +285,7 @@
       input.focus(); input.select();
     }
     function editLink() {
-      const s = readSelection(); if (!s || s.anchor.block !== s.focus.block || ['code', 'raw', 'rule'].includes(model.blocks[s.focus.block]?.type) || s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col) return;
+      const s = readSelection(); if (!s || s.anchor.block !== s.focus.block || ['code', 'raw', 'rule', 'image'].includes(model.blocks[s.focus.block]?.type) || s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col) return;
       const node = window.getSelection().anchorNode, element = node.nodeType === 3 ? node.parentElement : node, code = element.closest('code');
       if (code) { code.replaceWith(...Array.from(code.childNodes)); syncSelection(); render(s); editLink(); return; }
       const a = element.closest('a');
@@ -305,7 +318,7 @@
       else if (point) {
         for (const i of new Set([point.anchor.block, point.focus.block])) {
           const b = model.blocks[i], n = root.querySelector('[data-block="' + i + '"]'); if (!b || !n) continue;
-          if (!['code', 'raw', 'rule'].includes(b.type)) {
+          if (!['code', 'raw', 'rule', 'image'].includes(b.type)) {
             const points = [point.anchor, point.focus].filter(p => p.block === i), targets = new Map();
             for (const p of points) {
               const target = p.row === undefined ? leaf(n) : n.querySelector('[data-row="' + p.row + '"][data-col="' + p.col + '"]');
@@ -349,6 +362,7 @@
       const s = readSelection(); if (!s) return; const point = removeSelection(s), b = model.blocks[point.block];
       if (point.row !== undefined) { insertText(' ', 'typing'); return; }
       if (soft || ['code', 'raw'].includes(b.type)) { insertText('\n', 'typing'); return; }
+      if (b.type === 'image') { insertAfter(point.block, { type: 'paragraph', text: '' }); commit({ block: point.block + 1, offset: 0 }, 'block'); return; }
       const [left, right] = sliceAt(point);
       if (['list', 'task', 'quote'].includes(b.type) && !b.text) { model.blocks[point.block] = { type: 'paragraph', text: '', before: point.block ? '\n\n' : b.before }; commit(point, 'block'); return; }
       b.text = left;
@@ -356,7 +370,7 @@
       insertAfter(point.block, next); commit({ block: point.block + 1, offset: 0 }, 'split');
     }
     root.onkeydown = e => {
-      if (frozen || composing || e.isComposing || e.target.closest('[data-editor-control]')) return;
+      if (frozen || importing || composing || e.isComposing || e.target.closest('[data-editor-control]')) return;
       if (/^(?:Arrow|Home|End|Page)/.test(e.key)) breakGroup();
       const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
       if (e.key === 'Enter' && e.target?.dataset?.noteTitle) { e.preventDefault(); noteLink(e.target.dataset.noteTitle); return; }
@@ -365,6 +379,8 @@
       if (command && (!e.shiftKey && !e.altKey && ['b', 'i', 'e', 'k'].includes(key) || e.shiftKey && !e.altKey && ['x', 'h'].includes(key))) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code', x: 's', h: 'mark' }[key]); return; }
       if (command && key === 'a') { e.preventDefault(); e.stopPropagation(); const r = document.createRange(); r.selectNodeContents(root); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return; }
       if (e.key === 'Enter') { e.preventDefault(); if (command) { const s = readSelection(); if (s) { insertAfter(s.focus.block, { type: 'paragraph', text: '' }); commit({ block: s.focus.block + 1, offset: 0 }, 'block'); } } else enter(e.shiftKey); return; }
+      const image = e.target.closest('.doc-image');
+      if (image && ['Backspace', 'Delete'].includes(e.key)) { e.preventDefault(); const i = Number(image.dataset.block), before = model.blocks[i].before; model.blocks.splice(i, 1); if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before }); commit({ block: Math.min(i, model.blocks.length - 1), offset: 0 }, 'delete'); return; }
       const s = readSelection(); if (!s) return; const [a, z] = orderedPoints(s), b = model.blocks[a.block], collapsed = JSON.stringify(a) === JSON.stringify(z);
       if (e.key === 'Tab') {
         if (a.row !== undefined && collapsed) {
@@ -381,7 +397,7 @@
         if (!collapsed) { e.preventDefault(); const point = removeSelection(s); commit(point, 'delete'); return; }
         if (a.row !== undefined) return;
         if (e.key === 'Delete' && b.type === 'table') { e.preventDefault(); if (model.blocks[a.block + 1]) restore({ block: a.block + 1, offset: 0 }); return; }
-        if (e.key === 'Delete' && b.type === 'rule') {
+        if (b.type === 'image' || e.key === 'Delete' && b.type === 'rule') {
           e.preventDefault(); const before = b.before; model.blocks.splice(a.block, 1);
           if (model.blocks[a.block]) model.blocks[a.block].before = before; else if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before });
           commit({ block: Math.min(a.block, model.blocks.length - 1), offset: 0 }, 'delete'); return;
@@ -390,12 +406,12 @@
           e.preventDefault();
           if (!['paragraph', 'raw'].includes(b.type)) { model.blocks[a.block] = { type: 'paragraph', text: b.type === 'table' ? M.format(b) : b.text || '', before: a.block ? '\n\n' : b.before }; commit(a, 'unwrap'); }
           else if (a.block > 0) {
-            const prev = model.blocks[a.block - 1]; if (['table', 'rule'].includes(prev.type)) { restore({ block: a.block - 1, offset: 0 }); return; }
+            const prev = model.blocks[a.block - 1]; if (['table', 'rule', 'image'].includes(prev.type)) { restore({ block: a.block - 1, offset: 0 }); return; }
             const n = leaf(root.querySelector('[data-block="' + (a.block - 1) + '"]')), offset = n.textContent.length; prev.text += b.text; model.blocks.splice(a.block, 1); commit({ block: a.block - 1, offset }, 'merge');
           } return;
         }
         if (e.key === 'Delete' && a.offset === leaf(root.querySelector('[data-block="' + a.block + '"]')).textContent.length && model.blocks[a.block + 1]) {
-          const next = model.blocks[a.block + 1]; if (['table', 'rule'].includes(next.type)) return; e.preventDefault(); b.text += next.text; model.blocks.splice(a.block + 1, 1); commit(a, 'merge');
+          const next = model.blocks[a.block + 1]; if (['table', 'rule', 'image'].includes(next.type)) return; e.preventDefault(); b.text += next.text; model.blocks.splice(a.block + 1, 1); commit(a, 'merge');
         }
       }
       if (['ArrowLeft', 'ArrowRight'].includes(e.key) && collapsed && !e.shiftKey && a.row === undefined) {
@@ -406,19 +422,53 @@
     };
     root.oncopy = e => { if (e.target?.closest?.('[data-editor-control]')) return; sync(); const s = selection(); if (!s) return; e.preventDefault(); e.clipboardData.setData('text/plain', selectedMarkdown()); };
     root.oncut = e => { if (frozen || e.target?.closest?.('[data-editor-control]')) return; root.oncopy(e); const s = selection(); if (s) { const p = removeSelection(s); commit(p, 'cut'); } };
-    root.onpaste = e => { if (e.target?.closest?.('[data-editor-control]')) return; e.preventDefault(); if (frozen) return; const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'); insertText(html ? M.pasteHTML(html, docExists) : text, 'paste', true); };
-    root.ondrop = e => e.preventDefault();
+    function importImages(files) {
+      if (!imagePaste || frozen || importing || !files.length) return;
+      const saved = selection() || lastSelection || { block: Math.max(0, model.blocks.length - 1), offset: 0 };
+      root.contentEditable = 'false';
+      importing = (async () => {
+        for (const file of files) {
+          if (file.size > 10 * 1024 * 1024) { imageError(); continue; }
+          try {
+            const r = await imagePaste(new Uint8Array(await file.arrayBuffer()));
+            if (!r?.ok || !/^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/.test(r.reference)) { imageError(); continue; }
+            const wasFrozen = frozen; frozen = false;
+            try {
+              restore(saved); sync(); const s = selection(), point = s && removeSelection(s), b = point && model.blocks[point.block];
+              if (b) {
+                let index = point.block;
+                let after = { type: 'paragraph', text: '', before: '\n\n' };
+                if (!['code', 'raw', 'table', 'rule', 'image'].includes(b.type)) {
+                  const [left, right] = sliceAt(point);
+                  if (!left) { index--; after = { ...b, before: '\n\n' }; model.blocks.splice(point.block, 1); }
+                  else { b.text = left; if (right) after = { ...b, text: right, before: '\n\n' }; }
+                }
+                model.blocks.splice(index + 1, 0, { type: 'image', text: r.reference, before: index < 0 ? b.before : '\n\n' }, after);
+                commit({ block: index + 2, offset: 0 }, 'image');
+              }
+              Object.assign(saved, selection());
+            }
+            finally { frozen = wasFrozen; }
+          } catch { imageError(); }
+        }
+      })().finally(() => { importing = null; root.contentEditable = String(!frozen); pendingChange(); });
+      pendingChange();
+    }
+    root.onpaste = e => { if (e.target?.closest?.('[data-editor-control]')) return; e.preventDefault(); if (frozen || importing) return; const files = Array.from(e.clipboardData.files || []); if (files.length && imagePaste) { importImages(files); return; } const html = e.clipboardData.getData('text/html'), text = e.clipboardData.getData('text/plain'); insertText(html ? M.pasteHTML(html, docExists) : text, 'paste', true); };
+    root.ondragover = e => { if (imagePaste && !frozen) e.preventDefault(); };
+    root.ondrop = e => { e.preventDefault(); if (frozen || importing || !imagePaste) return; const range = document.caretRangeFromPoint?.(e.clientX, e.clientY); if (range && root.contains(range.startContainer)) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); } importImages(Array.from(e.dataTransfer.files || [])); };
     const clickLink = e => { const note = e.target.closest('[data-note-title]'); if (note && root.contains(note)) { e.preventDefault(); if (!frozen) noteLink(note.dataset.noteTitle); return; } const a = e.target.closest('a'); if (!a || !root.contains(a)) return; e.preventDefault(); if (e.metaKey || e.ctrlKey || e.button === 1) { const url = M.safeUrl(a.getAttribute('href'), docExists); if (url) link(url); } };
     root.onclick = clickLink; root.onauxclick = clickLink;
     const remember = () => { const s = selection(); if (!menu.hidden && (!s || JSON.stringify(s) !== menuSelection)) closeMenu(); if (!restoringSelection && s && JSON.stringify(s) !== JSON.stringify(lastSelection)) breakGroup(); if (s) lastSelection = s; };
     root.onfocus = () => breakGroup(); root.onblur = () => { closeMenu(); breakGroup(); }; document.addEventListener('selectionchange', remember);
     render();
     return {
+      get pending() { return importing; },
       get composing() { return composing; },
       commitComposition,
       get markdown() { sync(); return M.serialize(model); },
       get state() { sync(); return structuredClone(model); },
-      set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); render(s); breakGroup(); },
+      set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); if (!imageRead) for (const b of model.blocks) if (b.type === 'image') { b.text = M.format(b); b.type = 'raw'; } render(s); breakGroup(); },
       selection, restore,
       format(tag) { if (tag === 'link') editLink(); else if (['strong', 'em', 's', 'code', 'mark'].includes(tag)) formatInline(tag); },
       entries() {
@@ -474,7 +524,7 @@
         render(); change('replace'); breakGroup(); return true;
       },
       refreshLinks() { if (composing) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); rendered.clear(); render(s); },
-      freeze(value) { if (value) { popover?.remove(); popover = null; commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
+      freeze(value) { if (value) { popover?.remove(); popover = null; commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value && !importing); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
       focus() { restore(lastSelection || { block: 0, offset: 0 }); },
       dispose() { popover?.remove(); document.removeEventListener('selectionchange', remember); menu.remove(); }
     };

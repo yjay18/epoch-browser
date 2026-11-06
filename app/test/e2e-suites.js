@@ -89,6 +89,7 @@ const SUITES = [
   ['chatview', 'e2eW8ChatView.js', 'W8 Chatview checks ran to the end'],
   ['docs', 'e2eW9Docs.js', 'W9 Docs checks ran to the end'],
   ['notes16b', 'e2eW16NotesB.js', 'W16 Notes B checks ran to the end'],
+  ['notes16c', 'e2eW16NotesC.js', 'W16C Notes capture and output checks ran to the end'],
   ['notes', 'e2eW10Notes.js', 'W10 Notes checks ran to the end'],
   ['notes16a', 'e2eW16NotesA.js', 'W16 Notes A checks ran to the end'],
   ['notespanel', 'e2eW10NotesPanel.js', 'W10 Notes panel checks ran to the end'],

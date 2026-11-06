@@ -68,7 +68,18 @@ module.exports = async h => {
     const old=store.current(m.id).files['art.html'];write('art.html',html.replace('local art','new code preview'));check('hot code edit is staged',!!await until(()=>!!store.edit(m.id).pending));check('running background retains the old code',store.current(m.id).files['art.html']===old);
     r=await I(`dotInternal.plugins.resolve('fixture-art',true)`);check('Apply requires opening the code preview first',!r.ok&&/preview/.test(r.message));
     await I(`dotInternal.plugins.preview('fixture-art')`);preview=host.previews.get(P0.id);await until(()=>preview && !preview.view.webContents.isLoading());await until(()=>store.edit(m.id).previewed);check('code preview uses another sandboxed view',preview.view.webContents!==W(home) && await preview.view.webContents.executeJavaScript(`document.body.textContent.includes('new code preview')`));await S(`dot.plugins.resolvePreview(false)`);check('Discard keeps the old code',store.current(m.id).files['art.html']===old&&!store.edit(m.id).pending);
-    await I(`dotInternal.plugins.patch('fixture-art',{files:{'art.html':${JSON.stringify(html.replace('local art','applied code'))}}})`);await I(`dotInternal.plugins.preview('fixture-art')`);await until(()=>store.edit(m.id).previewed);await S(`dot.plugins.resolvePreview(true)`);check('Apply creates a version and updates the background',store.current(m.id).files['art.html']!==old && !!await until(()=>W(home).executeJavaScript(`document.body.textContent.includes('applied code')`)));
+    const patchResult=await I(`dotInternal.plugins.patch('fixture-art',{files:{'art.html':${JSON.stringify(html.replace('local art','applied code'))}}})`);
+    const previewResult=await I(`dotInternal.plugins.preview('fixture-art')`);
+    const previewReady=!!await until(()=>store.edit(m.id).previewed);
+    const versionCount=store.edit(m.id).versions.length, previousVersion=store.edit(m.id).versions.at(-1)?.id, applyResult=await S(`dot.plugins.resolvePreview(true)`);
+    let observed;
+    const applied=!!await until(async()=>{
+      const wc=W(home), edit=store.edit(m.id);
+      observed={applyResult,patchResult,previewResult,previewReady,versionCount,versions:edit.versions.length,previousVersion,latestVersion:edit.versions.at(-1)?.id,latestLabel:edit.versions.at(-1)?.label,pending:!!edit.pending,previewOpen:host.previews.has(P0.id),codeChanged:store.current(m.id).files['art.html']!==old,url:wc.getURL(),loading:wc.isLoading()};
+      observed.body=await wc.executeJavaScript('document.body?.textContent').catch(e=>String(e));
+      return applyResult?.ok && observed.latestVersion!==previousVersion && observed.latestLabel==='applied preview' && observed.codeChanged && observed.body?.includes('applied code');
+    });
+    check('Apply creates a version and updates the background',applied,observed);
     await I(`dotInternal.plugins.undo('fixture-art')`);check('one-click undo restores code',store.current(m.id).files['art.html']===old);
     // Transitions: pair override, a random set, done, both skip paths, crash and a genuine main-process 10s deadline.
     store.configure({transitions:{default:'fade',random:['fade','dot-dissolve'],pairs:{'a>b':'fixture-art','b>a':''}}});check('transition pair beats default and random',plugins.transition(P0,'a','b')===m.id && plugins.transition(P0,'b','a')===null);check('random transition mix selects the configured set',plugins.transition(P0,'x','y',()=>0)==='fade'&&plugins.transition(P0,'x','y',()=>.99)==='dot-dissolve');

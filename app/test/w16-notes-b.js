@@ -25,9 +25,9 @@ async function workspaceRegression(panel) {
   try {
     const note = store.add({ title: 'Selection fixture', markdown: '#tag [[Target]]' });
     const ok = fn => async (...args) => ({ ok: true, ...fn(...args) });
-    let delayId, release, organising;
+    let delayId, release, organising; const exports = [];
     const loading = new Promise(resolve => { release = resolve; });
-    window.dotDocs = { pin: ok((id, pinned) => ({ doc: store.pin(id, pinned) })), templateSave: ok(id => ({ template: store.templates.add(store.get(id).title, store.get(id).markdown) })), list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id) }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
+    window.dotDocs = { export: async p => { exports.push(p); return { ok: true }; }, pin: ok((id, pinned) => ({ doc: store.pin(id, pinned) })), templateSave: ok(id => ({ template: store.templates.add(store.get(id).title, store.get(id).markdown) })), list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id), canSave: !panel }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
     const location = { href: 'file:///test/docs.html' }, history = { replaceState: (_s, _t, url) => { location.href = url; } };
     const context = vm.createContext({ window, document, location, history, URL, structuredClone, innerWidth: 1000, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
     for (const file of ['notes-organise', 'docs-block-editor', 'docs', 'docs-workspace']) {
@@ -46,11 +46,12 @@ async function workspaceRegression(panel) {
     const more = moreButtons[0], menu = root.querySelector('.doc-more-menu');
     more.getBoundingClientRect = () => ({ left: 20, bottom: 40 }); menu.offsetWidth = 160; menu.offsetHeight = 120;
     menu.showPopover = menu.hidePopover = () => {};
-    more.onclick(); a.deepEqual(Array.from(menu.children, n => n.textContent), ['Focus mode', 'Pin', 'Save as template']);
+    more.onclick(); a.deepEqual(Array.from(menu.children, n => n.textContent), ['Focus mode', 'Pin', 'Save as template', ...(!panel ? ['Export as PDF', 'Export as Markdown'] : [])]);
     menu.firstChild.onclick(); a.ok(root.classList.contains('notes-focus')); a.equal(document.activeElement, root.querySelector('.doc-editor'));
     more.onclick(); menu.firstChild.onclick(); a.equal(root.classList.contains('notes-focus'), false);
     more.onclick(); await menu.children[1].onclick(); await tick(); a.equal(store.get(note.id).pinned, true);
     more.onclick(); a.equal(menu.children[1].textContent, 'Unpin'); await menu.children[2].onclick(); a.ok(store.templates.list().some(t => !t.builtin && t.title === note.title));
+    if (!panel) { more.onclick(); await menu.children[3].onclick(); a.deepEqual(structuredClone(exports[0]), { id: note.id, title: note.title, markdown: note.markdown, format: 'pdf', folder: false }); }
     store.add({ title: 'Target', markdown: '' }); const target = store.add({ title: 'TARGET', markdown: '' }); store.update(target.id, { markdown: 'Newest' }); await tick();
     await organising.link('target'); await tick();
     a.equal(new URL(location.href).searchParams.get('id'), target.id, 'production link navigation uses the duplicate-title winner');

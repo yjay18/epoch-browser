@@ -50,17 +50,18 @@
       }
     };
   }
-  function editor({ root, bar, api, current, flush, report, open, titles, focusMode }) {
+  function editor({ root, bar, api, current, flush, report, open, titles, focusMode, exportItems }) {
     const backlinks = node('section', 'notes-backlinks'); backlinks.hidden = true; root.append(backlinks); let version = 0;
-    const menu = node('div', 'notes-menu doc-more-menu'); menu.setAttribute('popover', 'auto'); menu.setAttribute('role', 'menu'); root.append(menu);
+    const menu = node('div', 'notes-menu doc-more-menu doc-export-menu'); menu.setAttribute('popover', 'auto'); menu.setAttribute('role', 'menu'); root.append(menu);
     const more = button('More', () => {
       menu.replaceChildren(); const d = current(); if (!d) return;
       if (focusMode) menu.append(button('Focus mode', () => { menu.hidePopover(); focusMode(); }));
       if (api.pin) menu.append(button(d.pinned ? 'Unpin' : 'Pin', async () => { menu.hidePopover(); if (await flush()) report(await api.pin(d.id, !d.pinned)); }));
       if (api.templateSave) menu.append(button('Save as template', async () => { menu.hidePopover(); if (await flush()) report(await api.templateSave(d.id)); }));
+      exportItems?.((label, fn) => menu.append(button(label, () => { menu.hidePopover(); return fn(); })));
       if (!menu.childNodes.length) return; for (const item of menu.children) item.setAttribute('role', 'menuitem'); menu.showPopover(); const r = more.getBoundingClientRect(); menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)) + 'px'; menu.firstChild.focus();
     });
-    if (focusMode || api.pin || api.templateSave) bar.append(more);
+    if (focusMode || api.pin || api.templateSave || exportItems) bar.append(more);
     menu.onkeydown = e => { const rows = [...menu.children], i = rows.indexOf(document.activeElement); if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); rows[(i + (e.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length]?.focus(); } if (e.key === 'Escape') more.focus(); };
     return {
       freeze() { if (menu.matches(':popover-open')) menu.hidePopover(); },

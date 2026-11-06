@@ -313,3 +313,5 @@ Code session under the same name gets its own approval and never locks out the f
 approved agents and revokes them (a revoke cuts a live connection at once). Tools include `ghost_open`, `ghost_list`, `ghost_navigate`, `ghost_read`, `ghost_click`,
 `ghost_type`, `ghost_screenshot`, `ghost_close` and `login`. An outside agent never sees passwords, keys, the vault or
 your history, cannot type into password or card fields, and cannot press pay or buy buttons.
+
+Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.

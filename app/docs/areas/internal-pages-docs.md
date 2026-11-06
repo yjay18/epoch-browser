@@ -4,7 +4,7 @@ Owns internal-page trust, editable product Docs, local-file sessions, Reader and
 
 ## Entry points
 
-`internal-pages.js`, `docs.js`, `docs-tools.js`, `pages/docs.js`, `pages/docs-blocks.js`, `pages/docs-block-editor.js`, `docs-folders.js`, `pages/docs-workspace.js`, `pages/notes-panel.html`, `shell/notes-panel.js`, `local-files.js`, `reading.js`, `site-styles.js`.
+`internal-pages.js`, `docs.js`, `docs-capture.js`, `docs-output.js`, `docs-assets.js`, `docs-tools.js`, `pages/docs.js`, `pages/docs-blocks.js`, `pages/docs-block-editor.js`, `docs-folders.js`, `pages/docs-workspace.js`, `pages/notes-panel.html`, `shell/notes-panel.js`, `local-files.js`, `reading.js`, `site-styles.js`.
 
 ## Dependencies and consumers
 
@@ -32,7 +32,7 @@ AI may file new docs into existing folders when Auto-sort new docs is on, or sug
 Notes panel and compact chat host. The title remains inline. Paragraphs, headings 1–3, nested list items/tasks,
 quotes, fenced code, rules and tables share rendered Markdown styles. Unsupported structures stay editable raw
 Markdown; original source slices and separators preserve untouched syntax byte-for-byte, including CRLF.
-Images stay inert Markdown text under §122; no remote image requests or HTML insertion are introduced.
+Remote images stay inert Markdown text under §122; §152 renders only validated profile-local asset blocks. No remote image requests or HTML insertion are introduced.
 
 `pages/docs-blocks.js` owns parse/serialize, line-start conversions, bounded document undo and inert HTML clipboard
 conversion. `pages/docs-block-editor.js` owns the contenteditable document and uses the existing renderer's
@@ -46,7 +46,7 @@ The shared save controller retains 600 ms autosave, blur/Cmd+S, queued writes, o
 restore and save-before-leave. Its document undo includes title and body and groups typing. Owner locks cover focus
 and unsaved changes, persisting after autosave while focused; clean blur/surface blur releases them. Live updates
 preserve visible selection when possible and never overwrite a dirty buffer. Toolbar actions are quiet until hover
-or keyboard focus. No preload, IPC, store format, permission rule, CSP or dependency changes.
+or keyboard focus. §152 adds narrow Notes-only image/output IPC and preload methods. Store records, consent, CSP and dependencies stay unchanged.
 
 §136 amends the block editor's input and preservation rules: native BR placeholders are empty, rendered literals
 retain source mappings, and inline conversion maps each caret endpoint independently. Inline paste retains its
@@ -115,17 +115,42 @@ through the store's single hard-delete function. Synchronous cleanup hooks regis
 until purge. Templates are main-validated private atomic records, or private-window memory; built-ins
 are immutable. Owner template deletion confirms once. Creation fills local `{{date}}`/`{{time}}`.
 
-The editor has one More menu with Focus mode and the available Pin/Unpin and Save as template actions.
+The editor has one More menu with Focus mode, the available Pin/Unpin and Save as template actions, and nonprivate PDF/Markdown exports.
 Tag and wiki-link text retains source offsets so local replacements preserve surrounding Markdown and highlights.
+
+§152 adds native **Add to note** capture on selected HTTP(S) page text, hidden in private profiles and internal pages.
+A per-profile queue freezes/flushes every Notes/chat host before a revisioned append, rejecting any unreachable lock.
+The transient shell confirmation offers Open. Both Notes surfaces expose PDF and Markdown exports under More;
+Trash is excluded from recent capture choices and export targets.
+PDF prints title/body in a hidden sandboxed offscreen window with light Look styles; contiguous Markdown retains
+its separators and list context. Wiki links print as styled titles, tags as styled text and highlights as marks. Native dialogs select every output destination. Single files use a fully written,
+synced temporary sibling and atomic replacement, preserving existing exports on failure and refusing symlinks.
+Markdown with images creates a fresh bundle below the chosen directory, with relative asset links.
+Private profiles expose no export.
+
+Image paste/drop accepts PNG/JPEG/GIF/WebP by bytes, at most 10 MiB each. Stills become metadata-free PNG;
+GIF/WebP stills first decode in a hidden sandboxed, bridge-free ephemeral Chromium window; nativeImage rebuilds
+pixels before PNG encoding. Paste/drop splices image blocks without losing surrounding block type or task state.
+Animated GIF and WebP retain animation. Validated random-id assets live only in the owning profile's `docs/assets/`.
+Only exact Notes/panel senders can upload/read image bytes; web pages and chat have no asset bridge. Imports block
+note switching until complete. Local image blocks render inline, select as blocks and delete with Backspace.
+Copy/AI tools retain reference text. Moving to Trash, Undo and Restore retain assets. Delete forever, Empty trash
+and load-time/hourly 30-day purge use the same hard-delete cleanup, counting every surviving active or trashed
+note and its revisions. Cleanup failures retain the record for retry. Templates and clips use the shared store save path.
+
+Capture escapes line-leading Markdown markers as well as inline syntax so clipped selections remain literal quote blocks.
 
 ## Verification
 
-`node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
 <!-- generated:files:start -->
+- [docs-assets.js](../../docs-assets.js) — Notes-only asset bytes; references remain plain Markdown everywhere else.
+- [docs-capture.js](../../docs-capture.js) — Native page selection capture; all Notes surfaces flush before a version-checked append.
 - [docs-folders.js](../../docs-folders.js) — Folder structure and workspace preferences share one profile-private atomic record.
+- [docs-output.js](../../docs-output.js) — Native output writes only to owner-selected destinations; content is never HTML.
 - [docs-templates.js](../../docs-templates.js) — Profile-local templates use the same private atomic storage as Notes; built-ins are immutable.
 - [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
@@ -135,6 +160,9 @@ Tag and wiki-link text retains source offsets so local replacements preserve sur
 - [pages/docs-block-editor.js](../../pages/docs-block-editor.js) — One contenteditable document with lossless Markdown blocks; no HTML insertion or remote media.
 - [pages/docs-blocks.js](../../pages/docs-blocks.js) — Lossless Markdown blocks and inert clipboard conversion; shared by the editor and Node regressions.
 - [pages/docs-editor-tools.js](../../pages/docs-editor-tools.js) — Local editor tools; paint-only ranges never enter the editable DOM or saved Markdown.
+- [pages/docs-print.css](../../pages/docs-print.css) — Print-only document, with light Look tokens and no application chrome.
+- [pages/docs-print.html](../../pages/docs-print.html) — Installed print-only document with strict CSP and no Dot bridge.
+- [pages/docs-print.js](../../pages/docs-print.js) — The same inert Markdown renderer; only validated local asset data gets an image element.
 - [pages/docs-workspace.js](../../pages/docs-workspace.js) — The Notes tab and native panel share a workspace; chat keeps the compact editor.
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.

@@ -32,6 +32,7 @@ function create(P) {
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
+  const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
     try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file === d.id + '.json') docs.set(d.id, d); } catch {}
@@ -57,7 +58,7 @@ function create(P) {
     if (records.length || treeWritten) changed(null);
   };
   const editing = id => !!locks.get(id)?.size;
-  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); changed(id); };
+  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); require('./docs-assets').cleanup(P, assetMarkdown(d), [...docs.values()].filter(row => row.id !== id).map(assetMarkdown)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); changed(id); };
   const purgeTrash = (now = Date.now()) => { for (const d of docs.values()) if (d.deletedAt !== undefined && now - d.deletedAt >= TRASH_AGE) { try { hardDelete(d.id); } catch {} } };
   purgeTrash(); const purgeTimer = setInterval(purgeTrash, 60 * 60 * 1000); purgeTimer.unref?.();
   return {
@@ -70,6 +71,7 @@ function create(P) {
     trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
     hardDelete, purgeTrash, templates,
 
+    editingOutside: (id, sources) => [...locks.get(id) || []].some(source => !sources.includes(source)),
     add(p, by = 'owner', chatId) {
       check(p, ['title', 'markdown', 'folderId', 'folderSuggestion']); target(p.folderId ?? null); content({ ...p, by }); if (chatId !== undefined && !idOK(chatId)) throw Error('Invalid conversation');
       if (p.folderSuggestion !== undefined && (!p.folderSuggestion || p.folderId != null || folders.lookup(tree, p.folderSuggestion).path !== p.folderSuggestion)) throw Error('Invalid folder suggestion');
@@ -189,6 +191,7 @@ function newDoc(W) {
   try { return open(W, of(W.profile).add({ title: 'Untitled', markdown: '' }).id); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Doc could not be saved' }; }
 }
 function register(c) {
+  require('./docs-capture').register(c);
   const subscribed = new WeakSet(), sources = new WeakSet(), gestures = new WeakMap();
   const own = fn => async (p, m) => {
     const s = of(m.profile);
@@ -204,6 +207,13 @@ function register(c) {
     try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid pin', 'Invalid template', 'Invalid templates', 'Templates storage is full', 'Note is not in Trash', 'Confirmation required', 'Linked note edit requires consent', 'Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
+  H('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.get(id); const reference = await require('./docs-assets').add(profile, bytes); return { ok: true, reference }; }, ['docs']);
+  H('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: require('./docs-assets').dataURL(profile, reference) }), ['docs']);
+  H('export', ['id', 'title', 'markdown', 'format', 'folder'], (p, m, s) => {
+    s.get(p.id);
+    if (!titleOK(p.title) || !markdownOK(p.markdown) || !['pdf', 'markdown'].includes(p.format) || typeof p.folder !== 'boolean' || p.format === 'pdf' && p.folder) throw Error('Invalid doc');
+    return require('./docs-output').run(m, p, p.format, p.folder);
+  }, ['docs']);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
   H('pin', ['id', 'pinned'], ({ id, pinned }, m, s) => ({ ok: true, doc: s.pin(id, pinned) }), ['docs']);
   H('tags', [], (p, m, s) => ({ ok: true, tags: s.tags() }), ['docs']);
@@ -256,7 +266,7 @@ function register(c) {
 // Only trusted Docs/chat contents reach this handshake; an error keeps their renderer alive.
 const leaving = new WeakMap();
 function resume(contents) {
-  for (const wc of contents) require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {});
+  return Promise.all(contents.map(wc => require('./contents-wait').wait(wc, () => wc.executeJavaScript('window.DotDocs?.resume(); true')).catch(() => {})));
 }
 async function beforeLeave(contents, { signal } = {}) {
   const operation = {};
@@ -268,4 +278,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

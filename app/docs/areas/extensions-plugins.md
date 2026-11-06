@@ -24,6 +24,9 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §147 marks the City-only Start page section `data-unavailable` and refreshes shared Settings filtering. Navigation, deep links and search keep it hidden under Dotted; City restores availability while preserving section selection and search.
 
+§152 round 1 binds preview load, crash and Escape cleanup to its exact preview record. Retired callbacks cannot
+close a newer preview or prevent Apply. The lane regression simulates a delayed rejection after replacement.
+
 ## Verification
 
 `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).

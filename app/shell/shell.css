@@ -930,3 +930,7 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 
 #localFile { display: grid; place-items: center; }
 #localFile[hidden] { display: none; }
+
+.term.echo .becho:has(.clip-open) { display: block; }
+.clip-open { color: var(--fg); background: var(--hover); border: 0; border-radius: 4px; margin-left: 6px; padding: 2px 6px; font: inherit; cursor: pointer; }
+.clip-open:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 2px; }
