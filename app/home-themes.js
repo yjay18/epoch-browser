@@ -42,6 +42,7 @@ function request(P, win, tabId) {
     pending.get(id)?.cancel();
     if (pending.get(origin.tabId) === origin) pending.delete(origin.tabId);
     origin.id = ++sequence; origin.tabId = id; pending.set(id, origin);
+    for (const r of records.values()) if (r.win === win && r.origin.tabId === id) r.origin = origin;
   } };
   pending.set(tabId, origin);
   for (const r of records.values()) if (r.win === win && r.origin.tabId === tabId) r.origin = origin;

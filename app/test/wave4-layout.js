@@ -78,6 +78,19 @@ class Node{
  api.current=async()=>({ok:false});await editor.select({id:'lead'},{key:'key',label:'Item'});a.ok(editor.filters().lead);
  elements.get('layoutEdit').onclick();elements.get('layoutGallery').open=true;elements.get('widgetMenu').hidden=false;
  a.equal(editor.update({...state,id:'second',revision:state.revision}),false,'switching boards supersedes a layout draft without a revision change');a.equal(editor.editing(),false);a.equal(elements.get('layoutGallery').open,false);a.equal(elements.get('widgetMenu').hidden,true);a.equal(Object.keys(editor.filters()).length,0,'linked filters belong only to the prior board');
+ // A save started on A must not select A after switching to B.
+ elements.get('layoutEdit').onclick();const savingA=elements.get('layoutDone').onclick(),savedA={...structuredClone(state),id:board.id,ok:true};
+ const boardB={...structuredClone(board),id:'second'},stateB={...state,id:boardB.id,dashboards:[boardB]};
+ editor.update(stateB);applyState(stateB);a.equal(board.id,'second');resolveSave(savedA);await savingA;
+ a.equal(board.id,'second','a late layout save cannot reverse the dashboard selection');a.equal(state.id,'second');
+ // Returning to the same id still invalidates the old save and preserves a newer pending edit.
+ let pendingSaves=0;api.layout=()=>{pendingSaves++;return new Promise(resolve=>resolveSave=resolve);};
+ elements.get('layoutEdit').onclick();const oldSaveB=elements.get('layoutDone').onclick(),releaseOldB=resolveSave;
+ editor.update(savedA);applyState(savedA);editor.update(stateB);applyState(stateB);
+ elements.get('layoutEdit').onclick();const newSaveB=elements.get('layoutDone').onclick(),releaseNewB=resolveSave;
+ releaseOldB({...stateB,ok:true});await oldSaveB;a.equal(editor.editing(),true,'a stale save cannot clear the new draft after returning to the same board');
+ elements.get('layoutDone').onclick();a.equal(pendingSaves,2,'a stale finally cannot unlock the newer pending save');
+ releaseNewB({...stateB,ok:true,revision:stateB.revision+1});await newSaveB;a.equal(editor.editing(),false);
  // No follower means no filter action, regardless of row kind. Linking adds a named native button.
  for(const kind of ['list','feed','links','table','agenda','queue','sites']){const w={id:'lead',type:kind==='sites'?'chart':kind,title:'Leader',data:kind==='table'?{columns:['Name'],rows:[['Item']],rowKeys:['key']}:kind==='agenda'?{events:[{key:'key',title:'Item'}]}:kind==='queue'?{items:[{key:'key',title:'Item'}]}:{items:[{key:'key',title:'Item'}]},...(kind==='sites'?{source:{data:'sites'},local:{rows:[['key',60]]}}:{})};board={id:'board',widgets:[w]};const row=new Node(kind==='table'?'TR':'div'),c=new Node();c.querySelectorAll=()=>[row];editor.filteredBadge(c,w);a.equal(row.children.length,0);board.widgets.push({id:'follow',title:'Saved items',follows:'lead'});editor.filteredBadge(c,w);const select=kind==='table'?row.children[0].children[0]:row.children[0];a.equal(select.attrs['aria-label'],'Filter Saved items by '+(kind==='sites'?'key':'Item'));a.equal(select.attrs['aria-pressed'],'false');a.equal(select.className,'widget-select');a.equal(row.classes.has('widget-filter-row'),true);}
  console.log('wave4-layout self-check ok · atomic layout, drafts, gallery, graph/filtering, freshness/retry, space defaults, privacy and real input handlers');
