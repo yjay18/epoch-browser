@@ -22,7 +22,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §147 binds every theme request to one per-tab origin token, checked after geometry, unloading, navigation completion, load readiness and host playback. New navigation, activation, another request, history, reload or stop supersedes it; internal renderer/tab replacement and loading preserve it. Stale work cannot unload, replace or animate the newer page. Plain activation cancels pending moments even before load or when split views stay visible; foreground creation preserves its initial launch origin.
 
-§148 transfers an originating request to its destination tab when reusing/creating a surface. New requests at that destination cancel it. Geometry waits gate presentation only for trusted surface changes; they cannot delay the destination renderer returned by a dashboard open.
+§148 transfers an originating request to its destination tab's pending slot and renderer record when reusing/creating a surface. New requests at that destination and lost visibility cancel it permanently. Geometry waits gate presentation only for trusted surface changes; they cannot delay the destination renderer returned by a dashboard open. Renderer-boundary Back/Forward entries save and restore dashboard identity with URL/history; capture the outgoing identity before setting the destination's.
 
 ## Verification
 

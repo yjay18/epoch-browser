@@ -2737,6 +2737,30 @@
         }
       ]
     },
+    "149": {
+      "summary": "Dotted native destruction guards and ordered shot readiness",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "native surface lifetime checks and closed-window record cleanup"
+        },
+        {
+          "kind": "amends",
+          "target": "147",
+          "scope": "safe visibility and deferred presentation after native destruction"
+        },
+        {
+          "kind": "amends",
+          "target": "145",
+          "scope": "ordered Look application and frozen frame readiness with timeout diagnostics"
+        }
+      ]
+    },
     "146": {
       "summary": "Theme-aware Home harness readiness and scoped City fixtures",
       "areas": [

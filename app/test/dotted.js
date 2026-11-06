@@ -215,6 +215,75 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     require: name => name === './scene-info' ? { weather: () => null, country: () => '', hour12: () => false } : require(name.startsWith('.') ? path.join(__dirname, '..', name) : name),
     setTimeout, clearTimeout, setInterval, setImmediate });
   const Home = homeModule.exports;
+  // Native views/windows can disappear before their still-live WebContents finishes loading.
+  for (const part of ['view', 'window', 'minimized', 'destroyed']) for (const when of ['attach', 'load', 'configure']) {
+    const P = { id: `dotted-destroyed-${part}-${when}`, locked: false }, wc = new EventEmitter(), win = new EventEmitter();
+    let broken = when === 'attach', finishConfigure;
+    const configs = [], plays = [];
+    const native = (name, value) => { if (broken && part === name) throw Error('Object has been destroyed'); return value; };
+    wc.isDestroyed = () => false;
+    wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages/start.html')).href;
+    wc.executeJavaScript = code => {
+      const args = JSON.parse(code.slice(code.indexOf('(...') + 4, -1));
+      if (code.includes('?.configure')) { configs.push(args[0]); return new Promise(resolve => { finishConfigure = resolve; }); }
+      if (code.includes('?.play')) plays.push(args[0]);
+      return Promise.resolve();
+    };
+    win.isDestroyed = () => broken && part === 'destroyed';
+    win.isVisible = () => native('window', true); win.isMinimized = () => native('minimized', false);
+    const view = { webContents: wc, getVisible: () => native('view', true) };
+    Home.bindWindow(P, win); Home.attach(P, win, view, 'home');
+    if (when === 'load') broken = true;
+    a.doesNotThrow(() => wc.emit('did-finish-load'), `${part}/${when} load survives native destruction`);
+    if (when === 'configure') broken = true;
+    finishConfigure?.(); await flush();
+    a.deepEqual(plays, [], `${part}/${when} cannot present a destroyed surface`);
+    const count = configs.length;
+    a.doesNotThrow(() => { Home.sync(P); win.emit('hide'); win.emit('focus'); });
+    a.equal(Home.exit(P, win, view, () => {}), false);
+    if (part !== 'view') {
+      a.equal(Home.exit(P, win, view, () => {}, true), false, 'departing exits also guard the window');
+      a.equal(configs.length, count, 'a destroyed window receives no further configuration');
+      broken = false; Home.sync(P);
+      a.equal(configs.length, count, 'a removed window record cannot be revived');
+    } else a.equal(configs.at(-1).visible, false, 'a destroyed view is configured as hidden');
+    wc.emit('destroyed'); win.emit('closed'); Home.of.drop(P.id);
+  }
+  a.doesNotThrow(() => Home.attach({ id: 'dotted-destroyed-getter' }, {}, { get webContents() { throw Error('Object has been destroyed'); } }, 'home'));
+  console.log('Dotted destroyed native surface checks ok');
+  // Run the shipped shot pass with delayed Look application and diagnostic timeout fixtures.
+  for (const failure of [null, 'Look', 'ready']) {
+    const shotModule = { exports: {} }, captured = [];
+    let look, lookWaited = false, applied = 0;
+    const renderer = { document: { documentElement: { dataset: {} }, querySelector: () => ({}), fonts: { ready: Promise.resolve() } }, __frameReady: false };
+    renderer.window = renderer;
+    renderer.DotThemeHost = {
+      freeze(args) {
+        if (!args) return true;
+        a.equal(renderer.document.documentElement.dataset.dotTheme, 'dot-' + args.look);
+        a.ok(lookWaited, 'the Look dataset must be observed before freezing'); lookWaited = false;
+        renderer.__frameReady = true; return true;
+      },
+      status: () => ({ fallback: false, frozen: true })
+    };
+    vm.createContext(renderer);
+    const wc = { isDestroyed: () => false, executeJavaScript: async code => vm.runInContext(code, renderer), debugger: { sendCommand: async () => {} } };
+    const plugins = { data: { theme: 'dot-dark', auto: {} }, configure(patch) { look = patch.theme; } };
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'shotDotted.js'), 'utf8'), { module: shotModule, structuredClone,
+      require: name => ({ '../theme-registry': R, '../home-themes': { of: () => ({ state: initial }), configure() {} }, '../plugins': { of: () => plugins },
+        '../looks': { async apply(target) { a.equal(target, wc); await flush(); applied++; renderer.document.documentElement.dataset.dotTheme = look; renderer.__frameReady = false; } } })[name] });
+    const run = shotModule.exports({ p: '', profile: {}, tabs: { activeId: () => 1, create: () => 2, activate() {}, wcOf: () => wc, viewOf: () => ({ getBounds: () => ({}) }), has: () => true, close() {} },
+      loaded: async () => {}, fit: async () => {}, unfit: async () => {}, shoot: async name => { a.equal(renderer.__frameReady, true); captured.push(name); }, sleep: async () => {}, settle: 0,
+      until: async (label, condition) => {
+        if (failure && label.endsWith(' ' + failure)) { renderer.__frameReady = false; throw Error('timed out waiting for ' + label); }
+        a.equal(await condition(), true, label);
+        if (label.endsWith(' Look')) lookWaited = true;
+      }
+    });
+    if (failure) await a.rejects(run, error => /timed out waiting/.test(error.message) && error.message.includes('"frameReady":false') && error.message.includes('"dotTheme":"dot-dark"') && error.message.includes('"status":{"fallback":false,"frozen":true}'));
+    else { await run; a.equal(applied, shots.length); a.deepEqual(captured, shots.map(scene => scene.name)); }
+  }
+  console.log('Dotted shot Look ordering and timeout diagnostics checks ok');
   for (const scenario of ['background', 'reactivation', 'split-activation', 'activation-before-load', 'dashboard', 'foreground']) {
     const P = { id: 'dotted-arrival-' + scenario, locked: false };
     let visible = !['background', 'activation-before-load'].includes(scenario), finishConfigure;
@@ -269,5 +338,8 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
   a.equal(first.wc.closed, true, 'deadline closes even when removing the native view throws');
   const second = fixture(); Home.exit(profile, second.win, second.view, () => {}); Home.cancelExit(profile);
   a.equal(second.wc.closed, true, 'tab activation cancels a retained exit immediately');
+  const third = fixture(); third.view.setBackgroundColor = () => { throw Error('Object has been destroyed'); };
+  a.equal(Home.exit(profile, third.win, third.view, () => {}), true, 'a failed native exit still owns cleanup so the caller cannot detach it twice');
+  a.equal(third.wc.closed, true, 'native setup failure immediately releases the retained WebContents');
   console.log('Dotted topage deadline and cancellation checks ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

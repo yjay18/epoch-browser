@@ -1029,9 +1029,8 @@ function createManager(o) {
     if (saveDocs(t, () => { if (origin.valid) themedSurface(dashboardId, geometry, origin); })) return id;
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
     if (!dashboardId && isHomeUrl(t.pending)) return id;
-    t.dashboardId = dashboardId;
     const before = rendererState(t);
-    const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url, {origin, moment: null}); }); };
+    const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); t.dashboardId = dashboardId; replaceView(t, url, {origin, moment: null}); }); };
     // Trusted surfaces have no beforeunload work. Geometry belongs to presentation, not renderer readiness.
     t.navigation = isHomeUrl(t.pending) || t.internal ? commit() : geometry.then(commit);
     t.navigation.catch(() => {}); return id;
@@ -1040,7 +1039,7 @@ function createManager(o) {
     const wc=t.view.webContents,home=isHomeUrl(wc.getURL()||t.pending),history=wc.navigationHistory;
     let saved=null;
     if(!home&&history.getAllEntries){const all=history.getAllEntries(),index=history.getActiveIndex(),start=Math.max(0,index-99);saved={entries:all.slice(start,truncateForward?index+1:start+100),index:index-start};}
-    return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved};
+    return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved,dashboardId:t.internal==='dashboard'?t.dashboardId:null};
   }
   function afterUnload(t,url,commit) {
     const wc=t.view.webContents, origin=t.origin;
@@ -1056,7 +1055,7 @@ function createManager(o) {
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
     const key=back?'boundaryBack':'boundaryForward',other=back?'boundaryForward':'boundaryBack',target=t[key]?.at(-1),before=rendererState(t);
-    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);return replaceView(t,target.url,{history:target.history,origin});}).catch(()=>{});
+    if(target)afterUnload(t,target.url,()=>{t[key].pop();t[other]=(t[other]||[]).concat(before).slice(-20);t.dashboardId=target.dashboardId||null;if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);return replaceView(t,target.url,{history:target.history,origin});}).catch(()=>{});
   }); }
   function back(id) { return historyStep(id,'back'); }
   function forward(id) { return historyStep(id,'forward'); }
@@ -2535,6 +2534,20 @@ if (require.main === module) {
       } finally { T.dispose(); }
     }
     {
+      const T = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'dashboard-history-'), onChange() {} });
+      try {
+        const id = T.create({ homeDefault: false });
+        T.themedSurface('dashboard-a'); await T.navigationOf(id);
+        T.navigate(id, 'https://dashboard-history.test/');
+        T.themedSurface(); await T.navigationOf(id);
+        T.themedSurface('dashboard-b'); await T.navigationOf(id);
+        for (let i = 0; i < 3; i++) { T.back(id); await new Promise(resolve => setImmediate(resolve)); }
+        assert.equal(T.dashboardIdOf(T.wcOf(id)), 'dashboard-a', 'boundary Back restores the historical dashboard identity');
+        for (let i = 0; i < 3; i++) { T.forward(id); await new Promise(resolve => setImmediate(resolve)); }
+        assert.equal(T.dashboardIdOf(T.wcOf(id)), 'dashboard-b', 'boundary Forward restores the newer dashboard identity');
+      } finally { T.dispose(); }
+    }
+    {
       const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');
       const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-dashboard-lifetime-'));
       const profile = { id: 'dashboard-lifetime-fixture', name: 'Fixture', dir };
@@ -2571,6 +2584,17 @@ if (require.main === module) {
         webContents.restored = { entries: [{ url: 'https://safe-fixture.test/' }, { url: warning }, { url: 'https://continued-fixture.test/' }], index: 2 };
         T.activate(web); D.open(profile, second.id);
         assert.equal(T.wcOf(web), webContents); assert.equal(webContents.navigationHistory.getAllEntries()[1].url, warning, 'dashboard visits keep consumed warning entries in the original native history');
+        // Reusing the dashboard transfers Home's pending geometry; hiding must cancel it permanently.
+        let visible = true, releaseRects; const plays = [];
+        testWin.isVisible = () => visible;
+        dashboard.executeJavaScript = code => { if (code.includes('?.play')) plays.push(code); return Promise.resolve(); };
+        dashboard.emit('did-finish-load');
+        T.activate(returned.tabId);
+        T.wcOf(returned.tabId).executeJavaScript = code => code.includes('?.rects') ? new Promise(resolve => { releaseRects = resolve; }) : Promise.resolve();
+        assert.equal(D.open(profile, first.id).tabId, home);
+        visible = false; Home.sync(profile); visible = true; Home.sync(profile);
+        releaseRects([]); await new Promise(resolve => setImmediate(resolve));
+        assert.deepEqual(plays, [], 'restoring visibility cannot revive transferred dashboard geometry');
         const origin = T.presentationRequest(home), beforeMove = origin.id; origin.move(web);
         assert(origin.id > beforeMove, 'the destination presentation follows its old host cancellation epoch');
         T.presentationRequest(web);
