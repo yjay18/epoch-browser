@@ -71,4 +71,55 @@ async function chatMenus() {
   }
   assert.equal(mentionsClosed, 2); assert.equal(historyClosed, 2);
 }
-(async () => { omnibox(); await chatMenus(); console.log('w9 shot regressions ok · focused omnibox switches and reused Chat menus'); })().catch(e => { console.error(e); process.exitCode = 1; });
+async function homeFixtures() {
+  const P = { id: 'shot' }, other = { id: 'other' };
+  const states = new Map([[P.id, { theme: 'dotted', pinned: 'kinetic', shuffle: false }], [other.id, { theme: 'dotted' }]]);
+  const plugins = { data: { background: 'hk-street' }, configure(patch) { Object.assign(this.data, patch); } };
+  const themes = {
+    of: p => ({ get state() { return { ...states.get(p.id) }; } }),
+    usesHost: p => states.get(p.id).theme === 'dotted',
+    backgroundId: p => states.get(p.id).theme === 'city' ? 'road' : null,
+    configure(p, patch) { Object.assign(states.get(p.id), patch); }
+  };
+  const context = { module: { exports: {} }, require: name => name === '../home-themes' ? themes : name === '../plugins' ? { of: () => plugins } : name === '../paths' ? { PAGES_DIR: '/fixture/pages' } : require(name) };
+  vm.runInNewContext(read('./home-harness'), context);
+  const { homeReady, withCity } = context.module.exports;
+  let url = 'about:blank', loading = false, destroyed = false;
+  const page = { document: { readyState: 'complete', querySelector: () => null }, window: {} };
+  const wc = { getURL: () => url, isLoading: () => loading, isDestroyed: () => destroyed,
+    executeJavaScript: code => Promise.resolve(vm.runInNewContext(code, page)) };
+  assert.equal(await homeReady(wc, P), false, 'idle about:blank is not Home');
+  url = 'dot-plugin://road/__dot_home__.html?embed=1';
+  assert.equal(await homeReady(wc, P), false, 'a stale City renderer is not the selected Dotted Home');
+  url = 'file:///fixture/pages/start.html';
+  assert.equal(await homeReady(wc, P), false, 'wait for the Dotted host');
+  page.window.__frameReady = true;
+  assert.equal(await homeReady(wc, P), true, 'Dotted frame readiness');
+  page.window.__frameReady = false; page.document.querySelector = selector => selector === '[data-dotted-clock]' ? {} : null;
+  assert.equal(await homeReady(wc, P), true, 'Dotted HTML marker also admits hidden Home');
+  loading = true; assert.equal(await homeReady(wc, P), false); loading = false;
+  destroyed = true; assert.equal(await homeReady(wc, P), false); destroyed = false;
+  page.document.readyState = 'loading'; assert.equal(await homeReady(wc, P), false); page.document.readyState = 'complete';
+  const original = themes.backgroundId, saved = { ...states.get(P.id) };
+  const exercise = async () => {
+    assert.equal(states.get(P.id).theme, 'city');
+    assert.equal(themes.backgroundId(P), 'road');
+    assert.equal(themes.backgroundId(other), null, 'other profiles keep Dotted');
+    assert.equal(await homeReady(wc, P), false, 'wait past the old Dotted renderer');
+    url = 'dot-plugin://road/__dot_home__.html?embed=1';
+    assert.equal(await homeReady(wc, P), false, 'Road needs its scene bridge');
+    page.dotState = page.dotRun = () => {};
+    assert.equal(await homeReady(wc, P), true);
+    plugins.configure({ background: 'hk-street' });
+    assert.equal(await homeReady(wc, P), false, 'wait for the newly selected plugin');
+    url = 'dot-plugin://hk-street/__dot_home__.html?embed=1';
+    assert.equal(await homeReady(wc, P), true);
+    return 7;
+  };
+  assert.equal(await withCity(P, exercise), 7);
+  assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
+  await assert.rejects(withCity(P, async () => { plugins.configure({ background: 'fixture-art' }); throw Error('scene failed'); }), /scene failed/);
+  assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
+  assert.equal(require('../shot').EXPECTED_PNGS, 346);
+}
+(async () => { omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });

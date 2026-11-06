@@ -18,6 +18,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §27 defines groups and reopen batches; §117 amends bulk closing and protection rules. §115 separates lastActiveAt from sleep timing. §85 replaces space isolation with a shared profile session. §66 owns Peek and archive; §123 owns local-file routing in internal-pages-docs.
 
+§143 routes Dotted home/dashboard commands through a fresh destination renderer at the same tab id with its own preload/session. Tab activation does not animate or shuffle. Topage lasts at most 360 ms and never holds navigation. See [home themes](dashboards-widgets.md).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).

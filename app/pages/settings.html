@@ -90,9 +90,11 @@
   <section id="s-looks" aria-labelledby="h-looks">
     <h2 id="h-looks"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-looks-body"><span class="n">5</span>Looks<span class="section-status sub"></span></button></h2><div id="s-looks-body" class="section-body">
     <div class="body" id="lookControls">
+      <div class="grid"><label class="k" for="homeTheme">Home theme</label><select id="homeTheme" class="field"><option value="dotted">Dotted</option><option value="city">City</option></select></div>
+      <div id="dottedControls"><label class="switch-row"><span>Shuffle</span><input id="dottedShuffle" type="checkbox" class="switch" role="switch" checked></label><div class="grid"><label class="k" for="dottedPin">Pin</label><select id="dottedPin" class="field"></select></div></div>
       <div class="grid">
         <label class="k" for="lookTheme">Theme</label><select id="lookTheme" class="field"></select>
-        <label class="k" for="lookBackground">Background</label><select id="lookBackground" class="field"></select>
+        <label class="k" hidden for="lookBackground">Background</label><select hidden id="lookBackground" class="field"></select>
         <span class="k">Dot art</span><button id="makeArt" class="btn" type="button">Make art</button>
         <label class="k" for="lookPosition">Bar position</label><select id="lookPosition" class="field"><option value="top">Top</option><option value="bottom">Bottom</option></select>
       </div>
@@ -111,11 +113,11 @@
       <div id="lookScheduleControls" class="look-dependent" hidden>
         <label for="lookSchedule" class="sub">Local time and theme per line</label><textarea id="lookSchedule" class="field mono" aria-label="Theme schedule" placeholder="07:00 dot-light&#10;19:00 dot-dark" spellcheck="false"></textarea><button id="saveSchedule" class="btn">Save schedule</button>
       </div>
-      <h3>Transitions</h3>
+      <div id="cityTransitions"><h3>Transitions</h3>
       <div class="grid"><label class="k" for="transitionDefault">Default</label><select id="transitionDefault" class="field"></select></div>
       <div id="transitionRandom" aria-label="Random transition set"></div>
       <details class="look-detail"><summary>Transitions between specific spaces</summary><label for="transitionPairs" class="sub">From &gt; To = plugin; blank skips</label><textarea id="transitionPairs" class="field mono" aria-label="Transition pairs" placeholder="home > work = dot-dissolve" spellcheck="false"></textarea><button id="savePairs" class="btn">Save pairs</button></details>
-      <details class="look-detail"><summary>Look history</summary><div id="lookVersions"></div></details>
+      </div><details class="look-detail"><summary>Look history</summary><div id="lookVersions"></div></details>
       <h3>Change the look</h3><form id="lookEdit" class="inline"><input id="lookRequest" class="field" maxlength="4000" placeholder="Describe the change" aria-label="Describe a look change"><button class="btn">Change live</button></form>
       <p id="lookStatus" class="status" aria-live="polite"></p>
     </div>

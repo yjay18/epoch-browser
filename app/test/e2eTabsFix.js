@@ -28,6 +28,7 @@ module.exports = async h => {
   check('the review-fix checks run in a profile of their own, in a hidden window', !!W1 && !W1.win.isVisible(), r);
   if (!W1) { server.close(); return; }
   require('../plugins').of(PF).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
+  require('../home-themes').configure(PF, { theme: 'city' });
   await W1.shellReady;
   const bar = W1.shellView.webContents, T = js => bar.executeJavaScript(js, true), m = W1.tabs;
   const ids = () => m.list().tabs.map(t => t.id), st = id => m.list().tabs.find(t => t.id === id), urls = () => m.list().tabs.map(t => t.url);

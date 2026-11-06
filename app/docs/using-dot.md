@@ -44,6 +44,10 @@ history and site storage; different profiles remain separate.
 Use `/space work` to switch a tab set; `/work` opens the Work dashboard.
 Deleting a space preserves shared site storage. Profile deletion uses the macOS Trash.
 
+## Home themes
+
+Settings → Looks → Home theme chooses Dotted or City. Dotted is the default. Shuffle changes design only on home arrival/new window, at most once every 30 minutes; Pin keeps one design. Kinetic keeps one of its five shapes for that selection. City exposes its time, weather, car, cursor and tweak controls. Existing tab switches stay instant.
+
 ## Tabs and navigation
 
 Drag tabs or group labels to reorder; Escape cancels the drag.

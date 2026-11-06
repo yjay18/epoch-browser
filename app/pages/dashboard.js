@@ -82,6 +82,7 @@ function render(){const previous=new Map([...$('widgetGrid').children].map(card=
   if(old)window.DotPageMotion?.crossfade(old.querySelector('.widget-refresh'),card.querySelector('.widget-refresh'));
   widgetValues.set(w.id,value);
  }for(const id of widgetValues.keys())if(!d.widgets.some(w=>w.id===id))widgetValues.delete(id);
+ window.DotThemeHost?.dashboardRendered();
 }
 function applyState(r, id=r.id||board?.id){
  if(r.revision<(state?.revision??-1))return;

@@ -18,6 +18,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 §85 overrides §14.6 and §17.3.4 isolation: every space in a saved profile shares Home’s sign-ins, history and site storage. Spaces organize tabs/bookmarks/dashboard metadata. §17 retains unlock and sender ownership; §25 retains private-window restrictions.
 
+§143 stores home-theme.json with profile preferences; absent choices default existing/new profiles to Dotted. Private profiles use memory-only choices and never write the saved profile. See [home themes](dashboards-widgets.md).
+
 ## Verification
 
 `node profiles.js`, `node spaces.js`, `node incognito.js`, `node test/w6-spaces.js`; suites `pass45,spaces,d1,migration,relaunch`. See [test selection](../testing.md).

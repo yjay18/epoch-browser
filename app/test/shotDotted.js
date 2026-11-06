@@ -1,0 +1,40 @@
+// Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
+'use strict';
+const R = require('../theme-registry');
+const scenes = R.designs.flatMap(({ id }) => [
+  ...['dark', 'light'].map(look => ({ design: id, look, moment: 'launch', t: 1, name: `dotted-${id}-rest-${look}` })),
+  ...(['kinetic', 'nebula'].includes(id) ? [{ design: id, look: 'dark', moment: 'open', t: .5, name: `dotted-${id}-open-050-dark` }] : [])
+]);
+module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle }) => {
+  const H = require('../home-themes'), plugins = require('../plugins').of(profile);
+  const saved = { home: H.of(profile).state, theme: plugins.data.theme, auto: structuredClone(plugins.data.auto), active: tabs.activeId() };
+  let tab, wc;
+  try {
+    H.configure(profile, { theme: 'dotted', pinned: 'kinetic', shuffle: false });
+    tab = tabs.create({ homeDefault: false }); await loaded(tab); tabs.activate(tab); wc = tabs.wcOf(tab);
+    const js = code => wc.executeJavaScript(code);
+    await until('Dotted Home host', () => js('!!window.DotThemeHost && !!document.querySelector(".dotted-home")'));
+    await fit(wc, tabs.viewOf(tab).getBounds());
+    await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await js('document.fonts.ready.then(() => true)');
+    for (const scene of scenes) {
+      plugins.configure({ theme: 'dot-' + scene.look, auto: { ...saved.auto, mode: 'off' } });
+      const args = { ...scene, shape: 1, state: 'start', time: Date.UTC(2026, 10, 5, 14, 22), weather: { temp: 12, condition: 'Light rain', icon: 'rain' } };
+      if (!await js(`DotThemeHost.freeze(${JSON.stringify(args)})`)) throw Error('Dotted freeze refused ' + scene.name);
+      await until(scene.name + ' ready', () => js(`window.__frameReady === true && document.documentElement.dataset.dotTheme === 'dot-${scene.look}'`));
+      if (await js('DotThemeHost.status().fallback')) throw Error('Dotted fallback in ' + scene.name);
+      await sleep(settle); await shoot(p + scene.name);
+    }
+  } finally {
+    if (wc && !wc.isDestroyed()) {
+      await wc.executeJavaScript('DotThemeHost.freeze(null)').catch(() => {});
+      await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => {});
+      await unfit(wc).catch(() => {});
+    }
+    if (tab && tabs.has(tab)) tabs.close(tab, { quiet: true });
+    H.configure(profile, { theme: saved.home.theme, pinned: saved.home.pinned, shuffle: saved.home.shuffle });
+    plugins.configure({ theme: saved.theme, auto: saved.auto });
+    if (tabs.has(saved.active)) tabs.activate(saved.active);
+  }
+};
+module.exports.scenes = scenes;

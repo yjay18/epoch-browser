@@ -378,7 +378,24 @@
         "widget-service.js",
         "widget-templates.js",
         "widget-types.js",
-        "widget-view.js"
+        "widget-view.js",
+        "home-themes.js",
+        "theme-state.js",
+        "theme-registry.js",
+        "pages/themes/host.js",
+        "pages/themes/gpu.js",
+        "pages/themes/kinetic.js",
+        "pages/themes/nebula.js",
+        "pages/themes/pinscreen.js",
+        "pages/themes/mercury.js",
+        "pages/themes/orrery.js",
+        "pages/themes/ferrofluid.js",
+        "pages/themes/weather.js",
+        "pages/themes/murmuration.js",
+        "pages/themes/terrain.js",
+        "pages/themes/moire.js",
+        "pages/themes/flipdot.js",
+        "pages/themes/theme.css"
       ]
     },
     "voice-media": {
@@ -758,6 +775,7 @@
         "test/real-keys.js",
         "test/run-parallel.js",
         "test/settings-groups.js",
+        "test/shotDotted.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
         "test/shotMotionShell.js",
@@ -876,7 +894,10 @@
         "test/wave5-voice.js",
         "test/widgets60.js",
         "test/w11-restyle.js",
-        "test/restyle-review-script.js"
+        "test/restyle-review-script.js",
+        "test/dotted.js",
+        "test/e2eDotted.js",
+        "test/home-harness.js"
       ]
     }
   },
@@ -2623,6 +2644,80 @@
           "scope": "early action revisions and explicit sheet removal intent"
         }
       ]
+    },
+    "143": {
+      "summary": "Built-in home theme bundles and Dotted design lifecycle",
+      "areas": [
+        "dashboards-widgets",
+        "shell-ipc",
+        "tabs-navigation",
+        "extensions-plugins",
+        "profiles-spaces",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "17",
+          "scope": "home theme preferences and City-only start-page controls"
+        },
+        {
+          "kind": "amends",
+          "target": "24",
+          "scope": "Dotted default, local design lifecycle and bounded navigation moments"
+        },
+        {
+          "kind": "amends",
+          "target": "76",
+          "scope": "Dotted reduced motion and instant plain tab activation"
+        }
+      ]
+    },
+    "144": {
+      "summary": "Prototype rendering fidelity for Dotted ports",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "prototype fidelity, per-design durations, animation time and render coverage"
+        }
+      ]
+    },
+    "145": {
+      "summary": "Dotted layer compositing, clock placement and complete Home shots",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "144",
+          "scope": "prototype alpha layering, solar raster coverage, per-design clock and volume metadata, behavioural contracts and real Home captures"
+        }
+      ]
+    },
+    "146": {
+      "summary": "Theme-aware Home harness readiness and scoped City fixtures",
+      "areas": [
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "34",
+          "scope": "wait for the selected Home renderer and isolate legacy City scenes"
+        },
+        {
+          "kind": "amends",
+          "target": "145",
+          "scope": "share the screenshot count with e2e and restore Dotted after City fixtures"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2707,7 +2802,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",

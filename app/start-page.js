@@ -1,10 +1,6 @@
-// The start page (road.html) as the first command source: its dashboard commands (/work /personal /studio /home)
-// always show in the bar; the rest (/time /weather /car /pull /tweak) only while "Show in bar" is on for the profile.
-// Its panel (bar on the home tab, and settings) sets time, weather, car, cursor effect and the tweak values, saved per
-// profile in start-page.json and applied to every home tab through window.dotRun (plus the tweak inputs, 17.8.3).
-// Main process; Electron is never required here. OWNER: BAR builder (pass 4.5; built by the integrator). Contract:
-// ARCHITECTURE.md 17.8. road.html is never edited: only its own bridge and its own tweak inputs are used.
-// Self-check (fake tab managers, temp dirs): node start-page.js
+// City-only Road controls and command source. Home/dashboard routing and Dotted are owned by home-themes.js.
+// Saved City options stay per profile in start-page.json and use Road's own bridge and tweak inputs.
+// road.html is protected and never edited. No Electron at the top level; self-check: node start-page.js.
 'use strict';
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store');
@@ -191,7 +187,7 @@ function register(c) {
   ctx = c;
   require('./command-sources').add({ id: SOURCE_ID, label: 'Start page', hint: HINT,
     commands: c.homeCommands, run:c.homeCommand,
-    showInBar: P => !!P && of(P).state.showInBar === true && (!require('./plugins').isInitialized() || require('./plugins').entries.has('road') && require('./plugins').of(P).state('road').enabled),
+    showInBar: P => !!P && !require('./home-themes').usesHost(P) && of(P).state.showInBar === true && (!require('./plugins').isInitialized() || require('./plugins').entries.has('road') && require('./plugins').of(P).state('road').enabled),
     setShowInBar: (P, on) => { const S = of(P); S.state.showInBar = on === true; S.save(); if (require('./plugins').entries.has('road')) require('./plugins').of(P).set('road', { showInBar: on === true }, { fromRoad: true }); } });
   c.handle('startpage:get', async (_p, { profile } = {}) => {
     const S = of(profile), o = options.get(profile.id) || await readOptions(profile);
@@ -288,11 +284,16 @@ if (require.main === module) {
       await apply(A, 1, { quiet: true });
       assert.equal(scene.speed, 2.5, "resetting speed restores Dot's default");
       assert.equal(of(A).state.prefs.speed, null, 'the default is not saved as an owner preference');
+      // City-only controls remain hidden for Dotted, even with a saved Show in bar preference.
+      require('./home-themes').of(A).configure({ theme: 'city' });
       // Show in bar: per profile, through command-sources, saved
       const sources = require('./command-sources');
       assert.equal(sources.showInBar(A, SOURCE_ID), false);
       assert.ok(sources.set(A, SOURCE_ID, true).ok && sources.showInBar(A, SOURCE_ID) && !sources.showInBar(B, SOURCE_ID));
       assert.equal(JSON.parse(fs.readFileSync(path.join(A.dir, FILE), 'utf8')).showInBar, true);
+      require('./home-themes').of(A).configure({ theme: 'dotted' });
+      assert.equal(sources.showInBar(A, SOURCE_ID), false);
+      require('./home-themes').of(A).configure({ theme: 'city' });
       // apply on a home load: the saved prefs, exact commands only, then the snippet
       ran[B.id].length = 0;
       await h['startpage:set'].fn({ key: 'time', value: 'dusk' }, { profile: B });

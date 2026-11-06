@@ -303,13 +303,14 @@ function createWindow(P, { fill, body } = {}) {
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
     onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => startPage.apply(P, id),
-    onSpaceChange: (from, to) => pluginHost.startTransition(P, from, to),
+    onSpaceChange: (from, to) => { if (!require('./home-themes').usesHost(P)) pluginHost.startTransition(P, from, to); },
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
     onCrashed: d => require('./recovery').log(P, d.reason, d.exitCode),
     onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
     onClosed: c => navExtras.onClosed(c, P)
   });
+  require('./home-themes').bindWindow(P, win);
   m.setSearchTemplate(settings.of(P).searchTemplate()); // each window searches with its own profile's engine
   if (firstOfP) setCurrent(W); // a further window becomes current when it is focused or used (27.3)
   swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
@@ -805,6 +806,7 @@ async function homeCommand(P, text, model = false) {
   if (!t) return BAD;
   const dash = dashboards.of(P).get(normCmd(t).slice(1));
   if (dash) return dashboards.open(P, dash.id);
+  if(normCmd(t)==='/home' && require('./home-themes').usesHost(P)) return dashboards.home(P);
   if(normCmd(t)==='/home'){const id=require('./dashboard-defaults').chosen(P,m.currentSpace());if(id)return dashboards.open(P,id);}
   // no home tab yet: one is opened in the background to read the page's commands, and closed again when nothing runs
   const had = m.homeTab({startPage:true}),
@@ -1313,7 +1315,7 @@ app.whenReady().then(async () => {
   // Every module registers before the first window: session hooks must exist before the first space session.
   for (const m of [navigation, spaces, permissions, downloads, safeBrowsing, blocker, history, navExtras, privacy, agent, settings,
     providers, usage, chatStore, ghost, require('./page-selection'), require('./replays'), vault, autofill, require('./trusted-signin'), require('./passkeys'), require('./twofactor'), onepassword, bookmarks, agentsRegistry, importers, mcpServer,
-    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
+    takeover, commandSources, startPage, plugins, pluginHost, looks, require('./home-themes'), require('./look-editor'), dashboards, widgetService, require('./skills'), require('./lab'), require('./scene-info'),
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);

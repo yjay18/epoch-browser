@@ -1992,6 +1992,8 @@ async function setPref(key, value) {
 }
 startBody.addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (b) setPref(b.dataset.k, b.spValue); });
 async function openStartPanel() {
+  const theme = await call(dot.themes.get());
+  if (theme.theme !== 'city') return call(dot.settings.open('looks'));
   if (!panel.hidden && !agentBusy && !pending) closePanel();
   closeMenu(); closeList(); closeProfileMenu(); closeTabSearch();
   startPanel.hidden = false; syncOverlay();

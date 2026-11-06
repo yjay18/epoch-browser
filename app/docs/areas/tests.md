@@ -35,6 +35,12 @@ changed-block work without timing thresholds. The native driver and its assertio
 
 The §139 restyle controller/audit regressions run through `node test/w11-restyle.js` and the required Node gate. `test/w8-restyle.js` covers guarded apply, rollback, preview and concurrent Keep with fake capture adapters; `node chat-store.js` checks streaming fake-provider calls, vision/text fallback, caps and aggregate costs. Hidden `restyle2` coverage scripts three passes, checks the progress row, feeds unreadable CSS into the audit and verifies corrected CSS plus Before/After and chat Undo. Legacy loopback providers route review calls separately from tool queues. §142 adds current hide exemptions, retained baseline coverage, protected hide scopes and empty-audit refusals, stalled-renderer removal order, and Keep during initial preflight/consent/read. Node coverage executes the yes-cards page's DOM/stylesheet rewrite callback and judges equivalent replacements ahead of fillers, rejecting unreadable replacements beyond the ordinary sample. The hidden post-navigation Undo waits for the bar's bound URL and clicks once; a Node replay must fail when that click is dropped, with stale-target refusal tested separately.
 
+§143 adds node test/dotted.js to the Node gate and the independent hidden dotted suite. Test-only freeze pins design, shape, Look, time and moment progress. §144 separates frozen wall-clock text from animation seconds and checks Look propagation, spatial particle uploads, HDR/fallback and frompage choreography in Node. The hidden suite reads registry per-design rest-frame alpha area, bounding dimensions and occupied tiles in both Looks, so a diagonal streak cannot pass as nonblank. DOT_DOTTED_SHOTS composites the root/body backgrounds and respects each context’s alpha convention. Native rendering/performance is separate evidence.
+
+§145 makes Look contracts compare recorded rendering state, with Nebula-only assertions scoped to Nebula. `test/shotDotted.js` adds 24 full Home captures (11 designs × 2 Looks plus 2 dark open moments); EXPECTED_PNGS increases by 24 to cover HTML placement and prototype layers together.
+
+§146 makes generic Home waits follow Dotted/City readiness, scopes legacy scene suites and shots to City with theme/background restoration, and shares shot.js's EXPECTED_PNGS with the screenshot e2e. `test/home-harness.js` is harness-only; Node coverage in `test/w9-shot-regressions.js` checks renderer readiness and cleanup without Electron.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -55,6 +61,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/dashboard-chat.js](../../test/dashboard-chat.js) — Current-owner authority, dashboard-only capture and provider image blocks; no Electron or network.
 - [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer&#39;s updates and native picker cancellation.
 - [test/docs-drift.js](../../test/docs-drift.js) — Node-only docs regressions: in-memory mutations and disposable Git/symlink fixtures, never Electron.
+- [test/dotted.js](../../test/dotted.js) — Dotted selection, persistence and real design lifecycle checks; disposable stores and a fake GPU only.
 - [test/e2e-stt.js](../../test/e2e-stt.js) — Standalone hidden Electron suite. All auth and WebSocket traffic stays on loopback.
 - [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order &#40;ARCHITECTURE.md 113&#41;. Plain Node: e2e.js and test/run-parallel.js both read it. &#91;name, file in test/ &#40;null:…
 - [test/e2e1Password.js](../../test/e2e1Password.js) — Real profile tab hooks, strict CSP and native worker sharing; loopback only, hidden like google/stream.
@@ -78,6 +85,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/e2eD1.js](../../test/e2eD1.js) — Pass D1 &#40;ARCHITECTURE.md 25&#41;: picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker blocking. Only fakes…
 - [test/e2eD3.js](../../test/e2eD3.js) — Pass D3 &#40;ARCHITECTURE.md 42&#41;: the owner&#39;s autofill of saved addresses and cards. Local fixture pages on 127.0.0.1 &#40;and localhost for a…
 - [test/e2eDash.js](../../test/e2eDash.js) — Dashboard renderer/report/capture contract. Throwaway profile, localhost images and no model calls.
+- [test/e2eDotted.js](../../test/e2eDotted.js) — Hidden-window Dotted acceptance: deterministic GPU frames and real navigation, disposable harness profile only.
 - [test/e2eE.js](../../test/e2eE.js) — Hidden Electron integration: semantic recording, exact-draft save, owner-only channels and run surfaces.
 - [test/e2eExt.js](../../test/e2eExt.js) — Chrome extensions &#40;ARCHITECTURE.md 31&#41;, in the first profile&#39;s window: Load unpacked &#40;a fixture MV3 extension copied into the throwaway profile&#41;,…
 - [test/e2eF.js](../../test/e2eF.js) — Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
@@ -155,6 +163,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command &#40;ARCHITECTURE.md 113&#41;. test/electron-lock.sh ./node&#95;modules/.bin/electron e2e.js
 - [test/electron-watchdog-test.js](../../test/electron-watchdog-test.js) — Advance the runner clock without waiting twenty minutes or launching Electron.
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
+- [test/home-harness.js](../../test/home-harness.js) — Home readiness and scoped legacy City scenes for disposable screenshot/e2e profiles only.
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
 - [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
 - [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Dot&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…
@@ -185,6 +194,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
+- [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.

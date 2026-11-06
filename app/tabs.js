@@ -527,8 +527,8 @@ function createManager(o) {
     if (local && !handoff) { if (owner && !adopt) local.grant(url); Object.assign(prefs, filePrefs(local)); guest = null; adopt = null; }
     // guest: a pop-up's WebContents, already set up by Chromium from its opener (same session, no preload); it loads itself
     // adopt: a ghost tab's own view (ghost.takeOver / surface), page and session kept; Electron cannot re-wrap its WebContents
-    const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
-    if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
+    const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
+    if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && (require('./home-themes').usesHost(opts.profile) || require('./plugins').isInitialized()) && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
     const t = { id: nextId++, view, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
@@ -539,6 +539,7 @@ function createManager(o) {
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
     wire(t);
     if (internal && opts.profile) require('./looks').attach(view.webContents, opts.profile, internal);
+    if (opts.profile && (internal === 'dashboard' || !homePlugin && isHomeUrl(url))) require('./home-themes').attach(opts.profile, opts.win, view, internal === 'dashboard' ? 'dashboard' : 'home');
     if (internal === 'dashboard') view.setBackgroundColor('#00000000');
     view.setVisible(false);
     opts.win.contentView.addChildView(view);
@@ -614,22 +615,25 @@ function createManager(o) {
     t.stopMedia?.(); t.stopMedia = null;
     if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; }
     for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
-    opts.win.contentView.removeChildView(old);
-    if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close();
-    const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./plugin-host').background(opts.profile, opts.viewPrefs) : null;
+    const exiting = !isHomeUrl(url) && !internalOf(url) && require('./home-themes').exit(opts.profile, opts.win, old, opts.raiseShell);
+    if (!exiting) { opts.win.contentView.removeChildView(old); if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close(); }
+    t.internal = internalOf(url);
+    const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(opts.profile), preload: undefined, session: sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(opts.profile), preload: t.internal ? INTERNAL[t.internal].preload : undefined, session: t.internal ? (opts.profile?.incognito ? require('./incognito').uiSession(opts.profile) : undefined) : sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
     require('./profiles').tag(t.view.webContents, opts.profile);
-    if(t.internal==='focus'&&opts.profile)require('./looks').attach(t.view.webContents,opts.profile,'focus');
+    if(t.internal&&opts.profile)require('./looks').attach(t.view.webContents,opts.profile,t.internal);
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
-    wire(t); opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
+    wire(t);
+    if (opts.profile && (t.internal === 'dashboard' || home && !plugin)) require('./home-themes').attach(opts.profile, opts.win, t.view, t.internal === 'dashboard' ? 'dashboard' : 'home', 'frompage');
+    opts.win.contentView.addChildView(t.view); place(t); t.view.setVisible(visibleIds().includes(t.id)); opts.raiseShell();
     t.lazy=false;t.pending=url;
     if(history && !plugin && t.view.webContents.navigationHistory.restore) restoreHistory(t,history,url);
     else load(t, home && !plugin ? pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href : url); emit();
   }
   function refreshBackgrounds() {
     if (!opts.profile) return;
-    const store = require('./plugins').of(opts.profile), selected = store.data.background;
+    const store = require('./plugins').of(opts.profile), selected = require('./home-themes').backgroundId(opts.profile);
     const id = selected && require('./plugins').entries.has(selected) && store.state(selected).enabled && store.current(selected).manifest.provides.includes('background') ? selected : null;
     for (const t of tabs.values()) if (isHomeUrl(t.pending) || isHomeUrl(t.view.webContents.getURL())) {
       if (t.sleeping) continue;
@@ -684,9 +688,10 @@ function createManager(o) {
     const view = safely(() => t.view), wc = safely(() => view?.webContents);
     for (const [ev, fn] of t.listeners || []) safely(() => wc?.removeListener(ev, fn));
     t.listeners = []; t.gate = null;
-    if (view) { safely(() => view.setVisible(false)); safely(() => opts.win.contentView.removeChildView(view)); }
+    const themeExit = t.themeExit && require('./home-themes').exit(opts.profile, opts.win, view, opts.raiseShell, true);
+    if (view && !themeExit) { safely(() => view.setVisible(false)); safely(() => opts.win.contentView.removeChildView(view)); }
     if (t.plugin) safely(() => t.plugin.close());
-    if (wc) safely(() => { if (!wc.isDestroyed()) wc.close(); });
+    if (wc && !themeExit) safely(() => { if (!wc.isDestroyed()) wc.close(); });
     if (active === id || (current === t.space && !alive(tabs.get(active)))) {
       const next = nextOf(sib, i, s);
       if (next) safely(() => activate(next.id));
@@ -738,6 +743,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     cancelChatClose(t);
+    require('./home-themes').cancelExit(opts.profile);
     if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
@@ -770,6 +776,7 @@ function createManager(o) {
       if (wasVisible.includes(x.id) || shown.includes(x.id)) require('./tab-activity').touch(x);
       x.view.setVisible(shown.includes(x.id));
     }
+    if (opts.profile) require('./home-themes').sync(opts.profile);
     if (opts.onVisibility) opts.onVisibility();
     syncSplit();
   }
@@ -974,6 +981,7 @@ function createManager(o) {
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated, owner }))) return true;
+    if (t.internal === 'dashboard' && opts.profile) t.themeExit = true;
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
       const s = pairs.get(id), n = create({ url, space: t.space, activate: !s, owner }), tn = tabs.get(n);
       tn.pinned = t.pinned; tn.group = t.group; moveAfter(n, id); // 27.2: it takes the tab's place, pin and group
@@ -991,7 +999,7 @@ function createManager(o) {
     }
     t.boundaryForward=[];
     const fileBoundary = localSessions.isSession(t.view.webContents.session) !== files.isLocalPage(url);
-    if (t.plugin && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
+    if ((t.plugin || isHomeUrl(t.pending) && opts.profile && require('./home-themes').usesHost(opts.profile)) && !isHomeUrl(url) || !t.plugin && isHomeUrl(url) && !isHomeUrl(t.pending) || fileBoundary) {
       t.restoring?.cancel();
       const before=rendererState(t, fileBoundary);
       t.navigation = afterUnload(t,url,()=>{t.boundaryBack=(t.boundaryBack||[]).concat(before).slice(-20);return replaceView(t,url);});
@@ -1000,6 +1008,18 @@ function createManager(o) {
     load(t, url);
     t.navigation = Promise.resolve();
     return true;
+  }
+  function themedSurface(dashboardId = null, geometry = Promise.resolve()) {
+    let t = tabs.get(active);
+    if (!t) { const id = create({ homeDefault: false }); t = tabs.get(id); }
+    const id = t.id, url = dashboardId ? INTERNAL.dashboard.url : HOME_URL;
+    if (saveDocs(t, () => themedSurface(dashboardId))) return id;
+    if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
+    if (!dashboardId && isHomeUrl(t.pending)) return id;
+    t.dashboardId = dashboardId;
+    const before = rendererState(t);
+    t.navigation = geometry.then(() => { if (tabs.get(id) !== t) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url); }); });
+    t.navigation.catch(() => {}); return id;
   }
   function rendererState(t, truncateForward = false) {
     const wc=t.view.webContents,home=isHomeUrl(wc.getURL()||t.pending),history=wc.navigationHistory;
@@ -1010,7 +1030,7 @@ function createManager(o) {
   function afterUnload(t,url,commit) {
     const wc=t.view.webContents;
     // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
-    if(!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
+    if(!t.internal&&!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||internalOf(url)==='dashboard'||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
       return wc.loadURL('about:blank').then(()=>{if(tabs.get(t.id)===t&&t.view.webContents===wc&&!wc.isDestroyed()&&wc.getURL()==='about:blank')return commit();});
     } else return Promise.resolve(commit());
   }
@@ -1535,7 +1555,7 @@ function createManager(o) {
       }
       return all;
     }, activeId, currentSpace, setSpace, create, close, activate, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
-    dockView, lastWebTab, openInternal, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
+    dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
     dashboardIdOf: wc => tabs.get(idOf(wc))?.dashboardId || null,
@@ -2234,12 +2254,13 @@ if (require.main === module) {
       const brokenWC = C.wcOf(broken), mateWC = C.wcOf(mate); brokenWC.destroyed = true; mateWC.destroyed = true;
       assert(C.close(mate) && C.activeId() === keep && C.groupOf(brokenGroup) === null, 'a dead active split partner cannot break normalization or become the next tab');
       assert(C.close(broken));
+      const themes = require('./home-themes'), originalTheme = themes.of(PA).state.theme; themes.of(PA).configure({ theme: 'city' });
       const plugins = require('./plugins'), host = require('./plugin-host'), initialized = plugins.isInitialized, background = host.background;
       let pluginClosed = 0;
       const view = new FakeView(), plugin = { view, url: 'https://plugin.test/', close() { pluginClosed++; throw Error('plugin already gone'); } };
       plugins.isInitialized = () => true; host.background = () => plugin;
       let id;
-      try { id = C.create(); } finally { plugins.isInitialized = initialized; host.background = background; }
+      try { id = C.create(); } finally { plugins.isInitialized = initialized; host.background = background; themes.of(PA).configure({ theme: originalTheme }); }
       assert(C.close(id) && !C.has(id) && view.webContents.isDestroyed() && pluginClosed === 1, 'plugin failure still removes the tab and closes its renderer');
       assert(unhooked >= 7, 'hook cleanup runs even when it throws');
       assert(C.close(keep) && C.has(C.activeId()), 'closing the last tab creates a home tab');
@@ -2458,6 +2479,22 @@ if (require.main === module) {
       const privateFiles = localSessions.create({ id: 'incognito-test', incognito: true });
       assert.ok(privateFiles.session.partition.startsWith('local-files-incognito-test-')); privateFiles.close();
     } finally { F.dispose(); fs.rmSync(root, { recursive: true, force: true }); }
+    {
+      const T = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'dotted-'), onChange() {} });
+      const id = T.create({ homeDefault: false });
+      const home = T.wcOf(id);
+      assert.equal(T.themedSurface('fixture-dashboard'), id); await T.navigationOf(id);
+      assert.equal(T.activeId(), id); assert.equal(T.dashboardIdOf(T.wcOf(id)), 'fixture-dashboard');
+      assert.equal(T.viewOf(id).prefs.preload, P.PRELOAD_DASHBOARD);
+      assert.notEqual(T.wcOf(id), home, 'the dashboard gets a fresh trusted renderer at the same tab id');
+      T.themedSurface(); await T.navigationOf(id);
+      assert.equal(T.activeId(), id); assert.equal(T.viewOf(id).prefs.preload, undefined);
+      T.wcOf(id).executeJavaScript = () => new Promise(() => {});
+      T.navigate(id, 'https://dotted-exit.test/');
+      assert.equal(T.wcOf(id).getURL(), 'https://dotted-exit.test/', 'topage cannot wait for renderer work');
+      assert.equal(T.viewOf(id).prefs.preload, undefined);
+      T.dispose();
+    }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');
   })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -41,6 +41,7 @@ module.exports = async h => {
   check('the tab pass checks run in a profile of their own, in a hidden window', !!WT && !WT.win.isVisible(), r);
   if (!WT) { server.close(); return; }
   plugins.of(PT).configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } }); // a light start page
+  require('../home-themes').configure(PT, { theme: 'city' });
   const bar = WT.shellView.webContents, T = js => bar.executeJavaScript(js, true), m = WT.tabs;
   const consoleErr = []; bar.on('console-message', e => { if (/error|refused|violat/i.test(e.message || '')) consoleErr.push(e.message); });
   await WT.shellReady;
