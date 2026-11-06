@@ -24,6 +24,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 `home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Pin and Shuffle are in Looks. Look colour tokens remain separate. Shell/tabs route home and dashboards through the same tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.
 
+§147 initializes a missing design on the first hosted surface, including a dashboard opened directly after City, with equal weight. Later surface configuration never consumes timed shuffle. Hidden play requests are rejected; delayed presentation is scoped to its originating activation and canceled when visibility or activation changes. Background Home loads activate instantly; visible arrivals retain their moments.
+
 ### How to port a design
 
 §144 requires transplanting the approved prototype's rendering code nearly verbatim: shaders, particle/geometry generation, camera/projection, colour constants, compositing, easing, durations and moment choreography. Adapt only inputs/outputs to §143: scene time/text, normalized moments and host durations, real card rectangles, pointer, theme, reduced motion and disposal. Do not simplify or rewrite the look. Preserve visual layers (including shadows), HDR with its hardware fallback and alpha conventions; compare both Looks at rest and through every moment. Prototype size also includes mock HTML/control strips, so byte count alone is not fidelity evidence.

@@ -22,6 +22,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §143 adds Home theme (Dotted or City), Shuffle and Pin in Looks, independent of colour/token Looks. Dotted overrides legacy plugin home/transition defaults; City selects Road. City controls/commands are hidden for Dotted. See [home themes](dashboards-widgets.md).
 
+§147 marks the City-only Start page section `data-unavailable` and refreshes shared Settings filtering. Navigation, deep links and search keep it hidden under Dotted; City restores availability while preserving section selection and search.
+
 ## Verification
 
 `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).

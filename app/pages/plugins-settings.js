@@ -60,7 +60,8 @@
       $('dottedPin').options[0].textContent = 'Off';
       $('dottedShuffle').checked = homeTheme.shuffle;
       $('dottedControls').hidden = homeTheme.designs.length === 0;
-      $('s-startpage').hidden = homeTheme.theme !== 'city';
+      $('s-startpage').dataset.unavailable = String(homeTheme.theme !== 'city');
+      $('settingsSearch').dispatchEvent(new Event('input'));
       $('cityTransitions').hidden = homeTheme.theme !== 'city';
       for (const el of document.querySelectorAll('[data-city-control]')) el.hidden = homeTheme.theme !== 'city';
     }

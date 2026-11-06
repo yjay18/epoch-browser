@@ -94,7 +94,7 @@
     wake();
   }
   function play(name, from, to) {
-    if (!registry.moments.includes(name) || !hosted()) return;
+    if (!registry.moments.includes(name) || !available()) return;
     const destination = { ...to, rects: to.rects || (to.state === 'dashboard' ? rects() : []) };
     animation = { name, from: { ...from, rects: from.rects || [] }, to: destination }; elapsed = 0;
     design?.moment(name, animation.from, animation.to, timing()); wake();

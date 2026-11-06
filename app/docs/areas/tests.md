@@ -41,6 +41,8 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 
 §146 makes generic Home waits follow Dotted/City readiness, scopes legacy scene suites and shots to City with theme/background restoration, and shares shot.js's EXPECTED_PNGS with the screenshot e2e. `test/home-harness.js` is harness-only; Node coverage in `test/w9-shot-regressions.js` checks renderer readiness and cleanup without Electron.
 
+§147 adds Node regressions in `tabs.js` for geometry/unload supersession, `test/dotted.js` for hidden/superseded presentation and first-dashboard selection, and `test/plugins-settings.js` for the real theme and section controllers together. These use fake views, GPU and weather data; they do not establish native or visual behavior.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).

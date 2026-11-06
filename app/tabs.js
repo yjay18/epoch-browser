@@ -347,8 +347,10 @@ function createManager(o) {
   /** Tabs fill everything below the bar. Call on window resize. */
   function layout() { for (const t of tabs.values()) place(t); syncSplit(); }
 
+  function invalidateNavigation(t) { return t.navigationGeneration = (t.navigationGeneration || 0) + 1; }
   /** Starts a load. The returned promise is also pre-caught, so callers that do not await it never leak a rejection. */
   function load(t, url) {
+    invalidateNavigation(t);
     t.restoring?.cancel();
     const focusUrl=opts.profile&&require('./focus').page(opts.profile,url,t.id);
     if(focusUrl){t.internal='focus';replaceView(t,focusUrl);return Promise.resolve();}
@@ -439,7 +441,7 @@ function createManager(o) {
       if (t.internal || t.plugin || !(isAllowedUrl(u, { from: e.initiator?.url ?? e.frame?.url ?? wc.getURL(), warningAction: e.isMainFrame !== false }) || extensionPage(u, wc)) || (t.gate && e.isMainFrame !== false && !t.gate(u))) { e.preventDefault(); return; }
       if (e.isMainFrame !== false && localSessions.isSession(wc.session) && /^https?:/i.test(u)) {
         e.preventDefault(); navigate(t.id, u, { owner: false });
-      }
+      } else if (e.isMainFrame !== false) invalidateNavigation(t);
     };
     on('will-navigate', guard);
     on('will-redirect', (e, url) => { if (files.isFile(e.url || url)) e.preventDefault(); else guard(e, url); });
@@ -608,6 +610,7 @@ function createManager(o) {
   }
 
   function replaceView(t, url, {history=null,fallback=false}={}) {
+    invalidateNavigation(t);
     t.restoring?.cancel();
     const blocked=opts.profile&&require('./focus').page(opts.profile,url,t.id);if(blocked){url=blocked;history=null;t.internal='focus';}
     if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
@@ -744,6 +747,7 @@ function createManager(o) {
     if (!t) return false;
     cancelChatClose(t);
     require('./home-themes').cancelExit(opts.profile);
+    require('./home-themes').cancelPresentation(opts.profile, opts.win);
     if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
     if (fsId != null && id !== fsId) endFs(); // a tab switch while a page is in full screen leaves it first, as in Chrome
     const previous = current, wasVisible = visibleIds();
@@ -977,6 +981,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
+    invalidateNavigation(t);
     const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
@@ -1014,11 +1019,12 @@ function createManager(o) {
     if (!t) { const id = create({ homeDefault: false }); t = tabs.get(id); }
     const id = t.id, url = dashboardId ? INTERNAL.dashboard.url : HOME_URL;
     if (saveDocs(t, () => themedSurface(dashboardId))) return id;
+    const generation = invalidateNavigation(t);
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
     if (!dashboardId && isHomeUrl(t.pending)) return id;
     t.dashboardId = dashboardId;
     const before = rendererState(t);
-    t.navigation = geometry.then(() => { if (tabs.get(id) !== t) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url); }); });
+    t.navigation = geometry.then(() => { if (tabs.get(id) !== t || t.navigationGeneration !== generation) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url); }); });
     t.navigation.catch(() => {}); return id;
   }
   function rendererState(t, truncateForward = false) {
@@ -1028,13 +1034,15 @@ function createManager(o) {
     return {url:home?HOME_URL:wc.getURL()||t.pending,history:saved};
   }
   function afterUnload(t,url,commit) {
-    const wc=t.view.webContents;
+    const wc=t.view.webContents, generation=t.navigationGeneration;
+    const current=()=>tabs.get(t.id)===t&&t.navigationGeneration===generation&&t.view.webContents===wc&&!wc.isDestroyed();
     // Let Chromium run the existing beforeunload sheet before replacing a web renderer with a home sandbox.
     if(!t.internal&&!t.plugin&&!isHomeUrl(wc.getURL()||t.pending)&&(isHomeUrl(url)||internalOf(url)==='dashboard'||localSessions.isSession(wc.session)!==files.isLocalPage(url))) {
-      return wc.loadURL('about:blank').then(()=>{if(tabs.get(t.id)===t&&t.view.webContents===wc&&!wc.isDestroyed()&&wc.getURL()==='about:blank')return commit();});
-    } else return Promise.resolve(commit());
+      return wc.loadURL('about:blank').then(()=>{if(current()&&wc.getURL()==='about:blank')return commit();});
+    } else return Promise.resolve(current() ? commit() : undefined);
   }
   function historyStep(id,dir) { return withTab(id,(wc,t)=>{
+    invalidateNavigation(t);
     t.restoring?.cancel();
     const native=wc.navigationHistory,back=dir==='back',can=back?native.canGoBack():native.canGoForward();
     if(can){const entry=native.getAllEntries?.()[native.getActiveIndex()+(back?-1:1)];if(entry&&opts.profile&&require('./focus').blocks(opts.profile,entry.url)){load(t,entry.url);return;}back?native.goBack():native.goForward();return;}
@@ -1045,10 +1053,10 @@ function createManager(o) {
   function forward(id) { return historyStep(id,'forward'); }
   /** On an error page, reload retries the URL that failed. */
   function reload(id) {
-    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; t.restoring?.cancel(); const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url, { owner: true })) load(t, err.url); else wc.reload(); });
+    return withTab(id, (wc, t) => { if (saveDocs(t, () => reload(id))) return; invalidateNavigation(t); t.restoring?.cancel(); const err = errorOf(wc.getURL()); if (err && isAllowedUrl(err.url, { owner: true })) load(t, err.url); else wc.reload(); });
   }
 
-  function stop(id) { return withTab(id, (wc, t) => { t.restoring?.cancel(); wc.stop(); }); }
+  function stop(id) { return withTab(id, (wc, t) => { invalidateNavigation(t); t.restoring?.cancel(); wc.stop(); }); }
   // The bar, menus, keys and voice move a tab for the owner; the agent's own loads go through pageFor().navigate.
   const byOwner = fn => (id, ...rest) => { const t = tabs.get(id); if (t) require('./page-document').track(t.view.webContents).ownerMoves++; return fn(id, ...rest); };
 
@@ -2494,6 +2502,27 @@ if (require.main === module) {
       assert.equal(T.wcOf(id).getURL(), 'https://dotted-exit.test/', 'topage cannot wait for renderer work');
       assert.equal(T.viewOf(id).prefs.preload, undefined);
       T.dispose();
+    }
+    {
+      const T = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'dotted-race-'), onChange() {} });
+      try {
+        const id = T.create({ url: 'https://dotted-source.test/' });
+        let resolveGeometry;
+        T.themedSurface('stale-dashboard', new Promise(resolve => { resolveGeometry = resolve; }));
+        const stale = T.navigationOf(id), wc = T.wcOf(id), loads = wc.loads;
+        T.navigate(id, 'https://newer-owner-navigation.test/');
+        resolveGeometry([]); await stale;
+        assert.equal(T.wcOf(id), wc, 'stale geometry must not replace the newer renderer');
+        assert.equal(wc.loads, loads + 1, 'stale geometry must not even start unloading the newer page');
+        assert.equal(wc.getURL(), 'https://newer-owner-navigation.test/');
+        // Supersession during beforeunload must also prevent replacement, even if blank eventually commits.
+        let finishUnload;
+        const loadURL = wc.loadURL;
+        wc.loadURL = url => url === 'about:blank' ? new Promise(resolve => { finishUnload = () => { wc.url = url; resolve(); }; }) : loadURL(url);
+        T.themedSurface('stale-unload'); const unloading = T.navigationOf(id); await Promise.resolve();
+        T.navigate(id, 'https://newest-owner-navigation.test/'); finishUnload(); await unloading;
+        assert.equal(T.wcOf(id), wc, 'superseded unload must not install the old dashboard');
+      } finally { T.dispose(); }
     }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');

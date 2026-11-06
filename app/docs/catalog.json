@@ -2701,6 +2701,22 @@
         }
       ]
     },
+    "147": {
+      "summary": "Dotted navigation generations and visible presentation lifetime",
+      "areas": [
+        "tabs-navigation",
+        "dashboards-widgets",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "superseded navigation, visible presentation lifetime, first hosted selection and City Settings availability"
+        }
+      ]
+    },
     "146": {
       "summary": "Theme-aware Home harness readiness and scoped City fixtures",
       "areas": [

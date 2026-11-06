@@ -22,29 +22,40 @@ function live(r) { return !r.wc.isDestroyed() && r.view.getVisible() && r.win.is
 function payload(r) {
   const SI = require('./scene-info'), now = new Date();
   let look = 'dark'; try { look = require('./plugins').look(r.P, now, require('electron').nativeTheme.shouldUseDarkColors).tokens['color-scheme'] || 'dark'; } catch {}
-  const state = of(r.P).state, wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
+  const state = of(r.P).arrive('surface'), wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
   const weather = wantsWeather ? SI.weather(r.P, r.kind === 'home' && live(r)) : null;
   return { ...state, visible: live(r), look, testing, hour12: SI.hour12(), country: SI.country(), weather: weather?.temp == null ? null : weather };
 }
 function sync(P) {
   const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && !r.wc.isDestroyed());
+  for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; r.presentation++; } }
   for (const r of selected) if (r.arrival && live(r)) { of(r.P).arrive('home'); r.arrival = false; }
   for (const r of selected) if (r.ready) run(r.wc, 'configure', payload(r));
 }
 function arrival(P, event = 'home') { if (!usesHost(P)) return; of(P).arrive(event); sync(P); }
+function cancelPresentation(P, win) {
+  for (const r of records.values()) if (r.P.id === P?.id && r.win === win) {
+    r.presentation++;
+    if (r.ready) run(r.wc, 'settle');
+  }
+}
+function present(r, name, from, to) {
+  const generation = r.presentation, visible = live(r);
+  return run(r.wc, 'configure', payload(r)).then(() => {
+    if (name && visible && live(r) && records.get(r.wc) === r && r.presentation === generation && usesHost(r.P)) return run(r.wc, 'play', name, from, to);
+  });
+}
 function attach(P, win, view, kind, moment = 'launch') {
   const wc = view.webContents;
   if (!P || records.has(wc)) return;
-  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home' }; records.set(wc, r);
+  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home', presentation: 0 }; r.visible = live(r); records.set(wc, r);
   wc.on('did-finish-load', () => {
     r.ready = true;
     // Only the installed file that the manager assigned may receive configuration.
     const page = require('./internal-pages').pageOf(wc.getURL());
     if (page !== (kind === 'home' ? 'pages/start.html' : 'pages/dashboard.html')) { records.delete(wc); return; }
     if (r.arrival && live(r)) { of(P).arrive('home'); r.arrival = false; }
-    run(wc, 'configure', payload(r)).then(() => {
-      if (usesHost(P) && kind === 'home') run(wc, 'play', moment, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' });
-    });
+    present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' });
   });
   wc.once('destroyed', () => records.delete(wc));
 }
@@ -66,7 +77,8 @@ function transition(P, from, to, { sourceRects = [], tabId: requestedTabId = nul
   const name = from === 'page' ? 'frompage' : to === 'home' ? 'home' : from === 'home' ? 'open' : 'switch';
   if (to === 'home') arrival(P);
   const destination = { state: to === 'home' ? 'home' : 'dashboard' }, source = { state: from === 'page' ? 'page' : from === 'home' ? 'home' : 'dashboard', rects: sourceRects };
-  const start = () => { const r = records.get(wc); if (!r || W.tabs.activeId() !== tabId) return; return run(wc, 'configure', payload(r)).then(() => run(wc, 'play', name, source, destination)); };
+  const record = records.get(wc), generation = record.presentation;
+  const start = () => { const r = records.get(wc); if (r !== record || r.presentation !== generation || W.tabs.activeId() !== tabId) return; return present(r, name, source, destination); };
   if (records.get(wc).ready) start(); else wc.once('did-finish-load', start);
   return true;
 }
@@ -103,4 +115,4 @@ function register(c) {
   c.handle('themes:set', ({ patch }, { profile }) => configure(profile, patch), ['shell', 'settings']);
   ticker = setInterval(() => sync(), 60000); ticker.unref();
 }
-module.exports = { create, of, usesHost, backgroundId, background, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, configure, register };
+module.exports = { create, of, usesHost, backgroundId, background, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };

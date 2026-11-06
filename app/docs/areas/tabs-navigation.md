@@ -20,6 +20,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §143 routes Dotted home/dashboard commands through a fresh destination renderer at the same tab id with its own preload/session. Tab activation does not animate or shuffle. Topage lasts at most 360 ms and never holds navigation. See [home themes](dashboards-widgets.md).
 
+§147 binds queued theme navigation to a per-tab generation, checked after geometry and unloading. New navigation, replacement, history, reload or stop supersedes it; stale work cannot unload or replace the newer page. Tab activation invalidates pending presentation even when split views stay visible.
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).

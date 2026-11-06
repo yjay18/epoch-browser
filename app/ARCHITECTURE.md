@@ -11708,3 +11708,13 @@ Each registry design owns its `clock` placement/type metadata and `coverage` min
 Amends §34 and §145 for disposable test harnesses. General Home readiness follows the profile's selected theme: the Dotted core Home must finish loading and expose `window.__frameReady` or `[data-dotted-clock]`; City waits for its selected plugin URL and scene bridge. A stale renderer or idle `about:blank` cannot satisfy a different theme's wait.
 
 `test/home-harness.js` scopes legacy commands, car/tweaks, plugin backgrounds and street scenes to City and restores the original theme/background in `finally`. Only that disposable profile's City fixture follows the legacy plugin background preference; production City's protected Road selection is unchanged. Generic screenshot/e2e setup retains Dotted. The screenshot e2e reads `shot.js`'s `EXPECTED_PNGS` rather than maintaining a second count. Node regressions cover both Home renderers, stale/loading/closed pages, profile isolation and cleanup on success/failure; capture and full e2e still require separate Electron evidence.
+
+## 147. Dotted navigation generations and visible presentation lifetime
+
+Amends §143. Queued Home/dashboard navigation captures a per-tab navigation generation. New navigation, renderer replacement, history, reload or stop invalidates it. Recheck after geometry and again after unloading before replacing the renderer; stale work cannot unload a newer page or install an older destination.
+
+Presentation belongs to its originating activation. Main tracks visibility and presentation generations, invalidates them on tab activation and rechecks after asynchronous configuration and deferred load readiness. The host rejects hidden play requests (test freeze remains available). A Home loaded in the background settles immediately when activated, with no saved launch moment; foreground arrivals retain their animation.
+
+The first hosted surface initializes a missing design using the same equal-weight pool, including a dashboard opened directly after switching from City. This surface event never consumes subsequent timed shuffle; only Home/new-window arrivals do. Pin and shape rules remain unchanged.
+
+City-only Settings sections use `data-unavailable` and refresh the shared section filter. Navigation, deep links and search cannot reveal them under Dotted; City restores their availability without overriding the current filter. Node regressions exercise delayed geometry/unload, hidden and superseded playback, first-dashboard initialization and both Settings controllers together. Native and visual evidence remain separate.
