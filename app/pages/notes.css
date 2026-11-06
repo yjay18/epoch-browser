@@ -6,5 +6,5 @@
 
 #noteView { overflow-wrap: anywhere; }
 
-#noteList[hidden] { display:none; }#noteList [aria-pressed=true] { background:var(--accent-weak,color-mix(in srgb,var(--accent) 12%,var(--bg))); border-color:var(--accent); }
+#noteList[hidden] { display:none; }#noteList [aria-pressed=true] { background:var(--hover); }
 #noteView .note-delete { margin-left:auto; color:var(--danger); }
