@@ -5,6 +5,8 @@ const { EventEmitter } = require('node:events');
 const F = require('../site-style-format'), styles = require('../site-styles'), compare = require('../site-style-compare'), consent = require('../chat-consent'), profiles = require('../profiles');
 const tick = () => new Promise(r => setImmediate(r));
 (async () => {
+  const failures = [];
+  const regression = async (name, test) => { try { await test(); } catch (e) { failures.push(name + ': ' + e.message); } };
   const mixed = F.sanitize('@import "bad";body{color:red;position:fixed;background:url(https://bad.test);font-size:20px}p::before{color:red}p{padding:12px;unknown:yes;color:var(--bad)}@supports(display:grid){p{color:red}}@media (max-width:700px){p{color:blue}}');
   assert.equal(mixed.css, 'body{color:red;font-size:20px}p{padding:12px}@media (max-width:700px){p{color:blue}}');
   assert.ok(mixed.dropped.some(d => d.selector === 'body' && d.property === 'position' && d.reason));
@@ -104,6 +106,25 @@ const tick = () => new Promise(r => setImmediate(r));
     const keeping = compare.toggle(m, t(), 'example.test').tabId;
     await handlers['site-styles:resolve']({ tabId: 1, url: t().url, op: 'keep', draftId: store.state('example.test').draftId }, meta);
     assert.equal(records.has(keeping), false); assert.equal(pair, null); assert.equal(store.state('example.test').saved, true);
+    await regression('finding 5 Undo and Before remove the current sheet before a stalled renderer', async () => {
+      await store.draft('example.test', 'body{color:blue}'); await store.resolve('example.test', 'keep');
+      for (const op of ['undo', 'before']) {
+        await store.draft('example.test', 'body{color:red}', store.beginReview('example.test'));
+        const wc = m.wcOf(1), exec = wc.executeJavaScriptInIsolatedWorld, remove = wc.removeInsertedCSS, calls = [];
+        let release;
+        const stalled = new Promise(r => { release = r; }); let once = true;
+        wc.removeInsertedCSS = id => { calls.push('remove'); return remove(id); };
+        wc.executeJavaScriptInIsolatedWorld = (...a) => { calls.push('renderer'); if (once) { once = false; return stalled; } return exec(...a); };
+        let first;
+        try {
+          const pending = op === 'undo' ? store.resolve('example.test', 'undo') : store.preview('example.test', true);
+          await tick(); first = calls[0]; release(true); await pending;
+        } finally { release(true); wc.executeJavaScriptInIsolatedWorld = exec; wc.removeInsertedCSS = remove; }
+        assert.equal(first, 'remove', op + ' must retire red even when blue is enabled');
+        assert.equal(store.get('example.test').css, 'body{color:blue}');
+        if (op === 'before') { await store.preview('example.test', false); await store.resolve('example.test', 'undo'); }
+      }
+    });
     await translated(P, m, store);
     // Real owner apply path with synthetic capture/audit adapters; no Electron or page pixels.
     const R = require('../site-style-review'), realAudit = R.audit, realPictures = R.pictures;
@@ -165,12 +186,42 @@ const tick = () => new Promise(r => setImmediate(r));
         assert.equal(store.state('example.test').draft, false, 'a Keep landing inside the safety guard stops the next pass');
         assert.equal(store.get('example.test').css, 'body{color:blue}');
       } finally { m.pageFor = pageFor; }
+      for (const stage of ['guard1', 'guard2', 'read', 'consent']) await regression('finding 6 Keep during initial ' + stage, async () => {
+        const raceP = stage === 'consent' ? profiles.ephemeral(P) : P, raceStore = styles.of(raceP);
+        await raceStore.draft('example.test', 'body{color:purple}');
+        const pageFor = m.pageFor; let guards = 0;
+        const keep = () => raceStore.resolve('example.test', 'keep');
+        m.pageFor = id => ({ ...pageFor(id), exec: async () => {
+          if (++guards === (stage === 'guard1' ? 1 : stage === 'guard2' ? 2 : -1)) await keep();
+          return { ok: true };
+        } });
+        try {
+          const turn = styles.ownerTurn(raceP, { m, t: t(), text: 'race', state: { ownerMessage: 'race' },
+            read: async () => { if (stage === 'read') await keep(); return { page: {} }; },
+            prompt: async () => { await keep(); return 'yes'; }, revise: async () => ({ critique: 'Done.', done: true }) });
+          await assert.rejects(turn('apply', { css: 'body{color:orange}' }), /changed/, 'a trusted Keep interrupts all initial awaits');
+          assert.equal(raceStore.state('example.test').draft, false);
+          assert.equal(raceStore.get('example.test').css, 'body{color:purple}');
+        } finally { m.pageFor = pageFor; if (raceP !== P) profiles.dropEphemeral(raceP); }
+      });
     } finally { R.audit = realAudit; R.pictures = realPictures; }
+    await regression('finding 7 stale target refuses separately from accepted Undo', async () => {
+      await store.draft('example.test', 'body{color:red}');
+      const old = t().url, draftId = store.state('example.test').draftId;
+      records.get(1).url = old + '#next'; m.wcOf(1).url = t().url;
+      try {
+        await assert.rejects(handlers['site-styles:resolve']({ tabId: 1, url: old, op: 'undo', draftId }, meta), /page changed/);
+        assert.equal(store.state('example.test').draftId, draftId);
+        await handlers['site-styles:resolve']({ tabId: 1, url: t().url, op: 'undo', draftId }, meta);
+        assert.equal(store.state('example.test').draft, false, 'one current-target Undo succeeds');
+      } finally { records.get(1).url = old; m.wcOf(1).url = old; }
+    });
     privateP = profiles.ephemeral(P); let prompts = 0;
     const privateTool = styles.ownerTurn(privateP, { m, t: t(), text: 'try again', state: { ownerMessage: 'try again' }, prompt: async () => { prompts++; return 'yes'; }, read: async () => ({ page: {} }) });
     await privateTool('context'); await privateTool('context'); assert.equal(prompts, 1);
     assert.equal(fs.existsSync(path.join(privateP.dir, 'site-styles.json')), false);
   } finally { disposers.reverse().forEach(f => f()); if (privateP) profiles.dropEphemeral(privateP); fs.rmSync(dir, { recursive: true, force: true }); }
+  assert.deepEqual(failures, [], 'restyle action regressions');
   console.log('w8 restyle self-check ok · no cards, partial CSS, injection refusals, 12 KB sheets, one draft, per-tab Compare and translated nodes');
 })().catch(e => { console.error(e); process.exitCode = 1; });
 

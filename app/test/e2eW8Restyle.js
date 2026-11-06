@@ -93,9 +93,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W8 Restyle does not retranslate existing text', translationCalls === calls + 1);
     await page("history.pushState({},'', '/story#translated');true");
     await until(() => styles.state(host).draft && page("getComputedStyle(window.heading).fontSize==='42px'"));
-    // Atomic replacement keeps the sheet through pushState, so nothing above waits for the bar to re-target the new URL;
-    // an Undo sent before that is refused as a page change, so repeat it as the owner would.
-    check('W8 Undo keeps translation through in-page navigation', !!await until(async () => { if (styles.state(host).draft) await S("document.getElementById('siteStyleUndo').click();true"); await new Promise(r => setTimeout(r, 100)); return !styles.state(host).draft; }) && await page("window.heading.textContent==='Hello world' && document.getElementById('later').textContent==='Translated text' && getComputedStyle(window.heading).fontSize==='30px'"));
+    // Wait for trusted chrome to bind the new URL, then verify exactly one Undo click.
+    await until(() => S("document.getElementById('siteStyleDraft').dataset.url===" + JSON.stringify(base + '/story#translated')));
+    await S("document.getElementById('siteStyleUndo').click();true");
+    check('W8 Undo keeps translation through in-page navigation', !!await until(() => !styles.state(host).draft) && await page("window.heading.textContent==='Hello world' && document.getElementById('later').textContent==='Translated text' && getComputedStyle(window.heading).fontSize==='30px'"));
     await reading.translate(P0, { tabId: web, original: true }, tabs);
   } finally {
     chat.requestText = saved.requestText;

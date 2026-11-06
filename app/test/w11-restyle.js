@@ -34,7 +34,8 @@ async function loop(reviews, options = {}) {
   const entered = new Promise(r => { reviewing = r; });
   const pending = R.run({ css: 'first', signal: stop.signal, apply: async css => css, inspect: async () => ({ audit: { ok: true } }),
     revise: () => { reviewing(); return new Promise(() => {}); }, restore: async good => { restored = good; } });
-  await entered; stop.abort(); await assert.rejects(pending, { code: 'stopped' });
+  await entered; const stoppedAt = Date.now(); stop.abort(); await assert.rejects(pending, { code: 'stopped' });
+  assert.ok(Date.now() - stoppedAt < 2000, 'Stop settles within two seconds');
   assert.equal(restored, 'first', 'Stop does not wait for an unresponsive model');
   assert.deepEqual(R.parse('```json\n{"critique":"All pass","done":true}\n```'), { critique: 'All pass', done: true });
   assert.throws(() => R.parse('{"done":"yes"}'));
@@ -51,13 +52,16 @@ async function loop(reviews, options = {}) {
   await regression('B4 missing baseline content', () => {
     assert.equal(R.score([], original).ok, false, 'removed visible text invalidates the review');
     assert.equal(R.score([{ id: 2, visible: true, ratio: 21 }], original).ok, false, 'new text cannot stand in for a lost sample');
-    assert.equal(R.score([], [{ ...original[0], visible: false }]).ok, true);
-    assert.equal(R.score([{ id: 1, detached: true }], original).ok, true, 'text the page itself removed is not a restyle defect');
+    assert.equal(R.score([], [{ ...original[0], visible: false }]).ok, false);
+    assert.equal(R.score([{ id: 1, detached: true }], original).ok, false, 'detached placeholders cannot prove baseline coverage');
   });
   // Execute the production probe in a tiny DOM, including transparent and translucent ancestor backgrounds.
   const body = { parentElement: null, style: { backgroundColor: 'rgb(255,255,255)' } };
   const text = { parentElement: body, isConnected: true, style: {}, closest: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, right: 100 }), clientWidth: 100, scrollWidth: 100 };
   const field = { closest: () => true };
+  let elements = [text, field], hideMatches = [];
+  const protectedNode = selector => ({ matches: selectors => selectors.split(',').includes(selector), querySelector: () => null });
+  text.matches = () => false; text.querySelector = () => null;
   class OffscreenCanvas {
     getContext(_kind, options) {
       assert.equal(options.colorSpace, 'srgb');
@@ -68,9 +72,9 @@ async function loop(reviews, options = {}) {
       };
     }
   }
-  const context = vm.createContext({ OffscreenCanvas, globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, createTreeWalker() { const nodes = [{ parentElement: text, textContent: 'Fixture text' }, { parentElement: field, textContent: 'Never read' }].filter(n => n.parentElement.isConnected !== false); let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
+  const context = vm.createContext({ OffscreenCanvas, globalThis: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 }, document: { body, querySelectorAll: () => hideMatches, createTreeWalker() { const nodes = elements.filter(el => el.isConnected !== false).map(el => ({ parentElement: el, textContent: 'Fixture text' })); let i = 0; return { nextNode() { this.currentNode = nodes[i++]; return !!this.currentNode; } }; } },
     getComputedStyle: el => ({ opacity: '1', display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: 'visible', color: 'rgb(0,0,0)', backgroundColor: 'rgba(0,0,0,0)', ...el.style }) });
-  const probe = start => JSON.parse(JSON.stringify(vm.runInContext(`(${R.probe})(${start}, (${R.contrast}))`, context)));
+  const probe = (start, hide = []) => JSON.parse(JSON.stringify(vm.runInContext(`(${R.probe})(${start}, (${R.contrast}), ${JSON.stringify(hide)})`, context)));
   const baseline = probe(true); assert.equal(baseline.length, 1); assert.equal(baseline[0].ratio, 21);
   text.style.color = 'rgb(255,255,255)'; assert.equal(R.score(probe(false), baseline).ok, false);
   text.style.color = 'rgb(0,0,0)'; body.style.opacity = '0'; assert.equal(R.score(probe(false), baseline).findings[0].issue, 'became invisible');
@@ -93,15 +97,69 @@ async function loop(reviews, options = {}) {
     assert.ok(probe(false)[0].ratio > 5, 'child opacity is applied before the opaque parent background');
     text.parentElement = body; text.style.opacity = '1';
   });
-  await regression('page-removed text is detached, not judged', () => {
-    text.isConnected = false;
-    assert.deepEqual(probe(false), [{ id: 0, detached: true }]); assert.equal(R.score(probe(false), baseline).ok, true);
-    text.isConnected = true;
-  });
-  await regression('hide list is deliberate, not lost content', () => {
+  text.style = {};
+  await regression('finding 1 revealed hide content keeps baseline', () => {
     text.closest = selector => selector === '.ad' ? text : null;
-    assert.equal(vm.runInContext(`(${R.probe})(true, (${R.contrast}), [".ad"])`, context).length, 0, 'text under a hide selector leaves the sample');
-    text.closest = () => null;
+    const before = probe(true, ['.ad']);
+    assert.equal(before.length, 1, 'hide candidates retain their original measurements');
+    text.style.display = 'none';
+    assert.equal(probe(false, ['.ad'])[0].exempt, true);
+    text.style.display = 'block'; text.style.color = 'rgb(255,255,255)';
+    assert.equal(R.score(probe(false, ['.ad']), before).ok, false, 'revealed white-on-white text fails');
+    text.style = {}; text.closest = () => null;
+  });
+  await regression('finding 2 newly matching hide content is exempt', () => {
+    text.style = {}; text.closest = () => null;
+    const readable = { ...text, style: {}, closest: () => null }; elements = [text, readable, field];
+    try {
+      const before = probe(true, ['.ad']);
+      text.closest = selector => selector === '.ad' ? text : null; text.style.display = 'none';
+      const rows = probe(false, ['.ad']);
+      assert.equal(rows[0].exempt, true, 'retained baseline elements use the current hide exemption');
+      assert.equal(R.score(rows, before).ok, true, 'the readable remainder and deliberately hidden paragraph pass');
+    } finally { elements = [text, field]; text.style = {}; text.closest = () => null; }
+  });
+  await regression('finding 3 replacement beyond sample budget is inconclusive', () => {
+    const before = probe(true);
+    text.isConnected = false;
+    const filler = () => ({ ...text, isConnected: true, style: {} });
+    elements = [...Array.from({ length: 120 }, filler), { ...filler(), style: { color: 'rgb(255,255,255)' } }];
+    const rows = probe(false);
+    assert.ok(rows.some(r => r.detached));
+    assert.equal(R.score(rows, before).ok, false, '120 readable fillers cannot replace lost baseline coverage');
+    text.isConnected = true; elements = [text, field];
+  });
+  await regression('finding 4 protected hide scope and empty audits fail closed', () => {
+    for (const selector of ['html', 'body', 'main', '[role="main"]', '*', '.navigation', 'button', 'a[href]', '[tabindex]']) {
+      hideMatches = selector === 'body' || selector === '*' ? [body] : selector === '.navigation'
+        ? [{ matches: () => false, querySelector: selectors => selectors.split(',').includes('button') ? protectedNode('button') : null }]
+        : [protectedNode(selector)];
+      assert.throws(() => probe(true, [selector]), /hide|landmark|control/i, selector);
+    }
+    hideMatches = [text]; text.style = {}; text.closest = selector => selector === '.ad' ? text : null;
+    const before = probe(true, ['.ad']); text.style.display = 'none';
+    assert.equal(R.score(probe(false, ['.ad']), before).ok, false, 'an entirely exempt audit is inconclusive');
+    assert.equal(R.score([]).ok, false, 'zero sampled text cannot pass');
+    hideMatches = []; text.style = {}; text.closest = () => null;
+  });
+  await regression('finding 7 hidden Undo driver cannot conceal dropped clicks', async () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, 'e2eW8Restyle.js'), 'utf8');
+    const segment = source.slice(source.indexOf('    await page("history.pushState'), source.indexOf('    await reading.translate(P0, { tabId: web, original: true }'));
+    for (const dropped of [true, false]) {
+      let draft = true, clicks = 0, outcome, ready = false;
+      await vm.runInNewContext('(async () => {' + segment + '})()', {
+        base: 'http://fixture.test', host: 'fixture.test', web: 1,
+        styles: { state: () => ({ draft }) },
+        page: async () => true,
+        S: async code => { if (code.includes('.click()')) { clicks++; if (!dropped || clicks > 1) draft = false; return true; } assert.match(code, /dataset\.url/, 'readiness is the bar target, not just sheet presence'); ready = true; return true; },
+        until: async predicate => { for (let i = 0; i < 3; i++) if (await predicate()) return true; return false; },
+        check: (_name, ok) => { outcome = ok; }, setTimeout: fn => { fn(); }
+      });
+      assert.equal(clicks, 1, 'poll only the state after one accepted owner action');
+      assert.equal(ready, true, 'wait for the bar target before clicking');
+      assert.equal(outcome, !dropped, 'dropping the sole Undo must fail the hidden expectation');
+    }
   });
   const capture = require('../page-capture'), realCapture = capture.capture, wc = new (require('node:events').EventEmitter)();
   wc.getURL = () => 'https://fixture.test/story'; wc.isDestroyed = () => false;

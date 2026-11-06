@@ -39,21 +39,29 @@ function contrast(fg, bg) {
 }
 function score(rows, baseline = []) {
   const previous = new Map(baseline.map(r => [r.id, r])), findings = [];
-  const current = new Set(rows.map(r => r.id));
-  for (const old of baseline) if (old.visible && !current.has(old.id)) findings.push({ id: old.id, issue: 'visible content missing from sample' });
+  const current = new Set(rows.filter(r => !r.detached).map(r => r.id));
+  const sampled = rows.filter(r => !r.detached && !r.exempt).length;
+  if (!sampled) findings.push({ issue: 'no sampled text; audit inconclusive' });
+  for (const old of baseline) if (!current.has(old.id)) findings.push({ id: old.id, issue: 'baseline coverage lost; audit inconclusive' });
   for (const r of rows) {
-    if (r.detached) continue;
+    if (r.detached || r.exempt) continue;
     const old = previous.get(r.id);
     if (old?.visible && !r.visible) findings.push({ id: r.id, issue: 'became invisible' });
     if (!r.hidden && r.ratio < 4.5) findings.push({ id: r.id, issue: 'text contrast below 4.5:1', ratio: +r.ratio.toFixed(2) });
     if (r.visible && old?.visible && r.ratio < 4.5 && r.ratio + .05 < old.ratio) findings.push({ id: r.id, issue: 'contrast worse than original' });
     if (r.clipped && !old?.clipped) findings.push({ id: r.id, issue: 'content overflows or clips' });
   }
-  return { ok: findings.length === 0, sampled: rows.length, findings: findings.slice(0, 40) };
+  return { ok: findings.length === 0, sampled, findings: findings.slice(0, 40) };
 }
 // Runs only in world 1001. Retains element references, never text, labels, selectors or field values.
-// hide: the apply's sanitised hide selectors; text the owner or model deliberately hid is not lost content.
+// Hide candidates keep baseline measurements; only currently hidden matches receive an exemption.
 function probe(start, contrast, hide = []) {
+  if (hide.length) {
+    const protectedScope = 'html,body,main,[role="main"],a[href],area[href],button,input,select,textarea,summary,iframe,object,embed,audio[controls],video[controls],[tabindex],[contenteditable]:not([contenteditable="false"])';
+    for (const el of document.querySelectorAll(hide.join(','))) {
+      if (el === document.documentElement || el === document.body || el.matches(protectedScope) || el.querySelector(protectedScope)) throw Error('Cannot hide page landmarks or focusable controls');
+    }
+  }
   if (start) globalThis.__dotStyleAudit = { ids: new WeakMap(), next: 0, base: null };
   const state = globalThis.__dotStyleAudit;
   if (!state) throw Error('Restyle audit expired');
@@ -62,7 +70,7 @@ function probe(start, contrast, hide = []) {
   const chosen = el => { try { return hide.length > 0 && !!el.closest(hide.join(',')); } catch { return false; } };
   while (walk.nextNode() && scanned++ < 2400 && nodes.length < 120) {
     const el = walk.currentNode.parentElement;
-    if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && !chosen(el) && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
+    if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
   }
   let canvas;
   const color = value => {
@@ -84,8 +92,7 @@ function probe(start, contrast, hide = []) {
     const a = front[3] + back[3] * (1 - front[3]);
     return [...front.slice(0, 3).map((v, i) => a ? (v * front[3] + back[i] * back[3] * (1 - front[3])) / a : 0), a];
   };
-  // Every pass re-measures the original sample, so new page content cannot displace it. Text the page itself removed
-  // (live feeds, rewritten DOM) is reported as detached, never judged: CSS cannot remove elements.
+  // Retain original elements so new text cannot displace them; detached rows make coverage inconclusive.
   state.base ||= nodes.slice();
   const key = el => { if (!state.ids.has(el)) state.ids.set(el, state.next++); return state.ids.get(el); };
   const detached = state.base.filter(el => !el.isConnected).map(el => ({ id: key(el), detached: true }));
@@ -105,7 +112,7 @@ function probe(start, contrast, hide = []) {
       clipped ||= /hidden|clip|auto|scroll/.test(c.overflowX) && n.scrollWidth > n.clientWidth + 2 || /hidden|clip/.test(c.overflowY) && n.scrollHeight > n.clientHeight + 2;
     }
     const white = [255, 255, 255, 1], ratio = known ? contrast(over(fg, white), over(background, white)) : 0;
-    return { id, hidden, visible: !hidden && opacity > 0 && b.width > 0 && b.height > 0 && ratio > 1.01, clipped: clipped || b.left < -2 || b.right > innerWidth + 2, ratio };
+    return { id, hidden, exempt: !start && chosen(el) && hidden, visible: !hidden && opacity > 0 && b.width > 0 && b.height > 0 && ratio > 1.01, clipped: clipped || b.left < -2 || b.right > innerWidth + 2, ratio };
   })];
 }
 const audit = (wc, start = false, hidden = []) => wc.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${probe})(${!!start}, (${contrast}), ${JSON.stringify(hidden)})` }]);

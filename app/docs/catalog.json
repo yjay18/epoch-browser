@@ -2495,6 +2495,25 @@
           "scope": "hide selectors and page-detached text leave the audit; unchanged passes keep their draft id"
         }
       ]
+    },
+    "136": {
+      "summary": "Restyle audits fail closed on lost evidence and owner actions",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "135",
+          "scope": "hide exemptions and detached baseline coverage"
+        },
+        {
+          "kind": "amends",
+          "target": "133",
+          "scope": "early action revisions and explicit sheet removal intent"
+        }
+      ]
     }
   },
   "fileSummaries": {

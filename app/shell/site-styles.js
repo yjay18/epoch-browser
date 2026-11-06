@@ -9,6 +9,7 @@
   const matches = p => p && activeId === p.tabId && active()?.url === p.url;
   function render(s) {
     draftId = s?.draftId; ownerTarget = s?.target || (s ? { tabId: s.tabId, url: s.url } : null); comparing = !!s?.comparing;
+    $('#siteStyleDraft').dataset.url = ownerTarget?.url || '';
     compare.setAttribute('aria-pressed', String(comparing));
     $('#siteStyleDraft').hidden = !s?.draft || !s?.applied;
     $('#siteStyleSaved').hidden = !s?.saved;
