@@ -157,6 +157,14 @@ const tick = () => new Promise(r => setImmediate(r));
       await store.resolve('example.test', 'undo');
       await assert.rejects(make({ revise: async () => { await store.resolve('example.test', 'keep'); return { critique: 'Revise.', done: false, css: 'body{color:orange}' }; } })('apply', { css: 'body{color:blue}' }), /changed/);
       assert.equal(store.state('example.test').draft, false, 'a concurrent trusted Keep is never overwritten');
+      await store.resolve('example.test', 'remove');
+      const pageFor = m.pageFor; let armed = false;
+      m.pageFor = id => { const pg = pageFor(id), exec = pg.exec; pg.exec = async (...a) => { if (armed) { armed = false; await store.resolve('example.test', 'keep'); } return exec(...a); }; return pg; };
+      try {
+        await assert.rejects(make({ revise: async () => { armed = true; return { critique: 'Revise.', done: false, css: 'body{color:orange}' }; } })('apply', { css: 'body{color:blue}' }), /changed/);
+        assert.equal(store.state('example.test').draft, false, 'a Keep landing inside the safety guard stops the next pass');
+        assert.equal(store.get('example.test').css, 'body{color:blue}');
+      } finally { m.pageFor = pageFor; }
     } finally { R.audit = realAudit; R.pictures = realPictures; }
     privateP = profiles.ephemeral(P); let prompts = 0;
     const privateTool = styles.ownerTurn(privateP, { m, t: t(), text: 'try again', state: { ownerMessage: 'try again' }, prompt: async () => { prompts++; return 'yes'; }, read: async () => ({ page: {} }) });

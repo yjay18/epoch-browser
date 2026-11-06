@@ -11473,3 +11473,5 @@ Amends §133 and §134. The audit sample skips text under the apply's sanitised 
 Hidden e2e review fixtures read evidence from the chat-completions shape: a string for text-only models, and the joined text (evidence JSON first) before image parts otherwise. A fixture parse error had thrown inside the loopback server, so review requests never answered and restyle turns hung. `test/w11-restyle.js` covers hide selectors and detached text.
 
 Removing a style (Undo, Off, Before, a Compare bypass) queues the sheet removal before any other renderer call, as before §133: once the draft is gone, its removal is already ahead of later page scripts. Only a replacement keeps the previous sheet until the new one is inserted.
+
+The loop rechecks draft identity, page reading and the document after each safety guard's renderer round trip, not only before it. An owner Keep or Undo that lands during that await had let the next pass mint a draft over the kept style; it now stops the loop, and the trusted decision stands.

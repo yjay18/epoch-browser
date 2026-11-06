@@ -195,7 +195,9 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       const documents = require('./page-document'), document = documents.snapshot(wc);
       let expected = store.state(host).draftId;
       const unchanged = () => store.state(host).draftId === expected;
-      const check = async () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); await guard(P, m, t, signal, frontOnly); };
+      const still = () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); };
+      // Rechecked after the guard's renderer round trip: an owner Keep or Undo landing during it must stop the next pass.
+      const check = async () => { still(); await guard(P, m, t, signal, frontOnly); still(); };
       let lastRow = originalDraft;
       try {
         const baseline = await review.audit(wc, true, clean.hidden);
