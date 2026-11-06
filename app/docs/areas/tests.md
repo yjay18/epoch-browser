@@ -43,6 +43,8 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 
 §147 adds Node regressions in `tabs.js` for geometry/unload supersession, stale dashboard playback against a newer Home, foreground/background creation before readiness, and page moments across internal tab replacement, `test/dotted.js` for hidden/superseded presentation, activation before load, host origin rejection and first-dashboard selection, and `test/plugins-settings.js` for the real theme and section controllers together. These use fake views, GPU and weather data; they do not establish native or visual behavior.
 
+§148 adds fake-view regressions in `tabs.js` for synchronous dashboard readiness with pending geometry, renderer reuse, Home preservation, retained web/download/Settings tabs, split ratios and destination request cancellation. `test/dotted.js` checks transferred requests against the destination host's cancellation epoch. `test/dashboard-ui.js` exercises the real load and clock handlers for editor-safe dashboard switching and timer focus. Existing native assertions remain unchanged; Electron, native timers, warning history and visual moments require separate native evidence.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).

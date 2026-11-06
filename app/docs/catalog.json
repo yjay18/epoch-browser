@@ -2717,6 +2717,26 @@
         }
       ]
     },
+    "148": {
+      "summary": "Preserve dashboard renderers across themed navigation",
+      "areas": [
+        "tabs-navigation",
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "synchronous first dashboard, live renderer reuse and preserved source tabs"
+        },
+        {
+          "kind": "amends",
+          "target": "147",
+          "scope": "destination-bound request transfer and geometry-only presentation waits"
+        }
+      ]
+    },
     "146": {
       "summary": "Theme-aware Home harness readiness and scoped City fixtures",
       "areas": [

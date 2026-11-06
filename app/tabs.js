@@ -622,7 +622,7 @@ function createManager(o) {
     t.internal = internalOf(url);
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...tabPrefs(opts.profile), preload: t.internal ? INTERNAL[t.internal].preload : undefined, session: t.internal ? (opts.profile?.incognito ? require('./incognito').uiSession(opts.profile) : undefined) : sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload } : { ...tabPrefs(opts.profile), preload: undefined }), session: t.internal ? (opts.profile?.incognito ? require('./incognito').uiSession(opts.profile) : undefined) : sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
     require('./profiles').tag(t.view.webContents, opts.profile);
     if(t.internal&&opts.profile)require('./looks').attach(t.view.webContents,opts.profile,t.internal);
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
@@ -746,6 +746,7 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     cancelChatClose(t);
+    if (origin) { if (t.origin !== origin) t.origin?.cancel(); t.origin = origin; origin.move(id); }
     require('./home-themes').cancelExit(opts.profile);
     require('./home-themes').cancelPresentation(opts.profile, opts.win, origin);
     if(t.dashboardId)opts.onDashboardDefault?.(t.dashboardId);
@@ -986,6 +987,11 @@ function createManager(o) {
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated, owner }))) return true;
+    if (t.internal === 'dashboard' && opts.profile && require('./home-themes').usesHost(opts.profile) && !files.isLocalPage(url)) {
+      const before = rendererState(t);
+      t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); t.boundaryForward = [];
+      replaceView(t, url, { origin }); t.navigation = Promise.resolve(); return true;
+    }
     if (t.internal === 'dashboard' && opts.profile) t.themeExit = true;
     if (t.internal) { // web content never loads in an internal view: a new tab takes its place, and its side of a split
       const s = pairs.get(id), n = create({ url, space: t.space, activate: !s, owner, origin }), tn = tabs.get(n);
@@ -1025,7 +1031,9 @@ function createManager(o) {
     if (!dashboardId && isHomeUrl(t.pending)) return id;
     t.dashboardId = dashboardId;
     const before = rendererState(t);
-    t.navigation = geometry.then(() => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url, {origin, moment: null}); }); });
+    const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); replaceView(t, url, {origin, moment: null}); }); };
+    // Trusted surfaces have no beforeunload work. Geometry belongs to presentation, not renderer readiness.
+    t.navigation = isHomeUrl(t.pending) || t.internal ? commit() : geometry.then(commit);
     t.navigation.catch(() => {}); return id;
   }
   function rendererState(t, truncateForward = false) {
@@ -1062,12 +1070,12 @@ function createManager(o) {
   const byOwner = fn => (id, ...rest) => { const t = tabs.get(id); if (t) require('./page-document').track(t.view.webContents).ownerMoves++; return fn(id, ...rest); };
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
-  function openInternal(name, dashboardId) {
+  function openInternal(name, dashboardId, origin = null) {
     if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
     const t = inSpace(current).find(x => x.internal === name)
       || (name === 'settings' && [...tabs.values()].find(x => x.internal === name && alive(x)));
-    if (t) { if(dashboardId)t.dashboardId=dashboardId;activate(t.id); return t.id; }
-    return create({ url: INTERNAL[name].url, dashboardId });
+    if (t) { if(dashboardId)t.dashboardId=dashboardId;activate(t.id, origin); return t.id; }
+    return create({ url: INTERNAL[name].url, dashboardId, origin });
   }
 
   /** "@2" = 2nd tab of the current space's strip; "@word" = first tab there whose title or host contains word. @returns {number|null} */
@@ -1715,6 +1723,7 @@ if (require.main === module) {
         removeListener: (n, fn) => { ev[n] = (ev[n] || []).filter(f => f !== fn); }, listeners: n => ev[n] || [],
         emit: (n, ...a) => { for (const fn of [...(ev[n] || [])]) fn(...a); },
         isDestroyed: () => wc.destroyed, getURL: () => wc.url, getTitle: () => '', isLoading: () => !!wc.loading, focus() {},
+        executeJavaScript: async () => null,
         navigationHistory: { canGoBack: () => false, canGoForward: () => false,
           getAllEntries: () => wc.restored?.entries || [{ url: wc.url }], getActiveIndex: () => wc.restored?.index || 0,
           getEntryAtIndex: i => wc.navigationHistory.getAllEntries()[i],
@@ -2524,6 +2533,50 @@ if (require.main === module) {
         T.navigate(id, 'https://newest-owner-navigation.test/'); finishUnload(); await unloading;
         assert.equal(T.wcOf(id), wc, 'superseded unload must not install the old dashboard');
       } finally { T.dispose(); }
+    }
+    {
+      const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');
+      const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-dashboard-lifetime-'));
+      const profile = { id: 'dashboard-lifetime-fixture', name: 'Fixture', dir };
+      const testWin = { ...win, isVisible: () => true, isMinimized: () => false, isDestroyed: () => false };
+      const W = { win: testWin }, windowOf = profiles.windowOf;
+      const T = W.tabs = createManager({ ...base, win: testWin, profile, spaces: mkSpaces(['home'], 'dashboard-lifetime-'), onChange() {}, onDashboardDefault: id => { W.dashboardId = id; } });
+      profiles.windowOf = () => W;
+      try {
+        const first = D.of(profile).create('First fixture'), second = D.of(profile).create('Second fixture');
+        const home = T.create({ homeDefault: false }), source = T.wcOf(home);
+        let geometry;
+        source.executeJavaScript = code => code.includes('?.rects') ? new Promise(resolve => { geometry = resolve; }) : Promise.resolve();
+        const opened = D.open(profile, first.id), dashboard = T.wcOf(opened.tabId);
+        assert.equal(opened.tabId, home, 'the first dashboard keeps the Home tab id');
+        assert.notEqual(dashboard, source, 'the destination renderer exists before open returns, even with pending geometry');
+        assert.equal(T.viewOf(home).prefs.preload, P.PRELOAD_DASHBOARD);
+        assert.equal(T.viewOf(home).prefs.nodeIntegrationInSubFrames, undefined, 'replaced dashboards use internal preferences, without web subframe preloads');
+        assert.equal(D.open(profile, second.id).tabId, home);
+        assert.equal(T.wcOf(home), dashboard, 'switching dashboards keeps their renderer');
+        assert.equal(T.dashboardIdOf(dashboard), second.id);
+        const returned = D.home(profile);
+        assert.notEqual(returned.tabId, home); assert.equal(dashboard.isDestroyed(), false, 'Home preserves live widgets and editors');
+        assert.equal(D.open(profile, first.id).tabId, home); assert.equal(T.wcOf(home), dashboard, 'returning from Home reuses the dashboard');
+        const web = T.create({ url: 'https://download-fixture.test/' }), webContents = T.wcOf(web);
+        T.split(returned.tabId, web, { ratio: .4, focus: web });
+        D.open(profile, second.id);
+        assert.equal(T.wcOf(web), webContents, 'dashboard opening keeps the web/download tab addressable');
+        assert.equal(webContents.isDestroyed(), false); assert.equal(T.splitOf(web).ratio, .4, 'opening a dashboard keeps both split sides');
+        const settings = T.openSettings(), settingsContents = T.wcOf(settings);
+        D.open(profile, first.id);
+        assert.equal(T.wcOf(settings), settingsContents, 'Sources Settings keeps its trusted renderer for account removal');
+        assert.equal(T.wcOf(home), dashboard);
+        const warning = require('./safe-browsing').WARNING + '?token=' + 'a'.repeat(32);
+        webContents.restored = { entries: [{ url: 'https://safe-fixture.test/' }, { url: warning }, { url: 'https://continued-fixture.test/' }], index: 2 };
+        T.activate(web); D.open(profile, second.id);
+        assert.equal(T.wcOf(web), webContents); assert.equal(webContents.navigationHistory.getAllEntries()[1].url, warning, 'dashboard visits keep consumed warning entries in the original native history');
+        const origin = T.presentationRequest(home), beforeMove = origin.id; origin.move(web);
+        assert(origin.id > beforeMove, 'the destination presentation follows its old host cancellation epoch');
+        T.presentationRequest(web);
+        assert.equal(origin.valid, false, 'a transferred presentation is superseded at its destination');
+        geometry([]); await new Promise(resolve => setImmediate(resolve));
+      } finally { T.dispose(); profiles.windowOf = windowOf; D.of.drop(profile.id); Home.of.drop(profile.id); fs.rmSync(dir, { recursive: true, force: true }); }
     }
     {
       const Home = require('./home-themes'), D = require('./dashboards'), profiles = require('./profiles'), fs = require('node:fs');

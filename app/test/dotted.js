@@ -243,6 +243,17 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
     wc.emit('destroyed'); Home.of.drop(P.id);
   }
   console.log('Dotted delayed arrival and first dashboard checks ok');
+  {
+    const P = { id: 'dotted-transfer-fixture', name: 'Fixture', locked: false }, wc = new EventEmitter(); let settled = 0;
+    wc.isDestroyed = () => false; wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages/dashboard.html')).href;
+    wc.executeJavaScript = code => { if (code.includes('?.settle')) settled = JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]; return Promise.resolve(); };
+    const win = { isVisible: () => true, isMinimized: () => false }, view = { webContents: wc, getVisible: () => true };
+    const previous = Home.request(P, win, 2); Home.attach(P, win, view, 'dashboard', null, previous); wc.emit('did-finish-load');
+    const incoming = Home.request(P, win, 1); incoming.move(2);
+    a.equal(previous.valid, false); a.ok(settled > 0); a.ok(incoming.id > settled, 'transferred playback must pass the destination host cancellation epoch');
+    Home.request(P, win, 2); a.equal(incoming.valid, false, 'new destination navigation supersedes transferred geometry/playback');
+    wc.emit('destroyed'); Home.of.drop(P.id); await flush();
+  }
   const profile = { id: 'dotted-exit-fixture', name: 'Fixture', locked: false };
   function fixture() {
     const wc = new EventEmitter(); wc.isDestroyed = () => !!wc.closed; wc.executeJavaScript = () => new Promise(() => {});

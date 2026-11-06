@@ -8,7 +8,9 @@ class Element {
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
- querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea'].includes(selector)?n.tagName===selector:selector==='*'?true:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea','button'].includes(selector)?n.tagName===selector:selector==='*'||selector===':not(.motion-previous,.motion-previous *)'?true:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}
+ get childNodes(){const owner=this;return [...(this.text?[{nodeType:3,get nodeValue(){return owner.text;},set nodeValue(v){owner.text=v;}}]:[]),...this.children];}
+ cloneNode(){const n=new Element(this.tagName);n.className=this.className;n.text=this.text;n.children=this.children.map(c=>typeof c==='string'?c:c.cloneNode(true));return n;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;} contains(n){return walk(this).includes(n);} addEventListener(){} checkValidity(){return true;}
 }
 const walk=n=>[n,...n.children.flatMap(c=>typeof c==='object'?walk(c):[])];
@@ -121,6 +123,18 @@ const flush=()=>new Promise(setImmediate);
  assert.equal(computed.children[1].textContent,'Refreshed 12:18','computed charts share the refresh footer');
  const packed=K.layout([{...watch,grid:{x:0,y:0,w:4,h:2}},{type:'timer',grid:{x:0,y:2,w:4,h:2}}]);assert.equal(packed[0].grid.h,2);assert.ok(packed[1].grid.y>=packed[0].grid.h,'logical rows cannot overlap');
  assert.equal(copy.sentence('✓ saved'),'✓ Saved');for(const literal of ['/look orange','dot://settings','https://example.test','claude-sonnet-5-5','openai/gpt-5','@2'])assert.equal(copy.sentence(literal),literal);
+ // Real clock updates and dashboard switches share the same renderer; neither may strand an editor or focus.
+ const timer={id:'tea',type:'timer',title:'Tea',source:{kind:'live',data:'timer'},data:{seconds:600,startedAt:10000,running:true},grid:{x:0,y:0,w:4,h:1}};
+ const render=K.render;let tickTime=10000;K.render=(w,doc,act)=>render(w,doc,act,tickTime);
+ try{
+  saved={...saved,id:'desk',revision:vm.runInContext('state.revision+1',context),dashboards:[{...baseline.dashboards[0],widgets:[timer]}]};document.activeElement=null;
+  await context.window.inspectDashboard(saved,'desk');const card=nodes.get('widgetGrid').children[0],body=card.querySelector('.widget-body'),kept=body.querySelector('button'),before=body.querySelector('.widget-content').textContent;
+  kept.matches=()=>false;kept.closest=()=>card;kept.focus();await vm.runInContext('load()',context);assert.equal(document.activeElement,kept);
+  tickTime+=1000;intervals.find(t=>t.ms===1000).fn();assert.equal(body.querySelector('button'),kept,'timer ticks keep the actual focused control');assert.equal(document.activeElement,kept);assert.notEqual(body.querySelector('.widget-content').textContent,before,'the timer still advances');
+  document.activeElement={matches:()=>true};nodes.get('widgetDialog').open=true;nodes.get('widgetMenu').hidden=false;
+  saved={...saved,id:'second',dashboards:[...saved.dashboards,{...baseline.dashboards[0],id:'second',name:'Second dashboard',widgets:[]}]};
+  await vm.runInContext('load()',context);assert.equal(nodes.get('dashName').textContent,'Second dashboard','a switch supersedes the old widget editor even at the same revision');assert.equal(nodes.get('widgetDialog').open,false);assert.equal(nodes.get('widgetMenu').hidden,true);
+ }finally{K.render=render;document.activeElement=null;}
  // Exercise the production chat event handler and sender when the panel adopts another chat.
  const chatHTML=fs.readFileSync(path.join(__dirname,'../pages/chat.html'),'utf8'),chatNodes=new Map([...chatHTML.matchAll(/\bid="([^"]+)"/g)].map(([,id])=>[id,new Element('div')]));
  const chatEvents={},sent=[];

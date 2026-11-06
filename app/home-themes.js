@@ -34,9 +34,14 @@ function request(P, win, tabId) {
   const origin = { id: ++sequence, P, tabId, valid: true, cancel() {
     if (!origin.valid) return;
     origin.valid = false;
-    if (pending.get(tabId) === origin) pending.delete(tabId);
+    if (pending.get(origin.tabId) === origin) pending.delete(origin.tabId);
     const superseded = ++sequence;
     for (const r of records.values()) if (r.origin === origin) { if (r.ready) run(r.wc, 'settle', superseded); r.stop?.(); }
+  }, move(id) {
+    if (!origin.valid || id === origin.tabId) return;
+    pending.get(id)?.cancel();
+    if (pending.get(origin.tabId) === origin) pending.delete(origin.tabId);
+    origin.id = ++sequence; origin.tabId = id; pending.set(id, origin);
   } };
   pending.set(tabId, origin);
   for (const r of records.values()) if (r.win === win && r.origin.tabId === tabId) r.origin = origin;
