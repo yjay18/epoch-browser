@@ -185,11 +185,26 @@ async function refresh(P,widgetId,{test=false,signal,candidate}={}){
 }
 const of=profiles.scoped(create);
 const shown=(P,W)=>[W.tabs.viewOf(W.tabs.activeId()),backgrounds.get(P.id)?.view].filter(v=>v?.getVisible()); // what is on screen before a switch
-function open(P,id){const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');const W=profiles.windowOf(P);if(!W)K.bad('open this profile first');const from=W.dashboardName||'home',hold=shown(P,W);W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=W.tabs.openInternal('dashboard',d.id);W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);require('./plugin-host').startTransition(P,from,d.slug,{hold});return {ok:true,tabId,dashboard:clone(d)};}
+function open(P,id){
+ const s=of(P),d=s.get(id);if(!d)K.bad('dashboard not found');const W=profiles.windowOf(P);if(!W)K.bad('open this profile first');
+ const active=W.tabs.list().tabs.find(t=>t.id===W.tabs.activeId()),from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W);
+ const geometry=require('./home-themes').geometry(W.tabs.wcOf(W.tabs.activeId()));
+ W.dashboardId=d.id;W.dashboardName=d.slug;const tabId=require('./home-themes').usesHost(P)?W.tabs.themedSurface(d.id,geometry):W.tabs.openInternal('dashboard',d.id);W.tabs.wcOf(tabId)?.send('dashboards:update',{});syncBackground(P);
+ if(require('./home-themes').usesHost(P))geometry.then(sourceRects=>require('./home-themes').transition(P,from,d.slug,{sourceRects,tabId}));else require('./plugin-host').startTransition(P,from,d.slug,{hold});
+ return {ok:true,tabId,dashboard:clone(d)};
+}
+function home(P) {
+ const m=require('./tabs').of(P),id=require('./dashboard-defaults').chosen(P,m.currentSpace());if(id)return open(P,id);
+ const W=profiles.windowOf(P),active=m.list().tabs.find(t=>t.id===m.activeId());
+ const from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W),geometry=require('./home-themes').geometry(m.wcOf(m.activeId()));
+ const tabId=require('./home-themes').usesHost(P)?m.themedSurface(null,geometry):m.homeTab({create:true});m.activate(tabId);W.dashboardName='home';syncBackground(P);
+ if(require('./home-themes').usesHost(P)){require('./home-themes').arrival(P);geometry.then(sourceRects=>require('./home-themes').transition(P,from,'home',{sourceRects,tabId}));}else require('./plugin-host').startTransition(P,from,'home',{hold});
+ return {ok:true,tabId};
+}
 function closeBackground(P){const b=backgrounds.get(P.id);if(b){try{profiles.windowOf(P)?.win.contentView.removeChildView(b.view);}catch{}b.close();backgrounds.delete(P.id);}}
-function syncBackground(P){const W=profiles.windowOf(P);if(!W)return;const active=W.tabs.list().tabs.find(t=>t.id===W.tabs.activeId());if(active?.internal!=='dashboard'){const b=backgrounds.get(P.id);if(!require('./plugin-host').held(P,b?.view))b?.view.setVisible(false);if(active?.isHome)W.dashboardName='home';return;}
+function syncBackground(P){const W=profiles.windowOf(P);if(!W)return;if(require('./home-themes').usesHost(P)){closeBackground(P);require('./home-themes').sync(P);return;}const active=W.tabs.list().tabs.find(t=>t.id===W.tabs.activeId());if(active?.internal!=='dashboard'){const b=backgrounds.get(P.id);if(!require('./plugin-host').held(P,b?.view))b?.view.setVisible(false);if(active?.isHome)W.dashboardName='home';return;}
   const d=of(P).get(W.dashboardId)||of(P).state.dashboards[0];if(!d)return;
-  const id=d.background===''?require('./plugins').of(P).data.background:d.background;let b=backgrounds.get(P.id);if(b?.id!==id){closeBackground(P);if(id)try{b=id.startsWith('art:')?require('./art').background(P,W,id):require('./plugin-host').background(P,W.viewPrefs,id);if(b){b.stop=()=>closeBackground(P);b.context={from:W.dashboardName||'home',to:d.slug,dashboard:true};backgrounds.set(P.id,b);W.win.contentView.addChildView(b.view,0);b.view.webContents.loadURL(b.url).catch(()=>closeBackground(P));}}catch{}}
+  const id=d.background===''?require('./home-themes').backgroundId(P):d.background;let b=backgrounds.get(P.id);if(b?.id!==id){closeBackground(P);if(id)try{b=id.startsWith('art:')?require('./art').background(P,W,id):require('./plugin-host').background(P,W.viewPrefs,id);if(b){b.stop=()=>closeBackground(P);b.context={from:W.dashboardName||'home',to:d.slug,dashboard:true};backgrounds.set(P.id,b);W.win.contentView.addChildView(b.view,0);b.view.webContents.loadURL(b.url).catch(()=>closeBackground(P));}}catch{}}
   b=backgrounds.get(P.id);if(b){b.view.setBounds(W.tabs.viewOf(active.id).getBounds());b.view.setVisible(true);b.context={...b.context,to:d.slug,dashboard:true};b.update();}
 }
 // Bound every renderer/capture wait; a missing display surface must not hold the chat turn.
@@ -256,7 +271,7 @@ function register(c){
   require('./widget-types').register(c);
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
-  c.handle('dashboards:home',(_,{profile})=>{const id=require('./dashboard-defaults').chosen(profile,require('./tabs').of(profile).currentSpace());if(id)return open(profile,id);const W=profiles.windowOf(profile),from=W.dashboardName||'home',hold=shown(profile,W);const tabId=W.tabs.homeTab({create:true});W.tabs.activate(tabId);W.dashboardName='home';syncBackground(profile);require('./plugin-host').startTransition(profile,from,'home',{hold});return {ok:true,tabId};},['shell']);
+  c.handle('dashboards:home',(_,{profile})=>home(profile),['shell']);
   c.handle('dashboards:current',async({filters},{profile,sender})=>({ok:true,id:profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,...await view(profile,profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,{filters,wait:true}),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);
@@ -274,4 +289,4 @@ function register(c){
   require('./widget-editor').register(c);
   c.handle('widget:interact',({id,action,value},{profile})=>{const s=of(profile);if(action!=='timer'){s.interact(id,action,value);return s.list();}s.update(id,w=>{if(action==='timer'&&['timer','countdown'].includes(w.type)){if(w.data.running)w.data.seconds=Math.max(0,w.data.seconds-(Date.now()-w.data.startedAt)/1000);w.data.running=!w.data.running;w.data.startedAt=Date.now();}else K.bad('invalid interaction');});return s.list();},['dashboard']);
 }
-module.exports={registerSource,refresh,sourceRegistry,snapshotMeta,of,create,name,prefs,locator,watch,fullWidget,register,open,syncBackground,closeBackground,backgrounds,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};
+module.exports={registerSource,refresh,sourceRegistry,snapshotMeta,of,create,name,prefs,locator,watch,fullWidget,register,open,home,syncBackground,closeBackground,backgrounds,DEFAULTS,starters,view,checkOwnerContent,inspect,picture,behind};

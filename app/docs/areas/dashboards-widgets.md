@@ -20,9 +20,21 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §132 amends §60 by removing the automatic “Make a dashboard from this?” offer from chat and `/do`, including structured research results. Explicit `/dash` and owner-requested dashboard tools retain normal draft, Accept/Discard and Lab gates. Keep research notes and finished reports in [Notes](internal-pages-docs.md); saved types and owner checklist/note widgets remain available.
 
+## Built-in home themes (§143)
+
+`home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Pin and Shuffle are in Looks. Look colour tokens remain separate. Shell/tabs route home and dashboards through the same tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.
+
+### How to port a design
+
+Add one external `pages/themes/<id>.js` registering `window.DotDesigns[id] = () => design`. Implement `mount({canvas,shape})`, `resize({width,height,ratio})`, `theme(value)`, `moment(name,from,to,durations)`, `frame(frame)`, `pointer(value)`, `reducedMotion(value)`, `dispose()`. Use one context via `DotThemeGPU.device`; register resources and delete/lose them on dispose. No listeners, timers, network, navigation, mock dashboard or dev controls belong in a factory.
+
+`from/to={state,rects}` use viewport CSS-pixel card bounds; durations are seconds. `frame={time,tickAge,t,active,from,to,art,scene}` supplies seconds, normalized progress, state names and opacity. The host owns scheduling, 320 ms reduced-motion crossfades, HTML fades, live clock/minute ticks, gentle pointers and visibility. Sample real rectangles with `DotThemeGPU.ink`; weather-bearing ports set registry metadata `weather:true`, use `frame.scene.weather` from scene-info and hide it when null. `frame.scene` also supplies time/date text. See [§143](../../ARCHITECTURE.md#143-built-in-home-theme-bundles-and-dotted-design-lifecycle) for the complete contract.
+
+Add one entry to its bundle’s designs list (the registry flattens available designs), load the file in `pages/start.html` and `pages/dashboard.html`, classify it here in catalog and regenerate docs. Shared lifecycle tests and the hidden dotted suite enumerate the registry. Test instances can use `DotThemeHost.freeze({design,shape,look,state,moment,t,time})` and wait for `window.__frameReady`; `freeze(null)` resumes. Freeze is unavailable in production and cannot write preferences.
+
 ## Verification
 
-`node widget-kit.js`, `node test/w6-widget.js`, `node test/w7-wview.js`, `node test/w7-wcar.js`, `node test/w8-widgets.js`; suites `dash,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local`. See [test selection](../testing.md).
+`node test/dotted.js`, `node widget-kit.js`, `node test/w6-widget.js`, `node test/w7-wview.js`, `node test/w7-wcar.js`, `node test/w8-widgets.js`; suites `dotted,dash,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local`. See [test selection](../testing.md).
 
 ## Files
 
@@ -39,6 +51,7 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 - [dashboard-sources.js](../../dashboard-sources.js) — Built-in snapshots share the same registry as connected widget sources. Values never replace definitions.
 - [dashboards.js](../../dashboards.js) — Profile-owned, versioned dashboard definitions. Page/watch/model data is validated before persistence.
 - [focus.js](../../focus.js) — Profile-local focus clocks. Incognito clocks are memory-only and never borrow a saved profile.
+- [home-themes.js](../../home-themes.js) — Profile-owned home themes. Trusted installed renderers receive data only; web pages get no theme bridge.
 - [imap.js](../../imap.js) — Read-only TLS IMAP. No mailbox mutation commands, raw protocol errors or persistent message cache.
 - [local-widget-kit.js](../../local-widget-kit.js) — Authority-free local widget data and DOM. Files, clocks and owner actions stay in main.
 - [pages/accounts-settings.js](../../pages/accounts-settings.js) — Settings owns secret entry. Inputs are cleared before awaiting IPC; saved credentials never return.
@@ -51,6 +64,11 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 - [pages/focus.css](../../pages/focus.css) — Styles for focus.
 - [pages/focus.html](../../pages/focus.html) — Markup for Focus session.
 - [pages/preload-dashboard.js](../../pages/preload-dashboard.js) — Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
+- [pages/themes/gpu.js](../../pages/themes/gpu.js) — Shared bounded WebGL resources and geometry-only dashboard ink. No page pixels, text, images or network.
+- [pages/themes/host.js](../../pages/themes/host.js) — One lifecycle/timeline for every built-in design. Only installed, trusted home/dashboard pages load this host.
+- [pages/themes/kinetic.js](../../pages/themes/kinetic.js) — Kinetic v5&#39;s approved five sculptures and shaders, driven exclusively by the theme host.
+- [pages/themes/nebula.js](../../pages/themes/nebula.js) — Nebula v5&#39;s approved volume, flight and radiance shaders. Dashboard ink is real measured card geometry.
+- [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Dot&#39;s Look; dashboard geometry stays owned by dashboard.css.
 - [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main&#39;s normal source path.
 - [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard&#39;s narrow owner-action bridge.
 - [pages/widget-templates.css](../../pages/widget-templates.css) — Template chrome shares theme, type and motion tokens; explicit looks still win through card tokens.
@@ -62,7 +80,9 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 - [scene-info.js](../../scene-info.js) — Live info for plugin scenes &#40;ARCHITECTURE.md 24&#41;: the time and date as the system shows them, and the current weather for the profile&#39;s city from…
 - [source-accounts.js](../../source-accounts.js) — Connected snapshots are memory-only and never awaited by the dashboard renderer.
 - [source-local.js](../../source-local.js) — Local snapshots and owner-only actions. No network, provider credentials, agent or MCP entry points.
-- [start-page.js](../../start-page.js) — The start page &#40;road.html&#41; as the first command source: its dashboard commands &#40;/work /personal /studio /home&#41; always show in the bar; the rest…
+- [start-page.js](../../start-page.js) — City-only Road controls and command source. Home/dashboard routing and Dotted are owned by home-themes.js. Saved City options stay per profile in…
+- [theme-registry.js](../../theme-registry.js) — Built-in theme bundles and the available, equally weighted Dotted pool. Shared with Node and trusted pages.
+- [theme-state.js](../../theme-state.js) — Pure home-theme preferences and arrival-only shuffle. No Electron, clocks, timers or storage authority.
 - [w6-widget.js](../../w6-widget.js) — Owner-chat widget tests reuse the dashboard refresh; previews live only as long as their draft.
 - [watch-page.js](../../watch-page.js) — Runs only in isolated world 1010. Page DOM is untrusted; controls and sensitive containers never leave the page.
 - [widget-accounts.js](../../widget-accounts.js) — Connected-widget data and DOM only. The main process owns every credential and network request.

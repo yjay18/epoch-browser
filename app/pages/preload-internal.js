@@ -115,6 +115,7 @@ if (page) {
       set: (id, on) => call('sources:set', { id: str(id), showInBar: on === true })
     },
     // The start page's own settings (17.8.3): main checks every value against the options it read from a home tab
+  themes: { get: () => call('themes:get', {}), set: patch => call('themes:set', { patch }) },
     startPage: {
       get: () => call('startpage:get', {}),
       set: (key, value) => call('startpage:set', { key: str(key),
@@ -161,7 +162,7 @@ if (page) {
     labWorkspaces: { list: () => call('lab-workspaces:list', {}), remove: name => call('lab-workspaces:delete', { name, confirmed: true }) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update'];
+    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

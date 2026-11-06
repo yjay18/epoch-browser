@@ -35,6 +35,8 @@ changed-block work without timing thresholds. The native driver and its assertio
 
 The §139 restyle controller/audit regressions run through `node test/w11-restyle.js` and the required Node gate. `test/w8-restyle.js` covers guarded apply, rollback, preview and concurrent Keep with fake capture adapters; `node chat-store.js` checks streaming fake-provider calls, vision/text fallback, caps and aggregate costs. Hidden `restyle2` coverage scripts three passes, checks the progress row, feeds unreadable CSS into the audit and verifies corrected CSS plus Before/After and chat Undo. Legacy loopback providers route review calls separately from tool queues. §142 adds current hide exemptions, retained baseline coverage, protected hide scopes and empty-audit refusals, stalled-renderer removal order, and Keep during initial preflight/consent/read. Node coverage executes the yes-cards page's DOM/stylesheet rewrite callback and judges equivalent replacements ahead of fillers, rejecting unreadable replacements beyond the ordinary sample. The hidden post-navigation Undo waits for the bar's bound URL and clicks once; a Node replay must fail when that click is dropped, with stale-target refusal tested separately.
 
+§143 adds node test/dotted.js to the Node gate and the independent hidden dotted suite. Test-only freeze pins design, shape, Look, time and moment progress. Native rendering/performance is separate evidence.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -55,6 +57,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/dashboard-chat.js](../../test/dashboard-chat.js) — Current-owner authority, dashboard-only capture and provider image blocks; no Electron or network.
 - [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer&#39;s updates and native picker cancellation.
 - [test/docs-drift.js](../../test/docs-drift.js) — Node-only docs regressions: in-memory mutations and disposable Git/symlink fixtures, never Electron.
+- [test/dotted.js](../../test/dotted.js) — Dotted selection, persistence and real design lifecycle checks; disposable stores and a fake GPU only.
 - [test/e2e-stt.js](../../test/e2e-stt.js) — Standalone hidden Electron suite. All auth and WebSocket traffic stays on loopback.
 - [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order &#40;ARCHITECTURE.md 113&#41;. Plain Node: e2e.js and test/run-parallel.js both read it. &#91;name, file in test/ &#40;null:…
 - [test/e2e1Password.js](../../test/e2e1Password.js) — Real profile tab hooks, strict CSP and native worker sharing; loopback only, hidden like google/stream.
@@ -78,6 +81,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/e2eD1.js](../../test/e2eD1.js) — Pass D1 &#40;ARCHITECTURE.md 25&#41;: picture in picture, incognito windows, split view, PDF and print, spellcheck, ad and tracker blocking. Only fakes…
 - [test/e2eD3.js](../../test/e2eD3.js) — Pass D3 &#40;ARCHITECTURE.md 42&#41;: the owner&#39;s autofill of saved addresses and cards. Local fixture pages on 127.0.0.1 &#40;and localhost for a…
 - [test/e2eDash.js](../../test/e2eDash.js) — Dashboard renderer/report/capture contract. Throwaway profile, localhost images and no model calls.
+- [test/e2eDotted.js](../../test/e2eDotted.js) — Hidden-window Dotted acceptance: deterministic GPU frames and real navigation, disposable harness profile only.
 - [test/e2eE.js](../../test/e2eE.js) — Hidden Electron integration: semantic recording, exact-draft save, owner-only channels and run surfaces.
 - [test/e2eExt.js](../../test/e2eExt.js) — Chrome extensions &#40;ARCHITECTURE.md 31&#41;, in the first profile&#39;s window: Load unpacked &#40;a fixture MV3 extension copied into the throwaway profile&#41;,…
 - [test/e2eF.js](../../test/e2eF.js) — Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.

@@ -39,7 +39,7 @@ doc.createTextNode=t=>{const n=new Element('#text');n.textContent=t;return n;};
  require('../store').writePrivate(path.join(Q.dir,'dashboards.json'),JSON.stringify(legacyDisk));D.of.drop(Q.id);const restored=D.of(Q);
  const dashIPC={};D.register({handle:(ch,fn)=>dashIPC[ch]=fn});
  check(!dashIPC['dashboards:save'],'manual save IPC is gone');
- profiles.bindWindow(Q,{dashboardId:work.id,dashboardName:'work',tabs:{activeId:()=>1,viewOf:()=>null,openInternal:()=>1,wcOf:()=>null,list:()=>({tabs:[{id:1,internal:'dashboard'}]})}});
+ profiles.bindWindow(Q,{dashboardId:work.id,dashboardName:'work',tabs:{activeId:()=>1,viewOf:()=>null,openInternal:()=>1,themedSurface:()=>1,wcOf:()=>null,list:()=>({tabs:[{id:1,internal:'dashboard'}]})}});
  try{
   const opened=dashIPC['dashboards:open']({id:'work'},{profile:Q}),current=await dashIPC['dashboards:current']({}, {profile:Q});
   check(opened.ok&&opened.dashboard.slug==='work'&&current.ok,'legacy incomplete recipes still serve the /work dashboard');

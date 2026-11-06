@@ -22,6 +22,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §134 removes §68’s background-media chip from the address bar, including its rendering, subscriptions, motion and responsive styles. The shared shell preload retains media state/action IPC for the sidebar mini-player. Captions/notes recording controls remain in the address row independently of that player. See [Voice and media](voice-media.md).
 
+§143 adds the theme manager and fixed themes:get/themes:set shell/settings channels under existing exact-sender checks. Theme presentation never delays page loading; plain tab activation stays instant. See [home themes](dashboards-widgets.md).
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

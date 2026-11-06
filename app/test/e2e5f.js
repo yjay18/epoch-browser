@@ -6,6 +6,8 @@ const http = require('node:http');
 module.exports = async h => {
   const { S, check, until, sleep, tabs, P0, mainExports, esc } = h;
   const { app } = require('electron'), plugins = require('../plugins'), host = require('../plugin-host'), SI = require('../scene-info'), D = require('../dashboards');
+  const themes = require('../home-themes'), backgroundId = themes.backgroundId;
+  themes.backgroundId = P => P.id === P0.id ? require('../plugins').of(P).data.background : backgroundId(P);
   const settings = require('../settings-store').of(P0), store = plugins.of(P0), saved = JSON.parse(JSON.stringify(store.data)), savedWeather = settings.get('weather');
   const Wr = mainExports.windowOf(P0), prefs = Wr.viewPrefs, hadOffscreen = Object.hasOwn(prefs, 'offscreen');
   const hits = []; let reply = { current: { time: '2026-10-25T21:30', temperature_2m: 11.6, weather_code: 61, is_day: 0, wind_speed_10m: 12 } }, broken = false;
@@ -175,6 +177,7 @@ module.exports = async h => {
     check('reduced motion: the transition fades to the shop and into the dashboard in about a second, without flying', rm.reason === 'done' && !!seen && fade > 700 && fade < 1500 && start < 2500 && rs?.flight?.end === 1 && rs?.reduce === true && !(rs?.marks?.door > 0), { reason: rm.reason, fade, start, rs });
     hwc().debugger.detach();
   } finally {
+    themes.backgroundId = backgroundId;
     host.endTransition(P0);
     if (!hadOffscreen) delete prefs.offscreen;
     SI._setBase(null); settings.set('weather', savedWeather); fake.close();

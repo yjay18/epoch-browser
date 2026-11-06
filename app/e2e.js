@@ -124,10 +124,13 @@ async function main() {
   bindTabs();
   const P0 = profiles.lastUsed(), pdir = P0.dir; // the first (fresh) profile: its own files live in Profiles/default
   check('a fresh install is one profile, "main", with one space', P0.id === 'default' && P0.name === 'main' && JSON.stringify(tabs.spaces.ids()) === '["home"]', tabs.spaces.ids());
+  check('a fresh profile defaults to Dotted', require('./home-themes').of(P0).state.theme === 'dotted');
+  // Legacy City suites explicitly select their fixture theme; Dotted has its own independent suite.
+  require('./home-themes').configure(P0, { theme: 'city' });
   // Pass 5f (24): a fresh profile starts on the Hong Kong street. The suites before 5f test the Road start page's own
   // APIs and controls, so they choose Road first; test/e2e5f.js checks the street.
   { const looks = require(APP + '/plugins.js').of(P0);
-    check('a fresh profile starts on the street, which is also its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
+    check('legacy plugin defaults retain the street and its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
     looks.configure({ background: 'road', transitions: { default: 'fade', random: [], pairs: {} } });
     await until(() => webContents.getAllWebContents().some(w => w.getURL().startsWith('dot-plugin://road/__dot_home__.html') && !w.isLoading()), 15000); }
   const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));

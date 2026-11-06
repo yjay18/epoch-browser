@@ -378,7 +378,15 @@
         "widget-service.js",
         "widget-templates.js",
         "widget-types.js",
-        "widget-view.js"
+        "widget-view.js",
+        "home-themes.js",
+        "theme-state.js",
+        "theme-registry.js",
+        "pages/themes/host.js",
+        "pages/themes/gpu.js",
+        "pages/themes/kinetic.js",
+        "pages/themes/nebula.js",
+        "pages/themes/theme.css"
       ]
     },
     "voice-media": {
@@ -876,7 +884,9 @@
         "test/wave5-voice.js",
         "test/widgets60.js",
         "test/w11-restyle.js",
-        "test/restyle-review-script.js"
+        "test/restyle-review-script.js",
+        "test/dotted.js",
+        "test/e2eDotted.js"
       ]
     }
   },
@@ -2621,6 +2631,34 @@
           "kind": "amends",
           "target": "139",
           "scope": "early action revisions and explicit sheet removal intent"
+        }
+      ]
+    },
+    "143": {
+      "summary": "Built-in home theme bundles and Dotted design lifecycle",
+      "areas": [
+        "dashboards-widgets",
+        "shell-ipc",
+        "tabs-navigation",
+        "extensions-plugins",
+        "profiles-spaces",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "17",
+          "scope": "home theme preferences and City-only start-page controls"
+        },
+        {
+          "kind": "amends",
+          "target": "24",
+          "scope": "Dotted default, local design lifecycle and bounded navigation moments"
+        },
+        {
+          "kind": "amends",
+          "target": "76",
+          "scope": "Dotted reduced motion and instant plain tab activation"
         }
       ]
     }

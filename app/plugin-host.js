@@ -114,7 +114,8 @@ function background(P, prefs, chosen) {
 }
 // hold: the views showing where the owner came from stay on screen under the overlay until its first frame (ready), so a
 // scene that starts from the same picture (the street, from its start page) begins without a cut.
-function startTransition(P, from, to, { hold = [] } = {}) {
+function startTransition(P, from, to, { hold = [], sourceRects = [] } = {}) {
+  if (require('./home-themes').usesHost(P)) { endTransition(P, 'theme'); return require('./home-themes').transition(P, from, to, { sourceRects }); }
   endTransition(P, 'replaced'); if (from === to) return null;
   const id = plugins.transition(P, from, to); if (!id) return null;
   const W = require('./profiles').windowOf(P); if (!W || W.win.isDestroyed()) return null;

@@ -91,7 +91,7 @@ async function ask(P, r, key, pl, units) {
     if (settingsOf(P).show && keyOf(place(P), unitsOf(P)) === key) { // a later settings change wins over this reply
       Object.assign(r, { value, at: Date.now(), key, current: json.current, failedAt: 0 });
       try { writePrivate(path.join(P.dir, FILE), JSON.stringify({ at: r.at, key, units, current: { temperature_2m: json.current.temperature_2m, weather_code: json.current.weather_code, is_day: json.current.is_day, wind_speed_10m: json.current.wind_speed_10m } })); } catch {}
-      require('./plugin-host').refresh(P);
+      require('./plugin-host').refresh(P); require('./home-themes').sync(P);
     }
     return value;
   } catch { r.failedAt = Date.now(); return null; }

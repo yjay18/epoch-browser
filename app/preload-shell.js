@@ -9,7 +9,7 @@ const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', '
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
   // pass 4.5 (ARCHITECTURE.md 17.12): takeover state, the profile list, command sources, the start-page panel
-  'takeover:update', 'ghosts:view', 'profiles:update', 'sources:update', 'startpage:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
+  'takeover:update', 'ghosts:view', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
   'split:update', 'incognito:update',
   // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
@@ -223,6 +223,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     list: () => call('sources:list', {}),
     set: (id, on) => call('sources:set', { id, showInBar: on === true })
   },
+  themes: { get: () => call('themes:get', {}), set: patch => call('themes:set', { patch }) },
   startPage: {
     get: () => call('startpage:get', {}),
     set: (key, value) => call('startpage:set', { key, value })

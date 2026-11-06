@@ -20,6 +20,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §139's built-in Site styles apply runs the main-owned review loop. The skill supplies one complete stylesheet per owner turn; later same-turn apply calls cannot create additional review loops. External skills/plugins still cannot acquire owner-turn authority. See [restyle](internal-pages-docs.md).
 
+§143 adds Home theme (Dotted or City), Shuffle and Pin in Looks, independent of colour/token Looks. Dotted overrides legacy plugin home/transition defaults; City selects Road. City controls/commands are hidden for Dotted. See [home themes](dashboards-widgets.md).
+
 ## Verification
 
 `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).

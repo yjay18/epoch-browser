@@ -49,6 +49,7 @@ function refresh(P) {
   if (W.notesView) apply(W.notesView.webContents, P, 'docs');
   for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
+  require('./home-themes').sync(P);
   require('./dashboards').syncBackground(P);
 }
 function register(c) {

@@ -4,7 +4,7 @@
  const sentence=window.DotCopy?.sentence||(text=>text);
   const api = window.dotInternal; if (!api?.plugins) return;
   const $ = id => document.getElementById(id), node = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-  let state, updating = false, queued = false;
+  let state, homeTheme, updating = false, queued = false;
   const status = (r, id = 'pluginStatus') => { $(id).textContent = r?.ok ? 'Saved' : sentence(r?.message || r?.error || 'Could not save'); };
   async function run(promise, id) { try { const r = await promise; status(r, id); if (r.ok) await load(); return r; } catch { status({ message: 'Could not save' }, id); } }
   function pick(id, items, value, blank = false) { const e = $(id); e.replaceChildren(); if (blank) { const o = node('option', 'None'); o.value = ''; e.append(o); } for (const p of items) { const o = node('option', p.name); o.value = p.id; e.append(o); } e.value = value; }
@@ -25,7 +25,7 @@
   }
   function renderLibrary() {
     const open = new Set([...$('pluginLibrary').querySelectorAll('details[open]')].map(e => e.dataset.id));
-    $('pluginLibrary').replaceChildren(...state.plugins.map(p => {
+    $('pluginLibrary').replaceChildren(...state.plugins.filter(p => p.id !== 'road' || homeTheme?.theme === 'city').map(p => {
       const card = node('details', undefined, 'plugin-card'); card.dataset.id = p.id; card.open = open.has(p.id);
       const heading = node('summary'), title = node('span', undefined, 'plugin-title');
       title.append(node('strong', p.name || p.id), node('span', p.provides?.map(sentence).join(' · ') || 'Unavailable', 'sub'));
@@ -54,6 +54,16 @@
     }));
   }
   function render() {
+    if (homeTheme) {
+      pick('homeTheme', homeTheme.bundles, homeTheme.theme);
+      pick('dottedPin', homeTheme.designs, homeTheme.pinned || '', true);
+      $('dottedPin').options[0].textContent = 'Off';
+      $('dottedShuffle').checked = homeTheme.shuffle;
+      $('dottedControls').hidden = homeTheme.designs.length === 0;
+      $('s-startpage').hidden = homeTheme.theme !== 'city';
+      $('cityTransitions').hidden = homeTheme.theme !== 'city';
+      for (const el of document.querySelectorAll('[data-city-control]')) el.hidden = homeTheme.theme !== 'city';
+    }
     const o = state.options, themes = state.plugins.filter(p => p.provides?.includes('theme')), transitions = state.plugins.filter(p => p.provides?.includes('transition'));
     for (const [id, value] of [['lookTheme', o.theme], ['lookDay', o.auto.day], ['lookNight', o.auto.night]]) pick(id, themes, value);
     pick('lookBackground', state.plugins.filter(p => p.provides?.includes('background')), o.background, true); pick('transitionDefault', transitions, o.transitions.default, true);
@@ -68,7 +78,12 @@
     $('lookVersions').replaceChildren(...[...o.lookVersions].reverse().map(v=>{const row=node('div',undefined,'plugin-version');row.append(node('span',new Date(v.at).toLocaleString(),'sub'),button('Restore look',()=>run(api.plugins.restoreLook(v.id),'lookStatus')));return row;}));
   }
   // Road's saved showInBar flag is already in the plugin list; never wait for scene execution to render Settings.
-  async function load() { if (updating) { queued = true; return; } updating = true; try { const r = await api.plugins.list(); if (r.ok) { state = r; render(); } else status(r); } finally { updating = false; if (queued) { queued = false; load(); } } }
+  async function load() { if (updating) { queued = true; return; } updating = true; try { const [r, h] = await Promise.all([api.plugins.list(), api.themes.get()]); if (r.ok) { state = r; if (h.ok) homeTheme = h; render(); } else status(r); } finally { updating = false; if (queued) { queued = false; load(); } } }
+  const themeChange = async patch => { const r = await api.themes.set(patch); if (r.ok) homeTheme = r; await load(); };
+  $('homeTheme').onchange = e => themeChange({ theme: e.target.value });
+  $('dottedShuffle').onchange = e => themeChange({ shuffle: e.target.checked });
+  $('dottedPin').onchange = e => themeChange({ pinned: e.target.value || null });
+  api.on('themes:update', load);
   $('lookTheme').onchange = e => configure({ theme: e.target.value }); $('lookBackground').onchange = e => configure({ background: e.target.value });
   for (const [id, key] of [['lookPosition', 'position'], ['lookAutoHide', 'autoHide'], ['lookVertical', 'verticalTabs'], ['lookCompact', 'compact']]) $(id).onchange = e => configure({ layout: { ...state.options.layout, [key]: key === 'position' ? e.target.value : e.target.checked } });
   for (const [id, key] of [['lookAuto', 'mode'], ['lookDay', 'day'], ['lookNight', 'night']]) $(id).onchange = e => configure({ auto: { ...state.options.auto, [key]: e.target.value } });

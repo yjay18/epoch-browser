@@ -164,7 +164,7 @@ if (require.main === module) {
     'shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
     'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
-    'incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
+    'themes:get themes:set incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
     'commands:menu prompt:list prompt:reply settings:get settings:open settings:sections settings:set skills:list sources:list spaces:list spaces:switch ' +
     'split:close split:drag split:new split:ratio split:swap startpage:get tabs:activate tabs:close tabs:menu tabs:new ' +
@@ -213,6 +213,12 @@ if (require.main === module) {
     assert.ok(Pi.incognito && opened[1] === Pi && childOf(B) === Pi && parentId(Pi.id) === B.id && pr.base(Pi) === B);
     assert.equal((await open(Pi)).error, 'bad-input'); assert.equal((await open({ ...B })).error, 'bad-input');
 
+    const themes = require('./home-themes');
+    themes.of(Pi).configure({ pinned: 'nebula', shuffle: false });
+    assert.equal(themes.of(B).state.pinned, null);
+    assert.equal(themes.of(Pi).state.pinned, 'nebula');
+    assert.equal(tree(tmp), before, 'private theme choices never write the parent or disk');
+    assert.equal(refuse('themes:set', Pi), null);
     // memory stores: a seeded settings copy that never writes, nor touches the shared keys
     assert.deepEqual(settings.of(Pi).get('pip'), { auto: false }, 'the copy starts from the parent');
     assert.ok(settings.of(Pi).set('pip', { auto: true }).ok);
