@@ -35,22 +35,22 @@
     const document = options.document || root.document;
     const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
     const textNode = text => document.createTextNode(text);
-    function inline(parent, text, links = true) {
+    function inline(parent, text, links = true, mapOffsets = options.mapOffsets || []) {
       const { ends, nextTick, angles } = pairs(text), tokens = [], active = [];
       const openers = Object.fromEntries(['*', '_', '~'].map(c => [c, Array.from({ length: 6 }, () => [])]));
-      let buffer = [];
-      const flush = () => { if (buffer.length) { tokens.push({ text: buffer.join('') }); buffer = []; } };
+      let buffer = [], bufferStart = 0;
+      const flush = end => { if (buffer.length) { tokens.push({ text: buffer.join(''), source: text.slice(bufferStart, end), start: bufferStart, end }); buffer = []; } bufferStart = end; };
       for (let i = 0; i < text.length;) {
         const c = text[i];
         if (c === '\\' && /[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/.test(text[i + 1] || '')) { buffer.push(text[i + 1]); i += 2; continue; }
-        if (c === '\n') { flush(); tokens.push({ tag: 'br' }); i++; continue; }
+        if (c === '\n') { flush(i); tokens.push({ tag: 'br', start: i, end: i + 1 }); i++; bufferStart = i; continue; }
         if (c === '`') {
           let end = i + 1; while (text[end] === '`') end++;
           const close = nextTick.get(i);
           if (close != null) {
-            flush(); let code = text.slice(end, close).replace(/\n/g, ' ');
+            flush(i); let code = text.slice(end, close).replace(/\n/g, ' ');
             if (/^ .* $/.test(code) && /[^ ]/.test(code)) code = code.slice(1, -1);
-            tokens.push({ tag: 'code', cls: 'ic', text: code }); i = close + end - i; continue;
+            tokens.push({ tag: 'code', cls: 'ic', text: code, start: i, end: close + end - i, contentStart: end + (text.slice(end, close).length > code.length ? 1 : 0) }); i = close + end - i; bufferStart = i; continue;
           }
           buffer.push(text.slice(i, end)); i = end; continue;
         }
@@ -58,9 +58,9 @@
         const labelEnd = text[start] === '[' ? ends.get(start) : null;
         const urlEnd = labelEnd != null && text[labelEnd + 1] === '(' ? ends.get(labelEnd + 1) : null;
         if (urlEnd != null) {
-          const raw = text.slice(labelEnd + 2, urlEnd), destination = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
+          const raw = text.slice(labelEnd + 2, urlEnd).replace(/\\([\\()])/g, '$1'), destination = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
           const url = safeUrl(destination, options.docExists);
-          if (links && !image && url) { flush(); tokens.push({ tag: 'a', text: text.slice(i + 1, labelEnd), url, rich: true }); }
+          if (links && !image && url) { flush(i); tokens.push({ tag: 'a', text: text.slice(i + 1, labelEnd), url, rich: true, start: i, end: urlEnd + 1, contentStart: i + 1 }); bufferStart = urlEnd + 1; }
           else buffer.push(text.slice(i, urlEnd + 1));
           i = urlEnd + 1; continue;
         }
@@ -68,7 +68,7 @@
           const end = angles.get(i);
           if (end != null) {
             const raw = text.slice(i + 1, end), url = links && safeUrl(raw, options.docExists);
-            if (url) { flush(); tokens.push({ tag: 'a', text: raw, url }); } else buffer.push(text.slice(i, end + 1));
+            if (url) { flush(i); tokens.push({ tag: 'a', text: raw, url, start: i, end: end + 1, contentStart: i + 1 }); bufferStart = end + 1; } else buffer.push(text.slice(i, end + 1));
             i = end + 1; continue;
           }
         }
@@ -81,7 +81,7 @@
           }
           while (end > i && /[.,;:!?\]\}*_'~]/.test(text[end - 1])) end--;
           const raw = text.slice(i, end), url = safeUrl(raw);
-          if (url) { flush(); tokens.push({ tag: 'a', text: raw, url }); i = end; continue; }
+          if (url) { flush(i); tokens.push({ tag: 'a', text: raw, url, start: i, end, contentStart: i }); i = end; bufferStart = i; continue; }
           buffer.push(raw); i = end; continue;
         }
         if (c === '*' || c === '_' || c === '~') {
@@ -91,7 +91,7 @@
           const right = !space(before) && (!punctuation(before) || space(after) || punctuation(after));
           const canOpen = left && (c !== '_' || !right || punctuation(before));
           const canClose = right && (c !== '_' || !left || punctuation(after));
-          flush(); const token = { text: c, count: end - i, original: end - i, canClose, position: tokens.length, open: [], close: [] };
+          flush(i); const token = { start: i, end, text: c, count: end - i, original: end - i, canClose, position: tokens.length, open: [], close: [] };
           token.bucket = (canClose ? 3 : 0) + token.original % 3; tokens.push(token);
           if (c !== '~' || token.count === 2) {
             while (canClose && token.count) {
@@ -113,12 +113,31 @@
             }
             if (canOpen && token.count) { active.push(token); openers[c][token.bucket].push(token); }
           }
-          i = end; continue;
+          i = end; bufferStart = i; continue;
         }
         buffer.push(c); i++;
       }
-      flush(); const parents = [parent];
+      flush(text.length); const parents = [parent]; let visible = 0;
       for (const token of tokens) {
+        let anchor, labelPoints;
+        if (token.tag === 'a') {
+          anchor = options.link ? options.link('', token.url) : el('a', 'link');
+          anchor.href = token.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
+          labelPoints = mapOffsets.map(point => ({ source: point.source - token.contentStart }));
+          if (token.rich) inline(anchor, token.text, false, labelPoints); else anchor.append(textNode(token.text));
+        }
+        if (options.editor) {
+          const length = anchor ? anchor.textContent.length : token.close ? token.count : token.tag === 'br' ? 1 : token.text.length;
+          for (const [index, point] of mapOffsets.entries()) {
+            if (point.source < token.start || point.source > token.end) continue;
+            let relative = point.source - (token.contentStart ?? token.start);
+            if (anchor && token.rich) relative = labelPoints[index].visible ?? (relative < 0 ? 0 : length);
+            if (token.close) relative -= token.close.reduce((sum, tag) => sum + tag.marker.length, 0);
+            else if (!token.tag && token.source) relative = token.source.slice(0, Math.max(0, relative)).replace(/\\([!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/g, '$1').length;
+            point.visible = visible + Math.max(0, Math.min(length, relative));
+          }
+          visible += length;
+        }
         if (token.close) {
           for (const tag of token.close) { if (tag.shown) parents.pop(); else parents.at(-1).append(textNode(tag.marker)); }
           if (token.count) parents.at(-1).append(textNode(token.text.repeat(token.count)));
@@ -129,12 +148,13 @@
             else parents.at(-1).append(textNode(tag.marker));
           }
         } else if (token.tag === 'a') {
-          const node = options.link ? options.link('', token.url) : el('a', 'link');
-          node.href = token.url; node.target = '_blank'; node.rel = 'noopener noreferrer';
-          if (token.rich) inline(node, token.text, false); else node.append(textNode(token.text));
-          parents.at(-1).append(node);
+          parents.at(-1).append(anchor);
         } else if (token.tag) parents.at(-1).append(el(token.tag, token.cls, token.text));
-        else parents.at(-1).append(textNode(token.text));
+        else {
+          const node = textNode(token.text);
+          if (options.editor) { node._markdownSource = token.source; node._markdownText = token.text; }
+          parents.at(-1).append(node);
+        }
       }
     }
     function cells(line) {
@@ -241,6 +261,7 @@
       }
       return fragment;
     }
+    if (options.inlineOnly) { const fragment = document.createDocumentFragment(); inline(fragment, String(source)); return fragment; }
     return blocks(String(source).replace(/\r\n?/g, '\n').split('\n'));
   }
   const api = { render, safeUrl };

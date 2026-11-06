@@ -56,7 +56,10 @@ async function ask(W, token, question, ocr = false) {
     if (!live(W, token)) return bad('Stopped');
     if (!r.ok) { send(W, { token, message: r.message, streaming: false }); return r; }
     s.answer = r.text;
-    if (ocr) { require('electron').clipboard.writeText(source.ocrText(r)); send(W, { token, message: 'Copied', streaming: false }); }
+    if (ocr) {
+      try { await require('electron').clipboard.writeText(source.ocrText(r)); } catch { send(W, { token, message: 'Text could not be copied', streaming: false }); return bad('Text could not be copied'); }
+      send(W, { token, message: 'Copied', streaming: false });
+    }
     else send(W, { token, answer: r.text, streaming: false });
     return r;
   } finally { s.busy = false; }

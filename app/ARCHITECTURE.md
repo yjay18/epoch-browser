@@ -11493,3 +11493,108 @@ independently of the removed chip.
 state/action coverage, and W2 retains the sidebar player check. Standard screenshots replace the chip scenes
 with background playback and a clear address bar, preserving EXPECTED_PNGS; chip-only motion scenes are removed
 from their separate manifest. Native e2e and visual review remain integrator checks when Electron cannot run.
+
+
+## 135. In-place Markdown block editing (amends §122 and §127)
+
+All document hosts now mount the same always-editable body: the Notes workspace, native Notes panel and full chat's
+lightweight document entry. There is no Edit/Done toggle, separate read body or monospace textarea. The inline title,
+Copy markdown, Save as…, Version history, Delete and host-specific Open controls retain their existing meanings.
+The toolbar is quiet until hover or keyboard focus. No store/preload/IPC schema, dependencies or CSP changes.
+
+`pages/docs-blocks.js` parses Markdown into a flat ordered block model: paragraph, heading (1–3), list/task item with
+indent/marker, quote, code with language, rule, table with rows/alignment, or raw. Each block retains its original
+source, preceding separator and semantic signature; the document retains its trailing bytes. Serialization reuses
+unchanged slices exactly, including unknown syntax, whitespace and CRLF. Edited known blocks serialize to canonical
+Markdown. Unclosed fences, unsupported headings, HTML, definitions, complex list continuations and nested block
+quotes remain editable raw Markdown rather than being discarded. Parse/serialize/parse is stable without migrating
+stored documents. Images remain inert inline Markdown text under §122's existing no-image-loading policy.
+
+`pages/docs-block-editor.js` mounts a single contenteditable document with semantic block elements, native cross-block
+selection and a shared Markdown serializer. Task checkboxes stay clickable and inline. Tables have editable cells,
+Tab navigation and keyboard-reachable hover row/column controls. Code remains monospace, exposes a language control
+and inserts spaces on Tab. Enter splits/continues blocks and exits empty lists; Backspace at a block start unwraps
+or merges. Cmd/Ctrl+Enter creates a paragraph after any block. Line-start shortcuts convert headings, lists, tasks,
+quotes, fences and rules; a filterable slash list uses arrows, Enter and Escape. Inline Markdown renders as typed;
+Cmd/Ctrl+B/I/E applies formatting and Cmd/Ctrl+K edits validated links. Plain link clicks retain editing; modified
+or middle clicks use the existing sender-checked open route. §99's renderer gains an inline-only DOM path; normal
+chat rendering remains unchanged. Only HTTP(S) and exact existing profile-local doc links gain link authority.
+
+Clipboard copy serializes selected Markdown; the toolbar exports the whole current local buffer, even after a save
+conflict. Plain/Markdown paste goes through the block parser. HTML paste is tokenized into an inert bounded data tree,
+with active containers dropped and supported formatting converted to Markdown. It never creates a browser HTML
+document, inserts HTML, executes code or fetches remote media. All display uses text nodes and the existing safe DOM
+renderer. Form values, event attributes and arbitrary URLs do not become executable UI or prompts.
+
+The §122 save controller retains its 600 ms debounce, blur/Cmd+S saves, queued writes, expected-version check,
+conflict recovery, revisions/restores, local exports and frozen save-before-leave handshake. Document history includes
+title/body and selection, groups typing, and handles Cmd/Ctrl+Z/Shift+Cmd/Ctrl+Z independently of browser DOM history.
+Locks now cover editor/title focus as well as pending edits, including clean autosaved focus. Clean element or native
+surface blur releases them; unsaved or failed buffers remain locked. Clean live updates preserve selection when
+available; dirty/saving/restoring/resolving hosts retain their buffer. No owner-wording gates or new AI authority.
+
+Node checks cover every block, exact unknown/CRLF preservation, malformed/nested/table cases, deterministic fuzz
+round trips, shortcuts, hostile HTML paste, undo grouping and production DOM handlers. Existing save/lifecycle races
+are retained against the new body interface. `test/e2eW11Editor.js` is exercised by `docs`, `notes` and `notespanel`
+for actual in-place typing, formatting, slash selection, nesting, task toggles, revisions, focused AI refusal, Markdown
+copy and undo/redo. The existing Docs and Notes screenshot scenes now focus the in-place body; their names and
+EXPECTED_PNGS are unchanged. Hidden Electron interactions, captures and visual review remain integrator-only.
+
+
+## 136. Block editor native input and source preservation (amends §135)
+
+The shared editor treats Chromium's contenteditable BR placeholders as empty; intentional soft breaks remain
+text nodes. Rendered literal text retains its Markdown source and decoded boundaries so native character edits,
+clipboard slices and adjacent formatting do not activate escaped syntax. Inline conversion projects each selection
+endpoint through the parser's consumed delimiters independently. Code fences use a bounded longest-run scan;
+inline code uses CommonMark boundary padding, and link destinations escape parentheses/backslashes before the
+safe inline parser consumes them. The existing URL validation and inert HTML/image rules remain.
+
+Plain inline paste retains the destination block's heading/list/task/quote metadata. Structural Markdown paste
+splices blocks and preserves leading/trailing separators, including CRLF. Whole-root deletion explicitly replaces
+tables/rules with an empty paragraph. Checkbox input bypasses body synchronization; its change handler commits
+both model and visible state. No authority, persistence format, preload, IPC or dependency changes.
+
+Ordinary input synchronizes only its affected blocks. Plain typing retains the native DOM and range; syntax
+conversion updates only the affected inline leaf, retaining task controls, nested lists and unrelated nodes.
+Structural commands reuse unchanged block nodes while rebuilding list topology. Save/history still serialize the
+current document; this does not claim constant-time whole-document snapshots. Link-authority refresh may rerender
+all blocks. Selection relocation, navigation and focus changes end typing groups.
+
+Composition is pending work in the host close guard. Flush/freeze commits the composing DOM before disabling the
+editor; later compositionend cannot discard that snapshot. Failed saves resume editing with the local buffer and
+lock intact. An autosave may snapshot composing text but keeps composition pending until native compositionend;
+subsequent IME input still receives its final save. Native IME completion ordering remains an integrator verification item.
+
+`test/w11-docs-regressions.js` runs production handlers for each of the twelve review defects plus the shared
+placeholder/heading/link/slash sequence. Each numbered regression was observed failing against §135's original
+source. Node fixtures model live element/text range endpoints, BR placeholders and checkbox input-before-change.
+The native interaction driver retains its real Electron events and assertions. The required Node gate includes
+the regressions; Electron, screenshots and installation remain separate evidence.
+
+
+## 137. Block range edits, transient history and inline link entry (amends §136)
+
+Cancelable replacement across blocks uses model operations rather than native structural editing. Composition
+starts by replacing any cross-block selection with one insertion point; non-cancelable native removals are reconciled
+against rendered block identities before serialization. Same-leaf deletion and insertion project edits into one
+inline serialization pass, preserving surviving bold, italic, strike, code and link wrappers, including table cells.
+Rules and tables never receive paragraph text through the generic forward merge.
+
+Document history snapshots retain the in-memory block structure as well as Markdown and selection. Undo restores
+transient empty insertion paragraphs without relying on Markdown reparsing to recover them. Slash choices belong
+to their exact current selection and expire on caret relocation or blur, including before a queued menu key/click.
+
+Link and code-language entry use a nonmodal inline popover within the editor. Enter submits and Escape cancels;
+the captured document selection can be restored without targeting an inert modal background. Controls are excluded
+from Markdown and body input/clipboard/composition handling. Validated link changes synchronize their known block
+before history/save. Whole-document toolbar copy continues to use the existing Docs IPC clipboard path, including
+unsaved or conflicted local text; no navigator.clipboard permission or new bridge is involved.
+
+Inert HTML paste assigns ordered-list numbering before traversing children once. Code/pre/table subtrees avoid
+unused preliminary conversions. Separator normalization applies to parsed block boundaries, preserving blank lines
+inside fenced code. URL validation, inert media, profile isolation and authority boundaries remain unchanged.
+
+Node regressions cover all seven range/history/paste cases, inline link validation/cancel/apply, and equality between
+whole-document clipboard serialization, the host buffer and the existing copy API payload. Native Electron input,
+IME ordering, clipboard interaction and visual layout remain separate integrator checks.

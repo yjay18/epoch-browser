@@ -138,8 +138,12 @@ with Back to Notes and Open in tab controls. Removing the pin waits for saves.
 Auto-sort new docs lets AI file into existing folders. Suggested folders need your Create and move click;
 Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for placement changes.
 `/meetings` opens Meeting notes (`dot://notes`); `/meeting notes` starts capture.
-The editor supports title changes, autosave, history and restore, with safe Markdown rendering.
-Owner edits are locked against AI writes while dirty; version checks preserve concurrent edits.
+Edit the title or body directly; Notes keeps the same layout while reading and typing.
+Type Markdown shortcuts or `/` for blocks. Use Tab/Shift+Tab for nested lists, Tab in code/tables,
+Cmd/Ctrl+B/I/E for inline formatting, Cmd/Ctrl+K for links, and Cmd/Ctrl+Enter to add a paragraph after any block.
+Enter saves the inline link field; Escape cancels it.
+Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z undo/redo the document. Markdown autosaves, with history and restore.
+Owner edits are locked against AI writes while focused or dirty; version checks preserve concurrent edits.
 A failed save keeps the editor open with the local buffer rather than discarding it.
 Saved doc links in chat reopen that document; the @ picker provides turn-bound read/edit consent.
 AI can create research notes and reports. Send from docked chat over the Notes workspace or open Notes sidebar panel to read/edit any note without a card; the open note is included as context. Edits keep version history and refuse while you are typing. This access lasts only for that turn; elsewhere owner notes need an explicit @ pick or card. Chat cannot delete notes or create folders.

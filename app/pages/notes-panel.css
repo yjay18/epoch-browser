@@ -8,7 +8,7 @@
 .notes-panel .notes-document { padding: 10px 20px 40px; }
 .notes-panel .notes-document .docs-actions { gap: 4px; margin-bottom: 18px; }
 .notes-panel .notes-document .doc-title { font-size: 25px; margin-bottom: 22px; }
-.notes-panel .doc-editor { min-height: 45vh; padding: 10px; }
+.notes-panel .doc-editor { min-height: 45vh; }
 .notes-panel .notes-suggestion { margin: 0 12px 12px; }
 @media (max-width: 540px) {
   main.notes-panel:not(.notes-reading) { flex-direction: column; }

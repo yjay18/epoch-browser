@@ -1,5 +1,6 @@
 // Scripted loopback model, real owner editor and hidden private window; no live provider or native save dialog.
 'use strict';
+const { replace } = require('./docs-input-fixture');
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), docs = require('../docs'), store = docs.of(P0), viewer = require('../chat-viewer'), incognito = require('../incognito');
@@ -42,6 +43,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const metadata = (await chat.getChat(chatId)).chat.messages.at(-1).docs; docId = metadata?.[0]?.id; ids.push(docId); lastLink = docs.link(docId);
     check('W9 Docs full chat opens report in its pane', !!docId && !!await until(() => C("document.body.classList.contains('viewer-open')&&!!document.querySelector('#viewerContent .doc-markdown h1')")) && viewer.session(P0, chatId, W, wc).state().pages.some(p => p.docId === docId));
     check('W9 Docs hostile HTML stays inert', await C("!window.docsXss&&!document.querySelector('#viewerContent script')&&document.querySelector('#viewerContent .doc-markdown').textContent.includes('<script>')"));
+    const editorFixture = store.add({ title: 'Chat editor fixture', markdown: 'Before' }, 'ai', chatId); ids.push(editorFixture.id);
+    viewer.session(P0, chatId, W, wc).doc(editorFixture.id);
+    await until(() => C("document.querySelector('#viewerContent .docs-host:not([hidden]) .doc-title')?.value==='Chat editor fixture'"));
+    await require('./e2eW11Editor')({ wc, store, id: editorFixture.id, check, until, label: 'Chat doc', selector: '#viewerContent .docs-host:not([hidden]) .doc-editor' });
+    viewer.session(P0, chatId, W, wc).doc(docId);
+    await until(() => C("document.querySelector('#viewerContent .docs-host:not([hidden]) .doc-title')?.value==='Research report'"));
     check('W9 Docs pane keeps the chat page title', await C("document.title==='Chat'"));
     check('W9 Docs chat persists a link chip', await C("!!document.querySelector('.msg.ai .doc-chip')") && metadata[0].title === 'Research report');
     const count = tabs.list().tabs.length; await C("document.querySelector('.doc-chip').click();true"); check('W9 Docs full chat chip focuses the existing pane', tabs.list().tabs.length === count && tabs.activeId() === tab);
@@ -49,17 +56,21 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await invoke('chat:viewer', wc, { chatId, action: 'promote', id: paneId }); docTab = tabs.list().tabs.find(t => t.url === lastLink)?.id; await loaded(docTab);
     const dwc = tabs.wcOf(docTab), D = js => dwc.executeJavaScript(js); await until(() => D("!!window.docsEditor&&!!document.querySelector('.doc-markdown h1')"));
     check('W9 Docs Open as tab opens the doc route', !!docTab && await D("!!window.dotDocs&&!window.dotChat&&document.title==='Research report'"));
-    await D("document.querySelector('.docs-actions button').click();true"); await until(() => D("!document.querySelector('.doc-editor').hidden"));
-    await D("document.querySelector('.doc-editor').value='# Owner edit\\n\\nAutosaved';document.querySelector('.doc-editor').dispatchEvent(new Event('input',{bubbles:true}));true");
+    check('W11 Docs opens directly into its in-place editor', await D("document.querySelector('.doc-editor').isContentEditable&&!document.querySelector('textarea.doc-editor')&&![...document.querySelectorAll('.docs-actions button')].some(b=>b.textContent==='Edit')"));
+    await D(replace('.doc-editor', '# Owner edit\n\nAutosaved', true));
     const call = require('../docs-tools').session({ profile: P0, chatId });
+    await until(() => store.editing(docId));
     const refused = await call('doc_update', { id: docId, markdown: 'Overwrite' }).then(() => '', e => e.message);
-    check('W9 Docs AI refuses unsaved owner edits', refused === docs.EDITING);
-    check('W9 Docs owner textarea autosaves', !!await until(() => store.get(docId).markdown.includes('Autosaved')));
-    await D("document.querySelector('.docs-host').addEventListener('keydown',e=>{if(e.metaKey&&e.key.toLowerCase()==='s')window.__docSaveKey=e.defaultPrevented;});document.querySelector('.doc-editor').value='# Owner edit\\n\\nAutosaved\\n\\nSaved with Cmd+S';document.querySelector('.doc-editor').dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('.doc-editor').focus();true");
+    check('W9 Docs AI refuses focused owner edits', refused === docs.EDITING);
+    check('W11 Docs in-place editor autosaves with a revision', !!await until(() => store.get(docId).markdown.includes('Autosaved') && store.get(docId).revisions.length > 0));
+    check('W11 Docs keeps its editing lock after autosave while focused', store.editing(docId));
+    await D("document.querySelector('.docs-host').addEventListener('keydown',e=>{if(e.metaKey&&e.key.toLowerCase()==='s')window.__docSaveKey=e.defaultPrevented;});true");
+    await D(replace('.doc-editor', '# Owner edit\n\nAutosaved\n\nSaved with Cmd+S', true));
     dwc.focus(); for (const type of ['keyDown', 'char', 'keyUp']) dwc.sendInputEvent({ type, keyCode: 'S', modifiers: ['meta'] });
-    check('W9 Docs Cmd+S saves through real key events', !!await until(async () => store.get(docId).markdown.endsWith('Saved with Cmd+S') && await D("window.__docSaveKey===true&&!document.querySelector('.doc-editor').hidden")));
+    check('W9 Docs Cmd+S saves through real key events', !!await until(async () => store.get(docId).markdown.endsWith('Saved with Cmd+S') && await D("window.__docSaveKey===true&&document.querySelector('.doc-editor').isContentEditable")));
     dwc.focus(); for (const type of ['keyDown', 'keyUp']) dwc.sendInputEvent({ type, keyCode: 'Escape' });
-    check('W9 Docs Escape leaves edit mode through real key events', !!await until(() => D("document.querySelector('.doc-editor').hidden&&document.querySelector('.docs-actions button').getAttribute('aria-pressed')==='false'")));
+    check('W11 Docs Escape retains the in-place document', await D("document.querySelector('.doc-editor').isContentEditable&&!document.querySelector('.doc-editor').hidden"));
+    await D("document.querySelector('.doc-editor').blur();true"); await until(() => !store.editing(docId));
     tabs.activate(tab); await C("document.querySelector('.doc-chip').click();true");
     script = [{ name: 'doc_update', input: { id: docId, markdown: '# Live update\n\nAI updated the report.' } }]; phase = 0;
     await C("$('input').value='Update the report with the new local findings';send();true");
@@ -116,17 +127,16 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
         await T(`openChat('${chatId}').then(()=>true)`);
         viewer.session(P0, chatId, W, twc).doc(d.id);
         await until(() => T(`document.querySelector(${JSON.stringify(selector)})?.closest('.docs-host').querySelector('.doc-title').value===${JSON.stringify(d.title)}`));
-        await T(`document.querySelector(${JSON.stringify(selector)}).closest('.docs-host').querySelector('.docs-actions button').click();true`);
-      } else await T("docsEditor.mode(true)");
+      }
       await until(() => T(`document.querySelector(${JSON.stringify(selector)})?.hidden===false`));
-      await T(`window.__teardown=true;{const e=document.querySelector(${JSON.stringify(selector)});e.value='Pending teardown';e.dispatchEvent(new Event('input'));}true`);
+      await T('window.__teardown=true;true'); await T(replace(selector, 'Pending teardown', true));
       const update = store.update; let failures = 0;
       const observed = async () => ({ tabId: id, present: tabs.has(id), destroyed: twc.isDestroyed(), failures, stored: store.get(d.id), locked: store.editing(d.id),
-        renderer: twc.isDestroyed() ? null : await T(`({marker:!!window.__teardown,editors:[...document.querySelectorAll('.doc-editor')].map(e=>({value:e.value,readOnly:e.readOnly,hidden:e.hidden,hostHidden:e.closest('.docs-host').hidden,title:e.closest('.docs-host').querySelector('.doc-title')?.value,status:e.closest('.docs-host').querySelector('.doc-status')?.textContent}))})`).catch(e => ({ error: e.message })) });
+        renderer: twc.isDestroyed() ? null : await T(`({marker:!!window.__teardown,editors:[...document.querySelectorAll('.doc-editor')].map(e=>({value:e.textContent,readOnly:!e.isContentEditable,hidden:e.hidden,hostHidden:e.closest('.docs-host').hidden,title:e.closest('.docs-host').querySelector('.doc-title')?.value,status:e.closest('.docs-host').querySelector('.doc-status')?.textContent}))})`).catch(e => ({ error: e.message })) });
       store.update = function(id, ...args) { if (id === d.id) { failures++; throw Error('Synthetic failed save'); } return update.call(this, id, ...args); };
       try {
         tabs[action](id);
-        const blocked = await until(async () => failures && tabs.has(id) && await T(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return e&&!e.readOnly&&e.value==='Pending teardown';})()`));
+        const blocked = await until(async () => failures && tabs.has(id) && await T(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});return e&&e.isContentEditable&&e.textContent==='Pending teardown';})()`));
         const ok = !!blocked && store.get(d.id).markdown === 'Before';
         check('W9 Docs failed save blocks ' + kind + ' ' + action, ok, ok ? undefined : await observed());
       } finally { store.update = update; }
@@ -152,13 +162,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     const pd = await privateTool('doc_create', { title: 'Private report', markdown: 'private-memory-evidence' }); await privateTool('doc_update', { id: pd.id, append: '\nPrivate update' });
     check('W9 Docs private window uses only its memory store', !privateW.win.isVisible() && ps.get(pd.id).markdown.includes('Private update') && !store.has(pd.id) && JSON.stringify(beforeFiles) === JSON.stringify(fs.readdirSync(path.join(P0.dir, 'docs')).sort()));
     const privateTab = privateW.tabs.create({ url: require('../tabs').normalizeInput(docs.link(pd.id)).url }), pwc = privateW.tabs.wcOf(privateTab), Q = js => pwc.executeJavaScript(js);
-    await until(() => !pwc.isLoading() && Q('!!window.docsEditor')); await Q('docsEditor.mode(true)');
-    await Q("document.querySelector('.doc-editor').value='Pending window close';document.querySelector('.doc-editor').dispatchEvent(new Event('input'));true");
+    await until(() => !pwc.isLoading() && Q('!!window.docsEditor'));
+    await Q(replace('.doc-editor', 'Pending window close', true));
     const privateUpdate = ps.update; let privateFailures = 0, privateSaved = '';
     ps.update = () => { privateFailures++; throw Error('Synthetic failed save'); };
     try {
       privateW.win.close();
-      check('W9 Docs failed save blocks window close', !!await until(async () => privateFailures && !privateW.docsLeaving && !privateW.win.isDestroyed() && await Q("!document.querySelector('.doc-editor').readOnly&&document.querySelector('.doc-editor').value==='Pending window close'")));
+      check('W9 Docs failed save blocks window close', !!await until(async () => privateFailures && !privateW.docsLeaving && !privateW.win.isDestroyed() && await Q("document.querySelector('.doc-editor').isContentEditable&&document.querySelector('.doc-editor').textContent==='Pending window close'")));
     } finally { ps.update = privateUpdate; }
     ps.update = function(...args) { const d = privateUpdate.apply(this, args); privateSaved = d.markdown; return d; };
     privateW.win.close(); await until(() => !incognito.childOf(P0)); await incognito.closed(privateP); ps.update = privateUpdate;

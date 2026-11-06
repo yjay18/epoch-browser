@@ -4,7 +4,7 @@ Owns internal-page trust, editable product Docs, local-file sessions, Reader and
 
 ## Entry points
 
-`internal-pages.js`, `docs.js`, `docs-tools.js`, `pages/docs.js`, `docs-folders.js`, `pages/docs-workspace.js`, `pages/notes-panel.html`, `shell/notes-panel.js`, `local-files.js`, `reading.js`, `site-styles.js`.
+`internal-pages.js`, `docs.js`, `docs-tools.js`, `pages/docs.js`, `pages/docs-blocks.js`, `pages/docs-block-editor.js`, `docs-folders.js`, `pages/docs-workspace.js`, `pages/notes-panel.html`, `shell/notes-panel.js`, `local-files.js`, `reading.js`, `site-styles.js`.
 
 ## Dependencies and consumers
 
@@ -28,11 +28,54 @@ AI may file new docs into existing folders when Auto-sort new docs is on, or sug
 
 §133 grants docked chat read/edit access to every note in its sending profile for a turn sent over the active Notes workspace or visible `$notes` panel. Main captures the exact dock/window/profile and installed surface before any await; renderer claims and wording grant nothing. Switching away after Send retains that turn's grant; switching in later adds none. The native surface's open note id/title/saved Markdown enters bounded untrusted context at Send (the visible panel takes precedence); no open note leaves title/folder discovery to `doc_list`. Private access uses only the private memory store. Dirty locks and pre-change revision history remain; AI cannot delete notes or create folders. Elsewhere, the existing @/Yes-card rules remain, even in later turns of the same conversation.
 
+§135 replaces §122's body view/Edit/Done textarea with one always-editable block document in the workspace,
+Notes panel and compact chat host. The title remains inline. Paragraphs, headings 1–3, nested list items/tasks,
+quotes, fenced code, rules and tables share rendered Markdown styles. Unsupported structures stay editable raw
+Markdown; original source slices and separators preserve untouched syntax byte-for-byte, including CRLF.
+Images stay inert Markdown text under §122; no remote image requests or HTML insertion are introduced.
+
+`pages/docs-blocks.js` owns parse/serialize, line-start conversions, bounded document undo and inert HTML clipboard
+conversion. `pages/docs-block-editor.js` owns the contenteditable document and uses the existing renderer's
+inline-only DOM mode. Enter splits/exits lists, Backspace merges/unwraps, Tab nests lists/inserts code spaces/moves
+through tables; Cmd/Ctrl+Enter adds a paragraph after a block. The slash menu filters block types and uses arrows,
+Enter and Escape. Cmd/Ctrl+B/I/E formats inline text; Cmd/Ctrl+K edits a validated link. Plain link clicks place the
+caret; Cmd/Ctrl/middle-click opens an allowed HTTP(S) or existing profile-local doc link. Copy and paste use Markdown;
+HTML paste is tokenized as inert data, drops active content and produces safe Markdown without creating an HTML document.
+
+The shared save controller retains 600 ms autosave, blur/Cmd+S, queued writes, optimistic conflicts, local exports,
+restore and save-before-leave. Its document undo includes title and body and groups typing. Owner locks cover focus
+and unsaved changes, persisting after autosave while focused; clean blur/surface blur releases them. Live updates
+preserve visible selection when possible and never overwrite a dirty buffer. Toolbar actions are quiet until hover
+or keyboard focus. No preload, IPC, store format, permission rule, CSP or dependency changes.
+
+§136 amends the block editor's input and preservation rules: native BR placeholders are empty, rendered literals
+retain source mappings, and inline conversion maps each caret endpoint independently. Inline paste retains its
+destination type; structural paste retains boundary separators. Code spans preserve boundary spaces, fence scans
+avoid unbounded argument spreads, and destinations escape parentheses. Root deletion removes tables/rules; task
+controls commit through change without body-input interference. Ordinary typing synchronizes only changed blocks
+and updates only changed inline leaves, retaining unrelated DOM, nested lists and selection. Structural commands
+reuse unchanged block nodes; link-authority refresh may render the document. History/saves still serialize complete
+snapshots. Caret/selection/focus relocation ends typing groups. Composition counts as pending and is committed
+before flush/freeze; autosave retains pending composition until its native end, and failed writes resume the local buffer. Native IME event ordering still requires hidden Electron
+verification.
+
+§137 amends range editing and history: cancelable cross-block replacement updates the model; composition starts
+from a reconciled insertion block, and synchronization removes detached native blocks before snapshots or saves.
+Inline deletion/replacement serializes each surviving formatting wrapper once, including table cells. Forward Delete
+handles rules and table boundaries separately from text merges. History retains transient block structure and caret
+positions. Slash choices are tied to the current selection and close on relocation or blur.
+
+Link and code-language entry use an inline popover inside the editor, with Enter to save and Escape to cancel;
+controls remain outside Markdown serialization and native editing events. Copy markdown retains the existing Docs
+clipboard bridge and exports the local serialized buffer; it reports success only after Electron 45's promise-based
+clipboard write commits. Inert HTML conversion numbers ordered lists before a single
+child traversal and normalizes block separators without rewriting fenced code contents.
+
 Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-markdown.css). Task checkboxes stay inline before their labels, overriding generic input layout and padding while retaining the theme's checked indicator and focus styles. `node test/w6-markdown.js` checks this shared style contract.
 
 ## Verification
 
-`node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
@@ -43,6 +86,8 @@ Docs and both Notes surfaces load the [shared Markdown styles](../../pages/chat-
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
 - [local-file-session.js](../../local-file-session.js) — Each tab&#39;s file grants live in its own profile-namespaced, memory-only session.
 - [local-files.js](../../local-files.js) — Owner file inputs; renderer navigations must also prove that their source is a local file.
+- [pages/docs-block-editor.js](../../pages/docs-block-editor.js) — One contenteditable document with lossless Markdown blocks; no HTML insertion or remote media.
+- [pages/docs-blocks.js](../../pages/docs-blocks.js) — Lossless Markdown blocks and inert clipboard conversion; shared by the editor and Node regressions.
 - [pages/docs-workspace.js](../../pages/docs-workspace.js) — The Notes tab and native panel share a workspace; chat keeps the compact editor.
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.

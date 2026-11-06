@@ -16,6 +16,9 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
+after the write commits, otherwise Text could not be copied.
+
 §77 defines model roles and media budgets; §78 owns speech/realtime authority, §79 captions/notes and §80 image actions. §81 amends presentation, §84 requires honest media state. §30’s castLabs Widevine path remains; §25 owns PiP and print. §92 removes explanatory copy.
 
 §128 overrides chunk-only transcription in §77/§79 and §78 Standard voice input. Owner-started captions, notes, chat dictation, Standard voice and the command pill use transcription-only `gpt-live-transcribe` sessions with mono PCM16 at 24 kHz, interim/final reconciliation and bounded client VAD commits. Main owns keys, spend/cap reservations and profile/renderer binding; a disposable sandboxed Chromium WebSocket transport uses the Mac proxy path and no app bridge. Audio never persists. Socket failure switches once to the existing chunked path for that explicit session; caps stop capture without fallback. No reconnect or preference refresh starts capture.

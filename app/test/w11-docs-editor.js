@@ -1,0 +1,34 @@
+// Exercise the production block editor's DOM handlers without launching Electron.
+'use strict';
+const a = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const { Node, document, window } = require('./docs-dom-fixture')();
+window.DotChatMarkdown = { render: (md, opts) => require('../pages/chat-markdown').render(md, { ...opts, document }) };
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone });
+const parent = new Node('main'), root = new Node('article'); parent.append(root); const changes = [], links = []; let docExists = false;
+const editor = window.DotDocsBlockEditor.mount(root, { change: group => changes.push(group), docExists: () => docExists, link: url => links.push(url) });
+const key = (key, extra = {}) => { const e = { key, target: root, preventDefault() { this.prevented = true; }, stopPropagation() {}, ...extra }; root.onkeydown(e); return e; };
+const set = md => editor.set(md), caret = (block, offset = 0, extra = {}) => editor.restore({ block, offset, ...extra });
+const type = text => { const s = window.getSelection(), n = s.anchorNode === root ? root.children[0] : (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode).closest('[data-leaf]') || (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode).closest('[data-block]'); n.textContent = text; window.getSelection().setBaseAndExtent(n.firstChild || n, text.length, n.firstChild || n, text.length); root.oninput(); };
+for (const md of ['# Heading\n\nParagraph **bold**\n\n- [ ] Check', '```js\ncode\n```', '<unknown a="b">\r\n untouched\r\n</unknown>\r\n', '| A | B |\n| --- | --- |\n| a | b |']) { set(md); a.equal(editor.markdown, md); }
+set(''); caret(0); type('# '); a.equal(root.children[0].tagName, 'H1'); a.equal(editor.markdown, '# ');
+set(''); caret(0); type('**bold**'); a.equal(root.querySelector('strong').textContent, 'bold'); a.equal(editor.markdown, '**bold**');
+set(''); caret(0); type('/task'); a.equal(parent.querySelector('.doc-slash').hidden, false); key('Enter'); a.equal(root.querySelector('[data-type="task"]').dataset.type, 'task');
+const box = root.querySelector('input'); box.checked = true; box.onchange(); a.equal(editor.markdown, '- [x] ');
+caret(0); key('Tab'); a.equal(editor.markdown, '  - [x] '); key('Tab', { shiftKey: true }); a.equal(editor.markdown, '- [x] '); key('Enter'); a.equal(editor.markdown, '');
+set('- One\n  - Two\n- Three'); a.ok(root.querySelector('[data-block="1"]').parentElement.parentElement.matches('[data-block="0"]'), 'nested Markdown uses semantic nested lists');
+set('- item\n- '); caret(1); key('Enter'); type('Paragraph'); a.equal(editor.markdown, '- item\n\nParagraph', 'leaving a list creates a Markdown paragraph boundary');
+set('- _Parent_\n  - Child'); caret(1); type('Child changed'); a.equal(editor.markdown, '- _Parent_\n  - Child changed', 'editing a nested item preserves its untouched parent source');
+set('Line'); caret(0, 4); key('Enter', { shiftKey: true }); type('Line\nNext'); a.equal(editor.markdown, 'Line\nNext', 'soft line breaks remain in one paragraph');
+set('First'); caret(0, 2); key('Enter'); a.equal(editor.markdown, 'Fi\n\nrst'); key('Backspace'); a.equal(editor.markdown, 'First');
+set('## Title'); caret(0); key('Backspace'); a.equal(editor.markdown, 'Title');
+set('```js\nx\n```'); caret(0, 1); key('Tab'); a.equal(editor.markdown, '```js\nx  \n```'); key('Enter'); a.equal(editor.markdown, '```js\nx  \n\n```');
+set('| A | B |\n| --- | --- |\n| a | b |'); caret(0, 1, { row: 1, col: 1 }); key('Tab'); a.equal(root.querySelectorAll('tr').length, 3); a.equal(editor.selection().focus.row, 2);
+root.querySelectorAll('button').find(n => n.textContent === 'Add column').onclick({ preventDefault() {} }); a.equal(root.querySelectorAll('th').length, 3);
+set(''); caret(0); root.onpaste({ preventDefault() {}, clipboardData: { getData: type => type === 'text/html' ? '<h2>Safe</h2><script>run()</script><p><b>Bold</b></p><img src="https://image.test/a" alt="Inert">' : '' } });
+a.match(editor.markdown, /^## Safe/); a.ok(root.querySelector('strong')); a.equal(root.querySelector('img'), null); a.ok(!editor.markdown.includes('run()'));
+set('[Link](https://example.test)'); const anchor = root.querySelector('a'); let prevented = false; root.onclick({ target: anchor, preventDefault() { prevented = true; } }); a.equal(prevented, true); a.equal(links.length, 0); root.onauxclick({ target: anchor, button: 1, preventDefault() {} }); a.deepEqual(links, ['https://example.test/']);
+set('[Doc](dot://docs/aaaaaaaaaaaaaaaa)'); a.equal(root.querySelector('a'), null); docExists = true; editor.refreshLinks(); a.ok(root.querySelector('a')); docExists = false; editor.refreshLinks(); a.equal(root.querySelector('a'), null); a.equal(editor.markdown, '[Doc](dot://docs/aaaaaaaaaaaaaaaa)', 'live link authority never rewrites source');
+editor.freeze(true); a.equal(root.contentEditable, 'false'); editor.freeze(false); a.equal(root.contentEditable, 'true');
+set('One\n\nTwo'); caret(0); key('a', { metaKey: true }); let copied; root.oncopy({ preventDefault() {}, clipboardData: { setData: (_, text) => copied = text } }); a.equal(copied, 'One\n\nTwo');
+a.ok(changes.includes('typing') && changes.includes('paste')); editor.dispose();
+console.log('w11-docs-editor: production render, shortcuts, menu, tasks, split/merge, tables, paste and links passed');

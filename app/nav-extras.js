@@ -136,7 +136,7 @@ function contextMenuItems(tabId, p, P) {
     link.push({ label: 'Open link in new tab', click: () => { const x = m(); if (x?.has(tabId)) require('./navigation').openLink(x, p.linkURL, { activate: false, space: x.spaceOf(tabId) }).catch(() => {}); } });
   }
   if (http(p.linkURL) && require('./pages/link-rules').webUrl(p.linkURL)) link.push({ label: 'Peek link', click: () => { const x = m(); if (x?.has(tabId)) require('./navigation').peekLink(x, p.linkURL, x.spaceOf(tabId)); } });
-  if (p.linkURL) link.push({ label: 'Copy link', click: () => require('electron').clipboard.writeText(p.linkURL) });
+  if (p.linkURL) link.push({ label: 'Copy link', click: async () => { try { await require('electron').clipboard.writeText(p.linkURL); } catch {} } }); // a menu click has no result to report
   if (p.mediaType === 'image' && (http(p.srcURL) || /^data:image\//i.test(p.srcURL || ''))) {
     edit.push({ label: 'Save image', click: live(wc => wc.downloadURL(p.srcURL)) }); // goes through the download prompt
   }

@@ -20,6 +20,17 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §134 replaces the background-media bar-chip captures with clear-address-bar scenes while playback continues. The standard PNG count stays unchanged; the removed chip motion scenes use the separate generated motion manifest. W2 and W6 retain media state/action coverage, and W2 retains the visible sidebar player check.
 
+§135 adds Node block/clipboard/undo and production editor-handler checks. `docs`, `notes` and `notespanel` share
+`e2eW11Editor.js` for native in-place typing, conversions, slash menu, nesting, tasks, autosave/revisions, focus locks,
+Markdown copy through an in-memory, promise-shaped clipboard, and undo/redo. It sends Electron accelerator key names
+(`Right`, `Down`) and waits for each keyup, since `sendInputEvent` is queued apart from `insertText`; the whole
+document, including the formatted link paragraph, must survive the later edits exactly. Existing Docs/Notes screenshot names and EXPECTED_PNGS remain unchanged.
+
+§136 adds `test/w11-docs-regressions.js` to the Node gate: one regression per review defect and the native-style
+placeholder/heading/link/slash sequence, using both production editor/save handlers for IME close/save failures.
+Every numbered regression was observed failing against `e9644d1`. DOM retention and render/sync counts verify
+changed-block work without timing thresholds. The native driver and its assertions remain intact.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
@@ -81,6 +92,7 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
+- [test/e2eW11Editor.js](../../test/e2eW11Editor.js) — Shared hidden-native interaction checks for the Notes workspace, native panel and chat doc host.
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.
@@ -214,6 +226,9 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 - [test/w10-passkey.js](../../test/w10-passkey.js) — Run the actual document-start patch in isolated realms, with a controllable native credentials implementation.
 - [test/w10-stt-regressions.js](../../test/w10-stt-regressions.js) — No leading header comment &#40;js&#41;.
 - [test/w10-stt.js](../../test/w10-stt.js) — No leading header comment &#40;js&#41;.
+- [test/w11-docs-blocks.js](../../test/w11-docs-blocks.js) — Lossless blocks, conversions, inert HTML paste and document undo; Node only.
+- [test/w11-docs-editor.js](../../test/w11-docs-editor.js) — Exercise the production block editor&#39;s DOM handlers without launching Electron.
+- [test/w11-docs-regressions.js](../../test/w11-docs-regressions.js) — Production-handler regressions for the editor review; Node only, with Chromium-style placeholder/control events.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

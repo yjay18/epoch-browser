@@ -245,6 +245,8 @@
         "internal-pages.js",
         "local-file-session.js",
         "local-files.js",
+        "pages/docs-block-editor.js",
+        "pages/docs-blocks.js",
         "pages/docs-workspace.js",
         "pages/docs.css",
         "pages/docs.html",
@@ -667,6 +669,7 @@
         "test/e2eW10Notes.js",
         "test/e2eW10NotesPanel.js",
         "test/e2eW10Passkey.js",
+        "test/e2eW11Editor.js",
         "test/e2eW6Aiset.js",
         "test/e2eW6Browse.js",
         "test/e2eW6Chat.js",
@@ -800,6 +803,9 @@
         "test/w10-passkey.js",
         "test/w10-stt-regressions.js",
         "test/w10-stt.js",
+        "test/w11-docs-blocks.js",
+        "test/w11-docs-editor.js",
+        "test/w11-docs-regressions.js",
         "test/w6-aiset.js",
         "test/w6-browse.js",
         "test/w6-chat.js",
@@ -2478,6 +2484,61 @@
           "scope": "background-media fallback chip in the address bar; sidebar controls remain"
         }
       ]
+    },
+    "135": {
+      "summary": "Shared in-place Markdown block editor across Notes and chat with lossless raw fallback",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "overrides",
+          "target": "122",
+          "scope": "replace view/Edit textarea modes with a focused in-place block editor; retain persistence, revisions, consent and save guards"
+        },
+        {
+          "kind": "amends",
+          "target": "127",
+          "scope": "both Notes surfaces share block editing and focused owner locks"
+        },
+        {
+          "kind": "amends",
+          "target": "99",
+          "scope": "add safe inline-only DOM rendering for the Docs editor without changing chat Markdown"
+        }
+      ]
+    },
+    "136": {
+      "summary": "Native block input, literal source mappings, composition-safe saves and changed-block synchronization",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "135",
+          "scope": "preserve literal source and native placeholders, commit composition before freezing, isolate typing groups and synchronize only changed blocks"
+        }
+      ]
+    },
+    "137": {
+      "summary": "Model range edits, transient block history, inline link entry and single-traversal HTML paste",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "136",
+          "scope": "reconcile native removals, preserve formatting and empty history blocks, expire stale slash choices and use inline link entry"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2562,7 +2623,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",

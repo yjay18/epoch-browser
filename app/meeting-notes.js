@@ -77,7 +77,7 @@ function register(c) {
   c.handle('notes:get', own(({ id }, { profile }) => { const n = typeof id === 'string' && /^[a-f0-9]{16}$/.test(id) && of(profile).get(id); return n ? { ok: true, note: n, markdown: markdown(n) } : { ok: false, error: 'not-found' }; }), 'notes');
   c.handle('notes:delete', own(({ id }, { profile }) => /^[a-f0-9]{16}$/.test(id || '') ? of(profile).remove(id) : { ok: false, error: 'bad-input' }), 'notes');
   c.handle('notes:open', own(({ id }, { W }) => { if (id !== undefined && (typeof id !== 'string' || !/^[a-f0-9]{16}$/.test(id) || !of(W.profile).get(id))) return { ok: false, error: 'not-found' }; return open(W, id); }), ['shell', 'captions']);
-  c.handle('notes:copy', own(({ text }, { profile }) => { if (typeof text !== 'string' || text.length > MAX_TRANSCRIPT + 100000) return { ok: false, error: 'bad-input' }; require('electron').clipboard.writeText(text); return { ok: true }; }), 'notes');
+  c.handle('notes:copy', own(async ({ text }, { profile }) => { if (typeof text !== 'string' || text.length > MAX_TRANSCRIPT + 100000) return { ok: false, error: 'bad-input' }; await require('electron').clipboard.writeText(text); return { ok: true }; }), 'notes');
   c.handle('notes:checklist', own(({ id }, { profile: P, W }) => {
     const n = typeof id === 'string' && /^[a-f0-9]{16}$/.test(id) && of(P).get(id); if (!n?.actionItems.length) return { ok: false, error: 'bad-input' };
     const ds = require('./dashboards').of(P), all = ds.list().dashboards, chosen = require('./dashboard-defaults').chosen(P, W.tabs.currentSpace()), d = all.find(d => d.id === chosen) || all[0];

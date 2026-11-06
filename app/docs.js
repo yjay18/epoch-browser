@@ -200,7 +200,8 @@ function register(c) {
   H('lock', ['id', 'dirty'], ({ id, dirty }, { sender }, s) => { s.lock(id, sender, dirty); return { ok: true }; });
   H('restore', ['id', 'index', 'expected'], ({ id, index, expected }, m, s) => { if (!Number.isSafeInteger(expected)) throw Error('Invalid revision'); return { ok: true, doc: s.restore(id, index, expected) }; });
   H('delete', ['id'], ({ id }, m, s) => ({ ok: true, undo: s.remove(id) }));
-  H('copy', ['id', 'markdown'], ({ id, markdown }, m, s) => { const d = s.get(id); if (markdown !== undefined && !markdownOK(markdown)) throw Error('Invalid doc'); require('electron').clipboard.writeText(markdown ?? d.markdown); return { ok: true }; });
+  // Electron 45's clipboard is promise-based: ok means the write committed, and a failed write reaches the toolbar status.
+  H('copy', ['id', 'markdown'], async ({ id, markdown }, m, s) => { const d = s.get(id); if (markdown !== undefined && !markdownOK(markdown)) throw Error('Invalid doc'); await require('electron').clipboard.writeText(markdown ?? d.markdown); return { ok: true }; });
   H('save', ['id', 'title', 'markdown'], async ({ id, title, markdown }, { W, profile }, s) => {
     const d = s.get(id); if (title !== undefined || markdown !== undefined) { if (!titleOK(title) || !markdownOK(markdown)) throw Error('Invalid doc'); } if (profile.incognito) return { ok: false, error: 'incognito', message: 'Save as is unavailable in private windows' };
     const { dialog } = require('electron');
