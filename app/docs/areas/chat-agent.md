@@ -24,6 +24,9 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 §139 keeps restyle review evidence out of chat history and saved context. A single progress row reports the current pass; final Before/After and Undo actions use a chat-only IPC endpoint with main-owned message/manager/URL/draft binding. Stale drafts and streaming reply actions are refused. The selected model stays unchanged, with images only for image-capable models and a computed-audit/CSS critique otherwise. See [restyle](internal-pages-docs.md) for the loop and [spend](providers-spend.md) for accounting.
 
+The inert Markdown renderer retains contiguous list numbering and nested items, including two-space children
+under numbered items, as required by [Notes PDF output](internal-pages-docs.md) (§152 round 1).
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

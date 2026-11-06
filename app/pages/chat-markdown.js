@@ -237,7 +237,8 @@
               if (!lines[i].trim()) { if (i + 1 < lines.length && lines[i + 1].startsWith(' '.repeat(width))) { content.push(''); i++; continue; } break; }
               const next = LIST.exec(lines[i]);
               if (next && next[1].length <= indent) break;
-              if (lines[i].startsWith(' '.repeat(width))) content.push(lines[i++].slice(width));
+              if (next && next[1].length > indent) content.push(lines[i++].slice(Math.min(width, next[1].length)));
+              else if (lines[i].startsWith(' '.repeat(width))) content.push(lines[i++].slice(width));
               else if (!blockStart(lines, i)) content.push(lines[i++].trimStart());
               else break;
             }

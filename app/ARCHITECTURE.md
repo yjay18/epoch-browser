@@ -11779,3 +11779,16 @@ image sniffing/size/re-encoding, profile/traversal isolation, revisions/Undo cle
 paste/drop/deletion and strict IPC payload/source lists. Hidden native suite `notes16c` exercises the page menu,
 both Notes surfaces, real printToPDF with fake destination dialogs, and sender rejection. `shotW16NotesC.js`
 adds a dark export-menu and light panel image scene; native execution and visual review remain separate gates.
+
+**Round 1 fixes.** Single-file exports write and sync an exclusive temporary sibling before atomic replacement;
+write/rename failures preserve the previous file and remove the temporary sibling. Symlink refusal remains.
+Image insertion splices model blocks directly, retaining task state, heading/list/quote metadata and inline formatting.
+Print renders contiguous non-image source with its original separators; shared Markdown rendering also retains
+two-space nested list items. Captures escape leading block markers so selected text remains a literal quote.
+
+Still GIF/WebP decode through Chromium in a hidden, sandboxed, ephemeral window using only installed print
+resources and data images, then re-encode through nativeImage. PNG/JPEG also rebuild from pixels before encoding
+to prevent source metadata reuse. Animated GIF/WebP still retain their bytes. Retired plugin preview load/crash/input
+callbacks cannot close a newer preview. The lane Node regression covers each defect, including delayed preview
+failure and decode teardown; native Apply/import assertions now report their observed state. Native/visual reruns
+remain integrator checks.

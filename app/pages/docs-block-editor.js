@@ -410,8 +410,17 @@
             const wasFrozen = frozen; frozen = false;
             try {
               restore(saved); sync(); const s = selection(), point = s && removeSelection(s), b = point && model.blocks[point.block];
-              if (b && ['code', 'raw', 'table'].includes(b.type)) { insertAfter(point.block, { type: 'image', text: r.reference }); insertAfter(point.block + 1, { type: 'paragraph', text: '' }); commit({ block: point.block + 2, offset: 0 }, 'image'); }
-              else insertText('\n\n![](' + r.reference + ')\n\n', 'image', true);
+              if (b) {
+                let index = point.block;
+                let after = { type: 'paragraph', text: '', before: '\n\n' };
+                if (!['code', 'raw', 'table', 'rule', 'image'].includes(b.type)) {
+                  const [left, right] = sliceAt(point);
+                  if (!left) { index--; after = { ...b, before: '\n\n' }; model.blocks.splice(point.block, 1); }
+                  else { b.text = left; if (right) after = { ...b, text: right, before: '\n\n' }; }
+                }
+                model.blocks.splice(index + 1, 0, { type: 'image', text: r.reference, before: index < 0 ? b.before : '\n\n' }, after);
+                commit({ block: index + 2, offset: 0 }, 'image');
+              }
               Object.assign(saved, selection());
             }
             finally { frozen = wasFrozen; }

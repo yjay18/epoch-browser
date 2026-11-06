@@ -33,7 +33,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     tabs.activate(tab);
     for (const type of ['image/jpeg', 'image/webp', 'image/gif']) {
       const r = await N(`(async()=>{const canvas=document.createElement('canvas');canvas.width=canvas.height=2;const url=canvas.toDataURL(${JSON.stringify(type)});const bytes=${type === 'image/gif' ? "Uint8Array.from(atob('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=='),c=>c.charCodeAt(0))" : "Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0))"};return dotDocs.imageAdd(${JSON.stringify(d.id)},bytes);})()`);
-      check('W16C still image re-encodes ' + type, !!r?.ok && r.reference.endsWith('.png'));
+      check('W16C still image re-encodes ' + type, !!r?.ok && r.reference.endsWith('.png'), { type, result: r });
       if (r?.ok) assets.cleanup(P0, r.reference, []);
     }
     settings.set('sidebar', { ...saved.sidebar, enabled: true, notes: true }); sidebar.open(W, '$notes');

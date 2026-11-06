@@ -184,7 +184,7 @@ function register(c) {
     try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
-  H('image-add', ['id', 'bytes'], ({ id, bytes }, { profile }, s) => { s.get(id); return { ok: true, reference: require('./docs-assets').put(profile, bytes) }; }, ['docs']);
+  H('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.get(id); const reference = await require('./docs-assets').add(profile, bytes); return { ok: true, reference }; }, ['docs']);
   H('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: require('./docs-assets').dataURL(profile, reference) }), ['docs']);
   H('export', ['id', 'title', 'markdown', 'format', 'folder'], (p, m, s) => {
     s.get(p.id);

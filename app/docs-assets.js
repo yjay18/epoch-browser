@@ -49,11 +49,36 @@ function put(P, input, nativeImage = require('electron').nativeImage) {
   if (!(type === 'gif' && animatedGif(bytes)) && !(type === 'webp' && animatedWebp(bytes))) {
     const image = nativeImage.createFromBuffer(bytes); if (image.isEmpty()) throw Error('Invalid image');
     const size = image.getSize(); if (size.width * size.height > 40 * 1024 * 1024) throw Error('Invalid image');
-    bytes = image.toPNG(); type = 'png'; if (!bytes.length || bytes.length > MAX_BYTES) throw Error('Invalid image');
+    // Rebuild from pixels: nativeImage may otherwise return the original PNG and its metadata.
+    bytes = nativeImage.createFromBitmap(image.toBitmap(), size).toPNG(); type = 'png'; if (!bytes.length || bytes.length > MAX_BYTES) throw Error('Invalid image');
   }
   const id = crypto.randomBytes(16).toString('hex') + '.' + type;
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(dir, id), bytes, { mode: 0o600, flag: 'wx' });
   return reference(id);
+}
+async function add(P, input, { nativeImage, BrowserWindow } = require('electron')) {
+  directory(P);
+  if (!(input instanceof Uint8Array)) throw Error('Invalid image');
+  let bytes = Buffer.from(input); const type = sniff(bytes);
+  // nativeImage decodes PNG/JPEG only; Chromium decodes still GIF/WebP in an isolated, bridge-free page.
+  if (type === 'gif' && !animatedGif(bytes) || type === 'webp' && !animatedWebp(bytes)) {
+    const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'notes-image-' + crypto.randomBytes(12).toString('hex') } });
+    let timer;
+    try {
+      win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      win.webContents.on('will-navigate', e => e.preventDefault());
+      const pages = require('node:url').pathToFileURL(path.join(__dirname, 'pages') + path.sep).href;
+      win.webContents.session.webRequest.onBeforeRequest((details, done) => done({ cancel: !details.url.startsWith(pages) && !details.url.startsWith('data:image/') }));
+      const decoded = await Promise.race([(async () => {
+        await win.loadFile(path.join(__dirname, 'pages', 'docs-print.html'));
+        return win.webContents.executeJavaScript('window.decodeNoteImage(' + JSON.stringify('data:' + mime(type) + ';base64,' + bytes.toString('base64')) + ')');
+      })(), new Promise((_resolve, reject) => { timer = setTimeout(() => reject(Error('Invalid image')), 10000); })]);
+      if (typeof decoded !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(decoded) || decoded.length > Math.ceil(MAX_BYTES / 3) * 4 + 22) throw Error('Invalid image');
+      bytes = Buffer.from(decoded.slice(22), 'base64');
+      if (sniff(bytes) !== 'png') throw Error('Invalid image');
+    } finally { clearTimeout(timer); if (!win.isDestroyed()) win.destroy(); }
+  }
+  return put(P, bytes, nativeImage);
 }
 function read(P, ref) {
   const id = idOf(ref), file = path.join(directory(P), id), fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
@@ -68,4 +93,4 @@ function cleanup(P, markdown, remaining) {
   const used = new Set(remaining.flatMap(refs)), dir = directory(P);
   for (const id of refs(markdown)) if (!used.has(id)) { try { fs.unlinkSync(path.join(dir, id)); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
 }
-module.exports = { MAX_BYTES, idOf, refs, reference, sniff, animatedGif, animatedWebp, put, read, dataURL, cleanup };
+module.exports = { MAX_BYTES, idOf, refs, reference, sniff, animatedGif, animatedWebp, put, add, read, dataURL, cleanup };

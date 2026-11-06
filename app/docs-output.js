@@ -45,11 +45,20 @@ async function run({ W, profile }, doc, format, folder = false) {
     const ext = format === 'pdf' ? 'pdf' : 'md', bytes = format === 'pdf' ? await pdf(profile, doc) : doc.markdown;
     const result = await dialog.showSaveDialog(W.win, { defaultPath: filename(doc.title) + '.' + ext, filters: [{ name: format === 'pdf' ? 'PDF' : 'Markdown', extensions: [ext] }] });
     if (!result.canceled && result.filePath) {
-      // Do not follow a pre-existing symlink after the native overwrite decision.
-      const fd = fs.openSync(result.filePath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600);
-      try { fs.writeFileSync(fd, bytes); } finally { fs.closeSync(fd); }
+      write(result.filePath, bytes);
     }
   }
   return { ok: true };
 }
-module.exports = { filename, bundle, pdf, run };
+function write(destination, bytes) {
+  const refuseLink = () => { try { if (fs.lstatSync(destination).isSymbolicLink()) throw Error('Invalid destination'); } catch (e) { if (e.code !== 'ENOENT') throw e; } };
+  refuseLink();
+  const temporary = path.join(path.dirname(destination), '.dot-export-' + require('node:crypto').randomBytes(16).toString('hex'));
+  const fd = fs.openSync(temporary, 'wx', 0o600);
+  try {
+    try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    refuseLink();
+    fs.renameSync(temporary, destination);
+  } finally { fs.rmSync(temporary, { force: true }); }
+}
+module.exports = { filename, bundle, pdf, run, write };

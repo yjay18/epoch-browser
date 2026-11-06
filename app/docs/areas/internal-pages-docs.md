@@ -86,16 +86,22 @@ Undo, Off, Remove and Before explicitly queue current-sheet removal before rende
 §152 adds native **Add to note** capture on selected HTTP(S) page text, hidden in private profiles and internal pages.
 A per-profile queue freezes/flushes every Notes/chat host before a revisioned append, rejecting any unreachable lock.
 The transient shell confirmation offers Open. Both Notes surfaces expose PDF and Markdown exports under More;
-PDF prints title/body in a hidden sandboxed offscreen window with light Look styles. Native dialogs select every
-output destination. Markdown with images creates a fresh bundle below the chosen directory, with relative asset links.
+PDF prints title/body in a hidden sandboxed offscreen window with light Look styles; contiguous Markdown retains
+its separators and list context. Native dialogs select every output destination. Single files use a fully written,
+synced temporary sibling and atomic replacement, preserving existing exports on failure and refusing symlinks.
+Markdown with images creates a fresh bundle below the chosen directory, with relative asset links.
 Private profiles expose no export.
 
 Image paste/drop accepts PNG/JPEG/GIF/WebP by bytes, at most 10 MiB each. Stills become metadata-free PNG;
+GIF/WebP stills first decode in a hidden sandboxed, bridge-free ephemeral Chromium window; nativeImage rebuilds
+pixels before PNG encoding. Paste/drop splices image blocks without losing surrounding block type or task state.
 Animated GIF and WebP retain animation. Validated random-id assets live only in the owning profile's `docs/assets/`.
 Only exact Notes/panel senders can upload/read image bytes; web pages and chat have no asset bridge. Imports block
 note switching until complete. Local image blocks render inline, select as blocks and delete with Backspace.
 Copy/AI tools retain reference text. Hard-delete cleanup counts surviving notes, revisions and undoable deletes;
 `assets.cleanup(profile, markdown, remainingMarkdowns)` is the hook for Trash integration. App exit retires delete Undo records.
+
+Capture escapes line-leading Markdown markers as well as inline syntax so clipped selections remain literal quote blocks.
 
 ## Verification
 

@@ -2794,6 +2794,8 @@
         "internal-pages-docs",
         "tabs-navigation",
         "shell-ipc",
+        "chat-agent",
+        "extensions-plugins",
         "tests"
       ],
       "edges": [
