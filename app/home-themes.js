@@ -2,7 +2,8 @@
 'use strict';
 const path = require('node:path');
 const { readJson, writePrivate } = require('./store'), S = require('./theme-state'), registry = require('./theme-registry');
-const records = new Map(), exits = new Map();
+const records = new Map(), exits = new Map(), requests = new WeakMap();
+let sequence = 0;
 let ctx, testing = false, ticker;
 function create(c = {}) {
   const file = c.userData ? path.join(c.userData, 'home-theme.json') : null;
@@ -22,69 +23,106 @@ function live(r) { return !r.wc.isDestroyed() && r.view.getVisible() && r.win.is
 function payload(r) {
   const SI = require('./scene-info'), now = new Date();
   let look = 'dark'; try { look = require('./plugins').look(r.P, now, require('electron').nativeTheme.shouldUseDarkColors).tokens['color-scheme'] || 'dark'; } catch {}
-  const state = of(r.P).state, wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
+  const state = of(r.P).arrive('surface'), wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
   const weather = wantsWeather ? SI.weather(r.P, r.kind === 'home' && live(r)) : null;
   return { ...state, visible: live(r), look, testing, hour12: SI.hour12(), country: SI.country(), weather: weather?.temp == null ? null : weather };
 }
-function sync(P) {
+// One origin survives internal navigation stages; only a newer owner action cancels it.
+function request(P, win, tabId) {
+  let pending = requests.get(win); if (!pending) requests.set(win, pending = new Map());
+  pending.get(tabId)?.cancel();
+  const origin = { id: ++sequence, P, tabId, valid: true, cancel() {
+    if (!origin.valid) return;
+    origin.valid = false;
+    if (pending.get(origin.tabId) === origin) pending.delete(origin.tabId);
+    const superseded = ++sequence;
+    for (const r of records.values()) if (r.origin === origin) { if (r.ready) run(r.wc, 'settle', superseded); r.stop?.(); }
+  }, move(id) {
+    if (!origin.valid || id === origin.tabId) return;
+    pending.get(id)?.cancel();
+    if (pending.get(origin.tabId) === origin) pending.delete(origin.tabId);
+    origin.id = ++sequence; origin.tabId = id; pending.set(id, origin);
+  } };
+  pending.set(tabId, origin);
+  for (const r of records.values()) if (r.win === win && r.origin.tabId === tabId) r.origin = origin;
+  return origin;
+}
+function sync(P, origin = null) {
   const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && !r.wc.isDestroyed());
+  for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; if (!visible && r.origin !== origin) r.origin.cancel(); } }
   for (const r of selected) if (r.arrival && live(r)) { of(r.P).arrive('home'); r.arrival = false; }
   for (const r of selected) if (r.ready) run(r.wc, 'configure', payload(r));
 }
 function arrival(P, event = 'home') { if (!usesHost(P)) return; of(P).arrive(event); sync(P); }
-function attach(P, win, view, kind, moment = 'launch') {
+function cancelPresentation(P, win, except = null) {
+  for (const origin of requests.get(win)?.values() || []) if (origin.P?.id === P?.id && origin !== except) origin.cancel();
+}
+function present(r, name, from, to, origin) {
+  if (!origin.valid || !live(r) || records.get(r.wc) !== r) return;
+  r.origin = origin;
+  return run(r.wc, 'configure', { ...payload(r), origin: origin.id }).then(() => {
+    if (name && origin.valid && live(r) && records.get(r.wc) === r && usesHost(r.P)) return run(r.wc, 'play', name, from, to, origin.id);
+  });
+}
+function attach(P, win, view, kind, moment = 'launch', origin = request(P, win, view.webContents)) {
   const wc = view.webContents;
   if (!P || records.has(wc)) return;
-  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home' }; records.set(wc, r);
+  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home', origin }; r.visible = live(r); records.set(wc, r);
   wc.on('did-finish-load', () => {
     r.ready = true;
     // Only the installed file that the manager assigned may receive configuration.
     const page = require('./internal-pages').pageOf(wc.getURL());
     if (page !== (kind === 'home' ? 'pages/start.html' : 'pages/dashboard.html')) { records.delete(wc); return; }
     if (r.arrival && live(r)) { of(P).arrive('home'); r.arrival = false; }
-    run(wc, 'configure', payload(r)).then(() => {
-      if (usesHost(P) && kind === 'home') run(wc, 'play', moment, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' });
-    });
+    if (origin.valid && live(r)) present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' }, origin);
+    else run(wc, 'configure', payload(r));
   });
   wc.once('destroyed', () => records.delete(wc));
 }
 function bindWindow(P, win) {
   arrival(P, 'window');
   for (const event of ['show', 'hide', 'minimize', 'restore', 'focus', 'blur']) win.on(event, () => sync(P));
-  win.on('closed', () => { cancelExit(P); for (const [wc, r] of records) if (r.win === win) records.delete(wc); });
+  win.on('closed', () => { cancelPresentation(P, win); cancelExit(P); for (const [wc, r] of records) if (r.win === win) records.delete(wc); });
 }
-async function geometry(wc) {
-  if (!records.has(wc)) return [];
-  let timer; try { return await Promise.race([run(wc, 'rects'), new Promise(resolve => { timer = setTimeout(resolve, 100, []); })]) || []; } finally { clearTimeout(timer); }
+async function geometry(wc, origin) {
+  if (origin && !origin.valid || !records.has(wc)) return [];
+  let timer; try { const rects = await Promise.race([run(wc, 'rects'), new Promise(resolve => { timer = setTimeout(resolve, 100, []); })]); return origin && !origin.valid ? [] : rects || []; } finally { clearTimeout(timer); }
 }
-function transition(P, from, to, { sourceRects = [], tabId: requestedTabId = null } = {}) {
+function transition(P, from, to, { sourceRects = [], tabId: requestedTabId = null, origin } = {}) {
+  if (origin && !origin.valid) return false;
   if (!usesHost(P) || from === to) return false;
   const W = require('./profiles').windowOf(P); if (!W) return false;
   const tabId = W.tabs.activeId(), wc = W.tabs.wcOf(tabId);
   if (!wc || requestedTabId !== null && requestedTabId !== tabId) return false;
-  if (!records.has(wc)) { W.tabs.navigationOf?.(tabId)?.then(() => { if (W.tabs.activeId() === tabId && records.has(W.tabs.wcOf(tabId))) transition(P, from, to, { sourceRects, tabId }); }).catch(() => {}); return false; }
+  origin ||= W.tabs.presentationRequest(tabId);
+  if (!origin.valid) return false;
+  if (!records.has(wc)) { W.tabs.navigationOf?.(tabId)?.then(() => { if (origin.valid && W.tabs.activeId() === tabId && records.has(W.tabs.wcOf(tabId))) transition(P, from, to, { sourceRects, tabId, origin }); }).catch(() => {}); return false; }
   const name = from === 'page' ? 'frompage' : to === 'home' ? 'home' : from === 'home' ? 'open' : 'switch';
   if (to === 'home') arrival(P);
   const destination = { state: to === 'home' ? 'home' : 'dashboard' }, source = { state: from === 'page' ? 'page' : from === 'home' ? 'home' : 'dashboard', rects: sourceRects };
-  const start = () => { const r = records.get(wc); if (!r || W.tabs.activeId() !== tabId) return; return run(wc, 'configure', payload(r)).then(() => run(wc, 'play', name, source, destination)); };
+  const record = records.get(wc);
+  const start = () => { const r = records.get(wc); if (r !== record || !origin.valid || W.tabs.activeId() !== tabId) return; return present(r, name, source, destination, origin); };
   if (records.get(wc).ready) start(); else wc.once('did-finish-load', start);
   return true;
 }
 function cancelExit(P) { exits.get(P?.id)?.(); }
 // Retain only our own art view for <=360ms. Navigation has already started; no web-page snapshot is ever taken.
-function exit(P, win, view, raiseShell, departing = false) {
+function exit(P, win, view, raiseShell, departing = false, origin = null) {
   let wc; try { wc = view?.webContents; } catch { return false; }
   const r = records.get(wc);
   if (!r || wc.isDestroyed() || !usesHost(P) || !(departing ? win.isVisible?.() && !win.isMinimized?.() : live(r))) return false;
+  origin ||= r.origin;
+  if (!origin.valid) return false;
+  r.origin = origin;
   cancelExit(P);
   let timer, stopped = false;
   const stop = () => { if (stopped) return; stopped = true; clearTimeout(timer); exits.delete(P.id); records.delete(wc); try { win.contentView.removeChildView(view); } catch {} try { if (!wc.isDestroyed()) wc.close(); } catch {} };
-  exits.set(P.id, stop);
+  r.stop = stop; exits.set(P.id, stop);
   // Do not await renderer work: even a hung shader cannot hold up loading the destination.
   wc.executeJavaScript("document.documentElement.dataset.dottedExit='true';true").catch(() => {});
   view.setBackgroundColor('#00000000');
-  run(wc, 'configure', { ...payload(r), visible: true }).then(() => run(wc, 'play', 'topage', { state: r.kind === 'home' ? 'home' : 'dashboard' }, { state: 'page' }));
-  setImmediate(() => { if (stopped || win.isDestroyed()) return; try { win.contentView.addChildView(view); view.setVisible(true); raiseShell(); } catch { stop(); } });
+  run(wc, 'configure', { ...payload(r), visible: true, origin: origin.id }).then(() => { if (origin.valid && !stopped) return run(wc, 'play', 'topage', { state: r.kind === 'home' ? 'home' : 'dashboard' }, { state: 'page' }, origin.id); });
+  setImmediate(() => { if (stopped || win.isDestroyed()) return; if (!origin.valid) { stop(); return; } try { win.contentView.addChildView(view); view.setVisible(true); raiseShell(); } catch { stop(); } });
   timer = setTimeout(stop, 360); timer.unref?.();
   return true;
 }
@@ -103,4 +141,4 @@ function register(c) {
   c.handle('themes:set', ({ patch }, { profile }) => configure(profile, patch), ['shell', 'settings']);
   ticker = setInterval(() => sync(), 60000); ticker.unref();
 }
-module.exports = { create, of, usesHost, backgroundId, background, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, configure, register };
+module.exports = { create, of, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };

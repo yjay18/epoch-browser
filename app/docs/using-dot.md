@@ -48,6 +48,8 @@ Deleting a space preserves shared site storage. Profile deletion uses the macOS 
 
 Settings → Looks → Home theme chooses Dotted or City. Dotted is the default. Shuffle changes design only on home arrival/new window, at most once every 30 minutes; Pin keeps one design. Kinetic keeps one of its five shapes for that selection. City exposes its time, weather, car, cursor and tweak controls. Existing tab switches stay instant.
 
+Opening a dashboard from a web page or Settings keeps that tab available. Dashboard commands reuse the space's dashboard tab; returning Home keeps its widgets and editor alive for your next visit.
+
 ## Tabs and navigation
 
 Drag tabs or group labels to reorder; Escape cancels the drag.

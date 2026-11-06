@@ -14,6 +14,15 @@ const dottedIds = R.bundles.find(b => b.id === 'dotted').designs.map(d => d.id);
 const bins = Object.fromEntries(dottedIds.map(id => [id, 0]));
 for (let i = 0; i < dottedIds.length * 100; i++) bins[S.arrive(initial, 'window', 100, () => (i + .5) / (dottedIds.length * 100)).current]++;
 a.equal(new Set(Object.values(bins)).size, 1, 'launch has equal weight and no preferred design');
+const switched = S.configure({ theme: 'city' }, { theme: 'dotted' }, 100);
+const surfaceBins = Object.fromEntries(dottedIds.map(id => [id, 0]));
+for (let i = 0; i < dottedIds.length * 100; i++) {
+  const s = S.arrive(switched, 'surface', 100, () => (i + .5) / (dottedIds.length * 100));
+  a.ok(dottedIds.includes(s.current), 'a first dashboard after City must have a design');
+  surfaceBins[s.current]++;
+  a.deepEqual(S.arrive(s, 'surface', 100 + S.GATE, () => .99), s, 'later surfaces never consume a due shuffle');
+}
+a.equal(new Set(Object.values(surfaceBins)).size, 1, 'first hosted selection has equal weight');
 for (const id of dottedIds) {
   const s = { ...initial, current: id, chosenAt: 10 };
   for (const event of ['switch', 'dashboard', 'frame', 'minute', 'tab', 'settings']) a.deepEqual(S.arrive(s, event, 10 + S.GATE), s);
@@ -152,7 +161,22 @@ console.log('Dotted selection, persistence and design contract checks ok');
   const step = (ms = 16) => { now += ms; const pending = [...callbacks.values()]; callbacks.clear(); for (const fn of pending) fn(now); };
   a.equal(host.freeze({}), false, 'production cannot freeze');
   host.configure({ current: 'kinetic', theme: 'dotted', shape: 3, visible: false }); a.equal(mounted, 0);
+  host.play('launch', { state: 'blank' }, { state: 'home' });
+  a.equal(host.status().active, null, 'a hidden Home must reject arrival playback');
   host.configure({ visible: true }); step(); a.equal(host.status().mounted, true);
+  a.equal(host.status().active, null, 'activating a background Home must be instant');
+  host.configure({ origin: 100 });
+  host.play('launch', { state: 'blank' }, { state: 'home' }, 99);
+  a.equal(host.status().active, null, 'host rejects a superseded origin');
+  host.play('launch', { state: 'blank' }, { state: 'home' }, 100);
+  a.equal(host.status().active, 'launch');
+  host.settle(101); host.configure({ origin: 100 });
+  host.play('open', { state: 'home' }, { state: 'dashboard' }, 100);
+  a.equal(host.status().active, null, 'late configuration and playback cannot revive a canceled origin');
+  doc.hidden = true;
+  host.play('launch', { state: 'blank' }, { state: 'home' });
+  a.equal(host.status().active, null, 'Chromium-hidden Home must reject playback too');
+  doc.hidden = false;
   host.configure({ look: 'light' }); step(); a.equal(themes.at(-1), 'light');
   host.configure({ look: 'dark' }); step(); a.equal(themes.at(-1), 'dark');
   host.play('open', { state: 'home' }, { state: 'dashboard' }); step();
@@ -185,20 +209,65 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
 // A hung outgoing renderer and native child-removal failure must not retain a topage view.
 (async () => {
   const { EventEmitter } = require('node:events');
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const homeModule = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../home-themes.js'), 'utf8'), { module: homeModule,
+    require: name => name === './scene-info' ? { weather: () => null, country: () => '', hour12: () => false } : require(name.startsWith('.') ? path.join(__dirname, '..', name) : name),
+    setTimeout, clearTimeout, setInterval, setImmediate });
+  const Home = homeModule.exports;
+  for (const scenario of ['background', 'reactivation', 'split-activation', 'activation-before-load', 'dashboard', 'foreground']) {
+    const P = { id: 'dotted-arrival-' + scenario, locked: false };
+    let visible = !['background', 'activation-before-load'].includes(scenario), finishConfigure;
+    const plays = [], configs = [], wc = new EventEmitter();
+    wc.isDestroyed = () => false;
+    wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages', scenario === 'dashboard' ? 'dashboard.html' : 'start.html')).href;
+    wc.executeJavaScript = code => {
+      const args = JSON.parse(code.slice(code.indexOf('(...') + 4, -1));
+      if (code.includes('?.configure')) { configs.push(args[0]); return new Promise(resolve => { finishConfigure = resolve; }); }
+      if (code.includes('?.play')) plays.push(args[0]);
+      return Promise.resolve();
+    };
+    const view = { webContents: wc, getVisible: () => visible };
+    const win = { isVisible: () => true, isMinimized: () => false };
+    if (scenario === 'dashboard') { Home.of(P).configure({ theme: 'city' }); Home.of(P).configure({ theme: 'dotted' }); }
+    Home.attach(P, win, view, scenario === 'dashboard' ? 'dashboard' : 'home');
+    if (scenario === 'activation-before-load') { visible = true; Home.cancelPresentation(P, win); Home.sync(P); }
+    wc.emit('did-finish-load');
+    const finishArrival = finishConfigure;
+    if (scenario === 'reactivation') { visible = false; Home.sync(P); visible = true; Home.sync(P); }
+    if (scenario === 'split-activation') Home.cancelPresentation(P, win);
+    finishArrival(); await flush();
+    a.deepEqual(plays, scenario === 'foreground' ? ['launch'] : [], scenario + ' only plays the originating visible arrival');
+    if (scenario === 'background') { visible = true; Home.sync(P); await flush(); a.deepEqual(plays, [], 'activation cannot resurrect a hidden arrival'); }
+    if (scenario === 'dashboard') a.ok(dottedIds.includes(configs[0].current), 'first dashboard receives an initialized design after City');
+    wc.emit('destroyed'); Home.of.drop(P.id);
+  }
+  console.log('Dotted delayed arrival and first dashboard checks ok');
+  {
+    const P = { id: 'dotted-transfer-fixture', name: 'Fixture', locked: false }, wc = new EventEmitter(); let settled = 0;
+    wc.isDestroyed = () => false; wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages/dashboard.html')).href;
+    wc.executeJavaScript = code => { if (code.includes('?.settle')) settled = JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]; return Promise.resolve(); };
+    const win = { isVisible: () => true, isMinimized: () => false }, view = { webContents: wc, getVisible: () => true };
+    const previous = Home.request(P, win, 2); Home.attach(P, win, view, 'dashboard', null, previous); wc.emit('did-finish-load');
+    const incoming = Home.request(P, win, 1); incoming.move(2);
+    a.equal(previous.valid, false); a.ok(settled > 0); a.ok(incoming.id > settled, 'transferred playback must pass the destination host cancellation epoch');
+    Home.request(P, win, 2); a.equal(incoming.valid, false, 'new destination navigation supersedes transferred geometry/playback');
+    wc.emit('destroyed'); Home.of.drop(P.id); await flush();
+  }
   const profile = { id: 'dotted-exit-fixture', name: 'Fixture', locked: false };
   function fixture() {
     const wc = new EventEmitter(); wc.isDestroyed = () => !!wc.closed; wc.executeJavaScript = () => new Promise(() => {});
     wc.close = () => { wc.closed = true; wc.emit('destroyed'); };
     const view = { webContents: wc, getVisible: () => true, setVisible() {}, setBackgroundColor() {} };
     const win = { isVisible: () => true, isMinimized: () => false, isDestroyed: () => false, contentView: { addChildView() {}, removeChildView() { throw Error('already removed'); } } };
-    H.attach(profile, win, view, 'home'); return { wc, view, win };
+    Home.attach(profile, win, view, 'home'); return { wc, view, win };
   }
   const first = fixture();
-  a.equal(H.exit(profile, first.win, first.view, () => {}), true);
+  a.equal(Home.exit(profile, first.win, first.view, () => {}), true);
   a.equal(first.wc.closed, undefined, 'exit starts without awaiting the hung renderer');
   await new Promise(resolve => setTimeout(resolve, 420));
   a.equal(first.wc.closed, true, 'deadline closes even when removing the native view throws');
-  const second = fixture(); H.exit(profile, second.win, second.view, () => {}); H.cancelExit(profile);
+  const second = fixture(); Home.exit(profile, second.win, second.view, () => {}); Home.cancelExit(profile);
   a.equal(second.wc.closed, true, 'tab activation cancels a retained exit immediately');
   console.log('Dotted topage deadline and cancellation checks ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

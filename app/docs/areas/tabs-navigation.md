@@ -18,7 +18,11 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §27 defines groups and reopen batches; §117 amends bulk closing and protection rules. §115 separates lastActiveAt from sleep timing. §85 replaces space isolation with a shared profile session. §66 owns Peek and archive; §123 owns local-file routing in internal-pages-docs.
 
-§143 routes Dotted home/dashboard commands through a fresh destination renderer at the same tab id with its own preload/session. Tab activation does not animate or shuffle. Topage lasts at most 360 ms and never holds navigation. See [home themes](dashboards-widgets.md).
+§148 amends §143: the first Dotted dashboard replaces Home at the same tab id synchronously, using its own preload/session. Later opens reuse the space's dashboard renderer; web and other internal tabs stay intact. Home preserves a live dashboard in its own tab. Dashboard-to-web navigation keeps the tab id with a fresh web renderer; owner files retain the existing grant/session route. Tab activation does not animate or shuffle. Topage lasts at most 360 ms and never holds navigation. See [home themes](dashboards-widgets.md).
+
+§147 binds every theme request to one per-tab origin token, checked after geometry, unloading, navigation completion, load readiness and host playback. New navigation, activation, another request, history, reload or stop supersedes it; internal renderer/tab replacement and loading preserve it. Stale work cannot unload, replace or animate the newer page. Plain activation cancels pending moments even before load or when split views stay visible; foreground creation preserves its initial launch origin.
+
+§148 transfers an originating request to its destination tab when reusing/creating a surface. New requests at that destination cancel it. Geometry waits gate presentation only for trusted surface changes; they cannot delay the destination renderer returned by a dashboard open.
 
 ## Verification
 

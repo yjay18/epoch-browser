@@ -106,7 +106,7 @@ function restore(p){
  const same=[...card.querySelectorAll('*')].filter(n=>(n.tagName+'|'+n.className+'|'+n.getAttribute('aria-label'))===p.sig),node=same.filter(n=>n.textContent===p.text)[p.twin]||same[p.index];if(!node)return;
  if(p.value!==undefined&&node.value!==p.value)node.value=p.value;node.focus();if(p.start!=null&&node.setSelectionRange)try{node.setSelectionRange(p.start,p.end);}catch{}
 }
-async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current(layoutEditor?.filters()));if(r.ok&&layoutEditor?.update(r))return;if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;if(!r.ok||r.revision<(state?.revision??-1))return;if(shown&&shown.board===board&&shown.key===JSON.stringify(r))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
+async function load(){if(loading){reload=true;return;}loading=true;try{const r=await call(api.current(layoutEditor?.filters()));if(!r.ok||r.revision<(state?.revision??-1))return;const switching=!!r.id&&!!board&&r.id!==board.id;if(layoutEditor?.update(r))return;if(switching){if($('widgetDialog').open)$('widgetDialog').close();$('widgetMenu').hidden=true;}else {if(document.activeElement?.matches?.('.widget-input:not(.widget-add),.widget-note'))return;if($('widgetDialog').open||!$('widgetMenu').hidden)return;}if(shown&&shown.board===board&&shown.key===JSON.stringify(r))return;applyState(r);}finally{loading=false;if(reload){reload=false;load();}}}
 // Reports read the mounted cards, including placeholders and render errors, never saved widget data.
 function report(){
  const clean=s=>String(s||'').replace(/\s+/g,' ').trim(),ws=board?.widgets||[],gaps=[];
