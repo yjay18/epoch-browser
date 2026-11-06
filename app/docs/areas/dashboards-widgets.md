@@ -26,11 +26,13 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ### How to port a design
 
+§144 requires transplanting the approved prototype's rendering code nearly verbatim: shaders, particle/geometry generation, camera/projection, colour constants, compositing, easing, durations and moment choreography. Adapt only inputs/outputs to §143: scene time/text, normalized moments and host durations, real card rectangles, pointer, theme, reduced motion and disposal. Do not simplify or rewrite the look. Preserve visual layers (including shadows), HDR with its hardware fallback and alpha conventions; compare both Looks at rest and through every moment. Prototype size also includes mock HTML/control strips, so byte count alone is not fidelity evidence.
+
 Add one external `pages/themes/<id>.js` registering `window.DotDesigns[id] = () => design`. Implement `mount({canvas,shape})`, `resize({width,height,ratio})`, `theme(value)`, `moment(name,from,to,durations)`, `frame(frame)`, `pointer(value)`, `reducedMotion(value)`, `dispose()`. Use one context via `DotThemeGPU.device`; register resources and delete/lose them on dispose. No listeners, timers, network, navigation, mock dashboard or dev controls belong in a factory.
 
-`from/to={state,rects}` use viewport CSS-pixel card bounds; durations are seconds. `frame={time,tickAge,t,active,from,to,art,scene}` supplies seconds, normalized progress, state names and opacity. The host owns scheduling, 320 ms reduced-motion crossfades, HTML fades, live clock/minute ticks, gentle pointers and visibility. Sample real rectangles with `DotThemeGPU.ink`; weather-bearing ports set registry metadata `weather:true`, use `frame.scene.weather` from scene-info and hide it when null. `frame.scene` also supplies time/date text. See [§143](../../ARCHITECTURE.md#143-built-in-home-theme-bundles-and-dotted-design-lifecycle) for the complete contract.
+`from/to={state,rects}` use viewport CSS-pixel card bounds; durations are seconds. `frame={time,tickAge,t,active,from,to,art,scene,frozen}` supplies animation seconds, normalized progress, state names and opacity. The host owns scheduling, 320 ms reduced-motion crossfades, HTML fades, live clock/minute ticks, gentle pointers and visibility. Sample real rectangles with `DotThemeGPU.ink`; weather-bearing ports set registry metadata `weather:true`, use `frame.scene.weather` from scene-info and hide it when null. `frame.scene` also supplies time/date text. See [§143](../../ARCHITECTURE.md#143-built-in-home-theme-bundles-and-dotted-design-lifecycle) for the complete contract.
 
-Add one entry to its bundle’s designs list (the registry flattens available designs), load the file in `pages/start.html` and `pages/dashboard.html`, classify it here in catalog and regenerate docs. Shared lifecycle tests and the hidden dotted suite enumerate the registry. Test instances can use `DotThemeHost.freeze({design,shape,look,state,moment,t,time})` and wait for `window.__frameReady`; `freeze(null)` resumes. Freeze is unavailable in production and cannot write preferences.
+Add one entry to its bundle’s designs list (the registry flattens available designs), load the file in `pages/start.html` and `pages/dashboard.html`, classify it here in catalog and regenerate docs. Shared lifecycle tests and the hidden dotted suite enumerate the registry. Test instances can use `DotThemeHost.freeze({design,shape,look,state,moment,t,time})` and wait for `window.__frameReady`; `freeze(null)` resumes. Freeze is unavailable in production and cannot write preferences. Its epoch-millisecond `time` pins clock/date text only; shader `frame.time` is moment progress times the registered design duration. `frame.frozen` lets Kinetic preserve its prototype zero-time pose. Optional registry `durations` retain each design’s approved timing within the 360 ms exit limit. The factories retain their approved shaders and seeded geometry, including Nebula HDR/premultiplied alpha and Kinetic’s .075 string opacity and floor shadow.
 
 ## Verification
 
@@ -64,11 +66,20 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 - [pages/focus.css](../../pages/focus.css) — Styles for focus.
 - [pages/focus.html](../../pages/focus.html) — Markup for Focus session.
 - [pages/preload-dashboard.js](../../pages/preload-dashboard.js) — Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
+- [pages/themes/ferrofluid.js](../../pages/themes/ferrofluid.js) — Ferrofluid v4&#39;s approved flux field and weak magnet, driven by the Dotted host.
+- [pages/themes/flipdot.js](../../pages/themes/flipdot.js) — Flip-dot v3&#39;s approved disc mechanism and gallery wall, driven only by the Dotted host.
 - [pages/themes/gpu.js](../../pages/themes/gpu.js) — Shared bounded WebGL resources and geometry-only dashboard ink. No page pixels, text, images or network.
 - [pages/themes/host.js](../../pages/themes/host.js) — One lifecycle/timeline for every built-in design. Only installed, trusted home/dashboard pages load this host.
 - [pages/themes/kinetic.js](../../pages/themes/kinetic.js) — Kinetic v5&#39;s approved five sculptures and shaders, driven exclusively by the theme host.
+- [pages/themes/mercury.js](../../pages/themes/mercury.js) — Mercury Dots II&#39;s approved 7 px liquid-metal lattice; the host owns HTML and time.
+- [pages/themes/moire.js](../../pages/themes/moire.js) — Moiré v3&#39;s approved analytic printing plates, driven exclusively by the theme host.
+- [pages/themes/murmuration.js](../../pages/themes/murmuration.js) — Murmuration v5&#39;s approved flock, camera and shoreline; the host owns time, text and navigation.
 - [pages/themes/nebula.js](../../pages/themes/nebula.js) — Nebula v5&#39;s approved volume, flight and radiance shaders. Dashboard ink is real measured card geometry.
+- [pages/themes/orrery.js](../../pages/themes/orrery.js) — Orrery IV&#39;s approved geometry, camera and choreography, driven exclusively by the Dotted host.
+- [pages/themes/pinscreen.js](../../pages/themes/pinscreen.js) — Pinscreen III&#39;s approved pin field, raking light and choreography, driven by the theme host.
+- [pages/themes/terrain.js](../../pages/themes/terrain.js) — Terrain v4&#39;s approved survey, atmosphere and choreography, driven by the theme host.
 - [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Dot&#39;s Look; dashboard geometry stays owned by dashboard.css.
+- [pages/themes/weather.js](../../pages/themes/weather.js) — Weather v5&#39;s approved particle field, camera and daylight volume, driven by the theme host.
 - [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main&#39;s normal source path.
 - [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard&#39;s narrow owner-action bridge.
 - [pages/widget-templates.css](../../pages/widget-templates.css) — Template chrome shares theme, type and motion tokens; explicit looks still win through card tokens.

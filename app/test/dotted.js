@@ -37,29 +37,59 @@ try {
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 // Execute the shipped factories and every lifecycle/moment with a recording GL, not a duplicate renderer.
 let draws = 0, deletes = 0;
-const gl = new Proxy({ getShaderParameter: () => true, getProgramParameter: () => true, getShaderInfoLog: () => '', getProgramInfoLog: () => '', getExtension: () => ({ loseContext() {} }), getUniformLocation: (_p, name) => name,
+const uniforms = new Map(), uploads = [];
+let floatTargets = true;
+const gl = new Proxy({ getShaderParameter: () => true, getProgramParameter: () => true, getShaderInfoLog: () => '', getProgramInfoLog: () => '', getExtension: name => name === 'EXT_color_buffer_float' ? floatTargets ? {} : null : { loseContext() {} }, getUniformLocation: (_p, name) => name,
+  uniform1f(name, value) { a.ok(Number.isFinite(value), name); uniforms.set(name, value); }, bufferData(_target, data) { uploads.push(data.slice()); },
   checkFramebufferStatus: () => 1, FRAMEBUFFER_COMPLETE: 1, drawArraysInstanced() { draws++; }, drawArrays() { draws++; } }, { get(target, key) { if (key in target) return target[key]; if (String(key).startsWith('create')) return () => ({}); if (String(key).startsWith('delete')) return () => { deletes++; }; return /^[A-Z_0-9]+$/.test(key) ? 1 : () => {}; } });
 const image = { width: 16, height: 16, data: new Uint8ClampedArray(16 * 16 * 4).fill(180) };
-const context2d = new Proxy({ getImageData: () => image }, { get: (target, key) => key in target ? target[key] : () => {} });
-const context = { window: {}, document: { createElement: () => ({ width: 16, height: 16, getContext: () => context2d }) }, Float32Array, Float64Array, Uint8ClampedArray, Math, console };
+const context2d = new Proxy({ getImageData: () => image, measureText: text => ({ width: String(text).length * 8 }) }, { get: (target, key) => key in target ? target[key] : () => {} });
+const context = { window: {}, document: { createElement: () => ({ width: 16, height: 16, style: {}, dataset: {}, remove() {}, getContext: () => context2d }) }, Float32Array, Float64Array, Uint8ClampedArray, Math, console };
 vm.createContext(context);
 for (const file of ['gpu', ...R.designs.map(d => d.id)]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/themes', file + '.js'), 'utf8'), context);
   if (file === 'gpu') { context.DotThemeGPU = context.window.DotThemeGPU; }
 }
-for (const { id } of R.designs) {
+for (const { id, durations } of R.designs) {
   const design = context.window.DotDesigns[id]();
   for (const method of R.lifecycle) a.equal(typeof design[method], 'function', `${id}.${method}`);
   for (const shape of id === 'kinetic' ? [1, 2, 3, 4, 5] : [1]) {
-    design.mount({ canvas: { width: 800, height: 600, getContext: () => gl }, shape });
+    design.mount({ canvas: { width: 800, height: 600, before() {}, getContext: () => gl }, shape });
     design.resize({ width: 800, height: 600, ratio: 1 });
     for (const theme of ['light', 'dark']) for (const reduced of [true, false]) {
       design.theme(theme); design.reducedMotion(reduced); design.pointer({ x: 30, y: 20, strength: .5 });
-      for (const name of R.moments) { design.moment(name, { state: 'home', rects: [] }, { state: 'dashboard', rects: [{ x: 30, y: 40, width: 120, height: 60 }] }, Object.fromEntries(R.moments.map(m => [m, .36]))); design.frame({ time: 3, tickAge: .5, t: .5, active: true, from: 'home', to: 'dashboard', art: .8 }); }
+      for (const name of R.moments) { design.moment(name, { state: 'home', rects: [] }, { state: 'dashboard', rects: [{ x: 30, y: 40, width: 120, height: 60 }] }, durations); design.frame({ time: 3, tickAge: .5, t: .5, active: true, from: 'home', to: 'dashboard', art: .8 }); a.equal(uniforms.get('uLight'), theme === 'light' ? 1 : 0, `${id} forwards the Look to its shader`); }
+    }
+    design.reducedMotion(false);
+    if (id === 'kinetic') {
+      design.frame({ time: 1793888520, tickAge: 99, t: 1, active: false, from: 'home', to: 'home', art: 1, frozen: true });
+      a.equal(uniforms.get('uTime'), 0, 'Kinetic freeze retains the prototype resting pose');
+    } else {
+      a.equal(uniforms.get('uHDR'), 1, 'HDR-capable devices retain faint dust radiance');
+      design.moment('frompage', { state: 'page', rects: [] }, { state: 'dashboard', rects: [] }, durations);
+      design.frame({ time: 0, tickAge: 99, t: 0, active: true, from: 'page', to: 'dashboard', art: 1 });
+      a.equal(uniforms.get('uMorph'), 1, 'frompage starts on a sheet before the galaxy flight');
+      a.equal(uniforms.get('uDpr'), 1, 'sprite radius is in CSS pixels independent of backing ratio');
     }
     design.dispose();
   }
 }
+// The galaxy upload must contain a spatial volume, not a flattened axis or mispacked attributes.
+const particles = uploads.find(data => data.length === 196608 * 8);
+a.ok(particles);
+for (let axis = 0; axis < 3; axis++) {
+  let min = Infinity, max = -Infinity;
+  for (let i = axis; i < particles.length; i += 8) { a.ok(Number.isFinite(particles[i])); min = Math.min(min, particles[i]); max = Math.max(max, particles[i]); }
+  a.ok(max-min > 4, `nebula axis ${axis} spans a volume`);
+}
+// Exercise the original lower-range fallback as well as HDR-capable hardware.
+floatTargets = false;
+const fallback = context.window.DotDesigns.nebula();
+fallback.mount({ canvas: { width: 800, height: 600, getContext: () => gl } });
+fallback.resize({ width: 800, height: 600, ratio: 1.5 });
+a.equal(uniforms.get('uHDR'), 0);
+a.deepEqual(uploads.at(-1), particles, 'remounts retain the approved seeded galaxy');
+fallback.dispose();
 a.ok(draws > 100 && deletes > 20);
 for (const file of ['start', 'dashboard']) {
   const html = fs.readFileSync(path.join(__dirname, '../pages', file + '.html'), 'utf8');
@@ -69,7 +99,7 @@ for (const file of ['start', 'dashboard']) {
 console.log('Dotted selection, persistence and design contract checks ok');
 // Run the actual host with fake rendering: visibility, freeze, reduced motion and tab-switch cleanup.
 {
-  const events = new Map(), mediaEvents = new Map(), callbacks = new Map(), frames = [];
+  const events = new Map(), mediaEvents = new Map(), callbacks = new Map(), frames = [], themes = [];
   let serial = 0, mounted = 0, disposed = 0, now = 1;
   const main = { style: {} }, clock = {}, date = {};
   const element = () => ({ style: {}, dataset: {}, children: [], setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
@@ -77,7 +107,7 @@ console.log('Dotted selection, persistence and design contract checks ok');
     querySelector: () => main, querySelectorAll: selector => selector === '[data-dotted-clock]' ? [clock] : selector === '[data-dotted-date]' ? [date] : [],
     addEventListener: (name, fn) => events.set(name, fn) };
   const media = { matches: false, addEventListener: (name, fn) => mediaEvents.set(name, fn) };
-  const make = () => ({ mount() { mounted++; }, resize() {}, theme() {}, moment() {}, frame(frame) { frames.push(frame); }, pointer() {}, reducedMotion() {}, dispose() { disposed++; } });
+  const make = () => ({ mount() { mounted++; }, resize() {}, theme(value) { themes.push(value); }, moment() {}, frame(frame) { frames.push(frame); }, pointer() {}, reducedMotion() {}, dispose() { disposed++; } });
   const runtime = { window: { DotThemeRegistry: R, DotDesigns: { kinetic: make, nebula: make } }, document: doc, matchMedia: () => media,
     innerWidth: 2560, innerHeight: 1600, devicePixelRatio: 2, console, performance: { now: () => now },
     setInterval: () => 1, clearInterval() {}, addEventListener() {},
@@ -88,6 +118,8 @@ console.log('Dotted selection, persistence and design contract checks ok');
   a.equal(host.freeze({}), false, 'production cannot freeze');
   host.configure({ current: 'kinetic', theme: 'dotted', shape: 3, visible: false }); a.equal(mounted, 0);
   host.configure({ visible: true }); step(); a.equal(host.status().mounted, true);
+  host.configure({ look: 'light' }); step(); a.equal(themes.at(-1), 'light');
+  host.configure({ look: 'dark' }); step(); a.equal(themes.at(-1), 'dark');
   host.play('open', { state: 'home' }, { state: 'dashboard' }); step();
   host.configure({ visible: false }); a.equal(host.status().active, null); a.equal(host.status().mounted, false);
   a.equal(callbacks.size, 0, 'hidden tabs release GPU resources and stop frames');
@@ -95,7 +127,8 @@ console.log('Dotted selection, persistence and design contract checks ok');
   host.configure({ testing: true }); media.matches = true; mediaEvents.get('change')();
   a.equal(host.freeze({ design: 'nebula', look: 'light', state: 'start', moment: 'launch', shape: 1, t: .5, time: 1793888520000 }), true);
   a.equal(runtime.window.__frameReady, true); a.equal(host.status().reduced, true);
-  a.equal(doc.documentElement.dataset.dottedMotion, 'crossfade'); a.equal(frames.at(-1).time, 1793888520);
+  a.equal(doc.documentElement.dataset.dottedMotion, 'crossfade'); a.equal(frames.at(-1).time, .65, 'shader time is animation seconds, never epoch seconds');
+  a.equal(themes.at(-1), 'light', 'freeze applies the pinned Look');
   a.equal(frames.at(-1).t, .5); a.equal(clock.textContent, new Date(1793888520000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
   host.dispose(); a.equal(mounted, disposed, 'every allocated design was disposed');
 }

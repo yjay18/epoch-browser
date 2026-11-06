@@ -3,8 +3,9 @@
 'use strict';
 window.DotDesigns.nebula = () => {
 let gpu,gl,canvas,dustProgram,postProgram,dustVAO,postVAO,target,emission,textureA,textureB;
-let width=1,height=1,renderRatio=1,light=false,reduced=false,animation=null,from=[],to=[],hand={x:0,y:0,strength:0};
-const COUNT=196608,hdr=false,u={},post={};
+let width=1,height=1,light=false,reduced=false,animation=null,from=[],to=[],hand={x:0,y:0,strength:0};
+const COUNT=196608,u={},post={};
+let hdr=false;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const phase=(p,a,b)=>{const x=clamp((p-a)/(b-a));return x*x*x*(x*(x*6-15)+10);};
 const speedAt=(p,a,b,duration)=>{const q=clamp((p-a)/(b-a));return 30*q*q*(1-q)*(1-q)/(b-a)/duration*7;};
@@ -154,10 +155,12 @@ function textures() {
 }
 return {
  mount(options) {
-  canvas=options.canvas;gpu=DotThemeGPU.device(canvas);gl=gpu.gl;
+  canvas=options.canvas;gpu=DotThemeGPU.device(canvas,{premultipliedAlpha:true,depth:false,stencil:false});gl=gpu.gl;
+  hdr=!!gl.getExtension('EXT_color_buffer_float');
   dustProgram=gpu.program(vertex,fragment);postProgram=gpu.program(postVertex,postFragment);
   for(const name of ['Resolution','Time','Morph','Flight','Arrival','Exit','Turn','Dpr','Tick','Mix','A','B','HDR','Speed','Side','SheetDepth','Hover','Pointer','Tilt','Layer'])u[name]=gl.getUniformLocation(dustProgram,'u'+name);
   for(const name of ['Emission','Light','Alpha','Cut','HDR','Morph'])post[name]=gl.getUniformLocation(postProgram,'u'+name);
+  seed=351710;
   const data=new Float32Array(COUNT*8);
   data[4]=1;data[6]=1;
   for(let i=1;i<COUNT;i++){
@@ -184,12 +187,12 @@ return {
   const buffer=gpu.own('Buffer',gl.createBuffer());gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
   for(let i=0;i<2;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,4,gl.FLOAT,false,32,i*16);gl.vertexAttribDivisor(i,1);}
   postVAO=gpu.own('VertexArray',gl.createVertexArray());textureA=gpu.texture();textureB=gpu.texture();emission=gpu.texture();target=gpu.own('Framebuffer',gl.createFramebuffer());
-  gl.useProgram(dustProgram);gl.uniform1i(u.A,0);gl.uniform1i(u.B,1);gl.uniform1f(u.HDR,0);
-  gl.useProgram(postProgram);gl.uniform1i(post.Emission,0);gl.uniform1f(post.HDR,0);gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(dustProgram);gl.uniform1i(u.A,0);gl.uniform1i(u.B,1);gl.uniform1f(u.HDR,hdr?1:0);
+  gl.useProgram(postProgram);gl.uniform1i(post.Emission,0);gl.uniform1f(post.HDR,hdr?1:0);gl.disable(gl.DEPTH_TEST);
  },
  resize(size) {
-  width=size.width;height=size.height;renderRatio=size.ratio;
-  gl.bindTexture(gl.TEXTURE_2D,emission);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,canvas.width,canvas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  width=size.width;height=size.height;
+  gl.bindTexture(gl.TEXTURE_2D,emission);gl.texImage2D(gl.TEXTURE_2D,0,hdr?gl.RGBA16F:gl.RGBA,canvas.width,canvas.height,0,gl.RGBA,hdr?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);
   gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,emission,0);
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete nebula framebuffer');
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);textures();
@@ -199,24 +202,26 @@ return {
  pointer(value){hand=value;},reducedMotion(value){reduced=value;},
  frame(f) {
   const p=f.t,n=animation?.name,duration=animation?.duration||1;
-  let morph=0,flight=0,speed=0,arrival=1,exit=0,turn=0,side=0,sheetDepth=0,mix=0;
+  let morph=0,flight=0,speed=0,arrival=1,exit=0,turn=0,side=0,sheetDepth=0,mix=0,alpha=f.art;
   if(f.active&&!reduced){
-   if(n==='launch'||n==='frompage'&&f.to==='home'){flight=1-phase(p,0,1);speed=-speedAt(p,0,1,duration);turn=.08*flight;}
-   if(n==='open'||n==='home'||n==='frompage'&&f.to!=='home'){const q=n==='home'?1-p:p;flight=phase(q,0,.76);speed=speedAt(q,0,.76,duration)*(n==='home'?-1:1);turn=.08*flight;morph=phase(q,.48,.84);}
-   if(n==='switch'){morph=1;mix=phase(p,.4,.6);const q=phase(p,.1,.9);side=-q*2.3;sheetDepth=.26*Math.sin(Math.PI*q)**2;}
-   if(n==='topage'){flight=phase(p,0,1)*.44;speed=speedAt(p,0,1,duration)*.44;morph=f.from==='home'?0:1-phase(p,0,1)*.24;exit=phase(p,0,1);}
+   if(n==='launch'||n==='frompage'&&f.to==='home'){flight=1-phase(p,0,1);speed=-speedAt(p,0,1,duration);turn=.08*flight;alpha=phase(p,0,.18);}
+   if(n==='open'||n==='home'){const q=n==='home'?1-p:p;flight=phase(q,0,.76);speed=speedAt(q,0,.76,duration)*(n==='home'?-1:1);turn=.08*flight;morph=phase(q,.48,.84);alpha=n==='home'?phase(p,0,.16):1-phase(p,.84,1);}
+   if(n==='switch'){morph=1;mix=phase(p,.4,.6);const q=phase(p,.1,.9);side=-q*2.3;sheetDepth=.26*Math.sin(Math.PI*q)**2;alpha=phase(p,0,.16)*(1-phase(p,.84,1));}
+   if(n==='frompage'&&f.to!=='home'){flight=phase(p,.02,.71);speed=speedAt(p,.02,.71,duration);turn=.08*flight;morph=1-phase(p,.04,.31)+phase(p,.53,.84);mix=phase(p,.35,.52);alpha=phase(p,0,.13)*(1-phase(p,.84,1));}
+   if(n==='topage'){flight=phase(p,0,1)*.44;speed=speedAt(p,0,1,duration)*.44;morph=f.from==='home'?0:1-phase(p,0,1)*.24;exit=phase(p,0,1);alpha=1-phase(p,0,1);}
   }
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
   gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(dustProgram);gl.bindVertexArray(dustVAO);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
-  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,textureA);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,textureB);
-  gl.uniform2f(u.Resolution,width,height);gl.uniform1f(u.Dpr,renderRatio);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,textureA);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,n==='home'||n==='topage'?textureA:textureB);
+  gl.uniform2f(u.Resolution,width,height);gl.uniform1f(u.Dpr,1);
   for(const [key,value] of Object.entries({Time:reduced?0:f.time,Morph:morph,Flight:flight,Arrival:arrival,Exit:exit,Turn:turn,Mix:mix,Layer:n==='switch'&&f.active&&!reduced?0:-1,Speed:speed,Side:side,SheetDepth:sheetDepth,Hover:reduced?0:hand.strength*.12,Tick:reduced?0:Math.exp(-f.tickAge*7)*Math.sin(f.tickAge*8)}))gl.uniform1f(u[key],value);
   gl.uniform2f(u.Pointer,hand.x/width*2-1,1-hand.y/height*2);gl.uniform2f(u.Tilt,hand.x/width*2-1,1-hand.y/height*2);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,COUNT);
   if(n==='switch'&&f.active&&!reduced){gl.uniform1f(u.Layer,1);gl.uniform1f(u.Side,side+2.3);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,COUNT);}
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvas.width,canvas.height);gl.disable(gl.BLEND);gl.useProgram(postProgram);gl.bindVertexArray(postVAO);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,emission);
-  gl.uniform1f(post.Light,light?1:0);gl.uniform1f(post.Alpha,f.art);gl.uniform1f(post.Cut,0);gl.uniform1f(post.Morph,morph);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.uniform1f(post.Light,light?1:0);gl.uniform1f(post.Alpha,alpha);gl.uniform1f(post.Cut,0);gl.uniform1f(post.Morph,morph);gl.drawArrays(gl.TRIANGLES,0,3);
  },
  dispose(){gpu?.dispose();gpu=gl=null;}
 };

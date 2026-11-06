@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 window.DotDesigns.kinetic = () => {
-  let gpu, gl, canvas, program, vao, buffer, uniforms = {}, light = false, reduced = false, shape = 1;
+  let gpu, gl, canvas, floor, program, vao, buffer, uniforms = {}, light = false, reduced = false, shape = 1;
   let w = 1, h = 1, fieldWidth = 1, fieldHeight = 1, from = [], to = [], animation = null, hand = { x: 0, y: 0, strength: 0 };
   const COLS = 160, ROWS = 80, COUNT = COLS * ROWS, data = new Float32Array(COUNT * 12), poses = new Float32Array(COUNT * 4), pose = new Float64Array(4);
   function shapePose(id,u,v,time,out) {
@@ -220,6 +220,7 @@ window.DotDesigns.kinetic = () => {
       outColor = vec4(clamp(material,0.,1.),coverage*vAlpha*uOpacity);
     }`;
 
+  const ease = x => { x = Math.max(0, Math.min(1, x)); return x*x*x*(x*(x*6-15)+10); };
   function sample() {
     if (!gl) return;
     const a = DotThemeGPU.ink(from, w, h, light), b = DotThemeGPU.ink(to, w, h, light);
@@ -229,16 +230,26 @@ window.DotDesigns.kinetic = () => {
       data[k] = u * 2 - 1; data[k + 1] = v * 2 - 1; data[k + 2] = col % 2 + row % 2 * 2;
       data[k + 3] = ((Math.imul(row * COLS + col + 17, 1664525) + 1013904223) >>> 0) / 4294967296;
       for (const [image, offset] of [[ac, 4], [bc, 8]]) {
-        const i = (Math.min(image.height - 1, Math.floor(v * image.height)) * image.width + Math.min(image.width - 1, Math.floor(u * image.width))) * 4;
-        data[k + offset] = image.data[i] / 255; data[k + offset + 1] = image.data[i + 3] / 255;
+        const x=Math.min(image.width-1,Math.floor(u*image.width)), y=Math.min(image.height-1,Math.floor(v*image.height));
+        let luma=0, alpha=0, maxLuma=0, minLuma=1;
+        for (let dy=-1;dy<=1;dy++) for (let dx=-1;dx<=1;dx++) {
+          const i=(Math.max(0,Math.min(image.height-1,y+dy))*image.width+Math.max(0,Math.min(image.width-1,x+dx)))*4;
+          const a=image.data[i+3]/255, l=(image.data[i]*.2126+image.data[i+1]*.7152+image.data[i+2]*.0722)/255;
+          luma+=l*a; alpha+=a; maxLuma=Math.max(maxLuma,l*a); minLuma=Math.min(minLuma,l);
+        }
+        const average=alpha ? luma/alpha : 0;
+        data[k+offset]=light ? average*.65+minLuma*.35 : average*.55+maxLuma*.45;
+        data[k+offset+1]=Math.min(1,alpha/9);
       }
-      data[k + 6] = col === 58 && row === 44 ? 1 : 0;
+      data[k + 6] = col === 58 && row === 44 ? 1 : 0; data[k + 10] = data[k + 6];
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
   }
   return {
     mount(options) {
-      canvas = options.canvas; shape = options.shape || 1; gpu = DotThemeGPU.device(canvas); gl = gpu.gl;
+      canvas = options.canvas; shape = options.shape || 1;
+      floor = document.createElement('div'); floor.className = 'dotted-kinetic-floor'; canvas.before(floor);
+      gpu = DotThemeGPU.device(canvas); gl = gpu.gl;
       program = gpu.program(vertex, fragment); gl.useProgram(program);
       vao = gpu.own('VertexArray', gl.createVertexArray()); gl.bindVertexArray(vao);
       buffer = gpu.own('Buffer', gl.createBuffer()); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
@@ -250,7 +261,7 @@ window.DotDesigns.kinetic = () => {
       gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
     },
     resize(size) { w = size.width; h = size.height; fieldWidth = w < 700 ? w * 1.03 : Math.min(w * .75, 1900); fieldHeight = fieldWidth * .69; gl.viewport(0, 0, canvas.width, canvas.height); sample(); },
-    theme(value) { const next = value === 'light'; if (next !== light) { light = next; sample(); } },
+    theme(value) { const next = value === 'light'; if (floor) floor.dataset.look = value; if (next !== light) { light = next; sample(); } },
     moment(name, source, target, durations) { animation = { name, duration: durations[name] }; from = source.rects || []; to = target.rects || []; sample(); },
     reducedMotion(value) { reduced = value; },
     pointer(value) { hand = value; },
@@ -259,21 +270,34 @@ window.DotDesigns.kinetic = () => {
       gl.useProgram(program); gl.bindVertexArray(vao);
       let mode = !reduced && f.active ? ({ launch: 1, open: 2, home: 3, switch: 4, frompage: 5, topage: 6 }[animation?.name] || 0) : 0;
       if (animation?.name === 'frompage' && f.to === 'home' && mode) mode = 1;
+      const p = f.t * (animation?.duration || 1), band = (a, b) => ease((p-a)/(b-a));
+      let ground = f.art, reveal = -60;
+      const rx = w*.365625, ry = h*.55625, max = Math.hypot(Math.max(rx,w-rx),Math.max(ry,h-ry))+45;
+      if (mode) {
+        ground = 0;
+        if (mode===1) ground=band(.40,.95);
+        if (mode===2) { ground=1-band(.18,.72); reveal=-60+band(1.12,1.44)*(max+60); }
+        if (mode===3) { ground=band(.40,.80); reveal=-60+(1-band(0,.16))*(max+60); }
+        if (mode===4) reveal=p<.17?-60+(1-band(0,.16))*(max+60):-60+band(.78,1)*(max+60);
+        if (mode===5) reveal=-60+band(.89,1.16)*(max+60);
+        if (mode===6 && f.from!=='home') reveal=-60+(1-band(0,.075))*(max+60);
+      }
+      floor.style.opacity = String(ground);
       gl.uniform2f(uniforms.uViewport, w, h); gl.uniform2f(uniforms.uField, fieldWidth, fieldHeight);
       gl.uniform4f(uniforms.uGridA, 0, 0, w, h); gl.uniform4f(uniforms.uGridB, 0, 0, w, h);
       gl.uniform2f(uniforms.uOrigin, w * .365625, h * .55625);
-      gl.uniform1f(uniforms.uTime, reduced ? 0 : f.time); gl.uniform1f(uniforms.uTick, reduced ? 99 : f.tickAge);
-      gl.uniform1f(uniforms.uPhase, f.t * (animation?.duration || 1)); gl.uniform1i(uniforms.uMode, mode); gl.uniform1f(uniforms.uReveal, -60);
+      gl.uniform1f(uniforms.uTime, reduced || f.frozen ? 0 : f.time); gl.uniform1f(uniforms.uTick, reduced || f.active || f.frozen ? 99 : f.tickAge);
+      gl.uniform1f(uniforms.uPhase, f.t * (animation?.duration || 1)); gl.uniform1i(uniforms.uMode, mode); gl.uniform1f(uniforms.uReveal, reveal);
       gl.uniform1f(uniforms.uFromB, mode === 6 && f.from === 'home' ? -1 : 0); gl.uniform1f(uniforms.uToB, 1);
-      gl.uniform1f(uniforms.uLight, light ? 1 : 0); gl.uniform1f(uniforms.uOpacity, f.art);
+      gl.uniform1f(uniforms.uLight, light ? 1 : 0); gl.uniform1f(uniforms.uOpacity, mode ? 1 : f.art);
       gl.uniform1i(uniforms.uShape, shape); gl.uniform1f(uniforms.uMorph, 1.2); gl.uniform1f(uniforms.uMorphing, 0);
-      gl.uniform4f(uniforms.uHand, hand.x, hand.y, Math.max(85, Math.min(180, fieldWidth * .11)), reduced ? 0 : hand.strength * .18);
+      gl.uniform4f(uniforms.uHand, hand.x, hand.y, Math.max(85, Math.min(210, fieldWidth * .11)), reduced ? 0 : hand.strength * .18);
       gl.uniform2f(uniforms.uHandMotion, 0, 0); gl.uniform3f(uniforms.uClick, 0, 0, 99);
       gl.depthMask(false); gl.uniform1f(uniforms.uPass, 2); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, COUNT);
-      gl.uniform1f(uniforms.uPass, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, COUNT);
+      if (!mode || mode===1 || mode===2 || mode===3) { gl.uniform1f(uniforms.uPass, 1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, COUNT); }
       gl.depthMask(true); gl.uniform1f(uniforms.uPass, 0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, COUNT);
     },
-    dispose() { gpu?.dispose(); gpu = gl = null; }
+    dispose() { floor?.remove(); floor = null; gpu?.dispose(); gpu = gl = null; }
   };
 };
 })();

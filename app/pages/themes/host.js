@@ -10,6 +10,7 @@
   let pointer = { x: 0, y: 0, strength: 0 }, pointerAt = -99, mountedKey = '', state = document.getElementById('widgetGrid') ? 'dashboard' : 'home';
   const content = document.querySelector('main');
   function rects() { return [...document.querySelectorAll('.widget-card')].slice(0, 64).map(el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderRadius) || 12 }; }); }
+  function timing() { return registry.designs.find(d => d.id === (frozen?.design || config.current))?.durations || durations; }
   function hosted() { return registry.bundles.some(b => b.id === config.theme && b.designs?.length); }
   function available() { return hosted() && (frozen || config.visible && !document.hidden); }
   function release() { cancelAnimationFrame(raf); raf = 0; previous = 0; design?.dispose(); design = null; mountedKey = ''; canvas?.remove(); canvas = null; }
@@ -36,7 +37,7 @@
       if (!String(error.message).includes('WebGL2 unavailable')) console.error('Dotted renderer:', error.message);
     }
     mountedKey = key; design.theme(frozen?.look || config.look || 'dark'); design.reducedMotion(reduced);
-    if (animation) design.moment(animation.name, animation.from, animation.to, durations);
+    if (animation) design.moment(animation.name, animation.from, animation.to, timing());
     return true;
   }
   function render(now) {
@@ -48,7 +49,7 @@
     if (!frozen) { elapsed += dt; if (!reduced) idle += dt; }
     if (!frozen && dt > .021 && !reduced) slowFrames++; else slowFrames = Math.max(0, slowFrames - 1);
     if (slowFrames > 90 && quality > .5) { quality = Math.max(.5, quality * .8); slowFrames = 0; resize(); }
-    const a = animation, duration = a ? reduced ? .32 : durations[a.name] : 1;
+    const a = animation, duration = a ? reduced ? .32 : timing()[a.name] : 1;
     const t = frozen ? frozen.t : Math.min(1, elapsed / duration), active = !!a && t < 1;
     const from = a?.from.state || state, to = a?.to.state || state;
     let art = state === 'home' ? 1 : 0, html = state === 'dashboard' ? 1 : 0, clock = art;
@@ -60,7 +61,8 @@
     document.documentElement.dataset.dottedMotion = reduced ? 'crossfade' : 'morph';
     stage.hidden = false;
     design.pointer(reduced || frozen ? { x: 0, y: 0, strength: 0 } : { ...pointer, strength: pointer.strength * Math.exp(-Math.max(0, idle - pointerAt - .3) * 3) });
-    design.frame({ time: frozen ? frozen.time / 1000 : idle, tickAge: frozen ? 99 : idle - tickAt, t, active, from, to, art, scene });
+    // Wall-clock epoch milliseconds belong to scene text, never to float shader animation time.
+    design.frame({ time: frozen ? t * (a ? timing()[a.name] : 0) : idle, tickAge: frozen ? 99 : idle - tickAt, t, active, from, to, art, scene, frozen: !!frozen });
     if (frozen) { canvas.getContext?.('webgl2')?.finish(); window.__frameReady = true; return; }
     if (animation && !active) { state = to; animation = null; if (state !== 'home') { release(); stage.hidden = true; return; } }
     if (!reduced || active) raf = requestAnimationFrame(render);
@@ -80,7 +82,7 @@
     if (!registry.moments.includes(name) || !hosted()) return;
     const destination = { ...to, rects: to.rects || (to.state === 'dashboard' ? rects() : []) };
     animation = { name, from: { ...from, rects: from.rects || [] }, to: destination }; elapsed = 0;
-    design?.moment(name, animation.from, animation.to, durations); wake();
+    design?.moment(name, animation.from, animation.to, timing()); wake();
   }
   function configure(value) {
     config = { ...config, ...value }; reduced = config.fallback || media.matches;
@@ -93,7 +95,7 @@
   }
   window.DotThemeHost = {
     configure, play, rects,
-    dashboardRendered() { if (animation?.to.state === 'dashboard') { animation.to.rects = rects(); design?.moment(animation.name, animation.from, animation.to, durations); } wake(); },
+    dashboardRendered() { if (animation?.to.state === 'dashboard') { animation.to.rects = rects(); design?.moment(animation.name, animation.from, animation.to, timing()); } wake(); },
     settle() { animation = null; elapsed = 0; if (content) content.style.opacity = ''; if (state !== 'home') { release(); stage.hidden = true; } else wake(); },
     freeze(value) {
       if (!config.testing) return false;

@@ -386,6 +386,15 @@
         "pages/themes/gpu.js",
         "pages/themes/kinetic.js",
         "pages/themes/nebula.js",
+        "pages/themes/pinscreen.js",
+        "pages/themes/mercury.js",
+        "pages/themes/orrery.js",
+        "pages/themes/ferrofluid.js",
+        "pages/themes/weather.js",
+        "pages/themes/murmuration.js",
+        "pages/themes/terrain.js",
+        "pages/themes/moire.js",
+        "pages/themes/flipdot.js",
         "pages/themes/theme.css"
       ]
     },
@@ -2661,6 +2670,20 @@
           "scope": "Dotted reduced motion and instant plain tab activation"
         }
       ]
+    },
+    "144": {
+      "summary": "Prototype rendering fidelity for Dotted ports",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "prototype fidelity, per-design durations, animation time and render coverage"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2745,7 +2768,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",

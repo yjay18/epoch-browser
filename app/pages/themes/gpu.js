@@ -1,8 +1,8 @@
 // Shared bounded WebGL resources and geometry-only dashboard ink. No page pixels, text, images or network.
 (() => {
   'use strict';
-  function device(canvas) {
-    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: false, powerPreference: 'low-power', preserveDrawingBuffer: canvas.dataset?.freeze === 'true' });
+  function device(canvas, options = {}) {
+    const gl = canvas.getContext('webgl2', { alpha: true, antialias: false, premultipliedAlpha: false, powerPreference: 'low-power', preserveDrawingBuffer: canvas.dataset?.freeze === 'true', ...options });
     if (!gl) throw Error('WebGL2 unavailable');
     const resources = [];
     const own = (kind, value) => { resources.push([kind, value]); return value; };

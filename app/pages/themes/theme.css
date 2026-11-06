@@ -1,8 +1,8 @@
 /* Built-in theme surfaces share Dot's Look; dashboard geometry stays owned by dashboard.css. */
 .dotted-stage{position:fixed;inset:0;z-index:40;pointer-events:none;background:transparent;overflow:hidden}
 .dotted-stage[hidden]{display:none}.dotted-art,.dotted-stage canvas{width:100%;height:100%;display:block}
-html[data-theme-host="true"]{background:#09090a;color:#ededed}
-html[data-theme-host="true"][data-dotted-look="light"]{background:#f7f7f5;color:#222}
+html[data-theme-host="true"]{background:#0d0d0d;color:#ededed}
+html[data-theme-host="true"][data-dotted-look="light"]{background:#f4f2ee;color:#222}
 html[data-theme-host="true"] body{background:transparent}
 .dotted-home{position:relative;top:0;left:auto;right:auto;text-align:left;min-height:100vh;box-sizing:border-box;padding:12vh 9vw;pointer-events:none}
 .dotted-clock{font:400 clamp(48px,6vw,110px)/1.05 ui-sans-serif,system-ui,sans-serif;letter-spacing:-.065em}
@@ -10,3 +10,8 @@ html[data-theme-host="true"] body{background:transparent}
 html[data-dotted-exit="true"],html[data-dotted-exit="true"] body{background:transparent!important}
 html[data-dotted-exit="true"] main{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.dotted-stage{transition:none}}
+
+/* Kinetic v5 floor, behind its canvas; the design owns its moment opacity. */
+.dotted-kinetic-floor{position:absolute;pointer-events:none;left:12%;right:4%;top:72%;height:22%;background:radial-gradient(ellipse at 50% 50%,#0008 0%,#0003 28%,transparent 68%);transform:scaleY(.6)}
+.dotted-kinetic-floor[data-look="light"]{background:radial-gradient(ellipse at 50% 50%,#514b4026 0%,#514b400b 34%,transparent 69%)}
+.dotted-stage canvas{position:relative}
