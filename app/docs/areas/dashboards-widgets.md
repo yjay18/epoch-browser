@@ -28,6 +28,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §147 initializes a missing design on the first hosted surface, including a dashboard opened directly after City, with equal weight. Later surface configuration never consumes timed shuffle. Every arrival, dashboard open/switch/Home request and page moment retains the origin token captured at the owner action through geometry, navigation, load readiness and host playback. Newer actions or lost visibility cancel it; the host rejects stale configuration/playback as well as hidden requests. Background Home activation clears pending arrival eligibility before or after load; foreground creation preserves its launch origin.
 
+§149 treats destroyed or throwing native views/windows as hidden even while their WebContents survives. Remove records for closed windows; guard load, visibility synchronization, asynchronous presentation and retained exits against native teardown.
+
 ### How to port a design
 
 §144 requires transplanting the approved prototype's rendering code nearly verbatim: shaders, particle/geometry generation, camera/projection, colour constants, compositing, easing, durations and moment choreography. Adapt only inputs/outputs to §143: scene time/text, normalized moments and host durations, real card rectangles, pointer, theme, reduced motion and disposal. Do not simplify or rewrite the look. Preserve visual layers (including shadows), HDR with its hardware fallback and alpha conventions; compare both Looks at rest and through every moment. Prototype size also includes mock HTML/control strips, so byte count alone is not fidelity evidence.

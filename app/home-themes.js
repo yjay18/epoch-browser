@@ -19,7 +19,20 @@ function run(wc, method, ...args) {
   if (wc.isDestroyed()) return Promise.resolve(null);
   return wc.executeJavaScript(`window.DotThemeHost?.${method}(...${JSON.stringify(args)})`).catch(() => null);
 }
-function live(r) { return !r.wc.isDestroyed() && r.view.getVisible() && r.win.isVisible?.() === true && !r.win.isMinimized?.(); }
+function available(r) {
+  try { if (!r.wc.isDestroyed() && !r.win.isDestroyed?.()) return true; } catch {}
+  records.delete(r.wc); return false;
+}
+function windowVisible(r) {
+  try {
+    if (!available(r)) return false;
+    return r.win.isVisible?.() === true && !r.win.isMinimized?.();
+  } catch { records.delete(r.wc); return false; }
+}
+function live(r) {
+  if (!windowVisible(r)) return false;
+  try { return r.view.getVisible(); } catch { return false; }
+}
 function payload(r) {
   const SI = require('./scene-info'), now = new Date();
   let look = 'dark'; try { look = require('./plugins').look(r.P, now, require('electron').nativeTheme.shouldUseDarkColors).tokens['color-scheme'] || 'dark'; } catch {}
@@ -49,10 +62,10 @@ function request(P, win, tabId) {
   return origin;
 }
 function sync(P, origin = null) {
-  const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && !r.wc.isDestroyed());
+  const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && available(r));
   for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; if (!visible && r.origin !== origin) r.origin.cancel(); } }
   for (const r of selected) if (r.arrival && live(r)) { of(r.P).arrive('home'); r.arrival = false; }
-  for (const r of selected) if (r.ready) run(r.wc, 'configure', payload(r));
+  for (const r of selected) if (r.ready && records.get(r.wc) === r) run(r.wc, 'configure', payload(r));
 }
 function arrival(P, event = 'home') { if (!usesHost(P)) return; of(P).arrive(event); sync(P); }
 function cancelPresentation(P, win, except = null) {
@@ -65,17 +78,20 @@ function present(r, name, from, to, origin) {
     if (name && origin.valid && live(r) && records.get(r.wc) === r && usesHost(r.P)) return run(r.wc, 'play', name, from, to, origin.id);
   });
 }
-function attach(P, win, view, kind, moment = 'launch', origin = request(P, win, view.webContents)) {
-  const wc = view.webContents;
+function attach(P, win, view, kind, moment = 'launch', origin = null) {
+  let wc; try { wc = view.webContents; } catch { return; }
   if (!P || records.has(wc)) return;
-  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home', origin }; r.visible = live(r); records.set(wc, r);
+  const r = { P, win, view, wc, kind, ready: false, arrival: kind === 'home', origin: origin ||= request(P, win, wc) };
+  records.set(wc, r); r.visible = live(r); if (records.get(wc) !== r) return;
   wc.on('did-finish-load', () => {
+    if (records.get(wc) !== r || !available(r)) return;
+    const visible = live(r); if (records.get(wc) !== r) return;
     r.ready = true;
     // Only the installed file that the manager assigned may receive configuration.
     const page = require('./internal-pages').pageOf(wc.getURL());
     if (page !== (kind === 'home' ? 'pages/start.html' : 'pages/dashboard.html')) { records.delete(wc); return; }
-    if (r.arrival && live(r)) { of(P).arrive('home'); r.arrival = false; }
-    if (origin.valid && live(r)) present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' }, origin);
+    if (r.arrival && visible) { of(P).arrive('home'); r.arrival = false; }
+    if (origin.valid && visible) present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' }, origin);
     else run(wc, 'configure', payload(r));
   });
   wc.once('destroyed', () => records.delete(wc));
@@ -111,7 +127,7 @@ function cancelExit(P) { exits.get(P?.id)?.(); }
 function exit(P, win, view, raiseShell, departing = false, origin = null) {
   let wc; try { wc = view?.webContents; } catch { return false; }
   const r = records.get(wc);
-  if (!r || wc.isDestroyed() || !usesHost(P) || !(departing ? win.isVisible?.() && !win.isMinimized?.() : live(r))) return false;
+  if (!r || !usesHost(P) || !(departing ? windowVisible(r) : live(r))) return false;
   origin ||= r.origin;
   if (!origin.valid) return false;
   r.origin = origin;
@@ -121,9 +137,9 @@ function exit(P, win, view, raiseShell, departing = false, origin = null) {
   r.stop = stop; exits.set(P.id, stop);
   // Do not await renderer work: even a hung shader cannot hold up loading the destination.
   wc.executeJavaScript("document.documentElement.dataset.dottedExit='true';true").catch(() => {});
-  view.setBackgroundColor('#00000000');
-  run(wc, 'configure', { ...payload(r), visible: true, origin: origin.id }).then(() => { if (origin.valid && !stopped) return run(wc, 'play', 'topage', { state: r.kind === 'home' ? 'home' : 'dashboard' }, { state: 'page' }, origin.id); });
-  setImmediate(() => { if (stopped || win.isDestroyed()) return; if (!origin.valid) { stop(); return; } try { win.contentView.addChildView(view); view.setVisible(true); raiseShell(); } catch { stop(); } });
+  try { view.setBackgroundColor('#00000000'); } catch { stop(); return true; }
+  run(wc, 'configure', { ...payload(r), visible: true, origin: origin.id }).then(() => { if (origin.valid && !stopped && windowVisible(r)) return run(wc, 'play', 'topage', { state: r.kind === 'home' ? 'home' : 'dashboard' }, { state: 'page' }, origin.id); });
+  setImmediate(() => { if (stopped) return; if (!origin.valid || !windowVisible(r)) { stop(); return; } try { win.contentView.addChildView(view); view.setVisible(true); raiseShell(); } catch { stop(); } });
   timer = setTimeout(stop, 360); timer.unref?.();
   return true;
 }

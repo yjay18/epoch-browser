@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+§149 orders Dotted shots as profile Look configuration, explicit `looks.apply` to Home, Look dataset readiness, freeze and frame readiness. Timeout errors include `frameReady`, `dotTheme` and `DotThemeHost.status()`. `node test/dotted.js` covers throwing native surfaces and executes the shot pass with asynchronous Look application and failed readiness waits; it does not prove Electron captures or visuals.
+
 §134 replaces the background-media bar-chip captures with clear-address-bar scenes while playback continues. The standard PNG count stays unchanged; the removed chip motion scenes use the separate generated motion manifest. W2 and W6 retain media state/action coverage, and W2 retains the visible sidebar player check.
 
 §135 adds Node block/clipboard/undo and production editor-handler checks. `docs`, `notes` and `notespanel` share
