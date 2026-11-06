@@ -73,6 +73,39 @@
       default: return b.text;
     }
   }
+  function keepSource(b, oldText, source, cell, edit) {
+    const nextText = cell ? b.rows[cell.row][cell.col] : b.text;
+    if (edit ? oldText.slice(edit.start, edit.end) === edit.text : oldText === nextText) return source;
+    let from = edit?.start || 0, tail = edit ? oldText.length - edit.end : 0;
+    while (!edit && from < oldText.length && from < nextText.length && oldText[from] === nextText[from]) from++;
+    while (!edit && tail < oldText.length - from && tail < nextText.length - from && oldText[oldText.length - tail - 1] === nextText[nextText.length - tail - 1]) tail++;
+    let cellStart;
+    if (cell) {
+      const lines = source.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g) || [], row = cell.row + (cell.row ? 1 : 0), line = lines[row], values = cells(line);
+      if (values[cell.col] !== oldText) return;
+      let cursor = 0;
+      for (let i = 0; i <= cell.col; i++) { cellStart = line.indexOf(values[i], cursor); cursor = cellStart + values[i].length; }
+      cellStart += lines.slice(0, row).join('').length;
+    }
+    const offset = point => {
+      if (cell) return cellStart + point;
+      if (b.type === 'heading') return /^ {0,3}#{1,3} +/.exec(source)[0].length + point;
+      if (b.type === 'list' || b.type === 'task') return source.length - oldText.length + point;
+      if (!['code', 'quote'].includes(b.type)) return point;
+      let visible = 0, raw = 0, lineIndex = 0;
+      for (const line of source.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g) || []) {
+        if (!line) continue;
+        const text = line.replace(/[\r\n]+$/, ''), prefix = b.type === 'quote' ? /^ {0,3}> ?/.exec(text)[0].length : 0;
+        if (b.type !== 'code' || lineIndex > 0) { if (point <= visible + text.length - prefix) return raw + prefix + point - visible; visible += text.length - prefix + 1; }
+        raw += line.length; lineIndex++;
+      }
+      return source.length;
+    };
+    // An inserted fence must still be made longer than its contents by the normal serializer.
+    if (b.type === 'code') { const fence = /^ {0,3}(`+|~+)/.exec(source)[1]; if (new RegExp('^ {0,3}' + fence[0] + '{' + fence.length + ',} *$', 'm').test(nextText)) return; }
+    if (!edit && ['code', 'quote'].includes(b.type) && oldText.slice(from, oldText.length - tail).includes('\n')) return;
+    return source.slice(0, offset(from)) + (edit ? edit.text : nextText.slice(from, nextText.length - tail)) + source.slice(offset(oldText.length - tail));
+  }
   const serialize = model => model.blocks.map(b => (b.before || '') + format(b)).join('') + model.trailing;
   function shortcut(text) {
     text = text.replace(/\u00a0/g, ' ');
@@ -91,7 +124,7 @@
     if (!/^https?:\/\//i.test(url) || /[\s<>"\x00-\x1f\x7f]/.test(url)) return null;
     try { const u = new URL(url); return u.hostname ? u.href : null; } catch { return null; }
   };
-  const escape = text => text.replace(/[\\`*_{}\[\]<>~|]/g, '\\$&');
+  const escape = text => text.replace(/[\\`*_{}\[\]<>~|=]/g, '\\$&');
   // Text nodes retain the source of rendered literals. Splice native edits into that source,
   // so decoded escapes do not turn into active Markdown when adjacent text changes.
   function literal(node) {
@@ -135,6 +168,7 @@
       switch (n.tagName?.toUpperCase()) {
         case 'STRONG': case 'B': return '**' + text + '**';
         case 'EM': case 'I': return '*' + text + '*';
+        case 'MARK': return '==' + text + '==';
         case 'S': case 'DEL': case 'STRIKE': return '~~' + text + '~~';
         case 'A': return n.getAttribute('href') ? '[' + text + '](' + destination(n.getAttribute('href')) + ')' : text;
         default: return text;
@@ -146,7 +180,7 @@
     if (node.nodeType === 3 || node.tagName === '#TEXT') return domInline(node, 0, point).length;
     if (node.tagName === 'BR' || node.dataset?.editorControl !== undefined) return 0;
     if (node.tagName === 'CODE') { const raw = node.textContent, span = codeSpan(raw); return (span.length - raw.length) / 2 + point; }
-    const prefix = { STRONG: '**', B: '**', EM: '*', I: '*', S: '~~', DEL: '~~', STRIKE: '~~', A: '[' }[node.tagName] || '';
+    const prefix = { STRONG: '**', B: '**', EM: '*', I: '*', S: '~~', DEL: '~~', STRIKE: '~~', MARK: '==', A: '[' }[node.tagName] || '';
     let source = prefix.length;
     for (const child of node.childNodes || []) {
       if (child.dataset?.editorControl !== undefined) continue;
@@ -183,6 +217,7 @@
       switch (n.tag) {
         case 'strong': case 'b': return '**' + t + '**';
         case 'em': case 'i': return '*' + t + '*';
+        case 'mark': return '==' + t + '==';
         case 's': case 'del': case 'strike': return '~~' + t + '~~';
         case 'code': { return codeSpan(plain(n)); }
         case 'pre': return '\n\n' + format({ type: 'code', language: '', text: plain(n) }) + '\n\n';
@@ -212,6 +247,6 @@
     undo() { if (!this.past.length) return null; this.future.push(this.value); this.value = this.past.pop(); this.group = ''; return this.value; }
     redo() { if (!this.future.length) return null; this.past.push(this.value); this.value = this.future.pop(); this.group = ''; return this.value; }
   }
-  const api = { parse, serialize, format, signature, cells, shortcut, safeUrl, domInline, pasteHTML, History, longestRun, codeSpan, destination, sourceOffset };
+  const api = { parse, serialize, format, signature, cells, shortcut, safeUrl, domInline, pasteHTML, History, longestRun, codeSpan, destination, sourceOffset, keepSource };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DotDocsBlocks = api;
 })(typeof window === 'undefined' ? globalThis : window);

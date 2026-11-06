@@ -83,9 +83,21 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 Undo, Off, Remove and Before explicitly queue current-sheet removal before renderer calls, even when restoring an enabled base. Ordinary replacements remain atomic. The host action revision is pinned before initial preflight and checked through safety guards, private consent and reading; owner Keep/Undo/preview interrupts later draft writes. Unchanged review passes retain their draft id. The bar exposes its bound URL in `siteStyleDraft.dataset.url` for deterministic single-click interaction checks.
 
+§150 adds the shared selection formatting bar (B/I/E/K plus Shift+X strike and Shift+H highlight), inert `==highlight==`
+marks, local find/replace, offline fenced-code colours and debounced word/reading-time counts. Tab reaches the floating
+controls; Escape, blur and scroll dismiss them. Cmd/Ctrl+F uses note find while focused; Option/Alt+F includes Replace.
+Find and syntax colours use CSS Highlight ranges without editing the caret DOM. Each replacement records one existing
+document undo entry; backwards model splices preserve original untouched block source and literal surrounding syntax.
+Code/raw/table matches remain editable. No new dependency, remote request, store schema or IPC is introduced.
+
+The tab and panel remember focus mode separately for their workspace session. More → Focus mode and
+Cmd/Ctrl+Shift+Enter toggle it; Escape exits after local tool dismissal. Tabs hide surrounding Notes chrome and centre
+the document; panels hide back/tree controls. Native menu Find routes only to a focused installed document host before
+falling back to browser find. See [shell routing](shell-ipc.md) and [shared Markdown](chat-agent.md).
+
 ## Verification
 
-`node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w16-notes-a.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
@@ -98,6 +110,7 @@ Undo, Off, Remove and Before explicitly queue current-sheet removal before rende
 - [local-files.js](../../local-files.js) — Owner file inputs; renderer navigations must also prove that their source is a local file.
 - [pages/docs-block-editor.js](../../pages/docs-block-editor.js) — One contenteditable document with lossless Markdown blocks; no HTML insertion or remote media.
 - [pages/docs-blocks.js](../../pages/docs-blocks.js) — Lossless Markdown blocks and inert clipboard conversion; shared by the editor and Node regressions.
+- [pages/docs-editor-tools.js](../../pages/docs-editor-tools.js) — Local editor tools; paint-only ranges never enter the editable DOM or saved Markdown.
 - [pages/docs-workspace.js](../../pages/docs-workspace.js) — The Notes tab and native panel share a workspace; chat keeps the compact editor.
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.

@@ -644,7 +644,15 @@ function raiseShell(W) {
   navigation.raise(W);
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
-function focusShell(W, target, text) {
+async function focusShell(W, target, text) {
+  if (W && target === 'find') {
+    const focused = require('electron').webContents.getFocusedWebContents();
+    const notes = [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), W.notesView?.webContents];
+    if (focused && notes.includes(focused) && !focused.isDestroyed()) {
+      try { if (await focused.executeJavaScript('window.DotDocs?.findFocused() === true')) return; } catch {}
+      if (!focused.isFocused()) return;
+    }
+  }
   if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
   endPageFs(W); // ⌘L, ⌘F, ⌘T during a page's full screen: the bar comes back first, as in Chrome
   W.barRevealed = true; layout(W);

@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+§150 adds `node test/w16-notes-a.js`, hidden suite `notes16a` and four `shotW16NotesA.js` dark/light captures through `passW9Docs` (350 standard PNGs). The Node suite executes production block/tool handlers with inert DOM/range fixtures and covers source preservation, history, literal search, offline syntax tokens, counts, legacy storage and existing IPC validation. Native and visual checks remain separate.
+
 §149 orders Dotted shots as profile Look configuration, explicit `looks.apply` to Home, Look dataset readiness, freeze and frame readiness. Timeout errors include `frameReady`, `dotTheme` and `DotThemeHost.status()`. `node test/dotted.js` covers throwing native surfaces and executes the shot pass with asynchronous Look application and failed readiness waits; it does not prove Electron captures or visuals.
 
 §134 replaces the background-media bar-chip captures with clear-address-bar scenes while playback continues. The standard PNG count stays unchanged; the removed chip motion scenes use the separate generated motion manifest. W2 and W6 retain media state/action coverage, and W2 retains the visible sidebar player check.
@@ -111,6 +113,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
 - [test/e2eW11Editor.js](../../test/e2eW11Editor.js) — Shared hidden-native interaction checks for the Notes workspace, native panel and chat doc host.
+- [test/e2eW16NotesA.js](../../test/e2eW16NotesA.js) — The parallel runner supplies a hidden window and disposable profile; no network or system clipboard.
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.
@@ -206,6 +209,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.
+- [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
 - [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.
@@ -251,6 +255,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/w11-docs-editor.js](../../test/w11-docs-editor.js) — Exercise the production block editor&#39;s DOM handlers without launching Electron.
 - [test/w11-docs-regressions.js](../../test/w11-docs-regressions.js) — Production-handler regressions for the editor review; Node only, with Chromium-style placeholder/control events.
 - [test/w11-restyle.js](../../test/w11-restyle.js) — Pure controller, audit and capture-boundary regressions; no Electron, network or owner data.
+- [test/w16-notes-a.js](../../test/w16-notes-a.js) — Lane A logic and production block handlers: no Electron, real profiles or network.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

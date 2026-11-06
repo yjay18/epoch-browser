@@ -73,6 +73,8 @@ The runner expands a requested suite to its whole dependency group in serial ord
 | build-install | `mcp,packaged,phaseF` |
 | tests | `core,shot,phaseA,r4` plus every changed harness’s suite |
 
+`notes16a` covers shared note formatting, find/replace, code colours, word count and session focus mode in both surfaces.
+Its Node counterpart is `node test/w16-notes-a.js`; its four dark/light captures run through `shotW16NotesA.js`.
 `notes` exercises the full Notes workspace; `notespanel` independently exercises the native sidebar panel.
 `stt` uses loopback streaming and fake capture for transcription and site-caption restoration.
 Passkey native regressions (`test/e2eW10Passkey.js`) run through `google`; no `passkey` suite name exists.

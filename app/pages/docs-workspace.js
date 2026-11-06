@@ -26,6 +26,13 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   const inTab = button('Open in tab', async () => { if (selected && (!editor || await editor.flush())) api.open(selected); }); inTab.classList.add('notes-open-tab');
   if (panel) toolbar.append(back, button('New doc', () => newDoc()), inTab);
   toolbar.append(toggle); empty.append(button('New doc', () => newDoc())); pane.append(empty); content.append(toolbar, suggestion, pane); root.append(sidebar, resize, content, toast);
+  let focusMode = false;
+  const toggleFocus = () => { focusMode = !focusMode; root.classList.toggle('notes-focus', focusMode); };
+  root.addEventListener('keydown', e => {
+    if (!editor || e.isComposing || e.target.closest('dialog,.doc-link-dialog')) return;
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); toggleFocus(); editor.focus(); }
+  }, true);
+  root.addEventListener('keydown', e => { if (focusMode && e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('dialog,.doc-link-dialog')) { e.preventDefault(); toggleFocus(); editor?.focus(); } });
   function paintSuggestion() {
     const doc = docs.find(d => d.id === selected), path = prefs?.autoSort && doc?.folderSuggestion;
     suggestion.hidden = !path; suggestion.replaceChildren(); if (!path) return;
@@ -50,7 +57,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     switching = true; opening = (async () => { try {
       if (editor && !await editor.dispose()) return;
       selected = null; const host = node('div', 'notes-document'); pane.replaceChildren(host); empty.hidden = true;
-      editor = window.docsEditor = window.DotDocs.mount(host, api, { open, removed: (id, undo) => { showToast('Deleted', () => api.undo(undo)); refresh(); } });
+      editor = window.docsEditor = window.DotDocs.mount(host, api, { open, focusMode: toggleFocus, removed: (id, undo) => { showToast('Deleted', () => api.undo(undo)); refresh(); } });
       if (!await editor.load(id)) { await editor.dispose(); editor = window.docsEditor = null; pane.replaceChildren(empty); empty.hidden = false; return; }
       editor.freeze?.(leaving);
       selected = id; folderId = docs.find(d => d.id === id)?.folderId ?? null;
@@ -110,7 +117,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     const parent = item?.kind === 'folder' ? item.id : item?.kind === 'doc' ? item.folderId : folderId;
     if (docs.length < 1000) add('New doc', () => newDoc(parent)); if (folders.length < 500 && depthOf(parent) < 8) add('New folder', () => newFolder(parent));
     if (item?.id) { add('Rename', () => rename(item)); add('Move to…', () => movePicker(item)); add('Delete', () => remove(item)); }
-    if (workspace) { add('Auto-sort new docs', () => savePrefs({ autoSort: !prefs.autoSort }), prefs.autoSort); add('Updated time', () => savePrefs({ sort: 'updated' }), prefs.sort === 'updated'); add('Manual order', () => savePrefs({ sort: 'manual' }), prefs.sort === 'manual'); }
+    if (workspace) { if (selected) add('Focus mode', toggleFocus, focusMode); add('Auto-sort new docs', () => savePrefs({ autoSort: !prefs.autoSort }), prefs.autoSort); add('Updated time', () => savePrefs({ sort: 'updated' }), prefs.sort === 'updated'); add('Manual order', () => savePrefs({ sort: 'manual' }), prefs.sort === 'manual'); }
     popup.onkeydown = event => { const rows = [...popup.children], index = rows.indexOf(document.activeElement); if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length].focus(); } if (event.key === 'Escape') previous?.focus(); };
     popup.showPopover(); const box = e.currentTarget.getBoundingClientRect(); popup.style.left = Math.max(8, Math.min(e.type === 'contextmenu' ? e.clientX : box.left, innerWidth - popup.offsetWidth - 8)) + 'px'; popup.style.top = Math.max(8, Math.min(e.type === 'contextmenu' ? e.clientY : box.bottom + 4, innerHeight - popup.offsetHeight - 8)) + 'px'; popup.firstChild.focus();
   }

@@ -148,6 +148,13 @@ Edit the title or body directly; Notes keeps the same layout while reading and t
 Type Markdown shortcuts or `/` for blocks. Use Tab/Shift+Tab for nested lists, Tab in code/tables,
 Cmd/Ctrl+B/I/E for inline formatting, Cmd/Ctrl+K for links, and Cmd/Ctrl+Enter to add a paragraph after any block.
 Enter saves the inline link field; Escape cancels it.
+Select text for the floating formatting bar; Tab reaches its buttons. Cmd/Ctrl+Shift+X toggles strike;
+Cmd/Ctrl+Shift+H toggles highlight (`==text==`). Fenced code uses offline language colours.
+Cmd/Ctrl+F finds in the focused note; Cmd/Ctrl+Option/Alt+F opens Replace. Enter/Shift+Enter moves between
+matches; Match case narrows them. Replace and Replace all each undo in one step. Escape restores editor focus.
+The bottom line counts words and reading time, or the current selection.
+More → Focus mode or Cmd/Ctrl+Shift+Enter hides Notes chrome; Escape or the shortcut exits.
+Each Notes surface remembers its mode until that workspace closes.
 Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z undo/redo the document. Markdown autosaves, with history and restore.
 Owner edits are locked against AI writes while focused or dirty; version checks preserve concurrent edits.
 A failed save keeps the editor open with the local buffer rather than discarding it.

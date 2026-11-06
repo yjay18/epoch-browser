@@ -35,9 +35,9 @@
     const document = options.document || root.document;
     const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
     const textNode = text => document.createTextNode(text);
-    function inline(parent, text, links = true, mapOffsets = options.mapOffsets || []) {
+    function inline(parent, text, links = true, mapOffsets = options.mapOffsets || [], sourceBase = 0) {
       const { ends, nextTick, angles } = pairs(text), tokens = [], active = [];
-      const openers = Object.fromEntries(['*', '_', '~'].map(c => [c, Array.from({ length: 6 }, () => [])]));
+      const openers = Object.fromEntries(['*', '_', '~', '='].map(c => [c, Array.from({ length: 6 }, () => [])]));
       let buffer = [], bufferStart = 0;
       const flush = end => { if (buffer.length) { tokens.push({ text: buffer.join(''), source: text.slice(bufferStart, end), start: bufferStart, end }); buffer = []; } bufferStart = end; };
       for (let i = 0; i < text.length;) {
@@ -84,7 +84,7 @@
           if (url) { flush(i); tokens.push({ tag: 'a', text: raw, url, start: i, end, contentStart: i }); i = end; bufferStart = i; continue; }
           buffer.push(raw); i = end; continue;
         }
-        if (c === '*' || c === '_' || c === '~') {
+        if (c === '*' || c === '_' || c === '~' || c === '=') {
           let end = i + 1; while (text[end] === c) end++;
           const before = text[i - 1], after = text[end];
           const left = !space(after) && (!punctuation(after) || space(before) || punctuation(before));
@@ -93,21 +93,21 @@
           const canClose = right && (c !== '_' || !left || punctuation(after));
           flush(i); const token = { start: i, end, text: c, count: end - i, original: end - i, canClose, position: tokens.length, open: [], close: [] };
           token.bucket = (canClose ? 3 : 0) + token.original % 3; tokens.push(token);
-          if (c !== '~' || token.count === 2) {
+          if (!['~', '='].includes(c) || token.count === 2) {
             while (canClose && token.count) {
               let opener = null;
               for (const bucket of openers[c]) {
                 const candidate = bucket.at(-1);
                 if (!candidate) continue;
                 // CommonMark's rule of three keeps intraword runs from stealing an outer pair.
-                if (c !== '~' && (canOpen || candidate.canClose) && (candidate.original + token.original) % 3 === 0 && (candidate.original % 3 || token.original % 3)) continue;
+                if (!['~', '='].includes(c) && (canOpen || candidate.canClose) && (candidate.original + token.original) % 3 === 0 && (candidate.original % 3 || token.original % 3)) continue;
                 if (!opener || candidate.position > opener.position) opener = candidate;
               }
               if (!opener) break;
               // A delimiter cannot cross a pair already closed by another marker.
               while (active.at(-1) !== opener) { const dropped = active.pop(); openers[dropped.text][dropped.bucket].pop(); }
-              const count = c === '~' ? 2 : opener.count >= 2 && token.count >= 2 ? 2 : 1;
-              const tag = { name: c === '~' ? 's' : count === 2 ? 'strong' : 'em', marker: c.repeat(count) };
+              const count = ['~', '='].includes(c) ? 2 : opener.count >= 2 && token.count >= 2 ? 2 : 1;
+              const tag = { name: c === '=' ? 'mark' : c === '~' ? 's' : count === 2 ? 'strong' : 'em', marker: c.repeat(count) };
               opener.open.push(tag); token.close.push(tag); opener.count -= count; token.count -= count;
               if (!opener.count) { active.pop(); openers[c][opener.bucket].pop(); }
             }
@@ -124,7 +124,7 @@
           anchor = options.link ? options.link('', token.url) : el('a', 'link');
           anchor.href = token.url; anchor.target = '_blank'; anchor.rel = 'noopener noreferrer';
           labelPoints = mapOffsets.map(point => ({ source: point.source - token.contentStart }));
-          if (token.rich) inline(anchor, token.text, false, labelPoints); else anchor.append(textNode(token.text));
+          if (token.rich) inline(anchor, token.text, false, labelPoints, sourceBase + token.contentStart); else anchor.append(textNode(token.text));
         }
         if (options.editor) {
           const length = anchor ? anchor.textContent.length : token.close ? token.count : token.tag === 'br' ? 1 : token.text.length;
@@ -152,7 +152,7 @@
         } else if (token.tag) parents.at(-1).append(el(token.tag, token.cls, token.text));
         else {
           const node = textNode(token.text);
-          if (options.editor) { node._markdownSource = token.source; node._markdownText = token.text; }
+          if (options.editor) { node._markdownSource = token.source; node._markdownText = token.text; node._markdownStart = sourceBase + token.start; }
           parents.at(-1).append(node);
         }
       }

@@ -11732,3 +11732,37 @@ Node coverage uses fake views/sessions and production renderer handlers for read
 Amends §143 and §147. A live WebContents does not guarantee its WebContentsView or BrowserWindow survives. Home theme visibility treats destroyed or throwing native surfaces as hidden and removes records whose window is gone. Attach/load handlers, visibility synchronization, asynchronous presentation and retained exits must recheck native lifetime before use; teardown failures cannot crash the main process.
 
 Amends §145. The Dotted shot pass configures the disposable profile's Look, explicitly applies it to Home through `looks.apply`, waits for `dataset.dotTheme`, then freezes and waits for `window.__frameReady`. A Look update must land before the frozen frame is declared ready. Both waits report observed frame readiness, Look dataset and `DotThemeHost.status()` on timeout. Node regressions use throwing native fakes and run the shipped shot pass with asynchronous Look application; Electron capture and visual evidence remain separate.
+
+## 150. Shared note editor tools (amends §137 and §99)
+
+Both Notes surfaces and the compact document host load `pages/docs-editor-tools.js` beside the existing block editor.
+A selection toolbar uses the editor's mark/link commands and preserves the selection during pointer or keyboard use.
+Tab reaches its controls; collapse, scroll, blur and Escape dismiss it. It sits above the selection and hides when
+there is insufficient visible space. Bold, italic, strike, inline code, link and highlight use the existing document
+history. Cmd/Ctrl+Shift+X and Cmd/Ctrl+Shift+H join the existing B/I/E/K shortcuts. Shared Markdown parses `==text==`
+as inert `mark` elements, including inline source/caret mappings and clipboard conversion; its background uses a
+neutral theme mix. No HTML insertion or image/network loading is introduced.
+
+Find is local to the mounted document. Cmd/Ctrl+F opens its sticky bar; Option/Alt adds Replace. The native menu's
+Find command hands off only to a focused installed Docs/chat editor or the owning Notes panel, otherwise keeping
+normal page find. Literal matches include table cells, code and raw blocks; match case, next/previous and current/total
+counts share paint-only CSS Highlight ranges. Replacement goes through the block model, backwards over matches,
+with one document-history entry per Replace/Replace all. Literal source offsets preserve surrounding Markdown and
+untouched blocks retain their original source/separators. Cross-inline replacements reuse the existing range serializer.
+Find controls stay outside the editable document. Escape closes them and restores the prior title/body focus.
+
+An offline tokenizer covers JS/TS, JSON, Python, CSS, HTML and shell with a plain fallback and no dependency. Syntax
+colours are CSS Highlight ranges using theme-aware tokens, so code text, stored Markdown, selection, IME and native
+caret DOM remain unchanged. The same paint registry keeps separate live document hosts from overwriting one another.
+Word/reading-time counts are debounced; selection changes reuse the cached document total.
+
+Focus mode belongs to each workspace instance for its session, never persisted preferences. Cmd/Ctrl+Shift+Enter or
+More → Focus mode toggles it. Escape exits after a more local editor popover handles its own dismissal. The tab hides
+the tree and surrounding Notes chrome and centres the document; the panel hides its back/tree controls. Switching
+notes retains that surface's mode. Existing revisions, optimistic writes, private storage, locks and IPC validation
+remain the persistence/authority boundary; no store migration or new IPC is required.
+
+`test/w16-notes-a.js` checks logic and production handlers, mark toggles, replacement/source preservation, one-step
+undo, offline tokens, counts, legacy records and existing IPC validation. `notes16a` registers hidden tab/panel native
+coverage. `shotW16NotesA.js` adds four dark/light tool, find, focus and panel captures (350 total standard PNGs).
+Node checks do not prove Electron accelerators, native layout/caret behaviour, screenshots or owner-visible review.

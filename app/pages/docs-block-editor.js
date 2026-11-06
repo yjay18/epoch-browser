@@ -100,7 +100,7 @@
       const n = root.querySelector('[data-block="' + point.block + '"]'); if (!n) return null;
       const target = point.row === undefined ? leaf(n) : n.querySelector('[data-row="' + point.row + '"][data-col="' + point.col + '"]'); if (!target) return null;
       const walker = document.createTreeWalker(target, 4); let offset = point.offset, text;
-      while ((text = walker.nextNode())) { if (text.parentElement.closest('[data-editor-control]')) continue; if (offset <= text.length) return [text, offset]; offset -= text.length; }
+      while ((text = walker.nextNode())) { if (!text.length || text.parentElement.closest('[data-editor-control]')) continue; if (offset <= text.length) return [text, offset]; offset -= text.length; }
       return [target, target.childNodes.length];
     }
     function restore(value) {
@@ -210,18 +210,35 @@
       if (blocks.at(-1).type !== 'table' && blocks.at(-1).type !== 'rule') blocks.at(-1).text = sliceAt(z)[0];
       return M.serialize({ blocks, trailing: '' });
     }
+    function unmarkSelection(tag, s) {
+      const [a, z] = orderedPoints(s); if (a.offset === z.offset) return false;
+      const b = model.blocks[a.block], n = root.querySelector('[data-block="' + a.block + '"]'), target = a.row === undefined ? leaf(n) : n.querySelector('[data-row="' + a.row + '"][data-col="' + a.col + '"]');
+      const selected = el('span'); inline(selected, M.domInline(target, a.offset, z.offset));
+      for (const mark of selected.querySelectorAll(tag)) mark.replaceWith(...Array.from(mark.childNodes));
+      const value = M.domInline(target, 0, a.offset) + M.domInline(selected) + M.domInline(target, z.offset);
+      if (a.row === undefined) b.text = value; else b.rows[a.row][a.col] = value;
+      render(s); return true;
+    }
     function formatInline(tag) {
       if (frozen) return; const s = readSelection(); if (!s) return;
       const selectionObject = window.getSelection(), range = selectionObject.getRangeAt(0);
       if (s.anchor.block !== s.focus.block) {
-        const [a, z] = orderedPoints(s), delimiter = { strong: '**', em: '*' }[tag];
+        const [a, z] = orderedPoints(s), delimiter = { strong: '**', em: '*', s: '~~', mark: '==' }[tag], parts = [];
         for (let i = a.block; i <= z.block; i++) {
           const b = model.blocks[i]; if (['code', 'raw', 'rule', 'table'].includes(b.type)) continue;
-          const first = i === a.block ? sliceAt(a) : ['', b.text], last = i === z.block ? sliceAt(z) : [b.text, ''];
-          const selected = i === a.block && i === z.block ? '' : i === a.block ? first[1] : i === z.block ? last[0] : b.text;
-          if (!selected) continue;
-          const mark = delimiter || '`'.repeat(M.longestRun(selected) + 1);
-          b.text = first[0] + mark + selected + mark + last[1];
+          const target = leaf(root.querySelector('[data-block="' + i + '"]')), start = i === a.block ? a.offset : 0, end = i === z.block ? z.offset : target.textContent.length;
+          if (start === end) continue;
+          const fragment = el('span'); inline(fragment, M.domInline(target, start, end));
+          const walker = document.createTreeWalker(fragment, 4); let text, marked = true;
+          while ((text = walker.nextNode())) if (text.length && !text.parentElement.closest(tag)) marked = false;
+          parts.push({ b, target, start, end, fragment, marked });
+        }
+        const remove = parts.length && parts.every(p => p.marked);
+        for (const p of parts) {
+          let selected;
+          if (remove) { for (const mark of p.fragment.querySelectorAll(tag)) mark.replaceWith(...Array.from(mark.childNodes)); selected = M.domInline(p.fragment); }
+          else selected = delimiter ? delimiter + M.domInline(p.fragment) + delimiter : M.codeSpan(p.fragment.textContent);
+          p.b.text = M.domInline(p.target, 0, p.start) + selected + M.domInline(p.target, p.end);
         }
         commit(s, 'format'); return;
       }
@@ -230,9 +247,9 @@
       const ancestor = range.commonAncestorContainer.nodeType === 3 ? range.commonAncestorContainer.parentElement : range.commonAncestorContainer;
       if (model.blocks[s.focus.block]?.type === 'table' && (s.anchor.row !== s.focus.row || s.anchor.col !== s.focus.col)) return;
       const inlineCode = ancestor.closest('code');
-      if (inlineCode && tag !== 'code') { inlineCode.replaceWith(...Array.from(inlineCode.childNodes)); syncSelection(); render(s); formatInline(tag); return; }
+      if (inlineCode && tag !== 'code') { if (unmarkSelection('code', s)) { formatInline(tag); return; } inlineCode.replaceWith(...Array.from(inlineCode.childNodes)); syncSelection(); render(s); formatInline(tag); return; }
       const active = ancestor.closest(tag);
-      if (active && root.contains(active)) { active.replaceWith(...Array.from(active.childNodes)); syncSelection(); render(s); change('format'); return; }
+      if (active && root.contains(active)) { if (unmarkSelection(tag, s)) { change('format'); return; } active.replaceWith(...Array.from(active.childNodes)); syncSelection(); render(s); change('format'); return; }
       wrapper.append(range.extractContents()); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); syncSelection(); lastSelection = selection(); change('format');
     }
     function dialog(label, value, apply, invalid = 'Enter an http, https or existing doc link') {
@@ -289,7 +306,7 @@
             }
             for (const [target, entry] of targets) {
               // Plain typing already has the right DOM. Parse only when inline syntax is possible.
-              if (!/[\\`*_~[<]|https?:/i.test(entry.text) && !target.querySelector('a,strong,em,s,code')) continue;
+              if (!/[\\`*_~=\[<]|https?:/i.test(entry.text) && !target.querySelector('a,strong,em,s,code,mark')) continue;
               const maps = entry.points.map(p => ({ point: p, source: M.sourceOffset(target, p.offset) }));
               const replacement = el(target.tagName); inline(replacement, entry.text, maps);
               if (!sameDOM(target, replacement)) { target.replaceChildren(...Array.from(replacement.childNodes)); for (const map of maps) map.point.offset = map.visible ?? map.point.offset; restore(point); }
@@ -337,7 +354,7 @@
       const command = e.metaKey || e.ctrlKey, key = e.key.toLowerCase();
       if (!menu.hidden && JSON.stringify(selection()) !== menuSelection) closeMenu();
       if (!menu.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') closeMenu(); else if (e.key === 'Enter') choose(menuIndex); else { menuIndex = (menuIndex + (e.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length; showMenu(); } return; }
-      if (command && ['b', 'i', 'e', 'k'].includes(key)) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code' }[key]); return; }
+      if (command && (!e.shiftKey && !e.altKey && ['b', 'i', 'e', 'k'].includes(key) || e.shiftKey && !e.altKey && ['x', 'h'].includes(key))) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code', x: 's', h: 'mark' }[key]); return; }
       if (command && key === 'a') { e.preventDefault(); e.stopPropagation(); const r = document.createRange(); r.selectNodeContents(root); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return; }
       if (e.key === 'Enter') { e.preventDefault(); if (command) { const s = readSelection(); if (s) { insertAfter(s.focus.block, { type: 'paragraph', text: '' }); commit({ block: s.focus.block + 1, offset: 0 }, 'block'); } } else enter(e.shiftKey); return; }
       const s = readSelection(); if (!s) return; const [a, z] = orderedPoints(s), b = model.blocks[a.block], collapsed = JSON.stringify(a) === JSON.stringify(z);
@@ -395,6 +412,52 @@
       get state() { sync(); return structuredClone(model); },
       set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); render(s); breakGroup(); },
       selection, restore,
+      format(tag) { if (tag === 'link') editLink(); else if (['strong', 'em', 's', 'code', 'mark'].includes(tag)) formatInline(tag); },
+      entries() {
+        sync(); const entries = [];
+        model.blocks.forEach((b, block) => {
+          const n = rendered.get(b)?.node || root.querySelector('[data-block="' + block + '"]'); if (!n || b.type === 'rule') return;
+          if (b.type === 'table') for (const cell of n.querySelectorAll('th,td')) entries.push({ block, row: Number(cell.dataset.row), col: Number(cell.dataset.col), node: cell, text: cell.textContent });
+          else entries.push({ block, node: leaf(n), text: leaf(n).textContent, language: b.type === 'code' ? b.language : undefined });
+        }); return entries;
+      },
+      replaceMatches(matches, text) {
+        if (frozen || composing || !matches.length) return false;
+        sync(); breakGroup();
+        let block = -1, n; const sources = new Map();
+        for (const m of matches.slice().reverse()) {
+          const point = { block: m.block, offset: m.start, ...(m.row === undefined ? {} : { row: m.row, col: m.col }) };
+          const b = model.blocks[m.block], oldText = m.row === undefined ? b.text : b.rows[m.row][m.col], oldSource = sources.has(b) ? sources.get(b) : M.format(b), raw = ['raw', 'code'].includes(b.type), replacement = raw ? text : text.replace(/[\\`*_{}\[\]<>~|=]/g, '\\$&');
+          if (block !== m.block) {
+            block = m.block; const old = root.querySelector('[data-block="' + block + '"]'); n = renderBlock(b, block); old.replaceWith(n);
+            rendered.set(b, { node: n, signature: '' });
+          }
+          const target = m.row === undefined ? leaf(n) : n.querySelector('[data-row="' + m.row + '"][data-col="' + m.col + '"]');
+          const walker = document.createTreeWalker(target, 4); let literal, offset = 0, source;
+          while ((literal = walker.nextNode())) {
+            if (literal.parentElement.closest('[data-editor-control]')) continue;
+            if (m.start >= offset && m.end <= offset + literal.length && literal._markdownStart !== undefined) {
+              source = [literal._markdownStart + M.domInline(literal, 0, m.start - offset).length, literal._markdownStart + M.domInline(literal, 0, m.end - offset).length]; break;
+            }
+            offset += literal.length;
+          }
+          // Backwards source splices retain all surrounding syntax and need no DOM rebuild per match.
+          let sourceEdit;
+          if (raw) { b.text = b.text.slice(0, m.start) + text + b.text.slice(m.end); sourceEdit = { start: m.start, end: m.end, text }; }
+          else if (source && (m.row === undefined || !b.rows[m.row][m.col].includes('\\|'))) {
+            const value = m.row === undefined ? b.text : b.rows[m.row][m.col], next = value.slice(0, source[0]) + replacement + value.slice(source[1]);
+            if (m.row === undefined) b.text = next; else b.rows[m.row][m.col] = next;
+            sourceEdit = { start: source[0], end: source[1], text: replacement };
+          } else {
+            // A match crossing inline wrappers needs the editor's range serializer and fresh offsets.
+            const old = n; n = renderBlock(b, block); old.replaceWith(n); editInline(point, { ...point, offset: m.end }, replacement);
+            const changed = renderBlock(b, block); n.replaceWith(changed); n = changed; rendered.set(b, { node: n, signature: '' });
+          }
+          sources.set(b, M.keepSource(b, oldText, oldSource, m.row === undefined ? undefined : m, sourceEdit) ?? M.format({ ...b, source: undefined }));
+        }
+        for (const [b, source] of sources) { b.source = source; b.original = M.signature(b); }
+        render(); change('replace'); breakGroup(); return true;
+      },
       refreshLinks() { if (composing) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); rendered.clear(); render(s); },
       freeze(value) { if (value) { popover?.remove(); popover = null; commitComposition(); composing = false; } frozen = value; root.contentEditable = String(!value); root.setAttribute('aria-readonly', String(value)); for (const b of root.querySelectorAll('button,input')) b.disabled = value; },
       focus() { restore(lastSelection || { block: 0, offset: 0 }); },

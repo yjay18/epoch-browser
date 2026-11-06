@@ -24,6 +24,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §143 adds the theme manager and fixed themes:get/themes:set shell/settings channels under existing exact-sender checks. Theme presentation never delays page loading; plain tab activation stays instant. See [home themes](dashboards-widgets.md).
 
+§150 lets native Find hand off to the focused installed Docs/chat document host or owning Notes panel before normal page find. Only a fixed renderer entry point is executed; it returns whether an open editor handled Find. This adds no IPC channel or sender grant.
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

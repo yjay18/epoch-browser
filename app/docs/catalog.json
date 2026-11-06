@@ -263,7 +263,8 @@
         "site-style-compare.js",
         "site-style-format.js",
         "site-styles.js",
-        "site-style-review.js"
+        "site-style-review.js",
+        "pages/docs-editor-tools.js"
       ]
     },
     "privacy-blocking": {
@@ -897,7 +898,10 @@
         "test/restyle-review-script.js",
         "test/dotted.js",
         "test/e2eDotted.js",
-        "test/home-harness.js"
+        "test/home-harness.js",
+        "test/w16-notes-a.js",
+        "test/e2eW16NotesA.js",
+        "test/shotW16NotesA.js"
       ]
     }
   },
@@ -2778,6 +2782,27 @@
           "scope": "share the screenshot count with e2e and restore Dotted after City fixtures"
         }
       ]
+    },
+    "150": {
+      "summary": "Shared note formatting, find and replace, offline code colours, word count and session focus mode",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "137",
+          "scope": "paint-only editor tools, lossless block replacements and one-step document undo"
+        },
+        {
+          "kind": "amends",
+          "target": "99",
+          "scope": "inert highlight marks in shared Markdown rendering"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2908,6 +2933,10 @@
     "test/cloudflare.js": "Checks verification URL policy, descendants and protection exemptions.",
     "test/context-size.js": "Measures on-demand skill context against the earlier request fixture.",
     "test/phase-b.js": "Checks Reader, translation, highlights and bookmark controls with fake DOM.",
-    "test/w7-chattabs.js": "Checks owner-turn research provenance, reads and tab-edit protections."
+    "test/w7-chattabs.js": "Checks owner-turn research provenance, reads and tab-edit protections.",
+    "pages/docs-editor-tools.js": "Local formatting, find, code-colour ranges and debounced word counts without editable DOM decorations.",
+    "test/w16-notes-a.js": "Checks note tool logic, shared editor handlers, source preservation, legacy records and existing IPC validation.",
+    "test/e2eW16NotesA.js": "Hidden native coverage for editor tools in the Notes workspace and sidebar panel.",
+    "test/shotW16NotesA.js": "Four dark and light note tool, find, focus and sidebar captures."
   }
 }

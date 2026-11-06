@@ -4,6 +4,7 @@ const docHosts = new Set();
 window.addEventListener('beforeunload', e => { if ([...docHosts].some(h => h.pending())) { e.preventDefault(); e.returnValue = ''; } });
 window.DotDocs = {
   guard(host) { docHosts.add(host); },
+  findFocused() { for (const h of docHosts) if (h.findFocused?.()) return true; return false; },
   async leave() {
     for (const h of docHosts) h.freeze(true);
     const ok = (await Promise.all([...docHosts].map(h => h.flush()))).every(Boolean);
@@ -11,7 +12,7 @@ window.DotDocs = {
     return ok;
   },
   resume() { for (const h of docHosts) h.freeze(false); },
-  mount(root, api, { open = id => api.open(id), removed = () => {} } = {}) {
+  mount(root, api, { open = id => api.open(id), removed = () => {}, focusMode } = {}) {
   const node = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const bar = node('div', 'docs-actions'), title = node('input', 'doc-title'), editor = node('article', 'md doc-markdown doc-editor'), history = node('section', 'doc-history'), status = node('p', 'doc-status');
   title.setAttribute('aria-label', 'Doc title'); title.maxLength = 200;
@@ -20,9 +21,10 @@ window.DotDocs = {
   let doc, dirty = false, generation = 0, timer, saving, restoring = false, resolving = false, dead = false, surfaceFocused = true, ids = new Set();
   const error = r => { if (r?.error === 'conflict' && dirty) keep.hidden = reload.hidden = false; status.textContent = r?.message || 'Doc could not be saved'; return false; };
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
-  const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement));
+  const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement) || root.querySelector?.('.doc-format-bar')?.contains(document.activeElement) || root.querySelector?.('.doc-find-bar')?.contains(document.activeElement));
   const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || focused()));
   const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
+  const tools = window.DotDocsEditorTools?.mount(root, editor, blocks, title);
   const snapshot = () => ({ title: title.value, markdown: blocks.markdown, body: blocks.state, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
   const paint = (preserve = false) => { bar.hidden = title.hidden = editor.hidden = false; title.value = doc.title; blocks.set(doc.markdown, preserve); undo.reset(snapshot()); if (root.closest?.('#docsPage')) document.title = doc.title; }; // the chat pane host keeps the chat page's title
@@ -78,6 +80,12 @@ window.DotDocs = {
       row.append(label, restore); history.append(row);
     }
   });
+  if (focusMode) action('More', () => {
+    root.querySelector('.doc-more-menu')?.remove();
+    const menu = node('div', 'notes-menu doc-more-menu'); menu.setAttribute('popover', 'auto'); menu.setAttribute('role', 'menu');
+    const item = node('button', 'doc-button', 'Focus mode'); item.type = 'button'; item.setAttribute('role', 'menuitem'); item.onclick = () => { menu.hidePopover(); menu.remove(); focusMode(); blocks.focus(); }; menu.append(item); root.append(menu);
+    menu.showPopover(); const r = bar.getBoundingClientRect(); menu.style.left = Math.max(8, Math.min(r.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - 8)) + 'px'; menu.style.top = Math.min(r.bottom + 4, window.innerHeight - menu.offsetHeight - 8) + 'px'; item.focus();
+  });
   const del = action('Delete', async () => {
     if (!await flush()) return;
     const dialog = node('dialog', 'doc-confirm'), question = node('p', '', 'Delete “' + doc.title + '”?'), yes = node('button', 'doc-button', 'Delete'), no = node('button', 'doc-button', 'Cancel');
@@ -108,12 +116,13 @@ window.DotDocs = {
   });
   refreshIds();
   const host = {
+    findFocused: () => !!tools && root.contains(document.activeElement) && tools.openFind(),
     freeze, pending: () => blocks.composing || dirty || !!saving || restoring || resolving,
     async flush() { if (restoring || resolving) return error({ message: 'Wait for the doc operation to finish' }); return flush(); },
     async load(id) { const r = await api.get(id); if (!r.ok) return error(r); if (dead) return false; doc = r.doc; saveAs.hidden = r.canSave === false; paint(); return true; },
     focus: () => blocks.focus(),
     get markdown() { return blocks.markdown; },
-    async dispose() { if (!await host.flush()) return false; dead = true; docHosts.delete(host); clearTimeout(timer); window.removeEventListener?.('blur', surfaceBlur); window.removeEventListener?.('focus', surfaceFocus); blocks.dispose(); off(); if (doc) await api.lock(doc.id, false); root.remove(); return true; }
+    async dispose() { if (!await host.flush()) return false; dead = true; docHosts.delete(host); clearTimeout(timer); window.removeEventListener?.('blur', surfaceBlur); window.removeEventListener?.('focus', surfaceFocus); tools?.dispose(); blocks.dispose(); off(); if (doc) await api.lock(doc.id, false); root.remove(); return true; }
   };
   docHosts.add(host); return host;
 } };

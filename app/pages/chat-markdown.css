@@ -15,3 +15,6 @@
 .md .markdown-table .align-right { text-align: right; }
 .md .task-item { list-style: none; }
 .md .task-item > input { display: inline-grid; padding: 0; margin: 0 7px 0 -20px; accent-color: var(--accent); vertical-align: middle; }
+
+/* Owner highlights stay restrained in every Look. */
+.md mark { color: inherit; background: color-mix(in srgb, var(--fg) 12%, transparent); border-radius: 2px; }
