@@ -8,9 +8,17 @@
   let canvas, design, config = {}, animation = null, frozen = null, raf = 0, previous = 0, elapsed = 0, idle = 0, minute = '', tickAt = -99, quality = 1, slowFrames = 0, reduced = media.matches;
   let scene = { time: '', date: '', weather: null };
   let pointer = { x: 0, y: 0, strength: 0 }, pointerAt = -99, mountedKey = '', state = document.getElementById('widgetGrid') ? 'dashboard' : 'home';
-  const content = document.querySelector('main');
+  const content = document.querySelector('main'), home = document.querySelector('.dotted-home');
+  function metadata() { return registry.designs.find(d => d.id === (frozen?.design || config.current)); }
+  function placeClock() {
+    const info = metadata(); document.documentElement.dataset.dottedDesign = info?.id || '';
+    if (!home || !info) return;
+    const c = info.clock;
+    home.hidden = !!c.hidden;
+    for (const [key, value] of Object.entries({ left: c.left, top: c.top, size: c.size, weight: c.weight ?? 350, spacing: c.spacing ?? '-.065em', line: c.line ?? 1, transform: c.transform ?? 'none', 'date-gap': c.dateGap ?? '18px', 'date-size': c.dateSize ?? '12px', 'date-font': c.dateMono ? 'ui-monospace,SFMono-Regular,Menlo,monospace' : 'inherit', 'weather-bottom': c.weatherBottom ?? '11.5vh' })) home.style.setProperty('--dotted-clock-' + key, String(value ?? '0px'));
+  }
   function rects() { return [...document.querySelectorAll('.widget-card')].slice(0, 64).map(el => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, radius: parseFloat(getComputedStyle(el).borderRadius) || 12 }; }); }
-  function timing() { return registry.designs.find(d => d.id === (frozen?.design || config.current))?.durations || durations; }
+  function timing() { return metadata()?.durations || durations; }
   function hosted() { return registry.bundles.some(b => b.id === config.theme && b.designs?.length); }
   function available() { return hosted() && (frozen || config.visible && !document.hidden); }
   function release() { cancelAnimationFrame(raf); raf = 0; previous = 0; design?.dispose(); design = null; mountedKey = ''; canvas?.remove(); canvas = null; }
@@ -73,7 +81,14 @@
     if (key === minute) return; minute = key; tickAt = idle;
     const time = now.toLocaleTimeString(config.hour12 ? 'en-US' : 'en-GB', config.hour12 ? { hour: 'numeric', minute: '2-digit', hour12: true } : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
     const date = now.toLocaleDateString(config.country === 'US' ? 'en-US' : 'en-GB', { weekday: 'short', month: 'short', day: 'numeric' }).replace(/,/g, '');
-    scene = { time, date, weather: config.weather || null };
+    const weather = metadata()?.weather ? (frozen ? frozen.weather === undefined ? { temp: 12, condition: 'Light rain', icon: 'rain' } : frozen.weather : config.weather) || null : null;
+    scene = { time, date, weather };
+    const caption = document.querySelector('[data-dotted-weather]');
+    if (caption) {
+      caption.hidden = weather?.temp == null;
+      document.querySelector('[data-dotted-temperature]').textContent = caption.hidden ? '' : weather.temp + '°';
+      document.querySelector('[data-dotted-condition]').textContent = caption.hidden ? '' : weather.condition;
+    }
     for (const el of document.querySelectorAll('[data-dotted-clock]')) el.textContent = frozen ? now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }) : time;
     for (const el of document.querySelectorAll('[data-dotted-date]')) el.textContent = frozen ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : date;
     wake();
@@ -91,7 +106,7 @@
     if (config.look) document.documentElement.dataset.dottedLook = frozen?.look || config.look;
     if (!available()) { if (animation) state = animation.to.state; animation = null; release(); stage.hidden = true; if (content) content.style.opacity = ''; return; }
     if (state === 'home' || animation) mount(); design?.theme(frozen?.look || config.look || 'dark'); design?.reducedMotion(reduced);
-    minute = ''; clock(); wake();
+    placeClock(); minute = ''; clock(); wake();
   }
   window.DotThemeHost = {
     configure, play, rects,
@@ -113,7 +128,7 @@
   };
   const ticker = setInterval(clock, 1000);
   media.addEventListener('change', () => { reduced = media.matches || config.fallback; design?.reducedMotion(reduced); pointer.strength = 0; wake(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && !frozen) { if (animation) state = animation.to.state; animation = null; release(); if (content) content.style.opacity = ''; } else { minute = ''; clock(); wake(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !frozen) { if (animation) state = animation.to.state; animation = null; release(); if (content) content.style.opacity = ''; } else { placeClock(); minute = ''; clock(); wake(); } });
   addEventListener('resize', () => { window.DotThemeHost.dashboardRendered(); resize(); wake(); });
   addEventListener('pointermove', event => { if (reduced || frozen || state !== 'home' || event.pointerType === 'touch') return; pointer = { x: event.clientX, y: event.clientY, strength: .6 }; pointerAt = idle; wake(); }, { passive: true });
   addEventListener('pointerleave', () => { pointer.strength = 0; });

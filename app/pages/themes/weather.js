@@ -5,7 +5,7 @@ window.DotDesigns['weather'] = () => {
  let gpu,gl,canvas,program,buffer,uniforms,skyProgram,skyUniforms,pointVAO,dayTexture;
  let width=1,height=1,pixelRatio=1,dayWidth=0,dayHeight=0,light=false,reduced=false;
  let sourceRects=[],targetRects=[],animation=null,worldTime=0,lastTime=null;
- let weather=4,weatherFrom=4,weatherAt=-10,weatherReady=false;
+ let weather=0,weatherFrom=0,weatherAt=-10,weatherReady=false;
  let artOpacity=1,shapeFrom=0,shapeTo=0,morph=0,bend=0,arrival=1,exit=0;
  let hand={x:0,y:0,strength:0},pointerX=.5,pointerY=.5,pointerStrength=0,pointerSpeed=0,velocityX=0,velocityY=0;
  let previousX=.5,previousY=.5,inputActive=false;
@@ -364,7 +364,7 @@ window.DotDesigns['weather'] = () => {
   previousX=x;previousY=y;inputActive=active;
  }
  function updateWeather(value){
-  const next=({rain:0,sun:1,snow:2,wind:3,cloud:4,fog:4,moon:5})[value?.icon]??4;
+  const next=({rain:0,sun:1,snow:2,wind:3,cloud:4,fog:4,moon:5})[value?.icon]??0;
   if(!weatherReady){weather=weatherFrom=next;weatherReady=true;}
   else if(next!==weather){weatherFrom=weather;weather=next;weatherAt=worldTime;}
  }
@@ -418,7 +418,7 @@ window.DotDesigns['weather'] = () => {
    const weatherBlend=reduced?1:smooth((worldTime-weatherAt)/.85);
    const name=animation?.name;
    const material=reduced?1:f.active?(name==='open'?1-morph:name==='home'||name==='frompage'&&f.to==='home'?morph:name==='switch'||name==='frompage'?Math.sin(morph*Math.PI)**2:name==='launch'?arrival:f.from==='home'?1:0):f.to==='home'?1:0;
-   const renderTime=reduced?17.25:worldTime;
+   const renderTime=reduced||f.frozen?17.25:worldTime;
    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,dayTexture);
    gl.useProgram(skyProgram);gl.bindVertexArray(null);
    gl.uniform2f(skyUniforms.resolution,width,height);gl.uniform1f(skyUniforms.ratio,pixelRatio);

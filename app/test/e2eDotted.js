@@ -43,7 +43,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
         }
         return {area:count/(w*h),width:(maxX-minX+1)/w,height:(maxY-minY+1)/h,tiles:tiles.size/192,error:gl.getError()};
       })()`);
-      const minimum = design.id === 'nebula' ? { area: .015, tiles: .25, width: .4, height: .4 } : { area: .003, tiles: .10, width: .4, height: .2 };
+      const minimum = design.coverage;
       check(`Dotted ${design.id} rest covers a volume in ${look}`, coverage && coverage.error === 0 && Object.entries(minimum).every(([key,value]) => coverage[key] >= value), coverage);
       await shot(`${design.id}-${look}-rest`);
     }

@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 window.DotDesigns['murmuration'] = () => {
-let gpu,gl,canvas,program,targetA,targetB,locations,vao,skyProgram,skyVAO,skyTexture,skyLocations;
+let gpu,gl,canvas,program,targetA,targetB,locations,vao,skyProgram,skyVAO,skyTexture,skyLocations,flockTexture,flockTarget;
 let width=1,height=1,scale=1,seed=73129,light=false,reduced=false,animation=null,previousTime=null;
 let from=[],to=[],hand={x:0,y:0,strength:0};
 const N=54000,TREES=6200,H=13800,TOTAL=N+H;
@@ -159,11 +159,12 @@ const skyFragment=`#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D image;
-uniform float opacity,cut;
+uniform float opacity,cut,flock;
 out vec4 outColor;
 void main(){
  if(uv.x<cut)discard;
- outColor=vec4(texture(image,uv).rgb,opacity);
+ vec4 pixel=texture(image,vec2(uv.x,mix(uv.y,1.-uv.y,flock)));
+ outColor=vec4(pixel.rgb*opacity,pixel.a*opacity);
 }`;
 function paintSky(){
  const sky=document.createElement('canvas');sky.width=canvas.width;sky.height=canvas.height;
@@ -303,12 +304,15 @@ function render(f){
  }
  const dt=previousTime===null?0:Math.max(0,Math.min(f.time-previousTime,.05));previousTime=f.time;react(dt);
  const tick=reduced?0:Math.sin(clamp(f.tickAge/.64)*Math.PI);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
  gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
  if(skyAlpha*f.art>.0001){
   gl.useProgram(skyProgram);gl.bindVertexArray(skyVAO);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,skyTexture);
-  gl.uniform1i(skyLocations.image,0);gl.uniform1f(skyLocations.opacity,skyAlpha*f.art);gl.uniform1f(skyLocations.cut,skyCut);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.uniform1f(skyLocations.flock,0);gl.uniform1i(skyLocations.image,0);gl.uniform1f(skyLocations.opacity,skyAlpha*f.art);gl.uniform1f(skyLocations.cut,skyCut);gl.drawArrays(gl.TRIANGLES,0,3);
  }
  if(art*f.art>.0001){
+  // The prototype blends birds into transparency before the browser places them over the sky.
+  gl.bindFramebuffer(gl.FRAMEBUFFER,flockTarget);gl.clear(gl.COLOR_BUFFER_BIT);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(program);gl.bindVertexArray(vao);
   gl.uniform1f(locations.time,reduced?12:f.time+12);gl.uniform1f(locations.morph,morph);gl.uniform1f(locations.layoutMix,layout);
   gl.uniform1f(locations.swoop,swoop);gl.uniform1f(locations.arrive,arrive);gl.uniform1f(locations.exitAmount,exit);gl.uniform1f(locations.alpha,art*f.art);
@@ -318,27 +322,35 @@ function render(f){
   // The host has no click channel; only its gentle pointer input is used.
   gl.uniform4f(locations.impulse,.5,.5,0,10);
   gl.drawArrays(gl.POINTS,0,TOTAL);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+  gl.useProgram(skyProgram);gl.bindVertexArray(skyVAO);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,flockTexture);
+  gl.uniform1i(skyLocations.image,0);gl.uniform1f(skyLocations.opacity,1);gl.uniform1f(skyLocations.cut,0);gl.uniform1f(skyLocations.flock,1);gl.drawArrays(gl.TRIANGLES,0,3);
  }
 }
 return {
  mount(options){
-  canvas=options.canvas;gpu=DotThemeGPU.device(canvas);gl=gpu.gl;
+  canvas=options.canvas;gpu=DotThemeGPU.device(canvas,{premultipliedAlpha:true});gl=gpu.gl;
   program=gpu.program(vertex,fragment);gl.useProgram(program);
   vao=gpu.own('VertexArray',gl.createVertexArray());gl.bindVertexArray(vao);
   const buffer=gpu.own('Buffer',gl.createBuffer());gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,seeds,gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
   targetA=gpu.own('Buffer',gl.createBuffer());targetB=gpu.own('Buffer',gl.createBuffer());locations={};
   for(const name of ['time','morph','layoutMix','swoop','arrive','exitAmount','alpha','pixelRatio','lightTheme','horizon','tick','handoff','aspect','predator','impulse'])locations[name]=gl.getUniformLocation(program,name);
   skyProgram=gpu.program(skyVertex,skyFragment);skyVAO=gpu.own('VertexArray',gl.createVertexArray());skyTexture=gpu.texture();skyLocations={};
-  for(const name of ['image','opacity','cut'])skyLocations[name]=gl.getUniformLocation(skyProgram,name);
+  for(const name of ['image','opacity','cut','flock'])skyLocations[name]=gl.getUniformLocation(skyProgram,name);
+  flockTexture=gpu.texture();flockTarget=gpu.own('Framebuffer',gl.createFramebuffer());
   gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);previousTime=null;
  },
- resize(size){width=size.width;height=size.height;scale=size.ratio;gl.viewport(0,0,canvas.width,canvas.height);paintSky();uploadTargets();},
+ resize(size){width=size.width;height=size.height;scale=size.ratio;gl.viewport(0,0,canvas.width,canvas.height);
+  gl.bindTexture(gl.TEXTURE_2D,flockTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,canvas.width,canvas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,flockTarget);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,flockTexture,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Incomplete flock layer');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);paintSky();uploadTargets();},
  theme(value){const next=value==='light';if(next!==light){light=next;if(gl){paintSky();uploadTargets();}}},
  moment(name,source,target,durations){animation={name,duration:durations[name]};from=source.rects||[];to=target.rects||[];uploadTargets();},
  frame(f){if(gl)render(f);},
  pointer(value){if(value.x!==hand.x||value.y!==hand.y)pointerChanged=true;hand=value;},
  reducedMotion(value){reduced=value;if(value)resetReaction();},
- dispose(){gpu?.dispose();gpu=gl=canvas=null;previousTime=null;resetReaction();}
+ dispose(){gpu?.dispose();gpu=gl=canvas=flockTarget=flockTexture=null;previousTime=null;resetReaction();}
 };
 };
 })();

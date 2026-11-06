@@ -37,34 +37,61 @@ try {
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 // Execute the shipped factories and every lifecycle/moment with a recording GL, not a duplicate renderer.
 let draws = 0, deletes = 0;
-const uniforms = new Map(), uploads = [];
+const uniforms = new Map(), uploads = [], drawCalls = [], renderState = new Map();
+const record = (name, args) => renderState.set(name, args.map(value => ArrayBuffer.isView(value) ? Array.from(value) : value));
 let floatTargets = true;
 const gl = new Proxy({ getShaderParameter: () => true, getProgramParameter: () => true, getShaderInfoLog: () => '', getProgramInfoLog: () => '', getExtension: name => name === 'EXT_color_buffer_float' ? floatTargets ? {} : null : { loseContext() {} }, getUniformLocation: (_p, name) => name,
-  uniform1f(name, value) { a.ok(Number.isFinite(value), name); uniforms.set(name, value); }, bufferData(_target, data) { uploads.push(data.slice()); },
-  checkFramebufferStatus: () => 1, FRAMEBUFFER_COMPLETE: 1, drawArraysInstanced() { draws++; }, drawArrays() { draws++; } }, { get(target, key) { if (key in target) return target[key]; if (String(key).startsWith('create')) return () => ({}); if (String(key).startsWith('delete')) return () => { deletes++; }; return /^[A-Z_0-9]+$/.test(key) ? 1 : () => {}; } });
+  uniform1f(name, value) { a.ok(Number.isFinite(value), name); uniforms.set(name, value); record(name, [value]); },
+  ...Object.fromEntries(['uniform1i','uniform2f','uniform3f','uniform4f','uniform1fv','uniform2fv','uniform3fv','uniform4fv'].map(method => [method, (name, ...args) => { for (const value of args.flatMap(v => ArrayBuffer.isView(v) ? Array.from(v) : v)) a.ok(Number.isFinite(value), name); record(name, args); }])),
+  clearColor(...args) { record('clearColor', args); }, blendFunc(...args) { record('blendFunc', args); }, bufferData(_target, data) { uploads.push(data.slice()); },
+  checkFramebufferStatus: () => 1, FRAMEBUFFER_COMPLETE: 1, drawArraysInstanced(...args) { draws++; drawCalls.push(args); record('drawArraysInstanced', args); }, drawArrays(...args) { draws++; drawCalls.push(args); record('drawArrays', args); } }, { get(target, key) { if (key in target) return target[key]; if (String(key).startsWith('create')) return () => ({}); if (String(key).startsWith('delete')) return () => { deletes++; }; return /^[A-Z_0-9]+$/.test(key) ? 1 : () => {}; } });
 const image = { width: 16, height: 16, data: new Uint8ClampedArray(16 * 16 * 4).fill(180) };
-const context2d = new Proxy({ getImageData: () => image, measureText: text => ({ width: String(text).length * 8 }) }, { get: (target, key) => key in target ? target[key] : () => {} });
+const context2d = new Proxy({ getImageData: () => image, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), measureText: text => ({ width: String(text).length * 8 }) }, { get: (target, key) => key in target ? target[key] : () => {} });
 const context = { window: {}, document: { createElement: () => ({ width: 16, height: 16, style: {}, dataset: {}, remove() {}, getContext: () => context2d }) }, Float32Array, Float64Array, Uint8ClampedArray, Math, console };
 vm.createContext(context);
 for (const file of ['gpu', ...R.designs.map(d => d.id)]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/themes', file + '.js'), 'utf8'), context);
   if (file === 'gpu') { context.DotThemeGPU = context.window.DotThemeGPU; }
 }
-for (const { id, durations } of R.designs) {
+for (const { id, durations, clock, coverage } of R.designs) {
+  console.log('Dotted lifecycle and Look:', id);
+  a.ok(clock && (clock.hidden || clock.left && clock.top && clock.size), id + ' declares its prototype clock');
+  for (const key of ['area', 'tiles', 'width', 'height']) a.ok(coverage[key] > 0 && coverage[key] <= 1, id + ' spatial ' + key);
   const design = context.window.DotDesigns[id]();
   for (const method of R.lifecycle) a.equal(typeof design[method], 'function', `${id}.${method}`);
   for (const shape of id === 'kinetic' ? [1, 2, 3, 4, 5] : [1]) {
-    design.mount({ canvas: { width: 800, height: 600, before() {}, getContext: () => gl }, shape });
-    design.resize({ width: 800, height: 600, ratio: 1 });
+    design.mount({ canvas: { width: 320, height: 240, before() {}, getContext: () => gl }, shape });
+    design.resize({ width: 320, height: 240, ratio: 1 });
     for (const theme of ['light', 'dark']) for (const reduced of [true, false]) {
       design.theme(theme); design.reducedMotion(reduced); design.pointer({ x: 30, y: 20, strength: .5 });
-      for (const name of R.moments) { design.moment(name, { state: 'home', rects: [] }, { state: 'dashboard', rects: [{ x: 30, y: 40, width: 120, height: 60 }] }, durations); design.frame({ time: 3, tickAge: .5, t: .5, active: true, from: 'home', to: 'dashboard', art: .8 }); a.equal(uniforms.get('uLight'), theme === 'light' ? 1 : 0, `${id} forwards the Look to its shader`); }
+      for (const name of R.moments) {
+        const [from, to] = { launch: ['blank','home'], open: ['home','dashboard'], home: ['dashboard','home'], switch: ['dashboard','dashboard'], frompage: ['page','dashboard'], topage: ['home','page'] }[name];
+        const rects = state => state === 'dashboard' ? [{ x: 30, y: 40, width: 120, height: 60 }] : [];
+        design.moment(name, { state: from, rects: rects(from) }, { state: to, rects: rects(to) }, durations);
+        design.frame({ time: 3, tickAge: .5, t: .5, active: true, from, to, art: .8 });
+      }
+    }
+    design.reducedMotion(true); design.pointer({ x: 0, y: 0, strength: 0 });
+    const lookState = look => {
+      renderState.clear(); design.theme(look);
+      design.frame({ time: 12, tickAge: 99, t: 1, active: false, from: 'home', to: 'home', art: 1, frozen: true });
+      return new Map(renderState);
+    };
+    a.notDeepEqual(lookState('light'), lookState('dark'), `${id} changes rendering state for its Look`);
+    if (id === 'weather') {
+      a.equal(uniforms.get('weather'), 0, 'no forecast retains the prototype rain field');
+      a.equal(drawCalls.at(-1)[2], 32768, 'the draw includes rain, reflections, splashes and ripple strata');
+      design.frame({ time: 12, tickAge: 99, t: 1, active: false, from: 'home', to: 'home', art: 1, scene: { weather: { icon: 'snow' } } });
+      a.equal(uniforms.get('weather'), 2, 'live forecast still selects the weather field');
+      design.reducedMotion(false);
+      design.frame({ time: 0, tickAge: 99, t: 1, active: false, from: 'home', to: 'home', art: 1, frozen: true });
+      a.equal(uniforms.get('time'), 17.25, 'frozen precipitation retains the prototype phase');
     }
     design.reducedMotion(false);
     if (id === 'kinetic') {
       design.frame({ time: 1793888520, tickAge: 99, t: 1, active: false, from: 'home', to: 'home', art: 1, frozen: true });
       a.equal(uniforms.get('uTime'), 0, 'Kinetic freeze retains the prototype resting pose');
-    } else {
+    } else if (id === 'nebula') {
       a.equal(uniforms.get('uHDR'), 1, 'HDR-capable devices retain faint dust radiance');
       design.moment('frompage', { state: 'page', rects: [] }, { state: 'dashboard', rects: [] }, durations);
       design.frame({ time: 0, tickAge: 99, t: 0, active: true, from: 'page', to: 'dashboard', art: 1 });
@@ -85,8 +112,8 @@ for (let axis = 0; axis < 3; axis++) {
 // Exercise the original lower-range fallback as well as HDR-capable hardware.
 floatTargets = false;
 const fallback = context.window.DotDesigns.nebula();
-fallback.mount({ canvas: { width: 800, height: 600, getContext: () => gl } });
-fallback.resize({ width: 800, height: 600, ratio: 1.5 });
+fallback.mount({ canvas: { width: 320, height: 240, getContext: () => gl } });
+fallback.resize({ width: 320, height: 240, ratio: 1.5 });
 a.equal(uniforms.get('uHDR'), 0);
 a.deepEqual(uploads.at(-1), particles, 'remounts retain the approved seeded galaxy');
 fallback.dispose();
@@ -96,19 +123,27 @@ for (const file of ['start', 'dashboard']) {
   a.match(html, /script-src 'self'/); a.ok(!/<script\b[^>]*>\s*[^<\s]/.test(html), 'no inline scripts');
   for (const { id } of R.designs) a.ok(html.includes('themes/' + id + '.js'));
 }
+const nebulaCoverage = R.designs.find(d => d.id === 'nebula').coverage;
+a.ok(nebulaCoverage.area >= .015 && nebulaCoverage.tiles >= .25 && nebulaCoverage.width >= .4 && nebulaCoverage.height >= .4);
+const mercuryCoverage = R.designs.find(d => d.id === 'mercury').coverage;
+a.ok(mercuryCoverage.area < .003 && mercuryCoverage.width < .1 && mercuryCoverage.height < .1);
+const shots = require('./shotDotted').scenes;
+a.equal(shots.length, R.designs.length * 2 + 2); a.equal(new Set(shots.map(s => s.name)).size, shots.length);
+for (const { id } of R.designs) for (const look of ['dark', 'light']) a.ok(shots.some(s => s.design === id && s.look === look && s.t === 1));
+for (const id of ['kinetic', 'nebula']) a.ok(shots.some(s => s.design === id && s.look === 'dark' && s.moment === 'open' && s.t === .5));
 console.log('Dotted selection, persistence and design contract checks ok');
 // Run the actual host with fake rendering: visibility, freeze, reduced motion and tab-switch cleanup.
 {
   const events = new Map(), mediaEvents = new Map(), callbacks = new Map(), frames = [], themes = [];
   let serial = 0, mounted = 0, disposed = 0, now = 1;
-  const main = { style: {} }, clock = {}, date = {};
+  const main = { style: { setProperty(key, value) { this[key] = value; } } }, clock = {}, date = {}, caption = {}, temperature = {}, condition = {};
   const element = () => ({ style: {}, dataset: {}, children: [], setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
   const doc = { hidden: false, body: { prepend() {} }, documentElement: { dataset: {} }, createElement: element, getElementById: () => null,
-    querySelector: () => main, querySelectorAll: selector => selector === '[data-dotted-clock]' ? [clock] : selector === '[data-dotted-date]' ? [date] : [],
+    querySelector: selector => ({ '[data-dotted-weather]': caption, '[data-dotted-temperature]': temperature, '[data-dotted-condition]': condition }[selector] || main), querySelectorAll: selector => selector === '[data-dotted-clock]' ? [clock] : selector === '[data-dotted-date]' ? [date] : [],
     addEventListener: (name, fn) => events.set(name, fn) };
   const media = { matches: false, addEventListener: (name, fn) => mediaEvents.set(name, fn) };
   const make = () => ({ mount() { mounted++; }, resize() {}, theme(value) { themes.push(value); }, moment() {}, frame(frame) { frames.push(frame); }, pointer() {}, reducedMotion() {}, dispose() { disposed++; } });
-  const runtime = { window: { DotThemeRegistry: R, DotDesigns: { kinetic: make, nebula: make } }, document: doc, matchMedia: () => media,
+  const runtime = { window: { DotThemeRegistry: R, DotDesigns: Object.fromEntries(R.designs.map(d => [d.id, make])) }, document: doc, matchMedia: () => media,
     innerWidth: 2560, innerHeight: 1600, devicePixelRatio: 2, console, performance: { now: () => now },
     setInterval: () => 1, clearInterval() {}, addEventListener() {},
     requestAnimationFrame(fn) { callbacks.set(++serial, fn); return serial; }, cancelAnimationFrame(id) { callbacks.delete(id); } };
@@ -130,6 +165,20 @@ console.log('Dotted selection, persistence and design contract checks ok');
   a.equal(doc.documentElement.dataset.dottedMotion, 'crossfade'); a.equal(frames.at(-1).time, .65, 'shader time is animation seconds, never epoch seconds');
   a.equal(themes.at(-1), 'light', 'freeze applies the pinned Look');
   a.equal(frames.at(-1).t, .5); a.equal(clock.textContent, new Date(1793888520000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  for (const design of R.designs) {
+    host.freeze({ design: design.id, look: 'dark', moment: 'launch', t: 1, time: 1793888520000 });
+    a.equal(doc.documentElement.dataset.dottedDesign, design.id);
+    a.equal(main.hidden, !!design.clock.hidden);
+    if (!design.clock.hidden) {
+      a.equal(main.style['--dotted-clock-left'], design.clock.left);
+      a.equal(main.style['--dotted-clock-top'], design.clock.top);
+    }
+    a.equal(caption.hidden, design.id !== 'weather');
+    if (design.id === 'weather') { a.equal(temperature.textContent, '12°'); a.equal(condition.textContent, 'Light rain'); a.equal(frames.at(-1).scene.weather.icon, 'rain'); }
+  }
+  host.freeze({ design: 'weather', look: 'light', moment: 'launch', t: 1, time: 1793888520000, weather: null });
+  a.equal(caption.hidden, true, 'unavailable forecast hides the weather line');
+  a.equal(frames.at(-1).scene.weather, null);
   host.dispose(); a.equal(mounted, disposed, 'every allocated design was disposed');
 }
 console.log('Dotted host visibility, freeze and reduced-motion checks ok');

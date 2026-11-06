@@ -123,10 +123,12 @@ window.DotDesigns['orrery'] = () => {
    for(let y=-size;y<=size;y+=pitch)for(let x=-size;x<=size;x+=pitch){
     const xx=x+(random()-.5)*pitch*.20,yy=y+(random()-.5)*pitch*.20,rr=(xx*xx+yy*yy)/(size*size);
     if(rr>.997)continue;
-    put(bodies[j],bodies[j+1],bodies[j+2],id===0?2:1,xx/size,yy/size,Math.sqrt(1-rr),1.34+random()*.18,size,.98,bodies[j+4],bodies[j+5],bodies[j+6],id);
+    put(bodies[j],bodies[j+1],bodies[j+2],id===0?2:1,xx/size,yy/size,Math.sqrt(1-rr),1.34+random()*.18,size,id===0?0:.98,bodies[j+4],bodies[j+5],bodies[j+6],id);
    }
   }
+  // Original solar lattice's integrated coverage: pi/4 * (1.43/(670*.0026))^2 * .65.
   for(let i=0;i<11;i++)sphere(i);
+  put(0,0,0,5,0,0,1,1,bodies[3],.34,0,0,0,0);
   // Sparse orange dust falls off continuously from the solar limb.
   for(let i=0;i<7400;i++){
    const a=random()*TAU,r=.105+Math.pow(random(),1.9)*.135;
@@ -210,7 +212,7 @@ void main(){
  }
  // Opaque spherical silhouettes prevent a far orbit or ring showing through the dark hemisphere.
  for(int i=0;i<11;i++){
-  if(float(i)==a_body&&(kind==1.||kind==2.))continue;
+  if(float(i)==a_body&&(kind==1.||kind==2.||kind==5.))continue;
   vec4 body=u_bodies[i];vec2 d=pos-body.xy;float rr=body.z*body.z-dot(d,d);
   if(u_mechanism.z==0.&&rr>0.&&depth>body.w-sqrt(rr)+.0004){alpha=0.;break;}
  }
@@ -229,7 +231,8 @@ void main(){
  float fold=u_mechanism.z;
  float cameraScale=mix(1.,min(1.,min(u_size.x*.39,u_size.y*.40)/(u_radius*1.20)),u_mechanism.x);
  pos*=cameraScale;
- if(kind==2.)alpha*=u_ignition*(1.-smoothstep(.22,.67,fold));
+ if(kind==5.)diameter=2.*a_detail.x*670.;
+ if(kind==2.||kind==5.)alpha*=u_ignition*(1.-smoothstep(.22,.67,fold));
  if(kind==3.)alpha*=1.-smoothstep(.10,.72,u_mechanism.x);
  if(kind==4.||a_detail.z>0.)alpha*=1.-smoothstep(.12,.65,fold);
  if(fold>0.&&u_cardCount>0.&&a_body>=1.&&a_body<=6.&&a_detail.z==0.&&kind!=4.){
@@ -253,7 +256,12 @@ void main(){
  if(v_alpha<.001)discard;
  float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;
  float alpha=(1.-smoothstep(.62,1.,r))*v_alpha;
- vec3 pigment=v_kind==2.?vec3(1.,.353,.122):u_ink;
+ if(v_kind==5.){
+  float z=sqrt(max(0.,1.-r*r));
+  float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+  alpha=(1.-smoothstep(1.-fwidth(r),1.,r))*v_alpha*(.74+.26*z)*(.9+.2*grain);
+ }
+ vec3 pigment=v_kind==2.||v_kind==5.?vec3(1.,.353,.122):u_ink;
  color=vec4(pigment*alpha,alpha);
 }`);
   pointVAO=gpu.own('VertexArray',gl.createVertexArray());gl.bindVertexArray(pointVAO);const buffer=gpu.own('Buffer',gl.createBuffer());gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,pointData,gl.STATIC_DRAW);

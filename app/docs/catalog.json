@@ -775,6 +775,7 @@
         "test/real-keys.js",
         "test/run-parallel.js",
         "test/settings-groups.js",
+        "test/shotDotted.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
         "test/shotMotionShell.js",
@@ -2682,6 +2683,20 @@
           "kind": "amends",
           "target": "143",
           "scope": "prototype fidelity, per-design durations, animation time and render coverage"
+        }
+      ]
+    },
+    "145": {
+      "summary": "Dotted layer compositing, clock placement and complete Home shots",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "144",
+          "scope": "prototype alpha layering, solar raster coverage, per-design clock and volume metadata, behavioural contracts and real Home captures"
         }
       ]
     }
