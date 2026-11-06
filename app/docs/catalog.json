@@ -2478,6 +2478,20 @@
           "scope": "background-media fallback chip in the address bar; sidebar controls remain"
         }
       ]
+    },
+    "135": {
+      "summary": "Electron 45 image clipboard items and isolated copy regressions",
+      "areas": [
+        "voice-media",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "80",
+          "scope": "image card and editor clipboard API, completion and failure handling"
+        }
+      ]
     }
   },
   "fileSummaries": {

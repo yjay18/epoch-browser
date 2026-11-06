@@ -77,6 +77,31 @@ async function main() {
   Object.assign(tab, { getURL: () => 'https://fixture.test/', isDestroyed: () => false });
   const owner = { profile: { id: 'lifetime' }, win: { isDestroyed: () => false }, shellView: { webContents: { isDestroyed: () => false, send: (_ch, d) => events.push(d) } }, tabs: { activeId: () => 1, wcOf: () => tab, viewOf: () => ({ getBounds: () => ({ x: 0, y: 70 }) }) } };
   const card = actions.start(owner, 1, { bytes: PNG, mime: 'image/png' }); a.equal(actions.live(owner, card.token), card);
+  const electronPath = require.resolve('electron'), originalElectron = require.cache[electronPath], handlers = {};
+  const encoded = Buffer.from('synthetic re-encoded PNG'); let written, finishWrite, failWrite;
+  class ClipboardItem {
+    constructor(items) { this.items = items; this.types = Object.keys(items); }
+    async getType(type) { a(Object.hasOwn(this.items, type)); return this.items[type]; }
+  }
+  require.cache[electronPath] = { loaded: true, exports: {
+    ClipboardItem, dialog: {}, nativeImage: { createFromBuffer(bytes) { a.deepEqual(bytes, PNG); return { toPNG: () => encoded, getSize: () => ({ width: 1, height: 1 }), isEmpty: () => false }; } },
+    clipboard: { write(items) { written = items; return new Promise((resolve, reject) => { finishWrite = resolve; failWrite = reject; }); } }
+  } };
+  try {
+    const c = { isTest: true, handle: (channel, fn) => { handlers[channel] = fn; } }; actions.register(c); A.register(c);
+    for (const channel of ['image:card-action', 'image:output']) {
+      const copy = () => handlers[channel]({ token: card.token, png: PNG, action: 'copy' }, { W: owner });
+      let settled = false;
+      const copying = copy().then(result => { settled = true; return result; });
+      await new Promise(resolve => setImmediate(resolve)); a.equal(settled, false, channel + ' waits for the clipboard');
+      a.equal(written.length, 1); a(written[0] instanceof ClipboardItem); a.deepEqual(written[0].types, ['image/png']);
+      const blob = await written[0].getType('image/png'); a(blob instanceof Blob); a.equal(blob.type, 'image/png'); a.deepEqual(Buffer.from(await blob.arrayBuffer()), encoded);
+      finishWrite(); a.deepEqual(await copying, { ok: true, message: 'Copied' });
+      const failure = copy(), error = Error('Synthetic clipboard failure'); failWrite(error);
+      if (channel === 'image:card-action') await a.rejects(failure, e => e === error, 'main IPC receives clipboard failure');
+      else a.deepEqual(await failure, { ok: false, error: 'bad-input', message: 'Image action could not finish · check the image and try again' });
+    }
+  } finally { if (originalElectron) require.cache[electronPath] = originalElectron; else delete require.cache[electronPath]; }
   a.equal((await actions.ask(owner, card.token, 'x'.repeat(4001))).ok, false);
   tab.emit('did-start-navigation', {}, 'https://fixture.test/', false, true);
   a.equal(actions.states.has(owner), false, 'same-URL reload cancels and releases image state'); a(card.ctrl.signal.aborted); a.equal(tab.listenerCount('destroyed'), 0); a(events.at(-1).closed);

@@ -124,8 +124,8 @@ function register(c) {
     return run(meta, async signal => { const r = await media.editImage(meta.profile, { image, mime: 'image/png', prompt, size: p.size, background: p.tool === 'remove' ? 'transparent' : 'opaque', feature: 'image', signal }); return r.ok ? { ok: true, png: new Uint8Array(pngInput(r.png)) } : r; });
   }, ['image-edit']);
   handle('image:output', async ({ png, action }, { W }) => {
-    const bytes = pngInput(png), { clipboard, nativeImage, dialog } = require('electron');
-    if (action === 'copy') { clipboard.writeImage(nativeImage.createFromBuffer(bytes)); return { ok: true, message: 'Copied' }; }
+    const bytes = pngInput(png), { clipboard, ClipboardItem, nativeImage, dialog } = require('electron');
+    if (action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
     if (action !== 'save') throw Error();
     if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
     const r = await dialog.showSaveDialog(W.win, { defaultPath: 'Dot image.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
