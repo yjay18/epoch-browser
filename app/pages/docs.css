@@ -4,7 +4,7 @@
 .docs-actions, .docs-list-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
 .docs-list-head { justify-content: space-between; }.docs-list-head h1 { font: 500 24px var(--sans); }
 .doc-button { font: 12px var(--sans); color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; cursor: pointer; transition: background var(--t-quick) var(--ease-std); }
-.doc-button:hover { background: var(--hover); }.doc-button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); }
+.doc-button:hover { background: var(--hover); }.doc-button[aria-pressed=true] { background: var(--hover); }
 .docs-host input, .docs-page input { color: var(--fg); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 10px; font: 14px var(--sans); }
 .docs-host .doc-title { display: block; border-color: transparent; width: 100%; padding: 4px 0; font: 500 28px/1.3 var(--sans); letter-spacing: -.025em; margin-bottom: 28px; }
 .doc-title:focus { border-color: var(--line); }
@@ -17,7 +17,9 @@
 .docs-row a, .doc-chip { color: var(--accent); text-decoration: none; cursor: pointer; }.docs-row a:hover, .doc-chip:hover { text-decoration: underline; }
 .doc-chip { display: inline-flex; gap: 7px; align-items: center; padding: 6px 0; font: 13px var(--sans); margin-right: 16px; max-width: 100%; overflow-wrap: anywhere; }
 span.doc-chip, span.doc-chip:hover { color: var(--muted); cursor: default; text-decoration: none; }
-.docs-host :focus-visible, .docs-page :focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+/* No accent boxes while writing: the caret marks the editor; controls keep a neutral keyboard ring. */
+.docs-host :focus-visible, .docs-page :focus-visible { outline: 1.5px solid var(--muted); outline-offset: 2px; }
+.docs-host [contenteditable]:focus, .docs-host [contenteditable]:focus-visible, .docs-host [contenteditable] :focus-visible, .docs-page [contenteditable]:focus, .docs-page [contenteditable]:focus-visible, .docs-page [contenteditable] :focus-visible { outline: none; }
 #viewerContent:has(.docs-host) { overflow: auto; }#viewerContent > .docs-host { min-height: 100%; }
 @media (max-width: 600px) { .docs-page, .docs-host { padding: 22px 18px 50px; }.docs-row { flex-wrap: wrap; }.docs-row time { width: 100%; } }
 
@@ -33,7 +35,7 @@ main.docs-page { display: flex; max-width: none; height: 100vh; margin: 0; paddi
 .notes-search { width: 100%; margin-bottom: 14px; }.notes-tree { flex: 1; overflow: auto; min-height: 60px; padding: 3px; }
 .notes-tree-row { display: flex; align-items: center; gap: 7px; min-height: 34px; border-radius: 6px; padding: 5px 8px 5px calc(7px + var(--level) * 16px); cursor: pointer; user-select: none; color: var(--soft); font-size: 13px; transition: background var(--t-quick) var(--ease-std); }
 .notes-tree-row:hover { background: var(--hover); }.notes-tree-row[aria-selected=true] { background: var(--hover); color: var(--fg); }.notes-tree-row[data-kind=doc][aria-selected=true] { color: var(--accent); }
-.notes-tree-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.notes-chevron { width: 14px; flex: none; color: var(--muted); }.notes-count { color: var(--muted); font: 10px var(--mono); }.notes-tree-row.drop-target { outline: 1px solid var(--accent); background: var(--hover); }
+.notes-tree-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }.notes-chevron { width: 14px; flex: none; color: var(--muted); }.notes-count { color: var(--muted); font: 10px var(--mono); }.notes-tree-row.drop-target { outline: 1px solid var(--muted); background: var(--hover); }
 .notes-meetings { border: 0; border-top: 1px solid var(--line); border-radius: 0; margin-top: 12px; padding: 14px 10px 4px; text-align: left; color: var(--muted); }
 .notes-resize { flex: none; width: 5px; border-left: 1px solid var(--line); cursor: col-resize; touch-action: none; }.notes-resize:hover { background: var(--line-strong); }
 .notes-content { display: flex; flex-direction: column; min-width: 0; flex: 1; }.notes-toolbar { height: 58px; flex: none; padding: 12px 18px; }.notes-pane { flex: 1; min-height: 0; overflow: auto; }.notes-document { max-width: 930px; min-height: 100%; margin: 0 auto; padding: 12px 48px 70px; }.notes-document .doc-title { margin-bottom: 32px; font-size: 32px; }.notes-document .docs-actions { margin-bottom: 34px; gap: 6px; }.notes-document .docs-actions .doc-button { border-color: transparent; color: var(--muted); }.notes-document .docs-actions .doc-button:hover { color: var(--fg); }
@@ -50,7 +52,7 @@ main.docs-page { display: flex; max-width: none; height: 100vh; margin: 0; paddi
 .docs-actions { opacity: 0; transition: opacity var(--t-quick) var(--ease-std); }
 .docs-host:hover > .docs-actions, .docs-actions:focus-within { opacity: 1; }
 .doc-editor { min-height: 55vh; border: 0; padding: 0; background: transparent; cursor: text; white-space: pre-wrap; tab-size: 2; }
-.doc-editor:focus-visible { outline-offset: 8px; }
+.doc-editor:focus, .doc-editor:focus-visible { outline: none; }
 .doc-editor > p { min-height: 1.8em; margin-bottom: 0; }
 .doc-editor .doc-list { margin-block: 4px; }
 .doc-editor .task-item { list-style: none; }
