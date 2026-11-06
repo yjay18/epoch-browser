@@ -26,6 +26,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   const inTab = button('Open in tab', async () => { if (selected && (!editor || await editor.flush())) api.open(selected); }); inTab.classList.add('notes-open-tab');
   if (panel) toolbar.append(back, button('New doc', () => newDoc()), inTab);
   toolbar.append(toggle); empty.append(button('New doc', () => newDoc())); pane.append(empty); content.append(toolbar, suggestion, pane); root.append(sidebar, resize, content, toast);
+  const organising = window.DotNotesOrganise?.workspace({ root, sidebar, search, api, report: result, newDoc, prepare: async () => !leaving && !switching && (!editor || await editor.flush()), state: () => ({ folderId }), created: async doc => { await refresh(); await open(doc.id); } });
   function paintSuggestion() {
     const doc = docs.find(d => d.id === selected), path = prefs?.autoSort && doc?.folderSuggestion;
     suggestion.hidden = !path; suggestion.replaceChildren(); if (!path) return;
@@ -41,6 +42,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     if (selected && focusKey === 'doc:' + selected) folderId = docs.find(d => d.id === selected)?.folderId ?? null;
     empty.firstChild.hidden = docs.length >= 1000;
     if (selected && !docs.some(d => d.id === selected)) { if (editor && !await editor.dispose()) return; editor = window.docsEditor = null; selected = null; pane.replaceChildren(empty); empty.hidden = false; document.title = 'Notes'; setURL(null); }
+    organising?.refresh(docs);
     meetings.hidden = w.canMeetings === false; layout(); paintTree(); paintSuggestion();
   }
   function setURL(id) { const url = new URL(location.href); id ? url.searchParams.set('id', id) : url.searchParams.delete('id'); history.replaceState(null, '', url.href); }
@@ -50,7 +52,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     switching = true; opening = (async () => { try {
       if (editor && !await editor.dispose()) return;
       selected = null; const host = node('div', 'notes-document'); pane.replaceChildren(host); empty.hidden = true;
-      editor = window.docsEditor = window.DotDocs.mount(host, api, { open, removed: (id, undo) => { showToast('Deleted', () => api.undo(undo)); refresh(); } });
+      editor = window.docsEditor = window.DotDocs.mount(host, api, { open: async id => { await refresh(); return open(id); }, removed: (id, undo) => { showToast('Deleted', () => api.undo(undo)); refresh(); } });
       if (!await editor.load(id)) { await editor.dispose(); editor = window.docsEditor = null; pane.replaceChildren(empty); empty.hidden = false; return; }
       editor.freeze?.(leaving);
       selected = id; folderId = docs.find(d => d.id === id)?.folderId ?? null;
@@ -98,7 +100,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     if (r.ok) { if (parent) await savePrefs({ collapsed: prefs.collapsed.filter(id => id !== parent) }); showToast('Moved', () => item.kind === 'folder' ? api.folderUpdate({ id: item.id, parentId: previous, expectedPlacement: r.folder.placementVersion }) : api.move({ id: item.id, folderId: previous, expectedFolder: parent, expectedPlacement: r.doc.placementVersion })); await refresh(); } return r;
   }
   async function remove(item) {
-    if (item.kind === 'doc' && selected === item.id && editor && !await editor.flush()) return;
+    if (item.kind === 'doc' && selected === item.id && editor) { if (!await editor.flush()) return; await api.lock(item.id, false); }
     const r = item.kind === 'folder' ? await api.folderDelete(item.id) : await api.remove(item.id);
     if (result(r)) { showToast('Deleted', () => api.undo(r.undo)); await refresh(); }
   }
@@ -109,6 +111,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     const add = (text, action, checked) => { const b = button(text, () => { popup.hidePopover(); action(); }); b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemcheckbox'); if (checked !== undefined) b.setAttribute('aria-checked', String(checked)); popup.append(b); };
     const parent = item?.kind === 'folder' ? item.id : item?.kind === 'doc' ? item.folderId : folderId;
     if (docs.length < 1000) add('New doc', () => newDoc(parent)); if (folders.length < 500 && depthOf(parent) < 8) add('New folder', () => newFolder(parent));
+    if (item?.kind === 'doc') add(item.pinned ? 'Unpin' : 'Pin', async () => { if (result(await api.pin(item.id, !item.pinned))) await refresh(); });
     if (item?.id) { add('Rename', () => rename(item)); add('Move to…', () => movePicker(item)); add('Delete', () => remove(item)); }
     if (workspace) { add('Auto-sort new docs', () => savePrefs({ autoSort: !prefs.autoSort }), prefs.autoSort); add('Updated time', () => savePrefs({ sort: 'updated' }), prefs.sort === 'updated'); add('Manual order', () => savePrefs({ sort: 'manual' }), prefs.sort === 'manual'); }
     popup.onkeydown = event => { const rows = [...popup.children], index = rows.indexOf(document.activeElement); if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) { event.preventDefault(); rows[event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length].focus(); } if (event.key === 'Escape') previous?.focus(); };
@@ -116,11 +119,11 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   }
   function paintTree() {
     const focused = tree.contains(document.activeElement), query = search.value.trim().toLowerCase(); tree.replaceChildren();
-    const shown = new Set(), matches = docs.filter(d => d.title.toLowerCase().includes(query));
-    if (query) for (const f of folders) if (f.name.toLowerCase().includes(query)) { let parent = f; while (parent) { shown.add(parent.id); parent = folders.find(p => p.id === parent.parentId); } for (const d of docs) if (d.folderId === f.id && !matches.includes(d)) matches.push(d); }
+    const shown = new Set(), matches = docs.filter(d => query.startsWith('#') ? d.tags?.includes(query.slice(1)) : d.title.toLowerCase().includes(query));
+    if (query && !query.startsWith('#')) for (const f of folders) if (f.name.toLowerCase().includes(query)) { let parent = f; while (parent) { shown.add(parent.id); parent = folders.find(p => p.id === parent.parentId); } for (const d of docs) if (d.folderId === f.id && !matches.includes(d)) matches.push(d); }
     for (const d of matches) { let f = folders.find(f => f.id === d.folderId); while (f) { shown.add(f.id); f = folders.find(p => p.id === f.parentId); } }
     function row(item, level, parentKey) {
-      const key = item.kind === 'unsorted' ? 'unsorted' : item.kind + ':' + item.id, r = node('div', 'notes-tree-row'), label = node('span', 'notes-tree-label', item.name || item.title || 'Unsorted');
+      const key = item.kind === 'unsorted' ? 'unsorted' : item.kind === 'pinned' ? 'pinned' : (parentKey === 'pinned' ? 'pin:' : item.kind + ':') + item.id, r = node('div', 'notes-tree-row'), label = node('span', 'notes-tree-label', item.name || item.title || (item.kind === 'pinned' ? 'Pinned' : 'Unsorted'));
       r.dataset.key = key; r.dataset.kind = item.kind; if (item.id) r.dataset.id = item.id; if (parentKey) r.dataset.parent = parentKey;
       r.style.setProperty('--level', level); r.setAttribute('role', 'treeitem'); r.setAttribute('aria-level', String(level + 1)); r.setAttribute('aria-label', label.textContent); r.tabIndex = key === focusKey ? 0 : -1;
       r.setAttribute('aria-selected', String(item.kind === 'doc' ? selected === item.id : focusKey === key && folderId === (item.id ?? null)));
@@ -128,7 +131,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
       else r.append(node('span', 'notes-chevron', item.kind === 'doc' ? '▤' : '◫'));
       r.append(label); if (item.kind === 'unsorted') r.append(node('span', 'notes-count', String(docs.filter(d => !d.folderId).length)));
       if (item.kind === 'doc' && prefs.autoSort && item.folderSuggestion) { const marker = node('span', 'notes-suggestion-marker', '•'); marker.title = 'Suggested folder: ' + item.folderSuggestion; marker.setAttribute('aria-label', marker.title); r.append(marker); r.setAttribute('aria-label', label.textContent + ', ' + marker.title); }
-      const choose = () => { focusKey = key; if (item.kind === 'doc') open(item.id); else { folderId = item.id ?? null; if (item.kind === 'folder') savePrefs({ collapsed: prefs.collapsed.includes(item.id) ? prefs.collapsed.filter(id => id !== item.id) : [...prefs.collapsed, item.id] }); } };
+      const choose = () => { focusKey = key; if (item.kind === 'doc') open(item.id); else if (item.kind !== 'pinned') { folderId = item.id ?? null; if (item.kind === 'folder') savePrefs({ collapsed: prefs.collapsed.includes(item.id) ? prefs.collapsed.filter(id => id !== item.id) : [...prefs.collapsed, item.id] }); } };
       r.onclick = choose; r.onfocus = () => { focusKey = key; for (const n of tree.children) n.tabIndex = n === r ? 0 : -1; }; r.oncontextmenu = e => { r.focus(); folderId = item.kind === 'doc' ? item.folderId : item.id ?? null; menu(e, item); };
       r.onkeydown = e => {
         const rows = [...tree.children], at = rows.indexOf(r), expanded = r.getAttribute('aria-expanded');
@@ -139,9 +142,10 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
         else if (e.key === 'F2' && item.id) { e.preventDefault(); rename(item); }
         else if (e.key === 'ContextMenu' || e.key === 'F10' && e.shiftKey) { e.preventDefault(); menu(e, item); }
       };
-      if (item.id) { r.draggable = true; r.ondragstart = e => { e.dataTransfer.setData('application/x-dot-note', JSON.stringify({ kind: item.kind, id: item.id })); e.dataTransfer.effectAllowed = 'move'; }; }
+      if (item.id && parentKey !== 'pinned') { r.draggable = true; r.ondragstart = e => { e.dataTransfer.setData('application/x-dot-note', JSON.stringify({ kind: item.kind, id: item.id })); e.dataTransfer.effectAllowed = 'move'; }; }
       r.ondragover = e => { if (e.dataTransfer.types.includes('application/x-dot-note')) { e.preventDefault(); r.classList.add('drop-target'); } }; r.ondragleave = () => r.classList.remove('drop-target');
       r.ondrop = async e => {
+        if (item.kind === 'pinned' || parentKey === 'pinned') return;
         e.preventDefault(); e.stopPropagation(); r.classList.remove('drop-target'); let data; try { data = JSON.parse(e.dataTransfer.getData('application/x-dot-note')); } catch { return; }
         const source = data.kind === 'doc' ? docs.find(d => d.id === data.id) : data.kind === 'folder' ? folders.find(f => f.id === data.id) : null; if (!source || source.id === item.id) return;
         const dragged = { ...source, kind: data.kind }, parent = item.kind === 'doc' ? item.folderId : item.id ?? null;
@@ -156,6 +160,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
       };
       tree.append(r); return key;
     }
+    const pins = matches.filter(d => d.pinned); if (pins.length) { row({ kind: 'pinned' }, 0); for (const d of pins) row({ ...d, kind: 'doc' }, 1, 'pinned'); }
     const unsorted = row({ kind: 'unsorted' }, 0);
     const sortedDocs = parent => matches.filter(d => d.folderId === parent).sort((a, b) => prefs.sort === 'manual' ? a.order - b.order : b.updatedAt - a.updatedAt);
     for (const d of sortedDocs(null)) row({ ...d, kind: 'doc' }, 1, unsorted);

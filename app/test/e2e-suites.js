@@ -88,6 +88,7 @@ const SUITES = [
   ['onepassword', 'e2e1Password.js', '1Password worker checks ran to the end'],
   ['chatview', 'e2eW8ChatView.js', 'W8 Chatview checks ran to the end'],
   ['docs', 'e2eW9Docs.js', 'W9 Docs checks ran to the end'],
+  ['notes16b', 'e2eW16NotesB.js', 'W16 Notes B checks ran to the end'],
   ['notes', 'e2eW10Notes.js', 'W10 Notes checks ran to the end'],
   ['notespanel', 'e2eW10NotesPanel.js', 'W10 Notes panel checks ran to the end'],
   ['tabs2', 'e2eW8Tabs2.js', 'W8 Tabs2 checks ran to the end'],

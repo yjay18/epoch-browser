@@ -153,6 +153,14 @@ Owner edits are locked against AI writes while focused or dirty; version checks 
 A failed save keeps the editor open with the local buffer rather than discarding it.
 Saved doc links in chat reopen that document; the @ picker provides turn-bound read/edit consent.
 AI can create research notes and reports. Send from docked chat over the Notes workspace or open Notes sidebar panel to read/edit any note without a card; the open note is included as context. Edits keep version history and refuse while you are typing. This access lasts only for that turn; elsewhere owner notes need an explicit @ pick or card. Chat cannot delete notes or create folders.
+Pin notes from their context menu or More; Pinned shortcuts keep their original folder placement.
+Write `#tags` in prose, search `#tag`, or click a tag below the tree. Type `[[` to pick another note;
+click an internal title link to open it here or create a missing note. Linked from shows referring notes.
+Renames keep references in sync and retain revision history.
+Delete moves a note to Trash. Restore returns it to its folder when available. Delete forever and
+Empty trash confirm once; Trash automatically clears notes after 30 days and is unavailable to AI.
+New from template offers Meeting notes, Checklist and your saved templates. More → Save as template
+saves the current note. Rename/delete your templates in the picker; creation fills `{{date}}` and `{{time}}`.
 Save as exports Markdown through the owner dialog and is unavailable in private windows.
 
 ## Skills and the lab

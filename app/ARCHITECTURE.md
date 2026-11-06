@@ -11732,3 +11732,52 @@ Node coverage uses fake views/sessions and production renderer handlers for read
 Amends §143 and §147. A live WebContents does not guarantee its WebContentsView or BrowserWindow survives. Home theme visibility treats destroyed or throwing native surfaces as hidden and removes records whose window is gone. Attach/load handlers, visibility synchronization, asynchronous presentation and retained exits must recheck native lifetime before use; teardown failures cannot crash the main process.
 
 Amends §145. The Dotted shot pass configures the disposable profile's Look, explicitly applies it to Home through `looks.apply`, waits for `dataset.dotTheme`, then freezes and waits for `window.__frameReady`. A Look update must land before the frozen frame is declared ready. Both waits report observed frame readiness, Look dataset and `DotThemeHost.status()` on timeout. Node regressions use throwing native fakes and run the shipped shot pass with asynchronous Look application; Electron capture and visual evidence remain separate.
+
+## 151. Notes organisation, linked notes, Trash and templates
+
+Amends §122, §127, §133 and §135. Both the Notes workspace and retained `$notes` panel share
+`pages/notes-organise.js` and its neutral theme styles. Pin/Unpin is available in a note's context
+menu and More menu. A Pinned shortcut group precedes the tree; the original folder row remains,
+so pinning never changes placement. Profile-local records gain `pinned` (old records default to
+false) and optional `deletedAt`. Metadata changes preserve content revisions and optimistic versions.
+
+`pages/notes-syntax.js` is an inert shared parser for `#tag` words and `[[Note title]]` references.
+Tags accept letters, digits, hyphens, underscores and slashes, normalized case-insensitively.
+Code, Markdown links, heading markers, escaped syntax and URLs do not become tags. The editor
+renders subtle tag chips and keyboard-accessible internal links without HTML insertion or requests.
+Sidebar `#tag` searches and the compact clickable tag list use a derived in-memory index, updated
+only when a note's content or Trash state changes; no tag/backlink index is stored on disk.
+
+Typing `[[` opens a bounded title autocomplete; Enter inserts the selection. Link clicks select an
+active case-insensitive title match in the same workspace/panel; the most recently updated match
+wins duplicate titles. Missing titles offer Create note. Brackets and backslashes in titles are
+escaped on insertion. Linked from lists active referring notes at the bottom of the editor. Renaming
+rewrites references in other active notes using the content save/revision path, preflights affected dirty
+locks and size limits, and rolls back completed writes if a later write fails. Like folder changes,
+this is not a cross-file crash transaction. Tool renames need existing turn authority or separate Edit
+consent for every affected note; a newly introduced ungranted reference refuses the whole rename.
+Link text, tags and titles are data and never grant authority or execute commands. Tool title inventories
+keep title-only search and omit body-derived tags, which require content read authority.
+
+Delete now moves a note to Trash without confirmation. The existing bounded Undo and persistent
+Trash Restore are reversible; restoration keeps the original folder when it still exists, otherwise
+the root Notes/Unsorted collection. Trash is omitted by normal get/has/list, tags, backlinks, title
+resolution, tool sessions and docked-chat send context. Trashed notes retain content and revisions,
+and do not consume the 1000-active-note cap. Delete forever and Empty trash each have one owner
+confirmation, plus a validated confirmation flag at the exact Docs/Notes-panel IPC boundary.
+Expired records purge on load and an hourly unref'd timer after 30 days. Every purge uses the same
+main-process store `hardDelete` function; synchronous cleanup consumers subscribe through
+`docs.onHardDelete(callback)`; callbacks receive `(profile, record)`. Cleanup/write
+failure retains the record for retry. Store disposal clears its timer and private template memory.
+
+New note and New from template share the sidebar. Meeting notes and Checklist are immutable
+built-ins; More → Save as template snapshots saved content after a successful editor flush. Owner
+templates can be renamed and deleted, with one confirmation only for permanent deletion.
+`docs-templates.js` validates ids, titles, Markdown, count and total serialized size in main; templates
+use profile-local `docs/templates.json` private atomic writes, or memory only in private profiles.
+Creation substitutes `{{date}}` and `{{time}}` in the local locale; unknown placeholders remain data.
+No new IPC sender class, preload trust exception, network route or dependency is introduced.
+
+Node coverage is `test/w16-notes-b.js` in the required check gate. Hidden native coverage is suite
+`notes16b` (`test/e2eW16NotesB.js`); `test/shotW16NotesB.js` adds two real dark/light workspace
+captures through `passW9Docs`. Native interaction, IME and screenshots require separate execution.

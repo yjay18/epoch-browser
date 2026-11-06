@@ -1,6 +1,8 @@
 // Profile-local Markdown documents; private profiles never obtain a filesystem path.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), folders = require('./docs-folders');
+const syntax = require('./pages/notes-syntax'), templateStore = require('./docs-templates');
+const TRASH_AGE = 30 * 24 * 60 * 60 * 1000, hardDeleteHooks = new Set();
 const MAX_DOCS = 1000, MAX_MARKDOWN = 1024 * 1024, MAX_TITLE = 200, MAX_REVISIONS = 30;
 const ID = /^[a-f0-9]{16}$/, FULL = 'Docs storage is full', EDITING = 'The owner is editing this doc';
 const object = p => !!p && typeof p === 'object' && !Array.isArray(p);
@@ -12,17 +14,19 @@ function check(p, fields) { if (!keys(p, fields)) throw Error('Invalid doc'); }
 function content(p) { if (!titleOK(p.title) || !markdownOK(p.markdown) || !['owner', 'ai'].includes(p.by)) throw Error('Invalid doc'); }
 function validate(d) {
   content(d);
+  if (d.pinned !== undefined && typeof d.pinned !== 'boolean' || d.deletedAt !== undefined && (!Number.isSafeInteger(d.deletedAt) || d.deletedAt < 0)) throw Error('Invalid doc');
   if (d.placementVersion !== undefined && (!Number.isSafeInteger(d.placementVersion) || d.placementVersion < 0)) throw Error('Invalid doc');
   if (d.folderSuggestion !== undefined && (!folders.pathParts(d.folderSuggestion).length || d.folderId != null)) throw Error('Invalid folder suggestion');
   if (!idOK(d.id) || !Number.isSafeInteger(d.createdAt) || d.createdAt < 0 || !Number.isSafeInteger(d.updatedAt) || d.updatedAt < d.createdAt || d.chatId !== undefined && !idOK(d.chatId) || d.folderId != null && !idOK(d.folderId) || d.order !== undefined && (!Number.isSafeInteger(d.order) || d.order < 0) || !Array.isArray(d.revisions) || d.revisions.length > MAX_REVISIONS) throw Error('Invalid doc');
   const revisions = d.revisions.map(r => { content(r); if (!Number.isSafeInteger(r.at) || r.at < 0) throw Error('Invalid revision'); return { title: r.title, markdown: r.markdown, at: r.at, by: r.by }; });
-  return { id: d.id, title: d.title, markdown: d.markdown, by: d.by, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.chatId ? { chatId: d.chatId } : {}), folderId: d.folderId ?? null, placementVersion: d.placementVersion ?? 0, ...(d.folderSuggestion ? { folderSuggestion: folders.pathParts(d.folderSuggestion).join('/') } : {}), order: d.order ?? 0, revisions };
+  return { pinned: d.pinned ?? false, ...(d.deletedAt !== undefined ? { deletedAt: d.deletedAt } : {}), id: d.id, title: d.title, markdown: d.markdown, by: d.by, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.chatId ? { chatId: d.chatId } : {}), folderId: d.folderId ?? null, placementVersion: d.placementVersion ?? 0, ...(d.folderSuggestion ? { folderSuggestion: folders.pathParts(d.folderSuggestion).join('/') } : {}), order: d.order ?? 0, revisions };
 }
 const link = id => 'dot://docs/' + id;
 const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.test(url) ? url.slice(11) : null;
 const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
+  const templates = templateStore.create(dir, { titleOK, markdownOK, idOK }), index = new Map();
   let tree = [], prefs = folders.defaults();
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
@@ -32,15 +36,19 @@ function create(P) {
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
     try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file === d.id + '.json') docs.set(d.id, d); } catch {}
   }
-  const get = id => { if (!idOK(id)) throw Error('Invalid doc id'); const d = docs.get(id); if (!d) throw Error('Doc not found'); return d; };
+  const rawGet = id => { if (!idOK(id)) throw Error('Invalid doc id'); const d = docs.get(id); if (!d) throw Error('Doc not found'); return d; };
+  const get = id => { const d = rawGet(id); if (d.deletedAt !== undefined) throw Error('Doc not found'); return d; };
+  const active = () => [...docs.values()].filter(d => d.deletedAt === undefined);
+  const derive = d => { if (d.deletedAt !== undefined) { index.delete(d.id); return; } const tokens = syntax.scan(d.markdown); index.set(d.id, { tags: [...new Set(tokens.filter(t => t.type === 'tag').map(t => t.value))], links: new Set(tokens.filter(t => t.type === 'link').map(t => t.value.toLowerCase())) }); };
+  for (const d of docs.values()) derive(d);
   const changed = (id, event = {}) => { for (const fn of listeners) fn(id, event); };
-  const save = (d, event, notify = true) => { if (dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(dir, d.id + '.json'), JSON.stringify(d)); } docs.set(d.id, d); if (notify) changed(d.id, event); return clone(d); };
+  const save = (d, event, notify = true) => { if (dir) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(dir, d.id + '.json'), JSON.stringify(d)); } const old = docs.get(d.id); docs.set(d.id, d); if (!old || old.markdown !== d.markdown || old.deletedAt !== d.deletedAt) derive(d); if (notify) changed(d.id, event); return clone(d); };
   // Publish a batch only after every write succeeds; failed Undo keeps its token.
   const saveBatch = (records, nextTree) => {
     const previousTree = tree, previousPrefs = prefs, done = []; let treeWritten = false;
     try {
       if (nextTree) { writeTree(nextTree); treeWritten = true; }
-      for (const d of records) { const old = get(d.id); save(d, undefined, false); done.push(old); }
+      for (const d of records) { const old = rawGet(d.id); save(d, undefined, false); done.push(old); }
     } catch (e) {
       try { for (const d of done.reverse()) save(d, undefined, false); }
       finally { if (treeWritten) writeTree(previousTree, previousPrefs); }
@@ -49,16 +57,26 @@ function create(P) {
     if (records.length || treeWritten) changed(null);
   };
   const editing = id => !!locks.get(id)?.size;
+  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); changed(id); };
+  const purgeTrash = (now = Date.now()) => { for (const d of docs.values()) if (d.deletedAt !== undefined && now - d.deletedAt >= TRASH_AGE) { try { hardDelete(d.id); } catch {} } };
+  purgeTrash(); const purgeTimer = setInterval(purgeTrash, 60 * 60 * 1000); purgeTimer.unref?.();
   return {
-    list(query = '') { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); return [...docs.values()].filter(d => d.title.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(folderSuggestion ? { folderSuggestion } : {}) })); },
-    get: id => clone(get(id)), has: id => idOK(id) && docs.has(id), editing,
+    list(query = '', withTags = true) { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); const q = query.trim().toLowerCase(); return active().filter(d => withTags && q.startsWith('#') ? index.get(d.id).tags.includes(q.slice(1)) : d.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion, pinned }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(pinned ? { pinned: true } : {}), ...(withTags && index.get(id).tags.length ? { tags: [...index.get(id).tags] } : {}), ...(folderSuggestion ? { folderSuggestion } : {}) })); },
+    get: id => clone(get(id)), has: id => idOK(id) && docs.has(id) && docs.get(id).deletedAt === undefined, editing,
+    tags() { const counts = new Map(); for (const row of index.values()) for (const tag of row.tags) counts.set(tag, (counts.get(tag) || 0) + 1); return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, count })); },
+    linkedFrom(id) { const d = get(id); return active().filter(row => index.get(row.id).links.has(d.title.toLowerCase())).map(({ id, title }) => ({ id, title })); },
+    pin(id, pinned) { if (typeof pinned !== 'boolean') throw Error('Invalid pin'); return save({ ...get(id), pinned }); },
+    trash() { return [...docs.values()].filter(d => d.deletedAt !== undefined).map(({ id, title, deletedAt }) => ({ id, title, deletedAt })).sort((a, b) => b.deletedAt - a.deletedAt); },
+    trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
+    hardDelete, purgeTrash, templates,
+
     add(p, by = 'owner', chatId) {
       check(p, ['title', 'markdown', 'folderId', 'folderSuggestion']); target(p.folderId ?? null); content({ ...p, by }); if (chatId !== undefined && !idOK(chatId)) throw Error('Invalid conversation');
       if (p.folderSuggestion !== undefined && (!p.folderSuggestion || p.folderId != null || folders.lookup(tree, p.folderSuggestion).path !== p.folderSuggestion)) throw Error('Invalid folder suggestion');
-      if (docs.size >= MAX_DOCS) throw Error(FULL);
-      const at = Date.now(); return save({ id: crypto.randomBytes(8).toString('hex'), title: p.title.trim(), markdown: p.markdown, createdAt: at, updatedAt: at, by, ...(chatId ? { chatId } : {}), folderId: p.folderId ?? null, placementVersion: 0, ...(p.folderSuggestion ? { folderSuggestion: p.folderSuggestion } : {}), order: docs.size, revisions: [] }, by === 'ai' && p.folderId ? { filed: p.folderId, folder: folders.folderPath(tree, p.folderId), previous: null, placementVersion: 0 } : undefined);
+      if (active().length >= MAX_DOCS) throw Error(FULL);
+      const at = Date.now(); return save({ id: crypto.randomBytes(8).toString('hex'), title: p.title.trim(), markdown: p.markdown, createdAt: at, updatedAt: at, by, ...(chatId ? { chatId } : {}), folderId: p.folderId ?? null, placementVersion: 0, pinned: false, ...(p.folderSuggestion ? { folderSuggestion: p.folderSuggestion } : {}), order: docs.size, revisions: [] }, by === 'ai' && p.folderId ? { filed: p.folderId, folder: folders.folderPath(tree, p.folderId), previous: null, placementVersion: 0 } : undefined);
     },
-    update(id, p, by = 'owner', expected) {
+    update(id, p, by = 'owner', expected, linkedGrants = new Set()) {
       check(p, ['title', 'markdown', 'append']); const old = get(id);
       if (!Object.keys(p).length || p.markdown !== undefined && p.append !== undefined || p.title !== undefined && !titleOK(p.title) || p.markdown !== undefined && !markdownOK(p.markdown) || p.append !== undefined && !markdownOK(p.append) || !['owner', 'ai'].includes(by)) throw Error('Invalid doc update');
       if (by === 'ai' && editing(id)) throw Error(EDITING);
@@ -66,10 +84,20 @@ function create(P) {
       const title = p.title === undefined ? old.title : p.title.trim(), markdown = p.markdown ?? (p.append !== undefined ? old.markdown + p.append : old.markdown);
       if (!markdownOK(markdown)) throw Error('Doc is too large');
       if (title === old.title && markdown === old.markdown) return clone(old);
-      return save({ ...old, title, markdown, updatedAt: Math.max(Date.now(), old.updatedAt + 1), revisions: [...old.revisions, { title: old.title, markdown: old.markdown, at: old.updatedAt, by }].slice(-MAX_REVISIONS) });
+      const revise = (d, patch) => ({ ...d, ...patch, updatedAt: Math.max(Date.now(), d.updatedAt + 1), revisions: [...d.revisions, { title: d.title, markdown: d.markdown, at: d.updatedAt, by }].slice(-MAX_REVISIONS) });
+      const renamed = title !== old.title;
+      const referring = renamed ? active().filter(d => d.id !== id && index.get(d.id).links.has(old.title.toLowerCase())) : [];
+      // A tool rename cannot expand a turn's edit authority to other documents.
+      if (by === 'ai' && referring.some(d => !linkedGrants.has(d.id))) throw Error('Linked note edit requires consent');
+      if (referring.some(d => editing(d.id))) throw Error(EDITING);
+      const next = revise(old, { title, markdown });
+      const records = referring.map(d => revise(d, { markdown: syntax.rename(d.markdown, old.title, title) }));
+      if ([next, ...records].some(d => !markdownOK(d.markdown))) throw Error('Doc is too large');
+      if (records.length) { saveBatch([next, ...records]); return clone(next); }
+      return save(next);
     },
     restore(id, index, expected) { const d = get(id); if (!Number.isInteger(index) || !d.revisions[index]) throw Error('Invalid revision'); const { title, markdown } = d.revisions[index]; return this.update(id, { title, markdown }, 'owner', expected); },
-    remove(id) { const old = clone(get(id)); if (editing(id)) throw Error(EDITING); if (dir) fs.rmSync(path.join(dir, id + '.json')); docs.delete(id); locks.delete(id); changed(id); return remember(() => { if (docs.has(id)) throw Error('Doc changed'); if (docs.size >= MAX_DOCS) throw Error(FULL); save({ ...old, folderId: tree.some(f => f.id === old.folderId) ? old.folderId : null }); }); },
+    remove(id) { const old = get(id); if (editing(id)) throw Error(EDITING); const tombstone = { ...old, deletedAt: Date.now() }; save(tombstone); return remember(() => { if (rawGet(id) !== tombstone) throw Error('Doc changed'); this.trashRestore(id); }); },
     workspace() { return { folders: clone(tree), preferences: clone(prefs) }; },
     preferences(p) { writeTree(tree, folders.preferences(p, prefs)); changed(null); return this.workspace(); },
     folderAdd(p) {
@@ -86,14 +114,14 @@ function create(P) {
     },
     folderDelete(id) {
       target(id); const old = clone(tree.find(f => f.id === id)); if (!old) throw Error('Folder not found');
-      const moved = [...docs.values()].filter(d => d.folderId === id).map(clone), children = tree.filter(f => f.parentId === id).map(clone);
+      const moved = active().filter(d => d.folderId === id).map(clone), children = tree.filter(f => f.parentId === id).map(clone);
       const next = tree.filter(f => f.id !== id).map(f => f.parentId === id ? { ...f, parentId: old.parentId, placementVersion: f.placementVersion + 1 } : f);
       // A same-named child can coexist after deletion without renaming or dropping either folder.
       for (const f of children) { const row = next.find(n => n.id === f.id); let name = row.name, i = 2; while (next.some(n => n.id !== row.id && n.parentId === row.parentId && n.name.toLowerCase() === name.toLowerCase())) name = row.name.slice(0, 94) + ' (' + i++ + ')'; row.name = name; }
       folders.validate(next);
       saveBatch(moved.map(d => ({ ...d, folderId: old.parentId, placementVersion: d.placementVersion + 1 })), next);
       const token = remember(() => {
-        if (tree.some(f => f.id === id) || children.some(f => { const n = tree.find(n => n.id === f.id), expected = next.find(n => n.id === f.id); return !n || JSON.stringify(n) !== JSON.stringify(expected); }) || moved.some(d => !docs.has(d.id) || get(d.id).folderId !== old.parentId || get(d.id).placementVersion !== d.placementVersion + 1)) throw Error('Folder changed');
+        if (tree.some(f => f.id === id) || children.some(f => { const n = tree.find(n => n.id === f.id), expected = next.find(n => n.id === f.id); return !n || JSON.stringify(n) !== JSON.stringify(expected); }) || moved.some(d => !this.has(d.id) || get(d.id).folderId !== old.parentId || get(d.id).placementVersion !== d.placementVersion + 1)) throw Error('Folder changed');
         const restored = tree.filter(f => !children.some(c => c.id === f.id)).concat({ ...old, placementVersion: old.placementVersion + 1 }, children.map(f => ({ ...f, placementVersion: f.placementVersion + 2 }))); folders.validate(restored);
         saveBatch(moved.map(d => ({ ...get(d.id), folderId: id, placementVersion: get(d.id).placementVersion + 1 })), restored);
       });
@@ -124,7 +152,7 @@ function create(P) {
     reorder(kind, parentId, ids) {
       if (!['doc', 'folder'].includes(kind) || !Array.isArray(ids) || !ids.length || ids.length > (kind === 'doc' ? MAX_DOCS : folders.MAX_FOLDERS) || ids.some(id => !idOK(id)) || new Set(ids).size !== ids.length) throw Error('Invalid doc order');
       target(parentId);
-      const rows = kind === 'doc' ? [...docs.values()] : tree, field = kind === 'doc' ? 'folderId' : 'parentId', positions = new Map(ids.map((id, i) => [id, i]));
+      const rows = kind === 'doc' ? active() : tree, field = kind === 'doc' ? 'folderId' : 'parentId', positions = new Map(ids.map((id, i) => [id, i]));
       if (ids.some(id => !rows.some(r => r.id === id)) || rows.some(r => r[field] === parentId && !positions.has(r.id))) throw Error('Doc changed');
       const updates = rows.filter(r => positions.has(r.id) && (r.order !== positions.get(r.id) || r[field] !== parentId)).map(r => {
         const moved = r[field] !== parentId, next = { ...r, [field]: parentId, order: positions.get(r.id), placementVersion: r.placementVersion + (moved ? 1 : 0) };
@@ -145,7 +173,7 @@ function create(P) {
     lock(id, source, dirty) { get(id); if (typeof dirty !== 'boolean') throw Error('Invalid edit lock'); if (!locks.has(id)) locks.set(id, new Set()); dirty ? locks.get(id).add(source) : locks.get(id).delete(source); },
     release(source) { for (const set of locks.values()) set.delete(source); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    dispose() { docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
+    dispose() { clearInterval(purgeTimer); templates.dispose(); index.clear(); docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
   };
 }
 const instances = new Map();
@@ -173,10 +201,22 @@ function register(c) {
       const input = (_e, i) => { if (i.isTrusted !== false && !(i.modifiers || []).some(v => /control|meta|command|alt/i.test(v)) && (i.type === 'mouseDown' && i.button === 'left' || ['keyDown', 'rawKeyDown'].includes(i.type) && ['Enter', 'Return', ' ', 'Space'].includes(i.key || i.keyCode))) gestures.set(m.sender, Date.now() + 1500); };
       m.sender.on('input-event', input); m.sender.on('before-input-event', input);
     }
-    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
+    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid pin', 'Invalid template', 'Invalid templates', 'Templates storage is full', 'Note is not in Trash', 'Confirmation required', 'Linked note edit requires consent', 'Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
+  H('pin', ['id', 'pinned'], ({ id, pinned }, m, s) => ({ ok: true, doc: s.pin(id, pinned) }), ['docs']);
+  H('tags', [], (p, m, s) => ({ ok: true, tags: s.tags() }), ['docs']);
+  H('linked-from', ['id'], ({ id }, m, s) => ({ ok: true, docs: s.linkedFrom(id) }));
+  H('trash', [], (p, m, s) => ({ ok: true, docs: s.trash() }), ['docs']);
+  H('trash-restore', ['id'], ({ id }, m, s) => ({ ok: true, doc: s.trashRestore(id) }), ['docs']);
+  H('hard-delete', ['id', 'confirmed'], ({ id, confirmed }, m, s) => { if (confirmed !== true) throw Error('Confirmation required'); s.hardDelete(id); return { ok: true }; }, ['docs']);
+  H('empty-trash', ['confirmed'], ({ confirmed }, m, s) => { if (confirmed !== true) throw Error('Confirmation required'); for (const d of s.trash()) s.hardDelete(d.id); return { ok: true }; }, ['docs']);
+  H('templates', [], (p, m, s) => ({ ok: true, templates: s.templates.list() }), ['docs']);
+  H('template-save', ['id', 'title'], ({ id, title }, m, s) => { const d = s.get(id); return { ok: true, template: s.templates.add(title ?? d.title, d.markdown) }; }, ['docs']);
+  H('template-rename', ['id', 'title'], ({ id, title }, m, s) => { s.templates.rename(id, title); return { ok: true }; }, ['docs']);
+  H('template-delete', ['id', 'confirmed'], ({ id, confirmed }, m, s) => { if (confirmed !== true) throw Error('Confirmation required'); s.templates.remove(id); return { ok: true }; }, ['docs']);
+  H('template-create', ['id', 'folderId'], ({ id, folderId }, m, s) => ({ ok: true, doc: s.add({ ...s.templates.fill(id), folderId }) }), ['docs']);
   H('workspace', [], (p, m, s) => ({ ok: true, ...s.workspace(), canMeetings: !m.profile.incognito }), ['docs']);
   H('preferences', ['autoSort', 'collapsed', 'sidebarHidden', 'width', 'sort'], (p, m, s) => ({ ok: true, ...s.preferences(p) }), ['docs']);
   H('folder-create', ['name', 'parentId'], (p, m, s) => ({ ok: true, folder: s.folderAdd(p) }), ['docs']);
@@ -228,4 +268,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

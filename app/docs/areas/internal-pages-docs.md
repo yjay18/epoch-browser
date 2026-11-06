@@ -83,14 +83,30 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 Undo, Off, Remove and Before explicitly queue current-sheet removal before renderer calls, even when restoring an enabled base. Ordinary replacements remain atomic. The host action revision is pinned before initial preflight and checked through safety guards, private consent and reading; owner Keep/Undo/preview interrupts later draft writes. Unchanged review passes retain their draft id. The bar exposes its bound URL in `siteStyleDraft.dataset.url` for deterministic single-click interaction checks.
 
+§151 adds profile-local pins, derived case-insensitive tags and wiki links, Trash and templates.
+Pinned is a shortcut group; notes retain their folder rows. Search `#tag` or click the tag list.
+The shared inert syntax parser excludes code, links and URLs; `[[` offers title completion, links
+open in the same surface, missing links offer Create note and Linked from lists active referrers.
+Renames preflight affected locks and authority, revision every content change and roll back failed
+writes. AI link text remains untrusted data and grants no access to linked notes.
+
+Delete is reversible and needs no confirmation. Normal store methods exclude Trash, including
+AI tools and docked-chat send context. Restore keeps the original folder if available; permanent
+delete and Empty trash each confirm once. An hourly timer and load-time check purge after 30 days
+through the store's single hard-delete function. Synchronous cleanup hooks register with
+`docs.onHardDelete(callback)`. The active-note cap excludes Trash; content/revisions remain recoverable
+until purge. Templates are main-validated private atomic records, or private-window memory; built-ins
+are immutable. Owner template deletion confirms once. Creation fills local `{{date}}`/`{{time}}`.
+
 ## Verification
 
-`node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node test/w16-notes-b.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16b,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
 <!-- generated:files:start -->
 - [docs-folders.js](../../docs-folders.js) — Folder structure and workspace preferences share one profile-private atomic record.
+- [docs-templates.js](../../docs-templates.js) — Profile-local templates use the same private atomic storage as Notes; built-ins are immutable.
 - [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
@@ -102,8 +118,11 @@ Undo, Off, Remove and Before explicitly queue current-sheet removal before rende
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
+- [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
+- [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.
 - [pages/notes-panel.html](../../pages/notes-panel.html) — No leading header comment &#40;html&#41;.
+- [pages/notes-syntax.js](../../pages/notes-syntax.js) — Shared inert note syntax; the derived index never supplies authority or executable markup.
 - [pages/preload-docs.js](../../pages/preload-docs.js) — Narrow owner editor API; exact document and main-frame membership are checked again in main.
 - [pages/preload-internal.js](../../pages/preload-internal.js) — Preload for two internal pages: pages/settings.html and pages/import.html. Web tabs never get a preload.
 - [reading-page.js](../../reading-page.js) — Self-contained owner reading runtime, injected only into world 1009. No page-world bridge or IPC.
