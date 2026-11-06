@@ -106,6 +106,7 @@ async function tick() {
   if (!ctx || running || ctx.isTest && !testRelease) return;
   running = true;
   try { for (const W of ctx.windows()) {
+    if (testProfile && W.profile !== testProfile) continue; // a suite's opt-in releases only its own profile
     track(W); const clock = clocks.get(W), idle = testProfile && testProfile !== W.profile ? DELAYS : delays; if (!clock || W.win.isDestroyed()) continue;
     for (const [id] of W.panels || []) if (clock.due('panel:' + id, W.panelId === id && W.panelShowing, idle.panel)) await sleepPanel(W, id);
     if (W.dock && clock.due('chat', W.dockOpen, idle.chat)) await sleepChat(W);
