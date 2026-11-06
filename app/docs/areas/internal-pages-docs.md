@@ -135,12 +135,14 @@ Animated GIF and WebP retain animation. Validated random-id assets live only in 
 Only exact Notes/panel senders can upload/read image bytes; web pages and chat have no asset bridge. Imports block
 note switching until complete. Local image blocks render inline, select as blocks and delete with Backspace.
 Copy/AI tools retain reference text. Moving to Trash, Undo and Restore retain assets. Delete forever, Empty trash
-and load-time/hourly 30-day purge use the same hard-delete cleanup, counting every surviving active or trashed
-note and its revisions, plus saved template Markdown. Template deletion also reclaims its unreferenced images
-after the template metadata write succeeds. Note cleanup failures retain the record for retry. Templates and clips use the shared store save path.
+and load-time/hourly 30-day purge sweep validated asset filenames against every surviving active or trashed
+note and its revisions, plus saved template Markdown. Template deletion also sweeps after its metadata write succeeds.
+Failed asset unlinks never block deletion and retry on later load/purge/delete sweeps. Failed note/template metadata
+deletes retain their records and images; unreadable notes defer sweeping until a complete reload. Templates and clips use the shared store save path.
 
 Capture escapes line-leading Markdown markers as well as inline syntax (including highlights, wiki links and tags)
-so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links.
+so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links. Escaped scheme
+colons keep URLs plain inside literal clip text; the separate source link remains clickable.
 
 ## Verification
 

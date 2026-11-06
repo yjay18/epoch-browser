@@ -3,6 +3,56 @@
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const docs = require('../docs'), assets = require('../docs-assets'), output = require('../docs-output'), capture = require('../docs-capture'), M = require('../pages/docs-blocks');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4+uH5fwAJdgPM0sM4DwAAAABJRU5ErkJggg==', 'base64');
+function assetSweepRegression(nativeImage) {
+  for (const retry of ['load', 'purge', 'delete']) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-asset-sweep-')), P = { dir }; let s;
+    try {
+      s = docs.create(P);
+      const put = () => assets.put(P, png, nativeImage), md = ref => '![](' + ref + ')';
+      const active = put(), trashed = put(), templated = put(), orphan = put(), nextOrphan = put();
+      const note = s.add({ title: 'Active', markdown: md(active) });
+      const trash = s.add({ title: 'Trash revision', markdown: md(trashed) });
+      s.update(trash.id, { markdown: 'Still owned by a revision' }); s.remove(trash.id);
+      s.templates.add('Retained template', md(templated));
+      const removed = s.templates.add('Only reference', md(orphan));
+      const unlink = fs.unlinkSync; let attempts = 0;
+      try {
+        fs.unlinkSync = file => { if (file === path.join(dir, 'docs/assets', assets.idOf(orphan))) { attempts++; throw Object.assign(Error('Denied'), { code: 'EACCES' }); } return unlink(file); };
+        a.doesNotThrow(() => s.templates.remove(removed.id), 'asset unlink failure must not block template deletion');
+        a.ok(attempts > 0); a.ok(!s.templates.list().some(t => t.id === removed.id));
+        a.ok(!JSON.parse(fs.readFileSync(path.join(dir, 'docs/templates.json'))).some(t => t.id === removed.id));
+        a.ok(assets.read(P, orphan)); a.throws(() => assets.read(P, nextOrphan), 'one failure must not stop the sweep');
+        s.purgeTrash(); a.ok(attempts > 1, 'purge retries without a deleted template record');
+        if (retry === 'load') { s.dispose(); s = docs.create(P); a.ok(assets.read(P, orphan), 'load survives unlink failure'); }
+      } finally { fs.unlinkSync = unlink; }
+      if (retry === 'load') { s.dispose(); s = docs.create(P); }
+      if (retry === 'purge') s.purgeTrash();
+      if (retry === 'delete') { s.remove(note.id); s.hardDelete(note.id); }
+      a.throws(() => assets.read(P, orphan), retry + ' reclaims the orphan');
+      if (retry !== 'delete') a.ok(assets.read(P, active));
+      a.ok(assets.read(P, trashed)); a.ok(assets.read(P, templated));
+      const failedDeleteRef = put(), failedDelete = s.add({ title: 'Delete with failed unlink', markdown: md(failedDeleteRef) }); s.remove(failedDelete.id);
+      try { fs.unlinkSync = () => { throw Object.assign(Error('Denied'), { code: 'EACCES' }); }; a.doesNotThrow(() => s.hardDelete(failedDelete.id)); }
+      finally { fs.unlinkSync = unlink; }
+      a.ok(!s.trash().some(d => d.id === failedDelete.id)); a.ok(assets.read(P, failedDeleteRef));
+      s.purgeTrash(); a.throws(() => assets.read(P, failedDeleteRef));
+      const retained = put(), pending = s.add({ title: 'Failed metadata delete', markdown: md(retained) }); s.remove(pending.id);
+      const rm = fs.rmSync, file = path.join(dir, 'docs', pending.id + '.json');
+      try { fs.rmSync = (target, options) => { if (target === file) throw Object.assign(Error('Denied'), { code: 'EACCES' }); return rm(target, options); }; a.throws(() => s.hardDelete(pending.id), { code: 'EACCES' }); }
+      finally { fs.rmSync = rm; }
+      a.ok(fs.existsSync(file)); a.ok(s.trash().some(d => d.id === pending.id)); a.ok(assets.read(P, retained));
+      if (retry === 'load') {
+        const unowned = put(), disk = require('../store'), readJson = disk.readJson;
+        s.dispose();
+        try { disk.readJson = (target, ...args) => { if (target === file) throw Error('Unreadable note'); return readJson(target, ...args); }; s = docs.create(P); }
+        finally { disk.readJson = readJson; }
+        s.purgeTrash(); a.ok(assets.read(P, retained)); a.ok(assets.read(P, unowned));
+        s.dispose(); s = docs.create(P); a.ok(assets.read(P, retained)); a.throws(() => assets.read(P, unowned));
+      }
+      s.hardDelete(pending.id); a.throws(() => assets.read(P, retained));
+    } finally { s?.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+}
 async function imageDecodeRegression(P, nativeImage) {
   let dimensions = { naturalWidth: 2, naturalHeight: 2 }, fail = false, windows = 0, destroyed = 0;
   const window = {}, image = class { constructor() { Object.assign(this, dimensions); } async decode() {} };
@@ -234,12 +284,14 @@ async function previewRegression() {
     a.equal(printBody.querySelector('.doc-wikilink').textContent, 'Plan'); a.equal(printBody.querySelector('.doc-wikilink').getAttribute('role'), null);
     a.equal(printBody.querySelector('.doc-tag').textContent, '#work'); a.equal(printBody.querySelector('mark').textContent, 'bright'); a.equal(printBody.querySelector('code').textContent, '[[literal]] #code ==raw==');
     a.ok(!printBody.textContent.includes('[[Plan]]'));
-    for (const literal of ['# heading', '1. literal', '1) literal', '- item', '+ item', '---', '### title', '> nested', '```js', '  # indented', '* item', 'a==b==c', '==highlight==', '[[Plan]] #work', 'Text #café and #one/two', '[[Plan]] ==bright== #work `code` **bold**']) {
+    for (const literal of ['# heading', '1. literal', '1) literal', '- item', '+ item', '---', '### title', '> nested', '```js', '  # indented', '* item', 'a==b==c', '==highlight==', '[[Plan]] #work', 'Text #café and #one/two', '[[Plan]] ==bright== #work `code` **bold**', 'https://example.test/#work', 'https://example.test/?a=b', 'http://example.test/?a==b', 'HTTPS://example.test/[[Plan]]', 'https://example.test/?a=[[Plan]]&b==c#work', 'https://example.test/#work ==bright== [[Plan]] #tags']) {
       const clipped = capture.quote(literal, 'Title', 'https://page.test/'), block = M.parse(clipped).blocks[0];
       a.equal(block.type, 'quote', literal); const dom = require('../pages/chat-markdown').render(M.format(block), { document, notesSyntax: require('../pages/notes-syntax') });
       a.equal(dom.querySelector('blockquote').textContent, literal); a.equal(dom.querySelectorAll('ol,h1,h2,h3,ul,pre').length, 0);
       a.equal(dom.querySelectorAll('mark,.doc-tag,.doc-wikilink').length, 0); a.deepEqual(require('../pages/notes-syntax').scan(clipped), []);
+      a.equal(dom.querySelectorAll('a').length, 0, 'literal clip URLs stay plain');
     }
+    assetSweepRegression(nativeImage);
     await imageDecodeRegression(P, nativeImage);
     await previewRegression();
     console.log('w16-notes-c: capture, migration, image storage, editor, cleanup, export and IPC validation passed');

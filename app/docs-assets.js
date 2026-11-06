@@ -87,10 +87,14 @@ function read(P, ref) {
 }
 const mime = type => 'image/' + (type === 'jpg' ? 'jpeg' : type);
 function dataURL(P, ref) { const { bytes, type } = read(P, ref); return 'data:' + mime(type) + ';base64,' + bytes.toString('base64'); }
-function cleanup(P, markdown, remaining) {
+function cleanup(P, remaining) {
   if (P?.incognito || !P?.dir) return;
   if (!Array.isArray(remaining)) throw Error('Remaining notes required');
   const used = new Set(remaining.flatMap(refs)), dir = directory(P);
-  for (const id of refs(markdown)) if (!used.has(id)) { try { fs.unlinkSync(path.join(dir, id)); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+  if (!fs.existsSync(dir)) return;
+  for (const id of fs.readdirSync(dir).filter(id => ID.test(id))) if (!used.has(id)) {
+    // Failed unlinks remain on disk for the next load or purge sweep.
+    try { fs.unlinkSync(path.join(dir, id)); } catch {}
+  }
 }
 module.exports = { MAX_BYTES, idOf, refs, reference, sniff, animatedGif, animatedWebp, put, add, read, dataURL, cleanup };

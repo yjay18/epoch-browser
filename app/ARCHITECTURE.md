@@ -11908,3 +11908,11 @@ panel-shot failures. Panel setup selects the canonical document row, waits for t
 applies the Look before theme readiness. Shared fixture scripts retain renderer exception stacks and observed
 selection, menu, focus, theme and save state on failure. Node regressions cover template retention/reclamation,
 literal clips and panel reuse; Electron interactions and screenshots still require separate verification.
+
+**Final merged fixes.** Capture escapes scheme colons so URL fragments, queries, highlights, wiki delimiters and
+tags render exactly as selected plain text; the separate source link stays clickable. Asset cleanup now sweeps
+validated filenames after persisted template/note deletion and on load/hourly purge against all surviving notes,
+including Trash and revisions, and templates. Unlink failures never block deletion and remain retryable on disk;
+failed metadata deletes preserve their records/images, and unreadable notes defer sweeps until a complete reload.
+`test/w16-notes-c.js` covers literal URLs and cleanup failure/retry/retention. The screenshot manifest and its Node
+regression expect 354 PNGs (346 baseline plus eight Notes captures); no new numbered decision is introduced.
