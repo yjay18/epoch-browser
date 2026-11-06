@@ -154,10 +154,10 @@
       return raw ? [target.textContent.slice(0, p.offset), target.textContent.slice(p.offset)] : [M.domInline(target, 0, p.offset), M.domInline(target, p.offset)];
     }
 
-    function editInline(a, z, text = '') {
+    function editInline(a, z, text = '', literal = false) {
       const b = model.blocks[a.block], n = root.querySelector('[data-block="' + a.block + '"]');
       const target = a.row === undefined ? leaf(n) : n.querySelector('[data-row="' + a.row + '"][data-col="' + a.col + '"]');
-      const value = ['code', 'raw'].includes(b.type) ? target.textContent.slice(0, a.offset) + text + target.textContent.slice(z.offset) : M.domInline(target, 0, Infinity, { start: a.offset, end: z.offset, text });
+      const value = ['code', 'raw'].includes(b.type) ? target.textContent.slice(0, a.offset) + text + target.textContent.slice(z.offset) : M.domInline(target, 0, Infinity, { start: a.offset, end: z.offset, text, literal });
       if (a.row === undefined) b.text = value; else b.rows[a.row][a.col] = value;
     }
     function removeSelection(s) {
@@ -236,7 +236,8 @@
         const remove = parts.length && parts.every(p => p.marked);
         for (const p of parts) {
           let selected;
-          if (remove) { for (const mark of p.fragment.querySelectorAll(tag)) mark.replaceWith(...Array.from(mark.childNodes)); selected = M.domInline(p.fragment); }
+          for (const mark of p.fragment.querySelectorAll(tag)) mark.replaceWith(...Array.from(mark.childNodes));
+          if (remove) selected = M.domInline(p.fragment);
           else selected = delimiter ? delimiter + M.domInline(p.fragment) + delimiter : M.codeSpan(p.fragment.textContent);
           p.b.text = M.domInline(p.target, 0, p.start) + selected + M.domInline(p.target, p.end);
         }
@@ -250,7 +251,7 @@
       if (inlineCode && tag !== 'code') { if (unmarkSelection('code', s)) { formatInline(tag); return; } inlineCode.replaceWith(...Array.from(inlineCode.childNodes)); syncSelection(); render(s); formatInline(tag); return; }
       const active = ancestor.closest(tag);
       if (active && root.contains(active)) { if (unmarkSelection(tag, s)) { change('format'); return; } active.replaceWith(...Array.from(active.childNodes)); syncSelection(); render(s); change('format'); return; }
-      wrapper.append(range.extractContents()); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); syncSelection(); lastSelection = selection(); change('format');
+      wrapper.append(range.extractContents()); for (const mark of wrapper.querySelectorAll(tag)) mark.replaceWith(...Array.from(mark.childNodes)); if (!wrapper.childNodes.length) { wrapper.dataset.editorPending = ''; wrapper.append(document.createTextNode('\u200b')); } range.insertNode(wrapper); range.selectNodeContents(wrapper); selectionObject.removeAllRanges(); selectionObject.addRange(range); syncSelection(); lastSelection = selection(); change('format');
     }
     function dialog(label, value, apply, invalid = 'Enter an http, https or existing doc link') {
       popover?.remove(); closeMenu();
@@ -427,17 +428,22 @@
         let block = -1, n; const sources = new Map();
         for (const m of matches.slice().reverse()) {
           const point = { block: m.block, offset: m.start, ...(m.row === undefined ? {} : { row: m.row, col: m.col }) };
-          const b = model.blocks[m.block], oldText = m.row === undefined ? b.text : b.rows[m.row][m.col], oldSource = sources.has(b) ? sources.get(b) : M.format(b), raw = ['raw', 'code'].includes(b.type), replacement = raw ? text : text.replace(/[\\`*_{}\[\]<>~|=]/g, '\\$&');
+          const b = model.blocks[m.block], oldText = m.row === undefined ? b.text : b.rows[m.row][m.col], oldSource = sources.has(b) ? sources.get(b) : M.format(b), raw = ['raw', 'code'].includes(b.type);
+          let replacement = raw ? text : text.replace(/[\\`*_{}\[\]<>~|=]/g, '\\$&');
           if (block !== m.block) {
             block = m.block; const old = root.querySelector('[data-block="' + block + '"]'); n = renderBlock(b, block); old.replaceWith(n);
             rendered.set(b, { node: n, signature: '' });
           }
           const target = m.row === undefined ? leaf(n) : n.querySelector('[data-row="' + m.row + '"][data-col="' + m.col + '"]');
-          const walker = document.createTreeWalker(target, 4); let literal, offset = 0, source;
+          const walker = document.createTreeWalker(target, 4); let literal, offset = 0, source, code;
           while ((literal = walker.nextNode())) {
             if (literal.parentElement.closest('[data-editor-control]')) continue;
-            if (m.start >= offset && m.end <= offset + literal.length && literal._markdownStart !== undefined) {
-              source = [literal._markdownStart + M.domInline(literal, 0, m.start - offset).length, literal._markdownStart + M.domInline(literal, 0, m.end - offset).length]; break;
+            if (m.start >= offset && m.end <= offset + literal.length) {
+              code = literal.parentElement.closest('code');
+              if (code?._markdownStart !== undefined) {
+                source = [code._markdownStart, code._markdownEnd]; replacement = M.codeSpan(literal.textContent.slice(0, m.start - offset) + text + literal.textContent.slice(m.end - offset)); break;
+              }
+              if (literal._markdownStart !== undefined) { source = [literal._markdownStart + M.domInline(literal, 0, m.start - offset).length, literal._markdownStart + M.domInline(literal, 0, m.end - offset).length]; break; }
             }
             offset += literal.length;
           }
@@ -448,9 +454,11 @@
             const value = m.row === undefined ? b.text : b.rows[m.row][m.col], next = value.slice(0, source[0]) + replacement + value.slice(source[1]);
             if (m.row === undefined) b.text = next; else b.rows[m.row][m.col] = next;
             sourceEdit = { start: source[0], end: source[1], text: replacement };
+            if (code) { const changed = renderBlock(b, block); n.replaceWith(changed); n = changed; rendered.set(b, { node: n, signature: '' }); }
           } else {
             // A match crossing inline wrappers needs the editor's range serializer and fresh offsets.
-            const old = n; n = renderBlock(b, block); old.replaceWith(n); editInline(point, { ...point, offset: m.end }, replacement);
+            const old = n; n = renderBlock(b, block); old.replaceWith(n); editInline(point, { ...point, offset: m.end }, text, true);
+            if (m.row !== undefined) b.rows[m.row][m.col] = b.rows[m.row][m.col].replace(/(?<!\\)\|/g, '\\|');
             const changed = renderBlock(b, block); n.replaceWith(changed); n = changed; rendered.set(b, { node: n, signature: '' });
           }
           sources.set(b, M.keepSource(b, oldText, oldSource, m.row === undefined ? undefined : m, sourceEdit) ?? M.format({ ...b, source: undefined }));

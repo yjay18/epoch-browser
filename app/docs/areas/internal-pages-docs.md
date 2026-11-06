@@ -89,6 +89,8 @@ controls; Escape, blur and scroll dismiss them. Cmd/Ctrl+F uses note find while 
 Find and syntax colours use CSS Highlight ranges without editing the caret DOM. Each replacement records one existing
 document undo entry; backwards model splices preserve original untouched block source and literal surrounding syntax.
 Code/raw/table matches remain editable. No new dependency, remote request, store schema or IPC is introduced.
+Table replacements keep cell pipes escaped before retaining source. Inline-code replacements splice literal code
+through `codeSpan` with mapped delimiters; mixed formatting selections remove selected wrappers before applying one mark.
 
 The tab and panel remember focus mode separately for their workspace session. More → Focus mode and
 Cmd/Ctrl+Shift+Enter toggle it; Escape exits after local tool dismissal. Tabs hide surrounding Notes chrome and centre

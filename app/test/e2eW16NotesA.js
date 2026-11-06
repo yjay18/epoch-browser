@@ -7,13 +7,23 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
   const source = 'Alpha target target.\n\n## Colour study\n\n==A quiet highlight==\n\n```js\nconst answer = 42; // local\n```\n\nKeep _this_ spelling.\r\n';
   async function exercise(wc, label) {
     const C = code => wc.executeJavaScript(code);
-    const press = async (keyCode, modifiers = []) => { const seen = await C("window.w16Keyups ??= (addEventListener('keyup', () => window.w16Keyups++, true), 0)"); wc.focus(); wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await until(() => C(`window.w16Keyups > ${seen}`)); };
+    const press = async (keyCode, modifiers = []) => {
+      const seen = await C("window.w16Keyups ??= (addEventListener('keyup', () => window.w16Keyups++, true), 0)");
+      wc.focus();
+      const nativeKey = keyCode === 'Enter' ? 'Return' : keyCode;
+      wc.sendInputEvent({ type: 'keyDown', keyCode: nativeKey, modifiers });
+      // Chromium activates native buttons on the Return character event.
+      if (keyCode === 'Enter' && !modifiers.includes('meta') && !modifiers.includes('control')) wc.sendInputEvent({ type: 'char', keyCode: '\r', modifiers });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: nativeKey, modifiers });
+      await until(() => C(`window.w16Keyups > ${seen}`));
+    };
+    const toolbarState = () => C(`(() => {const b=document.querySelector('.doc-format-bar'),s=getSelection();return {active:document.activeElement?.outerHTML,selected:s?.toString(),toolbarHidden:b?.hidden,strong:[...document.querySelectorAll('.doc-editor strong')].map(n=>n.textContent),markdown:docsEditor.markdown,keyups:window.w16Keyups}})()`);
     const select = async (start = 0, end = 5) => C(`(() => {const e=document.querySelector('.doc-editor'),n=e.querySelector('[data-block="0"]').firstChild;e.focus();getSelection().setBaseAndExtent(n,${start},n,${end});return true})()`);
     await C(replace('.doc-editor', source, true));
     await C("document.querySelector('.notes-pane').scrollTop=0;true"); await select();
     check(label + ' floating bar clears the selection', !!await until(() => C("(()=>{const b=document.querySelector('.doc-format-bar'),r=getSelection().getRangeAt(0).getBoundingClientRect();return !b.hidden&&b.getBoundingClientRect().bottom<=r.top})()")));
-    await press('Tab'); check(label + ' floating bar is keyboard reachable', await C("document.activeElement.textContent==='Bold'&&!!document.activeElement.closest('.doc-format-bar')"));
-    await press('Enter'); check(label + ' keyboard toolbar formats selected text', !!await until(() => C("document.querySelector('.doc-editor strong')?.textContent==='Alpha'")));
+    await press('Tab'); check(label + ' floating bar is keyboard reachable', await C("document.activeElement.textContent==='Bold'&&!!document.activeElement.closest('.doc-format-bar')"), await toolbarState());
+    await press('Enter'); check(label + ' keyboard toolbar formats selected text', !!await until(() => C("document.querySelector('.doc-editor strong')?.textContent==='Alpha'")), await toolbarState());
     for (const [key, modifiers, tag, delimiter] of [['I', ['meta'], 'em', '*'], ['X', ['meta', 'shift'], 's', '~~'], ['E', ['meta'], 'code.ic', '`'], ['H', ['meta', 'shift'], 'mark', '==']]) {
       await C(replace('.doc-editor', source, true)); await select(); await press(key, modifiers);
       check(label + ' ' + tag + ' shortcut serializes its mark', !!await until(() => C(`document.querySelector('.doc-editor ${tag}')?.textContent==='Alpha'&&docsEditor.markdown.startsWith(${JSON.stringify(delimiter + 'Alpha' + delimiter)})`)));

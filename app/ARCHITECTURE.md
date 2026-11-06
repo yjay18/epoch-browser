@@ -11766,3 +11766,12 @@ remain the persistence/authority boundary; no store migration or new IPC is requ
 undo, offline tokens, counts, legacy records and existing IPC validation. `notes16a` registers hidden tab/panel native
 coverage. `shotW16NotesA.js` adds four dark/light tool, find, focus and panel captures (350 total standard PNGs).
 Node checks do not prove Electron accelerators, native layout/caret behaviour, screenshots or owner-visible review.
+
+**Round 1 fixes.** Table replacement escapes surviving cell pipes before `keepSource`, keeping valid tables and
+original spacing/line endings. Inline-code source spans use literal replacements and `codeSpan` delimiters without
+rewriting surrounding Markdown; cross-wrapper replacements escape prose at the insertion site. Mixed selections
+remove selected wrappers before applying a mark once, for both single and multiple paragraphs. Production-handler
+Node regressions cover each review defect and toolbar selection restoration. The hidden toolbar e2e driver now sends
+Return's character event, as native button activation requires, and reports focus, selection, marks and Markdown on
+failure. The reported Pyodide native timeout is not reproduced by the existing Node suite or a local browser-loader
+worker probe; native rerun and visual review remain unverified in this sandbox.

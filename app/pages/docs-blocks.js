@@ -152,7 +152,7 @@
       if (!edit) return slice(from, to);
       const clip = point => Math.max(from, Math.min(to, point - base));
       let replacement = '';
-      if (!inserted && edit.start >= base + from && edit.start <= base + to) { replacement = edit.text; inserted = true; }
+      if (!inserted && edit.start >= base + from && (edit.start < base + to || edit.start === edit.end && edit.start === base + to)) { replacement = edit.literal && !code ? escape(edit.text) : edit.text; inserted = true; }
       return slice(from, clip(edit.start)) + replacement + slice(clip(edit.end), to);
     }
     function visit(n) {

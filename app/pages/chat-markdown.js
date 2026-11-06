@@ -149,7 +149,11 @@
           }
         } else if (token.tag === 'a') {
           parents.at(-1).append(anchor);
-        } else if (token.tag) parents.at(-1).append(el(token.tag, token.cls, token.text));
+        } else if (token.tag) {
+          const node = el(token.tag, token.cls, token.text);
+          if (options.editor && token.tag === 'code') { node._markdownStart = sourceBase + token.start; node._markdownEnd = sourceBase + token.end; }
+          parents.at(-1).append(node);
+        }
         else {
           const node = textNode(token.text);
           if (options.editor) { node._markdownSource = token.source; node._markdownText = token.text; node._markdownStart = sourceBase + token.start; }

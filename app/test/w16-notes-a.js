@@ -13,6 +13,15 @@ for (const [key, shiftKey, tag, source] of [['b', false, 'strong', '**word**'], 
 }
 editor.set('**word**'); select(1, 3); editor.format('strong'); a.equal(editor.markdown, '**w**or**d**', 'removing a mark changes only the selected text');
 editor.set('one\n\ntwo'); editor.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 1, offset: 3 } }); editor.format('mark'); a.equal(editor.markdown, '==one==\n\n==two=='); editor.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 1, offset: 3 } }); editor.format('mark'); a.equal(editor.markdown, 'one\n\ntwo');
+for (const [tag, delimiter] of [['mark', '=='], ['s', '~~'], ['strong', '**'], ['em', '*']]) {
+  editor.set(delimiter + 'one' + delimiter + '\n\ntwo');
+  editor.restore({ anchor: { block: 0, offset: 0 }, focus: { block: 1, offset: 3 } }); editor.format(tag);
+  a.equal(editor.markdown, delimiter + 'one' + delimiter + '\n\n' + delimiter + 'two' + delimiter, 'mixed selection wraps each ' + tag + ' once');
+  a.deepEqual(root.querySelectorAll(tag).map(n => n.textContent), ['one', 'two']);
+  editor.set(delimiter + 'one' + delimiter + ' two');
+  const paragraph = root.querySelector('[data-block="0"]'); window.getSelection().setBaseAndExtent(paragraph, 0, paragraph, paragraph.childNodes.length); editor.format(tag);
+  a.equal(editor.markdown, delimiter + 'one two' + delimiter, 'mixed inline selection removes nested ' + tag + ' wrappers');
+}
 editor.set('==outer **bold**== and `==code==` and \\=\\=literal\\=\\='); a.equal(root.querySelector('mark').textContent, 'outer bold'); a.equal(root.querySelectorAll('mark').length, 1); a.equal(editor.markdown, '==outer **bold**== and `==code==` and \\=\\=literal\\=\\=');
 a.equal(M.pasteHTML('<mark>safe</mark><img src="https://no.test/x">'), '==safe==![](https://no.test/x)');
 a.equal(M.pasteHTML('<p>==literal==</p>'), '\\=\\=literal\\=\\=');
@@ -25,6 +34,20 @@ editor.set('An _untouched_ link [old target](https://site.test) and target.'); e
 editor.set('target target'); const original = editor.markdown; const h = new M.History({ title: 'Note', markdown: original }); editor.replaceMatches(T.find(editor.entries(), 'target'), '**literal**'); h.record({ title: 'Note', markdown: editor.markdown }, 'replace'); a.equal(editor.markdown, '\\*\\*literal\\*\\* \\*\\*literal\\*\\*'); a.equal(h.undo().markdown, original); a.equal(h.redo().markdown, editor.markdown);
 editor.set(' | First  | Second   |\r\n | :---- | ----:  |\r\n | target | target    |\r\n'); editor.replaceMatches(T.find(editor.entries(), 'target'), 'new'); a.equal(editor.markdown, ' | First  | Second   |\r\n | :---- | ----:  |\r\n | new | new    |\r\n');
 editor.set('| First | Second |\n| --- | --- |\n| target | target |'); editor.replaceMatches(T.find(editor.entries(), 'target'), 'new'); a.match(editor.markdown, /\| new \| new \|/);
+for (const replacement of ['new', '|', '*']) {
+  const source = ' | First  | Second |\r\n | :---- | ----: |\r\n | a\\|target target | safe |\r\n';
+  editor.set(source); editor.replaceMatches(T.find(editor.entries(), 'target'), replacement);
+  const expected = source.replaceAll('target', replacement === '|' ? '\\|' : replacement === '*' ? '\\*' : replacement);
+  a.equal(editor.markdown, expected, 'replacement preserves escaped cell pipes before keeping source');
+  editor.set(editor.markdown); a.equal(editor.state.blocks[0].type, 'table');
+  a.equal(editor.entries()[2].text, 'a|' + replacement + ' ' + replacement);
+}
+for (const replacement of ['*', '`', '==', ' **literal** ']) {
+  editor.set('Keep _this_ and `target target`.'); editor.replaceMatches(T.find(editor.entries(), 'target'), replacement);
+  a.equal(editor.markdown, 'Keep _this_ and ' + M.codeSpan(replacement + ' ' + replacement) + '.', 'inline code replacements are literal and delimiters stay valid');
+  editor.set(editor.markdown); a.equal(root.querySelector('code').textContent, replacement + ' ' + replacement);
+}
+editor.set('target **target**'); editor.replaceMatches(T.find(editor.entries(), 'target target'), '*'); a.equal(editor.markdown, '\\*', 'cross-wrapper replacement still escapes prose');
 editor.set('TARGET target a.b a*b İx target'); a.equal(T.find(editor.entries(), 'target').length, 3); a.equal(T.find(editor.entries(), 'target', true).length, 2); a.equal(T.find(editor.entries(), 'a.b').length, 1); a.equal(T.find(editor.entries(), 'a*b').length, 1); a.equal(T.find(editor.entries(), '').length, 0); a.equal(T.find(editor.entries(), 'x')[0].start, 23);
 a.equal(T.words("Hello, world! Don't re-enter 42."), 5); a.equal(T.words(''), 0); a.equal(T.words('日本語 café Привет'), 3); a.equal(T.countLabel(412), '412 words · 2 min');
 for (const [lang, code, kind] of [['js', 'const n = 12; // hello', 'comment'], ['ts', 'interface X { value: string }', 'keyword'], ['json', '{"value": 12, "ok": true}', 'number'], ['python', 'def f():\n  return "safe" # comment', 'comment'], ['css', 'body { color: "red"; width: 12px; }', 'property'], ['html', '<p class="x">text</p><!-- inert -->', 'keyword'], ['shell', 'echo "$HOME" # comment', 'string']]) { const tokens = T.tokenize(code, lang); a.ok(tokens.some(t => t.kind === kind), lang); a.ok(tokens.every(t => t.start >= 0 && t.end <= code.length && t.start < t.end)); }
@@ -57,10 +80,12 @@ async function toolsUI() {
   const event = (key, target = body, extra = {}) => ({ key, target, preventDefault() { this.prevented = true; }, stopImmediatePropagation() {}, ...extra });
   tick(); tick(); const bar = host.querySelector('.doc-format-bar'); a.equal(bar.hidden, false); a.equal(bar.style.top, '260px'); a.equal(host.querySelector('.doc-word-count').textContent, '1 word · 1 min'); a.ok(win.CSS.highlights.get('doc-number').size);
   const tab = event('Tab'); host.onkeydown(tab); a.equal(tab.prevented, true); a.equal(document.activeElement.textContent, 'Bold');
+  document.activeElement.onclick(); a.equal(block.markdown, '**hello** target target\n\n```js\nconst n = 42;\n```', 'keyboard-reached toolbar restores and formats its saved selection'); a.equal(commits, 1);
+  block.set('hello target target\n\n```js\nconst n = 42;\n```'); block.restore({ anchor: { block: 0, offset: 1 }, focus: { block: 0, offset: 5 } }); document.dispatchEvent({ type: 'selectionchange' }); tick(); host.onkeydown(event('Tab'));
   host.onkeydown(event('Escape', document.activeElement)); a.equal(bar.hidden, true); a.equal(document.activeElement, body);
   ui.openFind(true); a.equal(host.querySelector('.doc-replace-row').hidden, false); const q = host.querySelector('.doc-find-query'); q.value = 'target'; q.oninput(); a.equal(host.querySelector('.doc-find-count').textContent, '1 of 2'); a.equal(win.CSS.highlights.get('doc-find').size, 2);
   host.onkeydown(event('Enter', q)); a.equal(host.querySelector('.doc-find-count').textContent, '2 of 2'); host.onkeydown(event('Enter', q, { shiftKey: true })); a.equal(host.querySelector('.doc-find-count').textContent, '1 of 2');
-  host.querySelector('.doc-find-replacement').value = 'new'; host.querySelectorAll('button').find(n => n.textContent === 'Replace all').onclick(); a.equal(block.markdown, 'hello new new\n\n```js\nconst n = 42;\n```'); a.equal(commits, 1);
+  host.querySelector('.doc-find-replacement').value = 'new'; host.querySelectorAll('button').find(n => n.textContent === 'Replace all').onclick(); a.equal(block.markdown, 'hello new new\n\n```js\nconst n = 42;\n```'); a.equal(commits, 2);
   host.onkeydown(event('Escape', q)); a.equal(host.querySelector('.doc-find-bar').hidden, true); a.equal(document.activeElement, body); a.equal(win.CSS.highlights.get('doc-find').size, 0);
   await Promise.resolve(); ui.dispose(); block.dispose(); document.createRange = createRange; timers.clear();
 }
