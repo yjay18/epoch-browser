@@ -68,7 +68,7 @@ function probe(start, contrast, hide = []) {
   const nodes = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   let scanned = 0;
   const chosen = el => { try { return hide.length > 0 && !!el.closest(hide.join(',')); } catch { return false; } };
-  while (walk.nextNode() && scanned++ < 2400 && nodes.length < 120) {
+  while (walk.nextNode() && scanned++ < 2400) {
     const el = walk.currentNode.parentElement;
     if (el && !el.closest('input,select,textarea,[contenteditable],script,style,noscript,template') && walk.currentNode.textContent.trim() && !nodes.includes(el)) nodes.push(el);
   }
@@ -92,11 +92,41 @@ function probe(start, contrast, hide = []) {
     const a = front[3] + back[3] * (1 - front[3]);
     return [...front.slice(0, 3).map((v, i) => a ? (v * front[3] + back[i] * back[3] * (1 - front[3])) / a : 0), a];
   };
-  // Retain original elements so new text cannot displace them; detached rows make coverage inconclusive.
-  state.base ||= nodes.slice();
   const key = el => { if (!state.ids.has(el)) state.ids.set(el, state.next++); return state.ids.get(el); };
-  const detached = state.base.filter(el => !el.isConnected).map(el => ({ id: key(el), detached: true }));
-  return [...detached, ...[...new Set([...state.base.filter(el => el.isConnected), ...nodes])].map(el => {
+  const location = el => {
+    const path = [];
+    for (let n = el; n && n !== document.body; n = n.parentElement) path.push([n.tagName, n.getAttribute('role'), Array.from(n.parentElement?.children || []).indexOf(n)]);
+    return JSON.stringify(path);
+  };
+  // Keep baseline slots ahead of new content, including equivalent replacements beyond the sample budget.
+  state.base ||= nodes.slice(0, 120).map(el => ({ el, path: location(el) }));
+  const used = new Set(state.base.filter(row => row.el.isConnected).map(row => row.el)), signatures = new Map();
+  const words = el => {
+    if (!signatures.has(el)) signatures.set(el, new Set(Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(' ').slice(0, 1024).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []));
+    return signatures.get(el);
+  };
+  for (const row of state.base) {
+    if (row.el.isConnected) continue;
+    const original = words(row.el);
+    let replacement, best = 0, samePlace = false, ambiguous = false;
+    for (const el of nodes) {
+      if (used.has(el) || el.tagName !== row.el.tagName || el.getAttribute('role') !== row.el.getAttribute('role')) continue;
+      const current = words(el), similarity = [...original].filter(word => current.has(word)).length / Math.max(original.size, current.size, 1);
+      if (similarity < .6) continue;
+      const place = location(el) === row.path;
+      if (similarity > best || similarity === best && place && !samePlace) {
+        replacement = el; best = similarity; samePlace = place; ambiguous = false;
+      } else if (similarity === best && place === samePlace) ambiguous = true;
+    }
+    if (replacement && !ambiguous) {
+      const id = key(row.el); state.ids.delete(row.el); state.ids.set(replacement, id);
+      row.el = replacement; used.add(replacement);
+    }
+  }
+  const detached = state.base.filter(row => !row.el.isConnected).map(row => ({ id: key(row.el), detached: true }));
+  const retained = state.base.filter(row => row.el.isConnected).map(row => row.el);
+  const sample = [...retained, ...nodes.filter(el => !used.has(el))].slice(0, 120 - detached.length);
+  return [...detached, ...sample.map(el => {
     const id = key(el);
     const s = getComputedStyle(el), b = el.getBoundingClientRect();
     let fg = color(s.color), background = [0, 0, 0, 0], known = !!fg;

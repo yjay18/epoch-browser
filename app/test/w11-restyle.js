@@ -57,7 +57,7 @@ async function loop(reviews, options = {}) {
   });
   // Execute the production probe in a tiny DOM, including transparent and translucent ancestor backgrounds.
   const body = { parentElement: null, style: { backgroundColor: 'rgb(255,255,255)' } };
-  const text = { parentElement: body, isConnected: true, style: {}, closest: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, right: 100 }), clientWidth: 100, scrollWidth: 100 };
+  const text = { parentElement: body, isConnected: true, tagName: 'P', getAttribute: () => null, childNodes: [{ nodeType: 3, textContent: 'Fixture text' }], style: {}, closest: () => null, getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, right: 100 }), clientWidth: 100, scrollWidth: 100 };
   const field = { closest: () => true };
   let elements = [text, field], hideMatches = [];
   const protectedNode = selector => ({ matches: selectors => selectors.split(',').includes(selector), querySelector: () => null });
@@ -128,6 +128,64 @@ async function loop(reviews, options = {}) {
     assert.ok(rows.some(r => r.detached));
     assert.equal(R.score(rows, before).ok, false, '120 readable fillers cannot replace lost baseline coverage');
     text.isConnected = true; elements = [text, field];
+  });
+  await regression('round 3 yes-cards DOM and stylesheet rewrites retain judged coverage', async () => {
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, 'e2eW7YesCards.js'), 'utf8');
+    const pageStyle = { textContent: source.match(/<style>(.*?)<\/style>/s)[1] };
+    const element = (tagName, textContent = '', parentElement = null) => ({
+      tagName, textContent, parentElement, children: [], isConnected: true, style: {},
+      get childNodes() { return [{ nodeType: 3, textContent: this.textContent }, ...this.children]; },
+      getAttribute: () => null, closest: () => null,
+      getBoundingClientRect: () => ({ width: 100, height: 20, left: 0, right: 100 }),
+      clientWidth: 100, scrollWidth: 100
+    });
+    const body = element('BODY'), main = element('MAIN', '', body), button = element('BUTTON', 'Send', body);
+    body.children = [main, button]; main.children = [element('H1', 'Changing story', main)];
+    Object.defineProperty(main, 'innerHTML', { set(html) {
+      for (const child of this.children) child.isConnected = false;
+      this.children = [element('H1', html.match(/^<h1>(.*?)<\/h1>$/)[1], this)];
+    } });
+    let rewrite, applied = false;
+    const document = {
+      body, querySelector: selector => selector === 'main' ? main : pageStyle,
+      createTreeWalker() {
+        const texts = [];
+        const visit = el => { if (el.textContent) texts.push({ parentElement: el, textContent: el.textContent }); for (const child of el.children) visit(child); };
+        visit(body); let index = 0;
+        return { nextNode() { this.currentNode = texts[index++]; return !!this.currentNode; } };
+      }
+    };
+    const realm = vm.createContext({ document, window: {}, innerWidth: 800, NodeFilter: { SHOW_TEXT: 4 },
+      setInterval(fn, ms) { assert.equal(ms, 150); rewrite = fn; },
+      getComputedStyle: el => ({ opacity: '1', display: 'block', visibility: 'visible', overflowX: 'visible', overflowY: 'visible',
+        color: el === body ? 'rgb(20,20,20)' : el.tagName === 'H1' ? applied ? 'rgb(220,130,80)' : 'rgb(30,30,30)' : 'rgb(20,20,20)',
+        backgroundColor: el === body ? applied ? 'rgb(16,32,48)' : 'rgb(240,240,240)' : el === button ? 'rgb(239,239,239)' : 'rgba(0,0,0,0)', ...el.style }) });
+    vm.runInContext(source.match(/<script>(.*?)<\/script>/s)[1], realm);
+    const sample = start => JSON.parse(JSON.stringify(vm.runInContext(`(${R.probe})(${start}, (${R.contrast}))`, realm)));
+    const before = sample(true); assert.equal(before.length, 2);
+    const result = await R.run({ css: 'draft', apply: async css => { applied = true; return css; },
+      inspect: async () => {
+        pageStyle.textContent = 'page changed its stylesheet'; rewrite();
+        assert.ok(pageStyle.textContent.includes('!important'), 'execute the actual fixture stylesheet rewrite');
+        const rows = sample(false);
+        assert.deepEqual(rows.map(row => row.id), before.map(row => row.id), 'replacement heading keeps its baseline slot');
+        assert.equal(R.score(rows, before).ok, true, 'a readable re-render is judged rather than lost');
+        return { audit: R.score(rows, before) };
+      }, revise: async () => done, restore: async () => { applied = false; }
+    });
+    assert.equal(result.passes, 2); assert.equal(applied, true, 'readable rewrites retain the draft');
+    assert.equal(realm.window.rewrites, 2);
+
+    // Fill the ordinary sample before the real replacement: it must still be measured.
+    main.children[0].isConnected = false;
+    main.children = [...Array.from({ length: 120 }, (_, i) => element('H1', 'Readable filler ' + i, main)), element('H1', 'Changing story 3', main)];
+    main.children.at(-1).style.color = 'rgb(16,32,48)';
+    const rows = sample(false), audit = R.score(rows, before);
+    assert.ok(rows.length <= 120, 'replacement prioritisation preserves the sample bound');
+    assert.equal(rows.find(row => row.id === before[0].id).ratio, 1, 'judge the unreadable replacement beyond the fillers');
+    assert.equal(audit.ok, false, 'readable fillers cannot manufacture coverage');
+    assert.ok(audit.findings.some(f => f.issue === 'text contrast below 4.5:1'));
+    assert.ok(rows.every(row => !row.detached), 'failure comes from judging the replacement, not dropping it');
   });
   await regression('finding 4 protected hide scope and empty audits fail closed', () => {
     for (const selector of ['html', 'body', 'main', '[role="main"]', '*', '.navigation', 'button', 'a[href]', '[tabindex]']) {
