@@ -26,13 +26,14 @@ const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.
 const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
-  const templates = templateStore.create(dir, { titleOK, markdownOK, idOK }), index = new Map();
+  const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: markdown => require('./docs-assets').cleanup(P, markdown, survivingMarkdown()) }), index = new Map();
   let tree = [], prefs = folders.defaults();
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
   const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
+  const survivingMarkdown = id => [...docs.values()].filter(d => d.id !== id).map(assetMarkdown).concat(templates.list().map(t => t.markdown));
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
     try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file === d.id + '.json') docs.set(d.id, d); } catch {}
@@ -58,7 +59,7 @@ function create(P) {
     if (records.length || treeWritten) changed(null);
   };
   const editing = id => !!locks.get(id)?.size;
-  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); require('./docs-assets').cleanup(P, assetMarkdown(d), [...docs.values()].filter(row => row.id !== id).map(assetMarkdown)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); changed(id); };
+  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); require('./docs-assets').cleanup(P, assetMarkdown(d), survivingMarkdown(id)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); changed(id); };
   const purgeTrash = (now = Date.now()) => { for (const d of docs.values()) if (d.deletedAt !== undefined && now - d.deletedAt >= TRASH_AGE) { try { hardDelete(d.id); } catch {} } };
   purgeTrash(); const purgeTimer = setInterval(purgeTrash, 60 * 60 * 1000); purgeTimer.unref?.();
   return {

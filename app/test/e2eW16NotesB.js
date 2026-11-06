@@ -1,6 +1,7 @@
 // Hidden harness profile only: exercise organisation in both the Notes tab and retained native panel.
 'use strict';
 const { replace } = require('./docs-input-fixture');
+const { renderer, releasePanel } = require('./notes-harness');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const docs = require('../docs'), store = docs.of(P0), W = mainExports.windowOf(P0), sidebar = require('../sidebar'), settings = require('../settings-store').of(P0);
   const saved = { sidebar: settings.get('sidebar'), prefs: store.workspace().preferences, active: tabs.activeId() }, ids = [], templateIds = []; let tab, observe = async () => ({ tab });
@@ -11,9 +12,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     for (const surface of ['tab', 'panel']) {
       let wc = tabs.wcOf(tab);
       if (surface === 'panel') { settings.set('sidebar', { ...saved.sidebar, enabled: true, notes: true }); sidebar.open(W, '$notes'); W.win.emit('resize'); await must('panel loads', () => W.notesView && !W.notesView.webContents.isLoading()); wc = W.notesView.webContents; }
-      const N = code => wc.executeJavaScript(code), click = (selector, text) => N(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(selector)})].find(b=>b.textContent===${JSON.stringify(text)});if(!b)throw Error('Missing button');b.click();return true})()`);
-      await N("window.__w16Errors=[];addEventListener('error',e=>__w16Errors.push(e.message));addEventListener('unhandledrejection',e=>__w16Errors.push(String(e.reason?.stack||e.reason)));true");
-      observe = async () => ({ surface, tab, active: tabs.activeId(), notes: store.list(), trash: store.trash(), renderer: await N("({url:location.href,ready:document.readyState,editor:!!window.docsEditor,pending:window.docsEditor?.pending(),title:document.querySelector('.doc-title')?.value,readOnly:document.querySelector('.doc-title')?.readOnly,inert:document.querySelector('#docsPage')?.inert,search:document.querySelector('.notes-search')?.value,selected:[...document.querySelectorAll('.notes-tree [aria-selected=true]')].map(n=>({id:n.dataset.id,key:n.dataset.key})),status:[...document.querySelectorAll('.doc-status,.notes-toast')].filter(n=>!n.hidden).map(n=>n.textContent),dialogs:[...document.querySelectorAll('dialog[open]')].map(n=>n.textContent),errors:window.__w16Errors})").catch(e => ({ error: e.message })) });
+      const N = renderer(wc), click = (selector, text) => N(`(()=>{const b=[...document.querySelectorAll(${JSON.stringify(selector)})].find(b=>b.textContent===${JSON.stringify(text)});if(!b)throw Error('Missing button');b.click();return true})()`);
+      await N("window.DotDocs.resume();window.__w16Keys=[];addEventListener('keydown',e=>__w16Keys.push({key:e.key,code:e.code}),true);window.__w16Errors=[];addEventListener('error',e=>__w16Errors.push(e.message));addEventListener('unhandledrejection',e=>__w16Errors.push(String(e.reason?.stack||e.reason)));true");
+      observe = async () => ({ surface, tab, active: tabs.activeId(), notes: store.list(), trash: store.trash(), renderer: await N("({url:location.href,ready:document.readyState,editor:!!window.docsEditor,pending:window.docsEditor?.pending(),title:document.querySelector('.doc-title')?.value,readOnly:document.querySelector('.doc-title')?.readOnly,inert:document.querySelector('#docsPage')?.inert,search:document.querySelector('.notes-search')?.value,selected:[...document.querySelectorAll('.notes-tree [aria-selected=true]')].map(n=>({id:n.dataset.id,key:n.dataset.key})),status:[...document.querySelectorAll('.doc-status,.notes-toast')].filter(n=>!n.hidden).map(n=>n.textContent),dialogs:[...document.querySelectorAll('dialog[open]')].map(n=>n.textContent),errors:window.__w16Errors,markdown:window.docsEditor?.markdown,active:document.activeElement?.outerHTML,menu:{hidden:document.querySelector('.doc-slash')?.hidden,label:document.querySelector('.doc-slash')?.getAttribute('aria-label'),choices:[...document.querySelectorAll('.doc-slash button')].map(n=>n.textContent)},keys:window.__w16Keys})").catch(e => ({ error: e.message })) });
       const back = async () => { if (surface === 'panel') { await N("document.querySelector('.notes-back')?.click();true"); await must(surface + ' back to tree', () => N("!document.querySelector('.notes-sidebar').hidden")); } };
       const selected = id => N(`new URL(location.href).searchParams.get('id')==='${id}'&&!!window.docsEditor`);
       const select = async id => { await back(); await N("document.querySelector('.notes-search').value='';document.querySelector('.notes-search').dispatchEvent(new Event('input'));true"); await must(surface + ' tree row ' + id, () => N(`!!document.querySelector('.notes-tree [data-id="${id}"]')`)); await N(`document.querySelector('.notes-tree [data-id="${id}"]').click();true`); await must(surface + ' selection ' + id, () => selected(id)); };
@@ -33,7 +34,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       const missing = await until(() => store.list().find(d => d.title === 'W16 ' + surface + ' missing')); if (missing) ids.push(missing.id); await verify('W16 B ' + surface + ' missing link creates note', !!missing);
       if (missing) await must(surface + ' created link selection', () => selected(missing.id));
       await select(source.id); await N(replace('.doc-editor', '')); await N('docsEditor.focus();true'); wc.focus(); await wc.insertText('[[');
-      await must(surface + ' link autocomplete', () => N("!document.querySelector('.doc-slash').hidden&&document.querySelector('.doc-slash').getAttribute('aria-label')==='Link note'")); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await N('document.activeElement.blur();docsEditor.flush()');
+      await must(surface + ' link autocomplete', () => N("!document.querySelector('.doc-slash').hidden&&document.querySelector('.doc-slash').getAttribute('aria-label')==='Link note'")); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' });
+      await must(surface + ' autocomplete inserts before blur', () => N("/^\\[\\[.+\\]\\]$/.test(docsEditor.markdown)&&document.querySelector('.doc-slash').hidden"));
+      await N('document.activeElement.blur();docsEditor.flush()');
       await verify('W16 B ' + surface + ' Enter inserts note link', /^\[\[.+\]\]$/.test(store.get(source.id).markdown));
       await select(target.id); await click('.docs-actions button', 'More'); await click('.notes-menu button', 'Save as template'); await must(surface + ' saves template', () => store.templates.list().some(t => !t.builtin && t.title === target.title + ' renamed')); const own = store.templates.list().find(t => !t.builtin && t.title === target.title + ' renamed'); templateIds.push(own.id);
       await back(); await click('.notes-create-actions button', 'New from template'); await must(surface + ' template picker', () => N("[...document.querySelectorAll('.notes-organise-dialog h2')].some(h=>h.textContent==='New from template')")); await click('.notes-organise-body button', own.title);
@@ -60,7 +63,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     throw new Error(error.message + ' :: ' + JSON.stringify(await observe()), { cause: error });
   } finally {
     await S('dotPhaseA.closeQuick();true').catch(() => {}); sidebar.close(W);
-    if (W.notesView && !W.notesView.webContents.isDestroyed()) await W.notesView.webContents.executeJavaScript('window.DotDocs.leave()').catch(() => {});
+    if (W.notesView && !W.notesView.webContents.isDestroyed()) await releasePanel(W.notesView.webContents);
     if (tab && tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until(() => !tabs.has(tab)); }
     for (const id of ids) { if (store.has(id)) store.remove(id); if (store.trash().some(d => d.id === id)) store.hardDelete(id); }
     for (const id of templateIds) if (store.templates.list().some(t => t.id === id)) store.templates.remove(id);

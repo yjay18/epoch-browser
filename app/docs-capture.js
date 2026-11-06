@@ -3,7 +3,7 @@
 const docs = require('./docs');
 let context;
 const queues = new WeakMap();
-const escape = text => text.replace(/[\\`*_{}\[\]<>~|!]/g, '\\$&').replace(/^(\s*)(#{1,6}|[-+=]|\d+[.)])/gm, (_all, space, marker) => space + (/^\d/.test(marker) ? marker.slice(0, -1) + '\\' + marker.at(-1) : '\\' + marker));
+const escape = text => text.replace(/[\\`*_{}\[\]<>~|!=#]/g, '\\$&').replace(/^(\s*)([-+]|\d+[.)])/gm, (_all, space, marker) => space + (/^\d/.test(marker) ? marker.slice(0, -1) + '\\' + marker.at(-1) : '\\' + marker));
 function quote(text, title, url) {
   if (typeof text !== 'string' || !text.trim() || !docs.markdownOK(text) || typeof title !== 'string' || title.length > 8192 || /[\x00-\x1f\x7f]/.test(title)) throw Error('Invalid clip');
   const u = new URL(url); if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.href.length > 8192) throw Error('Invalid clip');

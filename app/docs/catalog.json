@@ -912,6 +912,7 @@
         "test/dotted.js",
         "test/e2eDotted.js",
         "test/home-harness.js",
+        "test/notes-harness.js",
         "test/w16-notes-a.js",
         "test/e2eW16NotesA.js",
         "test/shotW16NotesA.js",

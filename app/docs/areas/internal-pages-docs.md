@@ -136,9 +136,11 @@ Only exact Notes/panel senders can upload/read image bytes; web pages and chat h
 note switching until complete. Local image blocks render inline, select as blocks and delete with Backspace.
 Copy/AI tools retain reference text. Moving to Trash, Undo and Restore retain assets. Delete forever, Empty trash
 and load-time/hourly 30-day purge use the same hard-delete cleanup, counting every surviving active or trashed
-note and its revisions. Cleanup failures retain the record for retry. Templates and clips use the shared store save path.
+note and its revisions, plus saved template Markdown. Template deletion also reclaims its unreferenced images
+after the template metadata write succeeds. Note cleanup failures retain the record for retry. Templates and clips use the shared store save path.
 
-Capture escapes line-leading Markdown markers as well as inline syntax so clipped selections remain literal quote blocks.
+Capture escapes line-leading Markdown markers as well as inline syntax (including highlights, wiki links and tags)
+so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links.
 
 ## Verification
 

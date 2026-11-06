@@ -11894,3 +11894,17 @@ to prevent source metadata reuse. Animated GIF/WebP still retain their bytes. Re
 callbacks cannot close a newer preview. The lane Node regression covers each defect, including delayed preview
 failure and decode teardown; native Apply/import assertions now report their observed state. Native/visual reruns
 remain integrator checks.
+
+
+**Merged Notes fixes.** Asset survivors include every non-purged note (active or in Trash), its revisions,
+and saved template Markdown. Template deletion persists its metadata before reclaiming unreferenced assets;
+failed metadata writes retain both the template and its images. Load-time, hourly and owner purges share the
+same reference set. Capture also escapes equals signs, wiki delimiters and tag markers, keeping merged inline
+syntax literal in both rendering and the derived index.
+
+Native autocomplete checks send Return and wait for insertion before blur/flush. Retained panel fixture cleanup
+pairs Leave with Resume and returns to the tree; the prior frozen workspace explained later A/editor and W10
+panel-shot failures. Panel setup selects the canonical document row, waits for the requested URL/editor and
+applies the Look before theme readiness. Shared fixture scripts retain renderer exception stacks and observed
+selection, menu, focus, theme and save state on failure. Node regressions cover template retention/reclamation,
+literal clips and panel reuse; Electron interactions and screenshots still require separate verification.

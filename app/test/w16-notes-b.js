@@ -8,6 +8,7 @@ async function workspaceRegression(panel) {
   const create = document.createElement;
   document.createElement = tag => {
     const n = create(tag); n.value = ''; n.style.setProperty = () => {};
+    n.dispatchEvent = e => n['on' + e.type]?.(e); n.click = () => { n.onclick?.({ currentTarget: n, preventDefault() {} }); };
     const classes = n.classList;
     classes.remove = c => { n.className = n.className.split(' ').filter(x => x !== c).join(' '); };
     classes.toggle = (c, on) => { classes.remove(c); if (on) classes.add(c); };
@@ -17,7 +18,8 @@ async function workspaceRegression(panel) {
   };
   root = document.createElement('main'); root.className = panel ? 'docs-page notes-panel' : 'docs-page';
   document.getElementById = id => id === 'docsPage' ? root : null;
-  document.querySelector = s => root.querySelector(s);
+  document.querySelector = s => s === '#docsPage' ? root : s.startsWith('.notes-tree ') ? root.querySelector('.notes-tree').querySelector(s.slice(12)) : root.querySelector(s);
+  document.querySelectorAll = s => root.querySelectorAll(s);
   window.addEventListener = window.removeEventListener = () => {};
   window.DotNotesSyntax = syntax;
   window.DotChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
@@ -29,7 +31,7 @@ async function workspaceRegression(panel) {
     const loading = new Promise(resolve => { release = resolve; });
     window.dotDocs = { export: async p => { exports.push(p); return { ok: true }; }, pin: ok((id, pinned) => ({ doc: store.pin(id, pinned) })), templateSave: ok(id => ({ template: store.templates.add(store.get(id).title, store.get(id).markdown) })), list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id), canSave: !panel }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
     const location = { href: 'file:///test/docs.html' }, history = { replaceState: (_s, _t, url) => { location.href = url; } };
-    const context = vm.createContext({ window, document, location, history, URL, structuredClone, innerWidth: 1000, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
+    const context = vm.createContext({ window, document, location, history, URL, Event: class { constructor(type) { this.type = type; } }, structuredClone, innerWidth: 1000, innerHeight: 800, setTimeout: () => 1, clearTimeout() {} });
     for (const file of ['notes-organise', 'docs-block-editor', 'docs', 'docs-workspace']) {
       await vm.runInContext(fs.readFileSync(require.resolve('../pages/' + file), 'utf8'), context);
       if (file === 'notes-organise') { const editor = window.DotNotesOrganise.editor; window.DotNotesOrganise.editor = options => (organising = editor(options)); }
@@ -52,6 +54,18 @@ async function workspaceRegression(panel) {
     more.onclick(); await menu.children[1].onclick(); await tick(); a.equal(store.get(note.id).pinned, true);
     more.onclick(); a.equal(menu.children[1].textContent, 'Unpin'); await menu.children[2].onclick(); a.ok(store.templates.list().some(t => !t.builtin && t.title === note.title));
     if (!panel) { more.onclick(); await menu.children[3].onclick(); a.deepEqual(structuredClone(exports[0]), { id: note.id, title: note.title, markdown: note.markdown, format: 'pdf', folder: false }); }
+    document.documentElement = { dataset: { dotTheme: 'dot-light' } };
+    document.activeElement = null;
+    const { renderer, releasePanel, selectPanelNote } = require('./notes-harness'), wc = { isDestroyed: () => false, executeJavaScript: async code => vm.runInContext(code, context) };
+    const run = renderer(wc);
+    a.equal(await run('false'), false); a.equal(await run('1; 2'), 2);
+    await a.rejects(run("throw Error('Renderer fixture failure')"), /Renderer fixture failure/);
+    if (panel) {
+      await releasePanel(wc); a.equal(root.inert, false); a.equal(window.docsEditor, null, 'cleanup leaves a reusable tree');
+      await selectPanelNote(wc, note.id, async (label, fn) => { await tick(); a.ok(await fn(), label); });
+      a.equal(new URL(location.href).searchParams.get('id'), note.id, 'a later suite can select a note after cleanup');
+      a.equal(root.querySelector('.doc-title').value, note.title);
+    }
     store.add({ title: 'Target', markdown: '' }); const target = store.add({ title: 'TARGET', markdown: '' }); store.update(target.id, { markdown: 'Newest' }); await tick();
     await organising.link('target'); await tick();
     a.equal(new URL(location.href).searchParams.get('id'), target.id, 'production link navigation uses the duplicate-title winner');

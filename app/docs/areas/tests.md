@@ -22,6 +22,12 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §151 adds `node test/w16-notes-b.js`, hidden suite `notes16b` and two `shotW16NotesB.js` captures through `passW9Docs`. Node coverage includes organisation, authority, Trash, templates, the combined editor More menu and lossless replacements across tags, wiki links and highlights. Both shot modules contribute to `EXPECTED_PNGS`.
 
+§152's merged Notes fixtures share `test/notes-harness.js`: renderer scripts retain thrown messages and state,
+panel cleanup pairs Leave with Resume and returns to the tree, and panel setup waits for the canonical row's
+selected URL/editor before Look readiness. Autocomplete uses native Return and waits for insertion before blur.
+`w16-notes-b.js` checks retained-panel reuse; `w16-notes-c.js` covers templates across every purge path, last-reference
+cleanup and literal merged inline syntax. These Node checks do not prove native input or screenshot appearance.
+
 §149 orders Dotted shots as profile Look configuration, explicit `looks.apply` to Home, Look dataset readiness, freeze and frame readiness. Timeout errors include `frameReady`, `dotTheme` and `DotThemeHost.status()`. `node test/dotted.js` covers throwing native surfaces and executes the shot pass with asynchronous Look application and failed readiness waits; it does not prove Electron captures or visuals.
 
 §134 replaces the background-media bar-chip captures with clear-address-bar scenes while playback continues. The standard PNG count stays unchanged; the removed chip motion scenes use the separate generated motion manifest. W2 and W6 retain media state/action coverage, and W2 retains the visible sidebar player check.
@@ -183,6 +189,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/media-fake.js](../../test/media-fake.js) — Local-only OpenAI media fixture. Never records auth values or retains uploaded audio/image bytes.
 - [test/motion-pages.js](../../test/motion-pages.js) — Production motion helpers: state changes stay synchronous and refreshed lists never re-enter.
 - [test/motion-shell.js](../../test/motion-shell.js) — Real renderer functions with deterministic timers; no Electron or owner data.
+- [test/notes-harness.js](../../test/notes-harness.js) — Hidden disposable Notes fixtures only; preserve script errors and retained-panel lifecycle state.
 - [test/onepassword-workers.js](../../test/onepassword-workers.js) — Node checks the served fixture contract and bisection/network policy; actual APIs run in Electron.
 - [test/overlay-panels.js](../../test/overlay-panels.js) — Phase 58: real renderer controller in a minimal DOM; no Electron, real profiles or timers.
 - [test/panel-resize.js](../../test/panel-resize.js) — Run the production divider controller against pointer events without Electron.

@@ -145,6 +145,35 @@ async function previewRegression() {
     s.update(survivor.id, { markdown: 'Image remains in revision' }); s.remove(survivor.id);
     const lastActive = s.add({ title: 'Active reference', markdown: '![](' + trashRef + ')' }); s.remove(lastActive.id); s.hardDelete(lastActive.id); a.ok(assets.read(P, trashRef));
     s.trashRestore(survivor.id); a.ok(assets.read(P, trashRef)); s.remove(survivor.id); s.hardDelete(survivor.id); a.throws(() => assets.read(P, trashRef));
+    // Templates own assets independently of their source, including after every purge route and reload.
+    for (const route of ['forever', 'empty', 'expiry', 'load']) {
+      const { note: source, reference } = fixture('Template source ' + route);
+      const saved = await handlers.get('docs:template-save').fn({ id: source.id }, meta); a.equal(saved.ok, true);
+      const template = saved.template, twin = s.templates.add('Second template', source.markdown);
+      s.remove(source.id);
+      if (route === 'forever') a.equal((await handlers.get('docs:hard-delete').fn({ id: source.id, confirmed: true }, meta)).ok, true);
+      if (route === 'empty') a.equal((await handlers.get('docs:empty-trash').fn({ confirmed: true }, meta)).ok, true);
+      if (route === 'expiry') s.purgeTrash(Date.now() + docs.TRASH_AGE);
+      if (route === 'load') {
+        const file = path.join(dir, 'docs', source.id + '.json'), record = JSON.parse(fs.readFileSync(file)); record.deletedAt = Date.now() - docs.TRASH_AGE; fs.writeFileSync(file, JSON.stringify(record));
+        const loaded = docs.create(P); a.ok(!loaded.trash().some(d => d.id === source.id)); a.deepEqual(assets.read(P, reference).bytes, png); loaded.dispose(); s.hardDelete(source.id);
+      }
+      a.deepEqual(assets.read(P, reference).bytes, png, route + ' preserves the template image');
+      const made = await handlers.get('docs:template-create').fn({ id: template.id }, meta); a.equal(made.ok, true); a.equal(made.doc.markdown, source.markdown);
+      const persisted = docs.create(P); a.ok(persisted.templates.list().some(t => t.id === template.id)); a.equal(persisted.get(made.doc.id).markdown, source.markdown); persisted.dispose();
+      // Deleting a template keeps other templates, active notes and trashed revision references alive.
+      a.equal((await handlers.get('docs:template-delete').fn({ id: template.id, confirmed: true }, meta)).ok, true); a.ok(assets.read(P, reference));
+      s.templates.remove(twin.id); a.ok(assets.read(P, reference));
+      const last = s.templates.add('Last template', source.markdown);
+      s.update(made.doc.id, { markdown: 'Image in revision' }); s.remove(made.doc.id);
+      s.templates.remove(last.id); a.ok(assets.read(P, reference));
+      const sole = s.templates.add('Sole reference', source.markdown); s.hardDelete(made.doc.id); a.ok(assets.read(P, reference));
+      const disk = require('../store'), write = disk.writePrivate;
+      try { disk.writePrivate = () => { throw Error('Storage unavailable'); }; a.throws(() => s.templates.remove(sole.id), /Storage unavailable/); }
+      finally { disk.writePrivate = write; }
+      a.ok(s.templates.list().some(t => t.id === sole.id)); a.ok(assets.read(P, reference));
+      s.templates.remove(sole.id); a.throws(() => assets.read(P, reference));
+    }
     // Recent capture choices and export reject Trash, including an already-open menu target.
     const excluded = s.add({ title: 'Recent trashed note', markdown: 'Saved content' }); s.remove(excluded.id);
     const recent = capture.menuItems(1, { selectionText: 'text' }, P, manager)[0].submenu;
@@ -205,10 +234,11 @@ async function previewRegression() {
     a.equal(printBody.querySelector('.doc-wikilink').textContent, 'Plan'); a.equal(printBody.querySelector('.doc-wikilink').getAttribute('role'), null);
     a.equal(printBody.querySelector('.doc-tag').textContent, '#work'); a.equal(printBody.querySelector('mark').textContent, 'bright'); a.equal(printBody.querySelector('code').textContent, '[[literal]] #code ==raw==');
     a.ok(!printBody.textContent.includes('[[Plan]]'));
-    for (const literal of ['# heading', '1. literal', '1) literal', '- item', '+ item', '---', '### title', '> nested', '```js', '  # indented', '* item']) {
+    for (const literal of ['# heading', '1. literal', '1) literal', '- item', '+ item', '---', '### title', '> nested', '```js', '  # indented', '* item', 'a==b==c', '==highlight==', '[[Plan]] #work', 'Text #café and #one/two', '[[Plan]] ==bright== #work `code` **bold**']) {
       const clipped = capture.quote(literal, 'Title', 'https://page.test/'), block = M.parse(clipped).blocks[0];
-      a.equal(block.type, 'quote', literal); const dom = require('../pages/chat-markdown').render(M.format(block), { document });
+      a.equal(block.type, 'quote', literal); const dom = require('../pages/chat-markdown').render(M.format(block), { document, notesSyntax: require('../pages/notes-syntax') });
       a.equal(dom.querySelector('blockquote').textContent, literal); a.equal(dom.querySelectorAll('ol,h1,h2,h3,ul,pre').length, 0);
+      a.equal(dom.querySelectorAll('mark,.doc-tag,.doc-wikilink').length, 0); a.deepEqual(require('../pages/notes-syntax').scan(clipped), []);
     }
     await imageDecodeRegression(P, nativeImage);
     await previewRegression();
