@@ -31,6 +31,8 @@ placeholder/heading/link/slash sequence, using both production editor/save handl
 Every numbered regression was observed failing against `e9644d1`. DOM retention and render/sync counts verify
 changed-block work without timing thresholds. The native driver and its assertions remain intact.
 
+§138 covers image clipboard completion and failures in `test/wave5-image.js` with a fake Electron module. The image e2e replaces all six supported clipboard methods with an in-memory implementation, uses async `write`/`read` and real `ClipboardItem` objects, checks PNG copies from the card and editor, and restores methods in `finally` without reading or writing the system clipboard.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).

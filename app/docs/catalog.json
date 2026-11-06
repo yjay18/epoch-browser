@@ -2539,6 +2539,20 @@
           "scope": "reconcile native removals, preserve formatting and empty history blocks, expire stale slash choices and use inline link entry"
         }
       ]
+    },
+    "138": {
+      "summary": "Electron 45 image clipboard items and isolated copy regressions",
+      "areas": [
+        "voice-media",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "80",
+          "scope": "image card and editor clipboard API, completion and failure handling"
+        }
+      ]
     }
   },
   "fileSummaries": {

@@ -2,14 +2,24 @@
 'use strict';
 module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, invoke }) => {
   const fixture = await require('./image-fixture').create(), owner = mainExports.windowOf(P0), actions = require('../image-actions'), selection = require('../page-selection'), art = require('../art'), store = require('../settings-store').of(P0), savedMedia = store.get('media'), previous = tabs.activeId();
-  const { clipboard } = require('electron'), clipboardMethods = { writeText: clipboard.writeText, readText: clipboard.readText, writeImage: clipboard.writeImage };
+  const { clipboard, ClipboardItem, nativeImage } = require('electron'), clipboardMethods = Object.fromEntries(['clear', 'has', 'readText', 'writeText', 'read', 'write'].map(name => [name, clipboard[name]]));
   const restoreArt = require('./image-fixture').snapshotLibrary(P0), beforeTabs = new Set(Object.values(tabs.listAll().spaces).flatMap(s => s.tabs.map(t => t.id)));
-  let text = '', web, artTab, edit, settings, pick, board;
-  clipboard.writeText = value => { text = value; }; clipboard.readText = () => text; clipboard.writeImage = () => {};
+  let items = [], web, artTab, edit, settings, pick, board;
   const run = (id, js) => W(id).executeJavaScript(js, true);
   // The test window is never shown: as e2eD does for its ghost panel, keep each test tab 'visible' so it paints, captures and decodes images.
   const shown = id => W(id).setBackgroundThrottling(false);
   try {
+    Object.assign(clipboard, {
+      clear: () => { items = []; }, has: async type => items.some(item => item.types.includes(type)),
+      read: async () => items, write: async data => { items = data; },
+      readText: async () => { const item = items.find(item => item.types.includes('text/plain')); return item ? (await item.getType('text/plain')).text() : ''; },
+      writeText: async text => { items = [new ClipboardItem({ 'text/plain': text })]; }
+    });
+    const copiedImage = async () => {
+      const [item] = await clipboard.read(); if (!item?.types.includes('image/png')) return false;
+      const blob = await item.getType('image/png'), image = nativeImage.createFromBuffer(Buffer.from(await blob.arrayBuffer()));
+      return blob.type === 'image/png' && !image.isEmpty();
+    };
     web = tabs.create({ url: fixture.base + '/' }); await loaded(web); W(web).setZoomFactor(1); shown(web);
     await until(() => S('!!window.dotImages'));
     await S("window.__imageStreams=0;dot.on('image:card',d=>{if(d.streaming)window.__imageStreams++});true");
@@ -19,10 +29,12 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     await picker.view.webContents.executeJavaScript('dotSelection.pick({x:60,y:130,rect:{x:20,y:70,width:640,height:350},commit:true})').catch(e => { if (!/disposed|destroyed/i.test(e.message)) throw e; });
     await pick; pick = null;
     check('Wave 5 Image screenshot result card', !!await until(() => S("!document.getElementById('imagePopover').hidden && document.getElementById('imagePreview').complete")));
+    await S("document.querySelector('#imageActions [data-action=copy]').click();true");
+    check('Wave 5 Image Copy image writes a PNG clipboard item', !!await until(copiedImage) && !!await until(() => S("document.getElementById('imageMessage').textContent==='Copied'")));
     await S("document.getElementById('imageQuestion').value='What is shown?';document.getElementById('imageAsk').requestSubmit();true");
     check('Wave 5 Image Ask streams a fake answer', !!await until(() => S("document.getElementById('imageAnswer').textContent.includes('quiet coast') && window.__imageStreams>0 && !document.getElementById('imageSubmit').disabled")));
     await S("document.querySelector('#imageActions [data-action=ocr]').click();true");
-    check('Wave 5 Image Copy text uses strict OCR and clipboard', !!await until(() => text === require('./image-fixture').ANSWER) && fixture.fake.requests.some(r => JSON.stringify(r.json).includes(require('../image-source').OCR_PROMPT)));
+    check('Wave 5 Image Copy text uses strict OCR and clipboard', !!await until(async () => await clipboard.readText() === require('./image-fixture').ANSWER) && fixture.fake.requests.some(r => JSON.stringify(r.json).includes(require('../image-source').OCR_PROMPT)));
     check('Wave 5 Image screenshot masks password pixels before sending', fixture.masked);
     actions.close(owner);
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
@@ -62,6 +74,8 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     check('Wave 5 Image closing restores page accessibility labels', await run(web, "!document.getElementById('hero').hasAttribute('aria-label')"));
     edit = art.openEditor(owner, fixture.image).id; await loaded(edit); shown(edit); await until(() => run(edit, "document.getElementById('width').value==='640'"));
     check('Wave 5 Image editor draws opaque distinct picture pixels', await run(edit, "(()=>{const c=document.getElementById('canvas'),g=c.getContext('2d'),sky=g.getImageData(20,20,1,1).data,sun=g.getImageData(410,118,1,1).data;return c.width===640 && c.height===400 && sky[3]===255 && sun[3]===255 && sun[0]>240 && sun[1]<150 && sky[1]>190 && document.getElementById('emptyEditor').hidden && document.getElementById('editorLoading').hidden})()"));
+    clipboard.clear(); await run(edit, "document.getElementById('copy').click();true");
+    check('Wave 5 Image editor Copy writes a PNG clipboard item', !!await until(copiedImage) && !!await until(() => run(edit, "document.getElementById('status').textContent==='Copied'")));
     await run(edit, "document.getElementById('aspect').value='1';document.getElementById('aspect').dispatchEvent(new Event('change'));document.getElementById('crop').click();document.getElementById('rotate').click();true");
     check('Wave 5 Image local crop and rotate with undo', await run(edit, "document.getElementById('canvas').width===400 && document.getElementById('canvas').height===400 && !document.getElementById('undo').disabled"));
     const before = fixture.fake.requests.length; await run(edit, "document.getElementById('remove').click();true");
@@ -69,7 +83,8 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     for (const channel of ['image:config', 'image:generate', 'image:edit', 'image:card-action', 'image:save-library']) check('Wave 5 Image rejects web sender ' + channel, (await invoke(channel, W(web), {})).error === 'forbidden');
     check('Wave 5 Image calls use the image usage feature', fixture.rows.length >= 7 && fixture.rows.every(r => r.feature === 'image'));
   } finally {
-    selection.pending.get(owner)?.end(); if (pick) await pick.catch(() => {}); actions.close(owner); store.set('media', savedMedia); Object.assign(clipboard, clipboardMethods);
+    Object.assign(clipboard, clipboardMethods);
+    selection.pending.get(owner)?.end(); if (pick) await pick.catch(() => {}); actions.close(owner); store.set('media', savedMedia);
     for (const id of [edit, settings, artTab, web]) if (id && !beforeTabs.has(id) && tabs.has(id)) tabs.close(id);
     if (board) require('../dashboards').of(P0).remove(board.id, require('../dashboards').of(P0).state.revision);
     restoreArt(); if (tabs.has(previous)) tabs.activate(previous); await fixture.close();

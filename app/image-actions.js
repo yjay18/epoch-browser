@@ -157,8 +157,8 @@ function register(c) {
     if (p.action === 'ocr') return ask(W, p.token, source.OCR_PROMPT, true);
     if (p.action === 'chat') return continueChat(W, s);
     if (!s.bytes) return bad('Choose an image first');
-    const { nativeImage, clipboard, dialog } = require('electron');
-    if (p.action === 'copy') { clipboard.writeImage(nativeImage.createFromBuffer(s.bytes)); return { ok: true, message: 'Copied' }; }
+    const { nativeImage, clipboard, ClipboardItem, dialog } = require('electron');
+    if (p.action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(s.bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
     if (p.action === 'save') {
       if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
       const result = await dialog.showSaveDialog(W.win, { defaultPath: 'Screenshot.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });

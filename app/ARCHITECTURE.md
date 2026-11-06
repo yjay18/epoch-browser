@@ -11598,3 +11598,18 @@ inside fenced code. URL validation, inert media, profile isolation and authority
 Node regressions cover all seven range/history/paste cases, inline link validation/cancel/apply, and equality between
 whole-document clipboard serialization, the host buffer and the existing copy API payload. Native Electron input,
 IME ordering, clipboard interaction and visual layout remain separate integrator checks.
+
+## 138. Electron 45 image clipboard items
+
+Amends §80’s Copy image and editor Copy implementation. The installed castLabs Electron 45 clipboard exposes
+`clear`, `has`, `readText`, `writeText`, `read` and `write`; there is no `writeImage` method. Both image callers
+encode their retained pixels with `nativeImage.createFromBuffer(bytes).toPNG()`, put that buffer into an
+`image/png` Blob, and await `clipboard.write([new ClipboardItem({ 'image/png': blob })])`. They report “Copied”
+only after the promise resolves. Rejections reach the existing main IPC error handler for image cards and
+the existing art action wrapper for editor output. Sender checks, image validation and save behavior are unchanged.
+
+The Node image regression uses a fake Electron module without `writeImage`, verifies the re-encoded Blob bytes,
+holds write completion to prevent premature success, and rejects writes to exercise both failure paths.
+The hidden image e2e substitutes all supported clipboard methods with in-memory async reads/writes, checks
+decodable PNG items from the card and editor, and restores the original methods first in `finally`.
+It never accesses the system clipboard. Native execution remains the integrator’s check when Electron cannot run.
