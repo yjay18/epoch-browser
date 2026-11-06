@@ -194,7 +194,8 @@ const tests = {
     const dialog = f.parent.querySelector('.doc-link-dialog'); a.ok(dialog); dialog.querySelector('input').value = 'https://example.test/notes'; dialog.querySelector('form').onsubmit({ preventDefault() {} }); a.equal(f.root.querySelector('a').getAttribute('href'), 'https://example.test/notes'); a.ok(f.editor.markdown.includes('](https://example.test/notes)'));
     // Native ArrowRight collapses a selection to its end before Enter creates the next block.
     const s = f.window.getSelection(); s.setBaseAndExtent(s.focusNode, s.focusOffset, s.focusNode, s.focusOffset); f.document.dispatchEvent({ type: 'selectionchange' });
-    f.key('Enter'); f.type('/task'); a.equal(f.parent.querySelector('.doc-slash').textContent, 'Task list'); f.key('Enter'); f.type('Finish'); a.ok(f.editor.markdown.endsWith('\n\n- [ ] Finish'));
+    f.key('Enter'); f.type('/task'); a.equal(f.parent.querySelector('.doc-slash').textContent, 'Task list'); f.key('Enter'); f.type('Finish');
+    a.equal(f.editor.markdown, '## Live heading\n\n**Strong** *emphasis* `inline` ~~strike~~\n\n***[Keyboard formatting](https://example.test/notes)***\n\n- [ ] Finish', 'the formatted link paragraph survives the later edits');
   }
 };
 (async () => { for (const [id, test] of Object.entries(tests)) { if (process.argv[2] && process.argv[2] !== id) continue; await test(); console.log('w11 regression ' + id + ': passed'); } })().catch(e => { console.error(e); process.exitCode = 1; });

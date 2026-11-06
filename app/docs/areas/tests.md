@@ -20,7 +20,9 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §133 adds Node block/clipboard/undo and production editor-handler checks. `docs`, `notes` and `notespanel` share
 `e2eW11Editor.js` for native in-place typing, conversions, slash menu, nesting, tasks, autosave/revisions, focus locks,
-Markdown copy through an in-memory, promise-shaped clipboard, and undo/redo. Existing Docs/Notes screenshot names and EXPECTED_PNGS remain unchanged.
+Markdown copy through an in-memory, promise-shaped clipboard, and undo/redo. It sends Electron accelerator key names
+(`Right`, `Down`) and waits for each keyup, since `sendInputEvent` is queued apart from `insertText`; the whole
+document, including the formatted link paragraph, must survive the later edits exactly. Existing Docs/Notes screenshot names and EXPECTED_PNGS remain unchanged.
 
 §134 adds `test/w11-docs-regressions.js` to the Node gate: one regression per review defect and the native-style
 placeholder/heading/link/slash sequence, using both production editor/save handlers for IME close/save failures.
