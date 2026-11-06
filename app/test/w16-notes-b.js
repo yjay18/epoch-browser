@@ -2,9 +2,65 @@
 'use strict';
 const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const docs = require('../docs'), syntax = require('../pages/notes-syntax'), tools = require('../docs-tools'), disk = require('../store');
+async function workspaceRegression(panel) {
+  const { document, window } = require('./docs-dom-fixture')();
+  let root;
+  const create = document.createElement;
+  document.createElement = tag => {
+    const n = create(tag); n.value = ''; n.style.setProperty = () => {};
+    const classes = n.classList;
+    classes.remove = c => { n.className = n.className.split(' ').filter(x => x !== c).join(' '); };
+    classes.toggle = (c, on) => { classes.remove(c); if (on) classes.add(c); };
+    Object.defineProperty(n, 'classList', { value: classes });
+    Object.defineProperty(n, 'isConnected', { get: () => root.contains(n) });
+    return n;
+  };
+  root = document.createElement('main'); root.className = panel ? 'docs-page notes-panel' : 'docs-page';
+  document.getElementById = id => id === 'docsPage' ? root : null;
+  document.querySelector = s => root.querySelector(s);
+  window.addEventListener = window.removeEventListener = () => {};
+  window.DotNotesSyntax = syntax;
+  window.DotChatMarkdown = { render: (md, options) => require('../pages/chat-markdown').render(md, { ...options, document }) };
+  const store = docs.create({ incognito: true });
+  try {
+    const note = store.add({ title: 'Selection fixture', markdown: '#tag [[Target]]' });
+    const ok = fn => async (...args) => ({ ok: true, ...fn(...args) });
+    let delayId, release, organising;
+    const loading = new Promise(resolve => { release = resolve; });
+    window.dotDocs = { list: ok(() => ({ docs: store.list() })), workspace: ok(() => store.workspace()), tags: ok(() => ({ tags: store.tags() })), linkedFrom: ok(id => ({ docs: store.linkedFrom(id) })), get: async id => { if (id === delayId) await loading; return { ok: true, doc: store.get(id) }; }, create: ok(p => { const doc = store.add(p); delayId = doc.id; return { doc }; }), lock: async () => {}, onChange: fn => store.onChange((id, event) => fn({ id, ...event })), onSuggestionResult() {} };
+    const location = { href: 'file:///test/docs.html' }, history = { replaceState: (_s, _t, url) => { location.href = url; } };
+    const context = vm.createContext({ window, document, location, history, URL, structuredClone, setTimeout: () => 1, clearTimeout() {} });
+    for (const file of ['notes-organise', 'docs-block-editor', 'docs', 'docs-workspace']) {
+      await vm.runInContext(fs.readFileSync(require.resolve('../pages/' + file), 'utf8'), context);
+      if (file === 'notes-organise') { const editor = window.DotNotesOrganise.editor; window.DotNotesOrganise.editor = options => (organising = editor(options)); }
+    }
+    const tick = async () => { for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r)); };
+    root.querySelectorAll('.notes-tree-row').find(n => n.dataset.id === note.id).onclick();
+    a.equal(await window.DotDocs.leave(), true);
+    a.equal(new URL(location.href).searchParams.get('id'), note.id, 'production workspace selects the clicked note');
+    a.equal(root.querySelector('.doc-title').value, note.title);
+    a.ok(window.docsEditor);
+    window.DotDocs.resume();
+    store.add({ title: 'Target', markdown: '' }); const target = store.add({ title: 'TARGET', markdown: '' }); store.update(target.id, { markdown: 'Newest' }); await tick();
+    await organising.link('target'); await tick();
+    a.equal(new URL(location.href).searchParams.get('id'), target.id, 'production link navigation uses the duplicate-title winner');
+    // Native .click() returns before its async handler finishes opening a newly created note.
+    await organising.link('Missing');
+    const creating = root.querySelector('.notes-organise-body').firstChild.onclick(); await tick();
+    a.ok(store.list().some(d => d.id === delayId), 'created metadata is visible while the editor is loading');
+    a.equal(new URL(location.href).searchParams.get('id'), target.id, 'metadata is not a selection readiness signal');
+    root.querySelectorAll('.notes-tree-row').find(n => n.dataset.id === note.id).onclick(); await tick();
+    release(); await creating;
+    a.equal(new URL(location.href).searchParams.get('id'), delayId, 'an early tree click is ignored during the in-flight switch');
+    root.querySelectorAll('.notes-tree-row').find(n => n.dataset.id === note.id).onclick(); await tick();
+    a.equal(new URL(location.href).searchParams.get('id'), note.id, 'tree selection works after creation navigation settles');
+    await window.docsEditor.dispose();
+  } finally { store.dispose(); }
+}
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w16-b-')), instances = [], make = p => { const s = docs.create(p); instances.push(s); return s; };
   try {
+    await workspaceRegression(false); await workspaceRegression(true);
     const P = { id: 'w16-b', dir }, s = make(P), f = s.folderAdd({ name: 'Projects' });
     const d = s.add({ title: 'Plan', markdown: '# Heading #work\n\n#Project/a_2 #work #2026', folderId: f.id });
     const file = path.join(dir, 'docs', d.id + '.json'), legacy = JSON.parse(fs.readFileSync(file)); delete legacy.pinned; fs.writeFileSync(file, JSON.stringify(legacy));
@@ -16,6 +72,36 @@ const docs = require('../docs'), syntax = require('../pages/notes-syntax'), tool
     a.deepEqual(syntax.scan('mailto:#hidden data:text/plain,#hidden #𐐀tag').filter(t => t.type === 'tag').map(t => t.value), ['𐐀tag'.toLowerCase()]);
     a.equal(syntax.scan('a.'.repeat(100000) + ' #last').at(-1).value, 'last');
     a.deepEqual(syntax.scan('[#bracket] [#linked](https://x.test)').filter(t => t.type === 'tag').map(t => t.value), ['bracket']);
+    // Review P1: list-contained code never enters the derived index or a rename batch.
+    const codeStore = make({ incognito: true }), codeTarget = codeStore.add({ title: 'Plan', markdown: '' });
+    for (const fence of ['~~~', '```']) for (const [opening, indent] of [['- ', '  '], ['+ ', '  '], ['* ', '  '], ['12. ', '    '], ['- - ', '    '], ['> - ', '>   '], ['- Parent\n  1. ', '     ']]) {
+      const code = opening + fence + 'js\r\n' + indent + '[[Plan]] #hidden\r\n' + indent + fence + '\r\n';
+      const markdown = code + '[[Plan]] #visible', tokens = syntax.scan(markdown);
+      a.deepEqual(tokens.map(t => t.value), ['Plan', 'visible'], opening + fence);
+      a.equal(tokens[0].start, code.length, 'offsets remain in the original CRLF source');
+      a.equal(syntax.rename(markdown, 'Plan', 'Other'), code + '[[Other]] #visible');
+      const sample = codeStore.add({ title: 'Code sample', markdown: code });
+      a.equal(codeStore.linkedFrom(codeTarget.id).length, 0);
+      codeStore.update(codeTarget.id, { title: 'Other' });
+      a.equal(codeStore.get(sample.id).markdown, code); a.equal(codeStore.get(sample.id).revisions.length, 0);
+      codeStore.update(codeTarget.id, { title: 'Plan' });
+    }
+    a.deepEqual(codeStore.tags(), []);
+    a.deepEqual(syntax.scan('- ~~~\n  [[Plan]] #hidden\n\n  still code\n[[Plan]] #outside').map(t => t.value), ['Plan', 'outside'], 'dedenting ends an unclosed list fence');
+    // Review P2: navigation, backlinks and rename use the same duplicate-title winner.
+    const duplicates = make({ incognito: true }), first = duplicates.add({ title: 'Plan', markdown: '' }), second = duplicates.add({ title: 'pLaN', markdown: '' });
+    duplicates.update(second.id, { markdown: 'Newest' });
+    const duplicateRef = duplicates.add({ title: 'Reference', markdown: '[[PLAN]] `[[Plan]]`' });
+    a.equal(syntax.resolveTitle(duplicates.list(), 'Plan').id, second.id);
+    a.deepEqual(duplicates.linkedFrom(first.id), []); a.equal(duplicates.linkedFrom(second.id)[0].id, duplicateRef.id);
+    duplicates.lock(duplicateRef.id, 'other surface', true);
+    duplicates.update(first.id, { title: 'Other' }, 'ai');
+    a.equal(duplicates.get(duplicateRef.id).markdown, duplicateRef.markdown); a.equal(duplicates.get(duplicateRef.id).revisions.length, 0);
+    a.equal(syntax.resolveTitle(duplicates.list(), 'Plan').id, second.id);
+    duplicates.release('other surface'); duplicates.update(second.id, { title: 'Current' });
+    a.equal(duplicates.get(duplicateRef.id).markdown, '[[Current]] `[[Plan]]`'); a.equal(duplicates.get(duplicateRef.id).revisions.at(-1).markdown, duplicateRef.markdown);
+    const ties = [{ id: 'first', title: 'Tie', updatedAt: 1 }, { id: 'second', title: 'tie', updatedAt: 1 }];
+    a.equal(syntax.resolveTitle(ties, 'TIE').id, 'first'); a.equal(syntax.resolveTitle([{ ...ties[0], deletedAt: 2 }, ties[1]], 'Tie').id, 'second');
     const ref = s.add({ title: 'References', markdown: raw }), revision = s.get(ref.id);
     a.equal(s.linkedFrom(d.id)[0].id, ref.id);
     s.lock(ref.id, 'other surface', true); a.throws(() => s.update(d.id, { title: 'Next' }), /editing/); a.equal(s.get(d.id).title, 'Plan'); s.release('other surface');

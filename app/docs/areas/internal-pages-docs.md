@@ -87,6 +87,9 @@ Undo, Off, Remove and Before explicitly queue current-sheet removal before rende
 Pinned is a shortcut group; notes retain their folder rows. Search `#tag` or click the tag list.
 The shared inert syntax parser excludes code, links and URLs; `[[` offers title completion, links
 open in the same surface, missing links offer Create note and Linked from lists active referrers.
+Fence detection follows list containers, including ordered/nested lists. Navigation, backlinks and
+rename propagation share the most recently updated active title match; renaming another duplicate
+leaves those references and their revisions unchanged.
 Renames preflight affected locks and authority, revision every content change and roll back failed
 writes. AI link text remains untrusted data and grants no access to linked notes.
 

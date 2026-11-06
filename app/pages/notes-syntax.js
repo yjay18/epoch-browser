@@ -40,14 +40,24 @@
     return out;
   }
   function scan(markdown) {
-    const out = []; let fence = null, offset = 0, chunk = '', chunkStart = 0;
+    const out = [], lists = []; let fence = null, offset = 0, chunk = '', chunkStart = 0;
     const flush = () => { for (const token of inline(chunk, chunkStart)) out.push(token); chunk = ''; };
     for (const line of markdown.split(/(?<=\n)/)) {
-      // Strip quote prefixes for fence detection while retaining original source offsets.
-      const unquoted = line.replace(/^(?: {0,3}> ?)+/, ''), match = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(unquoted);
-      if (fence) { if (match && match[1][0] === fence[0] && match[1].length >= fence.length && !match[2].trim()) fence = null; }
-      else if (match) { flush(); fence = match[1]; }
-      else if (/^(?: {4}|\t)/.test(unquoted) || /^ {0,3}\[[^\]]+\]:/.test(unquoted)) flush();
+      // Container removal is for detection only; token offsets still address the original source.
+      const unquoted = line.replace(/^(?: {0,3}> ?)+/, ''), indentation = /^ */.exec(unquoted)[0].length;
+      if (fence && unquoted.trim() && indentation < fence.indent) fence = null;
+      let body = unquoted, indent = 0;
+      if (fence) { indent = fence.indent; body = body.slice(indent); }
+      else {
+        while (unquoted.trim() && lists.length && lists.at(-1) > indentation) lists.pop();
+        indent = lists.at(-1) || 0; body = body.slice(indent);
+        let marker;
+        while ((marker = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/.exec(body))) { indent += marker[0].length; lists.push(indent); body = body.slice(marker[0].length); }
+      }
+      const match = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(body);
+      if (fence) { if (match && match[1][0] === fence.run[0] && match[1].length >= fence.run.length && !match[2].trim()) fence = null; }
+      else if (match) { flush(); fence = { run: match[1], indent }; }
+      else if (/^(?: {4}|\t)/.test(body) || /^ {0,3}\[[^\]]+\]:/.test(body)) flush();
       else { if (!chunk) chunkStart = offset; chunk += line; }
       offset += line.length;
     }
@@ -57,6 +67,11 @@
     const matches = scan(markdown).filter(t => t.type === 'link' && t.value.toLowerCase() === oldTitle.toLowerCase());
     let next = '', at = 0; for (const t of matches) { next += markdown.slice(at, t.start) + '[[' + encode(title) + ']]'; at = t.end; } return next + markdown.slice(at);
   }
-  const api = { encode, inline, scan, rename };
+  function resolveTitle(notes, title) {
+    const key = title.toLowerCase(); let match;
+    for (const note of notes) if (note.deletedAt === undefined && note.title.toLowerCase() === key && (!match || note.updatedAt > match.updatedAt)) match = note;
+    return match;
+  }
+  const api = { encode, inline, scan, rename, resolveTitle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.DotNotesSyntax = api;
 })(typeof window === 'undefined' ? globalThis : window);

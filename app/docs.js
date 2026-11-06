@@ -64,7 +64,7 @@ function create(P) {
     list(query = '', withTags = true) { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); const q = query.trim().toLowerCase(); return active().filter(d => withTags && q.startsWith('#') ? index.get(d.id).tags.includes(q.slice(1)) : d.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion, pinned }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(pinned ? { pinned: true } : {}), ...(withTags && index.get(id).tags.length ? { tags: [...index.get(id).tags] } : {}), ...(folderSuggestion ? { folderSuggestion } : {}) })); },
     get: id => clone(get(id)), has: id => idOK(id) && docs.has(id) && docs.get(id).deletedAt === undefined, editing,
     tags() { const counts = new Map(); for (const row of index.values()) for (const tag of row.tags) counts.set(tag, (counts.get(tag) || 0) + 1); return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, count })); },
-    linkedFrom(id) { const d = get(id); return active().filter(row => index.get(row.id).links.has(d.title.toLowerCase())).map(({ id, title }) => ({ id, title })); },
+    linkedFrom(id) { const d = get(id), notes = active(); return syntax.resolveTitle(notes, d.title)?.id === id ? notes.filter(row => index.get(row.id).links.has(d.title.toLowerCase())).map(({ id, title }) => ({ id, title })) : []; },
     pin(id, pinned) { if (typeof pinned !== 'boolean') throw Error('Invalid pin'); return save({ ...get(id), pinned }); },
     trash() { return [...docs.values()].filter(d => d.deletedAt !== undefined).map(({ id, title, deletedAt }) => ({ id, title, deletedAt })).sort((a, b) => b.deletedAt - a.deletedAt); },
     trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
@@ -86,7 +86,7 @@ function create(P) {
       if (title === old.title && markdown === old.markdown) return clone(old);
       const revise = (d, patch) => ({ ...d, ...patch, updatedAt: Math.max(Date.now(), d.updatedAt + 1), revisions: [...d.revisions, { title: d.title, markdown: d.markdown, at: d.updatedAt, by }].slice(-MAX_REVISIONS) });
       const renamed = title !== old.title;
-      const referring = renamed ? active().filter(d => d.id !== id && index.get(d.id).links.has(old.title.toLowerCase())) : [];
+      const notes = active(), referring = renamed && syntax.resolveTitle(notes, old.title)?.id === id ? notes.filter(d => d.id !== id && index.get(d.id).links.has(old.title.toLowerCase())) : [];
       // A tool rename cannot expand a turn's edit authority to other documents.
       if (by === 'ai' && referring.some(d => !linkedGrants.has(d.id))) throw Error('Linked note edit requires consent');
       if (referring.some(d => editing(d.id))) throw Error(EDITING);

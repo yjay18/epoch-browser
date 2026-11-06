@@ -11781,3 +11781,13 @@ No new IPC sender class, preload trust exception, network route or dependency is
 Node coverage is `test/w16-notes-b.js` in the required check gate. Hidden native coverage is suite
 `notes16b` (`test/e2eW16NotesB.js`); `test/shotW16NotesB.js` adds two real dark/light workspace
 captures through `passW9Docs`. Native interaction, IME and screenshots require separate execution.
+
+**Round 1 review fixes.** Fence scanning tracks list container indentation before indexing or
+rewriting, preserving complete code ranges and original source offsets. Navigation, backlinks,
+rename preflight and tool consent share title resolution: only the most recently updated active
+duplicate owns existing references. Renaming another duplicate leaves referencing content and
+revisions untouched. Node regressions cover both fence styles, ordered/nested/quoted lists, CRLF
+offsets, duplicate navigation/rename/locks/consent and the production tab/panel workspace.
+The hidden suite waits for created-note navigation before its next tree click; store creation
+precedes editor readiness and clicks during a switch are ignored. Failed checks report the observed
+URL, selection, editor/status/dialog state and renderer errors, including the final suite failure.
