@@ -202,7 +202,7 @@ function manager(profile) {
   assert(store.set('fadeSleepingTabs', true).ok); assert.equal(m.list().fadeSleepingTabs, true); assert(store.set('fadeSleepingTabs', false).ok);
   const Pi = profiles.ephemeral(P), priv = manager(Pi), before = fs.readFileSync(path.join(P.dir, 'settings.json'), 'utf8');
   const privateTab = priv.create({ url: 'https://private.test/' }); clock += 5000; priv.wcOf(privateTab).emit('input-event', {}, { type: 'mouseDown', isTrusted: true });
-  assert.equal(priv.list().tabs[0].lastActiveAt, clock); assert(!fs.existsSync(Pi.dir));
+  assert.equal(priv.list().tabs.find(t => t.id === privateTab).lastActiveAt, clock); assert(!fs.existsSync(Pi.dir));
   assert(settings.of(Pi).set('fadeSleepingTabs', true).ok); assert.equal(store.get('fadeSleepingTabs'), false); assert.equal(fs.readFileSync(path.join(P.dir, 'settings.json'), 'utf8'), before);
   const controls = new Map(), writes = []; let escaped = false;
   const control = id => { if (!controls.has(id)) controls.set(id, { checked: false, addEventListener() {}, click() { this.checked = !this.checked; this.onchange({ target: this }); }, querySelector: () => ({ focus() { escaped = true; } }) }); return controls.get(id); };

@@ -20,6 +20,7 @@ const SUITES = [
   ['pass5c', 'e2e5c.js', 'pass 5c checks ran to the end', 'main'],
   ['pass5d', 'e2e5d.js', 'pass 5d checks ran to the end', 'main'],
   ['pass5e', 'e2e5e.js', 'pass 5e checks ran to the end', 'main'],
+  ['home18', 'e2eW18Home.js', 'W18 persistent Home checks ran to the end'],
   ['dotted', 'e2eDotted.js', 'Dotted checks ran to the end'],
   ['pass5f', 'e2e5f.js', 'pass 5f checks ran to the end'],
   ['d1', 'e2eD1.js', 'pass D1 checks ran to the end', 'main'],

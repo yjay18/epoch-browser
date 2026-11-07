@@ -20,7 +20,7 @@ module.exports = async h => {
   const js = (wc, code) => wc.executeJavaScript(code).catch(e => ({ error: e.message }));
   const state = wc => js(wc, 'window.hkStreet ? hkStreet.state() : null');
   const ctxOf = wc => js(wc, 'dotPlugin.getContext()');
-  const homeId = () => tabs.homeTab({ create: true }), hwc = () => tabs.wcOf(homeId());
+  const homeId = () => tabs.homeTab(), hwc = () => tabs.wcOf(homeId());
   const settled = () => until(() => !host.transitions.has(P0.id), 12000);
   const goHome = async () => { if (tabs.list().tabs.find(t => t.id === tabs.activeId())?.internal === 'dashboard') { await S('dot.dashboards.home()'); await settled(); } tabs.activate(homeId()); };
   const streetReady = () => until(async () => hwc()?.getURL().startsWith('dot-plugin://hk-street/') && (await state(hwc()))?.ready === true, 15000);

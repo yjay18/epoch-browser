@@ -95,7 +95,7 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     a.equal(pane.state().pages[0].docId, vd.id); a.equal(pane.pages().length, 0); a.equal(pane.activeId, null); a.equal(pane.owns(pane.state().pages[0].id), false); a.equal(pane.adapter(tabs).list().tabs.length, 1); a.equal(pane.adapter(tabs).pageFor(pane.state().pages[0].id), null);
     a.deepEqual(viewer.urlsOnly(pane.state().pages), []); vs.update(vd.id, { title: 'Renamed pane' }); viewer.docChanged(pv, vd.id); a.equal(pane.state().pages[0].title, 'Renamed pane'); vs.remove(vd.id); viewer.docChanged(pv, vd.id); a.equal(pane.state().pages.length, 0); viewer.closeWindow(W); docs.of.drop(pv.id);
     const normalized = require('../tabs').normalizeInput(docs.link(owner.id)); a.equal(normalized.ok, true); a.equal(normalized.internal, 'docs'); a.ok(normalized.url.endsWith('docs.html?id=' + owner.id));
-    a.ok(require('../session').cleanSpace({ tabs: [{ url: docs.link(owner.id) }] }).list.every(t => !t.url.includes('docs.html')), 'internal docs tabs follow the existing no-restore rule');
+    a.equal(require('../session').cleanSpace({ tabs: [{ url: docs.link(owner.id) }] }), null, 'internal Docs tabs are not restored or replaced by an explicit Home record');
     await require('./w9-docs-editor')();
     await require('./w9-docs-races')();
     await require('./w9-docs-links')();

@@ -124,6 +124,7 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 - [test/e2eW16NotesA.js](../../test/e2eW16NotesA.js) — The parallel runner supplies a hidden window and disposable profile; no network or system clipboard.
 - [test/e2eW16NotesB.js](../../test/e2eW16NotesB.js) — Hidden harness profile only: exercise organisation in both the Notes tab and retained native panel.
 - [test/e2eW16NotesC.js](../../test/e2eW16NotesC.js) — Hidden Notes capture/output checks, native print, fake dialogs and disposable profile assets.
+- [test/e2eW18Home.js](../../test/e2eW18Home.js) — Hidden native acceptance for persistent Home; disposable profiles, session files and loopback pages only.
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.

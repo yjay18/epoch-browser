@@ -105,8 +105,8 @@ async function main() {
   retained.isCurrentlyAudible = () => false; retained.isBeingCaptured = () => true; await memory.tick(); assert(W.panels.has('mail'), 'recording panel stays'); retained.isBeingCaptured = () => false;
   const download = new EventEmitter(); retained.session.emit('will-download', {}, download, retained); await memory.tick(); assert(W.panels.has('mail'), 'downloading panel stays'); download.emit('done');
   await memory.tick(); assert(!W.panels.has('mail'));
-  const home = W.tabs.create({ activate: false, homeDefault: false }); await memory.tick(); assert(W.tabs.resourceTabs().find(t => t.id === home).sleeping, 'hidden Home sleeps through discard');
-  W.tabs.activate(home); assert(!W.tabs.resourceTabs().find(t => t.id === home).sleeping); assert.equal(hooks, W.tabs.resourceTabs().length, 'Home wake disposes the old view hooks'); W.tabs.activate(tab);
+  const home = W.tabs.create({ activate: false, homeDefault: false }); await memory.tick(); assert(!W.tabs.resourceTabs().find(t => t.id === home).sleeping, 'persistent Home stays awake while hidden');
+  W.tabs.activate(home); assert(!W.tabs.resourceTabs().find(t => t.id === home).sleeping); assert.equal(hooks, W.tabs.resourceTabs().length, 'Home activation retains one set of view hooks'); W.tabs.activate(tab);
   const dashboard = W.tabs.openInternal('dashboard'); W.tabs.activate(tab); memory.refresh(P, 1); await memory.tick(); assert(!W.tabs.resourceTabs().find(t => t.id === dashboard).sleeping, 'a widget refresh protects dashboards'); memory.refresh(P, -1); await memory.tick(); assert(W.tabs.resourceTabs().find(t => t.id === dashboard).sleeping); W.tabs.close(dashboard);
   const caption = require('../captions'), media = require('../media-ai'), capabilities = media.capabilities; media.capabilities = () => ({ stt: true }); caption.register(context);
   const reader = require('../read-aloud'); reader.register(context);

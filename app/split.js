@@ -20,13 +20,15 @@ const cut = s => (s.length > MAX_TITLE ? s.slice(0, MAX_TITLE - 1) + '…' : s);
  */
 function menuItems(m, id) {
   const live = fn => () => { if (m.has(id)) fn(); };
+  if (m.list().tabs.find(t => t.id === id)?.homeItem) return [{ label: 'Reload', click: live(() => m.reload(id)) }];
   return [...splitItems(m, id), { type: 'separator' }, { label: 'Close tab', click: live(() => m.close(id)) }];
 }
 /** The split rows alone (the tab pass, 27.7: tab-actions builds the whole tab menu around them). */
 function splitItems(m, id) {
+  if (m.list().tabs.find(t => t.id === id)?.homeItem) return [];
   const s = m.splitOf(id), partner = s ? (s.left === id ? s.right : s.left) : null;
   const live = fn => () => { if (m.has(id)) fn(); };
-  const others = m.list().tabs.filter(t => t.id !== id && t.id !== partner).slice(0, MAX_MENU_TABS)
+  const others = m.list().tabs.filter(t => !t.homeItem && t.id !== id && t.id !== partner).slice(0, MAX_MENU_TABS)
     .map(t => ({ label: cut(String(t.title || t.url || 'Tab')), click: live(() => { if (m.has(t.id)) m.split(id, t.id); }) }));
   return [
     { label: 'Split with…', submenu: others, enabled: others.length > 0 },
@@ -42,12 +44,13 @@ function register(ctx) {
   const withTabs = fn => (p, meta) => { const m = tabsOf(meta.profile); return m ? fn(m, p, meta) : NO_TAB; };
   const focused = m => { const a = m.activeId(); return a != null && m.splitOf(a) ? a : null; };
 
-  // split the active tab (left) with `with`, else `ref`, else the most recently shown other tab, else a new home tab
+  // Split regular tabs only; Home is never a candidate or a fallback.
   ctx.handle('split:new', withTabs((m, p) => {
     const a = m.activeId();
     if (a == null) return NO_TAB;
+    if (m.list().tabs.find(t => t.id === a)?.homeItem) return BAD;
     const s = m.splitOf(a), partner = s ? (s.left === a ? s.right : s.left) : null;
-    let b = null, fresh = false;
+    let b = null;
     if (p.with !== undefined) {
       if (!Number.isInteger(p.with) || !m.has(p.with)) return NO_TAB;
       if (p.with === a) return { ok: false, error: 'bad-input', message: 'pick another tab' };
@@ -56,9 +59,10 @@ function register(ctx) {
       if (typeof p.ref !== 'string' || !p.ref.trim() || p.ref.length > MAX_REF) return BAD;
       b = m.resolveRef(p.ref.trim());
       if (b == null || b === a) return { ok: false, error: 'not-found', message: 'no other tab matches that' };
-    } else b = m.recentTab([a, partner]);
-    if (b == null) { b = m.create({ activate: false, space: m.spaceOf(a) }); fresh = true; }
-    const r = m.split(a, b, fresh ? { focus: 'right' } : {}); // a new home tab is where the owner types next
+    } else b = m.recentTab([a, partner, ...m.list().tabs.filter(t => t.homeItem).map(t => t.id)]);
+    if (b == null) return { ok: false, error: 'not-found', message: 'no other tab to split with' };
+    if (m.list().tabs.find(t => t.id === b)?.homeItem) return BAD;
+    const r = m.split(a, b, {});
     return r.ok ? { ok: true, left: r.left, right: r.right } : r;
   }));
 
@@ -113,7 +117,7 @@ if (require.main === module) {
     const rec = (name, ...a) => f.calls.push([name, ...a]);
     Object.assign(f, {
       activeId: () => f.active, has: id => f.ids.includes(id), spaceOf: id => (f.ids.includes(id) ? 'home' : null),
-      list: () => ({ tabs: f.ids.map(id => ({ id, title: id === 3 ? 'x'.repeat(80) : 'Tab ' + id, url: 'https://t' + id + '.example/' })) }),
+      list: () => ({ tabs: f.ids.map(id => ({ id, title: id === 3 ? 'x'.repeat(80) : 'Tab ' + id, url: 'https://t' + id + '.example/', ...(id === f.home ? { homeItem: true } : {}) })) }),
       splitOf: id => (f.pair && (f.pair.left === id || f.pair.right === id) ? { ...f.pair } : null),
       resolveRef: r => (r === '2' || r === 'two' ? 2 : null), recentTab: ex => { rec('recentTab', ex); return f.ids.find(id => !ex.includes(id)) ?? null; },
       create: o => { rec('create', o); const id = 10 + ++f.made; f.ids.push(id); return id; },
@@ -143,15 +147,21 @@ if (require.main === module) {
   for (const p of [{ ref: 2 }, { ref: '  ' }, { ref: 'x'.repeat(201) }]) assert.equal(call('split:new', p).error, 'bad-input', JSON.stringify(p));
   assert.equal(call('split:new', { ref: 'nothing' }).error, 'not-found');
   assert.equal(M.calls.length, 0, 'nothing happened');
-  // with, ref, the most recent other tab, else a new home tab on the right (which gets the focus)
+  // With, ref and the most recent regular tab; no implicit Home split fallback.
   assert.deepEqual(call('split:new', { with: 3 }), { ok: true, left: 1, right: 3 }); assert.deepEqual(last('split'), ['split', 1, 3, {}]);
   assert.deepEqual(call('split:new', { ref: ' two ' }), { ok: true, left: 1, right: 2 });
   M.pair = { left: 1, right: 2, ratio: 0.5 };
   assert.deepEqual(call('split:new'), { ok: true, left: 1, right: 3 }, 're-pairs with a tab other than the current partner');
   assert.deepEqual(last('recentTab'), ['recentTab', [1, 2]]);
   M = fake(); M.ids = [1];
-  assert.deepEqual(call('split:new'), { ok: true, left: 1, right: 11 });
-  assert.deepEqual([last('create'), last('split')], [['create', { activate: false, space: 'home' }], ['split', 1, 11, { focus: 'right' }]]);
+  assert.equal(call('split:new').error, 'not-found');
+  assert(!last('create') && !last('split'), 'no tab is created when no regular partner exists');
+  M.ids.push(0); M.home = 0;
+  assert.equal(call('split:new').error, 'not-found');
+  assert.equal(call('split:new', { with: 0 }).error, 'bad-input');
+  assert.equal(splitItems(M, 1)[0].submenu.length, 0, 'Home is hidden from split choices');
+  M.active = 0; assert.equal(call('split:new').error, 'bad-input');
+  assert.deepEqual(menuItems(M, 0).map(i => i.label), ['Reload']);
   M.active = null; assert.equal(call('split:new').error, 'no-tab');
 
   // close (default: the focused side), swap, ratio, drag

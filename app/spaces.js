@@ -167,11 +167,14 @@ async function removeSpace(P, name, pc, ctx) {
   if (deleting.has(P.id)) return { ok: false, error: 'busy' };
   const tabs = require('./tabs'), nav = require('./nav-extras');
   const managers = () => tabs.allManagers().filter(m => m.profile?.id === P.id);
-  const snapshot = () => managers().map(m => ({ m, space: m.currentSpace(), active: m.activeId?.(), tabs: (m.listAll().spaces[id]?.tabs || []).map(t => nav.snapshotTab(m, t.id)) }));
+  const snapshot = () => managers().map(m => {
+    const list = m.listAll().spaces[id]?.tabs || [];
+    return { m, space: m.currentSpace(), active: m.activeId?.(), home: list.find(t => t.homeItem)?.id, tabs: list.filter(t => !t.homeItem).map(t => nav.snapshotTab(m, t.id)) };
+  });
   const busy = rows => {
     if (require('./ghost').list(P).some(g => g.space === id)) return true;
     const tasks = require('./takeover').list(P).flatMap(t => t.tabs || []);
-    return rows.some(row => row.tabs.some(t => tasks.includes(t.id) || row.m.isOwnerTyping(t.id)));
+    return rows.some(row => [...row.tabs.map(t => t.id), ...(row.home != null ? [row.home] : [])].some(id => tasks.includes(id) || row.m.isOwnerTyping(id)));
   };
   const before = snapshot(), signature = rows => JSON.stringify(rows.map(r => r.tabs));
   if (busy(before)) return { ok: false, error: 'busy', message: 'A tab in this space is in use' };
@@ -220,6 +223,7 @@ async function removeSpace(P, name, pc, ctx) {
     for (const row of after) {
       if (row.m.currentSpace() === id) row.m.setSpace(target);
       for (const t of row.tabs) row.m.close(t.id, { quiet: true });
+      row.m.forgetSpace?.(id);
       row.m.refresh();
     }
     // Closed-tab undo must not recreate a deleted space in a different partition.

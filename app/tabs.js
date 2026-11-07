@@ -279,12 +279,14 @@ function createManager(o) {
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
+      ...(t.homeItem ? { homeItem: true } : {}),
       ...(home ? { pageGlyph: require('./data/page-glyphs.json').home } : {}),
       ...(t.favicon && !home && !t.internal && !err ? { favicon: t.favicon } : {}),
       space: t.space,
       blocked: t.blocked,
       zoom: Math.round(wc.getZoomFactor() * 100),
       ...(t.internal ? { internal: t.internal, pageGlyph: require('./data/page-glyphs.json')[t.internal] } : {}),
+      ...(t.homeItem ? { pageGlyph: require('./data/page-glyphs.json').home } : {}),
       ...(err ? { error: err.kind } : {}),
       ...(t.meta || {}), // pass D1: video, pip (setMeta)
       ...(opts.blockingOf && !warning && !t.internal && !err && /^https?:/i.test(url) ? { blocking: blockingOf(url) } : {}),
@@ -305,7 +307,7 @@ function createManager(o) {
     const labels = new Map(sp.list().map(s => [s.id, s.name]));
     return {
       tabs: inSpace(current).map(stateOf), activeId: active, space: current, spaceLabel: labels.get(current) || current,
-      spaces: sp.ids().map(name => ({ name, label: labels.get(name) || name, tabs: inSpace(name).length })),
+      spaces: sp.ids().map(name => ({ name, label: labels.get(name) || name, tabs: inSpace(name).filter(t => !t.homeItem).length })),
       ...(opts.profile && require('./settings-store').of(opts.profile).get('fadeSleepingTabs') ? { fadeSleepingTabs: true } : {}),
       groups: groups(current) // 27.2: the current space's groups, in strip order
     };
@@ -375,7 +377,10 @@ function createManager(o) {
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
     // A popup can close itself; Electron then clears view.webContents. Discard replaces its own destroyed view.
     on('destroyed', () => {
-      if (managers.has(m) && tabs.get(t.id) === t && t.view === view && !t.discarding) close(t.id, { quiet: true });
+      if (managers.has(m) && tabs.get(t.id) === t && t.view === view && !t.discarding) {
+        if (t.homeItem) setImmediate(() => { if (managers.has(m) && tabs.get(t.id) === t && t.view === view) { replaceView(t, t.internal === 'dashboard' ? INTERNAL.dashboard.url : HOME_URL); if (active === t.id) showOnly([]); } });
+        else close(t.id, { quiet: true });
+      }
     });
     if (t.internal === 'settings') for (const event of ['blur', 'did-start-loading']) on(event, () => { if (!wc.isDestroyed()) wc.setIgnoreMenuShortcuts?.(false); });
     // registered before `changed` so the resets are reported
@@ -433,6 +438,7 @@ function createManager(o) {
     const guard = (e, url) => {
       const u = e.url || url;
       if (require('./external-apps').classify(u)) { e.preventDefault(); if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, u); return; }
+      if (t.homeItem && e.isMainFrame !== false && isAllowedUrl(u, { from: wc.getURL() }) && (!t.gate || t.gate(u))) { e.preventDefault(); navigate(t.id, u, { owner: false }); return; }
       if(e.isMainFrame!==false&&opts.profile){
         if(t.internal==='focus'&&u?.split('?')[0]===require('./focus').PAGE&&wc.getURL().split('?')[0]===require('./focus').PAGE){const action=new URL(u).searchParams.get('action');if(['allow','end'].includes(action)){e.preventDefault();require('./focus').action(opts.profile,t.id,action);return;}}
         if(require('./focus').blocks(opts.profile,u)){e.preventDefault();load(t,u);return;}
@@ -511,12 +517,25 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
-    if(homeDefault&&isHomeUrl(url)&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
+    const homeItem = isHomeUrl(url) || url === HOME_LABEL;
+    if (homeItem) {
+      url = HOME_URL;
+      const existing = tabs.get(homeTab({ space }));
+      if (existing) {
+        if (act) {
+          activate(existing.id);
+          const chosen = homeDefault && opts.profile && require('./dashboard-defaults').chosen(opts.profile, space);
+          themedSurface(chosen || null);
+        }
+        return existing.id;
+      }
+    }
+    if(homeDefault&&homeItem&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
-    const open = internal && inSpace(space).find(x => x.internal === internal && (internal !== 'docs' || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
+    const open = !homeItem && internal && inSpace(space).find(x => x.internal === internal && (internal !== 'docs' || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { cancelChatClose(open); if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : { ...tabPrefs(opts.profile), preload: undefined }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;
@@ -531,15 +550,17 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && (require('./home-themes').usesHost(opts.profile) || require('./plugins').isInitialized()) && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, view, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate: null,
+    const t = { id: nextId++, homeItem, pinned: homeItem, view, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     if (handoff) { Object.assign(t, handoff); if (t.restoring?.settled) delete t.restoring; else if (t.restoring) t.restoring.tab = t; }
     tabs.set(t.id, t);
+    normalize(space);
     const origin = t.origin = suppliedOrigin || invalidateNavigation(t);
     const profiles = require('./profiles');
     profiles.tag(view.webContents, opts.profile || profiles.fallback()); // 17.3.2: sender -> profile
     wire(t);
+    if (gate) require('./safe-browsing').markAgent(view.webContents, true);
     if (internal && opts.profile) require('./looks').attach(view.webContents, opts.profile, internal);
     if (opts.profile && (internal === 'dashboard' || !homePlugin && isHomeUrl(url))) require('./home-themes').attach(opts.profile, opts.win, view, internal === 'dashboard' ? 'dashboard' : 'home', 'launch', origin);
     if (internal === 'dashboard') view.setBackgroundColor('#00000000');
@@ -613,12 +634,16 @@ function createManager(o) {
     t.restoring?.cancel();
     const blocked=opts.profile&&require('./focus').page(opts.profile,url,t.id);if(blocked){url=blocked;history=null;t.internal='focus';}
     if (fsId === t.id) endFs(); // its page leaves the screen with its renderer
-    const old = t.view, wc = old.webContents;
+    const old = t.view; let wc; try { wc = old.webContents; } catch {}
     t.stopMedia?.(); t.stopMedia = null;
     if (t.unhook) { try { t.unhook(); } catch {} t.unhook = null; }
-    for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
+    for (const [ev, fn] of t.listeners || []) wc?.removeListener(ev, fn);
     const exiting = !isHomeUrl(url) && !internalOf(url) && require('./home-themes').exit(opts.profile, opts.win, old, opts.raiseShell, false, origin);
-    if (!exiting) { opts.win.contentView.removeChildView(old); if (t.plugin) t.plugin.close(); else if (!wc.isDestroyed()) wc.close(); }
+    if (!exiting) {
+      try { old.setVisible(false); opts.win.contentView.removeChildView(old); } catch {}
+      try { t.plugin?.close(); } catch {}
+      if (wc && !wc.isDestroyed()) wc.close();
+    }
     t.internal = internalOf(url);
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
@@ -665,10 +690,10 @@ function createManager(o) {
     return true;
   }
 
-  /** Closing the last tab of the current space opens a fresh home tab there. @returns {boolean} false if unknown */
+  /** Home cannot close; closing the last regular tab reveals the existing Home. @returns {boolean} false if unknown */
   function close(id, { quiet = false } = {}) { // quiet: a tab Dot opened for itself, not one ⌘⇧T should bring back
     const t = tabs.get(id);
-    if (!t) return false;
+    if (!t || t.homeItem && sp.has(t.space)) return false;
     if (t.internal === 'chat' && alive(t)) { try { t.view.webContents.send('voice:closed', {}); } catch {} }
     if (saveDocs(t, () => close(id, { quiet }), true)) return true;
     // A discarded renderer (or plugin teardown) may already be gone; finish the model even if native cleanup fails.
@@ -715,7 +740,7 @@ function createManager(o) {
    */
   function detach(id, { moving = false, onRestore } = {}) {
     const t = tabs.get(id);
-    if (!t || t.internal || !alive(t)) return null;
+    if (!t || t.homeItem || t.internal || !alive(t)) return null;
     if (fsId === id) endFs();
     const was = visibleIds(), s = dropPair(id), sib = inSpace(t.space), i = sib.indexOf(t), wc = t.view.webContents;
     if (t.restoring) { t.restoring.detached = true; onRestore?.(t.restoring.promise); }
@@ -745,6 +770,7 @@ function createManager(o) {
   function activate(id, origin = null) {
     const t = tabs.get(id);
     if (!t) return false;
+    if (t.homeItem && !alive(t)) replaceView(t, t.internal === 'dashboard' ? INTERNAL.dashboard.url : HOME_URL);
     cancelChatClose(t);
     if (origin) { if (t.origin !== origin) t.origin?.cancel(); t.origin = origin; origin.move(id); }
     require('./home-themes').cancelExit(opts.profile);
@@ -756,6 +782,7 @@ function createManager(o) {
     t.lastUsedAt = Date.now();
     require('./tab-activity').touch(t);
     current = t.space;
+    if (homeTab() == null) create({ space: current, activate: false, lazy: true });
     if (previous !== current) require('./space-sleep').changed(m);
     t.seenAt = ++seen;
     if (t.group != null && gmap.has(t.group)) gmap.get(t.group).collapsed = false; // 27.2 invariant 4: the active tab shows
@@ -855,7 +882,7 @@ function createManager(o) {
   function split(a, b, { ratio = 0.5, focus, activate: act = true } = {}) {
     const ta = tabs.get(a), tb = tabs.get(b);
     if (!ta || !tb || !alive(ta) || !alive(tb)) return { ok: false, error: 'no-tab', message: 'that tab is gone' };
-    if (a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
+    if (ta.homeItem || tb.homeItem || a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
     const was = visibleIds();
     for (const x of was) require('./tab-activity').touch(tabs.get(x)); // a pane this pair replaces was in use until now (activate only sees the new pair)
     dropPair(a); dropPair(b);
@@ -968,8 +995,12 @@ function createManager(o) {
   function setSpace(name) {
     if (!sp.has(name)) return false;
     if (name === current && active != null) return true;
-    const last = tabs.get(lastActive.get(name));
-    const t = last && last.space === name && alive(last) ? last : inSpace(name)[0];
+    let home = tabs.get(homeTab({ space: name }));
+    const remembered = tabs.get(lastActive.get(name));
+    const last = remembered && remembered.space === name && alive(remembered) ? remembered : null;
+    if (!home && !last) { create({ space: name }); return true; }
+    if (!home) home = tabs.get(create({ space: name, activate: false, lazy: true }));
+    const t = last || home;
     if (t) return activate(t.id);
     create({ space: name });
     return true;
@@ -982,8 +1013,13 @@ function createManager(o) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
+    delete t.navigationTarget;
+    if (isHomeUrl(url) || url === HOME_LABEL) { create({ space: t.space }); return true; }
+    if (t.homeItem && internalOf(url) !== 'dashboard') {
+      t.navigationTarget = create({ url, space: t.space, owner, gate: owner ? null : t.gate });
+      return true;
+    }
     const origin = invalidateNavigation(t);
-    const homeDashboard=isHomeUrl(url)&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,t.space);if(homeDashboard){openInternal('dashboard',homeDashboard);return true;}
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated, owner }))) return true;
@@ -1021,11 +1057,12 @@ function createManager(o) {
     return true;
   }
   function themedSurface(dashboardId = null, geometry = Promise.resolve(), origin = null) {
-    let t = tabs.get(active);
+    let t = tabs.get(dashboardId ? active : homeTab({ startPage: true }) ?? create({ homeDefault: false }));
     if (!t) { const id = create({ homeDefault: false }); t = tabs.get(id); }
     const id = t.id, url = dashboardId ? INTERNAL.dashboard.url : HOME_URL;
     origin ||= invalidateNavigation(t);
     if (!origin.valid) return id;
+    if (t.origin !== origin) { t.origin?.cancel(); t.origin = origin; origin.move(id); }
     if (saveDocs(t, () => { if (origin.valid) themedSurface(dashboardId, geometry, origin); })) return id;
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
     if (!dashboardId && isHomeUrl(t.pending)) return id;
@@ -1101,7 +1138,7 @@ function createManager(o) {
   /** Real beforeunload, never the owner's Leave sheet. A dormant view starts no navigation until shown. */
   async function discard(id, eligible = () => true, { surface = false } = {}) {
     const t = tabs.get(id);
-    if (!t || !alive(t) || t.discarding) return false;
+    if (!t || t.homeItem || !alive(t) || t.discarding) return false;
     const observed = t.view.webContents; await require('./media-state').reconcile(observed);
     if (tabs.get(id) !== t || t.view.webContents !== observed) return false;
     const ownSurface = surface && (isHomeUrl(t.pending) || t.internal === 'dashboard');
@@ -1181,14 +1218,10 @@ function createManager(o) {
 
   // ---- home bridge ----
 
-  /** In the current space: active tab if it is home, else first home tab, else (create:true) a new home tab. @returns {number|null} */
-  function homeTab({ create: make = false, startPage = false } = {}) {
-    const chosen=!startPage&&opts.profile&&require('./dashboard-defaults').chosen(opts.profile,current);if(chosen){const existing=inSpace(current).find(t=>t.internal==='dashboard');if(existing){existing.dashboardId=chosen;opts.onDashboardDefault?.(chosen);return existing.id;}return make?create({url:INTERNAL.dashboard.url,dashboardId:chosen}):null;}
-    const isHome = t => isHomeUrl(t.view.webContents.getURL() || t.pending);
-    const a = tabs.get(active);
-    if (a && isHome(a)) return a.id;
-    for (const t of inSpace(current)) if (isHome(t)) return t.id;
-    return make ? create({homeDefault:!startPage}) : null;
+  /** In the current space: the persistent Home item, even while it shows a dashboard; create only when absent. @returns {number|null} */
+  function homeTab({ create: make = false, startPage = false, space = current } = {}) {
+    const existing = [...tabs.values()].find(t => t.space === space && t.homeItem);
+    return make ? create({ space, homeDefault: !startPage }) : existing?.id ?? null;
   }
 
   /** Resolves true once loaded, false on timeout; rejects if the tab is closed. Starts a restored tab that never loaded. */
@@ -1235,7 +1268,7 @@ function createManager(o) {
    *             navigate:(input:string)=>Promise<{ok:boolean, url?:string, error?:string}> } | null}
    */
   function pageFor(id) {
-    const t = tabs.get(id);
+    let t = tabs.get(id);
     if (!t || t.internal) return null;
     // the tab's current page: leaving the start page swaps the view (replaceView), so it is read on every call
     const W = () => t.view.webContents;
@@ -1247,7 +1280,7 @@ function createManager(o) {
         .finally(() => clearTimeout(timer));
     };
     return {
-      tabId: id,
+      get tabId() { return id; },
       document: () => require('./page-document').track(W()).token,
       navigating: () => require('./page-document').navigating(W()),
       settle: options => require('./page-document').settle(W(), 8000, options),
@@ -1283,6 +1316,12 @@ function createManager(o) {
         if (W().isLoading()) { const wc = W(); await Promise.race([new Promise(r => { wc.once('did-stop-loading', r); wc.stop(); }), t.closed, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); alive(); }
         try {
           navigate(id, n.url, { owner: false });
+          if (t.navigationTarget && tabs.has(t.navigationTarget)) {
+            const target = tabs.get(t.navigationTarget); delete t.navigationTarget;
+            require('./safe-browsing').markAgent(W(), false); t.gate = null;
+            t = target; id = target.id;
+            await waitLoad(t, AGENT_WAIT_MS);
+          }
           // The old renderer closes at a boundary; wait for the replacement, then its own load/close.
           await bounded(t.navigation, false);
           alive();
@@ -1334,7 +1373,7 @@ function createManager(o) {
       return { id: t.id, pinned: !!t.pinned, group: g, ...(s ? { with: s.left === t.id ? s.right : s.left, side: s.left === t.id ? 'left' : 'right' } : {}) };
     }));
     for (const e of out) { const t = T(e.id); t.pinned = e.pinned; t.group = e.group ?? undefined; }
-    setOrder(space, out.map(e => e.id));
+    setOrder(space, [...out.filter(e => T(e.id).homeItem), ...out.filter(e => !T(e.id).homeItem)].map(e => e.id));
     for (const g of [...gmap.values()]) if (g.space === space && !out.some(e => e.group === g.id)) gmap.delete(g.id);
     const a = T(active);
     if (a && a.space === space && a.group != null && gmap.has(a.group)) gmap.get(a.group).collapsed = false; // invariant 4
@@ -1360,7 +1399,7 @@ function createManager(o) {
   /** @returns {boolean} id's unit lands at index of the space's strip without it; group: number joins, null leaves, omitted keeps */
   function move(id, index, o = {}) {
     const t = tabOk(id), has = !!o && Object.hasOwn(o, 'group'), want = has ? o.group : undefined;
-    if (!t || !Number.isInteger(index) || index < 0) return false;
+    if (!t || t.homeItem || !Number.isInteger(index) || index < 0) return false;
     if (has && want !== null && !(Number.isInteger(want) && (gmap.get(want) || {}).space === t.space)) return false;
     for (const x of unitOf(id)) T(x).moves = (T(x).moves || 0) + 1; // §115: research grouping leaves a moved tab alone
     // the shown tab dropped into a collapsed group is tucked away there: the group stays collapsed, the nearest tab shows
@@ -1391,10 +1430,10 @@ function createManager(o) {
   /** What one step of moveBy does: {group} (leave or join in place), {to} (the unit's new index among units), or null. */
   function stepOf(id, dir) {
     const t = tabOk(id);
-    if (!t || (dir !== -1 && dir !== 1)) return null;
+    if (!t || t.homeItem || (dir !== -1 && dir !== 1)) return null;
     const us = unitsOf(t.space), k = us.findIndex(u => u.ids.includes(id)), u = us[k], n = us[k + dir];
     if (u.group != null) return !n || n.group !== u.group ? { group: null } : { to: k + dir }; // at its group's edge it leaves first
-    if (!n || n.pinned !== u.pinned) return null;                                          // never across the pinned boundary
+    if (!n || T(n.ids[0]).homeItem || n.pinned !== u.pinned) return null;                                          // never across the pinned boundary
     if (n.group == null) return { to: k + dir };
     if (!gmap.get(n.group).collapsed) return { group: n.group };                           // joins as the group's edge tab
     let j = k + dir;                                                                       // jumps over a collapsed group
@@ -1430,7 +1469,7 @@ function createManager(o) {
   /** @returns {boolean} pins (out of its group, end of the pinned zone) or unpins (first unpinned) id's unit */
   function pin(id, on) {
     const t = tabOk(id);
-    if (!t || typeof on !== 'boolean') return false;
+    if (!t || t.homeItem || typeof on !== 'boolean') return false;
     // normalize does the rest: pins come first in their order and lose their group, so a new pin lands at the end of the
     // pinned zone and an unpinned tab (still before every other unpinned one) becomes the first unpinned
     return edit(t.space, () => { for (const x of unitOf(id)) T(x).pinned = on; return true; });
@@ -1562,6 +1601,7 @@ function createManager(o) {
     setSearchTemplate(t) { if (!validTemplate(t)) return false; template = t; return true; },
     list, listAll, sessionSnapshot() {
       const all = listAll();
+      for (const s of Object.values(all.spaces)) { s.homePresent = s.tabs.some(t => t.homeItem); s.tabs = s.tabs.filter(t => !t.homeItem); }
       for (const s of Object.values(all.spaces)) for (const t of s.tabs) {
         const live = tabs.get(t.id), h = live?.view.webContents.navigationHistory;
         if(live.internal==='focus'){const original=opts.profile&&require('./focus').of(opts.profile).blocked.get(t.id);if(original){t.url=original;delete t.internal;}}
@@ -1581,6 +1621,8 @@ function createManager(o) {
     move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
+    forgetSpace(space) { if (sp.has(space)) return false; for (const t of tabs.values()) if (t.space === space) close(t.id, { quiet: true }); lastActive.delete(space); lastWeb.delete(space); return true; },
+    restoreActive(space, id) { if (tabs.get(id)?.space === space) lastActive.set(space, id); },
     restoreActivity(entries) {
       for (const { id, lastUsedAt, lastActiveAt } of entries) {
         const t = tabs.get(id);
@@ -1759,13 +1801,49 @@ if (require.main === module) {
     assert.equal(M.activeId(), next, 'its next neighbour becomes active');
     assert.ok(!win.contentView.children.includes(view));
     M.wcOf(opener).emit('did-stop-loading');
-    assert.deepStrictEqual(M.list().tabs.map(t => t.id), [first, opener, next], 'later emits still list every live tab');
+    assert.deepStrictEqual(M.list().tabs.map(t => t.id), [M.homeTab(), first, opener, next], 'later emits still list every live tab');
     assert.ok(M.close(next));
     const detached = M.create({ url: 'https://detached.test/' }), detachedView = M.detach(detached);
     detachedView.webContents.close(); assert.ok(!M.has(detached), 'a detached view no longer belongs to this manager');
     M.close(first); const lastWC = M.wcOf(opener); lastWC.close();
     assert.ok(!M.has(opener) && M.list().tabs.length === 1 && M.list().tabs[0].isHome, 'external close of the last tab opens Home');
     M.dispose();
+  }
+  { // §153: production restore/navigation with disposable session data and fake views.
+    const fs = require('node:fs'), vm = require('node:vm');
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-w18-home-'));
+    const H = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'persistent-'), onChange() {} });
+    try {
+      fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ v: 2, current: 'home', spaces: {
+        home: { tabs: [{ url: HOME_LABEL, active: true }, { url: 'https://saved.test/' }, { url: HOME_URL }] },
+        work: { tabs: [{ url: HOME_LABEL }, { url: 'https://work.test/', active: true }, { url: HOME_URL }] }
+      } }));
+      const session = require('./session'), body = session.loadAll(dir, H.spaces.ids());
+      const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+      vm.runInNewContext(source.slice(source.indexOf('function restore(m,'), source.indexOf('/** P\'s window is gone:')) + '\nrestore(m, body);', { m: H, body, require });
+      const home = H.homeTab(), first = H.list().tabs;
+      assert.equal(first.length, 2); assert(first[0].homeItem && first[0].pinned && first[0].isHome); assert.equal(H.activeId(), home);
+      assert.equal(H.listAll().spaces.work.tabs.length, 1, 'unvisited spaces restore only their regular tabs');
+      assert.equal(H.create(), home); assert.equal(H.create({ url: HOME_URL }), home); assert.equal(H.homeTab({ create: true }), home);
+      assert.equal(H.list().tabs.length, 2, 'all new-Home paths reuse the fixed item');
+      assert(!H.close(home) && !H.pin(home, false) && !H.move(home, 99) && !H.moveBy(home, 1) && !H.detach(home));
+      const regular = first.find(t => !t.homeItem).id;
+      assert.equal(H.group([home]), null); assert.equal(H.split(home, regular).ok, false); assert(!H.setMuted(home, true));
+      assert(H.navigate(home, 'https://typed.test/')); const typed = H.activeId();
+      assert.notEqual(typed, home); assert.equal(H.wcOf(typed).getURL(), 'https://typed.test/'); assert(H.list().tabs.find(t => t.id === home).isHome);
+      assert.equal(H.homeTab({ create: true }), home); assert.equal(H.activeId(), home, 'create:true activates the existing Home');
+      H.activate(typed);
+      assert(H.navigate(typed, HOME_URL)); assert.equal(H.activeId(), home); assert.equal(H.wcOf(typed).getURL(), 'https://typed.test/');
+      assert(H.navigate(home, SETTINGS_URL)); const settings = H.activeId(); assert.notEqual(settings, home); assert.equal(H.list().tabs.find(t => t.id === settings).internal, 'settings');
+      H.close(settings); H.close(typed); H.close(regular); assert.equal(H.activeId(), home); assert.equal(H.list().tabs.length, 1);
+      H.setSpace('work'); const workHome = H.homeTab(); assert.notEqual(workHome, home); assert.equal(H.list().tabs.filter(t => t.homeItem).length, 1);
+      assert(!H.list().tabs.find(t => t.id === H.activeId()).homeItem, 'the other space retains its saved active website');
+      H.create(); H.setSpace('home'); assert.equal(H.homeTab(), home);
+      session.saveAll(dir, H.sessionSnapshot(), H.spaces.ids());
+      assert(!JSON.stringify(JSON.parse(fs.readFileSync(path.join(dir, 'session.json')))).includes(HOME_LABEL));
+      assert.deepEqual(session.loadAll(dir, H.spaces.ids()).spaces.home, []);
+      assert.equal(H.list().spaces.find(s => s.name === 'home').tabs, 0, 'Home is not a closable tab count');
+    } finally { H.dispose(); fs.rmSync(dir, { recursive: true, force: true }); }
   }
   const A = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'a-'), onChange: () => changes.a++ });
   const B = createManager({ ...base, profile: PB, spaces: mkSpaces(['home'], 'b-'), onChange: () => changes.b++ });
@@ -1778,9 +1856,9 @@ if (require.main === module) {
   const a1 = A.create(), a2 = A.create({ url: 'https://a.example/', space: 'work' }), b1 = B.create({ url: 'https://b.example/' });
   assert.ok(new Set([a1, a2, b1]).size === 3, 'tab ids are unique across windows');
   assert.strictEqual(A.currentSpace(), 'work'); assert.strictEqual(B.currentSpace(), 'home');
-  assert.deepStrictEqual(A.list().spaces, [{ name: 'home', label: 'HOME', tabs: 1 }, { name: 'work', label: 'WORK', tabs: 1 }]);
+  assert.deepStrictEqual(A.list().spaces, [{ name: 'home', label: 'HOME', tabs: 0 }, { name: 'work', label: 'WORK', tabs: 1 }]);
   assert.strictEqual(A.list().spaceLabel, 'WORK');
-  assert.deepStrictEqual(B.list().tabs.map(t => t.id), [b1], 'B lists only its own tabs');
+  assert.deepStrictEqual(B.list().tabs.map(t => t.id), [B.homeTab(), b1], 'B lists only its own tabs');
   assert.strictEqual(B.create({ space: 'work' }) && B.spaceOf(b1), 'home', 'B has no work space: a tab asked for there opens in the current one');
   assert.strictEqual(B.setSpace('work'), false);
   assert.strictEqual(A.wcOf(b1), null, 'A never reaches B\'s tabs'); assert.strictEqual(A.close(b1), false);
@@ -1833,7 +1911,7 @@ if (require.main === module) {
   const C = createManager({ ...base, profile: { id: 'cccccccc', name: 'c' }, spaces: mkSpaces(['home'], 'c-'), onChange() {},
     onWebContents: id => { wired.push(id); return () => unhooked.push(id); }, onDeactivate: id => gone.push(id), blockingOf: url => !url.includes('excepted') });
   const c1 = C.create({ url: 'https://a.example/' }), c2 = C.create({ url: 'https://excepted.example/' });
-  assert.deepStrictEqual([wired, gone], [[c1, c2], [c1]], 'the first tab stopped showing when the second opened');
+  assert.deepStrictEqual([wired, gone], [[c1, C.homeTab(), c2], [c1]], 'the first tab stopped showing when the second opened');
   C.activate(c2); assert.deepStrictEqual(gone, [c1], 'activating the shown tab again hides nothing');
   assert.ok(C.setMeta(c2, { video: true, pip: 'yes', junk: 1 }) && !C.setMeta(999, { video: true }));
   const st = id => C.list().tabs.find(t => t.id === id);
@@ -1846,7 +1924,7 @@ if (require.main === module) {
   const ownerInputs = [];
   const D = createManager({ ...base, onInput: (id, input) => ownerInputs.push([id, input]), profile: { id: 'dddddddd', name: 'd' }, spaces: mkSpaces(['home', 'work'], 'd-'), onChange() {},
     onActive: id => ev2.active.push(id), onDeactivate: id => ev2.gone.push(id), onSplit: x => ev2.split.push(x) });
-  const vw = id => D.viewOf(id), shownIds = () => D.list().tabs.filter(t => vw(t.id).visible).map(t => t.id), order = () => D.list().tabs.map(t => t.id);
+  const vw = id => D.viewOf(id), shownIds = () => D.list().tabs.filter(t => vw(t.id).visible).map(t => t.id), order = () => D.list().tabs.filter(t => !t.homeItem).map(t => t.id);
   const FULL = { x: 0, y: 81, width: 800, height: 519 }, lastSplit = () => ev2.split.at(-1), reset = () => { ev2.gone.length = 0; };
   const d1 = D.create({ url: 'https://one.example/' }), d2 = D.create({ url: 'https://two.example/' }), d3 = D.create({ url: 'https://three.example/' });
   const dw = D.create({ url: 'https://w.example/', space: 'work', activate: false });
@@ -1970,10 +2048,10 @@ if (require.main === module) {
   { // ---- the tab pass (27.2, 27.9): order, units, groups, pins, collapse, mute, audio, history
   const HEX = tabGroups.COLORS.map(x => x.hex);
   const mgr = (id, ids = ['home', 'work']) => createManager({ ...base, profile: { id, name: id }, spaces: mkSpaces(ids, id + '-'), onChange() {} });
-  const kit = M => ({ ord: () => M.list().tabs.map(t => t.id), st: id => M.list().tabs.find(t => t.id === id),
+  const kit = M => ({ ord: () => M.list().tabs.filter(t => !t.homeItem).map(t => t.id), st: id => M.list().tabs.find(t => t.id === id),
     web: (n, o = {}) => M.create({ url: `https://${n}.example/`, ...o }) });
   let E = mgr('eeeeeeee'), { ord, st, web } = kit(E);
-  const hm = E.create(), [ta, tb, tc, td, te] = ['a', 'b', 'c', 'd', 'e'].map(n => web(n));
+  const hm = web('ordering-fixture'), [ta, tb, tc, td, te] = ['a', 'b', 'c', 'd', 'e'].map(n => web(n));
   assert.deepStrictEqual([ord(), E.groups(), E.list().groups], [[hm, ta, tb, tc, td, te], [], []]);
   // move: index counts the strip with the unit taken out, clamped; bad input changes nothing
   assert.ok(E.move(te, 0)); assert.deepStrictEqual(ord(), [te, hm, ta, tb, tc, td]);
@@ -1994,14 +2072,14 @@ if (require.main === module) {
   assert.ok(E.move(ta, 99, { group: g1 })); assert.deepStrictEqual([ord(), st(ta).group], [[hm, tb, td, ta, tc, te], g1]);
   assert.ok(E.move(ta, 0)); assert.deepStrictEqual([ord(), st(ta).group], [[hm, ta, tb, td, tc, te], g1], 'kept in its group');
   assert.ok(E.move(ta, 0, { group: null })); assert.deepStrictEqual([ord(), 'group' in st(ta)], [[ta, hm, tb, td, tc, te], false]);
-  assert.ok(E.move(ta, 2)); assert.deepStrictEqual(ord(), [hm, tb, td, ta, tc, te], 'an ungrouped tab dropped inside a group goes after it');
+  assert.ok(E.move(ta, 3)); assert.deepStrictEqual(ord(), [hm, tb, td, ta, tc, te], 'an ungrouped tab dropped inside a group goes after it');
   assert.ok(E.move(tc, 0)); assert.deepStrictEqual([ord(), st(tc).group, E.groups().map(g => g.id)], [[tc, hm, tb, td, ta, te], g2, [g2, g1]], 'a group\'s only tab moves as an ungrouped one, keeping it');
   // pins: the end of the pinned zone, out of its group; the pinned zone is kept by every move; unpin = first unpinned
   assert.ok(E.pin(te, true) && E.pin(tb, true));
   assert.deepStrictEqual([ord(), st(te).pinned, st(tb).pinned, 'group' in st(tb), E.groupOf(g1).tabs], [[te, tb, tc, hm, td, ta], true, true, false, [td]]);
   assert.ok(E.move(tb, 99) && E.move(tb, 0)); assert.deepStrictEqual(ord(), [tb, te, tc, hm, td, ta], 'pinned stays in the pinned zone');
   assert.ok(E.move(ta, 0)); assert.deepStrictEqual(ord(), [tb, te, ta, tc, hm, td], 'unpinned stays after it');
-  assert.ok(E.move(tb, 1, { group: g1 })); assert.ok(!('group' in st(tb)), 'a pinned tab never joins a group');
+  assert.ok(E.move(tb, 2, { group: g1 })); assert.ok(!('group' in st(tb)), 'a pinned tab never joins a group');
   assert.strictEqual(E.group([tb]), null, 'pinned tabs are skipped'); assert.strictEqual(E.addToGroup([tb], g1), false);
   assert.ok(E.pin(te, false) && E.pin(te, false) && !E.pin(te, 'no') && !E.pin(999, true));
   assert.deepStrictEqual([ord(), 'pinned' in st(te)], [[tb, te, ta, tc, hm, td], false], 'unpinned: first after the pins');
@@ -2023,7 +2101,7 @@ if (require.main === module) {
   const gC = E.group([F[3], F[5]], { name: 'C' }); // [F1 (F4 F0)A F6 F2 (F3 F5)C]
   assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[6], F[2], F[3], F[5]]);
   assert.ok(E.pin(F[1], true) && E.moveGroup(gC, 0)); assert.deepStrictEqual(ord(), [F[1], F[3], F[5], F[4], F[0], F[6], F[2]], 'clamped after the pins');
-  assert.ok(E.moveGroup(gC, 2)); assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[3], F[5], F[6], F[2]], 'inside another group: just after it');
+  assert.ok(E.moveGroup(gC, 3)); assert.deepStrictEqual(ord(), [F[1], F[4], F[0], F[3], F[5], F[6], F[2]], 'inside another group: just after it');
   assert.ok(!E.moveGroup(999, 0) && !E.moveGroup(gC, -1));
   assert.ok(E.dissolveGroup(gA) && !E.dissolveGroup(gA)); assert.deepStrictEqual([ord(), E.groupOf(gA), E.groups().map(g => g.id)], [[F[1], F[4], F[0], F[3], F[5], F[6], F[2]], null, [gC]]);
   E.dispose();
@@ -2059,7 +2137,7 @@ if (require.main === module) {
   // collapsing the only tab's group: a new home tab at the end; group(…, {collapsed}) does the same
   E = mgr('acacacac'); ({ ord, st, web } = kit(E));
   const only = web('only'), gO = E.group([only], { collapsed: true });
-  assert.ok(E.groupOf(gO).collapsed && E.activeId() !== only && ord().length === 2 && ord()[1] === E.activeId() && st(E.activeId()).isHome);
+  assert.ok(E.groupOf(gO).collapsed && E.activeId() !== only && ord().length === 1 && E.homeTab() === E.activeId() && st(E.activeId()).isHome);
   // close and detach end empty groups; closing the active tab skips tabs hidden in a collapsed group
   const n1 = web('n1'), n2 = web('n2'), n3 = web('n3'), gN = E.group([n2]); E.updateGroup(gN, { collapsed: true }); E.activate(n1);
   assert.ok(E.close(n1) && E.activeId() === n3, 'the next shown tab, not the hidden one');
@@ -2072,7 +2150,7 @@ if (require.main === module) {
   const S = Array.from({ length: 5 }, (_, i) => web('s' + i));
   E.split(S[1], S[3]); assert.deepStrictEqual(ord(), [S[0], S[1], S[3], S[2], S[4]]);
   assert.ok(E.move(S[3], 0)); assert.deepStrictEqual(ord(), [S[1], S[3], S[0], S[2], S[4]], 'the pair moves together, left first');
-  assert.ok(E.move(S[4], 1)); assert.deepStrictEqual(ord(), [S[1], S[3], S[4], S[0], S[2]], 'never between the two sides');
+  assert.ok(E.move(S[4], 2)); assert.deepStrictEqual(ord(), [S[1], S[3], S[4], S[0], S[2]], 'never between the two sides');
   const gS = E.group([S[3]]); assert.deepStrictEqual([E.groupOf(gS).tabs, st(S[1]).group], [[S[1], S[3]], gS], 'grouping one side groups the pair');
   assert.ok(E.ungroup([S[1]]) && !('group' in st(S[3])));
   assert.ok(E.pin(S[3], true)); assert.deepStrictEqual([st(S[1]).pinned, st(S[3]).pinned, ord().slice(0, 2)], [true, true, [S[1], S[3]]]);
@@ -2094,7 +2172,7 @@ if (require.main === module) {
   assert.deepStrictEqual([E.groupOf(gH).tabs, E.groupOf(gW).tabs], [[h1], [w1, w2]], 'one space: the first tab\'s');
   assert.strictEqual(E.move(h1, 0, { group: gW }), false, 'another space\'s group');
   E.activate(w1); const set1 = E.openSettings(); E.move(set1, 0, { group: gW }); E.pin(w2, true);
-  assert.deepStrictEqual(E.list().tabs.map(t => t.id), [w2, set1, w1]);
+  assert.deepStrictEqual(E.list().tabs.filter(t => !t.homeItem).map(t => t.id), [w2, set1, w1]);
   E.navigate(set1, 'https://typed.example/'); const typed = E.activeId();
   assert.deepStrictEqual([ord(), st(typed).group], [[w2, typed, w1], gW]);
   // 51 groups is one too many
@@ -2178,6 +2256,28 @@ if (require.main === module) {
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
   (async () => {
+    { // Home's agent handle follows its destination without losing redirect authority.
+      const H = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'home-agent-'), onChange() {} });
+      try {
+        const home = H.create(), page = H.pageFor(home), gate = url => !url.includes('refused');
+        page.setGate(gate); const result = await page.navigate('https://agent-destination.test/');
+        assert(result.ok && page.tabId !== home && page.tabId === H.activeId());
+        assert.equal(page.url(), 'https://agent-destination.test/'); assert.equal(page.getGate(), gate);
+        assert.equal(H.pageFor(home).getGate(), null); assert(H.list().tabs.find(t => t.id === home).isHome);
+        let prevented = false; H.wcOf(page.tabId).emit('will-navigate', { url: 'https://refused.test/', isMainFrame: true, preventDefault() { prevented = true; } });
+        assert(prevented, 'the new renderer retains the original navigation gate');
+        page.setGate(null, gate); assert.equal(page.getGate(), null);
+        assert.equal(await H.discard(home, () => true, { surface: true }), false);
+        H.activate(home); const view = H.viewOf(home), wc = view.webContents;
+        view.webContents = undefined; wc.destroyed = true; wc.emit('destroyed');
+        assert.equal(H.create(), home, 'a concurrent new-tab action repairs the same Home after native destruction');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(H.list().tabs.filter(t => t.homeItem).length, 1); assert.equal(H.homeTab(), home);
+        const pin = H.create({ url: 'https://pin.test/' }); H.pin(pin, true); H.move(pin, 0);
+        assert.equal(H.list().tabs[0].id, home, 'regular pins never displace Home');
+        assert.equal(H.canMove(pin, -1), false);
+      } finally { H.dispose(); }
+    }
     { // Reopening Chat while its Docs save is pending must cancel the queued close.
       const C = createManager({ ...base, spaces: mkSpaces(['home'], 'chat-close-'), onChange() {} });
       const web = C.create({ url: 'https://keep.test/' });
@@ -2277,11 +2377,13 @@ if (require.main === module) {
       const view = new FakeView(), plugin = { view, url: 'https://plugin.test/', close() { pluginClosed++; throw Error('plugin already gone'); } };
       plugins.isInitialized = () => true; host.background = () => plugin;
       let id;
-      try { id = C.create(); } finally { plugins.isInitialized = initialized; host.background = background; themes.of(PA).configure({ theme: originalTheme }); }
-      assert(C.close(id) && !C.has(id) && view.webContents.isDestroyed() && pluginClosed === 1, 'plugin failure still removes the tab and closes its renderer');
+      try { C.spaces.add('plugin-fixture'); C.setSpace('plugin-fixture'); id = C.homeTab(); } finally { plugins.isInitialized = initialized; host.background = background; themes.of(PA).configure({ theme: originalTheme }); }
+      assert(!C.close(id) && C.has(id), 'Home cannot close even when plugin teardown would fail');
+      C.setSpace('home');
       assert(unhooked >= 7, 'hook cleanup runs even when it throws');
       assert(C.close(keep) && C.has(C.activeId()), 'closing the last tab creates a home tab');
       C.dispose();
+      assert.equal(pluginClosed, 1, 'window disposal contains a Home plugin teardown failure');
     }
     {
       const F = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'fresh-'), onChange() {} });
@@ -2367,7 +2469,7 @@ if (require.main === module) {
         if (action === 'in-page') x.wc.emit('did-start-navigation', { isMainFrame: true, url: history.entries[1].url + '#next', isSameDocument: true });
         if (action === 'close') F.close(x.id);
         if (action === 'destroy') x.wc.close();
-        if (action === 'replace') F.navigate(x.id, HOME_URL);
+        if (action === 'replace') { F.themedSurface('restore-replacement'); await F.navigationOf(x.id); }
         x.done.resolve(); await flush();
         assert.equal(x.wc.reloads, 0, `${action} during restore cancels its refresh`);
       }
@@ -2409,7 +2511,7 @@ if (require.main === module) {
 
     const R = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'work'], 'undo-'), onChange() {} });
     setCurrent(R);
-    const pin = R.create(), a = R.create({ url: 'https://undo.example/a' }), b = R.create({ url: 'https://undo.example/b' }), c = R.create({ url: 'https://undo.example/c' }), d = R.create({ url: 'https://undo.example/d', space: 'work' });
+    const pin = R.create({ url: 'https://pin-fixture.test/' }), a = R.create({ url: 'https://undo.example/a' }), b = R.create({ url: 'https://undo.example/b' }), c = R.create({ url: 'https://undo.example/c' }), d = R.create({ url: 'https://undo.example/d', space: 'work' });
     R.pin(pin, true); R.split(a, b, { ratio: 0.6, activate: false }); R.activate(c);
     const g = R.group([a, b], { name: 'Original', color: '#5aa9e6', collapsed: true }), other = R.group([d], { name: 'Other' });
     const history = { entries: [{ url: 'https://undo.example/back' }, { url: 'https://undo.example/a' }, { url: 'https://undo.example/forward' }], index: 1 };
@@ -2508,7 +2610,8 @@ if (require.main === module) {
       assert.equal(T.activeId(), id); assert.equal(T.viewOf(id).prefs.preload, undefined);
       T.wcOf(id).executeJavaScript = () => new Promise(() => {});
       T.navigate(id, 'https://dotted-exit.test/');
-      assert.equal(T.wcOf(id).getURL(), 'https://dotted-exit.test/', 'topage cannot wait for renderer work');
+      assert.equal(T.wcOf(T.activeId()).getURL(), 'https://dotted-exit.test/', 'navigation from Home starts without waiting for renderer work');
+      assert.notEqual(T.activeId(), id); assert(isHomeUrl(T.wcOf(id).getURL()), 'Home keeps its own surface');
       assert.equal(T.viewOf(id).prefs.preload, undefined);
       T.dispose();
     }
@@ -2539,11 +2642,11 @@ if (require.main === module) {
         const id = T.create({ homeDefault: false });
         T.themedSurface('dashboard-a'); await T.navigationOf(id);
         T.navigate(id, 'https://dashboard-history.test/');
-        T.themedSurface(); await T.navigationOf(id);
+        T.themedSurface(); await T.navigationOf(id); T.activate(id);
         T.themedSurface('dashboard-b'); await T.navigationOf(id);
-        for (let i = 0; i < 3; i++) { T.back(id); await new Promise(resolve => setImmediate(resolve)); }
+        for (let i = 0; i < 2; i++) { T.back(id); await new Promise(resolve => setImmediate(resolve)); }
         assert.equal(T.dashboardIdOf(T.wcOf(id)), 'dashboard-a', 'boundary Back restores the historical dashboard identity');
-        for (let i = 0; i < 3; i++) { T.forward(id); await new Promise(resolve => setImmediate(resolve)); }
+        for (let i = 0; i < 2; i++) { T.forward(id); await new Promise(resolve => setImmediate(resolve)); }
         assert.equal(T.dashboardIdOf(T.wcOf(id)), 'dashboard-b', 'boundary Forward restores the newer dashboard identity');
       } finally { T.dispose(); }
     }
@@ -2560,7 +2663,7 @@ if (require.main === module) {
         const home = T.create({ homeDefault: false }), source = T.wcOf(home);
         let geometry;
         source.executeJavaScript = code => code.includes('?.rects') ? new Promise(resolve => { geometry = resolve; }) : Promise.resolve();
-        const opened = D.open(profile, first.id), dashboard = T.wcOf(opened.tabId);
+        const opened = D.open(profile, first.id); let dashboard = T.wcOf(opened.tabId);
         assert.equal(opened.tabId, home, 'the first dashboard keeps the Home tab id');
         assert.notEqual(dashboard, source, 'the destination renderer exists before open returns, even with pending geometry');
         assert.equal(T.viewOf(home).prefs.preload, P.PRELOAD_DASHBOARD);
@@ -2569,10 +2672,16 @@ if (require.main === module) {
         assert.equal(T.wcOf(home), dashboard, 'switching dashboards keeps their renderer');
         assert.equal(T.dashboardIdOf(dashboard), second.id);
         const returned = D.home(profile);
-        assert.notEqual(returned.tabId, home); assert.equal(dashboard.isDestroyed(), false, 'Home preserves live widgets and editors');
-        assert.equal(D.open(profile, first.id).tabId, home); assert.equal(T.wcOf(home), dashboard, 'returning from Home reuses the dashboard');
+        assert.equal(returned.tabId, home); assert.equal(T.list().tabs.length, 1, 'Home returns at its fixed id without another tab');
+        assert.equal(D.open(profile, first.id).tabId, home); dashboard = T.wcOf(home);
+        const sourceWeb = T.create({ url: 'https://home-return.test/' });
+        assert.equal(D.home(profile).tabId, home); await T.navigationOf(home);
+        assert(isHomeUrl(T.wcOf(home).getURL()), 'a Home request from a website replaces the inactive fixed dashboard');
+        assert.equal(T.wcOf(sourceWeb).getURL(), 'https://home-return.test/');
+        D.open(profile, first.id); dashboard = T.wcOf(home); T.close(sourceWeb);
         const web = T.create({ url: 'https://download-fixture.test/' }), webContents = T.wcOf(web);
-        T.split(returned.tabId, web, { ratio: .4, focus: web });
+        const partner = T.create({ url: 'https://split-partner.test/' });
+        T.split(partner, web, { ratio: .4, focus: 'right' });
         D.open(profile, second.id);
         assert.equal(T.wcOf(web), webContents, 'dashboard opening keeps the web/download tab addressable');
         assert.equal(webContents.isDestroyed(), false); assert.equal(T.splitOf(web).ratio, .4, 'opening a dashboard keeps both split sides');
@@ -2626,21 +2735,22 @@ if (require.main === module) {
         resolveGeometry([]); await stale; await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(plays, [], 'superseded dashboard geometry cannot play against the newer Home');
         for (const foreground of [true, false]) {
-          const arrival = T.create({ homeDefault: false, activate: foreground }), page = T.wcOf(arrival), moments = [];
+          T.spaces.add('arrival-' + foreground);
+          const arrival = T.create({ space: 'arrival-' + foreground, homeDefault: false, activate: foreground }), page = T.wcOf(arrival), moments = [];
           page.executeJavaScript = code => { if (code.includes('?.play')) moments.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
           if (!foreground) T.activate(arrival);
           page.emit('did-finish-load'); await new Promise(resolve => setImmediate(resolve));
           assert.deepEqual(moments, foreground ? ['launch'] : [], 'only foreground creation preserves arrival eligibility before load');
         }
-        D.open(profile, dashboard.id); await T.navigationOf(T.activeId());
+        T.activate(id); D.open(profile, dashboard.id); await T.navigationOf(T.activeId());
         const destination = T.wcOf(T.activeId()), moments = [];
         destination.executeJavaScript = code => { if (code.includes('?.play')) moments.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
         destination.emit('did-finish-load'); await new Promise(resolve => setImmediate(resolve));
         assert.deepEqual(moments, ['open'], 'a current dashboard request keeps its origin through replacement and readiness');
         T.navigate(T.activeId(), 'https://leaving-dashboard.test/'); await new Promise(resolve => setImmediate(resolve));
-        assert.deepEqual(moments, ['open', 'topage'], 'internal replacement-tab creation preserves the navigation origin for topage');
+        assert.deepEqual(moments, ['open'], 'leaving the fixed dashboard creates a web tab and keeps its renderer');
         T.navigate(T.activeId(), 'https://newer-page.test/');
-        assert.equal(destination.isDestroyed(), true, 'new navigation cancels the retained outgoing art');
+        assert.equal(destination.isDestroyed(), false, 'new web navigation leaves the fixed Home dashboard intact');
       } finally { T.dispose(); profiles.windowOf = windowOf; D.of.drop(profile.id); Home.of.drop(profile.id); fs.rmSync(dir, { recursive: true, force: true }); }
     }
     delete require.cache[require.resolve('electron')];

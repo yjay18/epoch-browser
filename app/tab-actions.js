@@ -42,7 +42,7 @@ function info(m, id) {
   const space = m.spaceOf(id);
   if (space == null) return null;
   const spaces = m.listAll().spaces, here = spaces[space] || { tabs: [] }, s = here.tabs.find(t => t.id === id);
-  return s ? { s, space, strip: here.tabs, groups: here.groups || [], total: Object.values(spaces).reduce((n, x) => n + x.tabs.length, 0) } : null;
+  return s ? { s, space, strip: here.tabs, groups: here.groups || [], total: Object.values(spaces).reduce((n, x) => n + x.tabs.filter(t => !t.homeItem).length, 0) } : null;
 }
 /** The tab and its split partner (a unit, 27.2). */
 const unitOf = (m, id) => { const p = m.splitOf(id); return p ? [p.left, p.right] : [id]; };
@@ -238,6 +238,7 @@ async function act(P, m, op, { id, text, ctx } = {}) {
   if (!m) return NO_TAB;
   const tab = id == null ? m.activeId() : id, i = tab == null ? null : info(m, tab);
   if (!i) return NO_TAB;
+  if (i.s.homeItem && !['reload', 'close-others', 'close-right'].includes(op)) return BAD;
   const clean = typeof text === 'string' ? text.replace(CTRLS, ' ').trim().replace(/\s+/g, ' ') : '';
   return RUN[op](P, m, tab, i, clean, ctx || pc(P));
 }
@@ -454,6 +455,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
   if (!i) return [];
   const { s, groups } = i, live = fn => () => { if (m.has(id)) fn(); };
   const run = op => live(() => quiet(act(P, m, op, { id })));
+  if (s.homeItem) return [{ label: 'Reload', click: run('reload') }];
   const elsewhere = groups.filter(g => g.id !== s.group);
   const out = !P || P.incognito ? [] : [{ label: 'Move to new window', enabled: !refuseMove(P, m, unitOf(m, id), i.total), click: run('move-window') }];
   return sections(
@@ -500,7 +502,6 @@ function groupMenuItems(m, gid, P) {
   return [
     { label: 'Rename…', click: live(() => editGroup(P, gid)) },
     { label: 'Colour', submenu: COLORS.map(c => ({ label: c.name, type: 'radio', checked: c.hex === g.color, click: live(() => m.updateGroup(gid, { color: c.hex })) })) },
-    { label: 'New tab in group', click: live(x => { const n = m.create({ space: x.space, activate: false }); m.addToGroup([n], gid); m.activate(n); }) },
     { label: 'Ungroup', click: live(() => m.dissolveGroup(gid)) },
     // the active tab closes last, so no other tab of the group is shown (and loaded) on the way
     { label: 'Close group', click: live(x => { const a = m.activeId(); closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)]); }) },
@@ -621,7 +622,7 @@ if (require.main === module) {
 
     // duplicate: right after the unit, same pin and group, history (at most 100 entries around the current one), active
     const entries = Array.from({ length: 150 }, (_, k) => ({ url: `https://t2.example/${k}`, title: 'p' + k }));
-    M = fake([{ id: 1, pinned: true }, { id: 2, group: 7, entries }, { id: 3, group: 7 }, { id: 5 }, { id: 6, url: 'dot://home' }, { id: 8, url: 'dot://chat', internal: 'chat' }, { id: 9, live: false }], [{ id: 7, color: G }]);
+    M = fake([{ id: 1, pinned: true }, { id: 2, group: 7, entries }, { id: 3, group: 7 }, { id: 5 }, { id: 6, url: 'dot://home', homeItem: true, pinned: true }, { id: 8, url: 'dot://chat', internal: 'chat' }, { id: 9, live: false }], [{ id: 7, color: G }]);
     let r = await call({ op: 'duplicate', id: 2 });
     assert.ok(r.ok && Number.isInteger(r.id));
     const cr = M.log.find(c => c[0] === 'create')[1];
@@ -637,7 +638,9 @@ if (require.main === module) {
     assert.deepEqual(names(M.log), ['create', 'pin', 'move', 'activate'], 'a pinned tab: pinned, then placed');
     assert.deepEqual(M.log[2], ['move', r.id, 1, {}]);
     M.log.length = 0; r = await call({ op: 'duplicate', id: 6 });
-    assert.ok(r.ok && !('url' in M.log[0][1]) && !('history' in M.log[0][1]), 'the start page gives a new home tab');
+    assert.equal(r.error, 'bad-input'); assert.equal(M.log.length, 0, 'the fixed Home cannot be duplicated');
+    for (const op of ['unpin', 'pin', 'mute', 'move-window', 'group', 'split-left', 'split-right']) assert.equal((await call({ op, id: 6 })).error, 'bad-input', op);
+    assert.deepEqual(labels(menuItems(M, 6, P)), ['Reload'], 'Home exposes no unavailable actions');
     M.log.length = 0; r = await call({ op: 'duplicate', id: 9 });
     assert.ok(r.ok && M.log[0][1].url === 'https://t9.example/' && !M.log[0][1].history, 'a tab never loaded: its address, no history');
     M.log.length = 0;
@@ -860,26 +863,25 @@ if (require.main === module) {
     // the group menu
     M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3 }, { id: 4, space: 'work' }], [{ id: 7, name: 'Trip', color: G }]); M.active = 1; sent.length = 0;
     t = groupMenuItems(M, 7, P);
-    assert.deepEqual(labels(t), ['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']);
+    assert.deepEqual(labels(t), ['Rename…', 'Colour', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']);
     assert.deepEqual(t[1].submenu.map(i => i.label), ['Orange', 'Blue', 'Green', 'Purple', 'Yellow', 'Red', 'Grey']);
     assert.deepEqual(t[1].submenu.map(i => i.checked), [false, true, false, false, false, false, false]);
-    assert.ok(t[5].enabled);
+    assert.ok(t[4].enabled);
     t[0].click(); assert.deepEqual(sent, [['tabs:edit-group', { group: 7 }]]);
     t[1].submenu[4].click(); assert.deepEqual(M.log.at(-1), ['updateGroup', 7, { color: PALETTE[4] }]);
-    t[2].click(); const nt = M.log.at(-3)[0] === 'create' ? M.tabs.at(-1).id : null;
-    assert.deepEqual(M.log.slice(-3).map(c => c[0]), ['create', 'addToGroup', 'activate']); assert.deepEqual(M.log.at(-2), ['addToGroup', [nt], 7]);
+    assert(!t.some(i => i.label === 'New tab in group'), 'Home cannot join a group');
     M.log.length = 0; M.active = 1;
-    groupMenuItems(M, 7, P)[4].click();
-    assert.deepEqual(M.log, [['close', 2, { quiet: true }], ['close', nt, { quiet: true }], ['close', 1, { quiet: true }]], 'the active tab closes last');
-    assert.deepEqual(batches.at(-1)[1].map(t => [t.at, t.group.name]), [[1, 'Trip'], [3, 'Trip'], [0, 'Trip']], 'Close group is one ⌘⇧T entry, the group named');
+    groupMenuItems(M, 7, P)[3].click();
+    assert.deepEqual(M.log, [['close', 2, { quiet: true }], ['close', 1, { quiet: true }]], 'the active tab closes last');
+    assert.deepEqual(batches.at(-1)[1].map(t => [t.at, t.group.name]), [[1, 'Trip'], [0, 'Trip']], 'Close group is one named reopen entry');
     M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }, { id: 3 }], [{ id: 7, name: 'Trip', color: G }]); M.pair = { left: 1, right: 2, ratio: 0.6 };
-    groupMenuItems(M, 7, P)[5].click();
+    groupMenuItems(M, 7, P)[4].click();
     n = wins.at(-1);
     assert.deepEqual(names(n.log), ['create', 'create', 'split', 'group', 'activate']);
     assert.deepEqual(n.log[3][2], { name: 'Trip', color: G }, 'name and colour kept, expanded'); assert.deepEqual(n.log[2][3], { ratio: 0.6, activate: false });
     assert.equal(M.groupOf(7), null, 'gone from the first window');
     M = fake([{ id: 1, group: 7 }, { id: 2, group: 7 }], [{ id: 7 }]);
-    assert.equal(groupMenuItems(M, 7, P)[5].enabled, false, 'every tab of the window');
+    assert.equal(groupMenuItems(M, 7, P)[4].enabled, false, 'every tab of the window');
     assert.equal(moveGroupOut(P, M, 7, pctx).message, 'this group holds every tab in this window');
     assert.ok(labels(groupMenuItems(M, 7, INC)).every(l => l !== 'Move group to new window'));
     t = groupMenuItems(M, 7, P); M.dissolveGroup(7); M.log.length = 0; sent.length = 0;

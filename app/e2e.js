@@ -130,7 +130,7 @@ async function main() {
   { const looks = require('./plugins').of(P0);
     check('legacy plugin defaults retain the street and its transition', looks.data.background === 'hk-street' && looks.data.transitions.default === 'hk-street', looks.data.background);
     looks.configure({ transitions: { default: 'fade', random: [], pairs: {} } });
-    await until(() => homeReady(tabs.wcOf(tabs.homeTab({ create: true })), P0), 15000); }
+    await until(() => homeReady(tabs.wcOf(tabs.homeTab()), P0), 15000); }
   const shell = webContents.getAllWebContents().find(w => w.getURL().endsWith('/shell/index.html'));
   const S = js => shell.executeJavaScript(js, true);
   const shellH = () => mainExports.firstWindow().shellView.getBounds().height; // the first window's bar (a second profile's window opens later)
@@ -419,7 +419,7 @@ async function main() {
 
   // --- closing every tab leaves a fresh home tab
   await S(`dot.tabs.close(2)`); await S(`dot.tabs.close(1)`);
-  check('closing last tab opens home', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
+  check('closing last regular tab reveals the existing Home', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
 
   // --- stored API key: real safeStorage into the throwaway profile's keys.bin; ask is never called meanwhile. Test modes
   // run with Chromium's mock keychain, so neither this nor cookie encryption ever touches the owner's real Keychain.
@@ -471,12 +471,12 @@ async function main() {
   const sdir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-session-')), sfile = path.join(sdir, 'session.json');
   try {
     tabSession.save(sdir, { activeId: 2, tabs: [{ id: 1, url: 'dot://home' }, { id: 2, url: BASE + '/' }] });
-    check('session round trip', JSON.stringify(tabSession.load(sdir)) === JSON.stringify([{ url: tabs.HOME_URL, active: false }, { url: BASE + '/', active: true }]));
+    check('session round trip', JSON.stringify(tabSession.load(sdir)) === JSON.stringify([{ url: BASE + '/', active: true }]));
     fs.writeFileSync(sfile, '{"v":1,"tabs":[');
     check('corrupt session gives []', tabSession.load(sdir).length === 0);
     fs.writeFileSync(sfile, JSON.stringify({ v: 1, tabs: [{ url: 'javascript:alert(1)', active: true }, { url: BASE + '/' }] }));
     const l = tabSession.load(sdir);
-    check('javascript: dropped, home inserted first', l.length === 2 && l[0].url === tabs.HOME_URL && l[0].active && l[1].url === BASE + '/', l);
+    check('javascript: dropped and Home stays implicit', l.length === 1 && l[0].url === BASE + '/' && !l[0].active, l);
   } finally { fs.rmSync(sdir, { recursive: true, force: true }); }
 
 
@@ -584,7 +584,7 @@ async function main() {
   await S(`dot.tabs.activate(${homeT})`); await loaded(homeT);
   r = await S(`dot.zoom.set('in')`);
   const home2 = await S(`dot.tabs.new()`); await loaded(home2.id); await sleep(300);
-  check('zooming a home tab survives another tab opening home', r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
+  check('new tab reuses Home and retains its zoom', home2.id === homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
   tabs.close(home2.id); await S(`dot.tabs.activate(${homeT})`); await S(`dot.zoom.set('reset')`); await S(`dot.tabs.activate(${F})`);
 
   // --- after the address bar, the keyboard belongs to the page; the session is saved soon after every change
@@ -1061,10 +1061,10 @@ async function main() {
   const closed = new Promise(res => win.once('closed', res));
   win.close(); await closed;
   const saved = JSON.parse(fs.readFileSync(path.join(pdir, 'session.json'), 'utf8'));
-  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, lastUsedAt, lastActiveAt, ...basic } = t; return basic; }) }])) };
+  const basicSession = { ...saved, spaces: Object.fromEntries(Object.entries(saved.spaces).filter(([, state]) => state.tabs.length).map(([name, state]) => [name, { ...state, tabs: state.tabs.map(t => { const { title, favicon, history, lastUsedAt, lastActiveAt, ...basic } = t; return basic; }) }])) };
   check('session.json v2 keeps layout while adding bounded navigation metadata', JSON.stringify(basicSession) === JSON.stringify({ v: 2, current: WORK, spaces: {
-    home: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
-    [WORK]: { tabs: [{ url: 'dot://home', active: false }, { url: BASE + '/?work', active: true }] } } }), saved);
+    home: { tabs: [{ url: BASE + '/', active: true }, { url: BASE + '/next', active: false }] },
+    [WORK]: { tabs: [{ url: BASE + '/?work', active: true }] } } }), saved);
   check('session.json keeps lastActiveAt as a past timestamp only (§115)', Object.values(saved.spaces).flatMap(s => s.tabs).every(t => Number.isSafeInteger(t.lastActiveAt) && t.lastActiveAt > 0 && t.lastActiveAt <= Date.now()), saved);
   check('session navigation contains URLs and titles only', Object.values(saved.spaces).flatMap(s => s.tabs).every(t => !t.history || t.history.entries.length <= 100 && t.history.entries.every(e => Object.keys(e).every(k => ['url', 'title'].includes(k)))));
   check('session.json is the profile\'s own, owner-only', (fs.statSync(path.join(pdir, 'session.json')).mode & 0o777) === 0o600 && !fs.existsSync(path.join(userData, 'session.json')));
@@ -1089,9 +1089,9 @@ async function main() {
     const rb = await child(['e2e.js', '--relaunch-probe', '--profile=' + PB.id], { DOT_TEST_USER_DATA: userData }, 60000);
     let bb = null; try { bb = JSON.parse(rb.out.trim().split('\n').pop()); } catch {}
     check('--profile=<id> opens the second profile with its own tabs restored', !!bb && bb.profile === PB.id && bb.windows === 1
-      && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.url)) === JSON.stringify(['dot://home', BASE + '/?iso-b']), bb || rb.err.slice(-400));
+      && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.url)) === JSON.stringify(['dot://home', BASE + '/?iso-b', BASE + '/next?split-fixture']), bb || rb.err.slice(-400));
     // pass D1 (25.5): test/e2eD1.js paired these two tabs at 40/60 before the window closed
-    check('a split survives a relaunch, ratio and sides kept', !!bb && JSON.stringify(bb.spaces.home && bb.spaces.home.map(t => t.split && [t.split.side, t.split.ratio])) === '[["left",0.4],["right",0.4]]', bb && bb.spaces.home);
+    check('a split survives a relaunch, ratio and sides kept', !!bb && JSON.stringify(bb.spaces.home && bb.spaces.home.filter(t => t.split).map(t => [t.split.side, t.split.ratio])) === '[["left",0.4],["right",0.4]]', bb && bb.spaces.home);
   }
   };
 
@@ -1154,8 +1154,19 @@ async function main() {
 if (PROBE) smokeP.then(async code => {
   const first = mainExports.firstWindow();
   tabs = first.tabs; // the launch window's (its --profile's) tab manager
-  const all = tabs.listAll(), started = {};
-  for (const [name, s] of Object.entries(all.spaces)) started[name] = s.tabs.map(t => { const w = tabs.wcOf(t.id); return !!w && (!!w.getURL() || w.isLoading()); });
+  const all = tabs.listAll(), started = new Map();
+  if (process.argv.includes('--w18-home-probe')) {
+    const shape = all => Object.fromEntries(Object.entries(all.spaces).map(([name, s]) => [name, { activeId: s.activeId, tabs: s.tabs.map(t => ({ id: t.id, url: t.url, homeItem: !!t.homeItem })) }]));
+    const launch = shape(all);
+    for (const name of tabs.spaces.ids()) tabs.setSpace(name);
+    const visited = shape(tabs.listAll());
+    tabs.setSpace(all.current); tabs.activate(all.spaces[all.current].activeId);
+    require('./session').saveAll(first.profile.dir, tabs.sessionSnapshot(), tabs.spaces.ids());
+    process.stdout.write(JSON.stringify({ code, launch, visited }) + '\n', () => realExit(0));
+    return;
+  }
+
+  for (const s of Object.values(all.spaces)) for (const t of s.tabs) { const w = tabs.wcOf(t.id); started.set(t.id, !!w && (!!w.getURL() || w.isLoading())); }
   for (const s of Object.values(all.spaces)) for (const t of s.tabs) tabs.activate(t.id);
   await until(() => Object.values(tabs.listAll().spaces).every(s => s.tabs.every(t => !t.loading && tabs.wcOf(t.id).getURL())), 10000);
   await sleep(300);
@@ -1166,7 +1177,7 @@ if (PROBE) smokeP.then(async code => {
   const layout = shape(all), others = mainExports.windowsOf(first.profile).filter(x => x !== first).map(x => shape(x.tabs.listAll()));
   const now = tabs.listAll(), spaces = {};
   for (const [name, s] of Object.entries(now.spaces)) if (s.tabs.length) {
-    spaces[name] = await Promise.all(s.tabs.map(async (t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started[name][i], split: t.split || null,
+    spaces[name] = await Promise.all(s.tabs.map(async (t, i) => ({ url: t.url, active: t.id === all.spaces[name].activeId, zoom: t.zoom, started: started.get(t.id) || false, split: t.split || null,
       hasContent: await tabs.wcOf(t.id).executeJavaScript('!!document.body?.innerText.trim()').catch(() => false) })));
   }
   const blocker = require(APP + '/blocker.js'); await until(() => blocker.status().source !== 'domains', 30000); // pass D1: which engine loaded

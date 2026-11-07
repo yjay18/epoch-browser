@@ -128,7 +128,7 @@ module.exports = async function pass45(h) {
   check('only the page\'s own choices are accepted', r.error === 'bad-input', r);
   check('start-page.json keeps the prefs per profile', JSON.parse(fs.readFileSync(path.join(pdir, 'start-page.json'), 'utf8')).prefs.car === car);
   const home2 = (await S(`dot.tabs.new()`)).id; await loaded(home2);
-  check('a new home tab gets the saved prefs', !!await until(async () => (await W(home2).executeJavaScript('S.car')) === car && (await W(home2).executeJavaScript('S.speed')) === 1.5));
+  check('new tab reuses the Home item and its saved prefs', home2 === homeId && !!await until(async () => (await W(home2).executeJavaScript('S.car')) === car && (await W(home2).executeJavaScript('S.speed')) === 1.5));
   tabs.close(home2);
   r = await S(`dot.startPage.set('car', null)`);
   check('reset gives the page\'s own default back', r.ok && r.prefs.car === null && !!await until(async () => (await W(homeId).executeJavaScript('S.car').catch(() => '')) === 'retro', 8000));

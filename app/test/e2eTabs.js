@@ -45,7 +45,7 @@ module.exports = async h => {
   const bar = WT.shellView.webContents, T = js => bar.executeJavaScript(js, true), m = WT.tabs;
   const consoleErr = []; bar.on('console-message', e => { if (/error|refused|violat/i.test(e.message || '')) consoleErr.push(e.message); });
   await WT.shellReady;
-  const ids = (mm = m) => mm.list().tabs.map(t => t.id), st = (id, mm = m) => mm.list().tabs.find(t => t.id === id);
+  const ids = (mm = m) => mm.list().tabs.filter(t => !t.homeItem).map(t => t.id), st = (id, mm = m) => mm.list().tabs.find(t => t.id === id);
   const wcLoaded = (id, mm = m) => until(() => { const w = mm.wcOf(id); return !!w && !w.isLoading() && w.getURL(); }, 10000);
   const open = async (p, title, { host = '127.0.0.1', mm = m } = {}) => {
     const id = mm.create({ url: at(host, p + (p.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(title)), activate: false });
@@ -80,7 +80,7 @@ module.exports = async h => {
   const sessionFile = path.join(PT.dir, 'session.json');
   const extraWindows = [];
   try {
-    const H = ids()[0];
+    const H = await open('/ordering-fixture', 'Ordering fixture');
     const A = await open('/a', 'Alpha'), B = await open('/b', 'Bravo'), C = await open('/c', 'Charlie'), D = await open('/d', 'Delta'), E = await open('/e', 'Echo');
     check('new tabs go to the end of the strip, ungrouped and unpinned', JSON.stringify(ids()) === JSON.stringify([H, A, B, C, D, E]) && m.list().groups.length === 0
       && ids().every(id => !st(id).pinned && st(id).group == null), m.list().tabs.map(t => t.title));
@@ -93,7 +93,7 @@ module.exports = async h => {
       && item(menu, 'Move left').enabled === true && item(menu, 'Move right').enabled === true && item(menu, 'Close tabs to the right').enabled === true);
     item(menu, 'Pin tab').click();
     check('Pin tab puts the tab first, pinned', !!await until(() => st(A).pinned === true && ids()[0] === A) && await drawn());
-    const pinLook = await T(`(n => ({ w: n.getBoundingClientRect().width, title: getComputedStyle(n.querySelector('.t')).display, x: getComputedStyle(n.querySelector('.x')).display, tip: n.title }))(document.querySelector('#tabs .tab:not(.leaving).pinned'))`);
+    const pinLook = await T(`(n => ({ w: n.getBoundingClientRect().width, title: getComputedStyle(n.querySelector('.t')).display, x: getComputedStyle(n.querySelector('.x')).display, tip: n.title }))(document.querySelector('#tabs .tab:not(.leaving).pinned:not(.home-item)'))`);
     check('a pinned tab is a compact icon at the start: no title text and no ×, the title in its tooltip', pinLook.w <= 40 && pinLook.title === 'none' && pinLook.x === 'none' && /^Alpha/.test(pinLook.tip), pinLook);
     menu = await tabMenu(A);
     check('a pinned tab\'s menu says Unpin tab and offers no group items', !!item(menu, 'Unpin tab') && !item(menu, 'Add to new group') && !item(menu, 'Add to group'), labels(menu || []));
@@ -199,7 +199,7 @@ module.exports = async h => {
     const noTransition = () => until(() => { host.endTransition(PT); return !host.transitions.has(PT.id); });
     m.activate(N); m.setSpace('home'); await until(() => m.currentSpace() === 'home'); await noTransition();
     r = await T(`dot.tabs.all()`);
-    const all1 = r.ok ? r.tabs.length : -1, here = r.ok ? r.tabs.filter(t => t.space === 'home').map(t => t.id) : [];
+    const all1 = r.ok ? r.tabs.length : -1, here = r.ok ? r.tabs.filter(t => t.space === 'home' && !m.list().tabs.find(x => x.id === t.id)?.homeItem).map(t => t.id) : [];
     check('tabs:all: every tab of this window, the current space first in strip order, then the other space', r.ok && JSON.stringify(here) === JSON.stringify(ids())
       && r.tabs.slice(here.length).some(t => t.id === N && t.space === SP && t.spaceLabel === 'Reading' && t.current === false)
       && r.tabs.find(t => t.id === B).group.name === 'Read' && r.tabs.find(t => t.id === A).pinned === true, r.ok ? r.tabs.map(t => [t.id, t.space]) : r);
@@ -253,8 +253,8 @@ module.exports = async h => {
     m.wcOf(V).emit('audio-state-changed', { audible: false });
     // "this tab" is the one the bar shows as active: wait for the bar to hear the switch (tab:active) before the command
     const barShows = id => until(() => T(`document.querySelector('#tabs .tab:not(.leaving)[aria-selected="true"]')?.dataset.id === '${id}'`));
-    m.activate(H); await barShows(H); r = await T(`run('/mute')`);
-    check('/mute on the start page says only a web page can be muted', r && r.error === 'no-page' && /only a web page/i.test(await T(`document.getElementById('echo').textContent`)), r);
+    m.activate(m.homeTab()); await barShows(m.homeTab()); r = await T(`run('/mute')`);
+    check('/mute on the start page says only a web page can be muted', r && r.error === 'bad-input', r);
     m.activate(V); await barShows(V); r = await T(`run('/unmute')`);
     check('/unmute acts on this tab', r && r.ok && !!await until(() => !st(V).muted), r);
 
@@ -274,7 +274,7 @@ module.exports = async h => {
 
     // ================= the group menu =================
     menu = await groupMenu(G1);
-    check('the group menu: rename, colour, new tab in group, ungroup, close group, move group to new window, collapse', JSON.stringify(labels(menu || [])) === JSON.stringify(['Rename…', 'Colour', 'New tab in group', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']), labels(menu || []));
+    check('the group menu: rename, colour, new tab in group, ungroup, close group, move group to new window, collapse', JSON.stringify(labels(menu || [])) === JSON.stringify(['Rename…', 'Colour', 'Ungroup', 'Close group', 'Move group to new window', 'Collapse group']), labels(menu || []));
     const colours = item(menu, 'Colour').submenu;
     check('Colour lists the seven colours by name, the current one checked', JSON.stringify(colours.map(c => c.label)) === '["Orange","Blue","Green","Purple","Yellow","Red","Grey"]' && colours.filter(c => c.checked).map(c => c.label).join() === 'Orange');
     colours.find(c => c.label === 'Blue').click();
@@ -282,11 +282,7 @@ module.exports = async h => {
       && !!await until(() => T(`document.querySelector('.glabel[data-group="${G1}"]').style.getPropertyValue('--gc') === '#5aa9e6' && document.querySelector('.tab:not(.leaving)[data-id="${B}"]').style.getPropertyValue('--gc') === '#5aa9e6'`)));
     check('W1 active marker stays orange across group colours', await T(`getComputedStyle(document.querySelector('.tab:not(.leaving)[aria-selected="true"]')).boxShadow.includes('rgb(255, 106, 43)')`));
     check('W1 unpinned tabs use equal widths and faint separators', await T(`(() => {const nodes=[...document.querySelectorAll('.tab:not(.leaving):not(.pinned):not([hidden])')], widths=nodes.map(n=>n.getBoundingClientRect().width);return Math.max(...widths)-Math.min(...widths)<=1 && nodes.slice(0,-1).some(n=>n.classList.contains('separator')&&getComputedStyle(n,'::before').width==='1px');})()`)); // §84: 1 px separators drawn as ::before, hidden beside the active or hovered tab
-    item(menu, 'New tab in group').click();
-    const NT = await until(() => { const g = m.groupOf(G1); return g && g.tabs.length === 5 ? g.tabs[4] : null; });
-    check('New tab in group adds a home tab at the group\'s end and shows it', !!NT && st(NT).isHome && m.activeId() === NT, m.groupOf(G1));
-    m.close(NT);
-    check('closing a group\'s tab keeps the group', JSON.stringify(m.groupOf(G1).tabs) === JSON.stringify([B, B2, E, Fx]));
+    check('groups do not offer a Home tab that could join the group', !item(menu, 'New tab in group') && m.groupOf(G1).tabs.length === 4);
     r = await invoke('groups:menu', bar, { group: 4242 });
     check('groups:menu for an unknown group is refused', r.error === 'not-found', r);
     // Remove from group, Ungroup, /ungroup <name>, Close group
@@ -316,12 +312,12 @@ module.exports = async h => {
       extraWindows.push(W2);
       await W2.shellReady;
       const C2 = W2.tabs.list().tabs.find(t => t.url.includes('/c'));
-      check('the page moved alive: its state survives, in a new tab id', !!C2 && C2.id !== C && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n', true)) === 42 && W2.tabs.list().tabs.length === 1, W2.tabs.list().tabs.map(t => t.url));
+      check('the page moved alive: its state survives, in a new tab id', !!C2 && C2.id !== C && (await W2.tabs.wcOf(C2.id).executeJavaScript('window.n', true)) === 42 && W2.tabs.list().tabs.length === 2, W2.tabs.list().tabs.map(t => t.url));
       const B2bar = W2.shellView.webContents, X2 = js => B2bar.executeJavaScript(js, true);
-      check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('#tabs .tab:not(.leaving) .t').textContent === 'Charlie'`)));
+      check('the new window has its own bar with that tab', !!await until(() => X2(`document.querySelectorAll('#tabs .tab:not(.leaving)').length === 2 && document.querySelector('#tabs .tab:not(.leaving):not(.home-item) .t').textContent === 'Charlie'`)));
       r = await X2(`dot.tabs.all()`);
       const r1 = await T(`dot.tabs.all()`);
-      check('tab search lists only its own window\'s tabs', r.ok && r.tabs.length === 1 && r.tabs[0].id === C2.id && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
+      check('tab search lists only its own window\'s tabs', r.ok && r.tabs.length === 2 && r.tabs.some(t => t.id === C2.id) && r1.ok && !r1.tabs.some(t => t.id === C2.id), r);
       r = await X2(`dot.tabs.act('move-window')`);
       const m2 = await tabMenu(C2.id, X2);
       check('the only tab of a window cannot move to a new one', r.error === 'bad-input' && r.message === 'this is the only tab in this window' && item(m2, 'Move to new window').enabled === false, r);
@@ -423,7 +419,7 @@ module.exports = async h => {
     check('owner chat ungroups, closes tabs and closes groups immediately', st(chatB).group == null && !m.has(chatA) && !m.has(chatC));
     await browser.close();
     const undone = browser.tabEdits().undo();
-    check('chat Undo restores strip order and all original groups', undone.ok && JSON.stringify(m.listAll().spaces.home.tabs.map(t => t.url)) === JSON.stringify(editURLs)
+    check('chat Undo restores strip order and all original groups', undone.ok && JSON.stringify(m.listAll().spaces.home.tabs.filter(t => !t.homeItem).map(t => t.url)) === JSON.stringify(editURLs)
       && JSON.stringify(m.listAll().spaces.home.groups) === JSON.stringify(editGroups), undone);
     const reopenedA = m.listAll().spaces.home.tabs.find(t => t.url === nextHistoryURL);
     if (reopenedA) m.activate(reopenedA.id);
@@ -532,7 +528,7 @@ module.exports = async h => {
       const i1 = await open('/hush1', 'Hush one', { host: 'quiet-incog.test', mm: mi }), i2 = await open('/hush2', 'Hush two', { host: 'quiet-incog.test', mm: mi });
       r = await I(`dot.tabs.act('group', { id: ${i1}, text: 'quiet-incog' })`);
       const r2 = await I(`dot.tabs.act('pin', { id: ${i2} })`);
-      check('groups and pins work in an incognito window', r.ok && r.count === 2 && r2.ok && mi.list().tabs[0].id === i2 && mi.list().tabs[0].pinned && mi.groupOf(r.group.id).name === 'quiet-incog', r);
+      check('groups and pins work in an incognito window', r.ok && r.count === 2 && r2.ok && mi.list().tabs[1].id === i2 && mi.list().tabs[1].pinned && mi.groupOf(r.group.id).name === 'quiet-incog', r);
       await I(`dot.groups.update(${r.group.id}, { name: 'Hushgroup' })`);
       r = await I(`dot.tabs.act('move-window', { id: ${i1} })`);
       menu = await tabMenu(i1, I);
@@ -550,7 +546,7 @@ module.exports = async h => {
     const homeS = ok && ok.spaces.home;
     check('the session keeps pins, groups (index, name, colour, collapsed) and order, but never mute or audio', !!homeS && homeS.tabs.filter(t => t.pinned === true).length === pinnedNow.length
       && homeS.tabs.filter(t => t.group === 0).length === 3 && JSON.stringify(homeS.groups) === JSON.stringify([{ name: 'Rail two', color: m.groupOf(GR).color, collapsed: false }])
-      && JSON.stringify(homeS.tabs.map(t => t.url)) === JSON.stringify(m.listAll().spaces.home.tabs.map(t => t.url)) // the strip's order, as dragged
+      && JSON.stringify(homeS.tabs.map(t => t.url)) === JSON.stringify(m.listAll().spaces.home.tabs.filter(t => !t.homeItem).map(t => t.url)) // the strip's order, as dragged
       && !/muted|audible/.test(JSON.stringify(ok)) && // 52: titles and sanitized history are stored now
       (fs.statSync(sessionFile).mode & 0o777) === 0o600, ok);
     m.setMuted(P2a, false);
@@ -565,14 +561,14 @@ module.exports = async h => {
       let saved = null; try { saved = JSON.parse(fs.readFileSync(qfile, 'utf8')); } catch {}
       const sh = saved && saved.spaces && saved.spaces.home, strip = x => String(x).replace(/^http:\/\/127\.0\.0\.1:\d+/, '');
       check('quitting saves both windows once, in one file: pins, groups, order and the second window', !!sh && JSON.stringify(sh.tabs.map(t => [strip(t.url), !!t.pinned, t.group ?? null]))
-        === JSON.stringify([['/q/a', true, null], ['/q/e', false, null], ['dot://home', false, null], ['/q/b', false, null], ['/q/c', false, 0], ['/q/d', false, 0]])
+        === JSON.stringify([['/q/a', true, null], ['/q/e', false, null], ['/q/b', false, null], ['/q/c', false, 0], ['/q/d', false, 0]])
         && JSON.stringify(sh.groups) === JSON.stringify([{ name: 'Saved', color: '#5aa9e6', collapsed: true }]) && Array.isArray(saved.windows) && saved.windows.length === 1
         && JSON.stringify(saved.windows[0]).includes('/q/f') && !/(?:"muted"|"pageState"|"serializedPageState")/.test(JSON.stringify(saved)), saved);
       const back = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: qdir }, 60000);
       let bo = null; try { bo = JSON.parse(back.out.trim().split('\n').pop()); } catch {}
       const lh = bo && bo.layout && bo.layout.home;
-      check('a relaunch brings back the order (home where it was), the pins and the collapsed group', !!lh && JSON.stringify(lh.tabs.map(t => [strip(t.url), t.pinned, t.group]))
-        === JSON.stringify([['/q/a', true, null], ['/q/e', false, null], ['dot://home', false, null], ['/q/b', false, null], ['/q/c', false, 'Saved'], ['/q/d', false, 'Saved']])
+      check('a relaunch restores regular order after fixed Home, the pins and the collapsed group', !!lh && JSON.stringify(lh.tabs.map(t => [strip(t.url), t.pinned, t.group]))
+        === JSON.stringify([['dot://home', true, null], ['/q/a', true, null], ['/q/e', false, null], ['/q/b', false, null], ['/q/c', false, 'Saved'], ['/q/d', false, 'Saved']])
         && JSON.stringify(lh.groups) === JSON.stringify([{ name: 'Saved', color: '#5aa9e6', collapsed: true }]) && strip((bo.spaces.home.find(t => t.active) || {}).url) === '/q/b', bo || back.err.slice(-600));
       const o1 = bo && bo.others && bo.others[0] && bo.others[0].home;
       check('and the second window, with its group', !!o1 && bo.others.length === 1 && o1.tabs.some(t => strip(t.url) === '/q/f' && t.group === 'Moved') && bo.windows === 2, bo && bo.others);
@@ -599,7 +595,7 @@ module.exports.quitProbe = async ({ mainExports, until, base }) => {
   const [a, b, c, d, e, f] = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => m.create({ url: `${base}/q/${n}`, activate: false }));
   await until(() => [a, b, c, d, e, f].every(id => { const w = m.wcOf(id); return !!w && !w.isLoading() && !!w.getURL(); }), 15000);
   m.pin(a, true);
-  m.move(e, 1); // after the pin, before home
+  m.move(e, 2); // after fixed Home and the pinned page
   m.group([c, d], { name: 'Saved', color: '#5aa9e6', collapsed: true });
   m.activate(b); m.setMuted(b, true); // mute is never saved
   const moved = await tabActions.act(P, m, 'move-window', { id: f });

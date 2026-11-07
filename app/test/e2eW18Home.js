@@ -1,0 +1,82 @@
+// Hidden native acceptance for persistent Home; disposable profiles, session files and loopback pages only.
+'use strict';
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) => {
+  const profiles = require('../profiles'), model = require('../tabs'), actions = require('../tab-actions');
+  const original = profiles.lastUsed(), root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w18-home-'));
+  let P;
+  try {
+    // These child launches use the actual startup restore and save paths, including legacy duplicate entries.
+    const dir = path.join(root, 'Profiles', 'default'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'spaces.json'), JSON.stringify({ v: 1, spaces: [{ id: 'home', name: 'Home' }, { id: 'work', name: 'Work' }] }));
+    fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({ v: 2, current: 'home', spaces: {
+      home: { tabs: [{ url: 'dot://home', active: true }, { url: BASE + '/?w18=saved' }, { url: model.HOME_URL }] },
+      work: { tabs: [{ url: model.HOME_URL }, { url: 'dot://home' }, { url: BASE + '/?w18=work', active: true }] }
+    } }));
+    const launch = async () => {
+      const r = await child(['e2e.js', '--relaunch-probe', '--w18-home-probe', '--profile=default'], { DOT_TEST_USER_DATA: root }, 90000);
+      try { return JSON.parse(r.out.trim().split('\n').pop()); } catch { return { error: r.err.slice(-1000) }; }
+    };
+    const first = await launch();
+    check('W18 legacy duplicate Homes collapse on launch without extra regular tabs', first.code === 0 && first.launch?.home.tabs.length === 2 && first.launch.home.tabs[0].homeItem && first.launch.home.activeId === first.launch.home.tabs[0].id && first.launch.work.tabs.length === 1 && !first.launch.work.tabs[0].homeItem, first);
+    check('W18 visiting each saved space creates exactly one distinct Home', first.visited && Object.values(first.visited).every(s => s.tabs.filter(t => t.homeItem).length === 1 && s.tabs.length === 2) && first.visited.home.tabs[0].id !== first.visited.work.tabs[0].id, first.visited);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
+    check('W18 session save omits every Home entry', Object.values(saved.spaces).every(s => s.tabs.length === 1 && s.tabs.every(t => t.url !== 'dot://home' && !model.isHomeUrl(t.url))), saved);
+    const second = await launch();
+    check('W18 save and relaunch retain the same regular tabs and one implicit Home', second.code === 0 && second.launch?.home.tabs.length === 2 && second.launch.home.tabs[0].homeItem && second.visited?.work.tabs.length === 2 && second.visited.work.tabs.filter(t => t.homeItem).length === 1, second);
+
+    const made = await S("dot.profiles.create({name:'Persistent Home fixture'})"); P = profiles.get(made.id);
+    const W = await until(() => mainExports.windowOf(P)); await W.shellReady;
+    const m = W.tabs, shell = W.shellView.webContents, C = code => shell.executeJavaScript(code, true);
+    const loaded = id => until(() => m.wcOf(id)?.getURL() && !m.wcOf(id).isLoading(), 10000);
+    const home = m.homeTab(); await loaded(home);
+    const view = () => m.list().tabs, count = view().length;
+    const press = (wc, keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); };
+    for (const verticalTabs of [false, true]) {
+      require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs } });
+      const chrome = verticalTabs ? await until(() => W.tabRail?.webContents) : shell;
+      check('W18 Home renders first, compact and accessible ' + (verticalTabs ? 'vertically' : 'horizontally'), !!await until(() => chrome.executeJavaScript(`(() => {const n=document.querySelector('#tabs .tab:not(.leaving)');return n?.dataset.id==='${home}'&&n.classList.contains('pinned')&&n.getAttribute('aria-label')==='Home'&&n.querySelector('.x').hidden})()`)));
+      await chrome.executeJavaScript("document.getElementById('newtab').click();true", true);
+      check('W18 plus reuses Home and focuses the bar', !!await until(async () => m.activeId() === home && view().length === count && await C("document.activeElement.id==='cmd'")));
+    }
+    require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs: false } });
+    press(shell, 'T', ['meta']);
+    check('W18 Cmd+T reuses Home and focuses the address bar', !!await until(async () => m.activeId() === home && view().length === count && await C("document.activeElement.id==='cmd'")));
+    const url = BASE + '/?w18=typed';
+    await C(`{const c=document.getElementById('cmd');c.focus();c.value=${JSON.stringify(url)};c.dispatchEvent(new Event('input',{bubbles:true}));}true`); press(shell, 'Return');
+    check('W18 typing a URL on Home opens one active website and leaves Home intact', !!await until(() => m.activeId() !== home && view().length === count + 1 && m.wcOf(m.activeId())?.getURL() === url && view().find(t => t.id === home)?.isHome));
+    const web = m.activeId(); await loaded(web); m.close(web);
+    check('W18 closing the last regular tab reveals the original Home', m.activeId() === home && view().length === count && m.homeTab() === home);
+    const a = m.create({ url: BASE + '/?w18=a' }), b = m.create({ url: BASE + '/?w18=b' }); await loaded(a); await loaded(b);
+    await invoke('tabs:act', shell, { op: 'close-others', id: a });
+    check('W18 close others leaves Home and the target website', view().length === 2 && m.has(home) && m.has(a) && !m.has(b));
+    await invoke('tabs:activate', shell, { id: home }); press(shell, 'W', ['meta']);
+    await until(() => m.activeId() === home);
+    check('W18 Cmd+W and direct close leave Home in place', !m.close(home) && m.has(home) && view().length === 2);
+    for (const op of ['pin', 'unpin', 'duplicate', 'move-window', 'split-left', 'split-right', 'mute', 'group']) check('W18 Home refuses ' + op, !(await actions.act(P, m, op, { id: home })).ok);
+    const group = m.group([a]); actions.groupMenuItems(m, group, P).find(i => i.label === 'Close group').click();
+    check('W18 close group leaves Home active', m.has(home) && view().length === 1 && m.activeId() === home);
+    const space = m.spaces.create('Other fixture'); m.setSpace(space); const otherHome = m.homeTab();
+    check('W18 empty space has its own single Home', otherHome !== home && view().length === 1 && view()[0].homeItem && m.activeId() === otherHome);
+    m.setSpace('home'); check('W18 switching back keeps the same Home id', m.homeTab() === home && view().length === 1);
+    const D = require('../dashboards'), d = D.of(P).create('Home fixture board'), opened = D.open(P, d.id);
+    check('W18 dashboard opens at the fixed Home id', opened.tabId === home && view().length === 1); await loaded(home);
+    await C("document.querySelector('#tabs .home-item').click();true"); await until(() => view()[0].isHome); await m.navigationOf(home); await loaded(home);
+    check('W18 clicking Home while it shows a dashboard returns that item to Home', m.activeId() === home && view()[0].isHome && view().length === 1);
+    D.open(P, d.id); const source = m.create({ url: BASE + '/?w18=home-return' }); await loaded(source);
+    await C("document.querySelector('#tabs .home-item').click();true");
+    check('W18 clicking inactive dashboard Home returns it to Home and retains the website', !!await until(() => m.activeId() === home && view()[0].isHome && m.has(source))); m.close(source);
+    const settings = m.openSettings(); await loaded(settings); const swc = m.wcOf(settings), Q = code => swc.executeJavaScript(code, true);
+    await until(() => Q("document.getElementById('homeDesign').options.length>1"));
+    await Q("openSettingsSection('looks');true");
+    const design = require('../theme-registry').designs[0].id;
+    await Q(`{const s=document.getElementById('homeDesign');s.value=${JSON.stringify(design)};s.dispatchEvent(new Event('change'));}true`);
+    check('W18 Home design select pins its design', !!await until(() => require('../home-themes').of(P).state.pinned === design && require('../home-themes').of(P).state.current === design));
+    await Q("{const s=document.getElementById('homeDesign');s.value='';s.dispatchEvent(new Event('change'));}true");
+    check('W18 Shuffle unpins and enables shuffle', !!await until(() => require('../home-themes').of(P).state.pinned === null && require('../home-themes').of(P).state.shuffle));
+  } finally {
+    if (P) { for (const W of mainExports.windowsOf(P)) { const closed = new Promise(resolve => W.win.once('closed', resolve)); W.win.close(); await closed; } await profiles.remove(P.id); }
+    if (original && profiles.get(original.id)) profiles.setLast(profiles.get(original.id));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+};

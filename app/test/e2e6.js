@@ -46,17 +46,18 @@ module.exports = async h => {
     const idle = async ({ keepEdits = true } = {}) => { await until(() => D('!S.busy && !S.live'), 15000); if (keepEdits) for (const p of [...mainExports.windowOf(P0).prompts.values()]) if (p.ask.kind === 'tab-edits') p.finish('keep'); };
 
     // ---- 1. simple commands: one direct action on the visible browser, no model call, no ghost, no extra tab ----
-    const home = tabs.create(); // a new tab of its own (a start page), so the earlier suites' tabs stay as they were
+    const home = tabs.create(); // Reuse the space's fixed Home.
     opened.push(home);
     await until(() => active() && active().id === home && active().isHome);
     let n0 = wire.length, count = tabs.list().tabs.length;
     await say('open youtube');
     await idle();
-    let a = await until(() => { const t = active(); return t && t.id === home && /^https:\/\/youtube\.com\/$/.test(t.url) && t; }, 8000);
+    let a = await until(() => { const t = active(); return t && t.id !== home && /^https:\/\/youtube\.com\/$/.test(t.url) && t; }, 8000);
     let rep = await lastReply();
-    check('6 "open youtube" in chat: one navigate on the front tab (the start page), no model call', !!a && wire.length === n0 && rep && rep.text === 'Opened youtube.com', { a, rep, calls: wire.length - n0 });
-    check('6 …no new tab and no ghost tab', tabs.list().tabs.length === count && ghost.list().length === 0, { tabs: tabs.list().tabs.length, count });
+    check('6 "open youtube" in chat: one new active website tab from Home, no model call', !!a && wire.length === n0 && rep && rep.text === 'Opened youtube.com', { a, rep, calls: wire.length - n0 });
+    check('6 …Home stays Home and no ghost tab is created', tabs.list().tabs.find(t => t.id === home).isHome && tabs.list().tabs.length === count + 1 && ghost.list().length === 0, { tabs: tabs.list().tabs.length, count });
     check('6 …the reply says it took no model call', /^instant · no model call$/.test(rep && rep.meta), rep);
+    if (a) opened.push(a.id); count = tabs.list().tabs.length;
     await say('open youtube');
     await idle();
     rep = await lastReply();

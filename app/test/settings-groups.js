@@ -14,7 +14,7 @@ for (const id of ids) assert.ok(html.includes(`aria-controls="s-${id}-body"`) &&
 function node() { return { textContent: '', attributes: {}, value: '', listeners: {}, children: [], after(n) { this.summary = n; }, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, fn) { this.listeners[k] = fn; }, append(n) { this.children.push(n); }, focus() { this.focused = true; } }; }
 const groups = ids.map(id => {
   const button = node(); button.textContent = id; button.setAttribute('aria-expanded', 'false');
-  return { id: 's-' + id, textContent: id, button, querySelectorAll: () => [], querySelector: s => s === '.section-toggle' || s === 'h2' ? button : null,
+  return { id: 's-' + id, textContent: id, dataset: id === 'looks' ? { keywords: 'home design wallpaper wall screen pin shuffle' } : {}, button, querySelectorAll: () => [], querySelector: s => s === '.section-toggle' || s === 'h2' ? button : null,
     toggleAttribute(k, on) { this[k] = on; }, scrollIntoView() { this.scrolled = true; } };
 });
 const events = {}, search = node(), form = node(), options = node(), noResults = node(), saved = [];
@@ -27,6 +27,9 @@ release({ ok: true, open: ['looks'] });
 (async () => {
   await new Promise(r => setImmediate(r));
   assert.equal(groups.find(g => g.id === 's-looks').button.attributes['aria-expanded'], 'true');
+  search.value = 'wallpaper'; search.listeners.input();
+  assert.equal(groups.filter(g => !g.hidden).length, 1); assert.equal(groups.find(g => g.id === 's-looks').hidden, false);
+  search.value = ''; search.listeners.input();
   const ai = groups.find(g => g.id === 's-ai'); ai.button.listeners.click();
   assert.equal(ai['data-open'], true); assert.ok(saved.at(-1).includes('ai'));
   ai.button.listeners.click(); assert.equal(ai['data-open'], true, 'selected section stays open');

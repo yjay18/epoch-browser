@@ -252,7 +252,10 @@ function renderTabs() {
     if (!n) tabNodes.set(t.id, n = makeTab(t.id));
     if (enters) { n.classList.add('entering'); entering.push(n); }
     seq.push(n);
-    const on = t.id === activeId, title = t.title || t.url || 'New tab', muted = t.muted === true;
+    const on = t.id === activeId, title = t.homeItem ? 'Home' : t.title || t.url || 'New tab', muted = t.muted === true;
+    n.setAttribute('aria-label', title);
+    n.querySelector('.x').hidden = !!t.homeItem;
+    n.classList.toggle('home-item', !!t.homeItem);
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
     n.classList.toggle('sleeping', t.sleeping === true);
@@ -275,7 +278,7 @@ function renderTabs() {
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
     n.classList.toggle('joined', side === 'left' && tabs[i + 1]?.id === t.split.with);
-    if (t.pageGlyph && window.dotPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.dotPanelPresets.addMasks({ ['page-' + (t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.dotPanelPresets.symbol('page-' + (t.internal || 'home')); } }
+    if (t.pageGlyph && window.dotPanelPresets) { const key = JSON.stringify(t.pageGlyph); if (n.fav !== key) { n.fav = key; window.dotPanelPresets.addMasks({ ['page-' + (t.homeItem ? 'home' : t.internal || 'home')]: t.pageGlyph }); n.querySelector('.ico').innerHTML = window.dotPanelPresets.symbol('page-' + (t.homeItem ? 'home' : t.internal || 'home')); } }
     else { let file = ''; try { if (/^file:/i.test(t.url)) file = decodeURIComponent(new URL(t.url).pathname).split('/').pop() || '/'; } catch {} setIcon(n, favOk(t.favicon) ? t.favicon : '', file); }   // keep the real favicon while loading; a dot is the fallback
   });
   // gone nodes first, so the reorder below moves as little as it can; a label being renamed keeps its field and focus
@@ -345,12 +348,13 @@ tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagatio
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
 tabsEl.addEventListener('mousedown', e => {
   const n = e.target.closest('.tab:not(.leaving)');
-  if (n && e.button === 0 && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
+  if (n && !n.classList.contains('home-item') && e.button === 0 && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
 tabsEl.addEventListener('click', e => {
   if (e.target.closest('input')) return;   // the rename field
   const n = e.target.closest('.tab:not(.leaving)'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
-  if (n && x) call(dot.tabs.close(+n.dataset.id));
+  if (n?.classList.contains('home-item') && !x && !a) call(dot.tabs.activate(+n.dataset.id));
+  else if (n && x) call(dot.tabs.close(+n.dataset.id));
   else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
   else if (l) toggleGroup(+l.dataset.group);   // click collapses or expands; right-click opens the group menu
   else if (n && +n.dataset.id !== activeId && offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
@@ -376,7 +380,7 @@ tabsEl.addEventListener('keydown', e => {
   }
 });
 // The reply can beat the tab:active event: the bar then still held the old page's address, selected, and showed no picks
-function newTab() { call(dot.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusCmd(); }); }
+function newTab() { call(dot.tabs.new()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }); }
 function muteTab(id, muted) { call(dot.tabs.act(muted ? 'unmute' : 'mute', { id })).then(r => { if (!r.ok) echo(errText(r)); }); }
 function toggleGroup(gid) {
   const g = groupList.find(x => x.id === gid);
@@ -472,7 +476,7 @@ function labelGap(o, i, pa) {
 tabsEl.addEventListener('pointerdown', e => {
   if (e.button !== 0 || drag || e.target.closest('.x, .aud, input')) return;
   const n = e.target.closest('.tab:not(.leaving), .glabel');
-  if (n && !n.classList.contains('editing')) press = { n, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+  if (n && !n.classList.contains('home-item') && !n.classList.contains('editing')) press = { n, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
 });
 addEventListener('pointermove', e => {
   if (drag) { if (e.pointerId === drag.pointerId) moveDrag(e); return; }
@@ -533,6 +537,7 @@ function moveDrag(e) {
     }
   }
   let i = grid ? others.filter(g => p.y >= g.y + g.h || (p.y >= g.y && p.x > g.x + g.w / 2)).length : others.filter(g => mid(g) < pa).length;
+  if (drag.pinned && others[0]?.n.classList.contains('home-item')) i = Math.max(1, i);
   let join = null, onto = null;
   if (drag.gid) { i = labelGap(others, i, pa); markJoin(nodes, drag.gid); }
   else if (!drag.pinned) {

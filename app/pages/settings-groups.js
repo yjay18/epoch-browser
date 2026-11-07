@@ -27,7 +27,7 @@
     const q = search.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
     let matches = 0;
     for (const g of groups) {
-      const text = (g.textContent + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
+      const text = (g.textContent + ' ' + (g.dataset?.keywords || '') + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
       const match = g.dataset?.unavailable !== 'true' && (!q || words.every(w => text.includes(w)));
       g.hidden = !match || (!q && key(g) !== selected);
       g.toggleAttribute('data-query',!!q);

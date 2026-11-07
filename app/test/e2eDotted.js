@@ -77,7 +77,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, shell, invoke, BASE })
     const destination = tabs.wcOf(tabs.activeId());
     check('Dotted topage starts navigation immediately', destination !== wc && destination.isLoading());
     await loaded(tabs.activeId());
-    const next = tabs.activeId(); D.home(P0); check('Dotted frompage keeps the tab id', tabs.activeId() === next); await tabs.navigationOf(next); await loaded(next); wc = tabs.wcOf(next); listen(wc);
+    const page = tabs.activeId(); made.push(page); D.home(P0); const next = tabs.activeId(); check('Dotted frompage returns to the fixed Home and retains the website', next === home && tabs.wcOf(page) === destination); await tabs.navigationOf(next); await loaded(next); wc = tabs.wcOf(next); listen(wc);
     // Chromium's media emulation stays local to this hidden WebContents.
     wc.debugger.attach('1.3');
     try {

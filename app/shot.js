@@ -1192,7 +1192,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       tabs.wcOf(radio).emit('audio-state-changed', { audible: true });
       tabs.setMuted(shanty, true); tabs.wcOf(shanty).emit('audio-state-changed', { audible: true });
       tabs.activate(r1);
-      await until('the strip', () => S(`document.querySelectorAll('#tabs .glabel').length === 2 && document.querySelectorAll('#tabs .tab .aud:not([hidden])').length === 2 && document.querySelectorAll('#tabs .tab.pinned').length === 2`));
+      await until('the strip', () => S(`document.querySelectorAll('#tabs .glabel').length === 2 && document.querySelectorAll('#tabs .tab .aud:not([hidden])').length === 2 && document.querySelectorAll('#tabs .tab.pinned').length === 3`));
       await until('the favicons', () => tabs.list().tabs.filter(t => t.favicon).length >= 6);
       await fitTo(r1); await sleep(SETTLE_MS);
       await shoot(p + '77-tabs-strip');

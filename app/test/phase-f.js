@@ -47,8 +47,8 @@ async function resume() {
       spaces: { create: name => name, list: () => [] }, create: options => { made.push(options); return next++; }, activate: id => { active = id; }, close: id => closed.push(id),
       pin: id => pins.push(id), group: (ids, g) => { assert.ok(closed.includes(1), 'replacement releases old groups before restoring'); groups.push([ids, g]); }, split: (...args) => splits.push(args) };
     const row = { at: now, state: { tabs: [{ url: 'dot://home', pinned: true }, { url: 'https://one.test/', group: 0 }, { url: 'https://two.test/', group: 0, active: true }], groups: [{ name: 'Saved', color: '#ff6a2b' }], splits: [{ a: 1, b: 2, ratio: 0.4 }] } };
-    assert.ok(R.apply(manager, row, { mode: 'replace' }).ok); assert.equal(made.length, 3); assert.equal(pins.length, 1); assert.equal(groups.length, 1); assert.equal(splits.length, 1); assert.equal(active, 102);
-    made.length = 0; assert.ok(R.apply(manager, row, { mode: 'selected', selected: [2] }).ok); assert.equal(made.length, 1); assert.equal(made[0].url, 'https://two.test/');
+    assert.ok(R.apply(manager, row, { mode: 'replace' }).ok); assert.equal(made.length, 2); assert.equal(pins.length, 0); assert.equal(groups.length, 1); assert.equal(splits.length, 1); assert.equal(active, 101);
+    made.length = 0; assert.ok(R.apply(manager, row, { mode: 'selected', selected: [1] }).ok); assert.equal(made.length, 1); assert.equal(made[0].url, 'https://two.test/');
     assert.throws(() => R.apply(manager, row, { mode: 'selected', selected: [99] }));
     manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
     console.log('resume self-check ok');

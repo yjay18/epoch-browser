@@ -56,10 +56,8 @@
   function render() {
     if (homeTheme) {
       pick('homeTheme', homeTheme.bundles, homeTheme.theme);
-      pick('dottedPin', homeTheme.designs, homeTheme.pinned || '', true);
-      $('dottedPin').options[0].textContent = 'Off';
-      $('dottedShuffle').checked = homeTheme.shuffle;
-      $('dottedControls').hidden = homeTheme.designs.length === 0;
+      pick('homeDesign', [{ id: '', name: 'Shuffle' }, ...homeTheme.designs], homeTheme.pinned || (!homeTheme.shuffle ? homeTheme.current : '') || '');
+      $('dottedControls').hidden = homeTheme.theme === 'city';
       $('s-startpage').dataset.unavailable = String(homeTheme.theme !== 'city');
       $('settingsSearch').dispatchEvent(new Event('input'));
       $('cityTransitions').hidden = homeTheme.theme !== 'city';
@@ -82,8 +80,7 @@
   async function load() { if (updating) { queued = true; return; } updating = true; try { const [r, h] = await Promise.all([api.plugins.list(), api.themes.get()]); if (r.ok) { state = r; if (h.ok) homeTheme = h; render(); } else status(r); } finally { updating = false; if (queued) { queued = false; load(); } } }
   const themeChange = async patch => { const r = await api.themes.set(patch); if (r.ok) homeTheme = r; await load(); };
   $('homeTheme').onchange = e => themeChange({ theme: e.target.value });
-  $('dottedShuffle').onchange = e => themeChange({ shuffle: e.target.checked });
-  $('dottedPin').onchange = e => themeChange({ pinned: e.target.value || null });
+  $('homeDesign').onchange = e => themeChange(e.target.value ? { pinned: e.target.value } : { pinned: null, shuffle: true });
   api.on('themes:update', load);
   $('lookTheme').onchange = e => configure({ theme: e.target.value }); $('lookBackground').onchange = e => configure({ background: e.target.value });
   for (const [id, key] of [['lookPosition', 'position'], ['lookAutoHide', 'autoHide'], ['lookVertical', 'verticalTabs'], ['lookCompact', 'compact']]) $(id).onchange = e => configure({ layout: { ...state.options.layout, [key]: key === 'position' ? e.target.value : e.target.checked } });

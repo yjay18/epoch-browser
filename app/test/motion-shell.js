@@ -84,6 +84,13 @@ for (const rail of [false,true]) {
   vm.runInContext(part('const isTab =',"tabsEl.addEventListener('pointerdown'")+part('function markJoin(', '// The pane of the split'),preview);
   vm.runInContext('moveDrag({clientX:'+(rail?56:300)+',clientY:'+(rail?105:17)+'})',preview);
   assert.ok(map.get(11).classes.has('dragging')); assert.ok([12,13].every(id=>map.get(id).style.transform.includes(rail?'-39px':'-112px')),'neighbours shift along the '+(rail?'rail':'strip')); assert.equal(preview.drag.land.index,2);
+  for (const t of model) { t.pinned=true; map.get(t.id).classes.add('pinned'); map.get(t.id).style.transform=''; }
+  model[0].homeItem=true; map.get(11).classes.add('home-item');
+  preview.drag={id:12,gid:0,pinned:true,from:{x:168,y:56},pane:''};
+  vm.runInContext('moveDrag({clientX:-100,clientY:-100})',preview);
+  assert.equal(preview.drag.land.index,1,'a pinned drag stays after Home on both axes');
+  assert.equal(map.get(11).style.transform,'','Home never shifts out of its first slot during a preview');
+
 }
 console.log('shell motion self-check ok · overlay/dim lifecycle, keyed tabs, visible-only stagger, capped delays, scroll policy and strip/rail drag slots');
 

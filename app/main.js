@@ -369,21 +369,22 @@ function createWindow(P, { fill, body } = {}) {
  * tabs and groups, its active tab and split pairs, then the saved current space.
  */
 function restore(m, body = {}) {
+  const { HOME_LABEL, isHomeUrl } = require('./tabs');
   const activity = [];
   for (const [space, list] of Object.entries(body.spaces || {})) {
     if (!m.spaces.has(space) || !Array.isArray(list) || !list.length) continue;
-    const ids = list.map(t => m.create({ url: t.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, t.url), history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
+    const ids = list.map(t => t.url === HOME_LABEL || isHomeUrl(t.url) ? null : m.create({ url: t.url, owner: false, fileRoots: require('./local-file-session').restoreRoots(t.fileRoots, t.url), history: t.history, lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt, activate: false, space, lazy: true }));
     list.forEach((t, i) => activity.push({ id: ids[i], lastUsedAt: t.lastUsedAt, lastActiveAt: t.lastActiveAt }));
-    list.forEach((t, i) => { if (t.pinned === true) m.pin(ids[i], true); });
+    list.forEach((t, i) => { if (ids[i] != null && t.pinned === true) m.pin(ids[i], true); });
     ((body.groups && body.groups[space]) || []).forEach((g, gi) => {
-      const mine = ids.filter((_, i) => list[i].group === gi);
+      const mine = ids.filter((id, i) => id != null && list[i].group === gi);
       if (mine.length) m.group(mine, { name: g.name, color: g.color, collapsed: g.collapsed === true });
     });
-    m.activate(ids[Math.max(0, list.findIndex(t => t.active))]);
+    const selected = list.findIndex(t => t.active);
+    if (selected >= 0 && ids[selected] != null) m.restoreActive(space, ids[selected]);
     for (const p of (body.splits && body.splits[space]) || []) if (ids[p.a] != null && ids[p.b] != null) m.split(ids[p.a], ids[p.b], { ratio: p.ratio, activate: false });
   }
-  if (m.activeId() == null) m.create();
-  else m.setSpace(m.spaces.has(body.current) ? body.current : m.spaces.defaultId());
+  m.setSpace(m.spaces.has(body.current) ? body.current : m.spaces.defaultId());
   m.restoreActivity(activity);
 }
 
@@ -938,14 +939,14 @@ function registerIpc() {
   });
   handle('tabs:new', ({ url }, meta) => {
     const m = M(meta);
-    if (url == null) return { ok: true, id: m.create() };
+    if (url == null) { const r = dashboards.home(meta.profile, { startPage: true }); focusShell(Wof(meta.profile), 'address'); return { ok: true, id: r.tabId }; }
     const input = str(url);
     if (input == null) return BAD;
     const n = m.normalizeInput(input);
     return n.ok ? { ok: true, id: m.create({ url: n.url }) } : n;
   });
   handle('tabs:close', ({ id }, meta) => (posInt(id) ? (M(meta).close(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
-  handle('tabs:activate', ({ id }, meta) => (posInt(id) ? (M(meta).activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
+  handle('tabs:activate', ({ id }, meta) => (posInt(id) ? (M(meta).list().tabs.find(t => t.id === id)?.homeItem ? dashboards.home(meta.profile, { startPage: true }) : M(meta).activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
 
   handle('nav:go', ({ input }, meta) => {
     const m = M(meta), s = str(input);
@@ -1097,7 +1098,7 @@ function buildMenu(target = focusedW()) {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New tab', ...binding('/new'), click: on(W => { W.tabs.create(); focusShell(W, 'command'); }) },
+        { label: 'New tab', ...binding('/new'), click: on(W => { dashboards.home(W.profile, { startPage: true }); focusShell(W, 'address'); }) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
         { label: 'Close tab', ...binding('/close'), click: (...a) => { const f = BaseWindow.getFocusedWindow(); if (siteAppWindow(f)) f.close(); else onActive((W, id) => W.tabs.close(id))(...a); } },

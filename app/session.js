@@ -5,7 +5,7 @@
 // profile's space ids (the ids argument; pass 3's four names when omitted).
 const fs = require('node:fs');
 const path = require('node:path');
-const { normalizeInput, isAllowedUrl, isSettingsUrl, HOME_URL, HOME_LABEL } = require('./tabs');
+const { normalizeInput, isAllowedUrl, isSettingsUrl, isHomeUrl, HOME_URL, HOME_LABEL } = require('./tabs');
 const { NAMES } = require('./spaces');
 const tabGroups = require('./tab-groups');
 const crypto = require('node:crypto');
@@ -27,9 +27,9 @@ const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
   (url === HOME_LABEL || (isAllowedUrl(url, { owner: true }) && !isSettingsUrl(url)));
 
 /**
- * One saved tab list -> normalized, home first, exactly one active; [] if not an array or over MAX_TABS entries (13.4).
+ * One saved tab list -> normalized regular tabs; Home is implicit, with no regular active when Home was saved active; [] if not an array or over MAX_TABS entries (13.4).
  * index (pass D1): an optional Map filled with saved index -> index in the result, for the split pairs.
- * kept (the tab pass, 27.4): the saved order stays (a home tab is inserted first only when there is none), and each
+ * kept (the tab pass, 27.4): the saved regular order stays, and each
  * entry keeps its saved `pinned` and `group` for cleanSpace.
  */
 function clean(list, index, kept = false) {
@@ -40,12 +40,10 @@ function clean(list, index, kept = false) {
     const n = normalizeInput(t.url);
     if (n.ok && !n.internal) out.push({ url: n.home ? HOME_URL : n.url, active: t.active === true, ...metadata(t), k, pinned: kept && t.pinned === true, group: kept ? t.group : undefined });
   }
-  const act = out.find(t => t.active); // the first saved active entry, picked before home moves
-  const i = out.findIndex(t => t.url === HOME_URL); // a home tab is always present (pass 3: and first)
-  if (!kept) out.unshift(i < 0 ? { url: HOME_URL, active: false } : out.splice(i, 1)[0]);
-  else if (i < 0) out.unshift({ url: HOME_URL, active: false });
-  if (index) out.forEach((t, j) => { if (t.k !== undefined) index.set(t.k, j); });
-  return out.map((t, j) => ({ url: t.url, ...metadata(t), active: act ? t === act : j === 0, ...(kept ? { pinned: !!t.pinned, group: t.group } : {}) }));
+  const act = out.find(t => t.active);
+  const regular = out.filter(t => !isHomeUrl(t.url));
+  if (index) regular.forEach((t, j) => { if (t.k !== undefined) index.set(t.k, j); });
+  return regular.map(t => ({ url: t.url, ...metadata(t), active: t === act, ...(kept ? { pinned: !!t.pinned, group: t.group } : {}) }));
 }
 
 /** A space's saved groups -> [{name, color, collapsed} | null] by saved index (null = dropped: not an object or a bad colour). */
@@ -98,7 +96,7 @@ function cleanSplits(list, index) {
  * and its groups (27.4: TabState.group -> an index into the space's groups, those with a kept member) when any.
  */
 function keepSpace(list = {}) {
-  const kept = (list.tabs || []).filter(t => restorable(t.url)).slice(0, MAX_TABS);
+  const kept = (list.tabs || []).filter(t => !t.homeItem && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS);
   const at = new Map(kept.map((t, i) => [t.id, i]));
   const known = new Map((Array.isArray(list.groups) ? list.groups : []).map(g => [g.id, g])), gi = new Map();
   for (const t of kept) if (!t.pinned && known.has(t.group) && !gi.has(t.group) && gi.size < tabGroups.MAX_GROUPS) gi.set(t.group, gi.size);
@@ -111,7 +109,7 @@ function keepSpace(list = {}) {
 
 /** tabs.list()-shaped {tabs, activeId} -> what goes in the file. */
 const keep = ({ tabs = [], activeId = null } = {}) =>
-  tabs.filter(t => restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
+  tabs.filter(t => !t.homeItem && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
 
 // The session JSON is editable; only a MAC from the profile's separate private key authenticates grants.
 const KEY_FILE = 'local-file-session.key';
@@ -172,7 +170,8 @@ function readWindow(w, names) {
   const spaces = {}, splits = {}, groups = {};
   for (const name of names) { // never walks the parsed object's own keys
     const s = Object.hasOwn(w.spaces, name) ? w.spaces[name] : null;
-    if (!s || !Array.isArray(s.tabs) || !s.tabs.length) continue;
+    if (!s || !Array.isArray(s.tabs) || s.tabs.length > MAX_TABS) continue;
+    if (!s.tabs.length || s.tabs.every(t => t?.url === HOME_LABEL || isHomeUrl(t?.url))) { spaces[name] = []; continue; }
     const c = cleanSpace(s);
     if (!c) continue;
     spaces[name] = c.list;
@@ -218,7 +217,7 @@ function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
     const out = {};
     for (const name of names) {
       const kept = sp && typeof sp === 'object' && Object.hasOwn(sp, name) ? keepSpace(sp[name]) : { tabs: [] };
-      if (kept.tabs.length) out[name] = kept;
+      if (kept.tabs.length || sp?.[name]?.homePresent || sp?.[name]?.tabs?.some(t => t.homeItem || t.url === HOME_LABEL || isHomeUrl(t.url))) out[name] = kept;
     }
     return { current: names.includes(cur) ? cur : first(names), spaces: out };
   };
@@ -228,200 +227,100 @@ function saveAll(dir, { current, spaces = {}, windows = [] }, ids) {
 
 module.exports = { load, save, loadAll, saveAll, writePrivate, keepSpace, cleanSpace };
 
-// `node session.js` (part of `npm run check`): assert-based self-check in a temp dir.
+// `node session.js`: disposable files only; Home is implicit in both session versions.
 if (require.main === module) {
-  const assert = require('node:assert');
-  const os = require('node:os');
+  const assert = require('node:assert/strict'), os = require('node:os');
   const { SETTINGS_URL, SETTINGS_LABEL } = require('./tabs');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-session-'));
-  const file = path.join(dir, FILE);
-  const put = obj => fs.writeFileSync(file, typeof obj === 'string' ? obj : JSON.stringify(obj));
-  const EMPTY = { current: 'home', spaces: {} };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-session-')), file = path.join(dir, FILE);
+  const put = data => fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data));
+  const rd = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const row = (url, active = false, extra = {}) => ({ url, active, ...extra });
+  const web = 'https://example.test/', EMPTY = { current: 'home', spaces: {} };
   try {
-    // ---- v1 (pass 2) load/save, unchanged
-    assert.deepStrictEqual(load(dir), [], 'missing file');
-    // round trip: home stays first, the active tab survives, the file is owner-only
-    save(dir, { activeId: 2, tabs: [{ id: 1, url: HOME_LABEL }, { id: 2, url: 'https://example.com/' }] });
-    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')),
-      { v: 1, tabs: [{ url: HOME_LABEL, active: false }, { url: 'https://example.com/', active: true }] });
-    assert.deepStrictEqual(load(dir), [{ url: HOME_URL, active: false }, { url: 'https://example.com/', active: true }]);
-    // save drops what the tab guard would not load
-    save(dir, { activeId: 1, tabs: [{ id: 1, url: 'chrome://gpu' }, { id: 2, url: 'http://localhost:4173/x' }] });
-    assert.deepStrictEqual(load(dir), [{ url: HOME_URL, active: true }, { url: 'http://localhost:4173/x', active: false }]);
-    // corrupt, wrong version, too many tabs
-    put('{"v":1,"tabs":['); assert.deepStrictEqual(load(dir), []);
-    put({ v: 2, tabs: [] }); assert.deepStrictEqual(load(dir), []);
-    put({ v: 1, tabs: Array(MAX_TABS + 1).fill({ url: HOME_LABEL }) }); assert.deepStrictEqual(load(dir), []);
-    // bad entries are dropped; home is inserted first; the first entry is active when none is saved
-    put({ v: 1, tabs: [{ url: 'javascript:alert(1)', active: true }, { url: 'file://remote-host/etc/passwd' }, { url: 42 },
-      { url: 'https://a.com/' + 'x'.repeat(MAX_URL) }, null, { url: 'https://a.com/' }] });
-    assert.deepStrictEqual(load(dir), [{ url: HOME_URL, active: true }, { url: 'https://a.com/', active: false }]);
-    // home saved later in the list moves to the front; only the first saved active tab stays active
-    put({ v: 1, tabs: [{ url: 'https://a.com/', active: true }, { url: HOME_LABEL, active: true }] });
-    assert.deepStrictEqual(load(dir), [{ url: HOME_URL, active: false }, { url: 'https://a.com/', active: true }]);
+    assert.deepEqual(load(dir), []); assert.deepEqual(loadAll(dir), EMPTY);
+    save(dir, { activeId: 2, tabs: [{ id: 1, url: HOME_LABEL }, { id: 2, url: web }] });
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(rd(), { v: 1, tabs: [row(web, true)] });
+    assert.deepEqual(load(dir), [row(web, true)]);
+    put({ v: 1, tabs: [row(HOME_LABEL, true), row(web, true), row(HOME_URL)] });
+    assert.deepEqual(load(dir), [row(web)], 'the first active Home leaves no regular tab selected');
+    assert.deepEqual(loadAll(dir), { current: 'home', spaces: { home: [row(web)] } }, 'v1 migration');
+    put({ v: 1, tabs: [row(web, true), row(HOME_LABEL, true)] });
+    assert.deepEqual(load(dir), [row(web, true)], 'first saved active wins before filtering');
+    put({ v: 1, tabs: [row(HOME_URL), row(HOME_LABEL)] });
+    assert.deepEqual(load(dir), [], 'every legacy Home is dropped');
+    const badTabs = [null, row('javascript:alert(1)', true), row('chrome://gpu'), row('file://remote-host/etc/passwd'), row(42), row(web + 'x'.repeat(MAX_URL)), row(SETTINGS_URL), row(SETTINGS_LABEL)];
+    put({ v: 1, tabs: [...badTabs, row(web)] }); assert.deepEqual(load(dir), [row(web)]);
+    for (const bad of ['{"v":1,"tabs":[', null, [], 42, { v: 3 }, { v: 2 }, { v: 2, spaces: 'x' }]) {
+      put(bad); assert.deepEqual(loadAll(dir), EMPTY); assert.deepEqual(load(dir), []);
+    }
+    assert(!fs.existsSync(file + '.bad'), 'corrupt data is not moved or repaired');
+    put({ v: 1, tabs: Array(MAX_TABS + 1).fill(row(HOME_LABEL)) }); assert.deepEqual(load(dir), []);
 
-    // ---- v2 (14.6)
-    assert.deepStrictEqual(loadAll(dir + '-missing'), EMPTY, 'missing file');
-    // v1 migration: a pass-2 file loads as the home space
-    put({ v: 1, tabs: [{ url: HOME_LABEL }, { url: 'https://a.com/', active: true }] });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: HOME_URL, active: false }, { url: 'https://a.com/', active: true }] } });
-    // v2 round trip from a tabs.listAll() shape; settings and unloadable URLs are dropped, empty spaces left out
     saveAll(dir, { current: 'work', spaces: {
-      home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }, { id: 2, url: SETTINGS_LABEL }] },
-      work: { activeId: 4, tabs: [{ id: 3, url: HOME_LABEL }, { id: 4, url: 'https://w.example/' }, { id: 5, url: 'chrome://gpu' }] },
-      personal: { activeId: 6, tabs: [{ id: 6, url: SETTINGS_LABEL }] },
-      studio: { activeId: null, tabs: [] }
+      home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL, homeItem: true }] },
+      work: { activeId: 4, tabs: [{ id: 3, url: HOME_LABEL }, { id: 4, url: web }, { id: 5, url: 'chrome://gpu' }] },
+      personal: { tabs: [{ id: 6, url: SETTINGS_LABEL }] }, studio: { tabs: [] }
     } });
-    assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2, current: 'work', spaces: {
-      home: { tabs: [{ url: HOME_LABEL, active: true }] },
-      work: { tabs: [{ url: HOME_LABEL, active: false }, { url: 'https://w.example/', active: true }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'work', spaces: {
-      home: [{ url: HOME_URL, active: true }],
-      work: [{ url: HOME_URL, active: false }, { url: 'https://w.example/', active: true }] } });
-    // corrupt file: fresh start and the file is left alone
-    put('{"v":2,"spaces":{'); assert.deepStrictEqual(loadAll(dir), EMPTY);
-    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{"v":2,"spaces":{'); assert.ok(!fs.existsSync(file + '.bad'));
-    for (const bad of [null, [], 42, { v: 3, spaces: {} }, { v: 2 }, { v: 2, spaces: 'x' }]) { put(bad); assert.deepStrictEqual(loadAll(dir), EMPTY, JSON.stringify(bad)); }
-    // unknown spaces and prototype keys are dropped; bad current -> home; a space over MAX_TABS tabs is dropped, not cut
-    put(`{"v":2,"current":"evil","spaces":{"evil":{"tabs":[{"url":"https://e.com/"}]},"__proto__":{"tabs":[{"url":"https://p.com/"}]},
-      "work":{"tabs":${JSON.stringify(Array(MAX_TABS + 1).fill({ url: 'https://w.com/' }))}},"studio":{"tabs":[{"url":"https://s.com/","active":true}]}}}`);
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { studio: [{ url: HOME_URL, active: false }, { url: 'https://s.com/', active: true }] } });
-    // current must be a string name; empty or shapeless spaces are left out; bad entries go, home inserted first
-    put({ v: 2, current: ['work'], spaces: { home: { tabs: [] }, work: null, personal: { tabs: 'x' },
-      studio: { tabs: [{ url: 'javascript:alert(1)', active: true }, { url: SETTINGS_URL }, { url: SETTINGS_LABEL }, { url: 'https://s.com/' }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { studio: [{ url: HOME_URL, active: true }, { url: 'https://s.com/', active: false }] } });
-    // a known current with no saved tabs is kept (main shows a fresh home tab there)
-    put({ v: 2, current: 'personal', spaces: { home: { tabs: [{ url: HOME_LABEL }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'personal', spaces: { home: [{ url: HOME_URL, active: true }] } });
-    // saveAll copes with a bad current and unknown spaces
-    saveAll(dir, { current: 'nope', spaces: { nope: { activeId: 1, tabs: [{ id: 1, url: 'https://n.com/' }] } } });
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { v: 2, current: 'home', spaces: {} });
+    assert.deepEqual(rd(), { v: 2, current: 'work', spaces: { home: { tabs: [] }, work: { tabs: [row(web, true)] } } });
+    assert.deepEqual(loadAll(dir), { current: 'work', spaces: { home: [], work: [row(web, true)] } });
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    put({ v: 2, current: 'work', spaces: { work: { tabs: [row(HOME_LABEL, true), row(web), row(HOME_URL)] } } });
+    assert.deepEqual(loadAll(dir).spaces.work, [row(web)], 'duplicate legacy Homes are not regular tabs');
+    // A dashboard hosted by Home is implicit even though its current URL is not Home.
+    assert.deepEqual(keepSpace({ activeId: 1, tabs: [{ id: 1, homeItem: true, url: 'dot://dashboard' }, { id: 2, url: web }] }).tabs, [row(web)]);
+    put(`{"v":2,"current":"evil","spaces":{"evil":{"tabs":[{"url":"${web}"}]},"__proto__":{"tabs":[{"url":"${web}"}]},"work":{"tabs":${JSON.stringify(Array(MAX_TABS + 1).fill(row(web)))}},"studio":{"tabs":[{"url":"${web}","active":true}]}}}`);
+    assert.deepEqual(loadAll(dir), { current: 'home', spaces: { studio: [row(web, true)] } });
+    put({ v: 2, current: ['work'], spaces: { home: { tabs: [] }, work: null, personal: { tabs: 'x' }, studio: { tabs: [...badTabs, row(web)] } } });
+    assert.deepEqual(loadAll(dir), { current: 'home', spaces: { home: [], studio: [row(web)] } });
+    saveAll(dir, { current: 'nope', spaces: { nope: { tabs: [{ id: 1, url: web }] } } }); assert.deepEqual(rd(), { v: 2, current: 'home', spaces: {} });
 
-    // ---- pass 4.5 (17.3.7): a profile's own space ids, one file per profile folder
-    const ids = ['home', 'sa1b2c3d'], pa = path.join(dir, 'pa'), pb = path.join(dir, 'pb');
-    fs.mkdirSync(pa); fs.mkdirSync(pb);
-    saveAll(pa, { current: 'sa1b2c3d', spaces: {
-      home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] },
-      sa1b2c3d: { activeId: 3, tabs: [{ id: 2, url: HOME_LABEL }, { id: 3, url: 'https://garden.example/' }] },
-      work: { activeId: 4, tabs: [{ id: 4, url: 'https://w.example/' }] } } }, ids);
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(pa, FILE), 'utf8')), { v: 2, current: 'sa1b2c3d', spaces: {
-      home: { tabs: [{ url: HOME_LABEL, active: true }] },
-      sa1b2c3d: { tabs: [{ url: HOME_LABEL, active: false }, { url: 'https://garden.example/', active: true }] } } }, 'a space the profile lacks is not saved');
-    assert.deepStrictEqual(loadAll(pa, ids), { current: 'sa1b2c3d', spaces: {
-      home: [{ url: HOME_URL, active: true }], sa1b2c3d: [{ url: HOME_URL, active: false }, { url: 'https://garden.example/', active: true }] } });
-    assert.deepStrictEqual(loadAll(pb, ids), { current: 'home', spaces: {} }, 'profiles never read each other\'s file');
-    assert.deepStrictEqual(loadAll(pa, ['home']), { current: 'home', spaces: { home: [{ url: HOME_URL, active: true }] } }, 'unknown ids dropped');
-    // a profile without a home space: v1 and a bad current land in its first space
-    fs.writeFileSync(path.join(pb, FILE), JSON.stringify({ v: 1, tabs: [{ url: 'https://one.example/' }] }));
-    assert.deepStrictEqual(loadAll(pb, ['sx']), { current: 'sx', spaces: { sx: [{ url: HOME_URL, active: true }, { url: 'https://one.example/', active: false }] } });
-    saveAll(pb, { current: 'nope', spaces: {} }, ['sx']);
-    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(pb, FILE), 'utf8')).current, 'sx');
-    // a bad ids argument means pass 3's four
-    assert.deepStrictEqual(loadAll(pa, 'home').spaces, { home: [{ url: HOME_URL, active: true }] });
+    const pa = path.join(dir, 'pa'), pb = path.join(dir, 'pb'), ids = ['home', 'sa1b2c3d']; fs.mkdirSync(pa); fs.mkdirSync(pb);
+    saveAll(pa, { current: ids[1], spaces: { home: { tabs: [{ id: 1, url: HOME_LABEL }] }, [ids[1]]: { activeId: 3, tabs: [{ id: 2, url: HOME_LABEL }, { id: 3, url: web }] }, work: { tabs: [{ id: 4, url: web }] } } }, ids);
+    assert.deepEqual(loadAll(pa, ids), { current: ids[1], spaces: { home: [], [ids[1]]: [row(web, true)] } });
+    assert.deepEqual(loadAll(pb, ids), EMPTY, 'profiles never share a file');
+    assert.deepEqual(loadAll(pa, ['home']), { current: 'home', spaces: { home: [] } });
+    fs.writeFileSync(path.join(pb, FILE), JSON.stringify({ v: 1, tabs: [row(web)] }));
+    assert.deepEqual(loadAll(pb, ['sx']), { current: 'sx', spaces: { sx: [row(web)] } });
+    saveAll(pb, { current: 'nope', spaces: {} }, ['sx']); assert.equal(JSON.parse(fs.readFileSync(path.join(pb, FILE))).current, 'sx');
+    assert.deepEqual(loadAll(pa, 'home').spaces, { home: [] }, 'invalid ids use legacy names');
 
-    // ---- pass D1 (25.5): split pairs as indices into the saved tabs, from TabState.split
+    const C = tabGroups.COLORS.map(c => c.hex), g = (name, color, collapsed = false) => ({ name, color, collapsed });
+    // Saved indices refer only to regular tabs; dropped Home and Settings remap split and group indices.
     saveAll(dir, { current: 'home', spaces: { home: { activeId: 3, tabs: [
-      { id: 1, url: HOME_LABEL },
-      { id: 2, url: SETTINGS_LABEL, split: { with: 5, side: 'left', ratio: 0.5 } }, // settings is never restored: its pair goes
-      { id: 3, url: 'https://l.example/', split: { with: 4, side: 'left', ratio: 0.35 } },
-      { id: 4, url: 'https://r.example/', split: { with: 3, side: 'right', ratio: 0.35 } },
-      { id: 5, url: 'https://s.example/', split: { with: 2, side: 'right', ratio: 0.5 } }] } } });
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).spaces.home, { tabs: [{ url: HOME_LABEL, active: false },
-      { url: 'https://l.example/', active: true }, { url: 'https://r.example/', active: false }, { url: 'https://s.example/', active: false }],
-      splits: [{ a: 1, b: 2, ratio: 0.35 }] });
-    assert.deepStrictEqual(loadAll(dir).splits, { home: [{ a: 1, b: 2, ratio: 0.35 }] }, 'round trip');
-    // indices follow clean(): a dropped URL remaps them; stale, overlapping and junk pairs go. The tab pass (27.4): home keeps
-    // its saved place (work's home sat between the pair's two sides, so the pair comes together and home follows it)
-    put({ v: 2, current: 'work', spaces: { work: { tabs: [{ url: 'javascript:x' }, { url: 'https://a.com/' }, { url: HOME_LABEL }, { url: 'https://b.com/', active: true }],
-      splits: [null, 'x', 7, { a: '1', b: 3 }, { a: 1.5, b: 3 }, { a: 2, b: 2 }, { a: 1, b: 3, ratio: 0.9 }, { a: 0, b: 1 }, { a: 2, b: 3 }, { a: 2, b: 9 }] },
-      home: { tabs: [{ url: 'https://h.com/' }, { url: 'https://i.com/' }], splits: [{ a: 0, b: 1, ratio: 'wide' }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'work',
-      spaces: { home: [{ url: HOME_URL, active: true }, { url: 'https://h.com/', active: false }, { url: 'https://i.com/', active: false }],
-        work: [{ url: 'https://a.com/', active: false }, { url: 'https://b.com/', active: true }, { url: HOME_URL, active: false }] },
-      splits: { home: [{ a: 1, b: 2, ratio: 0.5 }], work: [{ a: 0, b: 1, ratio: 0.8 }] } });
-    // no pairs at all: no splits key (a pass-3 file reads exactly as before); a bad or oversized list is ignored
+      { id: 1, url: HOME_LABEL }, { id: 2, url: SETTINGS_LABEL, group: 91 },
+      { id: 3, url: 'https://left.test/', group: 90, split: { with: 4, side: 'left', ratio: .35 } },
+      { id: 4, url: 'https://right.test/', group: 90, split: { with: 3, side: 'right', ratio: .35 } }
+    ], groups: [{ id: 91, ...g('Settings', C[2]) }, { id: 90, ...g('Read', C[1], true) }] } } });
+    assert.deepEqual(rd().spaces.home, { tabs: [row('https://left.test/', true, { group: 0 }), row('https://right.test/', false, { group: 0 })], splits: [{ a: 0, b: 1, ratio: .35 }], groups: [g('Read', C[1], true)] });
+    assert.deepEqual(loadAll(dir).splits.home, [{ a: 0, b: 1, ratio: .35 }]);
+    put({ v: 2, spaces: { home: { tabs: [row('javascript:x'), row('https://a.test/'), row(HOME_LABEL), row('https://b.test/', true)],
+      splits: [null, 'x', 7, { a: '1', b: 3 }, { a: 1.5, b: 3 }, { a: 2, b: 2 }, { a: 1, b: 3, ratio: .9 }, { a: 0, b: 1 }, { a: 2, b: 3 }, { a: 2, b: 9 }] } } });
+    assert.deepEqual(loadAll(dir).splits.home, [{ a: 0, b: 1, ratio: .8 }]);
     for (const bad of [{}, 'x', Array(MAX_SPLITS + 1).fill({ a: 0, b: 1 })]) {
-      put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL }, { url: 'https://a.com/' }], splits: bad } } });
-      assert.ok(!('splits' in loadAll(dir)), JSON.stringify(bad).slice(0, 40));
+      put({ v: 2, spaces: { home: { tabs: [row(web)], splits: bad } } }); assert(!loadAll(dir).splits);
     }
-
-    // ---- the tab pass (27.4): order kept, pins, groups, windows
-    const C = tabGroups.COLORS.map(x => x.hex), rd = () => JSON.parse(fs.readFileSync(file, 'utf8'));
-    // a pass-D1 file: home keeps its place; a space with no home gets one first; nothing new appears
-    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: 'https://a.com/' }, { url: HOME_LABEL, active: true }, { url: 'https://b.com/' }] },
-      work: { tabs: [{ url: 'https://w.com/', active: true }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: {
-      home: [{ url: 'https://a.com/', active: false }, { url: HOME_URL, active: true }, { url: 'https://b.com/', active: false }],
-      work: [{ url: HOME_URL, active: false }, { url: 'https://w.com/', active: true }] } });
-    // round trip from listAll(): pins, a group and its members as indices, strip order; settings dropped, its group goes
-    const g = (id, name, color, collapsed = false) => ({ id, name, color, collapsed });
-    saveAll(dir, { current: 'home', spaces: { home: { activeId: 13, groups: [g(91, 'Only settings', C[2]), g(90, 'Read', C[1], true), g(92, '', C[0])], tabs: [
-      { id: 10, url: 'https://p.com/', pinned: true },
-      { id: 11, url: SETTINGS_LABEL, group: 91 },
-      { id: 12, url: 'https://r1.com/', group: 90 }, { id: 13, url: 'https://r2.com/', group: 90 },
-      { id: 14, url: HOME_LABEL },
-      { id: 15, url: 'https://x.com/', group: 92 }] } } });
-    assert.deepStrictEqual(rd().spaces.home, { tabs: [{ url: 'https://p.com/', active: false, pinned: true },
-      { url: 'https://r1.com/', active: false, group: 0 }, { url: 'https://r2.com/', active: true, group: 0 }, { url: HOME_LABEL, active: false },
-      { url: 'https://x.com/', active: false, group: 1 }], groups: [{ name: 'Read', color: C[1], collapsed: true }, { name: '', color: C[0], collapsed: false }] });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://p.com/', active: false, pinned: true },
-      { url: 'https://r1.com/', active: false, group: 0 }, { url: 'https://r2.com/', active: true, group: 0 }, { url: HOME_URL, active: false },
-      { url: 'https://x.com/', active: false, group: 1 }] }, groups: { home: [{ name: 'Read', color: C[1], collapsed: true }, { name: '', color: C[0], collapsed: false }] } });
-    // groups remapped through dropped entries and groups; bad names cleaned or emptied, bad colours and indexes dropped;
-    // a pin after unpinned tabs moves first; a group's members come together; a pinned tab loses its group
-    put({ v: 2, current: 'home', spaces: { home: { tabs: [
-      { url: 'https://u.com/', group: 1 }, { url: 'javascript:x', group: 2 }, { url: 'https://v.com/', group: 3 }, { url: 'https://w.com/', group: 0 },
-      { url: 'https://y.com/', group: 1 }, { url: 'https://pin.com/', pinned: true, group: 1 }, { url: 'https://z.com/', group: 9 }, { url: 'https://q.com/', group: '1' }, { url: HOME_LABEL, group: -1 }],
-      groups: [{ name: 'bad colour', color: '#000000' }, { name: '  Spaced  ', color: C[3], collapsed: 'yes' }, { name: 'only junk', color: C[4] },
-        { name: 'x'.repeat(60), color: C[5], collapsed: true }, null] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://pin.com/', active: false, pinned: true },
-      { url: 'https://u.com/', active: true, group: 0 }, { url: 'https://y.com/', active: false, group: 0 }, { url: 'https://v.com/', active: false, group: 1 },
-      { url: 'https://w.com/', active: false }, { url: 'https://z.com/', active: false }, { url: 'https://q.com/', active: false }, { url: HOME_URL, active: false }] },
-      groups: { home: [{ name: 'Spaced', color: C[3], collapsed: false }, { name: 'x'.repeat(40), color: C[5], collapsed: true }] } });
-    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: 'https://a.com/', group: 0 }], groups: [{ name: 'a\u0007b', color: C[0] }] } } });
-    assert.deepStrictEqual(loadAll(dir).groups, { home: [{ name: '', color: C[0], collapsed: false }] }, 'a control character empties the name');
-    // 61 tabs, the last ones in a group: every one is saved and comes back, the group too (the cap was 50)
-    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: Array.from({ length: 61 }, (_, i) => ({ id: i + 1, url: `https://m${i}.com/`, ...(i > 54 ? { group: 9 } : {}) })),
-      groups: [{ id: 9, name: 'Late', color: C[2], collapsed: false }] } } });
-    const many = loadAll(dir);
-    assert.deepStrictEqual([many.spaces.home.length, many.spaces.home.at(-1).url, many.spaces.home.filter(t => t.group === 0).length, many.groups.home[0].name], [62, 'https://m60.com/', 6, 'Late'], 'nothing past 50 is lost');
-    // 51 groups: the list is ignored (the tabs stay, ungrouped); 50 is fine
+    const cleaned = cleanSpace({ tabs: [row('https://u.test/', true, { group: 1 }), row('https://v.test/', false, { group: 3 }), row('https://w.test/', false, { group: 0 }), row('https://y.test/', false, { group: 1 }), row('https://pin.test/', false, { pinned: true, group: 1 }), row(web, false, { group: 9 })],
+      groups: [g('Bad', '#000000'), g('  Spaced  ', C[3]), null, g('x'.repeat(60), C[5], true)] });
+    assert.deepEqual(cleaned.list.map(t => [t.url, !!t.pinned, t.group]), [['https://pin.test/', true, undefined], ['https://u.test/', false, 0], ['https://y.test/', false, 0], ['https://v.test/', false, 1], ['https://w.test/', false, undefined], [web, false, undefined]]);
+    assert.deepEqual(cleaned.groups, [g('Spaced', C[3]), g('x'.repeat(40), C[5], true)]);
+    assert.equal(cleanSpace({ tabs: [row(web, false, { group: 0 })], groups: [g('a\u0007b', C[0])] }).groups[0].name, '');
+    const split = cleanSpace({ tabs: [row(HOME_LABEL, true), row('https://l.test/', false, { pinned: true }), row(web), row('https://r.test/', false, { group: 0 })], splits: [{ a: 1, b: 3, ratio: .3 }], groups: [g('g', C[1])] });
+    assert.deepEqual(split.list, [row('https://l.test/', false, { pinned: true }), row('https://r.test/', false, { pinned: true }), row(web)]);
+    assert.deepEqual(split.splits, [{ a: 0, b: 1, ratio: .3 }]); assert.deepEqual(split.groups, []);
+    saveAll(dir, { spaces: { home: { activeId: 1, tabs: Array.from({ length: 61 }, (_, i) => ({ id: i + 1, url: `https://m${i}.test/`, ...(i > 54 ? { group: 9 } : {}) })), groups: [{ id: 9, ...g('Late', C[2]) }] } } });
+    const many = loadAll(dir); assert.equal(many.spaces.home.length, 61); assert.equal(many.spaces.home.at(-1).url, 'https://m60.test/'); assert.equal(many.spaces.home.filter(t => t.group === 0).length, 6);
     for (const n of [51, 50]) {
-      put({ v: 2, current: 'home', spaces: { home: { tabs: Array.from({ length: n - 1 }, (_, i) => ({ url: `https://t${i}.com/`, group: i })),
-        groups: Array.from({ length: n }, () => ({ name: 'g', color: C[0] })) } } });
-      const l = loadAll(dir);
-      assert.deepStrictEqual([l.groups ? l.groups.home.length : 0, l.spaces.home.filter(t => 'group' in t).length], n === 51 ? [0, 0] : [49, 49], String(n));
+      const x = cleanSpace({ tabs: Array.from({ length: n - 1 }, (_, i) => row(`https://t${i}.test/`, false, { group: i })), groups: Array.from({ length: n }, () => g('g', C[0])) });
+      assert.equal(x.groups.length, n === 51 ? 0 : 49);
     }
-    // a split pair shares its left side's pin and group, and stays adjacent with the indices remapped
-    put({ v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL }, { url: 'https://l.com/', pinned: true }, { url: 'https://m.com/' }, { url: 'https://r.com/', group: 0 }],
-      splits: [{ a: 1, b: 3, ratio: 0.3 }], groups: [{ name: 'g', color: C[1] }] } } });
-    assert.deepStrictEqual(loadAll(dir), { current: 'home', spaces: { home: [{ url: 'https://l.com/', active: false, pinned: true }, { url: 'https://r.com/', active: false, pinned: true },
-      { url: HOME_URL, active: true }, { url: 'https://m.com/', active: false }] }, splits: { home: [{ a: 0, b: 1, ratio: 0.3 }] } }, 'its group lost its only member');
-    // windows: P's other windows round trip; empty ones are left out; at most 7; junk is ignored; older keys unchanged
-    const win = (cur, url) => ({ current: cur, spaces: { [cur]: { activeId: 1, tabs: [{ id: 1, url, pinned: true }], groups: [] } } });
-    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] } },
-      windows: [win('work', 'https://w1.com/'), { current: 'home', spaces: { home: { activeId: 2, tabs: [{ id: 2, url: SETTINGS_LABEL }] } } }, null,
-        ...Array.from({ length: 9 }, (_, i) => win('home', `https://x${i}.com/`))] });
-    const f = rd();
-    assert.deepStrictEqual([f.current, Object.keys(f.spaces), f.windows.length, f.windows[0], f.windows[1].spaces.home.tabs[0].url],
-      ['home', ['home'], 7, { current: 'work', spaces: { work: { tabs: [{ url: 'https://w1.com/', active: true, pinned: true }] } } }, 'https://x0.com/']);
-    const back = loadAll(dir);
-    assert.deepStrictEqual([back.current, back.spaces, back.windows.length, back.windows[0]], ['home', { home: [{ url: HOME_URL, active: true }] }, 7,
-      { current: 'work', spaces: { work: [{ url: 'https://w1.com/', active: true, pinned: true }, { url: HOME_URL, active: false }] } }],
-      'a space with no home gets one, unpinned, so after the pins');
-    put({ ...f, windows: [null, 3, 'x', [], { spaces: 'x' }, { spaces: {} }, { current: 'nope', spaces: { home: { tabs: [{ url: 'https://ok.com/' }] }, evil: { tabs: [{ url: 'https://e.com/' }] } } },
-      ...Array(9).fill(f.windows[0])] });
-    assert.deepStrictEqual(loadAll(dir).windows.map(w => [w.current, Object.keys(w.spaces)]), [['home', ['home']]],
-      'junk ignored, a bad current is the first space, unknown spaces dropped, and only the first 7 entries are read');
-    put({ ...f, windows: Array(9).fill(f.windows[0]) }); assert.strictEqual(loadAll(dir).windows.length, 7, 'the cap');
-    put({ ...f, windows: 'x' }); assert.ok(!('windows' in loadAll(dir)));
-    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] } }, windows: 'x' });
-    assert.deepStrictEqual(rd(), { v: 2, current: 'home', spaces: { home: { tabs: [{ url: HOME_LABEL, active: true }] } } }, 'one window: no windows key');
-    // a v1 file (pass 2) keeps its home-first rule in loadAll too
-    put({ v: 1, tabs: [{ url: 'https://a.com/', pinned: true, group: 0 }, { url: HOME_LABEL }] });
-    assert.deepStrictEqual(loadAll(dir).spaces.home, [{ url: HOME_URL, active: true }, { url: 'https://a.com/', active: false }]);
+    const win = url => ({ current: 'work', spaces: { work: { activeId: 1, tabs: [{ id: 1, url, pinned: true }] } } });
+    saveAll(dir, { current: 'home', spaces: { home: { activeId: 1, tabs: [{ id: 1, url: HOME_LABEL }] } }, windows: [win(HOME_LABEL), null, ...Array.from({ length: 9 }, (_, i) => win(`https://win${i}.test/`))] });
+    assert.equal(rd().windows.length, 7); assert(!JSON.stringify(rd()).includes(HOME_LABEL));
+    assert.deepEqual(loadAll(dir).windows[0], { current: 'work', spaces: { work: [] } }, 'Home-only extra windows round trip');
+    const f = rd(); put({ ...f, windows: [null, 3, 'x', [], { spaces: 'x' }, { spaces: {} }, { current: 'nope', spaces: { home: { tabs: [row(web)] }, evil: { tabs: [row(web)] } } }, ...Array(9).fill(f.windows[0])] });
+    assert.deepEqual(loadAll(dir).windows.map(w => [w.current, Object.keys(w.spaces)]), [['home', ['home']]]);
+    put({ ...f, windows: 'x' }); assert(!loadAll(dir).windows);
     console.log('session self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

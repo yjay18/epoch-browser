@@ -56,6 +56,17 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   assert.deepEqual(state(), { mode: 'system', dayNightHidden: false, scheduleHidden: true });
   assert.equal(nodes.get('dottedControls').hidden, false);
+  assert.deepEqual(nodes.get('homeDesign').options.map(o => o.textContent), ['Shuffle', 'Kinetic', 'Nebula']);
+  assert.equal(nodes.get('homeDesign').value, '');
+  await nodes.get('homeDesign').onchange({ target: { value: 'nebula' } }); await flush();
+  assert.equal(homeTheme.pinned, 'nebula'); assert.equal(nodes.get('homeDesign').value, 'nebula');
+  await nodes.get('homeDesign').onchange({ target: { value: '' } }); await flush();
+  assert.equal(homeTheme.pinned, null); assert.equal(homeTheme.shuffle, true);
+  homeTheme.shuffle = false; homeTheme.current = 'kinetic'; events.get('themes:update')(); await flush();
+  assert.equal(nodes.get('homeDesign').value, 'kinetic', 'legacy shuffle-off preference displays its current design');
+  await nodes.get('homeDesign').onchange({ target: { value: '' } }); await flush();
+  assert.equal(homeTheme.shuffle, true);
+
   assert.equal(nodes.get('s-startpage').hidden, true);
   const start = nodes.get('s-startpage'), search = nodes.get('settingsSearch');
   const link = nodes.get('settingsSections').children.find(n => n.textContent === 'startpage');

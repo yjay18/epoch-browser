@@ -53,10 +53,10 @@ module.exports = async h => {
     m.activate(V); r = await T(`dot.tabs.act('mute', { id: ${V} })`);
     const wc0 = m.wcOf(V);
     m.navigate(V, tabsMod.HOME_URL);
-    await until(() => st(V).isHome, 10000); await sleep(300);
-    m.back(V);
-    const back = await until(() => { const w = m.wcOf(V); return w && w !== wc0 && !w.isLoading() && /\/v\?/.test(w.getURL()) && w; }, 10000);
-    check('a muted tab that went home and back (a new page view) is still muted', r.ok && !!back && back.isAudioMuted() === true && !!await until(() => st(V).muted === true), { r, url: back && back.getURL(), muted: back && back.isAudioMuted() });
+    await until(() => m.activeId() === m.homeTab()); await sleep(300);
+    m.activate(V);
+    check('a muted tab keeps its renderer and mute across a Home visit', r.ok && m.wcOf(V) === wc0 && wc0.isAudioMuted() === true && st(V).muted === true);
+
 
     // ---------- real use 7: a restored tab shows its last title before it loads (history keeps it) ----------
     const L1 = await open('/lh?t=Notes about lighthouses'); m.close(L1);
@@ -71,7 +71,8 @@ module.exports = async h => {
     const many = Array.from({ length: 58 }, (_, i) => lazy(`/p${i}?t=Page ${i}`));
     const G = m.group(many.slice(50, 54), { name: 'Late' });
     const sessionFile = path.join(PF.dir, 'session.json');
-    const saved = await until(() => { try { const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8')).spaces.home; return s.tabs.length >= 58 + 1 && s; } catch { return null; } }, 8000);
+    const expectedSaved = m.list().tabs.filter(t => !t.homeItem).length;
+    const saved = await until(() => { try { const s = JSON.parse(fs.readFileSync(sessionFile, 'utf8')).spaces.home; return s.tabs.length === expectedSaved && s; } catch { return null; } }, 8000);
     check('a space with 60 tabs saves every one, its late group too (the cap was 50)', !!saved && saved.tabs.some(t => t.url.endsWith('/p57?t=Page%2057')) && (saved.groups || []).some(g => g.name === 'Late')
       && saved.tabs.filter(t => t.group === 0).length === 4, saved && { n: saved.tabs.length, groups: saved.groups });
 

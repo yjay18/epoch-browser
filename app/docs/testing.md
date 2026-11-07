@@ -73,6 +73,8 @@ The runner expands a requested suite to its whole dependency group in serial ord
 | build-install | `mcp,packaged,phaseF` |
 | tests | `core,shot,phaseA,r4` plus every changed harness’s suite |
 
+`home18` covers persistent Home, legacy session cleanup, lazy spaces, save/relaunch and the Home design picker.
+
 `notes16a` covers shared note formatting, find/replace, code colours, word count and session focus mode in both surfaces.
 Its Node counterpart is `node test/w16-notes-a.js`; its four dark/light captures run through `shotW16NotesA.js`.
 `notes` exercises the full Notes workspace; `notespanel` independently exercises the native sidebar panel.

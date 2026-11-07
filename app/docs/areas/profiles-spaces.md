@@ -16,6 +16,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§153 gives each window/space its own persistent Home, created lazily when shown. Restore never adds legacy Home records as regular tabs; writers omit the implicit item and preserve Home-active selection through inactive regular rows. Private windows keep memory-only sessions and themes. Space deletion excludes Home from tab counts/moves and disposes it only after removing the space.
+
 §85 overrides §14.6 and §17.3.4 isolation: every space in a saved profile shares Home’s sign-ins, history and site storage. Spaces organize tabs/bookmarks/dashboard metadata. §17 retains unlock and sender ownership; §25 retains private-window restrictions.
 
 §143 stores home-theme.json with profile preferences; absent choices default existing/new profiles to Dotted. Private profiles use memory-only choices and never write the saved profile. See [home themes](dashboards-widgets.md).

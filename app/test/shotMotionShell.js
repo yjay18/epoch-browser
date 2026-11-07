@@ -27,7 +27,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   async function setup(wc) {
     await call(wc, `window.__moSaved={tabs,activeId,groupList,root:document.documentElement.className,term:term.className,bar:bar.className,hidden:[...document.querySelectorAll('[id]')].map(n=>[n,n.hidden]),contents:new Map(),inputs:[...document.querySelectorAll('input,select')].map(n=>[n,n.value,n.checked])};
       window.__moPut=(id,...children)=>{const n=document.getElementById(id);if(!__moSaved.contents.has(n))__moSaved.contents.set(n,[...n.childNodes]);n.replaceChildren(...children)};
-      tabs=[{id:99001,title:'Home',isHome:true},{id:99002,title:'Lighthouse keepers',group:99001},{id:99003,title:'Tide tables',group:99001},{id:99004,title:'Harbour radio',audible:true}];activeId=99002;groupList=[{id:99001,name:'Research',color:'#5aa9e6',collapsed:false}];renderTabs();`);
+      tabs=[{id:99001,title:'Home',isHome:true,homeItem:true,pinned:true},{id:99002,title:'Lighthouse keepers',group:99001},{id:99003,title:'Tide tables',group:99001},{id:99004,title:'Harbour radio',audible:true}];activeId=99002;groupList=[{id:99001,name:'Research',color:'#5aa9e6',collapsed:false}];renderTabs();`);
   }
   async function restore(wc) {
     if (!wc || wc.isDestroyed()) return;

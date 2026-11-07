@@ -918,7 +918,8 @@
         "test/shotW16NotesA.js",
         "test/w16-notes-c.js",
         "test/e2eW16NotesC.js",
-        "test/shotW16NotesC.js"
+        "test/shotW16NotesC.js",
+        "test/e2eW18Home.js"
       ]
     }
   },
@@ -2876,6 +2877,35 @@
           "kind": "amends",
           "target": "135",
           "scope": "atomic local image blocks and pending-import save guards"
+        }
+      ]
+    },
+    "153": {
+      "summary": "Persistent Home per space",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc",
+        "profiles-spaces",
+        "dashboards-widgets",
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "27",
+          "scope": "implicit immutable Home before regular pins and excluded from closable tabs and sessions"
+        },
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "one Home design picker and preserved launch origin"
+        },
+        {
+          "kind": "amends",
+          "target": "148",
+          "scope": "fixed same-item Home return and outgoing navigation in a separate active tab"
         }
       ]
     }

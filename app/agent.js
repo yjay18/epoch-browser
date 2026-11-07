@@ -924,7 +924,7 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
   page.setGate?.(ownedGate);
   let started;
   const loading = new Promise(resolve => { started = resolve; });
-  env.onLoadStarted = () => started({ ok: true, summary, url, tabId });
+  env.onLoadStarted = () => { if (!page.isHome) started({ ok: true, summary, url, tabId: page.tabId ?? tabId }); };
   const restoreBlank = () => {
     if (/^https?:/i.test(page.url())) return;
     if (page.setGate?.(null, ownedGate) === false) return; // a newer task owns the tab now
@@ -937,11 +937,11 @@ async function quick({ text, profile, log = () => {}, confirm, signal, createTab
     try {
       const r = await runTool('navigate', { url }, { env, log, confirm: ask, guard, jump });
       if (r === DECLINED) { restoreBlank(); return { ok: false, error: 'refused', message: DECLINED }; }
-      return { ok: true, summary, url: r.url, tabId };
+      return { ok: true, summary, url: r.url, tabId: page.tabId ?? tabId };
     } catch (e) {
       restoreBlank();
       if (isStop(e) || e.code === 'dangerous-site') throw e;
-      if (/^navigation refused \((load-failed|timeout)\)/.test(e.message)) return { ok: true, summary, url, tabId };
+      if (/^navigation refused \((load-failed|timeout)\)/.test(e.message)) return { ok: true, summary, url, tabId: page.tabId ?? tabId };
       return { ok: false, error: e.code || 'refused', message: e.message };
     } finally { jump.closed = true; page.setGate?.(null, ownedGate); }
   })();

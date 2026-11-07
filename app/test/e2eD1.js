@@ -469,7 +469,8 @@ module.exports = async h => {
       check('the remaining tab has the whole frame', JSON.stringify(vb(L)) === JSON.stringify(f1), [vb(L), f1]);
       // a split survives a relaunch: the second profile's two tabs are paired now, e2e.js checks its relaunch child
       if (PB && mainExports.windowOf(PB)) {
-        const mB = tabsMod.of(PB), list = mB.list().tabs;
+        const mB = tabsMod.of(PB); let list = mB.list().tabs.filter(t => !t.homeItem);
+        if (list.length === 1) { mB.create({ url: h.BASE + '/next?split-fixture', activate: false }); list = mB.list().tabs.filter(t => !t.homeItem); }
         if (list.length === 2) r = mB.split(list[0].id, list[1].id, { ratio: 0.4, activate: false });
         check('the second profile\'s tabs pair up for the relaunch check', list.length === 2 && r.ok && mB.splitOf(list[0].id).ratio === 0.4, list.map(t => t.url));
       }
