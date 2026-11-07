@@ -759,7 +759,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       const IW = main.windowOf(Pi);
       await IW.shellReady;
       const [cw, ch] = win.getContentSize(); IW.win.setContentSize(cw, ch); IW.win.emit('resize');
-      const iid = IW.tabs.activeId(); IW.tabs.navigate(iid, url + 'd1/read');
+      IW.tabs.navigate(IW.tabs.activeId(), url + 'd1/read'); const iid = IW.tabs.activeId(); // Home opens the page in a new active tab (§153)
       await until('the incognito page', () => !IW.tabs.wcOf(iid).isLoading() && IW.tabs.wcOf(iid).getURL().endsWith('/d1/read'));
       await until('the incognito bar', () => IW.shellView.webContents.executeJavaScript(`document.documentElement.classList.contains('incognito') && document.fonts.ready.then(() => true)`));
       await fit(IW.tabs.wcOf(iid), IW.tabs.viewOf(iid).getBounds()); await sleep(800);
@@ -1206,7 +1206,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
 
       // a drag under way: Harbour radio on its way into Research (Esc cancels it)
       const from = await rectOf(`.tab[data-id="${radio}"]`), into = await rectOf(`.tab[data-id="${r2}"]`);
-      await dragTo(from, { x: into.x - into.w / 2, y: from.y }, () => S(`!!document.querySelector('.tab.dragging')`));
+      await dragTo({ x: from.x - from.w / 4, y: from.y }, { x: into.x - into.w / 2, y: from.y }, () => S(`!!document.querySelector('.tab.dragging')`)); // grab by the title, clear of the speaker button
       await until('the drag', () => S(`!!document.querySelector('.tab.dragging')`)); await sleep(SETTLE_MS);
       await shoot(p + '79-tab-drag');
       await letGo({ x: into.x, y: from.y });
@@ -1233,7 +1233,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('the divider', () => !!divider() && !divider().webContents.isLoading() && divider().getBounds().width === 6);
       const sv = divider(); await fitTo(r1); await fitTo(r2); await fit(sv.webContents, sv.getBounds()); fitted.add(sv.webContents);
       const rb = tabs.viewOf(r2).getBounds(), start = await rectOf(`.tab[data-id="${radio}"]`), over = { x: rb.x + rb.width / 2, y: rb.y + rb.height / 3 };
-      await dragTo(start, over, () => S(`!document.getElementById('splitDrop').hidden`));
+      await dragTo({ x: start.x - start.w / 4, y: start.y }, over, () => S(`!document.getElementById('splitDrop').hidden`));
       await until('the pane outline', () => S(`!document.getElementById('splitDrop').hidden`)); await overlay(true); await sleep(SETTLE_MS);
       await shoot(p + '82-split-drop', [tabs.viewOf(r2), sv]);
       await letGo(over); await overlay(false);
