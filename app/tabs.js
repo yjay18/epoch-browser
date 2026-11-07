@@ -533,7 +533,7 @@ function createManager(o) {
         return existing.id;
       }
     }
-    if(homeDefault&&homeItem&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId)url=INTERNAL.dashboard.url;}
+    if(homeDefault&&homeItem&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId&&!inSpace(space).some(t=>t.internal==='dashboard'))url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
     const open = !homeItem && internal && inSpace(space).find(x => x.internal === internal && (internal !== 'docs' || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { cancelChatClose(open); if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
@@ -578,6 +578,7 @@ function createManager(o) {
     else load(t, url, origin);
     if (t.plugin) t.plugin.view = t.view;
     if (act || (active == null && !t.lazy)) activate(t.id, origin); else emit(); // restore activates the saved active tab itself
+    if (act && homeItem && dashboardId && !internal) themedSurface(dashboardId);
     return t.id;
   }
 
@@ -709,6 +710,18 @@ function createManager(o) {
       for (const x of [s.left, s.right]) if (tabs.has(x)) safely(() => place(tabs.get(x)));
     }
     normalize(t.space); // 27.2: a group whose last tab closed is gone
+    disposeTab(t);
+    if (active === id || (current === t.space && !alive(tabs.get(active)))) {
+      const next = nextOf(sib, i, s);
+      if (next) safely(() => activate(next.id));
+      else { active = null; safely(() => create({ space: t.space })); }
+    } else if (s || was.includes(id)) safely(() => showOnly(was));
+    safely(emit);
+    return true;
+  }
+
+  function disposeTab(t) {
+    const safely = fn => { try { return fn(); } catch {} };
     safely(() => t.discarding?.(false));
     safely(() => t.stopMedia?.()); t.stopMedia = null;
     safely(() => t.unhook?.()); t.unhook = null;
@@ -720,15 +733,8 @@ function createManager(o) {
     if (view && !themeExit) { safely(() => view.setVisible(false)); safely(() => opts.win.contentView.removeChildView(view)); }
     if (t.plugin) safely(() => t.plugin.close());
     if (wc && !themeExit) safely(() => { if (!wc.isDestroyed()) wc.close(); });
-    if (active === id || (current === t.space && !alive(tabs.get(active)))) {
-      const next = nextOf(sib, i, s);
-      if (next) safely(() => activate(next.id));
-      else { active = null; safely(() => create({ space: t.space })); }
-    } else if (s || was.includes(id)) safely(() => showOnly(was));
     safely(() => t.restoring?.cancel());
     safely(() => t.localFiles?.close());
-    safely(emit);
-    return true;
   }
 
   /**
@@ -1011,9 +1017,10 @@ function createManager(o) {
   /** gated (31, an extension's tabs.update): a main-process load skips will-navigate, so an agent's gate is asked here. */
   function destination(t, url, { owner = true, blank = false } = {}) {
     if (!t.homeItem || isHomeUrl(url) || url === HOME_LABEL || internalOf(url) === 'dashboard') return t;
-    const gate = owner ? null : t.gate;
+    const internal = internalOf(url);
+    const gate = owner || internal ? null : t.gate;
     const id = create({ url: blank ? 'about:blank' : url, space: t.space, owner, gate });
-    if (t.pageBinding) { t.pageBinding.tab = tabs.get(id); tabs.get(id).pageBinding ||= t.pageBinding; delete t.pageBinding; }
+    if (!internal && t.pageBinding) { t.pageBinding.tab = tabs.get(id); tabs.get(id).pageBinding ||= t.pageBinding; delete t.pageBinding; }
     t.gate = null; require('./safe-browsing').markAgent(t.view.webContents, false);
     return tabs.get(id);
   }
@@ -1064,6 +1071,29 @@ function createManager(o) {
     let t = tabs.get(dashboardId ? active : homeTab({ startPage: true }) ?? create({ homeDefault: false }));
     if (!t) { const id = create({ homeDefault: false }); t = tabs.get(id); }
     const id = t.id, url = dashboardId ? INTERNAL.dashboard.url : HOME_URL;
+    if (origin && !origin.valid) return id;
+    const existing = dashboardId && t.homeItem && inSpace(t.space).find(x => x !== t && x.internal === 'dashboard');
+    if (existing) {
+      // Keep the fixed id and the live dashboard document, including unsaved editor state.
+      const wc = existing.view.webContents, oldId = existing.id, before = rendererState(t);
+      origin ||= invalidateNavigation(t);
+      origin.move(oldId);
+      if (fsId === oldId) endFs();
+      dropPair(oldId);
+      existing.stopMedia?.(); existing.stopMedia = null;
+      try { existing.unhook?.(); } catch {} existing.unhook = null;
+      for (const [event, fn] of existing.listeners || []) wc.removeListener(event, fn);
+      tabs.delete(oldId); tabs.set(id, existing);
+      if (lastWeb.get(t.space) === oldId) lastWeb.delete(t.space);
+      if (t.origin === origin) t.origin = null;
+      disposeTab(t);
+      existing.id = id; existing.homeItem = true; existing.pinned = true; existing.group = null;
+      existing.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); existing.boundaryForward = [];
+      existing.origin?.cancel(); existing.origin = origin;
+      origin.move(id);
+      wire(existing); normalize(existing.space); t = existing;
+      activate(id, origin);
+    }
     origin ||= invalidateNavigation(t);
     if (!origin.valid) return id;
     if (t.origin !== origin) { t.origin?.cancel(); t.origin = origin; origin.move(id); }
@@ -1276,7 +1306,7 @@ function createManager(o) {
     if (!t || t.internal) return null;
     // the tab's current page: leaving the start page swaps the view (replaceView), so it is read on every call
     const binding = t.pageBinding ||= { tab: t };
-    const W = () => { t = binding.tab; id = t.id; return t.view.webContents; };
+    const W = () => { t = binding.tab; id = t.id; if (t.internal) throw new Error('internal page unavailable'); return t.view.webContents; };
     const alive = () => { if (W().isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
     // a page stuck in alert() or a slow load must not hang the agent forever (stop only aborts the agent's wait)
     const bounded = (p, watchClose = true) => {
@@ -1301,8 +1331,11 @@ function createManager(o) {
         alive();
         require('./safe-browsing').assertPage(W());
         await require('./safe-browsing').agentCheck(W().getURL(), opts.profile, W());
+        alive();
         if (t.lazy || t.restoring) await waitLoad(t, AGENT_WAIT_MS); // an @-mentioned tab restored but never shown
+        alive();
         const result = await bounded(W().executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true));
+        alive();
         if (t.externalRefusal) { const message = t.externalRefusal; t.externalRefusal = ''; throw Error(message); }
         return result;
       },
@@ -1789,7 +1822,7 @@ if (require.main === module) {
   const size = [800, 600], win = { getContentSize: () => size, contentView: { children: [],
     addChildView(v, i) { const c = this.children.filter(x => x !== v); c.splice(i ?? c.length, 0, v); this.children = c; }, removeChildView(v) { this.children = this.children.filter(x => x !== v); } } };
   const mkSpaces = (ids, PA) => { const l = ids.map(id => ({ id, name: id.toUpperCase() })); return { ids: () => l.map(x => x.id), list: () => l.map(x => ({ ...x })),
-    has: id => l.some(x => x.id === id), defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
+    has: id => l.some(x => x.id === id), remove: id => { const i = l.findIndex(x => x.id === id); if (i >= 0) l.splice(i, 1); }, defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
   const base = { win, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {} };
   {
@@ -2295,6 +2328,67 @@ if (require.main === module) {
         assert.equal(H.list().tabs[0].id, home, 'regular pins never displace Home');
         assert.equal(H.canMove(pin, -1), false);
       } finally { H.dispose(); }
+    }
+    { // Retained Home handles never gain internal-page authority, including across async work.
+      const safe = require('./safe-browsing'), check = safe.agentCheck;
+      const H = createManager({ ...base, spaces: mkSpaces(['home'], 'home-internal-'), onChange() {} });
+      try {
+        const home = H.create(), page = H.pageFor(home); let settingsExec = 0;
+        H.navigate(home, SETTINGS_URL);
+        const settings = H.activeId(); H.wcOf(settings).executeJavaScriptInIsolatedWorld = async () => { settingsExec++; };
+        H.wcOf(home).executeJavaScriptInIsolatedWorld = async () => 'home';
+        assert.equal(H.pageFor(settings), null); assert.equal(page.tabId, home);
+        assert.equal(await page.exec('true'), 'home'); assert.equal(settingsExec, 0);
+        const L = createManager({ ...base, spaces: mkSpaces(['home'], 'home-load-'), onChange() {} });
+        try {
+          const id = L.create({ activate: false, lazy: true }), handle = L.pageFor(id), wc = L.wcOf(id);
+          let waiting, executions = 0;
+          const ready = new Promise(resolve => { waiting = resolve; });
+          wc.isLoading = () => true; wc.loadURL = () => { waiting(); return Promise.resolve(); };
+          wc.executeJavaScriptInIsolatedWorld = async () => { executions++; };
+          safe.agentCheck = async () => {};
+          const result = handle.exec('true'); await ready; await Promise.resolve();
+          // Simulate a trusted renderer replacement while waitLoad is awaiting readiness.
+          L.themedSurface('load-fixture'); await L.navigationOf(id); wc.emit('did-stop-loading');
+          await assert.rejects(result, /internal page unavailable|tab closed/); assert.equal(executions, 0);
+        } finally { L.dispose(); }
+        for (const phase of ['safety', 'execution']) {
+          H.activate(home); H.themedSurface(); await H.navigationOf(home);
+          const handle = H.pageFor(home), wc = H.wcOf(home); let release, started;
+          const ready = new Promise(resolve => { started = resolve; });
+          const pending = new Promise(resolve => { release = resolve; });
+          safe.agentCheck = phase === 'safety' ? () => { started(); return pending; } : async () => {};
+          wc.executeJavaScriptInIsolatedWorld = () => { started(); return pending; };
+          if (phase === 'execution') wc.close = () => { wc.destroyed = true; }; // native destruction notification can lag the result
+          const result = handle.exec('true'); await ready;
+          H.themedSurface('internal-fixture'); await H.navigationOf(home);
+          release('internal-result');
+          await assert.rejects(result, /internal page unavailable|tab closed/);
+          await assert.rejects(handle.exec('true'), /internal page unavailable/);
+        }
+      } finally { safe.agentCheck = check; H.dispose(); }
+    }
+    { // A default dashboard already opened from a website moves into Home without reloading.
+      const defaults = require('./dashboard-defaults'), chosen = defaults.chosen;
+      const H = createManager({ ...base, profile: PA, spaces: mkSpaces(['home', 'extra'], 'home-reuse-'), onChange() {} });
+      try {
+        const home = H.create({ homeDefault: false }), web = H.create({ url: 'https://dashboard-source.test/' });
+        const dashboard = H.openInternal('dashboard', 'reuse-fixture');
+        const renderer = H.wcOf(dashboard), loads = renderer.loads; renderer.editorMarker = 'unsaved';
+        defaults.chosen = () => 'reuse-fixture';
+        assert.equal(H.homeTab({ create: true }), home);
+        assert.equal(H.wcOf(home), renderer); assert.equal(renderer.editorMarker, 'unsaved'); assert.equal(renderer.loads, loads);
+        assert(!H.has(dashboard)); assert(H.has(web)); assert.equal(H.internalContents('dashboard').length, 1);
+        assert.equal(H.idOf(renderer), home); assert.equal(H.close(home), false);
+        assert.equal(H.list().tabs[0].id, home); assert(H.list().tabs[0].pinned);
+        assert(H.sessionSnapshot().spaces.home.tabs.every(t => t.id !== home));
+        const extra = H.create({ space: 'extra' }), extraRenderer = H.wcOf(extra);
+        require('./test/home-harness').removeSpace(H, 'extra');
+        assert(!H.has(extra)); assert(extraRenderer.isDestroyed());
+        assert(!H.internalContents('dashboard').includes(extraRenderer));
+        H.back(home); await H.navigationOf(home);
+        assert(isHomeUrl(H.wcOf(home).getURL()), 'adoption retains Home boundary history');
+      } finally { defaults.chosen = chosen; H.dispose(); }
     }
     { // A Home/plugin link hands every existing adapter and its gate to the same destination.
       const H = createManager({ ...base, spaces: mkSpaces(['home'], 'home-links-'), onChange() {} });

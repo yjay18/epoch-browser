@@ -18,6 +18,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 §51 defines routines/Teach and bounded execution. §52 defines memory and resume; §70 keeps recall encrypted and local. §91 owns the Schedules panel and §96 adds chat draft cards: only a live validated owner answer can mutate the routine store.
 
+§153 preserves implicit Home selection when Resume replaces a whole snapshot or opens it in a new space: no active regular row selects Home. Selected-tab restoration retains its first-selected-tab fallback.
+
 ## Verification
 
 `node memories.js`, `node resume.js`, `node test/w6-mem.js`, `node test/w6-sched.js`, `node test/w6-sched-panel.js`; suites `phaseE,w3ai,mem,sched,schedpanel`. See [test selection](../testing.md).

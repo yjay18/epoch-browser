@@ -44,12 +44,22 @@ async function resume() {
     const oversized = Array.from({ length: 30 }, (_, i) => ({ at: now - i, text: 'a'.repeat(1024 * 1024) })); assert.ok(Buffer.byteLength(JSON.stringify(R.prune(oversized, 30, now))) <= R.LIMIT);
     const closed = [], made = [], groups = [], splits = [], pins = []; let active, next = 100;
     const manager = { profile: P, currentSpace: () => 'home', list: () => ({ tabs: [{ id: 1 }] }), isOwnerTyping: () => false,
+      homeTab: options => { assert.equal(options.create, true); return 99; },
       spaces: { create: name => name, list: () => [] }, create: options => { made.push(options); return next++; }, activate: id => { active = id; }, close: id => closed.push(id),
       pin: id => pins.push(id), group: (ids, g) => { assert.ok(closed.includes(1), 'replacement releases old groups before restoring'); groups.push([ids, g]); }, split: (...args) => splits.push(args) };
     const row = { at: now, state: { tabs: [{ url: 'dot://home', pinned: true }, { url: 'https://one.test/', group: 0 }, { url: 'https://two.test/', group: 0, active: true }], groups: [{ name: 'Saved', color: '#ff6a2b' }], splits: [{ a: 1, b: 2, ratio: 0.4 }] } };
     assert.ok(R.apply(manager, row, { mode: 'replace' }).ok); assert.equal(made.length, 2); assert.equal(pins.length, 0); assert.equal(groups.length, 1); assert.equal(splits.length, 1); assert.equal(active, 101);
     made.length = 0; assert.ok(R.apply(manager, row, { mode: 'selected', selected: [1] }).ok); assert.equal(made.length, 1); assert.equal(made[0].url, 'https://two.test/');
     assert.throws(() => R.apply(manager, row, { mode: 'selected', selected: [99] }));
+    const homeRow = { at: now, state: { tabs: [{ url: 'dot://home', active: true }, { url: 'https://background.test/' }] } };
+    for (const mode of ['replace', 'new']) { made.length = 0; R.apply(manager, homeRow, { mode }); assert.equal(active, 99); assert.equal(made.length, 1); assert.equal(made[0].activate, false); }
+    made.length = 0; R.apply(manager, homeRow, { mode: 'selected', selected: [0] }); assert.equal(active, next - 1);
+    const captured = R.create({ profile: P, userData: root });
+    captured.capture({ spaces: { home: { tabs: [{ id: 10, homeItem: true, url: 'dot://home' }, { id: 11, url: 'https://captured.test/' }], activeId: 10 } } }, now + 2);
+    const savedHome = captured.list().find(r => r.state.tabs.some(t => t.url === 'https://captured.test/'));
+    assert(savedHome && savedHome.state.tabs.every(t => !t.active));
+    for (const mode of ['replace', 'new']) { R.apply(manager, savedHome, { mode }); assert.equal(active, 99); }
+    captured.dispose();
     manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
     console.log('resume self-check ok');
   } finally { require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }

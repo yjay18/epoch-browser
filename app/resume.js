@@ -49,12 +49,13 @@ function apply(m, row, { mode, selected } = {}) {
   const chosen = mode === 'selected' ? new Set(Array.isArray(selected) ? selected : []) : null;
   const ids = clean.list.map((t, i) => chosen && !chosen.has(i) ? null : m.create({ url: t.url, history: t.history, activate: false, space: target, lazy: true }));
   if (!ids.some(id => id != null)) throw new Error('Choose tabs to open');
-  m.activate(ids[clean.list.findIndex(t => t.active)] || ids.find(Boolean));
+  const active = ids[clean.list.findIndex(t => t.active)] || (mode === 'selected' ? ids.find(Boolean) : m.homeTab({ create: true, space: target }));
+  m.activate(active);
   old.forEach(id => m.close(id));
   clean.list.forEach((t, i) => { if (ids[i] && t.pinned) m.pin(ids[i], true); });
   clean.groups.forEach((g, i) => { const group = ids.filter((id, j) => id && clean.list[j].group === i); if (group.length) m.group(group, g); });
   clean.splits.forEach(p => { if (ids[p.a] && ids[p.b]) m.split(ids[p.a], ids[p.b], { ratio: p.ratio, activate: false }); });
-  m.activate(ids[clean.list.findIndex(t => t.active)] || ids.find(Boolean));
+  m.activate(active);
   return { ok: true };
 }
 function register(ctx) {

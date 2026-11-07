@@ -41,4 +41,10 @@ async function closeDashboard(tabs, id) {
   } else tabs.close(id);
 }
 
-module.exports = { homeReady, withCity, closeDashboard };
+function removeSpace(tabs, space) {
+  if (tabs.currentSpace() === space) tabs.setSpace(tabs.spaces.ids().find(id => id !== space));
+  if (tabs.spaces.has(space)) tabs.spaces.remove(space);
+  tabs.forgetSpace(space);
+}
+
+module.exports = { homeReady, withCity, closeDashboard, removeSpace };

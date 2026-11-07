@@ -978,9 +978,9 @@ async function main() {
       let preview = nav.state(wr).peek;
       check('C2 Peek shares its tab session and has no tab or agent identity', !!preview && preview.view.webContents.session === wc.session && m.idOf(preview.view.webContents) == null && !m.owns(preview.view.webContents));
       if (preview) {
-        await until(() => !preview.view.webContents.isLoading()); await preview.view.webContents.executeJavaScript('window.previewMarker=42;true');
+        await until(() => !preview.view.webContents.isLoading() && preview.view.webContents.getURL() === BASE + '/next?peek' && preview.view.webContents.executeJavaScript("document.readyState === 'complete'")); await preview.view.webContents.executeJavaScript('window.previewMarker=42;true');
         const promoted = await invoke('navigation:promote', wr.navigationView.webContents); made.push(promoted.id);
-        check('C2 Open as tab preserves the live preview page', promoted.ok && await m.wcOf(promoted.id).executeJavaScript('window.previewMarker===42'));
+        check('C2 Open as tab preserves the live preview page', promoted.ok && m.wcOf(promoted.id) === preview.view.webContents && await m.wcOf(promoted.id).executeJavaScript('window.previewMarker===42'));
       }
       m.activate(page);
       const menu = require('./nav-extras').contextMenuItems(page, { linkURL: BASE + '/next?context-peek' }, P0);
@@ -1079,7 +1079,7 @@ async function main() {
     && JSON.stringify(urls(WORK)) === JSON.stringify(['dot://home', BASE + '/?work']), back || relaunch.err.slice(-400));
   check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act(WORK) === BASE + '/?work' && back.current === WORK, back);
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
-  check('relaunch leaves other spaces lazy and starts only the current space’s active website', !!back?.spaces && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,false,false]' && JSON.stringify(back.spaces[WORK].map(t => t.started)) === '[false,true]', back && back.spaces);
+  check('relaunch leaves other spaces lazy and starts only the current space’s active website', !!back?.spaces && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,false,false]' && JSON.stringify(back.spaces[WORK].filter(t => t.url !== 'dot://home').map(t => t.started)) === '[true]', back && back.spaces);
   const restoredPages = back && Object.values(back.spaces).flat().filter(t => t.url.startsWith(BASE));
   check('restored tabs show page content without a manual reload', restoredPages?.length === 3 && restoredPages.every(t => t.hasContent), restoredPages);
   check('a damaged filter-list cache falls back to the shipped lists', hadCache && !!back && back.blocker === 'shipped', back && back.blocker);

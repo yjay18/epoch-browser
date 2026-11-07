@@ -4,8 +4,12 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
   const spaces = require('../spaces'), profiles = require('../profiles'), settings = require('../settings-store');
   const W = mainExports.windowOf(P0), tabs = W.tabs, shell = W.shellView.webContents, S = js => shell.executeJavaScript(js);
   const oldActive = tabs.activeId(), savedAI = settings.of(P0).get('ai');
-  let cid;
+  let cid, controls;
   try {
+    controls = tabs.create({ url: base + '/?r4-controls' });
+    await until(() => !tabs.wcOf(controls).isLoading() && S(`activeId===${controls} && !!window.dotWave2`));
+    await invoke('ui:focus-bar', shell, { target: 'command' });
+    check('R4: command fixture owns the visible bar', !!await until(() => S(`document.activeElement.id==='cmd' && document.getElementById('commandButton').getClientRects().length>0`)));
     check('R4: Start page button is absent', await S(`!document.getElementById('startpage')`));
     await S(`document.getElementById('commandButton').click(); true`);
     check('R4: slash button opens a compact catalog with a filter', !!await until(() => S(`!document.getElementById('commandPopover').hidden && document.querySelectorAll('#commandGroups details').length > 3 && document.activeElement.id === 'commandFilter'`)));
@@ -14,8 +18,9 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('R4: filtering finds commands inside collapsed groups', await S(`document.querySelector('#commandGroups details').open && document.querySelector('#commandGroups button').textContent.includes('/translate')`));
     await S(`document.getElementById('commandFilter').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})); true`);
     check('R4: catalog arrows reach a category', await S(`document.activeElement.tagName === 'SUMMARY'`));
-    await S(`onEscape(); true`);
-    check('R4: Escape returns focus to slash', !!await until(() => S(`document.getElementById('commandPopover').hidden && document.activeElement.id==='commandButton'`)));
+    shell.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    shell.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    check('R4: Escape returns focus to slash', !!await until(() => S(`document.getElementById('commandPopover').hidden && document.activeElement.id==='commandButton'`)), await S(`({focus:document.activeElement.id,commands:document.getElementById('commandPopover').hidden,cheat:document.getElementById('shortcutSheet')?.hidden})`));
     await S(`document.getElementById('commandButton').click(); true`);
     await until(() => S(`document.querySelectorAll('#commandGroups button').length > 0`));
     await S(`document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); true`);
@@ -24,8 +29,8 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('W1 catalog opens only Recent and remembers the executed command', !!await until(()=>S(`document.querySelector('#commandGroups details[open] > summary')?.textContent==='Recent' && document.querySelector('#commandGroups details[open]').textContent.includes('/usage') && document.querySelectorAll('#commandGroups details[open]').length===1`)));
     check('W1 catalog shows actual shortcuts at the row end',await S(`[...document.querySelectorAll('.command-entry')].some(b=>b.firstElementChild.textContent==='/reload' && b.lastElementChild.tagName==='KBD' && b.lastElementChild.textContent.endsWith('R'))`));
     await S(`closeCommands();true`);
-    await S(`focusCmd('/tra'); true`);
-    check('R4: typing slash retains the existing completion menu', !!await until(() => S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`)));
+    await invoke('ui:focus-bar', shell, { target: 'command', text: '/tra' });
+    check('R4: typing slash retains the existing completion menu', !!await until(() => S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`)), await S(`({focus:document.activeElement.id,value:document.getElementById('cmd').value,menu:document.getElementById('menu').hidden,commands:document.getElementById('commandPopover').hidden})`));
     await S(`closeMenu(); document.getElementById('cmd').blur(); true`);
     cid = tabs.openChat(); const cw = tabs.wcOf(cid), C = js => cw.executeJavaScript(js);
     await until(() => !cw.isLoading() && C(`typeof voice === 'object' && !!window.dotChat`));
@@ -99,6 +104,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
   } finally {
     settings.of(P0).set('ai', savedAI);
     await S(`closeCommands(); closeMenu(); closeList(); true`).catch(() => {});
+    if (controls && tabs.has(controls)) tabs.close(controls, { quiet: true });
     if (oldActive && tabs.has(oldActive)) tabs.activate(oldActive);
   }
 };

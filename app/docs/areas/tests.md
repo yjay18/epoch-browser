@@ -65,6 +65,8 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 
 §130 adds staged external root-instruction symlinks, nonregular instruction files, CRLF checkout conversion with and without LF attributes, escaped header summaries, code-example links/reachability and newly named runtime skill Markdown to the Node regressions.
 
+§153 regressions cover retained-adapter internal-page exclusion across asynchronous work, default dashboard renderer adoption and removed-space disposal. W4 normal/failure teardown switches to a surviving space, removes the fixture space and calls `forgetSpace()`. Peek waits for the target document before setting its live marker; R4 establishes its own loaded page and uses native shell focus/keys. Relaunch checks website startup separately from the implicit Home renderer.
+
 ## Files
 
 <!-- generated:files:start -->
