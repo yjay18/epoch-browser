@@ -36,6 +36,7 @@ module.exports=async({S,check,until,tabs,loaded,P0,mainExports,invoke})=>{
   await B(`${card}.querySelector('.widget-more').click();$('widgetMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));$('widgetMenu').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));true`);check('W7 Wview menu supports arrows and Escape',await B("$('widgetMenu').hidden&&document.activeElement.classList.contains('widget-more')"));
   web=tabs.create({url:base+'/releases'});await loaded(web);check('W7 Wview web pages cannot reach widget actions',(await invoke('widget:action',tabs.wcOf(web),{id:w.id,action:'duplicate',revision:store.state.revision})).error==='forbidden');
  }finally{
+  if(tab)await require('./home-harness').closeDashboard(tabs,tab);
   if(chatId)await chat.remove(chatId);if(d&&store.draftOf(d.id))store.discard(d.id);if(d&&store.get(d.id))store.remove(d.id,store.state.revision);settings.set('ai',oldAI);settings.set('chat',oldChat);store.configure(oldPrefs);wr.dashboardId=oldDashboard;Object.assign(clipboard,realClipboard);
   for(const id of [web,tab])if(id&&tabs.has(id))tabs.close(id);if(tabs.has(previous))tabs.activate(previous);if(!wasDock&&wr.dockOpen)await S('dot.chat.toggle()');server.closeAllConnections();await new Promise(resolve=>server.close(resolve));
  }

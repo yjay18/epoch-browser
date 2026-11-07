@@ -18,6 +18,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 §17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 moves up to eight eligible chat-owned web pages in the chat tab’s space on expansion, including the most recently used one. Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip. Other owner tabs need the existing checked request or Yes-card consent before moving in; Open as tab reverses the move. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extension-free twins.
 
+§153 keeps adopted views and guest WebContents outside implicit Home creation. Ghost surface/takeover transfers use their website destination or explicit `about:blank`; kept pages remain regular, closable and session-persisted tabs.
+
 §140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks.
 
 ## Verification

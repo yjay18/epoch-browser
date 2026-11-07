@@ -60,7 +60,8 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
   const cycle=await B(`dotDashboard.layout(${JSON.stringify(d.id)},{positions:[{id:${JSON.stringify(leader.id)},grid:${JSON.stringify(store.find(leader.id).widget.grid)},follows:${JSON.stringify(follower.id)}}]},${store.state.revision})`);
   check('W4 Layout cycles are refused at the main-process boundary',!cycle.ok&&cycle.error==='bad-input');
   await B(`document.getElementById('spaceMenu').click();document.getElementById('useSpace').click();true`);await until(()=>B(`document.getElementById('spaceDefault').open`));await B(`Array.from(document.querySelector('#spaceDefaultFields').querySelectorAll('button')).find(b=>b.textContent==='Use for this space').click();true`);await until(()=>defaults.of(P0).get(tabs.currentSpace())===d.id);
-  check('W4 Layout a space default opens on new tab and Home',tabs.create()===tab&&tabs.homeTab({create:true})===tab&&win.dashboardId===d.id);
+  const home = tabs.create(); await loaded(home);
+  check('W4 Layout a space default opens on new tab and Home',tabs.list().tabs.find(t=>t.id===home)?.homeItem&&tabs.homeTab({create:true})===home&&tabs.dashboardIdOf(W(home))===d.id&&win.dashboardId===d.id);
   extraSpace=require('../spaces').of(P0).create('Widget defaults');defaults.of(P0).set(extraSpace,baseline.dashboards[0].id);extraTab=tabs.create({space:extraSpace});await loaded(extraTab);await until(()=>W(extraTab).executeJavaScript(`typeof dotDashboard?.current==='function'`));
   check('W4 Layout different spaces open their own default dashboards',win.dashboardId===baseline.dashboards[0].id&&(await W(extraTab).executeJavaScript('dotDashboard.current()')).id===baseline.dashboards[0].id);tabs.activate(tab);check('W4 Layout returning to a dashboard preserves its space choice',win.dashboardId===d.id);tabs.close(extraTab);extraTab=null;require('../spaces').of(P0).remove(extraSpace);extraSpace=null;
   check('W4 Layout deleting a space clears its dashboard choice',!Object.keys(defaults.of(P0).list()).some(id=>!require('../spaces').of(P0).has(id)));
@@ -71,6 +72,8 @@ module.exports=async({check,until,tabs,W,loaded,P0,mainExports,invoke})=>{
  }finally{
   if(inc&&!inc.win.isDestroyed())inc.win.close();if(extraTab&&tabs.wcOf(extraTab))tabs.close(extraTab);if(extraSpace&&require('../spaces').of(P0).has(extraSpace))require('../spaces').of(P0).remove(extraSpace);
   for(const space of Object.keys(defaults.of(P0).list()))defaults.of(P0).set(space,null);
+  const fixedHome=tabs.homeTab();if(fixedHome)await require('./home-harness').closeDashboard(tabs,fixedHome);
+  if(tab&&tab!==fixedHome)await require('./home-harness').closeDashboard(tabs,tab);
   require('../store').writePrivate(path.join(P0.dir,'dashboards.json'),JSON.stringify({...baseline,layoutVersion:1}));D.of.drop(P0.id);for(const [space,id]of Object.entries(choices))defaults.of(P0).set(space,id);
   require('../history').of=originalHistory;require('../bookmarks').of=originalBookmarks;
   if(settingsTab&&tabs.wcOf(settingsTab))tabs.close(settingsTab);if(tab&&tabs.wcOf(tab))tabs.close(tab);win.dashboardId=selected;const restored=D.of(P0).get(selected);if(restored)win.dashboardName=restored.slug;if(tabs.wcOf(initial))tabs.activate(initial);D.syncBackground(P0);

@@ -39,9 +39,11 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
   const historyOf = id => { const wc = tabs.wcOf(id), h = wc.navigationHistory; return { url: wc.getURL(), entries: h.getAllEntries().map(e => e.url), index: h.getActiveIndex(), back: h.canGoBack(), forward: h.canGoForward() }; };
   try {
     check('local file suite stays hidden', !mainExports.windowOf(P0).win.isVisible());
-    const id = await make();
+    const home = await make();
     const opened = await S(`dot.nav.go(${JSON.stringify(file)})`);
     check('owner address path opens a file URL', opened.ok && opened.url === url, opened);
+    const id = tabs.activeId(); ids.push(id); await loaded(id);
+    check('local file navigation leaves Home intact', id !== home && tabs.list().tabs.find(t => t.id === home)?.isHome);
     check('local scene loads its script', !!await until(() => tabs.wcOf(id).executeJavaScript('document.getElementById("script")?.textContent === "Local script ran"')));
     let wc = tabs.wcOf(id);
     const localSession = wc.session;

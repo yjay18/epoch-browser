@@ -318,7 +318,7 @@ function createManager(o) {
     for (const name of sp.ids()) {
       const mine = inSpace(name);
       const a = name === current ? active : lastActive.get(name);
-      spaces[name] = { tabs: mine.map(stateOf), activeId: mine.some(t => t.id === a) ? a : (mine[0] ? mine[0].id : null), groups: groups(name) };
+      spaces[name] = { tabs: mine.map(stateOf), activeId: mine.some(t => t.id === a) ? a : lastActive.has(name) ? null : (mine[0] ? mine[0].id : null), groups: groups(name) };
     }
     return { current, spaces };
   }
@@ -520,7 +520,7 @@ function createManager(o) {
   function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
-    const homeItem = isHomeUrl(url) || url === HOME_LABEL;
+    const homeItem = !adopt && !guest && (isHomeUrl(url) || url === HOME_LABEL);
     if (homeItem) {
       url = HOME_URL;
       const existing = tabs.get(homeTab({ space }));
@@ -992,9 +992,9 @@ function createManager(o) {
   }
 
   /** Show a space (by id): its last active tab, else its first, else a new home tab there. @returns {boolean} false if unknown */
-  function setSpace(name) {
+  function setSpace(name, { restore = false } = {}) {
     if (!sp.has(name)) return false;
-    if (name === current && active != null) return true;
+    if (name === current && active != null && !restore) return true;
     let home = tabs.get(homeTab({ space: name }));
     const remembered = tabs.get(lastActive.get(name));
     const last = remembered && remembered.space === name && alive(remembered) ? remembered : null;
@@ -1009,16 +1009,20 @@ function createManager(o) {
   const withTab = (id, fn) => { const t = tabs.get(id); if (!t) return false; fn(t.view.webContents, t); return true; };
   /** url must already be normalized/allowed. Never loads web content into an internal view or an internal page into a web view. */
   /** gated (31, an extension's tabs.update): a main-process load skips will-navigate, so an agent's gate is asked here. */
+  function destination(t, url, { owner = true, blank = false } = {}) {
+    if (!t.homeItem || isHomeUrl(url) || url === HOME_LABEL || internalOf(url) === 'dashboard') return t;
+    const gate = owner ? null : t.gate;
+    const id = create({ url: blank ? 'about:blank' : url, space: t.space, owner, gate });
+    if (t.pageBinding) { t.pageBinding.tab = tabs.get(id); tabs.get(id).pageBinding ||= t.pageBinding; delete t.pageBinding; }
+    t.gate = null; require('./safe-browsing').markAgent(t.view.webContents, false);
+    return tabs.get(id);
+  }
   function navigate(id, url, { gated = false, owner = true } = {}) {
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
-    delete t.navigationTarget;
     if (isHomeUrl(url) || url === HOME_LABEL) { create({ space: t.space }); return true; }
-    if (t.homeItem && internalOf(url) !== 'dashboard') {
-      t.navigationTarget = create({ url, space: t.space, owner, gate: owner ? null : t.gate });
-      return true;
-    }
+    if (destination(t, url, { owner }) !== t) return true;
     const origin = invalidateNavigation(t);
     const ik = internalOf(url);
     if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
@@ -1065,7 +1069,7 @@ function createManager(o) {
     if (t.origin !== origin) { t.origin?.cancel(); t.origin = origin; origin.move(id); }
     if (saveDocs(t, () => { if (origin.valid) themedSurface(dashboardId, geometry, origin); })) return id;
     if (dashboardId && t.internal === 'dashboard') { t.dashboardId = dashboardId; opts.onDashboardDefault?.(dashboardId); return id; }
-    if (!dashboardId && isHomeUrl(t.pending)) return id;
+    if (!dashboardId && isHomeUrl(t.view.webContents.getURL() || t.pending) && !require('./safe-browsing').warningOf(t.view.webContents)) return id;
     const before = rendererState(t);
     const commit = () => { if (tabs.get(id) !== t || !origin.valid) return; return afterUnload(t, url, () => { t.boundaryBack = (t.boundaryBack || []).concat(before).slice(-20); t.dashboardId = dashboardId; replaceView(t, url, {origin, moment: null}); }); };
     // Trusted surfaces have no beforeunload work. Geometry belongs to presentation, not renderer readiness.
@@ -1271,7 +1275,8 @@ function createManager(o) {
     let t = tabs.get(id);
     if (!t || t.internal) return null;
     // the tab's current page: leaving the start page swaps the view (replaceView), so it is read on every call
-    const W = () => t.view.webContents;
+    const binding = t.pageBinding ||= { tab: t };
+    const W = () => { t = binding.tab; id = t.id; return t.view.webContents; };
     const alive = () => { if (W().isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
     // a page stuck in alert() or a slow load must not hang the agent forever (stop only aborts the agent's wait)
     const bounded = (p, watchClose = true) => {
@@ -1280,7 +1285,7 @@ function createManager(o) {
         .finally(() => clearTimeout(timer));
     };
     return {
-      get tabId() { return id; },
+      get tabId() { W(); return id; },
       document: () => require('./page-document').track(W()).token,
       navigating: () => require('./page-document').navigating(W()),
       settle: options => require('./page-document').settle(W(), 8000, options),
@@ -1301,27 +1306,24 @@ function createManager(o) {
         if (t.externalRefusal) { const message = t.externalRefusal; t.externalRefusal = ''; throw Error(message); }
         return result;
       },
-      getGate: () => t.gate,
+      getGate: () => { W(); return t.gate; },
       /** fn(url) -> boolean decides every main-frame navigation and redirect in this tab; null removes it. */
-      setGate(fn, expected) { if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; if (!t.gate) t.externalRefusal = ''; },
+      setGate(fn, expected) { W(); if (expected && t.gate !== expected) return false; require('./safe-browsing').markAgent(W(), !!fn); t.gate = typeof fn === 'function' ? fn : null; if (!t.gate) t.externalRefusal = ''; },
       async navigate(input) {
         alive();
         if (require('./external-apps').classify(input)) return { ok: false, error: 'owner', message: require('./external-apps').OWNER };
         const n = norm(String(input));
         if (!n.ok) return n;
         if (n.internal || isInternalUrl(n.url) || files.isFile(n.url)) return fail('blocked-url');
+        const target = destination(t, n.url, { owner: false, blank: true });
+        if (target !== t) { W(); await bounded(t.loading); alive(); }
         await require('./safe-browsing').agentCheck(n.url, opts.profile, W());
         // Electron settles loadURL on a load still ending here (a new tab's about:blank, a held redirect being cancelled),
         // before this page even starts: end that load first.
         if (W().isLoading()) { const wc = W(); await Promise.race([new Promise(r => { wc.once('did-stop-loading', r); wc.stop(); }), t.closed, new Promise(r => setTimeout(r, 2000))]).catch(() => {}); alive(); }
         try {
           navigate(id, n.url, { owner: false });
-          if (t.navigationTarget && tabs.has(t.navigationTarget)) {
-            const target = tabs.get(t.navigationTarget); delete t.navigationTarget;
-            require('./safe-browsing').markAgent(W(), false); t.gate = null;
-            t = target; id = target.id;
-            await waitLoad(t, AGENT_WAIT_MS);
-          }
+          W();
           // The old renderer closes at a boundary; wait for the replacement, then its own load/close.
           await bounded(t.navigation, false);
           alive();
@@ -1622,7 +1624,7 @@ function createManager(o) {
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
     forgetSpace(space) { if (sp.has(space)) return false; for (const t of tabs.values()) if (t.space === space) close(t.id, { quiet: true }); lastActive.delete(space); lastWeb.delete(space); return true; },
-    restoreActive(space, id) { if (tabs.get(id)?.space === space) lastActive.set(space, id); },
+    restoreActive(space, id) { if (id == null || tabs.get(id)?.space === space) lastActive.set(space, id ?? null); },
     restoreActivity(entries) {
       for (const { id, lastUsedAt, lastActiveAt } of entries) {
         const t = tabs.get(id);
@@ -1820,7 +1822,23 @@ if (require.main === module) {
       } }));
       const session = require('./session'), body = session.loadAll(dir, H.spaces.ids());
       const source = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-      vm.runInNewContext(source.slice(source.indexOf('function restore(m,'), source.indexOf('/** P\'s window is gone:')) + '\nrestore(m, body);', { m: H, body, require });
+      const restore = (m, body) => vm.runInNewContext(source.slice(source.indexOf('function restore(m,'), source.indexOf('/** P\'s window is gone:')) + '\nrestore(m, body);', { m, body, require });
+      restore(H, body);
+      const background = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'home-selection-'), onChange() {} });
+      const recovered = createManager({ ...base, spaces: mkSpaces(['home'], 'home-recovery-'), onChange() {} });
+      try {
+        restore(background, { current: 'home', spaces: { work: [{ url: HOME_LABEL, active: true }, { url: 'https://inactive.test/' }] } });
+        assert.equal(background.listAll().spaces.work.activeId, null, 'unvisited implicit Home is an explicit selection');
+        session.saveAll(dir, background.sessionSnapshot(), background.spaces.ids());
+        const again = session.loadAll(dir, background.spaces.ids());
+        assert.equal(again.spaces.work[0].active, false, 'saving before visiting never selects the first website');
+        restore(background, again); background.setSpace('work');
+        assert.equal(background.activeId(), background.homeTab(), 'Home stays selected across save and restore');
+        const recoveryHome = recovered.create();
+        restore(recovered, { current: 'home', spaces: { home: [{ url: 'https://recovered.test/', active: true }] } });
+        assert.notEqual(recovered.activeId(), recoveryHome, 'same-space recovery applies the saved active selection');
+        assert.equal(recovered.wcOf(recovered.activeId()).getURL(), 'https://recovered.test/');
+      } finally { background.dispose(); recovered.dispose(); }
       const home = H.homeTab(), first = H.list().tabs;
       assert.equal(first.length, 2); assert(first[0].homeItem && first[0].pinned && first[0].isHome); assert.equal(H.activeId(), home);
       assert.equal(H.listAll().spaces.work.tabs.length, 1, 'unvisited spaces restore only their regular tabs');
@@ -2276,6 +2294,103 @@ if (require.main === module) {
         const pin = H.create({ url: 'https://pin.test/' }); H.pin(pin, true); H.move(pin, 0);
         assert.equal(H.list().tabs[0].id, home, 'regular pins never displace Home');
         assert.equal(H.canMove(pin, -1), false);
+      } finally { H.dispose(); }
+    }
+    { // A Home/plugin link hands every existing adapter and its gate to the same destination.
+      const H = createManager({ ...base, spaces: mkSpaces(['home'], 'home-links-'), onChange() {} });
+      try {
+        const home = H.create(), page = H.pageFor(home), other = H.pageFor(home), gate = url => !url.includes('refused');
+        page.setGate(gate); let prevented = false;
+        H.wcOf(home).emit('will-navigate', { url: 'https://native-link.test/', isMainFrame: true, preventDefault() { prevented = true; } });
+        const target = H.activeId();
+        assert(prevented && target !== home); assert.equal(page.tabId, target); assert.equal(other.tabId, target);
+        assert.equal(page.getGate(), gate); assert.equal(H.pageFor(home).getGate(), null);
+        page.setGate(null, gate); assert.equal(H.pageFor(target).getGate(), null);
+        let stale = false;
+        H.wcOf(target).emit('will-navigate', { url: 'https://refused.test/', isMainFrame: true, preventDefault() { stale = true; } });
+        assert(!stale, 'owner navigation is not blocked by a gate left behind after cleanup');
+      } finally { H.dispose(); }
+    }
+    { // Safe Browsing must bind its warning and owner continuation to Home's regular destination.
+      const safe = require('./safe-browsing'), state = safe._state(PA); await state.ready;
+      const lists = state.lists; state.lists = [{ id: 'fixture', name: 'Fixture list', data: safe.indexList({ hosts: ['home-blocked.test'], urls: [], prefixes: [] }) }];
+      const H = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'home-safe-'), onChange() {}, onWebContents: (_id, wc) => safe.watch(PA, wc) });
+      const tick = () => new Promise(resolve => setImmediate(resolve));
+      try {
+        const home = H.create(), page = H.pageFor(home), blocked = 'https://home-blocked.test/';
+        const gate = () => true; page.setGate(gate);
+        await assert.rejects(page.navigate(blocked), { code: 'dangerous-site' }); await tick();
+        const target = page.tabId, wc = H.wcOf(target);
+        assert.notEqual(target, home); assert.equal(H.activeId(), target); assert(H.list().tabs.find(t => t.id === home).isHome);
+        assert(safe.warningOf(wc)); assert.equal(safe.warningOf(H.wcOf(home)), undefined);
+        assert.equal(page.getGate(), gate); page.setGate(null, gate);
+        H.themedSurface(); await H.navigationOf(home);
+        wc.emit('did-navigate', {}, wc.getURL()); wc.emit('input-event', {}, { type: 'mouseDown' });
+        const token = safe.warningOf(wc).token;
+        wc.emit('will-navigate', { url: safe.WARNING + '?action=continue&token=' + token, preventDefault() {} });
+        assert.equal(wc.getURL(), blocked); assert(!H.list().tabs.find(t => t.id === target).homeItem);
+        assert(H.list().tabs.find(t => t.id === home).isHome); assert(H.sessionSnapshot().spaces.home.tabs.some(t => t.id === target));
+        // A stale pending Home URL cannot conceal a renderer that a warning replaced.
+        await assert.rejects(safe.agentCheck(blocked, PA, H.wcOf(home)), { code: 'dangerous-site' }); await tick();
+        H.themedSurface(); await H.navigationOf(home); assert(isHomeUrl(H.wcOf(home).getURL()));
+      } finally { state.lists = lists; H.dispose(); }
+    }
+    { // Run production ghost surface/handle/keep against real TabManagers, including an unvisited space.
+      const fs = require('node:fs'), vm = require('node:vm'), source = fs.readFileSync(path.join(__dirname, 'ghost.js'), 'utf8');
+      const H = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'home-ghost-'), onChange() {} });
+      const ghosts = new Map(), kept = new Map();
+      const scope = { require, ghosts, kept, same: () => true, T: () => H, NOT_FOUND: {}, peeking: null, emitSoon() {}, release() {}, wire() {}, clearInterval, setTimeout, clearTimeout, WAIT_MS: 100, codeErr, thumbTimer: null };
+      const extract = (start, end, name) => vm.runInNewContext(source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))) + ';' + name, scope);
+      const surface = extract('function surface(', '/** Restore a cold page', 'surface'); scope.surface = surface;
+      const keep = extract('function keep(', 'function release(', 'keep');
+      const handleOf = extract('function handleOf(', '/** Removes a ghost', 'handleOf');
+      try {
+        for (const existing of [false, true]) {
+          if (existing) H.setSpace('work');
+          const view = new FakeView({ webPreferences: { session: {} } }), wc = view.webContents;
+          await wc.loadURL('about:blank');
+          const g = { id: existing ? 2 : 1, manager: H, space: 'work', profile: PA, view, wc, listeners: [], closed: new Promise(() => {}), ready: Promise.resolve() };
+          g.handle = handleOf(g); ghosts.set(g.id, g);
+          const r = surface(g.id, {}, PA); assert(r.ok); assert.equal(H.viewOf(r.tabId), view);
+          assert(!H.list().tabs.find(t => t.id === r.tabId).homeItem);
+          assert((await g.handle.navigate('https://ghost-destination.test/')).ok);
+          assert(keep(g.id, PA).ok); assert(H.sessionSnapshot().spaces.work.tabs.some(t => t.id === r.tabId));
+          assert(H.close(r.tabId)); assert.equal(H.list().tabs.filter(t => t.homeItem).length, 1);
+        }
+        const guest = new FakeView().webContents, guestId = H.create({ webContents: guest });
+        assert(!H.list().tabs.find(t => t.id === guestId).homeItem, 'guest WebContents never become the implicit Home');
+      } finally { H.dispose(); }
+    }
+    { // Native fixture teardown and smoke/probe inspection preserve the persistent item and saved selection.
+      const fs = require('node:fs'), vm = require('node:vm');
+      const H = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'home-harness-'), onChange() {} });
+      try {
+        const home = H.create(), web = H.create({ url: 'https://smoke-selection.test/' });
+        const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+        H.wcOf(home).executeJavaScript = async () => ({ commands: [{ c: '/home' }] });
+        const smoke = (manager = H) => new Promise(resolve => vm.runInNewContext(main.slice(main.indexOf('function runSmoke('), main.indexOf('function runShot(')) + ';runSmoke(W);', {
+          W: { tabs: manager, shellReady: Promise.resolve(), shellView: { webContents: { executeJavaScript: async () => true } }, barH: 81 },
+          report: resolve, setTimeout() {}, SMOKE_TIMEOUT_MS: 100, process
+        }));
+        assert((await smoke()).ok); assert.equal(H.activeId(), web, 'smoke never activates Home while checking its bridge');
+        const lazy = createManager({ ...base, spaces: mkSpaces(['home'], 'smoke-lazy-'), onChange() {} });
+        try {
+          const saved = lazy.create({ url: 'https://smoke-lazy.test/' });
+          assert((await smoke(lazy)).ok); assert.equal(lazy.activeId(), saved);
+          assert(lazy.list().tabs.find(t => t.homeItem).lazy, 'smoke never executes code in an unloaded background Home');
+        } finally { lazy.dispose(); }
+
+        H.activate(home); H.themedSurface('fixture'); await H.navigationOf(home);
+        H.wcOf(home).executeJavaScript = async () => true;
+        assert((await smoke()).ok); assert.equal(H.dashboardIdOf(H.wcOf(home)), 'fixture', 'smoke preserves a hosted default dashboard');
+        await require('./test/home-harness').closeDashboard(H, home);
+        assert(H.has(home) && isHomeUrl(H.wcOf(home).getURL()), 'fixture teardown releases the hosted renderer without closing Home');
+        H.create({ url: 'https://probe-work.test/', space: 'work', activate: false, lazy: true });
+        const all = H.listAll(), started = new Map(), probe = fs.readFileSync(path.join(__dirname, 'e2e.js'), 'utf8');
+        const start = probe.indexOf('  for (const s of Object.values(all.spaces)) for (const t of s.tabs) { const w = tabs.wcOf(t.id);');
+        vm.runInNewContext(probe.slice(start, probe.indexOf('  await until(', start)), { tabs: H, all, started, Map, Object });
+        assert.equal(all.spaces.work.tabs.filter(t => t.homeItem).length, 1, 'probe merges Homes created by inspection');
+        assert(H.listAll().spaces.work.tabs.every(t => !t.lazy), 'probe loads the new Home before executing JavaScript');
       } finally { H.dispose(); }
     }
     { // Reopening Chat while its Docs save is pending must cancel the queued close.

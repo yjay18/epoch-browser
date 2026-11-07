@@ -398,7 +398,7 @@ function watch(P, wc) {
     if (!w || !wc.getURL().startsWith(WARNING) || !w.input || Date.now() - w.input > 1500) return;
     const u = new URL(target); if (u.searchParams.get('token') !== w.token) return;
     w.input = 0;
-    if (u.searchParams.get('action') === 'continue') { if (!sessions.has(wc.session)) sessions.set(wc.session, allowList()); sessions.get(wc.session).add(w.url); warnings.delete(wc); wc.loadURL(w.resume).catch(() => {}); }
+    if (u.searchParams.get('action') === 'continue') { if (!sessions.has(wc.session)) sessions.set(wc.session, allowList()); sessions.get(wc.session).add(w.url); warnings.delete(wc); const m = require('./tabs').managerOf(wc); if (m) m.navigate(m.idOf(wc), w.resume); else wc.loadURL(w.resume).catch(() => {}); }
     else if (u.searchParams.get('action') === 'back') { warnings.delete(wc); wc.loadURL(/^https?:/i.test(w.back) ? w.back : 'about:blank').catch(() => {}); }
   });
 }

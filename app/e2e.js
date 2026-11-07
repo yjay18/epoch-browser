@@ -952,9 +952,9 @@ async function main() {
       app.emit('open-url', { preventDefault() {} }, routeUrl.href);
       check('C1 open-url uses the first matching rule and target space', !!await until(() => m.resourceTabs().find(t => !before.has(t.id) && t.space === WORK && t.url === routeUrl.href)));
       made.push(...m.resourceTabs().filter(t => !before.has(t.id)).map(t => t.id));
-      const count = m.resourceTabs().length;
+      const secondBefore = new Set(m.resourceTabs().map(t => t.id));
       app.emit('second-instance', {}, ['Dot', '--profile=' + P0.id, routeUrl.href], APP);
-      check('C1 second-instance URLs use the same router', !!await until(() => m.resourceTabs().length === count + 1));
+      check('C1 second-instance URLs use the same router', !!await until(() => m.resourceTabs().find(t => !secondBefore.has(t.id) && !t.homeItem && t.space === WORK && t.url === routeUrl.href)));
       made.push(...m.resourceTabs().filter(t => !before.has(t.id) && !made.includes(t.id)).map(t => t.id));
       const set = m.openSettings(); made.push(set); const sw = m.wcOf(set);
       await until(() => !sw.isLoading() && sw.executeJavaScript(`!!document.getElementById('linkDomain')`));
@@ -1073,13 +1073,13 @@ async function main() {
   fs.mkdirSync(path.dirname(engineBin), { recursive: true }); fs.writeFileSync(engineBin, 'not an engine');
   const relaunch = await child(['e2e.js', '--relaunch-probe', '--profile=default'], { DOT_TEST_USER_DATA: userData }, 60000);
   let back = null; try { back = JSON.parse(relaunch.out.trim().split('\n').pop()); } catch {}
-  const urls = s => back && back.spaces[s] && back.spaces[s].map(t => t.url), act = s => back && back.spaces[s] && (back.spaces[s].find(t => t.active) || {}).url;
+  const urls = s => back?.spaces?.[s] && back.spaces[s].map(t => t.url), act = s => back?.spaces?.[s] && (back.spaces[s].find(t => t.active) || {}).url;
   check('relaunch (--profile=default) opens that profile', !!back && back.profile === 'default' && back.windows === 1, back);
   check('relaunch restores both spaces in order', JSON.stringify(urls('home')) === JSON.stringify(['dot://home', BASE + '/', BASE + '/next'])
     && JSON.stringify(urls(WORK)) === JSON.stringify(['dot://home', BASE + '/?work']), back || relaunch.err.slice(-400));
   check('relaunch restores the active tabs and the current space', act('home') === BASE + '/' && act(WORK) === BASE + '/?work' && back.current === WORK, back);
   check('relaunch keeps the zoom per host', !!back && back.spaces.home[1].zoom === 110 && back.spaces.home[2].zoom === 110, back && back.spaces.home);
-  check('relaunch loads only the active tab of a space; the rest load when shown', !!back && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,true,false]', back && back.spaces.home);
+  check('relaunch leaves other spaces lazy and starts only the current space’s active website', !!back?.spaces && JSON.stringify(back.spaces.home.map(t => t.started)) === '[false,false,false]' && JSON.stringify(back.spaces[WORK].map(t => t.started)) === '[false,true]', back && back.spaces);
   const restoredPages = back && Object.values(back.spaces).flat().filter(t => t.url.startsWith(BASE));
   check('restored tabs show page content without a manual reload', restoredPages?.length === 3 && restoredPages.every(t => t.hasContent), restoredPages);
   check('a damaged filter-list cache falls back to the shipped lists', hadCache && !!back && back.blocker === 'shipped', back && back.blocker);
@@ -1168,6 +1168,12 @@ if (PROBE) smokeP.then(async code => {
 
   for (const s of Object.values(all.spaces)) for (const t of s.tabs) { const w = tabs.wcOf(t.id); started.set(t.id, !!w && (!!w.getURL() || w.isLoading())); }
   for (const s of Object.values(all.spaces)) for (const t of s.tabs) tabs.activate(t.id);
+  // Visiting a previously hidden space adds its implicit Home after the launch snapshot.
+  for (const [name, s] of Object.entries(tabs.listAll().spaces)) {
+    const saved = all.spaces[name], prior = new Map(saved.tabs.map(t => [t.id, t]));
+    saved.tabs = s.tabs.map(t => prior.get(t.id) || t);
+    for (const t of s.tabs) if (!prior.has(t.id)) tabs.activate(t.id);
+  }
   await until(() => Object.values(tabs.listAll().spaces).every(s => s.tabs.every(t => !t.loading && tabs.wcOf(t.id).getURL())), 10000);
   await sleep(300);
   // the tab pass (27.4): pins and groups as restored (before the loop above expanded any collapsed group), and P's other windows
@@ -1185,7 +1191,7 @@ if (PROBE) smokeP.then(async code => {
   if (saved.length) await until(() => homeSes.extensions.getAllExtensions().length > 0, 10000);
   const extensions = { saved: saved.map(x => ({ id: x.id, enabled: x.enabled, pinned: x.pinned })), loaded: homeSes.extensions.getAllExtensions().map(e => e.id) };
   process.stdout.write(JSON.stringify({ code, current: all.current, spaces, layout, others, profile: first.profile.id, windows: BaseWindow.getAllWindows().length, blocker: blocker.status().source, extensions }) + '\n', () => realExit(0));
-});
+}).catch(e => { process.stdout.write(JSON.stringify({ ok: false, error: e.stack }) + '\n', () => realExit(1)); });
 else if (TABS_PROBE) smokeP.then(async code => {
   let out = { ok: false, code };
   try { if (code === 0) out = { ok: true, ...(await require(APP + '/test/e2eTabs.js').quitProbe({ mainExports, until, base: process.env.DOT_TABS_BASE })) }; }

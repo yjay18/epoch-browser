@@ -32,4 +32,13 @@ async function withCity(profile, run) {
   }
 }
 
-module.exports = { homeReady, withCity };
+async function closeDashboard(tabs, id) {
+  if (!tabs.has(id)) return;
+  if (Object.values(tabs.listAll().spaces).some(s => s.tabs.some(t => t.id === id && t.homeItem))) {
+    tabs.activate(id);
+    tabs.themedSurface();
+    await tabs.navigationOf(id);
+  } else tabs.close(id);
+}
+
+module.exports = { homeReady, withCity, closeDashboard };

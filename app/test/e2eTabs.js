@@ -349,7 +349,7 @@ module.exports = async h => {
       extraWindows.push(W3);
       const l3 = W3.tabs.list();
       check('Move group to new window takes the group along: name, colour, order, expanded', !m.groupOf(G1) && l3.groups.length === 1 && l3.groups[0].name === 'Read' && l3.groups[0].color === '#5aa9e6' && !l3.groups[0].collapsed
-        && JSON.stringify(l3.tabs.map(t => t.title)) === JSON.stringify(['Bravo two', 'Bravo two', 'Echo', 'Foxtrot']) && l3.tabs.every(t => t.group === l3.groups[0].id), l3.tabs.map(t => [t.title, t.group]));
+        && JSON.stringify(l3.tabs.filter(t => !t.homeItem).map(t => t.title)) === JSON.stringify(['Bravo two', 'Bravo two', 'Echo', 'Foxtrot']) && l3.tabs.filter(t => !t.homeItem).every(t => t.group === l3.groups[0].id) && l3.tabs.filter(t => t.homeItem).length === 1, l3.tabs.map(t => [t.title, t.group]));
       const closed = new Promise(res => W3.win.once('closed', res)); W3.win.close(); await closed;
     } else check('Move group to new window takes the group along: name, colour, order, expanded', false, mainExports.windowsOf(PT).length);
 
@@ -403,7 +403,7 @@ module.exports = async h => {
     let protectedTab = false; try { await pinnedBrowser.call('close_tabs', { ids: [chatB] }); } catch (e) { protectedTab = /pinned/.test(e.message); }
     check('chat refuses pinned tabs', protectedTab && m.has(chatB));
     await pinnedBrowser.close(); m.pin(chatB, false);
-    const editBefore = m.listAll(), editURLs = editBefore.spaces.home.tabs.map(t => t.url), editGroups = editBefore.spaces.home.groups;
+    const editBefore = m.listAll(), editURLs = editBefore.spaces.home.tabs.filter(t => !t.homeItem).map(t => t.url), editGroups = editBefore.spaces.home.groups;
     const ownerState = { ownerMessage: 'Open, close, group and ungroup these tabs', tabTainted: false };
     const browser = require('../agent').browserTools({ profile: PT, goal: ownerState.ownerMessage, tabState: () => ownerState,
       confirm: async () => { throw new Error('untainted owner tab edit asked first'); }, onStop() {} });

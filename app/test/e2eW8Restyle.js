@@ -96,7 +96,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     // Wait for trusted chrome to bind the new URL, then verify exactly one Undo click.
     await until(() => S("document.getElementById('siteStyleDraft').dataset.url===" + JSON.stringify(base + '/story#translated')));
     await S("document.getElementById('siteStyleUndo').click();true");
-    check('W8 Undo keeps translation through in-page navigation', !!await until(() => !styles.state(host).draft) && await page("window.heading.textContent==='Hello world' && document.getElementById('later').textContent==='Translated text' && getComputedStyle(window.heading).fontSize==='30px'"));
+    check('W8 Undo keeps translation through in-page navigation', !!await until(async () => !styles.state(host).draft && await page("window.heading.textContent==='Hello world' && document.getElementById('later').textContent==='Translated text' && getComputedStyle(window.heading).fontSize==='30px'")));
     await reading.translate(P0, { tabId: web, original: true }, tabs);
   } finally {
     chat.requestText = saved.requestText;

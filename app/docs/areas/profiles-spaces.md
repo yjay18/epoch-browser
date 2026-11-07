@@ -16,7 +16,7 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
-§153 gives each window/space its own persistent Home, created lazily when shown. Restore never adds legacy Home records as regular tabs; writers omit the implicit item and preserve Home-active selection through inactive regular rows. Private windows keep memory-only sessions and themes. Space deletion excludes Home from tab counts/moves and disposes it only after removing the space.
+§153 gives each window/space its own persistent Home, created lazily when shown. Restore never adds legacy Home records as regular tabs; writers omit the implicit item and preserve Home-active selection through inactive regular rows, including saves made before a background space is visited. Recovery explicitly applies the restored selection even when its space is already current. Private windows keep memory-only sessions and themes. Space deletion excludes Home from tab counts/moves and disposes it only after removing the space.
 
 §85 overrides §14.6 and §17.3.4 isolation: every space in a saved profile shares Home’s sign-ins, history and site storage. Spaces organize tabs/bookmarks/dashboard metadata. §17 retains unlock and sender ownership; §25 retains private-window restrictions.
 

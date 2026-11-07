@@ -98,13 +98,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     await incognito.open(P0); Pi = incognito.childOf(P0);
     let iw = Pi && mainExports.windowOf(Pi);
     if (iw) {
-      await iw.shellReady; const it = iw.tabs.activeId(); iw.tabs.navigate(it, bad);
+      await iw.shellReady; const home = iw.tabs.activeId(); iw.tabs.navigate(home, bad); const it = iw.tabs.activeId();
+      check('safe incognito navigation leaves its Home intact', it !== home && iw.tabs.list().tabs.find(t => t.id === home)?.isHome);
       check('safe incognito does not inherit the normal session exception', !!await warning(it, iw.tabs));
       await ownerClick(iw.tabs.wcOf(it), 'continue');
       check('safe an incognito owner can continue for that session', !!await until(() => iw.tabs.wcOf(it).getURL() === bad && !iw.tabs.wcOf(it).isLoading()));
       const gone = new Promise(r => iw.win.once('closed', r)); iw.win.close(); await gone;
       await incognito.open(P0); Pi = incognito.childOf(P0); iw = mainExports.windowOf(Pi); await iw.shellReady;
-      const fresh = iw.tabs.activeId(); iw.tabs.navigate(fresh, bad);
+      const freshHome = iw.tabs.activeId(); iw.tabs.navigate(freshHome, bad); const fresh = iw.tabs.activeId();
+      check('safe fresh incognito navigation leaves its Home intact', fresh !== freshHome && iw.tabs.list().tabs.find(t => t.id === freshHome)?.isHome);
       check('safe a fresh incognito session warns again', !!await warning(fresh, iw.tabs));
       const closed = new Promise(r => iw.win.once('closed', r)); iw.win.close(); await closed; Pi = null;
     } else check('safe incognito opened', false);

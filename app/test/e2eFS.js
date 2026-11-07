@@ -225,7 +225,8 @@ module.exports = async h => {
     const Pi = await until(() => incognito.childOf(P0)), IW = Pi && mainExports.windowOf(Pi);
     if (IW) {
       await IW.shellReady;
-      const it = IW.tabs.activeId(); IW.tabs.navigate(it, at('127.0.0.1', '/fs/video?incognito'));
+      const home = IW.tabs.activeId(); IW.tabs.navigate(home, at('127.0.0.1', '/fs/video?incognito')); const it = IW.tabs.activeId();
+      check('FS incognito navigation leaves its Home intact', it !== home && IW.tabs.list().tabs.find(t => t.id === home)?.isHome);
       await until(() => !IW.tabs.wcOf(it).isLoading() && IW.tabs.wcOf(it).getURL().includes('incognito'), 10000);
       IW.tabs.wcOf(it).executeJavaScript(`document.getElementById('player').requestFullscreen().catch(() => {}); true`, true).catch(() => {});
       const [iw, ih] = IW.win.getContentSize();

@@ -238,8 +238,8 @@ async function act(P, m, op, { id, text, ctx } = {}) {
   if (!m) return NO_TAB;
   const tab = id == null ? m.activeId() : id, i = tab == null ? null : info(m, tab);
   if (!i) return NO_TAB;
-  if (i.s.homeItem && !['reload', 'close-others', 'close-right'].includes(op)) return BAD;
   const clean = typeof text === 'string' ? text.replace(CTRLS, ' ').trim().replace(/\s+/g, ' ') : '';
+  if (i.s.homeItem && !['reload', 'close-others', 'close-right'].includes(op) && !(clean && ['group', 'ungroup'].includes(op))) return BAD;
   return RUN[op](P, m, tab, i, clean, ctx || pc(P));
 }
 

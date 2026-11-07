@@ -15,7 +15,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     await S(`document.getElementById('commandFilter').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})); true`);
     check('R4: catalog arrows reach a category', await S(`document.activeElement.tagName === 'SUMMARY'`));
     await S(`onEscape(); true`);
-    check('R4: Escape returns focus to slash', await S(`document.getElementById('commandPopover').hidden && document.activeElement.id==='commandButton'`));
+    check('R4: Escape returns focus to slash', !!await until(() => S(`document.getElementById('commandPopover').hidden && document.activeElement.id==='commandButton'`)));
     await S(`document.getElementById('commandButton').click(); true`);
     await until(() => S(`document.querySelectorAll('#commandGroups button').length > 0`));
     await S(`document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})); true`);
@@ -25,7 +25,7 @@ module.exports = async ({ check, until, sleep, P0, mainExports, invoke, base }) 
     check('W1 catalog shows actual shortcuts at the row end',await S(`[...document.querySelectorAll('.command-entry')].some(b=>b.firstElementChild.textContent==='/reload' && b.lastElementChild.tagName==='KBD' && b.lastElementChild.textContent.endsWith('R'))`));
     await S(`closeCommands();true`);
     await S(`focusCmd('/tra'); true`);
-    check('R4: typing slash retains the existing completion menu', await S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`));
+    check('R4: typing slash retains the existing completion menu', !!await until(() => S(`!document.getElementById('menu').hidden && document.getElementById('commandPopover').hidden`)));
     await S(`closeMenu(); document.getElementById('cmd').blur(); true`);
     cid = tabs.openChat(); const cw = tabs.wcOf(cid), C = js => cw.executeJavaScript(js);
     await until(() => !cw.isLoading() && C(`typeof voice === 'object' && !!window.dotChat`));

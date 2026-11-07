@@ -52,6 +52,7 @@ module.exports=async({S,check,until,tabs,loaded,P0,mainExports,invoke})=>{
   check('W7 Wcar Release calendar gallery creates a daily recipe',!!await until(()=>store.get(d.id).widgets.some(x=>x.title==='Release calendar'&&x.type==='carousel'&&x.schedule===1440&&x.recipe.urls[0]===require('../recipe-carousel').URL)));
   const web=tabs.create({url:base+'/game/1'});await loaded(web);check('W7 Wcar web sender cannot change display or open dashboard links',(await invoke('widget:edit',tabs.wcOf(web),{id:table.id,patch:{display:'carousel'},revision:store.state.revision})).error==='forbidden'&&(await invoke('dashboard:link',tabs.wcOf(web),{url:base+'/game/0'})).error==='forbidden');
  }finally{
+  if(tab)await require('./home-harness').closeDashboard(tabs,tab);
   if(chatId)await chat.remove(chatId);if(d&&store.draftOf(d.id))store.discard(d.id);if(d&&store.get(d.id))store.remove(d.id,store.state.revision);
   settings.set('ai',oldAI);settings.set('chat',oldChat);store.configure(oldPrefs);wr.dashboardId=oldDashboard;
   for(const t of [...tabs.resourceTabs()])if(!initialTabs.has(t.id)&&tabs.has(t.id))tabs.close(t.id);if(tabs.has(previous))tabs.activate(previous);if(!wasDock&&wr.dockOpen)await S('dot.chat.toggle()');

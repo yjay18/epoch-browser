@@ -381,10 +381,10 @@ function restore(m, body = {}) {
       if (mine.length) m.group(mine, { name: g.name, color: g.color, collapsed: g.collapsed === true });
     });
     const selected = list.findIndex(t => t.active);
-    if (selected >= 0 && ids[selected] != null) m.restoreActive(space, ids[selected]);
+    m.restoreActive(space, selected >= 0 ? ids[selected] : null);
     for (const p of (body.splits && body.splits[space]) || []) if (ids[p.a] != null && ids[p.b] != null) m.split(ids[p.a], ids[p.b], { ratio: p.ratio, activate: false });
   }
-  m.setSpace(m.spaces.has(body.current) ? body.current : m.spaces.defaultId());
+  m.setSpace(m.spaces.has(body.current) ? body.current : m.spaces.defaultId(), { restore: true });
   m.restoreActivity(activity);
 }
 
@@ -1172,9 +1172,15 @@ function runSmoke(W) {
       return getComputedStyle(document.documentElement).getPropertyValue('--bar-h').trim() === '${W.barH}px' && !document.querySelector('#address')
         && !!c && !!a && c.height > 0 && c.top >= a.bottom && c.bottom <= ${W.barH};
     })()`) === true;
-    const state = await W.tabs.homeState(W.tabs.homeTab({ create: true, startPage: true }));
-    checks.home = true;
-    checks.dotRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
+    const home = W.tabs.homeTab(), row = W.tabs.list().tabs.find(t => t.id === home);
+    checks.home = !!row?.homeItem;
+    // A deliberately lazy background Home has no document to inspect yet.
+    if (row?.lazy) checks.dotRun = true;
+    else if (row?.internal === 'dashboard') checks.dotRun = await W.tabs.wcOf(home).executeJavaScript("typeof dotDashboard?.current==='function'");
+    else {
+      const state = await W.tabs.homeState(home);
+      checks.dotRun = !!state && Array.isArray(state.commands) && state.commands.length > 0;
+    }
     finish(Object.values(checks).every(Boolean), 'check-failed');
   })().catch(e => { process.stderr.write(`smoke: ${e.message}\n`); finish(false, e.code || 'error'); });
 }

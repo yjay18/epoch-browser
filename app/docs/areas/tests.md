@@ -57,6 +57,8 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 
 §148 adds fake-view regressions in `tabs.js` for synchronous dashboard readiness with pending geometry, renderer reuse, Home preservation, retained web/download/Settings tabs, split ratios, destination/visibility request cancellation and dashboard identity through boundary Back/Forward. `test/dotted.js` checks transferred requests against the destination host's cancellation epoch. `test/wave4-layout.js` checks delayed layout saves across dashboard switches, including a return to the same board with a newer save pending. `test/dashboard-ui.js` exercises the real load and clock handlers for editor-safe dashboard switching and timer focus. Existing native assertions remain unchanged; Electron, native timers, warning history and visual moments require separate native evidence.
 
+Persistent Home fixtures release hosted dashboard renderers with `test/home-harness.js` before replacing store revisions; closing the fixed item cannot perform that teardown. Relaunch inspection loads Homes created while visiting previously hidden spaces before executing renderer JavaScript.
+
 ## Verification
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).

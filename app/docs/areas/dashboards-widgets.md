@@ -44,7 +44,7 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 
 ## Verification
 
-§153 adds hidden suite `home18` for persistent Home, save/relaunch and the Home design select.
+§153 adds hidden suite `home18` for persistent Home, save/relaunch and the Home design select. Native dashboard fixtures return a hosted Home to its start renderer before deleting boards or resetting store revisions, using `test/home-harness.js`; closing Home does not dispose its renderer.
 
 `node test/dotted.js`, `node widget-kit.js`, `node test/w6-widget.js`, `node test/w7-wview.js`, `node test/w7-wcar.js`, `node test/w8-widgets.js`; suites `dotted,dash,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local`. See [test selection](../testing.md).
 

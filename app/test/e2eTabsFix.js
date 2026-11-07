@@ -81,7 +81,7 @@ module.exports = async h => {
     m.activate(many[57]); await drawn(); await sleep(200);
     const strip0 = await T(`(s => ({ left: s.scrollLeft, more: s.classList.contains('more-start') && getComputedStyle(s).maskImage !== 'none' }))(document.getElementById('tabs'))`);
     const sr = await rect('#tabs'), pinR = await rect(`.tab:not(.leaving)[data-id="${many[1]}"]`);
-    check('scrolled to its end, the strip fades at its start and the pinned tabs stay in sight there', strip0.left > 500 && strip0.more && !!pinR && pinR.x >= sr.x && pinR.r <= sr.x + 80, { strip0, pinR, sr });
+    check('scrolled to its end, the strip fades at its start and the pinned tabs stay in sight there', strip0.left > 500 && strip0.more && !!pinR && pinR.x >= sr.x && pinR.r <= sr.x + 32 * m.list().tabs.filter(t => t.pinned).length + 16, { strip0, pinR, sr });
     bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: 300, wheelTicksY: -3, canScroll: true });
     bar.sendInputEvent({ type: 'mouseWheel', x: Math.round(sr.cx), y: Math.round(sr.cy), deltaX: 0, deltaY: -600, wheelTicksY: 6, canScroll: true });
     key(bar, 'Shift'); // a hidden window delivers input at the next discrete event
@@ -122,7 +122,7 @@ module.exports = async h => {
     const R1 = navExtras.reopen(PF);
     await drawn();
     const back1 = m.list(), g1 = back1.groups.find(g => g.name === gName);
-    check('Close other tabs (over 25 of them) comes back with one ⌘⇧T: every tab, in its place, its group named and coloured', r.ok && r.closed > 50 && left === 3 && R1 != null
+    check('Close other tabs (over 25 of them) comes back with one ⌘⇧T: every tab, in its place, its group named and coloured', r.ok && r.closed > 50 && left === 4 && m.list().tabs.filter(t => t.homeItem).length === 1 && R1 != null
       && JSON.stringify(urls()) === JSON.stringify(order0) && !!g1 && g1.color === gColor && back1.tabs.filter(t => t.group === g1.id).length === gCount && m.activeId() === keepId,
       { closed: r.closed, left, diff: urls().map((u, k) => (u === order0[k] ? null : [k, u, order0[k]])).filter(Boolean).slice(0, 4), groups: back1.groups, active: [m.activeId(), keepId], R1: R1 != null, gColor, inG: g1 && back1.tabs.filter(t => t.group === g1.id).length });
     const g1tabs = m.groupOf(g1.id).tabs.slice(), order1 = urls();
@@ -168,7 +168,7 @@ module.exports = async h => {
       const was = mainExports.windowOf(PF) === W2;
       m.activate(A2); await barShows(A2);
       r = await runCmd('/pin');
-      const a2 = W2.tabs.list().tabs[0];
+      const a2 = W2.tabs.list().tabs.find(t => !t.homeItem);
       check('a task\'s /pin acts on the window it started in, even after the owner moved to another window', was && r && r.ok && !!await until(() => st(A2) && st(A2).pinned === true) && !a2.pinned, { was, r, other: a2 });
     } else check('a task\'s /pin acts on the window it started in, even after the owner moved to another window', false, r);
 

@@ -434,7 +434,7 @@ function surface(id, { activate = true } = {}, P) {
   if (peeking && peeking.id === id) unpeek();
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
   g.listeners = [];
-  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, view: g.view, activate });
+  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : 'about:blank', space: g.space, view: g.view, activate });
   if (tabs.viewOf(tabId) !== g.view) { tabs.close(tabId); wire(g); return { ok: false, error: 'internal', message: 'the ghost could not be shown as a tab' }; }
   g.shownAs = tabId; g.embedded = false; require('./page-document').track(g.wc).ownerMoves++; // a visible tab the owner may drive
   g.revealed = false;
@@ -546,7 +546,7 @@ function toSpace(g, tabId) {
   if (m && wc && !wc.isDestroyed()) {
     const url = wc.getURL(), sp = m.spaceOf(tabId), at = ((m.listAll().spaces[sp] || {}).tabs || []).findIndex(t => t.id === tabId), act = m.activeId() === tabId;
     const h = wc.navigationHistory, history = h ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null;
-    n = m.create({ url: /^https?:/i.test(url) ? url : undefined, space: sp, activate: act, history });
+    n = m.create({ url: /^https?:/i.test(url) ? url : 'about:blank', space: sp, activate: act, history });
     m.close(tabId, { quiet: true });
     if (at >= 0) m.move(n, at);
   }
@@ -568,7 +568,7 @@ function takeOver(id, P) {
   for (const [ev, fn] of g.listeners) g.wc.removeListener(ev, fn); // before tabs wires its own
   g.listeners = [];
   // 31: a twin's page opens again in the space's own session (the owner's tab never stays on the twin)
-  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : undefined, space: g.space, ...(g.twin ? {} : { view: g.view }) });
+  const tabId = tabs.create({ url: /^https?:/i.test(url) ? url : 'about:blank', space: g.space, ...(g.twin ? {} : { view: g.view }) });
   const adopted = tabs.viewOf(tabId) === g.view;
   end(g, 'takeover', !adopted);
   return { ok: true, tabId, adopted };
