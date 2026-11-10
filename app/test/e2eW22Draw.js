@@ -17,11 +17,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     wc.focus(); await D("document.querySelector('.draw-canvas').focus(); true");
     for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'r' });
     check('W22 R picks the rectangle tool', !!await until(() => D("document.querySelector('[aria-label=\"Rectangle\"]').getAttribute('aria-pressed') === 'true'")));
-    wc.sendInputEvent({ type: 'mouseDown', x: 300, y: 220, button: 'left', clickCount: 1 });
-    for (const [x, y] of [[340, 250], [420, 300], [480, 340]]) wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left' });
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    wc.sendInputEvent({ type: 'mouseMove', x: 300, y: 220 }); await sleep(40);
+    wc.sendInputEvent({ type: 'mouseDown', x: 300, y: 220, button: 'left', clickCount: 1 }); await sleep(40);
+    for (const [x, y] of [[340, 250], [420, 300], [480, 340]]) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftbuttondown'] }); await sleep(30); }
     wc.sendInputEvent({ type: 'mouseUp', x: 480, y: 340, button: 'left', clickCount: 1 });
     const drawn = await until(() => { const e = store.drawings.get(id).scene.elements; return e.length === 1 && e[0].type === 'rect' && e[0]; });
-    check('W22 a dragged rectangle autosaves', !!drawn && Math.abs(drawn.w - 180) < 4 && Math.abs(drawn.h - 120) < 4, drawn);
+    check('W22 a dragged rectangle autosaves', !!drawn && Math.abs(drawn.w - 180) < 4 && Math.abs(drawn.h - 120) < 4, drawn || await D("({ status: document.querySelector('.draw-status').textContent, tool: document.querySelector('.draw-canvas').dataset.tool, undo: document.querySelector('[aria-label=\"Undo\"]').disabled, size: [document.querySelector('.draw-canvas').clientWidth, document.querySelector('.draw-canvas').clientHeight], focus: document.activeElement?.className })"));
     check('W22 the tool returns to select with the shape selected', await D("document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true' && !document.querySelector('[aria-label=\"Undo\"]').disabled"));
     // undo and redo through the keyboard
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'z', modifiers: ['meta'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'z', modifiers: ['meta'] });

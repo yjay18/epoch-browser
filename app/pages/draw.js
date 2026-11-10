@@ -148,7 +148,7 @@
   }
   const erase = p => { const kept = elements.filter(e => !C.hit(e, p.x, p.y, 8 / view.zoom)); if (kept.length !== elements.length) { elements = kept; draw(); } };
   canvas.onpointerdown = e => {
-    commitText(); canvas.focus(); canvas.setPointerCapture(e.pointerId);
+    commitText(); canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch {} // capture only keeps a drag alive outside the canvas
     const p = world(e);
     if (e.button === 1 || e.button === 0 && space) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y }; return; }
     if (e.button !== 0) return;
