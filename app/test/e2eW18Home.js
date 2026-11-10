@@ -32,16 +32,35 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     const home = m.homeTab(); await loaded(home);
     const view = () => m.list().tabs, count = view().length;
     const press = (wc, keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); };
+    // §160: the fixed Home is not drawn; the space's name goes Home; + and ⌘T open a regular tab with a new design
+    const T = require('../home-themes'), designNow = () => T.of(P).state.current, label = m.list().spaceLabel || 'Home';
+    const freshTab = async (name, open) => {
+      const was = designNow(), ids = new Set(view().map(t => t.id)); await open();
+      const ok = !!await until(async () => { const id = m.activeId(), t = view().find(x => x.id === id); return !ids.has(id) && view().length === ids.size + 1 && t?.isHome && !t.homeItem && !t.pinned && await C("document.activeElement.id==='cmd'"); });
+      check('W18 ' + name + ' opens a new regular Home tab and focuses the bar', ok, view());
+      check('W18 ' + name + ' shows a different Home design', designNow() !== was, { was, now: designNow() });
+      return m.activeId();
+    };
     for (const verticalTabs of [false, true]) {
       require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs } });
       const chrome = verticalTabs ? await until(() => W.tabRail?.webContents) : shell;
-      check('W18 Home renders first, compact and accessible ' + (verticalTabs ? 'vertically' : 'horizontally'), !!await until(() => chrome.executeJavaScript(`(() => {const n=document.querySelector('#tabs .tab:not(.leaving)');return n?.dataset.id==='${home}'&&n.classList.contains('pinned')&&n.getAttribute('aria-label')==='Home'&&n.querySelector('.x').hidden})()`)));
-      await chrome.executeJavaScript("document.getElementById('newtab').click();true", true);
-      check('W18 plus reuses Home and focuses the bar', !!await until(async () => m.activeId() === home && view().length === count && await C("document.activeElement.id==='cmd'")));
+      check('W18 the fixed Home is not drawn ' + (verticalTabs ? 'vertically' : 'horizontally'), !!await until(() => chrome.executeJavaScript(`(() => {const n=document.querySelector('#tabs .tab[data-id="${home}"]');return !!n&&n.hidden&&n.getBoundingClientRect().width===0&&![...document.querySelectorAll('#tabs .tab:not(.leaving)')].some(x=>!x.hidden&&x.dataset.id==='${home}')})()`)));
+      const made = await freshTab('plus ' + (verticalTabs ? 'with the rail' : 'in the strip'), () => chrome.executeJavaScript("document.getElementById('newtab').click();true", true));
+      await freshTab('a second plus', () => C("document.getElementById('newtab').click();true"));
+      m.close(m.activeId()); m.close(made);
     }
     require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs: false } });
-    press(shell, 'T', ['meta']);
-    check('W18 Cmd+T reuses Home and focuses the address bar', !!await until(async () => m.activeId() === home && view().length === count && await C("document.activeElement.id==='cmd'")));
+    check('W18 the space name is its own control beside the spaces glyph', await C(`(() => {const g=document.getElementById('space'),h=document.getElementById('spaceHome');return g.tagName==='BUTTON'&&!g.textContent.trim()&&!!g.querySelector('use[href="#g-spaces"]')&&h.tagName==='BUTTON'&&h.textContent===${JSON.stringify(label)}&&!h.title&&h.getBoundingClientRect().width>0})()`));
+    const fresh = await freshTab('Cmd+T', async () => press(shell, 'T', ['meta']));
+    const typed = BASE + '/?w18=newtab';
+    await C(`{const c=document.getElementById('cmd');c.focus();c.value=${JSON.stringify(typed)};c.dispatchEvent(new Event('input',{bubbles:true}));}true`); press(shell, 'Return');
+    check('W18 typing a URL in a new tab navigates that tab', !!await until(() => m.activeId() === fresh && m.wcOf(fresh)?.getURL() === typed && view().length === count + 1), view());
+    await loaded(fresh);
+    await C("document.getElementById('spaceHome').click();true");
+    check('W18 the space name goes to the fixed Home and marks itself current', !!await until(async () => m.activeId() === home && view().length === count + 1 && await C("document.getElementById('spaceHome').getAttribute('aria-current')==='page'")));
+    m.activate(fresh);
+    check('W18 the space name is not current on another tab', !!await until(() => C("document.getElementById('spaceHome').getAttribute('aria-current')==='false'")));
+    m.close(fresh); await until(() => m.activeId() === home);
     const url = BASE + '/?w18=typed';
     await C(`{const c=document.getElementById('cmd');c.focus();c.value=${JSON.stringify(url)};c.dispatchEvent(new Event('input',{bubbles:true}));}true`); press(shell, 'Return');
     check('W18 typing a URL on Home opens one active website and leaves Home intact', !!await until(() => m.activeId() !== home && view().length === count + 1 && m.wcOf(m.activeId())?.getURL() === url && view().find(t => t.id === home)?.isHome));
@@ -54,6 +73,16 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     await until(() => m.activeId() === home);
     check('W18 Cmd+W and direct close leave Home in place', !m.close(home) && m.has(home) && view().length === 2);
     for (const op of ['pin', 'unpin', 'duplicate', 'move-window', 'split-left', 'split-right', 'mute', 'group']) check('W18 Home refuses ' + op, !(await actions.act(P, m, op, { id: home })).ok);
+    { // §160: a group name is never shortened or hidden, however full the strip or narrow the rail
+      const long = 'Quarterly research and planning 2026', extra = Array.from({ length: 12 }, (_, i) => m.create({ url: BASE + '/?w18=fill' + i, activate: false }));
+      const named = m.group([a], { name: long });
+      const whole = wc => until(() => wc.executeJavaScript(`(() => {const l=document.querySelector('.glabel[data-group="${named}"]'),n=l?.querySelector('.gn');if(!n)return false;const r=document.createRange();r.selectNodeContents(n);const text=r.getBoundingClientRect(),box=n.getBoundingClientRect(),own=l.getBoundingClientRect();return n.textContent===${JSON.stringify(long)}&&getComputedStyle(n).textOverflow!=='ellipsis'&&n.scrollWidth<=n.clientWidth+1&&text.width>0&&text.left>=own.left-1&&text.right<=own.right+1&&text.right<=box.right+1})()`, true), 5000);
+      check('W18 a long group name shows in full in a crowded strip', !!await whole(shell));
+      require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs: true } });
+      check('W18 a long group name shows in full in the rail', !!await whole(await until(() => W.tabRail?.webContents)));
+      require('../plugins').of(P).configure({ layout: { ...require('../plugins').of(P).data.layout, verticalTabs: false } });
+      m.ungroup([a]); for (const id of extra) m.close(id);
+    }
     const group = m.group([a]); actions.groupMenuItems(m, group, P).find(i => i.label === 'Close group').click();
     check('W18 close group leaves Home active', m.has(home) && view().length === 1 && m.activeId() === home);
     const space = m.spaces.create('Other fixture'); m.setSpace(space); const otherHome = m.homeTab();
@@ -61,11 +90,11 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     m.setSpace('home'); check('W18 switching back keeps the same Home id', m.homeTab() === home && view().length === 1);
     const D = require('../dashboards'), d = D.of(P).create('Home fixture board'), opened = D.open(P, d.id);
     check('W18 dashboard opens at the fixed Home id', opened.tabId === home && view().length === 1); await loaded(home);
-    await C("document.querySelector('#tabs .home-item').click();true"); await until(() => view()[0].isHome); await m.navigationOf(home); await loaded(home);
-    check('W18 clicking Home while it shows a dashboard returns that item to Home', m.activeId() === home && view()[0].isHome && view().length === 1);
+    await C("document.getElementById('spaceHome').click();true"); await until(() => view()[0].isHome); await m.navigationOf(home); await loaded(home);
+    check('W18 the space name while Home shows a dashboard returns that item to Home', m.activeId() === home && view()[0].isHome && view().length === 1);
     D.open(P, d.id); const source = m.create({ url: BASE + '/?w18=home-return' }); await loaded(source);
-    await C("document.querySelector('#tabs .home-item').click();true");
-    check('W18 clicking inactive dashboard Home returns it to Home and retains the website', !!await until(() => m.activeId() === home && view()[0].isHome && m.has(source))); m.close(source);
+    await C("document.getElementById('spaceHome').click();true");
+    check('W18 the space name from a website returns it to Home and retains the website', !!await until(() => m.activeId() === home && view()[0].isHome && m.has(source))); m.close(source);
     const settings = m.openSettings(); await loaded(settings); const swc = m.wcOf(settings), Q = code => swc.executeJavaScript(code, true);
     await until(() => Q("document.getElementById('homeDesign').options.length>1"));
     await Q("openSettingsSection('looks');true");
