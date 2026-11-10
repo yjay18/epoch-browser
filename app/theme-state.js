@@ -12,10 +12,11 @@ function normalize(raw = {}) {
 function choose(ids, random) { return ids[Math.min(ids.length - 1, Math.max(0, Math.floor(random() * ids.length)))]; }
 function arrive(raw, event, now, random = Math.random) {
   const s = normalize(raw);
-  if (!['home', 'window', 'surface'].includes(event) || !bundles.find(b => b.id === s.theme)?.designs?.length) return s;
+  if (!['home', 'window', 'surface', 'newtab'].includes(event) || !bundles.find(b => b.id === s.theme)?.designs?.length) return s;
   const ids = idsFor(s.theme);
   const pick = s.pinned || (!s.current ? choose(ids, random) : s.current);
-  const due = event !== 'surface' && !s.pinned && s.shuffle && s.current && now - s.chosenAt >= GATE;
+  // A new tab (§160) always moves Shuffle on; Home arrivals and new windows wait for the 30-minute gate.
+  const due = event !== 'surface' && !s.pinned && s.shuffle && s.current && (event === 'newtab' || now - s.chosenAt >= GATE);
   const next = due && ids.length > 1 ? choose(ids.filter(id => id !== s.current), random) : pick;
   if (next !== s.current) return { ...s, current: next, chosenAt: now, shape: next === 'kinetic' ? choose([1, 2, 3, 4, 5], random) : s.shape };
   return s;

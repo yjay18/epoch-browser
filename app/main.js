@@ -935,6 +935,15 @@ async function openFile(W) {
   if (!r.canceled && alive(W)) return openFiles(W, r.filePaths);
 }
 
+/** §160: + and ⌘T open an ordinary tab on Home with the bar focused; Shuffle moves to a design other than the last one shown. */
+function newTab(W) {
+  require('./home-themes').arrival(W.profile, 'newtab');
+  const id = W.tabs.create({ regular: true });
+  W.dashboardName = 'home'; dashboards.syncBackground(W.profile);
+  focusShell(W, 'address');
+  return id;
+}
+
 function registerIpc() {
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
   handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
@@ -945,7 +954,7 @@ function registerIpc() {
   });
   handle('tabs:new', ({ url }, meta) => {
     const m = M(meta);
-    if (url == null) { const r = dashboards.home(meta.profile, { startPage: true }); focusShell(Wof(meta.profile), 'address'); return { ok: true, id: r.tabId }; }
+    if (url == null) return { ok: true, id: newTab(Wof(meta.profile)) };
     const input = str(url);
     if (input == null) return BAD;
     const n = m.normalizeInput(input);
@@ -1104,7 +1113,7 @@ function buildMenu(target = focusedW()) {
     {
       label: 'Tab',
       submenu: [
-        { label: 'New tab', ...binding('/new'), click: on(W => { dashboards.home(W.profile, { startPage: true }); focusShell(W, 'address'); }) },
+        { label: 'New tab', ...binding('/new'), click: on(W => { newTab(W); }) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
         { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
         { label: 'Close tab', ...binding('/close'), click: (...a) => { const f = BaseWindow.getFocusedWindow(); if (siteAppWindow(f)) f.close(); else onActive((W, id) => W.tabs.close(id))(...a); } },

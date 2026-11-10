@@ -31,6 +31,8 @@ for (const id of dottedIds) {
   a.deepEqual(S.arrive({ ...s, shuffle: false }, 'home', 10 + S.GATE), { ...s, shuffle: false });
   for (const pinned of dottedIds) { const p = S.configure(s, { pinned }, 12, () => .99); a.equal(p.current, pinned); a.equal(S.arrive(p, 'window', 12 + S.GATE).current, pinned); }
   a.equal(S.arrive({ ...s, theme: 'city' }, 'home', 10 + S.GATE).current, id);
+  // §160: a new tab moves Shuffle on at once, never repeats the last design, and leaves a pinned or unshuffled choice alone
+  a.notEqual(S.arrive(s, 'newtab', 11).current, id); a.equal(S.arrive(S.configure(s, { pinned: id }, 11), 'newtab', 12).current, id); a.equal(S.arrive({ ...s, shuffle: false }, 'newtab', 11).current, id);
 }
 a.equal(S.arrive(initial, 'home', 100, () => 0).shape, 1);
 let randomCalls = 0; a.equal(S.arrive(initial, 'home', 100, () => randomCalls++ ? .499 : 0).shape, 3);

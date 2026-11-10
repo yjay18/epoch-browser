@@ -9,7 +9,7 @@
 .glabel {
   --gtext: color-mix(in srgb, var(--gc) 40%, var(--fg));
   position: relative; display: inline-flex; align-items: center; align-self: center; gap: 6px;
-  flex: 0 1 auto; width: max-content; min-width: 0; max-width: min(170px,100%); height: 32px; padding: 0 12px;
+  flex: none; width: max-content; height: 32px; padding: 0 12px;   /* §160: a group's name is never shortened; tabs shrink and the strip scrolls */
   border: 1px solid transparent; border-radius: 8px 8px 0 0;
   color: var(--gtext); background: transparent; font: 500 13px var(--sans); white-space: nowrap; cursor: default;
 }
@@ -19,7 +19,7 @@
   border-color: color-mix(in srgb, var(--gc) 35%, transparent); background: color-mix(in srgb, var(--gc) 16%, transparent); }
 .glabel.collapsed:is(:hover,:active,.dragging) { background: color-mix(in srgb, var(--gc) 23%, transparent); }
 .glabel .gdot { flex: none; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--gc) 40%, var(--fg)); }
-.glabel .gn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.glabel .gn { flex: none; }
 .glabel :is(.gn, .gc):empty { display: none; }
 .glabel .gc { flex: none; color: inherit; font: 11px var(--mono); }
 .glabel .gc:not(:empty)::before { content: '· '; }
@@ -39,4 +39,8 @@
   top: -1px; bottom: -6px; right: auto; width: 2px; height: auto; border-radius: 0;
 }
 :root.rail .glabel:not(.collapsed)::after { border-radius: 1px 1px 0 0; }
+/* §160: the rail is narrow, so a long group name wraps there instead of being cut. */
+:root.rail .glabel { max-width: 100%; height: auto; min-height: 26px; white-space: normal; }
+:root.rail .glabel:not(.collapsed) { min-height: 34px; }
+:root.rail .glabel .gn { flex: 0 1 auto; overflow-wrap: anywhere; }
 :root.rail .tab.gend::after { bottom: -1px; border-radius: 0 0 1px 1px; }

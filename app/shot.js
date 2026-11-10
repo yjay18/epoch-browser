@@ -2234,6 +2234,9 @@ if (require.main === module) {
   const shellHTML = fs.readFileSync(path.join(__dirname, 'shell/index.html'), 'utf8');
   const shellCSS = fs.readFileSync(path.join(__dirname, 'shell/shell.css'), 'utf8');
   assert.ok(/id="space"[^>]*title="Space · click to switch"[^>]*aria-haspopup="listbox"[^>]*><svg[^>]*><use href="#g-spaces"/.test(shellHTML));
+  // §160: the glyph alone opens the spaces list; the name beside it is its own button; a group name is never cut
+  assert.ok(/id="space"[^>]*><svg[^>]*><use href="#g-spaces"\/><\/svg><\/button>\s*<button id="spaceHome" class="space-home">/.test(shellHTML));
+  assert.ok(!/\.glabel[^{}]*\{[^}]*(text-overflow|max-width: min)/.test(fs.readFileSync(path.join(__dirname, 'shell/w6-tabs.css'), 'utf8').split('/* §160: the rail')[0]));
   assert.ok(/id="g-spaces" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
   assert.ok(/id="g-sidebar" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
   assert.ok(/id="sidebarToggle"[^>]*title="Sidebar  ⌘⇧S"[^>]*aria-pressed="false"/.test(shellHTML));

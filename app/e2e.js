@@ -791,7 +791,7 @@ async function main() {
   check('a new space of the first profile shares the profile session (§85)', tabs.spaces.partitionOf(WORK) === 'persist:space-home');
   await S(`run('/space work')`);
   check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
-    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
+    && await S(`document.querySelector('#spaceHome').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = ctx.WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
