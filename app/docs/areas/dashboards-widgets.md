@@ -40,6 +40,8 @@ Add one external `pages/themes/<id>.js` registering `window.DotDesigns[id] = () 
 
 Add one entry to its bundle’s designs list (the registry flattens available designs), load the file in `pages/start.html` and `pages/dashboard.html`, classify it here in catalog and regenerate docs. Shared lifecycle tests and the hidden dotted suite enumerate the registry. Test instances can use `DotThemeHost.freeze({design,shape,look,state,moment,t,time})` and wait for `window.__frameReady`; `freeze(null)` resumes. Freeze is unavailable in production and cannot write preferences. Its epoch-millisecond `time` pins clock/date text only; shader `frame.time` is moment progress times the registered design duration. `frame.frozen` lets Kinetic preserve its prototype zero-time pose. Optional registry `durations` retain each design’s approved timing within the 360 ms exit limit. The factories retain their approved shaders and seeded geometry, including Nebula HDR/premultiplied alpha and Kinetic’s .075 string opacity and floor shadow.
 
+§157 adds Tide, Eclipse, Pulsar, Bloom, Contour and Lunar. Each is one GLSL `art`/`order` pair on the shared `pages/themes/field.js` host, which owns the lifecycle, moments, dashboard ink and pointer easing; a further analytic design needs only a new file of that shape, a registry row and the two script tags.
+
 §145 keeps Weather's ambient rain when the forecast is unavailable and hides its forecast line; actual forecasts still select the appropriate weather field. Freeze supplies synthetic rain unless explicitly overridden with `weather:null`, and Weather uses its prototype's fixed 17.25-second particle phase. Murmuration renders its original transparent flock layer before compositing over the sky in the same context; Orrery integrates solar grain at bounded resolution. Registry `clock` metadata places Home's HTML above the art (including responsive rules and Flip-dot's omitted clock), and `coverage` records prototype-specific spatial minima. Preserve Nebula's strict volume thresholds when admitting Mercury's intentionally small rest cluster. `test/shotDotted.js` captures complete frozen Home pages through the shot runner.
 
 ## Verification
@@ -76,19 +78,26 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 - [pages/focus.css](../../pages/focus.css) — Styles for focus.
 - [pages/focus.html](../../pages/focus.html) — Markup for Focus session.
 - [pages/preload-dashboard.js](../../pages/preload-dashboard.js) — Only the trusted local dashboard receives this named API. Web/plugin views have no preload.
+- [pages/themes/bloom.js](../../pages/themes/bloom.js) — Bloom: a sunflower head of dots on the golden angle. The angle drifts by a hair, so the spirals keep re-forming.
+- [pages/themes/contour.js](../../pages/themes/contour.js) — Contour: a slow survey map. Dotted contour lines of a drifting height field, every fifth line solid, one orange.
+- [pages/themes/eclipse.js](../../pages/themes/eclipse.js) — Eclipse: a dark disc with a corona of dots on rings; one orange bead walks the limb and flares on the minute.
 - [pages/themes/ferrofluid.js](../../pages/themes/ferrofluid.js) — Ferrofluid v4&#39;s approved flux field and weak magnet, driven by the Dotted host.
+- [pages/themes/field.js](../../pages/themes/field.js) — One full-screen analytic field per design &#40;§157&#41;: each design supplies only its GLSL &#96;art&#40;uv, e&#41;&#96; and &#96;order&#40;uv&#41;&#96;. The host contract, moments,…
 - [pages/themes/flipdot.js](../../pages/themes/flipdot.js) — Flip-dot v3&#39;s approved disc mechanism and gallery wall, driven only by the Dotted host.
 - [pages/themes/gpu.js](../../pages/themes/gpu.js) — Shared bounded WebGL resources and geometry-only dashboard ink. No page pixels, text, images or network.
 - [pages/themes/host.js](../../pages/themes/host.js) — One lifecycle/timeline for every built-in design. Only installed, trusted home/dashboard pages load this host.
 - [pages/themes/kinetic.js](../../pages/themes/kinetic.js) — Kinetic v5&#39;s approved five sculptures and shaders, driven exclusively by the theme host.
+- [pages/themes/lunar.js](../../pages/themes/lunar.js) — Lunar: tonight&#39;s real moon phase as a halftone print, with maria, craters, earthshine and a slow libration.
 - [pages/themes/mercury.js](../../pages/themes/mercury.js) — Mercury Dots II&#39;s approved 7 px liquid-metal lattice; the host owns HTML and time.
 - [pages/themes/moire.js](../../pages/themes/moire.js) — Moiré v3&#39;s approved analytic printing plates, driven exclusively by the theme host.
 - [pages/themes/murmuration.js](../../pages/themes/murmuration.js) — Murmuration v5&#39;s approved flock, camera and shoreline; the host owns time, text and navigation.
 - [pages/themes/nebula.js](../../pages/themes/nebula.js) — Nebula v5&#39;s approved volume, flight and radiance shaders. Dashboard ink is real measured card geometry.
 - [pages/themes/orrery.js](../../pages/themes/orrery.js) — Orrery IV&#39;s approved geometry, camera and choreography, driven exclusively by the Dotted host.
 - [pages/themes/pinscreen.js](../../pages/themes/pinscreen.js) — Pinscreen III&#39;s approved pin field, raking light and choreography, driven by the theme host.
+- [pages/themes/pulsar.js](../../pages/themes/pulsar.js) — Pulsar: stacked ridgelines drawn in dots, nearer lines hiding farther ones; one line runs orange.
 - [pages/themes/terrain.js](../../pages/themes/terrain.js) — Terrain v4&#39;s approved survey, atmosphere and choreography, driven by the theme host.
 - [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Dot&#39;s Look; dashboard geometry stays owned by dashboard.css.
+- [pages/themes/tide.js](../../pages/themes/tide.js) — Tide: a dot-matrix sea in perspective. Swells travel through dot size; a low orange sun sets on the horizon.
 - [pages/themes/weather.js](../../pages/themes/weather.js) — Weather v5&#39;s approved particle field, camera and daylight volume, driven by the theme host.
 - [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main&#39;s normal source path.
 - [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard&#39;s narrow owner-action bridge.

@@ -406,6 +406,13 @@
         "pages/themes/terrain.js",
         "pages/themes/moire.js",
         "pages/themes/flipdot.js",
+        "pages/themes/field.js",
+        "pages/themes/tide.js",
+        "pages/themes/eclipse.js",
+        "pages/themes/pulsar.js",
+        "pages/themes/bloom.js",
+        "pages/themes/contour.js",
+        "pages/themes/lunar.js",
         "pages/themes/theme.css"
       ]
     },
@@ -2997,6 +3004,25 @@
           "kind": "amends",
           "target": "21",
           "scope": "Lab approval wording says this Mac"
+        }
+      ]
+    },
+    "157": {
+      "summary": "Six analytic Home designs on a shared field host",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "six more designs in the Dotted pool"
+        },
+        {
+          "kind": "amends",
+          "target": "144",
+          "scope": "designs authored directly on a shared GLSL host, without a prototype to port"
         }
       ]
     }
