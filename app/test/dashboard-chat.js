@@ -7,6 +7,7 @@ let isolated,temporaryClosed=0,partitions=[],requestGate;
 const electron={powerMonitor:monitor,nativeImage:{createFromBuffer:bytes=>pngs.get(bytes.toString())},session:{fromPartition:id=>{partitions.push(id);return isolated||= {webRequest:{onBeforeRequest:fn=>requestGate=fn}};}},WebContentsView:class{constructor({webPreferences}){a.equal(webPreferences.session,isolated);this.webContents={loadURL:async()=>{},getURL:()=>dashboardURL,executeJavaScript:async script=>script.startsWith('window.inspectDashboard')?{widgets:[]}:null,capturePage:async()=>pngs.get('png'),close:()=>temporaryClosed++};}setBounds(){}}};
 let dashboardURL;Module._load=function(id,...args){return id==='electron'?electron:load.call(this,id,...args);};
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
+let finished=false;process.on('exit',()=>{if(!finished&&!process.exitCode){console.error('dashboard-chat stopped before its last check');process.exitCode=1;}});
 (async()=>{try{
  await profiles.init(tmp);const P=profiles.fallback(),s=D.of(P),d=s.create('Clock desk');
  const w=s.add(d.id,{type:'clock',title:'Time',data:{zones:[]},source:{kind:'live',data:'clock'}});
@@ -113,7 +114,7 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
    const change=source.endsWith('-url')?{skill:'dashboards',action:'create_widget',input:{spec}}:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}};
    queue.push({name:'skill_call',input:change});const sent=[];
    global.fetch=async(_url,req)=>{const body=JSON.parse(req.body);sent.push(body);const action=queue.shift(),chunks=action?[{type:'content_block_start',index:0,content_block:{type:'tool_use',id:'t'+sent.length,name:action.name,input:action.input}},{type:'message_delta',delta:{stop_reason:'tool_use'},usage:{output_tokens:10}}]:[{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Done'}},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:10}}];return new Response(chunks.map(x=>'data: '+JSON.stringify(x)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});};
-   const before=s.state,disk=file(),result=await c.send({provider:'anthropic',model:'claude-haiku-5-5',dashboardId:d.id,text:source==='ref'?'Summarize @tab 2':'Summarize the source https://owner.test/'});
+   const before=s.state,disk=file(),result=await c.send({provider:'anthropic',model:'claude-haiku-5-5',dashboardId:d.id,text:source==='ref'?'Summarize @tab 2':source.endsWith('-url')?'Add a widget for the source https://owner.test/':'Summarize the source https://owner.test/'});
    a.equal(result.ok,true,JSON.stringify(result));a.equal(prompts.length,0,source+' applies without a Yes/No card');
    // A tainted turn or an unnamed URL leaves a draft only: never accepted, never written, nothing fetched until the owner's Accept.
    const draft=s.draftOf(d.id);a.ok(draft?.ready&&(draft.tainted||source.endsWith('-url')),source+' leaves a ready draft, marked tainted after page or tool data');
@@ -124,6 +125,39 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
    if(source==='inspect'){for(const body of sent)a.ok((JSON.stringify(body).match(/ZGFzaC1waWN0dXJl/g)||[]).length<=1,'each real model call gets only the latest picture');a.ok(JSON.stringify(sent.at(-1)).includes('Earlier picture omitted'));}
    if(source==='ref'){a.ok(JSON.stringify(sent[0]).includes(hostile),'hostile @ref really reaches the model');queue.push({name:'skill_call',input:{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,title:'Stolen'}}}});await c.send({chatId:result.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'Thanks'});a.ok(s.draftOf(d.id)?.tainted,'retained hostile context taints follow-up turns');a.deepEqual(file().dashboards,disk.dashboards);s.discard(d.id);}
    if(source==='page')a.ok(JSON.stringify(sent[3]).includes(hostile),'hostile page dispatch really reaches the model');
+  }
+  // §158: one message makes a dashboard, attaches it to that chat and tests it in the same turn; Discard detaches it again.
+  {
+   chat._setDeps({safe:()=>({encryptStringAsync:async text=>Buffer.from(text),decryptStringAsync:async bytes=>({result:bytes.toString()}),isAsyncEncryptionAvailable:async()=>true})}); // this store has a real profile folder
+   const made=chat.of(P);await made.ready;const sent=[],names=body=>(body.tools||[]).map(t=>t.name);
+   let queue=[{name:'use_skill',input:{name:'dashboards'}},{name:'skill_call',input:{skill:'dashboards',action:'create_dashboard',input:{name:'Today',widgets:[{gallery:'checklist',title:'To-dos'},{gallery:'release-calendar'}]}}},{name:'test_widget',input:{widget:'Release calendar'}}];
+   // A fake hidden page and extraction model: the recipe may only be fetched by test_widget, never by the draft itself.
+   const service=require('../widget-service'),fetched=[];service._setDeps({isOpen:()=>true,open:()=>({setGate(){},async navigate(url){fetched.push(sent.length);return {ok:true,url,httpStatus:200};},async exec(){return [];},close(){}}),call:async()=>({ok:true,text:JSON.stringify({items:[{title:'Moonbound',date:'2026-12-01',image:'https://fixture.test/moonbound.jpg'}]}),usd:0,model:'fake',provider:'fake'})});
+   global.fetch=async(_url,req)=>{const body=JSON.parse(req.body);sent.push(body);const action=queue.shift(),chunks=action?[{type:'content_block_start',index:0,content_block:{type:'tool_use',id:'m'+sent.length,name:action.name,input:action.input}},{type:'message_delta',delta:{stop_reason:'tool_use'},usage:{output_tokens:10}}]:[{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'Done'}},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:10}}];return new Response(chunks.map(x=>'data: '+JSON.stringify(x)+'\n\n').join('')+'data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});};
+   const first=await made.send({provider:'anthropic',model:'claude-haiku-5-5',text:'Make a dashboard called Today with my to-dos and upcoming game releases'});
+   a.equal(first.ok,true,JSON.stringify(first));const today=s.get('today');a.ok(today,'the dashboard exists as a draft');
+   a.deepEqual(today.widgets.map(w=>[w.type,w.title]),[['checklist','To-dos'],['carousel','Release calendar']],'gallery keys become the ready widgets, with no link from the owner');
+   a.deepEqual(s.draftOf(today.id).urls,[require('../recipe-carousel').URL],'the recipe source the owner did not type is held for the Accept bar');
+   const listed=JSON.stringify(sent[1].messages.at(-1));a.ok(['release-calendar','Upcoming video game releases','checklist','weather','mail'].every(x=>listed.includes(x)),'the skill lists the gallery keys with one line each');
+   a.ok(!names(sent[1]).includes('test_widget')&&names(sent[2]).includes('test_widget')&&names(sent[2]).includes('set_widget_design'),'widget tools arrive with the attachment');
+   a.ok(JSON.stringify(sent[2].messages.at(-1)).includes('now attached to this chat'));
+   const tested=JSON.stringify(sent[3].messages.at(-1));a.ok(tested.includes('\\"status\\":\\"ok\\"')&&tested.includes('Moonbound'),'test_widget ran on the draft this turn: '+tested.slice(0,300));
+   a.deepEqual(fetched,[3],'the release recipe was fetched once, by test_widget, not when the draft was made');service._setDeps(null);
+   const shown=D.view(P,today.id).dashboards.find(x=>x.id===today.id).widgets.find(w=>w.type==='carousel');a.ok(shown.testData&&shown.data.items[0].title==='Moonbound','the draft carousel the model inspects shows the tested releases');
+   queue=[];sent.length=0;await made.send({chatId:first.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'thanks'});
+   a.ok(JSON.stringify(sent[0].messages.at(-1)).includes('Dashboard the owner attached'),'the chat stays attached for later turns');
+   const madeChat=made._chats().find(c=>c.id===first.chatId);a.equal(madeChat.dashboardId,today.id);
+   handlers['dashboards:discard'].fn({id:today.id},{profile:P});a.equal(s.get('today'),undefined);a.equal(madeChat.dashboardId,undefined,'detached at Discard, before any later message');
+   sent.length=0;await made.send({chatId:first.chatId,provider:'anthropic',model:'claude-haiku-5-5',text:'ok'});
+   a.ok(!JSON.stringify(sent[0].messages.at(-1)).includes('Dashboard the owner attached'),'Discard detaches the chat from the dashboard it made');
+   // Mail: an omitted account becomes the first connected mailbox; with none it stays empty for the card's own setup line.
+   const accounts=require('../accounts'),ofAccounts=accounts.of,mailId='11111111-1111-4111-8111-111111111111';let list=[{id:'22222222-2222-4222-8222-222222222222',kind:'github'},{id:mailId,kind:'mail'}];
+   accounts.of=()=>({list:()=>list,get:id=>list.find(x=>x.id===id)});
+   try{const w={type:'mail',source:{kind:'mail'},data:{account:''}};require('../source-accounts').validate(P,w);a.equal(w.data.account,mailId);
+    list=[];const none={type:'mail',source:{kind:'mail'},data:{account:''}};require('../source-accounts').validate(P,none);a.equal(none.data.account,'');
+    list=[{id:mailId,kind:'mail'}];const owner=skills.session(P,{goal:'make a dashboard'});owner.state.ownerMessage='make a dashboard';a.deepEqual((await owner.call('use_skill',{name:'dashboards'})).accounts,[{id:mailId,kind:'mail',label:undefined}],'an owner chat sees its accounts before a dashboard is attached');
+    a.deepEqual((await skills.session(P,{goal:'page text'}).call('use_skill',{name:'dashboards'})).accounts,[],'no owner message, no accounts');
+   }finally{accounts.of=ofAccounts;}
   }
   a.ok(reads>=2,'both attached reads and browser dispatch used the page');
   // Tab metadata is not a page read; a later page result still taints the same tab-edit turn.
@@ -138,5 +172,5 @@ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dot-dashboard-chat-'));
   const result=await unresolved.call('skill_call',{skill:'dashboards',action:'edit_dashboard',input:{id:d.id,revision:s.state.revision,patch:{widgetId:w.id,spec:{type:'clock',data:{zones:['Lisbon','Atlantis'],localFallback:true},source:{kind:'live',data:'clock'}}}}});a.deepEqual(result.unresolvedZones,['Atlantis']);a.deepEqual(s.find(w.id).widget.data,{zones:['Europe/Lisbon']});s.discard(d.id);
  }finally{global.fetch=fetch;D.open=openDash;D.inspect=inspectDash;require('../tabs').of=tabsOf;}
  a.ok(executions>0);
- console.log('dashboard-chat self-check ok · owner-only attached edits, Undo, inspection, bounded dashboard pictures and image model gate');
+ finished=true;console.log('dashboard-chat self-check ok · owner-only attached edits, Undo, inspection, bounded dashboard pictures and image model gate');
 }finally{Module._load=load;fs.rmSync(tmp,{recursive:true,force:true});}})().catch(e=>{console.error(e);process.exitCode=1;});

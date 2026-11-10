@@ -3025,6 +3025,36 @@
           "scope": "designs authored directly on a shared GLSL host, without a prototype to port"
         }
       ]
+    },
+    "158": {
+      "summary": "Dashboards made from chat attach to their chat",
+      "areas": [
+        "dashboards-widgets",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "44",
+          "scope": "a chat-created dashboard is attached to its chat; Discard detaches it"
+        },
+        {
+          "kind": "amends",
+          "target": "72",
+          "scope": "an omitted mail account defaults to the first connected mailbox; accounts listed on owner create turns"
+        },
+        {
+          "kind": "amends",
+          "target": "94",
+          "scope": "widget tests are available in the turn that created the dashboard"
+        },
+        {
+          "kind": "amends",
+          "target": "102",
+          "scope": "gallery keys, including the release calendar, in chat widget specs"
+        }
+      ]
     }
   },
   "fileSummaries": {

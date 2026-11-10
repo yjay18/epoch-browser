@@ -786,7 +786,7 @@ function create(c = {}) {
       if (streams.has(chat.id)) return { ok: false, error: 'busy', message: 'still answering · stop it first' };
       if (chat.messages.length >= MAX_MSGS - 1) return bad('this chat is full · start a new one');
     }
-    const dashboard=attachedDashboard(p,chat);
+    let dashboard=attachedDashboard(p,chat);
     const ctrl = new AbortController();
     const now = Date.now();
     if (!chat) {
@@ -937,12 +937,13 @@ function create(c = {}) {
       const sees = require('./providers').acceptsImages({ model: sel.model });
       // 70: recall_search only in the owner's own chat (never agents, ghosts, routines or MCP) while Recall is on
       const recallOn = !!prof && !prof.incognito && settingsOf().get('recall')?.enabled === true;
-      const widgetTools=dashboard?require('./w6-widget').session(prof,skills.state,{onStep:step=>steps.widget(step)}):null;
+      let widgetTools=dashboard?require('./w6-widget').session(prof,skills.state,{onStep:step=>steps.widget(step)}):null;
       const docTools = require('./docs-tools').session({ profile: prof, chatId: chat.id, attached: attached.filter(r => r.docId).map(r => r.docId), notesGrant: sent.notes?.reason, consent, signal: ctrl.signal, readBudget,
         onRead: () => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; },
         ownerLists: () => require('./skills').ownerLists(prof, skills.state), // §154
         onWrite: d => { reply.docs = [...(reply.docs || []).filter(x => x.id !== d.id), { id: d.id, title: d.title }].slice(-50); persist(); emit('chat:update', { kind: 'docs', chatId: chat.id, messageId: reply.id, docs: reply.docs }); (viewer || require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls))?.doc(d.id); } });
-      const tools = [...require('./skills').TOOLS, ...require('./docs-tools').TOOLS, require('./skills').PAGE_TOOL, ...(sees ? [require('./skills').VIEW_TOOL] : []), ...(recallOn ? [require('./recall').TOOL] : []), ...(dashboard?require('./w6-widget').TOOLS:[]), ...(prof?.dir ? scheduleTools.TOOLS : []), ...(dashboard?require('./carousel-display').TOOLS:[]), ...(dashboard?require('./widget-design').TOOLS:[])];
+      const toolList = () => [...require('./skills').TOOLS, ...require('./docs-tools').TOOLS, require('./skills').PAGE_TOOL, ...(sees ? [require('./skills').VIEW_TOOL] : []), ...(recallOn ? [require('./recall').TOOL] : []), ...(dashboard?require('./w6-widget').TOOLS:[]), ...(prof?.dir ? scheduleTools.TOOLS : []), ...(dashboard?require('./carousel-display').TOOLS:[]), ...(dashboard?require('./widget-design').TOOLS:[])];
+      let tools = toolList();
       let turnTools = memory?.enabled() ? [...tools, require('./memories').TOOL] : tools;
       const wire = chat.contextWire ? [...structuredClone(chat.contextWire), ...toWire([user], Infinity)] : toWire(chat.messages, Infinity);
       if (context) wire.at(-1).content = [{ type: 'text', text: context }, { type: 'text', text: text + (pages.info ? '\n' + pages.info : '') }];
@@ -1309,6 +1310,16 @@ function create(c = {}) {
                   : skills.call(call.name, call.input));
             }
             })(), ctrl.signal);
+            // §158: a dashboard this turn created is attached like Change with chat; the next step gets its tools and instructions
+            if (!dashboard && skills.state.dashboardId) {
+              dashboard = attachedDashboard({ dashboardId: skills.state.dashboardId }, chat);
+              if (!dashboard) delete skills.state.dashboardId;
+              else {
+                chat.dashboardId = dashboard.id; chat.dashboardName = dashboard.name;
+                widgetTools = require('./w6-widget').session(prof, skills.state, { onStep: step => steps.widget(step) }); tools = toolList();
+                persist(); emit('chat:update', { kind: 'dashboard-attached', chatId: chat.id, dashboardId: dashboard.id, dashboardName: dashboard.name });
+              }
+            }
           } catch (e) {
             if (e?.code === 'dangerous-site') { error = fail('dangerous-site', e.message); break; }
             if (ctrl.signal.aborted) {
@@ -1645,6 +1656,8 @@ function create(c = {}) {
   } catch { /* settings without onChange: retention applies at the next start */ }
   const inst = { busy: () => streams.size > 0, requestText, textProvider, barSend, profile: prof, get ready() { return ready; }, get queue() { return queue; }, load: () => { ready = new Promise(r => { settle = r; }); return load(); },
     answerConsent: (input, trusted) => consents.get(input?.chatId)?.answer(input, trusted) || { ok: false, error: 'expired' },
+    // §158: Discard removed a dashboard chat had made; no chat stays attached to it
+    dashboardGone(id) { let any = false; for (const chat of chats) if (chat.dashboardId === id) { delete chat.dashboardId; delete chat.dashboardName; any = true; emit('chat:update', { kind: 'dashboard-detached', chatId: chat.id }); } if (any) persist(); },
     async restyle(input) {
       const { chatId, messageId, op } = input || {};
       const r = restyleReviews.get(messageId), message = find(chatId)?.messages.find(m => m.id === messageId);
