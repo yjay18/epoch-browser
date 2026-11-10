@@ -310,7 +310,7 @@ async function skill(P, action, input, state) {
   ensure(state);
   if (action === 'network') {
     if (state.networkDecision === 'no') return { allowed: false };
-    state.localNetwork = await ask(P, 'Allow local network access for this task?', state, 'lab-network');
+    state.localNetwork = await ask(P, 'Allow access to services on this Mac for this task?', state, 'lab-network');
     state.networkDecision = state.localNetwork ? 'yes' : 'no';
     return { allowed: state.localNetwork };
   }

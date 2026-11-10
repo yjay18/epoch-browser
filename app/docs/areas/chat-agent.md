@@ -29,6 +29,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 The inert Markdown renderer retains contiguous list numbering and nested items, including two-space children
 under numbered items, as required by [Notes PDF output](internal-pages-docs.md) (§152 round 1).
 
+§154 adds owner Yes cards where model text could start something that cannot be undone: a model-run `/ask`, `/do`, `/lab` or `/tldr`, a `settings.set` (the bookmarks bar excepted), non-link clicks on a site the task reached by itself (once per site; saved routines excepted), and history, bookmark, note-title and recall reads once a turn holds untrusted text (once per turn). Address and search text written by the model is budgeted per registrable site and per task. `/do`, `/ask` and `/tldr` read through `agent.guardedRead`: chat's refusal for the owner's tab, a password or payment field scan either side of the read, and chat's redaction; `/do` asks once per host for an account page and never reads bank or payment sites. `node test/w19-agent.js` and `node command-sources.js` cover the cards.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

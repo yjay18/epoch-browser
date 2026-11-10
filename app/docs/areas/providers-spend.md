@@ -22,6 +22,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §140 retains a live usage accumulator for restyle streams, including failed/aborted requests. Reported input/cache/cost provenance survives errors; requests handed to transport estimate missing input (including images) even without text. Preflight refusals record no request cost; empty output has no synthetic tool-list token.
 
+§154 starts a fresh install with a 20 USD whole-browser monthly cap; saved caps, including no cap, are kept.
+
 ## Verification
 
 `node providers.js`, `node http.js`, `node usage.js`, `node test/prompt-cache.js`, `node test/w6-reasoning.js`; suites `pass4,pass46,aiset,reasoning,base`. See [test selection](../testing.md).

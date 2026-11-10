@@ -22,6 +22,8 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 `node test/pass5c.js`, `node test/w7-labclean.js`; suites `pass5c,labclean`. Native sandbox probes require separate authorized macOS execution; see testing.md. See [test selection](../testing.md).
 
+§154 words the task approval as access to services on this Mac (bar label `This Mac`); the limits below are unchanged.
+
 ## Security limits
 
 JavaScript/Python web requests use the local-address and DNS checks in `lab-sandbox.allowURL`; local endpoints require separate task approval. Raw commands instead use SBPL outbound IP rules: `*:*` is allowed and only localhost is denied until local-network approval. LAN and link-local destinations remain reachable without that approval; this is not a complete local-network firewall. Unix sockets are denied except the exact system DNS socket. The sandbox imports system policy and permits installed tools; process census and cleanup are best effort, not a kernel process container. See §21 for the command, resource and native-probe limitations.

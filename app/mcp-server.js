@@ -210,7 +210,7 @@ async function askOwner(conn) {
   const P = conn.profile || (conn.profile = deps.focused()); // the card shows in that profile's window and approves into it only
   // the name is whatever the program said it is: the card says so, and every sign-in still asks per site
   const choice = await pc(P).prompt({ kind: 'mcp', origin: conn.name,
-    text: '(the name it gave itself) · a program on this Mac wants to use Dot: ghost tabs you can watch; each site it signs in to asks you first. Allow it?',
+    text: '(the name it gave itself) · a program on this Mac wants to use Dot with your signed-in session, in ghost tabs you can watch. Allow it?',
     choices: [{ id: 'allow', label: 'allow' }, { id: 'deny', label: 'deny' }], safe: 'later' }, // 'later' is no choice: only an unanswered card gives it
   { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS });
   if (choice === 'later' && !conn.closed) return 'pending'; // the owner was away: not a "no"
@@ -481,7 +481,7 @@ async function selfCheck() {
     assert.ok(r.isError && /did not allow/.test(body(r)));
     assert.equal(log.prompts.length, 2, 'asked again after the unanswered card');
     assert.equal(log.prompts[0].safe, 'later', 'only an unanswered card gives "later"');
-    assert.match(log.prompts[0].text, /name it gave itself/);
+    assert.match(log.prompts[0].text, /name it gave itself/); assert.match(log.prompts[0].text, /your signed-in session/, '§154: the card says whose session it uses');
     await b.end();
     log.prompts.length = 0;
     assert.equal(fs.statSync(socket).mode & 0o777, 0o600, 'socket is owner-only');

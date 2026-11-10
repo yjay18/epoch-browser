@@ -171,6 +171,21 @@ function dashboardDraft(state,widgets=[]){
   if(state.signal?.aborted)throw Object.assign(new Error('stopped'),{code:'stopped'});
   return {urls:urls.filter(u=>!ownerUrls.has(u)),tainted:state.dashboardTainted===true};
 }
+// §154: one Yes for what a skill call cannot undo; a turn with no card surface is refused
+let context = null;
+async function yes(P, state, action, target, question) {
+  if (state.consent) return state.consent.require(action, target, { question });
+  const prompt = state.prompt || context?.forProfile(P).prompt;
+  const answer = await prompt?.({ kind: 'command', target: JSON.stringify([action, target]), origin: 'Dot', text: question,
+    choices: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }], safe: 'no' }, { signal: state.signal });
+  if (answer !== 'yes') S.bad('declined by the owner; do not retry');
+}
+// §154: once untrusted page or tool text is in the turn, the owner's own lists need one Yes for that turn
+async function ownerLists(P, state) {
+  if (!state?.tabTainted || state.ownerLists) return;
+  await yes(P, state, 'Read lists', 'history, bookmarks and note titles', 'Read your history, bookmarks and note titles?');
+  state.ownerLists = true;
+}
 async function core(P, api, input, state) {
   const space = () => {
     try {
@@ -188,7 +203,10 @@ async function core(P, api, input, state) {
     if (!['search', 'blocker.enabled', 'bookmarks.bar'].includes(input.key))
       S.bad('this setting needs the owner in Settings');
     const s = require('./settings-store').of(P);
-    return api === 'settings.get' ? s.get(input.key) : s.set(input.key, input.value);
+    if (api === 'settings.get') return s.get(input.key);
+    const quote = require('./chat-consent').quote;
+    if (input.key !== 'bookmarks.bar') await yes(P, state, 'Change setting', JSON.stringify([input.key, input.value]), 'Change ' + quote(input.key) + ' to ' + quote(typeof input.value === 'string' ? input.value : JSON.stringify(input.value)) + '?');
+    return s.set(input.key, input.value);
   }
   if (['dashboards.set_widget_design','dashboards.set_dashboard_design'].includes(api)) return require('./widget-design').call(P,state,api.slice(11),input);
   if (api === 'dashboards.inspect') {dashboardTurn(state);if(require('./dashboards').of(P).get(input.id)?.id!==state.dashboardId)S.bad('inspect the attached dashboard only');return require('./dashboards').inspect(P,input.id,{model:state.model});}
@@ -257,6 +275,7 @@ async function core(P, api, input, state) {
       .of(P)
       .state.dashboards.flatMap(d => d.widgets.filter(w => w.watch));
   if (api === 'watch.refresh') return require('./widget-service').refresh(P, input.id);
+  if (api === 'bookmarks.list' || api === 'history.search') await ownerLists(P, state);
   if (api === 'bookmarks.list') return require('./bookmarks').of(P).list(space()).slice(0, 100);
   if (api === 'history.search')
     return require('./history').of(P).search(input.query, { space: space(), limit: 100 });
@@ -264,6 +283,7 @@ async function core(P, api, input, state) {
   return state.dispatch(api, input);
 }
 function register(c) {
+  context = c;
   c.handle(
     'skills:list',
     (_, { profile }) => ({
@@ -283,4 +303,4 @@ function register(c) {
   );
   c.handle('skills:approve', ({ id, apis }, { profile }) => approve(profile, id, apis), ['settings']);
 }
-module.exports = { dashboardDraft,PAGE_TOOL, PAGE_INSTRUCTIONS, VIEW_TOOL, VIEW_INSTRUCTIONS, BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };
+module.exports = { ownerLists, dashboardDraft,PAGE_TOOL, PAGE_INSTRUCTIONS, VIEW_TOOL, VIEW_INSTRUCTIONS, BUILTINS, builtin, TOOLS, CORE, catalog, session, approve, allowed, register };
