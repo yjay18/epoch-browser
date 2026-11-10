@@ -12013,3 +12013,21 @@ Adds to §143/§144. Tide, Eclipse, Pulsar, Bloom, Contour and Lunar join the Do
 
 All six use only the two Look backgrounds, the ink tone and the one orange. Reduced motion stops time and pointer response and uses the shared crossfade. `shot.js` expects twelve more rest captures.
 
+## 158. Dashboards made from chat attach to their chat
+
+Amends §44 (drafts), §72 (connected widgets), §94 (chat tests the widgets it builds) and §102 (carousels). From the 10 Nov 2026 audit: one owner message could create a dashboard, but the creating chat was not attached to it, so the model could not test or adjust what it had just made, mail was never wired, and the game-release source lived only in the owner's gallery.
+
+**Attachment.** `dashboards.create` in an owner chat turn (a non-empty `state.ownerMessage`, no dashboard attached yet) sets `state.dashboardId` to the new dashboard and tells the model so in its result. After any tool call, `chat-store` adopts a newly set `state.dashboardId` exactly as Change with chat would: it records `chat.dashboardId`/`dashboardName`, starts the widget-test session, rebuilds the turn's tool list and emits `chat:update {kind:'dashboard-attached'}` for the chat page's chip. The next model step therefore has `test_widget`, `refresh_widgets`, `set_widget_view`, `set_widget_display`, the design tools and their instructions. A chat that already has a dashboard attached keeps it. The creation Yes card, the draft and the Accept/Discard bar are unchanged; nothing fetches until a `test_widget` or Accept.
+
+**Discard.** `dashboards:accept`/`discard` note the dashboard before acting; when Discard removes a chat-made dashboard, `chat-store`'s `dashboardGone(id)` detaches every chat of that profile from it at once and emits `dashboard-detached`. (A later Send already detached lazily; the chip no longer waits for it.)
+
+**Mail.** `use_skill dashboards` returns the connected account list (`id`, `kind`, `label`) on any owner chat turn outside private windows, not only once a dashboard is attached. `source-accounts.validate` fills an empty mail `account` with the first connected mail account; with none it stays empty and the card keeps its own setup line. Secrets remain in Settings, and mail still gives chat counts only.
+
+**Gallery keys.** A widget spec in `create_dashboard` or `create_widget` may be `{gallery:key,title?,grid?}`. It resolves through `dashboard-gallery.defaultWidget` to the same ready widget the owner's Add widget gallery makes, then passes the ordinary checks. `use_skill dashboards` lists the keys that need no further setup with one line each; `release-calendar` is the upcoming-games carousel. Its recipe URL was not typed by the owner, so the draft records it for the Accept bar as before.
+
+**Draft tests.** No change was needed beyond attachment: §94's `test_widget` already runs a draft widget's real source or recipe once, under the spend cap, and its result is what the inspection picture shows. The draft itself still never fetches.
+
+**Starter.** Built-in skills are read from the bundle on every load (`skills.catalog`), never from a library copy, so the dashboards starter's manifest and instructions change in place without a version or `.starters-vN` bump, like earlier dashboards skill edits; those bumps are for library-copied starters only.
+
+Node proof: `test/dashboard-chat.js` sends one real message through a fake provider (create with gallery keys, tools appear on the next step, `test_widget` fills the draft Release calendar from a fake page and model, fetched only then, the chat stays attached, Discard detaches it) and checks the gallery list, the mail default and the account list. That file's real-Send section had been ending silently at a creation card since the cards replaced phrase gates; it now asks for the widget in the owner's words and fails if it stops early.
+

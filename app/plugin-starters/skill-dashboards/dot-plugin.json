@@ -176,7 +176,7 @@
         },
         {
           "name": "create_widget",
-          "description": "Add a built-in widget or a saved type instance {template,inputs}. Owner notes/checklists may start empty; to-dos have an inline + Add item field. Applies as a draft.",
+          "description": "Add a built-in widget, a gallery widget {gallery:key} or a saved type instance {template,inputs}. Owner notes/checklists may start empty; to-dos have an inline + Add item field. Applies as a draft.",
           "api": "create_widget",
           "input_schema": {
             "type": "object",
@@ -191,7 +191,7 @@
         },
         {
           "name": "create_dashboard",
-          "description": "Create an explicitly requested dashboard from checked kit widget specs.",
+          "description": "Create an explicitly requested dashboard from checked kit widget specs or gallery keys. In an owner chat it is attached to that chat.",
           "api": "dashboards.create",
           "input_schema": {
             "type": "object",

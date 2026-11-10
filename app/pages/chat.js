@@ -552,6 +552,7 @@ function listen() {
     if (d.kind === 'title' && d.chatId === S.chatId) $('title').textContent = d.title;
     if (d.kind === 'dashboard-context') { if(S.busy)return status('Stop the current reply before changing dashboards',true);if(!await newChat())return;dashboardContext(d.id,d.name);if(d.request)$('input').value=d.request;$('input').focus();return; }
     if(d.kind==='dashboard-detached'&&d.chatId===S.chatId)dashboardContext();
+    if(d.kind==='dashboard-attached'&&d.chatId===S.chatId)dashboardContext(d.dashboardId,d.dashboardName);
     if (d.kind === 'start' && (d.fromBar || d.nonce && d.nonce === S.nonce)) { // our own send: adopt the chat and show both turns
       if (viewer?.hasDocs() && !await viewer.bind(d.chatId)) return;
       if(d.fromBar){if(S.chatId!==d.chatId)S.messages=[];setBusy(true);$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',d.lab===true);}

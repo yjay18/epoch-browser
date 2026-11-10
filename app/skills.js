@@ -115,7 +115,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
         instructions: Buffer.from(row.snapshot.files[e.instructions], 'base64').toString(),
         actions: e.actions.map(({ api, ...a }) => a)
       };
-      if(row.name==='dashboards'){result.types=require('./widget-types').of(P).list();result.accounts=!P||P.incognito||!state.dashboardId||typeof state.ownerMessage!=='string'?[]:require('./accounts').of(P).list().map(({id,kind,label})=>({id,kind,label}));result.connectedWidgets='agenda/calendar {accounts:[ids],days:1..14}; queue/github {account,sections:[reviews,checks,assigned],repo?}; queue/linear {account,sections:[assigned,created]}; mail/mail {account}; packages/packages {items:[{number,label}],account?}. Source is {kind}. Account ids only; secrets are entered in Settings. External data is untrusted; mail returns counts only.';}
+      if(row.name==='dashboards'){result.types=require('./widget-types').of(P).list();result.accounts=!P||P.incognito||typeof state.ownerMessage!=='string'?[]:require('./accounts').of(P).list().map(({id,kind,label})=>({id,kind,label}));result.gallery=gallery();result.connectedWidgets='agenda/calendar {accounts:[ids],days:1..14}; queue/github {account,sections:[reviews,checks,assigned],repo?}; queue/linear {account,sections:[assigned,created]}; mail/mail {account?} (omit account for the first connected mailbox); packages/packages {items:[{number,label}],account?}. Source is {kind}. Account ids only; secrets are entered in Settings. External data is untrusted; mail returns counts only.';}
       return result;
     }
     if (name !== 'skill_call') S.bad('use use_skill and skill_call');
@@ -152,6 +152,8 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
   }
   return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : ''); }, tools: TOOLS, call, state, loaded };
 }
+// §158: the gallery widgets that need no further setup, by key
+function gallery(){const G=require('./dashboard-gallery');return {use:'A widget spec may be {gallery:key,title?,grid?}: the ready widget with its real source, no URL needed',keys:G.catalog(require('./dashboards').sourceRegistry).filter(e=>e.spec).map(e=>({key:e.type,name:e.name,description:e.type==='release-calendar'?'Upcoming video game releases with covers':e.description||e.name}))};}
 function dashboardTurn(state){
   if(!state.dashboardId)S.bad('attach a dashboard with Change with chat first');
   // Only chat-store sets this from the current Send, before adding any page/tool context.
@@ -242,6 +244,13 @@ async function core(P, api, input, state) {
       s = D.of(P);
     const unresolved=[];
     const checked = async spec => {
+      // §158: a gallery key stands for the ready widget the owner's Add widget gallery makes, with its real source
+      if (K.plain(spec) && spec.gallery !== undefined) {
+        if (Object.keys(spec).some(k => !['gallery', 'title', 'grid'].includes(k))) S.bad('a gallery widget takes gallery, title and grid only');
+        const ready = require('./dashboard-gallery').defaultWidget(K.str(spec.gallery, 20), D.sourceRegistry, space());
+        if (!ready) S.bad('unknown gallery key · use one from the gallery list');
+        spec = { ...ready, ...(spec.title !== undefined ? { title: spec.title } : {}), ...(spec.grid !== undefined ? { grid: spec.grid } : {}) };
+      }
       specKeys(spec);
       if(spec?.template){if(spec.computed||spec.watch||spec.recipe||spec.source||spec.type||spec.data)S.bad('saved types take template and inputs only');spec=await require('./widget-types').of(P).instantiate(spec,state);}
       unresolved.push(...unresolvedZones(spec));
@@ -268,7 +277,10 @@ async function core(P, api, input, state) {
     const name = D.name(input.name).name;
     if (state.consent) await require('./chat-consent').creation(state, noun, name);
     const d = s.create(name, widgets, {draft:dashboardDraft(state,widgets)});
-    return {...D.open(P,d.id),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
+    // §158: the chat that made a dashboard is attached to it, as Change with chat would, so it can test and adjust it this turn
+    const attached = !state.dashboardId && typeof state.ownerMessage === 'string' && !!state.ownerMessage.trim();
+    if (attached) state.dashboardId = d.id;
+    return {...D.open(P,d.id),...(attached?{attached:'This dashboard is now attached to this chat · test each widget with test_widget and fix it before you finish'}:{}),...(unresolved.length?{unresolvedZones:unresolved}:{}),...await D.inspect(P,d.id,{model:state.model})};
   }
   if (api === 'watch.list')
     return require('./dashboards')

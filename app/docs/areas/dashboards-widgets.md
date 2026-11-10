@@ -20,6 +20,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §132 amends §60 by removing the automatic “Make a dashboard from this?” offer from chat and `/do`, including structured research results. Explicit `/dash` and owner-requested dashboard tools retain normal draft, Accept/Discard and Lab gates. Keep research notes and finished reports in [Notes](internal-pages-docs.md); saved types and owner checklist/note widgets remain available.
 
+§158: a dashboard created in an owner chat is attached to that chat in the same turn, so the model tests and adjusts its draft before finishing; Discard of that dashboard detaches the chat. Chat widget specs may be `{gallery:key,title?,grid?}` (the ready gallery widget, including `release-calendar`), and an omitted mail `account` becomes the first connected mailbox.
+
 ## Built-in home themes (§143)
 
 `home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Looks has one Home design picker for Shuffle or a pinned design (§153). Look colour tokens remain separate. The first Home-to-dashboard open retains its tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.
