@@ -988,6 +988,7 @@ const commandHandlers = {
   '/new doc': () => window.dot.docs.new(),
   '/meeting notes': () => window.dotListenStart('sheet'),
   '/notes': () => window.dot.docs.workspace(),
+  '/draw': () => window.dot.docs.draw(),
   '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
   '/art': opener(() => dot.image.art()),

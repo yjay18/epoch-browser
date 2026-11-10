@@ -15,7 +15,7 @@ function allowed(name) {
   return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]) || NOTES.test(m[2]));
 }
 // 155: Notes are one file per note, their folders and templates, and pasted images (docs.js, docs-assets.js name them)
-const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/;
+const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|drawings\/[a-f0-9]{16}\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/; // drawings: 159
 function safePath(root, name) {
   if (!allowed(name) || path.isAbsolute(name) || name.includes('\\') || name.split('/').some(s => !s || s === '..' || s === '.')) throw new Error('Invalid archive path');
   let at = root;
@@ -66,7 +66,7 @@ async function collect(root, safe, secrets = false) {
           for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
           continue;
         }
-        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
+        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
       if (!allowed(name) || (!secrets && ['vault.bin', 'autofill.bin'].includes(d.name))) continue;
       const file = safePath(root, name); if (fs.statSync(file).size > MAX - size) throw new Error('Backup exceeds 192 MB');
       let buf = fs.readFileSync(file), sealed = SEALED.has(d.name);

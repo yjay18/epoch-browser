@@ -32,12 +32,16 @@ const INTERNAL = {
   focus: {label:'dot://focus',url:require('./focus').PAGE,file:path.join(P.PAGES_DIR,'focus.html'),title:'Focus session'},
   captions: { label: 'dot://captions', url: pathToFileURL(path.join(P.PAGES_DIR, 'captions.html')).href, file: path.join(P.PAGES_DIR, 'captions.html'), preload: path.join(P.PAGES_DIR, 'preload-listen.js'), title: 'Live captions' },
   docs: { label: 'dot://docs', url: pathToFileURL(path.join(P.PAGES_DIR, 'docs.html')).href, file: path.join(P.PAGES_DIR, 'docs.html'), preload: path.join(P.PAGES_DIR, 'preload-docs.js'), title: 'Notes' },
+  draw: { label: 'dot://draw', url: pathToFileURL(path.join(P.PAGES_DIR, 'draw.html')).href, file: path.join(P.PAGES_DIR, 'draw.html'), preload: path.join(P.PAGES_DIR, 'preload-draw.js'), title: 'Drawing' }, // 159
   notes: { label: 'dot://notes', url: pathToFileURL(path.join(P.PAGES_DIR, 'notes.html')).href, file: path.join(P.PAGES_DIR, 'notes.html'), preload: path.join(P.PAGES_DIR, 'preload-notes.js'), title: 'Meeting notes' },
   art: { label: 'dot://art', url: pathToFileURL(path.join(P.PAGES_DIR, 'art.html')).href, file: path.join(P.PAGES_DIR, 'art.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Make art' },
   'image-edit': { label: 'dot://image-edit', url: pathToFileURL(path.join(P.PAGES_DIR, 'image-edit.html')).href, file: path.join(P.PAGES_DIR, 'image-edit.html'), preload: path.join(P.PAGES_DIR, 'preload-image.js'), title: 'Image editor' },
   downloads: { label: 'dot://downloads', url: pathToFileURL(path.join(P.PAGES_DIR, 'downloads.html')).href, file: path.join(P.PAGES_DIR, 'downloads.html'), preload: path.join(P.PAGES_DIR, 'preload-downloads.js'), title: 'Downloads' }
 };
 const CHAT_URL = INTERNAL.chat.url, CHAT_LABEL = INTERNAL.chat.label;
+// Internal pages that open one tab per item (a note, a drawing): `dot://<kind>/<16 hex>` is that page with ?id=.
+const ITEM = { docs: true, draw: true };
+const itemId = raw => { const id = parse(raw)?.searchParams.get('id') || ''; return /^[a-f0-9]{16}$/.test(id) ? id : ''; };
 const IMPORT_URL = INTERNAL.import.url, IMPORT_LABEL = INTERNAL.import.label;
 const GHOSTS_URL = INTERNAL.ghosts.url, GHOSTS_LABEL = INTERNAL.ghosts.label;
 const SEARCH_URL = 'https://duckduckgo.com/?q=';
@@ -121,7 +125,7 @@ function normalizeInput(input, template) {
   if (s.length > MAX_INPUT) return fail('bad-input');
   if (['', HOME_LABEL, 'about:home'].includes(s.toLowerCase())) return { ok: true, url: HOME_URL, home: true }; // 1
   { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: dot://settings|chat|import|ghosts
-  if (/^dot:\/\/docs\/[a-f0-9]{16}$/.test(s)) return { ok: true, url: INTERNAL.docs.url + '?id=' + s.slice(11), home: false, internal: 'docs' };
+  { const m = /^dot:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})$/.exec(s); if (m) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2], home: false, internal: m[1] }; }
   if (s === '/' || s.startsWith('/') && (require('./command-list').some(c => s.split(/\s/)[0].toLowerCase() === c.c.split(' ')[0]) || /^\/time(?:\s|$)/i.test(s))) return fail('command'); // 2
   if (/^https?:\/\//i.test(s)) { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
   if (s.startsWith('/') || s.startsWith('~/') || /^file:/i.test(s)) {
@@ -271,10 +275,10 @@ function createManager(o) {
   function stateOf(t) {
     const wc = t.view.webContents, raw = wc.getURL() || t.pending, home = isHomeUrl(raw), err = errorOf(raw), title = files.isFile(raw) && t.explicitTitle === false ? '' : wc.getTitle();
     const warning = require('./safe-browsing').warningOf(wc);
-    const url = warning ? warning.displayUrl : home ? HOME_LABEL : t.internal === 'docs' ? 'dot://docs' + (/^[a-f0-9]{16}$/.test(parse(raw)?.searchParams.get('id') || '') ? '/' + parse(raw).searchParams.get('id') : '') : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
+    const url = warning ? warning.displayUrl : home ? HOME_LABEL : ITEM[t.internal] ? INTERNAL[t.internal].label + (itemId(raw) ? '/' + itemId(raw) : '') : t.internal ? INTERNAL[t.internal].label : err ? (isHomeUrl(err.url) ? HOME_LABEL : err.url) : raw;
     return require('./page-document').stamp({
       id: t.id, lastActiveAt: visibleIds().includes(t.id) ? Date.now() : t.lastActiveAt,
-      title: home ? 'Home' : t.internal === 'docs' ? (title || 'Notes') : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
+      title: home ? 'Home' : ITEM[t.internal] ? (title || INTERNAL[t.internal].title) : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
       ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}),
@@ -428,7 +432,7 @@ function createManager(o) {
       if (d.reason === 'clean-exit') return;
       opts.onCrashed?.(d);
       if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;}
-      if (t.internal) { setImmediate(() => { if (mine()) load(t, t.internal === 'docs' ? t.pending : INTERNAL[t.internal].url); }); return; } // an internal page just comes back
+      if (t.internal) { setImmediate(() => { if (mine()) load(t, ITEM[t.internal] ? t.pending : INTERNAL[t.internal].url); }); return; } // an internal page just comes back
       const url = wc.getURL() || t.pending;
       if (errorOf(url) || localSessions.isSession(wc.session)) return;
       setImmediate(() => { if (mine()) load(t, errorPageUrl({ kind: 'crash', code: d.exitCode, url })); });
@@ -456,7 +460,7 @@ function createManager(o) {
     // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
     on('will-prevent-unload', e => {
       if (t.discarding) { t.discarding(false); return; }
-      if (['docs', 'chat'].includes(t.internal)) return; // failed doc saves never offer a destructive Leave override
+      if (['docs', 'chat', 'draw'].includes(t.internal)) return; // failed doc saves never offer a destructive Leave override
       const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
       if (leave) e.preventDefault();
@@ -537,7 +541,7 @@ function createManager(o) {
     }
     if(homeDefault&&homeItem&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId&&!inSpace(space).some(t=>t.internal==='dashboard'))url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
-    const open = !homeItem && internal && inSpace(space).find(x => x.internal === internal && (internal !== 'docs' || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
+    const open = !homeItem && internal && inSpace(space).find(x => x.internal === internal && (!ITEM[internal] || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { cancelChatClose(open); if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : { ...tabPrefs(opts.profile), preload: undefined }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;
@@ -680,7 +684,7 @@ function createManager(o) {
   }
 
   function saveDocs(t, next, closing = false) {
-    if (!['docs', 'chat'].includes(t.internal) || t.docsSaved || !alive(t)) return false;
+    if (!['docs', 'chat', 'draw'].includes(t.internal) || t.docsSaved || !alive(t)) return false;
     if (!t.docsLeaving) {
       const wc = t.view.webContents, leaving = t.docsLeaving = { next, closing, controller: new AbortController() };
       require('./docs').beforeLeave([wc], { signal: leaving.controller.signal }).then(ok => {
@@ -1034,7 +1038,7 @@ function createManager(o) {
     if (destination(t, url, { owner }) !== t) return true;
     const origin = invalidateNavigation(t);
     const ik = internalOf(url);
-    if (ik) { if (ik === 'docs') create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
+    if (ik) { if (ITEM[ik]) create({ url }); else if (t.internal !== ik) openInternal(ik); return true; } // internal pages never load in a web view
     if (saveDocs(t, () => navigate(id, url, { gated, owner }))) return true;
     if (t.internal === 'dashboard' && opts.profile && require('./home-themes').usesHost(opts.profile) && !files.isLocalPage(url)) {
       const before = rendererState(t);
@@ -1197,7 +1201,7 @@ function createManager(o) {
         require('./profiles').tag(t.view.webContents, opts.profile);
         if (t.muted) t.view.webContents.setAudioMuted(true);
         t.pending = saved.url; t.savedTitle = saved.title; t.favicon = saved.favicon;
-        if (ownSurface) { t.plugin?.close(); t.plugin = null; t.backgroundId = null; t.pending = t.internal === 'docs' ? saved.url : t.internal ? INTERNAL[t.internal].url : HOME_URL; }
+        if (ownSurface) { t.plugin?.close(); t.plugin = null; t.backgroundId = null; t.pending = ITEM[t.internal] ? saved.url : t.internal ? INTERNAL[t.internal].url : HOME_URL; }
         t.savedHistory = ownSurface ? null : history; t.lazy = true; t.sleeping = true;
         wire(t); t.view.setVisible(false); opts.win.contentView.addChildView(t.view); place(t); opts.raiseShell();
         if (visibleIds().includes(id)) showOnly([]);

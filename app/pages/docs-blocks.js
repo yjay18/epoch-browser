@@ -36,7 +36,7 @@
         while (i < lines.length && lines[i].text.trim() && lines[i].text.includes('|')) rows.push(cells(lines[i++].text));
         b = rows.every(r => r.length === header.length) && header.length <= 64 ? { type: 'table', rows, align } : { type: 'raw', text: source.slice(lines[start].start, lines[i - 1].end) };
       } else if (/^ {0,3}([-*_])(?: *\1){2,} *$/.test(text)) { b = { type: 'rule', text: '' }; i++; }
-      else if (/^!\[\]\(dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)\)$/.test(text)) { b = { type: 'image', text: text.slice(4, -1) }; i++; }
+      else if (/^!\[\]\((?:dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)|dot-draw:[a-f0-9]{16})\)$/.test(text)) { b = { type: 'image', text: text.slice(4, -1) }; i++; } // a drawing (159) is an image block whose reference is dot-draw:
       else if (heading) { b = { type: 'heading', level: heading[1].length, text: heading[2].replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim() }; i++; }
       else if (list) {
         b = { type: list[3] === undefined ? 'list' : 'task', indent: list[1].length, marker: list[2], checked: list[3] !== undefined && list[3] !== ' ', text: list[4] }; i++;

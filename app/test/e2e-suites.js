@@ -94,6 +94,7 @@ const SUITES = [
   ['notes', 'e2eW10Notes.js', 'W10 Notes checks ran to the end'],
   ['notes16a', 'e2eW16NotesA.js', 'W16 Notes A checks ran to the end'],
   ['notespanel', 'e2eW10NotesPanel.js', 'W10 Notes panel checks ran to the end'],
+  ['draw', 'e2eW22Draw.js', 'W22 Draw checks ran to the end'],
   ['tabs2', 'e2eW8Tabs2.js', 'W8 Tabs2 checks ran to the end'],
   ['bgread', 'e2eW9BgRead.js', 'W9 bgread checks ran to the end'],
   ['viewer2', 'e2eW9Viewer2.js', 'W9 Viewer2 checks ran to the end'],

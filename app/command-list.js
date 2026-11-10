@@ -265,6 +265,7 @@ const DotCommands = Object.freeze([
   { c: '/captions', d: 'Live captions', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+C', group: 'Voice' },
   { c: '/meeting notes', d: 'Take meeting notes', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+N', group: 'Voice' },
   { c: '/notes', d: 'Notes', secret: true },
+  { c: '/draw', d: 'New drawing', secret: true },
   { c: '/meetings', d: 'Meeting notes', secret: true },
   { c: '/screenshot ask', d: 'Screenshot and ask', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+S', group: 'Page' },
   { c: '/art', d: 'Make art', secret: true },

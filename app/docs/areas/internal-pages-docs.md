@@ -154,9 +154,11 @@ Capture escapes line-leading Markdown markers as well as inline syntax (includin
 so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links. Escaped scheme
 colons keep URLs plain inside literal clip text; the separate source link remains clickable.
 
+§159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `dot://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
+
 ## Verification
 
-`node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 
@@ -168,6 +170,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [docs-templates.js](../../docs-templates.js) — Profile-local templates use the same private atomic storage as Notes; built-ins are immutable.
 - [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
+- [drawings.js](../../drawings.js) — Profile-local whiteboard scenes beside Notes &#40;§159&#41;; private profiles keep them in memory and never get a path.
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
 - [local-file-session.js](../../local-file-session.js) — Each tab&#39;s file grants live in its own profile-namespaced, memory-only session.
 - [local-files.js](../../local-files.js) — Owner file inputs; renderer navigations must also prove that their source is a local file.
@@ -181,12 +184,17 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
+- [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159&#41;: shared by the page, main&#39;s validation and the Node checks.
+- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159&#41;: one canvas and one floating row of glyph tools. No inline styles: the page sets positions from script.
+- [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
+- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159&#41;: one canvas, one floating row of tools. Scene rules and geometry live in draw-core.js; main validates every save.
 - [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
 - [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.
 - [pages/notes-panel.html](../../pages/notes-panel.html) — No leading header comment &#40;html&#41;.
 - [pages/notes-syntax.js](../../pages/notes-syntax.js) — Shared inert note syntax; the derived index never supplies authority or executable markup.
 - [pages/preload-docs.js](../../pages/preload-docs.js) — Narrow owner editor API; exact document and main-frame membership are checked again in main.
+- [pages/preload-draw.js](../../pages/preload-draw.js) — The whiteboard&#39;s narrow bridge &#40;§159&#41;; main checks the exact page, main frame and profile again on every call.
 - [pages/preload-internal.js](../../pages/preload-internal.js) — Preload for two internal pages: pages/settings.html and pages/import.html. Web tabs never get a preload.
 - [reading-page.js](../../reading-page.js) — Self-contained owner reading runtime, injected only into world 1009. No page-world bridge or IPC.
 - [reading.js](../../reading.js) — Owner-only reading commands. Page content is data; this module exposes no agent tool.

@@ -129,6 +129,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eW16NotesB.js](../../test/e2eW16NotesB.js) — Hidden harness profile only: exercise organisation in both the Notes tab and retained native panel.
 - [test/e2eW16NotesC.js](../../test/e2eW16NotesC.js) — Hidden Notes capture/output checks, native print, fake dialogs and disposable profile assets.
 - [test/e2eW18Home.js](../../test/e2eW18Home.js) — Hidden native acceptance for persistent Home; disposable profiles, session files and loopback pages only.
+- [test/e2eW22Draw.js](../../test/e2eW22Draw.js) — Hidden throwaway-profile checks for the whiteboard &#40;§159&#41;: the command, real pointer input, autosave, reload, the note block and export.
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.
@@ -277,6 +278,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/w16-notes-b.js](../../test/w16-notes-b.js) — Notes organisation, derived syntax, recovery and authority checks use disposable profiles only.
 - [test/w16-notes-c.js](../../test/w16-notes-c.js) — Capture, assets and output boundaries with disposable profiles and fake native images.
 - [test/w19-agent.js](../../test/w19-agent.js) — Plain Node only: §154&#39;s Yes cards on skill calls, with temp profiles and fake prompts.
+- [test/w22-draw.js](../../test/w22-draw.js) — Node checks for the whiteboard &#40;§159&#41;: geometry, strokes, undo, the note block, the Notes store&#39;s drawing rules and the page bridge.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

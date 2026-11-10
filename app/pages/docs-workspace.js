@@ -56,6 +56,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
   function open(id) {
     if (switching || leaving || selected === id) return Promise.resolve();
     if (!docs.some(d => d.id === id)) { showToast('Doc not found'); return Promise.resolve(); }
+    { const drawing = docs.find(d => d.id === id).drawing; if (drawing) return api.drawingOpen(drawing).then(result); } // 159: a drawing opens in its own tab
     switching = true; opening = (async () => { try {
       if (editor && !await editor.dispose()) return;
       selected = null; const host = node('div', 'notes-document'); pane.replaceChildren(host); empty.hidden = true;
@@ -117,7 +118,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
     popup = node('div', 'notes-menu'); popup.setAttribute('popover', 'auto'); popup.setAttribute('role', 'menu'); root.append(popup);
     const add = (text, action, checked) => { const b = button(text, () => { popup.hidePopover(); action(); }); b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemcheckbox'); if (checked !== undefined) b.setAttribute('aria-checked', String(checked)); popup.append(b); };
     const parent = item?.kind === 'folder' ? item.id : item?.kind === 'doc' ? item.folderId : folderId;
-    if (docs.length < 1000) add('New doc', () => newDoc(parent)); if (folders.length < 500 && depthOf(parent) < 8) add('New folder', () => newFolder(parent));
+    if (docs.length < 1000) { add('New doc', () => newDoc(parent)); if (api.drawingNew) add('New drawing', async () => { if (result(await api.drawingNew(parent))) await refresh(); }); } if (folders.length < 500 && depthOf(parent) < 8) add('New folder', () => newFolder(parent));
     if (item?.kind === 'doc') add(item.pinned ? 'Unpin' : 'Pin', async () => { if (result(await api.pin(item.id, !item.pinned))) await refresh(); });
     if (item?.id) { add('Rename', () => rename(item)); add('Move to…', () => movePicker(item)); add('Delete', () => remove(item)); }
     if (workspace) { if (selected) add('Focus mode', toggleFocus, focusMode); add('Auto-sort new docs', () => savePrefs({ autoSort: !prefs.autoSort }), prefs.autoSort); add('Updated time', () => savePrefs({ sort: 'updated' }), prefs.sort === 'updated'); add('Manual order', () => savePrefs({ sort: 'manual' }), prefs.sort === 'manual'); }
@@ -135,7 +136,7 @@ if (window.dotDocs && document.getElementById('docsPage')) (async () => {
       r.style.setProperty('--level', level); r.setAttribute('role', 'treeitem'); r.setAttribute('aria-level', String(level + 1)); r.setAttribute('aria-label', label.textContent); r.tabIndex = key === focusKey ? 0 : -1;
       r.setAttribute('aria-selected', String(item.kind === 'doc' ? selected === item.id : focusKey === key && folderId === (item.id ?? null)));
       if (item.kind === 'folder') { const collapsed = !query && prefs.collapsed.includes(item.id); r.setAttribute('aria-expanded', String(!collapsed)); const chevron = node('span', 'notes-chevron', collapsed ? '›' : '⌄'); chevron.setAttribute('aria-hidden', 'true'); r.append(chevron); }
-      else r.append(node('span', 'notes-chevron', item.kind === 'doc' ? '▤' : '◫'));
+      else r.append(node('span', 'notes-chevron', item.drawing ? '◇' : item.kind === 'doc' ? '▤' : '◫'));
       r.append(label); if (item.kind === 'unsorted') r.append(node('span', 'notes-count', String(docs.filter(d => !d.folderId).length)));
       if (item.kind === 'doc' && prefs.autoSort && item.folderSuggestion) { const marker = node('span', 'notes-suggestion-marker', '•'); marker.title = 'Suggested folder: ' + item.folderSuggestion; marker.setAttribute('aria-label', marker.title); r.append(marker); r.setAttribute('aria-label', label.textContent + ', ' + marker.title); }
       const choose = () => { focusKey = key; if (item.kind === 'doc') open(item.id); else if (item.kind !== 'pinned') { folderId = item.id ?? null; if (item.kind === 'folder') savePrefs({ collapsed: prefs.collapsed.includes(item.id) ? prefs.collapsed.filter(id => id !== item.id) : [...prefs.collapsed, item.id] }); } };
