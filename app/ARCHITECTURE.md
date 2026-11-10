@@ -12013,3 +12013,23 @@ Adds to §143/§144. Tide, Eclipse, Pulsar, Bloom, Contour and Lunar join the Do
 
 All six use only the two Look backgrounds, the ink tone and the one orange. Reduced motion stops time and pointer response and uses the shared crossfade. `shot.js` expects twelve more rest captures.
 
+## 159. /draw: whiteboard page and drawing block
+
+Phase 2A and 2B of the 10 Nov 2026 plan. In-house canvas, no dependency: stock Excalidraw needs remote fonts and blob workers that the internal-page Content-Security-Policy refuses.
+
+**Scene and store.** `pages/draw-core.js` is shared by the page, main and the Node checks: scene validation (`scene`, `element`), geometry (hit-testing, marquee, resize, snapping), the seeded stroke jitter (clean, soft, sketchy), SVG output and undo history. A scene is `{ v: 1, elements }`; an element is plain data `{ id, type, x, y, w, h, stroke, width, rough, seed }` plus `points` (pen, line, arrow), `text`/`size`, `ref` (an existing `dot-asset:` image) or `fill`. Types: pen, rect, ellipse, diamond, line, arrow, text, image. Colours are the three names `ink`, `muted`, `accent`, resolved from the Look when drawn. Caps: 5,000 elements, 20,000 points per stroke, 5,000 characters per text, 4 MiB per stored scene; unknown fields never reach disk.
+
+`drawings.js` keeps one file per drawing at `<profile>/docs/drawings/<16hex>.json` (`{ id, createdAt, updatedAt, scene, preview? }`), written with `store.writePrivate`, saved only against the caller's `expected` `updatedAt`. A private profile keeps drawings and previews in memory. The preview is a PNG the page renders and main re-encodes through `docs-assets.put`; a private window keeps a re-encoded data URL instead.
+
+**A drawing belongs to notes.** There is no second library. A drawing lives while a note, a note revision or a template names it as `![](dot-draw:<id>)`. `/draw` and Notes' "New drawing" create a note of `kind: 'drawing'` whose whole body is that one reference; its title is the drawing's name, and folders, pin, Trash, restore and backup are the note's. Such a note is renamed and moved but its body is never rewritten. The Notes image sweep (§152, §156) now also sweeps drawings: one that no surviving Markdown names is removed at once when a hard-deleted note or removed template held it, otherwise once it is an hour old, and its preview and pasted images are retired with it. An unreadable drawing file defers the sweep like an unreadable note.
+
+**Page.** `dot://draw/<id>` (`pages/draw.html`, `pages/preload-draw.js`, internal kind `draw`) is one canvas, a name field and one floating row of glyph buttons. Tools and keys: select V, pen P, rectangle R, ellipse O, diamond D, line L, arrow A, text T, eraser E; G grid; Space-drag or a middle button pans, scroll pans, pinch or Ctrl-scroll zooms, ⌘0 re-centres, ⌘+/⌘- zoom; ⌘Z/⇧⌘Z, ⌘D, ⌘A, Delete, arrows nudge, Tab walks the elements, Enter edits a selected text. Colour, stroke width and roughness are three cycling buttons that change the selection when there is one. The More menu holds Copy image, Export PNG and Export SVG; exports are hidden in a private window. The page autosaves the scene 600 ms after a change and its picture 2.5 s after, on blur and before leaving; `window.DotDocs.leave()` joins the existing close, reload and quit flush (§122). `dot://draw` without an id asks main for a new drawing and closes itself. `tabs.js` treats `docs` and `draw` alike as item pages (`ITEM`): one tab per item, `dot://<kind>/<id>` labels, restored by their saved URL.
+
+**In a note.** The block editor's slash menu has Drawing. It creates the drawing, inserts an image block whose reference is `dot-draw:<id>` and opens the drawing in its tab. The block is the image block in every other respect (selection, Backspace, copy); a double click or Enter opens it, and `docs:changed {drawing}` refreshes only that picture. PDF and Markdown-folder exports replace each reference with the drawing's saved picture; a plain Markdown file keeps the reference. Backups include `docs/drawings/`.
+
+**IPC.** `draw:*` channels admit only the draw page's main frame (`draw:new` only the shell): `fresh`, `get`, `save`, `rename`, `image-add`, `image-read`, `copy`, `export`. Notes gets `docs:drawing-create`, `drawing-new`, `drawing-open` and `drawing-preview`. Main validates every scene and every PNG it is handed.
+
+**Known limits.** Two tabs editing one drawing: the later save wins. A preview carries the Look it was drawn in, so a drawing made in a dark Look prints dark in a PDF. Shapes have no fill control yet (the data allows it). The model cannot create or edit drawings (2C).
+
+Node proof: `drawings.js`, `test/w22-draw.js`. Hidden suite: `draw`.
+

@@ -46,7 +46,7 @@ const temp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-notes-pa
  // Live changes reach tab editors, both native panels and chat, scoped to this profile.
  await call('notes', { enabled: true }); sidebar.open(other, '$notes'); const tab = new Contents(), chat = new Contents(); W.tabs.internalContents = kind => kind === 'docs' ? [tab] : kind === 'chat' ? [chat] : [];
  const ipc = new Map(); docs.register({ windows: () => windows, handle: (ch, fn, from) => ipc.set(ch, { fn, from }) });
- for (const [ch, h] of ipc) if (ch !== 'docs:new' && ch !== 'docs:workspace-open') a.ok(h.from.includes('notes-panel'), ch);
+ for (const [ch, h] of ipc) if (ch !== 'docs:new' && ch !== 'docs:workspace-open' && !ch.startsWith('draw:')) a.ok(h.from.includes('notes-panel'), ch); // the whiteboard page has its own channels (159)
  const meta = { W, profile: P, sender: wc }, run = (name, p) => ipc.get('docs:' + name).fn(p, meta);
  const pd = (await ipc.get('docs:create').fn({ title: 'Private panel doc', markdown: 'Memory only' }, { W: privateW, profile: Pi, sender: privateW.notesView.webContents })).doc;
  a.equal(docs.of(P).has(pd.id), false); a.equal(docs.of(Pi).get(pd.id).markdown, 'Memory only'); a.equal(fs.existsSync(Pi.dir), false);

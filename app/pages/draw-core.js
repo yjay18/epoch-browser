@@ -173,6 +173,7 @@ function History(initial, cap = 200) {
   let past = [], present = initial, future = [], last = '';
   return {
     get state() { return present; },
+    get canUndo() { return past.length > 0; }, get canRedo() { return future.length > 0; },
     /** group: consecutive records with the same non-empty group are one step (a drag, a run of nudges). */
     record(next, group = '') { if (next === present) return; if (!group || group !== last) { past.push(present); if (past.length > cap) past.shift(); } present = next; future = []; last = group; },
     breakGroup() { last = ''; },

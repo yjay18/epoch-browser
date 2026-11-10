@@ -2,7 +2,7 @@
 'use strict';
 (function() {
   const M = window.DotDocsBlocks; let nextEditorId = 0;
-  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, imageRead, imagePaste, imageError = () => {}, pendingChange = () => {}, noteTitles = () => [], noteLink = () => {}, breakGroup = () => {} }) {
+  window.DotDocsBlockEditor = { mount(root, { change, link, docExists, history, imageRead, imagePaste, drawing, imageError = () => {}, pendingChange = () => {}, noteTitles = () => [], noteLink = () => {}, breakGroup = () => {} }) {
     let model = M.parse(''), frozen = false, composing = false, menuIndex = 0, menuBlock = -1, menuRemainder = '', menuSelection = '', choices = [], lastSelection, restoringSelection = false;
     let wikiChoice = null;
     const dirtyNodes = new Set(), rendered = new Map(); let popover, importing;
@@ -15,6 +15,7 @@
       ['Bulleted list', { type: 'list', marker: '-', indent: 0, text: '' }], ['Numbered list', { type: 'list', marker: '1.', indent: 0, text: '' }], ['Task list', { type: 'task', marker: '-', indent: 0, checked: false, text: '' }],
       ['Quote', { type: 'quote', text: '' }], ['Code block', { type: 'code', language: '', text: '' }], ['Horizontal rule', { type: 'rule', text: '' }], ['Table', { type: 'table', rows: [['', ''], ['', '']], align: ['---', '---'] }], ['Raw Markdown', { type: 'raw', text: '' }]
     ];
+    if (drawing) types.push(['Drawing', { type: 'image', text: '' }]);
     function inline(target, text, mapOffsets = []) {
       const fragment = window.DotChatMarkdown.render(text, { notesSyntax: window.DotNotesSyntax, inlineOnly: true, editor: true, mapOffsets, docExists, link: (label, url) => { const a = el('a', 'link', label); a.href = url; return a; } });
       for (const br of fragment.querySelectorAll('br')) br.replaceWith(document.createTextNode('\n'));
@@ -29,12 +30,14 @@
     const images = new Map(); // a stored image never changes: one read per image, not one per render (156)
     function renderBlock(b, i, mapOffsets = []) {
         let n;
-        if (b.type === 'image' && imageRead) {
-          n = el('figure', 'doc-image'); n.contentEditable = 'false'; n.tabIndex = 0; n.setAttribute('aria-label', 'Image');
+        const draw = b.type === 'image' && b.text.startsWith('dot-draw:');
+        if (b.type === 'image' && (draw ? drawing : imageRead)) {
+          n = el('figure', draw ? 'doc-image doc-drawing' : 'doc-image'); n.contentEditable = 'false'; n.tabIndex = 0; n.setAttribute('aria-label', draw ? 'Drawing' : 'Image');
+          if (draw) n.ondblclick = e => { e.preventDefault(); drawing.open(b.text.slice(9)); };
           const img = el('img'); img.alt = ''; img.draggable = false; n.append(img);
           n.onclick = e => { e.preventDefault(); const range = document.createRange(); range.selectNode(n); const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); n.focus(); };
-          if (!images.has(b.text)) images.set(b.text, Promise.resolve(imageRead(b.text)).then(r => { if (r?.ok && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url)) return r.url; throw Error('Image unavailable'); }));
-          images.get(b.text).then(url => { img.src = url; }, () => { images.delete(b.text); img.alt = 'Image unavailable'; });
+          if (!images.has(b.text)) images.set(b.text, Promise.resolve(draw ? drawing.read(b.text.slice(9)) : imageRead(b.text)).then(r => { if (r?.ok && (draw && r.url === null || /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url))) return r.url; throw Error('Image unavailable'); }));
+          images.get(b.text).then(url => { if (url) img.src = url; else n.dataset.empty = 'true'; }, () => { images.delete(b.text); img.alt = draw ? 'Drawing unavailable' : 'Image unavailable'; });
         }
         else if (b.type === 'image') { n = el('p', 'doc-raw', M.format(b)); }
         else if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text, mapOffsets); }
@@ -155,7 +158,17 @@
       menu.hidden = !choices.length; menu.replaceChildren(); choices.forEach(([label], i) => { const item = el('button', 'doc-slash-item', label); item.type = 'button'; item.id = editorId + '-option-' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(menuIndex === i)); item.onmousedown = e => e.preventDefault(); item.onclick = () => choose(i); menu.append(item); });
       if (choices.length) root.setAttribute('aria-activedescendant', menu.children[menuIndex].id);
     }
-    function choose(index) { const s = selection(); if (frozen || !choices[index] || !s || JSON.stringify(s) !== menuSelection) { closeMenu(); return; } if (wikiChoice) { const value = '[[' + window.DotNotesSyntax.encode(choices[index][0]) + ']]', p = s.focus; model.blocks[menuBlock].text = wikiChoice.prefix + value + wikiChoice.remainder; commit({ ...p, offset: p.offset - wikiChoice.typed + value.length }, 'link'); return; } const i = menuBlock, before = model.blocks[i].before, remainder = menuRemainder; model.blocks[i] = { ...structuredClone(choices[index][1]), before }; if (model.blocks[i].type === 'table') model.blocks[i].rows[0][0] = remainder; else model.blocks[i].text = remainder; if (model.blocks[i].type === 'rule') insertAfter(i, { type: 'paragraph', text: remainder }); commit({ block: i + (model.blocks[i].type === 'rule' ? 1 : 0), offset: 0 }, 'block'); }
+    function choose(index) { const s = selection(); if (frozen || !choices[index] || !s || JSON.stringify(s) !== menuSelection) { closeMenu(); return; }
+      if (!wikiChoice && choices[index][0] === 'Drawing') { const target = model.blocks[menuBlock], remainder = menuRemainder; closeMenu(); insertDrawing(target, remainder); return; } if (wikiChoice) { const value = '[[' + window.DotNotesSyntax.encode(choices[index][0]) + ']]', p = s.focus; model.blocks[menuBlock].text = wikiChoice.prefix + value + wikiChoice.remainder; commit({ ...p, offset: p.offset - wikiChoice.typed + value.length }, 'link'); return; } const i = menuBlock, before = model.blocks[i].before, remainder = menuRemainder; model.blocks[i] = { ...structuredClone(choices[index][1]), before }; if (model.blocks[i].type === 'table') model.blocks[i].rows[0][0] = remainder; else model.blocks[i].text = remainder; if (model.blocks[i].type === 'rule') insertAfter(i, { type: 'paragraph', text: remainder }); commit({ block: i + (model.blocks[i].type === 'rule' ? 1 : 0), offset: 0 }, 'block'); }
+    // 159: the drawing exists before its block does; it opens in its own tab once the block is in the note.
+    async function insertDrawing(target, remainder) {
+      const r = await drawing.create().catch(() => null);
+      if (!r?.ok || frozen) { imageError(); return; }
+      let i = model.blocks.indexOf(target); if (i < 0) i = model.blocks.length - 1; else target.text = remainder;
+      const block = { type: 'image', text: 'dot-draw:' + r.id };
+      if (i >= 0 && model.blocks[i] === target && !remainder && target.type === 'paragraph') { block.before = target.before; model.blocks[i] = block; } else { block.before = '\n\n'; model.blocks.splice(++i, 0, block); }
+      insertAfter(i, { type: 'paragraph', text: '' }); commit({ block: i + 1, offset: 0 }, 'image'); drawing.open(r.id);
+    }
     function insertAfter(i, b) { b.before = b.type === 'list' || b.type === 'task' ? '\n' : '\n\n'; model.blocks.splice(i + 1, 0, b); }
     function commit(point, group = '') { render(point); change(group); }
     function readSelection() { sync(); const s = selection(); if (s) lastSelection = s; return s; }
@@ -380,6 +393,7 @@
       if (!menu.hidden && ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'].includes(e.key)) { e.preventDefault(); e.stopPropagation(); if (e.key === 'Escape') closeMenu(); else if (e.key === 'Enter') choose(menuIndex); else { menuIndex = (menuIndex + (e.key === 'ArrowUp' ? -1 : 1) + choices.length) % choices.length; showMenu(); } return; }
       if (command && (!e.shiftKey && !e.altKey && ['b', 'i', 'e', 'k'].includes(key) || e.shiftKey && !e.altKey && ['x', 'h'].includes(key))) { e.preventDefault(); e.stopPropagation(); if (key === 'k') editLink(); else formatInline({ b: 'strong', i: 'em', e: 'code', x: 's', h: 'mark' }[key]); return; }
       if (command && key === 'a') { e.preventDefault(); e.stopPropagation(); const r = document.createRange(); r.selectNodeContents(root); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return; }
+      if (e.key === 'Enter' && !command && drawing && e.target.closest('.doc-drawing')) { e.preventDefault(); drawing.open(model.blocks[Number(e.target.closest('.doc-drawing').dataset.block)].text.slice(9)); return; }
       if (e.key === 'Enter') { e.preventDefault(); if (command) { const s = readSelection(); if (s) { insertAfter(s.focus.block, { type: 'paragraph', text: '' }); commit({ block: s.focus.block + 1, offset: 0 }, 'block'); } } else enter(e.shiftKey); return; }
       const image = e.target.closest('.doc-image');
       if (image && ['Backspace', 'Delete'].includes(e.key)) { e.preventDefault(); const i = Number(image.dataset.block), before = model.blocks[i].before; model.blocks.splice(i, 1); if (!model.blocks.length) model.blocks.push({ type: 'paragraph', text: '', before }); commit({ block: Math.min(i, model.blocks.length - 1), offset: 0 }, 'delete'); return; }
@@ -476,7 +490,9 @@
       commitComposition,
       get markdown() { sync(); return M.serialize(model); },
       get state() { sync(); return structuredClone(model); },
-      set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); if (!imageRead) for (const b of model.blocks) if (b.type === 'image') { b.text = M.format(b); b.type = 'raw'; } render(s); breakGroup(); },
+      set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); for (const b of model.blocks) if (b.type === 'image' && !(b.text.startsWith('dot-draw:') ? drawing : imageRead)) { b.text = M.format(b); b.type = 'raw'; } render(s); breakGroup(); },
+      /** A drawing was saved elsewhere: show its new picture. */
+      refreshDrawing(id) { if (!images.delete('dot-draw:' + id)) return; const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); render(s); },
       selection, restore,
       format(tag) { if (tag === 'link') editLink(); else if (['strong', 'em', 's', 'code', 'mark'].includes(tag)) formatInline(tag); },
       entries() {

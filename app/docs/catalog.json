@@ -270,6 +270,12 @@
         "site-style-review.js",
         "pages/docs-editor-tools.js",
         "docs-assets.js",
+        "drawings.js",
+        "pages/draw-core.js",
+        "pages/draw.js",
+        "pages/draw.html",
+        "pages/draw.css",
+        "pages/preload-draw.js",
         "docs-capture.js",
         "docs-output.js",
         "pages/docs-print.html",
@@ -3025,6 +3031,32 @@
           "scope": "designs authored directly on a shared GLSL host, without a prototype to port"
         }
       ]
+    },
+    "159": {
+      "summary": "/draw: whiteboard page and drawing block",
+      "areas": [
+        "internal-pages-docs",
+        "tabs-navigation",
+        "storage-import-recovery",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "122",
+          "scope": "the draw page joins the Docs leave flush; a drawing is a note of kind drawing"
+        },
+        {
+          "kind": "amends",
+          "target": "152",
+          "scope": "the image sweep also sweeps drawings and their pictures"
+        },
+        {
+          "kind": "amends",
+          "target": "135",
+          "scope": "the block editor's image block also carries dot-draw references"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -3063,6 +3095,8 @@
     "pages/selection.html": "Markup for Select on page.",
     "pages/selection.js": "Pointer rectangle and hover selection over a captured page image.",
     "pages/docs.html": "Markup for Docs.",
+    "pages/draw.html": "Markup for the whiteboard.",
+    "pages/draw.css": "Styles for the whiteboard canvas and its one tool row.",
     "pages/downloads-rows.css": "Styles for downloads rows.",
     "pages/downloads.html": "Markup for Downloads.",
     "pages/downloads.js": "Grouped searchable download history and list actions.",

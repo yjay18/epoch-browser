@@ -260,7 +260,9 @@ function register(c) {
   H('export', ['id', 'title', 'markdown', 'format', 'folder'], (p, m, s) => {
     s.get(p.id);
     if (!titleOK(p.title) || !markdownOK(p.markdown) || !['pdf', 'markdown'].includes(p.format) || typeof p.folder !== 'boolean' || p.format === 'pdf' && p.folder) throw Error('Invalid doc');
-    return require('./docs-output').run(m, p, p.format, p.folder);
+    // 159: a PDF or bundle carries each drawing as its saved picture; a plain Markdown file keeps the reference
+    const markdown = p.format === 'pdf' || p.folder ? p.markdown.replace(/!\[\]\(dot-draw:([a-f0-9]{16})\)/g, (all, id) => { const preview = s.drawings.has(id) && s.drawings.get(id).preview; return preview?.startsWith('dot-asset:') ? '![](' + preview + ')' : ''; }) : p.markdown;
+    return require('./docs-output').run(m, { ...p, markdown }, p.format, p.folder);
   }, ['docs']);
   H('list', ['query'], (p, m, s) => ({ ok: true, docs: s.list(p.query) }));
   H('pin', ['id', 'pinned'], ({ id, pinned }, m, s) => ({ ok: true, doc: s.pin(id, pinned) }), ['docs']);

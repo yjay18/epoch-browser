@@ -23,7 +23,7 @@ window.DotDocs = {
   const action = (text, fn) => { const b = node('button', 'doc-button', text); b.type = 'button'; b.onclick = fn; bar.append(b); return b; };
   const focused = () => surfaceFocused && (document.activeElement === title || document.activeElement === editor || editor.contains?.(document.activeElement) || root.querySelector?.('.doc-format-bar')?.contains(document.activeElement) || root.querySelector?.('.doc-find-bar')?.contains(document.activeElement));
   const updateLock = () => !dead && doc && api.lock(doc.id, !!(dirty || blocks.composing || blocks.pending || focused()));
-  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), pendingChange: () => updateLock(), imageRead: api.imageRead, imagePaste: api.imageAdd && (bytes => api.imageAdd(doc.id, bytes)), imageError: () => error({ message: 'Image could not be added' }), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), noteTitles: () => noteTitles, noteLink: title => organising?.link(title), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
+  const blocks = window.DotDocsBlockEditor.mount(editor, { change: group => change(group), history: redo => restoreHistory(redo), pendingChange: () => updateLock(), imageRead: api.imageRead, drawing: api.drawingRead && { read: api.drawingRead, create: api.drawingCreate, open: api.drawingOpen }, imagePaste: api.imageAdd && (bytes => api.imageAdd(doc.id, bytes)), imageError: () => error({ message: 'Image could not be added' }), breakGroup: () => undo.breakGroup(), docExists: id => ids.has(id), noteTitles: () => noteTitles, noteLink: title => organising?.link(title), link: url => { const id = /^dot:\/\/docs\/([a-f0-9]{16})$/.exec(url)?.[1]; id ? open(id) : api.link(url); } });
   const tools = window.DotDocsEditorTools?.mount(root, editor, blocks, title);
   const snapshot = () => ({ title: title.value, markdown: blocks.markdown, body: blocks.state, selection: blocks.selection(), titleSelection: document.activeElement === title ? [title.selectionStart, title.selectionEnd] : null });
   const undo = new window.DotDocsBlocks.History({ title: '', markdown: '' });
@@ -113,7 +113,8 @@ window.DotDocs = {
     generation++; dirty = true; updateLock(); clearTimeout(timer); timer = setTimeout(flush, 600);
   }
   const refreshIds = async () => { const r = await api.list(); if (!r.ok || dead) return; noteTitles = r.docs; const next = new Set(r.docs.map(d => d.id)), changed = next.size !== ids.size || [...next].some(id => !ids.has(id)); ids = next; if (changed && doc) blocks.refreshLinks(); organising?.refresh(); };
-  const off = api.onChange(async ({ id }) => {
+  const off = api.onChange(async ({ id, drawing }) => {
+    if (drawing) { blocks.refreshDrawing(drawing); return; } // 159: only that picture is stale
     await refreshIds(); if (!doc || id !== null && id !== doc.id || blocks.composing || blocks.pending || dirty || saving || restoring || resolving) return;
     const r = await api.get(doc.id); if (dead || blocks.composing || blocks.pending || dirty || saving || restoring || resolving) return;
     if (r.ok) { const changed = r.doc.title !== doc.title || r.doc.markdown !== doc.markdown; doc = r.doc; if (changed) { history.hidden = true; paint(focused()); } } else { root.replaceChildren(node('p', 'doc-status', 'Doc not found')); }
