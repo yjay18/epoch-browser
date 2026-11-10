@@ -384,7 +384,7 @@ module.exports = async function pass4(h) {
   r = await signIn;
   await S(`__unl(); true`);
   const login = posts.slice(p0).find(p => p.url === '/login');
-  check('login(site) asks first, then Dot fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === JSON.stringify(['login ' + new URL(BASE).host])
+  check('login(site) asks first, then Dot fills and submits the saved login', r.ok && JSON.stringify(await S('__lk')) === JSON.stringify(['login ' + new URL(BASE).host, 'read ' + new URL(BASE).hostname]) /* §154: a sign-in page asks once before it is read */
     && !!login && login.body.includes('user=ann%40x.test') && login.body.includes('pass=' + encodeURIComponent(PW)), { r, asked: await S('__lk'), posts: posts.slice(p0) });
   check('the model hears "signed in as <user>" and never the password', /signed in as ann@x\.test/.test(sent[1] || '') && sent.length === 3
     && !sent.some(s => s.includes(PW)) && !(await S(`document.querySelector('#agentLog').textContent`)).includes(PW), sent[1] && sent[1].slice(-300));

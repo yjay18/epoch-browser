@@ -419,11 +419,13 @@ const READ_PAGE_JS = inPage('read', { limit: PAGE_TEXT_LIMIT, max: MAX_CLICKABLE
 // payment field, and its redaction of what comes back. fieldsOnly: a page the task opened itself (as chat's agent reads).
 // shortcut: the field scan and the read are two calls into the page (test pages key on READ_PAGE_JS), upgrade to chat's
 // single guarded call if a page is ever seen to add a field between them
-async function guardedRead(page, exec, { fieldsOnly = false, allowAccount = false } = {}) {
+// fields:false is for a page the owner pointed the task at (its start page, a site named in the goal, the page /ask or /tldr
+// was run on): its address and title rules and the redaction still apply, but a sign-in box on it does not hide the page.
+async function guardedRead(page, exec, { fieldsOnly = false, allowAccount = false, fields = true } = {}) {
   const pc = require('./page-context'), { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
   const check = async () => {
     const reason = (fieldsOnly ? '' : pc.refusal({ url: page.url(), title: page.title?.() }, [...AUTH_SITES, ...AUTH_HOSTS], allowAccount, pc.BANK_SITES))
-      || (await exec(inPage('secret', {})) === true ? 'This page has a password or payment field.' : '');
+      || (fields && await exec(inPage('secret', {})) === true ? 'This page has a password or payment field.' : '');
     if (reason) throw Object.assign(new Error(reason), { code: 'refused' });
   };
   await check();
@@ -783,7 +785,7 @@ function ask({ question, others = [], page, log = () => {}, signal, profile }) {
     if (page && !page.isHome) pages.push({ pg: page, limit: PAGE_TEXT_LIMIT, current: true });
     for (const pg of (Array.isArray(others) ? others : []).slice(0, MAX_OTHERS)) if (pg && pg !== page && !pg.isHome) pages.push({ pg, limit: OTHER_PAGE_LIMIT });
     if (pages.length) log({ kind: 'info', text: pages.length > 1 ? `reading ${pages.length} pages` : 'reading the page' });
-    const read = await Promise.all(pages.map(x => guard(() => guardedRead(x.pg, code => x.pg.exec(code))).catch(e => { if (isStop(e)) throw e; return e?.code === 'refused' ? { refused: e.message } : null; })));
+    const read = await Promise.all(pages.map(x => guard(() => guardedRead(x.pg, code => x.pg.exec(code), { fields: !x.current })).catch(e => { if (isStop(e)) throw e; return e?.code === 'refused' ? { refused: e.message } : null; })));
     const parts = [];
     pages.forEach((x, i) => {
       const r = read[i];
@@ -819,7 +821,7 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
     if (sel.note) log({ kind: 'info', text: sel.note });
     log({ kind: 'info', text: 'reading the page' });
     let r;
-    try { r = await guard(() => guardedRead(page, code => page.exec(code))); } catch (e) { if (isStop(e)) throw e; if (e?.code === 'refused') return { ok: false, error: 'no-page', message: e.message }; }
+    try { r = await guard(() => guardedRead(page, code => page.exec(code), { fields: false })); } catch (e) { if (isStop(e)) throw e; if (e?.code === 'refused') return { ok: false, error: 'no-page', message: e.message }; }
     if (!r || typeof r.text !== 'string') return { ok: false, error: 'no-page', message: 'could not read this page' };
     if (!r.text.trim()) return { ok: false, error: 'no-page', message: 'this page has no text to summarise' };
     log({ kind: 'info', text: `asking ${sel.model}` });
@@ -1605,7 +1607,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     // §154: the owner's own tab reads under chat's full rules; a sign-in, account or billing page asks once, banks never read
     const taskOpened = !!(page.isGhost || page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page));
     const readGuarded = async () => {
-      const key = hostOf(page.url()), read = () => require('./page-document').read(page, () => guardedRead(page, exec, { fieldsOnly: taskOpened, allowAccount: env.accountRead?.has(key) }));
+      const key = hostOf(page.url()), read = () => require('./page-document').read(page, () => guardedRead(page, exec, { fieldsOnly: taskOpened, allowAccount: env.accountRead?.has(key), fields: !env.ownerSites?.has(siteOf(page.url())) }));
       try { return await read(); }
       catch (e) {
         if (!ACCOUNT_PAGE.test(e?.message || '')) throw e;
@@ -2335,6 +2337,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(typeof (await readAt('https://news.test/login', 'News', { allowAccount: true })).text, 'string');
     assert.equal(typeof (await readAt('https://news.test/login', 'News', { fieldsOnly: true })).text, 'string', 'a page the task opened follows the navigation policy, as in chat');
     await assert.rejects(readAt('https://news.test/story', 'Story', { fieldsOnly: true }, true), /password or payment field/);
+    await assert.rejects(readAt('https://news.test/story', 'Story', {}, true), /password or payment field/);
+    assert.equal(typeof (await readAt('https://news.test/story', 'Story', { fields: false }, true)).text, 'string', 'a page the owner pointed the task at reads despite a sign-in box');
+    await assert.rejects(readAt('https://mybank.test/', 'Home', { fields: false }), /Bank and payment sites cannot be read/);
     policyAt = 'https://plain.test/account'; n154 = consent.length;
     await callPolicy('read_page', {});
     assert.equal(consent.length, ++n154); assert.equal(consent.at(-1).question, 'Read this page on plain.test?');
@@ -2514,7 +2519,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(m1.slice(2, 3), [{ role: 'assistant', content: 'Reading.', tool_calls: [fn('call_1', 'read_page', '{}')] }]);
     assert.equal(m1[3].role, 'tool'); assert.equal(m1[3].tool_call_id, 'call_1');
     assert.match(m1[3].content, /Socks\. Buy now/);
-    assert.deepEqual(ops.map(o => o.op), ['secret', 'read', 'secret']);
+    assert.deepEqual(ops.map(o => o.op), ['read']); // the task's start page: no field scan (the scan is asserted with readAt above)
     // ask over openai: no tools, so no tool_choice
     sent.length = 0;
     replies = [[200, chat({ content: 'Socks.' }, 'stop')]];
@@ -2604,7 +2609,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(ctxText.includes('(Page 3, https://c.test/, could not be read.)') && !ctxText.includes('n="4"'));
     assert.ok(/Question: compare$/.test(ctxText));
     assert.ok(logs.some(l => l.text === 'reading 3 pages') && logs.some(l => l.kind === 'error' && l.text === 'could not read c.test'));
-    for (const t of [cur, two]) assert.deepEqual(t.calls, [inPage('secret', {}), READ_PAGE_JS, inPage('secret', {})], 'each page read once, with the field scan either side (§154)');
+    assert.deepEqual(cur.calls, [READ_PAGE_JS], 'the page the owner asked about is read once, with no field scan');
+    assert.deepEqual(two.calls, [inPage('secret', {}), READ_PAGE_JS, inPage('secret', {})], 'another tab is read once, with the field scan either side (§154)');
     assert.deepEqual(gone.calls, [inPage('secret', {})], 'a page that cannot be scanned is never read');
     assert.deepEqual(homeTab.calls, [], 'a mentioned home tab is not read');
     // stop while reading a mentioned tab
@@ -2817,7 +2823,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     turnsG = [[use('t1', 'read_page', {})]];
     setProvider(scripted());
     assert.deepEqual(noSpend(await run({ goal: 'summarise it, use this tab', page, log, confirm })), { ok: true, summary: 'compared', steps: 1 });
-    assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['secret', 'read', 'secret']);
+    assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['read']);
     // the owner presses Stop on the ghost: the run ends 'stopped' (the cap card's take over pauses since pass 4.5: below)
     gm.opened.length = 0;
     setProvider({ name: 'fake', available: () => true, complete: () => { setTimeout(() => gm.opened[0].g.end('stop'), 5); return new Promise(() => {}); } });
