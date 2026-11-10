@@ -9,15 +9,22 @@ const isEphemeral = f => typeof f === 'string' && (f === EPHEMERAL_ROOT || f.sta
 /** Owner-only file, swapped in whole so a crash never leaves half a file. */
 function writePrivate(file, data) {
   if (isEphemeral(file)) return;
+  // 155: a file that exists but could not be read this run is never replaced by the empty state loaded in its place
+  if (unreadable.has(file)) { process.stderr.write(`${path.basename(file)} not saved: it could not be read earlier\n`); return; }
   const tmp = file + '.tmp';
   fs.rmSync(tmp, { force: true }); // a leftover tmp would keep its old mode
-  fs.writeFileSync(tmp, data, { mode: 0o600 });
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } // on disk before the rename, or a power cut leaves an empty file
+  finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
 }
+const unreadable = new Set(); // full paths readJson could not read for a reason other than damage (EACCES, EMFILE, EIO)
 
 /**
- * Parsed JSON, or undefined when the file is missing, too big or unreadable.
- * An unreadable or oversized file is moved aside to <file>.bad (one stderr line, no content), so the next write starts clean.
+ * Parsed JSON, or undefined when the file is missing, too big, damaged or unreadable.
+ * A damaged (unparseable) or oversized file is moved aside to <file>.bad (one stderr line, no content), so the next write
+ * starts clean. A file that only failed to read (permissions, descriptors, I/O) stays in place and writePrivate leaves it
+ * alone for the rest of the run (155).
  */
 function readJson(file, maxBytes = 16 * 1024 * 1024) {
   if (isEphemeral(file)) return undefined;
@@ -26,9 +33,11 @@ function readJson(file, maxBytes = 16 * 1024 * 1024) {
     if (fs.statSync(file).size > maxBytes) throw new Error('too big');
     text = fs.readFileSync(file, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') return undefined;
-    text = null;
+    if (e.code === 'ENOENT') { unreadable.delete(file); return undefined; }
+    if (e.code) { unreadable.add(file); readJson.unreadable.add(path.basename(file)); process.stderr.write(`${path.basename(file)} could not be read (${e.code}); left in place\n`); return undefined; }
+    text = null; // too big
   }
+  unreadable.delete(file); // the latest read decides
   if (text != null) { try { return JSON.parse(text); } catch {} }
   setAside(file);
   readJson.damaged.add(path.basename(file));
@@ -36,6 +45,9 @@ function readJson(file, maxBytes = 16 * 1024 * 1024) {
 }
 
 readJson.damaged = new Set(); // basenames moved aside this run, so main can tell the owner once (nothing in them is shown)
+readJson.unreadable = new Set(); // basenames left in place and not written this run (155)
+/** A file that parsed but is not this build's format (a newer version): writePrivate leaves it alone until it reads well. */
+function leaveAlone(file) { if (!isEphemeral(file)) { unreadable.add(file); readJson.unreadable.add(path.basename(file)); } }
 
 /** Move a damaged file aside to <file>.bad, never over an earlier .bad copy (that one may be the only good data). */
 function setAside(file) {
@@ -54,7 +66,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   if (isEphemeral(file)) return { state: 'none' };
   let buf = null;
   try { if (fs.statSync(file).size > maxBytes) throw new Error('too big'); buf = fs.readFileSync(file); }
-  catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; }
+  catch (e) { if (e.code === 'ENOENT') return { state: 'none' }; if (e.code) return { state: 'locked' }; } // 155: a failed read is not damage
   if (buf) { try { return { state: 'ok', data: JSON.parse((await safe.decryptStringAsync(buf)).result) }; } catch {} }
   let works = false; // a Keychain that round-trips now means the file itself is bad; one that does not is only locked
   try { works = !!(await safe.isAsyncEncryptionAvailable()) && (await safe.decryptStringAsync(await safe.encryptStringAsync('dot'))).result === 'dot'; } catch {}
@@ -63,7 +75,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   return { state: 'reset' };
 }
 
-module.exports = { writePrivate, readJson, readSealed, setAside, isEphemeral };
+module.exports = { writePrivate, readJson, readSealed, setAside, isEphemeral, leaveAlone };
 
 // node store.js : an incognito path is never touched on disk; an ordinary one round-trips.
 if (require.main === module) {
@@ -81,6 +93,17 @@ if (require.main === module) {
     writePrivate(g, '{"v":1}');
     assert.deepEqual(readJson(g), { v: 1 });
     assert.equal(fs.statSync(g).mode & 0o777, 0o600);
+    // 155: a read error is not damage — the file stays, is not replaced this run, and a sealed one reads as locked
+    if (process.getuid && process.getuid() !== 0) {
+      const h = path.join(tmp, 'h.json'); writePrivate(h, '{"keep":1}'); fs.chmodSync(h, 0o000);
+      assert.equal(readJson(h), undefined); assert.ok(readJson.unreadable.has('h.json') && !readJson.damaged.has('h.json') && !fs.existsSync(h + '.bad'));
+      writePrivate(h, '{}'); fs.chmodSync(h, 0o600); assert.equal(fs.readFileSync(h, 'utf8'), '{"keep":1}', 'an unreadable file is never overwritten');
+      const b = path.join(tmp, 'b.bin'); fs.writeFileSync(b, 'x'); fs.chmodSync(b, 0o000);
+      const sealed = readSealed(b, null); assert.ok(fs.existsSync(b) && !fs.existsSync(b + '.bad')); // its file work is synchronous
+      sealed.then(r => assert.deepEqual(r, { state: 'locked' }));
+    }
+    const bad = path.join(tmp, 'bad.json'); fs.writeFileSync(bad, '{nope'); assert.equal(readJson(bad), undefined);
+    assert.ok(readJson.damaged.has('bad.json') && fs.existsSync(bad + '.bad'), 'a parse failure is still set aside');
     readSealed(f, null).then(r => { assert.deepEqual(r, { state: 'none' }); console.log('store self-check ok'); });
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

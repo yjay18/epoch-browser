@@ -431,6 +431,8 @@ function create(c = {}) {
   let ready = Promise.resolve();
   let queue = Promise.resolve();
   let warned = false;
+  let writing = 0;       // persist() calls not yet on disk (155: closing waits for them)
+  let trimTold = false;  // the owner was told this run that the oldest chats no longer fit
   let locked = false;    // chats.bin exists but the Keychain would not decrypt it: never overwrite it (each save retries the read)
   let reset = false;     // chats.bin was damaged (the Keychain works) and was moved to chats.bin.bad this run
   const schedules = scheduleTools.create(prof, { changed: (chatId, message) => emit('chat:update', { kind: 'schedule', chatId, message: pub(message) }), isTest: () => ctx?.isTest === true, update: () => {
@@ -487,10 +489,13 @@ function create(c = {}) {
   function persist() {
     const snapshot = () => {
       let keep = chats.slice(0, MAX_CHATS), json;
+      const limit = (deps().maxFile || MAX_FILE) * 0.9; // bytes, as the read limit is (155); maxFile: the self-check's small file
       // shortcut: past ~58 MB the oldest chats are left out (a bigger file could not be read back); upgrade to per-chat files if that ever matters
-      while ((json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, restyle, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })).length > MAX_FILE * 0.9 && keep.length > 1) keep = keep.slice(0, Math.ceil(keep.length * 0.9));
+      while (Buffer.byteLength(json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, restyle, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })) > limit && keep.length > 1) keep = keep.slice(0, Math.min(keep.length - 1, Math.ceil(keep.length * 0.9))); // always one fewer: under ten chats 0.9 rounds back up
+      if (keep.length < Math.min(chats.length, MAX_CHATS) && !trimTold) { trimTold = true; pctx(prof)?.notify?.({ title: 'Dot · chats', body: 'Chat storage is full · the oldest chats are no longer saved' }); }
       return json;
     };
+    writing++;
     queue = queue.then(async () => {
       if (!dir) return;
       const file = path.join(dir, FILE);
@@ -508,7 +513,7 @@ function create(c = {}) {
         return;
       }
       writePrivate(file, await safe.encryptStringAsync(snapshot()));
-    }).catch(e => process.stderr.write(`chats not saved: ${e.code || 'error'}\n`));
+    }).catch(e => process.stderr.write(`chats not saved: ${e.code || 'error'}\n`)).finally(() => { writing--; });
     return queue;
   }
 
@@ -1658,6 +1663,8 @@ function create(c = {}) {
     saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
+    // 155: a close or backup waits for the encrypt-and-write in flight, but never more than five seconds
+    saving: () => writing > 0, flush: () => Promise.race([queue, new Promise(r => { setTimeout(r, 5000).unref?.(); })]),
     dispose() { schedules.clear(); restyleReviews.clear(); for (const s of streams.values()) s.abort(); offSettings(); live.delete(inst); } };
   live.add(inst);
   return inst;
@@ -2175,6 +2182,18 @@ if (require.main === module) {
       await C.queue;
       assert.equal((await handlers['chat:list']({})).store, 'ok');
       assert.equal(list().length, 4, 'unlocked: the two saved before and both new ones are kept');
+      // 155: the size guard counts bytes, the owner is told once when the oldest chats stop being saved, flush waits for the write
+      const told = [], plain = async () => (await fakeSafe.decryptStringAsync(fs.readFileSync(file))).result;
+      fakeCtx.notify = n => told.push(n); C._chats()[0].title = 'é'.repeat(4000);
+      C.saveViewer(C._chats()[0].id, ['https://bytes.test/']); assert.equal(C.saving(), true); await C.flush(); assert.equal(C.saving(), false);
+      const whole = await plain(); assert.equal(JSON.parse(whole).chats.length, 4); assert.ok(Buffer.byteLength(whole) - whole.length >= 4000);
+      _setDeps({ maxFile: (whole.length + 2000) / 0.9 }); // the characters fit, the bytes do not
+      C.saveViewer(C._chats()[0].id, ['https://bytes.test/2']); await C.flush();
+      assert.ok(JSON.parse(await plain()).chats.length < 4 && Buffer.byteLength(await plain()) <= whole.length + 2000, 'trimmed by bytes');
+      C.saveViewer(C._chats()[0].id, ['https://bytes.test/3']); await C.flush();
+      assert.equal(told.length, 1); assert.match(told[0].body, /oldest chats are no longer saved/);
+      _setDeps({ maxFile: undefined }); fakeCtx.notify = () => {}; C._chats()[0].title = 'bytes'; C.saveViewer(C._chats()[0].id, []); await C.flush();
+      assert.equal(JSON.parse(await plain()).chats.length, 4);
       // a damaged file (the Keychain works): set aside as chats.bin.bad, and new chats save again
       fs.writeFileSync(file, 'garbage');
       process.stderr.write = () => true;

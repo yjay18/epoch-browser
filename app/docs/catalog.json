@@ -2908,6 +2908,33 @@
           "scope": "fixed same-item Home return and outgoing navigation in a separate active tab"
         }
       ]
+    },
+    "155": {
+      "summary": "Phase 1B: data safety fixes",
+      "areas": [
+        "storage-import-recovery",
+        "privacy-blocking",
+        "chat-agent",
+        "internal-pages-docs",
+        "identity-autofill"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "52",
+          "scope": "backups include Notes and five more stores; import snapshots pruned; week-old update leftovers removed"
+        },
+        {
+          "kind": "amends",
+          "target": "14",
+          "scope": "synced atomic writes; read errors and newer builds' formats never overwritten; Clear history covers resume, archived tabs and recall"
+        },
+        {
+          "kind": "amends",
+          "target": "122",
+          "scope": "notes that fail validation are kept, counted and reported"
+        }
+      ]
     }
   },
   "fileSummaries": {

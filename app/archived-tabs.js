@@ -25,7 +25,7 @@ function create(c) {
     if (entries.length === old.length) return false;
     try { save(); return true; } catch (e) { entries = old; throw e; }
   }
-  return { search, remove, has: id => entries.some(e => e.id === id),
+  return { search, remove, has: id => entries.some(e => e.id === id), clear() { entries = []; save(); }, // 155: with Clear history
     add(tab, at = Date.now()) {
       if (privateWindow) return null;
       const entry = clean({ ...tab, title: String(tab?.title || '').slice(0, 300), id: crypto.randomBytes(8).toString('hex'), at });

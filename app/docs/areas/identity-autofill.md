@@ -18,6 +18,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 §42 owns owner address/card fill; §48 grants exact-site sign-in and masked verification. §112 with §118 owns Chrome identity; §119 retains verification exemptions. §124 restricts worker bootstrap to enabled Google hosts. §125 captures SPA outcomes and multi-step usernames only within the same form/container; ordinary typing alone saves nothing.
 
+§155: a vault or wallet file in a newer build's format reads as locked and is never overwritten.
+
 §126 overrides §48.4's platform-activation/fallback description. Platform and conditional availability probes report false, and unsupported client capabilities report false without removing unrelated Chromium capabilities. Explicit platform creation rejects with page-realm NotAllowedError. Get rejects only a nonempty allow list where every descriptor supplies nonempty transport hints drawn solely from internal, hybrid, nfc, ble or smart-card. USB-capable, missing/empty and unknown transport hints, and missing/empty allow lists, delegate to Chromium with a 15-second modal deadline that aborts native work. Conditional mediation and pre-aborted requests retain native cancellation behavior, with no Dot deadline or toast. Convert iterable options once and preserve receiver/getter semantics. Private explicit requests retain their denial; preload exclusions remain. Hardware support is not proven by Node fixtures.
 
 ## Verification

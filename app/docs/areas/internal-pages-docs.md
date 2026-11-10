@@ -18,6 +18,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 §153 replaces Looks' separate Shuffle/Pin controls with Home design: Shuffle, then each Dotted display name. Pin applies immediately; Shuffle unpins and enables shuffle. Legacy unpinned shuffle-off profiles show their current design. City hides this select. Search retains home design, wallpaper, wall screen, pin and shuffle keywords. Themes validation and installed Settings sender checks remain unchanged.
 
+§155: a note file that parses but fails validation stays on disk, is counted by the store and reported once per run; backups now include Notes, folders, templates and images.
+
 §122 owns Docs revisions, dirty locks, optimistic saves and turn-bound @/card consent; §133 adds send-time Notes access below. Owner wording grants no doc authority. §123 owns local-file allowlists and isolated sessions. §107 overrides §61/§104 restyle cards: draft directly, Keep persists, Undo restores; private first-use confirmation remains. §49 retains Reader/translation sensitive-page and provider gates.
 
 §127 replaces §122's standalone list with **Notes**, a folder/document tree beside the shared editor. `/notes` and the app menu focus/reuse the full `dot://docs` workspace; `dot://docs/<id>` selects a document. `/meetings` opens the unchanged `dot://notes` Meeting notes page; `/meeting notes` starts capture. Switching documents flushes the outgoing editor and refuses to leave after a failed save. Search, keyboard tree navigation, drag/drop, context menus, manual/updated sorting, collapse and resize share profile-local preferences.

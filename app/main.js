@@ -323,12 +323,18 @@ function createWindow(P, { fill, body } = {}) {
       if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) quitting = false; });
       return;
     }
+    // 155: a reply's encrypted save still in flight finishes first (once per window, at most five seconds), or its last message is lost
+    if (!W.chatsFlushed && !P.incognito && chatStore.of.has(P.id) && chatStore.of(P).saving?.()) {
+      e.preventDefault(); W.chatsFlushed = true;
+      chatStore.of(P).flush().then(() => { if (!win.isDestroyed()) win.close(); });
+      return;
+    }
     clearTimeout(W.saveTimer); W.saveTimer = null;
     if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
     // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out
     if (quitting) { if (!quitSaved.has(P.id)) { quitSaved.add(P.id); saveSession(P); } }
     else saveSession(P, W);
-    for (const mod of [history, bookmarks, chatStore]) {
+    for (const mod of [history, bookmarks]) {
       try { if (mod.of.has(P.id)) { const s = mod.of(P); if (s.flush) s.flush(); } } catch (e) { process.stderr.write(`not saved: ${e.code || e.message}\n`); }
     }
   });

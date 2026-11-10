@@ -91,7 +91,8 @@ function create(c = {}) {
   }
   async function read(quiet) {
     const r = await readSealed(path.join(dir, FILE), safe());
-    state = r.state === 'locked' ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
+    const foreign = r.state === 'ok' && Number(r.data?.v) > 1; // 155: a newer build's format is kept, never read as empty and overwritten
+    state = r.state === 'locked' || foreign ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
     const obj = r.state === 'ok' ? r.data : null;
     // site keys are re-derived from each saved origin (older vaults keyed whole registrable domains)
     logins = obj && obj.v === 1 && Array.isArray(obj.logins) ? obj.logins.filter(okLogin).slice(0, MAX_LOGINS).map(l => ({ ...l, site: siteKeyOf(l.origin) || l.site })) : [];
@@ -431,6 +432,11 @@ if (require.main === module) {
       deny = false; // unlocked later: the next save reads the old logins first and keeps them
       await save({ origin: 'https://new.test', username: 'n', password: 'p' });
       assert.deepEqual(listFor().map(l => l.username).sort(), ['k1', 'k2', 'n']); assert.equal(status(), 'ok');
+      // 155: a file in another build's format is locked, never read as empty and replaced
+      const good = fs.readFileSync(file), newer = Buffer.from('ENC:' + Buffer.from(JSON.stringify({ v: 2, logins: [] })).toString('base64'));
+      fs.writeFileSync(file, newer); await load(tmp);
+      assert.equal(status(), 'locked'); await assert.rejects(save({ origin: 'https://v2.test', username: 'n', password: 'p' }), e => e.code === 'locked');
+      assert.deepEqual(fs.readFileSync(file), newer); fs.writeFileSync(file, good); await load(tmp); assert.equal(listFor().length, 3);
       // a damaged file (the Keychain works): moved to vault.bin.bad, saving works again
       fs.writeFileSync(file, 'garbage');
       process.stderr.write = () => true;

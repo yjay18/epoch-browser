@@ -11937,3 +11937,21 @@ Amends §13/§14/§17/§27 and §143–§148. Each shown space in each window ow
 Settings → Looks provides one Home design select: Shuffle first, then the Dotted display names. A design writes `{pinned:id}`; Shuffle writes `{pinned:null,shuffle:true}`. Legacy unpinned shuffle-off profiles display their current design. City hides the picker. `themes:set` validation and exact sender checks are unchanged.
 
 Node proof lives in the tabs/session/action self-checks and Settings, Resume, memory, private activity and Docs regressions. Hidden suite `home18` covers actual legacy launch, lazy spaces, save/relaunch, strip layouts, new-tab shortcuts, outgoing navigation, close guards, same-item dashboard/Home and Settings choices. Node checks do not establish native interaction, visual quality or installation evidence.
+
+## 155. Phase 1B: data safety fixes
+
+Amends §52 (backup, resume, updates), §14.2 (private storage helpers), §16.3 (chat store) and §122 (Notes storage). No interface was added; every message below uses an existing notification.
+
+- **Backups carry Notes.** `backup.js` now allows `Profiles/<id>/docs/<16hex>.json`, `docs/folders.json`, `docs/templates.json` and `docs/assets/<32hex>.(png|jpg|gif|webp)`, plus `reading-list.json`, `archived-tabs.json`, `site-styles.json`, `extensions.json` and `home-theme.json`. The path allow-list stays exact, links are still refused and the 192 MB cap still applies. Restoring `extensions.json` restores the list only; extension packages are fetched again by the existing update check or stay unloadable until reinstalled.
+- **Clear history is complete.** `privacy:clear` with history also empties the resume snapshots (`resume.clear`), archived tabs (`archived-tabs.clear`) and the recall index, and removes the profile's pre-import snapshots. Clearing cookies removes those snapshots too, because they hold a copy of the cookie database.
+- **Pre-import snapshots do not pile up.** After each import only the newest `import-backups/<time>-<hex>` folder stays; at launch any snapshot older than seven days goes.
+- **`writePrivate` syncs before the rename,** so a power cut leaves the old file or the new one, not an empty one.
+- **A read error is not damage.** `readJson` moves a file aside only when it does not parse or is too large. A file that exists but cannot be read (permissions, descriptors, I/O) stays in place, is listed in `readJson.unreadable`, and `writePrivate` skips it until a later read succeeds, so the empty state loaded in its place never replaces it. `readSealed` answers `locked` for the same case.
+- **A newer build's format is kept.** A vault or wallet whose version is above 1 reads as `locked`; a settings file whose version is above 1 loads defaults in memory and is left alone on disk (`store.leaveAlone`).
+- **Chat store.** The size guard counts bytes, matching the read limit; trimming always drops at least one chat per step (below ten chats the old step never shrank the list); the owner gets one notification per run when the oldest chats stop being saved; `saving()` and `flush()` let a window close wait, once and for at most five seconds, for an encrypted save in flight.
+- **Notes that fail validation are counted,** stay on disk, and the profile's first Notes call in a run raises one notification.
+- **Update leftovers.** A `.Dot-update-<hex>.app.old` beside the installed app is removed at launch once its rename is a week old. Rollback from it is a later phase.
+
+Known limits: `readJson.unreadable` is written to the log only; the launch notice in `main.js` does not name those files yet. `.bad` copies of history are not removed by Clear history.
+
+Node proof: `node store.js`, `node vault.js`, `node wallet.js`, `node settings-store.js`, `node chat-store.js`, `node backup.js`, `node resume.js`, `node updates.js`, `node privacy.js`, `node test/w9-docs.js`. The window-close wait in `main.js` has no Node check and needs a hidden native run.

@@ -4,15 +4,18 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { promisify } = require('node:util');
 const { writePrivate, readJson, readSealed } = require('./store');
 const MAX = 192 * 1024 * 1024, WEEK = 7 * 86400000;
-const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'routines.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin']);
+const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'routines.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin',
+  'reading-list.json', 'archived-tabs.json', 'site-styles.json', 'extensions.json', 'home-theme.json']); // the last five: 155
 const SEALED = new Set(['memories.bin', 'chats.bin', 'vault.bin', 'autofill.bin']);
 function allowed(name) {
   if (/^Shared\/plugins\/\.starters-v[1-4]$/.test(name)) return true;
   if (name === 'profiles.json' || name === 'Shared/settings.json') return true;
   if (/^Shared\/plugins\/[a-z0-9][a-z0-9._/-]*$/i.test(name) && !name.split('/').some(s => s === '..' || s === '.' || s.toLowerCase() === '.unpacked.json')) return true; // lower-cased: APFS would map .UNPACKED.json onto the loader link
   const m = /^Profiles\/(default|[a-z0-9]{8})\/(.+)$/.exec(name);
-  return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]));
+  return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]) || NOTES.test(m[2]));
 }
+// 155: Notes are one file per note, their folders and templates, and pasted images (docs.js, docs-assets.js name them)
+const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/;
 function safePath(root, name) {
   if (!allowed(name) || path.isAbsolute(name) || name.includes('\\') || name.split('/').some(s => !s || s === '..' || s === '.')) throw new Error('Invalid archive path');
   let at = root;
@@ -63,7 +66,7 @@ async function collect(root, safe, secrets = false) {
           for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
           continue;
         }
-        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
+        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
       if (!allowed(name) || (!secrets && ['vault.bin', 'autofill.bin'].includes(d.name))) continue;
       const file = safePath(root, name); if (fs.statSync(file).size > MAX - size) throw new Error('Backup exceeds 192 MB');
       let buf = fs.readFileSync(file), sealed = SEALED.has(d.name);
@@ -123,6 +126,7 @@ const html = items => '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Co
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const csv = items => 'URL,Title,Space,Last visit,Visits\r\n' + items.map(b => [b.url, b.title, b.space, b.last, b.count].map(v => '"' + String(v ?? '').replace(/^[\s\x00-\x1f]*[=+@-]/, "'$&").replace(/"/g, '""') + '"').join(',')).join('\r\n');
 function register(ctx) {
+  for (const P of require('./profiles').list()) if (P.dir && !P.incognito) try { pruneImports(P.dir); } catch {}
   const root = ctx.root, safe = () => require('electron').safeStorage, pending = new Map(); let busy = false;
   const configFile = P => path.join(P.dir, 'backup.bin');
   async function config(P) { const r = await readSealed(configFile(P), safe(), 16384); if (r.state === 'locked') throw new Error('Backup password is locked'); return r.state === 'ok' && r.data && typeof r.data === 'object' && !Array.isArray(r.data) ? r.data : {}; }
@@ -195,7 +199,7 @@ async function snapshotImport(P, session) {
   const folder = path.join(P.dir, 'import-backups', Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   try {
-    for (const name of [...FILES, 'extensions.json']) {
+    for (const name of FILES) {
       const from = path.join(P.dir, name); if (!fs.existsSync(from)) continue;
       if (!fs.lstatSync(from).isFile()) throw new Error('Linked or invalid profile store');
       const dest = path.join(folder, name); await fs.promises.copyFile(from, dest); fs.chmodSync(dest, 0o600);
@@ -206,8 +210,18 @@ async function snapshotImport(P, session) {
       const dest = path.join(folder, 'session', name + suffix); fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
       await fs.promises.copyFile(from, dest); fs.chmodSync(dest, 0o600);
     }
+    pruneImports(P.dir); // 155: only this newest snapshot stays; older ones held cookies and history that were since cleared
     return folder;
   } catch (e) { fs.rmSync(folder, { recursive: true, force: true }); throw e; }
 }
-module.exports = { beforeImport, encrypt, decrypt, collect, stage, applyPending, validate, allowed, safePath, html, csv, register, MAX };
+const IMPORT_DIR = /^(\d{13})-[a-f0-9]{6}$/;
+/** 155: keep the newest pre-import snapshot of a profile, and not even that one past a week. */
+function pruneImports(dir, now = Date.now()) {
+  const root = path.join(dir, 'import-backups'); let names = [];
+  try { if (!fs.lstatSync(root).isSymbolicLink()) names = fs.readdirSync(root).filter(n => IMPORT_DIR.test(n)).sort().reverse(); } catch {}
+  for (const [i, n] of names.entries()) if (i > 0 || now - Number(IMPORT_DIR.exec(n)[1]) > WEEK) fs.rmSync(path.join(root, n), { recursive: true, force: true });
+}
+/** 155: clearing history or cookies also removes the copies of them an import kept. */
+function clearImports(P) { if (P?.dir && !P.incognito) fs.rmSync(path.join(P.dir, 'import-backups'), { recursive: true, force: true }); }
+module.exports = { beforeImport, pruneImports, clearImports, encrypt, decrypt, collect, stage, applyPending, validate, allowed, safePath, html, csv, register, MAX };
 if (require.main === module) require('./test/phase-f').backup().catch(e => { console.error(e); process.exitCode = 1; });
