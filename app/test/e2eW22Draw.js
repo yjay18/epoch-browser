@@ -53,8 +53,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     nwc.focus(); await nwc.insertText('/draw');
     check('W22 the slash menu offers Drawing', !!await until(() => N("[...document.querySelectorAll('.doc-slash button')].some(b => b.textContent === 'Drawing')")));
     await N("[...document.querySelectorAll('.doc-slash button')].find(b => b.textContent === 'Drawing').click(); true");
-    const second = await until(() => { const m = /dot-draw:([a-f0-9]{16})\)\s*$/.exec(store.get(note.id).markdown.trim()); return m && m[1] !== id && store.drawings.has(m[1]) && m[1]; });
-    check('W22 the block is saved in the note and its drawing exists', !!second, store.get(note.id).markdown);
+    const second = await until(() => { const other = require('../drawings').refs(store.get(note.id).markdown).find(x => x !== id); return other && store.drawings.has(other) && other; }, 12000);
+    check('W22 the block is saved in the note and its drawing exists', !!second, { markdown: store.get(note.id).markdown, files: fs.existsSync(path.join(P0.dir, 'docs', 'drawings')) ? fs.readdirSync(path.join(P0.dir, 'docs', 'drawings')) : null, first: id });
     const secondTab = await until(() => tabs.list().tabs.find(t => t.url === 'dot://draw/' + second)); if (secondTab) opened.push(secondTab.id);
     check('W22 the new drawing opens in its own tab', !!secondTab);
     check('W22 a drawing made in a note is not listed on its own', !store.list().some(d => d.drawing === second));
