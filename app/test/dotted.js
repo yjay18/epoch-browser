@@ -58,7 +58,7 @@ const image = { width: 16, height: 16, data: new Uint8ClampedArray(16 * 16 * 4).
 const context2d = new Proxy({ getImageData: () => image, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), measureText: text => ({ width: String(text).length * 8 }) }, { get: (target, key) => key in target ? target[key] : () => {} });
 const context = { window: {}, document: { createElement: () => ({ width: 16, height: 16, style: {}, dataset: {}, remove() {}, getContext: () => context2d }) }, Float32Array, Float64Array, Uint8ClampedArray, Math, console };
 vm.createContext(context);
-for (const file of ['gpu', ...R.designs.map(d => d.id)]) {
+for (const file of ['gpu', 'field', ...R.designs.map(d => d.id)]) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/themes', file + '.js'), 'utf8'), context);
   if (file === 'gpu') { context.DotThemeGPU = context.window.DotThemeGPU; }
 }

@@ -406,6 +406,13 @@
         "pages/themes/terrain.js",
         "pages/themes/moire.js",
         "pages/themes/flipdot.js",
+        "pages/themes/field.js",
+        "pages/themes/tide.js",
+        "pages/themes/eclipse.js",
+        "pages/themes/pulsar.js",
+        "pages/themes/bloom.js",
+        "pages/themes/contour.js",
+        "pages/themes/lunar.js",
         "pages/themes/theme.css"
       ]
     },
@@ -2908,6 +2915,25 @@
           "scope": "fixed same-item Home return and outgoing navigation in a separate active tab"
         }
       ]
+    },
+    "157": {
+      "summary": "Six analytic Home designs on a shared field host",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "six more designs in the Dotted pool"
+        },
+        {
+          "kind": "amends",
+          "target": "144",
+          "scope": "designs authored directly on a shared GLSL host, without a prototype to port"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -2992,7 +3018,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",

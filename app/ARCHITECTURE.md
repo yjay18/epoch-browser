@@ -11937,3 +11937,19 @@ Amends §13/§14/§17/§27 and §143–§148. Each shown space in each window ow
 Settings → Looks provides one Home design select: Shuffle first, then the Dotted display names. A design writes `{pinned:id}`; Shuffle writes `{pinned:null,shuffle:true}`. Legacy unpinned shuffle-off profiles display their current design. City hides the picker. `themes:set` validation and exact sender checks are unchanged.
 
 Node proof lives in the tabs/session/action self-checks and Settings, Resume, memory, private activity and Docs regressions. Hidden suite `home18` covers actual legacy launch, lazy spaces, save/relaunch, strip layouts, new-tab shortcuts, outgoing navigation, close guards, same-item dashboard/Home and Settings choices. Node checks do not establish native interaction, visual quality or installation evidence.
+
+## 157. Six analytic Home designs on a shared field host
+
+Adds to §143/§144. Tide, Eclipse, Pulsar, Bloom, Contour and Lunar join the Dotted pool with equal weight. They were written directly as designs (no earlier prototype), so §144's verbatim-port rule does not apply to them; the owner reviews them from frozen captures.
+
+`pages/themes/field.js` (`window.DotThemeField(spec)`) holds everything the six share: the §143 lifecycle, one full-screen triangle, the two dashboard-ink textures, pointer easing that settles back when the pointer stops, the minute pulse and all six moments. A design file supplies only GLSL: `vec3 art(vec2 uv, float e)` (the resting picture; `e` runs 0 at rest to 1 fully unsettled) and `float order(vec2 uv)` (0..1, the order in which the screen changes during a moment). Moments print the destination's card rectangles as dots that register into the real cards, as Moiré does. There are no particle buffers, timers, listeners or network use.
+
+- **Tide**: a dot lattice on a perspective sea; swells travel through dot size, an orange sun sits on the horizon with a glint column.
+- **Eclipse**: a dark disc, a corona of dots on logarithmic rings, one orange bead on the limb that flares on the minute.
+- **Pulsar**: forty stacked ridgelines drawn in dots, nearer lines hiding farther ones, one orange line.
+- **Bloom**: nine hundred dots on the golden angle; the angle drifts by under a thousandth of a radian so the spirals keep re-forming; a ripple leaves the centre on the minute.
+- **Contour**: dotted contour lines of a drifting height field, every fifth solid, one level orange; the pointer raises a small hill.
+- **Lunar**: the real moon phase (synodic month from the 6 January 2000 new moon) as a rotated halftone with maria, craters and earthshine; frozen frames print a fixed phase.
+
+All six use only the two Look backgrounds, the ink tone and the one orange. Reduced motion stops time and pointer response and uses the shared crossfade. `shot.js` expects twelve more rest captures.
+
