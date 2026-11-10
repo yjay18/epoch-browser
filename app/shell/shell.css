@@ -236,7 +236,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 #menu li.sep { margin-top: 9px; }
 /* Omnibox: hangs from the bar's left edge like the menu. A small mark (search glyph, page dot, bookmark ring, tab
    square), the title, then host and path in mono; open tabs say Switch to tab at the right. */
-#suggest { left: -1px; z-index: 4; width: min(560px, calc(100% + 2px)); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); font: 12.5px var(--sans); }
+#suggest { left: -1px; z-index: 4; width: calc(100% + 2px); max-height: min(440px, calc(100vh - var(--bar-h) - 24px)); font: 12.5px var(--sans); }
 #suggest .ico { flex: none; width: 20px; height: 14px; display: grid; place-items: center; color: var(--muted); }
 #suggest .ico svg { width: 12px; height: 12px; fill: currentColor; }
 #suggest .mark { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
