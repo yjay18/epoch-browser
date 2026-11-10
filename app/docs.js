@@ -1,7 +1,9 @@
 // Profile-local Markdown documents; private profiles never obtain a filesystem path.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), folders = require('./docs-folders');
-const syntax = require('./pages/notes-syntax'), templateStore = require('./docs-templates');
+const syntax = require('./pages/notes-syntax'), templateStore = require('./docs-templates'), drawingStore = require('./drawings');
+// 159: a listed drawing is a note of kind 'drawing' whose whole body is its one drawing reference.
+const DRAWING = /^!\[\]\(dot-draw:([a-f0-9]{16})\)$/;
 const TRASH_AGE = 30 * 24 * 60 * 60 * 1000, hardDeleteHooks = new Set();
 const MAX_DOCS = 1000, MAX_MARKDOWN = 1024 * 1024, MAX_TITLE = 200, MAX_REVISIONS = 30;
 const ID = /^[a-f0-9]{16}$/, FULL = 'Docs storage is full', EDITING = 'The owner is editing this doc';
@@ -19,10 +21,11 @@ function validate(d) {
   content(d);
   if (d.pinned !== undefined && typeof d.pinned !== 'boolean' || d.deletedAt !== undefined && (!Number.isSafeInteger(d.deletedAt) || d.deletedAt < 0)) throw Error('Invalid doc');
   if (d.placementVersion !== undefined && (!Number.isSafeInteger(d.placementVersion) || d.placementVersion < 0)) throw Error('Invalid doc');
+  if (d.kind !== undefined && (d.kind !== 'drawing' || !DRAWING.test(d.markdown))) throw Error('Invalid doc');
   if (d.folderSuggestion !== undefined && (!folders.pathParts(d.folderSuggestion).length || d.folderId != null)) throw Error('Invalid folder suggestion');
   if (!idOK(d.id) || !Number.isSafeInteger(d.createdAt) || d.createdAt < 0 || !Number.isSafeInteger(d.updatedAt) || d.updatedAt < d.createdAt || d.chatId !== undefined && !idOK(d.chatId) || d.folderId != null && !idOK(d.folderId) || d.order !== undefined && (!Number.isSafeInteger(d.order) || d.order < 0) || !Array.isArray(d.revisions) || d.revisions.length > MAX_REVISIONS) throw Error('Invalid doc');
   const revisions = d.revisions.map(r => { content(r); if (!Number.isSafeInteger(r.at) || r.at < 0) throw Error('Invalid revision'); return { title: r.title, markdown: r.markdown, at: r.at, by: r.by }; });
-  return { pinned: d.pinned ?? false, ...(d.deletedAt !== undefined ? { deletedAt: d.deletedAt } : {}), id: d.id, title: d.title, markdown: d.markdown, by: d.by, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.chatId ? { chatId: d.chatId } : {}), folderId: d.folderId ?? null, placementVersion: d.placementVersion ?? 0, ...(d.folderSuggestion ? { folderSuggestion: folders.pathParts(d.folderSuggestion).join('/') } : {}), order: d.order ?? 0, revisions };
+  return { pinned: d.pinned ?? false, ...(d.deletedAt !== undefined ? { deletedAt: d.deletedAt } : {}), ...(d.kind ? { kind: d.kind } : {}), id: d.id, title: d.title, markdown: d.markdown, by: d.by, createdAt: d.createdAt, updatedAt: d.updatedAt, ...(d.chatId ? { chatId: d.chatId } : {}), folderId: d.folderId ?? null, placementVersion: d.placementVersion ?? 0, ...(d.folderSuggestion ? { folderSuggestion: folders.pathParts(d.folderSuggestion).join('/') } : {}), order: d.order ?? 0, revisions };
 }
 const link = id => 'dot://docs/' + id;
 const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.test(url) ? url.slice(11) : null;
@@ -30,16 +33,21 @@ const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
   const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: markdown => cleanupAssets([markdown]) }), index = new Map();
-  let tree = [], prefs = folders.defaults(), completeAssetInventory = true, unreadable = 0;
+  const drawings = drawingStore.create(dir);
+  let tree = [], prefs = folders.defaults(), completeAssetInventory = drawings.complete(), unreadable = 0;
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
   const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
-  const survivingMarkdown = () => [...docs.values()].map(assetMarkdown).concat(templates.list().map(t => t.markdown));
+  const survivingMarkdown = () => [...docs.values()].map(assetMarkdown).concat(templates.list().map(t => t.markdown), drawings.assetText());
   const cleanupAssets = (retired = []) => {
     // An unreadable note may still own images; defer sweeping until a complete reload.
-    if (completeAssetInventory) try { require('./docs-assets').cleanup(P, survivingMarkdown(), retired); } catch {}
+    if (!completeAssetInventory) return;
+    // 159: a drawing lives while a note, revision or template names it; the images of one that goes are retired with it.
+    try { retired = retired.concat(drawings.sweep(new Set(survivingMarkdown().flatMap(drawingStore.refs)), new Set(retired.flatMap(drawingStore.refs)))); } catch {}
+    if (P?.incognito || !P?.dir) return;
+    try { require('./docs-assets').cleanup(P, survivingMarkdown(), retired); } catch {}
   };
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
@@ -70,26 +78,35 @@ function create(P) {
   const purgeTrash = (now = Date.now()) => { for (const d of docs.values()) if (d.deletedAt !== undefined && now - d.deletedAt >= TRASH_AGE) { try { hardDelete(d.id); } catch {} } cleanupAssets(); };
   purgeTrash(); const purgeTimer = setInterval(purgeTrash, 60 * 60 * 1000); purgeTimer.unref?.();
   return {
-    list(query = '', withTags = true) { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); const q = query.trim().toLowerCase(); return active().filter(d => withTags && q.startsWith('#') ? index.get(d.id).tags.includes(q.slice(1)) : d.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion, pinned }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(pinned ? { pinned: true } : {}), ...(withTags && index.get(id).tags.length ? { tags: [...index.get(id).tags] } : {}), ...(folderSuggestion ? { folderSuggestion } : {}) })); },
+    list(query = '', withTags = true) { if (typeof query !== 'string' || query.length > 200) throw Error('Invalid search'); const q = query.trim().toLowerCase(); return active().filter(d => withTags && q.startsWith('#') ? index.get(d.id).tags.includes(q.slice(1)) : d.title.toLowerCase().includes(q)).sort((a, b) => b.updatedAt - a.updatedAt).map(({ id, title, updatedAt, by, folderId, order, folderSuggestion, pinned, kind, markdown }) => ({ id, title, updatedAt, by, folderId: tree.some(f => f.id === folderId) ? folderId : null, order: order ?? 0, ...(pinned ? { pinned: true } : {}), ...(kind ? { drawing: DRAWING.exec(markdown)[1] } : {}), ...(withTags && index.get(id).tags.length ? { tags: [...index.get(id).tags] } : {}), ...(folderSuggestion ? { folderSuggestion } : {}) })); },
     get: id => clone(get(id)), has: id => idOK(id) && docs.has(id) && docs.get(id).deletedAt === undefined, editing,
     tags() { const counts = new Map(); for (const row of index.values()) for (const tag of row.tags) counts.set(tag, (counts.get(tag) || 0) + 1); return [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([tag, count]) => ({ tag, count })); },
     linkedFrom(id) { const d = get(id), notes = active(); return syntax.resolveTitle(notes, d.title)?.id === id ? notes.filter(row => index.get(row.id).links.has(d.title.toLowerCase())).map(({ id, title }) => ({ id, title })) : []; },
     pin(id, pinned) { if (typeof pinned !== 'boolean') throw Error('Invalid pin'); return save({ ...get(id), pinned }); },
     trash() { return [...docs.values()].filter(d => d.deletedAt !== undefined).map(({ id, title, deletedAt }) => ({ id, title, deletedAt })).sort((a, b) => b.deletedAt - a.deletedAt); },
     trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
-    hardDelete, purgeTrash, templates, unreadable: () => unreadable,
+    hardDelete, purgeTrash, templates, unreadable: () => unreadable, drawings,
+    /** The listed note of a drawing (not in Trash), or null: its title is the drawing's name. */
+    drawingDoc: id => clone(active().find(d => d.kind && DRAWING.exec(d.markdown)[1] === id)) || null,
+    /** A new drawing listed in Notes: the scene and the note that names it. */
+    addDrawing(p) {
+      const d = drawings.add();
+      try { return { doc: this.add({ ...p, markdown: drawingStore.reference(d.id).replace(/^/, '![](') + ')' }, 'owner', undefined, 'drawing'), drawing: d.id }; }
+      catch (e) { drawings.remove(d.id); throw e; }
+    },
 
     editingOutside: (id, sources) => [...locks.get(id) || []].some(source => !sources.includes(source)),
-    add(p, by = 'owner', chatId) {
+    add(p, by = 'owner', chatId, kind) {
       check(p, ['title', 'markdown', 'folderId', 'folderSuggestion']); target(p.folderId ?? null); content({ ...p, by }); if (chatId !== undefined && !idOK(chatId)) throw Error('Invalid conversation');
       if (p.folderSuggestion !== undefined && (!p.folderSuggestion || p.folderId != null || folders.lookup(tree, p.folderSuggestion).path !== p.folderSuggestion)) throw Error('Invalid folder suggestion');
       if (active().length >= MAX_DOCS) throw Error(FULL);
-      const at = Date.now(); return save({ id: crypto.randomBytes(8).toString('hex'), title: p.title.trim(), markdown: p.markdown, createdAt: at, updatedAt: at, by, ...(chatId ? { chatId } : {}), folderId: p.folderId ?? null, placementVersion: 0, pinned: false, ...(p.folderSuggestion ? { folderSuggestion: p.folderSuggestion } : {}), order: docs.size, revisions: [] }, by === 'ai' && p.folderId ? { filed: p.folderId, folder: folders.folderPath(tree, p.folderId), previous: null, placementVersion: 0 } : undefined);
+      const at = Date.now(); return save({ id: crypto.randomBytes(8).toString('hex'), title: p.title.trim(), markdown: p.markdown, createdAt: at, updatedAt: at, by, ...(chatId ? { chatId } : {}), ...(kind ? { kind } : {}), folderId: p.folderId ?? null, placementVersion: 0, pinned: false, ...(p.folderSuggestion ? { folderSuggestion: p.folderSuggestion } : {}), order: docs.size, revisions: [] }, by === 'ai' && p.folderId ? { filed: p.folderId, folder: folders.folderPath(tree, p.folderId), previous: null, placementVersion: 0 } : undefined);
     },
     update(id, p, by = 'owner', expected, linkedGrants = new Set()) {
       check(p, ['title', 'markdown', 'append']); const old = get(id);
       if (!Object.keys(p).length || p.markdown !== undefined && p.append !== undefined || p.title !== undefined && !titleOK(p.title) || p.markdown !== undefined && !markdownOK(p.markdown) || p.append !== undefined && !markdownOK(p.append) || !['owner', 'ai'].includes(by)) throw Error('Invalid doc update');
       if (by === 'ai' && editing(id)) throw Error(EDITING);
+      if (old.kind && (p.markdown !== undefined || p.append !== undefined)) throw Error('Invalid doc update'); // a drawing's note is renamed, never rewritten
       if (expected !== undefined && (!Number.isSafeInteger(expected) || expected !== old.updatedAt)) throw Error('Doc changed. Your edits are kept');
       const title = p.title === undefined ? old.title : p.title.trim(), markdown = p.markdown ?? (p.append !== undefined ? old.markdown + p.append : old.markdown);
       if (!markdownOK(markdown)) throw Error('Doc is too large');
@@ -183,7 +200,7 @@ function create(P) {
     lock(id, source, dirty) { get(id); if (typeof dirty !== 'boolean') throw Error('Invalid edit lock'); if (!locks.has(id)) locks.set(id, new Set()); dirty ? locks.get(id).add(source) : locks.get(id).delete(source); },
     release(source) { for (const set of locks.values()) set.delete(source); },
     onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    dispose() { clearInterval(purgeTimer); templates.dispose(); index.clear(); docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
+    dispose() { clearInterval(purgeTimer); templates.dispose(); drawings.dispose(); index.clear(); docs.clear(); locks.clear(); listeners.clear(); undos.clear(); tree = []; prefs = folders.defaults(); }
   };
 }
 const instances = new Map();
@@ -197,6 +214,26 @@ function open(W, id) {
 function workspace(W) { const t = W.tabs.list().tabs.find(t => t.url === 'dot://docs') || W.tabs.list().tabs.find(t => t.url?.startsWith('dot://docs/')); if (t) { W.tabs.activate(t.id); return { ok: true, tabId: t.id }; } return open(W); }
 function newDoc(W) {
   try { return open(W, of(W.profile).add({ title: 'Untitled', markdown: '' }).id); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Doc could not be saved' }; }
+}
+function openDrawing(W, id) {
+  const url = 'dot://draw/' + id, t = W.tabs.list().tabs.find(t => t.url === url);
+  return { ok: true, id, tabId: t ? (W.tabs.activate(t.id), t.id) : W.tabs.create({ url: require('./tabs').normalizeInput(url).url }) };
+}
+function newDrawing(W, folderId) {
+  try { return openDrawing(W, of(W.profile).addDrawing({ title: 'Untitled', ...(folderId ? { folderId } : {}) }).drawing); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Drawing could not be saved' }; }
+}
+const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+function pngBytes(data, max) {
+  if (typeof data !== 'string' || data.length > max || !PNG_URL.test(data)) throw Error('Invalid drawing');
+  const bytes = Buffer.from(data.slice(22), 'base64'); if (require('./docs-assets').sniff(bytes) !== 'png') throw Error('Invalid drawing'); return bytes;
+}
+// The page's picture becomes pixels again in main: a profile image on disk, or memory only in a private window.
+function drawingPreview(profile, data) {
+  if (data == null) return null;
+  const bytes = pngBytes(data, 6 * 1024 * 1024);
+  if (!profile.incognito) return require('./docs-assets').put(profile, bytes);
+  const { nativeImage } = require('electron'), image = nativeImage.createFromBuffer(bytes); if (image.isEmpty()) throw Error('Invalid drawing');
+  return 'data:image/png;base64,' + nativeImage.createFromBitmap(image.toBitmap(), image.getSize()).toPNG().toString('base64');
 }
 function register(c) {
   require('./docs-capture').register(c);
@@ -215,7 +252,7 @@ function register(c) {
       const input = (_e, i) => { if (i.isTrusted !== false && !(i.modifiers || []).some(v => /control|meta|command|alt/i.test(v)) && (i.type === 'mouseDown' && i.button === 'left' || ['keyDown', 'rawKeyDown'].includes(i.type) && ['Enter', 'Return', ' ', 'Space'].includes(i.key || i.keyCode))) gestures.set(m.sender, Date.now() + 1500); };
       m.sender.on('input-event', input); m.sender.on('before-input-event', input);
     }
-    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: e.message === 'Doc changed. Your edits are kept' ? 'conflict' : 'bad-input', message: ['Invalid pin', 'Invalid template', 'Invalid templates', 'Templates storage is full', 'Note is not in Trash', 'Confirmation required', 'Linked note edit requires consent', 'Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
+    try { return await fn(p, m, s); } catch (e) { return { ok: false, error: ['Doc changed. Your edits are kept', drawingStore.CHANGED].includes(e.message) ? 'conflict' : 'bad-input', message: [drawingStore.CHANGED, drawingStore.LARGE, drawingStore.MISSING, 'Invalid drawing', 'Images unavailable', 'Export unavailable', 'Invalid pin', 'Invalid template', 'Invalid templates', 'Templates storage is full', 'Note is not in Trash', 'Confirmation required', 'Linked note edit requires consent', 'Invalid doc', 'Invalid doc id', 'Invalid search', 'Invalid doc update', 'Invalid revision', 'Invalid edit lock', 'Invalid folder', 'Invalid folders', 'Invalid folder path', 'Invalid workspace preferences', 'Folder depth limit', 'Folder already exists', 'Folder not found', 'Folder changed', 'Auto-sort is off', 'Undo unavailable', 'Invalid doc order', 'Doc changed', 'Doc not found', 'Doc is too large', 'Doc changed. Your edits are kept', FULL, EDITING].includes(e.message) ? e.message : 'Doc could not be saved' }; }
   };
   const H = (name, fields, fn, from = ['docs', 'chat']) => c.handle('docs:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), Array.isArray(from) && from.includes('docs') ? [...from, 'notes-panel'] : from);
   H('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.get(id); const reference = await require('./docs-assets').add(profile, bytes); return { ok: true, reference }; }, ['docs']);
@@ -271,6 +308,41 @@ function register(c) {
     return { ok: true };
   });
   H('open', ['id'], ({ id }, { W }) => open(W, id), ['shell', 'docs', 'chat']);
+  // ---- 159: drawings. Notes sees them by id and preview only; the draw page is the one editor. ----
+  const assets = require('./docs-assets');
+  H('drawing-create', [], (p, m, s) => ({ ok: true, id: s.drawings.add().id }), ['docs']);
+  H('drawing-new', ['folderId'], ({ folderId }, { W }) => newDrawing(W, folderId), ['docs']);
+  H('drawing-open', ['id'], ({ id }, { W }, s) => { s.drawings.get(id); return openDrawing(W, id); }, ['docs']);
+  H('drawing-preview', ['id'], ({ id }, { profile }, s) => { const preview = s.drawings.get(id).preview; return { ok: true, url: !preview ? null : preview.startsWith('data:') ? preview : assets.dataURL(profile, preview) }; }, ['docs']);
+  const D = (name, fields, fn, from = 'draw') => c.handle('draw:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
+  const told = (profile, id) => { for (const W of c.windows()) if (W.profile === profile) {
+    for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id: null, drawing: id });
+    for (const wc of W.tabs.internalContents('draw')) if (!wc.isDestroyed()) wc.send('draw:changed', { id });
+  } };
+  D('new', [], (p, { W }) => newDrawing(W), 'shell');
+  D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r; });
+  D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
+  D('save', ['id', 'scene', 'expected', 'preview'], ({ id, scene, expected, preview }, { profile }, s) => {
+    if (s.drawings.get(id).updatedAt !== expected) throw Error(drawingStore.CHANGED); // before any image is written
+    const d = s.drawings.save(id, scene, expected, preview === undefined ? undefined : drawingPreview(profile, preview));
+    told(profile, id); return { ok: true, updatedAt: d.updatedAt };
+  });
+  D('rename', ['id', 'title'], ({ id, title }, m, s) => { const doc = s.drawingDoc(id); if (!doc) throw Error('Doc not found'); s.update(doc.id, { title }); return { ok: true }; });
+  D('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.drawings.get(id); return { ok: true, reference: await assets.add(profile, bytes) }; });
+  D('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: assets.dataURL(profile, reference) }));
+  D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
+  D('export', ['id', 'format', 'data'], async ({ id, format, data }, { W, profile }, s) => {
+    const d = s.drawings.get(id); if (profile.incognito) throw Error('Export unavailable');
+    let bytes;
+    if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
+    else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, in the Look on screen
+      const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core');
+      bytes = core.toSVG(d.scene, { ink: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }, Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), 'Inter, system-ui, sans-serif');
+    } else throw Error('Invalid drawing');
+    const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || 'Drawing') + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    if (!result.canceled && result.filePath) output.write(result.filePath, bytes);
+    return { ok: true };
+  });
   H('new', [], (p, { W }) => newDoc(W), 'shell');
   H('link', ['url'], ({ url }, { W }, s) => { const id = linkId(url); if (id && s.has(id)) return open(W, id); if (typeof url !== 'string' || url.length > 8192 || !/^https?:\/\//i.test(url)) throw Error('Invalid doc'); const u = new URL(url); if (!u.hostname || u.username || u.password) throw Error('Invalid doc'); return { ok: true, tabId: W.tabs.create({ url: u.href }) }; });
 }
@@ -289,4 +361,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

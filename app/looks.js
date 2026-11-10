@@ -47,7 +47,7 @@ function refresh(P) {
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
   for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView]) if (v) apply(v.webContents, P, 'shell');
   if (W.notesView) apply(W.notesView.webContents, P, 'docs');
-  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
+  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
   require('./home-themes').sync(P);
   require('./dashboards').syncBackground(P);
