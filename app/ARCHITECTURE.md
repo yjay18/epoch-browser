@@ -11938,6 +11938,27 @@ Settings → Looks provides one Home design select: Shuffle first, then the Dott
 
 Node proof lives in the tabs/session/action self-checks and Settings, Resume, memory, private activity and Docs regressions. Hidden suite `home18` covers actual legacy launch, lazy spaces, save/relaunch, strip layouts, new-tab shortcuts, outgoing navigation, close guards, same-item dashboard/Home and Settings choices. Node checks do not establish native interaction, visual quality or installation evidence.
 
+
+## 154. Phase 1A: agent safety fixes
+
+Amends §21, §70, §104, §110 and the agent's navigation rules. Page, model and tool text stays data: where it could start something the owner cannot undo, the owner's Yes decides, and a turn with nothing that can ask is refused.
+
+**Commands.** `commands.run` treats a model-run `/ask`, `/do`, `/lab` or `/tldr` like a changing command: one Yes card (the chat's inline card, else the bar's) before a new agent run starts, and Lab is never switched on by model-written text alone. No prompt surface means declined.
+
+**Settings.** `settings.set` from the settings skill asks with the setting and the new value in the question (`Change “search” to “…”?`). The bookmarks bar, undone in one click, does not ask. `settings.get` is unchanged.
+
+**Clicks.** `RISKY` labels, native submits and sign-in buttons ask per click as before. Any other non-link click on a site the task reached by itself asks once for that site (`Click buttons on <site>?`); the site the task started on, sites named in the goal and sites the owner already approved for navigation do not. Saved routines keep their steps without this card. Links go through the navigation policy as before.
+
+**Data budgets.** Model-written address text is counted per registrable site (`siteOf`), so fresh subdomains share one budget of 200 characters, and across the whole task (1000). Typed search text follows the same pair (100 per site, 400 per task). A Yes resets both.
+
+**Reads.** `/do`, `/ask` and `/tldr` read through `guardedRead`: chat's address and title refusal (`page-context.refusal`) for the owner's own tab, a scan for a visible password or payment field before and after the read, and `redactPage` on the result. A page the task opened itself keeps the field-only rule chat's browsing agent uses. In `/do`, a sign-in, account or billing page in the owner's tab asks once per host for the task; bank and payment sites are never read. The scan and the read are two calls into the page, where chat makes one: a known limit, noted in the code.
+
+**Owner lists.** Once untrusted text is in a turn (`state.tabTainted`), `history.search`, `bookmarks.list`, `doc_list` and `recall_search` share one Yes for that turn (`Read your history, bookmarks and note titles?`). A clean turn reads without a card, and the docked chat over Notes keeps its §133 grant.
+
+**Wording and defaults.** The Lab approval reads `Allow access to services on this Mac for this task?` and its bar label `This Mac`: raw commands were never kept from the local network, only from this Mac (§21 limits unchanged). The outside-agent approval card says the program uses your signed-in session; the default stays signed in. A fresh install starts with a 20 USD whole-browser monthly cap; saved caps, including "no cap", are kept.
+
+Node proof: `node command-sources.js`, `node agent.js --selftest`, `node test/w19-agent.js`, `node usage.js`, `node mcp-server.js`. Hidden native suites were not run in this lane.
+
 ## 155. Phase 1B: data safety fixes
 
 Amends §52 (backup, resume, updates), §14.2 (private storage helpers), §16.3 (chat store) and §122 (Notes storage). No interface was added; every message below uses an existing notification.

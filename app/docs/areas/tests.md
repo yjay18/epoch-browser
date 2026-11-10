@@ -276,6 +276,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/w16-notes-a.js](../../test/w16-notes-a.js) — Lane A logic and production block handlers: no Electron, real profiles or network.
 - [test/w16-notes-b.js](../../test/w16-notes-b.js) — Notes organisation, derived syntax, recovery and authority checks use disposable profiles only.
 - [test/w16-notes-c.js](../../test/w16-notes-c.js) — Capture, assets and output boundaries with disposable profiles and fake native images.
+- [test/w19-agent.js](../../test/w19-agent.js) — Plain Node only: §154&#39;s Yes cards on skill calls, with temp profiles and fake prompts.
 - [test/w6-aiset.js](../../test/w6-aiset.js) — Temp profiles and fake HTTP only. No Electron, owner files or credentials.
 - [test/w6-browse.js](../../test/w6-browse.js) — Plain Node only: synthetic contents, injectable protocol handlers and disposable profile folders.
 - [test/w6-chat.js](../../test/w6-chat.js) — Shared compaction and real chat-loop recovery, entirely offline with a disposable encrypted store.

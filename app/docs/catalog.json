@@ -919,7 +919,8 @@
         "test/w16-notes-c.js",
         "test/e2eW16NotesC.js",
         "test/shotW16NotesC.js",
-        "test/e2eW18Home.js"
+        "test/e2eW18Home.js",
+        "test/w19-agent.js"
       ]
     }
   },
@@ -2971,6 +2972,33 @@
           "scope": "one author's revision bursts keep two states; empty titles save as Untitled"
         }
       ]
+    },
+    "154": {
+      "summary": "Phase 1A agent safety: Yes cards for model-run commands and settings, site-scoped click and data rules, guarded /do reads",
+      "areas": [
+        "chat-agent",
+        "lab",
+        "providers-spend",
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "104",
+          "scope": "Yes cards for model-run /do, /lab, /ask, /tldr, settings changes and owner lists in a tainted turn"
+        },
+        {
+          "kind": "amends",
+          "target": "70",
+          "scope": "/do, /ask and /tldr read under the chat page rules"
+        },
+        {
+          "kind": "amends",
+          "target": "21",
+          "scope": "Lab approval wording says this Mac"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -3114,6 +3142,7 @@
     "pages/docs-print.js": "Inert Markdown print rendering with validated local asset images.",
     "test/w16-notes-c.js": "Node checks for Notes capture, output, images, migration and IPC.",
     "test/e2eW16NotesC.js": "Hidden native Notes capture, image paste/drop and output suite.",
-    "test/shotW16NotesC.js": "Dark export and light panel local-image capture fixtures."
+    "test/shotW16NotesC.js": "Dark export and light panel local-image capture fixtures.",
+    "test/w19-agent.js": "Checks §154's Yes cards on settings changes and owner-list reads with temp profiles and fake prompts."
   }
 }

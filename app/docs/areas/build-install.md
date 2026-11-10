@@ -22,6 +22,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 §130 requires regular root instruction files, normalizes text line endings before validation and enforces LF for docs/instructions through root attributes. Copied file summaries render as escaped plain text. Link extraction and reachability ignore fenced and inline code. Every Markdown file under plugin-starters is covered automatically and needs exactly one area owner.
 
+§154: the outside-agent approval card states that the program uses the owner's signed-in session; that default is unchanged.
+
 ## Verification
 
 `node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).

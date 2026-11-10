@@ -33,7 +33,7 @@ const MAX_CAP = 100000;     // USD
 const LEGACY_PROFILE = 'default';
 const PROFILE_ID = /^[a-z0-9]{1,32}$/;
 
-const DEFAULT_CAPS = Object.freeze({ task: 0.25, month: 0, browser: 0 }); // USD; 0 = no cap. task: Dot's own agents.
+const DEFAULT_CAPS = Object.freeze({ task: 0.25, month: 0, browser: 20 }); // USD; 0 = no cap. task: Dot's own agents. browser 20: §154, a fresh install only
 // month: this month's spend on the provider in use. browser: this month's spend across every provider (all of Dot).
 // Owner's prefilled plan allowances, editable in settings (Plans & usage).
 const DEFAULT_PLANS = Object.freeze({
@@ -392,7 +392,7 @@ if (require.main === module) {
         notify: n => notes.push(n), prompt: async req => { asked.push(req); return queued.length ? queued.shift() : answer; }
       };
       register(fakeCtx);
-      assert.deepEqual(caps(), { task: 0.25, month: 0, browser: 0 });
+      assert.deepEqual(caps(), { task: 0.25, month: 0, browser: 20 }, '§154: a fresh install caps the month across every provider');
       assert.equal(handlers['usage:get'].from, 'both');
       const now = Date.now();
       record({ at: now, provider: 'anthropic', model: 'claude-haiku-5-5', feature: 'agent', inTokens: 1000, outTokens: 200, usd: 0.1, cacheWriteTokens: 40, cacheWrite1hTokens: 20, cacheSavings: -0.5, taskId: 't1' });
@@ -536,6 +536,9 @@ if (require.main === module) {
       process.stderr.write = () => true;
       try { init(tmp); } finally { process.stderr.write = w; }
       assert.deepEqual(caps(), { ...DEFAULT_CAPS });
+      fs.writeFileSync(path.join(tmp, OWN_FILE), JSON.stringify({ v: 1, caps: { task: 0.25, month: 0, browser: 0 } })); init(tmp);
+      assert.equal(caps().browser, 0, '§154: a saved "no cap" is kept');
+      fs.rmSync(path.join(tmp, OWN_FILE)); init(tmp);
       // pass 4.6 review: a huge or out-of-range usage is held at the ceiling, never zeroed; an estimate is kept on the row
       const huge = record({ provider: 'x', model: 'm', feature: 'agent', inTokens: 2e11, outTokens: 5e10, usd: 2e7, taskId: 'huge' });
       assert.deepEqual([huge.inTokens, huge.outTokens, huge.usd], [1e9, 1e9, 1e6], 'too big is the ceiling, not 0');

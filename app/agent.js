@@ -334,6 +334,7 @@ function pageTool(op, a) {
   const options = (els, names) => [...new Set(els.map(e => (names(e)[0] || '').slice(0, 80)).filter(Boolean))].slice(0, 40);
 
   if (op === 'href') return Array.from(document.querySelectorAll('a[href]')).some(el => el.href === a.url);
+  if (op === 'secret') return Array.from(document.querySelectorAll('input,select,textarea')).some(el => shown(el) && kindOfEl(el) === 'secret'); // §154
   if (op === 'read') {
     let text = document.body ? document.body.innerText : '';
     if (text.length > a.limit) text = text.slice(0, a.limit) + '\n[truncated]';
@@ -414,6 +415,26 @@ const inPage = (op, arg) => `(${PAGE_SRC})(${JSON.stringify(op)},${JSON.stringif
 
 /** Snippet for executeJavaScript(InIsolatedWorld): -> {url, title, text (<= 30k chars, '[truncated]'), clickables: string[] (<= 200)}. */
 const READ_PAGE_JS = inPage('read', { limit: PAGE_TEXT_LIMIT, max: MAX_CLICKABLES });
+// §154: /do, /ask and /tldr read under chat's page rules: its address and title refusal, no page showing a password or
+// payment field, and its redaction of what comes back. fieldsOnly: a page the task opened itself (as chat's agent reads).
+// shortcut: the field scan and the read are two calls into the page (test pages key on READ_PAGE_JS), upgrade to chat's
+// single guarded call if a page is ever seen to add a field between them
+async function guardedRead(page, exec, { fieldsOnly = false, allowAccount = false } = {}) {
+  const pc = require('./page-context'), { AUTH_SITES, AUTH_HOSTS } = require('./blocker');
+  const check = async () => {
+    const reason = (fieldsOnly ? '' : pc.refusal({ url: page.url(), title: page.title?.() }, [...AUTH_SITES, ...AUTH_HOSTS], allowAccount, pc.BANK_SITES))
+      || (await exec(inPage('secret', {})) === true ? 'This page has a password or payment field.' : '');
+    if (reason) throw Object.assign(new Error(reason), { code: 'refused' });
+  };
+  await check();
+  const r = await exec(READ_PAGE_JS);
+  await check();
+  return r && typeof r.text === 'string' ? require('./tab-read-redaction').redactPage(r) : r;
+}
+const ACCOUNT_PAGE = /^Sign-in, account or billing/;
+// §154: sites the owner sent the task to by name; its starting page joins them at the first tool call
+const sitesNamed = goal => new Set((String(goal || '').match(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b/gi) || []).map(h => siteOf('https://' + h)).filter(Boolean));
+const URL_TASK_TOTAL = 1000, SEARCH_TASK_TOTAL = 400; // §154: model-written address and search text across every site in one task
 
 // ---------------------------------------------------------------------------------------------
 
@@ -572,7 +593,7 @@ function redactPersonal(text, personal = []) {
 function safeLabel(text, personal = []) {
   return redactPersonal(text, personal).replace(/[\w.+-]+@[\w.-]+\.[\p{L}]{2,}/gu, '…').replace(/\+?\d[\d ()-]{6,}\d/g, '…').replace(/[\r\n\t“”]/g, ' ').slice(0, 80);
 }
-function navigationPolicy(url, profile, personal = new Set(), { model = true, total = 0, approved = new Set() } = {}) {
+function navigationPolicy(url, profile, personal = new Set(), { model = true, total = 0, all = 0, approved = new Set() } = {}) {
   let u;
   try { u = new URL(url); } catch { return { refused: 'only http and https pages are allowed' }; }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return { refused: 'only http and https pages without credentials are allowed' };
@@ -586,7 +607,7 @@ function navigationPolicy(url, profile, personal = new Set(), { model = true, to
     if (decoded === data) break;
     variants.push(decoded); data = decoded;
   }
-  const size = [...data].length, sends = (model && size + total > 200) || variants.some(v => hasPersonal(v, personal));
+  const size = [...data].length, sends = (model && (size + total > 200 || size + all > URL_TASK_TOTAL)) || variants.some(v => hasPersonal(v, personal));
   const ask = !approved.has(host) && (lists.alwaysAsk || []).some(site => matchesSite(host, site));
   return { host, size, sends, reason: sends ? `sends data to ${host}` : ask ? `Always ask: ${host}` : '',
     question: sends ? `Send data to ${host}?` : `Open ${host}?` };
@@ -762,13 +783,13 @@ function ask({ question, others = [], page, log = () => {}, signal, profile }) {
     if (page && !page.isHome) pages.push({ pg: page, limit: PAGE_TEXT_LIMIT, current: true });
     for (const pg of (Array.isArray(others) ? others : []).slice(0, MAX_OTHERS)) if (pg && pg !== page && !pg.isHome) pages.push({ pg, limit: OTHER_PAGE_LIMIT });
     if (pages.length) log({ kind: 'info', text: pages.length > 1 ? `reading ${pages.length} pages` : 'reading the page' });
-    const read = await Promise.all(pages.map(x => guard(() => x.pg.exec(READ_PAGE_JS)).catch(e => { if (isStop(e)) throw e; return null; })));
+    const read = await Promise.all(pages.map(x => guard(() => guardedRead(x.pg, code => x.pg.exec(code))).catch(e => { if (isStop(e)) throw e; return e?.code === 'refused' ? { refused: e.message } : null; })));
     const parts = [];
     pages.forEach((x, i) => {
       const r = read[i];
       if (!r || typeof r.text !== 'string') { // noted and skipped
         log({ kind: 'error', text: x.current ? 'could not read the page' : `could not read ${hostOf(x.pg.url()) || 'a tab'}` });
-        parts.push(`(Page ${i + 1}, ${x.pg.url()}, could not be read.)`);
+        parts.push(`(Page ${i + 1}, ${x.pg.url()}, could not be read.${r?.refused ? ' ' + r.refused : ''})`);
         return;
       }
       parts.push(pageBlock(i + 1, x.current, r, r.text.length > x.limit ? r.text.slice(0, x.limit) + '\n[truncated]' : r.text));
@@ -798,7 +819,7 @@ function tldr({ page, log = () => {}, signal, profile } = {}) {
     if (sel.note) log({ kind: 'info', text: sel.note });
     log({ kind: 'info', text: 'reading the page' });
     let r;
-    try { r = await guard(() => page.exec(READ_PAGE_JS)); } catch (e) { if (isStop(e)) throw e; }
+    try { r = await guard(() => guardedRead(page, code => page.exec(code))); } catch (e) { if (isStop(e)) throw e; if (e?.code === 'refused') return { ok: false, error: 'no-page', message: e.message }; }
     if (!r || typeof r.text !== 'string') return { ok: false, error: 'no-page', message: 'could not read this page' };
     if (!r.text.trim()) return { ok: false, error: 'no-page', message: 'this page has no text to summarise' };
     log({ kind: 'info', text: `asking ${sel.model}` });
@@ -1130,7 +1151,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
-    const env = { personal: new Set(routine ? personalValues.filter(v => typeof v === 'string' && v.length >= 5) : []), dryRun, routine, unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
+    const env = { goal, personal: new Set(routine ? personalValues.filter(v => typeof v === 'string' && v.length >= 5) : []), dryRun, routine, unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
     // the pages this task used, current first (what a pause snapshots and brings to the front)
     const all = () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start];
     const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
@@ -1326,7 +1347,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
 function browserTools({ profile, goal, signal, tk, onStop, confirm, log = () => {}, background = false, readPage, tabState, pageSession, startTabId, frontTab, viewer, researchTitle, docked = false, unattended = false, scheduled = false, chatId, showTabs, showTargets }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
-  const guard = guardFor(signal), env = { returnOnOpen: !viewer, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
+  const guard = guardFor(signal), env = { goal, returnOnOpen: !viewer, unattended: unattended === true || scheduled === true, profile, page: null, ghosts: [], background: require('./settings-store').of(profileOr(profile)).get('backgroundAgent')?.enabled !== false && (background === true || BACKGROUND.test(goal)) }, jump = { url: '' };
   env.chatConsent = () => tabState?.()?.consent;
   let initialized = false, startingPage = null, startURL = '', space, tabManager, tabEdits;
   const editPages = [], viewerPages = []; // every viewer page this turn drove, so pausing, promoting and safety checks reach each one
@@ -1526,6 +1547,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   if (env.dryRun && ['login', 'install_extension', 'use_background'].includes(name)) throw new Error('Unavailable in a dry run');
   if (env.routine && ['list_tabs', 'open_tab', 'close_tabs', 'group_tabs', 'ungroup_tabs', 'close_group', 'use_background', 'switch_tab', 'show_tabs'].includes(name)) throw new Error('Routines use their own ghost tabs');
   assertAgentSite(page.url(), profile);
+  if (!env.ownerSites) { env.ownerSites = sitesNamed(env.goal); if (siteOf(page.url())) env.ownerSites.add(siteOf(page.url())); } // §154: where the owner started the task
   await guard(() => require('./trusted-signin').check({ page, tk, profile, unattended: env.unattended === true, dryRun: env.dryRun === true, noPaymentActions: env.unattended === true && ['click', 'type', 'login'].includes(name) }));
   const destination = async (url, action, model = false) => {
     if (require('./external-apps').classify(url)) throw Error('Opening other apps needs the owner');
@@ -1533,13 +1555,14 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (!dest.ok || !/^https?:/i.test(dest.url)) throw new Error(`navigation refused (${dest.ok ? 'blocked-url' : dest.error}); only http and https pages are allowed`);
     if (model && /^https?:/i.test(page.url()) && await exec(inPage('href', { url: dest.url })) === true) model = false;
     env.urlTotals ||= new Map(); env.siteApproved ||= new Set();
-    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(hostOf(dest.url)) || 0, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
+    const site = siteOf(dest.url) || hostOf(dest.url); // §154: one budget per site, so fresh subdomains share it, and one across the task
+    const policy = navigationPolicy(dest.url, profile, env.personal, { model, total: env.urlTotals.get(site) || 0, all: env.urlAll || 0, approved: env.chatConsent?.() ? new Set() : env.siteApproved });
     if (policy.refused) { log({ kind: 'info', text: policy.refused }); tk?.step?.(policy.refused); throw new Error(policy.refused); }
     await require('./safe-browsing').agentCheck(dest.url, profile);
     const preapproved = env.preapprovedUrl === dest.url; env.preapprovedUrl = '';
     if (!preapproved && policy.reason && !(await askUser({ action, target: policy.host, reason: policy.reason, origin: policy.host, question: policy.question }))) return null;
-    if (policy.reason || preapproved) env.siteApproved.add(policy.host);
-    if (model) env.urlTotals.set(policy.host, policy.sends && policy.reason ? 0 : (env.urlTotals.get(policy.host) || 0) + policy.size);
+    if (policy.reason || preapproved) { env.siteApproved.add(policy.host); env.ownerSites.add(site); }
+    if (model) { const reset = policy.sends && policy.reason; env.urlTotals.set(site, reset ? 0 : (env.urlTotals.get(site) || 0) + policy.size); env.urlAll = reset ? 0 : (env.urlAll || 0) + policy.size; }
     const latest = navigationPolicy(dest.url, profile, env.personal, { model: false });
     if (latest.refused) { log({ kind: 'info', text: latest.refused }); tk?.step?.(latest.refused); throw new Error(latest.refused); }
     return dest.url;
@@ -1579,9 +1602,21 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
 
   if (name === 'change_look') return require('./look-editor').tool(tk?.profile, input);
   if (name === 'read_page') {
+    // §154: the owner's own tab reads under chat's full rules; a sign-in, account or billing page asks once, banks never read
+    const taskOpened = !!(page.isGhost || page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page));
+    const readGuarded = async () => {
+      const key = hostOf(page.url()), read = () => require('./page-document').read(page, () => guardedRead(page, exec, { fieldsOnly: taskOpened, allowAccount: env.accountRead?.has(key) }));
+      try { return await read(); }
+      catch (e) {
+        if (!ACCOUNT_PAGE.test(e?.message || '')) throw e;
+        if (!(await askUser({ action: 'read', target: key, reason: 'this is a sign-in, account or billing page', question: `Read this page on ${key}?` }))) return DECLINED;
+        (env.accountRead ||= new Set()).add(key);
+        return read();
+      }
+    };
     log({ kind: 'tool', text: 'read_page' });
     step({ host: hostOf(page.url()).replace(/^www\./, '') });
-    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page))); }) : require('./page-document').read(page, () => exec(READ_PAGE_JS));
+    return readPage ? guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return readPage(page, !!(page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page))); }) : readGuarded();
   }
   if (name === 'navigate') {
     const url = s('url').trim();
@@ -1646,8 +1681,13 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     if (env.unattended && /\b(buy|pay|purchase|checkout|place.?order|subscribe|donate)\b/i.test(m.label)) throw new Error('Payments need the owner');
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
     if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
+    const site = siteOf(page.url());
     if ((word && !m.searchSubmit) || m.submit || signingIn) {
       if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click ${require('./chat-consent').quote(safeLabel(m.label, env.personal))} on ${hostOf(page.url())}?` }))) return DECLINED;
+    } else if (!/^https?:/i.test(href) && site && !env.routine && !env.ownerSites.has(site)) {
+      // §154: buttons on a site the task reached by itself need one Yes for that site; the owner's saved routine steps do not
+      if (!(await askUser({ action: 'click', scope: JSON.stringify(['site', site]), target: site, reason: 'the task reached this site itself', question: `Click buttons on ${site}?` }))) return DECLINED;
+      env.ownerSites.add(site);
     }
     env.opening ||= new Map();
     if (href) { env.opening.set(page, href); env.linkAllowed ||= new Map(); env.linkAllowed.set(page, href); }
@@ -1675,12 +1715,12 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     }
     // A form Yes covers its fields, including personal fields. Personal text in a search still needs its own Yes.
     const personal = f.kind === 'personal' || hasPersonal(text, env.personal);
-    const host = hostOf(page.url()), totals = env.searchTotals ||= new Map(), size = [...text].length;
-    const long = size + (totals.get(host) || 0) > 100;
+    const host = hostOf(page.url()), key = siteOf(page.url()) || host, totals = env.searchTotals ||= new Map(), size = [...text].length;
+    const long = size + (totals.get(key) || 0) > 100 || size + (env.searchAll || 0) > SEARCH_TASK_TOTAL; // §154: per site, and across the task
     if (f.search && (personal || long)) {
       if (!(await askUser({ action: 'type', target: 'the search box', reason: personal ? 'type personal data' : 'type a long search', question: `Type ${personal ? 'personal data' : 'a long text'} into the search box on ${host}?` }))) return DECLINED;
-      totals.set(host, 0);
-    } else if (f.search) totals.set(host, size + (totals.get(host) || 0));
+      totals.set(key, 0); env.searchAll = 0;
+    } else if (f.search) { totals.set(key, size + (totals.get(key) || 0)); env.searchAll = (env.searchAll || 0) + size; }
     const r = await exec(inPage('type', { token, text, field: f.field, kind: f.kind, form: f.form, search: f.search }));
     if (!r || !r.ok) throw new Error((r && r.error) || 'type failed');
     if (f.kind === 'personal' && text.trim().length >= 5) { env.personal ||= new Set(); env.personal.add(text.trim()); }
@@ -2261,6 +2301,46 @@ if (require.main === module && process.argv.includes('--selftest')) {
     await callPolicy('type', { into: 'Search', text: 'x'.repeat(2000) });
     assert.equal(consent.length, ++nPolicy, 'long search text asks before typing');
     assert.equal(consent.at(-1).question, 'Type a long text into the search box on plain.test?');
+    // §154: buttons on a site the task reached itself ask once per site; the owner's sites and saved routine steps do not
+    assert.deepEqual([...sitesNamed('compare prices on shop.example.co.uk and news.test')], ['example.co.uk', 'news.test']);
+    policyAt = 'https://elsewhere.test/'; clickHref = '';
+    await callPolicy('click', { text: 'Continue' });
+    assert.equal(consent.at(-1).question, 'Click buttons on elsewhere.test?');
+    let n154 = consent.length;
+    await callPolicy('click', { text: 'Accept' });
+    assert.equal(consent.length, n154, 'one Yes covers that site for the task');
+    policyAt = 'https://plain.test/'; await callPolicy('click', { text: 'Continue' });
+    assert.equal(consent.length, n154, 'the site the task started on never asks for a plain button');
+    policyAt = 'https://routine.test/'; policyEnv.routine = true; await callPolicy('click', { text: 'Continue' }); policyEnv.routine = false;
+    assert.equal(consent.length, n154, 'a saved routine keeps its own steps');
+    policyAt = 'https://plain.test/';
+    // §154: fresh subdomains share their site's budget, and every site shares the task's
+    policyEnv.urlTotals.clear(); policyEnv.urlAll = 0;
+    await callPolicy('navigate', { url: 'https://a1.leak.test/' + 'a'.repeat(120) });
+    assert.equal(consent.length, n154);
+    await callPolicy('navigate', { url: 'https://a2.leak.test/' + 'b'.repeat(120) });
+    assert.equal(consent.length, ++n154); assert.equal(consent.at(-1).reason, 'sends data to a2.leak.test');
+    policyEnv.urlTotals.clear(); policyEnv.urlAll = 0;
+    for (let i = 0; i < 6; i++) await callPolicy('navigate', { url: `https://site${i}.test/` + 'c'.repeat(180) });
+    assert.equal(consent.length, ++n154, 'only the sixth site passes the task total');
+    policyEnv.searchTotals.clear(); policyEnv.searchAll = 0;
+    for (const host of ['s1.test', 's2.test', 's3.test', 's4.test', 's5.test']) { policyAt = `https://${host}/`; policyEnv.ownerSites.add(host); await callPolicy('type', { into: 'Search', text: 'q'.repeat(90) }); }
+    assert.equal(consent.length, ++n154, 'typed searches share one task total across sites');
+    policyAt = 'https://plain.test/';
+    // §154: /do, /ask and /tldr read under chat's page rules
+    const readAt = (url, title, opts, secret = false) => { const pg = { url: () => url, title: () => title, exec: async code => code === READ_PAGE_JS ? { url, title, text: 'Card ending in 4242 for ada@example.test', clickables: [] } : secret }; return guardedRead(pg, code => pg.exec(code), opts); };
+    assert.equal((await readAt('https://news.test/story', 'Story')).text, 'card for [redacted]', 'redacted as chat redacts');
+    await assert.rejects(readAt('https://mybank.test/', 'Home'), /Bank and payment sites cannot be read/);
+    await assert.rejects(readAt('https://news.test/login', 'News'), /Sign-in, account or billing/);
+    assert.equal(typeof (await readAt('https://news.test/login', 'News', { allowAccount: true })).text, 'string');
+    assert.equal(typeof (await readAt('https://news.test/login', 'News', { fieldsOnly: true })).text, 'string', 'a page the task opened follows the navigation policy, as in chat');
+    await assert.rejects(readAt('https://news.test/story', 'Story', { fieldsOnly: true }, true), /password or payment field/);
+    policyAt = 'https://plain.test/account'; n154 = consent.length;
+    await callPolicy('read_page', {});
+    assert.equal(consent.length, ++n154); assert.equal(consent.at(-1).question, 'Read this page on plain.test?');
+    await callPolicy('read_page', {});
+    assert.equal(consent.length, n154, 'one Yes covers that site\'s account pages for the task');
+    policyAt = 'https://plain.test/'; nPolicy = consent.length;
     policySettings.set('agentSites', { neverOpen: ['blocked.test'], alwaysAsk: ['ask.test'] });
     policyAt = 'https://blocked.test/';
     for (const [name, input] of [['read_page', {}], ['click', { text: 'Next' }], ['type', { into: 'Search', text: 'socks' }]])
@@ -2434,7 +2514,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(m1.slice(2, 3), [{ role: 'assistant', content: 'Reading.', tool_calls: [fn('call_1', 'read_page', '{}')] }]);
     assert.equal(m1[3].role, 'tool'); assert.equal(m1[3].tool_call_id, 'call_1');
     assert.match(m1[3].content, /Socks\. Buy now/);
-    assert.deepEqual(ops.map(o => o.op), ['read']);
+    assert.deepEqual(ops.map(o => o.op), ['secret', 'read', 'secret']);
     // ask over openai: no tools, so no tool_choice
     sent.length = 0;
     replies = [[200, chat({ content: 'Socks.' }, 'stop')]];
@@ -2524,7 +2604,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(ctxText.includes('(Page 3, https://c.test/, could not be read.)') && !ctxText.includes('n="4"'));
     assert.ok(/Question: compare$/.test(ctxText));
     assert.ok(logs.some(l => l.text === 'reading 3 pages') && logs.some(l => l.kind === 'error' && l.text === 'could not read c.test'));
-    for (const t of [cur, two, gone]) assert.deepEqual(t.calls, [READ_PAGE_JS], 'each page read once, with READ_PAGE_JS only');
+    for (const t of [cur, two]) assert.deepEqual(t.calls, [inPage('secret', {}), READ_PAGE_JS, inPage('secret', {})], 'each page read once, with the field scan either side (§154)');
+    assert.deepEqual(gone.calls, [inPage('secret', {})], 'a page that cannot be scanned is never read');
     assert.deepEqual(homeTab.calls, [], 'a mentioned home tab is not read');
     // stop while reading a mentioned tab
     const hang = { ...tab('https://d.test/', 'D', ''), exec: () => new Promise(() => {}) };
@@ -2694,6 +2775,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
         if (code === require('./trusted-signin').source()) return { dotVerification: true, kind: null, payment: false, submittable: true };
             if (code.startsWith('(function outline')) { gops.push({ id, op: 'outline' }); return gm.outline(at); } // takeover's snapshot read
             const [op, arg] = JSON.parse('[' + code.slice(PAGE_SRC.length + 3, -1) + ']');
+            if (op === 'secret') return false; // §154's field scan beside each read: not part of the sequences asserted below
             gops.push({ id, op, arg });
             if (gm.hold && op === gm.hold.op) await gm.hold.p;
             if (op === 'read') return { url: at, title: 'G', text: 'ghost text', clickables: [] };
@@ -2735,7 +2817,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     turnsG = [[use('t1', 'read_page', {})]];
     setProvider(scripted());
     assert.deepEqual(noSpend(await run({ goal: 'summarise it, use this tab', page, log, confirm })), { ok: true, summary: 'compared', steps: 1 });
-    assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['read']);
+    assert.equal(gm.opened.length, 0); assert.deepEqual(ops.map(o => o.op), ['secret', 'read', 'secret']);
     // the owner presses Stop on the ghost: the run ends 'stopped' (the cap card's take over pauses since pass 4.5: below)
     gm.opened.length = 0;
     setProvider({ name: 'fake', available: () => true, complete: () => { setTimeout(() => gm.opened[0].g.end('stop'), 5); return new Promise(() => {}); } });
