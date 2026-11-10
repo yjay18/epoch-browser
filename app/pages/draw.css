@@ -1,4 +1,6 @@
 /* dot://draw (§159): one canvas and one floating row of glyph tools. No inline styles: the page sets positions from script. */
+/* The body's entry animation makes it the containing block while it runs (and for good in a window that never paints), so it must fill the window itself. */
+html:has(.draw-page), html:has(.draw-page) body { height: 100%; overflow: hidden; }
 .draw-page { position: fixed; inset: 0; width: auto; max-width: none; margin: 0; padding: 0; overflow: hidden; background: var(--bg); }
 .draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; cursor: crosshair; }
 .draw-canvas[data-tool="select"] { cursor: default; }
