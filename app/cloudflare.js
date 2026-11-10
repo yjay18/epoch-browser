@@ -35,7 +35,11 @@ function forRequest(d) {
 }
 function register() {
   require('electron').ipcMain.on('dot:page-policy', e => {
-    e.returnValue = { native: forFrame(e.sender, e.senderFrame) };
+    // 156: one blocking call per frame. Every path answers, or the frame waits; a failed part answers null.
+    const native = forFrame(e.sender, e.senderFrame), part = fn => { try { return fn() ?? null; } catch { return null; } };
+    e.returnValue = native ? { native } : { native,
+      scriptlets: part(() => require('./blocker').scriptletsForFrame(e.sender, e.senderFrame)),
+      privacy: part(() => require('./privacy-guard').forFrame(e.sender, e.senderFrame)) };
   });
 }
 module.exports = { challengeURL, mitigated, response, forFrame, forRequest, register };

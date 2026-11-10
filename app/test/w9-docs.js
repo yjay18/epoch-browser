@@ -25,7 +25,8 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     const cap = s.add({ title: 'x'.repeat(200), markdown: 'x'.repeat(docs.MAX_MARKDOWN) }); a.equal(s.get(cap.id).markdown.length, docs.MAX_MARKDOWN);
     a.throws(() => s.update(cap.id, { append: 'x' })); a.throws(() => s.get('../docs')); a.throws(() => s.get(12));
     a.throws(() => s.update(owner.id, {})); a.throws(() => s.update(owner.id, { markdown: 'x', append: 'y' })); a.throws(() => s.update(owner.id, { title: false }));
-    for (let i = 0; i < 35; i++) s.update(owner.id, { markdown: 'Revision ' + i });
+    for (let i = 0; i < 35; i++) s.update(owner.id, { markdown: 'Revision ' + i }, i % 2 ? 'ai' : 'owner'); // alternating authors: one author's burst keeps two (155)
+    { const quick = s.add({ title: 'Burst', markdown: '0' }); for (let i = 1; i <= 6; i++) s.update(quick.id, { markdown: String(i) }); const r = s.get(quick.id).revisions; a.equal(r.length, 2); a.equal(r[0].markdown, '0'); a.equal(r[1].markdown, '5', 'the latest earlier state is always kept'); }
     const before = s.get(owner.id); a.equal(before.revisions.length, 30);
     const restored = s.restore(owner.id, 0, before.updatedAt); a.equal(restored.markdown, before.revisions[0].markdown); a.equal(restored.revisions.at(-1).markdown, before.markdown); a.ok(restored.updatedAt > before.updatedAt);
     a.throws(() => s.restore(owner.id, 30)); a.throws(() => s.update(owner.id, { title: 'stale' }, 'owner', before.updatedAt));

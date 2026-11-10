@@ -143,6 +143,8 @@ note switching until complete. Local image blocks render inline, select as block
 Copy/AI tools retain reference text. Moving to Trash, Undo and Restore retain assets. Delete forever, Empty trash
 and load-time/hourly 30-day purge sweep validated asset filenames against every surviving active or trashed
 note and its revisions, plus saved template Markdown. Template deletion also sweeps after its metadata write succeeds.
+
+§156: an empty title saves as `Untitled`. One author's saves within 10 minutes keep the first and the latest earlier state, so `revisions.at(-1)` is always the previous state. An unused image is removed at once only when its deleted note or template owned it, otherwise after an hour. The Notes side panel reloads after a crash.
 Failed asset unlinks never block deletion and retry on later load/purge/delete sweeps. Failed note/template metadata
 deletes retain their records and images; unreadable notes defer sweeping until a complete reload. Templates and clips use the shared store save path.
 

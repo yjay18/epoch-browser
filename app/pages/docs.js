@@ -35,7 +35,7 @@ window.DotDocs = {
     clearTimeout(timer);
     if (saving) { const ok = await saving; return ok && dirty ? flush() : ok; }
     if (!dirty || !doc) return true;
-    const version = generation, input = { id: doc.id, title: title.value, markdown: blocks.markdown, expected: doc.updatedAt };
+    const version = generation, input = { id: doc.id, title: title.value.trim() ? title.value : 'Untitled', markdown: blocks.markdown, expected: doc.updatedAt };
     saving = (async () => {
       const r = await api.update(input);
       if (!r.ok) return error(r);

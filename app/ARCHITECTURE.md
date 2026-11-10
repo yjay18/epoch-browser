@@ -11937,3 +11937,24 @@ Amends §13/§14/§17/§27 and §143–§148. Each shown space in each window ow
 Settings → Looks provides one Home design select: Shuffle first, then the Dotted display names. A design writes `{pinned:id}`; Shuffle writes `{pinned:null,shuffle:true}`. Legacy unpinned shuffle-off profiles display their current design. City hides the picker. `themes:set` validation and exact sender checks are unchanged.
 
 Node proof lives in the tabs/session/action self-checks and Settings, Resume, memory, private activity and Docs regressions. Hidden suite `home18` covers actual legacy launch, lazy spaces, save/relaunch, strip layouts, new-tab shortcuts, outgoing navigation, close guards, same-item dashboard/Home and Settings choices. Node checks do not establish native interaction, visual quality or installation evidence.
+
+## 156. Phase 1C/1D: Notes, drop and per-frame fixes; batched tab updates
+
+Amends §33/§69 (page preload), §122/§135/§152 (Docs) and §123 (local files). From the 10 Nov 2026 audit.
+
+**File drops (amends §123).** On a web page the drop listener now runs in the bubble phase and decides after the page's own handlers: it sends `files:drop` only when the event was not `defaultPrevented`, and never calls `preventDefault` or `stopImmediatePropagation` itself. An upload zone therefore keeps its drop. Chromium's own file navigation from a web page is still refused by the tab guard. A local document keeps the earlier capture-phase behaviour.
+
+**One blocking call per frame (amends §33 and §69).** `dot:page-policy` answers `{native}` for a native-verification frame and otherwise `{native, scriptlets, privacy}` from `blocker.scriptletsForFrame` and `privacy-guard.forFrame`; a part that throws answers `null`. The preload reads those fields and falls back to `dot:scriptlets` / `dot:privacy` only when a field is absent, so both older channels stay registered.
+
+**Batched tab updates.** Page events (`did-start-loading`, `did-stop-loading`, `did-navigate`, `did-navigate-in-page`, `page-title-updated`, favicon and audio changes) call `emitFrame()`, which sends one `onChange` per 16 ms per window. Owner actions still call `emit()` at once.
+
+**Notes.**
+- An empty title saves as `Untitled`; the store's `titleOK` is unchanged. A close that a failed save refuses shows one native warning, `A note could not be saved`.
+- `burst()` in `docs.js`: when the last two revisions are by the author now saving and under `REVISION_GAP` (10 minutes) apart, the newer is replaced. `revisions.at(-1)` is always the state just before the save, so restore, conflict and capture undo behave as before, and `MAX_REVISIONS` spans hours of typing.
+- `docs-assets.cleanup(P, remaining, retired)` removes an unused image at once only when a hard-deleted note or removed template (`retired` Markdown) owned it; any other unused image goes once it is an hour old, so an image pasted before its first autosave survives a sweep.
+- The editor caches one read per image reference per mount.
+- The Notes side panel reloads after a renderer crash, and a crashed panel is left out of the close-time save.
+
+Audit item 24 (slow tab sleep) needed no change: a tab the owner returns to during a pending sleep is reloaded by the existing `showOnly([])` in the `destroyed` hook, and a pending `t.discarding` only answers that page's own unload veto.
+
+Measured on a throwaway folder: 40 saves of a 300 KB note went from 12.8 ms and a 9.1 MB file to 3.8 ms and 0.9 MB. Node proof: `test/w9-file.js` (drop order, one call per frame), `tabs.js` (forty events, one update), `test/w9-docs.js` and `test/w9-docs-lifecycle.js` (bursts, Untitled), `test/w16-notes-c.js` (fresh image kept, one read per image).

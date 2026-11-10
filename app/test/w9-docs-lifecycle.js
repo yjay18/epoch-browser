@@ -35,7 +35,10 @@ module.exports = async () => {
   const type = (text, name = 'Pane') => { const [, title, editor] = hostRoot.children; title.value = name; title.oninput(); editor.textContent = text; editor.oninput(); };
   const update = api.update;
   api.update = async p => { if (delay) await delay; return update(p); };
-  type('Recoverable buffer', '');
+  // 156: an empty title saves as Untitled instead of failing every save
+  type('Titled by default', ''); await hostRoot.children[1].onblur();
+  a.equal(store.get(d.id).title, 'Untitled'); a.equal(store.get(d.id).markdown, 'Titled by default');
+  type('Recoverable buffer', 'x'.repeat(201));
   // Exercise the actual New chat/openChat callers as well as viewer.bind.
   const source = fs.readFileSync(require.resolve('../pages/chat'), 'utf8');
   const S = { chatId, messages: [] }, fields = new Map();
@@ -85,7 +88,7 @@ module.exports = async () => {
   const showNew = source.slice(source.indexOf("    if (d.kind === 'show-new')"), source.indexOf("    if (d.kind === 'mode'"));
   context.d = { kind: 'show-new', draft: 'Carried draft' };
   await viewer.bind(chatId); S.chatId = chatId; fields.get('input').value = '';
-  await Promise.resolve(); type('Unsaved', '');
+  await Promise.resolve(); type('Unsaved', 'x'.repeat(201));
   await vm.runInContext('(async () => {' + showNew + '})()', context);
   a.equal(S.chatId, chatId); a.equal(fields.get('input').value, '', 'failed switch does not insert a foreign draft');
   type('Saved with draft'); delay = new Promise(r => release = r);
@@ -184,7 +187,7 @@ module.exports = async () => {
     a.equal(m.has(chatTab), true, 'reopened Chat survives the completed save');
     a.equal((paneEditor.contentEditable === 'false'), false, 'cancelled close resumes the real Docs editor');
     a.equal(store.get(d.id).markdown, 'Saved with draft', 'cancelling close still finishes the save');
-    paneTitle.value = ''; paneTitle.oninput(); paneEditor.textContent = 'Pending close'; paneEditor.oninput();
+    paneTitle.value = 'x'.repeat(201); paneTitle.oninput(); paneEditor.textContent = 'Pending close'; paneEditor.oninput();
     m.close(chatTab); await new Promise(r => setImmediate(r));
     a.equal(m.has(chatTab), true, 'the real chat tab close path retains a failed pane save'); a.equal((paneEditor.contentEditable === 'false'), false);
     paneTitle.value = 'Pane'; paneTitle.oninput(); m.close(chatTab); await new Promise(r => setImmediate(r));

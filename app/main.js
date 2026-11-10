@@ -317,10 +317,10 @@ function createWindow(P, { fill, body } = {}) {
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
   win.on('close', e => {
-    const editors = [...m.internalContents('docs'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed())];
+    const editors = [...m.internalContents('docs'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed() && !wc.isCrashed())];
     if (!W.docsSaved && editors.length) {
       e.preventDefault();
-      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) quitting = false; });
+      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) { quitting = false; if (!SMOKE && !SHOT && !win.isDestroyed()) require('electron').dialog.showMessageBox(win, { type: 'warning', message: 'A note could not be saved', buttons: ['OK'] }); } });
       return;
     }
     clearTimeout(W.saveTimer); W.saveTimer = null;

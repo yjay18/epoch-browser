@@ -257,6 +257,8 @@ function createManager(o) {
   function emit() { if (managers.has(m)) opts.onChange(list()); }
   let emitTimer = null;
   function emitSoon() { if (!emitTimer) emitTimer = setTimeout(() => { emitTimer = null; emit(); }, 250); }
+  let frameTimer = null;
+  function emitFrame() { if (!frameTimer) { frameTimer = setTimeout(() => { frameTimer = null; emit(); }, 16); frameTimer.unref?.(); } }
 
   const alive = t => { try { const wc = t?.view?.webContents; return !!wc && !wc.isDestroyed(); } catch { return false; } };
   const inSpace = s => [...tabs.values()].filter(t => t.space === s && alive(t));
@@ -371,7 +373,7 @@ function createManager(o) {
     const view = t.view, wc = view.webContents;
     require('./page-document').track(wc);
     const mine = () => tabs.get(t.id) === t && !wc.isDestroyed();
-    const changed = () => { if (tabs.get(t.id) === t) emit(); };
+    const changed = () => { if (tabs.get(t.id) === t) emitFrame(); }; // page events (title, loading, sound) share one update per frame (156)
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
@@ -2307,6 +2309,17 @@ if (require.main === module) {
   assert.ok(E.detach(e2) && fsEv.ended.length === 4 && E.fullscreenId() === null && E.activeId() === e3, 'moving it to a new window ends it first');
   E.dispose();
   (async () => {
+    // 156: page events (title, loading, sound) from any number of tabs share one update per frame
+    {
+      let n = 0;
+      const F = createManager({ ...base, spaces: mkSpaces(['home'], 'frame-'), onChange: () => n++ });
+      const a = F.create({ url: 'https://batch-a.test/' }), b = F.create({ url: 'https://batch-b.test/' }), before = n;
+      for (let i = 0; i < 20; i++) { F.wcOf(a).emit('page-title-updated', {}, 'T' + i, true); F.wcOf(b).emit('did-stop-loading'); }
+      assert.strictEqual(n, before, 'page events do not update at once');
+      await new Promise(resolve => setTimeout(resolve, 40));
+      assert.strictEqual(n, before + 1, 'forty page events, one update');
+      F.destroy?.();
+    }
     { // Home's agent handle follows its destination without losing redirect authority.
       const H = createManager({ ...base, profile: PA, spaces: mkSpaces(['home'], 'home-agent-'), onChange() {} });
       try {

@@ -26,13 +26,15 @@
     }
     const sameDOM = (a, b) => a.nodeType === b.nodeType && a.tagName === b.tagName && (a.nodeType === 3 ? a.textContent === b.textContent : a.getAttribute('href') === b.getAttribute('href') && a.className === b.className && a.dataset?.noteTitle === b.dataset?.noteTitle && a.childNodes.length === b.childNodes.length && Array.from(a.childNodes).every((n, i) => sameDOM(n, b.childNodes[i])));
     function leaf(n) { return n?.querySelector('[data-leaf]') || n; }
+    const images = new Map(); // a stored image never changes: one read per image, not one per render (156)
     function renderBlock(b, i, mapOffsets = []) {
         let n;
         if (b.type === 'image' && imageRead) {
           n = el('figure', 'doc-image'); n.contentEditable = 'false'; n.tabIndex = 0; n.setAttribute('aria-label', 'Image');
           const img = el('img'); img.alt = ''; img.draggable = false; n.append(img);
           n.onclick = e => { e.preventDefault(); const range = document.createRange(); range.selectNode(n); const s = window.getSelection(); s.removeAllRanges(); s.addRange(range); n.focus(); };
-          imageRead(b.text).then(r => { if (r?.ok && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url)) img.src = r.url; else img.alt = 'Image unavailable'; }).catch(() => { img.alt = 'Image unavailable'; });
+          if (!images.has(b.text)) images.set(b.text, Promise.resolve(imageRead(b.text)).then(r => { if (r?.ok && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url)) return r.url; throw Error('Image unavailable'); }));
+          images.get(b.text).then(url => { img.src = url; }, () => { images.delete(b.text); img.alt = 'Image unavailable'; });
         }
         else if (b.type === 'image') { n = el('p', 'doc-raw', M.format(b)); }
         else if (b.type === 'heading') { n = el('h' + b.level, 'h'); inline(n, b.text, mapOffsets); }

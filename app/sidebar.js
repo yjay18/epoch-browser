@@ -28,6 +28,7 @@ function chrome(W, surface, bounds) {
     wc.on('render-process-gone', () => { W.panelDragging = false; ctx.layoutWindow(W); if (!wc.isDestroyed()) wc.reload(); });
     wc.on('destroyed', () => { W.panelDragging = false; });
   }
+  if (surface === 'notes') wc.on('render-process-gone', () => { if (!wc.isDestroyed()) wc.reload(); }); // a crashed panel comes back, and never blocks closing
   if (bounds) view.setBounds(bounds);
   W.win.contentView.addChildView(view);
   wc.loadFile(surface === 'notes' ? path.join(__dirname, 'pages', 'notes-panel.html') : surface === 'schedules' ? path.join(__dirname, 'pages', 'schedules-panel.html') : path.join(__dirname, 'shell', 'index.html'), { query: { surface } }).catch(() => {});

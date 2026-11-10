@@ -8,6 +8,9 @@ const ID = /^[a-f0-9]{16}$/, FULL = 'Docs storage is full', EDITING = 'The owner
 const object = p => !!p && typeof p === 'object' && !Array.isArray(p);
 const keys = (p, allowed) => object(p) && Object.keys(p).every(k => allowed.includes(k));
 const idOK = id => typeof id === 'string' && ID.test(id);
+// One author's saves within REVISION_GAP keep the first and the latest earlier state, so MAX_REVISIONS spans hours, not minutes.
+const REVISION_GAP = 10 * 60 * 1000;
+function burst(r, by) { const a = r.at(-2), b = r.at(-1); return a && a.by === by && b.by === by && b.at - a.at < REVISION_GAP ? r.slice(0, -1) : r; }
 function titleOK(s) { return typeof s === 'string' && !!s.trim() && s.length <= MAX_TITLE && !/[\x00-\x1f\x7f]/.test(s); }
 function markdownOK(s) { return typeof s === 'string' && !s.includes('\0') && Buffer.byteLength(s) <= MAX_MARKDOWN; }
 function check(p, fields) { if (!keys(p, fields)) throw Error('Invalid doc'); }
@@ -26,7 +29,7 @@ const linkId = url => typeof url === 'string' && /^dot:\/\/docs\/[a-f0-9]{16}$/.
 const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
-  const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: () => cleanupAssets() }), index = new Map();
+  const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: markdown => cleanupAssets([markdown]) }), index = new Map();
   let tree = [], prefs = folders.defaults(), completeAssetInventory = true;
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
@@ -34,9 +37,9 @@ function create(P) {
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
   const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
   const survivingMarkdown = () => [...docs.values()].map(assetMarkdown).concat(templates.list().map(t => t.markdown));
-  const cleanupAssets = () => {
+  const cleanupAssets = (retired = []) => {
     // An unreadable note may still own images; defer sweeping until a complete reload.
-    if (completeAssetInventory) try { require('./docs-assets').cleanup(P, survivingMarkdown()); } catch {}
+    if (completeAssetInventory) try { require('./docs-assets').cleanup(P, survivingMarkdown(), retired); } catch {}
   };
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
@@ -63,7 +66,7 @@ function create(P) {
     if (records.length || treeWritten) changed(null);
   };
   const editing = id => !!locks.get(id)?.size;
-  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); cleanupAssets(); changed(id); };
+  const hardDelete = id => { const d = rawGet(id); if (d.deletedAt === undefined) throw Error('Note is not in Trash'); for (const fn of hardDeleteHooks) fn(P, clone(d)); if (dir) fs.rmSync(path.join(dir, id + '.json'), { force: true }); docs.delete(id); index.delete(id); locks.delete(id); cleanupAssets([assetMarkdown(d)]); changed(id); };
   const purgeTrash = (now = Date.now()) => { for (const d of docs.values()) if (d.deletedAt !== undefined && now - d.deletedAt >= TRASH_AGE) { try { hardDelete(d.id); } catch {} } cleanupAssets(); };
   purgeTrash(); const purgeTimer = setInterval(purgeTrash, 60 * 60 * 1000); purgeTimer.unref?.();
   return {
@@ -91,7 +94,7 @@ function create(P) {
       const title = p.title === undefined ? old.title : p.title.trim(), markdown = p.markdown ?? (p.append !== undefined ? old.markdown + p.append : old.markdown);
       if (!markdownOK(markdown)) throw Error('Doc is too large');
       if (title === old.title && markdown === old.markdown) return clone(old);
-      const revise = (d, patch) => ({ ...d, ...patch, updatedAt: Math.max(Date.now(), d.updatedAt + 1), revisions: [...d.revisions, { title: d.title, markdown: d.markdown, at: d.updatedAt, by }].slice(-MAX_REVISIONS) });
+      const revise = (d, patch) => ({ ...d, ...patch, updatedAt: Math.max(Date.now(), d.updatedAt + 1), revisions: [...burst(d.revisions, by), { title: d.title, markdown: d.markdown, at: d.updatedAt, by }].slice(-MAX_REVISIONS) });
       const renamed = title !== old.title;
       const notes = active(), referring = renamed && syntax.resolveTitle(notes, old.title)?.id === id ? notes.filter(d => d.id !== id && index.get(d.id).links.has(old.title.toLowerCase())) : [];
       // A tool rename cannot expand a turn's edit authority to other documents.

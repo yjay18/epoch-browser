@@ -8,7 +8,8 @@ function assetSweepRegression(nativeImage) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-asset-sweep-')), P = { dir }; let s;
     try {
       s = docs.create(P);
-      const put = () => assets.put(P, png, nativeImage), md = ref => '![](' + ref + ')';
+      const old = new Date(Date.now() - 2 * 3600e3), md = ref => '![](' + ref + ')';
+      const put = () => { const ref = assets.put(P, png, nativeImage); fs.utimesSync(path.join(dir, 'docs/assets', assets.idOf(ref)), old, old); return ref; }; // the sweep spares images under an hour old (156)
       const active = put(), trashed = put(), templated = put(), orphan = put(), nextOrphan = put();
       const note = s.add({ title: 'Active', markdown: md(active) });
       const trash = s.add({ title: 'Trash revision', markdown: md(trashed) });
@@ -155,6 +156,8 @@ async function previewRegression() {
     const link = path.join(dir, 'link.md'); fs.symlinkSync(destination, link); a.throws(() => output.write(link, 'Bad')); a.equal(fs.readFileSync(destination, 'utf8'), 'Replacement');
     a.throws(() => assets.cleanup(P, imageMD));
     const retiredRef = assets.put(P, png, nativeImage), retired = s.add({ title: 'Retired', markdown: '![](' + retiredRef + ')' }); s.remove(retired.id); a.ok(assets.read(P, retiredRef)); s.trashRestore(retired.id); a.ok(assets.read(P, retiredRef)); s.remove(retired.id); s.hardDelete(retired.id); a.throws(() => assets.read(P, retiredRef));
+    // 156: an image pasted moments ago is not in saved Markdown yet, so a sweep keeps it until it is an hour old
+    { const pasted = assets.put(P, png, nativeImage), file = path.join(P.dir, 'docs', 'assets', assets.idOf(pasted)); assets.cleanup(P, []); a.ok(assets.read(P, pasted)); const old = new Date(Date.now() - 2 * 3600e3); fs.utimesSync(file, old, old); assets.cleanup(P, []); a.throws(() => assets.read(P, pasted)); }
     // Legacy records still migrate their placement defaults, with no asset schema field.
     const legacy = s.get(note.id); delete legacy.folderId; delete legacy.placementVersion; delete legacy.order; fs.writeFileSync(path.join(dir, 'docs', note.id + '.json'), JSON.stringify(legacy));
     const migrated = docs.create(P); a.equal(migrated.get(note.id).folderId, null); a.equal(migrated.get(note.id).markdown, imageMD); migrated.dispose();
@@ -243,12 +246,13 @@ async function previewRegression() {
     vm.runInNewContext(fs.readFileSync(require.resolve('../pages/docs-block-editor'), 'utf8'), { window, document, structuredClone, Uint8Array });
     const parent = new Node('main'), root = new Node('article'); parent.append(root);
     const localRef = assets.put(P, png, nativeImage); let failures = 0;
-    const editor = window.DotDocsBlockEditor.mount(root, { change() {}, imageRead: async () => ({ ok: true, url: 'data:image/png;base64,eA==' }), imagePaste: async () => ({ ok: true, reference: localRef }), imageError: () => failures++ });
+    let reads = 0;
+    const editor = window.DotDocsBlockEditor.mount(root, { change() {}, imageRead: async () => { reads++; return { ok: true, url: 'data:image/png;base64,eA==' }; }, imagePaste: async () => ({ ok: true, reference: localRef }), imageError: () => failures++ });
     editor.set('Text'); editor.restore({ block: 0, offset: 4 });
     root.onpaste({ preventDefault() {}, clipboardData: { files: [{ size: png.length, arrayBuffer: async () => png }], getData: () => '' } }); a.ok(editor.pending); await editor.pending;
     a.ok(editor.markdown.includes('![](' + localRef + ')')); a.ok(root.querySelector('.doc-image')); a.equal(failures, 0);
     const image = root.querySelector('.doc-image'); root.onkeydown({ key: 'Backspace', target: image, preventDefault() {}, stopPropagation() {} }); a.ok(!editor.markdown.includes(localRef));
-    root.ondrop({ preventDefault() {}, dataTransfer: { files: [{ size: png.length, arrayBuffer: async () => png }] } }); await editor.pending; a.ok(editor.markdown.includes(localRef));
+    root.ondrop({ preventDefault() {}, dataTransfer: { files: [{ size: png.length, arrayBuffer: async () => png }] } }); await editor.pending; a.ok(editor.markdown.includes(localRef)); a.equal(reads, 1, 'one read per image, however often it renders (156)');
     editor.set('```js\nconst value = 1;\n```'); editor.restore({ block: 0, offset: 0 }); root.onpaste({ preventDefault() {}, clipboardData: { files: [{ size: png.length, arrayBuffer: async () => png }] } }); await editor.pending; a.ok(editor.markdown.startsWith('```js\nconst value = 1;\n```')); a.ok(root.querySelector('.doc-image'));
     const paste = async (count = 1) => { root.onpaste({ preventDefault() {}, clipboardData: { files: Array.from({ length: count }, () => ({ size: png.length, arrayBuffer: async () => png })) } }); await editor.pending; };
     for (const original of ['- [x] Done', '- [ ] Done', '## Done', '  3. Done', '> Done']) {

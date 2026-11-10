@@ -74,7 +74,8 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     // the one IPC (33): this frame's scriptlets, answered synchronously from main's per-host cache before any page script;
     // main decides from what it knows about this frame (URL, tab, profile), never from anything sent here
     let sl = null;
-    try { sl = ipcRenderer.sendSync('dot:scriptlets'); } catch {}
+    // 156: main answers scriptlets and privacy inside dot:page-policy; the separate calls remain for an older answer
+    try { sl = 'scriptlets' in policy ? policy.scriptlets : ipcRenderer.sendSync('dot:scriptlets'); } catch {}
     const ghost = process.argv.includes('--dot-ghost');
     // 34: the Chrome Web Store's top frame only; main says whether its shim runs here (the tab, its profile's session, the
     // exact origin). The shim reaches main only through `store`: install and removal need the page's user activation here,
@@ -94,7 +95,7 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     const media = window === window.top && !ghost ? cb => { ipcRenderer.on('dot:media', (_e, n, op) => { if (!Number.isSafeInteger(n) || typeof op !== 'string' || !/^(state|(has|run):(nexttrack|previoustrack|play|pause))$/.test(op)) return; let ok = false; try { ok = cb(op); } catch {} ipcRenderer.send('dot:media-done', n, ok); }); } : null;
     // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
     let guard = null;
-    try { guard = ipcRenderer.sendSync('dot:privacy'); } catch {}
+    try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('dot:privacy'); } catch {}
     contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null }] });
     if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
   }
@@ -1250,10 +1251,14 @@ function inPage(opts) {
 if (typeof window !== 'undefined' && window === window.top && !['chrome-extension:', 'dot-plugin:'].includes(location.protocol)) {
   const { ipcRenderer, webUtils } = require('electron');
   addEventListener('dragover', e => { if (e.isTrusted && Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }, true);
+  // 156: a web page goes first, so its own upload zone keeps the drop; Dot opens the files only when the page left the
+  // drop unhandled (the tab guard refuses Chromium's own file navigation). A local document has no such zone to protect.
+  const web = location.protocol !== 'file:';
   addEventListener('drop', e => {
     if (!e.isTrusted || !Array.from(e.dataTransfer?.types || []).includes('Files')) return;
     const paths = Array.from(e.dataTransfer.files).slice(0, 32).map(f => { try { return webUtils.getPathForFile(f); } catch { return ''; } }).filter(Boolean);
     if (!paths.length) return;
+    if (web) { setTimeout(() => { if (!e.defaultPrevented) ipcRenderer.send('files:drop', paths); }, 0); return; }
     e.preventDefault(); e.stopImmediatePropagation(); ipcRenderer.send('files:drop', paths);
-  }, true);
+  }, !web);
 }

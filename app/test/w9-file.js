@@ -76,6 +76,19 @@ for (const protocol of ['http:', 'https:']) {
   a.equal(ask('has:nexttrack'), false); a.equal(ask('run:nexttrack'), false);
   a.equal(vm.runInContext('next', main), 1);
 }
+// 156: on a web page the page's own drop handler goes first, and a frame makes one blocking call, not three.
+{
+  const web = {}, timers = [], sent = [], sync = [], win = {};
+  vm.runInNewContext(fs.readFileSync(path.join(P.APP_DIR, 'preload-page.js'), 'utf8'), {
+    window: Object.assign(win, { top: win }), location: new URL('https://web.test/upload'), process: { argv: [] },
+    addEventListener: (n, fn, capture) => { web[n] = fn; web[n + 'Capture'] = capture; }, setTimeout: fn => timers.push(fn),
+    require: () => ({ webUtils: { getPathForFile: f => f.nativePath || '' }, contextBridge: { executeInMainWorld() {} }, webFrame: {},
+      ipcRenderer: { on() {}, send: (...args) => sent.push(args), sendSync: ch => { sync.push(ch); return { native: false, scriptlets: null, privacy: null }; } } }) });
+  a.equal(sync.join(), 'dot:page-policy'); a.equal(web.dropCapture, false);
+  const drop = defaultPrevented => { const e = { isTrusted: true, defaultPrevented: false, dataTransfer: { types: ['Files'], files: [{ nativePath: '/tmp/photo.png' }] }, preventDefault() { a.fail('Dot took a web page drop'); }, stopImmediatePropagation() { a.fail('Dot hid a drop from the page'); } }; web.drop(e); e.defaultPrevented = defaultPrevented; timers.splice(0).forEach(fn => fn()); };
+  drop(true); a.equal(sent.length, 0, 'an upload zone keeps its drop');
+  drop(false); a.equal(JSON.stringify(sent), JSON.stringify([['files:drop', ['/tmp/photo.png']]]));
+}
 a.equal(require('../blocker').verdict('https://ads.test/script.js', local, 'script', { enabled: true, exceptions: [] }, new Set(['ads.test'])), null);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-file-node-'));
 try {

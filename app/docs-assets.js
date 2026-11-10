@@ -87,14 +87,17 @@ function read(P, ref) {
 }
 const mime = type => 'image/' + (type === 'jpg' ? 'jpeg' : type);
 function dataURL(P, ref) { const { bytes, type } = read(P, ref); return 'data:' + mime(type) + ';base64,' + bytes.toString('base64'); }
-function cleanup(P, remaining) {
+const FRESH_MS = 60 * 60 * 1000;
+/** Unused images go: at once when a deleted note (`retired` Markdown) owned them, otherwise once they are FRESH_MS old. */
+function cleanup(P, remaining, retired = []) {
   if (P?.incognito || !P?.dir) return;
   if (!Array.isArray(remaining)) throw Error('Remaining notes required');
   const used = new Set(remaining.flatMap(refs)), dir = directory(P);
   if (!fs.existsSync(dir)) return;
+  const fresh = Date.now() - FRESH_MS, gone = new Set(retired.flatMap(refs));
   for (const id of fs.readdirSync(dir).filter(id => ID.test(id))) if (!used.has(id)) {
-    // Failed unlinks remain on disk for the next load or purge sweep.
-    try { fs.unlinkSync(path.join(dir, id)); } catch {}
+    // Failed unlinks remain on disk for the next load or purge sweep. A just-pasted image is not in saved Markdown yet.
+    try { const file = path.join(dir, id); if (gone.has(id) || fs.statSync(file).mtimeMs <= fresh) fs.unlinkSync(file); } catch {}
   }
 }
 module.exports = { MAX_BYTES, idOf, refs, reference, sniff, animatedGif, animatedWebp, put, add, read, dataURL, cleanup };
