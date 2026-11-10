@@ -30,7 +30,7 @@ const clone = x => x && structuredClone(x);
 function create(P) {
   const dir = !P?.incognito && P?.dir ? path.join(P.dir, 'docs') : null, docs = new Map(), locks = new Map(), listeners = new Set(), undos = new Map();
   const templates = templateStore.create(dir, { titleOK, markdownOK, idOK, onRemove: markdown => cleanupAssets([markdown]) }), index = new Map();
-  let tree = [], prefs = folders.defaults(), completeAssetInventory = true;
+  let tree = [], prefs = folders.defaults(), completeAssetInventory = true, unreadable = 0;
   const folderFile = dir && path.join(dir, 'folders.json');
   if (folderFile && fs.existsSync(folderFile)) { const data = store.readJson(folderFile, 256 * 1024); if (data) { tree = folders.validate(data.folders); prefs = folders.preferences(data.preferences); } }
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
@@ -43,7 +43,7 @@ function create(P) {
   };
   const remember = fn => { const token = crypto.randomBytes(8).toString('hex'); undos.set(token, fn); if (undos.size > 30) undos.delete(undos.keys().next().value); return token; };
   if (dir && fs.existsSync(dir)) for (const file of fs.readdirSync(dir).filter(f => /^[a-f0-9]{16}\.json$/.test(f))) {
-    try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file !== d.id + '.json') throw Error('Invalid doc'); docs.set(d.id, d); } catch { completeAssetInventory = false; }
+    try { const d = validate(store.readJson(path.join(dir, file), (MAX_MARKDOWN * 6 + 2000) * 31)); if (file !== d.id + '.json') throw Error('Invalid doc'); docs.set(d.id, d); } catch { completeAssetInventory = false; unreadable++; } // 155: counted, so the owner is told
   }
   const rawGet = id => { if (!idOK(id)) throw Error('Invalid doc id'); const d = docs.get(id); if (!d) throw Error('Doc not found'); return d; };
   const get = id => { const d = rawGet(id); if (d.deletedAt !== undefined) throw Error('Doc not found'); return d; };
@@ -77,7 +77,7 @@ function create(P) {
     pin(id, pinned) { if (typeof pinned !== 'boolean') throw Error('Invalid pin'); return save({ ...get(id), pinned }); },
     trash() { return [...docs.values()].filter(d => d.deletedAt !== undefined).map(({ id, title, deletedAt }) => ({ id, title, deletedAt })).sort((a, b) => b.deletedAt - a.deletedAt); },
     trashRestore(id) { if (active().length >= MAX_DOCS) throw Error(FULL); const old = rawGet(id); if (old.deletedAt === undefined) throw Error('Note is not in Trash'); const { deletedAt, ...d } = old; return save({ ...d, folderId: tree.some(f => f.id === d.folderId) ? d.folderId : null }); },
-    hardDelete, purgeTrash, templates,
+    hardDelete, purgeTrash, templates, unreadable: () => unreadable,
 
     editingOutside: (id, sources) => [...locks.get(id) || []].some(source => !sources.includes(source)),
     add(p, by = 'owner', chatId) {
@@ -203,7 +203,10 @@ function register(c) {
   const subscribed = new WeakSet(), sources = new WeakSet(), gestures = new WeakMap();
   const own = fn => async (p, m) => {
     const s = of(m.profile);
-    if (!subscribed.has(s)) { subscribed.add(s); s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
+    if (!subscribed.has(s)) { subscribed.add(s);
+      // 155: a note file that is present but not a valid note is never hidden without a word; said once per profile and run
+      if (s.unreadable()) c.forProfile?.(m.profile)?.notify?.({ title: 'Dot · notes', body: (s.unreadable() === 1 ? '1 note' : s.unreadable() + ' notes') + ' could not be opened · the files were kept' });
+      s.onChange((id, event) => { if (id) require('./chat-viewer').docChanged(m.profile, id); for (const W of c.windows()) if (W.profile === m.profile) for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id, ...event }); }); }
     if (!sources.has(m.sender)) {
       sources.add(m.sender);
       const clear = () => { s.release(m.sender); gestures.delete(m.sender); };

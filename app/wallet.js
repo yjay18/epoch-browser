@@ -84,8 +84,9 @@ function create(c = {}) {
   }
   async function read() {
     const r = await readSealed(path.join(dir, FILE), safe());
-    state = r.state === 'locked' ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
-    const o = r.state === 'ok' && r.data && r.data.v === 1 ? r.data : {};
+    const foreign = r.state === 'ok' && Number(r.data?.v) > 1; // 155: a newer build's format is kept, never read as empty and overwritten
+    state = r.state === 'locked' || foreign ? 'locked' : r.state === 'reset' ? 'reset' : 'ok';
+    const o = r.state === 'ok' && !foreign ? r.data : {};
     data = { addresses: (Array.isArray(o.addresses) ? o.addresses : []).filter(okAddress).slice(0, MAX),
       cards: (Array.isArray(o.cards) ? o.cards : []).filter(okCard).slice(0, MAX) };
   }
@@ -390,6 +391,11 @@ if (require.main === module) {
       deny = false;
       await A.saveAddress({ name: 'X', email: 'x@x.test' });
       assert.equal(A.cards().length, 3, 'unlocked later: the old entries were kept');
+      // 155: a file in another build's format is locked, never read as empty and replaced
+      const good = fs.readFileSync(file), newer = Buffer.from('ENC:' + Buffer.from(JSON.stringify({ v: 2, cards: [] })).toString('base64'));
+      fs.writeFileSync(file, newer); await A.reload();
+      assert.equal(A.status(), 'locked'); await assert.rejects(A.saveAddress({ name: 'Y' }), e => e.code === 'locked');
+      assert.deepEqual(fs.readFileSync(file), newer); fs.writeFileSync(file, good); await A.reload(); assert.equal(A.cards().length, 3);
       // delete everything: the file goes
       for (const x of [...A.cards(), ...A.addresses()]) assert.deepEqual(await call('wallet:delete', { id: x.id }), { ok: true });
       assert.ok(!fs.existsSync(file));

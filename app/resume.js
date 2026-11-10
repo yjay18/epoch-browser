@@ -35,7 +35,9 @@ function create(c) {
   }
   return { capture, schedule(snapshot) { if (!file) return; clearTimeout(timer); timer = setTimeout(() => { timer = null; try { capture(snapshot()); } catch { process.stderr.write('session history not saved\n'); } }, 1500); timer.unref?.(); },
     list() { rows = prune(rows, days(), Date.now()); return rows.map(r => ({ ...r, state: { ...r.state, tabs: r.state.tabs.map(t => { const { history, ...publicTab } = t; return publicTab; }) } })); },
-    get: id => { rows = prune(rows, days(), Date.now()); return rows.find(r => r.id === id); }, dispose() { clearTimeout(timer); } };
+    get: id => { rows = prune(rows, days(), Date.now()); return rows.find(r => r.id === id); },
+    clear() { clearTimeout(timer); rows = []; last.clear(); if (file) writePrivate(file, JSON.stringify({ v: 1, items: [] })); }, // 155: with Clear history
+    dispose() { clearTimeout(timer); } };
 }
 const of = profiles.scoped(create);
 function apply(m, row, { mode, selected } = {}) {

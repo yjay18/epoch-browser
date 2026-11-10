@@ -51,7 +51,15 @@ async function verify(candidate, installed, version, run = execFile) {
   const marker = JSON.parse(fs.readFileSync(path.join(candidate, 'Contents/Resources/dot-vmp.json'), 'utf8'));
   if (marker.vmp !== true) throw new Error('Update is not VMP signed');
 }
+/** 155: the previous app each update leaves beside Dot is removed once it is a week old (phase 8 adds rollback from it). */
+function sweepOld(parent, now = Date.now()) {
+  let names = []; try { names = fs.readdirSync(parent); } catch {}
+  // ctime: the swap's rename stamps it; mtime is still the old build's date
+  return Promise.all(names.filter(n => /^\.Dot-update-[a-f0-9]{16}\.app\.old$/.test(n)).map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
+    .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
+}
 function register(ctx) {
+  if (!ctx.isTest && ctx.app.isPackaged) sweepOld(path.dirname(path.resolve(process.execPath, '../../..')));
   if (!ctx.isTest) for (const name of fs.readdirSync(ctx.root)) if (/^update-[a-f0-9]{16}$/.test(name)) fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true });
   const keys = require('./keys'), profiles = require('./profiles'), states = new Map();
   const state = P => { if (!states.has(P.id)) states.set(P.id, { status: 'idle', version: '', checked: readJson(path.join(P.dir, 'update-state.json'), 8192)?.checked || 0 }); return states.get(P.id); };
@@ -115,5 +123,5 @@ function register(ctx) {
     const timer = setInterval(tick, 60000); timer.unref(); setTimeout(tick, 15000).unref();
   }
 }
-module.exports = { register, newer, zipEntries, verify, request, SLOT };
+module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });

@@ -59,6 +59,8 @@ async function resume() {
     const savedHome = captured.list().find(r => r.state.tabs.some(t => t.url === 'https://captured.test/'));
     assert(savedHome && savedHome.state.tabs.every(t => !t.active));
     for (const mode of ['replace', 'new']) { R.apply(manager, savedHome, { mode }); assert.equal(active, 99); }
+    captured.clear(); assert.equal(captured.list().length, 0); // 155: Clear history empties the saved states too
+    assert.ok(!fs.readFileSync(path.join(root, 'resume.json'), 'utf8').includes('captured.test'));
     captured.dispose();
     manager.isOwnerTyping = () => true; assert.throws(() => R.apply(manager, row, { mode: 'replace' }));
     console.log('resume self-check ok');
@@ -71,6 +73,12 @@ async function backup() {
     fs.writeFileSync(path.join(root, 'Profiles/default/settings.json'), '{"v":1}');
     fs.writeFileSync(path.join(root, 'Profiles/default/memories.bin'), await source.encryptStringAsync('{"items":["Lisbon"]}'));
     fs.writeFileSync(path.join(root, 'Profiles/default/vault.bin'), await source.encryptStringAsync('{"secret":"never in clear"}'));
+    // 155: Notes, their folders, templates and images, and five more owner stores travel; anything else under docs/ does not
+    const note = 'Profiles/default/docs/0123456789abcdef.json', image = 'Profiles/default/docs/assets/' + 'a'.repeat(32) + '.png';
+    fs.mkdirSync(path.join(root, 'Profiles/default/docs/assets'), { recursive: true });
+    const extra = [note, image, 'Profiles/default/docs/folders.json', 'Profiles/default/docs/templates.json', ...['reading-list', 'archived-tabs', 'site-styles', 'extensions', 'home-theme'].map(n => `Profiles/default/${n}.json`)];
+    for (const name of extra) fs.writeFileSync(path.join(root, name), name === image ? Buffer.from([0x89, 0x50, 0, 255]) : '{"note":"kept"}');
+    for (const name of ['docs/notes.txt', 'docs/0123456789abcdef.json.bad', 'docs/assets/evil.svg', 'docs/assets/' + 'a'.repeat(32) + '.png.tmp']) fs.writeFileSync(path.join(root, 'Profiles/default', name), 'x');
     const data = await B.collect(root, source); assert.ok(!data.files.some(f => f.name.endsWith('vault.bin')));
     const plugin = path.join(root, 'dev-plugin'), installed = path.join(root, 'Shared/plugins/test-art'); fs.mkdirSync(plugin); fs.mkdirSync(installed, { recursive: true });
     fs.writeFileSync(path.join(plugin, 'dot-plugin.json'), JSON.stringify({ id: 'test-art', name: 'Test art', version: '1.0.0', author: 'Test', description: 'local test', provides: ['background'], entries: { background: 'art.html' }, assets: [], settings: {}, capabilities: ['interactive'], commands: [] }));
@@ -81,6 +89,17 @@ async function backup() {
     const restored = await B.decrypt(archive, 'a long test password'); await assert.rejects(B.decrypt(archive, 'wrong password'));
     const tampered = JSON.parse(archive); tampered.tag = crypto.randomBytes(16).toString('base64'); await assert.rejects(B.decrypt(JSON.stringify(tampered), 'a long test password'));
     await B.stage(target, restored, dest); assert.ok(!fs.existsSync(path.join(target, 'Profiles/default/settings.json'))); B.applyPending(target);
+    for (const name of extra) assert.deepEqual(fs.readFileSync(path.join(target, name)), fs.readFileSync(path.join(root, name)), name + ' round-trips');
+    assert.deepEqual(fs.readdirSync(path.join(target, 'Profiles/default/docs')).sort(), ['0123456789abcdef.json', 'assets', 'folders.json', 'templates.json']);
+    assert.deepEqual(fs.readdirSync(path.join(target, 'Profiles/default/docs/assets')), ['a'.repeat(32) + '.png']);
+    for (const name of ['Profiles/default/docs/../keys.bin', 'Profiles/default/docs/assets/x.png', 'Profiles/default/docs/assets/' + 'a'.repeat(32) + '.svg', 'Profiles/default/docs/sub/0123456789abcdef.json']) assert.throws(() => B.validate({ v: 1, files: [{ name, data: '', sealed: false }] }));
+    fs.symlinkSync(root, path.join(root, 'Profiles/default/docs/assets/' + 'b'.repeat(32) + '.png')); await assert.rejects(B.collect(root, source), /Linked store/); fs.rmSync(path.join(root, 'Profiles/default/docs/assets/' + 'b'.repeat(32) + '.png'));
+    // 155: import snapshots: only the newest stays, none past a week, and a clear removes them all
+    const imports = path.join(target, 'Profiles/default/import-backups'), stamp = ms => String(ms) + '-abcdef', t0 = Date.now();
+    for (const ms of [t0 - 3000, t0 - 2000, t0 - 1000]) fs.mkdirSync(path.join(imports, stamp(ms)), { recursive: true }); fs.mkdirSync(path.join(imports, 'keep-me'));
+    B.pruneImports(path.join(target, 'Profiles/default')); assert.deepEqual(fs.readdirSync(imports).sort(), [stamp(t0 - 1000), 'keep-me']);
+    B.pruneImports(path.join(target, 'Profiles/default'), t0 + 8 * 86400000); assert.deepEqual(fs.readdirSync(imports), ['keep-me']);
+    B.clearImports({ dir: path.join(target, 'Profiles/default') }); assert.ok(!fs.existsSync(imports)); B.clearImports({ id: 'no-dir' });
     assert.equal((await dest.decryptStringAsync(fs.readFileSync(path.join(target, 'Profiles/default/vault.bin')))).result, '{"secret":"never in clear"}');
     for (const name of ['../keys.bin', '/tmp/evil', 'Profiles/default/../../evil', 'Profiles/default/keys.bin', 'Profiles/default/backup.bin', 'Shared/plugins/test-art/.UNPACKED.json']) assert.throws(() => B.validate({ v: 1, files: [{ name, data: '', sealed: false }] }));
     fs.symlinkSync(root, path.join(target, 'Profiles/aaaaaaaa')); await assert.rejects(B.stage(target, { v: 1, files: [{ name: 'Profiles/aaaaaaaa/settings.json', data: 'e30=', sealed: false }] }, dest));
@@ -118,6 +137,10 @@ async function updates() {
     await U.verify(b, a, '1.0.0', run); await assert.rejects(U.verify(b, a, '2.0.0', run));
     await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
     fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await assert.rejects(U.verify(b, a, '1.0.0', run));
+    // 155: only a week-old leftover of an update is removed; a fresh one, the app and other names stay
+    const left = path.join(root, '.Dot-update-0123456789abcdef.app.old'); fs.mkdirSync(left); fs.mkdirSync(path.join(root, '.Dot-update-nope.app.old'));
+    await U.sweepOld(root); assert.ok(fs.existsSync(left), 'under a week old');
+    await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Dot-update-nope.app.old')));
     console.log('updates self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }

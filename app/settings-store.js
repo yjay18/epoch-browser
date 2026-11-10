@@ -266,6 +266,7 @@ function readFile(f, keys) {
   for (const k of keys) out[k] = copy(DEFAULTS[k]);
   const data = f ? readJson(f, MAX_FILE) : undefined; // unparsable or oversized -> moved to .bad by store.js
   if (!data || typeof data !== 'object' || Array.isArray(data) || data.v !== 1) {
+    if (data && !Array.isArray(data) && Number(data.v) > 1) require('./store').leaveAlone(f); // 155: a newer build's format: defaults in memory, the file is kept
     if (keys.includes('ai') && f && fs.existsSync(path.join(path.dirname(f), 'chats.bin'))) out.ai = { ...out.ai, model: 'claude-sonnet-5-5', defaultsVersion: 0 };
     return out;
   }
@@ -652,6 +653,8 @@ if (require.main === module) {
     // wrong version, corrupt and oversized files: defaults; unreadable ones moved aside to .bad
     fs.writeFileSync(f, JSON.stringify({ v: 2, search: { engine: 'kagi', custom: '' } }));
     init(tmp); assert.deepStrictEqual(all(), copy(DEFAULTS));
+    set('search', { engine: 'brave' }); // 155: another build's file is kept, not replaced by this build's defaults
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).v, 2);
     fs.writeFileSync(f, '{not json');
     init(tmp); assert.deepStrictEqual(all(), copy(DEFAULTS));
     assert.ok(fs.existsSync(f + '.bad') && !fs.existsSync(f));

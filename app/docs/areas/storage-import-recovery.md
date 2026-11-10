@@ -16,7 +16,7 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
-§17 defines byte-verified profile migration and retained originals. §52 owns encrypted backup, opt-in reason-only crash logs and signed/notarized update verification. §71 expands import sources; §83 revises import presentation. §85 owns session consolidation in profiles-spaces, including retained old partitions.
+§17 defines byte-verified profile migration and retained originals. §52 owns encrypted backup, opt-in reason-only crash logs and signed/notarized update verification. §71 expands import sources; §83 revises import presentation. §85 owns session consolidation in profiles-spaces, including retained old partitions. §155 adds Notes and five more stores to backups, prunes pre-import snapshots (newest only, seven days), syncs `writePrivate` before its rename, keeps files that failed to read or belong to a newer build's format, and removes week-old update leftovers.
 
 ## Verification
 

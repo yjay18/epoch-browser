@@ -99,6 +99,16 @@ const all = (n, tag) => n.childNodes.flatMap(c => [...(c.tagName === tag ? [c] :
     a.equal(require('../session').cleanSpace({ tabs: [{ url: docs.link(owner.id) }] }), null, 'internal Docs tabs are not restored or replaced by an explicit Home record');
     await require('./w9-docs-editor')();
     await require('./w9-docs-races')();
+    { // 155: a note file that parses but is not a valid note is kept, counted and told once
+      const odd = { id: 'oddnotes', dir: path.join(dir, 'odd') }, file = path.join(odd.dir, 'docs', '0123456789abcdef.json'), said = [];
+      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{"id":"0123456789abcdef","title":7}');
+      try {
+        a.equal(docs.of(odd).unreadable(), 1); a.equal(docs.of(odd).list().length, 0); a.ok(fs.existsSync(file) && !fs.existsSync(file + '.bad'));
+        const hs = new Map(), { EventEmitter } = require('node:events'); docs.register({ handle: (name, fn) => hs.set(name, fn), windows: () => [], forProfile: () => ({ notify: n => said.push(n.body) }) });
+        const m = { profile: odd, sender: new EventEmitter() }; await hs.get('docs:templates')({}, m); await hs.get('docs:templates')({}, m);
+        a.deepEqual(said, ['1 note could not be opened · the files were kept']);
+      } finally { docs.of.drop(odd.id); }
+    }
     await require('./w9-docs-links')();
     await require('./w9-docs-lifecycle')();
     console.log('w9 docs self-check ok · storage, caps, revisions, private, consent, strict IPC, safe DOM, live chips');
