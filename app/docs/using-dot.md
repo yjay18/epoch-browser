@@ -29,6 +29,7 @@ Use the menu for the live command inventory rather than assuming a fixed list.
 | `/incognito` | Open this profile’s private window |
 | `/look <change>`, `/restyle <change>` | Edit browser looks or draft page styling |
 | `/notes`, `/meetings`, `/meeting notes` | Open Notes, open Meeting notes, or start meeting capture |
+| `/draw` | Start a drawing |
 | `/files`, `/lab <task>` | Open workspace files or run a Lab task |
 
 ## Profiles and spaces
@@ -146,6 +147,10 @@ with Back to Notes and Open in tab controls. Removing the pin waits for saves.
 Auto-sort new docs lets AI file into existing folders. Suggested folders need your Create and move click;
 Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for placement changes.
 `/meetings` opens Meeting notes (`dot://notes`); `/meeting notes` starts capture.
+`/draw`, or New drawing in the Notes menu, opens a whiteboard in its own tab and lists it in Notes.
+Tools: V select, P pen, R rectangle, O ellipse, D diamond, L line, A arrow, T text, E eraser, G grid.
+Space-drag or scroll pans, pinch zooms, ⌘0 re-centres. More holds Copy image, Export PNG and Export SVG.
+In a note, type `/` and choose Drawing; double-click the figure to open it.
 Edit the title or body directly; Notes keeps the same layout while reading and typing.
 Type Markdown shortcuts or `/` for blocks. Use Tab/Shift+Tab for nested lists, Tab in code/tables,
 Cmd/Ctrl+B/I/E for inline formatting, Cmd/Ctrl+K for links, and Cmd/Ctrl+Enter to add a paragraph after any block.

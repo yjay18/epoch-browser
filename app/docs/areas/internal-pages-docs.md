@@ -154,9 +154,11 @@ Capture escapes line-leading Markdown markers as well as inline syntax (includin
 so clipped selections remain literal quote blocks and introduce no indexed tags or wiki links. Escaped scheme
 colons keep URLs plain inside literal clip text; the separate source link remains clickable.
 
+§159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `dot://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
+
 ## Verification
 
-`node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
+`node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
 
 ## Files
 

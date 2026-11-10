@@ -930,6 +930,8 @@
         "test/e2eW16NotesA.js",
         "test/shotW16NotesA.js",
         "test/w16-notes-c.js",
+        "test/w22-draw.js",
+        "test/e2eW22Draw.js",
         "test/e2eW16NotesC.js",
         "test/shotW16NotesC.js",
         "test/e2eW18Home.js",

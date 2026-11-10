@@ -225,7 +225,7 @@ function newDrawing(W, folderId) {
 const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 function pngBytes(data, max) {
   if (typeof data !== 'string' || data.length > max || !PNG_URL.test(data)) throw Error('Invalid drawing');
-  const bytes = Buffer.from(data.slice(22), 'base64'); if (require('./docs-assets').sniff(bytes) !== 'png') throw Error('Invalid drawing'); return bytes;
+  const bytes = Buffer.from(data.slice(22), 'base64'); let type = ''; try { type = require('./docs-assets').sniff(bytes); } catch {} if (type !== 'png') throw Error('Invalid drawing'); return bytes;
 }
 // The page's picture becomes pixels again in main: a profile image on disk, or memory only in a private window.
 function drawingPreview(profile, data) {

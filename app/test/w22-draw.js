@@ -1,0 +1,90 @@
+// Node checks for the whiteboard (§159): geometry, strokes, undo, the note block, the Notes store's drawing rules and the page bridge.
+'use strict';
+const a = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const C = require('../pages/draw-core'), M = require('../pages/docs-blocks'), docs = require('../docs'), drawings = require('../drawings'), backup = require('../backup');
+const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, stroke: 'ink', width: 2, rough: 1, seed: 11, ...extra });
+(async () => {
+  // ---- geometry ----
+  const box = el('rect', 0, 0, 100, 60), ring = el('ellipse', 200, 0, 100, 100), line = { ...el('line', 0, 0, 0, 0), ...C.fromPoints([0, 100, 100, 200]) }, word = el('text', 0, 300, 80, 25, { text: 'Hi', size: 20 });
+  a.equal(C.hit(box, 50, 30), false, 'an outline is not hit in its middle'); a.equal(C.hit(box, 50, 2), true); a.equal(C.hit({ ...box, fill: 'ink' }, 50, 30), true, 'a filled shape is');
+  a.equal(C.hit(ring, 250, 2), true); a.equal(C.hit(ring, 203, 3), false, 'the corner of an ellipse box is empty');
+  a.equal(C.hit(line, 50, 150), true); a.equal(C.hit(line, 90, 110), false); a.equal(C.hit(word, 40, 310), true, 'text takes its whole box');
+  a.equal(C.pick([box, { ...box, id: 'zzzzzzzz' }], 50, 2).id, 'zzzzzzzz', 'the topmost element wins');
+  a.equal(C.enclosed(box, { x: -1, y: -1, w: 102, h: 62 }), true); a.equal(C.enclosed(box, { x: 10, y: -1, w: 102, h: 62 }), false);
+  a.deepEqual(C.union([box, ring]), { x: 0, y: 0, w: 300, h: 100 }); a.equal(C.union([]), null);
+  const grown = C.scale(line, { x: 0, y: 100, w: 100, h: 100 }, { x: 0, y: 100, w: 200, h: 50 }); a.deepEqual(C.absolute(grown), [0, 100, 200, 150], 'a resize moves a line\'s points with its box');
+  a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 50 }).size, 40, 'text grows with its box'); a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 1e6 }).size, C.LIMITS.size[1]);
+  a.deepEqual(C.translate(box, 5, -5).x, 5); a.equal(C.snap(37, 24), 48); a.equal(C.snap(37, 0), 37);
+  // ---- strokes: one element always draws the same; clean is exact ----
+  a.deepEqual(C.strokes(box), C.strokes({ ...box })); a.notDeepEqual(C.strokes(box), C.strokes({ ...box, seed: 12 }));
+  a.deepEqual(C.strokes({ ...box, rough: 0 })[0].pts, [0, 0, 100, 0, 100, 60, 0, 60]); a.equal(C.strokes({ ...box, rough: 2 }).length, 8, 'sketchy draws each edge twice');
+  a.equal(C.strokes({ ...line, type: 'arrow', rough: 0 }).length, 2, 'an arrow has a head'); a.deepEqual(C.strokes(word), []);
+  for (const e of [box, ring, line, { ...line, type: 'arrow' }, el('diamond', 0, 0, 40, 40)]) for (const rough of C.ROUGH) for (const s of C.strokes({ ...e, rough })) a.ok(s.pts.every(Number.isFinite) && /^M[-\d.]/.test(C.pathData(s)));
+  const svg = C.toSVG({ v: 1, elements: [box, { ...word, text: '<b>&"' }] }, { ink: '#111', muted: '#888', accent: '"><script>' });
+  a.ok(svg.startsWith('<svg xmlns=') && svg.includes('&lt;b&gt;&amp;&quot;') && !svg.includes('<b>') && !svg.includes('<script>'), 'text and colours are escaped in SVG');
+  // ---- undo ----
+  const h = C.History(['a']); h.record(['a', 'b']); h.record(['a', 'b', 'c'], 'nudge'); h.record(['a', 'b', 'd'], 'nudge'); a.equal(h.canRedo, false);
+  a.deepEqual(h.undo(), ['a', 'b'], 'a run of nudges is one step'); a.deepEqual(h.undo(), ['a']); a.equal(h.undo(), null); a.equal(h.canUndo, false); a.deepEqual(h.redo(), ['a', 'b']); h.record(['x']); a.equal(h.redo(), null, 'a new change drops redo');
+  // ---- the note block: an image block whose reference is the drawing ----
+  const id = 'ab'.repeat(8), note = 'Before\n\n![](dot-draw:' + id + ')\n\nAfter\n', model = M.parse(note);
+  a.equal(model.blocks[1].type, 'image'); a.equal(model.blocks[1].text, 'dot-draw:' + id); a.equal(M.serialize(model), note, 'the block round-trips');
+  for (const bad of ['![](dot-draw:nothex)', '![](dot-draw:' + id + 'ff)', '![x](dot-draw:' + id + ')', '![](dot-draw:' + id + ') tail']) a.notEqual(M.parse(bad).blocks[0].type, 'image', bad);
+  // ---- Notes store: a listed drawing is a note; a drawing lives while Markdown names it ----
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-w22-draw-')), P = { id: 'w22-draw', dir };
+  try {
+    let s = docs.create(P);
+    const made = s.addDrawing({ title: 'Sketch' }), listed = s.list().find(d => d.id === made.doc.id);
+    a.equal(listed.drawing, made.drawing); a.equal(s.get(made.doc.id).kind, 'drawing'); a.equal(s.drawingDoc(made.drawing).title, 'Sketch');
+    a.throws(() => s.update(made.doc.id, { markdown: 'rewritten' }), /Invalid doc update/, 'a drawing\'s note is never rewritten'); a.throws(() => s.update(made.doc.id, { append: 'x' }), /Invalid doc update/);
+    a.equal(s.update(made.doc.id, { title: 'Renamed' }).title, 'Renamed'); a.equal(s.drawingDoc(made.drawing).title, 'Renamed');
+    const scene = { v: 1, elements: [el('rect', 0, 0, 10, 10)] }, saved = s.drawings.save(made.drawing, scene, s.drawings.get(made.drawing).updatedAt);
+    a.ok(fs.existsSync(path.join(dir, 'docs', 'drawings', made.drawing + '.json')));
+    // in a note: the drawing stays while the note, or one of its revisions, names it
+    const inline = s.drawings.add(), holder = s.add({ title: 'Holder', markdown: '![](' + drawings.reference(inline.id) + ')' });
+    s.update(holder.id, { markdown: 'Block removed' }); s.purgeTrash(); a.ok(s.drawings.has(inline.id), 'a revision still names it');
+    // Trash keeps it; restore brings it back; a hard delete removes the drawing with its note
+    s.remove(made.doc.id); s.purgeTrash(); a.ok(s.drawings.has(made.drawing), 'Trash keeps the drawing'); a.equal(s.drawingDoc(made.drawing), null);
+    s.trashRestore(made.doc.id); a.equal(s.drawingDoc(made.drawing).title, 'Renamed');
+    s.remove(made.doc.id); s.hardDelete(made.doc.id); a.equal(s.drawings.has(made.drawing), false, 'a hard delete takes the drawing at once'); a.equal(fs.existsSync(path.join(dir, 'docs', 'drawings', made.drawing + '.json')), false);
+    s.remove(holder.id); s.hardDelete(holder.id); a.equal(s.drawings.has(inline.id), false);
+    // an orphan (a block inserted, then the note never saved) survives a sweep until it is an hour old
+    const orphan = s.drawings.add(); s.purgeTrash(); a.ok(s.drawings.has(orphan.id));
+    // reload from disk
+    const kept = s.addDrawing({ title: 'Kept' }); s.drawings.save(kept.drawing, scene, s.drawings.get(kept.drawing).updatedAt); s.dispose(); s = docs.create(P);
+    a.equal(s.drawings.get(kept.drawing).scene.elements.length, 1); a.equal(s.list().find(d => d.title === 'Kept').drawing, kept.drawing);
+    a.throws(() => docs.validate({ ...s.get(s.drawingDoc(kept.drawing).id), markdown: 'not a drawing' }), /Invalid doc/, 'kind drawing requires exactly one reference');
+    s.dispose();
+    // private: nothing on disk
+    const privateP = { id: 'w22-private', dir: path.join(dir, 'must-not-exist'), incognito: true }, memory = docs.create(privateP), m = memory.addDrawing({ title: 'Private' });
+    memory.drawings.save(m.drawing, scene, memory.drawings.get(m.drawing).updatedAt); a.equal(fs.existsSync(privateP.dir), false); memory.dispose();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // ---- backups carry drawings, and nothing else under that folder ----
+  a.equal(backup.allowed('Profiles/default/docs/drawings/' + id + '.json'), true);
+  for (const name of ['Profiles/default/docs/drawings/' + id + '.txt', 'Profiles/default/docs/drawings/../x.json', 'Profiles/default/docs/drawings/' + id + '/x.json', 'Profiles/default/docs/drawings/short.json']) a.equal(backup.allowed(name), false, name);
+  // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
+  const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
+  const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'export', 'fresh', 'get', 'image-add', 'image-read', 'new', 'rename', 'save']);
+  for (const [name, h] of draw) a.equal(h.from, name === 'draw:new' ? 'shell' : 'draw', name);
+  for (const name of ['docs:drawing-create', 'docs:drawing-new', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'notes-panel'], name);
+  const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };
+  for (const [name, h] of draw) a.equal((await h.fn({ unknown: true }, meta)).ok, false, name + ' rejects unknown fields');
+  const created = await handlers.get('docs:drawing-create').fn({}, meta); a.equal(created.ok, true);
+  const got = await handlers.get('draw:get').fn({ id: created.id }, meta); a.equal(got.ok, true); a.equal(got.private, true); a.equal(got.title, undefined, 'a drawing made inside a note has no listed name'); a.ok(got.symbols['draw-pen']);
+  a.equal((await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [el('rect', 0, 0, 1, 1, { junk: 1 })] }, expected: got.drawing.updatedAt + 1 }, meta)).error, 'conflict');
+  a.equal((await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [{ id: 'x' }] }, expected: got.drawing.updatedAt }, meta)).message, 'Invalid drawing');
+  a.equal((await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [] }, expected: got.drawing.updatedAt, preview: 'data:image/png;base64,AAAA' }, meta)).message, 'Invalid drawing', 'a picture that is not a PNG is refused');
+  const ok = await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [el('rect', 0, 0, 1, 1)] }, expected: got.drawing.updatedAt }, meta); a.equal(ok.ok, true); a.ok(ok.updatedAt > got.drawing.updatedAt);
+  a.equal((await handlers.get('docs:drawing-preview').fn({ id: created.id }, meta)).url, null, 'no picture yet');
+  a.equal((await handlers.get('draw:export').fn({ id: created.id, format: 'svg' }, meta)).message, 'Export unavailable', 'a private window exports nothing');
+  a.equal((await handlers.get('draw:rename').fn({ id: created.id, title: 'x' }, meta)).ok, false);
+  docs.of.drop(privateP.id); a.equal(fs.existsSync(privateP.dir), false);
+  // ---- the page bridge exists only on the installed draw page ----
+  const bridge = url => { const exposed = []; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/preload-draw.js'), 'utf8'), { require: () => ({ contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: () => require('../internal-pages').pageOf(url), invoke() {}, on() {} } }) }); return exposed; };
+  a.deepEqual(bridge(require('node:url').pathToFileURL(path.join(__dirname, '../pages/draw.html')).href + '?id=' + id), ['dotDraw']);
+  for (const url of ['https://draw.example/pages/draw.html', 'file:///tmp/pages/draw.html', require('node:url').pathToFileURL(path.join(__dirname, '../pages/docs.html')).href]) a.deepEqual(bridge(url), [], url);
+  // every toolbar glyph is a 7x7 dot mask the shared symbol code accepts
+  const symbols = require('../data/draw-symbols.json'); for (const [name, rows] of Object.entries(symbols)) a.ok(/^draw-[a-z0-9-]+$/.test(name) && rows.length === 7 && rows.every(r => /^[#.]{7}$/.test(r)), name);
+  for (const name of ['select', 'pen', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'eraser', 'grid', 'colour', 'undo', 'redo', 'more', 'width-1', 'width-2', 'width-4', 'rough-0', 'rough-1', 'rough-2']) a.ok(symbols['draw-' + name], name);
+  console.log('w22-draw: geometry, strokes, undo, note block, store rules, backup, IPC and bridge passed');
+})().catch(e => { console.error(e); process.exit(1); });
