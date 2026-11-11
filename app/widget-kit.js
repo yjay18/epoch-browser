@@ -119,7 +119,7 @@
   const hex = v => typeof v === 'string' && /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? v.toLowerCase() : bad('use a hex colour such as #ff6a2b');
   const STYLE = { font: v => FONTS.includes(v) ? v : bad('font is one of ' + FONTS.join(', ')), color: hex, accent: hex, background: hex, border: hex,
     radius: v => Number.isInteger(v) && v >= 0 && v <= 32 ? v : bad('radius is a whole number from 0 to 32'), size: v => SIZES.includes(v) ? v : bad('size is one of ' + SIZES.join(', ')) };
-  Object.assign(STYLE,{density:v=>['compact','comfortable'].includes(v)?v:bad('invalid density'),header:v=>typeof v==='boolean'?v:bad('invalid header'),footer:v=>typeof v==='boolean'?v:bad('invalid footer'),chrome:v=>['card','flat','none'].includes(v)?v:bad('invalid chrome')});
+  Object.assign(STYLE,{density:v=>['compact','comfortable'].includes(v)?v:bad('invalid density'),header:v=>typeof v==='boolean'?v:bad('invalid header'),footer:v=>typeof v==='boolean'?v:bad('invalid footer'),chrome:v=>['card','flat','none'].includes(v)?v:bad('invalid chrome'),preset:v=>templates().DESIGNS.includes(v)?v:bad('design is one of '+templates().DESIGNS.join(', '))});
   function style(s, base = {}) {
     if (s === null || s === undefined) return {};
     if (!plain(s)) bad('invalid style');
@@ -172,6 +172,12 @@
     if(meta.retry){const retry=doc.createElement('button');retry.className='widget-retry';retry.textContent='Retry';retry.onclick=()=>act('retry');footer.append(' ',retry);}
     box.append(footer);return footer;
   }
+  // Tables right-align columns whose every filled cell is a number, price or percentage.
+  const numeric=text=>/^[+\-\u2212]?[$\u20ac\u00a3\u00a5]?\s?\d[\d,.\u202f\s]*(?:%|[kmb])?$/i.test(String(text).trim());
+  function alignNumbers(table){const kids=n=>[...(n?.children||[])],tag=n=>String(n?.tagName||'').toLowerCase(),part=name=>kids(table).find(n=>tag(n)===name);
+    const rows=kids(part('tbody')).map(tr=>kids(tr).filter(n=>tag(n)==='td')),heads=kids(kids(part('thead'))[0]),width=Math.max(0,...rows.map(r=>r.length));
+    for(let i=0;i<width;i++){const cells=rows.map(r=>r[i]).filter(Boolean),filled=cells.filter(n=>String(n.textContent).trim());if(!filled.length||!filled.every(n=>numeric(n.textContent)))continue;for(const n of [heads[i],...cells])n?.setAttribute?.('data-numeric','');}
+    return table;}
   function render(w, doc, act = () => {}, now = Date.now()) {
     const sourceWidget=w,sourceAct=act,original=carouselMap().presentation(w),ownerAct=(action,value)=>sourceAct(action,action==='view'?carouselMap().sourceView(sourceWidget,value):value);w={...original,data:views()?.applyView(original.type,original.data,original.view,now)||original.data};
     act=(action,value)=>{if(w.type==='packages'&&value&&Number.isInteger(value.index))value={...value,index:w.data.viewRows?.[value.index]?.index??value.index};return ownerAct(action,value);};
@@ -183,6 +189,8 @@
     box.setAttribute('data-template',templates().selected(w));box.setAttribute('data-state','showing');if(!localBody)box.append(content);
     const link = x => { const n=el(x.url?'a':'span','',x.title); if(x.url){n.href=url(x.url);n.onclick=e=>{e.preventDefault();act('open',x.url);};} return n; };
     const button = (text, name, val) => {const b=el('button',name==='refresh'?'btn widget-hover-action':'btn',text);b.onclick=()=>act(name,val);return b;};
+    // Refresh sits beside the time it renews: an icon with an accessible name, no visible tooltip over other controls.
+    const again=()=>{const b=button('','refresh');b.className+=' widget-again';b.type='button';b.setAttribute('aria-label','Refresh');if(!doc.createElementNS)return b;const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 16 16');svg.setAttribute('aria-hidden','true');const path=doc.createElementNS(svg.namespaceURI,'path');path.setAttribute('d','M13 8a5 5 0 1 1-1.5-3.55M13 2.5v3h-3');svg.append(path);b.append(svg);return b;};
     function plot(values, style='line', labels=[], unit='Value', xLabel='Sample') {
       const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg'); svg.setAttribute('viewBox','0 0 300 80');svg.setAttribute('role','img');svg.setAttribute('aria-label',unit+' by '+xLabel+': '+values.map((v,i)=>(labels[i]||String(i+1))+': '+v).join(', '));svg.classList.add('widget-chart');
       if(values.length){const lo=Math.min(...values),span=Math.max(...values)-lo||1;const p=values.map((v,i)=>[5+i*290/Math.max(1,values.length-1),75-(v-lo)/span*65]);
@@ -199,11 +207,11 @@
         for(const s of parts){const m=/^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(s);if(m){try{p.append(link({title:m[1],url:url(m[2])}));}catch{p.append(doc.createTextNode(s));}}else p.append(/^\*\*/.test(s)?el('strong','',s.slice(2,-2)):/^`/.test(s)?el('code','',s.slice(1,-1)):doc.createTextNode(s));}if(p.tagName.toLowerCase()==='li'){if(!list){list=el('ul');target.append(list);}list.append(p);}else {list=null;target.append(p);}}
     }
     const ask=()=>{const a=el('a','widget-fill','Ask chat to fill this');a.href='#';a.onclick=e=>{e.preventDefault();act('chat');};content.append(a);};
-    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now,()=>render(sourceWidget,doc,sourceAct,now));if(w.meta){const footer=freshness(box,w.meta,doc,act,now);if(actions.children.length)box.insertBefore?.(footer,actions);}return box;};
+    const finish=()=>{if(root.DotWidgetViewUI)root.DotWidgetViewUI.decorate(box,original,w,doc,ownerAct,now,()=>render(sourceWidget,doc,sourceAct,now));if(w.meta){const footer=freshness(box,w.meta,doc,act,now),renew=[...actions.children].find(n=>/\bwidget-again\b/.test(n.className));if(renew)footer.append(renew);if(actions.children.length)box.insertBefore?.(footer,actions);else actions.remove?.();}return box;};
     if (!source(sourceWidget)) { box.setAttribute('data-state','no source');content.append(el('p','widget-meta widget-no-source','No data source'));ask();return finish(); }
     if ((w.recipe || w.computed) && !w.runtime?.hasValue && !(w.runtime?.hasValue===undefined && w.runtime?.status==='idle' && w.runtime?.checkedAt)) {
       box.setAttribute('data-state',w.runtime?.error?'error':'empty');content.append(el('p','widget-meta',w.runtime?.error || 'Not refreshed yet'));
-      ask();actions.append(button('Refresh','refresh')); box.append(actions); return finish();
+      ask();const first=button('Refresh','refresh');first.className='btn';actions.append(first); box.append(actions); return finish();
     }
     if (w.runtime?.status === 'unavailable') { box.setAttribute('data-state','error');content.append(el('p','widget-meta',w.runtime.error || 'Source unavailable')); return finish(); }
     if(connected?.types.includes(w.type))connected.render(w,doc,act,now,content);
@@ -211,7 +219,7 @@
       case 'carousel': content.append(carousel().render(w,doc,act,now,api));break;
       case 'stat': content.append(el('div','widget-number',d.value),el('p','widget-meta',d.label));if(d.previous!==undefined&&typeof d.value==='number') content.append(el('p','widget-delta',(d.value-d.previous>=0?'+':'')+(d.value-d.previous)+' vs last value'));break;
       case 'chart': content.append(plot(d.values,d.style,d.labels,d.unit,d.xLabel));break;
-      case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));body.append(tr);});t.append(body);content.append(t);break;}
+      case 'table': {const t=el('table'),h=el('tr');d.columns.forEach(x=>h.append(el('th','',x)));const head=el('thead');head.append(h);t.append(head);const body=el('tbody');d.rows.forEach(r=>{const tr=el('tr');r.forEach(x=>tr.append(el('td','',x)));body.append(tr);});t.append(body);content.append(alignNumbers(t));break;}
       case 'list':case 'feed':case 'links': {const list=el('ul','widget-list');d.items.forEach(x=>{const li=el('li');li.append(link(x),el('small','widget-meta',x.meta));list.append(li);});content.append(list);if(!d.items.length)content.append(el('p','widget-meta','No items yet'));break;}
       case 'note':if(editable(w)){const preview=el('div','widget-markdown');markdown(d.text,preview);content.append(preview);
         const input=el('textarea','widget-note');input.hidden=true;input.value=d.text;input.maxLength=12000;input.setAttribute('aria-label','Note text');input.placeholder='Write a note';input.rows=Math.max(3,d.text.split('\n').length);
@@ -247,19 +255,19 @@
     if(w.meta?.error || w.runtime?.error || w.watch?.status==='lost')box.setAttribute('data-state','error');
     if(w.type==='weather'&&/^(?:Weather unavailable|Weather is off)$/.test(content.textContent))box.setAttribute('data-state','error');
     if(w.recipe||w.computed){
-      actions.append(button('Refresh','refresh'));
+      if(w.meta)actions.append(again());
       if(!w.meta){const checked = w.runtime?.checkedAt ? new Date(w.runtime.checkedAt) : null;
       const stamp = checked && (checked.toDateString() === new Date(now).toDateString()
         ? checked.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})
         : checked.toLocaleDateString(undefined,{month:'short',day:'numeric'}));
       const footer = el('p','widget-meta widget-refresh',w.runtime?.status==='paused'?'Paused at spending cap':w.runtime?.status==='refreshing'?'Refreshing…':w.runtime?.error|| (stamp?'Refreshed '+stamp:'Not refreshed yet'));
       if(checked)footer.title=checked.toLocaleString();
-      box.append(footer);}
+      footer.append(again());box.append(footer);}
     }
     if(actions.children.length)box.append(actions);
     return finish();
   }
-  const api={ TYPES,LABELS,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness,view:v=>views().validate(v),templates:templates() };
+  const api={ TYPES,LABELS,numeric,alignNumbers,FONTS,SIZES,style,localZone,clockZones,timeUntil,minHeight,layout,plain,bad,str,number,array,url,data,recipe,interval,grid,defaults,source,widget,interact,estimate,render,freshness,view:v=>views().validate(v),templates:templates() };
   if(typeof module!=='undefined') module.exports=api; else root.DotWidgets=api;
 })(typeof globalThis!=='undefined'?globalThis:this);
 
@@ -291,6 +299,8 @@ if(typeof module!=='undefined' && require.main === module){
  a.deepEqual(K.style({color:null,radius:4},{color:'#fff',font:'mono'}),{font:'mono',radius:4});
  for(const bad of [{color:'red'},{color:'#fff;background:url(x)'},{background:'url(https://evil.test/x.png)'},{border:'1px solid red'},{font:'Comic Sans'},{font:"x'}*{"},{radius:33},{radius:2.5},{radius:'4px'},{size:'99px'},{position:'fixed'},{css:'*{}'},['#fff']])a.throws(()=>K.style(bad),/bad-input|style|colour|font|radius|size/,JSON.stringify(bad));
  a.equal(K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{font:'dot'}}).style.font,'dot');
+ for(const preset of K.templates.DESIGNS)a.equal(K.style({preset}).preset,preset);for(const preset of ['Glass','frosted','glass;x:y',1,null+''])a.throws(()=>K.style({preset}),/design is one of/);
+ a.deepEqual(['1,204','€12.50','-4','42%','3.2k','2026-11-14','12:18','PS5',''].map(K.numeric),[true,true,true,true,true,false,false,false,false]);
  a.throws(()=>K.widget({id:'s',type:'note',data:{text:'x'},source:{kind:'owner'},style:{color:'expression(alert(1))'}}),/hex colour/);
  // Placement: cards rise into blank rows; an explicit column and span are kept.
  const cards=[{id:'a',type:'note',grid:{x:0,y:0,w:6,h:3}},{id:'b',type:'note',grid:{x:6,y:9,w:6,h:3}},{id:'c',type:'note',grid:{x:2,y:20,w:4,h:3}}];

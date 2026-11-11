@@ -420,7 +420,8 @@
         "pages/themes/bloom.js",
         "pages/themes/contour.js",
         "pages/themes/lunar.js",
-        "pages/themes/theme.css"
+        "pages/themes/theme.css",
+        "pages/widget-designs.css"
       ]
     },
     "voice-media": {
@@ -937,7 +938,8 @@
         "test/e2eW16NotesC.js",
         "test/shotW16NotesC.js",
         "test/e2eW18Home.js",
-        "test/w19-agent.js"
+        "test/w19-agent.js",
+        "test/shotW28Designs.js"
       ]
     }
   },
@@ -3151,6 +3153,25 @@
           "kind": "amends",
           "target": "159",
           "scope": "one canvas per profile on white paper, deep zoom, connectors and labels, a cover for the note figure, model edits as Keep/Undo drafts"
+        }
+      ]
+    },
+    "165": {
+      "summary": "Widget designs: a calmer default and six named designs",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "109",
+          "scope": "named designs beside templates; plain is the default"
+        },
+        {
+          "kind": "amends",
+          "target": "101",
+          "scope": "highlights mark rows instead of recolouring text"
         }
       ]
     }

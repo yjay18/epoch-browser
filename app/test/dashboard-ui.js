@@ -103,10 +103,10 @@ const flush=()=>new Promise(setImmediate);
  const now=new Date(2026,9,27,13,0).getTime(),checkedAt=new Date(2026,9,27,12,18).getTime();
  for(const type of ['stat','list','feed','chart']){
   const widget={type,recipe:{urls:['https://example.test/']},runtime:{hasValue:true,checkedAt},data:K.defaults(type)};
-  const rendered=K.render(widget,document,()=>{},now),[content,footer,actions]=rendered.children;
+  const rendered=K.render(widget,document,()=>{},now),[content,footer,actions]=rendered.children,renew=footer.children.find(n=>n.tagName==='button');
   assert.equal(footer.className,'widget-meta widget-refresh');assert.equal(footer.textContent,'Refreshed 12:18');
   assert.equal(footer.title,new Date(checkedAt).toLocaleString(),'full timestamp remains available on hover');
-  assert.equal(actions.className,'widget-actions','refresh footer sits before the actions, outside scrolling content');
+  assert.equal(actions,undefined,'no floating actions band');assert.equal(renew.getAttribute('aria-label'),'Refresh','Refresh sits in the footer as a named icon, never a visible tooltip');
   assert.ok(!walk(content).includes(footer),'chart and other content have no inline refresh label');
   if(type==='chart')assert.ok(content.children.some(n=>n.className==='widget-plot'),'chart has a labelled plot');
   for(const older of [new Date(2026,9,26,12,18),new Date(2025,9,27,12,18)]){

@@ -75,14 +75,14 @@ function create(c){const file=path.join(c.userData,'dashboards.json');let state=
         saved.widgets.push(...next.widgets.filter(w=>!d.widgets.some(old=>old.id===w.id)));for(const w of saved.widgets)if(!saved.widgets.some(x=>x.id===w.follows))delete w.follows;L.links(saved.widgets);K.layout(saved.widgets,undefined,undefined,{keepRows:true});draft.base=saved;
       }state.dashboards[state.dashboards.indexOf(d)]=next;});return s.list();}catch(e){if(draft)draft.base=base;throw e;}
     },
-    ownerAction(id,action,revision){
+    ownerAction(id,action,revision,value){
       if(c.profile.incognito)K.bad('not in an incognito window');
       if(revision!==state.revision)throw Object.assign(new Error('dashboard changed; reload before saving'),{code:'busy'});
       const found=s.find(K.str(id,80));if(!found)K.bad('widget not found');
-      if(!['duplicate','apply-look','reset-looks'].includes(action))K.bad('invalid widget action');
+      if(!['duplicate','apply-look','reset-looks','set-design'].includes(action))K.bad('invalid widget action');const preset=action==='set-design'?K.style({preset:value}).preset:null;
       const x=drafts.get(found.dashboard.id);if(action==='duplicate'&&x)K.bad('accept or discard the chat changes first');
       const oldBase=x?.base&&clone(x.base),duplicateId=crypto.randomUUID(),look=K.style({...found.dashboard.style,...found.widget.style});
-      const apply=d=>{if(action==='duplicate'){if(d.widgets.length>=64)K.bad('at most 64 widgets');d.widgets.push(fullWidget({...clone(found.widget),id:duplicateId,grid:{...found.widget.grid,y:Math.max(0,...d.widgets.map(w=>w.grid.y+w.grid.h))}}));K.layout(d.widgets,undefined,undefined,{keepRows:d.directLayout===true});}else for(const w of d.widgets){w.style=action==='apply-look'?clone(look):{};if(action==='reset-looks')delete w.design;}if(action==='reset-looks'){d.style={};delete d.design;}};
+      const apply=d=>{if(action==='duplicate'){if(d.widgets.length>=64)K.bad('at most 64 widgets');d.widgets.push(fullWidget({...clone(found.widget),id:duplicateId,grid:{...found.widget.grid,y:Math.max(0,...d.widgets.map(w=>w.grid.y+w.grid.h))}}));K.layout(d.widgets,undefined,undefined,{keepRows:d.directLayout===true});}else if(preset){const style={...d.style,preset};if(preset==='plain')delete style.preset;d.style=style;for(const w of d.widgets)if(w.style)delete w.style.preset;}else for(const w of d.widgets){w.style=action==='apply-look'?clone(look):{};if(action==='reset-looks')delete w.design;}if(action==='reset-looks'){d.style={};delete d.design;}};
       try{mutate(()=>{if(x?.base)apply(x.base);apply(found.dashboard);});return s.list();}catch(e){if(x)x.base=oldBase;throw e;}
     },
     ownerEdit(id,patch,revision){

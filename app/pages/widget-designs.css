@@ -1,0 +1,83 @@
+/* Named designs (§165): card tokens and a few type rules over the shared template chrome. Explicit looks still win: they are inline card tokens. */
+:root { --design-shadow:#0000005c; --design-warm:#c49a5c; }
+:root[data-dot-theme=dot-light] { --design-shadow:#3028181f; }
+@media(prefers-color-scheme:light) { :root:not([data-dot-theme]) { --design-shadow:#3028181f; } }
+
+/* Glass: real frosted glass. A glass dashboard paints a soft field behind its grid so the frost has something to blur. */
+.widget-card[data-preset=glass] { background:color-mix(in srgb,var(--panel) 56%,transparent); border-color:color-mix(in srgb,var(--fg) 13%,transparent); border-radius:20px; -webkit-backdrop-filter:blur(28px) saturate(160%); backdrop-filter:blur(28px) saturate(160%); box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 9%,transparent),0 16px 40px -20px var(--design-shadow); }
+.widget-card[data-preset=glass]:hover { background:color-mix(in srgb,var(--panel) 64%,transparent); border-color:color-mix(in srgb,var(--fg) 18%,transparent); }
+.widget-card[data-preset=glass] .widget-group { background:transparent; }
+.widget-card[data-preset=glass] .widget-view-controls :is(input,select,.btn) { background:color-mix(in srgb,var(--fg) 8%,transparent); }
+body:not(.has-background) #dashboard[data-preset=glass] { background:radial-gradient(48% 42% at 12% 8%,color-mix(in srgb,var(--accent) 26%,transparent),transparent 72%),radial-gradient(42% 46% at 88% 18%,color-mix(in srgb,#5c7cfa 24%,transparent),transparent 72%),radial-gradient(60% 50% at 50% 104%,color-mix(in srgb,#2fb39a 18%,transparent),transparent 72%),var(--bg); background-attachment:fixed; }
+
+/* Paper: a warm solid card with editorial headings and printed rules. */
+.widget-card[data-preset=paper] { --panel:color-mix(in srgb,var(--bg) 88%,var(--design-warm)); --card-line:color-mix(in srgb,var(--design-warm) 30%,transparent); --line:color-mix(in srgb,var(--fg) 10%,transparent); border-radius:6px; box-shadow:0 1px 0 color-mix(in srgb,#000 8%,transparent),0 14px 30px -22px var(--design-shadow); }
+.widget-card[data-preset=paper]:hover { background:var(--panel); }
+.widget-card[data-preset=paper] .widget-heading h2 { font:600 18px/1.25 ui-serif,'New York',Georgia,serif; letter-spacing:-.01em; }
+.widget-card[data-preset=paper] :is(.widget-number,.widget-time-value,.local-count) { font-family:ui-serif,'New York',Georgia,serif; font-weight:600; letter-spacing:-.02em; }
+.widget-card[data-preset=paper] :is(.widget-markdown,.widget-body p,.widget-weather) { font-family:ui-serif,'New York',Georgia,serif; font-size:15px; line-height:1.6; }
+.widget-card[data-preset=paper] .widget-body h3 { font:600 15px/1.4 ui-serif,'New York',Georgia,serif; }
+.widget-card[data-preset=paper] .widget-body:is([data-template=Headlines],[data-template=Cards]) .widget-list li>:first-child { font:500 15px/1.4 ui-serif,'New York',Georgia,serif; }
+.widget-card[data-preset=paper] .widget-body th { font-variant:small-caps; letter-spacing:.04em; }
+.widget-card[data-preset=paper] :is(.carousel-cover,.widget-body img) { border-radius:2px; }
+body:not(.has-background) #dashboard[data-preset=paper] { background:color-mix(in srgb,var(--bg) 94%,var(--design-warm)); }
+
+/* Mono: a terminal sheet on a dotted grid; one accent dot marks the title. */
+.widget-card[data-preset=mono] { border-radius:4px; border-color:var(--line-strong); background-image:radial-gradient(circle,color-mix(in srgb,var(--fg) 11%,transparent) .8px,transparent 1.2px); background-size:12px 12px; background-position:6px 6px; }
+.widget-card[data-preset=mono] :is(.widget-heading h2,.widget-kind,.widget-content,.widget-meta,.widget-refresh,td,th,input,select,textarea,.btn,.widget-list li>:first-child,.carousel-title,.carousel-date,.carousel-chip,.widget-time-label) { font-family:var(--mono); }
+.widget-card[data-preset=mono] .widget-heading h2 { font-size:12px; font-weight:500; letter-spacing:.02em; display:flex; align-items:center; gap:8px; }
+.widget-card[data-preset=mono] .widget-heading h2::before { content:''; flex:none; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.widget-card[data-preset=mono] .widget-body :is(td,th,li) { font-size:12px; }
+.widget-card[data-preset=mono] .widget-body :is(td,th,.widget-list li) { border-bottom-style:dashed; }
+.widget-card[data-preset=mono] .widget-body .widget-list li>:first-child { font-size:12px; font-weight:400; }
+.widget-card[data-preset=mono] :is(.widget-chart,.widget-delta) { color:var(--fg); }
+.widget-card[data-preset=mono] .widget-view-controls :is(input,select,.btn),.widget-card[data-preset=mono] .widget-view-chips .btn { border-radius:2px; font-size:11px; }
+.widget-card[data-preset=mono] :is(.carousel-cover,.carousel-open,.widget-body img) { border-radius:2px; }
+
+/* Outline: hairline only, no fill. */
+.widget-card[data-preset=outline] { background:transparent; border-color:var(--line-strong); box-shadow:none; }
+.widget-card[data-preset=outline]:hover { background:color-mix(in srgb,var(--fg) 3%,transparent); border-color:color-mix(in srgb,var(--fg) 26%,transparent); }
+.widget-card[data-preset=outline] .widget-group { background:var(--bg); }
+.widget-card[data-preset=outline] .widget-view-controls :is(input,select,.btn) { background:transparent; border-color:var(--line); }
+.widget-card[data-preset=outline] .carousel-cover { border-color:var(--line-strong); }
+
+/* Poster: large type and image-led media. */
+.widget-card[data-preset=poster] { padding:28px; border-radius:24px; border-color:transparent; background:color-mix(in srgb,var(--fg) 5%,var(--panel)); }
+.widget-card[data-preset=poster] .widget-heading { margin-bottom:16px; }
+.widget-card[data-preset=poster] .widget-heading h2 { font:600 20px/1.2 var(--sans); letter-spacing:-.02em; }
+.widget-card[data-preset=poster] .widget-body .widget-number { font-size:clamp(48px,14cqw,104px); line-height:1; }
+.widget-card[data-preset=poster] .widget-body :is(.widget-time,.widget-time-value) { font-size:clamp(32px,9cqw,64px); line-height:1.05; }
+.widget-card[data-preset=poster] .widget-body :is(.widget-meta,.widget-delta) { font-size:13px; }
+.widget-card[data-preset=poster] .widget-body .widget-refresh { font-size:11px; }
+.widget-card[data-preset=poster] .widget-body:is([data-template=Headlines],[data-template=Cards]) .widget-list li>:first-child,.widget-card[data-preset=poster] .widget-list li>:first-child { font:600 17px/1.3 var(--sans); letter-spacing:-.01em; }
+.widget-card[data-preset=poster] .widget-body td { font-size:15px; padding-top:12px; padding-bottom:12px; }
+.widget-card[data-preset=poster] :is(.widget-markdown,.widget-body p,.widget-weather) { font-size:16px; line-height:1.55; }
+.widget-card[data-preset=poster] .widget-body .widget-markdown strong { font-size:20px; letter-spacing:-.01em; }
+.widget-card[data-preset=poster] .widget-chart { height:140px; }
+.widget-card[data-preset=poster] .carousel { --cover-width:clamp(180px,30cqw,280px); }
+.widget-card[data-preset=poster] .carousel-cover,.widget-card[data-preset=poster] .widget-body img { border-radius:16px; }
+.widget-card[data-preset=poster] .carousel[data-template] .carousel-title { font:600 17px/1.3 var(--sans); }
+.widget-card[data-preset=poster][data-type=image] .widget-body img { width:100%; max-height:none; object-fit:cover; }
+
+/* Dashboard › Design: one menu group of named designs; the check marks the current one. */
+.space-designs { display:flex; flex-direction:column; padding:4px 0; margin:4px 0; border-block:1px solid var(--line); }
+.space-menu-label { padding:4px 10px; font:11px/1.4 var(--sans); color:var(--muted); }
+.space-designs .btn { display:flex; justify-content:space-between; align-items:center; border:0; background:transparent; text-align:left; }
+.space-designs .btn[aria-checked=true]::after { content:''; width:6px; height:6px; border-radius:50%; background:var(--fg); }
+
+/* Add-widget gallery: each entry shows its widget drawn from invented sample rows. */
+#layoutGalleryItems { grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:12px; }
+#layoutGallery .gallery-widget { display:grid; grid-template-columns:auto 1fr; align-items:center; align-content:start; gap:12px; padding:12px; border-radius:14px; }
+#layoutGallery .gallery-widget:hover { border-color:var(--line-strong); background:color-mix(in srgb,var(--fg) 3%,var(--bg)); }
+#layoutGallery .gallery-widget:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.gallery-preview { grid-column:1/-1; position:relative; height:132px; overflow:hidden; border-radius:10px; pointer-events:none; -webkit-mask-image:linear-gradient(#000 72%,transparent); mask-image:linear-gradient(#000 72%,transparent); }
+.gallery-preview-card.widget-card { position:absolute; inset:0 auto auto 0; width:166%; padding:16px; zoom:.6; border-radius:16px; transition:none; }
+.gallery-preview-card.widget-card:hover { background:var(--panel); }
+.gallery-preview-card.widget-card[data-preset=glass]:hover { background:color-mix(in srgb,var(--panel) 56%,transparent); }
+.gallery-preview :is(.widget-refresh,.widget-actions,.widget-view-controls,.widget-view-menu,.widget-fill,.carousel-arrow) { display:none!important; }
+.gallery-preview .widget-body { gap:8px; }
+.gallery-preview .widget-chart { height:90px; }
+.gallery-image-sample { height:180px; border-radius:12px; background:radial-gradient(circle,color-mix(in srgb,var(--accent) 70%,transparent) 1.4px,transparent 1.8px) 0 0/12px 12px,linear-gradient(160deg,color-mix(in srgb,var(--accent) 22%,var(--panel)),var(--panel)); }
+#layoutGallery .gallery-widget .widget-glyph { width:20px; }
+#layoutGallery .gallery-widget .widget-glyph svg { width:20px; height:20px; }
+@media(prefers-reduced-motion:reduce) { .widget-card[data-preset] { transition:none; } }

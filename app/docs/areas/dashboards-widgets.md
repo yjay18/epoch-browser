@@ -22,6 +22,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §158: a dashboard created in an owner chat is attached to that chat in the same turn, so the model tests and adjusts its draft before finishing; Discard of that dashboard detaches the chat. Chat widget specs may be `{gallery:key,title?,grid?}` (the ready gallery widget, including `release-calendar`), and an omitted mail `account` becomes the first connected mailbox.
 
+§165 makes the default look calm for every kit type (one table text colour, right-aligned numbers, borderless resting controls, marker highlights, small empty/error states, Refresh as a named footer icon) and adds six named designs, `plain` (default, never stored), `glass`, `paper`, `mono`, `outline` and `poster`, as the look key `preset`, styled in `pages/widget-designs.css`. Owners pick a dashboard design from its ⋯ menu (`set-design` clears widget overrides) or a widget's in Edit widget › Looks; chat sets `look.preset`. Widget design CSS also admits a bounded `backdrop-filter` (blur 0–40px, saturate 50–200%, brightness 0.5–1.5). Gallery entries draw invented `SAMPLES` through the kit renderer, never profile data.
+
 ## Built-in home themes (§143)
 
 `home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Looks has one Home design picker for Shuffle or a pinned design (§153). Look colour tokens remain separate. The first Home-to-dashboard open retains its tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.
@@ -52,7 +54,7 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 
 §153 adds hidden suite `home18` for persistent Home, save/relaunch and the Home design select. Native dashboard fixtures return a hosted Home to its start renderer before deleting boards or resetting store revisions, using `test/home-harness.js`; closing Home does not dispose its renderer.
 
-`node test/dotted.js`, `node widget-kit.js`, `node test/w6-widget.js`, `node test/w7-wview.js`, `node test/w7-wcar.js`, `node test/w8-widgets.js`; suites `dotted,dash,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local`. See [test selection](../testing.md).
+`node test/dotted.js`, `node widget-kit.js`, `node test/w8-widgets.js` (design CSS allowances), `node test/w6-widget.js`, `node test/w7-wview.js`, `node test/w7-wcar.js`, `node test/w8-widgets.js`; suites `dotted,dash,widgets60,widget,wview,wcar,wdesign,w4layout,w4sources,w4local`. See [test selection](../testing.md).
 
 ## Files
 
@@ -103,6 +105,7 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 - [pages/themes/theme.css](../../pages/themes/theme.css) — Built-in theme surfaces share Dot&#39;s Look; dashboard geometry stays owned by dashboard.css.
 - [pages/themes/tide.js](../../pages/themes/tide.js) — Tide: a dot-matrix sea in perspective. Swells travel through dot size; a low orange sun sets on the horizon.
 - [pages/themes/weather.js](../../pages/themes/weather.js) — Weather v5&#39;s approved particle field, camera and daylight volume, driven by the theme host.
+- [pages/widget-designs.css](../../pages/widget-designs.css) — Named designs &#40;§165&#41;: card tokens and a few type rules over the shared template chrome. Explicit looks still win: they are inline card tokens.
 - [pages/widget-editor.js](../../pages/widget-editor.js) — The sheet holds a local copy until Save; Test reads a temporary recipe through main&#39;s normal source path.
 - [pages/widget-local.js](../../pages/widget-local.js) — Local controls use the dashboard&#39;s narrow owner-action bridge.
 - [pages/widget-templates.css](../../pages/widget-templates.css) — Template chrome shares theme, type and motion tokens; explicit looks still win through card tokens.
