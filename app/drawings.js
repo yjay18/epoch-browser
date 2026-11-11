@@ -1,7 +1,8 @@
 // Profile-local whiteboard scenes beside Notes (§159); private profiles keep them in memory and never get a path.
+// §161: one of them is the profile's canvas, the board /draw always opens. It has a fixed id and is never swept.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), core = require('./pages/draw-core');
-const ID = /^[a-f0-9]{16}$/, FRESH_MS = 60 * 60 * 1000, CHANGED = 'Drawing changed. Your edits are kept', LARGE = 'Drawing is too large', MISSING = 'Drawing not found';
+const ID = /^[a-f0-9]{16}$/, MAIN = 'ca11ab1e00000000', FRESH_MS = 60 * 60 * 1000, CHANGED = 'Drawing changed. Your edits are kept', LARGE = 'Drawing is too large', MISSING = 'Drawing not found';
 const PREVIEW = /^dot-asset:[a-f0-9]{32}\.png$/, MEMORY_PREVIEW = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 const reference = id => 'dot-draw:' + id;
 /** Drawing ids named in Markdown (`![](dot-draw:<id>)`). */
@@ -30,7 +31,9 @@ function create(dir) {
   const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && r.startsWith('dot-asset:')).join('\n');
   return {
     complete: () => complete,
-    add() { const at = Date.now(); return write({ id: crypto.randomBytes(8).toString('hex'), createdAt: at, updatedAt: at, scene: { v: 1, elements: [] } }); },
+    add(id = crypto.randomBytes(8).toString('hex')) { const at = Date.now(); return write({ id, createdAt: at, updatedAt: at, scene: core.scene({ v: 2, elements: [] }) }); },
+    /** The profile's one canvas, made the first time it is asked for. */
+    main() { return all.has(MAIN) ? structuredClone(all.get(MAIN)) : this.add(MAIN); },
     has: id => idOK(id) && all.has(id), get: id => structuredClone(raw(id)),
     /** preview: undefined keeps the stored one. Refuses when the drawing changed since `expected`. */
     save(id, scene, expected, preview) {
@@ -48,13 +51,13 @@ function create(dir) {
      */
     sweep(used, gone = new Set(), now = Date.now()) {
       const freed = [];
-      for (const d of [...all.values()]) if (!used.has(d.id) && (gone.has(d.id) || now - d.updatedAt >= FRESH_MS)) { freed.push(assetText(d)); this.remove(d.id); }
+      for (const d of [...all.values()]) if (d.id !== MAIN && !used.has(d.id) && (gone.has(d.id) || now - d.updatedAt >= FRESH_MS)) { freed.push(assetText(d)); this.remove(d.id); }
       return freed;
     },
     dispose() { all.clear(); }
   };
 }
-module.exports = { create, validate, refs, reference, idOK, CHANGED, LARGE, MISSING, FRESH_MS };
+module.exports = { create, validate, refs, reference, idOK, MAIN, CHANGED, LARGE, MISSING, FRESH_MS };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), os = require('node:os');
@@ -66,7 +69,7 @@ if (require.main === module) {
     assert.ok(saved.updatedAt > d.updatedAt); assert.equal('junk' in saved.scene.elements[1], false, 'unknown fields never reach disk');
     assert.throws(() => s.save(d.id, saved.scene, d.updatedAt), /Drawing changed/, 'a stale save is refused');
     // caps and shapes
-    for (const scene of [{ v: 2, elements: [] }, { v: 1, elements: [el('aaaaaaaa'), el('aaaaaaaa')] }, { v: 1, elements: [el('cccccccc', { x: 1e7 })] }, { v: 1, elements: [el('cccccccc', { stroke: '#fff' })] },
+    for (const scene of [{ v: 3, elements: [] }, { v: 2, elements: [], paper: 'blue' }, { v: 2, elements: [], camera: { x: 0, y: 0, z: 1e9 } }, { v: 2, elements: [], cover: { x: 0, y: 0, w: 0, h: 1 } }, { v: 1, elements: [el('aaaaaaaa'), el('aaaaaaaa')] }, { v: 1, elements: [el('cccccccc', { x: 1e10 })] }, { v: 2, elements: [el('cccccccc', { k: 0 })] }, { v: 2, elements: [el('cccccccc', { type: 'arrow', points: [0, 0, 1, 1], a: 'not an id' })] }, { v: 2, elements: [el('cccccccc', { type: 'pen', points: [0, 0, 1, 1], pr: [.5] })] }, { v: 1, elements: [el('cccccccc', { stroke: '#fff' })] },
       { v: 1, elements: [el('cccccccc', { type: 'text', text: 'x'.repeat(5001), size: 20 })] }, { v: 1, elements: [el('cccccccc', { type: 'pen', points: Array(40002).fill(0) })] },
       { v: 1, elements: [el('cccccccc', { type: 'image', ref: 'https://example.test/a.png' })] }, { v: 1, elements: Array.from({ length: 5001 }, (_, i) => el(String(i).padStart(8, 'a'))) }])
       assert.throws(() => s.save(d.id, scene, saved.updatedAt), /Invalid drawing/);
@@ -84,6 +87,12 @@ if (require.main === module) {
     assert.deepEqual(s.sweep(new Set([d.id])), []); assert.ok(s.has(fresh.id));
     assert.equal(s.sweep(new Set([d.id]), new Set([old.id])).length, 1); assert.equal(s.has(old.id), false); assert.equal(fs.existsSync(path.join(dir, 'drawings', old.id + '.json')), false);
     assert.equal(s.sweep(new Set([d.id]), new Set(), Date.now() + FRESH_MS + 1).length, 1); assert.equal(s.has(fresh.id), false); assert.ok(s.has(d.id));
+    // 161: the canvas has one fixed id, is made once, outlives every sweep, and keeps its paper, camera and cover
+    const board = s.main(); assert.equal(board.id, MAIN); assert.equal(s.main().createdAt, board.createdAt); assert.equal(board.scene.paper, 'white');
+    const kept = s.save(MAIN, { v: 2, paper: 'look', grid: true, camera: { x: 5, y: -5, z: 1000 }, cover: { x: 0, y: 0, w: 10, h: 10 }, elements: [el('aaaaaaaa', { k: .001 }), el('bbbbbbbb'), el('cccccccc', { type: 'arrow', points: [0, 0, 5, 5], a: 'aaaaaaaa', b: 'zzzzzzzz', route: 'elbow', hb: 'dot', text: 'yes', size: 12 })] }, board.updatedAt).scene;
+    assert.deepEqual([kept.paper, kept.grid, kept.camera.z, kept.cover.w, kept.elements[0].k, kept.elements[2].a, kept.elements[2].b], ['look', true, 1000, 10, .001, 'aaaaaaaa', undefined], 'a binding to a missing shape is dropped');
+    assert.deepEqual(s.sweep(new Set(), new Set([MAIN]), Date.now() + FRESH_MS * 2).length >= 0 && s.has(MAIN), true, 'the canvas is never swept');
+    assert.equal(validate({ id: d.id, createdAt: 1, updatedAt: 1, scene: { v: 1, elements: [el('aaaaaaaa')] } }).scene.paper, 'look', 'a version 1 scene keeps the paper it was drawn on');
     // private: memory only
     const memory = create(null), m = memory.add(); memory.save(m.id, { v: 1, elements: [el('aaaaaaaa')] }, m.updatedAt, 'data:image/png;base64,AAAA');
     assert.equal(memory.get(m.id).preview, 'data:image/png;base64,AAAA'); assert.equal(memory.assetText(), '');

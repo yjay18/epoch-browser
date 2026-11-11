@@ -14,10 +14,10 @@ window.DotChatViewer = { install({ api, dock, status }) {
   const toggle = node('button', 'viewerToggle', 'Show viewer'); toggle.type = 'button'; toggle.className = 'btn small quiet'; toggle.textContent = 'Viewer'; toggle.hidden = true; toggle.setAttribute('aria-controls', 'chatViewer');
   document.getElementById('newTop').before(toggle);
   let chatId = null, data = { pages: [], open: false, active: null, ratio: .5 }, timer, dragging = false, lastLayout = '', tasks, binding = false;
-  const hosts = new Map();
+  const hosts = new Map(), hostedId = p => p?.docId || p?.drawId; // a note or a board (161): shown by this page, not by a web view
   const request = async value => {
     const active = data.pages.find(p => p.id === value.id);
-    if (active?.docId && ['close', 'promote'].includes(value.action) && !await hosts.get(active.docId)?.editor.flush()) return { ok: false };
+    if (hostedId(active) && ['close', 'promote'].includes(value.action) && await hosts.get(hostedId(active))?.editor.flush() === false) return { ok: false };
 
     const r = await api.viewer({ chatId, ...value });
     if (!r.ok) status(r.message || 'Viewer action failed', true);
@@ -39,7 +39,7 @@ window.DotChatViewer = { install({ api, dock, status }) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       if (!chatId) return;
-      const open = data.open && !!data.pages.length && !dragging && !data.pages.find(p => p.id === data.active)?.docId; // main decides visibility (active tab, minimized, panels); document.hidden also covers occluded or hidden windows
+      const open = data.open && !!data.pages.length && !dragging && !hostedId(data.pages.find(p => p.id === data.active)); // main decides visibility (active tab, minimized, panels); document.hidden also covers occluded or hidden windows
       const b = content.getBoundingClientRect();
       const rect = open && b.width >= 1 && b.height >= 1 ? { x: Math.ceil(b.x), y: Math.ceil(b.y), width: Math.floor(b.right) - Math.ceil(b.x), height: Math.floor(b.bottom) - Math.ceil(b.y) } : null;
       const value = { chatId, action: 'layout', open: data.open, rect };
@@ -79,13 +79,23 @@ window.DotChatViewer = { install({ api, dock, status }) {
       if (!host) { const root = node('div'); content.append(root); const editor = window.DotDocs.mount(root, window.dotDocs, { open: id => api.openLink('dot://docs/' + id, chatId), removed: () => api.viewer({ chatId, action: 'close', id: active.id }) }); host = { root, editor }; hosts.set(active.docId, host); editor.load(active.docId); }
       host.root.hidden = false;
     }
-    for (const [id, host] of hosts) if (!data.pages.some(p => p.docId === id)) { host.editor.dispose().then(ok => { if (ok) hosts.delete(id); }); }
-    content.tabIndex = active?.docId ? -1 : 0; back.hidden = forward.hidden = !!active?.docId;
+    if (active?.drawId && window.dotDraw && window.DotDrawBoard) { // 161: the whiteboard the model is drawing on
+      let host = hosts.get(active.drawId);
+      if (!host) {
+        const root = node('div'); root.className = 'viewer-board'; content.append(root);
+        const ready = window.DotDrawBoard.mount(root, window.dotDraw, active.drawId).catch(() => null);
+        host = { root, editor: { flush: async () => (await ready)?.flush() ?? true, dispose: async () => { const board = await ready, ok = board ? await board.dispose() : true; if (ok) root.remove(); return ok; } } };
+        hosts.set(active.drawId, host);
+      }
+      host.root.hidden = false;
+    }
+    for (const [id, host] of hosts) if (!data.pages.some(p => hostedId(p) === id)) { host.editor.dispose().then(ok => { if (ok) hosts.delete(id); }); }
+    content.tabIndex = hostedId(active) ? -1 : 0; back.hidden = forward.hidden = !!hostedId(active);
     address.value = active?.url || ''; back.disabled = !active?.back; forward.disabled = !active?.forward;
     if (next.focusToggle) toggle.focus();
     report();
   }
-  content.onfocus = () => { if (!data.pages.find(p => p.id === data.active)?.docId) request({ action: 'focus', id: data.active }); };
+  content.onfocus = () => { if (!hostedId(data.pages.find(p => p.id === data.active))) request({ action: 'focus', id: data.active }); };
   toggle.onclick = () => { data.open = !data.open; paint(data); };
   strip.onkeydown = e => {
     if ((e.key === 'Delete' || e.key === 'Backspace') && document.activeElement?.dataset.id) { e.preventDefault(); request({ action: 'close', id: Number(document.activeElement.dataset.id) }); return; }

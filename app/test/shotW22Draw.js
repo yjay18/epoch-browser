@@ -1,0 +1,65 @@
+// Four captures of the whiteboard (§161): a diagram nested deep inside a shape, the canvas with a selection, a note
+// showing a drawing, and the board beside the chat with the model's edit waiting for Keep or Undo.
+'use strict';
+module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle }) => {
+  const docs = require('../docs'), drawings = require('../drawings'), core = require('../pages/draw-core'), board = require('../board-tools'), store = docs.of(profile), plugins = require('../plugins').of(profile), looks = require('../looks');
+  const chat = require('../chat-store').of(profile), settings = require('../settings-store').of(profile), W = require('../profiles').windowOf(profile), MAIN = drawings.MAIN, chatId = 'd2d2d2d2d2d2d2d2';
+  const saved = { theme: plugins.data.theme, active: tabs.activeId(), ratio: settings.get('chatViewerRatio') }, fitted = [], opened = []; let note, fig;
+  let seed = 22; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const key = (wc, keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }); };
+  const open = async id => { const tab = docs.openDrawing(W, id).tabId; opened.push(tab); await loaded(tab); const wc = tabs.wcOf(tab); await until('W22 board ready', () => wc.executeJavaScript('window.__drawReady === true')); await fit(wc, tabs.viewOf(tab).getBounds()); fitted.push(wc); wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true"); return { tab, wc }; };
+  const flow = { add: [
+    { ref: 'cart', type: 'rect', x: 0, y: 0, w: 150, h: 70, text: 'Cart' }, { ref: 'ask', type: 'diamond', x: 250, y: -15, w: 190, h: 100, text: 'Signed in?', stroke: 'accent' }, { ref: 'pay', type: 'pill', x: 540, y: 0, w: 150, h: 70, text: 'Pay', fill: 'tint' },
+    { ref: 'sign', type: 'rect', x: 270, y: 190, w: 150, h: 70, text: 'Sign in', stroke: 'muted', dash: 'dashed' }, { ref: 'orders', type: 'cylinder', x: 560, y: 180, w: 110, h: 90, text: 'Orders', stroke: 'blue' },
+    { type: 'frame', x: -50, y: -80, w: 800, h: 400, text: 'Checkout' }, { type: 'sticky', x: 800, y: -60, w: 150, h: 150, text: 'Guest path\nnext sprint', stroke: 'accent' },
+    { type: 'arrow', from: 'cart', to: 'ask', route: 'elbow' }, { type: 'arrow', from: 'ask', to: 'pay', route: 'elbow', text: 'yes' }, { type: 'arrow', from: 'ask', to: 'sign', route: 'elbow', text: 'no', stroke: 'muted' }, { type: 'arrow', from: 'pay', to: 'orders', route: 'curve', stroke: 'blue' }] };
+  try {
+    plugins.configure({ theme: 'dot-dark' });
+    // the canvas: a flow, with a whole smaller flow inside "Sign in"
+    const made = board.edit(core.scene({ v: 2, elements: [] }), flow, rand).scene, sign = made.elements.find(e => e.text === 'Sign in'), ask = made.elements.find(e => e.text === 'Signed in?');
+    const inner = core.flowElements(core.flow('Email -> Code -> Verified?\nVerified? -> Done'), { stroke: 'ink', width: 2, rough: 1 }, .01, { x: 0, y: 0 }, undefined, rand), ib = core.union(inner);
+    const nested = inner.map(e => core.translate(e, sign.x + sign.w / 2 - ib.w / 2 - ib.x, sign.y + sign.h * .8 - ib.h / 2 - ib.y)), nb = core.union(nested);
+    const first = store.drawings.main(); store.drawings.save(MAIN, { ...made, elements: [...made.elements, ...nested], camera: core.fit(nb, 1100, 700, .7) }, first.updatedAt);
+    const { wc } = await open(MAIN), D = code => wc.executeJavaScript(code);
+    await until('W22 dark Look', () => D("document.documentElement.dataset.dotTheme === 'dot-dark'"));
+    await until('W22 inside Sign in', async () => { const s = await D('window.DotDraw.state()'); return s.zoom > 20 && s.crumbs.at(-1) === 'Sign in'; }); await sleep(settle); await shoot(p + 'w22-draw-nested-dark');
+    key(wc, '1', ['shift']);
+    await until('W22 whole canvas', async () => (await D('window.DotDraw.state()')).zoom < 2 && !(await D('window.DotDraw.state()')).crumbs.length); await sleep(700);
+    const at = await D(`(() => { const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'); return [Math.round((${ask.x + ask.w / 2} - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round((${ask.y + ask.h / 2} - s.camera.y) * s.zoom + c.clientHeight / 2)]; })()`);
+    for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: at[0], y: at[1], button: 'left', clickCount: 1 });
+    await until('W22 selection bar', () => D("window.DotDraw.state().selected.length === 1 && !document.querySelector('.draw-context').hidden && document.querySelector('.draw-context').dataset.away === 'false'")); await sleep(settle); await shoot(p + 'w22-draw-canvas-dark');
+    key(wc, 'Escape'); await D('window.DotDocs.leave()');
+    // the model's edit on the board beside the chat
+    await chat.ready;
+    chat._chats().unshift({ id: chatId, title: 'Checkout flow', at: Date.now(), createdAt: Date.now(), provider: '', model: '', messages: [
+      { id: 'draw-user', role: 'user', text: 'Add the guest path to my checkout flow.', at: Date.now() },
+      { id: 'draw-reply', role: 'assistant', text: 'Added a guest path from the sign-in question to payment.', at: Date.now() }] });
+    settings.set('chatViewerRatio', .6);
+    const chatTab = tabs.create({ url: require('../tabs').CHAT_URL }); opened.push(chatTab); await loaded(chatTab); const cwc = tabs.wcOf(chatTab), C = code => cwc.executeJavaScript(code);
+    await until('W22 chat renderer', () => C("typeof viewer!=='undefined'&&!!viewer&&!!window.DotDrawBoard"));
+    await fit(cwc, tabs.viewOf(chatTab).getBounds()); fitted.push(cwc); await C(`openChat('${chatId}').then(()=>true)`);
+    await board.session({ profile, consent: { ask: async () => true }, shown: () => true })('board_edit', { add: [{ ref: 'guest', type: 'rect', x: 270, y: -190, w: 150, h: 70, text: 'Guest checkout', stroke: 'green' }, { type: 'arrow', from: ask.id, to: 'guest', route: 'elbow', stroke: 'green', text: 'guest' }, { type: 'arrow', from: 'guest', to: made.elements.find(e => e.text === 'Pay').id, route: 'elbow', stroke: 'green' }] });
+    require('../chat-viewer').session(profile, chatId, W, cwc).board(MAIN);
+    await until('W22 board beside the chat', () => C("document.body.classList.contains('viewer-open') && !!document.querySelector('#viewerContent .viewer-board .draw-canvas') && document.querySelector('#viewerContent .draw-draft')?.hidden === false && document.querySelector('#viewerContent .draw-zoom-value').textContent !== ''"));
+    await sleep(settle + 600); await shoot(p + 'w22-draw-chat-dark');
+    await C("[...document.querySelectorAll('#viewerContent .draw-draft button')].find(b => b.textContent === 'Keep').click(); true"); await until('W22 draft kept', () => !docs.hasDraft(profile, MAIN));
+    // a note that shows a drawing: the drawing's own page makes the picture when it saves
+    plugins.configure({ theme: 'dot-light' });
+    fig = store.drawings.add(); store.drawings.save(fig.id, board.edit(core.scene({ v: 2, elements: [] }), { add: flow.add.filter(a => !['frame', 'sticky'].includes(a.type)) }, rand).scene, fig.updatedAt);
+    const drawn = await open(fig.id); key(drawn.wc, 'a', ['meta']); key(drawn.wc, 'Right'); key(drawn.wc, 'Left');
+    await until('W22 note picture', () => /^dot-asset:/.test(store.drawings.get(fig.id).preview || ''), 15000); await drawn.wc.executeJavaScript('window.DotDocs.leave()');
+    note = store.add({ title: 'Checkout redesign', markdown: '## Flow\n\nThe signed-out path sends people to sign in before they can pay.\n\n![](dot-draw:' + fig.id + ')\n\nNext: test the guest path.\n' });
+    const noteTab = docs.open(W, note.id).tabId; opened.push(noteTab); await loaded(noteTab); const nwc = tabs.wcOf(noteTab); await fit(nwc, tabs.viewOf(noteTab).getBounds()); fitted.push(nwc); await looks.apply(nwc, profile, 'docs');
+    await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.dotTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
+    await sleep(settle); await shoot(p + 'w22-draw-note-light');
+  } finally {
+    for (const wc of fitted) if (!wc.isDestroyed()) { await wc.executeJavaScript('document.activeElement?.blur();true').catch(() => {}); await unfit(wc).catch(() => {}); }
+    for (const tab of opened) if (tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until('W22 tab closed', () => !tabs.has(tab)); }
+    try { await chat.remove(chatId); } catch {}
+    if (note && store.has(note.id)) { store.remove(note.id); store.hardDelete(note.id); }
+    if (fig && store.drawings.has(fig.id)) store.drawings.remove(fig.id);
+    try { docs.boardDraft(profile, MAIN, 'keep'); const d = store.drawings.get(MAIN); store.drawings.save(MAIN, { v: 2, elements: [] }, d.updatedAt); } catch {}
+    settings.set('chatViewerRatio', saved.ratio); plugins.configure({ theme: saved.theme });
+    if (tabs.has(saved.active)) tabs.activate(saved.active);
+  }
+};

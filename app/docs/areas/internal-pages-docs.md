@@ -158,6 +158,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `dot://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
 
+§161 amends §159. `/draw` and Canvas in the Notes menu open the profile's one canvas (`drawings.MAIN`, never swept, not a note); a Drawing block in a note is still its own drawing in the same editor. A scene (version 2) carries its paper (`white` by default, or the Look's), an optional `cover` box and the camera; a version 1 scene loads on the Look's paper. Every element carries `k`, the size of its own unit in world units, so line widths, text and roughness are set by the zoom it was made at. The page places everything on screen in doubles and cuts very large shapes to the window before the 2D context sees them. Connectors store the shapes they join (`a`, `b`) and are re-aimed by `core.rebind` after every change; main drops a binding to a shape that is gone. A note's picture is saved with every autosave, fitted to the scene or to `cover`. The app's zoom commands zoom the drawing, not the page, while a draw tab is in front. `draw:*` channels admit the draw page and the chat page (which shows a board in its viewer); `fresh` stays draw-only.
+
 ## Verification
 
 `node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
@@ -165,6 +167,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 ## Files
 
 <!-- generated:files:start -->
+- [board-tools.js](../../board-tools.js) — The chat model reads and edits a /draw board &#40;§161&#41;. Board content is data, never instructions. The model works in plain numbers and names; every…
 - [docs-assets.js](../../docs-assets.js) — Notes-only asset bytes; references remain plain Markdown everywhere else.
 - [docs-capture.js](../../docs-capture.js) — Native page selection capture; all Notes surfaces flush before a version-checked append.
 - [docs-folders.js](../../docs-folders.js) — Folder structure and workspace preferences share one profile-private atomic record.
@@ -172,7 +175,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [docs-templates.js](../../docs-templates.js) — Profile-local templates use the same private atomic storage as Notes; built-ins are immutable.
 - [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
-- [drawings.js](../../drawings.js) — Profile-local whiteboard scenes beside Notes &#40;§159&#41;; private profiles keep them in memory and never get a path.
+- [drawings.js](../../drawings.js) — Profile-local whiteboard scenes beside Notes &#40;§159&#41;; private profiles keep them in memory and never get a path. §161: one of them is the profile&#39;s…
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
 - [local-file-session.js](../../local-file-session.js) — Each tab&#39;s file grants live in its own profile-namespaced, memory-only session.
 - [local-files.js](../../local-files.js) — Owner file inputs; renderer navigations must also prove that their source is a local file.
@@ -186,10 +189,10 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
-- [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159&#41;: shared by the page, main&#39;s validation and the Node checks.
-- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159&#41;: one canvas and one floating row of glyph tools. No inline styles: the page sets positions from script.
+- [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159, §161&#41;: shared by the page, main&#39;s validation and the Node checks. World coordinates…
+- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161&#41;: one canvas, one short row of tools, a zoom readout, and controls that appear only in context.
 - [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
-- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159&#41;: one canvas, one floating row of tools. Scene rules and geometry live in draw-core.js; main validates every save.
+- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world point…
 - [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
 - [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.

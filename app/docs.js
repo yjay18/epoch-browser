@@ -219,9 +219,49 @@ function openDrawing(W, id) {
   const url = 'dot://draw/' + id, t = W.tabs.list().tabs.find(t => t.url === url);
   return { ok: true, id, tabId: t ? (W.tabs.activate(t.id), t.id) : W.tabs.create({ url: require('./tabs').normalizeInput(url).url }) };
 }
-function newDrawing(W, folderId) {
-  try { return openDrawing(W, of(W.profile).addDrawing({ title: 'Untitled', ...(folderId ? { folderId } : {}) }).drawing); } catch (e) { return { ok: false, error: 'bad-input', message: e.message === FULL ? FULL : 'Drawing could not be saved' }; }
+// 161: /draw and the Notes menu open the profile's one canvas; a drawing listed as a note of its own (§159) still opens from its row.
+function newDrawing(W) {
+  try { return openDrawing(W, of(W.profile).drawings.main().id); } catch { return { ok: false, error: 'bad-input', message: 'Drawing could not be saved' }; }
 }
+// ---- 161: the model's edits to a board are a draft the owner Keeps or Undoes ----
+// One record per drawing: the scene before the first edit, and the scene as the model last left it. Undo puts the
+// first back and re-applies whatever the owner did since the second (joined by element), so the owner's own strokes
+// made while a draft is pending survive. A second edit before Keep extends the same draft. Memory only: a quit keeps the edit.
+const drafts = new Map(), draftKey = (profile, id) => profile.id + ':' + id;
+const tellBoards = new Set(); let context = null;
+function told(profile, id) { for (const fn of tellBoards) fn(profile, id); }
+/** Ask every open editor of this drawing to save what it holds, so the store is what the owner sees. */
+async function flushBoards(profile, id) {
+  for (const W of context?.windows?.() || []) if (W.profile === profile) for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) {
+    if (wc.isDestroyed()) continue;
+    try { await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.flush(${JSON.stringify(id)}) ?? true`)); } catch {}
+  }
+}
+/**
+ * The model changes a board: change(scene) returns the next scene. Never in a private window.
+ * @returns the saved drawing
+ */
+function boardEdit(profile, id, change) {
+  if (profile.incognito) throw Error('Drawings are unavailable in a private window');
+  const s = of(profile), old = s.drawings.get(id), next = s.drawings.save(id, change(structuredClone(old.scene)), old.updatedAt), key = draftKey(profile, id), had = drafts.get(key);
+  drafts.set(key, { before: had ? had.before : old.scene, after: next.scene });
+  told(profile, id); return next;
+}
+/** what: 'keep' forgets the draft; 'undo' restores the scene before it, keeping what the owner changed since. */
+function boardDraft(profile, id, what) {
+  const key = draftKey(profile, id), d = drafts.get(key);
+  if (!['keep', 'undo'].includes(what)) throw Error('Invalid drawing');
+  if (!d) return false;
+  drafts.delete(key);
+  if (what === 'undo') {
+    const s = of(profile), now = s.drawings.get(id), core = require('./pages/draw-core'), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const scene = { ...now.scene, elements: core.merge(d.after.elements, now.scene.elements, d.before.elements), cover: same(now.scene.cover, d.after.cover) ? d.before.cover : now.scene.cover };
+    if (scene.cover === undefined) delete scene.cover;
+    s.drawings.save(id, scene, now.updatedAt);
+  }
+  told(profile, id); return true;
+}
+const hasDraft = (profile, id) => drafts.has(draftKey(profile, id));
 const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 function pngBytes(data, max) {
   if (typeof data !== 'string' || data.length > max || !PNG_URL.test(data)) throw Error('Invalid drawing');
@@ -312,36 +352,41 @@ function register(c) {
   H('open', ['id'], ({ id }, { W }) => open(W, id), ['shell', 'docs', 'chat']);
   // ---- 159: drawings. Notes sees them by id and preview only; the draw page is the one editor. ----
   const assets = require('./docs-assets');
-  H('drawing-create', [], (p, m, s) => ({ ok: true, id: s.drawings.add().id }), ['docs']);
-  H('drawing-new', ['folderId'], ({ folderId }, { W }) => newDrawing(W, folderId), ['docs']);
-  H('drawing-open', ['id'], ({ id }, { W }, s) => { s.drawings.get(id); return openDrawing(W, id); }, ['docs']);
-  H('drawing-preview', ['id'], ({ id }, { profile }, s) => { const preview = s.drawings.get(id).preview; return { ok: true, url: !preview ? null : preview.startsWith('data:') ? preview : assets.dataURL(profile, preview) }; }, ['docs']);
-  const D = (name, fields, fn, from = 'draw') => c.handle('draw:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
-  const told = (profile, id) => { for (const W of c.windows()) if (W.profile === profile) {
+  H('drawing-create', [], (p, m, s) => ({ ok: true, id: s.drawings.add().id })); // 161: the note editor inside chat shows and opens drawings too
+  H('drawing-new', ['folderId'], (p, { W }) => newDrawing(W), ['docs']);
+  H('drawing-open', ['id'], ({ id }, { W }, s) => { s.drawings.get(id); return openDrawing(W, id); });
+  H('drawing-preview', ['id'], ({ id }, { profile }, s) => { const preview = s.drawings.get(id).preview; return { ok: true, url: !preview ? null : preview.startsWith('data:') ? preview : assets.dataURL(profile, preview) }; });
+  // 161: a board is also shown in the chat's viewer, so the chat page may call these too (never `fresh`, which opens tabs)
+  const D = (name, fields, fn, from = ['draw', 'chat']) => c.handle('draw:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
+  tellBoards.clear(); tellBoards.add((profile, id) => { for (const W of c.windows()) if (W.profile === profile) {
     for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id: null, drawing: id });
-    for (const wc of W.tabs.internalContents('draw')) if (!wc.isDestroyed()) wc.send('draw:changed', { id });
-  } };
+    for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) if (!wc.isDestroyed()) wc.send('draw:changed', { id });
+  } });
+  context = c;
   D('new', [], (p, { W }) => newDrawing(W), 'shell');
-  D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r; });
-  D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
+  D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r;  }, 'draw');
+  D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), ...(id === drawingStore.MAIN ? { main: true } : {}), ...(hasDraft(profile, id) ? { draft: true } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
   D('save', ['id', 'scene', 'expected', 'preview'], ({ id, scene, expected, preview }, { profile }, s) => {
     if (s.drawings.get(id).updatedAt !== expected) throw Error(drawingStore.CHANGED); // before any image is written
     const d = s.drawings.save(id, scene, expected, preview === undefined ? undefined : drawingPreview(profile, preview));
     told(profile, id); return { ok: true, updatedAt: d.updatedAt };
   });
+  D('draft', ['id', 'what'], ({ id, what }, { profile }, s) => { s.drawings.get(id); return { ok: true, done: boardDraft(profile, id, what) }; });
   D('rename', ['id', 'title'], ({ id, title }, m, s) => { const doc = s.drawingDoc(id); if (!doc) throw Error('Doc not found'); s.update(doc.id, { title }); return { ok: true }; });
   D('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.drawings.get(id); return { ok: true, reference: await assets.add(profile, bytes) }; });
   D('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: assets.dataURL(profile, reference) }));
   D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
-  D('export', ['id', 'format', 'data'], async ({ id, format, data }, { W, profile }, s) => {
+  // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
+  D('export', ['id', 'format', 'data', 'ids', 'clear'], async ({ id, format, data, ids, clear }, { W, profile }, s) => {
     const d = s.drawings.get(id); if (profile.incognito) throw Error('Export unavailable');
+    if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 5000 && ids.every(x => typeof x === 'string' && x.length === 8)) || clear !== undefined && typeof clear !== 'boolean') throw Error('Invalid drawing');
     let bytes;
     if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
-    else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, in the Look on screen
-      const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core');
-      bytes = core.toSVG(d.scene, { ink: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }, Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), 'Inter, system-ui, sans-serif');
+    else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
+      const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
+      bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), 'Inter, system-ui, sans-serif', clear === true);
     } else throw Error('Invalid drawing');
-    const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || 'Drawing') + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!result.canceled && result.filePath) output.write(result.filePath, bytes);
     return { ok: true };
   });
@@ -363,4 +408,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

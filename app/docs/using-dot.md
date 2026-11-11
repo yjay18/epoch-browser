@@ -29,7 +29,7 @@ Use the menu for the live command inventory rather than assuming a fixed list.
 | `/incognito` | Open this profile’s private window |
 | `/look <change>`, `/restyle <change>` | Edit browser looks or draft page styling |
 | `/notes`, `/meetings`, `/meeting notes` | Open Notes, open Meeting notes, or start meeting capture |
-| `/draw` | Start a drawing |
+| `/draw` | Open your canvas |
 | `/files`, `/lab <task>` | Open workspace files or run a Lab task |
 
 ## Profiles and spaces
@@ -147,10 +147,15 @@ with Back to Notes and Open in tab controls. Removing the pin waits for saves.
 Auto-sort new docs lets AI file into existing folders. Suggested folders need your Create and move click;
 Dismiss clears a suggestion. Folder deletion keeps its contents, with Undo for placement changes.
 `/meetings` opens Meeting notes (`dot://notes`); `/meeting notes` starts capture.
-`/draw`, or New drawing in the Notes menu, opens a whiteboard in its own tab and lists it in Notes.
-Tools: V select, P pen, R rectangle, O ellipse, D diamond, L line, A arrow, T text, E eraser, G grid.
-Space-drag or scroll pans, pinch zooms, ⌘0 re-centres. More holds Copy image, Export PNG and Export SVG.
-In a note, type `/` and choose Drawing; double-click the figure to open it.
+`/draw`, or Canvas in the Notes menu, opens your one canvas: white paper, as deep as you care to zoom. It reopens where you left it.
+A tool stays chosen until you pick another: V select, P pen, R rectangle, A arrow, T text, E eraser; Shapes holds the rest (O ellipse, D decision, L line, N sticky note, F frame and the flowchart shapes). Esc returns to select.
+Space-drag or scroll pans; pinch, ⌘+ and ⌘- zoom; the readout at the bottom left resets to 100% when clicked; ⇧1 fits everything, ⇧2 the selection. G shows a grid that follows the zoom.
+Draw an arrow from one shape to another and it stays joined. Select a shape and drag one of its four dots to join it to another, or drop on empty paper for a joined copy; Tab adds the next shape, arrow keys walk along arrows, Enter edits a label.
+Double-click a frame, or a shape holding things too small to see, to go inside it (⌘Enter does the same); the path at the top left, or Esc, climbs back out. ⌘F finds text anywhere on the canvas.
+Hold still at the end of a pen stroke and a rough box, ring, diamond, triangle, line or arrow becomes the clean shape. Paste text such as `Cart -> Signed in? -> Pay` for a laid-out flow.
+A selection shows its own small bar (colour, fill, line, path, arrowheads, text size, align) and a menu with Group, Lock, order, Copy image and exports. More holds Find, Grid, White paper, Fit all and exports.
+In a note, type `/` and choose Drawing; double-click the figure to open it. The note shows the drawing as you draw. Select part of it and choose Use as cover to show just that part.
+Ask chat to draw or change something on your canvas: the board opens beside the chat, the change appears with Keep and Undo, and Undo leaves whatever you drew in the meantime.
 Edit the title or body directly; Notes keeps the same layout while reading and typing.
 Type Markdown shortcuts or `/` for blocks. Use Tab/Shift+Tab for nested lists, Tab in code/tables,
 Cmd/Ctrl+B/I/E for inline formatting, Cmd/Ctrl+K for links, and Cmd/Ctrl+Enter to add a paragraph after any block.
