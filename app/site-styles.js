@@ -155,13 +155,14 @@ function watch(P, id, wc, send, m) {
 function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () => true, state, readBudget, revise, progress = () => {}, completed = () => {} }) {
   let confirmed = !P.incognito || of(P).privateConfirmed;
   const frontOnly = F.restyleCommand(text);
-  let readGranted = false, reviewing = false, reviewed = false;
+  let readGranted = false, reviewing = false, reviewed = false, reviewTries = 0;
   return async (op, input = {}) => {
     if (!t || signal?.aborted || state.ownerMessage !== text) bad('Site styles need an owner chat turn');
     const host = F.host(t.url), store = of(P);
     if (!['reader', 'translate', 'context', 'apply'].includes(op)) bad('Unknown site style action');
     if (op === 'context' && !canRead()) bad('Page reading is off');
-    if (op === 'apply' && revise && reviewed) bad('This restyle has already been reviewed');
+    // A review that finished closes the turn's restyle; one that was refused mid-way (the page moved) may be tried once more.
+    if (op === 'apply' && revise && (reviewed || reviewTries >= 2)) bad('This restyle has already been reviewed');
     const clean = op === 'apply' ? F.sanitize(input.css, input.hide || []) : null;
     const originalDraft = store.draftRow(host);
     let expected = store.revision(host);
@@ -194,11 +195,12 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       const result = await read(); readGranted = true;
       return require('./context-compact').boundPage({ ...result.page, host, css: store.get(host)?.css || '' }, readBudget);
     }
+    let unreviewed = false, binding;
     if (revise && !reviewing) {
       if (!canRead()) bad('Page reading is off');
       if (!readGranted) { await read(); currentAction(); readGranted = true; }
-      reviewing = reviewed = true;
-      const binding = store.beginReview(host);
+      reviewing = true; reviewTries++;
+      binding = store.beginReview(host);
       const wc = m.wcOf(t.id);
       const documents = require('./page-document'), document = documents.snapshot(wc);
       const still = () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); };
@@ -241,7 +243,14 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
           }
         });
         const target = { tabId: t.id, url: t.url, draftId: store.state(host).draftId };
+        reviewed = true;
         return { ok: true, host, draft: !!target.draftId, ...result, dropped };
+      } catch (e) {
+        // Refusals (unsafe page, the page or draft changed) and Stop end the attempt. Anything else is the review
+        // machinery failing on this page (a script that will not run there): the restyle is reversible, so it is
+        // applied without review below and the Keep, Undo and Compare bar decides (§162).
+        if (e?.code === 'refused' || e?.code === 'stopped' || signal?.aborted) throw e;
+        reviewed = true; unreviewed = true;
       } finally {
         reviewing = false; progress(null);
         const draftId = store.state(host).draftId;
@@ -250,11 +259,12 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       }
     }
     if (clean.hidden.length) { await review.audit(m.wcOf(t.id), true, clean.hidden); await preflight(); }
-    const applying = store.draft(host, clean.css); expected = store.revision(host);
+    const applying = store.draft(host, clean.css, unreviewed ? binding : undefined); expected = store.revision(host);
     const result = await applying;
     const watched = [...watchers].find(s => s.P === P && s.id === t.id && s.wc === m.wcOf(t.id));
     await preflight();
     if (!watched?.key) bad('Could not apply the site style');
+    if (unreviewed) { completed({ tabId: t.id, url: t.url, draftId: store.state(host).draftId }); return { ...result, dropped: clean.dropped, passes: 0, verified: false, critique: 'The visual review could not run on this page; the draft is applied unreviewed.' }; }
     return { ...result, dropped: clean.dropped };
   };
 }

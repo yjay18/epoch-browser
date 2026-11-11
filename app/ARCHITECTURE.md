@@ -12075,7 +12075,9 @@ Cause: the review loop restored "the last good sheet" on a failed third audit, o
 
 Rule now: a restyle draft is reversible, so the bar is the decision. `restore` in `site-styles.ownerTurn` picks, in order: the last pass whose audit passed; otherwise the current draft if it is on the page (its watcher holds an inserted sheet); otherwise the draft that existed before the turn. A draft that never reached the page is still removed, so a hidden draft can never block the saved style's switch. The unsafe-page and navigation paths that remove inserted CSS are unchanged. `review.run` also returns `verified` (false when no pass audited clean) for the reply. The chat reply's Before, After and Undo controls appear whenever a new draft remains, including after a review error.
 
-Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
+A second owner report (the model said its first attempt "failed with a script error" and the retry was refused as "already been reviewed"): when the review machinery itself cannot run on a page — an audit or capture script that throws there — the error is neither a refusal nor Stop, so the restyle is now applied without review, bound to the same Before as a reviewed draft, and returned with `passes: 0, verified: false`. Refusals (an unsafe page, the page or draft changed) and Stop still end the attempt, but a refused attempt no longer uses up the turn: `ownerTurn` allows a second review attempt, and only a finished review or an unreviewed apply closes the turn's restyle. This amends §140's "a failed initial audit or capture rejects".
+
+Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`), `test/w8-restyle.js` (a failed initial audit or capture applies the draft unreviewed, with Before bound to the earlier look). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
 
 ## 161. /draw: one deep canvas and diagramming
 
