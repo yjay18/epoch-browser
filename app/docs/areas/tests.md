@@ -129,7 +129,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eW16NotesB.js](../../test/e2eW16NotesB.js) — Hidden harness profile only: exercise organisation in both the Notes tab and retained native panel.
 - [test/e2eW16NotesC.js](../../test/e2eW16NotesC.js) — Hidden Notes capture/output checks, native print, fake dialogs and disposable profile assets.
 - [test/e2eW18Home.js](../../test/e2eW18Home.js) — Hidden native acceptance for persistent Home; disposable profiles, session files and loopback pages only.
-- [test/e2eW22Draw.js](../../test/e2eW22Draw.js) — Hidden throwaway-profile checks for the whiteboard &#40;§159&#41;: the command, real pointer input, autosave, reload, the note block and export.
+- [test/e2eW22Draw.js](../../test/e2eW22Draw.js) — Hidden throwaway-profile checks for the whiteboard &#40;§159, §161&#41;: one canvas, real key and pointer input, sticky tools, bound arrows, labels, deep…
 - [test/e2eW6Aiset.js](../../test/e2eW6Aiset.js) — Hidden-window settings and picker proof against the existing local provider/pricing fake.
 - [test/e2eW6Browse.js](../../test/e2eW6Browse.js) — Integrator-only hidden Electron: local fake model/pages and injected app handlers.
 - [test/e2eW6Chat.js](../../test/e2eW6Chat.js) — Long browsing and summary recovery in the hidden chat dock. Local fixtures and fake SSE only.
@@ -229,6 +229,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.
 - [test/shotW16NotesB.js](../../test/shotW16NotesB.js) — Two theme captures show the real pinned tree, tags, internal links and backlink list.
 - [test/shotW16NotesC.js](../../test/shotW16NotesC.js) — Local image blocks and the export menu in a dark tab and light Notes panel.
+- [test/shotW22Draw.js](../../test/shotW22Draw.js) — Four captures of the whiteboard &#40;§161&#41;: a diagram nested deep inside a shape, the canvas with a selection, a note showing a drawing, and the board…
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
 - [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.

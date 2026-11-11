@@ -156,6 +156,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §159 adds the whiteboard. A drawing is one validated scene file under `docs/drawings/`, alive while a note, revision or template names it as `![](dot-draw:<id>)`; `/draw` and New drawing make a note of kind `drawing` whose whole body is that reference, so folders, pin, Trash and backup are the note's and its body is never rewritten. `dot://draw/<id>` is the only editor: `draw:*` channels admit only that page's main frame, and main validates every scene and re-encodes every picture. In a note the drawing is an image block with a `dot-draw:` reference; PDF and folder exports carry its saved picture. The image sweep also sweeps unnamed drawings (an hour's grace) and retires their pictures with them. The draw page joins the Docs leave flush through `window.DotDocs.leave()`.
 
+§161 amends §159. `/draw` and Canvas in the Notes menu open the profile's one canvas (`drawings.MAIN`, never swept, not a note); a Drawing block in a note is still its own drawing in the same editor. A scene (version 2) carries its paper (`white` by default, or the Look's), an optional `cover` box and the camera; a version 1 scene loads on the Look's paper. Every element carries `k`, the size of its own unit in world units, so line widths, text and roughness are set by the zoom it was made at. The page places everything on screen in doubles and cuts very large shapes to the window before the 2D context sees them. Connectors store the shapes they join (`a`, `b`) and are re-aimed by `core.rebind` after every change; main drops a binding to a shape that is gone. A note's picture is saved with every autosave, fitted to the scene or to `cover`. The app's zoom commands zoom the drawing, not the page, while a draw tab is in front. `draw:*` channels admit the draw page and the chat page (which shows a board in its viewer); `fresh` stays draw-only.
+
 ## Verification
 
 `node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).
@@ -163,6 +165,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 ## Files
 
 <!-- generated:files:start -->
+- [board-tools.js](../../board-tools.js) — The chat model reads and edits a /draw board &#40;§161&#41;. Board content is data, never instructions. The model works in plain numbers and names; every…
 - [docs-assets.js](../../docs-assets.js) — Notes-only asset bytes; references remain plain Markdown everywhere else.
 - [docs-capture.js](../../docs-capture.js) — Native page selection capture; all Notes surfaces flush before a version-checked append.
 - [docs-folders.js](../../docs-folders.js) — Folder structure and workspace preferences share one profile-private atomic record.

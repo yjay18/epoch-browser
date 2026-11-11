@@ -20,6 +20,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 §153 keeps adopted views and guest WebContents outside implicit Home creation. Ghost surface/takeover transfers use their website destination or explicit `about:blank`; kept pages remain regular, closable and session-persisted tabs.
 
+§161 adds board pages to the chat viewer (`drawId`), hosted by the chat page itself like note pages: no web view, never saved with the chat's viewer addresses, promoted with Open as tab to the drawing's own tab. A docked chat has no viewer, so the board opens as a tab beside it.
+
 §140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks.
 
 ## Verification
