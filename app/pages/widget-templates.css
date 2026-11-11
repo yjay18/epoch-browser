@@ -23,7 +23,7 @@
 .widget-body .widget-actions .btn { border:1px solid var(--line-strong); background:transparent; border-radius:8px; padding:6px 12px; font:12px/1.2 var(--sans); }
 .widget-delta { font:12px/1.5 var(--sans); }
 .widget-body[data-template='Big number'] .widget-number,.widget-body[data-template=Digits] :is(.widget-number,.widget-time-value) { font:700 clamp(36px,9cqw,64px)/1.1 var(--display); letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
-.widget-body[data-template='Big number'] .widget-delta { display:inline-block; margin-top:12px; font:11px var(--mono); }
+.widget-body[data-template='Big number'] .widget-delta { display:inline-block; margin-top:8px; font:12px/1.5 var(--sans); }
 .widget-body[data-template=Digits] .widget-clock-row { padding:8px 0; }
 .widget-body[data-template=Digits] .widget-time-value { white-space:nowrap; }
 .widget-body[data-template=Paper] .widget-content { border-left:2px solid var(--line-strong); padding-left:16px; }

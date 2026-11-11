@@ -7,7 +7,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+server.address().port;
  const recipe={urls:[base+'/source'],instructions:'Read the fixture',shape:'data'},runtime={status:'idle',hasValue:true,checkedAt:Date.now(),updatedAt:Date.now()},backed=(type,title,data,grid)=>({type,title,data,grid,recipe,schedule:0,runtime});
  try{
-  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('dot.chat.toggle()');d=store.create('Studio');
+  store.configure({paused:true,notifications:false});if(wr.dockOpen)await S('dot.chat.toggle()');d=store.create('Mixed widgets');
   for(const w of [
    backed('stat','Reading',{value:1284,label:'Pages this month',previous:1100},{x:0,y:0,w:3,h:1}),
    backed('chart','Focus hours',{style:'bar',values:[3,5,4,7,6,8,5],labels:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],unit:'Hours',xLabel:'Day'},{x:3,y:0,w:5,h:1}),
@@ -19,7 +19,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
    {type:'checklist',title:'Today',source:{kind:'owner'},data:{items:[{text:'Book the venue',done:true},{text:'Draft the agenda',done:false},{text:'Send invites',done:false}]},grid:{x:9,y:2,w:3,h:1}}
   ])store.add(d.id,w);
   tab=D.open(profile,d.id).tabId;await loaded(tab);require('../plugin-host').endTransition(profile);wc=tabs.wcOf(tab);const B=js=>wc.executeJavaScript(js);await until('design dashboard',()=>B("typeof load==='function'"));await fit(wc,tabs.viewOf(tab).getBounds());
-  const ready=async mode=>{await until('design '+mode,()=>B(`document.documentElement.dataset.dotTheme==='dot-${mode}'&&document.querySelectorAll('.widget-card').length===8`));await B("document.querySelectorAll('.carousel-cover img').forEach(i=>i.loading='eager');true");await until('design covers',()=>B("[...document.querySelectorAll('.carousel-cover img')].every(i=>i.complete&&i.naturalWidth>0)"));await sleep(settle);};
+  const ready=async mode=>{await until('design '+mode,()=>B(`document.documentElement.dataset.dotTheme==='dot-${mode}'&&document.querySelectorAll('#widgetGrid>.widget-card').length===8`));await B("document.querySelectorAll('.carousel-cover img').forEach(i=>i.loading='eager');true");await until('design covers',()=>B("[...document.querySelectorAll('.carousel-cover img')].every(i=>i.complete&&i.naturalWidth>0)"));await sleep(settle);};
   for(const preset of require('../widget-templates').DESIGNS)for(const mode of ['dark','light']){
    const dash=store.get(d.id),style={...dash.style};if(preset==='plain')delete style.preset;else style.preset=preset;store.save(d.id,{...dash,style},store.state.revision);
    plugins.configure({theme:'dot-'+mode});await B('load()');await until('design '+preset,()=>B(`document.getElementById('dashboard').dataset.preset===${JSON.stringify(preset)}`));await ready(mode);await B('scrollTo(0,0);true');await shoot(p+'w28-design-'+preset+'-'+mode);
