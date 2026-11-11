@@ -8,6 +8,7 @@
   const message = r => { $('scheduleStatus').textContent = r.ok ? '' : r.message || ({ paused: 'Schedules are paused', busy: 'This schedule is already running', skipped: 'Run skipped' })[r.error] || r.error; };
   const others = () => routines.filter(r => r.id !== current?.id).map(r => r.name);
   const derived = () => F.name($('routineGoal').value, others());
+  const hint = () => { $('routineName').placeholder = current || !$('routineGoal').value.trim() ? '' : derived(); };
   function value() {
     return F.value(base, { name: $('routineName').value.trim() || derived(), goal: $('routineGoal').value, startUrl: $('scheduleStart').value, budgets: E.caps($('routineEditor')), triggers: E.triggers($('routineEditor')), paused: base.paused === true });
   }
@@ -27,7 +28,7 @@
     current = r.id ? structuredClone(r) : null; base = structuredClone(r); show('detail');
     $('scheduleHeading').textContent = r.id ? r.name : 'New schedule';
     for (const [id, v] of [['routineName', r.name || ''], ['routineGoal', r.goal || ''], ['scheduleStart', F.start(r)], ['routineMaxSpend', r.budgets?.spend ?? ''], ['routineDailySpend', r.budgets?.daily ?? ''], ['routineMaxSteps', r.budgets?.steps ?? ''], ['routineMaxMinutes', r.budgets?.minutes ?? '']]) $(id).value = v;
-    $('scheduleLimits').open = false; limitsText(); $('routineName').placeholder = r.id ? '' : derived(); $('routineTriggers').replaceChildren();
+    $('scheduleLimits').open = false; limitsText(); hint(); $('routineTriggers').replaceChildren();
     if (r.triggers) r.triggers.forEach(t => addTrigger(t)); else addTrigger();
     $('scheduleChatHint').hidden = !!r.id; $('scheduleRecent').hidden = !r.id;
     renderRuns($('scheduleRecentRuns'), runs.filter(run => run.routine === r.id), false); session.dirty(); $('routineGoal').focus({ preventScroll: true });
@@ -127,7 +128,7 @@
   $('scheduleListTab').onclick = () => show('list'); $('scheduleRunsTab').onclick = () => show('runs');
   $('scheduleAddTrigger').onclick = () => { addTrigger(); session.dirty(); };
   $('scheduleChat').onclick = async () => message(await api.schedules.chat());
-  $('routineEditor').addEventListener('input', e => { if (e?.target?.id === 'routineGoal' && !current) $('routineName').placeholder = derived(); if (e?.target?.closest?.('#scheduleLimits')) limitsText(); });
+  $('routineEditor').addEventListener('input', e => { if (e?.target?.id === 'routineGoal') hint(); if (e?.target?.closest?.('#scheduleLimits')) limitsText(); });
   // Arrow keys move between rows; past the first or last row they scroll the page as usual.
   function step(e, rows, from) { const next = rows[rows.indexOf(from) + (e.key === 'ArrowDown' ? 1 : -1)]; if (next) { e.preventDefault(); next.focus(); } }
   document.addEventListener('pointerdown', e => { if (menu && !e.target.closest?.('#scheduleMenu,.schedule-more')) closeMenu(); });
