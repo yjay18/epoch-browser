@@ -1,21 +1,53 @@
-/* dot://draw (§159): one canvas and one floating row of glyph tools. No inline styles: the page sets positions from script. */
+/* dot://draw (§159, §161): one canvas, one short row of tools, a zoom readout, and controls that appear only in context. */
+/* No inline styles: the page sets positions from script. */
 /* The body's entry animation makes it the containing block while it runs (and for good in a window that never paints), so it must fill the window itself. */
-html:has(.draw-page), html:has(.draw-page) body { height: 100%; overflow: hidden; }
+html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; }
 .draw-page { position: fixed; inset: 0; width: auto; max-width: none; margin: 0; padding: 0; overflow: hidden; background: var(--bg); }
+/* White paper is white in every Look, and its controls are drawn for white: these match WHITE in draw-core.js. */
+.draw-page[data-paper="white"] { --bg: #ffffff; --fg: #1b1b1d; --muted: #8a8883; --soft: #55534f; --line: rgba(0,0,0,.08); --line-strong: rgba(0,0,0,.13); --hover: rgba(0,0,0,.055); --accent: #ff5a1f; --page-shadow: 0 1px 2px rgba(0,0,0,.05), 0 8px 28px rgba(0,0,0,.09); color: var(--fg); }
+.draw-page.draw-embedded { position: absolute; }
 .draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; cursor: crosshair; }
 .draw-canvas[data-tool="select"] { cursor: default; }
+.draw-canvas[data-tool="eraser"] { cursor: cell; }
 .draw-canvas[data-pan="true"] { cursor: grab; }
-.draw-title { position: absolute; left: 20px; top: 14px; width: min(320px, 40vw); padding: 4px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px; font: 500 15px/1.3 var(--sans); letter-spacing: -.01em; color: var(--fg); outline: 0; }
+.draw-title { position: absolute; left: 18px; top: 13px; width: min(320px, 40vw); padding: 4px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px; font: 500 14px/1.3 var(--sans); letter-spacing: -.01em; color: var(--fg); outline: 0; }
 .draw-title:hover, .draw-title:focus { border-color: var(--line); }
-.draw-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; max-width: calc(100vw - 24px); padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--page-shadow); }
-.draw-tool { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; background: transparent; border: 0; border-radius: 6px; color: var(--muted); cursor: pointer; transition: background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std); }
+.draw-trail { position: absolute; left: 14px; top: 13px; display: flex; align-items: center; gap: 1px; max-width: calc(100vw - 280px); padding: 3px 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; overflow: hidden; }
+.draw-title:not([hidden]) + .draw-trail { top: 48px; }
+.draw-crumb { padding: 3px 6px; background: transparent; border: 0; border-radius: 5px; font: 12px/1.3 var(--sans); color: var(--muted); cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.draw-crumb:hover { background: var(--hover); color: var(--fg); }
+.draw-crumb[aria-current="true"] { color: var(--fg); }
+.draw-crumb-gap { color: var(--muted); font: 12px var(--sans); opacity: .6; }
+.draw-bar, .draw-zoom, .draw-context { position: absolute; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
+.draw-bar { left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100vw - 24px); }
+.draw-zoom { left: 18px; bottom: 18px; gap: 0; }
+.draw-zoom-value { min-width: 54px; height: 30px; padding: 0 4px; background: transparent; border: 0; border-radius: 6px; font: 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); cursor: pointer; }
+.draw-zoom-value:hover { background: var(--hover); }
+.draw-context { gap: 1px; padding: 3px; border-radius: 10px; transition: opacity var(--t-quick) var(--ease-std); }
+.draw-context[data-away="true"] { visibility: hidden; opacity: 0; }
+.draw-context .draw-tool { width: 28px; height: 28px; }
+.draw-tool { width: 32px; height: 32px; flex: none; display: grid; place-items: center; padding: 0; background: transparent; border: 0; border-radius: 7px; color: var(--muted); cursor: pointer; transition: background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std); }
 .draw-tool svg { width: 15px; height: 15px; display: block; }
 .draw-tool:hover { background: var(--hover); color: var(--fg); }
-.draw-tool[aria-pressed="true"] { background: var(--hover); color: var(--fg); }
-.draw-tool:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
-.draw-tool:disabled { opacity: .35; cursor: default; background: transparent; }
-.draw-tool[data-colour="muted"] { color: var(--muted); } .draw-tool[data-colour="ink"] { color: var(--fg); } .draw-tool[data-colour="accent"] { color: var(--accent); }
-.draw-gap { width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
-.draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; transform-origin: 0 0; }
-.draw-status { position: absolute; right: 20px; top: 18px; color: var(--muted); font: 12px var(--mono); }
-@media (max-width: 620px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 26px; height: 28px; } }
+.draw-tool[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.draw-tool:focus-visible, .draw-swatch:focus-visible, .draw-zoom-value:focus-visible, .draw-crumb:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
+.draw-tool:disabled { opacity: .3; cursor: default; background: transparent; }
+.draw-swatch { width: 16px; height: 16px; flex: none; margin: 0 4px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong); }
+.draw-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--fg); }
+.draw-gap { width: 1px; height: 18px; flex: none; margin: 0 4px; background: var(--line); }
+.draw-shapes { position: fixed; inset: auto; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
+.draw-shapes:not(:popover-open) { display: none; }
+.draw-four { grid-template-columns: repeat(4, 32px); }
+.draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; }
+.draw-label { white-space: pre-wrap; text-align: center; outline: 0; caret-color: var(--accent); }
+.draw-name { text-align: left; }
+.draw-status { position: absolute; right: 18px; top: 16px; color: var(--muted); font: 12px var(--mono); }
+.draw-find { position: absolute; right: 18px; top: 13px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--page-shadow); }
+.draw-find[hidden], .draw-draft[hidden], .draw-trail[hidden], .draw-context[hidden] { display: none; }
+.draw-find-input { width: 190px; padding: 5px 7px; background: transparent; border: 0; outline: 0; font: 13px var(--sans); color: var(--fg); }
+.draw-find-count { min-width: 28px; text-align: right; font: 11px var(--sans); font-variant-numeric: tabular-nums; color: var(--muted); }
+.draw-draft { position: absolute; left: 50%; top: 13px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--page-shadow); }
+.draw-draft .doc-button { border: 0; padding: 6px 12px; }
+.draw-draft .doc-button:last-child { background: var(--fg); color: var(--bg); }
+@media (max-width: 620px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 27px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .draw-context { transition: none; } }

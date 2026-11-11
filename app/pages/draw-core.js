@@ -1,44 +1,82 @@
-// Whiteboard scene rules and geometry as pure functions (§159): shared by the page, main's validation and the Node checks.
+// Whiteboard scene rules and geometry as pure functions (§159, §161): shared by the page, main's validation and the Node checks.
+// World coordinates are doubles. Every element carries `k`, the size of one of its own units in world units (1 / the zoom it
+// was made at), so strokes, text and roughness look the same at any depth; geometry for drawing is built in those local units.
 (function (root) {
 'use strict';
-const TYPES = ['pen', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'image'];
-const COLOURS = ['ink', 'muted', 'accent'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
-const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e6, size: [8, 400] };
-const ASSET = /^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/;
+const SHAPES = ['rect', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star', 'cloud', 'pill', 'para', 'document', 'cylinder', 'sticky', 'frame'];
+const TYPES = ['pen', 'line', 'arrow', 'text', 'image', ...SHAPES];
+const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
+const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar'], PAPERS = ['white', 'look'];
+const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e9, size: [1e-7, 1e9], k: [1e-9, 1e9], zoom: [1e-3, 1e5] };
+const ASSET = /^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/, ID = /^[a-z0-9]{8}$/;
+// White paper is the same in every Look; the Look's own paper takes its colours from the Look and these hues by its brightness.
+const WHITE = { paper: '#ffffff', ink: '#1b1b1d', muted: '#8a8883', accent: '#ff5a1f', blue: '#2f6fde', green: '#2f9e63', red: '#d9453d' };
+const HUES = { dark: { blue: '#6ea3ff', green: '#5fd08f', red: '#ff7a70' }, light: { blue: WHITE.blue, green: WHITE.green, red: WHITE.red } };
 const bad = () => { throw Error('Invalid drawing'); };
 const num = (v, lo = -LIMITS.coord, hi = LIMITS.coord) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const linear = type => type === 'pen' || type === 'line' || type === 'arrow';
+const connector = e => e.type === 'line' || e.type === 'arrow';
+const closed = e => SHAPES.includes(e.type);
+const K = e => e.k || 1;
+
+/** look: { fg, muted, accent, bg } as CSS colours. @returns the colours a scene on this paper draws with */
+function palette(paper, look) {
+  if (paper !== 'look' || !look) return { ...WHITE };
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(look.bg).trim()), light = m ? (parseInt(m[1], 16) * 299 + parseInt(m[2], 16) * 587 + parseInt(m[3], 16) * 114) / 1000 > 140 : false;
+  return { paper: look.bg, ink: look.fg, muted: look.muted, accent: look.accent, ...HUES[light ? 'light' : 'dark'] };
+}
 
 /** A clean copy of one element, or throws. Nothing outside these fields survives. */
 function element(e) {
-  if (!e || typeof e !== 'object' || Array.isArray(e) || !/^[a-z0-9]{8}$/.test(e.id) || !TYPES.includes(e.type)) bad();
+  if (!e || typeof e !== 'object' || Array.isArray(e) || !ID.test(e.id) || !TYPES.includes(e.type)) bad();
   if (![e.x, e.y].every(v => num(v)) || ![e.w, e.h].every(v => num(v, 0)) || !COLOURS.includes(e.stroke) || !WIDTHS.includes(e.width) || !ROUGH.includes(e.rough) || !Number.isInteger(e.seed) || e.seed < 0 || e.seed > 0x7fffffff) bad();
-  if (e.fill !== undefined && !COLOURS.includes(e.fill)) bad();
-  const out = { id: e.id, type: e.type, x: e.x, y: e.y, w: e.w, h: e.h, stroke: e.stroke, ...(e.fill ? { fill: e.fill } : {}), width: e.width, rough: e.rough, seed: e.seed };
+  const out = { id: e.id, type: e.type, x: e.x, y: e.y, w: e.w, h: e.h, stroke: e.stroke, width: e.width, rough: e.rough, seed: e.seed };
+  if (e.k !== undefined && e.k !== 1) { if (!num(e.k, ...LIMITS.k)) bad(); out.k = e.k; }
+  if (e.fill !== undefined) { if (!COLOURS.includes(e.fill)) bad(); out.fill = e.fill; if (e.solid === true) out.solid = true; }
+  if (e.dash !== undefined) { if (!DASHES.includes(e.dash)) bad(); out.dash = e.dash; }
+  if (e.g !== undefined) { if (!ID.test(e.g)) bad(); out.g = e.g; }
+  if (e.lock === true) out.lock = true;
+  const label = need => {
+    if (e.text === undefined || e.text === '') { if (need) bad(); return; }
+    if (typeof e.text !== 'string' || e.text.length > LIMITS.text || e.text.includes('\0') || !num(e.size, ...LIMITS.size)) bad();
+    out.text = e.text; out.size = e.size;
+  };
   if (linear(e.type)) {
     const p = e.points;
     if (!Array.isArray(p) || p.length % 2 || p.length < 2 || p.length > LIMITS.points * 2 || e.type !== 'pen' && p.length !== 4 || !p.every(v => num(v))) bad();
     out.points = p.slice();
-  } else if (e.type === 'text') {
-    if (typeof e.text !== 'string' || !e.text || e.text.length > LIMITS.text || e.text.includes('\0') || !num(e.size, ...LIMITS.size)) bad();
-    out.text = e.text; out.size = e.size;
-  } else if (e.type === 'image') {
-    if (typeof e.ref !== 'string' || !ASSET.test(e.ref)) bad();
-    out.ref = e.ref;
-  }
+    if (e.type === 'pen') { if (e.pr !== undefined) { if (!Array.isArray(e.pr) || e.pr.length !== p.length / 2 || !e.pr.every(v => num(v, 0, 1))) bad(); out.pr = e.pr.slice(); } }
+    else {
+      for (const end of ['a', 'b']) if (e[end] !== undefined) { if (!ID.test(e[end])) bad(); out[end] = e[end]; }
+      if (e.route !== undefined) { if (!ROUTES.includes(e.route)) bad(); out.route = e.route; }
+      for (const end of ['ha', 'hb']) if (e[end] !== undefined) { if (!HEADS.includes(e[end])) bad(); out[end] = e[end]; }
+      label(false);
+    }
+  } else if (e.type === 'text') label(true);
+  else if (e.type === 'image') { if (typeof e.ref !== 'string' || !ASSET.test(e.ref)) bad(); out.ref = e.ref; }
+  else label(false);
   return out;
 }
-/** A clean copy of a whole scene, or throws: version, count and unique ids. Main also caps its stored bytes. */
+/**
+ * A clean copy of a whole scene, or throws: version, count, unique ids, paper, camera. Main also caps its stored bytes.
+ * A version 1 scene (§159) loads on the Look's paper it was drawn on; a binding to a shape that is gone is dropped.
+ */
 function scene(s) {
-  if (!s || typeof s !== 'object' || s.v !== 1 || !Array.isArray(s.elements) || s.elements.length > LIMITS.elements) bad();
-  const elements = s.elements.map(element);
+  if (!s || typeof s !== 'object' || s.v !== 1 && s.v !== 2 || !Array.isArray(s.elements) || s.elements.length > LIMITS.elements) bad();
+  if (s.paper !== undefined && !PAPERS.includes(s.paper)) bad();
+  const elements = s.elements.map(element), shapes = new Set(elements.filter(e => closed(e) && e.type !== 'frame').map(e => e.id));
   if (new Set(elements.map(e => e.id)).size !== elements.length) bad();
-  return { v: 1, elements };
+  for (const e of elements) if (connector(e)) for (const end of ['a', 'b']) if (e[end] && !shapes.has(e[end])) delete e[end];
+  const out = { v: 2, elements, paper: s.paper || (s.v === 1 ? 'look' : 'white') };
+  if (s.grid === true) out.grid = true;
+  if (s.cover !== undefined) { const c = s.cover; if (!c || typeof c !== 'object' || !num(c.x) || !num(c.y) || !num(c.w, 1e-12) || !num(c.h, 1e-12)) bad(); out.cover = { x: c.x, y: c.y, w: c.w, h: c.h }; }
+  if (s.camera !== undefined) { const c = s.camera; if (!c || typeof c !== 'object' || !num(c.x) || !num(c.y) || !num(c.z, ...LIMITS.zoom)) bad(); out.camera = { x: c.x, y: c.y, z: c.z }; }
+  return out;
 }
 /** The image references a scene uses. */
 const assets = s => [...new Set(s.elements.filter(e => e.type === 'image').map(e => e.ref))];
 
-// ---- geometry ----
+// ---- boxes ----
 const bounds = e => ({ x: e.x, y: e.y, w: e.w, h: e.h });
 function union(list) {
   if (!list.length) return null;
@@ -63,43 +101,237 @@ function scale(e, from, to) {
   return out;
 }
 const snap = (v, step) => step ? Math.round(v / step) * step : v;
+const enclosed = (e, r) => e.x >= r.x && e.y >= r.y && e.x + e.w <= r.x + r.w && e.y + e.h <= r.y + r.h;
+const centre = e => ({ x: e.x + e.w / 2, y: e.y + e.h / 2 });
 
+// ---- shapes, in a box from the origin (the caller scales and places them) ----
+/** How much of a shape's width a centred label may use. */
+const ROOM = { ellipse: .72, diamond: .52, triangle: .5, hexagon: .76, star: .42, cloud: .7, para: .74, pill: .86 };
+/** The exact outline of a shape w by h: { pts, closed, smooth?, extra? }. n: points on a curve. */
+function form(type, w, h, n = 48) {
+  const arc = (cx, cy, rx, ry, a0, a1, m, out) => { for (let i = 0; i <= m; i++) { const a = a0 + (a1 - a0) * i / m; out.push(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry); } };
+  const P = Math.PI;
+  if (type === 'ellipse') { const pts = []; for (let i = 0; i < n; i++) { const a = i / n * P * 2; pts.push(w / 2 + Math.cos(a) * w / 2, h / 2 + Math.sin(a) * h / 2); } return { pts, closed: true, smooth: true }; }
+  if (type === 'diamond') return { pts: [w / 2, 0, w, h / 2, w / 2, h, 0, h / 2], closed: true };
+  if (type === 'triangle') return { pts: [w / 2, 0, w, h, 0, h], closed: true };
+  if (type === 'hexagon') return { pts: [w * .25, 0, w * .75, 0, w, h / 2, w * .75, h, w * .25, h, 0, h / 2], closed: true };
+  if (type === 'para') { const s = Math.min(w * .22, h * .6); return { pts: [s, 0, w, 0, w - s, h, 0, h], closed: true }; }
+  if (type === 'star') { const pts = []; for (let i = 0; i < 10; i++) { const a = -P / 2 + i * P / 5, r = i % 2 ? .5 : 1; pts.push(w / 2 + Math.cos(a) * r * w / 2 / Math.cos(P / 10), (Math.sin(a) * r + 1) / (1 + Math.cos(P / 5)) * h); } return { pts, closed: true }; }
+  if (type === 'cloud') { const pts = [], m = Math.max(96, n * 2); for (let i = 0; i < m; i++) { const a = i / m * P * 2, r = .8 + .2 * Math.abs(Math.sin(a * 4 + .5)); pts.push(w / 2 + Math.cos(a) * r * w / 2, h / 2 + Math.sin(a) * r * h / 2); } return { pts, closed: true }; }
+  if (type === 'pill') { if (h > w) return { pts: pillTall(w, h, Math.max(8, n >> 1)), closed: true, smooth: true }; const r = h / 2, pts = [], m = Math.max(8, n >> 1); arc(w - r, r, r, r, -P / 2, P / 2, m, pts); arc(r, r, r, r, P / 2, P * 1.5, m, pts); return { pts, closed: true, smooth: true }; }
+  if (type === 'document') { const pts = [0, 0, w, 0, w, h * .86], m = Math.max(16, n >> 1); for (let i = 1; i <= m; i++) { const t = i / m; pts.push(w - w * t, h * .86 + Math.sin(t * P * 2) * h * .1); } return { pts, closed: true }; }
+  if (type === 'cylinder') {
+    const ry = Math.min(h * .16, w * .3), pts = [], m = Math.max(12, n >> 1), front = [];
+    arc(w / 2, ry, w / 2, ry, P, P * 2, m, pts); arc(w / 2, h - ry, w / 2, ry, 0, P, m, pts); arc(w / 2, ry, w / 2, ry, 0, P, m, front);
+    return { pts, closed: true, extra: [{ pts: front, closed: false, smooth: true }] };
+  }
+  return { pts: [0, 0, w, 0, w, h, 0, h], closed: true };
+}
+function pillTall(w, h, m) { const r = w / 2, pts = [], P = Math.PI; for (let i = 0; i <= m; i++) { const a = P + P * i / m; pts.push(r + Math.cos(a) * r, r + Math.sin(a) * r); } for (let i = 0; i <= m; i++) { const a = P * i / m; pts.push(r + Math.cos(a) * r, h - r + Math.sin(a) * r); } return pts; }
+
+// ---- connectors ----
+const heads = e => ({ ha: e.ha || 'none', hb: e.hb || (e.type === 'arrow' ? 'arrow' : 'none') });
+/** The line a connector follows between its two ends (x0,y0)-(x1,y1): { pts, smooth }. */
+function routed(route, x0, y0, x1, y1, radius = 0) {
+  const dx = x1 - x0, dy = y1 - y0;
+  if (route === 'curve') {
+    const pts = [], horizontal = Math.abs(dx) >= Math.abs(dy), cx0 = horizontal ? x0 + dx / 2 : x0, cy0 = horizontal ? y0 : y0 + dy / 2, cx1 = horizontal ? x1 - dx / 2 : x1, cy1 = horizontal ? y1 : y1 - dy / 2;
+    for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; pts.push(u * u * u * x0 + 3 * u * u * t * cx0 + 3 * u * t * t * cx1 + t * t * t * x1, u * u * u * y0 + 3 * u * u * t * cy0 + 3 * u * t * t * cy1 + t * t * t * y1); }
+    return { pts, smooth: true };
+  }
+  if (route !== 'elbow' || Math.abs(dx) < 1e-9 * (Math.abs(dy) + 1) || Math.abs(dy) < 1e-9 * (Math.abs(dx) + 1)) return { pts: [x0, y0, x1, y1] };
+  const corners = Math.abs(dx) >= Math.abs(dy) ? [x0, y0, x0 + dx / 2, y0, x0 + dx / 2, y1, x1, y1] : [x0, y0, x0, y0 + dy / 2, x1, y0 + dy / 2, x1, y1];
+  if (!radius) return { pts: corners };
+  const pts = [corners[0], corners[1]]; // each corner becomes a short arc
+  for (let i = 1; i < 3; i++) {
+    const [ax, ay, bx, by, cx, cy] = corners.slice(i * 2 - 2, i * 2 + 4), l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by), r = Math.min(radius, l1 / 2, l2 / 2);
+    if (r <= 0) { pts.push(bx, by); continue; }
+    const sx = bx - (bx - ax) / l1 * r, sy = by - (by - ay) / l1 * r, ex = bx + (cx - bx) / l2 * r, ey = by + (cy - by) / l2 * r;
+    for (let j = 0; j <= 4; j++) { const t = j / 4, u = 1 - t; pts.push(u * u * sx + 2 * u * t * bx + t * t * ex, u * u * sy + 2 * u * t * by + t * t * ey); }
+  }
+  pts.push(corners[6], corners[7]); return { pts };
+}
+/** A connector's path in world coordinates (what hit-testing and labels use). */
+function route(e) { const p = absolute(e); return routed(e.route, p[0], p[1], p[2], p[3]); }
+function midpoint(pts) {
+  let total = 0; const n = pts.length / 2, lens = [];
+  for (let i = 1; i < n; i++) { const l = Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); lens.push(l); total += l; }
+  let at = total / 2;
+  for (let i = 0; i < lens.length; i++) { if (at <= lens[i] || i === lens.length - 1) { const t = lens[i] ? Math.min(1, at / lens[i]) : 0; return { x: pts[i * 2] + (pts[i * 2 + 2] - pts[i * 2]) * t, y: pts[i * 2 + 1] + (pts[i * 2 + 3] - pts[i * 2 + 1]) * t }; } at -= lens[i]; }
+  return { x: pts[0], y: pts[1] };
+}
+
+// ---- hit-testing, at any depth: `tol` is in world units ----
 function segmentDistance(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy, t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
-function polylineDistance(px, py, pts, closed) {
+function polylineDistance(px, py, pts, loop) {
   let best = Infinity; const n = pts.length / 2;
   if (n === 1) return Math.hypot(px - pts[0], py - pts[1]);
-  for (let i = 0; i < n - (closed ? 0 : 1); i++) { const j = (i + 1) % n; best = Math.min(best, segmentDistance(px, py, pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1])); }
+  for (let i = 0; i < n - (loop ? 0 : 1); i++) { const j = (i + 1) % n; best = Math.min(best, segmentDistance(px, py, pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1])); }
   return best;
 }
-/** The exact outline of a shape, without jitter: what hit-testing and clean strokes use. */
-function outline(e) {
-  const { x, y, w, h } = e;
-  if (e.type === 'rect' || e.type === 'text' || e.type === 'image') return { pts: [x, y, x + w, y, x + w, y + h, x, y + h], closed: true };
-  if (e.type === 'diamond') return { pts: [x + w / 2, y, x + w, y + h / 2, x + w / 2, y + h, x, y + h / 2], closed: true };
-  if (e.type === 'ellipse') { const pts = []; for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; pts.push(x + w / 2 + Math.cos(a) * w / 2, y + h / 2 + Math.sin(a) * h / 2); } return { pts, closed: true }; }
-  return { pts: absolute(e), closed: false };
+/** The exact outline of an element in world coordinates, without jitter. */
+function outline(e, n) {
+  if (e.type === 'pen') return { pts: absolute(e), closed: false };
+  if (connector(e)) return { ...route(e), closed: false };
+  const f = form(e.type, e.w, e.h, n);
+  return { pts: f.pts.map((v, i) => v + (i % 2 ? e.y : e.x)), closed: true, smooth: f.smooth };
 }
 function inside(e, px, py) {
-  const u = e.w ? (px - e.x) / e.w : .5, v = e.h ? (py - e.y) / e.h : .5;
-  if (e.type === 'ellipse') return (u - .5) ** 2 + (v - .5) ** 2 <= .25;
-  if (e.type === 'diamond') return Math.abs(u - .5) + Math.abs(v - .5) <= .5;
-  return u >= 0 && u <= 1 && v >= 0 && v <= 1;
+  if (px < e.x || py < e.y || px > e.x + e.w || py > e.y + e.h) return false;
+  if (!closed(e) || ['rect', 'sticky', 'frame'].includes(e.type)) return true;
+  if (e.type === 'ellipse') { const u = e.w ? (px - e.x) / e.w - .5 : 0, v = e.h ? (py - e.y) / e.h - .5 : 0; return u * u + v * v <= .25; }
+  const p = outline(e, 24).pts; let hit = false;
+  for (let i = 0, j = p.length / 2 - 1; i < p.length / 2; j = i++) { const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1]; if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) hit = !hit; }
+  return hit;
 }
-/** Is the point on this element? Filled shapes, text and images take their whole area; outlines take `tol` around the line. */
+/** Is the point on this element? Text, images, filled or labelled shapes take their whole area; outlines take `tol` around the line. */
 function hit(e, px, py, tol = 6) {
-  const t = tol + e.width;
-  if (px < e.x - t || py < e.y - t || px > e.x + e.w + t || py > e.y + e.h + t) return false;
-  if (e.type === 'text' || e.type === 'image') return inside(e, px, py);
-  const o = outline(e);
-  return !!e.fill && !linear(e.type) && inside(e, px, py) || polylineDistance(px, py, o.pts, o.closed) <= t;
+  const t = tol + e.width * K(e), tag = e.type === 'frame' ? 20 * K(e) : 0;
+  if (px < e.x - t || py < e.y - t - tag || px > e.x + e.w + t || py > e.y + e.h + t) return false;
+  if (e.type === 'frame' && py < e.y && px <= e.x + Math.min(e.w, 180 * K(e))) return true;
+  if (e.type === 'text' || e.type === 'image' || e.type === 'sticky') return inside(e, px, py);
+  const o = outline(e, 24);
+  return closed(e) && e.type !== 'frame' && (!!e.fill || !!e.text) && inside(e, px, py) || polylineDistance(px, py, o.pts, o.closed) <= t;
 }
-/** Is the element wholly inside the marquee box? */
-const enclosed = (e, r) => e.x >= r.x && e.y >= r.y && e.x + e.w <= r.x + r.w && e.y + e.h <= r.y + r.h;
-/** The topmost element under a point, or null. */
-function pick(elements, px, py, tol) { for (let i = elements.length - 1; i >= 0; i--) if (hit(elements[i], px, py, tol)) return elements[i]; return null; }
+/** The topmost unlocked element under a point, or null. */
+function pick(elements, px, py, tol) { for (let i = elements.length - 1; i >= 0; i--) if (!elements[i].lock && hit(elements[i], px, py, tol)) return elements[i]; return null; }
+/** The smallest shape whose area holds the point (frames only when asked), ignoring ones larger than `max` across. */
+function shapeAt(elements, px, py, max = Infinity, frames = false) {
+  let best = null;
+  for (const e of elements) if (closed(e) && !e.lock && (frames || e.type !== 'frame') && Math.max(e.w, e.h) <= max && inside(e, px, py) && (!best || e.w * e.h < best.w * best.h)) best = e;
+  return best;
+}
+/** Everything a frame or shape holds: the other elements wholly inside its box. */
+const contents = (elements, c) => elements.filter(e => e !== c && e.id !== c.id && enclosed(e, c));
+
+// ---- bindings: a connector end follows its shape ----
+/** Where the ray from a shape's centre towards (tx,ty) leaves its outline, pushed out by `gap`. */
+function border(shape, tx, ty, gap = 0) {
+  const c = centre(shape), p = outline(shape, 48).pts, n = p.length / 2, dx = tx - c.x, dy = ty - c.y, len = Math.hypot(dx, dy);
+  if (!len) return c;
+  let best = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ax = p[i * 2] - c.x, ay = p[i * 2 + 1] - c.y, ex = p[j * 2] - p[i * 2], ey = p[j * 2 + 1] - p[i * 2 + 1], d = dx * ey - dy * ex;
+    if (!d) continue;
+    const t = (ax * ey - ay * ex) / d, u = (ax * dy - ay * dx) / d;
+    if (t > best && u >= 0 && u <= 1) best = t;
+  }
+  const t = best ? Math.min(1, best + gap / len) : 0;
+  return { x: c.x + dx * t, y: c.y + dy * t };
+}
+/** The four side middles of a shape, a `gap` outside its box: right, bottom, left, top. */
+const sides = (s, gap = 0) => [{ x: s.x + s.w + gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y + s.h + gap }, { x: s.x - gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y - gap }];
+/**
+ * Re-aim every bound connector at its shapes. Straight and curved ends leave the outline towards the other end;
+ * elbow ends leave the facing side middles. @returns the same array when nothing moved
+ */
+function rebind(elements) {
+  const by = new Map(elements.map(e => [e.id, e])); let changed = false;
+  const out = elements.map(e => {
+    if (!connector(e) || !e.a && !e.b) return e;
+    const A = e.a && by.get(e.a), B = e.b && by.get(e.b), p = absolute(e), gap = 4 * K(e);
+    const ca = A ? centre(A) : { x: p[0], y: p[1] }, cb = B ? centre(B) : { x: p[2], y: p[3] };
+    let s = { x: p[0], y: p[1] }, t = { x: p[2], y: p[3] };
+    if (e.route === 'elbow') {
+      const horizontal = Math.abs(cb.x - ca.x) >= Math.abs(cb.y - ca.y), forward = horizontal ? cb.x >= ca.x : cb.y >= ca.y;
+      if (A) s = sides(A, gap)[horizontal ? (forward ? 0 : 2) : (forward ? 1 : 3)];
+      if (B) t = sides(B, gap)[horizontal ? (forward ? 2 : 0) : (forward ? 3 : 1)];
+    } else { if (A) s = border(A, cb.x, cb.y, gap); if (B) t = border(B, ca.x, ca.y, gap); }
+    if (Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) + Math.abs(t.x - p[2]) + Math.abs(t.y - p[3]) < 1e-9 * (Math.abs(p[0]) + Math.abs(p[1]) + K(e))) return e;
+    changed = true; return { ...e, ...fromPoints([s.x, s.y, t.x, t.y]) };
+  });
+  return changed ? out : elements;
+}
+/** Selecting one member of a group selects the group. */
+function expand(elements, ids) { const groups = new Set(elements.filter(e => ids.has(e.id) && e.g).map(e => e.g)); return groups.size ? new Set([...ids, ...elements.filter(e => groups.has(e.g)).map(e => e.id)]) : ids; }
+/** What moves with a selection: the contents of every selected frame. */
+function carried(elements, ids) { const out = new Set(ids); for (const f of elements) if (f.type === 'frame' && ids.has(f.id)) for (const e of contents(elements, f)) out.add(e.id); return out; }
+/** The shapes joined to this one by a connector, with the way to each. */
+function neighbours(elements, id) {
+  const by = new Map(elements.map(e => [e.id, e])), out = [];
+  for (const e of elements) if (connector(e) && e.a && e.b && (e.a === id || e.b === id)) { const other = by.get(e.a === id ? e.b : e.a); if (other) out.push(other); }
+  return out;
+}
+/** The neighbour lying most in a direction (dx,dy of -1, 0 or 1), or null. */
+function walk(elements, id, dx, dy) {
+  const from = elements.find(e => e.id === id); if (!from) return null;
+  const c = centre(from); let best = null, score = .5;
+  for (const n of neighbours(elements, id)) { const o = centre(n), len = Math.hypot(o.x - c.x, o.y - c.y), s = len ? ((o.x - c.x) * dx + (o.y - c.y) * dy) / len : 0; if (s > score) { score = s; best = n; } }
+  return best;
+}
+
+// ---- smart guides ----
+/**
+ * Snap a moving box to the edges, centres and equal gaps of the boxes around it.
+ * @returns {{dx:number, dy:number, lines:number[][]}} the nudge and the guide segments [x0,y0,x1,y1] in world units
+ */
+function guides(box, others, tol) {
+  const out = { dx: 0, dy: 0, lines: [] };
+  for (const axis of ['x', 'y']) {
+    const size = axis === 'x' ? 'w' : 'h', cross = axis === 'x' ? 'y' : 'x', csize = axis === 'x' ? 'h' : 'w';
+    const mine = [box[axis], box[axis] + box[size] / 2, box[axis] + box[size]];
+    let best = tol, shift = 0, at = null, mate = null;
+    for (const o of others) for (const v of [o[axis], o[axis] + o[size] / 2, o[axis] + o[size]]) for (const m of mine) if (Math.abs(v - m) < best) { best = Math.abs(v - m); shift = v - m; at = v; mate = o; }
+    if (mate) {
+      const lo = Math.min(box[cross], mate[cross]), hi = Math.max(box[cross] + box[csize], mate[cross] + mate[csize]);
+      out[axis === 'x' ? 'dx' : 'dy'] = shift; out.lines.push(axis === 'x' ? [at, lo, at, hi] : [lo, at, hi, at]); continue;
+    }
+    // equal spacing: the gap to the nearest box on this axis matches the gap between two others beyond it
+    const row = others.filter(o => o[cross] < box[cross] + box[csize] && o[cross] + o[csize] > box[cross]).sort((p, q) => p[axis] - q[axis]);
+    for (let i = 0; i + 1 < row.length && !out[axis === 'x' ? 'dx' : 'dy']; i++) {
+      const p = row[i], q = row[i + 1], gap = q[axis] - (p[axis] + p[size]); if (gap <= 0) continue;
+      const after = q[axis] + q[size] + gap, before = p[axis] - gap - box[size], mid = box[cross] + box[csize] / 2;
+      for (const [want, from, to] of [[after, q[axis] + q[size], after], [before, before + box[size], p[axis]]]) if (Math.abs(want - box[axis]) < tol) {
+        out[axis === 'x' ? 'dx' : 'dy'] = want - box[axis];
+        out.lines.push(axis === 'x' ? [from, mid, to, mid] : [mid, from, mid, to], axis === 'x' ? [p[axis] + p[size], mid, q[axis], mid] : [mid, p[axis] + p[size], mid, q[axis]]);
+        break;
+      }
+    }
+  }
+  return out;
+}
+/** mode: left, centre, right, top, middle, bottom, across, down. @returns Map id -> [dx, dy] */
+function align(list, mode) {
+  const b = union(list), out = new Map();
+  if (!b || list.length < 2) return out;
+  if (mode === 'across' || mode === 'down') {
+    const axis = mode === 'across' ? 'x' : 'y', size = mode === 'across' ? 'w' : 'h', row = [...list].sort((p, q) => p[axis] - q[axis]), free = b[size] - row.reduce((n, e) => n + e[size], 0);
+    let at = b[axis];
+    for (const e of row) { out.set(e.id, axis === 'x' ? [at - e.x, 0] : [0, at - e.y]); at += e[size] + free / (row.length - 1); }
+    return out;
+  }
+  for (const e of list) out.set(e.id, mode === 'left' ? [b.x - e.x, 0] : mode === 'right' ? [b.x + b.w - e.x - e.w, 0] : mode === 'centre' ? [b.x + b.w / 2 - e.x - e.w / 2, 0] : mode === 'top' ? [0, b.y - e.y] : mode === 'bottom' ? [0, b.y + b.h - e.y - e.h] : [0, b.y + b.h / 2 - e.y - e.h / 2]);
+  return out;
+}
+
+// ---- the camera: (x, y) is the world point at the middle of the window, z the zoom ----
+const clampZoom = z => Math.max(LIMITS.zoom[0], Math.min(LIMITS.zoom[1], z));
+/** The camera that shows a box in a w by h window, using `fill` of it. */
+function fit(box, w, h, fill = .86, max = LIMITS.zoom[1]) {
+  const z = clampZoom(Math.min(max, fill * w / Math.max(box.w, 1e-12), fill * h / Math.max(box.h, 1e-12)));
+  return { x: box.x + box.w / 2, y: box.y + box.h / 2, z };
+}
+/** A camera between two, eased t in 0..1: the zoom moves evenly in scale, the middle as if zooming about one point. */
+function between(a, b, t) {
+  const z = a.z * Math.pow(b.z / a.z, t), same = Math.abs(a.z - b.z) < 1e-12 * a.z, w = same ? 1 - t : (1 / z - 1 / b.z) / (1 / a.z - 1 / b.z);
+  return { x: b.x + (a.x - b.x) * w, y: b.y + (a.y - b.y) * w, z };
+}
+/** "45%", "100%", "12×", "1.2k×": short at every depth. */
+function zoomText(z) {
+  if (z < 10) { const p = z * 100; return (p >= 10 ? Math.round(p) : p >= 1 ? Math.round(p * 10) / 10 : Math.round(p * 100) / 100) + '%'; }
+  return z < 1000 ? Math.round(z) + '×' : Math.round(z / 100) / 10 + 'k×';
+}
+/** The dot grid on screen: the world step fully shown, and how far the next finer level has faded in (0..1). */
+function gridLevel(z, base = 24) { const level = Math.floor(Math.log2(z)), step = base / Math.pow(2, level); return { step, fine: z / Math.pow(2, level) - 1 }; }
+const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', diamond: 'Decision', triangle: 'Triangle', hexagon: 'Hexagon', star: 'Star', cloud: 'Cloud', pill: 'Terminator', para: 'Data', document: 'Document', cylinder: 'Database', sticky: 'Sticky note', frame: 'Frame', line: 'Line', arrow: 'Arrow', pen: 'Pen', text: 'Text', image: 'Image' };
+const nameOf = e => (e.text && closed(e) ? e.text.split('\n')[0].slice(0, 28) : '') || NAMES[e.type];
+/** The shapes and frames the view is inside of, outermost first: each holds the middle of the window and fills half of it. */
+function crumbs(elements, cam, w, h) {
+  return elements.filter(e => closed(e) && inside(e, cam.x, cam.y) && (e.w * cam.z >= w * .5 || e.h * cam.z >= h * .5)).sort((p, q) => q.w * q.h - p.w * p.h);
+}
 
 // ---- strokes: clean, soft or sketchy, always the same for one element (its seed) ----
 function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -110,38 +342,173 @@ function wobble(ax, ay, bx, by, amp, rand, out) {
     out.push(ax + (bx - ax) * t + nx * o + (len ? (bx - ax) / len : 0) * along, ay + (by - ay) * t + ny * o + (len ? (by - ay) / len : 0) * along);
   }
 }
-function arrowHead(e) {
-  const p = absolute(e), dx = p[2] - p[0], dy = p[3] - p[1], len = Math.hypot(dx, dy);
-  if (!len) return [];
-  const size = Math.min(12 + e.width * 3, len / 2), a = Math.atan2(dy, dx), spread = .45;
-  return [p[2] - Math.cos(a - spread) * size, p[3] - Math.sin(a - spread) * size, p[2], p[3], p[2] - Math.cos(a + spread) * size, p[3] - Math.sin(a + spread) * size];
-}
-/**
- * The polylines to stroke for an element: [{ pts, closed, smooth }]. Text and images have none.
- * Rough 0 is exact, 1 wobbles each edge once, 2 draws it twice like a quick hand.
- */
-function strokes(e) {
-  if (e.type === 'text' || e.type === 'image') return [];
-  if (e.type === 'pen') return [{ pts: absolute(e), closed: false, smooth: true }];
-  const base = outline(e), head = e.type === 'arrow' ? arrowHead(e) : null;
-  if (!e.rough) return [{ pts: base.pts, closed: base.closed, smooth: e.type === 'ellipse' }, ...(head && head.length ? [{ pts: head, closed: false }] : [])];
-  const rand = rng(e.seed), amp = e.rough === 1 ? 1.1 : 2.4, passes = e.rough === 1 ? 1 : 2, out = [];
+/** A hand's version of one exact path: each straight edge wobbles; a curve drifts in and out along its length. */
+function roughen(base, rough, rand, out) {
+  const amp = rough === 1 ? 1.1 : 2.4, passes = rough === 1 ? 1 : 2, p = base.pts, n = p.length / 2;
   for (let pass = 0; pass < passes; pass++) {
-    if (e.type === 'ellipse') {
-      const pts = [], n = 40, phase = rand() * 6.283, lift = (rand() - .5) * amp;
-      for (let i = 0; i <= n + (pass ? 2 : 0); i++) {
-        const a = i / n * Math.PI * 2 + (pass ? .12 : 0), r = 1 + (Math.sin(a * 2 + phase) * amp + lift) / Math.max(8, Math.min(e.w, e.h) / 2) * .6;
-        pts.push(e.x + e.w / 2 + Math.cos(a) * e.w / 2 * r, e.y + e.h / 2 + Math.sin(a) * e.h / 2 * r);
-      }
-      out.push({ pts, closed: !pass && e.rough === 1, smooth: true });
-    } else {
-      const n = base.pts.length / 2;
-      for (let i = 0; i < n - (base.closed ? 0 : 1); i++) { const j = (i + 1) % n, pts = []; wobble(base.pts[i * 2], base.pts[i * 2 + 1], base.pts[j * 2], base.pts[j * 2 + 1], amp, rand, pts); out.push({ pts, closed: false, smooth: true }); }
-    }
-    if (head && head.length) for (let i = 0; i < 2; i++) { const pts = []; wobble(head[i * 2], head[i * 2 + 1], head[i * 2 + 2], head[i * 2 + 3], amp * .6, rand, pts); out.push({ pts, closed: false, smooth: true }); }
+    if (n > 12) {
+      const pts = [], phase = rand() * 6.283, lift = (rand() - .5) * amp, cx = p.reduce((s, v, i) => i % 2 ? s : s + v, 0) / n, cy = p.reduce((s, v, i) => i % 2 ? s + v : s, 0) / n, extra = base.closed && pass ? 2 : 0;
+      for (let i = 0; i < n + extra; i++) { const x = p[i % n * 2], y = p[i % n * 2 + 1], d = Math.hypot(x - cx, y - cy) || 1, o = Math.sin(i / n * 12.566 + phase) * amp * .7 + lift * .5; pts.push(x + (x - cx) / d * o, y + (y - cy) / d * o); }
+      out.push({ pts, closed: base.closed && !extra, smooth: true });
+    } else for (let i = 0; i < n - (base.closed ? 0 : 1); i++) { const j = (i + 1) % n, pts = []; wobble(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1], amp, rand, pts); out.push({ pts, closed: false, smooth: true }); }
+  }
+}
+/** A pen stroke as the outline of a ribbon whose width follows the pressure at each point. */
+function ribbon(points, pr, width) {
+  const n = points.length / 2;
+  if (n < 2) return null;
+  const left = [], right = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = points[b * 2] - points[a * 2], dy = points[b * 2 + 1] - points[a * 2 + 1], len = Math.hypot(dx, dy) || 1;
+    const taper = Math.min(1, Math.min(i, n - 1 - i) / 3 + .35), half = width * (.35 + .9 * (pr ? pr[i] : .5)) * taper / 2, nx = -dy / len * half, ny = dx / len * half;
+    left.push(points[i * 2] + nx, points[i * 2 + 1] + ny); right.unshift(points[i * 2] - nx, points[i * 2 + 1] - ny);
+  }
+  return left.concat(right);
+}
+/** Break text into lines no wider than `room`; measure(text, size) gives a width. */
+function wrap(text, room, size, measure) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = '';
+    for (const word of para.split(' ')) { const next = line ? line + ' ' + word : word; if (line && measure(next, size) > room) { out.push(line); line = word; } else line = next; }
+    out.push(line);
   }
   return out;
 }
+const roughWidth = (text, size) => text.length * size * .56; // shortcut: main has no font to measure with, so an exported SVG may wrap a label one word early or late; measure in a hidden page if that matters
+const PAD = 10, LINE = 1.25;
+/** The height a shape needs for its label, in world units. */
+function labelHeight(e, measure = roughWidth) {
+  if (!e.text) return 0;
+  const k = K(e), size = e.size / k, room = Math.max(size, e.w / k * (ROOM[e.type] || 1) - PAD * 2);
+  return (wrap(e.text, room, size, measure).length * size * LINE + PAD * 2) * k;
+}
+/**
+ * Everything to draw for one element, in its own units from its own corner (multiply by k, add x and y for the world):
+ * fill { pts, colour, alpha }, stroke { pts, closed, smooth, colour, width, dash? }, text { lines, x, y, size, align, colour }, image { ref, w, h }.
+ * A colour is a palette name; 'paper' is the paper itself. n: points on a curve (more when it is very large on screen).
+ */
+function paint(e, measure = roughWidth, n = 48) {
+  const k = K(e), w = e.w / k, h = e.h / k, out = [], rand = rng(e.seed), dash = e.dash === 'dashed' ? [e.width * 3 + 4, e.width * 2 + 4] : e.dash === 'dotted' ? [.01, e.width * 2 + 3] : null;
+  const line = (s, width = e.width, colour = e.stroke, dashed = dash) => out.push({ t: 'stroke', pts: s.pts, closed: !!s.closed, smooth: !!s.smooth, colour, width, ...(dashed ? { dash: dashed } : {}) });
+  const drawn = (base, rough) => { if (!rough) return [base]; const list = []; roughen(base, rough, rand, list); return list; };
+  const label = (cx, cy, room, colour, backing) => {
+    const size = e.size / k, lines = wrap(e.text, Math.max(size, room), size, measure), height = lines.length * size * LINE;
+    if (backing) { const width = Math.max(...lines.map(l => measure(l, size))) + size * .6; out.push({ t: 'fill', pts: [cx - width / 2, cy - height / 2, cx + width / 2, cy - height / 2, cx + width / 2, cy + height / 2, cx - width / 2, cy + height / 2], colour: 'paper', alpha: 1 }); }
+    out.push({ t: 'text', lines, x: cx, y: cy - height / 2 + size * .98, size, lh: size * LINE, align: 'center', colour });
+  };
+  if (e.type === 'image') return [{ t: 'image', ref: e.ref, w, h }];
+  if (e.type === 'text') { const size = e.size / k; return [{ t: 'text', lines: e.text.split('\n'), x: 0, y: size, size, lh: size * LINE, align: 'left', colour: e.stroke }]; }
+  if (e.type === 'pen') {
+    const p = e.points.map(v => v / k), shape = ribbon(p, e.pr, e.width * 1.6);
+    if (e.pr && shape) out.push({ t: 'fill', pts: shape, colour: e.stroke, alpha: 1, smooth: true }); else line({ pts: p, closed: false, smooth: true }, e.width, e.stroke, null);
+    return out;
+  }
+  if (connector(e)) {
+    const p = e.points.map(v => v / k), path = routed(e.route, p[0], p[1], p[2], p[3], e.rough ? 0 : 8), { ha, hb } = heads(e), q = path.pts, m = q.length;
+    for (const s of drawn({ pts: q, closed: false, smooth: path.smooth }, e.rough)) line({ ...s, smooth: s.smooth || !!path.smooth });
+    const head = (kind, tx, ty, fx, fy) => {
+      const len = Math.hypot(tx - fx, ty - fy); if (kind === 'none' || !len) return;
+      const ux = (tx - fx) / len, uy = (ty - fy) / len, size = Math.min(9 + e.width * 3, Math.hypot(p[2] - p[0], p[3] - p[1]) / 2);
+      if (kind === 'dot') { const r = 2.5 + e.width, pts = []; for (let i = 0; i < 16; i++) pts.push(tx - ux * r + Math.cos(i / 16 * 6.2832) * r, ty - uy * r + Math.sin(i / 16 * 6.2832) * r); out.push({ t: 'fill', pts, colour: e.stroke, alpha: 1 }); return; }
+      if (kind === 'bar') { line({ pts: [tx - uy * size * .55, ty + ux * size * .55, tx + uy * size * .55, ty - ux * size * .55] }, e.width, e.stroke, null); return; }
+      const a = Math.atan2(uy, ux), wing = [tx - Math.cos(a - .45) * size, ty - Math.sin(a - .45) * size, tx, ty, tx - Math.cos(a + .45) * size, ty - Math.sin(a + .45) * size];
+      if (!e.rough) line({ pts: wing }, e.width, e.stroke, null);
+      else for (let i = 0; i < 2; i++) { const pts = []; wobble(wing[i * 2], wing[i * 2 + 1], wing[i * 2 + 2], wing[i * 2 + 3], e.rough === 1 ? .6 : 1.3, rand, pts); line({ pts, smooth: true }, e.width, e.stroke, null); }
+    };
+    // a head points along the straight run it sits on, however the corners are rounded
+    const first = routed(e.route, p[0], p[1], p[2], p[3]).pts, fm = first.length;
+    head(hb, q[m - 2], q[m - 1], first[fm - 4], first[fm - 3]); head(ha, q[0], q[1], first[2], first[3]);
+    if (e.text) { const mid = midpoint(q); label(mid.x, mid.y, 220, e.stroke, true); }
+    return out;
+  }
+  const base = form(e.type, w, h, n);
+  if (e.type === 'frame') {
+    line({ pts: base.pts, closed: true }, 1, 'muted', [5, 4]);
+    out.push({ t: 'text', lines: [e.text || 'Frame'], x: 0, y: -7, size: 12, lh: 15, align: 'left', colour: 'muted' });
+    return out;
+  }
+  if (e.type === 'sticky') out.push({ t: 'fill', pts: base.pts, colour: e.stroke, alpha: .2 });
+  else if (e.fill) out.push({ t: 'fill', pts: base.pts, colour: e.fill, alpha: e.solid ? 1 : .12, smooth: !!base.smooth });
+  if (e.type !== 'sticky') { for (const s of drawn(base, e.rough)) line(s); for (const x of base.extra || []) for (const s of drawn(x, e.rough)) line(s); }
+  if (e.text) label(w / 2, e.type === 'cylinder' ? h / 2 + Math.min(h * .16, w * .3) / 2 : e.type === 'triangle' ? h * .62 : h / 2, w * (ROOM[e.type] || 1) - PAD * 2, e.type === 'sticky' ? 'ink' : e.fill && e.solid ? 'paper' : e.stroke, false);
+  return out;
+}
+
+// ---- hold to tidy: what a rough pen stroke was meant to be ----
+function simplify(pts, tol) {
+  const n = pts.length / 2, keep = new Uint8Array(n), stack = [[0, n - 1]]; keep[0] = keep[n - 1] = 1;
+  while (stack.length) {
+    const [a, b] = stack.pop(); let far = -1, best = tol;
+    for (let i = a + 1; i < b; i++) { const d = segmentDistance(pts[i * 2], pts[i * 2 + 1], pts[a * 2], pts[a * 2 + 1], pts[b * 2], pts[b * 2 + 1]); if (d > best) { best = d; far = i; } }
+    if (far > 0) { keep[far] = 1; stack.push([a, far], [far, b]); }
+  }
+  const out = []; for (let i = 0; i < n; i++) if (keep[i]) out.push(pts[i * 2], pts[i * 2 + 1]); return out;
+}
+/**
+ * A pen stroke's absolute points -> the clean shape it resembles, or null:
+ * { type: 'rect'|'ellipse'|'diamond'|'triangle', x, y, w, h } or { type: 'line'|'arrow', points: [x0,y0,x1,y1] }.
+ */
+function recognise(pts) {
+  const n = pts.length / 2; if (n < 4) return null;
+  const b = fromPoints(pts), diag = Math.hypot(b.w, b.h); if (diag === 0) return null;
+  let length = 0, far = 0, farAt = 0;
+  for (let i = 1; i < n; i++) { length += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); const d = Math.hypot(pts[i * 2] - pts[0], pts[i * 2 + 1] - pts[1]); if (d > far) { far = d; farAt = i; } }
+  const gap = Math.hypot(pts[n * 2 - 2] - pts[0], pts[n * 2 - 1] - pts[1]);
+  if (gap > diag * .3) { // open: a line, or an arrow when the stroke doubles back in a short hook at its far end
+    if (gap / length > .93) return { type: 'line', points: [pts[0], pts[1], pts[n * 2 - 2], pts[n * 2 - 1]] };
+    let shaft = 0; for (let i = 1; i <= farAt; i++) shaft += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+    const hook = length - shaft;
+    return far / shaft > .93 && hook > shaft * .08 && hook < shaft * .7 ? { type: 'arrow', points: [pts[0], pts[1], pts[farAt * 2], pts[farAt * 2 + 1]] } : null;
+  }
+  if (length < diag * 1.6) return null;
+  // closed: score each candidate by how far the stroke strays from it, relative to its size
+  const error = type => { const o = form(type, b.w, b.h, 48).pts.map((v, i) => v + (i % 2 ? b.y : b.x)); let sum = 0; for (let i = 0; i < n; i++) sum += polylineDistance(pts[i * 2], pts[i * 2 + 1], o, true); return sum / n / diag; };
+  const corners = simplify(pts, diag * .09).length / 2 - 1; let best = null, score = .045;
+  for (const type of ['rect', 'ellipse', 'diamond', 'triangle']) { const e = error(type) * (type === 'triangle' && corners !== 3 ? 1.6 : type === 'ellipse' && corners <= 4 ? 1.25 : 1); if (e < score) { score = e; best = type; } }
+  return best && { type: best, x: b.x, y: b.y, w: b.w, h: b.h };
+}
+
+// ---- paste a flow: "A -> B -> C", or indented lines ----
+/** @returns {{nodes:string[], edges:number[][]}|null} null when the text is not a flow */
+function flow(text) {
+  if (typeof text !== 'string' || text.length > 4000) return null;
+  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim()), nodes = [], edges = [], index = new Map();
+  const node = name => { const key = name.toLowerCase(); if (!index.has(key)) { index.set(key, nodes.length); nodes.push(name); } return index.get(key); };
+  const arrows = /\s*(?:-+>|=+>|→)\s*/;
+  if (lines.some(l => arrows.test(l))) {
+    for (const l of lines) { const parts = l.split(arrows).map(s => s.trim().slice(0, 120)).filter(Boolean); parts.forEach((p, i) => { const at = node(p); if (i) edges.push([node(parts[i - 1]), at]); }); }
+  } else {
+    if (lines.length < 2 || !lines.some(l => /^\s/.test(l))) return null;
+    const stack = []; // [indent, node]
+    for (const l of lines) { const indent = /^\s*/.exec(l)[0].replace(/\t/g, '  ').length, at = nodes.length; nodes.push(l.trim().replace(/^[-*•]\s+/, '').slice(0, 120)); while (stack.length && stack[stack.length - 1][0] >= indent) stack.pop(); if (stack.length) edges.push([stack[stack.length - 1][1], at]); stack.push([indent, at]); }
+  }
+  return nodes.length >= 2 && nodes.length <= 80 && edges.length ? { nodes, edges } : null;
+}
+/**
+ * Lay a flow out left to right in layers, as bound shapes and elbow arrows.
+ * style: { stroke, width, rough }, k: the element scale, at: the top-left corner, measure(text, size), rand.
+ */
+function flowElements(graph, style, k, at, measure = roughWidth, rand = Math.random) {
+  const n = graph.nodes.length, layer = new Array(n).fill(0), size = 16;
+  for (let pass = 0; pass < n; pass++) for (const [a, b] of graph.edges) if (a !== b && layer[b] <= layer[a] && layer[a] < n) layer[b] = layer[a] + 1; // a cycle stops at n layers
+  const cols = []; for (let i = 0; i < n; i++) (cols[layer[i]] = cols[layer[i]] || []).push(i);
+  const make = type => ({ id: id(rand), type, stroke: style.stroke, width: style.width, rough: style.rough, seed: Math.floor(rand() * 0x7fffffff), ...(k !== 1 ? { k } : {}) });
+  const shapes = [], tall = Math.max(...cols.filter(Boolean).map(c => c.length)); let x = 0;
+  for (const col of cols.filter(Boolean)) {
+    const widths = col.map(i => Math.max(110, Math.min(240, measure(graph.nodes[i], size) + 56))), wide = Math.max(...widths);
+    col.forEach((i, row) => {
+      const decision = /\?$/.test(graph.nodes[i]), w = widths[row] * (decision ? 1.35 : 1), h = decision ? 92 : 56, y = (row + (tall - col.length) / 2) * 104;
+      const e = { ...make(decision ? 'diamond' : 'rect'), x: at.x + (x + (wide * (decision ? 1.35 : 1) - w) / 2) * k, y: at.y + (y + (92 - h) / 2) * k, w: w * k, h: h * k, text: graph.nodes[i], size: size * k };
+      e.h = Math.max(e.h, labelHeight(e, measure)); shapes[i] = e;
+    });
+    x += wide * 1.35 + 72;
+  }
+  const links = graph.edges.filter(([a, b]) => a !== b).map(([a, b]) => ({ ...make('arrow'), x: 0, y: 0, w: 0, h: 0, points: [0, 0, 0, 0], a: shapes[a].id, b: shapes[b].id, route: 'elbow', ...fromPoints([shapes[a].x, shapes[a].y, shapes[b].x, shapes[b].y]) }));
+  return rebind([...shapes, ...links]);
+}
+
+// ---- SVG ----
 /** SVG path data for one polyline; smooth ones run through their midpoints. */
 function pathData(s) {
   const p = s.pts, n = p.length / 2, f = v => Math.round(v * 100) / 100;
@@ -153,19 +520,61 @@ function pathData(s) {
 }
 const xml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
 /**
- * A standalone SVG of the scene. palette: { ink, muted, accent, bg? } as colours; images: { ref: dataURL }.
+ * A standalone SVG of the elements. colours: palette(...) for the scene's paper; images: { ref: dataURL };
+ * clear: no paper behind. Each element is drawn in its own units inside a group that places and scales it.
  */
-function toSVG(s, palette, images = {}, font = 'sans-serif', pad = 24) {
-  const b = union(s.elements) || { x: 0, y: 0, w: 1, h: 1 }, x = Math.floor(b.x - pad), y = Math.floor(b.y - pad), w = Math.ceil(b.w + pad * 2), h = Math.ceil(b.h + pad * 2);
-  let body = palette.bg ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${xml(palette.bg)}"/>` : '';
-  for (const e of s.elements) {
-    const colour = xml(palette[e.stroke]);
-    if (e.type === 'image') { if (images[e.ref]) body += `<image x="${e.x}" y="${e.y}" width="${e.w}" height="${e.h}" preserveAspectRatio="none" href="${xml(images[e.ref])}"/>`; continue; }
-    if (e.type === 'text') { body += `<text x="${e.x}" y="${e.y}" font-family="${xml(font)}" font-size="${e.size}" fill="${colour}" xml:space="preserve">` + e.text.split('\n').map((line, i) => `<tspan x="${e.x}" dy="${i ? e.size * 1.25 : e.size}">${xml(line)}</tspan>`).join('') + '</text>'; continue; }
-    if (e.fill && !linear(e.type)) body += `<path d="${pathData({ ...outline(e), smooth: e.type === 'ellipse' })}" fill="${xml(palette[e.fill])}" fill-opacity=".14" stroke="none"/>`;
-    for (const stroke of strokes(e)) body += `<path d="${pathData(stroke)}" fill="none" stroke="${colour}" stroke-width="${e.width}" stroke-linecap="round" stroke-linejoin="round"/>`;
+function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = false, pad = 24) {
+  const b = union(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
+  let body = clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`;
+  for (const e of elements) {
+    body += `<g transform="translate(${f(e.x)} ${f(e.y)}) scale(${f(K(e))})">`;
+    for (const p of paint(e)) {
+      const colour = xml(colours[p.colour] || colours.ink);
+      if (p.t === 'image') { if (images[p.ref]) body += `<image width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none" href="${xml(images[p.ref])}"/>`; }
+      else if (p.t === 'text') body += `<text font-family="${xml(font)}" font-size="${f(p.size)}" fill="${colour}"${p.align === 'center' ? ' text-anchor="middle"' : ''} xml:space="preserve">` + p.lines.map((l, i) => `<tspan x="${f(p.x)}" y="${f(p.y + i * p.lh)}">${xml(l)}</tspan>`).join('') + '</text>';
+      else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
+      else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
+    }
+    body += '</g>';
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" width="${w}" height="${h}">${body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${Math.ceil(Math.min(4096, w / unit))}" height="${Math.ceil(Math.min(4096, h / unit))}">${body}</svg>`;
+}
+
+// ---- very large shapes: cut to the window in doubles before the canvas (which draws in floats) ever sees them ----
+/** The part of a segment inside a box [x0,y0,x1,y1], or null. */
+function clipSegment(ax, ay, bx, by, box) {
+  let t0 = 0, t1 = 1; const dx = bx - ax, dy = by - ay;
+  for (const [p, q] of [[-dx, ax - box[0]], [dx, box[2] - ax], [-dy, ay - box[1]], [dy, box[3] - ay]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const r = q / p; if (p < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1];
+}
+/** A polygon cut to a box. */
+function clipPolygon(pts, box) {
+  let out = pts;
+  for (const [axis, limit, keep] of [[0, box[0], 1], [0, box[2], -1], [1, box[1], 1], [1, box[3], -1]]) {
+    const src = out, n = src.length / 2; out = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, a = [src[i * 2], src[i * 2 + 1]], b = [src[j * 2], src[j * 2 + 1]], ain = (a[axis] - limit) * keep >= 0, bin = (b[axis] - limit) * keep >= 0;
+      if (ain) out.push(a[0], a[1]);
+      if (ain !== bin) { const t = (limit - a[axis]) / (b[axis] - a[axis]); out.push(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t); }
+    }
+    if (!out.length) break;
+  }
+  return out;
+}
+
+/**
+ * Two edits of one scene, joined by element id: `theirs` plus what `mine` added, changed or removed since `base`.
+ * Used when a save meets a newer scene, and to undo the model's edits without losing the owner's strokes (§161).
+ */
+function merge(base, mine, theirs) {
+  const was = new Map(base.map(e => [e.id, JSON.stringify(e)])), now = new Map(mine.map(e => [e.id, e])), out = [];
+  for (const e of theirs) { const m = now.get(e.id); if (!m) { if (!was.has(e.id)) out.push(e); } else out.push(JSON.stringify(m) === was.get(e.id) ? e : m); }
+  const there = new Set(theirs.map(e => e.id));
+  for (const e of mine) if (!there.has(e.id) && JSON.stringify(e) !== was.get(e.id)) out.push(e); // mine alone: added, or changed after they removed it
+  return out;
 }
 
 /** Undo and redo over whole element lists (elements are never mutated, so a state is one array). */
@@ -182,8 +591,10 @@ function History(initial, cap = 200) {
     reset(state) { past = []; future = []; present = state; last = ''; }
   };
 }
-const id = (rand = Math.random) => Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join('');
+function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
-const api = { TYPES, COLOURS, WIDTHS, ROUGH, LIMITS, ASSET, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, outline, hit, enclosed, pick, rng, strokes, pathData, toSVG, History, id, linear };
+const api = { SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
+  form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);
