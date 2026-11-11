@@ -170,7 +170,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [docs-templates.js](../../docs-templates.js) — Profile-local templates use the same private atomic storage as Notes; built-ins are immutable.
 - [docs-tools.js](../../docs-tools.js) — Doc text is data. Authority comes from the conversation, validated picks, send-time Notes surface or a turn-local card.
 - [docs.js](../../docs.js) — Profile-local Markdown documents; private profiles never obtain a filesystem path.
-- [drawings.js](../../drawings.js) — Profile-local whiteboard scenes beside Notes &#40;§159&#41;; private profiles keep them in memory and never get a path.
+- [drawings.js](../../drawings.js) — Profile-local whiteboard scenes beside Notes &#40;§159&#41;; private profiles keep them in memory and never get a path. §161: one of them is the profile&#39;s…
 - [internal-pages.js](../../internal-pages.js) — Main decides preload trust from the exact installed app directory, never a page-name suffix.
 - [local-file-session.js](../../local-file-session.js) — Each tab&#39;s file grants live in its own profile-namespaced, memory-only session.
 - [local-files.js](../../local-files.js) — Owner file inputs; renderer navigations must also prove that their source is a local file.
@@ -184,10 +184,10 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.css](../../pages/docs.css) — Shared page tokens also let the same editor sit inside chat without an iframe or a relaxed CSP.
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
-- [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159&#41;: shared by the page, main&#39;s validation and the Node checks.
-- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159&#41;: one canvas and one floating row of glyph tools. No inline styles: the page sets positions from script.
+- [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159, §161&#41;: shared by the page, main&#39;s validation and the Node checks. World coordinates…
+- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161&#41;: one canvas, one short row of tools, a zoom readout, and controls that appear only in context.
 - [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
-- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159&#41;: one canvas, one floating row of tools. Scene rules and geometry live in draw-core.js; main validates every save.
+- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world point…
 - [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
 - [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.

@@ -13,14 +13,18 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   a.equal(C.enclosed(box, { x: -1, y: -1, w: 102, h: 62 }), true); a.equal(C.enclosed(box, { x: 10, y: -1, w: 102, h: 62 }), false);
   a.deepEqual(C.union([box, ring]), { x: 0, y: 0, w: 300, h: 100 }); a.equal(C.union([]), null);
   const grown = C.scale(line, { x: 0, y: 100, w: 100, h: 100 }, { x: 0, y: 100, w: 200, h: 50 }); a.deepEqual(C.absolute(grown), [0, 100, 200, 150], 'a resize moves a line\'s points with its box');
-  a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 50 }).size, 40, 'text grows with its box'); a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 1e6 }).size, C.LIMITS.size[1]);
+  a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 50 }).size, 40, 'text grows with its box'); a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 25e9 }).size, C.LIMITS.size[1]);
   a.deepEqual(C.translate(box, 5, -5).x, 5); a.equal(C.snap(37, 24), 48); a.equal(C.snap(37, 0), 37);
   // ---- strokes: one element always draws the same; clean is exact ----
-  a.deepEqual(C.strokes(box), C.strokes({ ...box })); a.notDeepEqual(C.strokes(box), C.strokes({ ...box, seed: 12 }));
-  a.deepEqual(C.strokes({ ...box, rough: 0 })[0].pts, [0, 0, 100, 0, 100, 60, 0, 60]); a.equal(C.strokes({ ...box, rough: 2 }).length, 8, 'sketchy draws each edge twice');
-  a.equal(C.strokes({ ...line, type: 'arrow', rough: 0 }).length, 2, 'an arrow has a head'); a.deepEqual(C.strokes(word), []);
-  for (const e of [box, ring, line, { ...line, type: 'arrow' }, el('diamond', 0, 0, 40, 40)]) for (const rough of C.ROUGH) for (const s of C.strokes({ ...e, rough })) a.ok(s.pts.every(Number.isFinite) && /^M[-\d.]/.test(C.pathData(s)));
-  const svg = C.toSVG({ v: 1, elements: [box, { ...word, text: '<b>&"' }] }, { ink: '#111', muted: '#888', accent: '"><script>' });
+  const lines = e => C.paint(e).filter(p => p.t === 'stroke');
+  a.deepEqual(C.paint(box), C.paint({ ...box })); a.notDeepEqual(C.paint(box), C.paint({ ...box, seed: 12 }));
+  a.deepEqual(lines({ ...box, rough: 0 })[0].pts, [0, 0, 100, 0, 100, 60, 0, 60]); a.equal(lines({ ...box, rough: 2 }).length, 8, 'sketchy draws each edge twice');
+  a.equal(lines({ ...line, type: 'arrow', rough: 0 }).length, 2, 'an arrow has a head'); a.deepEqual(lines(word), []);
+  for (const type of C.TYPES.filter(t => !['text', 'image'].includes(t))) for (const rough of C.ROUGH) {
+    const e = C.linear(type) ? { ...line, type } : el(type, 0, 0, 80, 60);
+    for (const p of C.paint({ ...e, rough, text: C.closed(e) ? 'Label' : undefined, size: 16 })) if (p.pts) a.ok(p.pts.every(Number.isFinite) && /^M[-\d.]/.test(C.pathData(p)), type);
+  }
+  const svg = C.toSVG([box, { ...word, text: '<b>&"' }], { ...C.WHITE, ink: '"><script>' });
   a.ok(svg.startsWith('<svg xmlns=') && svg.includes('&lt;b&gt;&amp;&quot;') && !svg.includes('<b>') && !svg.includes('<script>'), 'text and colours are escaped in SVG');
   // ---- undo ----
   const h = C.History(['a']); h.record(['a', 'b']); h.record(['a', 'b', 'c'], 'nudge'); h.record(['a', 'b', 'd'], 'nudge'); a.equal(h.canRedo, false);
@@ -64,7 +68,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
-  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'export', 'fresh', 'get', 'image-add', 'image-read', 'new', 'rename', 'save']);
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'new', 'rename', 'save']);
   for (const [name, h] of draw) a.equal(h.from, name === 'draw:new' ? 'shell' : 'draw', name);
   for (const name of ['docs:drawing-create', 'docs:drawing-new', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'notes-panel'], name);
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };

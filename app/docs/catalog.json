@@ -3089,6 +3089,22 @@
           "scope": "the block editor's image block also carries dot-draw references"
         }
       ]
+    },
+    "161": {
+      "summary": "/draw: one deep canvas and diagramming",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "ghost-viewer",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "159",
+          "scope": "one canvas per profile on white paper, deep zoom, connectors and labels, a cover for the note figure, model edits as Keep/Undo drafts"
+        }
+      ]
     }
   },
   "fileSummaries": {

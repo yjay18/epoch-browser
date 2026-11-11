@@ -492,7 +492,7 @@
       get state() { sync(); return structuredClone(model); },
       set(markdown, preserve = false, state) { popover?.remove(); popover = null; const s = preserve ? selection() : null; model = state ? structuredClone(state) : M.parse(markdown); for (const b of model.blocks) if (b.type === 'image' && !(b.text.startsWith('dot-draw:') ? drawing : imageRead)) { b.text = M.format(b); b.type = 'raw'; } render(s); breakGroup(); },
       /** A drawing was saved elsewhere: show its new picture. */
-      refreshDrawing(id) { if (!images.delete('dot-draw:' + id)) return; for (const b of [...rendered.keys()]) if (b.type === 'image' && b.text === 'dot-draw:' + id) rendered.delete(b); // 161: an unchanged block keeps its node, so the stale figure is dropped by hand const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); render(s); },
+      refreshDrawing(id) { if (!images.delete('dot-draw:' + id)) return; for (const b of [...rendered.keys()]) if (b.type === 'image' && b.text === 'dot-draw:' + id) rendered.delete(b); /* 161: an unchanged block keeps its node, so the stale figure is dropped by hand */ const s = document.activeElement === root || root.contains(document.activeElement) ? selection() : null; sync(); render(s); },
       selection, restore,
       format(tag) { if (tag === 'link') editLink(); else if (['strong', 'em', 's', 'code', 'mark'].includes(tag)) formatInline(tag); },
       entries() {

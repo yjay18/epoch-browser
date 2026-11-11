@@ -12051,3 +12051,6 @@ Phase 2A and 2B of the 10 Nov 2026 plan. In-house canvas, no dependency: stock E
 
 Node proof: `drawings.js`, `test/w22-draw.js`. Hidden suite: `draw`.
 
+## 161. /draw: one deep canvas and diagramming
+
+Amends §159. (Filled in at the end of this lane.)
