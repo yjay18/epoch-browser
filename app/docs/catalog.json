@@ -3153,6 +3153,30 @@
           "scope": "one canvas per profile on white paper, deep zoom, connectors and labels, a cover for the note figure, model edits as Keep/Undo drafts"
         }
       ]
+    },
+    "164": {
+      "summary": "Schedules: optional caps, one-column form, list redesign",
+      "areas": [
+        "schedules-memory",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "51",
+          "scope": "an empty routine cap means no limit for that cap"
+        },
+        {
+          "kind": "amends",
+          "target": "91",
+          "scope": "one-column panel, list row menu, Limits disclosure"
+        },
+        {
+          "kind": "amends",
+          "target": "96",
+          "scope": "chat drafts without caps have no per-schedule limits"
+        }
+      ]
     }
   },
   "fileSummaries": {

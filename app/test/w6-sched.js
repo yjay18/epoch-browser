@@ -9,6 +9,11 @@ async function main() {
   const service = Q.create(P, { store: () => store, run: async () => { runs++; }, isTest: () => true, update: () => { updates++; } });
   const defaults = F.clean({ name: 'Defaults', goal: 'Check', steps: ['Check'] }).budgets;
   a.deepEqual(Q.draft(input).budgets, defaults);
+  // §164: a chat draft with no caps has no per-schedule limits, and says so on its card.
+  a.deepEqual(defaults, { steps: null, minutes: null, spend: null, daily: null }); a.equal(Q.capsText(Q.draft(input).budgets), 'No limits');
+  a.deepEqual(Q.draft({ ...input, caps: { daily: 3, minutes: 5 } }).budgets, { steps: null, minutes: 5, spend: null, daily: 3 });
+  a.equal(Q.capsText(Q.draft({ ...input, caps: { daily: 3, minutes: 5 } }).budgets), 'Up to $3 a day · 5 minutes');
+  a.equal(Q.capsText({ spend: null, daily: null, steps: 12, minutes: null }), '12 steps');
   a.equal(Q.phrase(input.trigger), 'Every weekday at 9:00 · Europe/Lisbon');
   for (const [t, label] of [[{ kind: 'open' }, 'When this profile opens'], [{ kind: 'hours', hours: 1 }, 'Every 1 hour'], [{ kind: 'hours', hours: 3 }, 'Every 3 hours'], [{ kind: 'daily', time: '00:05', zone: 'UTC' }, 'Every day at 0:05 · UTC'], [{ kind: 'weekly', time: '18:00', zone: 'Europe/Lisbon', day: 0 }, 'Every Sunday at 18:00 · Europe/Lisbon']]) a.equal(Q.phrase(t), label);
   a.equal(Q.phrase({ kind: 'change', url: 'https://example.test', selector: '#value', minutes: 5 }), 'When https://example.test/ changes · #value · Check every 5 minutes');

@@ -5,7 +5,7 @@ const F = require('../routine-format'), R = require('../routines'), teach = requ
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-phase-e-'));
 const P = { id: 'a', dir: path.join(tmp, 'a') }, B = { id: 'b', dir: path.join(tmp, 'b') };
 fs.mkdirSync(P.dir); fs.mkdirSync(B.dir);
-const draft = (extra = {}) => F.clean({ name: 'Orders review', goal: 'Review new orders', steps: ['Open https://orders.test', 'Find {{query}}'], parameters: [{ name: 'query', default: 'new orders' }], sites: ['https://orders.test'], checks: ['A table is visible'], ...extra });
+const draft = (extra = {}) => F.clean({ name: 'Orders review', goal: 'Review new orders', steps: ['Open https://orders.test', 'Find {{query}}'], parameters: [{ name: 'query', default: 'new orders' }], sites: ['https://orders.test'], checks: ['A table is visible'], budgets: { steps: 40, minutes: 10, spend: 0.5, daily: 2 }, ...extra });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
   try {
@@ -56,6 +56,19 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
       run: opts => new Promise(resolve => opts.signal.addEventListener('abort', () => resolve({ ok: false, error: 'stopped' }), { once: true })) });
     const timing = timed.start(P, r.id); await new Promise(resolve => setTimeout(resolve, 10)); await timing;
     a.equal(store.state.runs.at(-1).capped, true, 'elapsed cap aborts the live run'); a.match(store.state.runs.at(-1).summary, /time cap/); r.budgets.minutes = savedMinutes; r.failures = 0;
+    // §164: an empty cap is no limit for that cap; a saved schedule keeps its numbers.
+    a.deepEqual(F.clean(draft({ budgets: {} })).budgets, { steps: null, minutes: null, spend: null, daily: null });
+    a.deepEqual(F.clean(draft({ budgets: { spend: null, daily: 1, steps: null, minutes: 5 } })).budgets, { steps: null, minutes: 5, spend: null, daily: 1 });
+    for (const budgets of [{ steps: 0 }, { minutes: 0 }, { spend: -1 }, { daily: 1001 }, { steps: '' }, { spend: '1' }]) a.throws(() => draft({ budgets }), /budget|integer/);
+    a.deepEqual(F.clean(store.get(r.id)).budgets, { steps: 40, minutes: 10, spend: 0.5, daily: 2 }, 'an old schedule keeps its numbers');
+    const unlimited = store.save(draft({ name: 'No limits', budgets: {} })), seen = [];
+    const free = R.runtime({ store: () => store, now: () => at, open: () => true, enabled: () => true, prefs: () => ({ paused: false, zone: 'Europe/Lisbon' }), notify() {}, update() {},
+      run: async opts => { seen.push(opts.budget); await new Promise(resolve => setTimeout(resolve, 5)); opts.onCost(3); return { ok: true, summary: 'Done', spend: { usd: 3 } }; } });
+    a.equal((await free.start(P, unlimited.id)).ok, true); a.equal(seen[0].steps, Infinity); a.equal(seen[0].spend, Infinity);
+    a.notEqual(store.state.runs.at(-1).capped, true, 'no minute cap sets no timer'); a.equal(free.spentToday(P, unlimited), 3);
+    const half = store.save(draft({ name: 'Day only', budgets: { daily: 4 } }));
+    await free.start(P, half.id); await free.start(P, half.id); a.equal(seen[1].spend, 4); a.equal(seen[2].spend, 1, 'the daily cap still bounds a run with no per-run cap');
+    store.remove(unlimited.id); store.remove(half.id);
     const failed = R.runtime({ store: () => store, now: () => at, open: () => true, enabled: () => true, prefs: () => ({ paused: false, zone: 'Europe/Lisbon' }), run: async () => ({ ok: false, message: 'Fixture failure' }), notify: (_p, t) => notices.push(t), update() {} });
     for (let i = 0; i < 3; i++) await failed.start(P, r.id);
     a.equal(r.paused, true); a.equal(r.failures, 3); a.ok(notices.some(t => /three failures/.test(t)));

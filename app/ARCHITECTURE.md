@@ -12108,3 +12108,9 @@ Amends §159 after the owner used it: "white background by default, one shared m
 **Known limits.** A draft does not survive quitting: the edit stays, without the Undo. The model gets no picture of the board, only its elements. Main has no font, so a label in an exported SVG, or one the model wrote, may wrap a word early or late until the page next lays it out. Hold-to-tidy and stroke smoothing have no hidden-suite check (the test window does not paint); `core.recognise` is checked in Node.
 
 Node proof: `drawings.js`, `board-tools.js`, `test/w22-draw.js`, `chat-store.js`. Hidden suite: `draw` (49 checks). Captures: `test/shotW22Draw.js`.
+
+## 164. Schedules: optional caps, one-column form, list redesign
+
+Amends §51, §91 and §96. Owner report (11 Nov 2026): the Schedules page was clipped on its left edge, scrolling sometimes stopped working, every cap had to be filled in, and a new schedule asked for too many fields.
+
+**Optional caps.** Each routine cap (`budgets.spend`, `daily`, `steps`, `minutes`) is a bounded number or `null`; `null` (or an absent cap) means no limit for that cap. `routine-format.clean` keeps the old bounds for numbers and no longer fills defaults, so a saved schedule keeps the numbers it was saved with and a new or chat-drafted one without caps has none. The run loop passes `Infinity` for an empty step or spend cap, sets no timer for an empty minute cap, and an empty per-run cap is still bounded by a set daily cap. The app-wide spend caps in `usage.js` are checked on every routine model call as before. Chat cards read `No limits` when nothing is set.
