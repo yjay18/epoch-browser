@@ -150,7 +150,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     if(hasText(result)){state.viewTainted=state.dashboardTainted=true;if(!require('./tab-actions').CHAT_TOOLS.includes(action.api)&&!(action.api==='commands.index'&&Array.isArray(result)&&result.every(r=>r.source==='dot'))&&!(action.api==='commands.run'&&state.tabCommand&&/^\/(?:group(?: |$)|ungroup(?: |$)|close (?:others|right)$)/i.test(input.input.command||'')))state.tabTainted=true;} // Tool text can contain page titles, recipe output or other untrusted data.
     return result;
   }
-  return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : ''); }, tools: TOOLS, call, state, loaded };
+  return { get system() { return system + (state.memoryPrompt !== undefined ? state.memoryPrompt : P?.dir && !P.incognito ? require('./memories').of(P).prompt() : '') + require('./prompt-cache').today(); }, tools: TOOLS, call, state, loaded };
 }
 // §158: the gallery widgets that need no further setup, by key
 function gallery(){const G=require('./dashboard-gallery');return {use:'A widget spec may be {gallery:key,title?,grid?}: the ready widget with its real source, no URL needed',keys:G.catalog(require('./dashboards').sourceRegistry).filter(e=>e.spec).map(e=>({key:e.type,name:e.name,description:e.type==='release-calendar'?'Upcoming video game releases with covers':e.description||e.name}))};}
