@@ -31,7 +31,8 @@ async function mount(root, api, id, { page = false } = {}) {
   const history = C.History(first.drawing.scene.elements), images = new Map(), cache = new WeakMap(), widths = new Map();
   let elements = history.state, synced = elements, updatedAt = first.drawing.updatedAt, selected = new Set(), tool = 'select';
   let paper = first.drawing.scene.paper, grid = first.drawing.scene.grid === true, cover = first.drawing.scene.cover || null;
-  let cam = first.drawing.scene.camera || null, W = 1, H = 1, home = !cam; // home: no saved view yet, so the first layout frames the drawing
+  // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
+  let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, dash: null, size: 16 };
   let drag = null, draft = null, marquee = null, guideLines = [], aim = null, editing = null, space = false, anim = null, glide = null;
   let contextKey = '', dirty = false, viewDirty = false, saving = null, timer = null, frame = 0, pal, family = 'sans-serif', hits = [], hitAt = 0;
@@ -162,7 +163,7 @@ async function mount(root, api, id, { page = false } = {}) {
   // ---- the camera ----
   let landing = 0;
   function showZoom() { zoomLabel.textContent = C.zoomText(cam.z); }
-  function moved() { home = false; viewDirty = true; showZoom(); draw(); }
+  function moved() { home = false; viewDirty = page; showZoom(); draw(); }
   function fly(to, ms) {
     sizeNow(); to = { x: to.x, y: to.y, z: C.clampZoom(to.z) }; glide = null;
     if (reduced.matches || ms === 0) { cam = to; anim = null; } else anim = { from: cam, to, t0: performance.now(), ms: ms || Math.min(900, 260 + 70 * Math.abs(Math.log2(to.z / cam.z))) };
@@ -190,7 +191,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
 
   // ---- saving: 600 ms after a change, with the note's picture; the view alone is saved on leaving ----
-  const scene = () => ({ v: 2, elements, paper, ...(grid ? { grid: true } : {}), ...(cover ? { cover } : {}), camera: { x: cam.x, y: cam.y, z: cam.z } });
+  const scene = () => ({ v: 2, elements, paper, ...(grid ? { grid: true } : {}), ...(cover ? { cover } : {}), ...(page ? { camera: { x: cam.x, y: cam.y, z: cam.z } } : kept ? { camera: kept } : {}) });
   function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 600); paintBar(); paintContext(); draw(); }
   /** Every change goes through here: connectors lose ends whose shape is gone and re-aim at the ones that moved. */
   function settle(list) { const ids = new Set(list.map(e => e.id)); return C.rebind(list.map(e => C.connector(e) && (e.a && !ids.has(e.a) || e.b && !ids.has(e.b)) ? { ...e, a: ids.has(e.a) ? e.a : undefined, b: ids.has(e.b) ? e.b : undefined } : e)); }
@@ -223,9 +224,10 @@ async function mount(root, api, id, { page = false } = {}) {
     const r = await api.get(id); if (!r.ok) return;
     showDraft(r.draft);
     if (r.drawing.updatedAt === updatedAt || dirty || saving || drag || editing) return; // unsaved work meets the newer scene in flush()
-    updatedAt = r.drawing.updatedAt; synced = r.drawing.scene.elements; history.record(synced); elements = history.state;
+    updatedAt = r.drawing.updatedAt; synced = r.drawing.scene.elements; history.record(synced); elements = history.state; kept = r.drawing.scene.camera;
     cover = r.drawing.scene.cover || null; if (r.drawing.scene.paper !== paper) { paper = r.drawing.scene.paper; repaper(); }
     select([...selected].filter(i => elements.some(e => e.id === i))); paintBar(); draw();
+    if (!page) fitAll(); // beside the chat, the view follows what the model just drew
   }
   off.push(api.onChange(p => { if (p?.id === id) reload(); }));
   if (api.onZoom) off.push(api.onZoom(dir => dir === 'reset' ? zoomAt(undefined, undefined, 1 / cam.z, true) : zoomAt(undefined, undefined, dir === 'in' ? 1.5 : 1 / 1.5, true))); // the app's own ⌘+, ⌘- and ⌘0 arrive here

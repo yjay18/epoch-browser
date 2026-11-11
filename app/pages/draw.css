@@ -50,5 +50,8 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-draft { position: absolute; left: 50%; top: 13px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--page-shadow); }
 .draw-draft .doc-button { border: 0; padding: 6px 12px; }
 .draw-draft .doc-button:last-child { background: var(--fg); color: var(--bg); }
-@media (max-width: 620px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 27px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
+/* A board is as often a narrow pane beside the chat as a whole tab, so it answers to its own width, not the window's. */
+.draw-page { container-type: inline-size; }
+@container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } }
+@container (max-width: 460px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 27px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .draw-context { transition: none; } }
