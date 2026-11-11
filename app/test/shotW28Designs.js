@@ -1,4 +1,4 @@
-// One mixed dashboard in each named design (§165), dark and light, the dashboard Design menu and the Add-widget gallery previews. Loopback covers only; no source refresh.
+// One mixed dashboard (zoomed out to fit) in each named design (§165), dark and light, the dashboard Design menu and the Add-widget gallery previews. Loopback covers only; no source refresh.
 'use strict';
 const http=require('node:http'),fixture=require('./w7-car-fixture'),games=require('./w7-wview-fixture');
 module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle})=>{
@@ -22,7 +22,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
   const ready=async mode=>{await until('design '+mode,()=>B(`document.documentElement.dataset.dotTheme==='dot-${mode}'&&document.querySelectorAll('#widgetGrid>.widget-card').length===8`));await B("document.querySelectorAll('.carousel-cover img').forEach(i=>i.loading='eager');true");await until('design covers',()=>B("[...document.querySelectorAll('.carousel-cover img')].every(i=>i.complete&&i.naturalWidth>0)"));await sleep(settle);};
   for(const preset of require('../widget-templates').DESIGNS)for(const mode of ['dark','light']){
    const dash=store.get(d.id),style={...dash.style};if(preset==='plain')delete style.preset;else style.preset=preset;store.save(d.id,{...dash,style},store.state.revision);
-   plugins.configure({theme:'dot-'+mode});await B('load()');await until('design '+preset,()=>B(`document.getElementById('dashboard').dataset.preset===${JSON.stringify(preset)}`));await ready(mode);await B('scrollTo(0,0);true');await shoot(p+'w28-design-'+preset+'-'+mode);
+   plugins.configure({theme:'dot-'+mode});await B('load()');await until('design '+preset,()=>B(`document.getElementById('dashboard').dataset.preset===${JSON.stringify(preset)}`));await ready(mode);await B("scrollTo(0,0);document.documentElement.style.zoom='0.72';true");await sleep(settle);await shoot(p+'w28-design-'+preset+'-'+mode);await B("document.documentElement.style.zoom='';true");
   }
   plugins.configure({theme:'dot-dark'});await B('load()');await ready('dark');await B(`document.getElementById('spaceMenu').click();true`);await until('design menu',()=>B(`!document.getElementById('spaceOptions').hidden&&document.querySelector('.space-designs [aria-checked=true]')?.dataset.design==='poster'`));await sleep(settle);await shoot(p+'w28-design-menu-dark');await B(`document.getElementById('spaceMenu').click();true`);
   const dash=store.get(d.id);store.save(d.id,{...dash,style:{}},store.state.revision);
