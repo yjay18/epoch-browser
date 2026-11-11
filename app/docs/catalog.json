@@ -271,6 +271,7 @@
         "pages/docs-editor-tools.js",
         "docs-assets.js",
         "drawings.js",
+        "board-tools.js",
         "pages/draw-core.js",
         "pages/draw.js",
         "pages/draw.html",

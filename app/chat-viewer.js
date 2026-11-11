@@ -1,6 +1,7 @@
 // Chat-owned ghost pages. Only a full chat document can bind or position its viewer.
 'use strict';
 const CAP = 8, SLEEP_MS = 10 * 60e3;
+const hosted = p => !!(p.docId || p.drawId); // a note or a board: shown by the chat page itself, with no web view behind it
 const BAD = { ok: false, error: 'bad-input' }, GONE = { ok: false, error: 'not-found' };
 const records = new Set();
 // Real tabs a docked chat opened (its research) or handed back from its viewer: tab manager -> Map(tab id -> chat id).
@@ -33,7 +34,7 @@ function ratio(P) { return P?.incognito ? .5 : require('./settings-store').of(P)
 function state(r) {
   return { chatId: r.chatId, open: r.open, ratio: ratio(r.P), active: r.active, pages: r.pages.map(p => {
     const wc = p.wc, task = p.pg && require('./takeover').ghostInfo(p.pg.id);
-    return { id: p.id, url: p.url, ...(p.docId ? { docId: p.docId } : {}), title: p.title || p.url || 'New page', favicon: p.favicon || '', ghostId: p.pg?.id, driving: !!p.driving, working: !!p.driving && !!task && !task.paused,
+    return { id: p.id, url: p.url, ...(p.docId ? { docId: p.docId } : {}), ...(p.drawId ? { drawId: p.drawId } : {}), title: p.title || p.url || 'New page', favicon: p.favicon || '', ghostId: p.pg?.id, driving: !!p.driving, working: !!p.driving && !!task && !task.paused,
       back: !!wc && wc.navigationHistory.canGoBack(), forward: !!wc && wc.navigationHistory.canGoForward() };
   }) };
 }
@@ -69,7 +70,7 @@ function layout(W) {
     const bounds = W.tabs.viewOf(r.tabId)?.getBounds();
     const visible = bounds && W.tabs.activeId() === r.tabId && !W.win.isMinimized() && !W.ghostsOpen && W.tabs.fullscreenId() == null && r.open && rectInside(r.rect, bounds);
     for (const p of r.pages) {
-      const on = visible && p.id === r.active && !p.docId;
+      const on = visible && p.id === r.active && !hosted(p);
       if (on && !p.pg && !p.waking) {
         p.waking = true;
         Promise.resolve().then(async () => { if (!records.has(r) || !r.pages.includes(p)) return; const pg = wake(r, p); await pg.ready; }).catch(() => {}).finally(() => { p.waking = false; emit(r); layout(W); });
@@ -97,7 +98,7 @@ function closePage(r, p) {
 function evict(r) { const p = eviction(r.pages, r.active); if (p?.adopted) toTab(r, p); else if (p) closePage(r, p); }
 /** A viewer page becomes an ordinary tab again: a live one keeps its view and history (surface/keep), a sleeping one opens lazily. */
 function toTab(r, page, owned = true) {
-  if (!records.has(r) || !r.pages.includes(page) || page.docId) return GONE;
+  if (!records.has(r) || !r.pages.includes(page) || hosted(page)) return GONE;
   if (page.returning) return page.returning;
   if (page.pg?.ready) {
     const pg = page.pg;
@@ -134,7 +135,7 @@ function toTab(r, page, owned = true) {
 async function handBack(r, list = r.pages.slice(), { title = '', activate = false } = {}) {
   const m = r.W.tabs, front = r.active, ids = [];
   let shown = null;
-  for (const p of list.filter(p => !p.docId)) { const res = await toTab(r, p); if (res.tabId != null) { ids.push(res.tabId); if (p.id === front) shown = res.tabId; } }
+  for (const p of list.filter(p => !hosted(p))) { const res = await toTab(r, p); if (res.tabId != null) { ids.push(res.tabId); if (p.id === front) shown = res.tabId; } }
   const live = ids.filter(id => m.has?.(id) ?? true), space = live.length && m.spaceOf(live[0]);
   if (live.length >= 2 && live.every(id => m.spaceOf(id) === space)) {
     const { groupName } = require('./tab-activity'), { nextColor } = require('./tab-groups');
@@ -305,7 +306,7 @@ function session(P, chatId, W, source, saved = []) {
   const api = {
     open(dest, fresh = false) {
       if (!records.has(r)) throw Error('The chat is closed');
-      let p = !fresh && r.pages.find(p => !p.docId && p.id === r.active && (!p.url || p.url === dest));
+      let p = !fresh && r.pages.find(p => !hosted(p) && p.id === r.active && (!p.url || p.url === dest));
       if (!p) {
         if (r.pages.filter(p => !p.returning).length >= CAP) evict(r);
         p = { id: --seq, url: '', title: '' }; r.pages.push(p);
@@ -321,30 +322,38 @@ function session(P, chatId, W, source, saved = []) {
       if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, docId: id, url: require('./docs').link(id), title: d.title }; r.pages.push(p); }
       p.title = d.title; r.active = p.id; r.open = true; emit(r); layout(W);
     },
+    /** 161: a whiteboard beside the chat, where the owner watches the model draw. */
+    board(id) {
+      const store = require('./docs').of(P); store.drawings.get(id);
+      let p = r.pages.find(p => p.drawId === id);
+      if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, drawId: id, url: 'dot://draw/' + id, title: store.drawingDoc(id)?.title || 'Canvas' }; r.pages.push(p); }
+      r.active = p.id; r.open = true; emit(r); layout(W);
+    },
+    hasBoard: id => r.pages.some(p => p.drawId === id),
     first() {
       if (!records.has(r)) throw Error('The chat is closed');
-      const p = r.pages.find(p => p.id === r.active && !p.docId) || r.pages.find(p => !p.docId);
+      const p = r.pages.find(p => p.id === r.active && !hosted(p)) || r.pages.find(p => !hosted(p));
       if (!p) return api.open('');
       const pg = wake(r, p); for (const page of r.pages) page.driving = page === p;
       return pg;
     },
-    owns: id => r.pages.some(p => p.id === id && !p.docId),
+    owns: id => r.pages.some(p => p.id === id && !hosted(p)),
     driving(pg) { for (const p of r.pages) p.driving = p.pg === pg; if (pg) { const p = r.pages.find(p => p.pg === pg); if (p) r.active = p.id; } emit(r); layout(W); },
     end() { for (const p of r.pages) p.driving = false; emit(r); layout(W); },
     pages: () => r.pages.filter(p => p.pg).map(p => p.pg),
     read: () => [...read].filter(pg => !pg.gone),
     adapter(tabs) {
-      const rows = () => r.pages.filter(p => !p.docId).map(p => ({ id: p.id, title: p.title, url: p.url }));
+      const rows = () => r.pages.filter(p => !hosted(p)).map(p => ({ id: p.id, title: p.title, url: p.url }));
       return { list: () => ({ ...tabs.list(), tabs: [...tabs.list().tabs, ...rows()] }),
         listAll: () => ({ spaces: { viewer: { tabs: [...Object.values(tabs.listAll().spaces).flatMap(s => s.tabs), ...rows()] } } }),
         pageFor: id => {
-          const p = r.pages.find(p => p.id === id && !p.docId);
+          const p = r.pages.find(p => p.id === id && !hosted(p));
           if (!p) return tabs.pageFor(id);
           if (!p.pg) wake(r, p);
           read.add(p.pg); return p.pg;
         }, activeId: () => api.activeId ?? tabs.activeId(), lastWebTab: () => api.activeId ?? tabs.lastWebTab() };
     },
-    get activeId() { return r.pages.find(p => p.id === r.active && !p.docId)?.id ?? null; },
+    get activeId() { return r.pages.find(p => p.id === r.active && !hosted(p))?.id ?? null; },
     state: () => state(r)
   };
   return api;
@@ -379,10 +388,10 @@ function register(c) {
     }
     const page = r.pages.find(x => x.id === p.id);
     if (!Number.isInteger(p.id) || !page) return BAD;
-    if (page.docId) {
+    if (hosted(page)) {
       if (p.action === 'select') { r.active = page.id; r.open = true; emit(r); layout(W); return { ok: true }; }
       if (p.action === 'close') { closePage(r, page); return { ok: true }; }
-      if (p.action === 'promote') { const result = require('./docs').open(W, page.docId); closePage(r, page); return result; }
+      if (p.action === 'promote') { const result = page.drawId ? require('./docs').openDrawing(W, page.drawId) : require('./docs').open(W, page.docId); closePage(r, page); return result; }
       return BAD;
     }
     if (p.action === 'focus') { if (!page.attached) return GONE; page.wc.focus(); return { ok: true }; }

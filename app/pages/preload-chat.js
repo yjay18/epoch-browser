@@ -96,9 +96,17 @@ if (trustedPage === 'pages/chat.html') {
   const call = (name, p) => ipcRenderer.invoke('docs:' + name, p);
   contextBridge.exposeInMainWorld('dotDocs', {
     linkedFrom: id => call('linked-from', { id }),
+    drawingCreate: () => call('drawing-create', {}), drawingOpen: id => call('drawing-open', { id }), drawingRead: id => call('drawing-preview', { id }),
     list: query => call('list', query === undefined ? {} : { query }), get: id => call('get', { id }), create: p => call('create', p), update: p => call('update', p),
     lock: (id, dirty) => call('lock', { id, dirty }), restore: (id, index, expected) => call('restore', { id, index, expected }), remove: id => call('delete', { id }),
     copy: (id, markdown) => call('copy', { id, markdown }), save: (id, title, markdown) => call('save', { id, title, markdown }), open: id => call('open', id === undefined ? {} : { id }), link: url => call('link', { url }),
     onChange(fn) { const cb = (_e, p) => fn(p); ipcRenderer.on('docs:changed', cb); return () => ipcRenderer.removeListener('docs:changed', cb); }
+  });  // 161: the whiteboard shown in the viewer while the model draws; the same channels as the draw page, minus opening tabs
+  const draw = (name, p) => ipcRenderer.invoke('draw:' + name, p);
+  contextBridge.exposeInMainWorld('dotDraw', {
+    get: id => draw('get', { id }), save: (id, scene, expected, preview) => draw('save', preview === undefined ? { id, scene, expected } : { id, scene, expected, preview }),
+    rename: (id, title) => draw('rename', { id, title }), draft: (id, what) => draw('draft', { id, what }), imageAdd: (id, bytes) => draw('image-add', { id, bytes }), imageRead: reference => draw('image-read', { reference }),
+    copy: data => draw('copy', { data }), export: (id, format, extra = {}) => draw('export', { id, format, ...extra }),
+    onChange(fn) { const cb = (_e, p) => fn(p); ipcRenderer.on('draw:changed', cb); return () => ipcRenderer.removeListener('draw:changed', cb); }
   });
 }

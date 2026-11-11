@@ -352,18 +352,19 @@ function register(c) {
   H('open', ['id'], ({ id }, { W }) => open(W, id), ['shell', 'docs', 'chat']);
   // ---- 159: drawings. Notes sees them by id and preview only; the draw page is the one editor. ----
   const assets = require('./docs-assets');
-  H('drawing-create', [], (p, m, s) => ({ ok: true, id: s.drawings.add().id }), ['docs']);
+  H('drawing-create', [], (p, m, s) => ({ ok: true, id: s.drawings.add().id })); // 161: the note editor inside chat shows and opens drawings too
   H('drawing-new', ['folderId'], (p, { W }) => newDrawing(W), ['docs']);
-  H('drawing-open', ['id'], ({ id }, { W }, s) => { s.drawings.get(id); return openDrawing(W, id); }, ['docs']);
-  H('drawing-preview', ['id'], ({ id }, { profile }, s) => { const preview = s.drawings.get(id).preview; return { ok: true, url: !preview ? null : preview.startsWith('data:') ? preview : assets.dataURL(profile, preview) }; }, ['docs']);
-  const D = (name, fields, fn, from = 'draw') => c.handle('draw:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
+  H('drawing-open', ['id'], ({ id }, { W }, s) => { s.drawings.get(id); return openDrawing(W, id); });
+  H('drawing-preview', ['id'], ({ id }, { profile }, s) => { const preview = s.drawings.get(id).preview; return { ok: true, url: !preview ? null : preview.startsWith('data:') ? preview : assets.dataURL(profile, preview) }; });
+  // 161: a board is also shown in the chat's viewer, so the chat page may call these too (never `fresh`, which opens tabs)
+  const D = (name, fields, fn, from = ['draw', 'chat']) => c.handle('draw:' + name, own((p, m, s) => { check(p, fields); return fn(p, m, s); }), from);
   tellBoards.clear(); tellBoards.add((profile, id) => { for (const W of c.windows()) if (W.profile === profile) {
     for (const wc of [...W.tabs.internalContents('docs'), ...W.tabs.internalContents('chat'), ...[W.notesView?.webContents].filter(Boolean)]) if (!wc.isDestroyed()) wc.send('docs:changed', { id: null, drawing: id });
     for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) if (!wc.isDestroyed()) wc.send('draw:changed', { id });
   } });
   context = c;
   D('new', [], (p, { W }) => newDrawing(W), 'shell');
-  D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r; });
+  D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r;  }, 'draw');
   D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), ...(id === drawingStore.MAIN ? { main: true } : {}), ...(hasDraft(profile, id) ? { draft: true } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
   D('save', ['id', 'scene', 'expected', 'preview'], ({ id, scene, expected, preview }, { profile }, s) => {
     if (s.drawings.get(id).updatedAt !== expected) throw Error(drawingStore.CHANGED); // before any image is written

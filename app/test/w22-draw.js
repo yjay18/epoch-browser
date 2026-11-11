@@ -69,8 +69,9 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
   a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'new', 'rename', 'save']);
-  for (const [name, h] of draw) a.equal(h.from, name === 'draw:new' ? 'shell' : 'draw', name);
-  for (const name of ['docs:drawing-create', 'docs:drawing-new', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'notes-panel'], name);
+  for (const [name, h] of draw) a.deepEqual(h.from, name === 'draw:new' ? 'shell' : name === 'draw:fresh' ? 'draw' : ['draw', 'chat'], name); // 161: the chat's viewer shows boards, but never opens tabs
+  a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
+  for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };
   for (const [name, h] of draw) a.equal((await h.fn({ unknown: true }, meta)).ok, false, name + ' rejects unknown fields');
   const created = await handlers.get('docs:drawing-create').fn({}, meta); a.equal(created.ok, true);

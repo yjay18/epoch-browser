@@ -221,6 +221,7 @@ async function mount(root, api, id, { page = false } = {}) {
     select([...selected].filter(i => elements.some(e => e.id === i))); paintBar(); draw();
   }
   off.push(api.onChange(p => { if (p?.id === id) reload(); }));
+  if (api.onZoom) off.push(api.onZoom(dir => dir === 'reset' ? zoomAt(W / 2, H / 2, 1 / cam.z, true) : zoomAt(W / 2, H / 2, dir === 'in' ? 1.5 : 1 / 1.5, true))); // the app's own ⌘+, ⌘- and ⌘0 arrive here
   title.onchange = async () => { const name = title.value.trim() || 'Untitled'; title.value = name; const r = await api.rename(id, name); if (r.ok) { if (page) document.title = name; } else status.textContent = r.message || 'Drawing could not be saved'; };
   title.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); canvas.focus(); } };
   { // a model's edit waits here as a draft: Keep it, or Undo back to the scene before it (the owner's own strokes since stay)

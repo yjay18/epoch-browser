@@ -63,6 +63,7 @@ const of = require('./profiles').scoped(create);
 function zoomTab(P, id, dir) {
   const m = T(P), wc = m && m.wcOf(id);
   if (!wc) return null;
+  if (require('./internal-pages').pageOf(wc.getURL()) === 'pages/draw.html') { wc.send('draw:zoom', dir); return null; } // 161: on the canvas the zoom keys zoom the drawing, not the page
   const f = step(wc.getZoomFactor(), dir), z = of(P);
   wc.setZoomFactor(f);
   if (z.remember(hostOf(wc.getURL()), f)) z.saveZoom();
