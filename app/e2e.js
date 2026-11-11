@@ -169,16 +169,8 @@ async function main() {
   const [winW, winH] = win.getContentSize();
   check('shell view is 81 tall', shellH() === BAR_H, shellH());
   check('tab view starts at y=81', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
-  const probe = tabs.create({ regular: true, activate: false }); // §160: the fixed Home is not drawn, so measure an ordinary tab
-  await until(() => S(`!!document.querySelector('.tab:not(.leaving):not([hidden])')`));
-  const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving):not([hidden])').height, tabBottom: r('.tab:not(.leaving):not([hidden])').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving):not([hidden]) .t')).fontSize, w: innerWidth }; })()`);
-  tabs.close(probe, { quiet: true });
-  check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
-  check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
-  check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
-  check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 13, win.getWindowButtonPosition());
+  await until(() => S(`document.querySelector('#reload use').getAttribute('href') === '#g-reload'`)); // Home has finished loading: reload is not Stop
   check('ghosts replace reload after back and forward; reload lives inside the field', await S(`document.querySelector('.nav').lastElementChild.id === 'ghosts' && document.querySelector('#term').contains(document.querySelector('#reload')) && !document.querySelector('#ghosts').hidden && document.querySelector('#reload use').getAttribute('href') === '#g-reload'`));
   check('compact glyphs have strokes and retain the larger dot grid', await S(`['#g-ghost', '#g-stop', '#g-sidebar'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && !!n.querySelector('.glyph-stroke') && n.querySelector('.glyph-dots').children.length > 0 && [...n.querySelector('.glyph-dots').children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
@@ -220,6 +212,13 @@ async function main() {
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
   check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
+  // §160: the fixed Home is not drawn, so the strip is measured on this first ordinary tab
+  const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving):not([hidden])').height, tabBottom: r('.tab:not(.leaving):not([hidden])').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving):not([hidden]) .t')).fontSize, w: innerWidth }; })()`);
+  check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
+  check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
+  check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
+  check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   check('the bar shows the fixture url', await until(() => S(`document.querySelector('#cmd').value===${JSON.stringify(BASE + '/')}`)));
   r = await S(`dot.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
   check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Next'`)));
