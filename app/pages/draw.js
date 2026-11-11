@@ -51,6 +51,9 @@ async function mount(root, api, id, { page = false } = {}) {
   }
 
   // ---- drawing: one routine for the window, the note's picture and exports ----
+  // The window's size is read again before any input is turned into world coordinates: a window that is not painting
+  // (hidden, or covered) runs no frames, so the size from the last frame can be stale.
+  const sizeNow = () => { W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; };
   const sx = x => (x - cam.x) * cam.z + W / 2, sy = y => (y - cam.y) * cam.z + H / 2;
   const wx = px => (px - W / 2) / cam.z + cam.x, wy = py => (py - H / 2) / cam.z + cam.y;
   function trace(c, pts, ox, oy, s, loop, smooth) {
@@ -157,18 +160,22 @@ async function mount(root, api, id, { page = false } = {}) {
   }
 
   // ---- the camera ----
+  let landing = 0;
   function showZoom() { zoomLabel.textContent = C.zoomText(cam.z); }
   function moved() { home = false; viewDirty = true; showZoom(); draw(); }
   function fly(to, ms) {
-    to = { x: to.x, y: to.y, z: C.clampZoom(to.z) }; glide = null;
+    sizeNow(); to = { x: to.x, y: to.y, z: C.clampZoom(to.z) }; glide = null;
     if (reduced.matches || ms === 0) { cam = to; anim = null; } else anim = { from: cam, to, t0: performance.now(), ms: ms || Math.min(900, 260 + 70 * Math.abs(Math.log2(to.z / cam.z))) };
+    // a window that is not painting runs no frames: the flight still ends where it was going
+    clearTimeout(landing); if (anim) { const flight = anim; landing = setTimeout(() => { if (anim === flight) { cam = flight.to; anim = null; showZoom(); draw(); } }, flight.ms + 120); }
     moved();
   }
   function zoomAt(px, py, factor, smooth) {
+    sizeNow(); if (px === undefined) { px = W / 2; py = H / 2; }
     const z = C.clampZoom((anim ? anim.to.z : cam.z) * factor), base = anim ? anim.to : cam, x = (px - W / 2) / base.z + base.x, y = (py - H / 2) / base.z + base.y, to = { x: x - (px - W / 2) / z, y: y - (py - H / 2) / z, z };
     if (smooth) fly(to, 180); else { anim = null; cam = to; moved(); }
   }
-  const fitTo = (box, fill, max) => { if (box) fly(C.fit({ x: box.x, y: box.y, w: Math.max(box.w, 1e-9), h: Math.max(box.h, 1e-9) }, W, H, fill, max)); };
+  const fitTo = (box, fill, max) => { sizeNow(); if (box) fly(C.fit({ x: box.x, y: box.y, w: Math.max(box.w, 1e-9), h: Math.max(box.h, 1e-9) }, W, H, fill, max)); };
   const fitAll = () => elements.length ? fitTo(C.union(elements), .8, 2 / Math.min(...elements.map(C.K))) : fly({ x: 0, y: 0, z: 1 });
   /** Fly inside a shape: to what it holds when that is much smaller than it, else to the shape itself. */
   function dive(e) { const inner = C.contents(elements, e), b = inner.length && C.union(inner); select([]); fitTo(b && b.w < e.w * .25 && b.h < e.h * .25 ? b : e, b && b.w < e.w * .25 ? .6 : .9); }
@@ -221,7 +228,7 @@ async function mount(root, api, id, { page = false } = {}) {
     select([...selected].filter(i => elements.some(e => e.id === i))); paintBar(); draw();
   }
   off.push(api.onChange(p => { if (p?.id === id) reload(); }));
-  if (api.onZoom) off.push(api.onZoom(dir => dir === 'reset' ? zoomAt(W / 2, H / 2, 1 / cam.z, true) : zoomAt(W / 2, H / 2, dir === 'in' ? 1.5 : 1 / 1.5, true))); // the app's own ⌘+, ⌘- and ⌘0 arrive here
+  if (api.onZoom) off.push(api.onZoom(dir => dir === 'reset' ? zoomAt(undefined, undefined, 1 / cam.z, true) : zoomAt(undefined, undefined, dir === 'in' ? 1.5 : 1 / 1.5, true))); // the app's own ⌘+, ⌘- and ⌘0 arrive here
   title.onchange = async () => { const name = title.value.trim() || 'Untitled'; title.value = name; const r = await api.rename(id, name); if (r.ok) { if (page) document.title = name; } else status.textContent = r.message || 'Drawing could not be saved'; };
   title.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); canvas.focus(); } };
   { // a model's edit waits here as a draft: Keep it, or Undo back to the scene before it (the owner's own strokes since stay)
@@ -242,9 +249,9 @@ async function mount(root, api, id, { page = false } = {}) {
   bar.append(el('span', 'draw-gap'));
   const undo = button(bar, 'draw-undo', 'Undo', () => step(false)), redo = button(bar, 'draw-redo', 'Redo', () => step(true));
   const more = button(bar, 'draw-more', 'More', e => { e.preventDefault(); openMore(); }); more.setAttribute('aria-haspopup', 'menu');
-  button(zoomBox, 'draw-minus', 'Zoom out', () => zoomAt(W / 2, H / 2, 1 / 1.5, true));
-  const zoomLabel = el('button', 'draw-zoom-value'); zoomLabel.type = 'button'; zoomLabel.setAttribute('aria-label', 'Reset zoom'); zoomLabel.onclick = () => { zoomAt(W / 2, H / 2, 1 / cam.z, true); canvas.focus(); }; zoomBox.append(zoomLabel);
-  button(zoomBox, 'draw-plus', 'Zoom in', () => zoomAt(W / 2, H / 2, 1.5, true));
+  button(zoomBox, 'draw-minus', 'Zoom out', () => zoomAt(undefined, undefined, 1 / 1.5, true));
+  const zoomLabel = el('button', 'draw-zoom-value'); zoomLabel.type = 'button'; zoomLabel.setAttribute('aria-label', 'Reset zoom'); zoomLabel.onclick = () => { zoomAt(undefined, undefined, 1 / cam.z, true); canvas.focus(); }; zoomBox.append(zoomLabel);
+  button(zoomBox, 'draw-plus', 'Zoom in', () => zoomAt(undefined, undefined, 1.5, true));
   /** A popover of rows or glyphs above (or below) its anchor. rows: [text, fn, checked?]. */
   function popup(anchor, cls, fill) {
     const menu = el('div', cls); menu.setAttribute('popover', 'auto'); menu.setAttribute('role', 'menu'); root.append(menu); fill(menu);
@@ -351,7 +358,7 @@ async function mount(root, api, id, { page = false } = {}) {
   /** Everything not moving that the moving box could line up with: what is on screen, large enough to matter. */
   const mates = moving => elements.filter(e => !moving.has(e.id) && !C.connector(e) && e.type !== 'pen' && e.x + e.w >= wx(0) && e.x <= wx(W) && e.y + e.h >= wy(0) && e.y <= wy(H) && Math.max(e.w, e.h) * cam.z > 8).slice(0, 300);
   canvas.onpointerdown = e => {
-    commitEditor(); canvas.focus(); anim = glide = null; try { canvas.setPointerCapture(e.pointerId); } catch {} // capture only keeps a drag alive outside the canvas
+    sizeNow(); commitEditor(); canvas.focus(); anim = glide = null; try { canvas.setPointerCapture(e.pointerId); } catch {} // capture only keeps a drag alive outside the canvas
     const p = world(e);
     if (e.button === 1 || e.button === 0 && space) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, cam, at: performance.now(), vx: 0, vy: 0, lx: e.clientX, ly: e.clientY }; return; }
     if (e.button !== 0) return;
@@ -368,7 +375,7 @@ async function mount(root, api, id, { page = false } = {}) {
     select([]);
     if (tool === 'eraser') { drag = { kind: 'erase', base: elements }; erase(p); return; }
     if (tool === 'text') { openText(snapped(p)); return; }
-    if (tool === 'pen') { drag = { kind: 'pen', base: fresh('pen'), pts: [p.x, p.y], pr: [e.pointerType === 'pen' && e.pressure ? e.pressure : .5], at: performance.now(), last: [e.offsetX, e.offsetY] }; return; }
+    if (tool === 'pen') { drag = { kind: 'pen', base: fresh('pen'), pts: [p.x, p.y], pr: [e.pointerType === 'pen' && e.pressure ? e.pressure : .5], at: e.timeStamp || performance.now(), last: [e.offsetX, e.offsetY] }; return; }
     if (tool === 'line' || tool === 'arrow') { const a = bindable(p); drag = { kind: 'link', base: fresh(tool), a, from: snapped(p) }; return; }
     drag = { kind: 'shape', base: fresh(tool), from: snapped(p), sx: e.offsetX, sy: e.offsetY };
   };
@@ -398,10 +405,12 @@ async function mount(root, api, id, { page = false } = {}) {
       d.moved = true; elements = C.rebind(d.base.map(x => x.id === next.id ? next : x));
     }
     else if (d.kind === 'pen') {
-      const n = d.pts.length, lx = d.pts[n - 2], ly = d.pts[n - 1], gap = Math.hypot(e.offsetX - d.last[0], e.offsetY - d.last[1]);
-      if (gap >= 1.5 && n < C.LIMITS.points * 2) {
-        const now = performance.now(), speed = gap / Math.max(1, now - d.at), was = d.pr[d.pr.length - 1], press = e.pointerType === 'pen' && e.pressure ? e.pressure : Math.max(.12, Math.min(1, 1.05 - speed * .45));
-        d.pts.push(lx + (p.x - lx) * .65, ly + (p.y - ly) * .65); d.pr.push(Math.round((was * .7 + press * .3) * 100) / 100); d.at = now; d.last = [e.offsetX, e.offsetY];
+      // every sample the device took since the last frame, not only the last one: fast strokes stay round
+      for (const ev of e.getCoalescedEvents?.().length ? e.getCoalescedEvents() : [e]) {
+        const n = d.pts.length, lx = d.pts[n - 2], ly = d.pts[n - 1], gap = Math.hypot(ev.offsetX - d.last[0], ev.offsetY - d.last[1]);
+        if (gap < 1.5 || n >= C.LIMITS.points * 2) continue;
+        const q = world(ev), now = ev.timeStamp || performance.now(), speed = gap / Math.max(1, now - d.at), was = d.pr[d.pr.length - 1], press = ev.pointerType === 'pen' && ev.pressure ? ev.pressure : Math.max(.12, Math.min(1, 1.05 - speed * .45));
+        d.pts.push(lx + (q.x - lx) * .65, ly + (q.y - ly) * .65); d.pr.push(Math.round((was * .7 + press * .3) * 100) / 100); d.at = now; d.last = [ev.offsetX, ev.offsetY];
         clearTimeout(d.hold); d.tidy = null; d.hold = setTimeout(() => tidy(d), 520);
       }
       draft = d.tidy || { ...d.base, ...C.fromPoints(d.pts), pr: d.pr };
@@ -447,14 +456,14 @@ async function mount(root, api, id, { page = false } = {}) {
   // Double-click: text and labels are edited in place; a frame, or a shape hiding small contents, is dived into; empty paper starts text.
   canvas.ondblclick = e => {
     if (tool !== 'select') return;
-    const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, true);
+    sizeNow(); const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, true);
     if (!under) { openText(snapped(p)); return; }
     if (under.type === 'text') openText(under, under);
     else if (under.type === 'frame') p.y < under.y ? openLabel(under) : dive(under);
     else if (C.closed(under) && hides(under)) dive(under);
     else if (C.closed(under) || C.connector(under)) { select([under.id]); openLabel(under); }
   };
-  canvas.addEventListener('wheel', e => { e.preventDefault(); glide = null; if (e.ctrlKey || e.metaKey) zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * .01)); else { anim = null; cam = { ...cam, x: cam.x + e.deltaX / cam.z, y: cam.y + e.deltaY / cam.z }; moved(); } }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); sizeNow(); glide = null; if (e.ctrlKey || e.metaKey) zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * .01)); else { anim = null; cam = { ...cam, x: cam.x + e.deltaX / cam.z, y: cam.y + e.deltaY / cam.z }; moved(); } }, { passive: false });
 
   // ---- text: a plain textarea over the canvas while typing, part of the element afterwards ----
   function placeEditor() {
@@ -517,7 +526,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   listen(window, 'keydown', e => {
     if (!here(e) || e.target.closest?.('input,textarea,[popover]') || e.isComposing) return;
-    const key = e.key.toLowerCase(), command = e.metaKey || e.ctrlKey, one = single();
+    sizeNow(); const key = e.key.toLowerCase(), command = e.metaKey || e.ctrlKey, one = single();
     if (key === ' ') { space = true; canvas.dataset.pan = 'true'; if (e.target === canvas) e.preventDefault(); return; }
     if (command) {
       if (key === 'z') { e.preventDefault(); step(e.shiftKey); }
@@ -526,9 +535,9 @@ async function mount(root, api, id, { page = false } = {}) {
       else if (key === 'g') { e.preventDefault(); if (e.shiftKey) patch(() => true, x => ({ ...x, g: undefined })); else if (selected.size > 1) { const g = C.id(); patch(() => true, x => ({ ...x, g })); } }
       else if (key === 'f') { e.preventDefault(); openFind(); }
       else if (key === 'enter' && one && C.closed(one)) { e.preventDefault(); dive(one); }
-      else if (key === '0') { e.preventDefault(); zoomAt(W / 2, H / 2, 1 / cam.z, true); }
-      else if (key === '=' || key === '+') { e.preventDefault(); zoomAt(W / 2, H / 2, 1.5, true); }
-      else if (key === '-') { e.preventDefault(); zoomAt(W / 2, H / 2, 1 / 1.5, true); }
+      else if (key === '0') { e.preventDefault(); zoomAt(undefined, undefined, 1 / cam.z, true); }
+      else if (key === '=' || key === '+') { e.preventDefault(); zoomAt(undefined, undefined, 1.5, true); }
+      else if (key === '-') { e.preventDefault(); zoomAt(undefined, undefined, 1 / 1.5, true); }
       else if (key === ']' || key === '[') { e.preventDefault(); const now = chosen(), rest = elements.filter(x => !selected.has(x.id)); if (now.length) commit(key === ']' ? [...rest, ...now] : [...now, ...rest]); }
       return;
     }
@@ -578,7 +587,7 @@ async function mount(root, api, id, { page = false } = {}) {
 
   // ---- find: every piece of text on the canvas, one Enter apart ----
   const findInput = el('input', 'draw-find-input'), findCount = el('span', 'draw-find-count'); findInput.setAttribute('aria-label', 'Find'); findInput.maxLength = 200; finder.append(findInput, findCount);
-  function goTo(e) { const size = (e.size || 16 * C.K(e)), b = { x: e.x - e.w * .5, y: e.y - e.h * .5, w: e.w * 2, h: e.h * 2 }; fly(C.fit(b, W, H, .8, 24 / size)); select([e.id]); }
+  function goTo(e) { sizeNow(); const size = (e.size || 16 * C.K(e)), b = { x: e.x - e.w * .5, y: e.y - e.h * .5, w: e.w * 2, h: e.h * 2 }; fly(C.fit(b, W, H, .8, 24 / size)); select([e.id]); }
   function search(next) {
     const q = findInput.value.trim().toLowerCase(); hits = q ? elements.filter(e => e.text && e.text.toLowerCase().includes(q)) : [];
     hitAt = hits.length ? (next ? (hitAt + next + hits.length) % hits.length : 0) : 0; findCount.textContent = q ? (hits.length ? hitAt + 1 + '/' + hits.length : '0') : '';
@@ -592,7 +601,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const sized2 = new ResizeObserver(() => { W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; if (home && W > 200 && H > 240) { home = false; if (elements.length) { const b = C.union(elements); cam = C.fit(b, W, H, .8, 1 / Math.min(...elements.map(C.K))); } showZoom(); } draw(); }); sized2.observe(canvas);
   const themed = new MutationObserver(() => { repaper(); paintContext(); draw(); }); themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-theme'] });
   document.fonts?.ready.then(() => { repaper(); for (const e of elements) cache.delete(e); draw(); });
-  const state = () => ({ tool, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
+  const state = () => (sizeNow(), { tool, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
   async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }
   canvas.dataset.tool = 'select'; paintBar(); showZoom(); draw(); if (page) canvas.focus();
   return { flush: leave, dispose, state, focus: () => canvas.focus() };

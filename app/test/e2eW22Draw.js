@@ -64,9 +64,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const flow = await until(() => { const e = els(MAIN); return e.length === n0 + 5 && e; });
     check('W22 pasted arrow text becomes a diagram', !!flow && flow.find(e => e.text === 'Beta?')?.type === 'diamond' && flow.filter(e => e.type === 'arrow' && e.route === 'elbow').length >= 2, els(MAIN).length - n0);
     key(wc, 'Escape'); key(wc, 'Escape');
-    // hold to tidy: a rough box drawn with the pen and held still becomes a rectangle
-    key(wc, 'p'); await drag(wc, [[200, 520], [330, 522], [332, 600], [202, 602], [200, 524]], 750);
-    check('W22 holding still tidies a pen stroke into a shape', !!await until(() => { const last = els(MAIN).at(-1); return last.type === 'rect' && Math.abs(last.w - 132) < 30 && Math.abs(last.h - 82) < 30; }), els(MAIN).at(-1));
+    // the pen: a stroke keeps a width profile along its length (hold-to-tidy needs a painting window; see test/w22-draw.js for the recognition)
+    key(wc, 'p'); await drag(wc, [[200, 520], [330, 522], [332, 600], [202, 602]]);
+    check('W22 a pen stroke is saved with its width profile', !!await until(() => { const last = els(MAIN).at(-1); return last.type === 'pen' && last.pr?.length === last.points.length / 2 && last.points.length >= 4; }), els(MAIN).at(-1));
     key(wc, 'Escape'); key(wc, 'Escape');
 
     // deep zoom through the app's own zoom command: what is drawn far in or far out keeps its look and persists

@@ -26,6 +26,33 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   }
   const svg = C.toSVG([box, { ...word, text: '<b>&"' }], { ...C.WHITE, ink: '"><script>' });
   a.ok(svg.startsWith('<svg xmlns=') && svg.includes('&lt;b&gt;&amp;&quot;') && !svg.includes('<b>') && !svg.includes('<script>'), 'text and colours are escaped in SVG');
+  // ---- 161: connectors follow their shapes; hold-to-tidy; pasted flows; the camera, the grid and zoom text; merging two edits ----
+  {
+    const A = el('rect', 0, 0, 100, 60), B = el('ellipse', 300, 0, 100, 60), link = { ...el('arrow', 0, 0, 0, 0), a: A.id, b: B.id, ...C.fromPoints([50, 30, 350, 30]) };
+    let scene = C.rebind([A, B, link]), ends = C.absolute(scene[2]);
+    a.ok(Math.abs(ends[0] - 104) < 1 && Math.abs(ends[2] - 296) < 1 && ends[1] === 30, 'a bound arrow stops at each outline');
+    scene = C.rebind(scene.map(e => e.id === B.id ? C.translate(e, 0, 400) : e)); ends = C.absolute(scene[2]);
+    a.ok(ends[3] > 350 && ends[1] > 30, 'and re-aims when a shape moves'); a.equal(C.rebind(scene), scene, 'nothing moved: the same array');
+    const elbow = C.rebind([A, B, { ...link, route: 'elbow' }])[2], path = C.route(elbow).pts; a.ok(path.length >= 4 && C.absolute(elbow)[0] === 104, 'an elbow leaves the facing side');
+    a.equal(C.scene({ v: 2, elements: [A, { ...link, b: 'gonegone' }] }).elements[1].b, undefined, 'a binding to a missing shape is dropped');
+    a.equal(C.walk(scene, A.id, 0, 1)?.id, B.id); a.equal(C.walk(scene, A.id, -1, 0), null);
+    const boxy = []; for (const [x0, y0, x1, y1] of [[0, 0, 120, 2], [120, 2, 122, 80], [122, 80, 2, 82], [2, 82, 0, 3]]) for (let i = 0; i < 10; i++) boxy.push(x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10);
+    a.equal(C.recognise(boxy).type, 'rect'); const round = []; for (let i = 0; i <= 40; i++) round.push(50 + Math.cos(i / 40 * 6.4) * 50, 40 + Math.sin(i / 40 * 6.4) * 40); a.equal(C.recognise(round).type, 'ellipse');
+    a.equal(C.recognise([0, 0, 30, 1, 60, -1, 100, 0]).type, 'line'); a.equal(C.recognise([0, 0, 10, 40, 30, 5, 50, 45, 70, 0, 90, 50]), null, 'a scribble stays a scribble');
+    const graph = C.flow('Cart -> Signed in? -> Pay\nSigned in? -> Sign in'); a.deepEqual(graph.nodes, ['Cart', 'Signed in?', 'Pay', 'Sign in']); a.equal(graph.edges.length, 3); a.equal(C.flow('just a sentence'), null);
+    const laid = C.flowElements(graph, { stroke: 'ink', width: 2, rough: 1 }, 1, { x: 0, y: 0 }); a.equal(laid.filter(C.closed).length, 4); a.equal(laid.find(e => e.text === 'Signed in?').type, 'diamond'); a.ok(laid.filter(C.connector).every(e => e.a && e.b));
+    C.scene({ v: 2, elements: laid }); C.scene({ v: 2, elements: C.flowElements(graph, { stroke: 'ink', width: 2, rough: 1 }, .001, { x: 5, y: 5 }) });
+    const cam = C.fit({ x: 100, y: 100, w: 200, h: 100 }, 1000, 800, .8); a.equal(cam.x, 200); a.equal(cam.z, 4); a.equal(C.clampZoom(1e9), C.LIMITS.zoom[1]); a.equal(C.clampZoom(0), C.LIMITS.zoom[0]);
+    const mid = C.between({ x: 0, y: 0, z: 1 }, { x: 10, y: 0, z: 100 }, .5); a.ok(Math.abs(mid.z - 10) < 1e-9 && mid.x > 9, 'a flight zooms evenly and closes on its target early');
+    a.deepEqual([.004, .5, 1, 9.99, 12, 1500, 1e5].map(C.zoomText), ['0.4%', '50%', '100%', '999%', '12×', '1.5k×', '100k×']);
+    a.deepEqual(C.gridLevel(1), { step: 24, fine: 0 }); a.equal(C.gridLevel(1000).step, 24 / 512); a.equal(C.gridLevel(.001).step, 24 * 1024);
+    a.equal(C.hit({ ...box, x: 0, y: 0, w: 1e-4, h: 6e-5, k: 1e-6 }, 5e-5, 0, 6e-6), true, 'hit-testing works at any depth with a tolerance in world units');
+    const inside = C.crumbs([{ ...box, w: 1000, h: 800, x: -500, y: -400 }, box], { x: 10, y: 10, z: 1 }, 1000, 800); a.equal(inside.length, 1, 'only a shape that nearly fills the window is one you are inside of');
+    const base = [A, B], mine = [A, { ...B, x: 999 }, el('rect', 5, 5, 5, 5, { id: 'minemine' })], theirs = [{ ...A, text: 'theirs', size: 16 }, B, el('rect', 9, 9, 9, 9, { id: 'theirsth' })];
+    a.deepEqual(C.merge(base, mine, theirs).map(e => [e.id, e.x, e.text]), [[A.id, 0, 'theirs'], [B.id, 999, undefined], ['theirsth', 9, undefined], ['minemine', 5, undefined]], 'two edits join by element');
+    a.deepEqual(C.merge(base, [A], [A, B]).map(e => e.id), [A.id], 'what I removed stays removed');
+    a.equal(C.palette('white', { bg: '#000000', fg: '#fff', muted: '#888', accent: '#f60' }).paper, '#ffffff'); a.equal(C.palette('look', { bg: '#0a0a0a', fg: '#eee', muted: '#888', accent: '#f60' }).blue, '#6ea3ff');
+  }
   // ---- undo ----
   const h = C.History(['a']); h.record(['a', 'b']); h.record(['a', 'b', 'c'], 'nudge'); h.record(['a', 'b', 'd'], 'nudge'); a.equal(h.canRedo, false);
   a.deepEqual(h.undo(), ['a', 'b'], 'a run of nudges is one step'); a.deepEqual(h.undo(), ['a']); a.equal(h.undo(), null); a.equal(h.canUndo, false); a.deepEqual(h.redo(), ['a', 'b']); h.record(['x']); a.equal(h.redo(), null, 'a new change drops redo');
