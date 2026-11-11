@@ -53,7 +53,7 @@ async function main() {
 async function renderer() {
   let document;
   class Node {
-    constructor(tag = 'div') { this.tagName = tag.toLowerCase(); this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this._value = ''; this._text = ''; this.className = ''; }
+    constructor(tag = 'div') { this.tagName = tag.toLowerCase(); this.children = []; this.dataset = {}; this.attrs = {}; this.events = {}; this.style = {}; this._value = ''; this._text = ''; this.className = ''; }
     get value() { return this._value; } set value(v) { this._value = String(v); }
     get textContent() { return this._text + this.children.map(c => c.textContent).join(''); } set textContent(v) { this._text = String(v); this.children = []; }
     get classList() { return { contains: c => this.className.split(' ').includes(c) }; }
@@ -63,42 +63,72 @@ async function renderer() {
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return this.attrs[k]; }
     focus() { document.activeElement = this; }
+    click() { this.onclick?.(); }
     matches(s) { return s.startsWith('#') ? this.id === s.slice(1) : s === '[data-key]' ? !!this.dataset.key : s === '[data-id]' ? !!this.dataset.id : s.startsWith('.') ? this.classList.contains(s.slice(1)) : s === '[role="tab"]' ? this.attrs.role === 'tab' : this.tagName === s; }
     closest(s) { return s.split(',').some(x => this.matches(x)) ? this : this.parentNode?.closest(s) || null; }
     querySelectorAll(s) { return this.children.flatMap(c => [...(s.split(',').some(x => c.matches(x)) ? [c] : []), ...c.querySelectorAll(s)]); }
     querySelector(s) { return this.querySelectorAll(s)[0] || null; }
-    addEventListener(k, fn) { this.events[k] = fn; }
+    addEventListener(k, fn) { const prev = this.events[k]; this.events[k] = prev ? e => { prev(e); fn(e); } : fn; }
     reportValidity() { return true; }
   }
   const html = fs.readFileSync(path.join(__dirname, '../pages/schedules-panel.html'), 'utf8'), nodes = {};
   for (const m of html.matchAll(/<([a-z]+)[^>]*\bid="([^"]+)"/g)) { const n = new Node(m[1]); n.id = m[2]; nodes[n.id] = n; }
   const $ = id => nodes[id], root = $('routineEditor');
-  for (const id of ['routineName', 'routineGoal', 'routineMaxSpend', 'routineDailySpend', 'routineMaxSteps', 'routineMaxMinutes', 'routineTriggers', 'routineTest', 'routineSave', 'scheduleEnabled', 'scheduleStart']) root.append($(id));
+  a.equal($('scheduleEnabled'), undefined, 'Enabled is a list switch, not a form field');
+  for (const id of ['routineName', 'routineGoal', 'routineTriggers', 'routineTest', 'routineSave', 'scheduleStart']) root.append($(id));
+  const limits = $('scheduleLimits'); root.append(limits); for (const id of ['routineMaxSpend', 'routineDailySpend', 'routineMaxSteps', 'routineMaxMinutes']) limits.append($(id));
+  for (const id of ['scheduleRunNow', 'scheduleEdit', 'scheduleDelete']) $('scheduleMenu').append($(id));
+  for (const id of ['routineMaxSpend', 'routineDailySpend', 'routineMaxSteps', 'routineMaxMinutes']) a.match(html, new RegExp('id="' + id + '"[^>]*placeholder="No limit"'));
+  a.doesNotMatch(html.slice(html.indexOf('id="routineMaxSpend"'), html.indexOf('</details>')), /required/, 'every cap may be left empty');
   const listeners = {}, events = {}, history = [{ id: 'run', routine: 'routine-' + 'a'.repeat(36), name: 'Panel fixture', status: 'done', at: 100, cost: .004, summary: '<script>safe text</script>', replays: [] }];
-  let r = { ...Q.draft(input), id: history[0].routine, version: 1, clocks: [], triggerText: 'Weekdays at 9:00' }, runs = 0, removes = 0, saves = 0;
+  let r = { ...Q.draft(input), id: history[0].routine, version: 1, clocks: [{ next: Date.now() + 3 * 3600e3 + 1000 }], triggerText: 'Weekdays at 9:00' }, runs = 0, removes = 0, saves = 0, saved;
   const copy = x => structuredClone(x);
-  const window = { DotScheduleFields: fields, dot: { routines: {
+  const window = { DotScheduleFields: fields, scrollTo() {}, dot: { routines: {
     list: async () => ({ ok: true, routines: r ? [copy(r)] : [], zone: 'Europe/Lisbon', paused: false }), runs: async () => ({ ok: true, runs: copy(history) }),
-    test: async () => ({ ok: true }), save: async (value, id, version) => { saves++; a.equal(version, r.version); r = { ...r, ...value, version: version + 1 }; return { ok: true, routine: copy(r) }; },
+    test: async () => ({ ok: true }), save: async (value, id, version) => { saves++; saved = value; a.equal(version, r.version); r = { ...r, ...value, version: version + 1 }; return { ok: true, routine: copy(r) }; },
     remove: async () => { removes++; r = null; return { ok: true }; }
   }, schedules: { pause: async (_id, _version, paused) => { r.paused = paused; r.version++; return { ok: true }; }, run: async () => { runs++; return { ok: false, message: 'Execution is off in test mode' }; }, chat: async () => ({ ok: true }) }, sidebar: { close() {} }, on: (name, fn) => { events[name] = fn; } } };
   document = { createElement: tag => new Node(tag), getElementById: $, activeElement: null, addEventListener: (name, fn) => { listeners[name] = fn; } };
-  const context = vm.createContext({ window, document, structuredClone, setInterval() {}, URL });
+  const context = vm.createContext({ window, document, structuredClone, setInterval() {}, URL, Intl });
   for (const file of ['routines-editor.js', 'schedules-panel.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages', file), 'utf8'), context);
   await window.DotSchedules.refresh();
-  a.ok($('scheduleList').textContent.includes('Weekdays at 9:00')); a.ok($('scheduleList').textContent.includes('Done · $0.0040'));
-  $('scheduleList').querySelector('button').onclick(); a.equal($('routineName').value, input.name); a.equal($('routineSave').disabled, true);
-  $('scheduleRunNow').onclick(); a.equal(runs, 0); a.equal(document.activeElement, $('scheduleCancel'));
-  a.equal(root.inert, true); listeners.keydown({ key: 'Escape', target: $('scheduleCancel'), preventDefault() {} });
-  a.equal(root.inert, false); a.equal(document.activeElement, $('scheduleRunNow')); a.equal(runs, 0);
-  $('scheduleDelete').onclick(); a.equal(removes, 0); $('scheduleCancel').onclick(); a.equal(removes, 0);
+  const row = () => $('scheduleList').querySelector('[data-id]'), key = (k, target) => listeners.keydown({ key: k, target, preventDefault() {} });
+  a.ok(row().textContent.includes('Panel fixture')); a.ok(row().textContent.includes('In 4 h · Done'), row().textContent + ': a row reads name, next run and a quiet status');
+  a.equal(row().querySelector('input').checked, true);
+  // A new schedule: only a goal and when; a daily trigger at the next half hour in the default zone, and closed Limits.
+  $('scheduleNew').onclick();
+  const t = $('routineTriggers').children[0];
+  a.equal(t.querySelector('select').value, 'daily'); a.match(t.querySelector('[data-key]').value, /^([01]\d|2[0-3]):[0-5]\d$/);
+  a.equal(t.querySelectorAll('[data-key]')[1].value, 'Europe/Lisbon'); a.equal(t.querySelector('.zone-text').textContent, 'Europe/Lisbon');
+  a.equal(limits.open, false); a.equal($('scheduleLimitsText').textContent, ''); a.equal($('scheduleNew').hidden, true, 'one primary action in the form');
+  $('scheduleBack').onclick();
+  row().querySelector('.schedule-open').onclick(); a.equal($('routineName').value, input.name); a.equal($('routineSave').disabled, true);
+  for (const id of ['routineMaxSpend', 'routineDailySpend', 'routineMaxSteps', 'routineMaxMinutes']) a.equal($(id).value, '', 'an empty cap shows an empty field');
+  // Name is optional: an empty name is derived from the goal.
+  $('routineName').value = ''; $('routineGoal').value = 'Review the fixture. Then report'; root.events.input(); a.equal($('routineSave').disabled, true);
   await $('routineTest').onclick(); a.equal($('routineSave').disabled, false);
-  $('routineName').value = 'Edited from sidebar'; root.events.input(); a.equal($('routineSave').disabled, true);
-  await $('routineTest').onclick(); await root.onsubmit({ preventDefault() {} }); a.equal(saves, 1); a.equal($('scheduleStatus').textContent, 'Schedule saved');
-  $('scheduleRunNow').onclick(); await $('scheduleAccept').onclick(); a.equal(runs, 1); a.ok($('scheduleStatus').textContent.includes('test mode'));
-  window.DotSchedules.show('list'); const toggle = $('scheduleList').querySelector('input'); toggle.checked = false; await toggle.onchange();
+  await root.onsubmit({ preventDefault() {} }); a.equal(saves, 1); a.equal($('scheduleStatus').textContent, 'Schedule saved');
+  a.equal(saved.name, 'Review the fixture'); a.deepEqual({ ...saved.budgets }, { steps: null, minutes: null, spend: null, daily: null }); a.equal(saved.paused, false);
+  $('routineMaxSpend').value = '0.5'; $('routineMaxSteps').value = '40'; root.events.input({ target: $('routineMaxSpend') });
+  await $('routineTest').onclick(); await root.onsubmit({ preventDefault() {} }); a.equal(saves, 2); a.deepEqual({ ...saved.budgets }, { steps: 40, minutes: null, spend: 0.5, daily: null });
+  a.equal($('scheduleLimitsText').textContent, '$0.50 a run · 40 steps');
+  window.DotSchedules.show('list');
+  // The row menu: Run now and Delete both confirm first; Escape returns focus to the menu button.
+  const more = () => row().querySelector('.schedule-more');
+  more().onclick(); a.equal($('scheduleMenu').hidden, false); a.equal(document.activeElement, $('scheduleRunNow')); a.equal(more().getAttribute('aria-expanded'), 'true');
+  $('scheduleRunNow').onclick(); a.equal(runs, 0); a.equal(document.activeElement, $('scheduleCancel')); a.equal($('scheduleMenu').hidden, true);
+  a.equal($('scheduleListView').inert, true); key('Escape', $('scheduleCancel'));
+  a.equal($('scheduleListView').inert, false); a.equal(document.activeElement, more()); a.equal(runs, 0);
+  more().onclick(); key('Escape', $('scheduleRunNow')); a.equal($('scheduleMenu').hidden, true); a.equal(document.activeElement, more());
+  more().onclick(); $('scheduleDelete').onclick(); a.equal(removes, 0); $('scheduleCancel').onclick(); a.equal(removes, 0);
+  more().onclick(); $('scheduleRunNow').onclick(); await $('scheduleAccept').onclick(); a.equal(runs, 1); a.ok($('scheduleStatus').textContent.includes('test mode'));
+  more().onclick(); $('scheduleEdit').onclick(); a.equal($('scheduleDetail').hidden, false); a.equal($('routineGoal').value, 'Review the fixture. Then report');
+  window.DotSchedules.show('list'); const toggle = row().querySelector('input'); toggle.checked = false; await toggle.onchange();
   a.equal(r.paused, true); a.ok($('scheduleList').textContent.includes('Paused'));
   window.DotSchedules.show('runs'); a.ok($('scheduleRuns').textContent.includes('<script>safe text</script>'));
+  const run = $('scheduleRuns').querySelector('.run-open'), detail = $('scheduleRuns').querySelector('.run-detail');
+  a.ok(run.textContent.includes('Done') && run.textContent.includes('$0.0040')); a.equal(detail.hidden, true); run.onclick(); a.equal(detail.hidden, false); a.equal(run.getAttribute('aria-expanded'), 'true');
+  window.DotSchedules.show('list'); more().onclick(); $('scheduleDelete').onclick(); await $('scheduleAccept').onclick(); a.equal(removes, 1); a.ok($('scheduleList').textContent.includes('No schedules yet'));
 }
 async function editor() {
   const elements = Object.fromEntries(['routineTest', 'routineSave'].map(id => [id, { disabled: false }])), listeners = {}, status = {}, window = {};

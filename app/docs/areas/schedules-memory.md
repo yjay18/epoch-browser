@@ -18,6 +18,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 §51 defines routines/Teach and bounded execution. §52 defines memory and resume; §70 keeps recall encrypted and local. §91 owns the Schedules panel and §96 adds chat draft cards: only a live validated owner answer can mutate the routine store.
 
+§164: every routine cap is optional; an empty (`null`) cap is no limit for that cap, a saved schedule keeps its numbers, and the app-wide spend caps still apply on top. The Schedules panel is one column laid out by its own width with the document as its only scroller; a new schedule needs a goal and a trigger (name derived from the goal, daily at the next half hour by default, caps behind a closed Limits disclosure), Enabled is the list row switch, and Run now, Edit and Delete live in each row's menu.
+
 §153 preserves implicit Home selection when Resume replaces a whole snapshot or opens it in a new space: no active regular row selects Home. Selected-tab restoration retains its first-selected-tab fallback.
 
 ## Verification
@@ -46,7 +48,7 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [pages/routines-settings.js](../../pages/routines-settings.js) — The owner reviews the exact draft, tests it in watched ghosts, then saves that version.
 - [pages/routines.css](../../pages/routines.css) — routineEditor&#123;margin-top:24px&#125;&#35;routineEditor label&#91;for&#93;,&#35;routineEditor h3&#123;display:block;margin:18px 0 8px&#125;&#35;routineEditor…
 - [pages/schedule-fields.js](../../pages/schedule-fields.js) — Display and start-page editing for the existing routine shape; main owns validation.
-- [pages/schedules-panel.css](../../pages/schedules-panel.css) — Styles for schedules panel.
+- [pages/schedules-panel.css](../../pages/schedules-panel.css) — §164: one column laid out by its own width; the document is the only scroller. Looks override these tokens.
 - [pages/schedules-panel.html](../../pages/schedules-panel.html) — Markup for Schedules.
 - [pages/schedules-panel.js](../../pages/schedules-panel.js) — Owner sidebar editor on the same test/save contract as Settings.
 - [pages/wave3-settings.js](../../pages/wave3-settings.js) — 70: Settings › Recall through the existing validated settings writer; Clear all asks twice.

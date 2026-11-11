@@ -5,38 +5,39 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Schedules</title>
-<link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="routines.css"><link rel="stylesheet" href="schedules-panel.css">
+<link rel="stylesheet" href="motion.css"><link rel="stylesheet" href="fonts.css"><link rel="stylesheet" href="schedules-panel.css">
 </head>
 <body>
 <main id="schedulesPanel">
-  <header><h1>Schedules</h1><button id="scheduleNew" type="button" disabled class="primary">New schedule</button></header>
-  <nav aria-label="Schedule views" role="tablist"><button id="scheduleListTab" type="button" role="tab" aria-selected="true" aria-controls="scheduleListView">Schedules</button><button id="scheduleRunsTab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="scheduleRunsView">Runs</button></nav>
+  <header class="schedule-head">
+    <nav aria-label="Schedule views" role="tablist"><button id="scheduleListTab" type="button" role="tab" aria-selected="true" aria-controls="scheduleListView">Schedules</button><button id="scheduleRunsTab" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="scheduleRunsView">Runs</button></nav>
+    <button id="scheduleNew" type="button" disabled class="primary">New schedule</button>
+  </header>
   <p id="scheduleStatus" role="status" aria-live="polite"></p>
   <section id="scheduleListView" role="tabpanel" aria-labelledby="scheduleListTab"><ul id="scheduleList" aria-label="Schedules"></ul></section>
-  <section id="scheduleRunsView" role="tabpanel" aria-labelledby="scheduleRunsTab" hidden><div id="scheduleRuns" aria-label="Recent runs"></div></section>
+  <section id="scheduleRunsView" role="tabpanel" aria-labelledby="scheduleRunsTab" hidden><ul id="scheduleRuns" aria-label="Recent runs"></ul></section>
   <section id="scheduleDetail" aria-labelledby="scheduleHeading" hidden>
-    <button id="scheduleBack" type="button">Back to schedules</button><h2 id="scheduleHeading">New schedule</h2>
+    <div class="detail-head"><button id="scheduleBack" type="button" class="icon-button" aria-label="Back to schedules"><span aria-hidden="true">‹</span></button><h2 id="scheduleHeading">New schedule</h2></div>
     <form id="routineEditor">
-      <div class="schedule-basics">
-      <label for="routineName">Name</label><input id="routineName" class="field" maxlength="64" required autocomplete="off">
-      <label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" rows="3" required></textarea>
-      <label for="scheduleStart">Start page</label><input id="scheduleStart" class="field" type="url" placeholder="https://example.com" maxlength="2000">
-      <label class="switch-row">Enabled<input id="scheduleEnabled" type="checkbox" role="switch"></label>
-      </div><div class="schedule-plan"><h3>Trigger</h3><div id="routineTriggers"></div><button id="scheduleAddTrigger" type="button">Add trigger</button>
-      <h3>Caps</h3><div class="routine-grid">
-        <label>Per run · $<input id="routineMaxSpend" type="number" min="0" max="100" step="any" required></label>
-        <label>Per day · $<input id="routineDailySpend" type="number" min="0" max="1000" step="any" required></label>
-        <label>Steps<input id="routineMaxSteps" type="number" min="1" max="1000" step="1" required></label>
-        <label>Minutes<input id="routineMaxMinutes" type="number" min="1" max="120" step="any" required></label>
-      </div>
-      </div><div class="schedule-save">
-      <div class="actions"><button id="routineTest" type="button">Test run</button><button id="routineSave" type="submit" class="primary" disabled>Save</button></div></div>
+      <div class="field-group"><label for="routineGoal">Goal</label><textarea id="routineGoal" class="field" maxlength="4000" rows="3" required></textarea></div>
+      <div class="field-group"><span class="label" id="scheduleWhenLabel">When</span><div id="routineTriggers" role="group" aria-labelledby="scheduleWhenLabel"></div><button id="scheduleAddTrigger" type="button" class="text-button">Add trigger</button></div>
+      <div class="field-group"><label for="routineName">Name</label><input id="routineName" class="field" maxlength="64" autocomplete="off"></div>
+      <div class="field-group"><label for="scheduleStart">Start page</label><input id="scheduleStart" class="field" type="url" maxlength="2000" autocomplete="off"></div>
+      <details id="scheduleLimits"><summary><span>Limits</span><span id="scheduleLimitsText"></span></summary>
+        <div class="routine-grid">
+          <label>Spend per run<input id="routineMaxSpend" class="field" type="number" min="0" max="100" step="any" placeholder="No limit"></label>
+          <label>Spend per day<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="any" placeholder="No limit"></label>
+          <label>Steps<input id="routineMaxSteps" class="field" type="number" min="1" max="1000" step="1" placeholder="No limit"></label>
+          <label>Minutes<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" step="any" placeholder="No limit"></label>
+        </div>
+      </details>
+      <div class="actions schedule-save"><button id="routineTest" type="button" class="text-button">Test run</button><button id="routineSave" type="submit" class="primary" disabled>Save</button></div>
     </form>
-    <p id="scheduleChatHint"><button id="scheduleChat" type="button">Ask chat</button></p>
-    <div id="scheduleActions" class="actions"><button id="scheduleRunNow" type="button">Run now</button><button id="scheduleDelete" type="button">Delete</button></div>
-    <div id="scheduleConfirm" role="alertdialog" aria-labelledby="scheduleQuestion" hidden><p id="scheduleQuestion"></p><div class="actions"><button id="scheduleCancel" type="button">Cancel</button><button id="scheduleAccept" type="button" class="primary">Confirm</button></div></div>
-    <section id="scheduleRecent"><h3>Recent runs</h3><div id="scheduleRecentRuns"></div></section>
+    <p id="scheduleChatHint"><button id="scheduleChat" type="button" class="text-button">Ask chat</button></p>
+    <section id="scheduleRecent" aria-labelledby="scheduleRecentHeading"><h3 id="scheduleRecentHeading">Recent runs</h3><ul id="scheduleRecentRuns" aria-label="Recent runs"></ul></section>
   </section>
+  <div id="scheduleMenu" role="menu" aria-label="Schedule actions" hidden><button id="scheduleRunNow" type="button" role="menuitem">Run now</button><button id="scheduleEdit" type="button" role="menuitem">Edit</button><button id="scheduleDelete" type="button" role="menuitem">Delete</button></div>
+  <div id="scheduleConfirm" role="alertdialog" aria-labelledby="scheduleQuestion" aria-modal="true" hidden><p id="scheduleQuestion"></p><div class="actions"><button id="scheduleCancel" type="button">Cancel</button><button id="scheduleAccept" type="button" class="strong">Confirm</button></div></div>
 </main>
 <script src="motion.js"></script><script src="routines-editor.js"></script><script src="schedule-fields.js"></script><script src="schedules-panel.js"></script>
 </body>

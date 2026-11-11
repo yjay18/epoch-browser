@@ -583,10 +583,10 @@
         <label for="routineSites">Expected sites · informational</label><textarea id="routineSites" class="field" rows="2" placeholder="https://example.com"></textarea>
         <label for="routineChecks">Checks · one per line</label><textarea id="routineChecks" class="field" rows="2"></textarea>
         <h3>Run budgets</h3><div class="routine-grid">
-          <label>Max steps<input id="routineMaxSteps" class="field" type="number" min="1" max="1000" required></label>
-          <label>Max minutes<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" required></label>
-          <label>Max spend · USD<input id="routineMaxSpend" class="field" type="number" min="0" max="100" step="0.01" required></label>
-          <label>Daily spend · USD<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="0.01" required></label>
+          <label>Max steps<input id="routineMaxSteps" class="field" type="number" min="1" max="1000" placeholder="No limit"></label>
+          <label>Max minutes<input id="routineMaxMinutes" class="field" type="number" min="1" max="120" placeholder="No limit"></label>
+          <label>Max spend · USD<input id="routineMaxSpend" class="field" type="number" min="0" max="100" step="0.01" placeholder="No limit"></label>
+          <label>Daily spend · USD<input id="routineDailySpend" class="field" type="number" min="0" max="1000" step="0.01" placeholder="No limit"></label>
         </div>
         <h3>Triggers</h3><div id="routineTriggers"></div><button id="routineAddTrigger" class="btn quiet" type="button">Add trigger</button>
         <label><input id="routinePaused" type="checkbox"> Pause this schedule</label>

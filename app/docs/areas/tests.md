@@ -238,7 +238,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW6Mem.js](../../test/shotW6Mem.js) — Three memory scenes. Process data is a renderer-only fixture; no owner process is ended.
 - [test/shotW6Reasoning.js](../../test/shotW6Reasoning.js) — One renderer-only dark picker scene. No model call, key write or refresh.
 - [test/shotW6Sched.js](../../test/shotW6Sched.js) — Two schedule confirmation scenes. Main-shaped synthetic cards only; nothing is saved or run.
-- [test/shotW6SchedPanel.js](../../test/shotW6SchedPanel.js) — Four built-in panel views. Synthetic local routines/results only; no run or notification starts.
+- [test/shotW6SchedPanel.js](../../test/shotW6SchedPanel.js) — Ten built-in panel views at the default, narrowest and widest panel widths. Synthetic local routines/results only; no run or notification starts.
 - [test/shotW6Spaces.js](../../test/shotW6Spaces.js) — Existing Settings surfaces, with the shared-profile copy in both themes. No data is cleared.
 - [test/shotW6Tabs.js](../../test/shotW6Tabs.js) — Nine hidden captures in a separate temporary window; no sound, canvases or external actions.
 - [test/shotW6Ui.js](../../test/shotW6Ui.js) — Four hidden frames, with synthetic consent text and browser profiles only.
