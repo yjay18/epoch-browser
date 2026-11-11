@@ -19,6 +19,13 @@ async function loop(reviews, options = {}) {
   let r = await loop([done, done]);
   assert.deepEqual(r.applied, ['first', 'first'], 'done on pass 1 cannot skip pass 2');
   assert.equal(r.result.passes, 2); assert.equal(r.charges.reduce((a, b) => a + b), .04, 'both review calls are billable');
+  assert.equal(r.result.verified, true);
+  { // no pass ever audits clean: the loop reports it unverified and offers no good sheet; site-styles keeps the applied draft for Keep or Undo
+    let offered = 'unset';
+    const none = await R.run({ css: 'first', apply: async value => value, inspect: async () => ({ audit: { ok: false } }),
+      revise: async () => ({ done: false, critique: 'Still poor.', css: 'first' }), restore: async good => { offered = good; } });
+    assert.equal(none.passes, 3); assert.equal(none.verified, false); assert.equal(offered, undefined);
+  }
   r = await loop([revised, { ...revised, css: 'third' }]);
   assert.deepEqual(r.applied, ['first', 'second', 'third']); assert.equal(r.result.passes, 3); assert.equal(r.charges.length, 2);
   r = await loop([done, done], { badAt: 2 });

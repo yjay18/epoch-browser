@@ -3089,6 +3089,26 @@
           "scope": "the block editor's image block also carries dot-draw references"
         }
       ]
+    },
+    "162": {
+      "summary": "An applied restyle draft stays when no pass was verified",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "139",
+          "scope": "an unverified but applied draft stays for Keep or Undo"
+        },
+        {
+          "kind": "amends",
+          "target": "142",
+          "scope": "an unsuccessful audit no longer removes an applied draft"
+        }
+      ]
     }
   },
   "fileSummaries": {

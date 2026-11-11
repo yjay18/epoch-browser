@@ -204,7 +204,7 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
       const still = () => { if (!canRead()) bad('Page reading is off'); if (!unchanged() || !documents.current(wc, document)) bad('The page or draft changed'); };
       // Rechecked after the guard's renderer round trip: an owner Keep or Undo landing during it must stop the next pass.
       const check = async () => { still(); await guard(P, m, t, signal, frontOnly); still(); };
-      let lastRow = originalDraft;
+      let lastRow = null; // the last pass whose audit passed
       try {
         const baseline = await review.audit(wc, true, clean.hidden);
         const original = await review.pictures(wc, check);
@@ -231,7 +231,14 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
             return { audit, original, current: await review.pictures(wc, check) };
           },
           revise: evidence => revise({ request: text, ...evidence }),
-          restore: async () => { if (unchanged()) { await store.restore(host, lastRow); expected = store.revision(host); } }
+          // No verified pass: a draft that is on the page stays for the owner's Keep or Undo (it is reversible); one that
+          // never reached the page goes, so the bar is never hidden over a draft that blocks the saved style's switch.
+          restore: async () => {
+            if (!unchanged()) return;
+            const current = store.draftRow(host), onPage = [...watchers].some(s => s.P === P && s.id === t.id && s.wc === wc && s.key);
+            const keep = lastRow || (current && current !== originalDraft && onPage ? current : originalDraft);
+            if (keep !== current) { await store.restore(host, keep); expected = store.revision(host); }
+          }
         });
         const target = { tabId: t.id, url: t.url, draftId: store.state(host).draftId };
         return { ok: true, host, draft: !!target.draftId, ...result, dropped };

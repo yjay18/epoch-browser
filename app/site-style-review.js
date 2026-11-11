@@ -8,7 +8,7 @@ function parse(text) {
   return r;
 }
 async function run({ css, signal, apply, inspect, revise, restore, progress = () => {} }) {
-  let good, passes = 0, critique = '';
+  let good, passes = 0, critique = '', verified = false;
   const stopped = () => { if (signal?.aborted) throw Object.assign(Error('Stopped'), { code: 'stopped' }); };
   const wait = work => {
     if (!signal) return work;
@@ -22,13 +22,14 @@ async function run({ css, signal, apply, inspect, revise, restore, progress = ()
       css = await wait(apply(css)); stopped(); passes = pass;
       const evidence = await wait(inspect()); stopped();
       if (evidence.audit.ok) good = css;
+      verified = evidence.audit.ok === true;
       if (pass === 3) { if (!evidence.audit.ok) await restore(good); break; }
       const review = await wait(revise({ css, pass, ...evidence })); stopped();
       critique = review.critique;
       if (pass >= 2 && review.done && evidence.audit.ok) break;
       css = review.done ? css : review.css;
     }
-    return { passes, critique };
+    return { passes, critique, verified: verified || good !== undefined };
   } catch (e) { await restore(good); throw e; }
 }
 // Alpha compositing keeps transparent backgrounds from being mistaken for white.

@@ -12051,3 +12051,13 @@ Phase 2A and 2B of the 10 Nov 2026 plan. In-house canvas, no dependency: stock E
 
 Node proof: `drawings.js`, `test/w22-draw.js`. Hidden suite: `draw`.
 
+## 162. An applied restyle draft stays when no pass was verified
+
+Amends §139, §140 and §142. Owner report (10 Nov 2026): the Keep, Undo and Compare bar appeared on the first pass and vanished when the model finished, taking the restyle with it unless Keep was pressed mid-run.
+
+Cause: the review loop restored "the last good sheet" on a failed third audit, on Stop and on any review error. When no pass had audited clean — common on pages that re-render, where §142 makes a pass inconclusive and so unsuccessful — the last good sheet was the state before the turn, usually no draft at all, so the applied draft was deleted.
+
+Rule now: a restyle draft is reversible, so the bar is the decision. `restore` in `site-styles.ownerTurn` picks, in order: the last pass whose audit passed; otherwise the current draft if it is on the page (its watcher holds an inserted sheet); otherwise the draft that existed before the turn. A draft that never reached the page is still removed, so a hidden draft can never block the saved style's switch. The unsafe-page and navigation paths that remove inserted CSS are unchanged. `review.run` also returns `verified` (false when no pass audited clean) for the reply. The chat reply's Before, After and Undo controls appear whenever a new draft remains, including after a review error.
+
+Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
+
