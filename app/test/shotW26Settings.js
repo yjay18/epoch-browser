@@ -1,5 +1,6 @@
-// Every Settings section on the one row grammar (163): all sections in dark, the busiest ones again in light. No data is changed.
+// Every Settings section on the one row grammar (163): all sections in dark, the busiest ones again in light, and the ends of Looks and AI. No data is changed.
 'use strict';
+const END = ['looks', 'ai']; // the lower half of the two longest sections
 const LIGHT = ['looks', 'ai', 'profiles', 'browsing', 'privacy', 'vault', 'spending', 'usage', 'widgets', 'about'];
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle }) => {
   const plugins = require('../plugins').of(profile), theme = plugins.data.theme, previous = tabs.activeId();
@@ -18,6 +19,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
         await until('W26 section ' + section, () => wc.executeJavaScript(`!document.getElementById('s-${section}').hidden`));
         await sleep(settle);
         await shoot(p + `w26-settings-${section}-${mode}`);
+        if (END.includes(section)) { await wc.executeJavaScript('scrollTo(0,document.documentElement.scrollHeight);true'); await sleep(settle); await shoot(p + `w26-settings-${section}-end-${mode}`); }
       }
       await unfit(wc);
     }

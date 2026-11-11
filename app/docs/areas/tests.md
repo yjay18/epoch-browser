@@ -230,7 +230,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW16NotesB.js](../../test/shotW16NotesB.js) — Two theme captures show the real pinned tree, tags, internal links and backlink list.
 - [test/shotW16NotesC.js](../../test/shotW16NotesC.js) — Local image blocks and the export menu in a dark tab and light Notes panel.
 - [test/shotW22Draw.js](../../test/shotW22Draw.js) — Four captures of the whiteboard &#40;§161&#41;: a diagram nested deep inside a shape, the canvas with a selection, a note showing a drawing, and the board…
-- [test/shotW26Settings.js](../../test/shotW26Settings.js) — Every Settings section on the one row grammar &#40;163&#41;: all sections in dark, the busiest ones again in light. No data is changed.
+- [test/shotW26Settings.js](../../test/shotW26Settings.js) — Every Settings section on the one row grammar &#40;163&#41;: all sections in dark, the busiest ones again in light, and the ends of Looks and AI. No data…
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
 - [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.

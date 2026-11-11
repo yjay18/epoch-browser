@@ -12125,4 +12125,4 @@ Amends §92 for Settings. Owner verdict (11 Nov 2026): "Settings UI looks ugly a
 
 No setting, id, data attribute, IPC channel or behaviour changed. The CSP still forbids inline styles.
 
-Node proof: `test/settings-groups.js` (grouped navigation, hidden empty groups, no drawn descriptions, descriptions still searchable), `test/w6-copy.js`, `test/plugins-settings.js`. Captures: `test/shotW26Settings.js` shoots every section in dark and ten in light (`EXPECTED_PNGS` 415).
+Node proof: `test/settings-groups.js` (grouped navigation, hidden empty groups, no drawn descriptions, descriptions still searchable), `test/w6-copy.js`, `test/plugins-settings.js`. Captures: `test/shotW26Settings.js` shoots every section in dark, ten in light and the lower half of Looks and AI in both (`EXPECTED_PNGS` 419).
