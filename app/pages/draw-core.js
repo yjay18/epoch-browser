@@ -328,9 +328,9 @@ function zoomText(z) {
 function gridLevel(z, base = 24) { const level = Math.floor(Math.log2(z)), step = base / Math.pow(2, level); return { step, fine: z / Math.pow(2, level) - 1 }; }
 const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', diamond: 'Decision', triangle: 'Triangle', hexagon: 'Hexagon', star: 'Star', cloud: 'Cloud', pill: 'Terminator', para: 'Data', document: 'Document', cylinder: 'Database', sticky: 'Sticky note', frame: 'Frame', line: 'Line', arrow: 'Arrow', pen: 'Pen', text: 'Text', image: 'Image' };
 const nameOf = e => (e.text && closed(e) ? e.text.split('\n')[0].slice(0, 28) : '') || NAMES[e.type];
-/** The shapes and frames the view is inside of, outermost first: each holds the middle of the window and fills half of it. */
+/** The shapes and frames the view is inside of, outermost first: each holds the middle of the window and nearly fills it one way. */
 function crumbs(elements, cam, w, h) {
-  return elements.filter(e => closed(e) && inside(e, cam.x, cam.y) && (e.w * cam.z >= w * .5 || e.h * cam.z >= h * .5)).sort((p, q) => q.w * q.h - p.w * p.h);
+  return elements.filter(e => closed(e) && inside(e, cam.x, cam.y) && (e.w * cam.z >= w * .85 || e.h * cam.z >= h * .85)).sort((p, q) => q.w * q.h - p.w * p.h);
 }
 
 // ---- strokes: clean, soft or sketchy, always the same for one element (its seed) ----
