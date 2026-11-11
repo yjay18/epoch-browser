@@ -934,6 +934,7 @@
         "test/w22-draw.js",
         "test/e2eW22Draw.js",
         "test/shotW22Draw.js",
+        "test/shotW26Settings.js",
         "test/e2eW16NotesC.js",
         "test/shotW16NotesC.js",
         "test/e2eW18Home.js",
@@ -3151,6 +3152,20 @@
           "kind": "amends",
           "target": "159",
           "scope": "one canvas per profile on white paper, deep zoom, connectors and labels, a cover for the note figure, model edits as Keep/Undo drafts"
+        }
+      ]
+    },
+    "163": {
+      "summary": "Settings redesign: one row grammar, neutral controls",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "92",
+          "scope": "section descriptions become search words only; helper lines under controls are removed"
         }
       ]
     }
