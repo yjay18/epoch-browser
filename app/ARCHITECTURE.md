@@ -12108,3 +12108,16 @@ Amends §159 after the owner used it: "white background by default, one shared m
 **Known limits.** A draft does not survive quitting: the edit stays, without the Undo. The model gets no picture of the board, only its elements. Main has no font, so a label in an exported SVG, or one the model wrote, may wrap a word early or late until the page next lays it out. Hold-to-tidy and stroke smoothing have no hidden-suite check (the test window does not paint); `core.recognise` is checked in Node.
 
 Node proof: `drawings.js`, `board-tools.js`, `test/w22-draw.js`, `chat-store.js`. Hidden suite: `draw` (49 checks). Captures: `test/shotW22Draw.js`.
+
+## 166. Today's date in every prompt, the bar's first click, follow-ups in the answer panel
+
+Three owner reports from 11 Nov 2026.
+
+**Date.** No request told a model the date, so "from today onward" in a widget recipe, "upcoming" in chat and date arithmetic in `/do` ran on the model's training-era guess; a release-calendar widget in November 2026 listed only 2027. `prompt-cache.today()` returns one line, `Today is <weekday> <YYYY-MM-DD> (<time zone>).`, at day precision so a prompt is stable all day. It ends the system prompt of chat and `/do` (the skills session getter), `/ask` and `/tldr`; a widget recipe fill carries it as `today` in the per-call prompt, outside the cached prefix. The dashboards skill tells the model that recipes know the date and that a widget "kept up to date by a model" with no named source starts from one or two web search pages rather than being refused.
+
+**Bar.** Clicking the address field while a page had focus refocuses the shell, which hands focus back to the field before the mousedown arrives, so the click placed a caret instead of selecting. A mousedown within 400 ms of the field's focus now counts as the first click and selects the whole address.
+
+**Answer panel.** Lab and Files show only for `/do` (`data-kind` on the panel). After a `/tldr` or `/ask` answer a single field, `Ask a follow-up`, sends `/ask` with up to four earlier exchanges (`agent:ask` takes `prior:[{q,a}]`, bounded and key-guarded in main; `agent.ask` places the page context before the first question only and reads the pages afresh). Earlier exchanges stay above the current answer. `/do` has no follow-up field.
+
+Node proof: `test/prompt-cache.js` (date line), `agent.js --selftest` (the date ends the `/tldr` system prompt; a follow-up sends three messages).
+
