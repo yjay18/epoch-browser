@@ -719,7 +719,11 @@ function focusAddress() {
   if (!cmd.value) updateSuggest();
 }
 // A first click selects everything; a second click, with all of it selected, places the caret where it lands.
-cmd.addEventListener('mousedown', () => { freshClick = document.activeElement !== cmd; });
+// Clicking the bar while a page had focus refocuses the shell first, which hands focus back to the field before the
+// mousedown arrives: that click is still the first one, so it selects the address instead of placing a caret.
+let barFocusedAt = -1e9;
+cmd.addEventListener('focus', () => { barFocusedAt = performance.now(); });
+cmd.addEventListener('mousedown', () => { freshClick = document.activeElement !== cmd || performance.now() - barFocusedAt < 400; });
 cmd.addEventListener('mouseup', e => { if (freshClick) { e.preventDefault(); cmd.select(); freshClick = false; } });
 cmd.addEventListener('focus', enterBar);
 cmd.addEventListener('blur', e => {
