@@ -47,11 +47,11 @@ Deleting a space preserves shared site storage. Profile deletion uses the macOS 
 
 ## Home themes
 
-Each space has one permanent house item first in the tabs, before pinned pages. Click it to show Home. It cannot close, move, join a group, split or sleep. ⌘T and + go to Home and focus the address bar; entering an address opens a separate website tab. Closing the last regular tab returns to the same Home. Launch restores your saved websites without adding Home tabs.
+Each space has one permanent Home. It is not a tab in the strip: click the space's name, beside the four-box spaces button, to show it (or the space's default dashboard). It cannot close, move, join a group, split or sleep, and entering an address there opens a separate website tab. ⌘T and + open a new tab on Home with the address bar focused; with Home design set to Shuffle each new tab shows a different design. Closing the last regular tab returns to the space's Home. Launch restores your saved websites; untouched new tabs are not restored. A tab group's name always shows in full.
 
 Settings → Looks → Home theme chooses Dotted or City. Dotted is the default. Home design offers Shuffle followed by each Dotted design. Choose a design to pin it immediately; choose Shuffle to unpin and enable changes on Home arrival/new window, at most once every 30 minutes. Kinetic keeps one of its five shapes for that selection. City exposes its time, weather, car, cursor and tweak controls. Existing tab switches stay instant.
 
-Opening a dashboard from a web page or Settings keeps that tab available. Dashboard commands reuse the space's dashboard surface. A dashboard opened from Home uses its fixed item; clicking that house returns the item to Home.
+Opening a dashboard from a web page or Settings keeps that tab available. Dashboard commands reuse the space's dashboard surface. A dashboard opened from the space's Home uses its fixed item; the space's name returns that item to Home.
 
 ## Tabs and navigation
 

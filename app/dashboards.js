@@ -194,8 +194,11 @@ function open(P,id){
  if(require('./home-themes').usesHost(P))geometry.then(sourceRects=>require('./home-themes').transition(P,from,d.slug,{sourceRects,tabId,origin}));else require('./plugin-host').startTransition(P,from,d.slug,{hold});
  return {ok:true,tabId,dashboard:clone(d)};
 }
-function home(P, { startPage = false } = {}) {
- const m=require('./tabs').of(P),id=!startPage&&require('./dashboard-defaults').chosen(P,m.currentSpace());if(id)return open(P,id);
+function home(P, { startPage = false, fixed = false } = {}) {
+ const m=require('./tabs').of(P),id=!startPage&&require('./dashboard-defaults').chosen(P,m.currentSpace());
+ // §160: the space's name shows a chosen default in the fixed Home item, not in a further tab
+ if(id&&fixed){const item=m.homeTab();if(item!=null&&m.activeId()!==item)m.activate(item);}
+ if(id)return open(P,id);
  const W=profiles.windowOf(P),active=m.list().tabs.find(t=>t.id===m.activeId());
  const from=active?.isHome?'home':active?.internal==='dashboard'?W.dashboardName||'home':'page',hold=shown(P,W),origin=require('./home-themes').usesHost(P)?m.presentationRequest(m.activeId()):null,geometry=require('./home-themes').geometry(m.wcOf(m.activeId()),origin);
  const tabId=origin?m.themedSurface(null,geometry,origin):m.homeTab({create:true,startPage:true});
@@ -274,7 +277,7 @@ function register(c){
   require('./widget-types').register(c);
   if(c.app)require('electron').powerMonitor.on('resume',()=>{for(const P of profiles.list())c.forProfile(P).sendToAll('dashboard','dashboards:update',{});});
   const all=['shell','settings','dashboard'];c.handle('dashboards:list',(_,{profile})=>of(profile).list(),all);
-  c.handle('dashboards:home',(_,{profile})=>home(profile),['shell']);
+  c.handle('dashboards:home',(p,{profile})=>home(profile,{fixed:p.fixed===true}),['shell']);
   c.handle('dashboards:current',async({filters},{profile,sender})=>({ok:true,id:profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,...await view(profile,profiles.windowOf(profile)?.tabs?.dashboardIdOf?.(sender)||profiles.windowOf(profile)?.dashboardId,{filters,wait:true}),backgroundId:backgrounds.get(profile.id)?.id||''}),['dashboard']);
   c.handle('dashboards:open',({id},{profile})=>open(profile,K.str(id,80)),all);
   c.handle('dashboards:new',({name:n},{profile})=>{const d=of(profile).create(n);return open(profile,d.id);},['shell','dashboard']);

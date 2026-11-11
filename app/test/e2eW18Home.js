@@ -95,6 +95,13 @@ module.exports = async ({ S, check, until, mainExports, invoke, BASE, child }) =
     D.open(P, d.id); const source = m.create({ url: BASE + '/?w18=home-return' }); await loaded(source);
     await C("document.getElementById('spaceHome').click();true");
     check('W18 the space name from a website returns it to Home and retains the website', !!await until(() => m.activeId() === home && view()[0].isHome && m.has(source))); m.close(source);
+    { // §160: with a default dashboard chosen, the space name shows it in the fixed item, from any tab
+      require('../dashboard-defaults').of(P).set('home', d.id); const site = m.create({ url: BASE + '/?w18=default' }); await loaded(site);
+      await C("document.getElementById('spaceHome').click();true");
+      check('W18 the space name shows a chosen default dashboard in the fixed Home item', !!await until(() => m.activeId() === home && view()[0].internal === 'dashboard' && view().filter(t => t.internal === 'dashboard').length === 1 && m.has(site)), view());
+      require('../dashboard-defaults').of(P).set('home', null); m.close(site);
+      await C("document.getElementById('spaceHome').click();true"); await until(() => view()[0].isHome); await m.navigationOf(home); await loaded(home);
+    }
     const settings = m.openSettings(); await loaded(settings); const swc = m.wcOf(settings), Q = code => swc.executeJavaScript(code, true);
     await until(() => Q("document.getElementById('homeDesign').options.length>1"));
     await Q("openSettingsSection('looks');true");

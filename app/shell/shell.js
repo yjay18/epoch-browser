@@ -689,7 +689,7 @@ $('#forward').onclick = () => call(dot.nav.forward());
 reloadBtn.onclick = () => call(active()?.loading ? dot.nav.stop() : dot.nav.reload());
 $('#newtab').onclick = newTab;
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
-spaceHome.onclick = () => call(dot.dashboards.home());   // §160: the space's Home, or its default dashboard
+spaceHome.onclick = () => call(dot.dashboards.home(true));   // §160: the space's Home, or its default dashboard
 blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
 pipBtn.onclick = pipToggle;
 zoomBtn.onclick = async () => { const r = await call(dot.zoom.set('reset')); if (!r.ok) echo(errText(r)); };

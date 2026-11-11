@@ -54,7 +54,7 @@ module.exports = async h => {
   // the strip as the bar draws it: a group's label ("g<id>") before its tabs, a hidden (collapsed) tab as "-<id>"
   const domOf = wc => wc.executeJavaScript(`[...document.querySelector('#tabs').children].filter(n => !n.classList.contains('leaving')).map(n => n.classList.contains('glabel') ? 'g' + n.dataset.group : (n.hidden ? '-' : '') + n.dataset.id).join(' ')`, true);
   const want = (mm = m) => { const l = mm.list(), gs = new Map(l.groups.map(g => [g.id, g])), out = []; let lastG = null;
-    for (const t of l.tabs) { const g = t.group != null ? gs.get(t.group) : null; if (g && lastG !== g.id) out.push('g' + g.id); lastG = g ? g.id : null; out.push((g && g.collapsed ? '-' : '') + t.id); }
+    for (const t of l.tabs) { const g = t.group != null ? gs.get(t.group) : null; if (g && lastG !== g.id) out.push('g' + g.id); lastG = g ? g.id : null; out.push((g && g.collapsed || t.homeItem ? '-' : '') + t.id); }   // §160: the fixed Home keeps a hidden node
     return out.join(' '); };
   const drawn = async (wc = bar, mm = m) => !!await until(async () => (await domOf(wc)) === want(mm) && await wc.executeJavaScript(`!document.getAnimations().some(a => a.playState === 'running' && a.effect?.target?.closest?.('#tabs') && a.effect.getTiming().iterations !== Infinity)`), 5000);
   const rect = (wc, sel) => wc.executeJavaScript(`(r => r && r.width ? { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 } : null)(document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect())`, true);

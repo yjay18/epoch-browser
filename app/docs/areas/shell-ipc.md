@@ -18,6 +18,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §153 renders the fixed Home first with the pinned layout and a house glyph/accessible name Home in horizontal and vertical strips. Pointer drag is disabled and its close button is hidden. A click uses the existing dashboard Home request even when already active or hosting a dashboard. ⌘T/+ activate Home and focus the bar. The smoke inspector preserves the active selection and leaves lazy background Homes unloaded. IPC sender admission is unchanged.
 
+§160 amends §153: the fixed Home keeps its keyed node but is hidden in both strips, so pins and drags skip it while model indexes still count it. `#space` is the spaces glyph alone; `#spaceHome` shows the space label, calls the existing `dashboards:home` request and sets `aria-current="page"` while the fixed Home is active. `tabs:new` without an address and the New tab menu item open a regular Home tab through `newTab(W)`. Group labels never shrink or ellipsize; in the rail a long name wraps.
+
 §5 and §17 establish sender/window ownership. §58 uses overlay panels. §76 gives shared motion and reduced-motion rules. §95 owns lazy view lifetimes and process inventory. §97 overrides §87: Performance uses steppers. §92 removes helper copy.
 
 §127.1 adds the retained `$notes` overlay using the shared resize/pin/close lifecycle. It stays outside tab/agent registries; private windows allow Notes alone with memory-only settings. See [Notes](internal-pages-docs.md) for exact panel sender admission, save-before-removal, narrow preload and profile synchronization rules.

@@ -160,7 +160,7 @@ async function main() {
 
   INLINE.core = async () => { // (body kept at its old indent)
   // --- shell rendering
-  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
+  check('shell draws no Home tab; the space name stands for it', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelectorAll('.tab:not(.leaving):not([hidden])').length===0 && document.querySelector('#spaceHome').getAttribute('aria-current')==='page'`)));
   check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
@@ -169,8 +169,11 @@ async function main() {
   const [winW, winH] = win.getContentSize();
   check('shell view is 81 tall', shellH() === BAR_H, shellH());
   check('tab view starts at y=81', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
+  const probe = tabs.create({ regular: true, activate: false }); // §160: the fixed Home is not drawn, so measure an ordinary tab
+  await until(() => S(`!!document.querySelector('.tab:not(.leaving):not([hidden])')`));
   const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving)').height, tabBottom: r('.tab:not(.leaving)').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving) .t')).fontSize, w: innerWidth }; })()`);
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving):not([hidden])').height, tabBottom: r('.tab:not(.leaving):not([hidden])').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving):not([hidden]) .t')).fontSize, w: innerWidth }; })()`);
+  tabs.close(probe, { quiet: true });
   check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
   check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
   check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
@@ -584,7 +587,7 @@ async function main() {
   await S(`dot.tabs.activate(${homeT})`); await loaded(homeT);
   r = await S(`dot.zoom.set('in')`);
   const home2 = await S(`dot.tabs.new()`); await loaded(home2.id); await sleep(300);
-  check('new tab reuses Home and retains its zoom', home2.id === homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
+  check('a new Home tab leaves the zoomed Home at its zoom', home2.id !== homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
   tabs.close(home2.id); await S(`dot.tabs.activate(${homeT})`); await S(`dot.zoom.set('reset')`); await S(`dot.tabs.activate(${F})`);
 
   // --- after the address bar, the keyboard belongs to the page; the session is saved soon after every change
@@ -805,7 +808,7 @@ async function main() {
   await S(`dot.tabs.activate(${WK})`);
   check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
   r = await S(`dot.spaces.switch('home')`);
-  check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#space').textContent === 'home'
+  check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#spaceHome').textContent === 'home'
     && document.querySelectorAll('#tabs .tab:not(.leaving)').length === ${tabs.list().tabs.length}`)));
   r = await SW2.executeJavaScript(`dotInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
   check('spaces:rename changes the label only', r.ok && tabs.spaces.labelOf(PERSONAL) === 'side' && tabs.spaces.has(PERSONAL), r);
