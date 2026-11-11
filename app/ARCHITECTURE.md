@@ -12051,6 +12051,22 @@ Phase 2A and 2B of the 10 Nov 2026 plan. In-house canvas, no dependency: stock E
 
 Node proof: `drawings.js`, `test/w22-draw.js`. Hidden suite: `draw`.
 
+## 160. Space label goes Home, plus opens a tab, full group names
+
+Amends §153, §143 and §105. From the owner on 10 November 2026: no house icon in the strip, the four-box glyph opens the spaces list, the space's name beside it goes to that space's Home, and + always opens a new tab.
+
+**The fixed Home is no longer drawn.** Each shown space still owns its `homeItem` with the same stable id and every §153 rule (it cannot close, move, pin, group, split or sleep; closing the last regular tab reveals it; sessions omit it). The shell keeps its keyed node but hides it, in the strip and in the rail, so tab counts in main and every model index are unchanged. Pinned tabs take their slots without it, and a pinned drag still lands at the model index after the hidden Home.
+
+**Two controls.** `#space` holds only the spaces glyph and opens the spaces list as before. `#spaceHome` shows the current space's label (it follows space switches and renames through the same `tabs:update` state), is a plain button with the accessible name "<space> · Home", and carries `aria-current="page"` while the fixed Home item is the active tab, including while that item hosts a dashboard. Clicking it calls the existing `dashboards:home` request: the space's chosen default dashboard when there is one, otherwise Home, with the normal arrival and shuffle rules. No new channel.
+
+**+ and ⌘T open an ordinary tab.** `tabs:new` without an address and the New tab menu item call `newTab(W)` in `main.js`: `home-themes.arrival(P, 'newtab')`, then `tabs.create({ regular: true })`, then focus the address bar. `regular` makes a normal, closable tab on the Home page beside the fixed item: it may be pinned, grouped, moved, split and closed, typing an address navigates in that tab with Home kept in its back history, and it is never deduplicated against the fixed Home. An untouched new tab is not written to the session (the existing Home-entry cleanup), and one that has navigated restores like any tab. A space's chosen default dashboard does not apply to it.
+
+**New wallpaper.** The Home design stays one choice per profile, so a transition between a Home tab, the fixed Home and a dashboard never changes design mid-way. `theme-state.arrive(state, 'newtab')` moves Shuffle to a design other than the current one at once, without the 30-minute gate; a pinned design and a profile with Shuffle off keep theirs. Every Home and dashboard surface of the profile then shows the new design. Home arrivals through the space label and new windows keep the 30-minute rule.
+
+**Group names.** A group label no longer shrinks or ends in an ellipsis: in the strip it keeps its full width while tabs shrink to their minimum and the strip scrolls; in the narrower rail a long name wraps. The rename field still caps a name at 40 characters.
+
+Node proof: `tabs.js` (regular Home tabs beside the fixed item, in-place navigation, session, last-tab reveal), `test/dotted.js` (the `newtab` shuffle), `shot.js` and `test/motion-shell.js` (markup and hidden item). Hidden suite `home18` covers the real + button, ⌘T, the space label and the absent house item.
+
 ## 162. An applied restyle draft stays when no pass was verified
 
 Amends §139, §140 and §142. Owner report (10 Nov 2026): the Keep, Undo and Compare bar appeared on the first pass and vanished when the model finished, taking the restyle with it unless Keep was pressed mid-run.

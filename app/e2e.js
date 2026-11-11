@@ -160,7 +160,7 @@ async function main() {
 
   INLINE.core = async () => { // (body kept at its old indent)
   // --- shell rendering
-  check('shell renders one home tab', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelector('.tab:not(.leaving) .t').textContent==='Home'`)));
+  check('shell draws no Home tab; the space name stands for it', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelectorAll('.tab:not(.leaving):not([hidden])').length===0 && document.querySelector('#spaceHome').getAttribute('aria-current')==='page'`)));
   check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
   check('mac class', await S(`document.documentElement.classList.contains('mac')`));
 
@@ -169,13 +169,8 @@ async function main() {
   const [winW, winH] = win.getContentSize();
   check('shell view is 81 tall', shellH() === BAR_H, shellH());
   check('tab view starts at y=81', tabViews().length > 0 && tabViews().every(v => { const b = v.getBounds(); return b.y === BAR_H && b.height === winH - BAR_H; }), tabViews().map(v => v.getBounds()));
-  const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
-    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving)').height, tabBottom: r('.tab:not(.leaving)').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving) .t')).fontSize, w: innerWidth }; })()`);
-  check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
-  check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
-  check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
-  check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   if (process.platform === 'darwin') check('traffic lights follow the taller first row', win.getWindowButtonPosition().y === 13, win.getWindowButtonPosition());
+  await until(() => S(`document.querySelector('#reload use').getAttribute('href') === '#g-reload'`)); // Home has finished loading: reload is not Stop
   check('ghosts replace reload after back and forward; reload lives inside the field', await S(`document.querySelector('.nav').lastElementChild.id === 'ghosts' && document.querySelector('#term').contains(document.querySelector('#reload')) && !document.querySelector('#ghosts').hidden && document.querySelector('#reload use').getAttribute('href') === '#g-reload'`));
   check('compact glyphs have strokes and retain the larger dot grid', await S(`['#g-ghost', '#g-stop', '#g-sidebar'].every(s => { const n = document.querySelector(s); return n.getAttribute('viewBox') === '0 0 14 14' && !!n.querySelector('.glyph-stroke') && n.querySelector('.glyph-dots').children.length > 0 && [...n.querySelector('.glyph-dots').children].every(c => c.tagName === 'circle' && c.getAttribute('r') === '.8'); })`));
   await S(`(() => { const c = document.querySelector('#cmd'); c.focus(); c.value = 'draft query'; c.dispatchEvent(new Event('input', {bubbles:true})); })()`);
@@ -217,6 +212,13 @@ async function main() {
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
   check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
+  // §160: the fixed Home is not drawn, so the strip is measured on this first ordinary tab
+  const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
+    return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving):not([hidden])').height, tabBottom: r('.tab:not(.leaving):not([hidden])').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving):not([hidden]) .t')).fontSize, w: innerWidth }; })()`);
+  check('the one bar sits in row 2, below the tabs', geo.cmdTop >= geo.rowBottom && geo.termBottom <= BAR_H - 1, geo);
+  check('tabs and address field have a 5 px gap', geo.cmdTop - geo.tabBottom === 5, geo);
+  check('command box is >= 90% of the window width', geo.termW >= 0.9 * winW, geo);
+  check('tabs grow with the first row', geo.rowH === 38 && geo.tabH === 32 && geo.titleSize === '13px', geo);
   check('the bar shows the fixture url', await until(() => S(`document.querySelector('#cmd').value===${JSON.stringify(BASE + '/')}`)));
   r = await S(`dot.nav.go('127.0.0.1:${server.address().port}/next')`); check('nav:go ipv4 rule', r.ok && r.url === BASE + '/next', r);
   check('back enabled after nav', await until(() => S(`!document.querySelector('#back').disabled && document.querySelector('.tab:not(.leaving)[aria-selected=true] .t').textContent==='Next'`)));
@@ -584,7 +586,7 @@ async function main() {
   await S(`dot.tabs.activate(${homeT})`); await loaded(homeT);
   r = await S(`dot.zoom.set('in')`);
   const home2 = await S(`dot.tabs.new()`); await loaded(home2.id); await sleep(300);
-  check('new tab reuses Home and retains its zoom', home2.id === homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
+  check('a new Home tab leaves the zoomed Home at its zoom', home2.id !== homeT && r.zoom === 110 && stateOf(homeT).zoom === 110, stateOf(homeT));
   tabs.close(home2.id); await S(`dot.tabs.activate(${homeT})`); await S(`dot.zoom.set('reset')`); await S(`dot.tabs.activate(${F})`);
 
   // --- after the address bar, the keyboard belongs to the page; the session is saved soon after every change
@@ -791,7 +793,7 @@ async function main() {
   check('a new space of the first profile shares the profile session (§85)', tabs.spaces.partitionOf(WORK) === 'persist:space-home');
   await S(`run('/space work')`);
   check('/space work switches to the work space with a home tab', !!await until(async () => tabs.currentSpace() === WORK
-    && await S(`document.querySelector('#space').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
+    && await S(`document.querySelector('#spaceHome').textContent === 'work' && document.querySelectorAll('#tabs .tab:not(.leaving)').length === 1 && document.querySelector('.tab:not(.leaving) .t').textContent === 'Home'`)));
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/?work')})`); const WK = ctx.WK = r.id; await loaded(WK);
   await W(WK).executeJavaScript(`document.cookie = 'who=work; max-age=600'; true`);
   check('a cookie set in work', /who=work/.test(await W(WK).executeJavaScript('document.cookie')));
@@ -805,7 +807,7 @@ async function main() {
   await S(`dot.tabs.activate(${WK})`);
   check('activating a tab of another space switches space', tabs.currentSpace() === WORK);
   r = await S(`dot.spaces.switch('home')`);
-  check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#space').textContent === 'home'
+  check('back to home shows only its tabs', r.ok && r.space === 'home' && !!await until(async () => await S(`document.querySelector('#spaceHome').textContent === 'home'
     && document.querySelectorAll('#tabs .tab:not(.leaving)').length === ${tabs.list().tabs.length}`)));
   r = await SW2.executeJavaScript(`dotInternal.spaces.rename(${JSON.stringify(PERSONAL)}, 'side')`);
   check('spaces:rename changes the label only', r.ok && tabs.spaces.labelOf(PERSONAL) === 'side' && tabs.spaces.has(PERSONAL), r);

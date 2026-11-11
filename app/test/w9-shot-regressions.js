@@ -7,7 +7,7 @@ function omnibox() {
   const $ = id => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
   const cmd = node(), document = { activeElement: null };
   const context = vm.createContext({ $, cmd, document, window: {}, URL, el: node, term: node(), urlView: node(),
-    active: () => context.tab, tab: { id: 1, url: 'dot://chat' }, reloadBtn: node(), bar: node(), spaceBtn: node(),
+    active: () => context.tab, tab: { id: 1, url: 'dot://chat' }, reloadBtn: node(), bar: node(), spaceBtn: node(), spaceHome: node(),
     blockedBtn: node(), pipBtn: node(), zoomBtn: node(), spaceLabel: 'Home', space: 'home', labelOf: s => s,
     shieldTab: null, shieldMenu: { hidden: true }, closeShield() {}, closeSuggest() { context.suggestionsClosed++; }, closeMenu() {}, suggestionsClosed: 0 });
   const source = read('../shell/shell');

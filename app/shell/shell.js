@@ -17,7 +17,7 @@ const call = p => Promise.resolve(p).then(r => r || { ok: false, error: 'interna
 const bar = $('.bar'), tabsEl = $('#tabs'), cmd = $('#cmd'), urlView = $('#urlView'), echoEl = $('#echo'), term = $('#term'), menu = $('#menu');
 const keyEl = $('#key'), stopBtn = $('#stop'), reloadBtn = $('#reload');
 const panel = $('#agent'), agentQ = $('#agentQ'), agentLog = $('#agentLog'), agentOut = $('#agentOut'), confirmEl = $('#confirm');
-const spaceBtn = $('#space'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), suggest = $('#suggest');
+const spaceBtn = $('#space'), spaceHome = $('#spaceHome'), blockedBtn = $('#blocked'), zoomBtn = $('#zoom'), suggest = $('#suggest');
 const findEl = $('#find'), findTools = $('#findTools'), findCount = $('#findCount');
 const promptEl = $('#prompt'), promptText = $('#promptText'), promptChoices = $('#promptChoices'), promptMore = $('#promptMore');
 const list = $('#list'), listTitle = $('#listTitle'), listItems = $('#listItems'), listFoot = $('#listFoot');
@@ -239,6 +239,7 @@ function renderTabs() {
   const before = moved && !drag && !settle ? new Map([...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving')).map(n => [n, { x: n.offsetLeft, y: n.offsetTop }])) : null;
   tabsEl.dataset.order = order;
   const groupOf = t => (t && !t.pinned && gs.get(t.group)) || null;
+  let pins = 0;   // §160: the space's fixed Home keeps its node, hidden; pins take their slots without it
   tabs.forEach((t, i) => {
     const g = groupOf(t);
     if (g && !seq.includes(labelNodes.get(g.id))) {
@@ -248,7 +249,7 @@ function renderTabs() {
       seq.push(l);
     }
     let n = tabNodes.get(t.id);
-    const enters = !n || (n.hidden && !g?.collapsed);
+    const enters = !t.homeItem && (!n || (n.hidden && !g?.collapsed));
     if (!n) tabNodes.set(t.id, n = makeTab(t.id));
     if (enters) { n.classList.add('entering'); entering.push(n); }
     seq.push(n);
@@ -267,13 +268,13 @@ function renderTabs() {
     // 27.6: a group's tabs carry its colour band; a collapsed group shows only its label
     if (g) { n.dataset.group = g.id; paintGroup(n, g.color); } else { delete n.dataset.group; n.style.removeProperty('--gc'); }
     n.classList.toggle('gend', !!g && groupOf(tabs[i + 1]) !== g);
-    n.hidden = !!g?.collapsed;
+    n.hidden = !!g?.collapsed || !!t.homeItem;
     const aud = n.querySelector('.aud'), say = muted ? 'Unmute tab' : 'Mute tab';
     aud.hidden = !muted && t.audible !== true;
     aud.querySelector('use').setAttribute('href', muted ? '#g-muted' : '#g-sound');
     aud.setAttribute('aria-label', say); aud.setAttribute('aria-pressed', String(muted)); aud.title = say;
     n.classList.toggle('sounding', !aud.hidden);   // a narrow shown tab keeps room for the speaker and ×
-    if (t.pinned) n.style.setProperty('--pin-x', i * PIN_STEP + 'px'); else n.style.removeProperty('--pin-x');   // pins come first: i counts them
+    if (t.pinned && !t.homeItem) n.style.setProperty('--pin-x', pins++ * PIN_STEP + 'px'); else n.style.removeProperty('--pin-x');   // pins come first
     // pass D1: a split pair is one joined group (making a split puts the right tab just after the left)
     const side = t.split?.side === 'left' || t.split?.side === 'right' ? t.split.side : '';
     n.classList.toggle('split-left', side === 'left'); n.classList.toggle('split-right', side === 'right');
@@ -296,6 +297,7 @@ function renderTabs() {
   seq.forEach((n, i) => { if (liveNodes[i] !== n) { tabsEl.insertBefore(n, liveNodes[i] || null); const j = liveNodes.indexOf(n); if (j >= 0) liveNodes.splice(j, 1); liveNodes.splice(i, 0, n); } });
   reordering = false;
   const visible = seq.filter(n => !n.hidden);
+  if (tabs.some(t => t.homeItem && t.id === activeId)) { const first = visible.find(n => n.classList.contains('tab')); if (first) first.tabIndex = 0; }   // the strip stays reachable by Tab while Home shows
   visible.forEach((n, i) => n.classList.toggle('separator', n.classList.contains('tab') && n.getAttribute('aria-selected') !== 'true' && visible[i + 1]?.classList.contains('tab') && visible[i + 1].getAttribute('aria-selected') !== 'true'));
   if (entering.length) { const ms = motionDuration('--t-base'); for (const n of entering) { clearTimeout(n.enterTimer); if (ms) n.enterTimer = setTimeout(() => { n.classList.remove('entering'); edges(); revealActiveTab(); }, ms); else n.classList.remove('entering'); } }
   if (before) {
@@ -304,7 +306,7 @@ function renderTabs() {
     if (duration) for (const [n, x, y] of after) { const p = before.get(n); if (p.x !== x || p.y !== y) n.animate([{ transform: `translate(${p.x - x}px,${p.y - y}px)` }, { transform: 'none' }], { duration, easing }); }
   }
   if (typing && document.activeElement !== field && field.isConnected) field.focus();
-  tabsEl.style.setProperty('--pins', tabs.filter(t => t.pinned).length * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
+  tabsEl.style.setProperty('--pins', pins * PIN_STEP + 'px');   // the top row's pins stay in sight as it scrolls
   if (activeId !== shownActive) { shownActive = activeId; revealActiveTab(); }
   edges();
   const p = editPending; editPending = 0;
@@ -537,7 +539,6 @@ function moveDrag(e) {
     }
   }
   let i = grid ? others.filter(g => p.y >= g.y + g.h || (p.y >= g.y && p.x > g.x + g.w / 2)).length : others.filter(g => mid(g) < pa).length;
-  if (drag.pinned && others[0]?.n.classList.contains('home-item')) i = Math.max(1, i);
   let join = null, onto = null;
   if (drag.gid) { i = labelGap(others, i, pa); markJoin(nodes, drag.gid); }
   else if (!drag.pinned) {
@@ -559,7 +560,7 @@ function moveDrag(e) {
     const to = i === dIndex ? a0(dg[0]) : i < dIndex ? a0(others[i]) : a0(others[i - 1]) + len(others[i - 1]) - unitLen;
     drag.settleTo = nodes.map(n => [n, along(to - a0(dg[0]))]);
   }
-  const index = (drag.pinned ? 0 : tabs.filter(t => t.pinned).length) + others.slice(0, i).reduce((s, g) => s + countOf(g), 0);
+  const index = (drag.pinned ? tabs.filter(t => t.homeItem).length : tabs.filter(t => t.pinned).length) + others.slice(0, i).reduce((s, g) => s + countOf(g), 0);
   drag.land = { index, join, same: i === dIndex && (!!drag.gid || drag.pinned || join === was) };
 }
 // The pane of the split on screen under a pointer below the bar ('' when none). The bar then stretches over the
@@ -659,7 +660,9 @@ function renderNav() {
   reloadBtn.querySelector('use').setAttribute('href', loading ? '#g-stop' : '#g-reload');
   reloadBtn.setAttribute('aria-label', say); reloadBtn.title = say + (loading ? '' : '  ⌘R');
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
-  spaceBtn.querySelector('span').textContent = spaceLabel || labelOf(space);
+  spaceHome.textContent = spaceLabel || labelOf(space);
+  spaceHome.setAttribute('aria-label', (spaceLabel || labelOf(space)) + ' · Home');
+  spaceHome.setAttribute('aria-current', t?.homeItem ? 'page' : 'false');   // the fixed Home is on screen, also while it hosts a dashboard
   spaceBtn.setAttribute('aria-label', 'Space · ' + (spaceLabel || labelOf(space)) + ' · click to switch');
   // pass D1: the shield on every http(s) tab (blocking is set only there): the count while blocking, "off" when not
   const b = t?.blocked > 0 ? t.blocked : 0, off = t?.blocking === false;
@@ -686,6 +689,7 @@ $('#forward').onclick = () => call(dot.nav.forward());
 reloadBtn.onclick = () => call(active()?.loading ? dot.nav.stop() : dot.nav.reload());
 $('#newtab').onclick = newTab;
 spaceBtn.onclick = () => (listKind === 'spaces' ? closeList() : showSpaces());
+spaceHome.onclick = () => call(dot.dashboards.home(true));   // §160: the space's Home, or its default dashboard
 blockedBtn.onclick = () => (shieldMenu.hidden ? openShield() : closeShield());
 pipBtn.onclick = pipToggle;
 zoomBtn.onclick = async () => { const r = await call(dot.zoom.set('reset')); if (!r.ok) echo(errText(r)); };

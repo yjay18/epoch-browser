@@ -48,7 +48,8 @@ module.exports = async ({ S: rootS, check, until, mainExports, invoke }) => {
     }
     check('W6 plus follows the last tab while the list stays at the far edge', await S(`(() => { const last=[...document.querySelectorAll('#tabs > .tab:not([hidden]):not(.leaving)')].at(-1).getBoundingClientRect(), plus=document.getElementById('newtab').getBoundingClientRect(), list=document.getElementById('tabSearchBtn').getBoundingClientRect(); return plus.left >= last.right-1 && plus.left-last.right < 12 && list.left > plus.right; })()`));
     const old = new Set(tabs.list().tabs.map(t => t.id)); await S('document.getElementById("newtab").click();true');
-    check('W6 relocated plus activates Home without adding a tab and focuses the bar', !!await until(() => tabs.activeId() === tabs.homeTab() && tabs.list().tabs.length === old.size && S("document.activeElement.id === 'cmd'")));
+    check('W6 relocated plus opens a new Home tab and focuses the bar', !!await until(() => !old.has(tabs.activeId()) && tabs.list().tabs.length === old.size + 1 && tabs.list().tabs.find(t => t.id === tabs.activeId())?.isHome && S("document.activeElement.id === 'cmd'")));
+    tabs.close(tabs.activeId()); tabs.activate(tabs.homeTab()); // §160: the earlier Home selection, for the checks below
     for (let i = 0; i < 12; i++) await make('/blank');
     check('W6 plus stays beside the scroll viewport under overflow', !!await until(() => S(`(() => { const strip=document.getElementById('tabs'), r=strip.getBoundingClientRect(), plus=document.getElementById('newtab').getBoundingClientRect(); return strip.scrollWidth>strip.clientWidth && Math.abs(plus.left-r.right)<12 && plus.right<=innerWidth; })()`)));
     plugins.configure({ layout: { ...saved.layout, position: 'top', verticalTabs: true, autoHide: false, compact: false } }); owner.win.emit('resize');

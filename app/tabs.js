@@ -523,10 +523,11 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
-    const homeItem = !adopt && !guest && (isHomeUrl(url) || url === HOME_LABEL);
+    // regular (§160): + and ⌘T open an ordinary, closable tab on Home beside the space's fixed Home item
+    const homeItem = !regular && !adopt && !guest && (isHomeUrl(url) || url === HOME_LABEL);
     if (homeItem) {
       url = HOME_URL;
       const existing = tabs.get(homeTab({ space }));
@@ -1893,6 +1894,16 @@ if (require.main === module) {
       assert(H.navigate(typed, HOME_URL)); assert.equal(H.activeId(), home); assert.equal(H.wcOf(typed).getURL(), 'https://typed.test/');
       assert(H.navigate(home, SETTINGS_URL)); const settings = H.activeId(); assert.notEqual(settings, home); assert.equal(H.list().tabs.find(t => t.id === settings).internal, 'settings');
       H.close(settings); H.close(typed); H.close(regular); assert.equal(H.activeId(), home); assert.equal(H.list().tabs.length, 1);
+      // §160: + and ⌘T open an ordinary tab on Home, however often, beside the fixed item
+      { const one = H.create({ regular: true }), two = H.create({ regular: true }), row = id => H.list().tabs.find(t => t.id === id);
+        assert(one !== home && two !== one && two !== home); assert.equal(H.activeId(), two);
+        assert(row(one).isHome && !row(one).homeItem && !row(one).pinned); assert.equal(H.list().tabs.filter(t => t.homeItem).length, 1);
+        assert(H.navigate(two, 'https://from-new-tab.test/')); assert.equal(H.activeId(), two, 'a new tab navigates in place');
+        assert.equal(H.list().tabs.length, 3); assert(H.pin(one, true) && H.pin(one, false) && H.move(one, 1));
+        assert.equal(H.list().spaces.find(s => s.name === 'home').tabs, 2, 'new tabs count as closable tabs');
+        session.saveAll(dir, H.sessionSnapshot(), H.spaces.ids());
+        assert.deepEqual(session.loadAll(dir, H.spaces.ids()).spaces.home.map(t => t.url), ['https://from-new-tab.test/'], 'an untouched new tab is not restored; a used one is');
+        assert(H.close(one) && H.close(two)); assert.equal(H.activeId(), home, 'closing the last regular tab reveals the space Home'); assert.equal(H.list().tabs.length, 1); }
       H.setSpace('work'); const workHome = H.homeTab(); assert.notEqual(workHome, home); assert.equal(H.list().tabs.filter(t => t.homeItem).length, 1);
       assert(!H.list().tabs.find(t => t.id === H.activeId()).homeItem, 'the other space retains its saved active website');
       H.create(); H.setSpace('home'); assert.equal(H.homeTab(), home);

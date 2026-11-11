@@ -3109,6 +3109,32 @@
           "scope": "an unsuccessful audit no longer removes an applied draft"
         }
       ]
+    },
+    "160": {
+      "summary": "Space label goes Home, plus opens a tab, full group names",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc",
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "153",
+          "scope": "the fixed Home is not drawn; plus and Command-T open a regular Home tab; the space label requests Home"
+        },
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "a new tab moves Shuffle on without the 30-minute gate"
+        },
+        {
+          "kind": "amends",
+          "target": "105",
+          "scope": "group labels keep their full name"
+        }
+      ]
     }
   },
   "fileSummaries": {
