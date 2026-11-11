@@ -12123,4 +12123,4 @@ Amends §44 (looks), §101 (highlights), §109 (templates and design freedom) an
 
 **Gallery previews.** Each Add-widget gallery entry carries invented sample rows (`dashboard-gallery.SAMPLES`, never profile data) and draws them through the kit renderer into an inert, aria-hidden preview in the board's design; local and account kinds borrow the nearest kit shape (agenda and mail as lists, packages as a table, budget as a stat).
 
-Node proof: `widget-kit.js` (preset values, numeric cells), `test/w8-widgets.js` (backdrop allowances and rejected values), `test/w7-wview.js` (`set-design` revisions, override clearing, Undo), `test/dashboard-ui.js` (footer Refresh). Captures: `test/shotW28Designs.js` (one mixed dashboard per design, dark and light, and the gallery in both Looks).
+Node proof: `widget-kit.js` (preset values, numeric cells), `test/w8-widgets.js` (backdrop allowances and rejected values), `test/w7-wview.js` (`set-design` revisions, override clearing, Undo), `test/dashboard-ui.js` (footer Refresh). Captures: `test/shotW28Designs.js` (one mixed dashboard per design in dark and light, the Design menu, and the gallery in both Looks; 15 PNGs).

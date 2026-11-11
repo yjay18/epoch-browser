@@ -1,4 +1,4 @@
-// One mixed dashboard in each named design (§165), dark and light, plus the Add-widget gallery previews. Loopback covers only; no source refresh.
+// One mixed dashboard in each named design (§165), dark and light, the dashboard Design menu and the Add-widget gallery previews. Loopback covers only; no source refresh.
 'use strict';
 const http=require('node:http'),fixture=require('./w7-car-fixture'),games=require('./w7-wview-fixture');
 module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle})=>{
@@ -24,6 +24,7 @@ module.exports=async({p,profile,tabs,S,loaded,until,fit,unfit,shoot,sleep,settle
    const dash=store.get(d.id),style={...dash.style};if(preset==='plain')delete style.preset;else style.preset=preset;store.save(d.id,{...dash,style},store.state.revision);
    plugins.configure({theme:'dot-'+mode});await B('load()');await until('design '+preset,()=>B(`document.getElementById('dashboard').dataset.preset===${JSON.stringify(preset)}`));await ready(mode);await B('scrollTo(0,0);true');await shoot(p+'w28-design-'+preset+'-'+mode);
   }
+  plugins.configure({theme:'dot-dark'});await B('load()');await ready('dark');await B(`document.getElementById('spaceMenu').click();true`);await until('design menu',()=>B(`!document.getElementById('spaceOptions').hidden&&document.querySelector('.space-designs [aria-checked=true]')?.dataset.design==='poster'`));await sleep(settle);await shoot(p+'w28-design-menu-dark');await B(`document.getElementById('spaceMenu').click();true`);
   const dash=store.get(d.id);store.save(d.id,{...dash,style:{}},store.state.revision);
   for(const mode of ['dark','light']){plugins.configure({theme:'dot-'+mode});await B('load()');await ready(mode);await B(`document.getElementById('layoutEdit').click();document.getElementById('layoutAdd').click();true`);await until('gallery previews',()=>B(`document.getElementById('layoutGallery').open&&document.querySelectorAll('#layoutGalleryItems .gallery-preview').length>10`));await sleep(settle);await shoot(p+'w28-gallery-'+mode);await B(`document.getElementById('layoutGallery').close();document.getElementById('layoutCancel').click();true`);await until('gallery closed',()=>B(`!document.body.classList.contains('layout-editing')`));}
  }finally{
