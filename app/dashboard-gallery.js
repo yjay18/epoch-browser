@@ -49,7 +49,7 @@ function defaultWidget(type,registry,space='home'){
  if(!w)return null;const {id,...spec}=w;return spec;
 }
 function catalog(registry){
- const defaults=new Map(K.TYPES.map(type=>[type,defaultType(type,registry)])),all=[...defaults].map(([key,spec])=>({key,spec})).concat(variants(registry,defaults),K.TYPES.includes('carousel')?[{key:'release-calendar',spec:require('./recipe-carousel').releaseCalendar()}]:[],[{key:'news',spec:news()}]);
+ const defaults=new Map(K.TYPES.map(type=>[type,defaultType(type,registry)])),all=[...defaults].map(([key,spec])=>({key,spec})).concat(variants(registry,defaults),K.TYPES.includes('carousel')?[{key:'release-calendar',spec:require('./recipe-carousel').releaseCalendar()}]:[],K.TYPES.includes('feed')?[{key:'news',spec:news()}]:[]);
  return all.map(({key:type,spec})=>{const {id,...w}=spec||{},name=names[type]||K.LABELS[type]||type;return {type,name,description:['carousel','release-calendar','reading-list'].includes(type)?'':descriptions[type]||('Add '+name.toLowerCase()),glyph:glyphs[type]||glyphs[type==='queue'?'github':type==='mail'?'inbox':type==='packages'?'package':type]||glyphs.stat,chat:!spec,...(spec?{spec:w}:{}),...(SAMPLES[type]?{sample:SAMPLES[type]}:{})};});
 }
 function prefill(kind,registry){const entry=catalog(registry).find(x=>x.type===K.str(kind,20));if(!entry)K.bad('choose a widget from the gallery');return 'Add a '+entry.name.toLowerCase()+' widget to this dashboard';}
