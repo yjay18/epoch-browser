@@ -249,7 +249,8 @@ function ownerTurn(P, { m, t, text, signal, prompt, consent, read, canRead = () 
         // Refusals (unsafe page, the page or draft changed) and Stop end the attempt. Anything else is the review
         // machinery failing on this page (a script that will not run there): the restyle is reversible, so it is
         // applied without review below and the Keep, Undo and Compare bar decides (§162).
-        if (e?.code === 'refused' || e?.code === 'stopped' || signal?.aborted) throw e;
+        // An owner Keep or Undo during the review settles the restyle: nothing later in the turn may overwrite it.
+        if (e?.code === 'refused' || e?.code === 'stopped' || signal?.aborted) { if (!unchanged()) reviewed = true; throw e; }
         reviewed = true; unreviewed = true;
       } finally {
         reviewing = false; progress(null);
