@@ -987,12 +987,16 @@ function registerIpc() {
   });
 
   // "@2" / "@github" pull other tabs of this space into /ask (14.8): at most 4, never the active one, never internal pages
-  handle('agent:ask', ({ question }, meta) => {
+  handle('agent:ask', ({ question, prior }, meta) => {
     const m = M(meta), q = str(question);
     if (!q) return BAD;
+    // the panel's follow-up field: at most four earlier exchanges, bounded text, never a key
+    const earlier = prior === undefined ? [] : Array.isArray(prior) && prior.length <= 4 && prior.every(x => x && typeof x.q === 'string' && typeof x.a === 'string' && x.q.length <= 2000 && x.a.length <= 12000) ? prior.map(x => ({ q: x.q, a: x.a })) : null;
+    if (!earlier) return BAD;
+    if (earlier.some(x => KEYISH.test(x.q))) return KEY_IN_TEXT;
     const mt = agent.parseMentions(q), here = m.activeId();
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
-    return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean) });
+    return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean), prior: earlier });
   });
   handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));

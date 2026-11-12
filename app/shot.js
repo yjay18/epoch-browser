@@ -14,7 +14,8 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 376; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 425; // --motion frames (§76) keep their own manifests
+const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
 const FIXTURE = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${TITLE}</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23ff6a2b'/%3E%3Cpath d='M9 9h9a7 7 0 0 1 0 14H9z' fill='white'/%3E%3C/svg%3E">
@@ -1717,6 +1718,10 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW22Draw')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
 
+  async function passW26Settings(p) {
+    await require('./test/shotW26Settings')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
+  }
+
   async function passW8Tabs2(p) {
     await require('./test/shotW8Tabs2')({ p, profile, tabs, S, loaded, until, shoot, sleep, settle: SETTLE_MS });
   }
@@ -2217,12 +2222,16 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       press('Escape');
       await until('#key to close', async () => !await visible('#key'));
 
+      // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
+      if (ONLY) { const named = { pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW26Settings, passW9Docs };
+        for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
+        break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); await passW26Settings(p); }
       tabs.close(web);
     }
-    if (files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
+    if (!ONLY && files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);
     return { scale, files };
   } finally { server.close(); }
 }

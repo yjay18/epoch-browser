@@ -120,6 +120,6 @@ async function homeFixtures() {
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
   await assert.rejects(withCity(P, async () => { plugins.configure({ background: 'fixture-art' }); throw Error('scene failed'); }), /scene failed/);
   assert.deepEqual(states.get(P.id), saved); assert.equal(plugins.data.background, 'hk-street'); assert.equal(themes.backgroundId, original);
-  assert.equal(require('../shot').EXPECTED_PNGS, 376);
+  assert.equal(require('../shot').EXPECTED_PNGS, 425);
 }
 (async () => { omnibox(); await chatMenus(); await homeFixtures(); console.log('w9 shot regressions ok · omnibox, Chat menus and scoped Home fixtures'); })().catch(e => { console.error(e); process.exitCode = 1; });

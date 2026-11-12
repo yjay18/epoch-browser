@@ -12075,7 +12075,9 @@ Cause: the review loop restored "the last good sheet" on a failed third audit, o
 
 Rule now: a restyle draft is reversible, so the bar is the decision. `restore` in `site-styles.ownerTurn` picks, in order: the last pass whose audit passed; otherwise the current draft if it is on the page (its watcher holds an inserted sheet); otherwise the draft that existed before the turn. A draft that never reached the page is still removed, so a hidden draft can never block the saved style's switch. The unsafe-page and navigation paths that remove inserted CSS are unchanged. `review.run` also returns `verified` (false when no pass audited clean) for the reply. The chat reply's Before, After and Undo controls appear whenever a new draft remains, including after a review error.
 
-Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
+A second owner report (the model said its first attempt "failed with a script error" and the retry was refused as "already been reviewed"): when the review machinery itself cannot run on a page — an audit or capture script that throws there — the error is neither a refusal nor Stop, so the restyle is now applied without review, bound to the same Before as a reviewed draft, and returned with `passes: 0, verified: false`. Refusals (an unsafe page, the page or draft changed) and Stop still end the attempt, but a refused attempt no longer uses up the turn: `ownerTurn` allows a second review attempt, and only a finished review or an unreviewed apply closes the turn's restyle. This amends §140's "a failed initial audit or capture rejects".
+
+Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`), `test/w8-restyle.js` (a failed initial audit or capture applies the draft unreviewed, with Before bound to the earlier look). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
 
 ## 161. /draw: one deep canvas and diagramming
 
@@ -12108,6 +12110,37 @@ Amends §159 after the owner used it: "white background by default, one shared m
 **Known limits.** A draft does not survive quitting: the edit stays, without the Undo. The model gets no picture of the board, only its elements. Main has no font, so a label in an exported SVG, or one the model wrote, may wrap a word early or late until the page next lays it out. Hold-to-tidy and stroke smoothing have no hidden-suite check (the test window does not paint); `core.recognise` is checked in Node.
 
 Node proof: `drawings.js`, `board-tools.js`, `test/w22-draw.js`, `chat-store.js`. Hidden suite: `draw` (49 checks). Captures: `test/shotW22Draw.js`.
+
+## 166. Today's date in every prompt, the bar's first click, follow-ups in the answer panel
+
+Three owner reports from 11 Nov 2026.
+
+**Date.** No request told a model the date, so "from today onward" in a widget recipe, "upcoming" in chat and date arithmetic in `/do` ran on the model's training-era guess; a release-calendar widget in November 2026 listed only 2027. `prompt-cache.today()` returns one line, `Today is <weekday> <YYYY-MM-DD> (<time zone>).`, at day precision so a prompt is stable all day. It ends the system prompt of chat and `/do` (the skills session getter), `/ask` and `/tldr`; a widget recipe fill carries it as `today` in the per-call prompt, outside the cached prefix. The dashboards skill tells the model that recipes know the date and that a widget "kept up to date by a model" with no named source starts from one or two web search pages rather than being refused.
+
+**Bar.** Clicking the address field while a page had focus refocuses the shell, which hands focus back to the field before the mousedown arrives, so the click placed a caret instead of selecting. A mousedown within 400 ms of the field's focus now counts as the first click and selects the whole address.
+
+**Answer panel.** Lab and Files show only for `/do` (`data-kind` on the panel). After a `/tldr` or `/ask` answer a single field, `Ask a follow-up`, sends `/ask` with up to four earlier exchanges (`agent:ask` takes `prior:[{q,a}]`, bounded and key-guarded in main; `agent.ask` places the page context before the first question only and reads the pages afresh). Earlier exchanges stay above the current answer. `/do` has no follow-up field.
+
+Node proof: `test/prompt-cache.js` (date line), `agent.js --selftest` (the date ends the `/tldr` system prompt; a follow-up sends three messages).
+
+
+## 163. Settings redesign: one row grammar, neutral controls
+
+Amends §92 for Settings. Owner verdict (11 Nov 2026): "Settings UI looks ugly and needs a lot of work", with bright accent outlines on every select, button and switch, boxed rows beside plain ones, full-width selects, helper lines and a narrow grey label column; and earlier complaints about "bright boxes" around controls.
+
+**One row grammar.** Every setting is a row: a one-to-three-word label on the left, its control right-aligned, at least 48 px tall, with a hairline (`--line`) above it. `.switch-row` (label and switch, or a `div` with a label and a select or number), `.choice` and `.checks label` (radio and check lists), the label/control pairs of `.grid`, `.ai-default`, `.widget-setting`, `.media-controls label` and every `.rows > li` list draw the same row. A `.grid` is a two-column grid (`1fr auto`) whose label cell draws the full-width hairline with a `100cqw` pseudo-element (the grid is an inline-size container), so a select placed directly in the grid still sits in a row. Rows draw only their top line, so hidden or empty elements between rows can never double a line. Group headings (`h3`) are sentence case, 12 px, muted, with 34 px above them. Content is at most 760 px wide, centred in the space beside the sidebar; the section title is 22 px.
+
+**Neutral controls.** Selects, buttons and text fields share one height (30 px) and radius (7 px) and are filled, not outlined: `--fill` and `--fill-hover` are mixed from `--fg`, so a Look whose `line` or `accent` tokens are bright cannot outline a resting control. Selects are content-sized between 200 and 280 px with a two-chevron glyph. The accent appears only on keyboard focus (a 2 px ring), the current sidebar item's dot, switches and LEDs that are on, the active section indicator and a view's one primary action (`.btn.lead`, and the confirm button of an inline confirmation). `.btn.danger` is warn-coloured text on a fill. Search matches carry a 2 px accent inset bar instead of a tinted box. Inline confirmations are a neutral filled panel.
+
+**No helper copy.** Section descriptions are no longer drawn; `settings-groups.js` keeps them only as search words, so "colours" still finds Looks. Sub-lines under switches and units-as-explanations are removed from the markup (`Reveal at the edge or with ⌘L`, `Code changes require Apply`, `USD · 0 = No cap · Shared`, `Never saved: …` and the rest); a `.switch-row > span > .sub` that a module still renders is hidden. Short units after a number (`$`, `days`, `steps`) stay. Long labels became one to three words (`Monthly per provider`, `EUR per USD`, `Ghost tabs per task`, `Update automatically`, `GitHub release token`). Bare checkbox labels in Memory, Backup and About became switch rows with the same ids, and Chat's retention list gained a `Keep chats` heading.
+
+**Sidebar.** `settings-groups.js` draws six groups (General, Appearance, AI, Usage, Privacy, System) in a fixed `NAV` order without moving the sections in the DOM; a section missing from `NAV` is appended at the end. A group heading hides when none of its sections match the search. Each link carries a dim dot glyph that lights accent for the current section; the moving indicator is a neutral fill. Deep links, `openSettingsSection`, unavailable sections, search and the saved selection are unchanged. The window's profile chip sits at the foot of the sidebar.
+
+**Module sheets.** Sheets that load after `settings.css` were brought onto the same tokens: `ai-settings.css` (flat provider rows, a filled model picker), `media-settings.css` (rows and a segmented engine control), `wave2.css` (no hard-coded colours) and `lab-cleanup-settings.css`. Sheets shared with other pages (`panel-presets.css`, `routines.css`, `phase-f.css`, `ai-reasoning.css`) are untouched; `settings.css` overrides them under the section ids.
+
+No setting, id, data attribute, IPC channel or behaviour changed. The CSP still forbids inline styles.
+
+Node proof: `test/settings-groups.js` (grouped navigation, hidden empty groups, no drawn descriptions, descriptions still searchable), `test/w6-copy.js`, `test/plugins-settings.js`. Captures: `test/shotW26Settings.js` shoots every section in dark, ten in light and the lower half of Looks and AI in both (`EXPECTED_PNGS` 419).
 
 ## 164. Schedules: optional caps, one-column form, list redesign
 

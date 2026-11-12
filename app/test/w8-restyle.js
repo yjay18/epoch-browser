@@ -144,16 +144,20 @@ const tick = () => new Promise(r => setImmediate(r));
       assert.equal(captures, 4, 'one original and one current capture per pass');
       assert.equal(evidence[1].audit.ok, false); assert.equal(store.get('example.test').css, 'body{color:black;background:white}');
       assert.equal(sheets.size, 1, 'every pass retires its previous sheet');
-      const draftA = store.state('example.test').draftId;
+      const draftA = store.state('example.test').draftId, rowA = store.draftRow('example.test');
       for (const stage of ['audit', 'capture']) {
         R.audit = async (_wc, start) => { if (stage === 'audit' && start) throw Error('Initial audit failed'); return [base]; };
         R.pictures = async () => { throw Error('Initial capture failed'); };
-        await assert.rejects(make()('apply', { css: 'body{color:red}' }), /Initial/);
-        assert.equal(store.state('example.test').draftId, draftA);
+        // §162: a review that cannot run on the page no longer loses the restyle; it is applied unreviewed for Keep or Undo
+        const earlier = store.get('example.test').css, css = 'body{color:' + (stage === 'audit' ? 'red' : 'green') + '}';
+        const unreviewed = await make()('apply', { css });
+        assert.equal(unreviewed.verified, false); assert.equal(unreviewed.passes, 0);
+        assert.notEqual(store.state('example.test').draftId, draftA); assert.equal(store.get('example.test').css, css);
         await store.preview('example.test', true);
-        assert.equal(store.get('example.test').css, before, 'B5 failed second review preserves the earlier Before binding');
+        assert.equal(store.get('example.test').css, earlier, 'Before is the look from before this turn');
         await store.preview('example.test', false);
       }
+      await store.restore('example.test', rowA); // back to the reviewed draft for the checks below
       const exec = m.pageFor(1).exec;
       m.pageFor(1).exec = () => { throw Error('A redundant apply must not access a busy renderer'); };
       try { await assert.rejects(reviewedTurn('apply', { css: 'body{color:red}' }), /already been reviewed/); }

@@ -48,3 +48,4 @@ if (require.main === module) {
   assert.equal(P.costOf(oa), P.costOf({ ...oa, cacheReadTokens: 0 }), 'unknown OpenAI discount stays at full price');
   console.log('prompt-cache self-check ok');
 }
+{ const { today } = require('../prompt-cache'), assert = require('node:assert'); assert.match(today(new Date(2026, 10, 11, 9)), /^\nToday is Wednesday 2026-11-11 \(.+\)\.$/); }
