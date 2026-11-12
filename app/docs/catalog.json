@@ -3232,6 +3232,20 @@
         "tests"
       ],
       "edges": []
+    },
+    "167": {
+      "summary": "A YouTube ad safety net independent of list freshness",
+      "areas": [
+        "privacy-blocking",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "33",
+          "scope": "one Dot-owned scriptlet added by main for YouTube hosts; lists refresh daily"
+        }
+      ]
     }
   },
   "fileSummaries": {

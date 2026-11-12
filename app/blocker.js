@@ -1,6 +1,6 @@
 // Ad and tracker blocking. OWNER: ADBLOCK. Contract: ARCHITECTURE.md 14.5 and 25.8. The sole session request hook; Safe Browsing runs before ad filtering.
 // Ghostery's engine with EasyList, EasyPrivacy and uBlock's lists: shipped in adblock-lists/, cached once per install in
-// Shared/adblock, updated weekly while Dot is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
+// Shared/adblock, updated daily while Dot is open. Until an engine is ready the bundled data/blocklist.txt domains apply.
 // Requests go through webRequest and hiding rules through insertCSS; scriptlets (33) reach pages only through the shared
 // page preload (preload-page.js), whose one sync IPC, dot:scriptlets, this module answers from main's own facts.
 const fs = require('node:fs');
@@ -80,7 +80,7 @@ function isAuth(url, pats) {
 }
 
 // ---- state: one engine per install, shared by every profile and incognito window ----
-const HOUR = 3600e3, WEEK = 7 * 24 * HOUR, RETRY = 6 * HOUR;
+const HOUR = 3600e3, DAY = 24 * HOUR, RETRY = 6 * HOUR; // 167: lists refresh daily; sites such as YouTube change weekly
 const MAX_BYTES = 15 * 1024 * 1024, TIMEOUT_MS = 30e3, MAX_INCLUDES = 20;
 const S = { engine: null, trusted: new Set(), source: 'domains', meta: null, list: new Set(), root: null, isTest: false, busy: false, retryAt: 0,
   timer: null, listUrls: null, now: () => Date.now(), shippedDir: path.join(P.APP_DIR, 'adblock-lists') };
@@ -185,6 +185,7 @@ function hidingSelectors(styles) {
  * exception cancels, as one constant script (scriptlets.build), or '' for none. Ghostery only matches; its own assembled
  * script strings are never used.
  */
+const YT_HOSTS = new Set(['www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'www.youtube-nocookie.com']);
 function scriptletsFor(url, engine = S.engine, trusted = S.trusted) {
   if (!engine) return null;
   try {
@@ -197,6 +198,8 @@ function scriptletsFor(url, engine = S.engine, trusted = S.trusted) {
       // a trusted scriptlet only from a rule the build saw in uBlock's lists (its id is kept with the engine)
       if (p && SL.canonical(p.name) && (!SL.trusted(p.name) || trusted.has(filter.getId()))) list.push({ name: p.name, args: p.args });
     }
+    // 167: YouTube's player gets Dot's own ad skipper as well, so stale lists do not mean ads play
+    if (YT_HOSTS.has(hostname)) list.push({ name: 'media-ad-skip', args: [] });
     const calls = SL.calls(list);
     return calls.length ? { host: hostname, calls } : null;
   } catch { return null; }
@@ -341,7 +344,7 @@ async function load() {
   } catch (e) { process.stderr.write(`filter lists not loaded, using the domain list: ${(e && e.message) || 'error'}\n`); }
 }
 
-// ---- weekly update ----
+// ---- daily update ----
 const okUrl = u => u.protocol === 'https:' || (!!S.listUrls && u.protocol === 'http:' && u.hostname === '127.0.0.1'); // tests: a local server only
 /** One GET: https only, no cookies, 30 s, 15 MB, the final URL still on the list's host. → {text, etag, lastModified} | {unchanged} */
 async function get(url, cond) {
@@ -396,7 +399,7 @@ async function update() {
     const defs = sources(), prev = (S.meta && S.meta.lists) || {};
     let got = await Promise.all(defs.map(d => fetchList(d, prev[d.id])));
     const now = S.now();
-    if (S.engine && got.every(g => g.unchanged)) { // nothing new: the engine stays, the week starts again
+    if (S.engine && got.every(g => g.unchanged)) { // nothing new: the engine stays, the day starts again
       S.meta = { ...S.meta, fetchedAt: now, checkedAt: now };
       writePrivate(path.join(cacheDir(), 'lists.json'), JSON.stringify(S.meta));
     } else {
@@ -416,8 +419,8 @@ async function update() {
 }
 
 const scheduled = () => !!S.root && (!S.isTest || !!S.listUrls);
-const nextCheck = () => scheduled() && S.meta ? Math.max((S.meta.fetchedAt || 0) + WEEK, S.retryAt) : null;
-/** The hourly check: update when the lists are a week old (and not within 6 h of a failure). */
+const nextCheck = () => scheduled() && S.meta ? Math.max((S.meta.fetchedAt || 0) + DAY, S.retryAt) : null;
+/** The hourly check: update when the lists are a day old (and not within 6 h of a failure). */
 async function check() {
   if (!scheduled() || S.busy || !S.engine || S.now() < nextCheck()) return null;
   return update();
@@ -653,6 +656,8 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const tr = new Set();
   assert.deepStrictEqual(scriptletsFor('https://fixture.test/a', eng, tr), { host: 'fixture.test', calls: [['set-constant', ['x', '1']]] }, 'per site; the generic nostif is gone');
   assert.strictEqual(scriptletsFor('https://news.example.org/', eng, tr), null, 'none for a site no rule names');
+  assert.deepStrictEqual(scriptletsFor('https://www.youtube.com/watch?v=x', eng, tr), { host: 'www.youtube.com', calls: [['media-ad-skip', []]] }, "YouTube gets Dot's own ad skipper whatever the lists hold (167)");
+  assert.strictEqual(scriptletsFor('https://youtube.com.evil.test/', eng, tr), null);
   const sxBuilt = W.build([
     { id: 'easylist', text: 'a.test##+js(rpnt, script, x, y)\na.test##+js(set, el, true)\na.test##+js(trusted-set, z, 1)' },
     { id: 'ublock-filters', text: 'a.test##+js(rpnt, script, u, v)\nb.test##+js(aopr, foo)\nb.test#@#+js(abort-on-property-read, foo)\nc.test##+js(nostif, ad)\nc.test#@#+js()\nexample.*##+js(set, ent, 1)\n~d.test##+js(set, neg, 1)' }]);
@@ -704,7 +709,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   }
   fs.writeFileSync(lj, '{"v":1,'); S.engine = null; await load(); assert.strictEqual(S.source, 'shipped', 'unparsable lists.json');
 
-  // ---- the weekly update, with a fake clock, against a local server only ----
+  // ---- the daily update, with a fake clock, against a local server only ----
   const hits = [];
   let mode = 'ok';
   const srv = http.createServer((req, res) => {
@@ -723,14 +728,14 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const base = `http://127.0.0.1:${srv.address().port}`, realFetch = globalThis.fetch, err = process.stderr.write;
   globalThis.fetch = (u, o) => { assert.strictEqual(new URL(u).hostname, '127.0.0.1', `a test fetched ${u}`); return realFetch(u, o); };
   try {
-    let now = shippedAt + 24 * HOUR;
+    let now = shippedAt + 12 * HOUR;
     module.exports._setNow(() => now);
     assert.deepStrictEqual(await h['blocker:update']({}), { ok: false, error: 'api', message: 'filter list updates are off in test runs' });
     assert.strictEqual(await check(), null, 'no schedule in a test run without list URLs');
     module.exports._setListUrls({ easylist: `${base}/easylist.txt`, easyprivacy: `${base}/easyprivacy.txt` });
     assert.ok(S.timer, 'list URLs turn the hourly check on');
-    assert.strictEqual(nextCheck(), shippedAt + WEEK);
-    assert.strictEqual(await check(), null); assert.strictEqual(hits.length, 0, 'a list under a week old is not fetched');
+    assert.strictEqual(nextCheck(), shippedAt + DAY);
+    assert.strictEqual(await check(), null); assert.strictEqual(hits.length, 0, 'a list under a day old is not fetched');
     now = shippedAt + 8 * 24 * HOUR;
     const before = S.engine;
     assert.deepStrictEqual(await check(), { ok: true, updatedAt: now });
@@ -741,12 +746,12 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     assert.strictEqual(S.meta.lists.easyprivacy.sha256, sha256(fs.readFileSync(path.join(FIX, 'easyprivacy.txt'), 'utf8')));
     assert.ok(hidingSelectors(cos(S.engine, 'fixture.test', names).styles).includes('.from-include'), 'sub-lists are inlined');
     assert.deepStrictEqual(verdict('https://include-tracker.test/x.js', top, 'script', CFG), CANCEL);
-    assert.strictEqual(nextCheck(), now + WEEK);
+    assert.strictEqual(nextCheck(), now + DAY);
     // a week on: easyprivacy answers 304, easylist changed, so easyprivacy is fetched again in full for the rebuild
     hits.length = 0; now += 8 * 24 * HOUR;
     assert.strictEqual((await check()).ok, true);
     assert.deepStrictEqual(hits.filter(x => x.url === '/easyprivacy.txt').map(x => x.inm), ['"p1"', null]);
-    // only unchanged lists: the engine stays, the week starts again
+    // only unchanged lists: the engine stays, the day starts again
     module.exports._setListUrls({ easyprivacy: `${base}/easyprivacy.txt` });
     hits.length = 0; now += 8 * 24 * HOUR;
     const kept = S.engine;

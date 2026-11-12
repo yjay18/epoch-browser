@@ -38,6 +38,7 @@ const LIB = Object.freeze({
   'prevent-innerHTML': { aliases: [] },
   'refresh-defuser': { aliases: ['prevent-refresh'] },
   'disable-newtab-links': { aliases: [] },
+  'media-ad-skip': { aliases: [] }, // Dot's own (167): main adds it for YouTube hosts
 });
 const NAMES = new Map();
 for (const [n, s] of Object.entries(LIB)) for (const a of [n, ...s.aliases]) NAMES.set(a, n);
@@ -298,6 +299,32 @@ if (require.main === module) (async () => {
     ok(out.a.href === 'https://dest.test/x' && bad.a.href === '/go?url=javascript%3Aalert(1)' && viaText.a.href === 'https://text.test/y', 'href-sanitizer: ?param and text, http(s) only');
     const click = target => { const ev0 = { type: 'click', target, preventDefault() { this.prevented = true; } }; g.document.dispatchEvent(ev0); return !!ev0.prevented; };
     ok(click(E('a', { target: '_blank' })) && !click(E('a', { target: '_self' })) && !click(E('a', {})), 'disable-newtab-links'); }
+
+  // 167 media-ad-skip on an imitation player: nothing on a normal video or on one signal; an ad is muted, ended, skipped
+  // and hidden; the owner's mute and speed come back exactly; ad slots and the enforcement dialog are hidden
+  { const g = page('www.youtube.com'), E = (n, a) => new g.Element(n, a), style = () => { const st = {}; return { st, setProperty: (k, v) => { st[k] = v; }, removeProperty: k => { delete st[k]; } }; };
+    const PLAYER = '#movie_player, .html5-video-player', VIDEO = '#movie_player video, .html5-video-player video',
+      ADUI = '.ytp-ad-module *, .video-ads *, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern',
+      SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button',
+      SLOTS = 'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-rich-item-renderer:has(ytd-ad-slot-renderer), #masthead-ad, #player-ads, ytd-companion-slot-renderer, ytd-banner-promo-renderer, ytd-promoted-sparkles-web-renderer',
+      WALL = 'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), ytd-enforcement-message-view-model, tp-yt-iron-overlay-backdrop.opened';
+    let clicks = 0, played = 0;
+    const player = E('div', { class: 'html5-video-player playing-mode' }), video = Object.assign(E('video', {}), { muted: false, playbackRate: 1.5, duration: 30, currentTime: 2, paused: false, style: style(), play: () => { played++; } });
+    const skip = Object.assign(E('button', {}), { click: () => { clicks++; } }), slot = Object.assign(E('div', {}), { style: style() }), wall = Object.assign(E('div', {}), { style: style() });
+    Object.assign(g.dom, { [PLAYER]: [player], [VIDEO]: [video], [SLOTS]: [slot] });
+    run([{ name: 'media-ad-skip', args: [] }], g, 'www.youtube.com');
+    const tick = () => g.timers.at(-1).f();
+    ok(g.timers.at(-1).ms === 300 && video.currentTime === 2 && !video.muted && slot.style.st.display === 'none', 'media-ad-skip: a normal video is left alone; ad slots are hidden');
+    player.a.class += ' ad-showing'; tick();
+    ok(video.currentTime === 2 && !video.muted, 'media-ad-skip: the ad class alone is not enough');
+    g.dom[ADUI] = [E('div', {})]; g.dom[SKIP] = [skip]; tick();
+    ok(video.muted && video.currentTime === 30 && clicks === 1 && video.style.st.opacity === '0', 'media-ad-skip: an ad is muted, moved to its end, skipped and hidden');
+    video.duration = Infinity; tick();
+    ok(video.playbackRate === 16, 'media-ad-skip: an ad that cannot be sought runs at full speed');
+    player.a.class = 'html5-video-player playing-mode'; g.dom[ADUI] = []; tick();
+    ok(!video.muted && video.playbackRate === 1.5 && !('opacity' in video.style.st), 'media-ad-skip: mute and speed come back exactly');
+    g.dom[WALL] = [wall]; video.paused = true; tick();
+    ok(wall.style.st.display === 'none' && played === 1, 'media-ad-skip: the enforcement dialog is hidden and playback resumes'); }
 
   // the kit keeps the natives it captured: a page that patches RegExp, String and Array afterwards changes nothing
   { const g = run([{ name: 'nostif', args: ['adblock'] }, { name: 'set', args: ['flag', 'false'] }]);

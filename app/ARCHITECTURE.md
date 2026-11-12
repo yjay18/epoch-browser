@@ -12184,3 +12184,14 @@ Owner request (12 Nov 2026): usage counters for their AI subscriptions, live new
 
 All three appear in the Add-widget gallery with sample previews and can be named by chat as gallery keys. Node proof: `test/wave4-local.js` (plan rows), `test/w7-wcar.js` (catalog entries).
 
+## 167. A YouTube ad safety net independent of list freshness
+
+Amends §33. Owner report (11 Nov 2026): YouTube video ads still play. The shipped lists were weeks old, refreshed weekly, and YouTube's current uBlock rules use scriptlets Dot does not implement (`trusted-edit-inbound-object`), so pruning the player's ad data keeps falling behind.
+
+- **`media-ad-skip`** is Dot's own scriptlet in the clean-room library (not trusted, no arguments). `blocker.scriptletsFor` adds it for `www.youtube.com`, `m.youtube.com`, `music.youtube.com` and `www.youtube-nocookie.com` frames in addition to list-derived calls, so the existing per-frame gate applies: blocking on for the top site, never in a ghost tab, never on a verification document.
+- Every 300 ms it reads the player. An ad needs two signals: the player (`#movie_player`, `.html5-video-player`) carries `ad-showing` or `ad-interrupting`, and ad UI exists inside it. While both hold it mutes the video, hides its picture, sets `currentTime` to a finite `duration` (or the top playback rate when the ad cannot be sought) and clicks any Skip button. When the state ends it restores the owner's mute and playback rate exactly and shows the picture. Volume is never changed.
+- It also hides ad slots (masthead, in-feed, companion, promoted) and the "ad blockers" enforcement dialog with its backdrop, resuming playback if the dialog paused it.
+- Lists now refresh when a day old (was a week), with the same integrity, retry and fallback rules.
+
+Not done: `trusted-edit-inbound-object` and the other newer trusted scriptlets, whose semantics are not documented well enough to write clean-room. Not verifiable here: tests never contact YouTube, so the selectors are checked only against an imitation player (`scriptlets.js`) and delivery only by host (`blocker.js`).
+

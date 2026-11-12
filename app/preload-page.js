@@ -537,7 +537,7 @@ function inPage(opts) {
        'remove-attr': removeAttr, 'remove-class': removeClass, 'set-attr': setAttr, 'href-sanitizer': hrefSanitizer,
        'remove-cookie': removeCookie, 'set-cookie': setCookie, 'set-local-storage-item': setLocalStorageItem,
        'set-session-storage-item': setSessionStorageItem, 'nowebrtc': nowebrtc, 'prevent-innerHTML': preventInnerHTML,
-       'refresh-defuser': refreshDefuser, 'disable-newtab-links': disableNewtabLinks };
+       'refresh-defuser': refreshDefuser, 'disable-newtab-links': disableNewtabLinks, 'media-ad-skip': mediaAdSkip };
     for (let i = 0; i < calls.length; i++) {
       const c = calls[i], fn = c && LIB[c[0]];
       if (typeof fn === 'function' && Array.isArray(c[1])) try { K.apply(fn, null, [K, ...c[1]]); } catch (e) {}
@@ -1234,6 +1234,46 @@ function inPage(opts) {
         if (!(s >= 0)) { const meta = K.D.querySelector('meta[http-equiv="refresh" i]'); s = meta ? parseFloat(meta.getAttribute('content')) : NaN; }
         if (s >= 0) K.setTimeout(() => K.W.stop(), Math.max(0, s * 1000 - 100)); // just before the refresh fires
       });
+    }
+
+    // 167: YouTube's own player says when it is showing an ad. While it does (two signals: the player's ad state and ad
+    // UI inside it), mute it, move it to its end, press Skip and hide the picture; afterwards put the owner's mute and
+    // speed back exactly. Independent of filter-list freshness. Also hides ad slots and the "ad blockers" dialog.
+    function mediaAdSkip(K) {
+      const U = K.U, PLAYER = '#movie_player, .html5-video-player', VIDEO = '#movie_player video, .html5-video-player video',
+        ADUI = '.ytp-ad-module *, .video-ads *, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern',
+        SKIP = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-ad-skip-button-container button',
+        SLOTS = 'ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-rich-item-renderer:has(ytd-ad-slot-renderer), #masthead-ad, #player-ads, ytd-companion-slot-renderer, ytd-banner-promo-renderer, ytd-promoted-sparkles-web-renderer',
+        WALL = 'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model), ytd-enforcement-message-view-model, tp-yt-iron-overlay-backdrop.opened';
+      let saved = null;
+      const first = sel => { const l = K.all(sel); return l.length ? l[0] : null; };
+      const cls = (el, name) => { try { return U.includes(' ' + U.str(el.getAttribute('class') || '') + ' ', ' ' + name + ' '); } catch (e) { return false; } };
+      const hide = el => { try { el.style.setProperty('display', 'none', 'important'); } catch (e) {} };
+      const pass = () => {
+        const player = first(PLAYER), video = first(VIDEO);
+        const ad = !!player && !!video && (cls(player, 'ad-showing') || cls(player, 'ad-interrupting')) && K.all(ADUI).length > 0;
+        if (ad) {
+          if (!saved) saved = { video, muted: !!video.muted, rate: video.playbackRate };
+          try { video.muted = true; video.style.setProperty('opacity', '0', 'important'); } catch (e) {}
+          const d = video.duration;
+          try { if (d > 0 && d < Infinity) { if (video.currentTime < d - 0.05) video.currentTime = d; } else video.playbackRate = 16; } catch (e) {}
+          const skip = K.all(SKIP);
+          for (let i = 0; i < skip.length; i++) try { skip[i].click(); } catch (e) {}
+        } else if (saved) {
+          const v = saved.video;
+          try { v.muted = saved.muted; if (v.playbackRate !== saved.rate) v.playbackRate = saved.rate; v.style.removeProperty('opacity'); } catch (e) {}
+          saved = null;
+        }
+        const slots = K.all(SLOTS);
+        for (let i = 0; i < slots.length; i++) hide(slots[i]);
+        const wall = K.all(WALL);
+        if (wall.length) {
+          for (let i = 0; i < wall.length; i++) hide(wall[i]);
+          if (video && !ad && video.paused) try { const p = video.play(); if (p && typeof p.catch === 'function') p.catch(() => {}); } catch (e) {}
+        }
+      };
+      const loop = () => { try { pass(); } catch (e) {} K.setTimeout(loop, 300); };
+      loop();
     }
 
     function disableNewtabLinks(K) {

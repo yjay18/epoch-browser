@@ -18,6 +18,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §32 owns prefix-based Safe Browsing. §33 amends earlier no-preload rules with bounded scriptlet delivery. §69 owns fingerprint/banner/DNS choices. §112 and §119 exempt verification documents and descendants while ordinary pages retain protection. §85 scopes clearing and site data to a profile.
 
+§167: YouTube frames also get Dot's own `media-ad-skip` scriptlet (an ad needs the player's ad state and ad UI; it is muted, moved to its end, skipped and hidden, then the owner's mute and speed are restored). Filter lists refresh daily.
+
 §155: Clear history also empties resume snapshots, archived tabs, the recall index and pre-import snapshots; clearing cookies removes those snapshots too.
 
 §156: a frame makes one blocking call. `dot:page-policy` carries the scriptlets and privacy answers; the two older channels remain as a fallback.
