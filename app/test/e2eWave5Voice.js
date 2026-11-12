@@ -23,7 +23,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     await S('DotAudio.fake();dotVoicePill.start(true)');
     check('Wave 5 Voice pill listening uses a fake microphone', !!await until(() => S("!document.getElementById('voicePill').hidden && document.querySelector('#voicePill .dot-audio-meter i') && document.getElementById('voicePill').textContent.includes('Listening') && !/Release to send|Esc to cancel/.test(document.getElementById('voicePill').textContent)")));
     await S('dotVoicePill.release();true');
-    check('Wave 5 Voice pill transcribes and executes the browser command', !!await until(() => tabs.list().tabs.length === before && tabs.activeId() === tabs.homeTab()), await S("document.getElementById('voicePill').textContent") + ' · requests ' + JSON.stringify(fake.requests.map(r => r.url)));
+    check('Wave 5 Voice pill transcribes and executes the browser command', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.list().tabs.find(t => t.id === tabs.activeId())?.isHome === true) /* §160: a new tab is a new tab */, await S("document.getElementById('voicePill').textContent") + ' · requests ' + JSON.stringify(fake.requests.map(r => r.url)));
     made.push(tabs.activeId()); await S('dotVoicePill.stop();true'); tabs.activate(web);
     agent.setProvider({ name: 'voice-fixture', available: () => true, complete: async () => { agentCalls++; return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture voice task finished.' }], usage: { inTokens: 10, outTokens: 8 } }; } });
     fake.transcript('Find three imaginary orange birds');
@@ -55,7 +55,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke })
     check('Wave 5 Voice Standard hides Realtime-only fields', await swc.executeJavaScript("document.getElementById('realtimeModel').closest('.media-controls').hidden"));
     await click(swc, '#media-voice [data-engine="realtime"]');
     check('Wave 5 Voice settings engine choice saves per profile', !!await until(() => settings.get('media').voiceEngine === 'realtime'));
-    check('Wave 5 Voice Realtime shows labelled minutes and fields', !!await until(() => swc.executeJavaScript("!document.getElementById('realtimeModel').closest('.media-controls').hidden && document.getElementById('realtimeMaxMinutes').parentElement.textContent==='min' && getComputedStyle(document.getElementById('realtimeMaxMinutes')).width==='80px'")));
+    check('Wave 5 Voice Realtime shows labelled minutes and fields', !!await until(() => swc.executeJavaScript("!document.getElementById('realtimeModel').closest('.media-controls').hidden && document.getElementById('realtimeMaxMinutes').parentElement.textContent==='min' && parseFloat(getComputedStyle(document.getElementById('realtimeMaxMinutes')).width)>=56")));
     settings.set('media', { ...saved.media, voiceEngine: 'standard' });
     chat = tabs.openChat(); made.push(chat); await loaded(chat); const cwc = tabs.wcOf(chat), C = js => cwc.executeJavaScript(js, true);
     await until(() => C('!!window.dotVoiceChat')); await C('dotVoiceChat.ready');

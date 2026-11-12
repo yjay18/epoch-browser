@@ -43,7 +43,9 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     const opened = await S(`dot.nav.go(${JSON.stringify(file)})`);
     check('owner address path opens a file URL', opened.ok && opened.url === url, opened);
     const id = tabs.activeId(); ids.push(id); await loaded(id);
-    check('local file navigation leaves Home intact', id !== home && tabs.list().tabs.find(t => t.id === home)?.isHome);
+    // §160: a new tab is an ordinary tab, so the file opens in it; the space's own Home stays
+    await S('document.getElementById("cmd").blur();renderNav();true'); // the new tab focused the bar; a typed address would have left it
+    check('local file navigation leaves Home intact', id === home && tabs.list().tabs.some(t => t.homeItem && t.isHome) && !tabs.list().tabs.find(t => t.id === id)?.isHome, { id, home, tabs: tabs.list().tabs.map(t => [t.id, t.isHome, !!t.homeItem, t.url]) });
     check('local scene loads its script', !!await until(() => tabs.wcOf(id).executeJavaScript('document.getElementById("script")?.textContent === "Local script ran"')));
     let wc = tabs.wcOf(id);
     const localSession = wc.session;
@@ -56,7 +58,7 @@ module.exports = async ({ S, check, until, sleep, tabs, loaded, P0, mainExports,
     const confined = await wc.executeJavaScript('window.confinement');
     check('local handler blocks hosts, sibling directory and symlink escape while JSON and ES module work', confined?.length === 5 && confined.every(Boolean), confined);
     check('local title falls back to file name', tabs.list().tabs.find(t => t.id === id)?.title === 'index.html');
-    check('bar shows the real file and a local indicator', !!await until(() => S(`document.getElementById('cmd').value===${JSON.stringify(url)} && !document.getElementById('localFile').hidden`)));
+    check('bar shows the real file and a local indicator', !!await until(() => S(`document.getElementById('cmd').value===${JSON.stringify(url)} && !document.getElementById('localFile').hidden`)), await S(`({cmd:document.getElementById('cmd').value,hidden:document.getElementById('localFile').hidden,focus:document.activeElement?.id,active:typeof active==='function'?active():null,activeId:typeof activeId!=='undefined'?activeId:null,shown:typeof shown!=='undefined'?shown:null})`));
     // Native activation keeps Chromium's history intervention from skipping a scripted redirect's source entry.
     await click(wc, '#next');
     check('local relative link opens its sibling', !!await until(() => wc.getURL() === otherUrl && !wc.isLoading()));
