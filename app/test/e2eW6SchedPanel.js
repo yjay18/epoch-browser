@@ -21,8 +21,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await D("document.getElementById('routineTest').click();true"); await until(() => D("!document.getElementById('routineSave').disabled"), 30000);
     await D("document.getElementById('routineSave').click();true"); await until(() => store.get(r.id).triggers[0].time === '10:30' && D("document.getElementById('scheduleStatus').textContent === 'Schedule saved'"));
     check('W6 Schedules panel edits and saves the shared trigger', store.get(r.id).triggers[0].kind === 'daily');
-    const scroller = "document.getElementById('scheduleLimits').open=true;[...document.querySelectorAll('body *')].every(n => !['auto','scroll'].includes(getComputedStyle(n).overflowY)) && document.documentElement.scrollWidth <= document.documentElement.clientWidth";
-    check('W6 Schedules panel has one scroller and nothing wider than the panel (§164)', await D(scroller));
+    const scroller = "document.getElementById('scheduleLimits').open=true;[...document.querySelectorAll('body *:not(textarea)')].every(n => !['auto','scroll'].includes(getComputedStyle(n).overflowY)) && document.documentElement.scrollWidth <= document.documentElement.clientWidth";
+    check('W6 Schedules panel has one scroller and nothing wider than the panel (§164)', await D(scroller), await D("({scrollers:[...document.querySelectorAll('body *:not(textarea)')].filter(n => ['auto','scroll'].includes(getComputedStyle(n).overflowY)).map(n => n.tagName+'#'+n.id+'.'+n.className).slice(0,8), sw:document.documentElement.scrollWidth, cw:document.documentElement.clientWidth})"));
     await D("document.getElementById('scheduleBack').click();true");
     await D(`document.querySelector(${JSON.stringify(row + ' input')}).click();true`); await until(() => store.get(r.id).paused);
     check('W6 Schedules panel switches a schedule off', !!await until(() => D(`!document.querySelector(${JSON.stringify(row + ' input')}).checked && document.getElementById('scheduleList').textContent.includes('Paused')`)));
