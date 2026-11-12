@@ -48,6 +48,8 @@ function element(e) {
     if (e.type === 'pen') { if (e.pr !== undefined) { if (!Array.isArray(e.pr) || e.pr.length !== p.length / 2 || !e.pr.every(v => num(v, 0, 1))) bad(); out.pr = e.pr.slice(); } }
     else {
       for (const end of ['a', 'b']) if (e[end] !== undefined) { if (!ID.test(e[end])) bad(); out[end] = e[end]; }
+      // an end pinned to a point of its shape: fractions of the shape's box, kept only with that end's binding
+      for (const [end, pin] of [['a', 'pa'], ['b', 'pb']]) if (e[pin] !== undefined) { if (!Array.isArray(e[pin]) || e[pin].length !== 2 || !e[pin].every(v => num(v, 0, 1))) bad(); if (out[end]) out[pin] = e[pin].slice(); }
       if (e.route !== undefined) { if (!ROUTES.includes(e.route)) bad(); out.route = e.route; }
       for (const end of ['ha', 'hb']) if (e[end] !== undefined) { if (!HEADS.includes(e[end])) bad(); out[end] = e[end]; }
       label(false);
@@ -228,6 +230,16 @@ const sides = (s, gap = 0) => [{ x: s.x + s.w + gap, y: s.y + s.h / 2 }, { x: s.
  * Re-aim every bound connector at its shapes. Straight and curved ends leave the outline towards the other end;
  * elbow ends leave the facing side middles. @returns the same array when nothing moved
  */
+/** The eight points an end can be pinned to: corners and side middles, as fractions of the shape's box. */
+const ANCHORS = [[0, 0], [.5, 0], [1, 0], [1, .5], [1, 1], [.5, 1], [0, 1], [0, .5]];
+/** The pin under (x, y) on a shape, within tol, else null (the end then aims itself). */
+function anchorAt(shape, x, y, tol) {
+  let best = null, d = tol;
+  for (const f of ANCHORS) { const q = pinned(shape, f), r = Math.hypot(q.x - x, q.y - y); if (r <= d) { d = r; best = f; } }
+  return best;
+}
+/** Where a pin sits: on the shape's own outline, towards that point of its box. */
+function pinned(shape, f, gap = 0) { return border(shape, shape.x + f[0] * shape.w, shape.y + f[1] * shape.h, gap); }
 function rebind(elements) {
   const by = new Map(elements.map(e => [e.id, e])); let changed = false;
   const out = elements.map(e => {
@@ -240,6 +252,8 @@ function rebind(elements) {
       if (A) s = sides(A, gap)[horizontal ? (forward ? 0 : 2) : (forward ? 1 : 3)];
       if (B) t = sides(B, gap)[horizontal ? (forward ? 2 : 0) : (forward ? 3 : 1)];
     } else { if (A) s = border(A, cb.x, cb.y, gap); if (B) t = border(B, ca.x, ca.y, gap); }
+    // a pinned end stays on its point of the shape however either shape moves
+    if (A && e.pa) s = pinned(A, e.pa, gap); if (B && e.pb) t = pinned(B, e.pb, gap);
     if (Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) + Math.abs(t.x - p[2]) + Math.abs(t.y - p[3]) < 1e-9 * (Math.abs(p[0]) + Math.abs(p[1]) + K(e))) return e;
     changed = true; return { ...e, ...fromPoints([s.x, s.y, t.x, t.y]) };
   });
@@ -594,7 +608,7 @@ function History(initial, cap = 200) {
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
 const api = { SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
-  form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  ANCHORS, anchorAt, pinned, form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

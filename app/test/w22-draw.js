@@ -118,5 +118,17 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   // every toolbar glyph is a 7x7 dot mask the shared symbol code accepts
   const symbols = require('../data/draw-symbols.json'); for (const [name, rows] of Object.entries(symbols)) a.ok(/^draw-[a-z0-9-]+$/.test(name) && rows.length === 7 && rows.every(r => /^[#.]{7}$/.test(r)), name);
   for (const name of ['select', 'pen', 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'text', 'eraser', 'grid', 'colour', 'undo', 'redo', 'more', 'width-1', 'width-2', 'width-4', 'rough-0', 'rough-1', 'rough-2']) a.ok(symbols['draw-' + name], name);
+  // §169: an end pinned to a corner or side middle stays on that point when either shape moves; an unpinned end re-aims
+  { const C = require('../pages/draw-core'), A = { id: 'aaaaaaaa', type: 'rect', x: 0, y: 0, w: 100, h: 60, stroke: 'ink', width: 2, rough: 0, seed: 1 }, B = { ...A, id: 'bbbbbbbb', x: 300, y: 200 };
+    a.deepEqual(C.anchorAt(A, 99, 31, 6), [1, .5]); a.equal(C.anchorAt(A, 60, 30, 6), null);
+    const arrow = { id: 'cccccccc', type: 'arrow', stroke: 'ink', width: 2, rough: 0, seed: 1, a: A.id, b: B.id, pa: [1, .5], pb: [0, 0], ...C.fromPoints([0, 0, 1, 1]) };
+    const valid = C.scene({ v: 2, elements: [A, B, arrow] }).elements; a.deepEqual(valid[2].pa, [1, .5]); a.deepEqual(valid[2].pb, [0, 0]);
+    a.throws(() => C.scene({ v: 2, elements: [A, B, { ...arrow, pa: [2, 0] }] }));
+    a.equal(C.scene({ v: 2, elements: [A, B, { ...arrow, a: undefined }] }).elements[2].pa, undefined, 'a pin never outlives its binding');
+    const near = (p, x, y) => Math.abs(p[0] - x) < 6 && Math.abs(p[1] - y) < 6;
+    let p = C.absolute(C.rebind([A, B, arrow])[2]); a.ok(near(p, 100, 30) && near([p[2], p[3]], 300, 200));
+    const moved = { ...B, y: -400 }; p = C.absolute(C.rebind([A, moved, arrow])[2]);
+    a.ok(near(p, 100, 30) && near([p[2], p[3]], 300, -400), 'both pins hold when a shape moves');
+    const free = C.absolute(C.rebind([A, moved, { ...arrow, pa: undefined, pb: undefined }])[2]); a.ok(!near(free, 100, 30), 'an unpinned end slides to face the other shape'); }
   console.log('w22-draw: geometry, strokes, undo, note block, store rules, backup, IPC and bridge passed');
 })().catch(e => { console.error(e); process.exit(1); });

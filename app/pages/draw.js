@@ -34,7 +34,7 @@ async function mount(root, api, id, { page = false } = {}) {
   // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, dash: null, size: 16 };
-  let drag = null, draft = null, marquee = null, guideLines = [], aim = null, editing = null, space = false, anim = null, glide = null;
+  let drag = null, draft = null, marquee = null, guideLines = [], aim = null, aimPin = null, editing = null, space = false, anim = null, glide = null;
   let contextKey = '', dirty = false, viewDirty = false, saving = null, timer = null, frame = 0, pal, family = 'sans-serif', hits = [], hitAt = 0;
   cam = cam || { x: 0, y: 0, z: 1 };
   if (first.title === undefined) title.hidden = true; else title.value = first.title;
@@ -134,6 +134,7 @@ async function mount(root, api, id, { page = false } = {}) {
     ctx.strokeStyle = ctx.fillStyle = pal.accent; ctx.lineWidth = 1;
     const list = chosen(), one = list.length === 1 ? list[0] : null;
     if (aim) { const s = screenBox(aim); ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.strokeRect(s.x - 3, s.y - 3, s.w + 6, s.h + 6); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
+    if (aim) for (const f of C.ANCHORS) { const q = C.pinned(aim, f), on = aimPin === f; ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y), on ? 5 : 3, 0, Math.PI * 2); ctx.globalAlpha = on ? 1 : .55; ctx.fill(); ctx.globalAlpha = 1; } // the eight pins; the one under the pointer is larger
     if (list.length && !editing) {
       if (one && C.connector(one)) { for (const [x, y] of ends(one)) { ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); } ctx.fillStyle = pal.accent; }
       else {
@@ -355,7 +356,10 @@ async function mount(root, api, id, { page = false } = {}) {
     return { ...d.base, x: to.x < d.from.x ? d.from.x - w : d.from.x, y: to.y < d.from.y ? d.from.y - h : d.from.y, w, h };
   }
   /** A connector being drawn or re-aimed: its two ends, each on a shape or free. */
-  function linked(base, a, b, from, to) { const e = { ...base, a: a?.id, b: b?.id, ...C.fromPoints([from.x, from.y, to.x, to.y]) }; return C.rebind([...elements.filter(x => x.id !== e.id), e]).find(x => x.id === e.id); }
+  // An end dropped on a corner or side middle of a shape is pinned there (pa, pb) and stays put when shapes move;
+  // dropped anywhere else on the shape it aims itself at the other end, as before.
+  const pin = (shape, p) => shape ? C.anchorAt(shape, p.x, p.y, 14 / cam.z) || undefined : undefined;
+  function linked(base, a, b, from, to, pa, pb) { const e = { ...base, a: a?.id, b: b?.id, pa: a ? pa : undefined, pb: b ? pb : undefined, ...C.fromPoints([from.x, from.y, to.x, to.y]) }; return C.rebind([...elements.filter(x => x.id !== e.id), e]).find(x => x.id === e.id); }
   const erase = p => { const kept = elements.filter(e => e.lock || !C.hit(e, p.x, p.y, 8 / cam.z)); if (kept.length !== elements.length) { elements = kept; draw(); } };
   /** Everything not moving that the moving box could line up with: what is on screen, large enough to matter. */
   const mates = moving => elements.filter(e => !moving.has(e.id) && !C.connector(e) && e.type !== 'pen' && e.x + e.w >= wx(0) && e.x <= wx(W) && e.y + e.h >= wy(0) && e.y <= wy(H) && Math.max(e.w, e.h) * cam.z > 8).slice(0, 300);
@@ -378,7 +382,7 @@ async function mount(root, api, id, { page = false } = {}) {
     if (tool === 'eraser') { drag = { kind: 'erase', base: elements }; erase(p); return; }
     if (tool === 'text') { openText(snapped(p)); return; }
     if (tool === 'pen') { drag = { kind: 'pen', base: fresh('pen'), pts: [p.x, p.y], pr: [e.pointerType === 'pen' && e.pressure ? e.pressure : .5], at: e.timeStamp || performance.now(), last: [e.offsetX, e.offsetY] }; return; }
-    if (tool === 'line' || tool === 'arrow') { const a = bindable(p); drag = { kind: 'link', base: fresh(tool), a, from: snapped(p) }; return; }
+    if (tool === 'line' || tool === 'arrow') { const a = bindable(p); drag = { kind: 'link', base: fresh(tool), a, pa: pin(a, p), from: snapped(p) }; return; }
     drag = { kind: 'shape', base: fresh(tool), from: snapped(p), sx: e.offsetX, sy: e.offsetY };
   };
   canvas.onpointermove = e => {
@@ -400,10 +404,11 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     else if (d.kind === 'marquee') { marquee = rect(d.from, p); selected = C.expand(elements, new Set([...d.keep, ...elements.filter(x => !x.lock && C.enclosed(x, marquee)).map(x => x.id)])); }
     else if (d.kind === 'erase') erase(p);
-    else if (d.kind === 'link') { const b = bindable(p); aim = b && b !== d.a ? b : null; draft = linked(d.base, d.a, aim, d.from, aim ? C.centre(aim) : snapped(p)); d.to = snapped(p); }
+    else if (d.kind === 'link') { const b = bindable(p); aim = b && b !== d.a ? b : null; aimPin = pin(aim, p) || null; draft = linked(d.base, d.a, aim, d.from, aim ? C.centre(aim) : snapped(p), d.pa, aimPin || undefined); d.to = snapped(p); }
     else if (d.kind === 'end') {
       const b = bindable(p), other = d.target[d.which ? 'a' : 'b']; aim = b && b.id !== other ? b : null; const pts = C.absolute(d.target), at = aim ? C.centre(aim) : snapped(p);
-      const next = { ...d.target, [d.which ? 'b' : 'a']: aim?.id, ...C.fromPoints(d.which ? [pts[0], pts[1], at.x, at.y] : [at.x, at.y, pts[2], pts[3]]) };
+      aimPin = pin(aim, p) || null;
+      const next = { ...d.target, [d.which ? 'b' : 'a']: aim?.id, [d.which ? 'pb' : 'pa']: aimPin || undefined, ...C.fromPoints(d.which ? [pts[0], pts[1], at.x, at.y] : [at.x, at.y, pts[2], pts[3]]) };
       d.moved = true; elements = C.rebind(d.base.map(x => x.id === next.id ? next : x));
     }
     else if (d.kind === 'pen') {
@@ -427,7 +432,7 @@ async function mount(root, api, id, { page = false } = {}) {
     draft = d.tidy; draw();
   }
   const release = e => {
-    const d = drag; drag = null; guideLines = []; aim = null; if (!d) return;
+    const d = drag; drag = null; guideLines = []; aim = null; aimPin = null; if (!d) return;
     if (d.kind === 'pan') { if (!reduced.matches && Math.hypot(d.vx, d.vy) > .15 && performance.now() - d.at < 60) { glide = { vx: d.vx, vy: d.vy, at: performance.now() }; } draw(); return; }
     if (d.kind === 'move') { if (d.moved) { const next = elements; elements = d.base; if (d.clone) { const copies = copied(next.filter(x => d.set.has(x.id)), 0); commit([...d.base, ...copies]); select(copies.map(c => c.id)); } else commit(next); } } // Option-drag leaves the original and moves a copy
     else if (d.kind === 'resize' || d.kind === 'end') { if (d.moved) { const next = elements; elements = d.base; commit(next); } }
