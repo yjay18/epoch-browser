@@ -2,8 +2,8 @@
 'use strict';
 const K=require('./widget-kit'),glyphs=require('./data/widget-glyphs.json');
 const sources={clock:{kind:'live',data:'clock'},timer:{kind:'live',data:'timer'},countdown:{kind:'live',data:'countdown'},'time-until':{kind:'live',data:'time-until'},weather:{kind:'live',data:'weather'},note:{kind:'owner'},checklist:{kind:'owner'},list:{kind:'dot',data:'history'},feed:{kind:'dot',data:'tabs'},links:{kind:'dot',data:'bookmarks'},stat:{kind:'dot',data:'spend'}};
-const descriptions={clock:'Local time and world clocks',timer:'A timer you can start and pause',countdown:'Count down to a moment','time-until':'Time left in your day',weather:'Weather for your chosen city',note:'Write a note',checklist:'Keep a short to-do list',list:'Recent browsing history',feed:'Open tabs in this space',links:'Saved bookmarks',stat:'Today’s AI spend',chart:'Chart data with chat',table:'Compare rows with chat',image:'Choose an image with chat',watch:'Watch a page with chat',ai:'Build a summary with chat',agenda:'Events from your calendars',queue:'Assigned work and reviews',mail:'Unread mail from your accounts',packages:'Keep track of deliveries',focus:'Make time for focused work',habit:'Keep your daily habits',capture:'Save a link or a thought',panels:'Your side panels at a glance',sites:'Where your browsing time goes',budget:'Spend and your monthly cap',routines:'Your saved routines',downloads:'Recent downloads'};
-const names={panels:'Side panels',sites:'Time per site',budget:'AI budget',routines:'Routines',downloads:'Downloads',linear:'Linear queue','release-calendar':'Release calendar','reading-list':'Reading list'};
+const descriptions={clock:'Local time and world clocks',timer:'A timer you can start and pause',countdown:'Count down to a moment','time-until':'Time left in your day',weather:'Weather for your chosen city',note:'Write a note',checklist:'Keep a short to-do list',list:'Recent browsing history',feed:'Open tabs in this space',links:'Saved bookmarks',stat:'Today’s AI spend',chart:'Chart data with chat',table:'Compare rows with chat',image:'Choose an image with chat',watch:'Watch a page with chat',ai:'Build a summary with chat',agenda:'Events from your calendars',queue:'Assigned work and reviews',mail:'Unread mail from your accounts',packages:'Keep track of deliveries',focus:'Make time for focused work',habit:'Keep your daily habits',capture:'Save a link or a thought',panels:'Your side panels at a glance',sites:'Where your browsing time goes',budget:'Spend and your monthly cap',plans:'What each plan has used',news:'Latest headlines',routines:'Your saved routines',downloads:'Recent downloads'};
+const names={plans:'Plan usage',news:'News',panels:'Side panels',sites:'Time per site',budget:'AI budget',routines:'Routines',downloads:'Downloads',linear:'Linear queue','release-calendar':'Release calendar','reading-list':'Reading list'};
 // Gallery previews draw these invented rows through the kit renderer; never profile data, sources or accounts.
 const list=items=>({type:'list',data:{items:items.map(([title,meta])=>({title,meta}))}}),table=(columns,rows)=>({type:'table',data:{columns,rows}});
 const SAMPLES={
@@ -24,6 +24,11 @@ const SAMPLES={
  'time-until':{type:'time-until',data:{until:'17:30',label:'Work ends'}},clock:{type:'clock',data:{zones:['Europe/London','America/New_York']}},weather:{type:'weather',data:{text:'14° · Light rain'}},image:{type:'image',data:{url:'',alt:''}},
  carousel:{type:'carousel',data:{items:[{title:'Northern Lights',date:'2026-11-20',tags:['PS5']},{title:'Harbour Racing',date:'2026-12-02',tags:['Switch 2']},{title:'Quiet Rooms',date:'2026-12-09',tags:['PC']}]}}};
 SAMPLES['release-calendar']=SAMPLES.carousel;
+SAMPLES.plans=table(['Plan','Used','Left'],[['Claude','$41.20 · 21%','$158.80'],['OpenCode Go','€12.40 · 21%','€47.60'],['Command Code','€8.10 · 10%','€71.90']]);
+SAMPLES.news=list([['Ferry service returns to the northern route','Harbour Times · 10 min'],['City opens its new library','The Ledger · 1 h'],['Rain eases before the weekend','Coast Post · 2 h']]);
+// A headlines feed with no setup: a keyless news feed read by the recipe, told today's date like every recipe (166).
+const NEWS='https://news.google.com/rss';
+function news(space='home'){return K.widget({id:'gallery',type:'feed',title:'News',data:{items:[]},recipe:{urls:[NEWS],instructions:'Read the latest headlines, newest first, at most 12. For each give the title, the outlet and how long ago as meta, and the article URL. Use only facts and HTTP(S) URLs present in the feed; never invent a headline.',shape:'{items:[{title:string,meta?:string,url?:"http(s) URL"}]}'},schedule:60,space,grid:{x:0,y:0,w:4,h:2}});}
 function checked(type,source,extra={}){try{const w=K.widget({id:'gallery',type,title:K.LABELS[type],data:K.defaults(type),grid:{x:0,y:0,w:4,h:1},...extra,source});return w.source&&!['recipe','watch','computed'].includes(w.source.kind)?w:null;}catch{return null;}}
 function defaultType(type,registry,space='home'){
  let w;if(type==='carousel')return null;if(sources[type])w=checked(type,{...sources[type],...(sources[type].kind==='dot'?{space}:{})});
@@ -39,12 +44,13 @@ function variants(registry,defaults=new Map(K.TYPES.map(type=>[type,defaultType(
 }
 function defaultWidget(type,registry,space='home'){
  if(type==='release-calendar'){const {id,...spec}=require('./recipe-carousel').releaseCalendar(space);return spec;}
+ if(type==='news'){const {id,...spec}=news(space);return spec;}
  const w=K.TYPES.includes(type)?defaultType(type,registry,space):variants(registry).find(x=>x.key===type)?.spec;
  if(!w)return null;const {id,...spec}=w;return spec;
 }
 function catalog(registry){
- const defaults=new Map(K.TYPES.map(type=>[type,defaultType(type,registry)])),all=[...defaults].map(([key,spec])=>({key,spec})).concat(variants(registry,defaults),K.TYPES.includes('carousel')?[{key:'release-calendar',spec:require('./recipe-carousel').releaseCalendar()}]:[]);
+ const defaults=new Map(K.TYPES.map(type=>[type,defaultType(type,registry)])),all=[...defaults].map(([key,spec])=>({key,spec})).concat(variants(registry,defaults),K.TYPES.includes('carousel')?[{key:'release-calendar',spec:require('./recipe-carousel').releaseCalendar()}]:[],[{key:'news',spec:news()}]);
  return all.map(({key:type,spec})=>{const {id,...w}=spec||{},name=names[type]||K.LABELS[type]||type;return {type,name,description:['carousel','release-calendar','reading-list'].includes(type)?'':descriptions[type]||('Add '+name.toLowerCase()),glyph:glyphs[type]||glyphs[type==='queue'?'github':type==='mail'?'inbox':type==='packages'?'package':type]||glyphs.stat,chat:!spec,...(spec?{spec:w}:{}),...(SAMPLES[type]?{sample:SAMPLES[type]}:{})};});
 }
 function prefill(kind,registry){const entry=catalog(registry).find(x=>x.type===K.str(kind,20));if(!entry)K.bad('choose a widget from the gallery');return 'Add a '+entry.name.toLowerCase()+' widget to this dashboard';}
-module.exports={catalog,defaultWidget,prefill,SAMPLES};
+module.exports={catalog,defaultWidget,prefill,SAMPLES,NEWS};

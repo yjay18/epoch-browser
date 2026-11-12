@@ -110,7 +110,7 @@
     if (s.kind === 'captured' && w.type === 'checklist' && s.provenance?.from === 'meeting-notes') return {kind:'captured',provenance:{from:'meeting-notes'}};
     if (s.kind === 'owner' && ['note','checklist','habit','capture'].includes(w.type)) return {kind:'owner'};
     if(s.kind==='focus'&&w.type==='focus')return {kind:'focus'};
-    if(s.kind==='dot'&&({panels:['list'],sites:['chart','table'],budget:['stat'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'dot',data:s.data};
+    if(s.kind==='dot'&&({panels:['list'],sites:['chart','table'],budget:['stat'],plans:['table'],routines:['table','list']}[s.data]||[]).includes(w.type))return {kind:'dot',data:s.data};
     const account=connected?.source({array,str,bad,plain},w);if(account)return account;
     bad('connect a real source for this widget');
   }

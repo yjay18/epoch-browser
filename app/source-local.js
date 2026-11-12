@@ -31,12 +31,15 @@ function createCapture(P,{now=()=>Date.now(),nativeImage=process.versions.electr
 const captures=profiles.scoped(c=>createCapture(c.profile));
 const meta=(label,at=Date.now(),staleAfter=60000)=>({label,updatedAt:at,staleAfter});
 function budget(now=Date.now(),usage=require('./usage')){const report=usage.report(),spent=report.month.usd,cap=report.caps.browser||0,d=new Date(now),elapsed=Math.max(1,d.getDate()-1+(d.getHours()+d.getMinutes()/60)/24),days=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return {spent,cap,projected:spent/elapsed*days,features:Object.entries(report.byFeature).map(([k,v])=>[k,v.usd]).sort((a,b)=>b[1]-a[1]).slice(0,3)};}
+// Dot's own counters against each plan's allowance (Settings › Plans & usage): what Dot spent with that provider this period.
+const PLAN_NAMES={anthropic:'Claude',openai:'OpenAI',opencode:'OpenCode Go',commandcode:'Command Code'};
+function planRows(usage=require('./usage')){const money=(n,c)=>(c==='EUR'?'€':'$')+Number(n).toFixed(2);return Object.entries(usage.report().plans||{}).map(([id,p])=>[PLAN_NAMES[id]||id[0].toUpperCase()+id.slice(1),money(p.spent,p.currency)+' · '+Math.round(p.used*100)+'%',money(Math.max(0,p.remaining),p.currency),p.reset==='none'?'Never':p.reset[0].toUpperCase()+p.reset.slice(1)]);}
 function routineRows(P){const s=require('./routines').of(P).state,settings=require('./settings-store').of(P),enabled=settings.get('backgroundAgent').enabled&&!settings.get('schedules').paused&&!!profiles.windowOf(P);return s.routines.map(r=>{const runs=s.runs.filter(x=>x.routine===r.id),last=runs.at(-1),failed=[...runs].reverse().find(x=>x.status==='failed'),busy=runs.some(x=>['waiting','running','Needs you'].includes(x.status));return {id:r.id,name:r.name,next:r.clocks.map(c=>c.next).filter(Number.isFinite).sort((a,b)=>a-b)[0]||null,last:last?.at||null,result:last?({done:'ok',failed:'failed',waiting:'asked',running:'asked','Needs you':'asked'}[last.status]||'skipped'):'skipped',failed:!!failed,canRun:enabled&&!r.paused&&!busy};});}
 function snapshot(P,w){
  const kind=w.source?.data||w.source?.kind,now=Date.now();
- if(!['focus','habit','capture','panels','sites','budget','routines','owner'].includes(kind))return null;
+ if(!['focus','habit','capture','panels','sites','budget','plans','routines','owner'].includes(kind))return null;
  if(kind==='owner'&&!['habit','capture'].includes(w.type))return null;
- const label={focus:'Focus sessions',habit:'Habits',capture:'Capture inbox',panels:'Side panels',sites:'Time per site',budget:'AI spend',routines:'Routines'}[w.type==='habit'||w.type==='capture'?w.type:kind];
+ const label={focus:'Focus sessions',habit:'Habits',capture:'Capture inbox',panels:'Side panels',sites:'Time per site',budget:'AI spend',plans:'Plan usage',routines:'Routines'}[w.type==='habit'||w.type==='capture'?w.type:kind];
  if(P.incognito&&kind!=='focus')return {data:K.defaults(w.type),local:{incognito:true},meta:meta(label,now)};
  if(kind==='focus'){const f=require('./focus').of(P);return {data:w.data,local:{session:f.session,log:f.log.slice(-5).reverse(),completed:f.log.filter(x=>x.completed).length},meta:meta(label,now,1000)};}
  if(w.type==='habit'){const days=require('./focus').of(P).completedDays;return {data:{habits:w.data.habits.map(h=>h.autoFocus?{...h,name:'Focus session completed',days:[...new Set([...h.days,...days])].sort().slice(-400)}:h)},meta:meta(label,now)};}
@@ -52,6 +55,7 @@ function snapshot(P,w){
  if(kind==='panels'){const W=profiles.windowOf(P),panels=W?require('./sidebar').state(W).panels:[];return {data:{items:panels.map(p=>({title:p.name,meta:p.showUnread===false?'':String(p.unread)}))},local:{panels},meta:meta(label,now)};}
  if(kind==='sites'){const time=require('./site-time');const data=time.of(P).week();return {data:w.type==='table'?{columns:['Site','Time'],rows:data.rows.map(([host,seconds])=>[host,Math.floor(seconds/60)+' min'])}:{style:'bar',values:data.rows.map(([,v])=>Math.round(v/60)),labels:data.rows.map(([h])=>h),unit:'Minutes',xLabel:'Site'},local:{...data,tracking:time.enabled(P)},meta:meta(label,now)};}
  if(kind==='budget'){const data=budget(now);return {data:{value:data.spent,label:data.cap?'Monthly cap · $'+data.cap.toFixed(2):'No cap'},local:data,meta:meta(label,now)};}
+ if(kind==='plans'){const rows=planRows();return {data:{columns:['Plan','Used','Left','Resets'],rows},local:{plans:rows.length},meta:meta(label,now)};}
  if(kind==='routines'){const routines=routineRows(P);return {data:w.type==='table'?{columns:['Routine','Next','Last','Result'],rows:routines.map(r=>[r.name,Number.isFinite(r.next)?new Date(r.next).toLocaleString():'On trigger',r.last?new Date(r.last).toLocaleString():'Never',r.result])}:{items:routines.map(r=>({title:r.name,meta:r.result}))},local:{routines},meta:meta(label,now)};}
 }
 function owner(P,id,{draft=false}={}){if(!P?.dir)K.bad('Open a profile');const s=D.of(P),f=s.find(K.str(id,80));if(!f)K.bad('Widget not found');if(P.incognito&&f.widget.type!=='focus')K.bad('Unavailable in incognito');if(!draft&&s.draftOf(f.dashboard.id))K.bad('Accept or discard the chat changes first');return f.widget;}
@@ -101,4 +105,4 @@ function register(c){context=c;for(const kind of ['focus','owner','dot'])D.regis
  c.handle('capture:page',(_,{profile:P,W})=>capturePage(P,W.tabs.activeId()),['shell']);
  if(c.app){const timer=setInterval(()=>{for(const P of profiles.list())if(profiles.isUnlocked(P)&&profiles.windowOf(P)&&!P.incognito){const s=D.of(P);for(const d of s.state.dashboards)if(!s.draftOf(d.id))for(const w of d.widgets){if(w.source?.data==='sites')require('./site-time').activate(P);if(w.alert)D.refresh(P,w.id).catch(()=>{});}}},30000);timer.unref();c.app.on('before-quit',()=>clearInterval(timer));}
 }
-module.exports={thumbnail,CAPTURE_BYTES,THUMBNAIL_BUDGET,THUMBNAIL_BYTES,loadedImage,register,snapshot,interact,createCapture,captures,image,budget,routineRows,capturePage,menuItems,inbox};
+module.exports={planRows,thumbnail,CAPTURE_BYTES,THUMBNAIL_BUDGET,THUMBNAIL_BYTES,loadedImage,register,snapshot,interact,createCapture,captures,image,budget,routineRows,capturePage,menuItems,inbox};

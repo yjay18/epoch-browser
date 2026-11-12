@@ -12173,3 +12173,14 @@ Amends §44 (looks), §101 (highlights), §109 (templates and design freedom) an
 **Gallery previews.** Each Add-widget gallery entry carries invented sample rows (`dashboard-gallery.SAMPLES`, never profile data) and draws them through the kit renderer into an inert, aria-hidden preview in the board's design; local and account kinds borrow the nearest kit shape (agenda and mail as lists, packages as a table, budget as a stat).
 
 Node proof: `widget-kit.js` (preset values, numeric cells), `test/w8-widgets.js` (backdrop allowances and rejected values), `test/w7-wview.js` (`set-design` revisions, override clearing, Undo), `test/dashboard-ui.js` (footer Refresh). Captures: `test/shotW28Designs.js` (one mixed dashboard per design in dark and light, the Design menu, and the gallery in both Looks; 15 PNGs).
+
+## 168. Plan usage and News in the widget gallery
+
+Owner request (12 Nov 2026): usage counters for their AI subscriptions, live news trackers, and a tracked game-release carousel, all addable without setup.
+
+- **Plan usage** (`plans`): a `table` widget with source `{kind:"dot",data:"plans"}`. `source-local.planRows()` reads `usage.report().plans` — each plan's allowance from Settings › Plans & usage against what Dot itself spent with that provider this period (provider-reported cost where the provider sends it, §18.2) — into Plan, Used, Left and Resets. No model call and no network. It counts Dot's own use only; a figure that exists only in a provider's console is a watch widget on that console page, made by the owner with `/watch`, and the skill never asks for a console password or key.
+- **News** (`news`): a `feed` widget with a recipe over one keyless news feed (`dashboard-gallery.NEWS`), hourly. For a topic the skill builds the same feed's search URL. Each refresh is one recipe fill, told today's date (§166), under the usual spend caps.
+- **Release calendar** is unchanged (§ carousel recipes); it stays the game-release carousel with covers.
+
+All three appear in the Add-widget gallery with sample previews and can be named by chat as gallery keys. Node proof: `test/wave4-local.js` (plan rows), `test/w7-wcar.js` (catalog entries).
+
