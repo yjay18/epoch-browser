@@ -3246,6 +3246,22 @@
           "scope": "one Dot-owned scriptlet added by main for YouTube hosts; lists refresh daily"
         }
       ]
+    },
+    "169": {
+      "summary": "Pinned connector ends, a library, hover feedback; the meeting notes page",
+      "areas": [
+        "internal-pages-docs",
+        "voice-media",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "connector ends can be pinned to a shape's corners and side middles; a library of reusable pieces"
+        }
+      ]
     }
   },
   "fileSummaries": {

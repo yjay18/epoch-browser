@@ -33,7 +33,7 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 - [memories.js](../../memories.js) — Owner-authored facts only. The model selects an exact excerpt; it cannot invent or import a fact from tools.
 - [pages/chat-schedules.css](../../pages/chat-schedules.css) — Styles for chat schedules.
 - [pages/chat-schedules.js](../../pages/chat-schedules.js) — Structured schedule cards are main-owned; Markdown and page content can never create their actions.
-- [pages/notes.css](../../pages/notes.css) — The shared page tokens and Looks supply both themes.
+- [pages/notes.css](../../pages/notes.css) — Meeting notes &#40;§169&#41;: a list on the left, one note at a readable width. The shared page tokens supply both Looks.
 - [pages/notes.html](../../pages/notes.html) — Markup for Meeting notes.
 - [pages/notes.js](../../pages/notes.js) — Model and transcript content always render as text, never HTML.
 - [pages/preload-notes.js](../../pages/preload-notes.js) — Minimal owner notes bridge; no media, agent or generic IPC access.

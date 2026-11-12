@@ -12195,3 +12195,19 @@ Amends §33. Owner report (11 Nov 2026): YouTube video ads still play. The shipp
 
 Not done: `trusted-edit-inbound-object` and the other newer trusted scriptlets, whose semantics are not documented well enough to write clean-room. Not verifiable here: tests never contact YouTube, so the selectors are checked only against an imitation player (`scriptlets.js`) and delivery only by host (`blocker.js`).
 
+## 169. Pinned connector ends, a library, hover feedback; the meeting notes page
+
+Owner feedback on the installed build (12 Nov 2026). Amends §161 and the meeting notes page.
+
+**Pinned ends.** A connector end dropped within 14 screen pixels of one of a shape's eight pins (corners and side middles) is pinned there: `pa` / `pb` hold that point as fractions of the shape's box, validated by `draw-core.scene` and kept only with that end's binding. `rebind` puts a pinned end on the shape's own outline towards that point (`pinned`), however either shape moves; an end dropped elsewhere on a shape aims itself as before. While a connector is being drawn or re-aimed — and with the line or arrow tool before pressing — the shape under the pointer shows its eight pins, the one that would take the end drawn larger. Re-aiming an end sets or clears its pin.
+
+**Library.** A Library button in the tool row opens a panel of reusable pieces. "Add selection" saves the selection; a click drops a piece in the middle of the view, re-made for the current zoom; a right-click, Delete or Backspace on a piece removes it. Four starter flows are made from text with `C.flow`. Pieces are validated with `C.scene` when read and before insertion. Shortcut: they live in the profile's page storage (`localStorage`), so they are not in backups.
+
+**Hover.** With nothing pressed the canvas says what a press would do: a move cursor and faint outline over what would be picked, resize cursors on handles, a crosshair on connector ends and quick-connect dots. Tools also answer to 1 select, 2 rectangle, 3 diamond, 4 ellipse, 5 arrow, 6 line, 7 pen, 8 text and 0 eraser.
+
+**Chat and the canvas.** The board instructions now say that `board_read` is the only way to see the whiteboard, also when it is the tab in front, and that "this" with the whiteboard in front means what is drawn there. The model had tried the page reader, failed, and drawn a generic example beside the owner's sketch.
+
+**Meeting notes page.** §163 scoped the shared `main`, `h1` and `section` rules to Settings, which left `pages/notes.html` unstyled. `pages/notes.css` now lays the page out itself: the saved notes as a list on the left (hidden with fewer than two), one note at up to 720 px, sentence-case section headings, quiet actions with Delete at the end, and the transcript in a soft panel. No behaviour changed.
+
+Node proof: `test/w22-draw.js` (pins validate, hold when a shape moves, and never outlive their binding). Hidden: `draw` (tool row of eleven), `listen` (saved note renders).
+
