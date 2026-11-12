@@ -7,6 +7,9 @@
 .widget-card[data-preset=glass] { background:color-mix(in srgb,var(--panel) 56%,transparent); border-color:color-mix(in srgb,var(--fg) 13%,transparent); border-radius:20px; -webkit-backdrop-filter:blur(28px) saturate(160%); backdrop-filter:blur(28px) saturate(160%); box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 9%,transparent),0 16px 40px -20px var(--design-shadow); }
 .widget-card[data-preset=glass]:hover { background:color-mix(in srgb,var(--panel) 64%,transparent); border-color:color-mix(in srgb,var(--fg) 18%,transparent); }
 .widget-card[data-preset=glass] .widget-group { background:transparent; }
+/* Home art drawn by a plugin sits in another layer, where the frost cannot reach it: a deeper tint keeps text readable. */
+body.has-background .widget-card[data-preset=glass] { background:color-mix(in srgb,var(--panel) 80%,transparent); }
+body.has-background .widget-card[data-preset=glass]:hover { background:color-mix(in srgb,var(--panel) 86%,transparent); }
 .widget-card[data-preset=glass] .widget-view-controls :is(input,select,.btn) { background:color-mix(in srgb,var(--fg) 8%,transparent); }
 body:not(.has-background) #dashboard[data-preset=glass] { background:radial-gradient(46% 40% at 10% 6%,color-mix(in srgb,var(--accent) 15%,transparent),transparent 70%),radial-gradient(44% 48% at 90% 16%,color-mix(in srgb,#6d84d8 18%,transparent),transparent 70%),radial-gradient(60% 50% at 50% 104%,color-mix(in srgb,#4aa392 12%,transparent),transparent 70%),var(--bg); background-attachment:fixed; }
 
@@ -38,6 +41,7 @@ body:not(.has-background) #dashboard[data-preset=paper] { background:var(--desig
 .widget-card[data-preset=outline] { background:transparent; border-color:var(--line-strong); box-shadow:none; }
 .widget-card[data-preset=outline]:hover { background:color-mix(in srgb,var(--fg) 3%,transparent); border-color:color-mix(in srgb,var(--fg) 26%,transparent); }
 .widget-card[data-preset=outline] .widget-group { background:var(--bg); }
+body.has-background .widget-card[data-preset=outline] { background:color-mix(in srgb,var(--bg) 78%,transparent); }
 .widget-card[data-preset=outline] .widget-view-controls :is(input,select,.btn) { background:transparent; border-color:var(--line); }
 .widget-card[data-preset=outline] .carousel-cover { border-color:var(--line-strong); }
 
