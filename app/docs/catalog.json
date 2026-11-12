@@ -3153,6 +3153,16 @@
           "scope": "one canvas per profile on white paper, deep zoom, connectors and labels, a cover for the note figure, model edits as Keep/Undo drafts"
         }
       ]
+    },
+    "166": {
+      "summary": "Today's date in every prompt, the bar's first click, follow-ups in the answer panel",
+      "areas": [
+        "chat-agent",
+        "shell-ipc",
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": []
     }
   },
   "fileSummaries": {

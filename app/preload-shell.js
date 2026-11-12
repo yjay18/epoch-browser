@@ -125,7 +125,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   },
   lab: {open:()=>call('lab:open',{}),list:()=>call('lab:list',{}),stop:id=>call('lab:stop',{id})},
   agent: {
-    ask: question => call('agent:ask', { question }),
+    ask: (question, prior) => call('agent:ask', prior?.length ? { question, prior } : { question }),
     do: (goal,lab=false,background=false) => call('agent:do', { goal,lab:lab===true,background:background===true }), // background: ghost tabs (front screen otherwise)
     tldr: () => call('agent:tldr', {}),
     confirmReply: (id, ok) => call('agent:confirm-reply', { id, ok: ok === true }),
