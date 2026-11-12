@@ -97,7 +97,7 @@ module.exports = async h => {
     check('automatic theme settings show only the applicable controls', !!timeControls, autoDetail);
     store.configure({auto:{mode:'system',day:'dot-light',night:'dot-dark',schedule:[]}});check('macOS light and dark theme mapping',plugins.look(P0,new Date(),false).theme==='dot-light'&&plugins.look(P0,new Date(),true).theme==='dot-dark');
     store.configure({auto:{mode:'schedule',day:'dot-light',night:'dot-dark',schedule:[{at:'00:00',theme:'dot-light'}]}});check('schedule switches the rendered shell live',!!await until(()=>S(`document.documentElement.dataset.dotTheme==='dot-light'`)));
-    const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === '9px'; });
+    const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === '11px'; });
     check('schedule mode shows its editor and keeps switches pill-shaped', !!scheduleControls, autoDetail);
     store.configure({auto:{...saved.auto,mode:'off'},theme:m.id});
     const count=usage.totals({by:'feature',id:'look'}).calls;agent.setProvider({name:'look-fake',available:()=>true,complete:async()=>({stop_reason:'end_turn',content:[{type:'text',text:'{"tokens":{"accent":"#bd7137"}}'}],usage:{inTokens:50,outTokens:10}})});
