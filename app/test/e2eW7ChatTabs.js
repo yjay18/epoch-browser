@@ -54,7 +54,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('W7 Chat tabs research turn finishes', !!await until(() => C('!S.busy&&!S.live'), 60000)); chatId = await C('S.chatId');
     check('W7 Chat tabs list marks the starting dashboard active', start === dashboardTab && listed?.tabs.some(t => t.id === dashboardTab && t.start && t.active));
     check('W7 Chat tabs opened tab returns a readable page number', !!opened && Number.isInteger(opened.tab) && readText.includes('Moonbound releases on Friday') && !results.some(r => r.includes('The page changed')));
-    check('W7 Chat tabs attached widget works while research is in front', tests.some(r => r.status === 'ok' && r.active === opened?.id));
+    check('W7 Chat tabs attached widget works while research is in front', tests.some(r => r.status === 'ok' && r.active === opened?.id), { tests, opened, results: results.slice(-6).map(r => String(r).slice(0, 200)) });
     check('W7 Chat tabs attached dashboard inspection works during research', inspections.some(r => r.id === dashboard.id && r.active === opened?.id && r.widgets?.some(w => w.title === 'Research clock')));
     check('W7 Chat tabs switch returns to the dashboard', tabs.activeId() === dashboardTab);
     check('W7 Chat tabs attached widget works after returning', tests.some(r => r.status === 'ok' && r.active === dashboardTab));
