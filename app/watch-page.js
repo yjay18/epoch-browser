@@ -11,7 +11,7 @@ function watchPage(op, arg = {}) {
   };
   const safe = t => t && t.length<=2000 && !/(?:\d[ -]?){13,19}|\b(?:password|one.time.code|cvv|cvc|card.number|security.code)\s*[:=]/i.test(t) && !/\b(?:sk-[A-Za-z0-9_-]{20,}|(?:gsk|fw|hf)_[A-Za-z0-9]{20,})/.test(t) ? t : null;
   const value = e => {
-    if((e.getClientRects&&!e.getClientRects().length)||sensitive(e)||e.matches('input,textarea,select,[contenteditable]'))return null;
+    if((e.getClientRects&&!e.getClientRects().length&&!(typeof getComputedStyle==='function'&&getComputedStyle(e).display==='contents'))||sensitive(e)||e.matches('input,textarea,select,[contenteditable]'))return null;
     return safe(clean(e.textContent));
   };
   const path = e => {const parts=[];for(let n=e;n&&n!==document.documentElement&&parts.length<16;n=n.parentElement){if(n.id){parts.unshift('#'+CSS.escape(n.id));break;}let p=n.localName;const peers=n.parentElement?[...n.parentElement.children].filter(x=>x.localName===n.localName):[];if(peers.length>1)p+=':nth-of-type('+(peers.indexOf(n)+1)+')';parts.unshift(p);}return parts.join(' > ');};
@@ -58,8 +58,14 @@ function watchPage(op, arg = {}) {
     label.style.cssText='position:fixed;top:14px;left:14px;padding:12px 16px;font:12px ui-monospace,monospace;border-radius:8px;pointer-events:none';label.style.background=bg;label.style.color=fg;label.textContent='Watch · Click a value · Esc cancels';
     root.append(outline,label);document.documentElement.append(host);
     const state={result:null,cleanup(){document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__dotWatchPicker=state;
-    const move=e=>{const n=e.target;if(!n?.getBoundingClientRect)return;const b=n.getBoundingClientRect();Object.assign(outline.style,{left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'});label.textContent=value(n)===null?'Cannot watch sensitive fields':'Watch · '+clean(n.textContent).slice(0,100)+' · Click to pick · Esc cancels';};
-    const click=e=>{e.preventDefault();e.stopImmediatePropagation();const l=locator(e.target);if(!l){label.textContent='Choose a value outside sensitive fields';return;}state.result={value:value(e.target),locator:l};state.cleanup();};
+    const box=n=>{const b=n.getBoundingClientRect();if(b.width||b.height||!document.createRange)return b;const r=document.createRange();r.selectNodeContents(n);return r.getBoundingClientRect();};
+    // The value under the pointer, even when it takes no pointer events, sits under an overlay or is split into digit spans.
+    // shortcut: scans at most 5000 elements per move, index the boxes once if large pages feel slow.
+    const at=e=>{let n=e.composedPath?.()[0];if(n?.nodeType!==1)n=e.target;if(!n||n.nodeType!==1)return null;const x=e.clientX,y=e.clientY;
+      if(typeof x==='number'&&(n.children.length||value(n)===null)){let area=Infinity;for(const c of [...document.querySelectorAll('*')].slice(0,5000)){if(value(c)===null)continue;const b=box(c);if(x<b.left||x>b.right||y<b.top||y>b.bottom)continue;const size=b.width*b.height;if(size<=area){n=c;area=size;}}}
+      while(n.parentElement&&/^[^\p{L}]{1,24}$/u.test(clean(n.parentElement.textContent))&&value(n.parentElement)!==null)n=n.parentElement;return n;};
+    const move=e=>{const n=at(e);if(!n?.getBoundingClientRect)return;const b=box(n);Object.assign(outline.style,{left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'});label.textContent=value(n)===null?'Cannot watch sensitive fields':'Watch · '+clean(n.textContent).slice(0,100)+' · Click to pick · Esc cancels';};
+    const click=e=>{e.preventDefault();e.stopImmediatePropagation();const n=at(e),l=n&&locator(n);if(!l){label.textContent='Choose a value outside sensitive fields';return;}state.result={value:value(n),locator:l};state.cleanup();};
     const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();state.result={cancelled:true};state.cleanup();}};
     document.addEventListener('pointermove',move,true);document.addEventListener('click',click,true);document.addEventListener('keydown',key,true);return true;
   }

@@ -42,4 +42,15 @@ const link=node('a','Ferry timetable changes',{href:'https://news.example/ferry'
 run('pick');listeners.get('click')({target:price,preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').value,'$14');assert.equal(run('result').locator.css,'#redesigned');assert.ok(!listeners.has('click'),'picker removes all handlers after pick');
 run('pick');listeners.get('keydown')({key:'Escape',preventDefault(){},stopImmediatePropagation(){}});assert.equal(run('result').cancelled,true);assert.ok(!listeners.has('keydown'),'Escape cleans up');
 assert.equal(run('candidate',{css:'input[type="password"]'}),null);
-console.log('watch-page isolated-world self-check ok · 20 checks');
+{ // a billing card: the amount takes no pointer events and its digits sit in their own spans, so the pointer only ever reaches the card
+  const rect=(l,t,w,h)=>()=>({x:l,y:t,left:l,top:t,right:l+w,bottom:t+h,width:w,height:h});
+  const card=node('div','Spend this month $34.15'),head=node('p','Spend this month'),amount=node('p','$34.15',{id:'spend'}),digit=node('span','34');
+  card.children=[head,amount];amount.children=[digit];head.parentElement=amount.parentElement=card;digit.parentElement=amount;amount.previousElementSibling=head;
+  card.getBoundingClientRect=rect(0,0,400,200);head.getBoundingClientRect=rect(10,10,200,20);amount.getBoundingClientRect=rect(10,40,120,40);digit.getBoundingClientRect=rect(30,40,40,40);
+  const before=nodes.splice(0,nodes.length,card,head,amount,digit),hit={target:card,clientX:40,clientY:60,preventDefault(){},stopImmediatePropagation(){}};
+  run('pick');listeners.get('pointermove')(hit);listeners.get('click')(hit);
+  assert.equal(run('result').value,'$34.15','the amount under the pointer is picked, not the card or one digit run');assert.equal(run('result').locator.css,'#spend');assert.equal(run('result').locator.anchor,'Spend this month');
+  run('pick');listeners.get('click')({...hit,clientY:15});assert.equal(run('result').value,'Spend this month','the label is still pickable');
+  nodes.splice(0,nodes.length,...before);
+}
+console.log('watch-page isolated-world self-check ok · 24 checks');
