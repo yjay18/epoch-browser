@@ -1,4 +1,4 @@
-// Section selection stays in the window, never in profile storage.
+// Section selection stays in the window, never in profile storage. Section descriptions are search words only (163).
 'use strict';
 (() => {
   const api = window.dotInternal, groups = [...document.querySelectorAll('main > section[id^="s-"]')];
@@ -19,7 +19,11 @@
     accounts: 'Connect calendars, queues, mail and tracking.',
     backup: 'Export or restore this profile.', about: 'Check the version and updates.'
   };
-  const key = g => g.id.slice(2), links = new Map();
+  const NAV = [['General', ['profiles', 'browsing', 'search', 'links', 'startpage', 'downloads', 'import', 'shortcuts']],
+    ['Appearance', ['looks', 'sidebar', 'plugins', 'extensions', 'apps']],
+    ['AI', ['ai', 'media', 'chat', 'memory', 'recall', 'skills', 'routines', 'ghost', 'agents', 'widgets', 'accounts']],
+    ['Usage', ['spending', 'usage']], ['Privacy', ['privacy', 'blocking', 'permissions', 'vault', 'wallet', 'clear']], ['System', ['backup', 'lab', 'about']]];
+  const key = g => g.id.slice(2), links = new Map(), headings = [];
   let selected = key(groups[0]), changed = false;
   const indicator=window.DotPageMotion&&document.createElement('span');
   if(indicator){indicator.className='section-indicator';indicator.setAttribute('aria-hidden','true');nav.append(indicator);}
@@ -27,11 +31,11 @@
     const q = search.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
     let matches = 0;
     for (const g of groups) {
-      const text = (g.textContent + ' ' + (g.dataset?.keywords || '') + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
+      const text = (g.textContent + ' ' + (g.dataset?.keywords || '') + ' ' + (summaries[key(g)] || '') + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
       const match = g.dataset?.unavailable !== 'true' && (!q || words.every(w => text.includes(w)));
       g.hidden = !match || (!q && key(g) !== selected);
       g.toggleAttribute('data-query',!!q);
-      for (const row of g.querySelectorAll('label, .moderow, .inline, .lede')) {
+      for (const row of g.querySelectorAll('label, .switch-row, .moderow, .inline')) {
         const content = (row.textContent + ' ' + [...row.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
         row.toggleAttribute('data-search-match', !!q && words.every(w => content.includes(w)));
       }
@@ -41,6 +45,7 @@
       link.setAttribute('aria-current', key(g) === selected && !q ? 'page' : 'false');
       if (match) matches++;
     }
+    for (const [heading, ids] of headings) heading.hidden = ids.every(id => !links.get(id) || links.get(id).hidden);
     document.getElementById('settingsNoResults').hidden = matches > 0;
     if(indicator){indicator.hidden=!!q;indicator.style.transform='translateY('+links.get(selected).offsetTop+'px)';}
   }
@@ -56,14 +61,18 @@
   const hash = () => { if (location.hash) show(location.hash.slice(1)); };
   for (const g of groups) {
     const heading = g.querySelector('.section-toggle'), title = heading.textContent.trim().replace(/^\d+/, '').trim();
-    const link = document.createElement('button'); link.type = 'button'; link.textContent = title; link.title = summaries[key(g)] || title; link.onclick = () => show(key(g));
-    links.set(key(g), link); nav.append(link);
+    const link = document.createElement('button'); link.type = 'button'; link.textContent = title; link.onclick = () => show(key(g));
+    links.set(key(g), link);
     heading.addEventListener('click', () => show(key(g)));
-    if (summaries[key(g)]) {
-      const summary = document.createElement('p'); summary.className = 'section-summary'; summary.textContent = summaries[key(g)];
-      g.querySelector('h2').after(summary);
-    }
   }
+  // grouped navigation; a section missing from NAV still gets a link at the end
+  const placed = new Set();
+  for (const [label, ids] of NAV) {
+    const present = ids.filter(id => links.has(id)); if (!present.length) continue;
+    const heading = document.createElement('div'); heading.className = 'nav-group'; heading.textContent = label; nav.append(heading); headings.push([heading, present]);
+    for (const id of present) { nav.append(links.get(id)); placed.add(id); }
+  }
+  for (const [id, link] of links) if (!placed.has(id)) nav.append(link);
   search.addEventListener('input', () => { changed = true; display(); });
   document.getElementById('settingsSearchForm').addEventListener('submit', e => { e.preventDefault(); display(); });
   window.addEventListener('hashchange', hash);

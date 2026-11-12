@@ -69,7 +69,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/media-chrome.css](../../pages/media-chrome.css) — Shared chrome for native floating media views and the media pages. No outside shadow/padding.
 - [pages/media-image-settings.js](../../pages/media-image-settings.js) — Image lane owns only this registry slot; model/key controls remain in the foundation.
 - [pages/media-listen-settings.js](../../pages/media-listen-settings.js) — Listen lane owns only this settings registry slot. No keys or capture in Settings.
-- [pages/media-settings.css](../../pages/media-settings.css) — Styles for media settings.
+- [pages/media-settings.css](../../pages/media-settings.css) — Voice and images: the same rows as every Settings section &#40;163&#41;.
 - [pages/media-settings.js](../../pages/media-settings.js) — Foundation controls and the three lane-owned settings slots. Register callbacks receive checked settings, never keys.
 - [pages/media-voice-settings.js](../../pages/media-voice-settings.js) — Voice lane rows live only in the foundation slot. Re-renders replace handlers and DOM together.
 - [pages/preload-image.js](../../pages/preload-image.js) — Only the two local image pages receive these fixed owner actions. Main validates main frame/profile again.

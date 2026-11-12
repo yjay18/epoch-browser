@@ -939,7 +939,8 @@
         "test/shotW16NotesC.js",
         "test/e2eW18Home.js",
         "test/w19-agent.js",
-        "test/shotW28Designs.js"
+        "test/shotW28Designs.js",
+        "test/shotW26Settings.js"
       ]
     }
   },
@@ -3174,6 +3175,54 @@
           "scope": "highlights mark rows instead of recolouring text"
         }
       ]
+    },
+    "164": {
+      "summary": "Schedules: optional caps, one-column form, list redesign",
+      "areas": [
+        "schedules-memory",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "51",
+          "scope": "an empty routine cap means no limit for that cap"
+        },
+        {
+          "kind": "amends",
+          "target": "91",
+          "scope": "one-column panel, list row menu, Limits disclosure"
+        },
+        {
+          "kind": "amends",
+          "target": "96",
+          "scope": "chat drafts without caps have no per-schedule limits"
+        }
+      ]
+    },
+    "163": {
+      "summary": "Settings redesign: one row grammar, neutral controls",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "92",
+          "scope": "section descriptions become search words only; helper lines under controls are removed"
+        }
+      ]
+    },
+    "166": {
+      "summary": "Today's date in every prompt, the bar's first click, follow-ups in the answer panel",
+      "areas": [
+        "chat-agent",
+        "shell-ipc",
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": []
     }
   },
   "fileSummaries": {

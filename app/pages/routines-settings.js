@@ -22,7 +22,7 @@
   }
   function edit(r = {}, meta = r) {
     current = meta.id ? meta : null; editor.hidden = false; $('routineHeading').textContent = r.id ? r.name + ' · Version ' + r.version : 'Draft schedule';
-    for (const [id, v] of [['Name', r.name || ''], ['Goal', r.goal || ''], ['Steps', (r.steps || []).join('\n')], ['Sites', (r.sites || []).join('\n')], ['Checks', (r.checks || []).join('\n')], ['MaxSteps', r.budgets?.steps ?? 40], ['MaxMinutes', r.budgets?.minutes ?? 10], ['MaxSpend', r.budgets?.spend ?? 0.5], ['DailySpend', r.budgets?.daily ?? 2]]) $('routine' + id).value = v;
+    for (const [id, v] of [['Name', r.name || ''], ['Goal', r.goal || ''], ['Steps', (r.steps || []).join('\n')], ['Sites', (r.sites || []).join('\n')], ['Checks', (r.checks || []).join('\n')], ['MaxSteps', r.budgets?.steps ?? ''], ['MaxMinutes', r.budgets?.minutes ?? ''], ['MaxSpend', r.budgets?.spend ?? ''], ['DailySpend', r.budgets?.daily ?? '']]) $('routine' + id).value = v;
     $('routinePaused').checked = r.paused === true; $('routineParameters').replaceChildren(); (r.parameters || []).forEach(parameter);
     $('routineTriggers').replaceChildren(); (r.triggers || []).forEach(trigger);
     $('routineHistory').replaceChildren(...(meta.history || []).slice().reverse().map(h => { const li = node('li'); li.append(button('Version ' + h.version + ' · ' + new Date(h.at).toLocaleString(), () => edit(h.value, meta))); return li; }));

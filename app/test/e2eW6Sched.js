@@ -41,7 +41,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     const latest = '.msg.ai:last-child .schedule-card';
     const before = routines.state.routines.length;
     await say('create_schedule', input, 'check example fixture every weekday at 9', true);
-    check('W6 Schedules chat drafts the weekday trigger and default caps, with no helper note (§92)', (await card()).includes('Every weekday at 9:00 · Europe/Lisbon') && (await card()).includes('Up to $0.50 a run, $2 a day') && !(await card()).includes('asks first') && routines.state.routines.length === before, { card: await card(), before, now: routines.state.routines.length });
+    check('W6 Schedules chat drafts the weekday trigger with no caps, with no helper note (§92, §164)', (await card()).includes('Every weekday at 9:00 · Europe/Lisbon') && (await card()).includes('No limits') && !(await card()).includes('asks first') && routines.state.routines.length === before, { card: await card(), before, now: routines.state.routines.length });
     await D(`document.querySelector('${latest} button').click();true`);
     check('W6 Schedules scripted clicks cannot save', routines.state.routines.length === before);
     await D(`document.querySelector('${latest} button').focus();document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));true`);
@@ -51,7 +51,7 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await click(latest + ' button');
     await until(() => routines.state.routines.length === before + 1);
     const routine = routines.state.routines.find(r => r.name === input.name); saved.push(routine.id);
-    check('W6 Schedules trusted Save creates the reviewed routine', routine.triggers[0].kind === 'weekday' && routine.triggers[0].zone === 'Europe/Lisbon' && routine.budgets.spend === .5);
+    check('W6 Schedules trusted Save creates the reviewed routine', routine.triggers[0].kind === 'weekday' && routine.triggers[0].zone === 'Europe/Lisbon' && routine.budgets.spend === null && routine.budgets.daily === null);
     await until(() => D("document.querySelector('.msg.ai:last-child .schedule-card button')?.textContent === 'Saved · Open Schedules'"));
     await click(latest + ' button');
     check('W6 Schedules saved card opens the sidebar panel', !!await until(() => wr.panelId === '$schedules' && wr.schedulesView && !wr.schedulesView.webContents.isLoading()));

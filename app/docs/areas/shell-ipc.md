@@ -28,11 +28,13 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §143 adds the theme manager and fixed themes:get/themes:set shell/settings channels under existing exact-sender checks. Theme presentation never delays page loading; plain tab activation stays instant. See [home themes](dashboards-widgets.md).
 
+§163 sets one row grammar for Settings: a short label left, its control right, a hairline above every row (`.switch-row`, `.grid` pairs, `.choice`, `.rows > li` and the module rows). Controls are filled from `--fg`, 30 px tall with a 7 px radius; selects are 200–280 px. The accent marks only keyboard focus, the current section, switches that are on and one primary action (`.btn.lead`). Section descriptions are search words, never drawn; no helper lines under controls. The sidebar is grouped by `NAV` in `settings-groups.js` without moving sections in the DOM.
+
 §150 lets native Find hand off to the focused installed Docs/chat document host or owning Notes panel before normal page find. Only a fixed renderer entry point is executed; it returns whether an open editor handled Find. This adds no IPC channel or sender grant.
 
 ## Verification
 
-`node test/w6-mem.js`, `node test/w6-performance.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
+`node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
 
 ## Files
 
@@ -55,7 +57,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [pages/performance-gauges.js](../../pages/performance-gauges.js) — Dot-art speedometer dials shared by the trusted Performance view and plain-Node checks.
 - [pages/phase-f-settings.js](../../pages/phase-f-settings.js) — Settings controls for memory, resume, backup, crash reporting and updates.
 - [pages/phase-f.css](../../pages/phase-f.css) — Styles for phase f.
-- [pages/settings-groups.js](../../pages/settings-groups.js) — Section selection stays in the window, never in profile storage.
+- [pages/settings-groups.js](../../pages/settings-groups.js) — Section selection stays in the window, never in profile storage. Section descriptions are search words only &#40;163&#41;.
 - [pages/settings.css](../../pages/settings.css) — dot://settings.
 - [pages/settings.html](../../pages/settings.html) — Markup for Settings.
 - [pages/settings.js](../../pages/settings.js) — dot://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.

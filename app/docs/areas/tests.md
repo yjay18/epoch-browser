@@ -230,7 +230,8 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW16NotesB.js](../../test/shotW16NotesB.js) — Two theme captures show the real pinned tree, tags, internal links and backlink list.
 - [test/shotW16NotesC.js](../../test/shotW16NotesC.js) — Local image blocks and the export menu in a dark tab and light Notes panel.
 - [test/shotW22Draw.js](../../test/shotW22Draw.js) — Four captures of the whiteboard &#40;§161&#41;: a diagram nested deep inside a shape, the canvas with a selection, a note showing a drawing, and the board…
-- [test/shotW28Designs.js](../../test/shotW28Designs.js) — One mixed dashboard in each named design &#40;§165&#41;, dark and light, the dashboard Design menu and the Add-widget gallery previews. Loopback covers…
+- [test/shotW26Settings.js](../../test/shotW26Settings.js) — Every Settings section on the one row grammar &#40;163&#41;: all sections in dark, the busiest ones again in light, and the ends of Looks and AI. No data…
+- [test/shotW28Designs.js](../../test/shotW28Designs.js) — One mixed dashboard &#40;zoomed out to fit&#41; in each named design &#40;§165&#41;, dark and light, the dashboard Design menu and the Add-widget gallery…
 - [test/shotW6Aiset.js](../../test/shotW6Aiset.js) — Three renderer-only scenes; no refresh, key write, model request or provider page.
 - [test/shotW6Browse.js](../../test/shotW6Browse.js) — Four visual fixtures in the disposable shot profile; no protocol request is launched.
 - [test/shotW6Chat.js](../../test/shotW6Chat.js) — Four transcript scenes. Synthetic messages only, using the real chat rendering and theme tokens.
@@ -239,7 +240,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotW6Mem.js](../../test/shotW6Mem.js) — Three memory scenes. Process data is a renderer-only fixture; no owner process is ended.
 - [test/shotW6Reasoning.js](../../test/shotW6Reasoning.js) — One renderer-only dark picker scene. No model call, key write or refresh.
 - [test/shotW6Sched.js](../../test/shotW6Sched.js) — Two schedule confirmation scenes. Main-shaped synthetic cards only; nothing is saved or run.
-- [test/shotW6SchedPanel.js](../../test/shotW6SchedPanel.js) — Four built-in panel views. Synthetic local routines/results only; no run or notification starts.
+- [test/shotW6SchedPanel.js](../../test/shotW6SchedPanel.js) — Ten built-in panel views at the default, narrowest and widest panel widths. Synthetic local routines/results only; no run or notification starts.
 - [test/shotW6Spaces.js](../../test/shotW6Spaces.js) — Existing Settings surfaces, with the shared-profile copy in both themes. No data is cleared.
 - [test/shotW6Tabs.js](../../test/shotW6Tabs.js) — Nine hidden captures in a separate temporary window; no sound, canvases or external actions.
 - [test/shotW6Ui.js](../../test/shotW6Ui.js) — Four hidden frames, with synthetic consent text and browser profiles only.

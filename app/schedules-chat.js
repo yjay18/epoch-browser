@@ -17,19 +17,22 @@ function phrase(value) {
   return (t.kind === 'daily' ? 'Every day' : t.kind === 'weekday' ? 'Every weekday' : 'Every ' + ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][t.day]) + ' at ' + time + ' · ' + t.zone;
 }
 const dollars = n => '$' + (Number.isInteger(n) ? n : Number(n.toFixed(2)) === n ? n.toFixed(2) : n);
-const capsText = b => 'Up to ' + dollars(b.spend) + ' a run, ' + dollars(b.daily) + ' a day · ' + b.steps + ' steps · ' + b.minutes + ' minutes';
+function capsText(b) {
+  const money = [b.spend != null && dollars(b.spend) + ' a run', b.daily != null && dollars(b.daily) + ' a day'].filter(Boolean).join(', ');
+  return [money && 'Up to ' + money, b.steps != null && b.steps + ' steps', b.minutes != null && b.minutes + ' minutes'].filter(Boolean).join(' · ') || 'No limits';
+}
 function draft(input) {
   object(input, ['name', 'goal', 'trigger', 'startUrl', 'caps']);
   const t = trigger(input.trigger), start = input.startUrl === undefined ? null : F.url(input.startUrl);
   if (input.caps !== undefined) object(input.caps, ['steps', 'minutes', 'spend', 'daily']);
-  // routine-format owns the defaults and all budget bounds. No tool input carries grants or execution flags.
+  // routine-format owns all budget bounds; an absent cap means no limit. No tool input carries grants or execution flags.
   return F.clean({ name: input.name, goal: input.goal, triggers: [t], budgets: input.caps,
     steps: [...(start ? ['Open ' + start] : []), F.text(input.goal, 4000).slice(0, 2000)], sites: start ? [start] : [] });
 }
 const schema = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
 const idSchema = schema({ id: { type: 'string', description: 'The saved routine id returned by list_schedules.' } });
 const TOOLS = [
-  { name: 'create_schedule', description: 'Draft a browser schedule for owner review. Never saves or runs it. The owner must click Save schedule in chat.', input_schema: { ...schema({ name: { type: 'string', maxLength: 64 }, goal: { type: 'string', maxLength: 4000 }, trigger: { type: 'object', description: 'Existing trigger schema: {kind:daily|weekday|weekly,time:HH:MM,zone:IANA,day?:0..6}; weekday means Mon–Fri, weekly is one weekday. Or {kind:hours,hours:1..168}, {kind:open}, {kind:change,url,selector,minutes:5..1440}.', properties: { kind: { type: 'string', enum: ['daily', 'weekday', 'weekly', 'hours', 'open', 'change'] }, time: { type: 'string' }, zone: { type: 'string' }, day: { type: 'integer' }, hours: { type: 'number' }, url: { type: 'string' }, selector: { type: 'string' }, minutes: { type: 'number' } }, required: ['kind'], additionalProperties: false }, startUrl: { type: 'string' }, caps: { type: 'object', properties: { steps: { type: 'integer' }, minutes: { type: 'number' }, spend: { type: 'number' }, daily: { type: 'number' } }, additionalProperties: false } }), required: ['name', 'goal', 'trigger'] } },
+  { name: 'create_schedule', description: 'Draft a browser schedule for owner review. Never saves or runs it. The owner must click Save schedule in chat.', input_schema: { ...schema({ name: { type: 'string', maxLength: 64 }, goal: { type: 'string', maxLength: 4000 }, trigger: { type: 'object', description: 'Existing trigger schema: {kind:daily|weekday|weekly,time:HH:MM,zone:IANA,day?:0..6}; weekday means Mon–Fri, weekly is one weekday. Or {kind:hours,hours:1..168}, {kind:open}, {kind:change,url,selector,minutes:5..1440}.', properties: { kind: { type: 'string', enum: ['daily', 'weekday', 'weekly', 'hours', 'open', 'change'] }, time: { type: 'string' }, zone: { type: 'string' }, day: { type: 'integer' }, hours: { type: 'number' }, url: { type: 'string' }, selector: { type: 'string' }, minutes: { type: 'number' } }, required: ['kind'], additionalProperties: false }, startUrl: { type: 'string' }, caps: { type: 'object', description: 'Optional. Leave out a cap for no limit.', properties: { steps: { type: 'integer' }, minutes: { type: 'number' }, spend: { type: 'number' }, daily: { type: 'number' } }, additionalProperties: false } }), required: ['name', 'goal', 'trigger'] } },
   { name: 'list_schedules', description: 'List this profile’s schedules, triggers, caps and pause state.', input_schema: schema({}) },
   ...[['pause_schedule', 'Pause'], ['resume_schedule', 'Resume'], ['delete_schedule', 'Delete'], ['run_schedule_now', 'Run now']].map(([name, verb]) => ({ name, description: verb + ' a saved schedule after the owner confirms its chat card.', input_schema: idSchema }))
 ];

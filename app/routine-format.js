@@ -4,6 +4,8 @@ const S = require('./skill-format'), crypto = require('node:crypto');
 const text = (v, n = 2000) => { if (typeof v !== 'string' || v.length > n || /\0/.test(v)) S.bad('invalid routine text'); return v.trim(); };
 const list = (v, max, fn) => { if (!Array.isArray(v) || v.length > max) S.bad('invalid routine list'); return v.map(fn); };
 const number = (v, min, max) => { if (!Number.isFinite(v) || v < min || v > max) S.bad('invalid routine budget'); return v; };
+// An empty (null or absent) cap means no limit for that cap; the app-wide spend caps in usage.js still apply.
+const cap = (v, min, max) => v == null ? null : number(v, min, max);
 function url(v) { const u = new URL(text(v)); if (!/^https?:$/.test(u.protocol) || u.username || u.password) S.bad('use an HTTP or HTTPS URL'); return u.href; }
 function zone(v) { try { new Intl.DateTimeFormat('en', { timeZone: v }).format(); } catch { S.bad('invalid time zone'); } return text(v, 80); }
 function trigger(v) {
@@ -30,9 +32,9 @@ function clean(v) {
   if (new Set(parameters.map(p => p.name)).size !== parameters.length) S.bad('duplicate parameter');
   const steps = list(v.steps, 100, x => text(x)); if (!steps.length || steps.some(x => !x)) S.bad('add routine steps');
   const b = v.budgets || {};
-  if (!Number.isInteger(b.steps ?? 40)) S.bad('steps must be an integer');
+  if (b.steps != null && !Number.isInteger(b.steps)) S.bad('steps must be an integer');
   return { name, goal, steps, parameters, sites: list(v.sites || [], 40, x => new URL(url(x)).origin), checks: list(v.checks || [], 30, x => text(x, 500)),
-    budgets: { steps: number(b.steps ?? 40, 1, 1000), minutes: number(b.minutes ?? 10, 1, 120), spend: number(b.spend ?? 0.5, 0, 100), daily: number(b.daily ?? 2, 0, 1000) },
+    budgets: { steps: cap(b.steps, 1, 1000), minutes: cap(b.minutes, 1, 120), spend: cap(b.spend, 0, 100), daily: cap(b.daily, 0, 1000) },
     triggers: list(v.triggers || [], 12, trigger), paused: v.paused === true };
 }
 function sensitiveValue(v) { return require('./history').KEYISH.test(v) || /(?:\d[ -]?){13,19}/.test(v) || /\b(?:password|secret|token|cvv|one.time.code)\s*[:=]/i.test(v); }
