@@ -1780,16 +1780,25 @@ const SETUP = new Set(['no-key', 'no-model', 'no-page', 'incognito']);   // inco
 // kind: 'ask' | 'do' | 'tldr'
 document.getElementById('openLab').onclick=()=>call(dot.lab.open());
 document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',e.target.checked);
-async function agent(kind, text) {
+// §166: /tldr and /ask answers take follow-ups in a small field; Lab and Files belong to /do only.
+let agentThread = [];
+const agentPast = document.getElementById('agentPast'), agentFollow = document.getElementById('agentFollow'), agentFollowInput = document.getElementById('agentFollowInput');
+agentFollow.addEventListener('submit', e => { e.preventDefault(); const q = agentFollowInput.value.trim(); if (q && !agentBusy) { agentFollowInput.value = ''; agent('ask', q, true); } });
+async function agent(kind, text, follow = false) {
   if(kind==='lab'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');kind='do';}
   if (agentBusy) return echo(ERR.busy);
   setBusy(true);
+  panel.dataset.kind = kind; agentFollow.hidden = true;
+  if (follow && agentThread.length) {   // the answer on screen moves up into the thread
+    const last = agentThread.at(-1), row = el('div', 'exchange');
+    row.append(el('p', 'pq', last.q), el('div', 'answer', last.a)); agentPast.append(row);
+  } else { agentThread = []; agentPast.replaceChildren(); }
   agentQ.textContent = kind === 'do' ? '/do ' + text : kind === 'tldr' ? '/tldr' : text;
   agentLog.replaceChildren(); clearConfirm();
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
-  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text));
+  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
   setBusy(false); clearConfirm();   // main has settled any confirm by now
   agentOut.replaceChildren();
   if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
@@ -1802,6 +1811,7 @@ async function agent(kind, text) {
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
   else {
     agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'Done')));
+    if (kind !== 'do' && typeof r.answer === 'string' && r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: r.answer.slice(0, 12000) }); agentFollow.hidden = false; }
     for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);

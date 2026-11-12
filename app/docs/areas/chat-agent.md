@@ -30,6 +30,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 §133 captures Notes authority from main-owned state before the first Send await: the sending dock is open over its window's active Notes workspace or visible `$notes` panel, with exact installed surface and profile checks. Only that turn's doc tools receive the grant reason (`notes-workspace`/`notes-panel`), skipping Read/Edit cards for the profile's notes. The open note is attached as bounded untrusted data and taints context; no open note leaves `doc_list` available. Mid-turn switches do not change the grant. Later sends elsewhere keep existing consent. Typing refusal, revision history, private AI gating and owner-approved folder creation remain; no note-delete tool is exposed.
 
+§166: every chat, `/do`, `/ask` and `/tldr` system prompt ends with today's date at day precision; widget recipe fills receive it per call. The answer panel shows Lab and Files only for `/do`, and `/tldr` and `/ask` answers take follow-ups that carry up to four earlier exchanges.
+
 §139 keeps restyle review evidence out of chat history and saved context. A single progress row reports the current pass; final Before/After and Undo actions use a chat-only IPC endpoint with main-owned message/manager/URL/draft binding. Stale drafts and streaming reply actions are refused. The selected model stays unchanged, with images only for image-capable models and a computed-audit/CSS critique otherwise. See [restyle](internal-pages-docs.md) for the loop and [spend](providers-spend.md) for accounting.
 
 The inert Markdown renderer retains contiguous list numbering and nested items, including two-space children

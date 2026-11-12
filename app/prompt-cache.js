@@ -31,4 +31,10 @@ function usageOf(u = {}) {
     ...(cacheWrite1hTokens ? { cacheWrite1hTokens } : {}) };
   return { inTokens: count(u.input_tokens) + writes + reads + count(u.prompt_tokens), ...cache };
 }
-module.exports = { anthropic, stable, toolsOf, usageOf };
+/** One line for the end of a system prompt: without it a model assumes its training-era date ("upcoming", "today"). Day precision keeps the prompt stable all day. */
+function today(now = new Date()) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  return `\nToday is ${new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(now)} ${new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)} (${zone}).`;
+}
+
+module.exports = { today, anthropic, stable, toolsOf, usageOf };

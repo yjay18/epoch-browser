@@ -12075,7 +12075,9 @@ Cause: the review loop restored "the last good sheet" on a failed third audit, o
 
 Rule now: a restyle draft is reversible, so the bar is the decision. `restore` in `site-styles.ownerTurn` picks, in order: the last pass whose audit passed; otherwise the current draft if it is on the page (its watcher holds an inserted sheet); otherwise the draft that existed before the turn. A draft that never reached the page is still removed, so a hidden draft can never block the saved style's switch. The unsafe-page and navigation paths that remove inserted CSS are unchanged. `review.run` also returns `verified` (false when no pass audited clean) for the reply. The chat reply's Before, After and Undo controls appear whenever a new draft remains, including after a review error.
 
-Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
+A second owner report (the model said its first attempt "failed with a script error" and the retry was refused as "already been reviewed"): when the review machinery itself cannot run on a page — an audit or capture script that throws there — the error is neither a refusal nor Stop, so the restyle is now applied without review, bound to the same Before as a reviewed draft, and returned with `passes: 0, verified: false`. Refusals (an unsafe page, the page or draft changed) and Stop still end the attempt, but a refused attempt no longer uses up the turn: `ownerTurn` allows a second review attempt, and only a finished review or an unreviewed apply closes the turn's restyle. This amends §140's "a failed initial audit or capture rejects".
+
+Node proof: `test/w11-restyle.js` (an unverified run offers no good sheet and reports `verified: false`), `test/w8-restyle.js` (a failed initial audit or capture applies the draft unreviewed, with Before bound to the earlier look). Hidden suites: `restyle`, `restyle2`, `siterestyle`, `stuck`.
 
 ## 161. /draw: one deep canvas and diagramming
 
@@ -12108,6 +12110,19 @@ Amends §159 after the owner used it: "white background by default, one shared m
 **Known limits.** A draft does not survive quitting: the edit stays, without the Undo. The model gets no picture of the board, only its elements. Main has no font, so a label in an exported SVG, or one the model wrote, may wrap a word early or late until the page next lays it out. Hold-to-tidy and stroke smoothing have no hidden-suite check (the test window does not paint); `core.recognise` is checked in Node.
 
 Node proof: `drawings.js`, `board-tools.js`, `test/w22-draw.js`, `chat-store.js`. Hidden suite: `draw` (49 checks). Captures: `test/shotW22Draw.js`.
+
+## 166. Today's date in every prompt, the bar's first click, follow-ups in the answer panel
+
+Three owner reports from 11 Nov 2026.
+
+**Date.** No request told a model the date, so "from today onward" in a widget recipe, "upcoming" in chat and date arithmetic in `/do` ran on the model's training-era guess; a release-calendar widget in November 2026 listed only 2027. `prompt-cache.today()` returns one line, `Today is <weekday> <YYYY-MM-DD> (<time zone>).`, at day precision so a prompt is stable all day. It ends the system prompt of chat and `/do` (the skills session getter), `/ask` and `/tldr`; a widget recipe fill carries it as `today` in the per-call prompt, outside the cached prefix. The dashboards skill tells the model that recipes know the date and that a widget "kept up to date by a model" with no named source starts from one or two web search pages rather than being refused.
+
+**Bar.** Clicking the address field while a page had focus refocuses the shell, which hands focus back to the field before the mousedown arrives, so the click placed a caret instead of selecting. A mousedown within 400 ms of the field's focus now counts as the first click and selects the whole address.
+
+**Answer panel.** Lab and Files show only for `/do` (`data-kind` on the panel). After a `/tldr` or `/ask` answer a single field, `Ask a follow-up`, sends `/ask` with up to four earlier exchanges (`agent:ask` takes `prior:[{q,a}]`, bounded and key-guarded in main; `agent.ask` places the page context before the first question only and reads the pages afresh). Earlier exchanges stay above the current answer. `/do` has no follow-up field.
+
+Node proof: `test/prompt-cache.js` (date line), `agent.js --selftest` (the date ends the `/tldr` system prompt; a follow-up sends three messages).
+
 
 ## 163. Settings redesign: one row grammar, neutral controls
 
