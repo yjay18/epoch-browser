@@ -34,7 +34,7 @@ async function mount(root, api, id, { page = false } = {}) {
   // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, dash: null, size: 16 };
-  let drag = null, draft = null, marquee = null, guideLines = [], aim = null, aimPin = null, editing = null, space = false, anim = null, glide = null;
+  let drag = null, draft = null, marquee = null, guideLines = [], aim = null, aimPin = null, hover = null, editing = null, space = false, anim = null, glide = null;
   let contextKey = '', dirty = false, viewDirty = false, saving = null, timer = null, frame = 0, pal, family = 'sans-serif', hits = [], hitAt = 0;
   cam = cam || { x: 0, y: 0, z: 1 };
   if (first.title === undefined) title.hidden = true; else title.value = first.title;
@@ -133,6 +133,7 @@ async function mount(root, api, id, { page = false } = {}) {
     // what is selected, and the handles it offers
     ctx.strokeStyle = ctx.fillStyle = pal.accent; ctx.lineWidth = 1;
     const list = chosen(), one = list.length === 1 ? list[0] : null;
+    if (hover && !drag) { const h = elements.find(x => x.id === hover); if (h) { const s = screenBox(h); ctx.globalAlpha = .45; ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4); ctx.globalAlpha = 1; } }
     if (aim) { const s = screenBox(aim); ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.strokeRect(s.x - 3, s.y - 3, s.w + 6, s.h + 6); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
     if (aim) for (const f of C.ANCHORS) { const q = C.pinned(aim, f), on = aimPin === f; ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y), on ? 5 : 3, 0, Math.PI * 2); ctx.globalAlpha = on ? 1 : .55; ctx.fill(); ctx.globalAlpha = 1; } // the eight pins; the one under the pointer is larger
     if (list.length && !editing) {
@@ -244,7 +245,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const button = (parent, name, label, fn, key) => { const b = el('button', 'draw-tool'); b.type = 'button'; b.setAttribute('aria-label', label); if (key) b.setAttribute('aria-keyshortcuts', key.toUpperCase()); if (name) glyph(b, name); b.onclick = e => { fn(e); if (!e.defaultPrevented) canvas.focus(); }; parent.append(b); return b; };
   const TOOLS = [['select', 'v', 'Select'], ['pen', 'p', 'Pen'], ['rect', 'r', 'Rectangle'], ['arrow', 'a', 'Arrow'], ['text', 't', 'Text']];
   const MORE = [['ellipse', 'o'], ['diamond', 'd'], ['line', 'l'], ['sticky', 'n'], ['frame', 'f'], ['pill'], ['para'], ['document'], ['cylinder'], ['triangle'], ['hexagon'], ['star'], ['cloud']];
-  const KEYS = new Map([...TOOLS.map(([name, key]) => [key, name]), ...MORE.filter(m => m[1]).map(([name, key]) => [key, name]), ['e', 'eraser']]);
+  const KEYS = new Map([...TOOLS.map(([name, key]) => [key, name]), ...MORE.filter(m => m[1]).map(([name, key]) => [key, name]), ['e', 'eraser'], ['1', 'select'], ['2', 'rect'], ['3', 'diamond'], ['4', 'ellipse'], ['5', 'arrow'], ['6', 'line'], ['7', 'pen'], ['8', 'text'], ['0', 'eraser']]);
   const tools = new Map();
   for (const [name, key, label] of TOOLS) tools.set(name, button(bar, 'draw-' + name, label, () => setTool(name), key));
   const shapes = button(bar, 'draw-shapes', 'Shapes', e => { e.preventDefault(); openShapes(); }); shapes.setAttribute('aria-haspopup', 'menu');
@@ -271,6 +272,42 @@ async function mount(root, api, id, { page = false } = {}) {
     const order = [...recent, ...MORE.map(m => m[0]).filter(n => !recent.includes(n))];
     popup(shapes, 'draw-shapes', menu => { for (const name of order) button(menu, 'draw-' + name, C.NAMES[name], () => { menu.hidePopover(); setTool(name); }, MORE.find(m => m[0] === name)[1]).setAttribute('role', 'menuitem'); });
   }
+  // ---- library: pieces to reuse, one click from the canvas (§169) ----
+  // shortcut: kept in this profile's page storage, so it is not in backups or shared between profiles; move it to the
+  // Notes store when owners keep more than a handful of pieces.
+  const LIB_KEY = 'dot-draw-library', STARTERS = [['Flow', 'Start -> Step -> Check\nCheck -> Done'], ['Tree', 'Root\n  Left\n  Right'], ['Cycle', 'Plan -> Build -> Test -> Plan'], ['Pipeline', 'Input -> Process -> Output']];
+  let library = null;
+  function loadLibrary() {
+    if (library) return library;
+    let saved = null; try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); } catch {}
+    library = Array.isArray(saved) ? saved.flatMap(it => { try { const list = C.scene({ v: 2, elements: it.elements }).elements; return list.length ? [{ name: String(it.name || 'Piece').slice(0, 60), elements: list }] : []; } catch { return []; } }).slice(0, 60)
+      : STARTERS.flatMap(([name, text]) => { const g = C.flow(text); return g ? [{ name, elements: C.flowElements(g, { ...style, stroke: 'ink', fill: null, dash: null, rough: 1, width: 2, size: 16 }, 1, { x: 0, y: 0 }, measure) }] : []; });
+    return library;
+  }
+  const saveLibrary = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(library)); } catch {} };
+  const shelf = el('aside', 'draw-library'); shelf.hidden = true; shelf.setAttribute('aria-label', 'Library'); root.append(shelf);
+  const libraryBtn = button(bar, 'draw-library', 'Library', () => { shelf.hidden = !shelf.hidden; libraryBtn.setAttribute('aria-pressed', String(!shelf.hidden)); try { localStorage.setItem(LIB_KEY + '-open', shelf.hidden ? '' : '1'); } catch {} if (!shelf.hidden) paintLibrary(); });
+  bar.insertBefore(libraryBtn, shapes.nextSibling);
+  /** A library piece at the size it was made, re-made for the zoom the owner is at now. */
+  function pieceNow(it) {
+    const f = kNow() / C.K(it.elements[0]), b = C.union(it.elements), c = { x: cam.x, y: cam.y }, to = { x: c.x - b.w * f / 2, y: c.y - b.h * f / 2, w: b.w * f, h: b.h * f };
+    return copied(it.elements, 0).map(x => { const y = C.scale(x, b, to), k = +(C.K(x) * f).toPrecision(6); return { ...y, k: Math.abs(k - 1) < 1e-9 ? undefined : k, ...(x.size && x.type !== 'text' ? { size: x.size * f } : {}) }; });
+  }
+  function paintLibrary() {
+    loadLibrary(); shelf.replaceChildren();
+    const add = el('button', 'draw-lib-add', 'Add selection'); add.type = 'button'; add.disabled = !chosen().length;
+    add.onclick = () => { const list = chosen(); if (!list.length) return; const b = C.union(list); library = [{ name: (list.find(x => x.text)?.text || 'Piece').split('\n')[0].slice(0, 60), elements: copied(list, 0).map(x => C.translate(x, -b.x, -b.y)) }, ...library].slice(0, 60); saveLibrary(); paintLibrary(); };
+    shelf.append(add);
+    library.forEach((it, i) => {
+      const b = el('button', 'draw-lib-item'); b.type = 'button'; b.setAttribute('aria-label', it.name); b.title = it.name;
+      const img = el('img'); img.alt = ''; img.draggable = false; const src = picture(it.elements, 220, undefined, true); if (src) img.src = src; b.append(img);
+      b.onclick = () => { let list; try { list = C.scene({ v: 2, elements: pieceNow(it) }).elements; } catch { return; } place(list); canvas.focus(); };
+      const drop = e => { e.preventDefault(); e.stopPropagation(); library = library.filter((_, j) => j !== i); saveLibrary(); paintLibrary(); (shelf.querySelectorAll('.draw-lib-item')[Math.min(i, library.length - 1)] || add).focus(); };
+      b.oncontextmenu = drop; b.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') drop(e); };
+      shelf.append(b);
+    });
+  }
+  try { if (localStorage.getItem(LIB_KEY + '-open') && page) { shelf.hidden = false; libraryBtn.setAttribute('aria-pressed', 'true'); queueMicrotask(paintLibrary); } } catch {}
   const exporting = list => { const whole = list === elements, ids = whole ? {} : { ids: list.map(e => e.id) }; return [
     ['Copy image', async () => { commitEditor(); return api.copy(picture(list, 4096)); }],
     !first.private && ['Export PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096) }); }],
@@ -293,7 +330,7 @@ async function mount(root, api, id, { page = false } = {}) {
     if (name !== 'select') select([]); paintBar(); draw();
   }
   function step(forward) { commitEditor(); const state = forward ? history.redo() : history.undo(); if (!state) return; elements = state; select([...selected].filter(i => elements.some(e => e.id === i))); changed(); }
-  function select(ids) { selected = C.expand(elements, new Set(ids)); paintContext(); draw(); }
+  function select(ids) { selected = C.expand(elements, new Set(ids)); paintContext(); draw(); const add = root.querySelector('.draw-lib-add'); if (add) add.disabled = !selected.size; }
 
   // ---- the bar beside a selection: only what applies to it ----
   const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
@@ -364,6 +401,7 @@ async function mount(root, api, id, { page = false } = {}) {
   /** Everything not moving that the moving box could line up with: what is on screen, large enough to matter. */
   const mates = moving => elements.filter(e => !moving.has(e.id) && !C.connector(e) && e.type !== 'pen' && e.x + e.w >= wx(0) && e.x <= wx(W) && e.y + e.h >= wy(0) && e.y <= wy(H) && Math.max(e.w, e.h) * cam.z > 8).slice(0, 300);
   canvas.onpointerdown = e => {
+    hover = null; canvas.style.cursor = '';
     sizeNow(); commitEditor(); canvas.focus(); anim = glide = null; try { canvas.setPointerCapture(e.pointerId); } catch {} // capture only keeps a drag alive outside the canvas
     const p = world(e);
     if (e.button === 1 || e.button === 0 && space) { drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, cam, at: performance.now(), vx: 0, vy: 0, lx: e.clientX, ly: e.clientY }; return; }
@@ -385,8 +423,23 @@ async function mount(root, api, id, { page = false } = {}) {
     if (tool === 'line' || tool === 'arrow') { const a = bindable(p); drag = { kind: 'link', base: fresh(tool), a, pa: pin(a, p), from: snapped(p) }; return; }
     drag = { kind: 'shape', base: fresh(tool), from: snapped(p), sx: e.offsetX, sy: e.offsetY };
   };
+  /** Nothing pressed: say what a press here would do — the cursor, a faint outline on what would be picked, and the
+   *  pins of the shape an arrow would start from. */
+  function hovering(e) {
+    const p = world(e); let cursor = '', over = null, pins = null;
+    if (space) cursor = '';
+    else if (tool === 'select') {
+      const one = single(), link = connectable();
+      if (one && C.connector(one) && ends(one).some(([x, y]) => near(e, x, y, 9)) || link && dots(link).some(([x, y]) => near(e, x, y, 9))) cursor = 'crosshair';
+      else { const h = handleAt(e); if (h >= 0) cursor = h % 2 ? 'nesw-resize' : 'nwse-resize'; else { over = C.pick(elements, p.x, p.y, 6 / cam.z) || null; if (over) cursor = over.lock ? '' : 'move'; } }
+    } else if (tool === 'line' || tool === 'arrow') pins = bindable(p) || null;
+    canvas.style.cursor = cursor;
+    const id = over && !selected.has(over.id) ? over.id : null, pinNow = pins ? pin(pins, p) || null : null;
+    if (id !== hover || pins !== aim || pinNow !== aimPin) { hover = id; aim = pins; aimPin = pinNow; draw(); }
+  }
+  canvas.onpointerleave = () => { if (!drag && (hover || aim)) { hover = null; aim = null; aimPin = null; draw(); } };
   canvas.onpointermove = e => {
-    if (!drag) return;
+    if (!drag) { hovering(e); return; }
     const p = world(e), d = drag;
     if (d.kind === 'pan') { const now = performance.now(), dt = Math.max(1, now - d.at); d.vx = d.vx * .6 + (e.clientX - d.lx) / dt * .4; d.vy = d.vy * .6 + (e.clientY - d.ly) / dt * .4; d.at = now; d.lx = e.clientX; d.ly = e.clientY; cam = { ...d.cam, x: d.cam.x - (e.clientX - d.sx) / cam.z, y: d.cam.y - (e.clientY - d.sy) / cam.z }; moved(); return; }
     if (d.kind === 'move') {

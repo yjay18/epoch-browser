@@ -27,7 +27,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const again = await S("run('/draw')");
     check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('dot://draw')).length === 1, again);
     let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.DotDraw.state()');
-    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 10 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
+    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 11 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
     check('W22 the paper is white and the zoom reads 100%', await D("document.querySelector('.draw-page').dataset.paper === 'white' && document.querySelector('.draw-zoom-value').textContent === '100%' && getComputedStyle(document.querySelector('.draw-page')).backgroundColor === 'rgb(255, 255, 255)'"));
     check('W22 the page has no style elements or page errors', await D("!document.querySelector('style') && !document.querySelector('.draw-status').textContent"));
     wc.focus(); await D("document.querySelector('.draw-canvas').focus(); true");

@@ -39,6 +39,14 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-shapes { position: fixed; inset: auto; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
 .draw-shapes:not(:popover-open) { display: none; }
 .draw-four { grid-template-columns: repeat(4, 32px); }
+.draw-library { position: absolute; right: 14px; top: 56px; bottom: 74px; width: 176px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; padding: 8px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--page-shadow); }
+.draw-library[hidden] { display: none; }
+.draw-lib-add { grid-column: 1 / -1; height: 30px; padding: 0 10px; background: transparent; border: 1px dashed var(--line-strong); border-radius: 8px; font: 12px var(--sans); color: var(--fg); cursor: pointer; }
+.draw-lib-add:disabled { color: var(--muted); cursor: default; }
+.draw-lib-add:not(:disabled):hover, .draw-lib-item:hover { background: var(--hover); }
+.draw-lib-item { aspect-ratio: 1; display: grid; place-items: center; padding: 6px; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.draw-lib-item img { max-width: 100%; max-height: 100%; display: block; pointer-events: none; }
+.draw-lib-add:focus-visible, .draw-lib-item:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
 .draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; }
 .draw-label { white-space: pre-wrap; text-align: center; outline: 0; caret-color: var(--accent); }
 .draw-name { text-align: left; }
@@ -52,6 +60,6 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-draft .doc-button:last-child { background: var(--fg); color: var(--bg); }
 /* A board is as often a narrow pane beside the chat as a whole tab, so it answers to its own width, not the window's. */
 .draw-page { container-type: inline-size; }
-@container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } }
+@container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } .draw-library { bottom: 116px; width: 148px; } }
 @container (max-width: 460px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 27px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .draw-context { transition: none; } }
