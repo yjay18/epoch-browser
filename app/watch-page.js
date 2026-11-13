@@ -59,7 +59,7 @@ function watchPage(op, arg = {}) {
     root.append(outline,label);document.documentElement.append(host);
     const state={result:null,cleanup(){document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__dotWatchPicker=state;
     const box=n=>{const b=n.getBoundingClientRect();if(b.width||b.height||!document.createRange)return b;const r=document.createRange();r.selectNodeContents(n);return r.getBoundingClientRect();};
-    // The value under the pointer, even when it takes no pointer events, sits under an overlay or is split into digit spans.
+    // The value under the pointer, even when it takes no pointer events, sits under an overlay or is split into digit spans (§170).
     // shortcut: scans at most 5000 elements per move, index the boxes once if large pages feel slow.
     const at=e=>{let n=e.composedPath?.()[0];if(n?.nodeType!==1)n=e.target;if(!n||n.nodeType!==1)return null;const x=e.clientX,y=e.clientY;
       if(typeof x==='number'&&(n.children.length||value(n)===null)){let area=Infinity;for(const c of [...document.querySelectorAll('*')].slice(0,5000)){if(value(c)===null)continue;const b=box(c);if(x<b.left||x>b.right||y<b.top||y>b.bottom)continue;const size=b.width*b.height;if(size<=area){n=c;area=size;}}}

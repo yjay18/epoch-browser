@@ -12211,3 +12211,12 @@ Owner feedback on the installed build (12 Nov 2026). Amends §161 and the meetin
 
 Node proof: `test/w22-draw.js` (pins validate, hold when a shape moves, and never outlive their binding). Hidden: `draw` (tool row of eleven), `listen` (saved note renders).
 
+## 170. The watch picker takes the value under the pointer
+
+The owner could pick the label "Spend this month" on a billing page but never the amount beneath it. The picker asked the page which element the pointer was over (`event.target`), so a value that takes no pointer events, sits under another layer, or is drawn as separate digit spans could only be reached as its card or as one digit run.
+
+The picker now resolves the element itself. A leaf with a readable value is used as before. Otherwise it takes the smallest box containing the pointer among elements with a readable value, whether or not they receive events, then widens to the parent while the parent is still one number (no letters, at most 24 characters). Hover and click use the same resolution, so what is outlined is what is saved. An element with `display: contents` has no box of its own and counts as shown; its outline comes from its text range. An open shadow root's inner element is reached through `composedPath`.
+
+The sensitive-field and secret-shaped-text guards are unchanged and run on the resolved element, so a field the old picker refused is still refused. Shortcut: the scan covers at most 5,000 elements per pointer move. Not covered: a number with no text in the page (a closed shadow root, a CSS counter, a canvas).
+
+Node proof: `test/watch-page.js` (a billing card whose amount the pointer cannot reach and whose digits are split; the label stays pickable).

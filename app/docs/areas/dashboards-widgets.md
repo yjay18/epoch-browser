@@ -24,6 +24,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §165 makes the default look calm for every kit type (one table text colour, right-aligned numbers, borderless resting controls, marker highlights, small empty/error states, Refresh as a named footer icon) and adds six named designs, `plain` (default, never stored), `glass`, `paper`, `mono`, `outline` and `poster`, as the look key `preset`, styled in `pages/widget-designs.css`. Owners pick a dashboard design from its ⋯ menu (`set-design` clears widget overrides) or a widget's in Edit widget › Looks; chat sets `look.preset`. Widget design CSS also admits a bounded `backdrop-filter` (blur 0–40px, saturate 50–200%, brightness 0.5–1.5). Gallery entries draw invented `SAMPLES` through the kit renderer, never profile data.
 
+§170: the `/watch` picker resolves the value under the pointer itself (smallest readable box at the point, widened while the parent is still one number), so values that take no pointer events or are split into digit spans can be picked; the sensitive guards run on the resolved element.
+
 ## Built-in home themes (§143)
 
 `home-themes.js`, `theme-state.js` and `theme-registry.js` own bundle selection and profile-local preferences. Dotted defaults existing/new profiles; City preserves Road. Only home arrival/new window consumes the 30-minute equal-weight, non-repeating shuffle; Looks has one Home design picker for Shuffle or a pinned design (§153). Look colour tokens remain separate. The first Home-to-dashboard open retains its tab id; real card bounds drive morphs and HTML registration. No outgoing page snapshots are used.

@@ -3262,6 +3262,20 @@
           "scope": "connector ends can be pinned to a shape's corners and side middles; a library of reusable pieces"
         }
       ]
+    },
+    "170": {
+      "summary": "The watch picker takes the value under the pointer",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "20",
+          "scope": "the /watch picker resolves the value under the pointer by box, not by the event target"
+        }
+      ]
     }
   },
   "fileSummaries": {
