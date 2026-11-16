@@ -41,6 +41,8 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §172: a Yes to reading a tab (or a page the chat opened itself) holds for the rest of that chat on that tab and site, in memory only; account and billing pages ask every turn.
 
+§173: Send while the open chat's reply runs steers it (`chat:steer`): the note joins the conversation at the model's next step, streaming text stops at that point, and the note shows inside the reply. Notes carry no extra authority.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

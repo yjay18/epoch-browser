@@ -138,7 +138,17 @@ const undoneMemories = new Set();
 function fillReply(node, m) {
   const consentFocus = document.activeElement?.closest?.('.chat-consent') && node.contains(document.activeElement) ? document.activeElement : null;
   const body = el('div', 'md');
-  if (m.text) body.append(md(m.text, !!m.streaming));
+  // §173: notes the owner sent while this reply ran sit where the model read them (or at the end until it does)
+  const notes = Array.isArray(m.steers) ? m.steers.filter(n => n && typeof n.text === 'string') : [];
+  let from = 0;
+  if (!notes.length && m.text) body.append(md(m.text, !!m.streaming)), from = m.text.length;
+  for (const n of notes.filter(n => Number.isInteger(n.at)).sort((a, b) => a.at - b.at)) {
+    const at = Math.min(Math.max(n.at, from), (m.text || '').length);
+    if (at > from) body.append(md(m.text.slice(from, at)));
+    body.append(el('div', 'steer-note', '', el('p', 'bubble', n.text))); from = at;
+  }
+  if ((m.text || '').length > from) body.append(md(m.text.slice(from), !!m.streaming));
+  for (const n of notes.filter(n => !Number.isInteger(n.at))) body.append(el('div', 'steer-note', '', el('p', 'bubble', n.text)));
   for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'dot://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
   if (m.restyle?.pass) body.append(el('p', 'restyle-progress mono', 'Restyling · pass ' + m.restyle.pass + ' of 3'));
   if (m.restyle?.ready) {
@@ -501,6 +511,11 @@ function setBusy(on) {
 }
 async function send() {
   const text = $('input').value.trim();
+  if (text && steerable()) { // §173: a message while the reply runs steers it
+    const r = await call(api.steer(S.chatId, text));
+    if (!r.ok) return status(errText(r), true), '';
+    $('input').value = ''; autosize(); renderAction(); return '';
+  }
   if (!text || S.busy) return;
   S.model = currentModel();
   if ((!S.provider || !S.model) && !QUICK.test(text)) return status(keyed() || S.provider ? 'Pick a model first' : 'Add an API key in Settings › AI', true);
@@ -522,6 +537,7 @@ async function send() {
   }
   return reply?.text || '';
 }
+function steerable() { return S.busy && !!S.chatId && S.live?.chatId === S.chatId; }
 async function stop() {
   const id = S.chatId; if (!id) return;
   const r = await call(api.stop(id));
@@ -578,6 +594,7 @@ function listen() {
     if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); node.querySelector('.chat-consent:last-of-type')?.scrollIntoView({ block: 'nearest' }); } } return; }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
+    if (d.kind === 'steer' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.steers = d.steers; if (node) fillReply(node, m); } return; }
     if (d.kind === 'restyle' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.restyle = d.restyle; if (node) fillReply(node, m); } return; }
     if (d.kind === 'docs' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.docs = d.docs; for (const doc of d.docs) docIds.add(doc.id); if (node) fillReply(node, m); } return; }
     if (d.kind === 'memory' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.memories = d.memories; if (node) fillReply(node, m); } }
@@ -665,7 +682,7 @@ function renderAction() {
   if ($('mic')) $('mic').hidden = !(dictationAvailable || mediaStt);
   const text = !!$('input').value.trim();
   const ready = !!S.provider && !!S.model;
-  $('send').hidden = S.busy || !text;
+  $('send').hidden = !text || S.busy && !steerable();
   $('send').disabled = !ready;
   $('send').title = ready ? 'Send' : 'Add a key to send';
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();

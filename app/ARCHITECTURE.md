@@ -12236,3 +12236,13 @@ The owner saw the "Read <title> · <site>?" card again on every turn for a tab t
 `chat-store.js` keeps one in-memory set per chat (`readGrants`) and passes it to `page-context.session` as `remembered`. A Yes adds the tab and its site to it; so does a page the chat opened itself. Later turns of the same chat read that tab on that site without a card. Unchanged: a tab that moved to another site asks again, account and billing pages ask on every turn, a No holds only for its turn, another chat starts with nothing, and nothing is written to disk (a restart asks again). Deleting the chat drops its set.
 
 Node proof: `page-context.js` self-check (later turn reads without asking; another site, a No and another chat ask again).
+
+## 173. Steer a reply while it runs
+
+The owner wanted to correct the model mid-answer instead of pressing Stop and starting over. Send was refused while a reply streamed.
+
+While the open chat's reply runs, Send (or Enter) now calls `chat:steer` instead of `chat:send`. `chat-store.steer` accepts a note only for a reply that is still streaming (at most 20 per reply, 16 000 characters each), records it on the reply as `steers: [{ text, at }]` and queues it per chat. The loop reads the queue at the top of each model step and adds the notes to the conversation as owner text: merged into the last user message (after tool results) or as a new user message. Text that is streaming when a note arrives stops at the next delta (`onText` returns false); any half-streamed tool call from that step is dropped, and the model continues from what it had written plus the note. A note that arrives during a tool call waits for that call to finish. A note that arrives just as the model ends its turn starts one more step. `at` is the reply length where the model read the note, so the page draws the note as an owner bubble at that point; a note not yet read sits at the end.
+
+A note adds words only. It does not change the send-time owner text that tab naming, consent cards and permission checks use, so anything that needed a card still asks. Stop is unchanged. Notes left unread when a reply ends (stopped, failed or a race at the very end) stay visible but reach no model.
+
+Node proof: `chat-store.js` self-check (a note during streaming stops the text, reaches the next request and the reply continues; no steering after the reply ends).

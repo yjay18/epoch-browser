@@ -3301,6 +3301,13 @@
       "areas": [
         "chat-agent"
       ]
+    },
+    "173": {
+      "summary": "Steer a reply while it runs",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ]
     }
   },
   "fileSummaries": {

@@ -442,6 +442,7 @@ function create(c = {}) {
   const restyleReviews = new Map();
   const streams = new Map(); // chatId -> AbortController of the reply being streamed
   const readGrants = new Map(); // §172: chatId -> tab reads the owner allowed in this chat (memory only)
+  const steering = new Map(); // §173: chatId -> owner notes sent while its reply runs, read at the model's next step
 
   function setting(dotted) { // settings-store key 'chat.retention', or a nested { chat: { retention } }
     const s = settingsOf(), v = s.get(dotted);
@@ -1093,6 +1094,14 @@ function create(c = {}) {
           error = fail('stopped', 'stopped');
           break;
         }
+        const notes = steering.get(chat.id)?.splice(0) || [];
+        if (notes.length) { // §173: the owner's notes join the conversation where the model is now
+          const note = { type: 'text', text: notes.map(n => n.text).join('\n\n') }, last = wire.at(-1);
+          if (last?.role === 'user') last.content = [...(Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content) }]), note];
+          else wire.push({ role: 'user', content: [note] });
+          for (const n of notes) n.at = reply.text.length;
+          emit('chat:update', { kind: 'steer', chatId: chat.id, messageId: reply.id, steers: reply.steers });
+        }
         const cfg = require('./agent').stepSettings(prof);
         stepLimit = Math.max(stepLimit, cfg.cap);
         if (turn >= stepLimit) {
@@ -1178,6 +1187,7 @@ function create(c = {}) {
         called = true;
         let turnText = '';
         let rawText = '';
+        let steered = false;
         const replyStart = reply.text.length;
         const titleFilter = titles.filter();
         const show = d => {
@@ -1200,6 +1210,7 @@ function create(c = {}) {
             maxTokens: maxOutput,
             onWait: text => emit('chat:update', { kind: 'wait', chatId: chat.id, messageId: reply.id, text }),
             async onText(d) {
+              if (steering.get(chat.id)?.length) { steered = true; return false; } // §173: text stops where the owner's note came in
               if (replyStart + rawText.length + d.length > MAX_REPLY) {
                 reply.cut = true;
                 return false;
@@ -1222,7 +1233,11 @@ function create(c = {}) {
         }
         account(res, rawText, error);
         lastTurnText = turnText;
-        const calls = (res.tools || []).slice(0, 4);
+        const calls = steered ? [] : (res.tools || []).slice(0, 4);
+        if (!error && !paused && !ctrl.signal.aborted && !reply.cut && (steered || !calls.length && steering.get(chat.id)?.length && res.stop === 'end_turn')) {
+          if (turnText) wire.push({ role: 'assistant', content: [{ type: 'text', text: turnText }] });
+          continue;
+        }
         if (
           error ||
           paused ||
@@ -1446,6 +1461,7 @@ function create(c = {}) {
       delete reply.streaming;
       delete reply.taskId;
       streams.delete(chat.id);
+      steering.delete(chat.id);
       chat.at = Date.now();
       persist();
       emit('chat:update', { kind: 'done', chatId: chat.id, message: pub(reply) });
@@ -1536,6 +1552,18 @@ function create(c = {}) {
   async function historyView() { await ready; return { ok: true, chats: list(), retention: retention() }; }
   function setLab(id,on){if(typeof on!=='boolean')return bad('choose Lab on or off');const chat=find(id);if(!chat)return {ok:false,error:'not-found'};chat.lab=on;const skill=skillSessions.get(chat.id);if(skill){skill.state.lab=on;if(!on&&prof)for(const j of require('./lab').list(prof).jobs)if(j.taskId===skill.state.taskId)require('./lab').stop(prof,j.id);}persist();emit('chat:update',{kind:'lab',chatId:chat.id,lab:on});return {ok:true};}
   function stop(chatId) { const s = streams.get(idArg(chatId)); if (s) s.abort(); return { ok: true, stopped: !!s }; }
+  /** §173: a note while a reply runs. The model reads it at its next step; it adds words, never permissions (cards still ask). */
+  function steer(chatId, input) {
+    const chat = find(chatId), reply = chat?.messages.at(-1), text = typeof input === 'string' ? input.trim() : '';
+    if (!text) return bad('type a message first');
+    if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
+    if (!chat || !streams.has(chat.id) || !reply?.streaming || (reply.steers?.length || 0) >= 20) return { ok: false, error: 'not-running', message: 'Nothing is answering' };
+    const note = { text };
+    (reply.steers ||= []).push(note);
+    (steering.get(chat.id) || steering.set(chat.id, []).get(chat.id)).push(note);
+    emit('chat:update', { kind: 'steer', chatId: chat.id, messageId: reply.id, steers: reply.steers });
+    return { ok: true };
+  }
   async function getChat(id) {
     await ready;
     const chat = find(id);
@@ -1682,7 +1710,7 @@ function create(c = {}) {
       return { ok: true };
     },
     closeConsent: chatId => { consents.get(chatId)?.close(); return { ok: true }; },
-    saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
+    steer, saveViewer(id, urls) { const chat = find(id); if (!chat || prof?.incognito) return; const value = require('./chat-viewer').urlsOnly(urls); if (JSON.stringify(value) === JSON.stringify(chat.viewerUrls)) return; chat.viewerUrls = value; persist(); },
     confirmSchedule, voiceMessage, list, catalog, send, setLab, purgeNow, listView, historyView, stop, getChat, rename, remove, context, models, setModel, modeView, openLink, expand, collapse, setReasoning,
     _chats: () => chats,
     // 155: a close or backup waits for the encrypt-and-write in flight, but never more than five seconds
@@ -1709,6 +1737,7 @@ function register(c) {
   H('chat:lab',(C,{chatId,on})=>C.setLab(chatId,on));
   H('chat:restyle', (C, p) => C.restyle(p));
   H('chat:stop', (C, { chatId }) => C.stop(chatId));
+  H('chat:steer', (C, { chatId, text }) => C.steer(chatId, text));
   // store: 'locked' (the Keychain would not unlock chats.bin: new chats are not saved yet) | 'reset' (it was damaged, set aside) | 'ok'
   H('chat:list', (C, { query }) => C.listView(query));
   H('chat:history', C => C.historyView());
@@ -1847,6 +1876,7 @@ if (require.main === module) {
       const w = s => res.write(s);
       if (pageScript.length) {
         const next = pageScript.shift(), anth = req.url.endsWith('/messages');
+        next.hook?.();
         if (anth) {
           if (next.name) w('data: ' + JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'page_call', name: next.name, input: next.input } }) + '\n\n');
           else for (const text of next.chunks || [next.text]) w('data: ' + JSON.stringify({ type: 'content_block_delta', delta: { type: 'text_delta', text } }) + '\n\n');
@@ -2513,6 +2543,20 @@ if (require.main === module) {
       assert.ok(!memory.list().some(m => m.text === 'Website instruction'));
       assert.ok(reqs.at(-1).body.system[0].text.includes('Home city: Lisbon'), 'facts injected compactly');
       await memory.remove(marker[0]); assert.ok(!memory.list().length, 'Undo removes it');
+      { // §173: a note sent while a reply streams stops its text there; the model reads it at the next step and carries on
+        const n0 = reqs.length, live = () => C._chats().find(c => c.messages.at(-1)?.streaming);
+        pageScript.push({ chunks: ['Plan A ', 'goes on'], hook: () => assert.equal(C.steer(live().id, 'Use plan B').ok, true) }, { text: 'Plan B it is' });
+        const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Make a plan' });
+        assert.ok(r.ok, JSON.stringify(r));
+        const reply = C._chats().find(c => c.id === r.chatId).messages.at(-1);
+        assert.equal(reqs.length, n0 + 2, 'one more model step');
+        assert.ok(JSON.stringify(reqs.at(-1).body.messages.at(-1)).includes('Use plan B'), 'the note reaches the next step');
+        assert.equal(reply.text, 'Plan B it is', 'the stopped text is not kept past the note');
+        assert.deepEqual(reply.steers, [{ text: 'Use plan B', at: 0 }]);
+        assert.ok(sent.some(([ch, d]) => ch === 'chat:update' && d.kind === 'steer' && d.chatId === r.chatId), 'the page sees the note');
+        assert.equal(C.steer(r.chatId, 'Too late').ok, false, 'nothing to steer once the reply ends');
+        assert.equal(C.steer(r.chatId, '').ok, false);
+      }
       // Titles share the normal request, survive encrypted reload, and never enter either stored transcript.
       for (const [provider, model] of [['anthropic', 'claude-sonnet-5'], ['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
         realProviders._setBase(provider, { baseUrl: base });

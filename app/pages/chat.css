@@ -87,6 +87,8 @@ select.field option, select.field optgroup { background: var(--panel, var(--bg))
 
 .msg { margin-bottom: 22px; }
 .msg.user { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.steer-note { display: flex; justify-content: flex-end; margin: 10px 0; }
+.steer-note .bubble { margin: 0; }
 .bubble { max-width: min(560px, 88%); padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--fg) 6%, transparent);
           border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .refs { list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
