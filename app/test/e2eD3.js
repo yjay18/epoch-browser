@@ -50,6 +50,7 @@ module.exports = async h => {
     if (p === '/d3/checkout') return html('Checkout', `<form method="post" action="/d3/done">${CARD}${ADDRESS('billing')}<button>Pay</button></form>`);
     if (p === '/d3/hold') return html('Hold', `<form method="post" action="/d3/done">${CARD}<button>Pay</button></form><script>document.addEventListener('submit', e => e.preventDefault())</script>`);
     if (p === '/d3/login') return html('Sign in', `<form method="post" action="/d3/done"><label>Email <input name="email"></label><label>Password <input name="password" type="password"></label><button>Login</button></form>`);
+    if (p === '/d3/otp') return html('Code', `<form method="post" action="/d3/done"><label>Verification code <input name="code" autocomplete="one-time-code"></label><label>Security code <input name="cvc"></label><button>Verify</button></form>`);
     if (p === '/d3/short') return html('Short', `<form method="post" action="/d3/done"><label>Full name <input name="name"></label><label>Street address <input name="street"></label><label>Email <input name="email"></label><button>Go</button></form>`);
     if (p === '/d3/plain') return html('Plain checkout', `<form method="post" action="/d3/done">${PLAIN}<button>Pay</button></form>`);
     if (p === '/d3/parent') return html('Parent', `<label>Name on card <input name="ccname" autocomplete="cc-name"></label>
@@ -203,6 +204,20 @@ module.exports = async h => {
     check('an email field lists the saved email, titled by it, with the name under it', /^ann@x\.test\s+Ann Lee$/.test(et), et);
     key(SHW, 'Escape'); await closed();
     if (dup) await store.remove(dup.id);
+    { // §174: a code box lists codes from the owner's mail (stubbed); a pick fills only that box; a card's security code never lists them
+      const MC = require('../mail-codes'), realRecent = MC.recent; let mailAsks = 0;
+      MC.recent = async P => (mailAsks++, P && !P.incognito ? [{ code: '482913', from: 'Shop', at: Date.now() - 60000 }] : []);
+      try {
+        const OTW = await focusedTab('/d3/otp');
+        await ownerClick(OTW, '[name=code]');
+        const ot = await shown() && await popText();
+        check('D3 a one-time code box lists the code from mail', /^482913\s+Shop · 1 min ago$/.test(ot), ot);
+        key(OTW, 'Down'); await until(() => pop().open && pop().open.sel === 0); key(OTW, 'Return');
+        check('D3 picking it fills only the code box', !!await until(async () => await val(OTW, '[name=code]') === '482913') && await val(OTW, '[name=cvc]') === '', await val(OTW, '[name=code]'));
+        const asked = mailAsks; await ownerClick(OTW, '[name=cvc]'); await sleep(800);
+        check('D3 a card security code never lists mail codes', !isOpen() && mailAsks === asked, mailAsks - asked);
+      } finally { MC.recent = realRecent; }
+    }
 
     // ---------------- the page cannot open it: scripted focus and clicks, a click off the field ----------------
     const sc = await open(at('127.0.0.1', '/d3/scripted'));

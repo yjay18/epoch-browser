@@ -22,6 +22,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 §126 overrides §48.4's platform-activation/fallback description. Platform and conditional availability probes report false, and unsupported client capabilities report false without removing unrelated Chromium capabilities. Explicit platform creation rejects with page-realm NotAllowedError. Get rejects only a nonempty allow list where every descriptor supplies nonempty transport hints drawn solely from internal, hybrid, nfc, ble or smart-card. USB-capable, missing/empty and unknown transport hints, and missing/empty allow lists, delegate to Chromium with a 15-second modal deadline that aborts native work. Conditional mediation and pre-aborted requests retain native cancellation behavior, with no Dot deadline or toast. Convert iterable options once and preserve receiver/getter semantics. Private explicit requests retain their denial; preload exclusions remain. Hardware support is not proven by Node fixtures.
 
+§174: a real click in a one-time code box lists fresh codes from connected mail (pattern-matched in Dot, last ten minutes, never sent to a model) in the trusted field list; a pick fills only that box.
+
 ## Verification
 
 `node test/autofill-spa.js`, `node test/credential-masking.js`, `node test/onepassword-workers.js`, `node test/w8-google.js`, `node test/w10-passkey.js`; suites `fill,phaseC,google,onepassword`. The `google` suite includes `test/e2eW10Passkey.js` in main/child frames; there is no separately selectable passkey suite. See [test selection](../testing.md).
@@ -32,6 +34,7 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 - [autofill.js](../../autofill.js) — Save-login detection + credential fill. MAIN fills username/password into the page&#39;s own fields; the model/renderer only ever learns &#34;signed in as…
 - [credential-fields.js](../../credential-fields.js) — Shared classification for credential capture/fill, owner autofill and AI masking. Functions are injected as source.
 - [google-signin.js](../../google-signin.js) — Google sign-in identity and owner-only recovery &#40;ARCHITECTURE.md 112&#41;. Also the sandboxed frame/worker preload.
+- [mail-codes.js](../../mail-codes.js) — §174: one-time sign-in codes from the owner&#39;s connected mail, found by pattern inside Dot &#40;never sent to a model&#41;. Offered only in owner-fill&#39;s…
 - [onepassword.js](../../onepassword.js) — Optional 1Password bridge: when the &#96;op&#96; CLI is installed and the owner enables it in settings, Dot asks 1Password to supply a credential &#40;the…
 - [owner-fill.js](../../owner-fill.js) — The owner&#39;s own autofill of saved addresses and cards &#40;ARCHITECTURE.md 42&#41;. A real click &#40;or ArrowDown&#41; in a web tab&#39;s address or card field shows…
 - [passkeys.js](../../passkeys.js) — Electron 45&#39;s roaming security-key account selection. Platform passkeys are unavailable &#40;ARCHITECTURE.md 126&#41;.

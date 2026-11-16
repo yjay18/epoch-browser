@@ -12246,3 +12246,13 @@ While the open chat's reply runs, Send (or Enter) now calls `chat:steer` instead
 A note adds words only. It does not change the send-time owner text that tab naming, consent cards and permission checks use, so anything that needed a card still asks. Stop is unchanged. Notes left unread when a reply ends (stopped, failed or a race at the very end) stay visible but reach no model.
 
 Node proof: `chat-store.js` self-check (a note during streaming stops the text, reaches the next request and the reply continues; no steering after the reply ends).
+
+## 174. Sign-in codes from email, offered at the code box
+
+The owner wanted sign-in codes that arrive by email filled without switching to the mail tab, on one click and never automatically.
+
+A real click in a one-time code box (`autocomplete=one-time-code`, or a label such as verification code, passcode, 2FA or sign-in code; never a field that names a card, CVV, CVC or CSC) on an https or loopback page asks `mail-codes.recent`. It reads the newest unread messages of the profile's connected mail accounts through the existing read-only IMAP reader (`accounts.mailNow`, at most five per account, fetched on that click, reused for 15 seconds) and finds codes by pattern inside Dot: 4 to 8 digits (one space or dash allowed between two groups) in a message from the last ten minutes that mentions a code word; numbers under six digits only right after a word such as code or PIN; years and amounts are skipped. Nothing reaches a model. Up to three codes show in the trusted field list (the same view as addresses and cards) as the code with its sender and age. Picking one fills only the focused code box; the form is never submitted. Private windows and profiles without a mail account never fetch.
+
+Shortcuts: letter codes (ABC-DEF) are not found; split one-digit boxes get the whole code in the box clicked; codes sent by text message cannot be read.
+
+Node proof: `mail-codes.js` self-check (finder, freshness, cache, private refusal). Hidden: `fill` (a code box lists a stubbed mail code, a pick fills only that box, a card security code never lists codes).

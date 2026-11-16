@@ -551,6 +551,7 @@
         "autofill.js",
         "credential-fields.js",
         "google-signin.js",
+        "mail-codes.js",
         "onepassword.js",
         "owner-fill.js",
         "passkeys.js",
@@ -3307,6 +3308,20 @@
       "areas": [
         "chat-agent",
         "tests"
+      ]
+    },
+    "174": {
+      "summary": "Sign-in codes from email, offered at the code box",
+      "areas": [
+        "identity-autofill",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "42",
+          "scope": "the owner's field list also offers one-time codes from connected mail"
+        }
       ]
     }
   },

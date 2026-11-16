@@ -104,7 +104,11 @@ function fillPage(op, a, fieldKind, describe) {
       return i < 0 ? null : { frame: i, x: r.left + el.clientLeft, y: r.top + el.clientTop };
     }
     if (!el || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !usable(el)) return null;
-    const token = tokenOf(el);
+    const token = tokenOf(el), said = names(el).join(' ');
+    // §174: a one-time code box (never a card's security code) lists codes from the owner's mail
+    const otp = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !/card|cvv|cvc|csc/i.test(said) &&
+      (/\bone-time-code\b/i.test(el.getAttribute('autocomplete') || '') || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
+    if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, x: r.left, y: r.top, w: r.width, h: r.height }; }
     if (!token || token === 'cc-csc') return null;
     window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
     const r = el.getBoundingClientRect();
@@ -146,6 +150,7 @@ function fillPage(op, a, fieldKind, describe) {
       f.dispatchEvent(new Event('input', { bubbles: true }));
       f.dispatchEvent(new Event('change', { bubbles: true }));
     };
+    if (a.otp) { if (!/^\d{4,8}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
     let filled = 0;
     for (const [t, f] of group(el)) {
       if (f !== el && f.tagName !== 'SELECT' && f.value) continue; // what the owner typed elsewhere stays
@@ -262,7 +267,7 @@ async function locate(wc) {
     if (Number.isInteger(r.frame)) { ox += n(r.x); oy += n(r.y); frame = frame.frames[r.frame]; continue; }
     const rect = { x: ox + n(r.x), y: oy + n(r.y), w: n(r.w), h: n(r.h) };
     if (typeof r.token !== 'string' || Object.values(rect).some(Number.isNaN)) return null;
-    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, rect };
+    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, otp: r.otp === true, rect };
   }
   return null;
 }
@@ -346,7 +351,13 @@ async function probe(tabId, w, click) {
     const z = wc.getZoomFactor() || 1, x = click.x / z, y = click.y / z, r = hit.rect;
     if (x < r.x - 1 || x > r.x + r.w + 1 || y < r.y - 1 || y > r.y + r.h + 1) return;
   }
-  if (hit.card && !(secure(wc.getURL()) && secure(hit.url))) return; // cards: https (or loopback) pages and frames only
+  if ((hit.card || hit.otp) && !(secure(wc.getURL()) && secure(hit.url))) return; // cards and codes: https (or loopback) pages and frames only
+  if (hit.otp) { // §174: fresh codes from the owner's mail, fetched only on this real click
+    const codes = await require('./mail-codes').recent(w.P);
+    if (!codes.length || seqs.get(w.win) !== seq) return;
+    const ago = at => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m ? m + ' min ago' : 'just now'; };
+    return show({ ...w, tabId, wc, ...hit, items: codes.map((c, i) => ({ id: String(i), code: c.code, title: c.code, sub: [c.from, ago(c.at)].filter(Boolean).join(' · ') })) });
+  }
   const store = wallet.of(w.P);
   await store.ready;
   const items = suggest(hit, store.cards(), store.addresses());
@@ -362,6 +373,12 @@ async function pick(win, i) {
   const p = popups.get(win), o = p && p.open;
   if (!o || !Number.isInteger(i) || i < 0 || i >= o.items.length) return { ok: false, error: 'bad-input' };
   close(win);
+  if (o.otp) {
+    if (o.wc.isDestroyed() || o.frame.isDestroyed() || o.frame.url !== o.url || !secure(o.frame.url)) return { ok: false, error: 'moved' };
+    if (!o.wc.isFocused()) o.wc.focus();
+    const r = await run(o.wc, o.frame, 'fill', { otp: true, code: o.items[i].code });
+    return r && r.ok === true ? { ok: true, filled: 1 } : { ok: false, error: 'moved' };
+  }
   const store = wallet.of(o.P), item = o.items[i];
   let values;
   if (o.card) {

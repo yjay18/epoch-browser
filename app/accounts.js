@@ -89,7 +89,9 @@ function create(c,{keyStore=keys,fetch:fetcher,allowPrivate=false,resolve=dns.lo
   }
   return {value:old.value,at:old.at,error:a.error||old.error,pending:old.pending,fetches:old.fetches||[]};
  }
- return {list:()=>accounts.map(a=>({...a,settings:{...a.settings}})),get:id=>{const a=get(id);return a&&{...a,settings:{...a.settings}};},add,edit,remove,snapshot,async settled(){await Promise.all([...cache.values()].map(c=>c.promise));},onChange(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){disposed=true;cache.clear();groups.clear();listeners.clear();}};
+ // §174: the newest unread mail of every mail account, fetched now (never cached here), for one-time codes the owner asks for.
+ async function mailNow(limit=5){const out=[];for(const a of accounts.filter(a=>a.kind==='mail')){if(disposed)break;try{await publicHost(a.settings.host,{allowPrivate,resolve});out.push(...(await imap({...a.settings,password:await secret(a),limit},mailOptions)).messages);}catch{}}return out;}
+ return {mailNow,list:()=>accounts.map(a=>({...a,settings:{...a.settings}})),get:id=>{const a=get(id);return a&&{...a,settings:{...a.settings}};},add,edit,remove,snapshot,async settled(){await Promise.all([...cache.values()].map(c=>c.promise));},onChange(fn){listeners.add(fn);return()=>listeners.delete(fn);},dispose(){disposed=true;cache.clear();groups.clear();listeners.clear();}};
 }
 const scoped=profiles.scoped(create);
 function of(P){if(!P||P.incognito)throw Object.assign(Error('Accounts are unavailable in private windows'),{code:'incognito'});return scoped(P);}
