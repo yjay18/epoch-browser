@@ -493,8 +493,12 @@ function create(c = {}) {
       let keep = chats.slice(0, MAX_CHATS), json;
       const limit = (deps().maxFile || MAX_FILE) * 0.9; // bytes, as the read limit is (155); maxFile: the self-check's small file
       // shortcut: past ~58 MB the oldest chats are left out (a bigger file could not be read back); upgrade to per-chat files if that ever matters
-      while (Buffer.byteLength(json = JSON.stringify({ v: 1, chats: keep.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, restyle, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick })) > limit && keep.length > 1) keep = keep.slice(0, Math.min(keep.length - 1, Math.ceil(keep.length * 0.9))); // always one fewer: under ten chats 0.9 rounds back up
-      if (keep.length < Math.min(chats.length, MAX_CHATS) && !trimTold) { trimTold = true; pctx(prof)?.notify?.({ title: 'Dot · chats', body: 'Chat storage is full · the oldest chats are no longer saved' }); }
+      const build = list => JSON.stringify({ v: 1, chats: list.map(c => ({ ...c, messages: c.messages.map(m => { const { streaming, scheduleCards, restyle, ...rest } = m; return rest.wire ? { ...rest, wire: omitRecall(rest.wire) } : rest; }) })), pick });
+      while (Buffer.byteLength(json = build(keep)) > limit && keep.length > 1) keep = keep.slice(0, Math.min(keep.length - 1, Math.ceil(keep.length * 0.9))); // always one fewer: under ten chats 0.9 rounds back up
+      // §175: one chat bigger than the file on its own loses its oldest messages (and its saved context), so the file stays readable
+      let shrunk = false;
+      if (keep.length === 1) for (let msgs = keep[0].messages; Buffer.byteLength(json) > limit && msgs.length > 1;) { msgs = msgs.slice(Math.max(1, Math.ceil(msgs.length * 0.1))); json = build([{ ...keep[0], messages: msgs, contextWire: undefined }]); shrunk = true; }
+      if ((shrunk || keep.length < Math.min(chats.length, MAX_CHATS)) && !trimTold) { trimTold = true; pctx(prof)?.notify?.({ title: 'Dot · chats', body: 'Chat storage is full · the oldest chats are no longer saved' }); }
       return json;
     };
     writing++;
@@ -2244,6 +2248,15 @@ if (require.main === module) {
       assert.ok(JSON.parse(await plain()).chats.length < 4 && Buffer.byteLength(await plain()) <= whole.length + 2000, 'trimmed by bytes');
       C.saveViewer(C._chats()[0].id, ['https://bytes.test/3']); await C.flush();
       assert.equal(told.length, 1); assert.match(told[0].body, /oldest chats are no longer saved/);
+      { // §175: one chat bigger than the whole file keeps its newest messages instead of making the file unreadable
+        const big = C._chats()[0], saved = big.messages;
+        big.messages = [...saved, ...Array.from({ length: 20 }, (_, i) => ({ id: hex(8), role: 'user', text: 'x'.repeat(2000) + i, at: Date.now() }))];
+        _setDeps({ maxFile: 30000 / 0.9 }); C.saveViewer(big.id, ['https://bytes.test/one']); await C.flush();
+        const kept = JSON.parse(await plain()).chats;
+        assert.equal(kept.length, 1); assert.ok(kept[0].messages.length < big.messages.length && kept[0].messages.at(-1).text.endsWith('19'), 'newest messages kept');
+        assert.ok(Buffer.byteLength(await plain()) <= 30000, 'the file fits its read limit');
+        big.messages = saved;
+      }
       _setDeps({ maxFile: undefined }); fakeCtx.notify = () => {}; C._chats()[0].title = 'bytes'; C.saveViewer(C._chats()[0].id, []); await C.flush();
       assert.equal(JSON.parse(await plain()).chats.length, 4);
       // a damaged file (the Keychain works): set aside as chats.bin.bad, and new chats save again

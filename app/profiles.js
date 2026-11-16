@@ -400,6 +400,8 @@ async function remove(id) {
     seen.add(X);
     await new Promise(resolve => { const t = setTimeout(resolve, 5000); X.win.once('closed', () => { clearTimeout(t); resolve(); }); X.win.close(); });
   }
+  const still = windows.get(P.id); // §175: a window that refused to close (a note that could not save) stops the delete
+  if (still?.win && !still.win.isDestroyed()) return fail('busy', `a "${P.name}" window did not close · nothing was deleted`);
   unbindWindow(P);
   const spaces = require('./spaces');
   let gone = { partitions: [], sessions: [] };

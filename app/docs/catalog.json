@@ -3323,6 +3323,26 @@
           "scope": "the owner's field list also offers one-time codes from connected mail"
         }
       ]
+    },
+    "175": {
+      "summary": "Six ways saved data could be lost, closed",
+      "areas": [
+        "storage-import-recovery",
+        "tabs-navigation",
+        "chat-agent",
+        "profiles-spaces",
+        "lab",
+        "internal-pages-docs",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "155",
+          "scope": "backups carry the stores that had been left out; the session file uses the shared protected reader"
+        }
+      ]
     }
   },
   "fileSummaries": {

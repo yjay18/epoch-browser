@@ -209,6 +209,18 @@ async function worker(layer, code, files = []) {
       'Files omits links'
     );
     throws(() => W.write(workspace, 'large', 'x'.repeat(W.LIMITS.file + 1)), /large/);
+    { // §175: a job's files land all or nothing; its deletions stay deleted
+      const ws = fs.mkdtempSync(path.join(root, 'commit-')), text = n => fs.readFileSync(path.join(ws, n), 'utf8');
+      W.write(ws, 'a.txt', 'old'); W.write(ws, 'b', 'a file'); W.write(ws, 'obsolete.txt', 'bye');
+      throws(() => W.commit(ws, [{ path: 'a.txt', bytes: Buffer.from('new') }, { path: 'b/c.txt', bytes: Buffer.from('x') }]), /special files|links/);
+      check(text('a.txt') === 'old' && !fs.existsSync(path.join(ws, 'b', 'c.txt')), 'a failed job changes nothing');
+      throws(() => W.commit(ws, [{ path: 'a.txt', bytes: Buffer.from('new') }, ...Array.from({ length: 5 }, (_, i) => ({ path: 'big' + i, bytes: Buffer.alloc(W.LIMITS.file) }))]), /full/);
+      check(text('a.txt') === 'old', 'an over-limit job changes nothing');
+      W.commit(ws, [{ path: 'a.txt', bytes: Buffer.from('new') }], ['obsolete.txt']);
+      check(text('a.txt') === 'new' && !fs.existsSync(path.join(ws, 'obsolete.txt')), 'a good job writes and deletes');
+      W.commit(ws, [{ path: 'b/c.txt', bytes: Buffer.from('x') }], ['b']);
+      check(text('b/c.txt') === 'x', 'a file the job replaced with a folder');
+    }
     check(!W.list(W.folder(B)).length, 'workspace profile isolation');
     for (const address of [
       'localhost',
@@ -373,12 +385,14 @@ async function worker(layer, code, files = []) {
     check(!(await worker('javascript', 'console.log("x".repeat(70000));')).ok, 'worker output cap');
     const py = await worker(
       'python',
-      'import json\nwith open("result.json", "w") as f:\n    json.dump({"value": 7}, f)\n{"value": 7, "label": "Python"}'
+      'import json, os\nos.remove("obsolete.txt")\nwith open("result.json", "w") as f:\n    json.dump({"value": 7}, f)\n{"value": 7, "label": "Python"}',
+      [{ path: 'obsolete.txt', bytes: Buffer.from('bye').toString('base64') }, { path: 'kept.txt', bytes: Buffer.from('hi').toString('base64') }]
     );
     check(
       py.ok && py.result.value === 7 && py.files.some(f => f.path === 'result.json'),
       'real pinned offline Python/Wasm ' + JSON.stringify(py)
     );
+    check(JSON.stringify(py.deleted) === '["obsolete.txt"]' && py.files.some(f => f.path === 'kept.txt'), 'a Python deletion is reported (§175) ' + JSON.stringify(py.deleted));
     W.write(workspace, 'compute.js', 'return {value:42,label:"Computed"};');
     const input = {
       workspace: 'main',

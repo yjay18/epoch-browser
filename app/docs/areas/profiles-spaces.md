@@ -22,6 +22,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 §143 stores home-theme.json with profile preferences; absent choices default existing/new profiles to Dotted. Private profiles use memory-only choices and never write the saved profile. See [home themes](dashboards-widgets.md).
 
+§175: deleting a profile stops, changing nothing, while any of its windows is still open.
+
 ## Verification
 
 `node profiles.js`, `node spaces.js`, `node incognito.js`, `node test/w6-spaces.js`; suites `pass45,spaces,d1,migration,relaunch`. See [test selection](../testing.md).

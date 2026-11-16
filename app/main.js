@@ -320,7 +320,7 @@ function createWindow(P, { fill, body } = {}) {
     const editors = [...m.internalContents('docs'), ...m.internalContents('draw'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed() && !wc.isCrashed())];
     if (!W.docsSaved && editors.length) {
       e.preventDefault();
-      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) { quitting = false; if (!SMOKE && !SHOT && !win.isDestroyed()) require('electron').dialog.showMessageBox(win, { type: 'warning', message: 'A note could not be saved', buttons: ['OK'] }); } });
+      if (!W.docsLeaving) W.docsLeaving = require('./docs').beforeLeave(editors).then(ok => { W.docsLeaving = null; if (ok && !win.isDestroyed()) { W.docsSaved = true; win.close(); } else if (!ok) { quitting = false; quitSaved.clear(); /* §175: the next quit saves every window again */ if (!SMOKE && !SHOT && !win.isDestroyed()) require('electron').dialog.showMessageBox(win, { type: 'warning', message: 'A note could not be saved', buttons: ['OK'] }); } });
       return;
     }
     // 155: a reply's encrypted save still in flight finishes first (once per window, at most five seconds), or its last message is lost

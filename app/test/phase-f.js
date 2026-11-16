@@ -80,6 +80,15 @@ async function backup() {
     for (const name of extra) fs.writeFileSync(path.join(root, name), name === image ? Buffer.from([0x89, 0x50, 0, 255]) : '{"note":"kept"}');
     for (const name of ['docs/notes.txt', 'docs/0123456789abcdef.json.bad', 'docs/assets/evil.svg', 'docs/assets/' + 'a'.repeat(32) + '.png.tmp']) fs.writeFileSync(path.join(root, 'Profiles/default', name), 'x');
     const data = await B.collect(root, source); assert.ok(!data.files.some(f => f.name.endsWith('vault.bin')));
+    { // §175: the stores that had been left out travel too; the recall index (a rebuildable cache) does not
+      const more = ['Profiles/default/accounts.json', 'Profiles/default/meeting-notes.json', 'Profiles/default/docs/drawings/library.json', 'Profiles/default/art/index.json',
+        'Profiles/default/art/' + 'c'.repeat(32) + '.png', 'Profiles/default/captures/' + '0'.repeat(8) + '-0000-0000-0000-' + '0'.repeat(12) + '.png', 'usage.json', 'usage-caps.json'];
+      for (const name of [...more, 'Profiles/default/recall/' + 'd'.repeat(16) + '.bin', 'Profiles/default/art/evil.svg']) { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), '{}'); }
+      const names = (await B.collect(root, source)).files.map(f => f.name);
+      assert.deepEqual(more.filter(n => !names.includes(n)), [], 'every owner store is backed up');
+      assert.ok(!names.some(n => n.includes('/recall/') || n.endsWith('evil.svg')), 'caches and unknown files stay out');
+      for (const name of [...more, 'Profiles/default/recall/' + 'd'.repeat(16) + '.bin', 'Profiles/default/art/evil.svg']) fs.rmSync(path.join(root, name));
+    }
     const plugin = path.join(root, 'dev-plugin'), installed = path.join(root, 'Shared/plugins/test-art'); fs.mkdirSync(plugin); fs.mkdirSync(installed, { recursive: true });
     fs.writeFileSync(path.join(plugin, 'dot-plugin.json'), JSON.stringify({ id: 'test-art', name: 'Test art', version: '1.0.0', author: 'Test', description: 'local test', provides: ['background'], entries: { background: 'art.html' }, assets: [], settings: {}, capabilities: ['interactive'], commands: [] }));
     fs.writeFileSync(path.join(plugin, 'art.html'), '<head></head><p>Fixture</p>'); fs.writeFileSync(path.join(installed, '.unpacked.json'), JSON.stringify({ path: plugin }));

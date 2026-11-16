@@ -18,6 +18,8 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 §21 establishes JS workers, bundled Python/Wasm and sandbox-exec commands; JS is V8, not a Wasm JS interpreter. §106 owns retention and direct-child removal, with saved computed-widget and routine references protecting workspaces. Sandbox policy is not a kernel process container.
 
+§175: a code job's files apply all or nothing (`lab-workspace.commit`), and a Python job's deletions persist.
+
 ## Verification
 
 `node test/pass5c.js`, `node test/w7-labclean.js`; suites `pass5c,labclean`. Native sandbox probes require separate authorized macOS execution; see testing.md. See [test selection](../testing.md).

@@ -90,13 +90,13 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     memory.drawings.save(m.drawing, scene, memory.drawings.get(m.drawing).updatedAt); a.equal(fs.existsSync(privateP.dir), false); memory.dispose();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   // ---- backups carry drawings, and nothing else under that folder ----
-  a.equal(backup.allowed('Profiles/default/docs/drawings/' + id + '.json'), true);
+  a.equal(backup.allowed('Profiles/default/docs/drawings/' + id + '.json'), true); a.equal(backup.allowed('Profiles/default/docs/drawings/library.json'), true, 'the library travels too (§175)');
   for (const name of ['Profiles/default/docs/drawings/' + id + '.txt', 'Profiles/default/docs/drawings/../x.json', 'Profiles/default/docs/drawings/' + id + '/x.json', 'Profiles/default/docs/drawings/short.json']) a.equal(backup.allowed(name), false, name);
   // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
-  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'new', 'rename', 'save']);
-  for (const [name, h] of draw) a.deepEqual(h.from, name === 'draw:new' ? 'shell' : name === 'draw:fresh' ? 'draw' : ['draw', 'chat'], name); // 161: the chat's viewer shows boards, but never opens tabs
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save']);
+  for (const [name, h] of draw) a.deepEqual(h.from, name === 'draw:new' ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save'].includes(name) ? 'draw' : ['draw', 'chat'], name); // 161: the chat's viewer shows boards, but never opens tabs
   a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
   for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };

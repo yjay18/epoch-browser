@@ -276,15 +276,19 @@ async function mount(root, api, id, { page = false } = {}) {
   // shortcut: kept in this profile's page storage, so it is not in backups or shared between profiles; move it to the
   // Notes store when owners keep more than a handful of pieces.
   const LIB_KEY = 'dot-draw-library', STARTERS = [['Flow', 'Start -> Step -> Check\nCheck -> Done'], ['Tree', 'Root\n  Left\n  Right'], ['Cycle', 'Plan -> Build -> Test -> Plan'], ['Pipeline', 'Input -> Process -> Output']];
-  let library = null;
+  // §175: the library lives with the profile's drawings (and so its backups); an older page-storage library moves there once
+  let library = null, remote = null, fetched = !api.library;
+  const libraryReady = fetched ? Promise.resolve() : api.library().then(r => { if (r?.ok) remote = r.library; }, () => {}).finally(() => { fetched = true; });
   function loadLibrary() {
     if (library) return library;
-    let saved = null; try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); } catch {}
+    let saved = remote, moved = false;
+    if (!Array.isArray(saved)) { try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); moved = !!api.saveLibrary && Array.isArray(saved); } catch {} }
     library = Array.isArray(saved) ? saved.flatMap(it => { try { const list = C.scene({ v: 2, elements: it.elements }).elements; return list.length ? [{ name: String(it.name || 'Piece').slice(0, 60), elements: list }] : []; } catch { return []; } }).slice(0, 60)
       : STARTERS.flatMap(([name, text]) => { const g = C.flow(text); return g ? [{ name, elements: C.flowElements(g, { ...style, stroke: 'ink', fill: null, dash: null, rough: 1, width: 2, size: 16 }, 1, { x: 0, y: 0 }, measure) }] : []; });
+    if (moved) Promise.resolve(api.saveLibrary(library)).then(r => { if (r?.ok) try { localStorage.removeItem(LIB_KEY); } catch {} }, () => {});
     return library;
   }
-  const saveLibrary = () => { try { localStorage.setItem(LIB_KEY, JSON.stringify(library)); } catch {} };
+  const saveLibrary = () => { if (api.saveLibrary) { Promise.resolve(api.saveLibrary(library)).catch(() => {}); return; } try { localStorage.setItem(LIB_KEY, JSON.stringify(library)); } catch {} };
   const shelf = el('aside', 'draw-library'); shelf.hidden = true; shelf.setAttribute('aria-label', 'Library'); root.append(shelf);
   const libraryBtn = button(bar, 'draw-library', 'Library', () => { shelf.hidden = !shelf.hidden; libraryBtn.setAttribute('aria-pressed', String(!shelf.hidden)); try { localStorage.setItem(LIB_KEY + '-open', shelf.hidden ? '' : '1'); } catch {} if (!shelf.hidden) paintLibrary(); });
   bar.insertBefore(libraryBtn, shapes.nextSibling);
@@ -294,6 +298,7 @@ async function mount(root, api, id, { page = false } = {}) {
     return copied(it.elements, 0).map(x => { const y = C.scale(x, b, to), k = +(C.K(x) * f).toPrecision(6); return { ...y, k: Math.abs(k - 1) < 1e-9 ? undefined : k, ...(x.size && x.type !== 'text' ? { size: x.size * f } : {}) }; });
   }
   function paintLibrary() {
+    if (!fetched) { libraryReady.then(paintLibrary); return; }
     loadLibrary(); shelf.replaceChildren();
     const add = el('button', 'draw-lib-add', 'Add selection'); add.type = 'button'; add.disabled = !chosen().length;
     add.onclick = () => { const list = chosen(); if (!list.length) return; const b = C.union(list); library = [{ name: (list.find(x => x.text)?.text || 'Piece').split('\n')[0].slice(0, 60), elements: copied(list, 0).map(x => C.translate(x, -b.x, -b.y)) }, ...library].slice(0, 60); saveLibrary(); paintLibrary(); };

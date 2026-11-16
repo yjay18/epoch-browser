@@ -12256,3 +12256,21 @@ A real click in a one-time code box (`autocomplete=one-time-code`, or a label su
 Shortcuts: letter codes (ABC-DEF) are not found; split one-digit boxes get the whole code in the box clicked; codes sent by text message cannot be read.
 
 Node proof: `mail-codes.js` self-check (finder, freshness, cache, private refusal). Hidden: `fill` (a code box lists a stubbed mail code, a pick fills only that box, a card security code never lists codes).
+
+## 175. Six ways saved data could be lost, closed
+
+Two outside reviews of d4a23c9 found these; each was confirmed in the code before changing it.
+
+**Saved tabs.** `session.js` read its file with a bare `JSON.parse` and treated every failure as empty, so a permissions or I/O error at launch let the next save write over the real tab list. It now reads through `store.readJson`: a file that could not be read is left in place and `writePrivate` refuses to replace it for the rest of the run; a damaged one is set aside as `.bad`. The local-file proof check is unchanged.
+
+**One very large chat.** The chat file trimmed whole chats to stay under its read limit but never the last one, so one oversized chat produced a file that the next launch set aside, and the app showed no chats. When a single chat is still too big it now loses its oldest messages (and its saved model context) in the written copy only, and the owner is told once.
+
+**Backups.** The allow-list now also carries accounts (metadata; tokens stay in the Keychain), dashboard defaults, saved widget types, focus, site time, password health, captures and their images, meeting notes, captions, recent downloads, bar mode, outside apps, outside agents (token hashes only), recommended models, generated art, the root spending log and caps, and the /draw library; `routines.json` was listed twice. Left out on purpose: the Recall index (a large rebuildable cache of page text) and the local-file proof key (a restored file grant asks again). The /draw library moved from page storage to `docs/drawings/library.json` through `draw:library` and `draw:library-save` (validated with `C.scene`, at most 60 pieces); an older page-storage library moves there once.
+
+**Profile delete.** Deleting a profile waited five seconds for its windows and then went ahead even if one stayed open (a note that could not save). It now stops with "a window did not close · nothing was deleted" when any window of that profile is still open.
+
+**Lab jobs.** A code job's files were written one by one, so a failure part way left earlier files changed, and files a Python job deleted came back. `lab-workspace.commit` checks every path, kind and limit first, applies deletions then writes (shrinking files first), and on an I/O failure puts every touched file back from memory (at most 8 MB). The Python worker reports the input files that no longer exist as `deleted`.
+
+**Cancelled quit.** When a note that could not save cancelled a quit, profiles already saved during it were remembered as saved, so the next quit kept the older session. The cancel now clears that memory; the next quit saves the windows that are open.
+
+Node proof: `session.js`, `chat-store.js`, `drawings.js`, `test/phase-f.js` (backup), `test/pass5c.js` (commit, Python deletion). Hidden: `pass45` (a profile window that will not close stops the delete).

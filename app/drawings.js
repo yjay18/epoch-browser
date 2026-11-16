@@ -28,6 +28,8 @@ function create(dir) {
     all.set(d.id, d); return structuredClone(d);
   };
   const raw = id => { const d = idOK(id) && all.get(id); if (!d) throw Error(MISSING); return d; };
+  let library; // undefined: not read yet
+  const readLibrary = () => { if (!folder) return null; const j = store.readJson(path.join(folder, 'library.json'), core.LIMITS.bytes + 1024); try { return j?.v === 1 && Array.isArray(j.items) ? j.items.slice(0, 60).map(it => ({ name: String(it.name).slice(0, 60), elements: core.scene({ v: 2, elements: it.elements }).elements })).filter(it => it.elements.length) : null; } catch { return null; } };
   const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && r.startsWith('dot-asset:')).join('\n');
   return {
     complete: () => complete,
@@ -40,6 +42,16 @@ function create(dir) {
       const old = raw(id);
       if (!Number.isSafeInteger(expected) || expected !== old.updatedAt) throw Error(CHANGED);
       return write(validate({ ...old, scene, updatedAt: Math.max(Date.now(), old.updatedAt + 1), ...(preview !== undefined ? { preview } : {}) }, !folder));
+    },
+    /** §175: the owner's library pieces ([{ name, elements }], at most 60), or null before the first save. */
+    library() { return library === undefined ? (library = readLibrary()) && structuredClone(library) : library && structuredClone(library); },
+    setLibrary(list) {
+      if (!Array.isArray(list) || list.length > 60) throw Error('Invalid library');
+      const clean = list.map(it => { if (!it || typeof it.name !== 'string' || it.name.length > 60) throw Error('Invalid library'); const elements = core.scene({ v: 2, elements: it.elements }).elements; if (!elements.length) throw Error('Invalid library'); return { name: it.name, elements }; });
+      const json = JSON.stringify({ v: 1, items: clean });
+      if (Buffer.byteLength(json) > core.LIMITS.bytes) throw Error(LARGE);
+      if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(folder, 'library.json'), json); }
+      library = clean; return structuredClone(clean);
     },
     remove(id) { if (!all.delete(id)) return; if (folder) fs.rmSync(path.join(folder, id + '.json'), { force: true }); },
     /** The image references every stored drawing still needs, as text for the Notes image sweep. */
@@ -96,6 +108,14 @@ if (require.main === module) {
     // private: memory only
     const memory = create(null), m = memory.add(); memory.save(m.id, { v: 1, elements: [el('aaaaaaaa')] }, m.updatedAt, 'data:image/png;base64,AAAA');
     assert.equal(memory.get(m.id).preview, 'data:image/png;base64,AAAA'); assert.equal(memory.assetText(), '');
+    { // §175: the library is a file beside the drawings, so backups carry it; bad pieces are refused
+      const lib = create(dir); assert.equal(lib.library(), null, 'nothing before the first save');
+      lib.setLibrary([{ name: 'Flow', elements: [el('aaaaaaaa')] }]);
+      assert.deepEqual(create(dir).library().map(it => [it.name, it.elements.length]), [['Flow', 1]], 'survives a restart');
+      assert.throws(() => lib.setLibrary([{ name: 'x'.repeat(61), elements: [el('aaaaaaaa')] }])); assert.throws(() => lib.setLibrary([{ name: 'Empty', elements: [] }]));
+      assert.throws(() => lib.setLibrary(Array.from({ length: 61 }, () => ({ name: 'n', elements: [el('aaaaaaaa')] }))));
+      const priv = create(null); priv.setLibrary([{ name: 'Mine', elements: [el('aaaaaaaa')] }]); assert.equal(priv.library()[0].name, 'Mine', 'private windows keep it in memory');
+    }
     console.log('drawings self-check ok');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }

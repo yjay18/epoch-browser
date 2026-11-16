@@ -375,6 +375,8 @@ function register(c) {
   D('rename', ['id', 'title'], ({ id, title }, m, s) => { const doc = s.drawingDoc(id); if (!doc) throw Error('Doc not found'); s.update(doc.id, { title }); return { ok: true }; });
   D('image-add', ['id', 'bytes'], async ({ id, bytes }, { profile }, s) => { s.drawings.get(id); return { ok: true, reference: await assets.add(profile, bytes) }; });
   D('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: assets.dataURL(profile, reference) }));
+  D('library', [], (p, m, s) => ({ ok: true, library: s.drawings.library() }), 'draw');
+  D('library-save', ['library'], ({ library }, m, s) => { s.drawings.setLibrary(library); return { ok: true }; }, 'draw');
   D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
   D('export', ['id', 'format', 'data', 'ids', 'clear'], async ({ id, format, data, ids, clear }, { W, profile }, s) => {

@@ -4,7 +4,8 @@ onmessage = async ({ data: p }) => {
   let output = '',
     result = null;
   const files = new Map(),
-    changed = new Map();
+    changed = new Map(),
+    deleted = [];
   const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
     base64 = b => {
       let s = '';
@@ -104,6 +105,7 @@ onmessage = async ({ data: p }) => {
         }
       }
       collect('/workspace');
+      for (const n of files.keys()) if (!changed.has(n)) deleted.push(n); // §175: files the job removed
     } else throw new Error('Unknown language');
     const checked = JSON.parse(JSON.stringify(result ?? null));
     if (JSON.stringify(checked).length > p.maxOutput) throw new Error('Result limit');
@@ -111,7 +113,8 @@ onmessage = async ({ data: p }) => {
       ok: true,
       output,
       result: checked,
-      files: [...changed].map(([path, b]) => ({ path, bytes: base64(b) }))
+      files: [...changed].map(([path, b]) => ({ path, bytes: base64(b) })),
+      deleted
     });
   } catch (e) {
     postMessage({ ok: false, output, error: String(e.message).slice(0, 300), files: [] });

@@ -159,7 +159,8 @@ async function run(
         throw new Error('workspace output limit');
       return { path: f.path, bytes: b };
     });
-    if (result.ok) for (const f of files) W.write(root, f.path, f.bytes);
+    const deleted = Array.isArray(result.deleted) && result.deleted.length <= W.LIMITS.files ? result.deleted.map(n => W.relative(n)) : [];
+    if (result.ok) W.commit(root, files, deleted); // §175: all or nothing, and a Python job's deletions stay deleted
     onOutput(result.output);
     return {
       ok: result.ok === true,

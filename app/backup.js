@@ -4,18 +4,22 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { promisify } = require('node:util');
 const { writePrivate, readJson, readSealed } = require('./store');
 const MAX = 192 * 1024 * 1024, WEEK = 7 * 86400000;
-const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'routines.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin',
-  'reading-list.json', 'archived-tabs.json', 'site-styles.json', 'extensions.json', 'home-theme.json']); // the last five: 155
+const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin',
+  'reading-list.json', 'archived-tabs.json', 'site-styles.json', 'extensions.json', 'home-theme.json', // the last five: 155
+  // §175: stores that had been left out (account metadata only: tokens stay in the Keychain; agent tokens are stored as hashes)
+  'accounts.json', 'dashboard-defaults.json', 'widget-types.json', 'focus.json', 'site-time.json', 'password-health.json', 'captures.json',
+  'meeting-notes.json', 'captions.json', 'downloads.json', 'bar-mode.json', 'external-apps.json', 'mcp-agents.json', 'recommended-models.json']);
+const MEDIA = /^(?:art\/(?:index\.json|[a-f0-9]{32}\.png)|captures\/[a-f0-9-]{36}\.(?:png|jpeg|webp))$/; // §175: generated art and widget captures
 const SEALED = new Set(['memories.bin', 'chats.bin', 'vault.bin', 'autofill.bin']);
 function allowed(name) {
   if (/^Shared\/plugins\/\.starters-v[1-4]$/.test(name)) return true;
-  if (name === 'profiles.json' || name === 'Shared/settings.json') return true;
+  if (name === 'profiles.json' || name === 'Shared/settings.json' || name === 'usage.json' || name === 'usage-caps.json') return true; // usage: §175
   if (/^Shared\/plugins\/[a-z0-9][a-z0-9._/-]*$/i.test(name) && !name.split('/').some(s => s === '..' || s === '.' || s.toLowerCase() === '.unpacked.json')) return true; // lower-cased: APFS would map .UNPACKED.json onto the loader link
   const m = /^Profiles\/(default|[a-z0-9]{8})\/(.+)$/.exec(name);
-  return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]) || NOTES.test(m[2]));
+  return !!m && (FILES.has(m[2]) || /^plugin-versions\/[a-z0-9-]+\.json$/.test(m[2]) || NOTES.test(m[2]) || MEDIA.test(m[2]));
 }
 // 155: Notes are one file per note, their folders and templates, and pasted images (docs.js, docs-assets.js name them)
-const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|drawings\/[a-f0-9]{16}\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/; // drawings: 159
+const NOTES = /^docs\/(?:[a-f0-9]{16}\.json|folders\.json|templates\.json|drawings\/(?:[a-f0-9]{16}|library)\.json|assets\/[a-f0-9]{32}\.(?:png|jpg|gif|webp))$/; // drawings: 159
 function safePath(root, name) {
   if (!allowed(name) || path.isAbsolute(name) || name.includes('\\') || name.split('/').some(s => !s || s === '..' || s === '.')) throw new Error('Invalid archive path');
   let at = root;
@@ -66,7 +70,7 @@ async function collect(root, safe, secrets = false) {
           for (const [entry, data] of Object.entries({ 'dot-plugin.json': Buffer.from(JSON.stringify(snapshot.manifest)).toString('base64'), ...snapshot.files })) { const fileName = name + '/' + entry; if (!allowed(fileName)) throw new Error('Unsupported plugin path'); size += Buffer.byteLength(data, 'base64'); if (size > MAX) throw new Error('Backup exceeds 192 MB'); files.push({ name: fileName, data, sealed: false }); }
           continue;
         }
-        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
+        if (['Profiles', 'Shared', 'Shared/plugins'].includes(name) || /^Profiles\/(default|[a-z0-9]{8})(\/plugin-versions|\/docs|\/docs\/assets|\/docs\/drawings|\/art|\/captures)?$/.test(name) || name.startsWith('Shared/plugins/')) await walk(path.join(dir, d.name), name + '/'); continue; }
       if (!allowed(name) || (!secrets && ['vault.bin', 'autofill.bin'].includes(d.name))) continue;
       const file = safePath(root, name); if (fs.statSync(file).size > MAX - size) throw new Error('Backup exceeds 192 MB');
       let buf = fs.readFileSync(file), sealed = SEALED.has(d.name);

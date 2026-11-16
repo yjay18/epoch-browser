@@ -20,7 +20,7 @@ const MAX_TABS = 500; // per space (the tab pass: 50 was too few once tabs pile 
 const MAX_URL = 2048;
 const MAX_WINDOWS = 7; // a profile's other windows (27.4); the first one is the file's own current and spaces
 
-const { writePrivate } = require('./store'); // re-exported below for keys.js (pass 2 import path)
+const { writePrivate, readJson } = require('./store'); // re-exported below for keys.js (pass 2 import path)
 
 // dot://home or a web/project URL; never the settings page (it is never restored, 14.4).
 const restorable = url => typeof url === 'string' && url.length <= MAX_URL &&
@@ -135,7 +135,9 @@ function writeSession(dir, data) {
 }
 const readFile = dir => {
   try {
-    const data = JSON.parse(fs.readFileSync(path.join(dir, FILE), 'utf8'));
+    // §175: the shared reader: a damaged file is set aside, one that could not be read is left alone and never saved over
+    const data = readJson(path.join(dir, FILE));
+    if (!data || typeof data !== 'object') return null;
     const proof = data?.fileProof;
     if (data && typeof data === 'object') delete data.fileProof;
     const key = provenanceKey(dir);
@@ -254,7 +256,12 @@ if (require.main === module) {
     for (const bad of ['{"v":1,"tabs":[', null, [], 42, { v: 3 }, { v: 2 }, { v: 2, spaces: 'x' }]) {
       put(bad); assert.deepEqual(loadAll(dir), EMPTY); assert.deepEqual(load(dir), []);
     }
-    assert(!fs.existsSync(file + '.bad'), 'corrupt data is not moved or repaired');
+    assert(fs.existsSync(file + '.bad'), 'unparseable data is set aside, not saved over (§175)'); for (const f of fs.readdirSync(dir)) if (f.startsWith(FILE + '.bad')) fs.rmSync(path.join(dir, f));
+    if (process.getuid?.() !== 0) { // §175: a session that could not be read is never saved over
+      put({ v: 1, tabs: [row(web)] }); fs.chmodSync(file, 0);
+      assert.deepEqual(load(dir), []); saveAll(dir, { current: 'home', spaces: {} });
+      fs.chmodSync(file, 0o600); assert.deepEqual(load(dir), [row(web)], 'the unreadable session was left as it was');
+    }
     put({ v: 1, tabs: Array(MAX_TABS + 1).fill(row(HOME_LABEL)) }); assert.deepEqual(load(dir), []);
 
     saveAll(dir, { current: 'work', spaces: {

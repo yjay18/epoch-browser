@@ -517,6 +517,13 @@ module.exports = async function pass45(h) {
   profiles._setTrash(async abs => { binned.push(path.relative(userData, abs)); fs.renameSync(abs, path.join(trashDir, path.basename(abs) + '-' + binned.length)); });
   r = await invoke('profiles:delete', W(SETd), { id: PC.id });
   check('delete needs confirming', r.error === 'bad-input' && fs.existsSync(PC.dir), r);
+  { // §175: a window that will not close stops the delete; nothing moves
+    const opened = await profiles.open(PC.id); await until(() => profiles.windowOf(PC)); const PW = profiles.windowOf(PC), hold = e => e.preventDefault();
+    PW?.win.on('close', hold);
+    const refused = await profiles.remove(PC.id);
+    check('a profile window that will not close stops the delete', !!PW && refused.error === 'busy' && !!profiles.get(PC.id) && fs.existsSync(PC.dir) && !binned.length, { opened: opened.ok, refused });
+    PW?.win.removeListener('close', hold);
+  }
   r = await ID(`dotInternal.profiles.remove(${JSON.stringify(PC.id)})`);
   const reg = JSON.parse(fs.readFileSync(path.join(userData, 'profiles.json'), 'utf8'));
   check('delete moves the folder to the Trash and queues its partitions, never rm', r.ok && !profiles.get(PC.id) && !fs.existsSync(PC.dir)

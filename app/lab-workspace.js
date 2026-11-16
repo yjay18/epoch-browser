@@ -157,4 +157,31 @@ function list(root, { strict = false } = {}) {
 function snapshot(root) {
   return list(root, { strict: true }).map(x => ({ ...x, bytes: read(root, x.path).toString('base64') }));
 }
-module.exports = { LIMITS, name, relative, folder, target, read, write, list, snapshot, recover };
+// §175: one job's files, all or nothing. Paths, kinds and limits are checked before any write; an I/O failure part way
+// puts every touched file back (they are small: at most LIMITS.total in all, held in memory).
+function fits(root, n, deleting) { // the path can be written: no link, no file where a folder must be, no folder at the end
+  let p = root;
+  const parts = relative(n).split('/');
+  for (let i = 0; i < parts.length; i++) {
+    p = path.join(p, parts[i]);
+    let st; try { st = fs.lstatSync(p); } catch { return; }
+    const prefix = parts.slice(0, i + 1).join('/');
+    if (st.isSymbolicLink() || (i < parts.length - 1 ? !st.isDirectory() && !deleting.has(prefix) : !st.isFile() || st.nlink !== 1)) bad('workspace links and special files are refused');
+  }
+}
+function commit(root, files, deleted = []) {
+  const current = new Map(list(root, { strict: true }).map(f => [f.path, f.size])), gone = new Set(deleted.filter(n => current.has(relative(n))));
+  const sizes = new Map([...current].filter(([n]) => !gone.has(n)));
+  for (const f of files) { relative(f.path); if (f.bytes.length > LIMITS.file) bad('workspace file is too large'); sizes.set(f.path, f.bytes.length); }
+  if (sizes.size > LIMITS.files || [...sizes.values()].reduce((a, b) => a + b, 0) > LIMITS.total) bad('workspace is full');
+  for (const f of files) fits(root, f.path, gone);
+  const undo = [], order = [...files].sort((a, b) => (a.bytes.length - (current.get(a.path) || 0)) - (b.bytes.length - (current.get(b.path) || 0))); // shrink first
+  try {
+    for (const n of gone) { undo.push({ n, bytes: read(root, n) }); fs.rmSync(target(root, n)); }
+    for (const f of order) { undo.push({ n: f.path, bytes: current.has(f.path) && !gone.has(f.path) ? read(root, f.path) : null }); write(root, f.path, f.bytes); }
+  } catch (e) {
+    for (const u of undo.reverse()) try { if (u.bytes) write(root, u.n, u.bytes); else fs.rmSync(target(root, u.n), { force: true }); } catch {}
+    throw e;
+  }
+}
+module.exports = { LIMITS, name, relative, folder, target, read, write, list, snapshot, recover, commit };
