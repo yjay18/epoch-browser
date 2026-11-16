@@ -139,7 +139,7 @@ function motionDuration(token) {
 }
 function syncOverlay() {
   const blocking = window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
-    || $('#imagePopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
+    || $('#imagePopover')?.hidden === false || $('#trailPopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
   document.body.classList.toggle('overlay', want);

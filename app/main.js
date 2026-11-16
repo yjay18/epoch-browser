@@ -284,8 +284,8 @@ function createWindow(P, { fill, body } = {}) {
     raiseShell: () => raiseShell(W), // re-adding moves it to the top
     onSlash: () => focusShell(W, 'command', '/'),
     onDashboardDefault: id => { const d=dashboards.of(P).get(id);if(d){W.dashboardId=d.id;W.dashboardName=d.slug;} },
-    onVisit: v => { if (!P.incognito) history.of(P).add(v); },   // pass D1: an incognito window records nothing
-    onTitle: v => { if (!P.incognito) history.of(P).title(v); },
+    onVisit: v => { if (!P.incognito) history.of(P).add(v); require('./trail').visit(P, v, m.wcOf(v.tabId)?.navigationHistory); }, // trail: §182, memory only   // pass D1: an incognito window records nothing
+    onTitle: v => { if (!P.incognito) history.of(P).title(v); require('./trail').title(P, v); },
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
@@ -1353,7 +1353,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

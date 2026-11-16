@@ -12361,3 +12361,13 @@ Plan phase 4 starts here. The owner asked that boards can embed any Notes page o
 **Limits.** Card titles and lines are copied when the card is made and do not follow later edits to the note. In a private window a board is memory only and tab cards have no snapshot.
 
 Node proof: `test/w22-draw.js` (card validation, assets, drawing parts, hit area, SVG offset). Hidden: `draw` (/boards with Add, the sources listed, tab and drawing cards with a snapshot, opening a card, 50 cards kept and opened in well under a second). Screenshot: `w22-draw-board-light`.
+
+## 182. The trail map, on holding Back
+
+Plan phase 4. The owner asked for the trail map to show as a small diagram when Back is held down.
+
+**What it keeps.** `trail.js` keeps, per tab and in memory only, the pages the tab went through as a tree. Going Back and then somewhere new starts a branch instead of dropping the old way forward, which browser history forgets. Back and Forward are told apart from new navigations by the tab's history index; a reload or a #fragment change adds nothing. Titles fill in as pages report them. Limits: 300 pages per tab and 500 tabs; nothing is written to disk, so a restart or closing the tab forgets it.
+
+**The diagram.** Holding Back for 450 ms (or right-clicking it) opens a small popover under the button (`shell/trail.js`): one row per page, oldest first; a dot per page on a thin line, a branch taking its own column; the way to the current page in full colour, other branches muted, the current page as the accent dot. The hold never also goes Back. Choosing a page on the current line moves Back or Forward to it; a page on another branch loads again in the tab (and so becomes a new step). Arrow keys move between rows, Escape or a click elsewhere closes it. Shown only when the tab has two or more pages.
+
+Node proof: `trail.js` (branching, back and reload, titles, Back by offset versus load). Hidden: `trail` (a → b → c, Back to b, then x: the diagram lists a, b, c and x, x in its own column; picking c loads it; picking a goes Back). Screenshot: `trail-map-dark`.

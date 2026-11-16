@@ -122,6 +122,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTabs.js](../../test/e2eTabs.js) — The tab pass &#40;ARCHITECTURE.md 27&#41;: drag to reorder &#40;the top row and the rail&#41;, groups, pinned tabs, tab search, the tab and group menus and their…
 - [test/e2eTabsFix.js](../../test/e2eTabsFix.js) — The tab pass review fixes: each check reproduces one finding of the pass&#39;s security and real-use reviews and shows it fixed. A profile of its own…
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
+- [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
@@ -225,6 +226,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
+- [test/shotTrail.js](../../test/shotTrail.js) — One capture of the trail map &#40;§182&#41; under Back: a tab that went back and took another way.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.
 - [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.

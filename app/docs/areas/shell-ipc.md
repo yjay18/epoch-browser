@@ -84,6 +84,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/quick-settings.js](../../shell/quick-settings.js) — Page actions and compact pickers reuse the trusted reading and sidebar handlers.
 - [shell/shell.css](../../shell/shell.css) — Styles for shell.
 - [shell/shell.js](../../shell/shell.js) — Top bar UI.
+- [shell/trail.js](../../shell/trail.js) — §182: holding Back &#40;or right-clicking it&#41; shows this tab&#39;s trail as a small diagram; a page on it opens again. Page titles are text nodes; the…
 - [shell/wave2-apps.js](../../shell/wave2-apps.js) — Owner-only phone and media UI; page strings are always text.
 - [shell/wave2.css](../../shell/wave2.css) — Styles for wave2.
 - [shell/wave2.js](../../shell/wave2.js) — These pages are painted by the shell. Their backing tabs have no preload, page adapter or IPC.
