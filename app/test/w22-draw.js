@@ -89,6 +89,13 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const privateP = { id: 'w22-private', dir: path.join(dir, 'must-not-exist'), incognito: true }, memory = docs.create(privateP), m = memory.addDrawing({ title: 'Private' });
     memory.drawings.save(m.drawing, scene, memory.drawings.get(m.drawing).updatedAt); a.equal(fs.existsSync(privateP.dir), false); memory.dispose();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  { // §178: a capture goes right of the drawing at the zoom it was last viewed; the camera frames its top
+    const empty = docs.placement({ elements: [] }, { width: 800, height: 400 });
+    a.deepEqual(empty.box, { x: -400, y: -200, w: 800, h: 400 }); a.deepEqual(empty.camera, { x: 0, y: 0, z: 1 });
+    const busy = docs.placement({ elements: [{ x: 0, y: 10, w: 100, h: 50 }], camera: { x: 0, y: 0, z: 2 } }, { width: 1000, height: 4000 });
+    a.equal(busy.k, .5); a.deepEqual(busy.box, { x: 140, y: 10, w: 500, h: 2000 }); a.deepEqual(busy.camera, { x: 390, y: 190, z: 2 }, 'a tall capture is shown from its top at the same zoom');
+    a.equal(docs.placement({ elements: [] }, { width: 2200, height: 900 }).camera.z, .5, 'a wide capture is fitted by width');
+  }
   // ---- backups carry drawings, and nothing else under that folder ----
   a.equal(backup.allowed('Profiles/default/docs/drawings/' + id + '.json'), true); a.equal(backup.allowed('Profiles/default/docs/drawings/library.json'), true, 'the library travels too (§175)');
   for (const name of ['Profiles/default/docs/drawings/' + id + '.txt', 'Profiles/default/docs/drawings/../x.json', 'Profiles/default/docs/drawings/' + id + '/x.json', 'Profiles/default/docs/drawings/short.json']) a.equal(backup.allowed(name), false, name);

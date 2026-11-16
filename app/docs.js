@@ -223,6 +223,28 @@ function openDrawing(W, id) {
 function newDrawing(W) {
   try { return openDrawing(W, of(W.profile).drawings.main().id); } catch { return { ok: false, error: 'bad-input', message: 'Drawing could not be saved' }; }
 }
+// §178: a capture opens on the profile's canvas as a locked picture beside what is there, and the canvas moves to it.
+async function annotate(W, bytes) {
+  const P = W.profile;
+  if (P.incognito) throw Error('Drawings are unavailable in a private window');
+  const { nativeImage } = require('electron'), size = nativeImage.createFromBuffer(bytes).getSize();
+  if (!size.width || !size.height) throw Error('Invalid image');
+  const ref = await require('./docs-assets').add(P, bytes), s = of(P), main = s.drawings.main().id;
+  await flushBoards(P, main);
+  const d = s.drawings.get(main), place = placement(d.scene, size);
+  const ids = new Set(d.scene.elements.map(e => e.id)); let id; do id = require('node:crypto').randomBytes(4).toString('hex'); while (ids.has(id));
+  const picture = { id, type: 'image', ...place.box, stroke: 'ink', width: 2, rough: 0, seed: 1, ref, lock: true, ...(place.k !== 1 ? { k: place.k } : {}) };
+  s.drawings.save(main, { ...d.scene, elements: [...d.scene.elements, picture], camera: place.camera }, d.updatedAt);
+  for (const X of context?.windows?.() || []) if (X.profile === P) for (const wc of X.tabs.internalContents('draw')) if (!wc.isDestroyed()) wc.send('draw:changed', { id: main, focus: place.camera });
+  return openDrawing(W, main);
+}
+/** Where a capture of size {width,height} px goes: right of the scene at the zoom it was last viewed, and a camera that frames it. */
+function placement(scene, size) {
+  const z = scene.camera?.z || 1, k = 1 / z, w = size.width * k, h = size.height * k, els = scene.elements;
+  const x = els.length ? Math.max(...els.map(e => e.x + e.w)) + 80 * k : -w / 2, y = els.length ? Math.min(...els.map(e => e.y)) : -h / 2;
+  const fit = Math.min(1, 1100 / size.width); // fit the width; a long page is read from its top
+  return { box: { x, y, w, h }, k, camera: { x: x + w / 2, y: y + Math.min(h, 720 / (z * fit)) / 2, z: z * fit } };
+}
 // ---- 161: the model's edits to a board are a draft the owner Keeps or Undoes ----
 // One record per drawing: the scene before the first edit, and the scene as the model last left it. Undo puts the
 // first back and re-applies whatever the owner did since the second (joined by element), so the owner's own strokes
@@ -410,4 +432,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { annotate, placement, boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

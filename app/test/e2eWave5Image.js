@@ -37,6 +37,20 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
     check('Wave 5 Image Copy text uses strict OCR and clipboard', !!await until(async () => await clipboard.readText() === require('./image-fixture').ANSWER) && fixture.fake.requests.some(r => JSON.stringify(r.json).includes(require('../image-source').OCR_PROMPT)));
     check('Wave 5 Image screenshot masks password pixels before sending', fixture.masked);
     actions.close(owner);
+    { // §178: the whole page, stitched from masked captures; fixed bars once; scroll put back; Annotate puts it on the canvas
+      await run(web, "const tall=document.createElement('div');tall.id='tall';tall.style.height='2600px';document.body.append(tall);const bar=document.createElement('div');bar.id='bar';bar.style.cssText='position:fixed;top:0;left:0;right:0;height:30px;background:#c00';document.body.append(bar);scrollTo(0,400);true");
+      const D = require('../docs'), main = D.of(P0).drawings.main(), before = { scene: structuredClone(main.scene) };
+      const r = await actions.fullPage(owner), st = actions.states.get(owner), size = st?.bytes && nativeImage.createFromBuffer(st.bytes).getSize();
+      const page = await run(web, "({ y: scrollY, h: document.documentElement.scrollHeight, bar: document.getElementById('bar').style.visibility })");
+      check('178 whole-page screenshot covers the page and puts the scroll and fixed bars back', r.ok && !!size && size.height >= Math.min(page.h, 15000) - 2 && page.y === 400 && page.bar === '', { r, size, page });
+      check('178 the card offers Annotate', !!await until(() => S("!document.getElementById('imagePopover').hidden && !document.querySelector('#imageActions [data-action=annotate]').hidden")));
+      await S("document.querySelector('#imageActions [data-action=annotate]').click();true");
+      const placed = await until(() => D.of(P0).drawings.main().scene.elements.find(e => e.type === 'image' && e.lock && !before.scene.elements.some(b => b.id === e.id)));
+      check('178 Annotate puts the capture on the canvas as a locked picture and opens it', !!placed && tabs.list().tabs.some(t => t.url === 'dot://draw/' + main.id), placed);
+      const now = D.of(P0).drawings.main(); D.of(P0).drawings.save(main.id, before.scene, now.updatedAt);
+      for (const t of tabs.list().tabs.filter(t => t.url === 'dot://draw/' + main.id)) tabs.close(t.id, { quiet: true });
+      tabs.activate(web); await run(web, "document.getElementById('tall').remove();document.getElementById('bar').remove();scrollTo(0,0);true");
+    }
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
     check('Wave 5 Image right-click Dot menu actions', group.label === 'Image tools' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
     const fetched = fixture.imageRequests;

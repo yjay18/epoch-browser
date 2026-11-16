@@ -12307,3 +12307,17 @@ The rest of the confirmed findings from the outside reviews of d4a23c9.
 - **This log.** Sections 161 to 168 were appended out of numeric order, and 75 is used twice. History is not rewritten. Instead `generate-docs` now refuses a section numbered 170 or higher that comes before a lower number already in the log, so new sections always go at the end.
 
 Node proof: `agent.js` (cap sent or left out), `test/pass5b.js` (changed source), `importers/files.js`, `test/phase-f.js` (sweep), `test/watch-page.js`, `test/docs-drift.js` (out-of-order section refused).
+
+## 178. Whole-page screenshots and Annotate on the canvas
+
+Plan phase 3 starts here: the canvas becomes the place to mark things up.
+
+**Whole page.** `/screenshot page` (command menu only) captures the active web page from top to bottom. It never takes an unmasked picture: it scrolls the page and stitches the same masked viewport captures that Screenshot and ask uses (`page-capture.capture`, sensitive fields painted over, refused on pages that change underneath). After the first slice, fixed and sticky bars shorter than 60% of the window are hidden so they appear once; scrollbars are hidden for the capture. Both, and the scroll position, are put back afterwards. Pages stop at 15 000 CSS px and 40 slices; a picture over 9.5 MB is scaled down so Notes can keep it. The result opens in the existing screenshot card (Copy image, Save image, Ask, Copy text, Continue in chat).
+
+**Annotate.** The screenshot card (after `/screenshot ask` or `/screenshot page`) gains Annotate. It puts the picture on the profile's one canvas as a locked image (`lock: true`, so it cannot be picked or moved while drawing over it), to the right of what is already there, sized for the zoom the canvas was last viewed at, then opens the canvas framed on it: fitted to the width, a long page from its top. An open canvas page is moved there through `draw:changed { focus }`. Unsaved canvas work is flushed first, so nothing is lost.
+
+**Square to ask** needed nothing new: Screenshot and ask already drags a rectangle and asks about only that region.
+
+**Private windows.** Whole-page capture asks once ("Capture this private page?"). Without AI the card keeps Copy and Save and hides Ask, Copy text and Continue in chat. Asking about a private capture confirms first. Annotate is hidden, because drawings cannot hold pictures in a private window (pictures are stored on disk with Notes).
+
+Node proof: `test/wave5-image.js` (stitcher), `test/w22-draw.js` (placement). Hidden: `image` (a page taller than the window is captured whole, its scroll and fixed bar restored; Annotate puts a locked picture on the canvas and opens it).

@@ -8,7 +8,7 @@
   const form = node('form', 'imageAsk'), input = node('input', 'imageQuestion'); input.maxLength = 4000; input.placeholder = 'Ask about this image'; input.autocomplete = 'off'; input.setAttribute('aria-label', 'Ask about this image');
   const submit = node('button', 'imageSubmit', 'Ask'); submit.className = 'dot-primary'; submit.type = 'submit'; form.append(input, submit);
   const answer = node('div', 'imageAnswer'), rows = node('ol', 'imageRows'), actions = node('div', 'imageActions'), message = node('p', 'imageMessage'); message.setAttribute('role', 'status');
-  for (const [action, text] of [['ocr', 'Copy text'], ['copy', 'Copy image'], ['save', 'Save image…'], ['chat', 'Continue in chat']]) { const b = node('button', null, text); b.type = 'button'; b.dataset.action = action; if (action === 'chat') b.className = 'dot-primary'; b.onclick = () => act(action); actions.append(b); }
+  for (const [action, text] of [['ocr', 'Copy text'], ['copy', 'Copy image'], ['save', 'Save image…'], ['annotate', 'Annotate'], ['chat', 'Continue in chat']]) { const b = node('button', null, text); b.type = 'button'; b.dataset.action = action; if (action === 'chat') b.className = 'dot-primary'; b.onclick = () => act(action); actions.append(b); }
   pop.append(head, preview, form, answer, rows, actions, message); document.body.append(pop);
   let token = '', seq = 0, anchor = { x: 12, y: 12 };
   function place() { if (pop.dataset.mode === 'describe') { pop.style.left = 'auto'; pop.style.right = '16px'; pop.style.top = '88px'; pop.style.maxHeight = Math.max(120, innerHeight - 104) + 'px'; return; } pop.style.right = 'auto'; const x = Math.max(12, Math.min(window.innerWidth - 372, Number(anchor.x) || 12)), y = Math.max(12, Math.min(window.innerHeight - 360, Number(anchor.y) || 12)); pop.style.left = x + 'px'; pop.style.top = y + 'px'; pop.style.maxHeight = Math.max(120, window.innerHeight - y - 12) + 'px'; }
@@ -21,6 +21,8 @@
       seq++; token = data.token; title.textContent = data.title; input.value = ''; answer.textContent = ''; message.textContent = ''; rows.replaceChildren(); preview.hidden = true; submit.disabled = false;
       if (data.glyphs) window.dotPanelPresets.addMasks(data.glyphs); icon.innerHTML = window.dotPanelPresets.symbol('capture');
       pop.dataset.mode = data.mode; const image = data.mode !== 'describe'; form.hidden = actions.hidden = !image; pop.hidden = false;
+      // §178: Annotate only where drawings work; AI parts only where AI is on
+      if (image) { form.hidden = data.ai === false; for (const b of actions.children) b.hidden = b.dataset.action === 'annotate' ? data.annotate === false : ['ocr', 'chat'].includes(b.dataset.action) && data.ai === false; }
       anchor = { x: data.x, y: data.y }; place(); syncOverlay(); if (image) input.focus();
     }
     if (data.token !== token) return;

@@ -3371,6 +3371,14 @@
         "build-install",
         "tests"
       ]
+    },
+    "178": {
+      "summary": "Whole-page screenshots and Annotate on the canvas",
+      "areas": [
+        "voice-media",
+        "internal-pages-docs",
+        "tests"
+      ]
     }
   },
   "fileSummaries": {

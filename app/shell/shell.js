@@ -999,6 +999,7 @@ const commandHandlers = {
   '/draw': () => window.dot.docs.draw(),
   '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
+  '/screenshot page': () => dot.image.page(),
   '/art': opener(() => dot.image.art()),
   '/describe images': () => dot.image.describe(),
   '/capture':opener(()=>dot.capture.page()),

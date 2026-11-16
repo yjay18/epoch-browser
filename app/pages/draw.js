@@ -222,7 +222,7 @@ async function mount(root, api, id, { page = false } = {}) {
   if (page) { window.DotDocs = { leave, resume() {} }; listen(window, 'beforeunload', e => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } }); } // main asks this before a close, reload or quit
   listen(window, 'blur', () => { space = false; canvas.dataset.pan = 'false'; flush(); });
   function showDraft(on) { draftBar.hidden = !on; }
-  async function reload() {
+  async function reload(focus) {
     const r = await api.get(id); if (!r.ok) return;
     showDraft(r.draft);
     if (r.drawing.updatedAt === updatedAt || dirty || saving || drag || editing) return; // unsaved work meets the newer scene in flush()
@@ -230,8 +230,9 @@ async function mount(root, api, id, { page = false } = {}) {
     cover = r.drawing.scene.cover || null; if (r.drawing.scene.paper !== paper) { paper = r.drawing.scene.paper; repaper(); }
     select([...selected].filter(i => elements.some(e => e.id === i))); paintBar(); draw();
     if (!page) fitAll(); // beside the chat, the view follows what the model just drew
+    else if (focus && [focus.x, focus.y, focus.z].every(Number.isFinite)) { cam.x = focus.x; cam.y = focus.y; cam.z = Math.min(1e5, Math.max(1e-3, focus.z)); draw(); } // §178: a capture to annotate
   }
-  off.push(api.onChange(p => { if (p?.id === id) reload(); }));
+  off.push(api.onChange(p => { if (p?.id === id) reload(p.focus); }));
   if (api.onZoom) off.push(api.onZoom(dir => dir === 'reset' ? zoomAt(undefined, undefined, 1 / cam.z, true) : zoomAt(undefined, undefined, dir === 'in' ? 1.5 : 1 / 1.5, true))); // the app's own ⌘+, ⌘- and ⌘0 arrive here
   title.onchange = async () => { const name = title.value.trim() || 'Untitled'; title.value = name; const r = await api.rename(id, name); if (r.ok) { if (page) document.title = name; } else status.textContent = r.message || 'Drawing could not be saved'; };
   title.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); canvas.focus(); } };

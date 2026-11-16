@@ -132,6 +132,12 @@ async function main() {
   } finally { media._setDeps(null); media._setBase(null); providers._setBase('openai', null); require('../chat-store')._setDeps(null); await f.close(); }
   const cmds = require('../command-list'); require('../shortcuts').validate({}, 'darwin'); a.equal(cmds.find(r => r.c === '/screenshot ask').shortcut, 'CmdOrCtrl+Alt+Shift+S');
   for (const file of ['../image-describe', '../image-actions', '../art', '../pages/art', '../pages/image-edit', '../shell/wave5-image']) new vm.Script(fs.readFileSync(require.resolve(file), 'utf8'));
+  { // §178: slices land at their scroll offset; a later slice wins where they overlap; the height is capped
+    const { stitch } = require('../image-actions'), px = v => Buffer.alloc(2 * 2 * 4, v), fake = { createFromBitmap: (buf, size) => ({ toPNG: () => Object.assign(Buffer.from(buf), { size }) }) };
+    const out = stitch([{ bitmap: px(1), size: { width: 2, height: 2 }, y: 0 }, { bitmap: px(2), size: { width: 2, height: 2 }, y: 1 }], 10, fake);
+    a.deepEqual(out.size, { width: 2, height: 3 }); a.deepEqual([...out].filter((_, i) => i % 8 === 0), [1, 2, 2], 'row 0 from the first slice, rows 1 and 2 from the second');
+    a.equal(stitch([{ bitmap: px(1), size: { width: 2, height: 2 }, y: 0 }], 1, fake).size.height, 1, 'capped');
+  }
   console.log('wave5-image checks ok · dot pixels, glyph coverage, Lens, bounded session images, OCR, filtering, library/index, private refusals, history and metered fake media');
 }
 module.exports = { main };

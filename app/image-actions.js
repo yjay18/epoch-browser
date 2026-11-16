@@ -25,10 +25,61 @@ function start(W, id, data = {}) {
   const end = () => close(W), navigate = (_e, _url, same, main) => { if (main && !same) close(W); };
   s.listeners = [['did-start-navigation', navigate], ['render-process-gone', end], ['destroyed', end]];
   for (const [event, handler] of s.listeners) wc.on(event, handler);
-  s.timer = setInterval(() => { if (!live(W, s.token) || W.win.isDestroyed() || Date.now() > until || W.profile.incognito && !require('./incognito').aiOn(W.profile)) close(W); }, 200); s.timer.unref();
+  s.timer = setInterval(() => { if (!live(W, s.token) || W.win.isDestroyed() || Date.now() > until || W.profile.incognito && !s.plain && !require('./incognito').aiOn(W.profile)) close(W); }, 200); s.timer.unref();
   const b = W.tabs.viewOf(id)?.getBounds();
-  send(W, { token: s.token, title: data.title || 'Screenshot and ask', mode: data.mode || 'image', x: (b?.x || 0) + (data.x || 12), y: (b?.y || 0) + (data.y || 12), glyphs: require('./data/page-glyphs.json'), thumbnail: s.bytes ? 'data:' + s.mime + ';base64,' + s.bytes.toString('base64') : undefined });
+  send(W, { token: s.token, title: data.title || 'Screenshot and ask', mode: data.mode || 'image', x: (b?.x || 0) + (data.x || 12), y: (b?.y || 0) + (data.y || 12), glyphs: require('./data/page-glyphs.json'), thumbnail: s.bytes ? thumbOf(s) : undefined,
+    annotate: !W.profile.incognito, ai: !W.profile.incognito || require('./incognito').aiOn(W.profile) }); // §178: Annotate and AI only where they work
   return s;
+}
+// A small preview for the card: a whole page can be megabytes of PNG.
+function thumbOf(s) {
+  if (s.bytes.length < 600 * 1024) return 'data:' + s.mime + ';base64,' + s.bytes.toString('base64');
+  const image = require('electron').nativeImage.createFromBuffer(s.bytes), size = image.getSize();
+  return image.resize({ width: Math.min(480, size.width) }).crop({ x: 0, y: 0, width: Math.min(480, size.width), height: Math.min(Math.round(size.height * Math.min(480, size.width) / size.width), 1200) }).toDataURL();
+}
+/** §178: the whole page, as masked viewport captures (page-capture) stitched top to bottom. Fixed and sticky bars show once. */
+async function fullPage(W) {
+  close(W);
+  const tabId = W.tabs.activeId(), wc = W.tabs.wcOf(tabId);
+  if (!wc || !source.webURL(wc.getURL())) return bad('Open a web page first');
+  if (W.profile.incognito && !await require('./page-selection').confirmPrivate(ctx, W, { origin: 'Screenshot', text: 'Capture this private page?', label: 'Capture' })) return bad('Cancelled');
+  const capture = require('./page-capture'), document = documents.snapshot(wc), zoom = wc.getZoomFactor();
+  const run = code => wc.executeJavaScriptInIsolatedWorld(capture.WORLD, [{ code }], true);
+  const m = await run('({ x: scrollX, y: scrollY, h: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), vh: innerHeight })');
+  if (!m || !(m.vh > 0)) return bad('Page changed · try again');
+  const total = Math.min(m.h, STITCH.height), slices = [];
+  let bars = null;
+  try {
+    bars = await wc.insertCSS('html{scrollbar-width:none!important}html::-webkit-scrollbar,body::-webkit-scrollbar{display:none!important}').catch(() => null); // no scrollbar in every slice
+    for (let y = 0; slices.length < STITCH.slices; ) {
+      const at = await run(`scrollTo({ top: ${y}, left: ${m.x}, behavior: 'instant' }); new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(scrollY))))`);
+      if (!documents.current(wc, document) || W.tabs.activeId() !== tabId) return bad('Page changed · try again');
+      slices.push({ image: await capture.capture(wc), y: at });
+      if (slices.length === 1) await run(HIDE_FIXED);
+      if (at + m.vh >= total || at < y) break;
+      y = at + m.vh;
+    }
+  } catch { return bad('Page changed · try again'); }
+  finally { if (bars && !wc.isDestroyed()) wc.removeInsertedCSS(bars).catch(() => {}); if (!wc.isDestroyed()) await run(`(${restoreFixed})(); scrollTo({ top: ${m.y}, left: ${m.x}, behavior: 'instant' }); true`).catch(() => {}); }
+  const bytes = stitch(slices.map(s => ({ bitmap: s.image.toBitmap(), size: s.image.getSize(), y: Math.round(s.y * zoom) })), Math.round(total * zoom));
+  const s = start(W, tabId, { title: 'Screenshot', bytes, mime: 'image/png', plain: true });
+  return { ok: true, token: s.token };
+}
+const STITCH = { height: 15000, slices: 40 }; // CSS px and captures: longer pages stop at 15 000 px
+const HIDE_FIXED = `(() => { const hidden = []; for (const el of document.querySelectorAll('body *')) { const p = getComputedStyle(el).position;
+  if ((p === 'fixed' || p === 'sticky') && el.getBoundingClientRect().height < innerHeight * .6) { hidden.push([el, el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]); el.style.setProperty('visibility', 'hidden', 'important'); } }
+  window.__dotStitchHidden = hidden; return hidden.length; })()`;
+function restoreFixed() { for (const [el, v, p] of window.__dotStitchHidden || []) { if (v) el.style.setProperty('visibility', v, p); else el.style.removeProperty('visibility'); } window.__dotStitchHidden = null; }
+/** slices: [{ bitmap (BGRA), size, y (device px from the top) }], each as wide as the first; later slices win where they overlap. -> PNG */
+function stitch(slices, height, nativeImage = require('electron').nativeImage) {
+  const width = slices[0].size.width, rows = Math.max(1, Math.min(height, Math.max(...slices.map(s => s.y + s.size.height)))), out = Buffer.alloc(width * rows * 4);
+  for (const s of slices) {
+    const w = Math.min(width, s.size.width) * 4;
+    for (let r = 0; r < s.size.height && s.y + r < rows; r++) s.bitmap.copy(out, ((s.y + r) * width) * 4, r * s.size.width * 4, r * s.size.width * 4 + w);
+  }
+  let image = nativeImage.createFromBitmap(out, { width, height: rows }), png = image.toPNG();
+  for (let f = .8; png.length > 9.5 * 1024 * 1024 && f > .2; f -= .2) png = image.resize({ width: Math.round(width * f) }).toPNG(); // a picture Notes can keep
+  return png;
 }
 async function confirm(W, text = 'Send this private image to AI for this use?') {
   if (!W.profile.incognito) return true;
@@ -150,13 +201,16 @@ function register(c) {
   ctx = c;
   c.handle('image:screenshot', async (_p, { W }) => { try { return await screenshot(W); } catch { return bad('Open a web page and select again'); } }, ['shell']);
   c.handle('image:describe-page', (_p, { W }) => describe(W), ['shell']);
+  c.handle('image:page', async (_p, { W }) => { try { return await fullPage(W); } catch { return bad('Open a web page first'); } }, ['shell']);
   c.handle('image:card-action', async (p, { W }) => {
     const s = live(W, p.token); if (!s) return bad('Select an image again');
     if (p.action === 'close') { close(W); return { ok: true }; }
+    if (['ask', 'ocr', 'chat'].includes(p.action) && s.plain && W.profile.incognito && !await confirm(W)) return bad('Cancelled');
     if (p.action === 'ask') return ask(W, p.token, p.question);
     if (p.action === 'ocr') return ask(W, p.token, source.OCR_PROMPT, true);
     if (p.action === 'chat') return continueChat(W, s);
     if (!s.bytes) return bad('Choose an image first');
+    if (p.action === 'annotate') { if (W.profile.incognito) return bad('Annotate is unavailable in private windows'); const bytes = s.bytes; close(W); return require('./docs').annotate(W, bytes); } // §178
     const { nativeImage, clipboard, ClipboardItem, dialog } = require('electron');
     if (p.action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(s.bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
     if (p.action === 'save') {
@@ -168,4 +222,4 @@ function register(c) {
     return bad('Choose an image action');
   }, ['shell']);
 }
-module.exports = { register, screenshot, ask, close, start, live, states, imageElement, captureImage, menuItems, contextAction, describe };
+module.exports = { register, screenshot, fullPage, stitch, ask, close, start, live, states, imageElement, captureImage, menuItems, contextAction, describe };
