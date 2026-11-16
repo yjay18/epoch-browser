@@ -12274,3 +12274,19 @@ Two outside reviews of d4a23c9 found these; each was confirmed in the code befor
 **Cancelled quit.** When a note that could not save cancelled a quit, profiles already saved during it were remembered as saved, so the next quit kept the older session. The cancel now clears that memory; the next quit saves the windows that are open.
 
 Node proof: `session.js`, `chat-store.js`, `drawings.js`, `test/phase-f.js` (backup), `test/pass5c.js` (commit, Python deletion). Hidden: `pass45` (a profile window that will not close stops the delete).
+
+## 176. Extension updates that ask for more, link-styled buttons, private-window channel scan
+
+From the same two outside reviews, each confirmed in the code first.
+
+**Extension updates.** The store update check verified the package came from the same extension but never compared what it asks for, so an update could go from no site access to every site and sign-in cookies with no question. `grew(old, new)` compares API permissions, site access (`host_permissions` and MV2 site patterns) and content-script reach apart; one never covers another, and a narrower site list under an old every-site grant is not more. When the new version asks for more, the old one keeps running and the owner sees the same Add card wording: "update to <version>? It can read and change …" with Update or Not now. Not now deletes the new files and that version is not asked again (the registry keeps `declined`). An extension removed while the card is up is not updated.
+
+**Turning an extension off while it loads.** A load in progress finished and stayed running even if Settings had turned the extension off or removed it. `loadInto` now checks, after the load, that the entry is still enabled, still registered and the session still current, and unloads it otherwise. A failed store install no longer leaves its unpacked folder behind.
+
+**Agent buttons built as links.** §154 asks once before the agent clicks buttons on a site it reached by itself, but treated every element with an http(s) `href` as a link. A control such as `<a href="#">` resolved to the page's own address plus a fragment and skipped the question. `samePage(href, url)` (same origin, path and query) now marks it a button. Buttons with purchase, send, publish or delete words were and still are asked about separately.
+
+**Private-window channel scan.** The self-check that every IPC channel is classified for private windows could not see channel names built in code (Notes' `H('…')`, drawings' `D('…')`, and verb loops such as `'dashboards:' + verb`). It now reads those too. Notes and drawings are classified as memory-only in a private window (`docs:`, `draw:`), and `dashboards:accept` and `dashboards:discard` join the other dashboard channels already allowed there. Nothing changed for owners; a new channel in those files can no longer slip past the check.
+
+Unchanged on the owner's decision: the castLabs engine build, and the Lab's access to the local network.
+
+Node proof: `extensions.js` (what counts as more), `agent.js` (a same-page link asks the site question), `incognito.js` (the wider scan). Hidden: `ext` (an update that asks for more asks first; Not now keeps the old version and is not asked again).

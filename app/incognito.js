@@ -162,7 +162,7 @@ if (require.main === module) {
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('files:open ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
     'shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
-    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo downloads:cancel ' +
+    'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo dashboards:accept dashboards:discard downloads:cancel ' +
     'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'themes:get themes:set incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +
     'safe-browsing:status permissions:list permissions:revoke pip:toggle plugins:list plugins:read print:pdf print:print profiles:list profiles:open ' +
@@ -180,10 +180,14 @@ if (require.main === module) {
     for (const m of t.matchAll(/\[\s*'([a-z-]+:[a-z-]+)',\s*'[a-z]+'\s*\]/g)) found.add(m[1]);  // main's [channel, method] loops
     for (const m of t.matchAll(/for \(const ch of \[([^\]]+)\]\)\s*ctx\.handle/g)) for (const c of m[1].matchAll(/'([a-z-]+:[a-z-]+)'/g)) found.add(c[1]);
     if (f === 'plugins.js') for (const m of t.matchAll(/\bipc\(\s*'([a-z-]+)'/g)) found.add('plugins:' + m[1]);
+    // §176: channels whose names are built in code: Notes' H(...), drawings' D(...) and verb loops such as 'dashboards:'+verb
+    if (f === 'docs.js') { for (const m of t.matchAll(/^\s*H\('([a-z-]+)'/gm)) found.add('docs:' + m[1]); for (const m of t.matchAll(/^\s*D\('([a-z-]+)'/gm)) found.add('draw:' + m[1]); }
+    for (const m of t.matchAll(/for\s*\(const \w+ of \[([^\]]+)\]\)\s*c\.handle\('([a-z-]+):'\s*\+/g)) for (const c of m[1].matchAll(/'([a-z-]+)'/g)) found.add(m[2] + ':' + c[1]);
   }
   assert.ok(found.size > 150 && found.has('chat:send') && found.has('plugins:command') && found.has('nav:back') && found.has('commands:result') && found.has('safe-browsing:status'), 'the scan sees every module');
-  for (const ch of found) assert.ok(listed(OFF_CHANNELS, ch) || listed(AI_CHANNELS, ch) || ALLOWED.has(ch), `${ch}: add it to AI_CHANNELS, OFF_CHANNELS or the allowed list`);
-  for (const e of [...AI_CHANNELS, ...OFF_CHANNELS, ...ALLOWED]) assert.ok(e.endsWith(':') ? [...found].some(c => c.startsWith(e)) : found.has(e), `${e} is not registered anywhere`);
+  const MEMORY = ['docs:', 'draw:']; // §176: Notes and drawings keep a private window's work in memory only (docs.js, drawings.js)
+  for (const ch of found) assert.ok(listed(OFF_CHANNELS, ch) || listed(AI_CHANNELS, ch) || listed(MEMORY, ch) || ALLOWED.has(ch), `${ch}: add it to AI_CHANNELS, OFF_CHANNELS or the allowed list`);
+  for (const e of [...AI_CHANNELS, ...OFF_CHANNELS, ...MEMORY, ...ALLOWED]) assert.ok(e.endsWith(':') ? [...found].some(c => c.startsWith(e)) : found.has(e), `${e} is not registered anywhere`);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-incognito-'));
   const tree = d => fs.readdirSync(d, { recursive: true }).sort().join('\n');

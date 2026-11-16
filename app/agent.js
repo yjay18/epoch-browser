@@ -565,6 +565,10 @@ const SHARED = new Set(['github.io', 'gitlab.io', 'vercel.app', 'netlify.app', '
  * shortcut: heuristic plus a short shared-hosting list instead of the Public Suffix List, so a rarer private suffix still counts as one site; upgrade if a PSL is ever bundled
  * @param {string} url @returns {string}
  */
+/** §176: href points at the page it is on (only a #fragment differs, or none): clicking it navigates nowhere. */
+function samePage(href, url) {
+  try { const a = new URL(href), b = new URL(url); return a.origin === b.origin && a.pathname === b.pathname && a.search === b.search; } catch { return false; }
+}
 function siteOf(url) {
   let u;
   try { u = new URL(url); } catch { return ''; }
@@ -1684,11 +1688,13 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
     step({ label: m.label });
     if (env.unattended && /\b(buy|pay|purchase|checkout|place.?order|subscribe|donate)\b/i.test(m.label)) throw new Error('Payments need the owner');
     const word = (m.label.match(RISKY) || [])[0], signingIn = /\b(sign[ -]?in|log[ -]?in|login)\b/i.test(m.label);
-    if (/^https?:/i.test(href) && !(await destination(href, 'navigate'))) return DECLINED;
+    // §176: a link that only points back at this page (href="#", "#section") is a button, so the site question still applies
+    const link = /^https?:/i.test(href) && !samePage(href, page.url());
+    if (link && !(await destination(href, 'navigate'))) return DECLINED;
     const site = siteOf(page.url());
     if ((word && !m.searchSubmit) || m.submit || signingIn) {
       if (!(await askUser({ action: 'click', scope: JSON.stringify([page.tabId, page.document?.()?.id, page.url(), m.label, href]), target: m.label, reason: signingIn ? 'this signs you in' : word ? `"${word}" may make a purchase, send, publish or delete something` : 'this submits a form', question: `Click ${require('./chat-consent').quote(safeLabel(m.label, env.personal))} on ${hostOf(page.url())}?` }))) return DECLINED;
-    } else if (!/^https?:/i.test(href) && site && !env.routine && !env.ownerSites.has(site)) {
+    } else if (!link && site && !env.routine && !env.ownerSites.has(site)) {
       // §154: buttons on a site the task reached by itself need one Yes for that site; the owner's saved routine steps do not
       if (!(await askUser({ action: 'click', scope: JSON.stringify(['site', site]), target: site, reason: 'the task reached this site itself', question: `Click buttons on ${site}?` }))) return DECLINED;
       env.ownerSites.add(site);
@@ -2321,6 +2327,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(consent.length, n154, 'the site the task started on never asks for a plain button');
     policyAt = 'https://routine.test/'; policyEnv.routine = true; await callPolicy('click', { text: 'Continue' }); policyEnv.routine = false;
     assert.equal(consent.length, n154, 'a saved routine keeps its own steps');
+    policyAt = 'https://other.test/page'; clickHref = 'https://other.test/page#'; await callPolicy('click', { text: 'Open menu' });
+    assert.equal(consent.at(-1).question, 'Click buttons on other.test?', 'a same-page link is a button (§176)'); n154 = consent.length; clickHref = '';
+    assert.equal(samePage('https://a.test/x?q=1#top', 'https://a.test/x?q=1'), true); assert.equal(samePage('https://a.test/y', 'https://a.test/x'), false);
     policyAt = 'https://plain.test/';
     // §154: fresh subdomains share their site's budget, and every site shares the task's
     policyEnv.urlTotals.clear(); policyEnv.urlAll = 0;

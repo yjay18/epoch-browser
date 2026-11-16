@@ -3343,6 +3343,22 @@
           "scope": "backups carry the stores that had been left out; the session file uses the shared protected reader"
         }
       ]
+    },
+    "176": {
+      "summary": "Extension updates that ask for more, link-styled buttons, private-window channel scan",
+      "areas": [
+        "extensions-plugins",
+        "chat-agent",
+        "profiles-spaces",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "154",
+          "scope": "a same-page link (href \"#\") counts as a button for the site question"
+        }
+      ]
     }
   },
   "fileSummaries": {

@@ -27,6 +27,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 §152 round 1 binds preview load, crash and Escape cleanup to its exact preview record. Retired callbacks cannot
 close a newer preview or prevent Apply. The lane regression simulates a delayed rejection after replacement.
 
+§176: a store update that asks for more access (API, sites or content-script reach) waits for the owner's Update; the old version keeps running, and a declined version is not asked again. An extension turned off while loading is unloaded.
+
 ## Verification
 
 `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).

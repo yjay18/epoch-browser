@@ -405,9 +405,18 @@ module.exports = async h => {
       && fs.existsSync(inst2) && !!await until(() => ses.extensions.getExtension(SID)?.version === '1.0.1'), r);
     store[`/store/${SID}-3.crx`] = crx._pack(sdir).crx; offer('1.0.2', `/store/${SID}-3.crx`); // another key: the id check refuses it
     check('31 an update signed by another key is refused', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && ses.extensions.getExtension(SID)?.version === '1.0.1');
+    { // §176: an update that asks for more access asks first; Not now keeps the old version and is not asked again
+      writeM({ ...smf, version: '1.0.2', host_permissions: ['<all_urls>'], permissions: [...(smf.permissions || []), 'cookies'] });
+      store[`/store/${SID}-wide.crx`] = crx._pack(sdir, v1.privateKey).crx; offer('1.0.2', `/store/${SID}-wide.crx`);
+      const pending = ext.checkUpdates(P0); c = await until(card, 6000);
+      check('176 an update that asks for more access asks first', !!c && /every site/.test(c.text) && /cookies/.test(c.text), c);
+      await answerCard('cancel'); r = await pending;
+      check('176 Not now keeps the old version loaded and drops the new files', JSON.stringify(r) === '[]' && ses.extensions.getExtension(SID)?.version === '1.0.1' && !fs.existsSync(path.join(P0.dir, 'Extensions', SID, '1.0.2_0')), r);
+      check('176 a declined version is not asked again', JSON.stringify(await ext.checkUpdates(P0)) === '[]' && !await card());
+    }
     writeM({ ...smf, version: '1.0.3', content_scripts: [{ matches: ['http://*/*'], js: ['missing.js'] }] }); // Chromium refuses to load it
     store[`/store/${SID}-4.crx`] = crx._pack(sdir, v1.privateKey).crx; offer('1.0.3', `/store/${SID}-4.crx`);
-    r = await ext.checkUpdates(P0);
+    { const pending = ext.checkUpdates(P0); if (await until(card, 3000)) await answerCard('update'); r = await pending; } // asked first when it reaches more (§176)
     check('31 an update that fails to load rolls back: the old version stays loaded, the new folder goes', JSON.stringify(r) === '[]'
       && ses.extensions.getExtension(SID)?.version === '1.0.1' && fs.existsSync(inst2) && !fs.existsSync(path.join(P0.dir, 'Extensions', SID, '1.0.3_0'))
       && (await I(`dotInternal.extensions.list()`)).items[0].version === '1.0.1', r);

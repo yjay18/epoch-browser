@@ -92,6 +92,16 @@ function manifestOf(dir) {
 }
 const optionsOf = m => (m && (m.options_ui && typeof m.options_ui.page === 'string' ? m.options_ui.page : typeof m.options_page === 'string' ? m.options_page : null)) || null;
 const actionOf = m => !!(m && (m.action || m.browser_action));
+/** §176: does manifest b ask for any API permission or site the owner did not approve in a? (a missing a counts as more) */
+function grew(a, b) {
+  const all = p => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p), str = x => typeof x === 'string';
+  // site access (permissions and host_permissions) and content-script reach are compared apart: one never covers the other
+  const asks = m => [...(m?.permissions || []).filter(str).map(x => (isPattern(x) ? 'site ' : 'api ') + x), ...(m?.host_permissions || []).filter(str).map(x => 'site ' + x),
+    ...(m?.content_scripts || []).flatMap(c => c?.matches || []).filter(str).map(x => 'script ' + x)];
+  if (!a) return true;
+  const had = new Set(asks(a)), every = kind => [...had].some(x => x.startsWith(kind + ' ') && all(x.slice(kind.length + 1)));
+  return asks(b).some(x => !had.has(x) && !(x.startsWith('site ') && every('site')) && !(x.startsWith('script ') && every('script')));
+}
 /** A short, plain line about what the extension can reach (the install card). */
 function reachOf(m) {
   const perms = (m.permissions || []).filter(p => typeof p === 'string');
@@ -298,6 +308,8 @@ async function loadInto(ses, P, it, reg, dir = folderOf(reg, it)) {
   try {
     const e = await ses.extensions.loadExtension(dir, { allowFileAccess: false });
     if (e.id !== it.id) { ses.extensions.removeExtension(e.id); throw new Error('the folder\'s id changed'); }
+    // §176: turned off or removed while it loaded: it does not stay running
+    if (!it.enabled || reg.find(it.id) !== it || sessions.get(ses) !== s) { try { ses.extensions.removeExtension(e.id); } catch {} return false; }
     s.loaded.add(it.id); errors.delete(P.id + '/' + it.id);
     if (e.manifest && e.manifest.background && e.manifest.background.service_worker) ses.serviceWorkers.startWorkerForScope(`chrome-extension://${e.id}/`).catch(() => {});
     return true;
@@ -608,7 +620,7 @@ async function install(P, id, pc, stop = null) {
     const ok = await pc.prompt({ kind: 'extension', origin: mf.name, icon: fileIcon(unpacked.dir, mf), text: `add to Dot? ${reachOf(mf).replace(/^i/, 'I')}`, choices: [{ id: 'add', label: 'Add' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' }, stop ? { signal: stop.signal } : undefined);
     if (ok !== 'add' || gone()) { fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'cancelled', ...(ok === 'add' ? { gone: true } : {}) }; }
     return await add(P, { id, kind: 'store', name: mf.name, version: unpacked.version });
-  } catch (e) { return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; }
+  } catch (e) { if (unpacked && !reg.find(id)) fs.rmSync(path.join(reg.dir, DIR, id), { recursive: true, force: true }); return { ok: false, error: 'internal', message: String(e.message).slice(0, 200) }; } // §176: no orphaned files
   finally { installing.delete(P.id + '/' + id); }
 }
 
@@ -623,6 +635,13 @@ async function checkUpdates(P) {
       const pkg = crx.parse(await crx.fetchBytes(up.url, { local: !!store }));
       if (pkg.id !== it.id) continue;
       const old = folderOf(reg, it), u = unpackStore(reg, pkg, it.version);
+      // §176: an update that asks for more than the owner approved waits for an Update; the old version keeps running meanwhile
+      if (grew(old && manifestOf(old), u.manifest)) {
+        const pc = ctx?.forProfile?.(P);
+        const yes = it.declined !== u.version && !!pc && await pc.prompt({ kind: 'extension', origin: u.manifest.name, icon: fileIcon(u.dir, u.manifest), text: `update to ${u.version}? ${reachOf(u.manifest).replace(/^i/, 'I')}`, choices: [{ id: 'update', label: 'Update' }, { id: 'cancel', label: 'Not now' }], safe: 'cancel' }) === 'update';
+        if (!yes) { fs.rmSync(u.dir, { recursive: true, force: true }); if (pc && reg.find(it.id)) { it.declined = u.version; reg.save(); } continue; }
+        if (!reg.find(it.id)) { fs.rmSync(u.dir, { recursive: true, force: true }); continue; } // removed while the card was up
+      }
       const live = it.enabled ? sessionsOf(P).filter(ses => sessions.get(ses).loaded.has(it.id)) : [];
       let ok = true;
       for (const ses of live) { unloadFrom(ses, it.id); if (!await loadInto(ses, P, it, reg, u.dir)) { ok = false; break; } }
@@ -857,6 +876,13 @@ if (require.main === module) {
   assert.equal(reachOf({ manifest_version: 3, content_scripts: [{ matches: ['https://*/*'] }] }), 'it can read and change everything on every site');
   assert.equal(reachOf({ manifest_version: 3, host_permissions: ['https://a.com/*', 'https://b.com/*'] }), 'it can read and change a.com, b.com');
   assert.equal(reachOf({ manifest_version: 3, permissions: ['storage'] }), 'it needs no access to sites');
+  { // §176: what counts as asking for more on update
+    const base = { permissions: ['storage'], host_permissions: ['https://a.test/*'], content_scripts: [{ matches: ['<all_urls>'] }] };
+    assert.equal(grew(base, base), false); assert.equal(grew(base, { ...base, permissions: ['storage', 'cookies'] }), true, 'a new API permission');
+    assert.equal(grew(base, { ...base, host_permissions: ['<all_urls>'] }), true, 'content-script reach never covers site access');
+    assert.equal(grew({ ...base, host_permissions: ['<all_urls>'] }, { ...base, host_permissions: ['https://b.test/*'] }), false, 'narrower than every site');
+    assert.equal(grew(null, base), true, 'no old manifest to compare: ask');
+  }
   assert.equal(reachOf({ manifest_version: 2, permissions: ['tabs', 'http://*/*'] }), 'it can read and change everything on every site');
   assert.equal(color([255, 106, 43, 255]), '#ff6a2b'); assert.equal(color('#abc'), '#abc');
   for (const c of ['red', 'url(x)', '#12345', [1, 2], null]) assert.equal(color(c), null, String(c));
