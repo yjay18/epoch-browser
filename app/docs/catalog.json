@@ -3405,6 +3405,20 @@
           "scope": "captures show a PDF page; the canvas exports a PDF"
         }
       ]
+    },
+    "181": {
+      "summary": "Boards: cards for pages, Notes pages, drawings and clipped words",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "a canvas can hold cards; the profile has one Boards canvas beside the main one"
+        }
+      ]
     }
   },
   "fileSummaries": {

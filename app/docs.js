@@ -245,6 +245,52 @@ function placement(scene, size) {
   const fit = Math.min(1, 1100 / size.width); // fit the width; a long page is read from its top
   return { box: { x, y, w, h }, k, camera: { x: x + w / 2, y: y + Math.min(h, 720 / (z * fit)) / 2, z: z * fit } };
 }
+// ---- §181: boards. Cards point at web pages, Notes pages, drawings and clipped words; they live in a canvas scene. ----
+const excerpt = markdown => String(markdown || '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#>*_`~|-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+const drawingOf = doc => DRAWING.exec(doc.markdown)?.[1] || null;
+/** What can go on a board now: this window's web tabs, recent Notes pages and the drawings (the canvas first). */
+function cardSources(W) {
+  const s = of(W.profile), docs = s.list();
+  return { ok: true,
+    tabs: W.tabs.list().tabs.filter(t => /^https?:\/\//i.test(t.url || '') && !t.internal).slice(0, 40).map(t => ({ ref: String(t.id), title: String(t.title || t.url).slice(0, 200), sub: new URL(t.url).host })),
+    notes: docs.filter(d => !d.kind).slice(0, 40).map(d => ({ ref: d.id, title: d.title })),
+    drawings: [{ ref: drawingStore.MAIN, title: 'Canvas' }, ...docs.filter(d => d.kind === 'drawing' && drawingOf(d)).slice(0, 40).map(d => ({ ref: drawingOf(d), title: d.title }))] };
+}
+/** One card's data for kind and ref (a tab id, a Notes page id or a drawing id). A tab's snapshot is a masked capture. */
+async function cardFor(W, kind, ref) {
+  const P = W.profile, s = of(P);
+  if (kind === 'tab') {
+    const id = Number(ref), wc = Number.isSafeInteger(id) && W.tabs.wcOf(id), url = wc && wc.getURL();
+    if (!wc || !/^https?:\/\//i.test(url)) throw Error('That tab is gone');
+    let shot;
+    if (!P.incognito) try { const img = await require('./page-capture').capture(wc), small = img.resize({ width: Math.min(480, img.getSize().width) }); shot = require('./docs-assets').put(P, small.toPNG()); } catch {}
+    return { kind: 'link', url: require('./takeover').cleanUrl(url) || url, title: String(wc.getTitle() || url).slice(0, 200), sub: new URL(url).host, ...(shot ? { shot } : {}) };
+  }
+  if (kind === 'note') { const d = idOK(ref) && s.has(ref) && s.get(ref); if (!d || d.kind) throw Error('Doc not found'); return { kind: 'note', id: d.id, title: d.title || 'Untitled', sub: excerpt(d.markdown) }; }
+  if (kind === 'draw') {
+    const d = s.drawings.get(ref), doc = s.drawingDoc(ref), shot = typeof d.preview === 'string' && d.preview.startsWith('dot-asset:') ? d.preview : undefined;
+    return { kind: 'draw', id: d.id, title: ref === drawingStore.MAIN ? 'Canvas' : doc?.title || 'Drawing', sub: 'Drawing', ...(shot ? { shot } : {}) };
+  }
+  throw Error('Invalid drawing');
+}
+/** Open what a card points at: a page in a new tab, a Notes page, or a drawing. */
+function cardOpen(W, c) {
+  if ((c.kind === 'link' || c.kind === 'clip') && /^https?:\/\//i.test(c.url || '')) return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c.url).url }) };
+  if (c.kind === 'note' && idOK(c.id)) return open(W, c.id);
+  if (c.kind === 'draw' && idOK(c.id)) return openDrawing(W, c.id);
+  throw Error('Invalid drawing');
+}
+/** A card added from outside the board page (a page's selected words): to the right of the Boards canvas, then saved. */
+async function boardAdd(P, data) {
+  if (P.incognito) throw Error('Drawings are unavailable in a private window');
+  const s = of(P), id = s.drawings.boards().id; await flushBoards(P, id);
+  const d = s.drawings.get(id), core = require('./pages/draw-core'), els = d.scene.elements, k = 1 / (d.scene.camera?.z || 1);
+  const ids = new Set(els.map(e => e.id)); let eid; do eid = require('node:crypto').randomBytes(4).toString('hex'); while (ids.has(eid));
+  const x = els.length ? Math.max(...els.map(e => e.x + e.w)) + 40 * k : 0, y = els.length ? Math.min(...els.map(e => e.y)) : 0;
+  const card = core.element({ id: eid, type: 'card', x, y, w: 240 * k, h: (data.shot ? 210 : 110) * k, stroke: 'ink', width: 1, rough: 0, seed: 1, ...(k !== 1 ? { k } : {}), card: data });
+  s.drawings.save(id, { ...d.scene, elements: [...els, card] }, d.updatedAt); told(P, id);
+  return card;
+}
 // ---- 161: the model's edits to a board are a draft the owner Keeps or Undoes ----
 // One record per drawing: the scene before the first edit, and the scene as the model last left it. Undo puts the
 // first back and re-applies whatever the owner did since the second (joined by element), so the owner's own strokes
@@ -386,8 +432,12 @@ function register(c) {
   } });
   context = c;
   D('new', [], (p, { W }) => newDrawing(W), 'shell');
+  D('boards', [], (p, { W }, s) => openDrawing(W, s.drawings.boards().id), 'shell'); // §181
+  D('card-sources', [], (p, { W }) => cardSources(W), 'draw');
+  D('card-add', ['kind', 'ref'], async ({ kind, ref }, { W }) => { if (typeof ref !== 'string' || ref.length > 40) throw Error('Invalid drawing'); return { ok: true, card: await cardFor(W, kind, ref) }; }, 'draw');
+  D('card-open', ['card'], ({ card }, { W }) => cardOpen(W, require('./pages/draw-core').element({ id: 'aaaaaaaa', type: 'card', x: 0, y: 0, w: 1, h: 1, stroke: 'ink', width: 1, rough: 0, seed: 1, card }).card), 'draw');
   D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r;  }, 'draw');
-  D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), ...(id === drawingStore.MAIN ? { main: true } : {}), ...(hasDraft(profile, id) ? { draft: true } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
+  D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), ...(id === drawingStore.MAIN ? { main: true } : {}), ...(id === drawingStore.BOARDS ? { board: true } : {}), ...(hasDraft(profile, id) ? { draft: true } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
   D('save', ['id', 'scene', 'expected', 'preview'], ({ id, scene, expected, preview }, { profile }, s) => {
     if (s.drawings.get(id).updatedAt !== expected) throw Error(drawingStore.CHANGED); // before any image is written
     const d = s.drawings.save(id, scene, expected, preview === undefined ? undefined : drawingPreview(profile, preview));
@@ -433,4 +483,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { annotate, placement, boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { annotate, placement, cardSources, cardFor, cardOpen, boardAdd, excerpt, boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };

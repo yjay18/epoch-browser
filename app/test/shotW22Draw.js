@@ -52,6 +52,19 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     const noteTab = docs.open(W, note.id).tabId; opened.push(noteTab); await loaded(noteTab); const nwc = tabs.wcOf(noteTab); await fit(nwc, tabs.viewOf(noteTab).getBounds()); fitted.push(nwc); await looks.apply(nwc, profile, 'docs');
     await until('W22 note figure', () => nwc.executeJavaScript("document.documentElement.dataset.dotTheme === 'dot-light' && !!document.querySelector('.doc-drawing img')?.src.startsWith('data:image/png;base64,') && document.querySelector('.doc-drawing img').naturalWidth > 0"));
     await sleep(settle); await shoot(p + 'w22-draw-note-light');
+    // §181: the Boards canvas with a tab card (snapshot), a Notes page, a drawing and clipped words, in a frame
+    { const { nativeImage } = require('electron'), n = 480 * 270, px = Buffer.alloc(n * 4);
+      for (let i = 0; i < n; i++) { const x = i % 480, y = Math.floor(i / 480), sea = y > 150; px[i * 4] = sea ? 150 + x / 8 : 235; px[i * 4 + 1] = sea ? 120 + y / 6 : 214; px[i * 4 + 2] = sea ? 60 : 196; px[i * 4 + 3] = 255; }
+      const shot = require('../docs-assets').put(profile, nativeImage.createFromBitmap(px, { width: 480, height: 270 }).toPNG()), B = drawings.BOARDS, b = store.drawings.boards();
+      const card = (x, y, h, data) => ({ id: core.id(), type: 'card', x, y, w: 240, h, stroke: 'ink', width: 1, rough: 0, seed: 1, card: data });
+      store.drawings.save(B, { v: 2, elements: [
+        { id: core.id(), type: 'frame', x: -30, y: -50, w: 840, h: 480, stroke: 'muted', width: 1, rough: 0, seed: 1, text: 'Lisbon trip', size: 14 },
+        card(0, 0, 210, { kind: 'link', url: 'https://harbour.example/rooms', title: 'Harbour hotel · rooms by the sea', sub: 'harbour.example', shot }),
+        card(270, 0, 110, { kind: 'note', id: note.id, title: 'Checkout redesign', sub: 'The signed-out path sends people to sign in before they can pay.' }),
+        card(270, 140, 210, { kind: 'draw', id: fig.id, title: 'Checkout flow', sub: 'Drawing', shot: store.drawings.get(fig.id).preview }),
+        card(540, 0, 110, { kind: 'clip', url: 'https://guide.example/tram', title: 'Tram 28 guide', sub: 'Board at Martim Moniz before nine to get a seat by the window.' })], camera: { x: 390, y: 190, z: 1.1 } }, b.updatedAt);
+      const { wc: bwc } = await open(B); await until('W22 board cards', () => bwc.executeJavaScript("document.title === 'Boards' && window.DotDraw.state().count === 5")); await sleep(settle + 400); await shoot(p + 'w22-draw-board-light');
+      const cleared = store.drawings.get(B); store.drawings.save(B, { v: 2, elements: [] }, cleared.updatedAt); }
   } finally {
     for (const wc of fitted) if (!wc.isDestroyed()) { await wc.executeJavaScript('document.activeElement?.blur();true').catch(() => {}); await unfit(wc).catch(() => {}); }
     for (const tab of opened) if (tabs.has(tab)) { tabs.close(tab, { quiet: true }); await until('W22 tab closed', () => !tabs.has(tab)); }

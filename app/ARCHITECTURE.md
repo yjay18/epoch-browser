@@ -12349,3 +12349,15 @@ Plan phase 3, the last capture item: pen and text over a PDF page, saved as a co
 Not covered: a PDF opened from a local file (captures need a web address), and several pages at once (one page per capture).
 
 Hidden: `image` (Export PDF makes one page shaped like the picture; a PDF page shows in a capture instead of a covered plugin).
+
+## 181. Boards: cards for pages, Notes pages, drawings and clipped words
+
+Plan phase 4 starts here. The owner asked that boards can embed any Notes page or drawing.
+
+**Cards are canvas elements.** `draw-core` gains the `card` type: a closed rectangle carrying `card: { kind, title, sub?, url | id, shot? }`. Kinds: `link` (a web page, with an optional snapshot), `note` (a Notes page by id), `draw` (a drawing by id, its saved preview as the picture) and `clip` (words from a page with its address). Validation refuses anything else, including non-http addresses and snapshots that are not Notes images. A card draws itself from the existing parts (paper fill, a muted edge, the picture, a two-line title, a muted line), so the screen, the PNG/SVG/PDF exports and every other canvas behaviour (moving, arrows to it, frames, zoom, undo, saving, backups) work without new code; image parts may now sit at an offset inside their element. A card's snapshot counts as one of the drawing's pictures, so the Notes image sweep keeps it.
+
+**Where.** `/boards` (command menu only) opens the profile's one Boards canvas (`drawings.BOARDS`, made on first use, never swept, like the main canvas). On the Boards canvas only, the tool row has Add: Tab, Note or Drawing, each listing what exists (this window's web tabs, the 40 most recent Notes pages, the main canvas and drawings). A tab card's snapshot is the same masked capture Screenshot and ask uses, saved with the Notes pictures; a tab that cannot be captured gets a card without one. Words selected on a page get Add to board in the page menu, beside Add to note; they land to the right of what is on the Boards canvas. Double-click opens a card: its page in a new tab, the Notes page, or the drawing.
+
+**Limits.** Card titles and lines are copied when the card is made and do not follow later edits to the note. In a private window a board is memory only and tab cards have no snapshot.
+
+Node proof: `test/w22-draw.js` (card validation, assets, drawing parts, hit area, SVG offset). Hidden: `draw` (/boards with Add, the sources listed, tab and drawing cards with a snapshot, opening a card, 50 cards kept and opened in well under a second). Screenshot: `w22-draw-board-light`.

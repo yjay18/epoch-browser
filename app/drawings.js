@@ -2,7 +2,7 @@
 // §161: one of them is the profile's canvas, the board /draw always opens. It has a fixed id and is never swept.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), store = require('./store'), core = require('./pages/draw-core');
-const ID = /^[a-f0-9]{16}$/, MAIN = 'ca11ab1e00000000', FRESH_MS = 60 * 60 * 1000, CHANGED = 'Drawing changed. Your edits are kept', LARGE = 'Drawing is too large', MISSING = 'Drawing not found';
+const ID = /^[a-f0-9]{16}$/, MAIN = 'ca11ab1e00000000', BOARDS = 'b0a4d5b0a4d50000', /* §181 */ FRESH_MS = 60 * 60 * 1000, CHANGED = 'Drawing changed. Your edits are kept', LARGE = 'Drawing is too large', MISSING = 'Drawing not found';
 const PREVIEW = /^dot-asset:[a-f0-9]{32}\.png$/, MEMORY_PREVIEW = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 const reference = id => 'dot-draw:' + id;
 /** Drawing ids named in Markdown (`![](dot-draw:<id>)`). */
@@ -36,6 +36,8 @@ function create(dir) {
     add(id = crypto.randomBytes(8).toString('hex')) { const at = Date.now(); return write({ id, createdAt: at, updatedAt: at, scene: core.scene({ v: 2, elements: [] }) }); },
     /** The profile's one canvas, made the first time it is asked for. */
     main() { return all.has(MAIN) ? structuredClone(all.get(MAIN)) : this.add(MAIN); },
+    /** §181: the profile's one Boards canvas, made the first time it is asked for. */
+    boards() { return all.has(BOARDS) ? structuredClone(all.get(BOARDS)) : this.add(BOARDS); },
     has: id => idOK(id) && all.has(id), get: id => structuredClone(raw(id)),
     /** preview: undefined keeps the stored one. Refuses when the drawing changed since `expected`. */
     save(id, scene, expected, preview) {
@@ -63,13 +65,13 @@ function create(dir) {
      */
     sweep(used, gone = new Set(), now = Date.now()) {
       const freed = [];
-      for (const d of [...all.values()]) if (d.id !== MAIN && !used.has(d.id) && (gone.has(d.id) || now - d.updatedAt >= FRESH_MS)) { freed.push(assetText(d)); this.remove(d.id); }
+      for (const d of [...all.values()]) if (d.id !== MAIN && d.id !== BOARDS && !used.has(d.id) && (gone.has(d.id) || now - d.updatedAt >= FRESH_MS)) { freed.push(assetText(d)); this.remove(d.id); }
       return freed;
     },
     dispose() { all.clear(); }
   };
 }
-module.exports = { create, validate, refs, reference, idOK, MAIN, CHANGED, LARGE, MISSING, FRESH_MS };
+module.exports = { create, validate, refs, reference, idOK, MAIN, BOARDS, CHANGED, LARGE, MISSING, FRESH_MS };
 
 if (require.main === module) {
   const assert = require('node:assert/strict'), os = require('node:os');

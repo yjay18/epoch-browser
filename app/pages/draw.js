@@ -24,7 +24,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const first = await api.get(id);
   if (!first.ok) { status.textContent = first.message || 'Drawing not found'; bar.hidden = title.hidden = zoomBox.hidden = true; return null; }
   window.dotPanelPresets.addMasks(first.symbols);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)'), main = first.main === true, SIZES = [12, 16, 22, 32];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)'), main = first.main === true || first.board === true, SIZES = [12, 16, 22, 32];
   const rand31 = () => Math.floor(Math.random() * 0x7fffffff);
 
   // ---- state ----
@@ -38,7 +38,7 @@ async function mount(root, api, id, { page = false } = {}) {
   let contextKey = '', dirty = false, viewDirty = false, saving = null, timer = null, frame = 0, pal, family = 'sans-serif', hits = [], hitAt = 0;
   cam = cam || { x: 0, y: 0, z: 1 };
   if (first.title === undefined) title.hidden = true; else title.value = first.title;
-  if (page) document.title = main ? 'Canvas' : first.title || 'Drawing';
+  if (page) document.title = first.board ? 'Boards' : main ? 'Canvas' : first.title || 'Drawing';
 
   // ---- colours: the drawing's own paper decides them, not the tab around it ----
   const look = () => { const s = getComputedStyle(document.documentElement), v = (n, d) => s.getPropertyValue(n).trim() || d; return { fg: v('--fg', '#ecebe6'), muted: v('--muted', '#8b8982'), accent: v('--accent', '#ff6a2b'), bg: v('--bg', '#09090a') }; };
@@ -76,7 +76,7 @@ async function mount(root, api, id, { page = false } = {}) {
       const huge = big > 20000, fade = c.globalAlpha;
       for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768)) {
         const colour = colours[p.colour] || colours.ink;
-        if (p.t === 'image') { const img = image(p.ref); if (img.complete && img.naturalWidth) c.drawImage(img, ox, oy, p.w * s, p.h * s); else { c.save(); c.globalAlpha = .3; c.strokeStyle = colours.muted; c.strokeRect(ox, oy, p.w * s, p.h * s); c.restore(); } }
+        if (p.t === 'image') { const img = image(p.ref), ix = ox + (p.x || 0) * s, iy = oy + (p.y || 0) * s; if (img.complete && img.naturalWidth) c.drawImage(img, ix, iy, p.w * s, p.h * s); else { c.save(); c.globalAlpha = .3; c.strokeStyle = colours.muted; c.strokeRect(ix, iy, p.w * s, p.h * s); c.restore(); } }
         else if (p.t === 'text') {
           const px = p.size * s; if (px < 2.5 || px > 4000) continue;
           c.globalAlpha = fade * Math.min(1, (px - 2.5) / 2.5); c.fillStyle = colour; c.font = `${px}px ${family}`; c.textBaseline = 'alphabetic'; c.textAlign = p.align;
@@ -293,6 +293,20 @@ async function mount(root, api, id, { page = false } = {}) {
   const shelf = el('aside', 'draw-library'); shelf.hidden = true; shelf.setAttribute('aria-label', 'Library'); root.append(shelf);
   const libraryBtn = button(bar, 'draw-library', 'Library', () => { shelf.hidden = !shelf.hidden; libraryBtn.setAttribute('aria-pressed', String(!shelf.hidden)); try { localStorage.setItem(LIB_KEY + '-open', shelf.hidden ? '' : '1'); } catch {} if (!shelf.hidden) paintLibrary(); });
   bar.insertBefore(libraryBtn, shapes.nextSibling);
+  if (first.board) { // §181: a board takes cards: a tab (with a snapshot), a Notes page or a drawing
+    const addBtn = button(bar, 'draw-plus', 'Add', async e => {
+      e.preventDefault(); const src = await api.cardSources(); if (!src?.ok) return;
+      const pick = (list, kind) => list.length ? () => rows(addBtn, list.map(it => [it.title || 'Untitled', () => addCard(kind, it.ref)])) : null;
+      rows(addBtn, [['Tab', pick(src.tabs, 'tab')], ['Note', pick(src.notes, 'note')], ['Drawing', pick(src.drawings, 'draw')]].filter(r => r[1]));
+    });
+    addBtn.setAttribute('aria-haspopup', 'menu'); bar.insertBefore(addBtn, libraryBtn);
+  }
+  async function addCard(kind, ref) {
+    const r = await api.cardAdd(kind, ref);
+    if (!r?.ok) { status.textContent = r?.message || 'Could not add that'; return; }
+    const k = kNow(), c = middle(), w = 240 * k, h = (r.card.shot ? 210 : 110) * k;
+    place([{ id: C.id(), type: 'card', x: c.x - w / 2, y: c.y - h / 2, w, h, stroke: 'ink', width: 1, rough: 0, seed: rand31(), ...(k !== 1 ? { k } : {}), card: r.card }]);
+  }
   /** A library piece at the size it was made, re-made for the zoom the owner is at now. */
   function pieceNow(it) {
     const f = kNow() / C.K(it.elements[0]), b = C.union(it.elements), c = { x: cam.x, y: cam.y }, to = { x: c.x - b.w * f / 2, y: c.y - b.h * f / 2, w: b.w * f, h: b.h * f };
@@ -525,6 +539,7 @@ async function mount(root, api, id, { page = false } = {}) {
     if (tool !== 'select') return;
     sizeNow(); const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, true);
     if (!under) { openText(snapped(p)); return; }
+    if (under.type === 'card') { api.cardOpen?.(under.card); return; } // §181: a card opens what it points at
     if (under.type === 'text') openText(under, under);
     else if (under.type === 'frame') p.y < under.y ? openLabel(under) : dive(under);
     else if (C.closed(under) && hides(under)) dive(under);

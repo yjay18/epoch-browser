@@ -20,7 +20,16 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   a.deepEqual(C.paint(box), C.paint({ ...box })); a.notDeepEqual(C.paint(box), C.paint({ ...box, seed: 12 }));
   a.deepEqual(lines({ ...box, rough: 0 })[0].pts, [0, 0, 100, 0, 100, 60, 0, 60]); a.equal(lines({ ...box, rough: 2 }).length, 8, 'sketchy draws each edge twice');
   a.equal(lines({ ...line, type: 'arrow', rough: 0 }).length, 2, 'an arrow has a head'); a.deepEqual(lines(word), []);
-  for (const type of C.TYPES.filter(t => !['text', 'image'].includes(t))) for (const rough of C.ROUGH) {
+  { // §181: a board card validates what it points at, lists its snapshot as an asset and draws from the shared parts
+    const shot = 'dot-asset:' + 'c'.repeat(32) + '.png', card = { ...el('card', 0, 0, 240, 200), card: { kind: 'link', url: 'https://trip.test/hotel', title: 'Harbour hotel', sub: 'trip.test', shot } };
+    a.deepEqual(C.element(card).card, card.card);
+    for (const bad of [{ kind: 'link', url: 'javascript:alert(1)', title: 'x' }, { kind: 'note', id: 'nope', title: 'x' }, { kind: 'tab', title: 'x' }, { kind: 'draw', id: 'a'.repeat(16), title: 'x', shot: 'https://x.test/a.png' }]) a.throws(() => C.element({ ...card, card: bad }), JSON.stringify(bad));
+    a.deepEqual(C.assets({ elements: [card] }), [shot], 'a snapshot is kept with the drawing and its backups');
+    const parts = C.paint(card), pic = parts.find(p => p.t === 'image');
+    a.ok(pic && pic.x === 10 && pic.y === 10 && pic.ref === shot && parts.some(p => p.t === 'text' && p.lines[0] === 'Harbour hotel'), 'snapshot then title');
+    a.ok(C.hit(card, 120, 150), 'the whole card answers a click'); a.ok(C.toSVG([card], C.WHITE, { [shot]: 'data:image/png;base64,AA' }).includes('<image x="10" y="10"'));
+  }
+  for (const type of C.TYPES.filter(t => !['text', 'image', 'card'].includes(t))) for (const rough of C.ROUGH) {
     const e = C.linear(type) ? { ...line, type } : el(type, 0, 0, 80, 60);
     for (const p of C.paint({ ...e, rough, text: C.closed(e) ? 'Label' : undefined, size: 16 })) if (p.pts) a.ok(p.pts.every(Number.isFinite) && /^M[-\d.]/.test(C.pathData(p)), type);
   }
@@ -102,8 +111,8 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
-  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save']);
-  for (const [name, h] of draw) a.deepEqual(h.from, name === 'draw:new' ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save'].includes(name) ? 'draw' : ['draw', 'chat'], name); // 161: the chat's viewer shows boards, but never opens tabs
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['boards', 'card-add', 'card-open', 'card-sources', 'copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save']);
+  for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
   a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
   for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };

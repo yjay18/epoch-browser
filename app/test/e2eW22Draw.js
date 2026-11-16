@@ -168,6 +168,27 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the board opens beside the chat with Keep and Undo', !!await until(() => C("document.body.classList.contains('viewer-open') && !!document.querySelector('#viewerContent .viewer-board .draw-canvas') && document.querySelector('#viewerContent .draw-draft')?.hidden === false")) && viewer.session(P0, chatId, W, cwc).state().pages.some(p => p.drawId === MAIN), await C("({ open: document.body.classList.contains('viewer-open'), board: !!document.querySelector('.viewer-board'), status: document.querySelector('.viewer-board .draw-status')?.textContent })"));
     await C("[...document.querySelectorAll('#viewerContent .draw-draft button')].find(b => b.textContent === 'Undo').click(); true");
     check('W22 Undo beside the chat takes the model\'s shapes back', !!await until(() => els(MAIN).length === n2 && !docs.hasDraft(P0, MAIN)), els(MAIN).length - n2);
+    { // §181: /boards, cards for a tab, a Notes page and a drawing, opening a card, and a board of 50 cards
+      const BOARDS = drawings.BOARDS, page = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Harbour hotel</title><h1 style="font:40px sans-serif;color:#c33">Rooms by the sea</h1>'); });
+      await new Promise(r => page.listen(0, '127.0.0.1', r));
+      try {
+        const web = tabs.create({ url: 'http://127.0.0.1:' + page.address().port + '/hotel' }); opened.push(web); await loaded(web); tabs.wcOf(web).setBackgroundThrottling(false);
+        const b = await S("run('/boards')"), bt = b?.tabId; opened.push(bt); await loaded(bt);
+        const bwc = tabs.wcOf(bt), B = code => bwc.executeJavaScript(code);
+        check('181 /boards opens the Boards canvas with Add', tabs.list().tabs.find(t => t.id === bt)?.url === 'dot://draw/' + BOARDS && !!await until(() => B("window.__drawReady === true && document.title === 'Boards' && !!document.querySelector('.draw-bar [aria-label=\"Add\"]')")));
+        const src = await B('window.dotDraw.cardSources()');
+        check('181 Add lists the tabs, Notes pages and drawings', src.ok && src.tabs.some(t => t.ref === String(web)) && src.drawings[0].ref === MAIN, { tabs: src.tabs?.length, notes: src.notes?.length, drawings: src.drawings?.length });
+        const tabCard = await B(`window.dotDraw.cardAdd('tab', ${JSON.stringify(String(web))})`), drawCard = await B(`window.dotDraw.cardAdd('draw', ${JSON.stringify(MAIN)})`);
+        check('181 a tab card has the page, its title and a snapshot; a drawing card points at the drawing', tabCard.ok && tabCard.card.kind === 'link' && tabCard.card.title === 'Harbour hotel' && /^dot-asset:/.test(tabCard.card.shot || '') && drawCard.ok && drawCard.card.kind === 'draw' && drawCard.card.id === MAIN, { tabCard, drawCard });
+        const before = tabs.list().tabs.length; await B(`window.dotDraw.cardOpen(${JSON.stringify(tabCard.card)})`);
+        check('181 opening a card opens its page in a new tab', !!await until(() => tabs.list().tabs.length === before + 1 && tabs.list().tabs.some(t => t.id !== web && /\/hotel$/.test(t.url || ''))));
+        for (const t of tabs.list().tabs) if (t.id !== web && /\/hotel$/.test(t.url || '')) opened.push(t.id);
+        for (let i = 0; i < 50; i++) await docs.boardAdd(P0, i % 2 ? tabCard.card : { kind: 'clip', url: 'https://trip.test/' + i, title: 'Clip ' + i, sub: 'Words from a page, number ' + i });
+        check('181 cards added from outside land on the Boards canvas and are kept', store.drawings.get(BOARDS).scene.elements.filter(e => e.type === 'card').length === 50);
+        const t0 = Date.now(); bwc.reload(); await until(() => !bwc.isLoading()); await until(() => B('window.__drawReady === true'), 8000); const ms = Date.now() - t0;
+        check('181 a board of 50 cards opens without a visible stall', ms < 2500 && await B('window.DotDraw.state().count') === 50, { ms });
+      } finally { page.closeAllConnections(); await new Promise(r => page.close(r)); try { const d = store.drawings.get(drawings.BOARDS); store.drawings.save(drawings.BOARDS, { v: 2, elements: [] }, d.updatedAt); } catch {} }
+    }
     check('W22 Draw checks ran to the end', true);
   } catch (e) { check('W22 Draw checks ran to the end', false, e.stack); }
   finally {

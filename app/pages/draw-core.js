@@ -4,7 +4,7 @@
 (function (root) {
 'use strict';
 const SHAPES = ['rect', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star', 'cloud', 'pill', 'para', 'document', 'cylinder', 'sticky', 'frame'];
-const TYPES = ['pen', 'line', 'arrow', 'text', 'image', ...SHAPES];
+const TYPES = ['pen', 'line', 'arrow', 'text', 'image', 'card', ...SHAPES]; // card: §181, a board card
 const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
 const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar'], PAPERS = ['white', 'look'];
 const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e9, size: [1e-7, 1e9], k: [1e-9, 1e9], zoom: [1e-3, 1e5] };
@@ -16,7 +16,7 @@ const bad = () => { throw Error('Invalid drawing'); };
 const num = (v, lo = -LIMITS.coord, hi = LIMITS.coord) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const linear = type => type === 'pen' || type === 'line' || type === 'arrow';
 const connector = e => e.type === 'line' || e.type === 'arrow';
-const closed = e => SHAPES.includes(e.type);
+const closed = e => SHAPES.includes(e.type) || e.type === 'card';
 const K = e => e.k || 1;
 
 /** look: { fg, muted, accent, bg } as CSS colours. @returns the colours a scene on this paper draws with */
@@ -56,7 +56,21 @@ function element(e) {
     }
   } else if (e.type === 'text') label(true);
   else if (e.type === 'image') { if (typeof e.ref !== 'string' || !ASSET.test(e.ref)) bad(); out.ref = e.ref; }
+  else if (e.type === 'card') out.card = card(e.card);
   else label(false);
+  return out;
+}
+/** §181: what a board card points at. link: a web page (with an optional snapshot); note and draw: a Notes page or drawing by id; clip: words from a page. */
+const CARDS = ['link', 'note', 'draw', 'clip'];
+function card(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c) || !CARDS.includes(c.kind)) bad();
+  const str = (v, n) => typeof v === 'string' && v.length <= n && !v.includes('\0');
+  const out = { kind: c.kind, title: '' };
+  if (!str(c.title, 200)) bad(); out.title = c.title;
+  if (c.sub !== undefined) { if (!str(c.sub, 400)) bad(); out.sub = c.sub; }
+  if (c.kind === 'link' || c.kind === 'clip') { if (!str(c.url, 2048) || !/^https?:\/\//i.test(c.url)) bad(); out.url = c.url; }
+  else { if (typeof c.id !== 'string' || !/^[a-f0-9]{16}$/.test(c.id)) bad(); out.id = c.id; }
+  if (c.shot !== undefined) { if (typeof c.shot !== 'string' || !ASSET.test(c.shot)) bad(); out.shot = c.shot; }
   return out;
 }
 /**
@@ -76,7 +90,7 @@ function scene(s) {
   return out;
 }
 /** The image references a scene uses. */
-const assets = s => [...new Set(s.elements.filter(e => e.type === 'image').map(e => e.ref))];
+const assets = s => [...new Set(s.elements.flatMap(e => e.type === 'image' ? [e.ref] : e.type === 'card' && e.card?.shot ? [e.card.shot] : []))];
 
 // ---- boxes ----
 const bounds = e => ({ x: e.x, y: e.y, w: e.w, h: e.h });
@@ -183,7 +197,7 @@ function outline(e, n) {
 }
 function inside(e, px, py) {
   if (px < e.x || py < e.y || px > e.x + e.w || py > e.y + e.h) return false;
-  if (!closed(e) || ['rect', 'sticky', 'frame'].includes(e.type)) return true;
+  if (!closed(e) || ['rect', 'sticky', 'frame', 'card'].includes(e.type)) return true;
   if (e.type === 'ellipse') { const u = e.w ? (px - e.x) / e.w - .5 : 0, v = e.h ? (py - e.y) / e.h - .5 : 0; return u * u + v * v <= .25; }
   const p = outline(e, 24).pts; let hit = false;
   for (let i = 0, j = p.length / 2 - 1; i < p.length / 2; j = i++) { const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1]; if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) hit = !hit; }
@@ -194,7 +208,7 @@ function hit(e, px, py, tol = 6) {
   const t = tol + e.width * K(e), tag = e.type === 'frame' ? 20 * K(e) : 0;
   if (px < e.x - t || py < e.y - t - tag || px > e.x + e.w + t || py > e.y + e.h + t) return false;
   if (e.type === 'frame' && py < e.y && px <= e.x + Math.min(e.w, 180 * K(e))) return true;
-  if (e.type === 'text' || e.type === 'image' || e.type === 'sticky') return inside(e, px, py);
+  if (e.type === 'text' || e.type === 'image' || e.type === 'sticky' || e.type === 'card') return inside(e, px, py);
   const o = outline(e, 24);
   return closed(e) && e.type !== 'frame' && (!!e.fill || !!e.text) && inside(e, px, py) || polylineDistance(px, py, o.pts, o.closed) <= t;
 }
@@ -340,7 +354,7 @@ function zoomText(z) {
 }
 /** The dot grid on screen: the world step fully shown, and how far the next finer level has faded in (0..1). */
 function gridLevel(z, base = 24) { const level = Math.floor(Math.log2(z)), step = base / Math.pow(2, level); return { step, fine: z / Math.pow(2, level) - 1 }; }
-const NAMES = { rect: 'Rectangle', ellipse: 'Ellipse', diamond: 'Decision', triangle: 'Triangle', hexagon: 'Hexagon', star: 'Star', cloud: 'Cloud', pill: 'Terminator', para: 'Data', document: 'Document', cylinder: 'Database', sticky: 'Sticky note', frame: 'Frame', line: 'Line', arrow: 'Arrow', pen: 'Pen', text: 'Text', image: 'Image' };
+const NAMES = { card: 'Card', rect: 'Rectangle', ellipse: 'Ellipse', diamond: 'Decision', triangle: 'Triangle', hexagon: 'Hexagon', star: 'Star', cloud: 'Cloud', pill: 'Terminator', para: 'Data', document: 'Document', cylinder: 'Database', sticky: 'Sticky note', frame: 'Frame', line: 'Line', arrow: 'Arrow', pen: 'Pen', text: 'Text', image: 'Image' };
 const nameOf = e => (e.text && closed(e) ? e.text.split('\n')[0].slice(0, 28) : '') || NAMES[e.type];
 /** The shapes and frames the view is inside of, outermost first: each holds the middle of the window and nearly fills it one way. */
 function crumbs(elements, cam, w, h) {
@@ -412,6 +426,17 @@ function paint(e, measure = roughWidth, n = 48) {
     out.push({ t: 'text', lines, x: cx, y: cy - height / 2 + size * .98, size, lh: size * LINE, align: 'center', colour });
   };
   if (e.type === 'image') return [{ t: 'image', ref: e.ref, w, h }];
+  if (e.type === 'card') { // §181: paper, a quiet edge, the snapshot or preview, a title and one muted line
+    const c = e.card, pad = 10, base = form('rect', w, h), title = Math.min(15, Math.max(9, w / 16)), small = title * .78;
+    out.push({ t: 'fill', pts: base.pts, colour: 'paper', alpha: 1 }); line(base, 1, 'muted', null);
+    let y = pad;
+    if (c.shot) { const ih = Math.max(0, Math.min(h * .6, h - pad * 2 - title * 2.6)); if (ih > 8) { out.push({ t: 'image', ref: c.shot, x: pad, y, w: w - pad * 2, h: ih }); y += ih + 8; } }
+    const name = wrap(c.title || NAMES.card, w - pad * 2, title, measure).slice(0, 2);
+    out.push({ t: 'text', lines: name, x: pad, y: y + title, size: title, lh: title * LINE, align: 'left', colour: 'ink' }); y += name.length * title * LINE + 4;
+    const rest = Math.max(0, Math.floor((h - y - pad) / (small * LINE)));
+    if (c.sub && rest) out.push({ t: 'text', lines: wrap(c.sub, w - pad * 2, small, measure).slice(0, rest), x: pad, y: y + small, size: small, lh: small * LINE, align: 'left', colour: 'muted' });
+    return out;
+  }
   if (e.type === 'text') { const size = e.size / k; return [{ t: 'text', lines: e.text.split('\n'), x: 0, y: size, size, lh: size * LINE, align: 'left', colour: e.stroke }]; }
   if (e.type === 'pen') {
     const p = e.points.map(v => v / k), shape = ribbon(p, e.pr, e.width * 1.6);
@@ -544,7 +569,7 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
     body += `<g transform="translate(${f(e.x)} ${f(e.y)}) scale(${f(K(e))})">`;
     for (const p of paint(e)) {
       const colour = xml(colours[p.colour] || colours.ink);
-      if (p.t === 'image') { if (images[p.ref]) body += `<image width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none" href="${xml(images[p.ref])}"/>`; }
+      if (p.t === 'image') { if (images[p.ref]) body += `<image${p.x ? ` x="${f(p.x)}"` : ''}${p.y ? ` y="${f(p.y)}"` : ''} width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none" href="${xml(images[p.ref])}"/>`; }
       else if (p.t === 'text') body += `<text font-family="${xml(font)}" font-size="${f(p.size)}" fill="${colour}"${p.align === 'center' ? ' text-anchor="middle"' : ''} xml:space="preserve">` + p.lines.map((l, i) => `<tspan x="${f(p.x)}" y="${f(p.y + i * p.lh)}">${xml(l)}</tspan>`).join('') + '</text>';
       else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
       else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
