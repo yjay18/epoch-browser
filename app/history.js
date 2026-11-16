@@ -388,6 +388,7 @@ function register(ctx) {
     if (!u) return BAD;
     const space = spaceOf(profile);
     if (space != null) of(profile).remove(u, space);
+    try { require('./highlights').of(profile).removeUrl(u); } catch {} // §179: a forgotten page keeps no highlights
     return { ok: true };
   });
   ctx.handle('omni:suggest', ({ text: t }, { profile } = {}) => {

@@ -8,7 +8,7 @@ const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.
   'reading-list.json', 'archived-tabs.json', 'site-styles.json', 'extensions.json', 'home-theme.json', // the last five: 155
   // §175: stores that had been left out (account metadata only: tokens stay in the Keychain; agent tokens are stored as hashes)
   'accounts.json', 'dashboard-defaults.json', 'widget-types.json', 'focus.json', 'site-time.json', 'password-health.json', 'captures.json',
-  'meeting-notes.json', 'captions.json', 'downloads.json', 'bar-mode.json', 'external-apps.json', 'mcp-agents.json', 'recommended-models.json']);
+  'meeting-notes.json', 'captions.json', 'downloads.json', 'bar-mode.json', 'external-apps.json', 'mcp-agents.json', 'recommended-models.json', 'highlights.json']);
 const MEDIA = /^(?:art\/(?:index\.json|[a-f0-9]{32}\.png)|captures\/[a-f0-9-]{36}\.(?:png|jpeg|webp))$/; // §175: generated art and widget captures
 const SEALED = new Set(['memories.bin', 'chats.bin', 'vault.bin', 'autofill.bin']);
 function allowed(name) {

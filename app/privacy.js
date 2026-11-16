@@ -23,6 +23,7 @@ function register(ctx) {
       require('./history').of(profile).clear({}); // all: also entries of spaces that no longer exist
       // 155: the other places that keep visited addresses or page text go with it
       require('./resume').of(profile).clear(); require('./archived-tabs').of(profile).clear(); await require('./recall').of(profile).clear();
+      require('./highlights').of(profile).clear(); // §179
     }
     if (r.history || r.cookies) require('./backup').clearImports(profile); // a pre-import snapshot copies both
     for (const ses of new Set(r.names.map(name => sp.sessionFor(name)))) {

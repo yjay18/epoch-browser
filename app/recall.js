@@ -152,6 +152,7 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
       const doc = indexed({ kind: 'chat', id: ch.id, title: short(ch.title, 200) || 'Chat', text, at: ch.at });
       chatCache.set(ch.id, { key, doc }); out.push(doc);
     }
+    for (const h of P?.id ? require('./highlights').of(P).list() : []) if (h.at >= cutoff) out.push(indexed({ kind: 'highlight', id: h.id, url: h.url, title: h.title || h.url, text: h.quote, at: h.at })); // §179
     for (const n of P?.id ? require('./meeting-notes').of(P).list() : []) if (n.date >= cutoff) out.push(indexed({ kind: 'notes', id: n.id, title: n.title, text: require('./meeting-notes').markdown(n).slice(0, DOC_CHARS), at: n.date }));
     return out;
   }

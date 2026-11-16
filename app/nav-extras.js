@@ -128,7 +128,7 @@ function inspect(wc, x, y) {
 }
 
 /** The page menu's template, only the items that apply (14.3 order). It never navigates the current tab. */
-function contextMenuItems(tabId, p, P) {
+function contextMenuItems(tabId, p, P, hit = null) {
   const m = () => T(P) || tabs.managerOf(tabId);
   const live = fn => () => { const x = m(), wc = x && x.wcOf(tabId); if (wc) fn(wc); }; // the tab may close while the menu is open
   const http = u => typeof u === 'string' && /^https?:\/\//i.test(u);
@@ -149,18 +149,23 @@ function contextMenuItems(tabId, p, P) {
   const extra = (mod, fallback) => { try { return require(mod).menuItems(tabId, p, P, m()) || fallback; } catch { return fallback; } };
   const pr = extra('./print', {}), pip = extra('./pip', []), codes = extra('./twofactor', []), write = extra('./write-ai', []); // 70: Rewrite with AI
   const image = extra('./image-actions', []), at = edit.findIndex(i => i.label === 'Save image') + 1; // wave 5: image tools sit with Save image
+  let marks = []; try { marks = require('./highlights').menuItems(tabId, p, P, m(), hit); } catch {} // §179: with Copy, on selected text
+  edit.splice(edit.findIndex(i => i.label === 'Copy') + 1, 0, ...marks);
   edit.splice(at, 0, ...image);
   const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./docs-capture', []), ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem];
   return groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 
 /** tabs.js hook: right-click in one of P's pages; the menu opens over P's window. */
-function onContextMenu(tabId, params, P) {
+async function onContextMenu(tabId, params, P) {
   const m = T(P), c = pc(P);
   if (!c || !m || !m.wcOf(tabId)) return;
+  // §179: a right-click on a highlight offers Remove highlight (a page that does not answer within 300 ms counts as none)
+  let hit = null; if (!params?.selectionText && require('./highlights').of(P).forUrl(m.wcOf(tabId).getURL()).length) hit = await require('./highlights').at(m.wcOf(tabId), params.x, params.y).catch(() => null);
+  if (!m.wcOf(tabId)) return;
   const { Menu } = require('electron');
   const win = c.win();
-  Menu.buildFromTemplate(contextMenuItems(tabId, params || {}, P)).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
+  Menu.buildFromTemplate(contextMenuItems(tabId, params || {}, P, hit)).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
 }
 
 /** The same in-memory state for ⌘⇧T and chat Undo; never written to disk. */

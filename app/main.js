@@ -299,13 +299,13 @@ function createWindow(P, { fill, body } = {}) {
     onFullscreen: (id, on) => pageFullscreen(W, id, on), // pass FS (28)
     onFullscreenEnd: () => endPageFs(W),
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
-    onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
+    onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); require('./highlights').onNavigated(id, url, P, m); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
     onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => startPage.apply(P, id),
     onSpaceChange: (from, to) => { if (!require('./home-themes').usesHost(P)) pluginHost.startTransition(P, from, to); },
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
-    onContextMenu: (id, params) => navExtras.onContextMenu(id, params, P),
+    onContextMenu: (id, params) => { navExtras.onContextMenu(id, params, P).catch(() => {}); },
     onCrashed: d => require('./recovery').log(P, d.reason, d.exitCode),
     onHung: async id => { const choice = await prompt(W, { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }); if (choice === 'reload') m.reload(id); },
     onClosed: c => navExtras.onClosed(c, P)

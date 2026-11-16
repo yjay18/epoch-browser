@@ -30,6 +30,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §148 transfers an originating request to its destination tab's pending slot and renderer record when reusing/creating a surface. New requests at that destination and lost visibility cancel it permanently. Geometry waits gate presentation only for trusted surface changes; they cannot delay the destination renderer returned by a dashboard open. Renderer-boundary Back/Forward entries save and restore dashboard identity with URL/history; capture the outgoing identity before setting the destination's.
 
+§179: Highlight and Copy link to highlight sit in the page menu on selected text; highlights are painted with `CSS.highlights` (no DOM changes), return on later visits, and are cleared with history.
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -39,6 +41,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 <!-- generated:files:start -->
 - [archived-tabs.js](../../archived-tabs.js) — Auto-archived URLs belong to their profile. No page content, images or private-window history is saved.
 - [bookmarks.js](../../bookmarks.js) — Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not secret, so plain JSON…
+- [highlights.js](../../highlights.js) — §179: highlights on web pages. The owner selects text, right-clicks, Highlight; it comes back on later visits. Painted with the CSS Custom…
 - [history.js](../../history.js) — Browsing history &#40;per profile&#41; and the address bar&#39;s suggestions. No Electron at the top level.
 - [nav-extras.js](../../nav-extras.js) — Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
 - [navigation-page.js](../../navigation-page.js) — Runs only in an isolated world of an owner&#39;s tab. Native events wake main; there is no page IPC.

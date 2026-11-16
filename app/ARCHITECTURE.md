@@ -12321,3 +12321,17 @@ Plan phase 3 starts here: the canvas becomes the place to mark things up.
 **Private windows.** Whole-page capture asks once ("Capture this private page?"). Without AI the card keeps Copy and Save and hides Ask, Copy text and Continue in chat. Asking about a private capture confirms first. Annotate is hidden, because drawings cannot hold pictures in a private window (pictures are stored on disk with Notes).
 
 Node proof: `test/wave5-image.js` (stitcher), `test/w22-draw.js` (placement). Hidden: `image` (a page taller than the window is captured whole, its scroll and fixed bar restored; Annotate puts a locked picture on the canvas and opens it).
+
+## 179. Highlights on pages, and a link to selected text
+
+Plan phase 3. The owner selects text on a web page, right-clicks and picks Highlight. It returns on later visits to that page.
+
+**Where.** The plan placed Highlight and Copy link in a selection bar, but Dot has no selection bar, and adding one would put a new control on every selection. Both live in the existing page right-click menu, beside Copy, only when text is selected. A right-click on an existing highlight offers Remove highlight instead (the page is asked what is under the pointer, with a 300 ms limit).
+
+**How it is drawn.** `highlights.js` runs in isolated world 1022 and paints with the CSS Custom Highlight API (`CSS.highlights`, `::highlight(dot-highlight)` added with `insertCSS`, the Look's accent at 28%). The page's DOM is never changed, so its scripts and layout never see a highlight. A highlight stores the quoted text (at most 1000 characters) with up to 40 characters before and after; on a visit the page's text is searched with whitespace collapsed, and among several matches the one whose surroundings agree best wins. Pages are painted after load and once more 1.5 seconds later for late content. A page whose text changed simply shows nothing.
+
+**Storage.** One file per profile, `highlights.json` (at most 5000), keyed by the page address without its #fragment; memory only in a private window. Clear history clears them, deleting a page from history removes its highlights, backups carry the file, and Recall search includes them (kind `highlight`). Sending one to a note uses the existing Add to note on selected text.
+
+**Copy link to highlight** copies the page address with a text fragment (`#:~:text=`; long text as its first and last five words), which Chromium follows to scroll to the text.
+
+Node proof: `highlights.js` (store, fragment links, private memory only). Hidden: `highlights` (stored, painted without DOM changes, restored on the right occurrence after a reload, found under the pointer, menu items, removed).

@@ -53,6 +53,7 @@ const SUITES = [
   ['listen', 'e2eWave5Listen.js', 'Wave 5 Listen checks ran to the end'],
   ['stt', 'e2e-stt.js', 'STT checks ran to the end'],
   ['image', 'e2eWave5Image.js', 'Wave 5 Image checks ran to the end'],
+  ['highlights', 'e2eHighlights.js', 'highlights checks ran to the end'],
   ['voice', 'e2eWave5Voice.js', 'Wave 5 Voice checks ran to the end'],
   ['w6tabs', 'e2eW6Tabs.js', 'W6 Tabs checks ran to the end'],
   ['spaces', 'e2eW6Spaces.js', 'W6 Spaces checks ran to the end'],
