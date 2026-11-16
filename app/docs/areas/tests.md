@@ -117,6 +117,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eRestyle.js](../../test/e2eRestyle.js) — Real chat dispatch and real DOM hit testing, with a loopback streaming model only. Runs hidden from e2e.js.
 - [test/e2eSafe.js](../../test/e2eSafe.js) — Safe Browsing: real session interception and owner clicks; local feeds and a fake Google v4 service only.
 - [test/e2eScriptlets.js](../../test/e2eScriptlets.js) — Scriptlets &#40;ARCHITECTURE.md 33&#41;: &#96;&#35;&#35;+js&#40;...&#41;&#96; rules run Dot&#39;s own scriptlets in a real page and its frames, before their scripts, through the…
+- [test/e2eSketch.js](../../test/e2eSketch.js) — Hidden Sketch to change &#40;§184&#41;: /sketch shows the masked page; marks and a note go to chat&#39;s /restyle with the picture.
 - [test/e2eStore.js](../../test/e2eStore.js) — The Chrome Web Store&#39;s own button &#40;ARCHITECTURE.md 41&#41;, in the first profile&#39;s window: a local fixture store page whose script calls…
 - [test/e2eStream.js](../../test/e2eStream.js) — Pass Streaming &#40;ARCHITECTURE.md 30&#41;: Widevine from castLabs&#39; Electron; DRM in normal and incognito tabs, never in an AI&#39;s ghost tab &#40;nor in any…
 - [test/e2eTabs.js](../../test/e2eTabs.js) — The tab pass &#40;ARCHITECTURE.md 27&#41;: drag to reorder &#40;the top row and the rail&#41;, groups, pinned tabs, tab search, the tab and group menus and their…
@@ -226,6 +227,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
+- [test/shotSketch.js](../../test/shotSketch.js) — One capture of Sketch to change &#40;§184&#41;: the page&#39;s masked picture with the owner&#39;s marks and the note bar.
 - [test/shotTrail.js](../../test/shotTrail.js) — One capture of the trail map &#40;§182&#41; under Back: a tab that went back and took another way.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.

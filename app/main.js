@@ -407,7 +407,7 @@ function closeWindow(W) {
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
   require('./image-actions').close(W);
-  require('./page-selection').closeWindow(W);
+  require('./page-selection').closeWindow(W); require('./sketch-page').closeWindow(W);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
@@ -1293,6 +1293,8 @@ app.whenReady().then(async () => {
     layoutWindow: W => layout(W),
     openBrowser: P => openWindow(P),
     openVoiceChat: async W => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
+    // §184: a sketch goes to chat beside its page, as the bar's /restyle does, with the sketch picture attached
+    sketchToChat: async (W, text, selectionId) => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)
@@ -1353,7 +1355,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

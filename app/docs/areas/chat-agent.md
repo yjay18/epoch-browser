@@ -43,6 +43,8 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §173: Send while the open chat's reply runs steers it (`chat:steer`): the note joins the conversation at the model's next step, streaming text stops at that point, and the note shows inside the reply. Notes carry no extra authority.
 
+§184: `/sketch` lets the owner draw over a masked picture of the page; Restyle sends it with the note to chat's /restyle beside the page (Keep and Undo as usual).
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).
@@ -82,6 +84,7 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 - [sensitive-page.js](../../sensitive-page.js) — §70&#39;s single page/field policy. Sent as source to isolated worlds; never returns field values.
 - [shell/consent-sheet.css](../../shell/consent-sheet.css) — A prompt keeps its IDs and reply controls when it moves out of the one-line bar.
 - [shell/consent-sheet.js](../../shell/consent-sheet.js) — The existing prompt owns the queue and replies; this only gives long questions room to be read.
+- [sketch-page.js](../../sketch-page.js) — §184: Sketch to change. /sketch lays a trusted view over the page showing its masked snapshot; the owner draws on it and says what should change,…
 - [skill-format.js](../../skill-format.js) — Bounded JSON Schema subset, shared by package validation and calls at the core API boundary.
 - [skills.js](../../skills.js) — Two fixed tools. A conversation pins its index; instructions arrive only in use&#95;skill results.
 - [tab-aliases.js](../../tab-aliases.js) — Owner words only: these aliases never come from page content or model tool arguments.

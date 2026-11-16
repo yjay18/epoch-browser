@@ -212,6 +212,7 @@
         "sensitive-page.js",
         "shell/consent-sheet.css",
         "shell/consent-sheet.js",
+        "sketch-page.js",
         "skill-format.js",
         "skills.js",
         "tab-aliases.js",
@@ -242,26 +243,44 @@
     },
     "internal-pages-docs": {
       "files": [
+        "board-tools.js",
+        "docs-assets.js",
+        "docs-capture.js",
         "docs-folders.js",
+        "docs-output.js",
         "docs-templates.js",
         "docs-tools.js",
         "docs.js",
+        "drawings.js",
         "internal-pages.js",
         "local-file-session.js",
         "local-files.js",
         "pages/docs-block-editor.js",
         "pages/docs-blocks.js",
+        "pages/docs-editor-tools.js",
+        "pages/docs-print.css",
+        "pages/docs-print.html",
+        "pages/docs-print.js",
         "pages/docs-workspace.js",
         "pages/docs.css",
         "pages/docs.html",
         "pages/docs.js",
+        "pages/draw-core.js",
+        "pages/draw.css",
+        "pages/draw.html",
+        "pages/draw.js",
         "pages/notes-organise.css",
         "pages/notes-organise.js",
         "pages/notes-panel.css",
         "pages/notes-panel.html",
         "pages/notes-syntax.js",
         "pages/preload-docs.js",
+        "pages/preload-draw.js",
         "pages/preload-internal.js",
+        "pages/preload-sketch.js",
+        "pages/sketch.css",
+        "pages/sketch.html",
+        "pages/sketch.js",
         "reading-page.js",
         "reading.js",
         "shell/notes-panel.js",
@@ -269,22 +288,8 @@
         "shell/site-styles.js",
         "site-style-compare.js",
         "site-style-format.js",
-        "site-styles.js",
         "site-style-review.js",
-        "pages/docs-editor-tools.js",
-        "docs-assets.js",
-        "drawings.js",
-        "board-tools.js",
-        "pages/draw-core.js",
-        "pages/draw.js",
-        "pages/draw.html",
-        "pages/draw.css",
-        "pages/preload-draw.js",
-        "docs-capture.js",
-        "docs-output.js",
-        "pages/docs-print.html",
-        "pages/docs-print.css",
-        "pages/docs-print.js"
+        "site-styles.js"
       ]
     },
     "privacy-blocking": {
@@ -712,6 +717,7 @@
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
         "test/e2eScriptlets.js",
+        "test/e2eSketch.js",
         "test/e2eStore.js",
         "test/e2eStream.js",
         "test/e2eTabs.js",
@@ -821,6 +827,7 @@
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
         "test/shotMotionShell.js",
+        "test/shotSketch.js",
         "test/shotTrail.js",
         "test/shotW10Notes.js",
         "test/shotW10NotesPanel.js",
@@ -3444,6 +3451,21 @@
           "kind": "amends",
           "target": "158",
           "scope": "a dashboard can also start from labelled boxes drawn on a canvas"
+        }
+      ]
+    },
+    "184": {
+      "summary": "Sketch to change",
+      "areas": [
+        "chat-agent",
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "162",
+          "scope": "a restyle can start from the owner's marks on a picture of the page"
         }
       ]
     }
