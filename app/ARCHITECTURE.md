@@ -12228,3 +12228,11 @@ The owner opened several Home tabs to show designs side by side; every new tab r
 `home-themes.js` now keeps the design on each surface record (`design(r, event)`). A record takes the profile's current pick the first time it is configured, so `+` and ⌘T still show a new design in the new tab. After that the record holds its design: a later new tab, a sync, or a design chosen in Settings (the owner's choice: new tabs only) leaves it alone. The tab re-picks only on its own return Home after the 30-minute gate, or when a pin is set, using the same `theme-state` rules against that tab's own design and time; the result becomes the profile's latest pick. Switching to another theme bundle resets every record, since another bundle's designs cannot render there.
 
 Node proof: `test/dotted.js` (an open tab keeps its design after a new tab and after a Settings pick; the next tab gets the pick; its own return Home after the gate re-picks once).
+
+## 172. A tab-read Yes holds for the whole chat
+
+The owner saw the "Read <title> · <site>?" card again on every turn for a tab they had already allowed. Read grants lived in the per-turn page session.
+
+`chat-store.js` keeps one in-memory set per chat (`readGrants`) and passes it to `page-context.session` as `remembered`. A Yes adds the tab and its site to it; so does a page the chat opened itself. Later turns of the same chat read that tab on that site without a card. Unchanged: a tab that moved to another site asks again, account and billing pages ask on every turn, a No holds only for its turn, another chat starts with nothing, and nothing is written to disk (a restart asks again). Deleting the chat drops its set.
+
+Node proof: `page-context.js` self-check (later turn reads without asking; another site, a No and another chat ask again).

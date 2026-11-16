@@ -3295,6 +3295,12 @@
           "scope": "the design is held per Home tab; the 30-minute gate runs per tab"
         }
       ]
+    },
+    "172": {
+      "summary": "A tab-read Yes holds for the whole chat",
+      "areas": [
+        "chat-agent"
+      ]
     }
   },
   "fileSummaries": {

@@ -441,6 +441,7 @@ function create(c = {}) {
   const consents = new Map();
   const restyleReviews = new Map();
   const streams = new Map(); // chatId -> AbortController of the reply being streamed
+  const readGrants = new Map(); // §172: chatId -> tab reads the owner allowed in this chat (memory only)
 
   function setting(dotted) { // settings-store key 'chat.retention', or a nested { chat: { retention } }
     const s = settingsOf(), v = s.get(dotted);
@@ -894,7 +895,7 @@ function create(c = {}) {
       const readBudget = Math.max(512, Math.floor((requestBudget - 10000) / 4));
       const pagesOn = () => setting('chat.readPages') !== false;
       const pages = require('./page-context').session({ tabs: viewer ? viewer.adapter(pageTabs) : pageTabs && browser?.adapter?.(pageTabs) || pageTabs, openedCurrent: () => viewer?.activeId, chatOpened: id => viewer?.owns(id), chatPages: () => viewer?.state().pages.filter(p => !p.docId) || [], state: pageState, enabled: pagesOn, incognito: !!prof?.incognito,
-        currentId: viewer?.activeId ?? currentPageId, ownerText: text, readBudget, consent, ownerIds: attached.filter(r => r.picked && !r.panel && !r.docId).map(r => r.tabId),
+        currentId: viewer?.activeId ?? currentPageId, ownerText: text, readBudget, consent, remembered: readGrants.get(chat.id) || readGrants.set(chat.id, new Set()).get(chat.id), ownerIds: attached.filter(r => r.picked && !r.panel && !r.docId).map(r => r.tabId),
         readSource: deps().agent.READ_PAGE_JS, signal: ctrl.signal, maxReads: 12 - attached.length, safetyStart,
         onRead: (r, current) => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; (reply.pageReads ||= []).push({ title: toolSteps.text(r.title), host: toolSteps.host(r.url), current }); reply.pageReads = reply.pageReads.slice(-50); steps.read(r); } });
       let reviseStyle;
@@ -1563,6 +1564,7 @@ function create(c = {}) {
     await ready;
     const cid = idArg(id);
     if (!cid) return bad('which chat?');
+    readGrants.delete(cid);
     const s = streams.get(cid);
     if (s) s.abort();
     const n = chats.length;

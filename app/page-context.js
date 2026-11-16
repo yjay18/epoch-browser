@@ -72,7 +72,7 @@ function guardedRead(expected, sites, refuse, fieldsOnly, read, paymentPattern, 
   }
   return { ok: true, page: redact ? redact(page) : page };
 }
-function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages }) {
+function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, onRead, safetyStart, ownerText = '', ownerIds = [], consent, state = tabs?.list(), currentId, readBudget, openedCurrent, chatOpened, chatPages, remembered }) {
   const own = new AbortController();
   signal = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
   const { AUTH_SITES, AUTH_HOSTS } = require('./blocker'), sites = [...AUTH_SITES, ...AUTH_HOSTS, ...BANK_SITES];
@@ -113,7 +113,10 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
       if (picture && account(t)) throw Error('Pictures of account or billing pages are refused.');
     }
     // Account and billing approval guards page text; the browsing agent's field-only reads never carry values.
-    const pending = selected.filter(t => (!taskOpened && !named(t) && !grants.has(key(t))) || (!fieldsOnly && account(t) && !grants.has(accountKey(t))));
+    // §172: a Yes, or a page the chat opened itself, holds for the rest of the chat on that tab and site; account pages ask each turn
+    const kept = t => !account(t) && !!remembered?.has(key(t));
+    for (const t of selected) if ((taskOpened || opened.has(t.id)) && !account(t)) remembered?.add(key(t));
+    const pending = selected.filter(t => (!taskOpened && !named(t) && !grants.has(key(t)) && !kept(t)) || (!fieldsOnly && account(t) && !grants.has(accountKey(t))));
     if (!pending.length) return;
     if (!consent) throw Error(pending.some(account) ? 'Sign-in, account or billing page reading needs approval.' : 'Tab reading needs approval.');
     if (pending.some(t => declined.has(key(t)))) throw Error(DECLINED);
@@ -121,7 +124,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     const question = 'Read ' + pending.map(t => quote(short(t.title || 'Untitled', pending.length > 1 ? 80 : 160)) + ' · ' + short(new URL(t.url).host, pending.length > 1 ? 80 : 253)).join(', ') + '?';
     const yes = await consent.ask('read_page', pending.map(t => [key(t), account(t)]), { question, reason, signal, cacheYes: true });
     if (yes !== true) { for (const t of pending) declined.add(key(t)); throw Error(DECLINED); }
-    for (const t of pending) { grants.add(key(t)); if (account(t)) grants.add(accountKey(t)); }
+    for (const t of pending) { grants.add(key(t)); if (account(t)) grants.add(accountKey(t)); else remembered?.add(key(t)); }
   }
   const selectedDocuments = new Map((state?.tabs || []).map(t => { const pg = tabs.pageFor?.(t.id); return [t.id, documents.of(t) || (pg ? { document: pg.document?.(), url: t.url } : null)]; }));
   // A redirect after the owner asked is read once it settles; another site in that tab needs a new question.
@@ -317,6 +320,15 @@ if (require.main === module) {
       return true;
     });
     await assert.rejects(s.call({ tab: 2 }), /Tab reading needs approval/);
+    { // §172: a Yes holds for the chat's later turns on that tab and site; a No, or the tab moving site, asks again
+      const mark = markers.length, remembered = new Set(); let asked = 0, answer = true; const consent = { ask: async () => (asked++, answer) };
+      assert.equal((await make({ remembered, consent }).call({ tab: 2 })).current, false); assert.equal(asked, 1);
+      await make({ remembered, consent }).call({ tab: 2 }); assert.equal(asked, 1, 'the next turn reads without asking');
+      const was = list[1].url; list[1].url = 'https://elsewhere.test/'; answer = false;
+      await assert.rejects(make({ remembered, consent }).call({ tab: 2 })); assert.equal(asked, 2, 'another site asks again'); list[1].url = was;
+      await assert.rejects(make({ consent }).call({ tab: 2 })); assert.equal(asked, 3, 'another chat asks again');
+      markers.length = mark;
+    }
     assert.equal((await make({ ownerText: 'Read Other' }).call({ tab: 2 })).current, false);
     assert.equal((await make({ ownerText: 'Read other.test' }).call({ tab: 4 })).page.url, 'https://other.test/duplicate', 'number selects duplicate titles');
     assert.deepEqual(markers, [['Example', true], ['Other', false], ['Other', false]]);

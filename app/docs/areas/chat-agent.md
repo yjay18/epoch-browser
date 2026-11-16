@@ -39,6 +39,8 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §154 adds owner Yes cards where model text could start something that cannot be undone: a model-run `/ask`, `/do`, `/lab` or `/tldr`, a `settings.set` (the bookmarks bar excepted), non-link clicks on a site the task reached by itself (once per site; saved routines excepted), and history, bookmark, note-title and recall reads once a turn holds untrusted text (once per turn). Address and search text written by the model is budgeted per registrable site and per task. `/do`, `/ask` and `/tldr` read through `agent.guardedRead`: chat's refusal for the owner's tab, a password or payment field scan either side of the read (skipped on a page the owner pointed the task at: the asked page, the start site, sites named in the goal or approved for navigation), and chat's redaction; `/do` asks once per host for an account page and never reads bank or payment sites. `node test/w19-agent.js` and `node command-sources.js` cover the cards.
 
+§172: a Yes to reading a tab (or a page the chat opened itself) holds for the rest of that chat on that tab and site, in memory only; account and billing pages ask every turn.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).
