@@ -189,6 +189,19 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         check('181 a board of 50 cards opens without a visible stall', ms < 2500 && await B('window.DotDraw.state().count') === 50, { ms });
       } finally { page.closeAllConnections(); await new Promise(r => page.close(r)); try { const d = store.drawings.get(drawings.BOARDS); store.drawings.save(drawings.BOARDS, { v: 2, elements: [] }, d.updatedAt); } catch {} }
     }
+    { // §183: labelled boxes on the canvas become a dashboard with that layout (a scripted model picks the widgets)
+      const WS = require('../widget-service'), D = require('../dashboards'), before = new Set(D.of(P0).state.dashboards.map(d => d.id)); let asked;
+      WS._setDeps({ call: async r => { asked = r; return { ok: true, usd: 0, text: JSON.stringify({ name: 'Sketched desk', widgets: [{ type: 'clock', title: 'Weather', source: { kind: 'live', data: 'clock' }, data: { zones: [] } }, { type: 'timer', title: 'Inbox', source: { kind: 'live', data: 'timer' }, data: { seconds: 1500, startedAt: 0, running: false } }] }) }; } });
+      try {
+        const ct = (await S("run('/draw')"))?.tabId; opened.push(ct); await loaded(ct); await until(() => tabs.wcOf(ct)?.executeJavaScript('window.__drawReady === true'));
+        const cwc = tabs.wcOf(ct), boxes = [{ label: 'Weather', x: 0, y: 0, w: 4, h: 3 }, { label: 'Inbox', x: 4, y: 0, w: 8, h: 3 }];
+        const r = await cwc.executeJavaScript(`window.dotDraw.sketchDashboard(${JSON.stringify(boxes)})`);
+        const made = D.of(P0).state.dashboards.find(d => !before.has(d.id));
+        check('183 Make dashboard builds a dashboard laid out like the sketch', r?.ok !== false && !!made && JSON.stringify(made.widgets.map(w => [w.title, w.grid.x, w.grid.y, w.grid.w, w.grid.h])) === JSON.stringify([['Weather', 0, 0, 4, 3], ['Inbox', 4, 0, 8, 3]]) && JSON.parse(asked.prompt).boxes.join() === 'Weather,Inbox', { r, made: made && made.widgets.map(w => [w.title, w.grid]) });
+        check('183 a malformed sketch is refused', (await cwc.executeJavaScript(`window.dotDraw.sketchDashboard([{ label: '', x: 0, y: 0, w: 4, h: 3 }])`)).ok === false);
+        if (made) { for (const t of tabs.list().tabs) if (t.id === r.tabId) opened.push(t.id); try { D.of(P0).remove(made.id, D.of(P0).state.revision); } catch {} for (const t of tabs.list().tabs) if (t.url?.includes(made.id) || t.title === 'Sketched desk') opened.push(t.id); }
+      } finally { WS._setDeps(); }
+    }
     check('W22 Draw checks ran to the end', true);
   } catch (e) { check('W22 Draw checks ran to the end', false, e.stack); }
   finally {

@@ -301,6 +301,12 @@ async function mount(root, api, id, { page = false } = {}) {
     });
     addBtn.setAttribute('aria-haspopup', 'menu'); bar.insertBefore(addBtn, libraryBtn);
   }
+  /** §183: labelled boxes become a dashboard laid out the same way; the model picks a widget for each label. */
+  async function makeDashboard(list) {
+    status.textContent = 'Making a dashboard…';
+    const r = await api.sketchDashboard(C.sketchLayout(list)).catch(() => null);
+    status.textContent = r?.ok ? '' : r?.message || 'Could not make a dashboard';
+  }
   async function addCard(kind, ref) {
     const r = await api.cardAdd(kind, ref);
     if (!r?.ok) { status.textContent = r?.message || 'Could not add that'; return; }
@@ -383,6 +389,7 @@ async function mount(root, api, id, { page = false } = {}) {
     if (list.length > 1) button(context, 'draw-align', 'Align', e => { e.preventDefault(); popup(e.currentTarget, 'draw-shapes draw-four', menu => { for (const [mode, text] of [['left', 'Align left'], ['centre', 'Align centre'], ['right', 'Align right'], ['top', 'Align top'], ['middle', 'Align middle'], ['bottom', 'Align bottom'], ['across', 'Space across'], ['down', 'Space down']]) button(menu, 'draw-al-' + mode, text, () => { menu.hidePopover(); const by = C.align(chosen().filter(x => !C.connector(x) || !x.a && !x.b), mode); commit(elements.map(x => by.has(x.id) ? C.translate(x, ...by.get(x.id)) : x)); }).setAttribute('role', 'menuitem'); }); }).setAttribute('aria-haspopup', 'menu');
     button(context, 'draw-more', 'Selection', e => { e.preventDefault(); const now = chosen(), one = now.length === 1 ? now[0] : null, grouped = now.some(x => x.g);
       rows(e.currentTarget, [one && C.closed(one) && ['Dive in', () => dive(one)], !main && ['Use as cover', () => { cover = C.union(now); changed(); }], ['Duplicate', duplicate],
+        !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)], // §183
         now.length > 1 && !grouped && ['Group', () => { const g = C.id(); patch(() => true, x => ({ ...x, g })); }], grouped && ['Ungroup', () => patch(() => true, x => ({ ...x, g: undefined }))],
         ['Lock', () => { patch(() => true, x => ({ ...x, lock: true })); select([]); }], ['Bring to front', () => commit([...elements.filter(x => !selected.has(x.id)), ...now])], ['Send to back', () => commit([...now, ...elements.filter(x => !selected.has(x.id))])],
         ...exporting(now)]); }).setAttribute('aria-haspopup', 'menu');

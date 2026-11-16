@@ -434,6 +434,12 @@ function register(c) {
   D('new', [], (p, { W }) => newDrawing(W), 'shell');
   D('boards', [], (p, { W }, s) => openDrawing(W, s.drawings.boards().id), 'shell'); // §181
   D('card-sources', [], (p, { W }) => cardSources(W), 'draw');
+  D('sketch-dashboard', ['boxes'], async ({ boxes }, { profile }) => { // §183: rough labelled boxes become a dashboard with that layout
+    if (profile.incognito) throw Error('Dashboards are unavailable in a private window');
+    if (!Array.isArray(boxes) || !boxes.length || boxes.length > 8 || boxes.some(b => !b || typeof b.label !== 'string' || !b.label.trim() || b.label.length > 80 || ![b.x, b.y, b.w, b.h].every(Number.isInteger))) throw Error('Invalid drawing');
+    const layout = boxes.map(({ label, x, y, w, h }) => ({ label: label.trim(), x, y, w, h }));
+    return require('./widget-service').generateDashboard(profile, 'A dashboard laid out as sketched, one widget per box: ' + layout.map(b => b.label).join(', '), { layout });
+  }, 'draw');
   D('card-add', ['kind', 'ref'], async ({ kind, ref }, { W }) => { if (typeof ref !== 'string' || ref.length > 40) throw Error('Invalid drawing'); return { ok: true, card: await cardFor(W, kind, ref) }; }, 'draw');
   D('card-open', ['card'], ({ card }, { W }) => cardOpen(W, require('./pages/draw-core').element({ id: 'aaaaaaaa', type: 'card', x: 0, y: 0, w: 1, h: 1, stroke: 'ink', width: 1, rough: 0, seed: 1, card }).card), 'draw');
   D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r;  }, 'draw');

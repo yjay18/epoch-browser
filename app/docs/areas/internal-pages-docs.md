@@ -164,6 +164,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §181: `/boards` opens the one Boards canvas; Add puts a tab (with a masked snapshot), Notes page or drawing on it as a card, and Add to board on selected words adds a clip. Cards are canvas elements, so they save, export and back up with the drawing.
 
+§183: on a canvas, Make dashboard turns selected labelled boxes into a dashboard laid out the same way (one widget per box).
+
 ## Verification
 
 `node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).

@@ -3431,6 +3431,21 @@
         "shell-ipc",
         "tests"
       ]
+    },
+    "183": {
+      "summary": "Sketch to dashboard",
+      "areas": [
+        "internal-pages-docs",
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "158",
+          "scope": "a dashboard can also start from labelled boxes drawn on a canvas"
+        }
+      ]
     }
   },
   "fileSummaries": {

@@ -29,6 +29,12 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     a.ok(pic && pic.x === 10 && pic.y === 10 && pic.ref === shot && parts.some(p => p.t === 'text' && p.lines[0] === 'Harbour hotel'), 'snapshot then title');
     a.ok(C.hit(card, 120, 150), 'the whole card answers a click'); a.ok(C.toSVG([card], C.WHITE, { [shot]: 'data:image/png;base64,AA' }).includes('<image x="10" y="10"'));
   }
+  { // §183: labelled boxes become a 12-column dashboard layout in reading order; unlabelled shapes and frames are left out
+    const box = (x, y, w, h, text) => ({ ...el('rect', x, y, w, h), ...(text ? { text, size: 16 } : {}) });
+    a.deepEqual(C.sketchLayout([box(0, 220, 1200, 300, 'Game releases'), box(400, 0, 800, 200, 'Inbox'), box(0, 0, 400, 200, 'Weather'), box(0, 600, 50, 50), { ...box(-50, -50, 1300, 700, 'Plan'), type: 'frame' }]),
+      [{ label: 'Weather', x: 0, y: 0, w: 4, h: 3 }, { label: 'Inbox', x: 4, y: 0, w: 8, h: 3 }, { label: 'Game releases', x: 0, y: 3, w: 12, h: 4 }]);
+    a.deepEqual(C.sketchLayout([box(0, 0, 10, 10)]), []);
+  }
   for (const type of C.TYPES.filter(t => !['text', 'image', 'card'].includes(t))) for (const rough of C.ROUGH) {
     const e = C.linear(type) ? { ...line, type } : el(type, 0, 0, 80, 60);
     for (const p of C.paint({ ...e, rough, text: C.closed(e) ? 'Label' : undefined, size: 16 })) if (p.pts) a.ok(p.pts.every(Number.isFinite) && /^M[-\d.]/.test(C.pathData(p)), type);
@@ -111,8 +117,8 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
-  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['boards', 'card-add', 'card-open', 'card-sources', 'copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save']);
-  for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['boards', 'card-add', 'card-open', 'card-sources', 'copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save', 'sketch-dashboard']);
+  for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open', 'draw:sketch-dashboard'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
   a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
   for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };

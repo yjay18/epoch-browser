@@ -89,6 +89,17 @@ function scene(s) {
   if (s.camera !== undefined) { const c = s.camera; if (!c || typeof c !== 'object' || !num(c.x) || !num(c.y) || !num(c.z, ...LIMITS.zoom)) bad(); out.camera = { x: c.x, y: c.y, z: c.z }; }
   return out;
 }
+/**
+ * §183: labelled boxes as a dashboard layout. The boxes' bounds become 12 columns; a row is 0.8 of a column, as on a
+ * dashboard. -> [{ label, x, y, w, h }] in reading order, at most 8; boxes without a label are left out.
+ */
+function sketchLayout(list) {
+  const boxes = list.filter(e => closed(e) && e.type !== 'frame' && e.type !== 'card' && typeof e.text === 'string' && e.text.trim()).slice(0, 8);
+  if (!boxes.length) return [];
+  const b = union(boxes), col = b.w / 12 || 1, row = col * .8, n = v => Math.round(v);
+  return boxes.map(e => { const w = Math.max(2, Math.min(12, n(e.w / col))); return { label: e.text.trim().split('\n')[0].slice(0, 80), x: Math.max(0, Math.min(12 - w, n((e.x - b.x) / col))), y: Math.max(0, Math.min(1000, n((e.y - b.y) / row))), w, h: Math.max(1, Math.min(12, n(e.h / row))) }; })
+    .sort((p, q) => p.y - q.y || p.x - q.x);
+}
 /** The image references a scene uses. */
 const assets = s => [...new Set(s.elements.flatMap(e => e.type === 'image' ? [e.ref] : e.type === 'card' && e.card?.shot ? [e.card.shot] : []))];
 
@@ -632,7 +643,7 @@ function History(initial, cap = 200) {
 }
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
-const api = { SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
+const api = { sketchLayout, SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
   ANCHORS, anchorAt, pinned, form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;

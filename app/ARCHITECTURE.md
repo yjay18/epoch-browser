@@ -12371,3 +12371,11 @@ Plan phase 4. The owner asked for the trail map to show as a small diagram when 
 **The diagram.** Holding Back for 450 ms (or right-clicking it) opens a small popover under the button (`shell/trail.js`): one row per page, oldest first; a dot per page on a thin line, a branch taking its own column; the way to the current page in full colour, other branches muted, the current page as the accent dot. The hold never also goes Back. Choosing a page on the current line moves Back or Forward to it; a page on another branch loads again in the tab (and so becomes a new step). Arrow keys move between rows, Escape or a click elsewhere closes it. Shown only when the tab has two or more pages.
 
 Node proof: `trail.js` (branching, back and reload, titles, Back by offset versus load). Hidden: `trail` (a → b → c, Back to b, then x: the diagram lists a, b, c and x, x in its own column; picking c loads it; picking a goes Back). Screenshot: `trail-map-dark`.
+
+## 183. Sketch to dashboard
+
+Plan phase 4: rough boxes become a dashboard layout with widgets.
+
+On any canvas, select boxes that have a label (any closed shape with text; frames, cards and unlabelled shapes are left out, at most eight) and choose Make dashboard in the selection menu. `draw-core.sketchLayout` maps the boxes' bounds to the dashboard's 12 columns, with a row 0.8 of a column tall, so a wide box is a wide widget and boxes below are rows below. Main (`draw:sketch-dashboard`, the canvas page only, never in a private window) checks the boxes and calls the existing dashboard generator with the labels and the layout: the model is told to return exactly one widget per box in the same order, and each widget takes its box's place instead of the generator's default three-across grid. Everything else is the generator as it was: the same widget rules, owner-content checks, spending and the new dashboard opening in its tab. Without a model or with a refused design, the canvas shows the reason.
+
+Node proof: `test/w22-draw.js` (layout from boxes, reading order, labels only). Hidden: `draw` (two boxes become a dashboard with their places, using a scripted model; a malformed sketch is refused).
