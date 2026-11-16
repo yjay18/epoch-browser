@@ -60,7 +60,8 @@ module.exports = async ({ S, check, until, loaded, P0, mainExports, invoke }) =>
     await until(() => D(`S.chatId !== ${JSON.stringify(source)} && !S.busy && !S.live`), 30000);
     chats.push(await D('S.chatId'));
     const continued = requests.slice(before).find(r => !r.messages[0].content.startsWith('Summarize progress'));
-    check('W8 Ctx Continue in a new chat starts with a small wire', !!continued && JSON.stringify(continued).length < 16000 && JSON.stringify(continued).includes('Summary so far') && !continued.messages.some(m => m.role === 'tool') && !JSON.stringify(continued).includes('Preserved findings.'));
+    const talk = continued && JSON.stringify(continued.messages.filter(m => m.role !== 'system')); // the system prompt grows with features; the carried conversation must stay small
+    check('W8 Ctx Continue in a new chat starts with a small wire', !!continued && talk.length < 8000 && JSON.stringify(continued).includes('Summary so far') && !continued.messages.some(m => m.role === 'tool') && !JSON.stringify(continued).includes('Preserved findings.'), continued ? { size: JSON.stringify(continued).length, talk: talk.length, summary: JSON.stringify(continued).includes('Summary so far'), tool: continued.messages.some(m => m.role === 'tool'), preserved: JSON.stringify(continued).includes('Preserved findings.'), first: String(continued.messages[0]?.content).slice(0, 200), last: JSON.stringify(continued.messages.at(-1)).slice(0, 300) } : { requests: requests.length - before });
     await say('Try again');
     check('W8 Ctx a fresh chat inherits no previous wire', !JSON.stringify(requests.at(-1)).includes('Summary so far') && !JSON.stringify(requests.at(-1)).includes('Complete local evidence sentence.'));
   } finally {
