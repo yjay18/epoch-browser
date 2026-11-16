@@ -58,7 +58,7 @@ function parseBookmarksHtml(text) {
     if (t === 'h3' && !close) stack.push(decode(inner.trim()));
     else if (t === 'dl' && close) stack.pop();
     else if (t === 'a' && !close) {
-      const href = (/href\s*=\s*"([^"]*)"/i.exec(attrs) || [])[1] || '';
+      const href = decode((/href\s*=\s*"([^"]*)"/i.exec(attrs) || [])[1] || ''); // §177: &amp; in an address is &
       if (/^https?:\/\//i.test(href)) out.push({ url: href, title: decode(inner.trim()) || href, folder: stack.join('/') });
     }
   }
@@ -89,6 +89,7 @@ if (require.main === module) {
   assert.equal(decode('&amp;lt; &#39;x&#x27; &copy;'), "&lt; 'x' &copy;");
   assert.equal(parsePasswordsCsv('\uFEFFurl,username,password\nhttps://b.test,u,p').length, 1);
   assert.deepEqual(parsePasswordsCsv('name,url\nx,https://a.test'), []); // no password column
+  assert.equal(parseBookmarksHtml('<DL><DT><A HREF="https://s.test/?q=one&amp;sort=asc">s</A></DL>')[0].url, 'https://s.test/?q=one&sort=asc', 'addresses are decoded like titles (§177)');
   const nested = parseBookmarksHtml('<DL><DT><H3>A</H3><DL><DT><H3>B</H3><DL><DT><A HREF="https://n.test/">n</A></DL><DT><A HREF="https://m.test/">m</A></DL></DL>');
   assert.deepEqual(nested.map(b => b.folder), ['A/B', 'A']);
   console.log('files-import self-check ok');

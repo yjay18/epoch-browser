@@ -233,7 +233,7 @@ function openaiAt(epOf) {
   return {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
-    async complete({ model, system, messages, tools, reasoning = 'auto', signal, profile, session }) {
+    async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session }) {
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
       const key = getKey(ep.slot, profile); // only the key saved for this exact origin
@@ -243,6 +243,8 @@ function openaiAt(epOf) {
       if (key) headers.authorization = 'Bearer ' + key;
       const echo = ep.url + '\n' + model;
       const body = { model, messages: toChat(system, messages, ECHO_REASONING.has(echo)) };
+      // §177: a caller's smaller cap is sent, as chat does; larger ones are left to the model's own limit (some refuse a cap above it)
+      if (Number.isInteger(maxTokens) && maxTokens > 0 && maxTokens < 8192) body.max_completion_tokens = maxTokens;
       if (tools && tools.length) { body.tools = cache.toolsOf(tools).map(toFunction); body.tool_choice = 'auto'; }
       const send = () => require('./reasoning').post(body, { provider: ep.preset, model, route: 'openai-compatible', url: ep.url, level: reasoning },
         body => post(ep.url, headers, body, { signal, who: 'the model', key }));
@@ -2570,6 +2572,12 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepEqual(await ask({ question: 'q', page: null, log }), { ok: true, answer: 'Local.' });
     assert.equal(sent[0].url, 'http://127.0.0.1:11434/v1/chat/completions');
     assert.ok(!('authorization' in sent[0].headers));
+    sent.length = 0; replies = [[200, chat({ content: 'Short.' }, 'stop')]];
+    await openai.complete({ model: 'llama3.2', system: '', messages: [{ role: 'user', content: 'q' }], maxTokens: 7 });
+    assert.equal(sent[0].body.max_completion_tokens, 7, 'a small reply cap is sent (§177)');
+    sent.length = 0; replies = [[200, chat({ content: 'Long.' }, 'stop')]];
+    await openai.complete({ model: 'llama3.2', system: '', messages: [{ role: 'user', content: 'q' }], maxTokens: 16000 });
+    assert.ok(!('max_completion_tokens' in sent[0].body), 'a cap above common model limits is left out');
     for (const b of ['http://localhost:1234/v1', 'http://[::1]:8080/v1']) { cfg.baseUrl = b; assert.equal(hasKey(), true, b); }
     cfg.model = '';
     assert.deepEqual(await ask({ question: 'q', page: null, log }), { ok: false, error: 'no-model', message: NO_MODEL_MESSAGE });

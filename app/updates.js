@@ -55,7 +55,7 @@ async function verify(candidate, installed, version, run = execFile) {
 function sweepOld(parent, now = Date.now()) {
   let names = []; try { names = fs.readdirSync(parent); } catch {}
   // ctime: the swap's rename stamps it; mtime is still the old build's date
-  return Promise.all(names.filter(n => /^\.Dot-update-[a-f0-9]{16}\.app\.old$/.test(n)).map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
+  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app\.old$/.test(n)) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
 function register(ctx) {

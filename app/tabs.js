@@ -459,7 +459,8 @@ function createManager(o) {
     on('will-frame-navigate', guard);
     // A page leaving with unsaved changes (beforeunload): the event is synchronous, so a native sheet asks, not the bar.
     on('will-prevent-unload', e => {
-      if (t.discarding) { t.discarding(false); return; }
+      // a sleep's own close: its veto keeps the page. §177: a sleep Chromium never finished does not swallow the owner's later Leave or Stay
+      if (t.discarding) { const own = Date.now() - (t.discardingAt || 0) < 2500; t.discarding(false); if (own) return; }
       if (['docs', 'chat', 'draw'].includes(t.internal)) return; // failed doc saves never offer a destructive Leave override
       const leave = require('electron').dialog.showMessageBoxSync(opts.win, { type: 'question', buttons: ['Leave', 'Stay'],
         defaultId: 1, cancelId: 1, message: `Leave ${hostOf(wc.getURL())}?`, detail: 'Changes you made may not be saved.' }) === 0;
@@ -1208,7 +1209,7 @@ function createManager(o) {
         if (visibleIds().includes(id)) showOnly([]);
         finish(true); emit();
       };
-      t.discarding = finish;
+      t.discarding = finish; t.discardingAt = Date.now();
       wc.once('destroyed', destroyed);
       timer = setTimeout(() => resolve(false), 2000); // keep the unload veto and destroyed hook until Chromium finishes
       try { if (safe()) wc.close({ waitForBeforeUnload: true }); else finish(false); } catch { finish(false); }

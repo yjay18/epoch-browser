@@ -57,14 +57,16 @@ function watchPage(op, arg = {}) {
     outline.style.cssText='position:fixed;border:2px solid;border-radius:4px;box-sizing:border-box;pointer-events:none';outline.style.borderColor=accent;
     label.style.cssText='position:fixed;top:14px;left:14px;padding:12px 16px;font:12px ui-monospace,monospace;border-radius:8px;pointer-events:none';label.style.background=bg;label.style.color=fg;label.textContent='Watch · Click a value · Esc cancels';
     root.append(outline,label);document.documentElement.append(host);
-    const state={result:null,cleanup(){document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__dotWatchPicker=state;
+    const state={result:null,cleanup(){if(frame&&typeof cancelAnimationFrame==='function')cancelAnimationFrame(frame);frame=0;document.removeEventListener('pointermove',move,true);document.removeEventListener('click',click,true);document.removeEventListener('keydown',key,true);host.remove();}};window.__dotWatchPicker=state;
     const box=n=>{const b=n.getBoundingClientRect();if(b.width||b.height||!document.createRange)return b;const r=document.createRange();r.selectNodeContents(n);return r.getBoundingClientRect();};
     // The value under the pointer, even when it takes no pointer events, sits under an overlay or is split into digit spans (§170).
     // shortcut: scans at most 5000 elements per move, index the boxes once if large pages feel slow.
     const at=e=>{let n=e.composedPath?.()[0];if(n?.nodeType!==1)n=e.target;if(!n||n.nodeType!==1)return null;const x=e.clientX,y=e.clientY;
       if(typeof x==='number'&&(n.children.length||value(n)===null)){let area=Infinity;for(const c of [...document.querySelectorAll('*')].slice(0,5000)){if(value(c)===null)continue;const b=box(c);if(x<b.left||x>b.right||y<b.top||y>b.bottom)continue;const size=b.width*b.height;if(size<=area){n=c;area=size;}}}
       while(n.parentElement&&/^[^\p{L}]{1,24}$/u.test(clean(n.parentElement.textContent))&&value(n.parentElement)!==null)n=n.parentElement;return n;};
-    const move=e=>{const n=at(e);if(!n?.getBoundingClientRect)return;const b=box(n);Object.assign(outline.style,{left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'});label.textContent=value(n)===null?'Cannot watch sensitive fields':'Watch · '+clean(n.textContent).slice(0,100)+' · Click to pick · Esc cancels';};
+    // §177: at most one look-up per screen frame, however fast the pointer moves
+    let frame=0,last=null;const move=e=>{last=e;if(frame)return;if(typeof requestAnimationFrame!=='function')return paint(e);frame=requestAnimationFrame(()=>{frame=0;paint(last);});};
+    const paint=e=>{const n=at(e);if(!n?.getBoundingClientRect)return;const b=box(n);Object.assign(outline.style,{left:b.x+'px',top:b.y+'px',width:b.width+'px',height:b.height+'px'});label.textContent=value(n)===null?'Cannot watch sensitive fields':'Watch · '+clean(n.textContent).slice(0,100)+' · Click to pick · Esc cancels';};
     const click=e=>{e.preventDefault();e.stopImmediatePropagation();const n=at(e),l=n&&locator(n);if(!l){label.textContent='Choose a value outside sensitive fields';return;}state.result={value:value(n),locator:l};state.cleanup();};
     const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();state.result={cancelled:true};state.cleanup();}};
     document.addEventListener('pointermove',move,true);document.addEventListener('click',click,true);document.addEventListener('keydown',key,true);return true;

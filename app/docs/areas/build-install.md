@@ -24,6 +24,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 §154: the outside-agent approval card states that the program uses the owner's signed-in session; that default is unchanged.
 
+§177: `generate-docs` refuses a design-log section numbered 170 or higher placed before a lower number; append new sections at the end.
+
 ## Verification
 
 `node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).

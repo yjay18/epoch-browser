@@ -96,6 +96,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     }
   } finally {
     for (const id of chats) { await chat.stop(id); await chat.remove(id); }
+    // §177: the turn's tab Keep/Undo card would hold the bar in prompting mode for 60 s and hide the / button from the next suite (R4)
+    for (const p of [...(W.prompts?.values() || [])]) if (p.ask.kind === 'tab-edits') p.finish(p.ask.safe);
     if (space) { const mine = tabs.listAll().spaces[space]?.tabs || []; tabs.setSpace(saved.space); spaces.remove(space); for (const t of mine) if (tabs.has(t.id)) tabs.close(t.id, { quiet: true }); }
     if (tabs.has(saved.active)) tabs.activate(saved.active);
     tabs.restoreActivity(Object.values(saved.activity.spaces).flatMap(s => s.tabs));

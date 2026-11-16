@@ -49,7 +49,6 @@
       "*.js",
       "!e2e.js",
       "!shot.js",
-      "providers/**",
       "importers/**",
       "!importers/fixture.js",
       "bin/**",

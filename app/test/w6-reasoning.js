@@ -81,7 +81,7 @@ async function renderer() {
       S.set('ai', { provider: id === 'custom' ? 'openai-compatible' : id, baseUrl, model, mode: 'paid' }); S.set('translation', { model });
       const legacy = stream => anth ? { model, max_tokens: stream ? 8192 : 4000, system: [{ type: 'text', text: 's', cache_control: { type: 'ephemeral' } }], messages: [{ role: 'user', content: 'p' }],
         ...(stream ? { stream: true } : id === 'anthropic' ? { output_config: { effort: 'low' } } : {}), cache_control: { type: 'ephemeral' } }
-        : { model, messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'p' }], ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}) };
+        : { model, messages: [{ role: 'system', content: 's' }, { role: 'user', content: 'p' }], ...(stream ? { stream: true, stream_options: { include_usage: true } } : { max_completion_tokens: 4000 }) }; // the one-shot cap is sent (177)
       for (const level of R.LEVELS) {
         S.set('reasoning', { chat: level, agent: level, translation: level, dashboard: level });
         const n = requests.length; assert.ok((await ask()).ok); await stream(); assert.equal(requests.length, n + 2);

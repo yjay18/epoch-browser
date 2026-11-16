@@ -118,6 +118,10 @@ function decisions(text) {
     if (seen.has(key) || key === '75') throw Error('Duplicate or unsupported decision key: ' + key);
     seen.add(key);
     return { ...h, key };
+  }).map((d, i, all) => { // the log is append-only (decision 177): from 170 on, every new section goes after the highest number so far
+    const n = parseInt(d.key, 10), before = Math.max(0, ...all.slice(0, i).map(x => parseInt(x.key, 10)));
+    if (n >= 170 && n < before) throw Error('Decision ' + n + ' must come after decision ' + before + ': append new sections at the end');
+    return d;
   });
 }
 function subsections(text) {

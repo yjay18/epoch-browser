@@ -3359,6 +3359,18 @@
           "scope": "a same-page link (href \"#\") counts as a button for the site question"
         }
       ]
+    },
+    "177": {
+      "summary": "Smaller fixes from the outside reviews, and an append-only check for this log",
+      "areas": [
+        "chat-agent",
+        "dashboards-widgets",
+        "storage-import-recovery",
+        "tabs-navigation",
+        "ghost-viewer",
+        "build-install",
+        "tests"
+      ]
     }
   },
   "fileSummaries": {

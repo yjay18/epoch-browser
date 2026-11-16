@@ -12290,3 +12290,20 @@ From the same two outside reviews, each confirmed in the code first.
 Unchanged on the owner's decision: the castLabs engine build, and the Lab's access to the local network.
 
 Node proof: `extensions.js` (what counts as more), `agent.js` (a same-page link asks the site question), `incognito.js` (the wider scan). Hidden: `ext` (an update that asks for more asks first; Not now keeps the old version and is not asked again).
+
+## 177. Smaller fixes from the outside reviews, and an append-only check for this log
+
+The rest of the confirmed findings from the outside reviews of d4a23c9.
+
+- **Reply cap for OpenAI-compatible providers.** `agent.js` dropped the caller's `maxTokens` for these providers. A cap below 8192 is now sent as `max_completion_tokens`, as chat already does; larger caps are left to the model's own limit, because some models refuse a cap above it.
+- **A widget source changed mid-refresh.** A recipe edited while its refresh ran received the old source's result marked fresh. `runRefresh` compares the recipe at the start with the one at commit and drops a result whose source changed; the widget goes back to idle with its old check time, so the next tick fetches with the new source.
+- **Bookmark addresses with &.** HTML bookmark imports decoded titles but not addresses; `&amp;` now becomes `&` in addresses too.
+- **A sleep Chromium never finished.** A tab whose sleep stalled kept its sleep hook, and the owner's next Leave or Stay question on that tab was swallowed once. The hook now counts as the sleep's own veto only within 2.5 seconds of starting; later it clears and the question shows. A stalled side panel is left as it was: its leftover entry only lives in a WeakSet and changes nothing the owner sees.
+- **Old copies of Dot.** The week-old sweep recognised only the updater's own `.Dot-update-<16 hex>.app.old`; it now also removes the `.Dot-update-manual-<time>.app.old` copies that a hand install leaves.
+- **Agent limit readout.** `ghost.state` showed the default agent limit instead of the profile's own setting.
+- **Watch picker.** The §170 point lookup now runs at most once per screen frame.
+- **Tests.** The tabs suite now clears its tab Keep/Undo card, which had held the bar in prompting mode into the next suite and caused the three R4 slash-button failures previously called load flakes. The widget suite's failure right after the dashboard suite is not diagnosed; it passes alone.
+- **Packaging.** `build.files` no longer lists a `providers/` folder that does not exist.
+- **This log.** Sections 161 to 168 were appended out of numeric order, and 75 is used twice. History is not rewritten. Instead `generate-docs` now refuses a section numbered 170 or higher that comes before a lower number already in the log, so new sections always go at the end.
+
+Node proof: `agent.js` (cap sent or left out), `test/pass5b.js` (changed source), `importers/files.js`, `test/phase-f.js` (sweep), `test/watch-page.js`, `test/docs-drift.js` (out-of-order section refused).

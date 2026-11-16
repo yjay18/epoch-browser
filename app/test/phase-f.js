@@ -147,9 +147,9 @@ async function updates() {
     await assert.rejects(U.verify(b, a, '1.0.0', async (cmd, args) => cmd.endsWith('codesign') && args.at(-1) === b && args[0] === '-d' ? { stdout: 'TeamIdentifier=ATTACKER\nIdentifier=com.yuuv.dotbrowser', stderr: '' } : run(cmd, args)));
     fs.writeFileSync(path.join(b, 'Contents/Resources/dot-vmp.json'), '{"vmp":false}'); await assert.rejects(U.verify(b, a, '1.0.0', run));
     // 155: only a week-old leftover of an update is removed; a fresh one, the app and other names stay
-    const left = path.join(root, '.Dot-update-0123456789abcdef.app.old'); fs.mkdirSync(left); fs.mkdirSync(path.join(root, '.Dot-update-nope.app.old'));
-    await U.sweepOld(root); assert.ok(fs.existsSync(left), 'under a week old');
-    await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Dot-update-nope.app.old')));
+    const left = path.join(root, '.Dot-update-0123456789abcdef.app.old'), manual = path.join(root, '.Dot-update-manual-1794529767.app.old'); fs.mkdirSync(left); fs.mkdirSync(manual); fs.mkdirSync(path.join(root, '.Dot-update-nope.app.old'));
+    await U.sweepOld(root); assert.ok(fs.existsSync(left) && fs.existsSync(manual), 'under a week old');
+    await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && !fs.existsSync(manual) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Dot-update-nope.app.old')), 'week-old updater and hand-install copies go (§177)');
     console.log('updates self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }

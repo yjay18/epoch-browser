@@ -52,6 +52,7 @@ function selftest() {
   fails('fenced subsection identifier', f => { f.set('ARCHITECTURE.md', f.get('ARCHITECTURE.md') + '\n```md\n### 1.999 Example\n**1.998 Example.**\n```\n'); f.set('a.js', '// §' + '1.998'); }, 'unresolved decision');
   fails('duplicate decision', f => f.set('ARCHITECTURE.md', f.get('ARCHITECTURE.md') + '\n## 1. Unrelated\n'), 'decision key: 1');
   fails('third legacy 75', f => f.set('ARCHITECTURE.md', f.get('ARCHITECTURE.md') + '\n## 75. Unrelated\n'), 'decision key: 75');
+  fails('a new section out of order', f => f.set('ARCHITECTURE.md', f.get('ARCHITECTURE.md') + '\n## 181. Later\n## 180. Earlier\n'), 'append new sections at the end'); // §177
   fails('repeated legacy 75', f => f.set('ARCHITECTURE.md', f.get('ARCHITECTURE.md') + '\n## 75. Wave 4 screenshot polish\n'), 'decision key: 75-polish');
   fails('orphan doc', f => f.set('docs/orphan.md', '# Orphan\n'), 'Unreachable doc');
   fails('missing file link', f => f.set('docs/index.md', '[Gone](gone.md)'), 'broken link');

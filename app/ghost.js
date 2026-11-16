@@ -73,7 +73,7 @@ function list(P) {
   });
 }
 const recording = P => !P?.incognito && require('./settings-store').of(P).get('ghost').replay !== 'off';
-const state = (P, W = require('./profiles').windowOf(P)) => ({ ghosts: list(P), cap: prefs().cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W) ? peeking.id : null });
+const state = (P, W = require('./profiles').windowOf(P)) => ({ ghosts: list(P), cap: prefs(P).cap, peek: peeking && (!P || same(ghosts.get(peeking.id) || {}, P)) && (!peeking.window || peeking.window === W) ? peeking.id : null });
 
 /** ghosts:update {ghosts, cap, peek} to each profile's bar and ghost panels, at most every 100 ms. */
 const touched = new Map(); // profile id -> profile that had ghosts: it hears when the last one goes
