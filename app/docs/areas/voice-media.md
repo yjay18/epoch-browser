@@ -33,6 +33,8 @@ Dot style for site captions defaults off and is separate from transcription. A s
 
 §178: `/screenshot page` stitches masked viewport captures into one picture; the screenshot card's Annotate puts it on the canvas as a locked picture (not in private windows).
 
+§180: captures leave Chromium's PDF viewer uncovered (only that embed), so a PDF page can be annotated; the canvas exports PDF.
+
 ## Verification
 
 `node test/wave2-apps.js`, `node test/w6-tabs.js`, `node test/wave5-base.js`, `node test/wave5-listen.js`, `node test/wave5-image.js`, `node test/wave5-voice.js`, `node test/wave5-security.js`, `node test/w10-stt.js`, `node test/w10-stt-regressions.js`; suites `w2apps,w6tabs,base,listen,stt,image,voice,stream,d1`. Streaming tests use the loopback `test/stt-fixture.js` and fake capture. See [test selection](../testing.md).

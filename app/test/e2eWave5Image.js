@@ -51,6 +51,20 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, mainExports, inv
       for (const t of tabs.list().tabs.filter(t => t.url === 'dot://draw/' + main.id)) tabs.close(t.id, { quiet: true });
       tabs.activate(web); await run(web, "document.getElementById('tall').remove();document.getElementById('bar').remove();scrollTo(0,0);true");
     }
+    { // §180: Export PDF makes a one-page PDF; a PDF page shows in captures (Chromium's viewer is not covered like other plugins)
+      const n = 400 * 300, bmp = Buffer.alloc(n * 4); for (let i = 0; i < n; i++) { bmp[i * 4 + 2] = 220; bmp[i * 4 + 3] = 255; }
+      const pdf = await require('../docs-output').imagePdf(nativeImage.createFromBitmap(bmp, { width: 400, height: 300 }).toPNG());
+      check('180 Export PDF makes a one-page PDF shaped like the picture', pdf.subarray(0, 5).toString() === '%PDF-' && (pdf.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) || []).length === 1 && /\/MediaBox\s*\[\s*0 0 300 22[45]\.?\d*\s*\]/.test(pdf.toString('latin1')), (pdf.toString('latin1').match(/\/MediaBox\s*\[[^\]]*\]/) || [])[0]);
+      const http = require('node:http'), server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/pdf' }); res.end(pdf); });
+      await new Promise(r => server.listen(0, '127.0.0.1', r));
+      let pt;
+      try {
+        pt = tabs.create({ url: 'http://127.0.0.1:' + server.address().port + '/page.pdf' }); await loaded(pt); shown(pt);
+        let px = null;
+        await until(async () => { try { const b = (await require('../page-capture').capture(W(pt))).toBitmap(); let red = 0; for (let i = 0; i < b.length; i += 4) if (b[i + 2] > b[i + 1] + 50 && b[i + 2] > b[i] + 50) red++; px = red; return red > 5000; } catch { return false; } }, 8000);
+        check('180 a PDF page shows in a capture instead of a covered plugin', px > 5000, { redPixels: px });
+      } finally { if (pt && tabs.has(pt)) tabs.close(pt, { quiet: true }); server.closeAllConnections(); await new Promise(r => server.close(r)); tabs.activate(web); }
+    }
     const params = { mediaType: 'image', srcURL: fixture.base + '/image.png', x: 180, y: 180 }, group = actions.menuItems(web, params, P0, owner.tabs)[0];
     check('Wave 5 Image right-click Dot menu actions', group.label === 'Image tools' && group.submenu.map(x => x.label).join('|') === 'Explain image|Copy text from image|Translate text in image|Describe for me|Find image source|Edit image…');
     const fetched = fixture.imageRequests;

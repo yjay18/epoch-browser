@@ -12335,3 +12335,17 @@ Plan phase 3. The owner selects text on a web page, right-clicks and picks Highl
 **Copy link to highlight** copies the page address with a text fragment (`#:~:text=`; long text as its first and last five words), which Chromium follows to scroll to the text.
 
 Node proof: `highlights.js` (store, fragment links, private memory only). Hidden: `highlights` (stored, painted without DOM changes, restored on the right occurrence after a reload, found under the pointer, menu items, removed).
+
+## 180. PDF mark-up: PDF pages in captures, Export PDF from the canvas
+
+Plan phase 3, the last capture item: pen and text over a PDF page, saved as a copy.
+
+**PDF pages in captures.** Captures covered every plugin embed, because a plugin's contents cannot be checked for private fields. That also blacked out Chromium's own PDF viewer, so a PDF page could not be captured, asked about or annotated. `page-capture`'s probe now leaves exactly one embed uncovered: the `application/pdf` embed of a document whose own type is `application/pdf` (the viewer Chromium shows for a PDF address). Every other plugin embed is still covered. A PDF page is then captured with Screenshot and ask and put on the canvas with Annotate, like any page.
+
+**Export PDF.** The canvas's export menu (for the whole canvas or a selection) gains Export PDF beside PNG and SVG. The page draws the same high-resolution picture as Export PNG; main prints it from a blank page that holds only that picture (`docs-output.imagePdf`, offscreen, requests limited to the picture's data URL), with the page size set to the picture (at most 1240 CSS px wide) and no margins. So a marked-up page saves as a one-page PDF copy, and the original file is never touched.
+
+**Found while testing.** This castLabs build's own PDF viewer already has a pen tool with undo and redo in its toolbar. Drawing directly on a PDF needs nothing from Dot; the canvas route is for text, shapes and arrows over a page.
+
+Not covered: a PDF opened from a local file (captures need a web address), and several pages at once (one page per capture).
+
+Hidden: `image` (Export PDF makes one page shaped like the picture; a PDF page shows in a capture instead of a covered plugin).

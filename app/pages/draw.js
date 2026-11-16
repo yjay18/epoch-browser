@@ -318,6 +318,7 @@ async function mount(root, api, id, { page = false } = {}) {
     ['Copy image', async () => { commitEditor(); return api.copy(picture(list, 4096)); }],
     !first.private && ['Export PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096) }); }],
     !first.private && ['Export SVG', async () => { commitEditor(); return await flush() && api.export(id, 'svg', ids); }],
+    !first.private && ['Export PDF', async () => { commitEditor(); return await flush() && api.export(id, 'pdf', { data: picture(list, 4096) }); }], // §180: a marked-up page saved as a copy
     !first.private && !whole && ['Export clear PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096, undefined, true) }); }]]; };
   function openMore() {
     rows(more, [['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],

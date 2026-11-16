@@ -3389,6 +3389,22 @@
         "storage-import-recovery",
         "tests"
       ]
+    },
+    "180": {
+      "summary": "PDF mark-up: PDF pages in captures, Export PDF from the canvas",
+      "areas": [
+        "voice-media",
+        "internal-pages-docs",
+        "storage-import-recovery",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "178",
+          "scope": "captures show a PDF page; the canvas exports a PDF"
+        }
+      ]
     }
   },
   "fileSummaries": {

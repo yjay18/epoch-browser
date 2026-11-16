@@ -12,7 +12,9 @@ function probe(a, sensitive, desc) {
     // Only sensitive fields are painted over. Every control stays unpickable and its text unread. Frames are masked when
     // main found a sensitive field in any subframe (a.frames); plugin embeds cannot be inspected at all.
     const pay = field(el) && el.form && Array.from(el.form.elements).some(f => sensitive(desc(f)));
-    const secret = sensitive(desc(el), !!pay) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity || '') || el.matches('object,embed') || a.frames === true && el.matches('iframe,frame');
+    // §180: Chromium's own PDF viewer (a PDF document's one embed) shows the PDF's pixels; any other plugin embed stays covered
+    const pdfViewer = document.contentType === 'application/pdf' && el.matches('embed[type="application/pdf"]');
+    const secret = sensitive(desc(el), !!pay) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity || '') || el.matches('object,embed') && !pdfViewer || a.frames === true && el.matches('iframe,frame');
     if (secret || field(el) || el.matches('iframe,frame')) blocked.add(el);
     if (secret && visible(el)) masks.push(rect(el));
     if (el.shadowRoot) scan(el.shadowRoot);

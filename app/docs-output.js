@@ -35,6 +35,22 @@ async function pdf(P, doc) {
     return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
   } finally { if (!win.isDestroyed()) win.destroy(); }
 }
+/** §180: one picture as a one-page PDF shaped like it (the canvas's Export PDF, so a marked-up page saves as a copy). */
+async function imagePdf(png) {
+  const { BrowserWindow, nativeImage } = require('electron'), size = nativeImage.createFromBuffer(png).getSize();
+  if (!size.width || !size.height) throw Error('Invalid drawing');
+  const w = Math.min(size.width, 1240), h = Math.max(1, Math.round(size.height * w / size.width));
+  const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: true, partition: 'draw-print-' + require('node:crypto').randomBytes(12).toString('hex') } });
+  try {
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.webContents.on('will-navigate', e => e.preventDefault());
+    win.webContents.session.webRequest.onBeforeRequest((details, done) => done({ cancel: !details.url.startsWith('data:image/') }));
+    await win.loadURL('about:blank'); // nothing but the picture: no stylesheet of its own to fight the page size
+    await win.webContents.insertCSS(`@page { size: ${w}px ${h}px; margin: 0 } html, body { margin: 0; padding: 0; background: #fff } img { display: block; width: ${w}px; height: ${h}px }`);
+    await win.webContents.executeJavaScript(`(() => { const i = new Image(); i.src = ${JSON.stringify('data:image/png;base64,' + png.toString('base64'))}; document.body.replaceChildren(i); return i.decode().then(() => true); })()`);
+    return await win.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } });
+  } finally { if (!win.isDestroyed()) win.destroy(); }
+}
 async function run({ W, profile }, doc, format, folder = false) {
   const { dialog } = require('electron');
   if (profile.incognito) throw Error('Export unavailable');
@@ -61,4 +77,4 @@ function write(destination, bytes) {
     fs.renameSync(temporary, destination);
   } finally { fs.rmSync(temporary, { force: true }); }
 }
-module.exports = { filename, bundle, pdf, run, write };
+module.exports = { filename, bundle, pdf, run, write, imagePdf };
