@@ -40,6 +40,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ### How to port a design
 
+§171: each Home tab holds the design it opened with. New tabs (and a design chosen in Settings) reach only new Home tabs; an open tab re-picks only on its own return Home after the 30-minute gate or a pin. A theme bundle switch resets all.
+
 §144 requires transplanting the approved prototype's rendering code nearly verbatim: shaders, particle/geometry generation, camera/projection, colour constants, compositing, easing, durations and moment choreography. Adapt only inputs/outputs to §143: scene time/text, normalized moments and host durations, real card rectangles, pointer, theme, reduced motion and disposal. Do not simplify or rewrite the look. Preserve visual layers (including shadows), HDR with its hardware fallback and alpha conventions; compare both Looks at rest and through every moment. Prototype size also includes mock HTML/control strips, so byte count alone is not fidelity evidence.
 
 Add one external `pages/themes/<id>.js` registering `window.DotDesigns[id] = () => design`. Implement `mount({canvas,shape})`, `resize({width,height,ratio})`, `theme(value)`, `moment(name,from,to,durations)`, `frame(frame)`, `pointer(value)`, `reducedMotion(value)`, `dispose()`. Use one context via `DotThemeGPU.device`; register resources and delete/lose them on dispose. No listeners, timers, network, navigation, mock dashboard or dev controls belong in a factory.

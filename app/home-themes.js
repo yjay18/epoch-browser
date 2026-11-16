@@ -9,7 +9,7 @@ function create(c = {}) {
   const file = c.userData ? path.join(c.userData, 'home-theme.json') : null;
   let state = S.normalize(file ? readJson(file, 8192) || {} : {});
   function save(next) { if (JSON.stringify(next) === JSON.stringify(state)) return; state = next; if (file) writePrivate(file, JSON.stringify(state)); }
-  return { get state() { return { ...state }; }, arrive(event, now = Date.now(), random = Math.random) { save(S.arrive(state, event, now, random)); return this.state; }, configure(patch, now = Date.now(), random = Math.random) { save(S.configure(state, patch, now, random)); return this.state; }, dispose() {} };
+  return { get state() { return { ...state }; }, arrive(event, now = Date.now(), random = Math.random) { save(S.arrive(state, event, now, random)); return this.state; }, configure(patch, now = Date.now(), random = Math.random) { save(S.configure(state, patch, now, random)); return this.state; }, remember(next) { save(S.normalize(next)); return this.state; }, dispose() {} };
 }
 const of = require('./profiles').scoped(create);
 function usesHost(P) { if (!P) return false; try { return !!registry.bundles.find(b => b.id === of(P).state.theme)?.designs?.length; } catch { return false; } }
@@ -33,10 +33,23 @@ function live(r) {
   if (!windowVisible(r)) return false;
   try { return r.view.getVisible(); } catch { return false; }
 }
+// §171: a Home tab keeps the design it opened with. A new tab takes the profile's latest pick; a tab re-picks only
+// on its own return Home after the 30-minute gate (or a pin), and a design chosen in Settings reaches new tabs only.
+function design(r, event = null, now = Date.now()) {
+  const s = of(r.P).state;
+  if (r.design === undefined || r.theme !== s.theme) {
+    const t = event === 'home' ? of(r.P).arrive('home', now) : of(r.P).arrive('surface', now);
+    Object.assign(r, { theme: t.theme, design: t.current, shape: t.shape, chosenAt: t.chosenAt });
+  } else if (event === 'home') {
+    const next = S.arrive({ ...s, current: r.design, chosenAt: r.chosenAt, shape: r.shape }, 'home', now);
+    if (next.current !== r.design) { Object.assign(r, { design: next.current, shape: next.shape, chosenAt: next.chosenAt }); of(r.P).remember(next); }
+  }
+  return { current: r.design, shape: r.shape };
+}
 function payload(r) {
   const SI = require('./scene-info'), now = new Date();
   let look = 'dark'; try { look = require('./plugins').look(r.P, now, require('electron').nativeTheme.shouldUseDarkColors).tokens['color-scheme'] || 'dark'; } catch {}
-  const state = of(r.P).arrive('surface'), wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
+  const state = { ...of(r.P).arrive('surface'), ...design(r) }, wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
   const weather = wantsWeather ? SI.weather(r.P, r.kind === 'home' && live(r)) : null;
   return { ...state, visible: live(r), look, testing, hour12: SI.hour12(), country: SI.country(), weather: weather?.temp == null ? null : weather };
 }
@@ -64,7 +77,7 @@ function request(P, win, tabId) {
 function sync(P, origin = null) {
   const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && available(r));
   for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; if (!visible && r.origin !== origin) r.origin.cancel(); } }
-  for (const r of selected) if (r.arrival && live(r)) { of(r.P).arrive('home'); r.arrival = false; }
+  for (const r of selected) if (r.arrival && live(r)) { design(r, 'home'); r.arrival = false; }
   for (const r of selected) if (r.ready && records.get(r.wc) === r) run(r.wc, 'configure', payload(r));
 }
 function arrival(P, event = 'home') { if (!usesHost(P)) return; of(P).arrive(event); sync(P); }
@@ -90,7 +103,7 @@ function attach(P, win, view, kind, moment = 'launch', origin = null) {
     // Only the installed file that the manager assigned may receive configuration.
     const page = require('./internal-pages').pageOf(wc.getURL());
     if (page !== (kind === 'home' ? 'pages/start.html' : 'pages/dashboard.html')) { records.delete(wc); return; }
-    if (r.arrival && visible) { of(P).arrive('home'); r.arrival = false; }
+    if (r.arrival && visible) { design(r, 'home'); r.arrival = false; }
     if (origin.valid && visible) present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' }, origin);
     else run(wc, 'configure', payload(r));
   });
@@ -115,7 +128,7 @@ function transition(P, from, to, { sourceRects = [], tabId: requestedTabId = nul
   if (!origin.valid) return false;
   if (!records.has(wc)) { W.tabs.navigationOf?.(tabId)?.then(() => { if (origin.valid && W.tabs.activeId() === tabId && records.has(W.tabs.wcOf(tabId))) transition(P, from, to, { sourceRects, tabId, origin }); }).catch(() => {}); return false; }
   const name = from === 'page' ? 'frompage' : to === 'home' ? 'home' : from === 'home' ? 'open' : 'switch';
-  if (to === 'home') arrival(P);
+  if (to === 'home' && records.get(wc)) design(records.get(wc), 'home');
   const destination = { state: to === 'home' ? 'home' : 'dashboard' }, source = { state: from === 'page' ? 'page' : from === 'home' ? 'home' : 'dashboard', rects: sourceRects };
   const record = records.get(wc);
   const start = () => { const r = records.get(wc); if (r !== record || !origin.valid || W.tabs.activeId() !== tabId) return; return present(r, name, source, destination, origin); };
@@ -158,4 +171,4 @@ function register(c) {
   c.handle('themes:set', ({ patch }, { profile }) => configure(profile, patch), ['shell', 'settings']);
   ticker = setInterval(() => sync(), 60000); ticker.unref();
 }
-module.exports = { create, of, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };
+module.exports = { create, of, design, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };

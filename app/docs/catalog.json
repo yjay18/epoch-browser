@@ -3276,6 +3276,25 @@
           "scope": "the /watch picker resolves the value under the pointer by box, not by the event target"
         }
       ]
+    },
+    "171": {
+      "summary": "Each Home tab keeps its own design",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "160",
+          "scope": "a new tab's Shuffle pick no longer restyles open Home tabs"
+        },
+        {
+          "kind": "amends",
+          "target": "143",
+          "scope": "the design is held per Home tab; the 30-minute gate runs per tab"
+        }
+      ]
     }
   },
   "fileSummaries": {

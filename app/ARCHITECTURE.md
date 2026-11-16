@@ -12220,3 +12220,11 @@ The picker now resolves the element itself. A leaf with a readable value is used
 The sensitive-field and secret-shaped-text guards are unchanged and run on the resolved element, so a field the old picker refused is still refused. Shortcut: the scan covers at most 5,000 elements per pointer move. Not covered: a number with no text in the page (a closed shadow root, a CSS counter, a canvas).
 
 Node proof: `test/watch-page.js` (a billing card whose amount the pointer cannot reach and whose digits are split; the label stays pickable).
+
+## 171. Each Home tab keeps its own design
+
+The owner opened several Home tabs to show designs side by side; every new tab restyled all the others, because the profile holds one design and `sync` sent it to every Home surface.
+
+`home-themes.js` now keeps the design on each surface record (`design(r, event)`). A record takes the profile's current pick the first time it is configured, so `+` and ⌘T still show a new design in the new tab. After that the record holds its design: a later new tab, a sync, or a design chosen in Settings (the owner's choice: new tabs only) leaves it alone. The tab re-picks only on its own return Home after the 30-minute gate, or when a pin is set, using the same `theme-state` rules against that tab's own design and time; the result becomes the profile's latest pick. Switching to another theme bundle resets every record, since another bundle's designs cannot render there.
+
+Node proof: `test/dotted.js` (an open tab keeps its design after a new tab and after a Settings pick; the next tab gets the pick; its own return Home after the gate re-picks once).

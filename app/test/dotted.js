@@ -253,6 +253,27 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
   }
   a.doesNotThrow(() => Home.attach({ id: 'dotted-destroyed-getter' }, {}, { get webContents() { throw Error('Object has been destroyed'); } }, 'home'));
   console.log('Dotted destroyed native surface checks ok');
+  { // §171: each Home tab keeps its own design; new tabs and Settings picks never restyle an open one
+    const P = { id: 'dotted-own-design', locked: false }, win = new EventEmitter();
+    win.isDestroyed = () => false; win.isVisible = () => true; win.isMinimized = () => false;
+    const tab = () => { const wc = new EventEmitter(), configs = [];
+      wc.isDestroyed = () => false; wc.getURL = () => require('node:url').pathToFileURL(path.join(__dirname, '../pages/start.html')).href;
+      wc.executeJavaScript = code => { if (code.includes('?.configure')) configs.push(JSON.parse(code.slice(code.indexOf('(...') + 4, -1))[0]); return Promise.resolve(); };
+      const view = { webContents: wc, getVisible: () => true }; Home.attach(P, win, view, 'home'); wc.emit('did-finish-load'); return { wc, configs, now: () => configs.at(-1).current }; };
+    Home.of(P).configure({ theme: 'dotted', pinned: null, shuffle: true }); Home.bindWindow(P, win);
+    const first = tab(), mine = first.now();
+    Home.arrival(P, 'newtab'); const second = tab();
+    a.notEqual(second.now(), mine, 'a new tab shows a different design');
+    Home.sync(P); a.equal(first.now(), mine, 'the open tab keeps its design after a new tab');
+    const pick = R.bundles.find(b => b.id === 'dotted').designs.map(d => d.id).find(id => id !== mine && id !== second.now());
+    Home.configure(P, { pinned: pick }); a.equal(first.now(), mine, 'a Settings pick leaves open tabs alone'); a.equal(tab().now(), pick, 'a Settings pick reaches the next tab');
+    Home.configure(P, { pinned: null });
+    const r = { P, design: mine, theme: 'dotted', shape: 1, chosenAt: 0 };
+    a.notEqual(Home.design(r, 'home', S.GATE + 1).current, mine, 'its own return Home after the gate re-picks');
+    a.equal(Home.design(r, 'home', S.GATE + 2).current, r.design, 'and then holds again');
+    for (const t of [first, second]) t.wc.emit('destroyed'); win.emit('closed'); Home.of.drop(P.id);
+    console.log('Dotted per-tab design checks ok');
+  }
   // Run the shipped shot pass with delayed Look application and diagnostic timeout fixtures.
   for (const failure of [null, 'Look', 'ready']) {
     const shotModule = { exports: {} }, captured = [];
