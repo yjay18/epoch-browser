@@ -36,7 +36,7 @@ const context = vm.createContext({ $, window: {}, document: { body: new Node(), 
   call: x => x, dot: { ui: { overlay: (...args) => calls.push(args) } },
   menu: $('#menu'), panel: $('#agent'), suggest: $('#suggest'), list: $('#list'), profileMenu: $('#profileMenu'), startPanel: $('#startPanel'), shieldMenu: $('#shieldMenu'), takeOverMenu: $('#takeOverMenu'), tabSearch: $('#tabSearch'),
   overlayOn: false, overlayPage: false, drag: null, tabsEl: new Node(), tabNodes: new Map(), labelNodes: new Map(), groupList: [], tabs: [], activeId: 0, shownActive: 0,
-  editing: 0, editPending: 0, reordering: false, settle: null, isRail: false, PIN_STEP: 32,
+  editing: 0, editPending: 0, reordering: false, settle: null, isRail: false, PIN_STEP: 32, picked: new Set(), // §190
   makeTab: id => { const n = new Node('tab'); n.dataset.id = id; return n; }, makeLabel: id => { const n = new Node('glabel'); n.dataset.group = id; return n; },
   renderLabel() {}, paintGroup() {}, setIcon() {}, favOk: () => false, edges() {}, editGroup() {} });
 vm.runInContext(part('let overlayClose =', '// ---------- tabs'), context);
