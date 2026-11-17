@@ -35,9 +35,47 @@ function upgradeUrl(P, url) {
   return u.href;
 }
 
+// §188: Wi-Fi sign-in. A network that holds every page behind its sign-in page breaks https loads, and so every upgrade.
+// After a main-frame load fails with a connection or certificate error, Dot asks Apple's check page over plain http, as
+// macOS does; any answer but its "Success" means a sign-in page is in the way. That tab then opens it, with upgrades
+// paused for the tab until the check passes again. Tests replace the check and the page (setPortal); null turns it off.
+let portal = { url: 'http://captive.apple.com/hotspot-detect.html', fetch: (...a) => require('electron').net.fetch(...a) };
+const portalTabs = new WeakSet();
+let probe = null, probedAt = 0, lastCaptive = false;
+function setPortal(p) { portal = p; probe = null; probedAt = 0; lastCaptive = false; }
+/** Whether the network is behind a sign-in page; at most one check every 15 seconds. */
+function captive() {
+  if (!portal) return Promise.resolve(false);
+  if (probe) return probe;
+  if (Date.now() - probedAt < 15000) return Promise.resolve(lastCaptive);
+  const p = portal;
+  probe = Promise.resolve().then(() => p.fetch(p.url, { redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(5000) }))
+    .then(async r => r.status !== 200 || !/Success/.test(await r.text()), () => false) // offline: no answer, not a sign-in
+    .then(v => { lastCaptive = v; probedAt = Date.now(); probe = null; return v; });
+  return probe;
+}
+/** tabs.js did-fail-load (main frame): a sign-in page in the way opens in the tab, unless it has gone somewhere else since
+ * (isError: whether a URL is the error page the tab shows for this failure). */
+function afterFailure(wc, code, isError) {
+  if (!(code <= -100 && code > -300) || portalTabs.has(wc) || !portal) return; // connection and certificate errors only
+  const url = portal.url;
+  let moved = false;
+  const nav = (d, u, inPlace, main) => { if ((d?.isMainFrame ?? main) && !(d?.isSameDocument ?? inPlace) && !isError(d?.url || u)) moved = true; };
+  wc.on('did-start-navigation', nav);
+  captive().then(yes => new Promise(r => setImmediate(r, yes))).then(yes => { // after tabs.js has started its error page
+    if (!wc.isDestroyed()) wc.removeListener('did-start-navigation', nav);
+    if (!yes || wc.isDestroyed() || moved) return;
+    portalTabs.add(wc);
+    const done = () => { probedAt = 0; captive().then(still => { if (!still) { portalTabs.delete(wc); if (!wc.isDestroyed()) wc.removeListener('did-finish-load', done); } }); };
+    wc.on('did-finish-load', done); // signed in: the check passes, and upgrades come back for the tab
+    wc.loadURL(url).catch(() => {});
+  });
+}
+
 /** Called by blocker's onBeforeRequest before anything else: {redirectURL} or null. */
 function beforeRequest(P, d) {
   if (d.resourceType !== 'mainFrame') return null;
+  if (d.webContents && portalTabs.has(d.webContents)) return null; // §188: signing in to the network
   const to = upgradeUrl(P, d.url);
   if (!to) return null;
   const wc = d.webContents;
@@ -118,5 +156,5 @@ function watch(wc) {
   });
 }
 
-module.exports = { exempt, upgradeUrl, beforeRequest, failed, allow, warningOf: wc => warnings.get(wc) || null,
+module.exports = { exempt, upgradeUrl, beforeRequest, failed, allow, afterFailure, captive, setPortal, inPortal: wc => portalTabs.has(wc), warningOf: wc => warnings.get(wc) || null,
   _forget: P => allowed.delete(P.id) };

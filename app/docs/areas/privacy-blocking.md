@@ -30,6 +30,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §187: screen sharing lists screens and windows in its card; the chosen one is shared.
 
+§188: page loads lose the tracking parameters the lists' `$removeparam` rules name (`blocker.cleanUrl`); a failed load on a network behind a sign-in page opens it, with HTTPS-only paused in that tab.
+
 ## Verification
 
 `node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).

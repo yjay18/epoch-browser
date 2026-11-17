@@ -3508,6 +3508,21 @@
           "scope": "a bar card can carry a user name and password"
         }
       ]
+    },
+    "188": {
+      "summary": "Tracking parameters stripped from page loads; Wi-Fi sign-in pages with HTTPS-only",
+      "areas": [
+        "privacy-blocking",
+        "tabs-navigation",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "69",
+          "scope": "HTTPS-only pauses in a tab signing in to a network"
+        }
+      ]
     }
   },
   "fileSummaries": {

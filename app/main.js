@@ -1299,6 +1299,7 @@ app.whenReady().then(async () => {
   // context (userData = P.dir; send/prompt/… bound to P's window, no-ops while it is closed) that handlers get as
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
   if (SMOKE || SHOT) require('./external-apps-test').install(require('electron').shell);
+  if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
   ctx = { windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),

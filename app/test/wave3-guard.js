@@ -398,6 +398,24 @@ fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
     });
     assert.deepEqual(failures, [], 'all seven security regressions pass');
 
+    { // §188: Wi-Fi sign-in: a check page that does not say Success opens the sign-in page in the failed tab, with upgrades paused there
+      const H = require('../https-only'), calls = [];
+      const fake = (status, body) => ({ url: 'http://portal.test/check', fetch: async u => { calls.push(u); return { status, text: async () => body }; } });
+      H.setPortal(fake(200, '<HTML><BODY>Success</BODY></HTML>')); assert.equal(await H.captive(), false);
+      assert.equal(await H.captive(), false); assert.equal(calls.length, 1, 'one check per 15 seconds');
+      H.setPortal(fake(302, '')); assert.equal(await H.captive(), true, 'a redirect is a sign-in page');
+      H.setPortal({ url: 'x', fetch: async () => { throw new Error('offline'); } }); assert.equal(await H.captive(), false, 'offline is not a sign-in page');
+      H.setPortal(fake(200, '<html>Hotel Wi-Fi</html>'));
+      const ev = {}, loaded = [], wc = { isDestroyed: () => false, on: (n, f) => { ev[n] = f; }, removeListener: () => {}, loadURL: async u => { loaded.push(u); } };
+      H.afterFailure(wc, -105, () => true); await new Promise(r => setTimeout(r, 10));
+      assert.deepEqual(loaded, ['http://portal.test/check']); assert.ok(H.inPortal(wc));
+      assert.equal(H.beforeRequest(A, { resourceType: 'mainFrame', url: 'http://hotel.example/login', webContents: wc }), null, 'no upgrade while signing in');
+      H.setPortal(fake(200, 'Success')); ev['did-finish-load'](); await new Promise(r => setTimeout(r, 10));
+      assert.ok(!H.inPortal(wc), 'signed in: upgrades come back');
+      const wc2 = { ...wc, loadURL: async u => loaded.push('again ' + u) }; H.setPortal(fake(302, '')); H.afterFailure(wc2, -3, () => true); H.afterFailure(wc2, -501, () => true);
+      await new Promise(r => setTimeout(r, 10)); assert.equal(loaded.length, 1, 'only connection and certificate errors');
+      H.setPortal(null);
+    }
     profiles.ofWebContents = realOf;
     console.log('wave 3 guard self-check ok · settings, secure DNS, per-site seeds, banner counts, HTTPS-only links, k-anonymity breach checks and stored booleans');
   } catch (e) { console.error(e); process.exitCode = 1; }

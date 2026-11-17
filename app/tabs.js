@@ -427,6 +427,7 @@ function createManager(o) {
       if(t.plugin){setImmediate(()=>{if(mine())replaceView(t,HOME_URL,{fallback:true});});return;} // -3 ERR_ABORTED: replaced, stopped or a download
       const insecure = require('./https-only').failed(wc, url, code); // 69: the upgrade failed: offer http instead
       setImmediate(() => { if (mine()) load(t, errorPageUrl(insecure ? { kind: 'insecure', code, ...insecure } : { kind: errorKind(code), code, url })); });
+      require('./https-only').afterFailure(wc, code, u => !!errorOf(u)); // §188: a Wi-Fi sign-in page in the way opens here
     });
     on('render-process-gone', (_e, d) => {
       if (d.reason === 'clean-exit') return;

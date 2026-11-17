@@ -1,5 +1,5 @@
 // Hidden site switches (§186): JavaScript, autoplay, mobile site, dark page, hidden elements, Site broken? and Global
-// Privacy Control, on a loopback page. Settings are put back afterwards.
+// Privacy Control, on a loopback page; §188 tracking parameters and Wi-Fi sign-in. Settings are put back afterwards.
 'use strict';
 const http = require('node:http');
 module.exports = async ({ check, until, tabs, loaded, P0 }) => {
@@ -56,6 +56,22 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     await again();
     check('186 ... it stays hidden on the next load', !!await until(async () => await display() === 'none', 3000));
     check('186 Show brings it back without a reload', sw.unhide(P0, wc, url, item.sel).ok && !!await until(async () => await display() === 'block', 3000) && sw.of(P0, url).hidden.length === 0);
+
+    // §188: a page load loses the tracking parameters the filter lists name (once the lists' engine is ready)
+    const blocker = require('../blocker');
+    if (await until(() => blocker.status().source !== 'domains', 15000)) {
+      wc.loadURL(url + '?gclid=abc&id=7&fbclid=def').catch(() => {}); await until(() => !wc.isLoading() && /id=7/.test(wc.getURL()), 8000);
+      check('188 tracking parameters are stripped from the address', wc.getURL() === url + '?id=7', wc.getURL());
+    } else check('188 the lists\' engine is ready', false, blocker.status());
+    // §188: a failed load on a network behind a sign-in page opens that page in the tab, with HTTPS-only paused there
+    const H = require('../https-only'), closed = http.createServer(); await new Promise(r => closed.listen(0, '127.0.0.1', r));
+    const dead = 'http://127.0.0.1:' + closed.address().port + '/'; await new Promise(r => closed.close(r));
+    H.setPortal({ url: url.replace('/page', '/portal'), fetch: async () => ({ status: 302, text: async () => '' }) });
+    try {
+      wc.loadURL(dead).catch(() => {});
+      check('188 a Wi-Fi sign-in page in the way opens in the tab', !!await until(() => wc.getURL().endsWith('/portal') && H.inPortal(wc), 8000), wc.getURL());
+    } finally { H.setPortal(null); }
+    await wc.loadURL(url).catch(() => {});
 
     sw.set(P0, url, 'js', false); sw.setDark(P0, wc, url, true); await sw.hide(P0, wc, box.x, box.y);
     const r = sw.siteBroken(P0, url), now = sw.of(P0, url), site = now.site;

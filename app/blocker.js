@@ -126,7 +126,7 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
   // A $redirect rule asks for uBlock's harmless stand-in script, which Dot cannot serve (the package ships none, and
   // Electron 45 fails a webRequest redirect to data:). Blocking instead breaks what uBlock meant to keep working, so a
   // stand-in rule alone lets the request through; a plain filter on the same request still blocks it.
-  // $removeparam rewrites (r.rewrite) are not applied.
+  // $removeparam rewrites apply to page loads only (cleanUrl, §188).
   if (r.filter && r.filter.isRedirect()) {
     let plain = true;
     try { plain = [...engine.matchAll(req)].some(f => !f.isException() && !f.isRedirect() && !f.isCSP()); } catch {}
@@ -134,6 +134,35 @@ function verdict(reqUrl, topUrl, type, cfg, list = S.list, engine = S.engine) {
   }
   return CANCEL;
 }
+
+/**
+ * §188: a page load's address without the tracking parameters the lists' $removeparam rules name (gclid, fbclid, …), or
+ * null. Same exceptions as blocking: off, a site turned off in the shield, sign-in and challenge flows.
+ * shortcut: page loads only (the address the owner sees and shares); subresource requests keep their parameters.
+ */
+function cleanUrl(url, cfg, engine = S.engine) {
+  if (!engine || !cfg || !cfg.enabled || !/^https?:\/\/[^?#]*\?/i.test(url)) return null;
+  const site = siteOf(url);
+  if ((site && cfg.exceptions.includes(site)) || isAuth(url, AUTH_TO) || require('./cloudflare').challengeURL(url)) return null;
+  // The engine's own rewrite applies only the first generic rule it finds, so the rules are applied here: every matching
+  // `$removeparam=name` removes that name unless an exception keeps it (or keeps them all).
+  // shortcut: plain names only; regex (/…/) and inverted (~) rules are skipped (9 in the shipped lists)
+  try {
+    let rules = removeparams.get(engine);
+    if (!rules) removeparams.set(engine, rules = engine.removeparams.getFilters());
+    const req = W.lib().Request.fromRawDetails({ url, sourceUrl: url, type: 'mainFrame' }), u = new URL(url);
+    const hits = rules.filter(f => u.searchParams.size && f.match(req)), keep = new Set(hits.filter(f => f.isException()).map(f => f.removeparam));
+    if (keep.has('')) return null;
+    let changed = false;
+    for (const f of hits) {
+      const k = f.removeparam;
+      if (f.isException() || keep.has(k) || !k || /^[~/]/.test(k) || !u.searchParams.has(k)) continue;
+      u.searchParams.delete(k); changed = true;
+    }
+    return changed ? u.href : null;
+  } catch { return null; }
+}
+const removeparams = new WeakMap(); // engine -> its $removeparam filters
 
 const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
 const cfgOf = Pr => {
@@ -454,6 +483,8 @@ function attachSession(ses, Pr) {
     };
     const upgrade = require('./https-only').beforeRequest(Pr, d); // 69: HTTPS-only first; the https:// load comes back through here
     if (upgrade) return cb(upgrade);
+    const clean = d.resourceType === 'mainFrame' && !require('./cloudflare').forRequest(d) ? cleanUrl(d.url, cfgOf(Pr)) : null; // §188
+    if (clean) return cb({ redirectURL: clean });
     require('./safe-browsing').beforeRequest(Pr, ses, d).then(v => v ? cb(v) : ads(), () => ads());
   });
 }
@@ -493,7 +524,7 @@ function register(ctx) {
   if (S.root) setImmediate(() => load().then(schedule));
 }
 
-module.exports = { attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
+module.exports = { cleanUrl, attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,
   LISTS, AUTH_HOSTS, AUTH_SITES, COSMETIC_WORLD,
   // tests: list URLs on a local server (also turns the schedule on in a test run), a fake clock, the hourly check now
   _setListUrls(map) { S.listUrls = map && typeof map === 'object' ? { ...map } : null; if (!S.listUrls && S.isTest && S.timer) { clearInterval(S.timer); S.timer = null; } schedule(); },
@@ -605,7 +636,13 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(v('https://tracker.test/x.js', 'https://optout.test/choices'), null, 'a $document rule allows its whole page');
   assert.deepStrictEqual(v('https://tracker.test/x.js', 'https://notoptout.test/'), CANCEL);
   assert.ok(pageAllowed('https://optout.test/', eng) && !pageAllowed('https://tracker.test/', eng) && !pageAllowed('https://news.example.org/a', eng), 'only $document rules, not a plain @@ rule');
-  assert.strictEqual(v('https://removeparam.test/a?utm_source=x', undefined, 'xhr'), null, '$removeparam is not applied');
+  assert.strictEqual(v('https://removeparam.test/a?utm_source=x', undefined, 'xhr'), null, '$removeparam never blocks');
+  // §188: page loads lose the parameters the lists name, nothing else, and not where blocking is off
+  assert.strictEqual(cleanUrl('https://removeparam.test/a?utm_source=x&id=7', CFG, eng), 'https://removeparam.test/a?id=7');
+  assert.strictEqual(cleanUrl('https://removeparam.test/a?utm_source=x', CFG, eng), 'https://removeparam.test/a');
+  assert.strictEqual(cleanUrl('https://removeparam.test/a?id=7', CFG, eng), null, 'nothing to strip');
+  assert.strictEqual(cleanUrl('https://removeparam.test/a?utm_source=x', { enabled: true, exceptions: ['removeparam.test'] }, eng), null, 'a site turned off');
+  assert.strictEqual(cleanUrl('https://removeparam.test/a?utm_source=x', { enabled: false, exceptions: [] }, eng), null);
   assert.strictEqual(eng.getCSPDirectives(W.lib().Request.fromRawDetails({ url: 'https://csp.test/', type: 'main_frame' })), undefined, '$csp is not applied');
   // 1. never a main frame (frames below it can be blocked); 2. off, or the page's site excepted
   assert.strictEqual(v('https://tracker.test/', undefined, 'mainFrame'), null);
@@ -866,6 +903,8 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   const t0 = Date.now(), real = W.build([...sh.src.map(s => ({ id: s.id, file: path.join(S.shippedDir, `${s.id}.txt`) })), domainsList()]);
   const ms = Date.now() - t0, re = W.lib().FiltersEngine.deserialize(real.bytes);
   const rv = (u, t = 'https://news.example.org/a', type = 'script') => verdict(u, t, type, CFG, list, re);
+  assert.strictEqual(cleanUrl('https://shop.example/item?id=4&gclid=abc&fbclid=def', CFG, re), 'https://shop.example/item?id=4', '§188: the shipped lists strip gclid and fbclid');
+  assert.strictEqual(cleanUrl('https://www.reddit.com/r/x?ref=a&ref_source=b&id=1', CFG, re), 'https://www.reddit.com/r/x?id=1', '§188: several rules for one site all apply');
   for (const [u, t] of [['https://www.google-analytics.com/analytics.js'], ['https://securepubads.g.doubleclick.net/tag/js/gpt.js'],
     ['https://connect.facebook.net/en_US/fbevents.js'], ['https://static.hotjar.com/c/hotjar-1.js'],
     ['http://www.quantserve.com:8080/collect.js', 'http://127.0.0.1:8080/track']]) assert.ok(rv(u, t), `blocked: ${u}`);
