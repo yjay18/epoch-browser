@@ -12389,3 +12389,13 @@ Plan phase 4, the last item: scribble over a page and the restyle tool applies i
 In a private window it follows chat's rules for private windows (`sketch:` channels are AI channels).
 
 Hidden: `sketch` (the overlay sits exactly over the tab; marks and a note go to chat as /restyle with the picture attached and the chat opened beside the page; the page is untouched; Escape sends nothing). Screenshot: `sketch-change`.
+
+## 185. Dot can be chosen as the default browser
+
+The owner could not pick Dot in System Settings › Desktop & Dock › Default web browser. Dot already told macOS it opens `http` and `https` links (`CFBundleURLTypes`), but macOS lists only apps that also open web pages, and Dot claimed no document types.
+
+The app's Info.plist (`build.mac.extendInfo`) now declares `CFBundleDocumentTypes` for `public.html` and `public.xhtml` as a Viewer with rank Alternate, so Dot is offered without taking over HTML files until the owner chooses it. `main.js` handles `open-file` for `.html`, `.htm` and `.xhtml`: a page handed over by Finder or another app opens in a tab of the last used profile (queued until the first window exists, at most 32), through the same path as Open file. Links handed over keep using `open-url` as before.
+
+Also in this change, a test fix: the hidden `viewer2` suite failed whenever it ran after the `ext` suite in the same process (seen once new suites moved it there). The extensions suite leaves an extension installed for the relaunch suite, and with an extension in the session `ghost.adopt` deliberately reloads a moved tab instead of moving its page, which the viewer suite's no-reload checks did not allow for. The viewer suite now turns installed extensions off while it runs and back on afterwards. The same failure happened on the phase 3 code, so it was not caused by §181–§184.
+
+Node proof: `test/wave2-nav.js` (links and web pages declared; the file handler exists). Hidden: the main group, `viewer2`, `wave2nav` and `relaunch` in one process.

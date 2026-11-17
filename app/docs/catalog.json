@@ -3468,6 +3468,13 @@
           "scope": "a restyle can start from the owner's marks on a picture of the page"
         }
       ]
+    },
+    "185": {
+      "summary": "Dot can be chosen as the default browser",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ]
     }
   },
   "fileSummaries": {

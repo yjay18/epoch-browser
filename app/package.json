@@ -91,6 +91,7 @@
       "icon": "build/icon.icns",
       "extendInfo": {
         "NSUserActivityTypes": ["NSUserActivityTypeBrowsingWeb"],
+        "CFBundleDocumentTypes": [{ "CFBundleTypeName": "Web page", "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate", "LSItemContentTypes": ["public.html", "public.xhtml"] }],
         "NSCameraUsageDescription": "A website you allow in Dot can use your camera.",
         "NSMicrophoneUsageDescription": "Dot uses your microphone when you talk to it. Websites you allow can use it too.",
         "NSLocationWhenInUseUsageDescription": "A website you allow in Dot can use your location."

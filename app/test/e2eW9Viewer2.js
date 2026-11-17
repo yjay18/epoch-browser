@@ -31,7 +31,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   // The chat's earlier research read pages, so a move of the owner's own tabs asks Yes (tab-actions' taint rule).
   const cardOn = id => until(() => { const m = chat._chats().find(c => c.id === id)?.messages.at(-1); return m?.streaming && m.consentCards?.some(c => !c.answer) && m; }, 15000);
   const answer = async (id, yes) => { const m = await cardOn(id); if (m) await invoke('chat:consent', tabs.wcOf(full), { chatId: id, messageId: m.id, cardId: m.consentCards.find(c => !c.answer).id, yes }); return m; };
+  // An extension loaded in the tabs' session makes a moved tab reload by design (ghost.adopt); the extensions suite leaves
+  // one installed for the relaunch suite, so this suite turns installed ones off while it runs and back on after.
+  const ext = require('../extensions'), extOn = ext.of(P0).items.filter(it => it.enabled).map(it => it.id);
   try {
+    for (const id of extOn) ext.setItem(P0, id, { enabled: false });
     chatModule._setDeps({ keys: { get: () => 'synthetic-viewer2-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w9-viewer2-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true); settings.set('chatViewerRatio', .5);
     for (const t of tabs.list().tabs.filter(t => t.internal === 'chat')) tabs.close(t.id, { quiet: true }); // one full chat tab: this suite's
@@ -158,6 +162,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     }
     check('W9 Viewer2 a web sender cannot move the chat', (await invoke('chat:collapse', tabs.wcOf(home), { chatId })).error === 'forbidden');
   } finally {
+    for (const id of extOn) ext.setItem(P0, id, { enabled: true });
     global.setTimeout = nativeTimeout; for (const { t } of idleTimers) clearTimeout(t);
     for (const id of chatIds) { await chat.stop(id); await chat.remove(id); }
     for (const t of tabs.list().tabs.filter(t => t.internal === 'chat')) tabs.close(t.id, { quiet: true });

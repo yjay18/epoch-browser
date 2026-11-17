@@ -142,6 +142,14 @@ app.on('open-url', (e, url) => {
   if (started) navigation.external(profiles.lastUsed(), url).catch(() => {});
   else if (pendingLinks.length < 32) pendingLinks.push(url);
 });
+// §185: macOS lists Dot as a possible default browser only because it also opens web pages; one opened from Finder lands in a tab
+const pendingFiles = [];
+app.on('open-file', (e, file) => {
+  e.preventDefault();
+  if (typeof file !== 'string' || !/\.(?:html?|xhtml)$/i.test(file)) return;
+  if (started) { const W = Wof(profiles.lastUsed()); if (W) openFiles(W, [file]); }
+  else if (pendingFiles.length < 32) pendingFiles.push(file);
+});
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) app.quit();
 
@@ -1391,6 +1399,7 @@ app.whenReady().then(async () => {
   const links = [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)];
   (async () => { for (const url of links) await navigation.external(P, url); })().catch(() => {});
   if (siteOnly) return;
+  if (pendingFiles.length && first) openFiles(first, pendingFiles.splice(0));
   reportDamaged(first);
   reportMigration(first, mig);
   if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});

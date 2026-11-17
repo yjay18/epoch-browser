@@ -110,6 +110,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     S.set('links', { rules: [{ domain: 'route.test', profile: B.id, space: 'work', target: 'tab' }] });
     const before = created.length; assert.equal(nav.popup(W, 1, 'https://route.test/oauth', 'new-window'), false, 'scripted pop-ups keep their opener'); assert.equal(created.length, before);
     assert.equal(JSON.stringify(nav.externalUrls(['--url=https://route.test', 'https://route.test', 'file:///secret'])), '["https://route.test"]');
+    { // §185: macOS lists a default browser only when it opens both web links and web pages
+      const mac = require('../package.json').build.mac, types = mac.extendInfo.CFBundleDocumentTypes.flatMap(t => t.LSItemContentTypes);
+      assert.ok(require('../package.json').build.protocols[0].schemes.join() === 'http,https' && types.includes('public.html') && types.includes('public.xhtml'), 'Dot can be chosen as the default browser');
+      assert.ok(require('node:fs').readFileSync(require('node:path').join(__dirname, '../main.js'), 'utf8').includes("app.on('open-file'"), 'a web page from Finder opens in a tab');
+    }
     S.set('links', { rules: [] });
     assert.ok(nav.peekLink(m, 'https://page.test/preview').ok);
     const preview = nav.state(W).peek.view;
