@@ -2,7 +2,7 @@
 'use strict';
 const http = require('node:http');
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
-  const W = mainExports.windowOf(P0), shell = W.shellView.webContents, S = js => shell.executeJavaScript(js);
+  const W = mainExports.windowOf(P0), shell = W.shellView.webContents, S = js => shell.executeJavaScript(js), nav = require('../nav-extras');
   const plugins = require('../plugins'), savedLayout = { ...plugins.of(P0).data.layout };
   const wav = (() => { const n = 8000, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); b.fill(128, 44); return b; })();
   const long = '<!doctype html><title>Long read</title><body style="font:16px sans-serif"><h1>Intro</h1><div style="height:1800px"></div><h2>Middle part</h2><div style="height:1800px"></div><h2>The end</h2><div style="height:1800px"></div>';
@@ -10,6 +10,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(wav); }
     res.writeHead(200, { 'content-type': 'text/html' });
     if (req.url === '/long') return res.end(long);
+    if (req.url === '/type') return res.end('<!doctype html><title>Type</title><body style="margin:0"><p id="t" style="margin:0;font:600 18px/26px Georgia, serif">Harbour notes</p></body>');
     if (req.url === '/login') return res.end('<!doctype html><title>Sign in</title><form><input name="u"><input type="password" name="p"></form>');
     if (/^\/article\d$/.test(req.url)) return res.end('<!doctype html><title>Article ' + req.url.slice(-1) + '</title><article><h1>Article ' + req.url.slice(-1) + '</h1><p>The harbour was quiet at dawn and the boats waited for the tide to turn.</p><p>Later the wind rose and the gulls came back over the stones.</p></article>');
     if (req.url === '/sound') return res.end('<!doctype html><title>Sound</title><audio id="a" src="/tone.wav" autoplay loop></audio>');
@@ -124,6 +125,20 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     check('198 ... scrolled to where the page was', !!made && !!await until(() => made.view.webContents.executeJavaScript('scrollY').then(y => y === 600).catch(() => false), 6000));
     made?.win.close();
     check('198 closing the window ends the tile', !!await until(() => !tile.tiles.has(made), 3000));
+
+    // §200: the designer's inspector (the tests never write to the clipboard)
+    const insp = require('../inspector'), ft = tabs.create({ url: base + '/type' }); open.push(ft); await loaded(ft); tabs.activate(ft);
+    const fwc = tabs.wcOf(ft); fwc.setBackgroundThrottling(false); const font = await insp.identify(fwc, 20, 12);
+    check('200 Identify font names the font, size, weight and line height', font?.text === 'Georgia · 18px · 600 · line 26px' && font.css === 'font: 600 18px/26px Georgia;', font);
+    const fl = nav.contextMenuItems(ft, { x: 20, y: 12, editFlags: {} }, P0).map(i => i.label).filter(Boolean);
+    check('200 the page menu has Identify font beside Inspect element', fl.indexOf('Identify font') === fl.indexOf('Inspect element') - 1, fl);
+    for (let i = 0; i < 15 && !tile.pending.get(W); i++) { if (!await tile.begin(W, 'ruler').catch(() => null)) await new Promise(r => setTimeout(r, 200)); } // a tab just shown paints first
+    const rs = tile.pending.get(W), before = tile.tiles.size;
+    check('200 /ruler shows the picker and pins nothing', rs?.mode === 'ruler' && tile.done(rs, { rect: { x: 0, y: 0, width: 100, height: 50 } }).ok && tile.tiles.size === before && !tile.pending.has(W));
+    const shot = await fwc.capturePage(), framed = require('electron').nativeImage.createFromBuffer(insp.frame(shot.toPNG()));
+    check('200 Frame wraps a screenshot in a window frame', framed.getSize().width === shot.getSize().width && framed.getSize().height === shot.getSize().height + (shot.getSize().width >= 2000 ? 60 : 30), [shot.getSize(), framed.getSize()]);
+    check('200 the screenshot card offers Frame', await S(`!!document.querySelector('#imageActions button[data-action="frame"]')`));
+    check('200 the eyedropper is there for /eyedropper', await S(`typeof window.EyeDropper === 'function'`));
 
     // §199: presentation mode hides the other tabs' titles, holds notifications, blurs a page with a password field
     const pres = require('../presentation'), lg = tabs.create({ url: base + '/login', activate: false }); open.push(lg); await loaded(lg);

@@ -7,10 +7,10 @@ const path = require('node:path'), capture = require('./page-capture'), document
 const pending = new Map(), tiles = new Set(); // window -> the open picker; the open tile windows
 const MAX = 8, RELOAD_MS = 5 * 60 * 1000;
 let ctx;
-async function begin(W) {
+async function begin(W, mode = 'tile') { // mode 'ruler' (§200): the same picker measures and pins nothing
   if (!W?.tabs || !W.win || W.win.isDestroyed()) throw Error('Open a web page first');
-  if (W.profile.incognito) throw Error('Not in a private window');
-  if (tiles.size >= MAX) throw Error('Close a tile first');
+  if (mode === 'tile' && W.profile.incognito) throw Error('Not in a private window');
+  if (mode === 'tile' && tiles.size >= MAX) throw Error('Close a tile first');
   pending.get(W)?.end();
   const id = W.tabs.activeId(), wc = W.tabs.wcOf(id), view = W.tabs.viewOf(id);
   if (!wc || !view || !/^https?:/.test(wc.getURL())) throw Error('Open a web page first');
@@ -23,7 +23,7 @@ async function begin(W) {
   overlay.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   overlay.webContents.on('will-navigate', e => e.preventDefault());
   overlay.setBounds(b); W.win.contentView.addChildView(overlay);
-  const s = { W, id, wc, overlay, document, b, scroll: Array.isArray(scroll) ? scroll.map(n => Math.max(0, Math.round(Number(n) || 0))) : [0, 0], url: wc.getURL(), title: wc.getTitle(), ended: false,
+  const s = { W, id, wc, overlay, document, b, mode, scroll: Array.isArray(scroll) ? scroll.map(n => Math.max(0, Math.round(Number(n) || 0))) : [0, 0], url: wc.getURL(), title: wc.getTitle(), ended: false,
     end() {
       if (s.ended) return; s.ended = true; clearInterval(s.timer);
       if (pending.get(W) === s) pending.delete(W);
@@ -32,14 +32,14 @@ async function begin(W) {
     } };
   s.timer = setInterval(() => { if (W.win.isDestroyed() || !documents.current(wc, document) || W.tabs.activeId() !== id) s.end(); }, 200); s.timer.unref();
   pending.set(W, s);
-  overlay.webContents.once('did-finish-load', () => { if (!s.ended) { overlay.webContents.send('tile:show', { image: image.toDataURL() }); overlay.webContents.focus(); } });
+  overlay.webContents.once('did-finish-load', () => { if (!s.ended) { overlay.webContents.send('tile:show', { image: image.toDataURL(), mode }); overlay.webContents.focus(); } });
   overlay.webContents.loadFile(path.join(__dirname, 'pages/tile-pick.html')).catch(() => s.end());
   return { ok: true };
 }
 /** The chosen box -> the tile window. rect: CSS pixels of the tab's view. */
 function done(s, p) {
   if (s.ended) return { ok: false };
-  if (p?.cancel === true) { s.end(); return { ok: true }; }
+  if (p?.cancel === true || s.mode === 'ruler') { s.end(); return { ok: true }; }
   const r = p?.rect, n = v => Number.isInteger(v) && v >= 0;
   if (!r || ![r.x, r.y, r.width, r.height].every(n) || r.width < 40 || r.height < 30 || r.x + r.width > s.b.width || r.y + r.height > s.b.height) return { ok: false, message: 'Drag over the part to keep' };
   if (!documents.current(s.wc, s.document)) { s.end(); return { ok: false, message: 'Page changed · try again' }; }
@@ -73,7 +73,7 @@ function open(W, t) {
 }
 function register(c) {
   ctx = c;
-  c.handle('tile:start', async (_p, { W }) => { try { return await begin(W); } catch (e) { return { ok: false, error: 'bad-input', message: String(e.message).slice(0, 120) }; } }, ['shell']);
+  c.handle('tile:start', async (p, { W }) => { try { return await begin(W, p?.mode === 'ruler' ? 'ruler' : 'tile'); } catch (e) { return { ok: false, error: 'bad-input', message: String(e.message).slice(0, 120) }; } }, ['shell']);
   require('electron').ipcMain.handle('tile:done', (e, p) => {
     const s = [...pending.values()].find(s => s.overlay.webContents === e.sender && require('./internal-pages').senderPage(e) === 'pages/tile-pick.html');
     if (!s || !p || typeof p !== 'object') return { ok: false };

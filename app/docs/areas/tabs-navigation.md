@@ -48,6 +48,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §198: `/tile` pins a box of the page as an always-on-top window showing that part of the live page (`live-tile.js`).
 
+§200: `/eyedropper`, `/ruler` (the tile picker measuring), right-click › Identify font, and Frame on screenshot cards (`inspector.js`).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -59,6 +61,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [bookmarks.js](../../bookmarks.js) — Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not secret, so plain JSON…
 - [highlights.js](../../highlights.js) — §179: highlights on web pages. The owner selects text, right-clicks, Highlight; it comes back on later visits. Painted with the CSS Custom…
 - [history.js](../../history.js) — Browsing history &#40;per profile&#41; and the address bar&#39;s suggestions. No Electron at the top level.
+- [inspector.js](../../inspector.js) — §200: the designer&#39;s inspector, main side. Right-click › Identify font names the font the text under the pointer is drawn in &#40;the first of its…
 - [live-tile.js](../../live-tile.js) — §198: live tiles. /tile shows the page&#39;s picture &#40;masked, as /sketch does&#41;; the owner drags a box over the part to keep and presses Pin. A small…
 - [nav-extras.js](../../nav-extras.js) — Find in page, per-site zoom, page context menu, devtools, reopen closed tab. Main process.
 - [navigation-page.js](../../navigation-page.js) — Runs only in an isolated world of an owner&#39;s tab. Native events wake main; there is no page IPC.

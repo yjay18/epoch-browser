@@ -352,6 +352,8 @@ function renderStrip() {
 tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
+// §200: main says something in the bar (Identify font's answer)
+dot.on('ui:echo', d => { if (typeof d?.text === 'string') echo(d.text.slice(0, 160), 6000); });
 // §199: presentation mode: other tabs' titles hide (CSS), and the bar says so with End
 let presenting = false;
 dot.on('presentation:update', d => { presenting = d?.on === true; document.documentElement.classList.toggle('presenting', presenting); $('#presentChip').hidden = !presenting; });
@@ -1035,6 +1037,11 @@ const commandHandlers = {
   '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
   '/screenshot page': () => dot.image.page(),
+  '/eyedropper': async () => { // §200: any pixel on screen, copied as hex
+    if (typeof window.EyeDropper !== 'function') return echo('The eyedropper is not available');
+    try { const { sRGBHex } = await new window.EyeDropper().open(); await navigator.clipboard.writeText(sRGBHex); echo(sRGBHex + ' · copied', 4000); } catch {}
+  },
+  '/ruler': async () => { const r = await call(dot.tile.start('ruler')); if (r && !r.ok) echo(r.message || errText(r)); return r; }, // §200
   '/present': () => call(dot.presentation.set(!presenting)),
   '/tile': async () => { const r = await call(dot.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
   '/sketch': async () => { const r = await call(dot.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },

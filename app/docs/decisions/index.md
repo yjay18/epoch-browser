@@ -206,3 +206,4 @@ Edges apply where rules differ; a scoped override leaves other earlier rules int
 | <a id="197"></a>[§197](../../ARCHITECTURE.md#197-listen-to-the-reading-list) | Listen to the reading list | [voice-media](../areas/voice-media.md), [tests](../areas/tests.md) | — | — |
 | <a id="198"></a>[§198](../../ARCHITECTURE.md#198-live-tiles) | Live tiles | [tabs-navigation](../areas/tabs-navigation.md), [internal-pages-docs](../areas/internal-pages-docs.md), [tests](../areas/tests.md) | — | — |
 | <a id="199"></a>[§199](../../ARCHITECTURE.md#199-presentation-mode) | Presentation mode | [shell-ipc](../areas/shell-ipc.md), [privacy-blocking](../areas/privacy-blocking.md), [tests](../areas/tests.md) | — | — |
+| <a id="200"></a>[§200](../../ARCHITECTURE.md#200-designers-inspector) | Designer's inspector | [tabs-navigation](../areas/tabs-navigation.md), [internal-pages-docs](../areas/internal-pages-docs.md), [tests](../areas/tests.md) | — | — |

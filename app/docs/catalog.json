@@ -145,6 +145,7 @@
         "bookmarks.js",
         "highlights.js",
         "history.js",
+        "inspector.js",
         "live-tile.js",
         "nav-extras.js",
         "navigation-page.js",
@@ -3621,6 +3622,14 @@
       "areas": [
         "shell-ipc",
         "privacy-blocking",
+        "tests"
+      ]
+    },
+    "200": {
+      "summary": "Designer's inspector",
+      "areas": [
+        "tabs-navigation",
+        "internal-pages-docs",
         "tests"
       ]
     }

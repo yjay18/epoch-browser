@@ -3,7 +3,11 @@
 (() => {
   const ink = document.getElementById('ink'), box = document.getElementById('box'), send = document.getElementById('send');
   let start = null, rect = null, sending = false;
-  const show = () => { box.hidden = !rect; if (rect) Object.assign(box.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.width + 'px', height: rect.height + 'px' }); send.disabled = !rect || rect.width < 40 || rect.height < 30; };
+  let ruler = false; // §200: the ruler measures the box and pins nothing
+  const show = () => {
+    box.hidden = !rect; if (rect) Object.assign(box.style, { left: rect.x + 'px', top: rect.y + 'px', width: rect.width + 'px', height: rect.height + 'px' }); send.disabled = !rect || rect.width < 40 || rect.height < 30;
+    if (ruler) document.getElementById('hint').textContent = rect ? `${rect.width} × ${rect.height} px · at ${rect.x}, ${rect.y}` : 'Drag to measure';
+  };
   ink.addEventListener('pointerdown', e => { if (e.button !== 0) return; ink.setPointerCapture(e.pointerId); start = [e.offsetX, e.offsetY]; rect = null; show(); });
   ink.addEventListener('pointermove', e => {
     if (!start) return;
@@ -19,6 +23,9 @@
     e.preventDefault(); if (sending || send.disabled) return;
     sending = true; const r = await window.dotTile.done({ rect }); if (!r?.ok) sending = false;
   };
-  window.dotTile.onShow(p => { document.getElementById('page').src = p.image; });
+  window.dotTile.onShow(p => {
+    document.getElementById('page').src = p.image;
+    if (p.mode === 'ruler') { ruler = true; send.hidden = true; document.getElementById('cancel').textContent = 'Done'; document.title = 'Ruler'; show(); }
+  });
   window.__tile = { set: r => { rect = r; show(); } };
 })();

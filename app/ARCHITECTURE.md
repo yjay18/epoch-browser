@@ -12531,3 +12531,14 @@ While it is on:
 Nothing is saved; the mode belongs to the window.
 
 Node proof: `node presentation.js` (a bank and a sign-in page are sensitive, an ordinary page is not). Hidden: `phase6` (the strip, other titles hidden, the password page blurred and the ordinary one not, notifications held, End, sharing turning it on and leaving the page turning it off).
+
+## 200. Designer's inspector
+
+Four small tools, each in a surface Dot already has.
+
+- **Eyedropper**: `/eyedropper` ("Pick a colour from the screen") opens Chromium's EyeDropper from the bar; the picked colour is copied as hex and shown in the bar.
+- **Ruler**: `/ruler` ("Measure part of this page") opens the live tile's picker (§198) in ruler mode: dragging a box shows its width, height and position in CSS pixels; Done closes it and nothing is pinned. Like tiles it is off in private windows.
+- **Identify font**: right-click › Identify font (beside Inspect element, on web pages) reads the text under the pointer in isolated world 1027: the first of its font families the page has loaded (a generic family when none is), size, weight and line height. The bar shows "Georgia · 18px · 600 · line 26px · copied" (`ui:echo`, the bar's new main-to-bar message) and the clipboard gets the CSS shorthand, `font: 600 18px/26px Georgia;`. The page's own text is reduced to safe characters first.
+- **Device frame**: the screenshot card has Frame, which wraps the picture in a plain window frame (a light title bar with three dots, rounded corners) composed directly on the bitmap, as the full-page stitch is (§178); the card's picture updates and Copy, Save and Annotate then use the framed one. A Retina picture gets a frame twice the size.
+
+Node proof: `node inspector.js` (the frame's size, a clear rounded corner, the picture under the bar). Hidden: `phase6` (the font named on a fixture page, the menu's place, the ruler pinning nothing, Frame's size, the card's button, the eyedropper present; the tests never write to the clipboard).

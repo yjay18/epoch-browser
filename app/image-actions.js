@@ -210,6 +210,7 @@ function register(c) {
     if (p.action === 'ocr') return ask(W, p.token, source.OCR_PROMPT, true);
     if (p.action === 'chat') return continueChat(W, s);
     if (!s.bytes) return bad('Choose an image first');
+    if (p.action === 'frame') { s.bytes = require('./inspector').frame(s.bytes); s.mime = 'image/png'; send(W, { token: s.token, thumbnail: thumbOf(s) }); return { ok: true, message: 'Framed' }; } // §200
     if (p.action === 'annotate') { if (W.profile.incognito) return bad('Annotate is unavailable in private windows'); const bytes = s.bytes; close(W); return require('./docs').annotate(W, bytes); } // §178
     const { nativeImage, clipboard, ClipboardItem, dialog } = require('electron');
     if (p.action === 'copy') { await clipboard.write([new ClipboardItem({ 'image/png': new Blob([nativeImage.createFromBuffer(s.bytes).toPNG()], { type: 'image/png' }) })]); return { ok: true, message: 'Copied' }; }
