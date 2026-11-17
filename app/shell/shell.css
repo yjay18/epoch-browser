@@ -641,7 +641,9 @@ body.overlay.pane-drop::before { display: none; }
 .command-entry:hover, .command-entry:focus-visible { background:var(--hover); }
 html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 
-.pcard[data-kind="space-delete"] select { max-width:140px; min-width:70px; height:24px; color:var(--fg); background:var(--panel,var(--bg)); border:1px solid var(--line-strong); border-radius:6px; font:11px var(--mono); }
+.pcard:is([data-kind="space-delete"],[data-kind="permission"]) select { max-width:140px; min-width:70px; height:24px; color:var(--fg); background:var(--panel,var(--bg)); border:1px solid var(--line-strong); border-radius:6px; font:11px var(--mono); }
+.pcard .prompt-field { width:132px; height:24px; box-sizing:border-box; padding:0 8px; color:var(--fg); background:var(--panel,var(--bg)); border:1px solid var(--line-strong); border-radius:6px; font:12px var(--sans); }
+.pcard .prompt-field:focus { outline:none; border-color:var(--accent); }
 
 :focus:not(:focus-visible) { outline: none; }
 

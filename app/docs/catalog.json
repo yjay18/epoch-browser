@@ -712,6 +712,7 @@
         "test/e2eF.js",
         "test/e2eFS.js",
         "test/e2eHighlights.js",
+        "test/e2eHttpAuth.js",
         "test/e2ePanels.js",
         "test/e2ePermissions.js",
         "test/e2eR4.js",
@@ -3490,6 +3491,21 @@
           "kind": "amends",
           "target": "69",
           "scope": "the shield's per-site switches"
+        }
+      ]
+    },
+    "187": {
+      "summary": "Sign-in card for HTTP authentication; screen and window picker",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "14",
+          "scope": "a bar card can carry a user name and password"
         }
       ]
     }

@@ -772,7 +772,7 @@ let promptSeq = 0;
  * @param {{signal?:AbortSignal, timeoutMs?:number, onShow?:()=>void}} [opts]
  * @returns {Promise<string>}
  */
-function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) {
+function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow, onValues } = {}) {
   if (!alive(W)) return Promise.resolve(req.safe);
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
@@ -793,7 +793,8 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow } = {}) 
       if (typeof req.icon === 'string' && req.icon.length <= 256 * 1024 && /^data:image\/png;base64,[a-zA-Z0-9+/]+={0,2}$/.test(req.icon)) ask.icon = req.icon;
     }
     // the bar shows one card at a time, oldest first: each card's time runs only while it is the one on screen
-    W.prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, start() {
+    if (req.kind === 'http-auth') ask.fields = true; // §187: the card asks for a user name and password
+    W.prompts.set(id, { ids: req.choices.map(c => c.id), finish, ask, onValues, start() {
       if (started) return;
       started = true;
       if (timeoutMs > 0) timer = setTimeout(onAbort, timeoutMs);
@@ -1018,11 +1019,15 @@ function registerIpc() {
   });
 
   handle('prompt:list',(_,{profile})=>({ok:true,prompts:[...Wof(profile).prompts.values()].map(p=>p.ask).filter(p=>MIRRORED(p.kind))}),['chat','lab']);
-  handle('prompt:reply', ({ id, choice }, meta) => {
+  handle('prompt:reply', ({ id, choice, values }, meta) => {
     const p = typeof id === 'string' ? Wof(meta.profile).prompts.get(id) : null;
     if (!p) return { ok: false, error: 'unknown-id' };
     if(meta.from!=='shell'&&!MIRRORED(p.ask.kind))return FORBIDDEN;
     if (!p.ids.includes(choice)) return BAD;
+    if (p.ask.fields && choice !== p.ask.safe) { // §187: typed in the shell's own card only, handed to the waiting request
+      if (meta.from !== 'shell' || !values || typeof values.user !== 'string' || typeof values.pass !== 'string' || values.user.length > 512 || values.pass.length > 1024) return BAD;
+      p.onValues?.({ user: values.user, pass: values.pass });
+    }
     p.finish(choice);
     return { ok: true };
   }, ['shell','chat','lab']);
@@ -1409,6 +1414,26 @@ app.whenReady().then(async () => {
 
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.
 app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preventDefault(); callback(); });
+// §187: a site or proxy asking for HTTP authentication (basic or digest) asks in the bar of its tab's window. The user
+// name and password go from that card to Chromium only: never stored, logged, or shown to chat or agents. Pages outside
+// the owner's tabs (ghosts, Dot's own views) are refused, as before.
+app.on('login', (e, wc, details, info, callback) => {
+  e.preventDefault();
+  const P = require('./profiles').ofWebContents(wc), m = tabs.managerOf(wc), W = windowsOf(P).find(x => x.tabs === m);
+  if (!W || !alive(W) || tabs.idOf(wc) == null) return callback();
+  let host = String(info?.host || ''); try { host = new URL(details?.url || '').host || host; } catch {}
+  if (info?.isProxy) host = String(info.host || 'proxy') + (info.port ? ':' + info.port : '');
+  const gone = new AbortController(), abort = () => gone.abort();
+  wc.once('destroyed', abort);
+  let given = null;
+  prompt(W, { kind: 'http-auth', origin: host.slice(0, 200), text: info?.isProxy ? 'Sign in to the proxy' : 'Sign in to this site',
+    choices: [{ id: 'signin', label: 'Sign in' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' },
+  { signal: gone.signal, timeoutMs: 0, onValues: v => { given = v; } }).then(choice => {
+    if (!wc.isDestroyed()) wc.removeListener('destroyed', abort);
+    try { if (choice === 'signin' && given) callback(given.user, given.pass); else callback(); } catch {}
+    given = null;
+  });
+});
 
 app.on('web-contents-created', (_e, wc) => {
   require('./google-signin').guardDebugger(wc);

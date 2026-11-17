@@ -34,6 +34,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §185: Dot declares web pages (`public.html`, `public.xhtml`) as well as web links, so macOS offers it as the default browser; `open-file` opens such a page in a tab.
 
+§187: `app.on('login')` asks in the bar (`http-auth` card with user name and password, shell replies only); the values go to Chromium and are never kept.
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

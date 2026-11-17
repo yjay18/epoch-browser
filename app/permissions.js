@@ -112,7 +112,9 @@ const hasOnce = (wc, origin, names) => {
 // Per-document request metadata only: checks alone do not mean a site used a permission.
 const used = new WeakMap();
 const usedFor = (wc, origin) => { const entry = used.get(wc); return entry?.origin === origin ? [...entry.names] : []; };
-async function request(ctx, st, { origin, names, wc }) {
+/** sources: names of the screens and windows a screen request may share (§187); more than one makes the card a picker
+ * and the answer that source's index (or false). */
+async function request(ctx, st, { origin, names, wc, sources }) {
   if (wc && !wc.isDestroyed()) {
     if (!used.has(wc)) wc.once('did-navigate', () => used.delete(wc));
     if (used.get(wc)?.origin !== origin) used.set(wc, { origin, names: new Set() });
@@ -134,12 +136,14 @@ async function request(ctx, st, { origin, names, wc }) {
   try {
     const choice = await ctx.prompt({
       kind: 'permission', origin: new URL(origin).host, text: textFor(names),
-      choices: [{ id: 'once', label: 'allow once' }, ...(screen ? [] : [{ id: 'always', label: 'always allow' }]), { id: 'deny', label: 'deny' }], safe: 'deny'
+      choices: [...(screen && sources?.length > 1 ? sources.map((n, i) => ({ id: 'src:' + i, label: String(n || 'Window').slice(0, 80) })) : [{ id: 'once', label: 'allow once' }]),
+        ...(screen ? [] : [{ id: 'always', label: 'always allow' }]), { id: 'deny', label: 'deny' }], safe: 'deny'
     }, { signal: ctrl.signal, timeoutMs: ASK_MS + 5000, onShow: () => { timer = setTimeout(abort, ASK_MS); } }); // ours fires first: a timeout is never stored
     if (ctrl.signal.aborted) return false;
     if (choice === 'always' && !screen) st.remember(origin, names, 'allow');
     if (choice === 'deny') st.remember(origin, names, 'deny');
     if (choice === 'once' && !screen && !wc.isDestroyed()) grantOnce(wc, origin, names);
+    if (screen && /^src:\d+$/.test(choice)) return Number(choice.slice(4));
     return choice === 'once' || (choice === 'always' && !screen);
   } finally {
     clearTimeout(timer);
@@ -226,7 +230,8 @@ function register(ctx) {
       return hasOnce(wc, origin, names) || names.every(n => ASK_FIRST.has(n));
     });
 
-    // getDisplayMedia: the first screen when allowed, never the system picker.
+    // getDisplayMedia: the owner picks a screen or window in the bar's card (§187), never the system picker (it would skip
+    // this per-site decision and the ghost check).
     ses.setDisplayMediaRequestHandler((req, callback) => {
       const deny = () => { try { callback(null); } catch {} };
       const frame = req.frame;
@@ -238,12 +243,13 @@ function register(ctx) {
       if (frame.top && frame !== frame.top && askableOrigin(frame.top.url) !== origin) return deny(); // cross-origin iframe
       const pre = wc && displayOk.get(wc.id);
       if (wc) displayOk.delete(wc.id);
-      const asked = pre && pre.origin === origin && pre.until > Date.now() ? Promise.resolve(true) : request(pc(P), mine(), { origin, names: ['display-capture'], wc });
-      asked.then(async ok => {
-        if (!ok) return deny();
-        const sources = await require('electron').desktopCapturer.getSources({ types: ['screen'] });
+      const allowed = pre && pre.origin === origin && pre.until > Date.now();
+      require('electron').desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then(async sources => {
         if (!sources.length) return deny();
-        try { callback({ video: sources[0] }); } catch {}
+        const picked = allowed && sources.length === 1 ? 0 : await request(pc(P), mine(), { origin, names: ['display-capture'], wc, sources: sources.map(s => s.name) });
+        const i = picked === true ? 0 : picked;
+        if (!Number.isInteger(i) || !sources[i]) return deny();
+        try { callback({ video: sources[i] }); } catch {}
       }).catch(deny);
     });
   });
@@ -425,6 +431,13 @@ if (require.main === module) {
       const dA = path.join(dir, 'A'), dB = path.join(dir, 'B'); fs.mkdirSync(dA); fs.mkdirSync(dB);
       create({ userData: dA }).remember('https://a.example', ['camera'], 'deny');
       assert.ok(create({ userData: dA }).origins.has('https://a.example') && !create({ userData: dB }).origins.has('https://a.example'));
+      { // §187: a screen request with several sources is a picker; the answer is the source's index
+        const wc = { isDestroyed: () => false, once() {}, on() {}, removeListener() {} }, st = { origins: new Map(), remember: () => assert.fail('a pick is never stored') };
+        let seen = null; const pick = choice => ({ prompt: async req => { seen = req; return choice; } });
+        assert.strictEqual(await request(pick('src:1'), st, { origin: 'https://ok.example', names: ['display-capture'], wc, sources: ['Entire screen', 'Notes — List'] }), 1);
+        assert.deepStrictEqual(seen.choices.map(c => c.id), ['src:0', 'src:1', 'deny']);
+        assert.strictEqual(await request(pick('once'), st, { origin: 'https://ok.example', names: ['display-capture'], wc, sources: ['Entire screen'] }), true, 'one source: allow once as before');
+      }
       console.log('permissions self-check ok');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

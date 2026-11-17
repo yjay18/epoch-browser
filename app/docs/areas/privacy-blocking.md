@@ -28,6 +28,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §186: per-site JavaScript, autoplay, mobile site, dark page and hidden elements live in `site-switches.js` (settings `siteSwitches`); Site broken? resets them and turns the site's protections off; every request sends Global Privacy Control.
 
+§187: screen sharing lists screens and windows in its card; the chosen one is shared.
+
 ## Verification
 
 `node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).

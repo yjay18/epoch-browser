@@ -157,7 +157,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     stop: () => call('find:stop', {})
   },
   zoom: { set: dir => call('zoom:set', { dir }) },
-  prompt: { reply: (id, choice) => call('prompt:reply', { id, choice }) },
+  prompt: { reply: (id, choice, values) => call('prompt:reply', { id, choice, ...(values ? { values } : {}) }) },
   downloads: {
     list: () => call('downloads:list', {}),
     acknowledge: () => call('downloads:acknowledge', {}),

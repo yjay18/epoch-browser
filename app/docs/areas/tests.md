@@ -111,6 +111,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eF.js](../../test/e2eF.js) — Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
 - [test/e2eFS.js](../../test/e2eFS.js) — Pass FS &#40;ARCHITECTURE.md 28&#41;: a page&#39;s full screen and macOS full screen. Every window stays hidden: macOS full screen is never reached in a test…
 - [test/e2eHighlights.js](../../test/e2eHighlights.js) — Hidden highlights &#40;§179&#41;: select, Highlight, reload, it comes back; hit test and menu items; loopback page only.
+- [test/e2eHttpAuth.js](../../test/e2eHttpAuth.js) — Hidden HTTP authentication &#40;§187&#41;: a loopback page that asks for a user name and password shows the bar&#39;s sign-in card; a wrong password asks…
 - [test/e2ePanels.js](../../test/e2ePanels.js) — Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
 - [test/e2ePermissions.js](../../test/e2ePermissions.js) — Agent permissions: real settings IPC/DOM, document-bound forms, page input and redirect policy; local fixtures only.
 - [test/e2eR4.js](../../test/e2eR4.js) — R4 hidden app checks. Voice uses a text-only fake host; native dictation remains unavailable.

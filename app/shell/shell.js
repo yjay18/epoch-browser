@@ -1651,7 +1651,7 @@ const PROMPT_ARM_MS = 500;
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab · Run code and work with files', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'This Mac',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
-  'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code' };
+  'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code', 'http-auth': 'Sign in' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1674,6 +1674,15 @@ function renderPrompt() {
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
     }));
+    const sources = p.kind === 'permission' ? p.choices.filter(c => c.id.startsWith('src:')) : [];
+    if (sources.length) { // §187: a screen request lists the screens and windows; one select and Share
+      const select = el('select'); select.setAttribute('aria-label', 'Share');
+      for (const c of sources) { const o = el('option', null, c.label); o.value = c.id; select.append(o); }
+      const share = el('button', 'btn lead', 'Share'); share.type = 'button'; share.dataset.choice = sources[0].id;
+      select.onchange = () => { share.dataset.choice = select.value; };
+      for (const b of [...promptChoices.children]) if (b.dataset.choice.startsWith('src:')) b.remove();
+      promptChoices.prepend(select, share);
+    }
     if (p.kind === 'space-delete') {
       const moves = p.choices.filter(c => c.id.startsWith('move:'));
       if (moves.length) {
@@ -1685,8 +1694,16 @@ function renderPrompt() {
         promptChoices.prepend(select, move);
       }
     }
+    if (p.fields) { // §187: HTTP authentication; the values go to main with the reply and nowhere else
+      const user = el('input'), pass = el('input');
+      user.type = 'text'; user.autocomplete = 'username'; user.placeholder = 'Username'; user.setAttribute('aria-label', 'Username'); user.spellcheck = false;
+      pass.type = 'password'; pass.autocomplete = 'current-password'; pass.placeholder = 'Password'; pass.setAttribute('aria-label', 'Password');
+      for (const f of [user, pass]) { f.className = 'prompt-field'; f.maxLength = f === user ? 512 : 1024; f.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); replyPrompt(p, 'signin'); } }; }
+      promptChoices.prepend(user, pass); p.read = () => ({ user: user.value, pass: pass.value });
+    }
     term.classList.add('prompting'); promptEl.hidden = false;
     if (p.kind === 'action') promptChoices.querySelector('button')?.focus();
+    if (p.fields) promptChoices.querySelector('input')?.focus();
   }
   promptMore.textContent = prompts.length > 1 ? '+' + (prompts.length - 1) : '';
   window.dotConsent?.sync(p);
@@ -1698,7 +1715,7 @@ function dropPrompt(id) {
 async function replyPrompt(p, choice) {
   if (!p || p.answered || (choice === 'yes' && performance.now() - promptAt < 400)) return;
   p.answered = true;
-  const r = await call(dot.prompt.reply(p.id, choice));
+  const r = await call(dot.prompt.reply(p.id, choice, p.fields && choice !== p.safe ? p.read() : undefined));
   if (!r.ok) { if (r.error === 'unknown-id') dropPrompt(p.id); else p.answered = false; }
   // on success prompt:settled removes the card
 }
@@ -1711,7 +1728,7 @@ dot.on('prompt:ask', p => {
   const choices = p.choices.filter(c => typeof c?.id === 'string' && typeof c?.label === 'string');
   if (!choices.length) return;
   prompts.push({ id: p.id, kind: String(p.kind || ''), origin: String(p.origin || ''), text: String(p.text || ''), choices,
-    safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id, icon: p.icon, symbols: p.symbols });
+    safe: choices.some(c => c.id === p.safe) ? p.safe : choices[choices.length - 1].id, icon: p.icon, symbols: p.symbols, fields: p.fields === true });
   renderPrompt();
 });
 dot.on('prompt:settled', d => {if(prompts.find(p=>p.id===d?.id)?.kind==='lab'&&d.choice==='yes'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');}dropPrompt(d?.id);});

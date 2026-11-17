@@ -12416,3 +12416,13 @@ JavaScript, autoplay and mobile site reload the page, as fingerprint protection 
 **Global Privacy Control**: every web request carries `Sec-GPC: 1` and pages see `navigator.globalPrivacyControl === true` (frames only; workers keep their own navigator). There is no switch: the signal only asks sites not to sell or share data.
 
 Node proof: `node site-switches.js` (selector safety, validation, headers, set). Hidden: `sitesw` (JavaScript, autoplay, mobile, dark, hide, Show, Site broken?, the GPC header and property on a loopback page).
+
+## 187. Sign-in card for HTTP authentication; screen and window picker
+
+Two daily-driver gaps from phase 5.
+
+**HTTP authentication.** A site (or proxy) that answers with `WWW-Authenticate` (basic or digest) used to show its refusal page, because Electron cancels such a request when nothing handles `app.on('login')`. Main now handles it for the owner's tabs only: the tab's window shows a bar card (`kind: 'http-auth'`, tag "Sign in", the site's host and port, or the proxy's) with a user name field, a password field, Sign in and Cancel. The card has no timeout; it ends when answered or when the tab closes. The values travel once, from the shell's own card to `prompt:reply` (shell sender only, at most 512 and 1024 characters) and straight to Chromium's callback. Dot does not store, log or show them, and they never reach chat, mirrored cards or agents. The site's realm text is not shown, because a site could word it to look like Dot. A wrong password asks again (the server answers 401 once more); Cancel shows the site's own refusal; Chromium reuses accepted credentials for that origin as usual. Ghost tabs and Dot's own views still refuse such requests.
+
+**Screen and window picker.** `getDisplayMedia` used to share the first screen once allowed. It now lists the screens and windows (`desktopCapturer.getSources({types: ['screen', 'window']})`, no thumbnails) in the same screen-sharing card: with more than one source the card shows a select and Share in place of Allow once, and the chosen source is shared. Deny works as before. With one source, or after a permission card already allowed it in the last 10 seconds with one source, nothing changes. Dot still does not use the macOS system picker, which would skip the per-site decision and the ghost refusal.
+
+Node proof: `node permissions.js` (a picker answer is the source's index; one source keeps Allow once). Hidden: `httpauth` (the card and its fields, a wrong password, the right one, Cancel).
