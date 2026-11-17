@@ -166,6 +166,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §183: on a canvas, Make dashboard turns selected labelled boxes into a dashboard laid out the same way (one widget per box).
 
+§213: a model's pending board edit survives a quit; Keep and Undo still work after a restart.
+
 ## Verification
 
 `node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).

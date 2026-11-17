@@ -12632,3 +12632,11 @@ A PNG, JPEG or WebP picture dropped anywhere on the chat page, or pasted into it
 A model that cannot take pictures (`providers.acceptsImages`) is refused before anything is sent, with a reason, instead of silently dropping the picture. Any other dropped file is refused with what chat takes. The channel is `chat:attach-image`, chat's own sender only; like every `chat:` channel it follows the private-window AI switch.
 
 **Checks.** `page-selection.js` self-check; hidden `phase9` e2e: drop, paste, the image part on the wire, the blind-model refusal, and both refusals of non-pictures.
+
+## 213. /draw drafts survive quitting
+
+The model's pending edit to a board (§161: Keep or Undo) was kept in memory only, so a quit kept the edit and lost Undo. Each pending draft (the scene before the first edit and the scene the model last left) is now also written to `<profile>/docs/board-drafts/<drawing>.json` with the private-file writer, read back on first use after a restart, and removed when the owner keeps or undoes it. The draw page already asks main whether a draft is pending, so its Keep and Undo bar comes back by itself. Private windows never draw on boards, and the folder is never used for them.
+
+Shortcut: a draft file of a drawing that is later deleted stays until that profile's docs folder is cleared; it is never offered again.
+
+**Checks.** `board-tools.js` self-check: an edit, a simulated restart (`docs.of.drop`), then Undo takes it back and leaves no file.

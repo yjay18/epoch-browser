@@ -3755,6 +3755,19 @@
           "scope": "Select on page attachments also come from dropped or pasted pictures"
         }
       ]
+    },
+    "213": {
+      "summary": "/draw drafts survive quitting",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "board drafts persist across quits"
+        }
+      ]
     }
   },
   "fileSummaries": {

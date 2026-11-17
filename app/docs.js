@@ -205,7 +205,7 @@ function create(P) {
 }
 const instances = new Map();
 const of = P => { if (!instances.has(P)) instances.set(P, create(P)); return instances.get(P); };
-of.drop = id => { for (const [P, s] of instances) if (P.id === id) { s.dispose(); instances.delete(P); } };
+of.drop = id => { for (const [P, s] of instances) if (P.id === id) { s.dispose(); instances.delete(P); } for (const k of drafts.keys()) if (k.startsWith(id + ':')) drafts.delete(k); };
 function open(W, id) {
   const s = of(W.profile); if (id !== undefined && !s.has(id)) throw Error('Doc not found');
   const url = id ? link(id) : 'dot://docs', t = W.tabs.list().tabs.find(t => t.url === url);
@@ -294,8 +294,24 @@ async function boardAdd(P, data) {
 // ---- 161: the model's edits to a board are a draft the owner Keeps or Undoes ----
 // One record per drawing: the scene before the first edit, and the scene as the model last left it. Undo puts the
 // first back and re-applies whatever the owner did since the second (joined by element), so the owner's own strokes
-// made while a draft is pending survive. A second edit before Keep extends the same draft. Memory only: a quit keeps the edit.
+// made while a draft is pending survive. A second edit before Keep extends the same draft. §213: each draft is also kept in
+// <profile>/docs/board-drafts/<drawing>.json, so Keep and Undo still work after a quit (never written in a private window).
 const drafts = new Map(), draftKey = (profile, id) => profile.id + ':' + id;
+const draftDir = profile => !profile.incognito && profile.dir ? path.join(profile.dir, 'docs', 'board-drafts') : null;
+function draftOf(profile, id) {
+  const key = draftKey(profile, id);
+  if (!drafts.has(key)) {
+    const dir = draftDir(profile), d = dir && drawingStore.idOK(id) ? store.readJson(path.join(dir, id + '.json'), require('./pages/draw-core').LIMITS.bytes * 2 + 4096) : null;
+    drafts.set(key, d?.before && d?.after ? d : null);
+  }
+  return drafts.get(key);
+}
+function setDraft(profile, id, d) {
+  drafts.set(draftKey(profile, id), d);
+  const dir = draftDir(profile), file = dir && path.join(dir, id + '.json');
+  if (!file) return;
+  if (d) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(file, JSON.stringify(d)); } else fs.rmSync(file, { force: true });
+}
 const tellBoards = new Set(); let context = null;
 function told(profile, id) { for (const fn of tellBoards) fn(profile, id); }
 /** Ask every open editor of this drawing to save what it holds, so the store is what the owner sees. */
@@ -311,16 +327,16 @@ async function flushBoards(profile, id) {
  */
 function boardEdit(profile, id, change) {
   if (profile.incognito) throw Error('Drawings are unavailable in a private window');
-  const s = of(profile), old = s.drawings.get(id), next = s.drawings.save(id, change(structuredClone(old.scene)), old.updatedAt), key = draftKey(profile, id), had = drafts.get(key);
-  drafts.set(key, { before: had ? had.before : old.scene, after: next.scene });
+  const s = of(profile), old = s.drawings.get(id), had = draftOf(profile, id), next = s.drawings.save(id, change(structuredClone(old.scene)), old.updatedAt);
+  setDraft(profile, id, { before: had ? had.before : old.scene, after: next.scene });
   told(profile, id); return next;
 }
 /** what: 'keep' forgets the draft; 'undo' restores the scene before it, keeping what the owner changed since. */
 function boardDraft(profile, id, what) {
-  const key = draftKey(profile, id), d = drafts.get(key);
   if (!['keep', 'undo'].includes(what)) throw Error('Invalid drawing');
+  const d = draftOf(profile, id);
   if (!d) return false;
-  drafts.delete(key);
+  setDraft(profile, id, null);
   if (what === 'undo') {
     const s = of(profile), now = s.drawings.get(id), core = require('./pages/draw-core'), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const scene = { ...now.scene, elements: core.merge(d.after.elements, now.scene.elements, d.before.elements), cover: same(now.scene.cover, d.after.cover) ? d.before.cover : now.scene.cover };
@@ -329,7 +345,7 @@ function boardDraft(profile, id, what) {
   }
   told(profile, id); return true;
 }
-const hasDraft = (profile, id) => drafts.has(draftKey(profile, id));
+const hasDraft = (profile, id) => !!draftOf(profile, id);
 const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 function pngBytes(data, max) {
   if (typeof data !== 'string' || data.length > max || !PNG_URL.test(data)) throw Error('Invalid drawing');

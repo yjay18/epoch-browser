@@ -145,7 +145,7 @@ if (require.main === module) {
   (async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-board-')), P = { id: 'board-tools', dir }, asked = [], shownIds = [];
     try {
-      const s = docs.of(P), other = s.drawings.add();
+      let s = docs.of(P); const other = s.drawings.add();
       let answer = true, open = false;
       const tool = session({ profile: P, consent: { ask: async (action, target, o) => { asked.push([action, target, o.question]); return answer; } }, shown: () => open, show: id => { shownIds.push(id); open = true; }, flush: async () => {} });
       const made = await tool('board_edit', { add: [{ ref: 'a', type: 'rect', x: 0, y: 0, w: 100, h: 60, text: 'One' }] });
@@ -157,6 +157,10 @@ if (require.main === module) {
       s.drawings.save(drawings.MAIN, { ...now.scene, elements: [...now.scene.elements, mine] }, now.updatedAt);
       assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), true); assert.deepEqual(s.drawings.get(drawings.MAIN).scene.elements.map(e => e.id), ['ownerown']); assert.equal(docs.hasDraft(P, drawings.MAIN), false);
       assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), false, 'nothing left to undo');
+      await tool('board_edit', { add: [{ type: 'rect', x: 0, y: 0, w: 50, h: 50 }] });
+      docs.of.drop(P.id); s = docs.of(P); // §213: a quit keeps the draft; after it Undo still takes the model's edit back
+      assert.equal(docs.hasDraft(P, drawings.MAIN), true); assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), true); assert.deepEqual(s.drawings.get(drawings.MAIN).scene.elements.map(e => e.id), ['ownerown']);
+      assert.ok(!fs.existsSync(path.join(dir, 'docs', 'board-drafts', drawings.MAIN + '.json')), 'a settled draft leaves no file');
       await tool('board_edit', { add: [{ type: 'rect', x: 0, y: 0, w: 50, h: 50 }] }); assert.equal(docs.boardDraft(P, drawings.MAIN, 'keep'), true); assert.equal(s.drawings.get(drawings.MAIN).scene.elements.length, 2);
       // another drawing asks for itself; No refuses and changes nothing; a private window never draws
       open = false; answer = false;
