@@ -32,7 +32,7 @@ function readRows(dir) {
   const data = store.readJson(path.join(dir, FILE), 1024 * 1024);
   const rows = data && data.v === 1 && Array.isArray(data.agents) ? data.agents : [];
   return rows.filter(a => a && ID.test(a.id) && typeof a.name === 'string' && HASH.test(a.tokenHash) && Number.isFinite(a.approvedAt))
-    .map(a => ({ id: a.id, name: cleanName(a.name), tokenHash: a.tokenHash, approvedAt: a.approvedAt, ...(a.revoked === true ? { revoked: true } : {}) }))
+    .map(a => ({ id: a.id, name: cleanName(a.name), tokenHash: a.tokenHash, approvedAt: a.approvedAt, ...(a.revoked === true ? { revoked: true } : {}), ...(a.isolated === true ? { isolated: true } : {}) }))
     .slice(-MAX_AGENTS);
 }
 
@@ -57,7 +57,10 @@ function create(c = {}) {
   function save() { if (dir) store.writePrivate(path.join(dir, FILE), JSON.stringify({ v: 1, agents })); }
 
   /** Renderer/settings-safe list: never the token or its hash. */
-  function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt })); }
+  function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt, isolated: a.isolated === true })); }
+  /** §204: this agent's ghost tabs start signed out (a temporary session) instead of using the profile's sign-ins. */
+  function setIsolated(id, on) { const a = agents.find(x => x.id === id && !x.revoked); if (!a || typeof on !== 'boolean') return false; if (on) a.isolated = true; else delete a.isolated; save(); return true; }
+  const isIsolated = id => agents.some(a => a.id === id && !a.revoked && a.isolated === true);
 
   /**
    * Record an approval (name + token hash), persist, return the agent id. Called after the owner approves the card.
@@ -88,7 +91,7 @@ function create(c = {}) {
   /** Verify a presented token against a stored hash, constant-time. @returns {object|null} the agent row, else null. */
   function verify(token) { return match(agents, token); }
 
-  return { profile: P, list, approve, revoke, isActive, verify, dispose() {} };
+  return { profile: P, list, approve, revoke, setIsolated, isIsolated, isActive, verify, dispose() {} };
 }
 
 const of = profiles.scoped(create);
@@ -121,6 +124,13 @@ const verify = t => legacy().verify(t);         // deprecated (pass 4.5)
 /** Settings only: mcp:list {}, mcp:revoke {id}, on the sender's profile. New-agent approval is a ctx.prompt card from mcp-server. */
 function register(ctx) {
   ctx.handle('mcp:list', (_p, { profile } = {}) => ({ ok: true, agents: of(profile).list() }), 'settings');
+  ctx.handle('mcp:set', ({ id, isolated }, { profile, ctx: pc } = {}) => { // §204
+    if (typeof id !== 'string' || !ID.test(id) || typeof isolated !== 'boolean') return { ok: false, error: 'bad-input' };
+    const reg = of(profile);
+    if (!reg.setIsolated(id, isolated)) return { ok: false, error: 'not-found' };
+    (pc || ctx).sendTo('settings', 'mcp:update', { agents: reg.list() });
+    return { ok: true, agents: reg.list() };
+  }, 'settings');
   ctx.handle('mcp:revoke', ({ id }, { profile, ctx: pc } = {}) => {
     if (typeof id !== 'string' || !ID.test(id)) return { ok: false, error: 'bad-input' };
     const reg = of(profile);
@@ -158,7 +168,17 @@ if (require.main === module) {
     assert.equal(verify(t).id, id);
     assert.equal(verify('wrong-token-wrong-token'), null);
     assert.equal(verify(42), null);
-    assert.deepEqual(Object.keys(list()[0]), ['id', 'name', 'approvedAt'], 'list never carries the token or its hash');
+    assert.deepEqual(Object.keys(list()[0]), ['id', 'name', 'approvedAt', 'isolated'], 'list never carries the token or its hash');
+    { // §204: one agent can work signed out; the setting survives a restart and a revoked agent has none
+      const dir = require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'dot-agents-'));
+      try {
+        const r = create({ userData: dir }), id = r.approve({ name: 'outside', tokenHash: hashToken('x'.repeat(40)) });
+        assert.ok(r.setIsolated(id, true) && create({ userData: dir }).isIsolated(id) && create({ userData: dir }).list()[0].isolated === true);
+        assert.ok(r.setIsolated(id, false) && !create({ userData: dir }).isIsolated(id));
+        assert.ok(!r.setIsolated(id, 'yes') && !r.setIsolated('0'.repeat(16), true));
+        r.setIsolated(id, true); r.revoke(id); assert.ok(!r.isIsolated(id));
+      } finally { require('node:fs').rmSync(dir, { recursive: true, force: true }); }
+    }
     const raw = fs.readFileSync(path.join(tmp, FILE), 'utf8');
     assert.ok(!raw.includes(t) && raw.includes(hashToken(t)), 'only the hash is on disk');
     assert.equal(fs.statSync(path.join(tmp, FILE)).mode & 0o777, 0o600);

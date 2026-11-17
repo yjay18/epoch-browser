@@ -1042,6 +1042,7 @@ const commandHandlers = {
     try { const { sRGBHex } = await new window.EyeDropper().open(); await navigator.clipboard.writeText(sRGBHex); echo(sRGBHex + ' · copied', 4000); } catch {}
   },
   '/ruler': async () => { const r = await call(dot.tile.start('ruler')); if (r && !r.ok) echo(r.message || errText(r)); return r; }, // §200
+  '/collect': () => call(dot.tabs.collect()).then(r => { if (!r.ok) echo(r.message || errText(r)); }), // §201
   '/present': () => call(dot.presentation.set(!presenting)),
   '/tile': async () => { const r = await call(dot.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
   '/sketch': async () => { const r = await call(dot.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },
@@ -1224,6 +1225,8 @@ async function run(raw, pick) {
   if (pluginCommand) { const r = await call(dot.plugins.command(pluginCommand.id, pluginCommand.c)); echo(r.ok ? '✓ ' + q : r.message || r.error); return r; }
   const sp = /^\/ask space(?:\s+([\s\S]*))?$/i.exec(text);   // 70: before /ask, which reads only this page
   if (sp) return sp[1]?.trim() ? window.dotAi.askSpace(sp[1].trim()) : focusCmd('/ask space ');
+  const rh = /^\/rehearse(?:\s+([\s\S]*))?$/i.exec(text); // §206
+  if (rh) return rh[1]?.trim() ? rehearse(rh[1].trim()) : focusCmd('/rehearse ');
   const m = /^\/(ask|do|lab)\s+(\S[\s\S]*)$/i.exec(text);
   if (m) return agent(m[1].toLowerCase(), m[2].trim());
   const a = WITH_ARGS.exec(text), partial = pick && pick.c !== q && pick.c.startsWith(q);   // "/space n" + Enter on "/space new"
@@ -1876,18 +1879,63 @@ async function agent(kind, text, follow = false) {
   }
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
   else {
-    agentOut.append(el('div', 'answer', String((kind === 'do' ? r.summary : r.answer) || 'Done')));
+    const box = el('div', 'answer'); box.append(...(kind === 'ask' && r.sources ? citedNodes(String(r.answer || ''), r.sources) : [String((kind === 'do' ? r.summary : r.answer) || 'Done')])); agentOut.append(box); // §205
     if (kind !== 'do' && typeof r.answer === 'string' && r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: r.answer.slice(0, 12000) }); agentFollow.hidden = false; }
     for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
+  if (kind === 'do' && r.receipt && typeof r.receipt === 'object') agentOut.append(receiptOf(r.receipt)); // §203
   loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
   return r;
 }
 
+/** §206: /rehearse: the plan as an editable storyboard; Run sends the goal with the edited steps to /do. */
+async function rehearse(goal) {
+  if (agentBusy) return echo(ERR.busy);
+  setBusy(true); panel.dataset.kind = 'do'; agentFollow.hidden = true; agentThread = []; agentPast.replaceChildren();
+  agentQ.textContent = '/rehearse ' + goal; agentLog.replaceChildren(); clearConfirm();
+  const wait = el('p', 'thinking'); wait.append(el('i', 'led'), 'Planning…'); agentOut.replaceChildren(wait); showPanel();
+  const r = await call(dot.agent.plan(goal));
+  setBusy(false); agentOut.replaceChildren();
+  if (!r.ok) { if (SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); } else if (r.error !== 'stopped') agentOut.append(el('p', 'err', sentence(errText(r)))); return r; }
+  const board = el('ol', 'storyboard');
+  for (const step of r.steps.slice(0, 10)) { const li = el('li', null, String(step)); li.contentEditable = 'plaintext-only'; li.spellcheck = false; board.append(li); }
+  const run = el('button', 'btn lead', 'Run'), cancel = el('button', 'btn quiet', 'Cancel'), row = el('div', 'storyboard-actions');
+  run.type = cancel.type = 'button';
+  run.onclick = () => { const steps = [...board.children].map(li => li.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 12); agent('do', goal + '\n\nFollow this plan, and adapt when a step does not fit:\n' + steps.map((t, i) => (i + 1) + '. ' + t).join('\n')); };
+  cancel.onclick = () => closePanel();
+  row.append(run, cancel); agentOut.append(board, row); run.focus();
+  return r;
+}
+/** §205: an answer as text with each checked citation [n "words"] drawn as a link that finds those words on that page. */
+function citedNodes(text, links) {
+  const out = [], re = /\[(\d{1,2})(?:\s+"([^"\n]{3,160})")?\]/g; let at = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > at) out.push(document.createTextNode(text.slice(at, m.index)));
+    const url = links && links[m[1]];
+    const quote = m[2];
+    if (url && quote) { const b = el('button', 'cite', '[' + m[1] + ']'); b.type = 'button'; b.title = '“' + quote + '”'; b.onclick = () => call(dot.cite.jump(url, quote)).then(r => { if (!r.ok) echo(errText(r)); }); out.push(b); }
+    else out.push(document.createTextNode('[' + m[1] + ']'));
+    at = re.lastIndex;
+  }
+  if (at < text.length) out.push(document.createTextNode(text.slice(at)));
+  return out;
+}
+/** §203: what a /do run did, as plain lines: where it went, what it typed or signed into, the cards answered. */
+function receiptOf(x) {
+  const list = el('ul', 'receipt'), n = (k, one, many) => k === 1 ? one : k + ' ' + many;
+  const sites = (Array.isArray(x.sites) ? x.sites : []).map(String);
+  const rows = [
+    sites.length ? 'Visited ' + sites.join(', ') + (x.moreSites > 0 ? ' and ' + x.moreSites + ' more' : '') : 'Visited no other site',
+    [x.typed > 0 ? 'Typed into ' + n(x.typed, '1 field', 'fields') : 'Typed nothing', ...(Array.isArray(x.signedIn) && x.signedIn.length ? ['signed in on ' + x.signedIn.map(String).join(', ')] : [])].join(' · '),
+    x.allowed || x.declined ? [x.allowed ? n(x.allowed, '1 card allowed', 'cards allowed') : '', x.declined ? n(x.declined, '1 declined', 'declined') : ''].filter(Boolean).join(' · ') : 'No cards asked'
+  ];
+  list.append(...rows.map(t => el('li', null, t)));
+  return list;
+}
 const VERB = { form: 'Fill', click: 'Click', type: 'Type into', navigate: 'Go to', login: 'Sign in on', install: 'Install' };
 function answer(ok) {
   const req = pending; if (!req || (ok && performance.now() - pendingAt < 400)) return;

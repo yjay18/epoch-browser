@@ -45,6 +45,16 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §184: `/sketch` lets the owner draw over a masked picture of the page; Restyle sends it with the note to chat's /restyle beside the page (Keep and Undo as usual).
 
+§202: Rewrite names the field and host it writes into and shows the draft as a word-level change.
+
+§203: a `/do` run ends with a receipt: sites visited, fields typed into, sign-ins, cards allowed and declined.
+
+§204: each approved outside agent can be set to Signed out (`mcp:set`), so its ghost tabs use a temporary session.
+
+§205: answers cite `[n "exact words"]`; only quotes found on the page become links that select those words in its tab.
+
+§206: `/rehearse` shows the planned steps to edit; Run sends the task and edited plan to `/do`.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).
@@ -87,6 +97,7 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 - [sketch-page.js](../../sketch-page.js) — §184: Sketch to change. /sketch lays a trusted view over the page showing its masked snapshot; the owner draws on it and says what should change,…
 - [skill-format.js](../../skill-format.js) — Bounded JSON Schema subset, shared by package validation and calls at the core API boundary.
 - [skills.js](../../skills.js) — Two fixed tools. A conversation pins its index; instructions arrive only in use&#95;skill results.
+- [source-jump.js](../../source-jump.js) — §205: sources that jump. /ask and Ask about this space tell the model to cite each claim as &#91;n &#34;exact words&#34;&#93;; Dot keeps a quote only when those…
 - [tab-aliases.js](../../tab-aliases.js) — Owner words only: these aliases never come from page content or model tool arguments.
 - [tab-read-redaction.js](../../tab-read-redaction.js) — Self-contained for the isolated-world guard; no field values are read.
 - [w7-chattabs.js](../../w7-chattabs.js) — Turn-local provenance for research tabs; it never reaches a profile store or renderer.

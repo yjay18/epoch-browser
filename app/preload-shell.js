@@ -35,6 +35,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   tile: { start: mode => call('tile:start', mode === 'ruler' ? { mode } : {}) }, // §198; §200 the ruler
   presentation: { set: on => call('presentation:set', { on: on === true }) }, // §199
   page: { outline: () => call('page:outline', {}) }, // §194
+  cite: { jump: (url, quote) => call('sources:jump', { url, quote }) }, // §205 (sources: is the data sources' key)
   readingListen: () => call('reading-list:listen', {}), // §197
   image: { screenshot: () => call('image:screenshot', {}), page: () => call('image:page', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
   voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },
@@ -83,6 +84,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     new: url => call('tabs:new', { url }),
     temporary: () => call('tabs:new', { temporary: true }), // §189
     unroute: token => call('tabs:unroute', { token }), // §192
+    collect: () => call('tabs:collect', {}), // §201
     volume: (id, value) => call('tabs:volume', { id, value }), // §195
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
@@ -137,6 +139,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     ask: (question, prior) => call('agent:ask', prior?.length ? { question, prior } : { question }),
     do: (goal,lab=false,background=false) => call('agent:do', { goal,lab:lab===true,background:background===true }), // background: ghost tabs (front screen otherwise)
     tldr: () => call('agent:tldr', {}),
+    plan: goal => call('agent:plan', { goal }), // §206
     confirmReply: (id, ok) => call('agent:confirm-reply', { id, ok: ok === true }),
     stop: () => call('agent:stop', {})
   },

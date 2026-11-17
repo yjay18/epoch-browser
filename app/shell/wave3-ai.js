@@ -41,13 +41,30 @@
   const PRESETS = [['grammar', 'Fix grammar'], ['shorter', 'Shorter'], ['friendlier', 'Friendlier'], ['formal', 'More formal']];
   $('#aiPresets').replaceChildren(...PRESETS.map(([id, label]) => { const b = el('button', null, label); b.type = 'button'; b.dataset.preset = id; return b; }),
     Object.assign(el('button', null, 'Translate to…'), { type: 'button', id: 'aiTranslate' }));
+  // §202: the draft as a change: removed words struck, new words marked, by words (text nodes only)
+  function words(a, b) {
+    const x = a.split(/(\s+)/).filter(Boolean), y = b.split(/(\s+)/).filter(Boolean);
+    if (x.length * y.length > 2.5e6) return null; // too long to compare: the draft alone
+    const L = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
+    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = []; let i = 0, j = 0;
+    const push = (kind, t) => { const last = out[out.length - 1]; if (last && last.kind === kind) last.text += t; else out.push({ kind, text: t }); };
+    while (i < x.length && j < y.length) { if (x[i] === y[j]) { push('same', x[i]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) push('del', x[i++]); else push('ins', y[j++]); }
+    while (i < x.length) push('del', x[i++]); while (j < y.length) push('ins', y[j++]);
+    return out;
+  }
+  function showChange(original, next) {
+    const parts = original ? words(original, next) : null;
+    if (!parts) { draft.textContent = next; return; }
+    draft.replaceChildren(...parts.map(p => p.kind === 'same' ? document.createTextNode(p.text) : el(p.kind, null, p.text)));
+  }
   async function rewrite(request) {
     if (!token || mode !== 'rewrite') return;
     const n = ++seq; say('Rewriting…'); draft.hidden = true; visible('#aiActions', false);
     const r = await call(dot.writeAi.rewrite(token, request));
     if (n !== seq) return r;
     if (!r.ok) { say(r.message || errText(r)); return r; }
-    say(''); draft.textContent = r.draft; draft.hidden = false; visible('#aiActions', true); $('#aiAccept').focus();
+    say(''); showChange(typeof r.original === 'string' ? r.original : '', r.draft); draft.hidden = false; visible('#aiActions', true); $('#aiAccept').focus();
     return r;
   }
   $('#aiPresets').addEventListener('click', e => {
@@ -69,7 +86,8 @@
     if (typeof d.token !== 'string') { say(typeof d.message === 'string' ? d.message : 'Click into a text field first'); $('#aiClose').focus(); return; }
     token = d.token; $('#aiInstruction').value = '';
     visible('#aiPresets', true); visible('#aiCustom', true);
-    $('#aiScope').textContent = (d.selected ? 'Selected text' : 'Whole field') + ' · ' + (Number(d.chars) || 0).toLocaleString() + ' characters';
+    $('#aiScope').textContent = (d.selected ? 'Selected text' : 'Whole field') + ' · ' + (Number(d.chars) || 0).toLocaleString() + ' characters'
+      + (d.field || d.host ? ' · into ' + [d.field ? '“' + String(d.field).slice(0, 60) + '”' : '', d.host ? String(d.host).slice(0, 80) : ''].filter(Boolean).join(' on ') : ''); // §202
     $('#aiPresets button').focus();
   });
 
@@ -80,7 +98,7 @@
     const n = seq, r = await call(dot.writeAi.space(question));
     if (n !== seq) return r;
     if (!r.ok) { say(r.message || errText(r)); return r; }
-    token = r.token; say(''); draft.textContent = r.answer; draft.hidden = false;
+    token = r.token; say(''); draft.replaceChildren(...citedNodes(String(r.answer || ''), r.links)); draft.hidden = false; // §205
     list.replaceChildren(...r.sources.map(s => {
       const b = el('button', 'ai-source'); b.type = 'button';
       b.append(el('span', 'n', '[' + s.n + ']'), el('span', 't', s.title || s.host), el('span', 'u', s.host));

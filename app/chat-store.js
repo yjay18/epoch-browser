@@ -1484,7 +1484,8 @@ function create(c = {}) {
           .map(p => ({ provider: p.id, model: p.models[0].id }))[0];
     if (!choice) return { ok: false, error: 'no-model', message: 'Choose a model in Chat' };
     if (barChatId && !chats.some(c => c.id === barChatId)) barChatId = null;
-    return send({ text, chatId: barChatId || undefined, ...choice, fromBar: true, ...(typeof extra.selectionId === 'string' ? { selectionId: extra.selectionId } : {}) }, pageTabs);
+    return send({ text, chatId: barChatId || undefined, ...choice, fromBar: true, ...(typeof extra.selectionId === 'string' ? { selectionId: extra.selectionId } : {}),
+      ...(Array.isArray(extra.mentions) ? { mentions: extra.mentions } : {}) }, pageTabs); // §201: Compare tabs attaches the picked tabs
   }
 
   // Tool-free, history-free requests share chat's routing, caps, keys and spend accounting.

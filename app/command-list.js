@@ -37,6 +37,7 @@ const DotCommands = Object.freeze([
   { c: '/present', d: 'Presentation mode' }, // §199: on by itself while a page here shares the screen
   { c: '/eyedropper', d: 'Pick a colour from the screen', group: 'Page' }, // §200
   { c: '/ruler', d: 'Measure part of this page', group: 'Page' }, // §200
+  { c: '/collect', d: 'Collect these tabs into a note', group: 'Tabs' }, // §201
   {
     c: '/close', shortcut: 'CmdOrCtrl+W', group: 'Tabs',
     d: 'Close this tab',
@@ -172,6 +173,7 @@ const DotCommands = Object.freeze([
     d: 'Run a task',
     arg: 'task'
   },
+  { c: '/rehearse', d: 'Plan a task, edit the steps, then run it', arg: 'task' }, // §206
   {
     c: '/lab',
     d: 'Lab · Run code and work with files',

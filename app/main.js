@@ -890,7 +890,17 @@ async function agentCall(W, P, fn, args) {
   await keys.readyFor(P);
   const runId = ++runSeq, m = W.tabs;
   let n = 0;
-  const log = e => send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') });
+  // §203: a /do run's receipt, from its own log and cards: sites it went to, fields it typed into, sign-ins, cards answered
+  const receipt = fn === agent.run ? { sites: new Set(), typed: 0, signedIn: new Set(), allowed: 0, declined: 0 } : null;
+  const hostOf = u => { try { return new URL(String(u).trim().split(/\s/)[0]).host; } catch { return ''; } };
+  const note = e => {
+    const m = receipt && e.kind === 'tool' && /^(navigate|new_tab|type|login|search) · (.*)$/.exec(String(e.text || ''));
+    if (!m) return;
+    if (m[1] === 'navigate' || m[1] === 'new_tab') { const h = hostOf(m[2]); if (h) receipt.sites.add(h); }
+    else if (m[1] === 'type') receipt.typed++;
+    else if (m[1] === 'login') receipt.signedIn.add(String(m[2]).slice(0, 80));
+  };
+  const log = e => { note(e); send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') }); };
   const runTab = agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
@@ -898,6 +908,7 @@ async function agentCall(W, P, fn, args) {
     const finish = ok => {
       W.pending.delete(id);
       send(W, 'agent:confirm', { id, settled: true });
+      if (receipt) { if (ok) receipt.allowed++; else receipt.declined++; }
       resolve(ok);
     };
     W.pending.set(id, ok => decision?.answer(ok));
@@ -914,14 +925,17 @@ async function agentCall(W, P, fn, args) {
   const page = m.pageFor(runTab);
   const ctrl = new AbortController();
   W.live.add(ctrl); W.agentTabs.add(runTab);
+  const runWc = receipt ? m.wcOf(runTab) : null, visited = (_e, url) => { const h = hostOf(url); if (h) receipt.sites.add(h); };
+  runWc?.on('did-navigate', visited);
+  const sealed = () => receipt && { sites: [...receipt.sites].slice(0, 12), moreSites: Math.max(0, receipt.sites.size - 12), typed: receipt.typed, signedIn: [...receipt.signedIn].slice(0, 6), allowed: receipt.allowed, declined: receipt.declined };
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
   try {
     const r = await fn({ ...args, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab });
     // the log line goes out before the invoke resolves: the shell drops log lines after that
-    return r && r.error === 'stopped' ? stopped() : { ...r, runId };
+    return r && r.error === 'stopped' ? { ...stopped(), ...(receipt ? { receipt: sealed() } : {}) } : { ...r, runId, ...(receipt ? { receipt: sealed() } : {}) };
   } catch (err) {
     return ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
-  } finally { W.live.delete(ctrl); W.agentTabs.delete(runTab); }
+  } finally { W.live.delete(ctrl); W.agentTabs.delete(runTab); if (runWc && !runWc.isDestroyed()) runWc.removeListener('did-navigate', visited); }
 }
 
 /** Aborts every running ask/do of W and answers its open confirms with "no". Does not stop page loads. */
@@ -1018,6 +1032,7 @@ function registerIpc() {
   });
   handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); return r; });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
+  handle('agent:plan', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.plan, { goal: g }) : BAD; }); // §206
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));
   handle('agent:confirm-reply', ({ id, ok }, meta) => {
     if (!str(id) || typeof ok !== 'boolean') return BAD;
@@ -1322,6 +1337,7 @@ app.whenReady().then(async () => {
     openBrowser: P => openWindow(P),
     openVoiceChat: async W => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); },
     // §184: a sketch goes to chat beside its page, as the bar's /restyle does, with the sketch picture attached
+    chatWith: async (W, text, extra) => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, extra); }, // §201
     sketchToChat: async (W, text, selectionId) => { setDock(W, true); const wc = W.dock.webContents; if (wc.isLoading()) await new Promise(resolve => wc.once('did-finish-load', resolve)); return chatStore.of(W.profile).barSend(text, W.tabs, { selectionId }); },
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
@@ -1383,7 +1399,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx); require('./inspector').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx); require('./inspector').register(ctx); require('./tab-collect').register(ctx); require('./source-jump').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

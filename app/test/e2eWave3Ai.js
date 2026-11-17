@@ -3,7 +3,7 @@
 const http = require('node:http');
 const ARTICLE = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Lighthouses of the west coast</title><article><h1>Lighthouses of the west coast</h1>' +
   Array.from({ length: 12 }, (_, i) => `<p>${i + 1}. Every lighthouse keeper logged the tide in a ledger. The Fresnel lens guided ships past the reef at night.</p>`).join('') + '</article></html>';
-const FORM = '<!doctype html><meta charset="utf-8"><title>Write a note</title><textarea id="note">helo wrld</textarea><input id="subject" value="quick hello there"><input id="pw" type="password" value="never-send-password"><input id="code" autocomplete="one-time-code" value="123456"><p>Card 4111 1111 1111 1111 is on this page text</p>';
+const FORM = '<!doctype html><meta charset="utf-8"><title>Write a note</title><textarea id="note" aria-label="Note to the team">helo wrld</textarea><input id="subject" value="quick hello there"><input id="pw" type="password" value="never-send-password"><input id="code" autocomplete="one-time-code" value="123456"><p>Card 4111 1111 1111 1111 is on this page text</p>';
 const LOGIN = '<!doctype html><meta charset="utf-8"><title>Members</title><p>Lighthouse members area</p><input type="password" value="never-send-password">';
 const VIDEO = '<!doctype html><meta charset="utf-8"><title>Harbour film</title><video id="v" width="640" height="360" style="background:#111;display:block;margin:40px auto;border-radius:10px"><track kind="captions" srclang="en" src="/w3/captions.vtt" default></video>';
 const VTT = 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nWelcome to the harbour\n\n00:00:20.000 --> 00:00:22.000\nThe tide turns at the lighthouse\n\n00:00:41.000 --> 00:00:43.000\nGoodbye';
@@ -114,11 +114,13 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     await fw.executeJavaScript(`document.querySelector('#note').focus(); true`);
     await S(`dot.shortcuts.run('/rewrite')`);
     check('W3 ⌘J opens the rewrite presets for the focused field', !!await until(() => visible('#aiPresets')) && await S(`document.querySelector('#aiScope').textContent.startsWith('Whole field')`));
+    check('202 the card names the field Accept will write into', await S(`document.querySelector('#aiScope').textContent.includes('into “Note to the team” on 127.0.0.1')`), await S(`document.querySelector('#aiScope').textContent`));
     await S(`document.querySelector('#aiPresets [data-preset=grammar]').click(); true`);
     await until(() => visible('#aiActions'));
     const sentText = JSON.parse(requests.at(-1).messages.at(-1).content);
     check('W3 only the field text reaches the model', sentText.untrusted_text === 'helo wrld' && !JSON.stringify(requests.at(-1)).includes('never-send') && !JSON.stringify(requests.at(-1)).includes('4111'));
-    check('W3 the draft shows before anything changes', await S(`document.querySelector('#aiDraft').textContent === 'Hello world'`) && await fw.executeJavaScript(`document.querySelector('#note').value === 'helo wrld'`));
+    check('W3 the draft shows before anything changes, as a change (§202)', await S(`[...document.querySelectorAll('#aiDraft del')].map(n => n.textContent).join('|') === 'helo|wrld' && [...document.querySelectorAll('#aiDraft ins')].map(n => n.textContent).join('|') === 'Hello|world'`)
+      && await fw.executeJavaScript(`document.querySelector('#note').value === 'helo wrld'`), await S(`document.querySelector('#aiDraft').innerHTML`));
     await S(`document.querySelector('#aiAccept').click(); true`);
     check('W3 Accept replaces the field text', !!await until(() => fw.executeJavaScript(`document.querySelector('#note').value === 'Hello world'`)) && await S(`document.querySelector('#aiPopover').hidden`));
     fw.undo();

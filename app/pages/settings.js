@@ -1145,10 +1145,19 @@ async function loadAgents() {
   if (!r.ok) { $('agents').replaceChildren(); $('noAgents').hidden = true; fail('agents', r); return; }
   renderAgents(r.agents);
 }
+/** §204: an agent works with this profile's sign-ins (the default) or signed out. */
+function agentSession(a) {
+  const pick = document.createElement('select'); pick.setAttribute('aria-label', 'Session for ' + String(a.name || 'agent'));
+  for (const [v, t] of [['space', 'Your logins'], ['isolated', 'Signed out']]) { const o = document.createElement('option'); o.value = v; o.textContent = t; pick.append(o); }
+  pick.value = a.isolated ? 'isolated' : 'space';
+  pick.onchange = async () => { const x = await call(api.mcp.set(a.id, pick.value === 'isolated')); x.ok ? say('agents', pick.value === 'isolated' ? `✓ ${a.name} starts signed out` : `✓ ${a.name} uses your logins`) : fail('agents', x); };
+  return pick;
+}
 function renderAgents(list) {
   const agents = (Array.isArray(list) ? list : []).filter(a => a && a.id != null);
   $('agents').replaceChildren(...agents.map(a => el('li', null, null, el('span', 'site', String(a.name || 'agent')),
     typeof a.approvedAt === 'number' ? el('span', 'sub', 'Approved ' + day(a.approvedAt)) : null,
+    agentSession(a), // §204
     button('Revoke', 'btn quiet small', `Revoke ${a.name}`, async () => {
       const x = await call(api.mcp.revoke(a.id));
       x.ok ? say('agents', `✓ ${a.name} can no longer use Dot · it has to be approved again`) : fail('agents', x);

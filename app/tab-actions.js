@@ -507,7 +507,9 @@ function selectionItems(m, ids, P) {
   const loose = picked.filter(id => !rows.get(id).pinned), oneSpace = new Set(picked.map(id => m.spaceOf(id))).size === 1;
   const pages = picked.filter(id => web(rows.get(id)) && /^https?:\/\//i.test(rows.get(id).url));
   const units = now => [...new Set(now.flatMap(id => unitOf(m, id)))], first = info(m, picked[0]);
+  const W = appCtx?.windowsOf?.(P)?.find(x => x.tabs === m);
   return sections(
+    require('./tab-collect').compareItems(P, m, pages, W), // §201
     [
       ...(loose.length > 1 && oneSpace ? [{ label: `Add ${tabs(loose.length)} to new group`, click: live(now => editGroup(P, m.group(now.filter(id => !rows.get(id).pinned)))) }] : []),
       ...(pages.length && !P?.incognito ? [{ label: `Bookmark ${tabs(pages.length)}`, click: live(now => {

@@ -50,6 +50,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §200: `/eyedropper`, `/ruler` (the tile picker measuring), right-click › Identify font, and Frame on screenshot cards (`inspector.js`).
 
+§201: `/collect` makes one note of the space's pages with a line each; picked tabs offer Compare N tabs (a chat turn with them attached).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -94,6 +96,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [split.js](../../split.js) — Split view: two tabs side by side in one window; the bar acts on the focused side. IPC and the tab context menu.
 - [tab-actions.js](../../tab-actions.js) — Tab actions: the tab and group menus &#40;native, built here, shown by main&#41;, duplicate, close others / to the right, move to a new window, mute, and…
 - [tab-activity.js](../../tab-activity.js) — Owner activity and turn-local research groups. No Electron, timers, storage or page content.
+- [tab-collect.js](../../tab-collect.js) — §201: /collect turns the window&#39;s tabs &#40;the space on screen&#41; into one note: a link per page and one line from it &#40;its description, else its first…
 - [tab-groups.js](../../tab-groups.js) — Tab groups: names, colours, the order rules and the tab model&#39;s IPC &#40;drag commits, group edits, the tab search list&#41;.
 - [tabs.js](../../tabs.js) — Tab managers &#40;one per window, pass 4.5&#41; + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
 - [temp-tabs.js](../../temp-tabs.js) — §189: temporary tabs. Each gets its own in-memory session &#40;cookies, storage, cache&#41;, prepared with every hook the profile&#39;s sessions get &#40;blocker,…

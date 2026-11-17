@@ -282,6 +282,7 @@ async function main() {
   await S(`document.querySelector('#deny').click()`);
   const out = await until(() => S(`!document.querySelector('.thinking') && document.querySelector('#agentOut').textContent`));
   check('agent summary shown', /declined/.test(out || ''), out);
+  check('203 the run ends with a receipt: no other site, what it typed, the card declined', await S(`(t => /Visited no other site/.test(t) && /Typed into \\d+ fields?/.test(t) && /1 declined/.test(t))(document.querySelector('#agentOut .receipt')?.textContent || '')`), await S(`document.querySelector('#agentOut .receipt')?.textContent`));
   check('agent log lines', true, await S(`[...document.querySelectorAll('#agentLog li')].map(n=>n.className+': '+n.textContent)`));
   check('typed into Search', await web.executeJavaScript(`document.querySelector('[name=q]').value`) === 'dots');
   check('password refused', await web.executeJavaScript(`document.querySelector('[name=pw]').value`) === '');

@@ -64,6 +64,7 @@ function defaults() {
       verify: token => registry.verifyAny(token),
       approve: (P, o) => registry.of(P).approve(o),
       isActive: (P, id) => registry.of(P).isActive(id),
+      isolated: (P, id) => registry.of(P).isIsolated(id), // §204: this agent works signed out
       list: P => registry.of(P).list()
     },
     findProfile: ref => { const pr = profiles(), r = String(ref || '').trim().toLowerCase(); return r ? pr.get(r) || pr.list().find(x => x.name.toLowerCase() === r) || null : null; },
@@ -303,7 +304,7 @@ async function runTool(conn, name, a, tk) {
   if (name === 'routine_run') return text(await require('./routines').run(conn.profile, short(a.name, 64), { parameters: a.parameters || {}, scheduled: true, signal: conn.ctrl.signal }));
   if (name === 'ghost_open') {
     const h = await G.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
-      isolated: a.isolated === true || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
+      isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
     conn.ghosts.set(String(h.id), h);
     conn.used.set(String(h.id), ++conn.useSeq);

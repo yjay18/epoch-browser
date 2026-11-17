@@ -178,6 +178,7 @@
         "split.js",
         "tab-actions.js",
         "tab-activity.js",
+        "tab-collect.js",
         "tab-groups.js",
         "tabs.js",
         "temp-tabs.js",
@@ -221,6 +222,7 @@
         "sketch-page.js",
         "skill-format.js",
         "skills.js",
+        "source-jump.js",
         "tab-aliases.js",
         "tab-read-redaction.js",
         "w7-chattabs.js",
@@ -727,6 +729,7 @@
         "test/e2ePanels.js",
         "test/e2ePermissions.js",
         "test/e2ePhase6.js",
+        "test/e2ePhase7.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
@@ -3630,6 +3633,55 @@
       "areas": [
         "tabs-navigation",
         "internal-pages-docs",
+        "tests"
+      ]
+    },
+    "201": {
+      "summary": "Collect tabs into a note; Compare tabs",
+      "areas": [
+        "tabs-navigation",
+        "tests"
+      ]
+    },
+    "202": {
+      "summary": "Rewrite shows the change and the field",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ]
+    },
+    "203": {
+      "summary": "A receipt after /do",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ]
+    },
+    "204": {
+      "summary": "An outside agent can work signed out",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "16",
+          "scope": "each approved agent's session"
+        }
+      ]
+    },
+    "205": {
+      "summary": "Sources that jump",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ]
+    },
+    "206": {
+      "summary": "Rehearse a /do task",
+      "areas": [
+        "chat-agent",
         "tests"
       ]
     }

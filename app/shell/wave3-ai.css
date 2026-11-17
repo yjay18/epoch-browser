@@ -30,3 +30,5 @@
 #suggest li[data-kind="recall"] .recall-day { flex: none; }
 #suggest mark { background: none; color: var(--accent); }
 #suggest .recall-offer { max-width: none; color: var(--soft); }
+#aiDraft del { color: var(--muted); text-decoration: line-through; } /* §202: the change */
+#aiDraft ins { text-decoration: underline; text-underline-offset: 3px; background: var(--hover); }

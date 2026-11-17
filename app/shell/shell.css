@@ -966,3 +966,10 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 #trailPopover .trail-row.on { color: var(--fg); }
 #trailPopover .trail-row:hover, #trailPopover .trail-row:focus-visible { background: var(--hover); outline: none; }
 #trailPopover .trail-row[aria-current="page"] { font-weight: 600; }
+#agentOut .receipt { margin: 6px 0 0; padding: 0 0 0 14px; color: var(--muted); font: 11px var(--sans); } /* §203: a /do run's receipt */
+button.cite { all: unset; cursor: pointer; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; font-size: .9em; } /* §205: a citation that finds its words */
+button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#agentOut .storyboard { margin: 4px 0 10px; padding-left: 20px; } /* §206: the plan to edit before /do */
+#agentOut .storyboard li { padding: 3px 4px; border-radius: 4px; outline: none; }
+#agentOut .storyboard li:focus { background: var(--hover); }
+#agentOut .storyboard-actions { display: flex; gap: 8px; }

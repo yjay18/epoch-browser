@@ -12542,3 +12542,43 @@ Four small tools, each in a surface Dot already has.
 - **Device frame**: the screenshot card has Frame, which wraps the picture in a plain window frame (a light title bar with three dots, rounded corners) composed directly on the bitmap, as the full-page stitch is (§178); the card's picture updates and Copy, Save and Annotate then use the framed one. A Retina picture gets a frame twice the size.
 
 Node proof: `node inspector.js` (the frame's size, a clear rounded corner, the picture under the bar). Hidden: `phase6` (the font named on a fixture page, the menu's place, the ruler pinning nothing, Frame's size, the card's button, the eyedropper present; the tests never write to the clipboard).
+
+## 201. Collect tabs into a note; Compare tabs
+
+`tab-collect.js`. `/collect` ("Collect these tabs into a note") makes one note, "Tabs · <date, time>", from the web pages of the space on screen (at most 60): a markdown link for each page and, under it, one line from the page, its description or else its first real paragraph (isolated world 1028). Sign-in, account and bank pages (`page-context.refusal`) and sleeping tabs give their link only. Titles and lines are escaped for markdown; the note opens. Not in a private window.
+
+Picked tabs (§190) with two to four web pages get Compare N tabs first in their menu: a chat turn from the bar (`ctx.chatWith`, which opens the chat dock as `/sketch` does) asking for one comparison table, with those tabs attached as mentions, so chat's own per-chat tab-reading consent applies. `barSend` passes `mentions` through. Four is chat's attachment limit beside the page.
+
+Node proof: `node tab-collect.js` (the markdown: escaping, encoded addresses, a page without a line). Hidden: `phase7` (the note's links and lines; Compare offered for two picked tabs and sending the table request with both attached).
+
+## 202. Rewrite shows the change and the field
+
+The Rewrite card (§70) now says which field Accept will write into, from the field's own label (aria-label, its <label>, else its placeholder, name or title; at most 60 characters) and the page's host: "Whole field · 9 characters · into “Note to the team” on example.com". The draft shows as a change against the field's text, by words: removed words struck through and muted, added words underlined on a quiet background, unchanged words plain (text nodes only). A very long text (over 2.5 million word pairs) shows the draft alone. Accept, the pinned field and undo are unchanged.
+
+Hidden: `w3ai` (the field named; the draft's removed and added words).
+
+## 203. A receipt after /do
+
+When a `/do` run ends (done, refused or stopped), the bar's panel shows a short receipt under the answer, beside the existing steps and cost: "Visited a.com, b.com" (or "Visited no other site"; at most 12 named), "Typed into N fields" with "signed in on …" when the run signed in, and the cards answered ("2 cards allowed · 1 declined", or "No cards asked"). main's `agentCall` builds it for `agent.run` only, from the run's own tool log lines (navigate, new tab, type, login: never the typed text) and its confirm answers, plus the run tab's own navigations.
+
+Hidden: the main group's first `/do` (no other site, the fields typed into, the declined card).
+
+## 204. An outside agent can work signed out
+
+Settings › Outside agents has a session choice on each approved agent: Your logins (the default, as before) or Signed out. Signed out makes that agent's ghost tabs use a temporary session (`isolated`, as Settings › Ghost tabs › Temporary session does for all of them), whatever the agent asks. The choice is kept with the approval in `mcp-agents.json` (`isolated: true`), goes with a revoke, and is set through `mcp:set {id, isolated}` from Settings only. The profile-wide ghost setting still applies to every agent.
+
+Node proof: `node agents-registry.js` (set, kept across a restart, cleared, refused for a bad value or an unknown agent, gone after a revoke). Hidden: `phase7`.
+
+## 205. Sources that jump
+
+`source-jump.js`. `/ask` and Ask about this space now ask the model to cite each sentence that comes from a page as `[n "exact words"]` (3 to 12 words copied from that page). Dot checks every quote against the text it read from that page (ignoring case and spacing): a quote it finds stays, one it does not becomes a plain `[n]`, so an invented quote never becomes a link. The answer comes back with `sources` (`/ask`) or `links` (space) mapping each cited page number to its address.
+
+The bar draws each kept citation as a quiet `[n]` link with the quote in its tooltip (text nodes only). A click (`sources:jump`, the bar only) shows the tab with that address and selects the words there, scrolled into view, using the page's own find in an isolated world (Chromium's find in page does not report in hidden windows, and page scripts never see this call); when no tab has that address any more, the page opens at the words (a text fragment link). Video summaries already point at their moments (§70's timestamps).
+
+Node proof: `node source-jump.js` (a found quote kept, an invented one dropped, an unknown page left alone). Hidden: `phase7` (the quote checked, the link drawn, the click showing the tab with the words selected).
+
+## 206. Rehearse a /do task
+
+`/rehearse <task>` ("Plan a task, edit the steps, then run it") asks the model for 3 to 8 short browser steps (`agent.plan`, a plain-text call from the task and the current page's title and address only; nothing is read or done), and the panel shows them as an editable list with Run and Cancel. Each step can be edited in place. Run starts `/do` with the task and the edited steps ("Follow this plan, and adapt when a step does not fit:" then the numbered steps), so the run keeps every card and rule of `/do`. Cancel closes the panel. `/do` itself is unchanged.
+
+Hidden: `phase7` (the steps shown with no action taken; an edited step reaching the run's request).
