@@ -34,6 +34,7 @@ const DotCommands = Object.freeze([
   { c: '/outline', d: 'Page outline' }, // §194: the page's headings; where you stopped
   { c: '/listen', d: 'Listen to the reading list' }, // §197: unread articles read aloud one after another
   { c: '/tile', d: 'Pin part of this page as a live tile', group: 'Page' }, // §198
+  { c: '/present', d: 'Presentation mode' }, // §199: on by itself while a page here shares the screen
   {
     c: '/close', shortcut: 'CmdOrCtrl+W', group: 'Tabs',
     d: 'Close this tab',

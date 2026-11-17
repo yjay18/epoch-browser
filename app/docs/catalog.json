@@ -109,6 +109,7 @@
         "paths.js",
         "phone.js",
         "preload-shell.js",
+        "presentation.js",
         "qr.js",
         "settings-store.js",
         "shell/external-apps.css",
@@ -3612,6 +3613,14 @@
       "areas": [
         "tabs-navigation",
         "internal-pages-docs",
+        "tests"
+      ]
+    },
+    "199": {
+      "summary": "Presentation mode",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
         "tests"
       ]
     }

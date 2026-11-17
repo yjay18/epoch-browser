@@ -10,6 +10,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(wav); }
     res.writeHead(200, { 'content-type': 'text/html' });
     if (req.url === '/long') return res.end(long);
+    if (req.url === '/login') return res.end('<!doctype html><title>Sign in</title><form><input name="u"><input type="password" name="p"></form>');
     if (/^\/article\d$/.test(req.url)) return res.end('<!doctype html><title>Article ' + req.url.slice(-1) + '</title><article><h1>Article ' + req.url.slice(-1) + '</h1><p>The harbour was quiet at dawn and the boats waited for the tide to turn.</p><p>Later the wind rose and the gulls came back over the stones.</p></article>');
     if (req.url === '/sound') return res.end('<!doctype html><title>Sound</title><audio id="a" src="/tone.wav" autoplay loop></audio>');
     res.end('<!doctype html><title>Page ' + req.url.slice(1) + '</title><p>x');
@@ -123,6 +124,22 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     check('198 ... scrolled to where the page was', !!made && !!await until(() => made.view.webContents.executeJavaScript('scrollY').then(y => y === 600).catch(() => false), 6000));
     made?.win.close();
     check('198 closing the window ends the tile', !!await until(() => !tile.tiles.has(made), 3000));
+
+    // §199: presentation mode hides the other tabs' titles, holds notifications, blurs a page with a password field
+    const pres = require('../presentation'), lg = tabs.create({ url: base + '/login', activate: false }); open.push(lg); await loaded(lg);
+    const plain = tabs.create({ url: base + '/a' }); open.push(plain); await loaded(plain); tabs.activate(plain);
+    const blurOf = id => tabs.wcOf(id).executeJavaScript('getComputedStyle(document.documentElement).filter');
+    W.shellView.webContents.executeJavaScript('true'); // the bar is up
+    await S(`dot.presentation.set(true)`);
+    check('199 /present: the bar says Presenting and only the shown tab keeps its title', !!await until(() => S(`document.documentElement.classList.contains('presenting') && !document.getElementById('presentChip').hidden && getComputedStyle(document.querySelector('.tab[data-id="${lg}"] .t')).visibility === 'hidden' && getComputedStyle(document.querySelector('.tab[data-id="${plain}"] .t')).visibility === 'visible'`), 3000));
+    check('199 a page with a password field is blurred, an ordinary one is not', !!await until(async () => /blur/.test(await blurOf(lg)), 3000) && await blurOf(plain) === 'none', [await blurOf(lg), await blurOf(plain)]);
+    check('199 notifications wait while presenting', pres.anyOn() && pres.onFor(P0));
+    await S(`document.getElementById('presentEnd').click(); true`);
+    check('199 End brings everything back', !!await until(async () => !pres.anyOn() && await blurOf(lg) === 'none' && await S(`!document.documentElement.classList.contains('presenting') && document.getElementById('presentChip').hidden`), 3000));
+    pres.sharing(tabs.wcOf(plain));
+    check('199 a page here sharing the screen turns it on by itself', pres.on(W));
+    tabs.wcOf(plain).loadURL(base + '/b').catch(() => {});
+    check('199 ... and off when that tab leaves the page', !!await until(() => !pres.on(W), 3000));
 
     // §191: under auto-hide the vertical tab rail is a 4 px edge until the pointer reaches it
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });

@@ -12516,3 +12516,18 @@ Hidden: `phase6` (the oldest unread article opens and plays, Finished marks it r
 Known limits: a page that lays out differently at a later load can move the part the box showed; content placed by the page's own scrolling scripts may not follow.
 
 Hidden: `phase6` (the picker over a scrolled page, Pin opening a tile of the box's size that never appears in a test, the page inside at the tab's size and offset, scrolled the same, closing it).
+
+## 199. Presentation mode
+
+`presentation.js`. Presentation mode is on in a window while one of its tabs shares the screen through Dot (from the screen card's Share, §187, until that tab goes to another page or closes), or by `/present` ("Presentation mode", a toggle). Dot cannot see screen sharing done by other apps, so `/present` covers those.
+
+While it is on:
+
+- the bar and the tab rail show only the shown tab's title and icon (the others keep their place, blank), and a strip says "Presenting · End";
+- the bookmarks row is not shown (the bar's height drops it);
+- Dot's own notifications are not shown, and sites' notification permission checks answer no for that profile;
+- a sensitive page is blurred while it shows: sign-in, account, checkout and bank pages by address (`page-context.refusal`, the same rules that keep pages from chat), or a page with a password field. Each page is checked when the mode starts and at each page load; End removes the blur.
+
+Nothing is saved; the mode belongs to the window.
+
+Node proof: `node presentation.js` (a bank and a sign-in page are sensitive, an ordinary page is not). Hidden: `phase6` (the strip, other titles hidden, the password page blurred and the ordinary one not, notifications held, End, sharing turning it on and leaving the page turning it off).

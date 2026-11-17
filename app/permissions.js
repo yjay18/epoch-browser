@@ -218,7 +218,7 @@ function register(ctx) {
 
     ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details = {}) => {
       if (permission === 'media' && media.isInternal(wc)) return media.allowed(wc, details, true);
-      if(permission==='notifications'&&require('./focus').muted(P))return false;
+      if(permission==='notifications'&&(require('./focus').muted(P)||require('./presentation').onFor(P)))return false; // §199: none while presenting
       if (isGhost(wc)) return false;
       if (SILENT.has(permission)) return true;
       const names = namesFor(permission, details.mediaType ? [details.mediaType] : []);
@@ -250,7 +250,7 @@ function register(ctx) {
         const picked = allowed && sources.length === 1 ? 0 : await request(pc(P), mine(), { origin, names: ['display-capture'], wc, sources: sources.map(s => s.name) });
         const i = picked === true ? 0 : picked;
         if (!Number.isInteger(i) || !sources[i]) return deny();
-        try { callback({ video: sources[i] }); } catch {}
+        try { callback({ video: sources[i] }); require('./presentation').sharing(wc); } catch {} // §199: presenting until this tab leaves the page
       }).catch(deny);
     });
   });

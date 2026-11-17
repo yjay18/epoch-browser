@@ -189,7 +189,7 @@ function focusedW() {
   return Wof(profiles.lastUsed()) || fallbackW();
 }
 const alive = W => !!W && !!W.win && !W.win.isDestroyed();
-const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.verticalTabs ? 45 : l.layout.compact ? 72 : Math.max(BAR_H, parseInt(l.tokens['bar-height']) || BAR_H)) + ((settings.of(P).get('bookmarks') || {}).bar ? BOOKMARKS_H : 0); } catch { return BAR_H; } };
+const wantBarH = P => { try { const l = plugins.look(P, new Date(), require('electron').nativeTheme.shouldUseDarkColors); return (l.layout.verticalTabs ? 45 : l.layout.compact ? 72 : Math.max(BAR_H, parseInt(l.tokens['bar-height']) || BAR_H)) + ((settings.of(P).get('bookmarks') || {}).bar && !require('./presentation').onFor(P) ? BOOKMARKS_H : 0); } catch { return BAR_H; } }; // §199: no bookmarks row while presenting
 
 /** Opens P's window, or focuses its current one when it is open. profiles.open unlocks first. */
 function openWindow(P) {
@@ -297,7 +297,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc) => { if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
@@ -525,7 +525,7 @@ function layout(W) {
   W.listenLayout?.();
   W.readAloudLayout?.();
   raiseShell(W);
-  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar, revealed: visibleH > 4 });
+  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
   W.memory?.track(W);
@@ -717,6 +717,7 @@ async function importFromFlag(W, file) {
 /** A macOS notification (cap reached, key expiring, …). Tests never raise real notifications: they are only recorded. */
 const notified = [];
 function notify({ title, body } = {}) {
+  if (require('./presentation').anyOn()) return; // §199: nothing pops up while the screen is shown to others
   if (SMOKE || SHOT) { notified.push({ title: String(title || 'Dot'), body: String(body || '') }); return; }
   try { const { Notification } = require('electron'); if (Notification.isSupported()) new Notification({ title: String(title || 'Dot'), body: String(body || '') }).show(); }
   catch (e) { process.stderr.write(`notify failed: ${e.message}\n`); }
@@ -1313,7 +1314,7 @@ app.whenReady().then(async () => {
   // meta.ctx. The unscoped send/prompt/… are deprecated: they go to the fallback profile's window.
   if (SMOKE || SHOT) require('./external-apps-test').install(require('electron').shell);
   if (SMOKE || SHOT) require('./https-only').setPortal(null); // §188: tests never ask Apple's check page
-  ctx = { windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
+  ctx = { layout: W => layout(W), windowsOf, saveSessions: () => { for (const P of profiles.list()) saveSession(P); }, promptInWindow: (W, req, o) => prompt(W, req, o), homeCommands, homeCommand:(P,text)=>homeCommand(P,text,true), app, windows: () => [...allW], userData, root: userData, isTest: SMOKE || SHOT, handle, notify, profiles,
     ghostUpdate: (P, state) => { for (const W of windowsOf(P)) { const s = state(W); send(W, 'ghosts:update', s); sendTo(W, 'ghosts', 'ghosts:update', s); } },
     ghostWindow: P => windowsOf(P).find(W => W.ghostsOpen),
     toggleGhosts: W => ({ ok: true, open: setGhosts(W, !W.ghostsOpen) }),
@@ -1382,7 +1383,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

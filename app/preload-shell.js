@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
-const EVENTS = ['navigation:update', 'tabs:update', 'tabs:routed', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
+const EVENTS = ['navigation:update', 'tabs:update', 'tabs:routed', 'presentation:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
@@ -33,6 +33,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   trail: { get: () => call('trail:get', {}), go: id => call('trail:go', { id }) },
   sketch: { start: () => call('sketch:start', {}) },
   tile: { start: () => call('tile:start', {}) }, // §198
+  presentation: { set: on => call('presentation:set', { on: on === true }) }, // §199
   page: { outline: () => call('page:outline', {}) }, // §194
   readingListen: () => call('reading-list:listen', {}), // §197
   image: { screenshot: () => call('image:screenshot', {}), page: () => call('image:page', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },

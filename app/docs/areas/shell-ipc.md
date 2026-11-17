@@ -38,6 +38,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §191: under auto-hide the vertical tab rail is a 4 px edge revealed over the page (`ui:rail-reveal`).
 
+§199: presentation mode (sharing from Dot, or `/present`) hides other tabs' titles and the bookmarks row, holds notifications and blurs sensitive pages.
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).
@@ -73,6 +75,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [paths.js](../../paths.js) — Where things live, in development and inside the packaged app. No Electron import &#40;node tabs.js uses it&#41;.
 - [phone.js](../../phone.js) — Handoff is app-wide: only the focused Dot window may publish its active web tab.
 - [preload-shell.js](../../preload-shell.js) — Preload for the shell view &#40;the top bar&#41; only. Web tabs get no preload; the settings page has its own &#40;pages/&#41;. This file is the shell&#60;-&#62;main…
+- [presentation.js](../../presentation.js) — §199: presentation mode. On while a page in Dot shares the screen &#40;from the screen card&#39;s Share until that tab goes to another page or closes&#41; or…
 - [qr.js](../../qr.js) — Byte-mode QR, error correction M, versions 1–15. No renderer or network dependencies.
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…

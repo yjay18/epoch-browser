@@ -352,6 +352,10 @@ function renderStrip() {
 tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
+// §199: presentation mode: other tabs' titles hide (CSS), and the bar says so with End
+let presenting = false;
+dot.on('presentation:update', d => { presenting = d?.on === true; document.documentElement.classList.toggle('presenting', presenting); $('#presentChip').hidden = !presenting; });
+$('#presentEnd').onclick = () => call(dot.presentation.set(false));
 // §192: a link rule moved a link elsewhere: say where, with Undo, for 8 seconds
 let routedTimer = 0;
 dot.on('tabs:routed', d => {
@@ -1031,6 +1035,7 @@ const commandHandlers = {
   '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
   '/screenshot page': () => dot.image.page(),
+  '/present': () => call(dot.presentation.set(!presenting)),
   '/tile': async () => { const r = await call(dot.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
   '/sketch': async () => { const r = await call(dot.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },
   '/art': opener(() => dot.image.art()),
