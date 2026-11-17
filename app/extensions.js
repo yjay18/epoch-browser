@@ -94,13 +94,14 @@ const optionsOf = m => (m && (m.options_ui && typeof m.options_ui.page === 'stri
 const actionOf = m => !!(m && (m.action || m.browser_action));
 /** §176: does manifest b ask for any API permission or site the owner did not approve in a? (a missing a counts as more) */
 function grew(a, b) {
-  const all = p => p === '<all_urls>' || /^(\*|https?):\/\/\*\//.test(p), str = x => typeof x === 'string';
+  // §211: <all_urls> and *://*/* cover every site; http://*/* covers only http sites, https://*/* only https ones
+  const covers = (h, x) => h === '<all_urls>' || /^\*:\/\/\*\//.test(h) || (/^(https?):\/\/\*\//.test(h) && x.startsWith(h.slice(0, h.indexOf('://') + 3)) && !x.startsWith('<')), str = x => typeof x === 'string';
   // site access (permissions and host_permissions) and content-script reach are compared apart: one never covers the other
   const asks = m => [...(m?.permissions || []).filter(str).map(x => (isPattern(x) ? 'site ' : 'api ') + x), ...(m?.host_permissions || []).filter(str).map(x => 'site ' + x),
     ...(m?.content_scripts || []).flatMap(c => c?.matches || []).filter(str).map(x => 'script ' + x)];
   if (!a) return true;
-  const had = new Set(asks(a)), every = kind => [...had].some(x => x.startsWith(kind + ' ') && all(x.slice(kind.length + 1)));
-  return asks(b).some(x => !had.has(x) && !(x.startsWith('site ') && every('site')) && !(x.startsWith('script ') && every('script')));
+  const had = new Set(asks(a)), every = (kind, x) => [...had].some(y => y.startsWith(kind + ' ') && covers(y.slice(kind.length + 1), x.slice(kind.length + 1)));
+  return asks(b).some(x => !had.has(x) && !(x.startsWith('site ') && every('site', x)) && !(x.startsWith('script ') && every('script', x)));
 }
 /** A short, plain line about what the extension can reach (the install card). */
 function reachOf(m) {
@@ -141,7 +142,7 @@ function matchPattern(p, url) {
 const hostOk = (e, url) => grants(e).hosts.some(p => matchPattern(p, url));
 /** A tab's address and title: with the tabs permission or host access to that page (tabs.query, events, onUpdated). */
 const canSee = (e, url) => grants(e).api.has('tabs') || (typeof url === 'string' && hostOk(e, url));
-const cookieUrls = c => ['http', 'https'].map(sch => `${sch}://${String(c && c.domain || '').replace(/^\./, '')}${(c && c.path) || '/'}`);
+const cookieUrls = c => (c && c.secure ? ['https'] : ['http', 'https']).map(sch => `${sch}://${String(c && c.domain || '').replace(/^\./, '')}${(c && c.path) || '/'}`); // §211: a Secure cookie is an https one
 const cookieOk = (e, c) => grants(e).api.has('cookies') && cookieUrls(c).some(u => hostOk(e, u));
 const TAB_DATA = ['url', 'pendingUrl', 'title', 'favIconUrl'];
 function scrubTab(e, t) { if (!t || typeof t !== 'object' || canSee(e, t.url)) return t; const c = { ...t }; for (const k of TAB_DATA) delete c[k]; return c; }
@@ -883,6 +884,10 @@ if (require.main === module) {
     assert.equal(grew(base, { ...base, host_permissions: ['<all_urls>'] }), true, 'content-script reach never covers site access');
     assert.equal(grew({ ...base, host_permissions: ['<all_urls>'] }, { ...base, host_permissions: ['https://b.test/*'] }), false, 'narrower than every site');
     assert.equal(grew(null, base), true, 'no old manifest to compare: ask');
+    assert.equal(grew({ ...base, host_permissions: ['http://*/*'] }, { ...base, host_permissions: ['https://*/*'] }), true, '§211: every http site never covers https sites');
+    assert.equal(grew({ ...base, host_permissions: ['http://*/*'] }, { ...base, host_permissions: ['<all_urls>'] }), true, '§211: nor every site');
+    assert.equal(grew({ ...base, host_permissions: ['https://*/*'] }, { ...base, host_permissions: ['https://b.test/*'] }), false, 'an https site under every https site');
+    assert.deepEqual(cookieUrls({ domain: '.a.test', path: '/', secure: true }), ['https://a.test/'], '§211: a Secure cookie is only an https one');
   }
   assert.equal(reachOf({ manifest_version: 2, permissions: ['tabs', 'http://*/*'] }), 'it can read and change everything on every site');
   assert.equal(color([255, 106, 43, 255]), '#ff6a2b'); assert.equal(color('#abc'), '#abc');

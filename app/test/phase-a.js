@@ -260,14 +260,9 @@ function windowRecord(P) {
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: true }); limiter.throttle();
     assert.equal(m.wcOf(one).fps, 5); assert.equal(m.wcOf(one).background, true);
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: 1 }); assert.equal(m.wcOf(one).fps, 15);
-    assert.ok(priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value === Math.ceil(os.constants.priority.PRIORITY_BELOW_NORMAL / 2)));
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: 3 }); assert.equal(m.wcOf(one).fps, 1);
-    assert.ok(priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value === os.constants.priority.PRIORITY_LOW));
-    const hiddenPid = m.wcOf(one).pid; assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value > 0));
     m.activate(one); limiter.throttle(); assert.equal(m.wcOf(one).fps, 60); assert.equal(m.wcOf(one).background, false);
-    assert.ok(priorities.some(([pid, value]) => pid === hiddenPid && value === 0));
-    m.wcOf(one).pid = m.wcOf(two).pid; priorities.length = 0; limiter.throttle();
-    assert.ok(!priorities.some(([pid, value]) => pid === m.wcOf(one).pid && value > 0), 'shared foreground process');
+    assert.deepEqual(priorities, [], '§211: process priorities are never changed (macOS would not let a tab back up)');
     sa.set('limiter', { ramGB: 0, sleepMinutes: 0, cpu: false });
     // The budget stops after the first resampled total falls under it; LRU goes first.
     m.wcOf(one).pid = m.wcOf(one).id;

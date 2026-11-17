@@ -14,11 +14,11 @@ function redactPage(page) {
     .replace(/\blast\s*(?:4|four)(?:\s*digits)?\s*[:#-]?\s*\d{4}\b/gi, 'card')
     .replace(/\b[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}\b/gi, '[redacted]')
     .replace(/\b\d{2}[- ]\d{2}[- ]\d{2}\b/g, '[redacted]')
+    // §211: whole card numbers first, however grouped (an 8-digit group must not split one into a shorter, unmatched run)
+    .replace(/(?<!\d)(?:\d[ \t\u00a0\u202f-]?){12,18}\d(?![ \t\u00a0\u202f-]?\d)/g, '[redacted]')
     .replace(/\b((?:account(?:\s*(?:number|no\.?))?|a\/c)\s*[:#-]?\s*)\d{8}\b/gi, '$1[redacted]')
-    .replace(/\b\d{8}\b/g, '[redacted]')
     .replace(/\b(code(?:\s+is)?\s*[:#=-]?\s*)\d{6,8}\b/gi, '$1[redacted]')
     .replace(/\b\d{6,8}(\s*(?:is (?:your|the) )?code)\b/gi, '[redacted]$1')
-    .replace(/(?<!\d)(?:\d[ \t\u00a0\u202f-]?){12,18}\d(?![ \t\u00a0\u202f-]?\d)/g, '[redacted]')
     .replace(email, s => own.length === 1 && s.toLowerCase() === own[0] ? s : '[redacted]');
   const walk = value => typeof value === 'string' ? clean(value) : Array.isArray(value) ? value.map(walk)
     : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, k === 'url' ? v : walk(v)])) : value;

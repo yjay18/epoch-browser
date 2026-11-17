@@ -64,8 +64,11 @@ function make(P, id, slot, { preview = false, prefs = {}, context = {} } = {}) {
   rec.update = () => { if (!closed && !wc.isDestroyed() && plugins.entries.has(id)) { wc.setAudioMuted(!(store.state(id).sound && snapshot.manifest.capabilities.includes('sound'))); return wc.executeJavaScript(`window.postMessage({dotHost:1,type:'context',value:${JSON.stringify(scene())}}, '*')`).catch(() => {}); } };
   wc.on('dom-ready', () => { wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: COLLECT }]).then(() => rec.update()).catch(() => {}); });
   wc.on('did-finish-load', () => { if (preview) store.markPreview(id, snapshot); rec.update(); });
+  let idleTicks = 0;
   poll = setInterval(async () => {
-    if (polling || closed || wc.isDestroyed()) return; polling = true;
+    if (polling || closed || wc.isDestroyed()) return;
+    if (!view.getVisible() && ++idleTicks % 13) return; // §211: hidden, it asks about once a second instead of 13 times
+    polling = true;
     try {
       const messages = await wc.executeJavaScriptInIsolatedWorld(WORLD, [{ code: 'window.__dotMessages?.splice(0) || []' }]);
       for (const m of messages || []) { if (m.type === 'ready') { rec.update(); rec.release?.(); } if (m.type === 'done' && slot === 'transition') rec.stop?.('done'); if (m.type === 'open') openFrom(rec, m.value); }

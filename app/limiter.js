@@ -3,7 +3,7 @@
 const os = require('node:os');
 const tabs = require('./tabs');
 const settings = require('./settings-store');
-const priority = new Map(), throttled = new Map();
+const throttled = new Map();
 let ctx, timer, running = false;
 const cfg = P => settings.of(P).get('limiter');
 const busy = P => new Set(require('./takeover').list(P).flatMap(t => t.tabs || []));
@@ -44,20 +44,8 @@ function throttle() {
     }
   }
   for (const [id, s] of throttled) if (s.wc.isDestroyed()) throttled.delete(id);
-  const groups = new Map();
-  for (const wc of all) { const pid = wc.getOSProcessId(); if (pid > 0) { if (!groups.has(pid)) groups.set(pid, []); groups.get(pid).push(wc); } }
-  const protectedRenderers = new Set(all.filter(w => !hidden.has(w.id)).flatMap(w => (w.mainFrame?.framesInSubtree || [w.mainFrame]).filter(Boolean).map(f => f.processId).filter(Number.isInteger)));
-  const demote = new Set([...groups].filter(([_pid, list]) => list.every(w => hidden.has(w.id) && !protectedRenderers.has(w.mainFrame?.processId))).map(([pid]) => pid));
-  for (const [pid, previous] of priority) if (!demote.has(pid)) {
-    try { os.setPriority(pid, previous); priority.delete(pid); } catch (e) { if (e.code === 'ESRCH') priority.delete(pid); }
-  }
-  for (const pid of demote) if (pid !== process.pid) {
-    try {
-      const previous = priority.get(pid) ?? os.getPriority(pid), level = Math.min(...groups.get(pid).map(w => levels.get(w.id)));
-      const target = level === 3 ? os.constants.priority.PRIORITY_LOW : level === 2 ? os.constants.priority.PRIORITY_BELOW_NORMAL : Math.ceil(os.constants.priority.PRIORITY_BELOW_NORMAL / 2);
-      os.setPriority(pid, Math.max(previous, target)); priority.set(pid, previous);
-    } catch {}
-  }
+  // §211: no os.setPriority demotion. An unprivileged process can raise a renderer's nice value but never lower it again
+  // (macOS: EACCES), so a demoted tab stayed slow after it came back. Background throttling and frame rates are reversible.
 }
 async function tick() {
   if (running || !ctx) return;
@@ -91,6 +79,6 @@ function register(c) {
   c.handle('limiter:status', (_p, { profile }) => snapshot(profile));
   settings.onAnyChange((_P, key) => { if (key === 'limiter') throttle(); });
   timer = setInterval(() => tick().catch(() => {}), 5000); timer.unref();
-  c.app.once('before-quit', () => { clearInterval(timer); for (const [pid, previous] of priority) { try { os.setPriority(pid, previous); } catch {} } priority.clear(); });
+  c.app.once('before-quit', () => { clearInterval(timer); });
 }
 module.exports = { register, tick, throttle, snapshot, totals, eligible };

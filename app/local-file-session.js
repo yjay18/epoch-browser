@@ -17,12 +17,16 @@ const TYPES = {
 };
 const denied = () => new Response(null, { status: 403 });
 const inside = (file, root) => { const rel = path.relative(root, file); return rel === '' || rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel); };
+// §211: a page opened straight from a broad folder (home, Desktop, Documents, Downloads, a temporary folder) may read only
+// itself: an untrusted download must not be able to read its neighbours and send them away. A project folder keeps
+// reading its own files (styles, scripts, images beside the page).
+const BROAD = () => { const home = require('node:os').homedir(); return new Set([home, ...['Desktop', 'Documents', 'Downloads'].map(d => path.join(home, d)), '/', '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', require('node:os').tmpdir()].flatMap(d => { try { return [d, fs.realpathSync.native(d)]; } catch { return [d]; } })); };
 function grant(roots, url) {
   try {
     if (!files.fileUrl(url)) return false;
-    const root = fs.realpathSync.native(path.dirname(fileURLToPath(url)));
+    const file = fs.realpathSync.native(fileURLToPath(url)), root = path.dirname(file);
     if (!fs.statSync(root).isDirectory()) return false;
-    roots.add(root); return true;
+    roots.add(BROAD().has(root) ? file : root); return true; // a file as its own root: inside() allows only itself
   } catch { return false; }
 }
 async function resolve(roots, url) {

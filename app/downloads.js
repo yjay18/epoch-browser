@@ -83,6 +83,8 @@ function create(c) {
   // pass D1 (25.4): an incognito window's .part files wait in its parent's folder, emptied here and when it closes
   const staging = P && P.incognito ? path.join(P.parent.dir, 'downloads-staging-incognito', P.id) : path.join(c.userData, 'downloads-staging');
   fs.rmSync(staging, { recursive: true, force: true }); // leftovers from a run that ended mid-download
+  // §211: a private window's partial downloads left by a crash; no private window of P is open before P's own downloads start
+  if (P && !P.incognito) fs.rmSync(path.join(c.userData, 'downloads-staging-incognito'), { recursive: true, force: true });
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
   const folder = () => (P ? settings.of(P) : settings).get('downloads').dir || (c.app || require('electron').app).getPath('downloads'); // browser-wide
 

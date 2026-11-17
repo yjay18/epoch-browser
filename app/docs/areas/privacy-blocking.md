@@ -32,6 +32,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §188: page loads lose the tracking parameters the lists' `$removeparam` rules name (`blocker.cleanUrl`); a failed load on a network behind a sign-in page opens it, with HTTPS-only paused in that tab.
 
+§211: sites come from the Public Suffix List; local pages from broad folders read only themselves; card numbers are redacted before shorter rules.
+
 ## Verification
 
 `node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).

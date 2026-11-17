@@ -165,7 +165,12 @@ function register(ctx) {
     await flush(); const c = await config(profile); if (!c.folder) throw new Error('Choose a safety backup folder first');
     const safety = await writeArchive(root, c.folder, p.password, safe(), true, 'Dot-safety-');
     await stage(root, p.data, safe()); pending.delete(profile.id);
-    if (!ctx.isTest) { ctx.app.relaunch(); ctx.app.quit(); }
+    if (!ctx.isTest) {
+      ctx.app.relaunch(); ctx.app.quit();
+      // §211: still running a minute later means the quit was cancelled (an unsaved page said no). Unstage the restore so
+      // it never lands days later over newer data; the owner restores again when ready.
+      setTimeout(() => { try { fs.rmSync(path.join(root, '.restore'), { recursive: true, force: true }); process.stderr.write('restore cancelled: Dot did not quit\n'); } catch {} }, 60000).unref?.();
+    }
     return { ok: true, safety };
   }), 'settings');
   ctx.handle('backup:export', async ({ kind }, { profile, ctx: pc }) => {

@@ -70,7 +70,7 @@ const SWAP = [
 function sweepOld(parent, now = Date.now()) {
   let names = []; try { names = fs.readdirSync(parent); } catch {}
   // ctime: the swap's rename stamps it; mtime is still the old build's date
-  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app\.old(?:\.failed)?$/.test(n)) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
+  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app(?:\.old(?:\.failed)?)?$/.test(n) /* §211: a copy a failed swap left too */) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
 function register(ctx) {
@@ -119,9 +119,13 @@ function register(ctx) {
       const parent = path.dirname(s.installed); next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app'); const old = next + '.old';
       await execFile('/usr/bin/ditto', [s.candidate, next]); await verify(next, s.installed, s.version);
       if (active()) throw new Error('Finish agent work before restarting');
-      const marker = path.join(ctx.root, require('./launch-guard').STARTED);
-      ctx.app.once('will-quit', () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), s.installed, next, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref());
-      ctx.app.quit(); return { ok: true };
+      const marker = path.join(ctx.root, require('./launch-guard').STARTED), copy = next;
+      const swap = () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), s.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
+      ctx.app.once('will-quit', swap);
+      ctx.app.quit();
+      // §211: still running a minute later means the quit was cancelled: disarm the swap and offer the update again
+      setTimeout(() => { ctx.app.removeListener('will-quit', swap); s.status = 'ready'; s.prompted = false; fs.rmSync(copy, { recursive: true, force: true }); }, 60000).unref?.();
+      return { ok: true };
     } catch (e) { s.status = 'ready'; if (next) fs.rmSync(next, { recursive: true, force: true }); throw e; }
   }
   ctx.handle('updates:install', (_, { profile }) => install(profile), 'settings');

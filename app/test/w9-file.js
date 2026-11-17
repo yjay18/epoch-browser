@@ -181,6 +181,15 @@ async function regressions() {
     confinement.grant(roots, url(secret)); a.equal(await confinement.resolve(roots, url(secret)), fs.realpathSync(secret), 'another owner open adds its directory');
     roots.clear(); a.equal((await serve(new Request(url(json)))).status, 403, 'closing revokes grants');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  { // §211: a page straight in a broad folder reads only itself; a page in its own folder reads that folder
+    const lfs = require('../local-file-session'), base = fs.realpathSync.native(os.tmpdir());
+    const loose = path.join(base, 'dot-broad-' + process.pid + '.html'), project = fs.mkdtempSync(path.join(base, 'dot-project-')), page = path.join(project, 'index.html');
+    fs.writeFileSync(loose, 'x'); fs.writeFileSync(page, 'y');
+    try {
+      const r1 = new Set(); lfs.grant(r1, pathToFileURL(loose).href); a.deepEqual([...r1], [loose], 'a temporary folder: the file alone');
+      const r2 = new Set(); lfs.grant(r2, pathToFileURL(page).href); a.deepEqual([...r2], [project], 'a project folder: the folder');
+    } finally { fs.rmSync(loose, { force: true }); fs.rmSync(project, { recursive: true, force: true }); }
+  }
   console.log('local files self-check ok');
 }
 regressions().catch(e => { console.error(e); process.exitCode = 1; });

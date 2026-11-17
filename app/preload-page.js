@@ -385,7 +385,7 @@ function inPage(opts) {
       } }, 'width').get);
       kit.method(C2D, 'measureText', { measureText(text) {
         const m = apply(mt, this, arguments);
-        try { const f = probe(String(apply(font, this, [])).replace(/^.*?[\d.]+(px|pt|em|rem|%)(\s*\/\s*\S+)?\s+/, '')); if (f && hashOf(f) & 1) apply(wmSet, measurements, [m, 1 / 64]); } catch {}
+        try { const f = probe(String(apply(font, this, [])).replace(/^.*?[\d.]+(px|pt|em|rem|%)(\s*\/\s*\S+)?\s+/, '')); if (f && hashOf(f) & 1 && String(text).length) apply(wmSet, measurements, [m, 1 / 64]); } catch {} // §211: empty text stays 0 wide
         return m;
       } }.measureText);
       const HE = HTMLElement.prototype, style = getDesc(HE, 'style').get, value = CSSStyleDeclaration.prototype.getPropertyValue;
@@ -1317,7 +1317,8 @@ function inPage(opts) {
 // File drops cross IPC only from a native drop in the isolated world; no bridge is exposed to page scripts.
 if (typeof window !== 'undefined' && window === window.top && !['chrome-extension:', 'dot-plugin:'].includes(location.protocol)) {
   const { ipcRenderer, webUtils } = require('electron');
-  addEventListener('dragover', e => { if (e.isTrusted && Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }, true);
+  // §211: after the page's own handlers (bubble phase), and only when the page left it: its editors and upload zones decide first
+  addEventListener('dragover', e => { if (e.isTrusted && !e.defaultPrevented && Array.from(e.dataTransfer?.types || []).includes('Files')) e.preventDefault(); }, false);
   // 156: a web page goes first, so its own upload zone keeps the drop; Dot opens the files only when the page left the
   // drop unhandled (the tab guard refuses Chromium's own file navigation). A local document has no such zone to protect.
   const web = location.protocol !== 'file:';

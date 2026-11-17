@@ -91,12 +91,14 @@ function open(P, id) {
   const normal = url => { if (!webUrl(url)) return; ctx.openBrowser(P).tabs.create({ url }); };
   // Same registrable site stays in the app (app.example.com <-> example.com, www). Server redirects are not checked, so
   // sign-in round trips through another site use the profile's shared session.
-  const { siteOf } = require('./agent'), home = siteOf(a.url), inApp = u => !!webUrl(u) && siteOf(u) === home;
+  // §211: sign-in pages (Google, Apple, Microsoft, Okta, …) stay in the app, so a multi-step sign-in finishes there
+  const signIn = require('./blocker').AUTH_SITES.map(p => { const i = p.indexOf('/'); return i < 0 ? [p, ''] : [p.slice(0, i), p.slice(i)]; });
+  const { siteOf } = require('./agent'), home = siteOf(a.url), inApp = u => !!webUrl(u) && (siteOf(u) === home || require('./blocker').isAuth(u, signIn));
   const focusGuard=(e,url)=>{if(e.isMainFrame!==false&&require('./focus').blocks(P,e.url||url)){e.preventDefault();record.focusTarget=e.url||url;record.focusHidden=true;wc.stop();win.hide();return true;}return false;};
   const guard = (e, url) => { const u = e.url || url;if(focusGuard(e,url))return;if (e.isMainFrame !== false && !inApp(u)) { e.preventDefault(); normal(u); } };
   wc.on('will-navigate', guard);wc.on('will-redirect',focusGuard); wc.setWindowOpenHandler(({ url }) => { if(require('./focus').blocks(P,url))return {action:'deny'};if (inApp(url)) wc.loadURL(url).catch(() => {}); else normal(url); return { action: 'deny' }; });
   bar.on('will-navigate', e => e.preventDefault()); bar.on('will-redirect', e => e.preventDefault()); bar.setWindowOpenHandler(() => ({ action: 'deny' }));
-  const update = () => { if (!bar.isDestroyed()) bar.send('site-app:state', { host: new URL(a.url).host, back: wc.navigationHistory.canGoBack(), name: record.app.name }); };
+  const update = () => { if (!bar.isDestroyed()) bar.send('site-app:state', { host: shownHost(wc, a), back: wc.navigationHistory.canGoBack(), name: record.app.name }); }; // §211: where it is now
   bar.on('did-finish-load', update); wc.on('did-navigate', update); wc.on('did-navigate-in-page', update);
   win.contentView.addChildView(view); win.contentView.addChildView(chrome);
   const layout = () => { const [width, height] = win.getContentSize(); chrome.setBounds({ x: 0, y: 0, width, height: 48 }); view.setBounds({ x: 0, y: 48, width, height: Math.max(0, height - 48) }); };
@@ -105,6 +107,8 @@ function open(P, id) {
   bar.loadFile(path.join(__dirname, 'shell', 'site-app.html')).catch(() => {}); wc.loadURL(a.url).catch(() => {});
   return { ok: true };
 }
+/** §211: the host the app window shows: the page's own (a server redirect may have left the app's site), else the app's. */
+function shownHost(wc, a) { try { return new URL(wc.getURL()).host || new URL(a.url).host; } catch { return new URL(a.url).host; } }
 async function manage(W, p) {
   const P = W?.profile;
   if (!P || P.incognito || !validId(p?.id) || !['open', 'rename', 'uninstall'].includes(p.op)) return BAD;
@@ -125,7 +129,7 @@ async function manage(W, p) {
     let r;
     try { r = store.set('siteApps', next); } catch (e) { fs.renameSync(renamed, old); fs.writeFileSync(infoFile, original); throw e; }
     if (!r.ok) { fs.renameSync(renamed, old); fs.writeFileSync(infoFile, original); }
-    else { const record = live.get(P.id + ':' + a.id); if (record) { record.app.name = p.name; record.win.setTitle(p.name); record.chrome.webContents.send('site-app:state', { host: new URL(a.url).host, back: record.view.webContents.navigationHistory.canGoBack(), name: p.name }); } }
+    else { const record = live.get(P.id + ':' + a.id); if (record) { record.app.name = p.name; record.win.setTitle(p.name); record.chrome.webContents.send('site-app:state', { host: shownHost(record.view.webContents, a), back: record.view.webContents.navigationHistory.canGoBack(), name: p.name }); } }
     return r;
   }
   if (p.confirmed !== true) return BAD;

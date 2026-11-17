@@ -585,6 +585,9 @@ function siteOf(url) {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
   if (host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host) || !host.includes('.')) return host;
+  // §211: the Public Suffix List (tldts, pinned and already shipped with the blocker), private suffixes included, so
+  // app.deno.dev, portal.nhs.uk and shop.tokyo.jp are sites of their own; the short lists below stay as the fallback
+  try { const d = require('tldts-experimental').getDomain(host, { allowPrivateDomains: true }); if (d) return d; } catch {}
   const l = host.split('.');
   for (let i = 1; i < l.length - 1; i++) if (SHARED.has(l.slice(i).join('.'))) return l.slice(i - 1).join('.'); // me.github.io
   const three = l.length >= 3 && /^[a-z]{2}$/.test(l[l.length - 1]) && SLD.has(l[l.length - 2]);

@@ -3719,6 +3719,27 @@
       "areas": [
         "build-install"
       ]
+    },
+    "211": {
+      "summary": "Fixes from the third audit",
+      "areas": [
+        "privacy-blocking",
+        "storage-import-recovery",
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "123",
+          "scope": "a page opened from a broad folder reads only itself"
+        },
+        {
+          "kind": "amends",
+          "target": "69",
+          "scope": "sites by the Public Suffix List"
+        }
+      ]
     }
   },
   "fileSummaries": {
