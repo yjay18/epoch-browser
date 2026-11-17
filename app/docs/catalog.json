@@ -169,6 +169,7 @@
         "site-apps.js",
         "site-keywords.js",
         "site-time.js",
+        "snooze.js",
         "space-sleep.js",
         "split.js",
         "tab-actions.js",
@@ -3552,6 +3553,21 @@
       "summary": "Auto-hide also hides the vertical tab rail",
       "areas": [
         "shell-ipc",
+        "tests"
+      ]
+    },
+    "192": {
+      "summary": "Routed-tab chip with Undo",
+      "areas": [
+        "tabs-navigation",
+        "tests"
+      ]
+    },
+    "193": {
+      "summary": "Snooze a tab",
+      "areas": [
+        "tabs-navigation",
+        "storage-import-recovery",
         "tests"
       ]
     }

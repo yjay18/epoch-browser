@@ -38,6 +38,10 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §190: ⌘- or Shift-click picks tabs; a right-click on one shows `selectionItems` (group, bookmark, move, close for all of them).
 
+§192: a link rule that moves a link shows "Opened in … · Undo" in the bar for 8 seconds (`tabs:routed`, `tabs:unroute`).
+
+§193: Snooze in the tab menu closes a tab and `snooze.wake` reopens it at the chosen time (`snoozed.json`).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -74,6 +78,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [site-apps.js](../../site-apps.js) — Owner-installed site windows. They never enter the tab, agent or MCP registries.
 - [site-keywords.js](../../site-keywords.js) — Site search is shared by navigation and suggestions; slash commands always win.
 - [site-time.js](../../site-time.js) — Foreground dwell only. A minute journal bounds writes; idle/lock never backfill time.
+- [snooze.js](../../snooze.js) — §193: snooze a tab. It closes now and comes back in its space, in the background, at the chosen time; like schedules it only reopens the page. Per…
 - [space-sleep.js](../../space-sleep.js) — A space is a set of tabs. Give its pages a minute to settle before asking tabs.discard to put them to sleep.
 - [split.js](../../split.js) — Split view: two tabs side by side in one window; the bar acts on the focused side. IPC and the tab context menu.
 - [tab-actions.js](../../tab-actions.js) — Tab actions: the tab and group menus &#40;native, built here, shown by main&#41;, duplicate, close others / to the right, move to a new window, mute, and…

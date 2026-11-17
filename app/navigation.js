@@ -18,7 +18,7 @@ const state = W => {
 const windowFor = m => context?.windowsOf(m.profile).find(W => W.tabs === m);
 function matching(m, url) { return !!m.profile && !m.profile.incognito && rules.match(url, settings.of(m.profile).get('links').rules); }
 async function openLink(m, value, { activate = true, space = m.currentSpace() } = {}) {
-  const url = rules.webUrl(value);
+  const url = rules.webUrl(value), space0 = space;
   if (!url) return BAD;
   const rule = matching(m, url);
   let target = m;
@@ -31,9 +31,30 @@ async function openLink(m, value, { activate = true, space = m.currentSpace() } 
     if (!target) return { ok: false, error: 'no-window' };
     space = target.currentSpace();
   }
+  const asked = space0;
   if (rule?.space && target.spaces.has(rule.space)) space = rule.space;
   if (rule?.target === 'peek') return peekLink(target, url, space);
-  return { ok: true, id: target.create({ url, space, activate }) };
+  const id = target.create({ url, space, activate });
+  if (target !== m || space !== asked) routed(m, { target, id, url, space: asked, label: target !== m ? target.profile.name : target.spaces.labelOf(space) || space });
+  return { ok: true, id };
+}
+// §192: a rule that moved a link to another profile or space says so in the window it came from, with Undo for 8 seconds
+const routes = new Map(); // token -> { m, target, id, url, space, until }
+function routed(m, r) {
+  const W = windowFor(m);
+  if (!W || !W.shellView || W.shellView.webContents.isDestroyed()) return;
+  for (const [k, x] of routes) if (x.until < Date.now()) routes.delete(k);
+  const token = require('node:crypto').randomBytes(8).toString('hex');
+  routes.set(token, { ...r, m, until: Date.now() + 8000 });
+  W.shellView.webContents.send('tabs:routed', { token, label: String(r.label || '').slice(0, 60) });
+}
+/** Undo: the routed tab closes and the link opens where it was going, without the rule. */
+function unroute(W, token) {
+  const r = routes.get(token);
+  routes.delete(token);
+  if (!r || r.m !== W.tabs || r.until < Date.now()) return { ok: false, error: 'not-found' };
+  if (r.target.has(r.id)) r.target.close(r.id, { quiet: true });
+  return { ok: true, id: r.m.create({ url: r.url, space: r.m.spaces.has(r.space) ? r.space : r.m.currentSpace(), activate: true }) };
 }
 async function external(P, url) {
   if (!rules.webUrl(url) || !P || P.incognito) return BAD;
@@ -288,6 +309,7 @@ function dispose(W) {
 function register(c) {
   context = c;
   c.handle('navigation:close', (_p, { W }) => { close(W); return { ok: true }; });
+  c.handle('tabs:unroute', ({ token }, { W }) => typeof token === 'string' && /^[a-f0-9]{16}$/.test(token) ? unroute(W, token) : BAD); // §192
   c.handle('navigation:promote', (_p, { W }) => promote(W));
   c.handle('navigation:hover', ({ id, rect }, { W, sender }) => Number.isInteger(id) && id > 0 ? hover(W, id, rect, sender) : BAD);
   c.handle('navigation:hide-hover', (_p, { W }) => hideHover(W));
@@ -307,4 +329,4 @@ function register(c) {
   }, 60000); timer.unref();
   c.app.once('before-quit', () => clearInterval(timer));
 }
-module.exports = { register, openLink, external, externalUrls, matching, peekLink, promote, close, layout, raise, capture, hover, hideHover, wheel, advance, swipeDefault, finishSwipe, popup, watch, changed, dispose, state, THRESHOLD };
+module.exports = { register, openLink, unroute, _routes: routes, external, externalUrls, matching, peekLink, promote, close, layout, raise, capture, hover, hideHover, wheel, advance, swipeDefault, finishSwipe, popup, watch, changed, dispose, state, THRESHOLD };

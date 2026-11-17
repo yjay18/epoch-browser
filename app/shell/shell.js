@@ -352,6 +352,15 @@ function renderStrip() {
 tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
+// §192: a link rule moved a link elsewhere: say where, with Undo, for 8 seconds
+let routedTimer = 0;
+dot.on('tabs:routed', d => {
+  if (typeof d?.token !== 'string' || typeof d.label !== 'string') return;
+  clearTimeout(routedTimer);
+  $('#routedText').textContent = 'Opened in ' + d.label + ' ·'; $('#routedChip').hidden = false;
+  $('#routedUndo').onclick = () => { $('#routedChip').hidden = true; call(dot.tabs.unroute(d.token)); };
+  routedTimer = setTimeout(() => { $('#routedChip').hidden = true; }, 8000);
+});
 // §190: ⌘-click picks or unpicks a tab, Shift-click picks the run from the active tab; a right-click on a picked tab acts
 // on all of them; a plain click or Escape lets them go
 const picked = new Set();

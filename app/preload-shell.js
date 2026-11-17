@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
-const EVENTS = ['navigation:update', 'tabs:update', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
+const EVENTS = ['navigation:update', 'tabs:update', 'tabs:routed', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
@@ -78,6 +78,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   tabs: {
     new: url => call('tabs:new', { url }),
     temporary: () => call('tabs:new', { temporary: true }), // §189
+    unroute: token => call('tabs:unroute', { token }), // §192
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
     menu: (id, ids) => call('tabs:menu', { id, ...(Array.isArray(ids) ? { ids } : {}) }), // §190: ids: the picked tabs  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)

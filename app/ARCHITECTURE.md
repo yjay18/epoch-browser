@@ -12462,3 +12462,17 @@ Node proof: `node tab-actions.js` (items and counts, Home and closed tabs never 
 Phase 6's compact mode. Dot already had auto-hide for the bar (Settings › Look › Auto-hide: a 4 px edge until the pointer reaches it). With vertical tabs on, the 184 px tab rail stayed. Under auto-hide the rail is now a 4 px edge at the left too; when the pointer enters it the rail's view sends `ui:rail-reveal {open: true}` and lies over the page (the page keeps its 4 px offset, so nothing reflows), and half a second after the pointer leaves it goes back to its edge. A bar card or overlay keeps it shown. The channel acts only on the sender's window and is allowed in private windows like `ui:bar-reveal`.
 
 Hidden: `phase6` (the rail is 4 px under auto-hide, 184 px over an unmoved page when revealed, 4 px again after).
+
+## 192. Routed-tab chip with Undo
+
+When a link rule (Settings › Links) opens a link in another profile or another space than the one it was going to, the window it came from shows a quiet strip in the bar, "Opened in <space or profile> · Undo", for 8 seconds (`tabs:routed {token, label}`). Undo (`tabs:unroute {token}`, the same window only, within those 8 seconds, once) closes the routed tab without adding it to ⌘⇧T and opens the link in the space it was going to, active, without the rule. Peek targets and links that stay where they were going show nothing. The token is 16 random hex characters held in main; the label is the space's or profile's name, as text.
+
+The shell preload only delivers listed events, so `tabs:routed` is added to its `EVENTS`.
+
+Hidden: `phase6` (a rule to another space opens it there, the bar names the space, Undo brings it back).
+
+## 193. Snooze a tab
+
+The tab menu of an unpinned web page has Snooze with Later today (+3 hours), This evening (19:00, offered before 17:00), Tomorrow (9:00) and Next week (Monday 9:00), in local time. Snoozing closes the tab at once, without adding it to ⌘⇧T (it is coming back), and stores `{url, title, space, at}` in the profile's `snoozed.json` (at most 500; backups carry it). Every 30 seconds, and 5 seconds after start, `snooze.wake` reopens what is due in each profile's window, in its space (the current one if that space is gone), in the background. Like schedules it only reopens the page. A time that passed while Dot was closed reopens at the next start. Private windows have no snooze.
+
+Node proof: `node snooze.js` (the times on a weekday, no evening after 17:00, next Monday from a Monday, the store keeps and takes only what is due, non-web addresses refused). Hidden: `phase6` (the menu's times, snoozing closes the tab, waking reopens it in the background).

@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { promisify } = require('node:util');
 const { writePrivate, readJson, readSealed } = require('./store');
 const MAX = 192 * 1024 * 1024, WEEK = 7 * 86400000;
-const FILES = new Set(['profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin',
+const FILES = new Set(['snoozed.json', 'profile.json', 'settings.json', 'spaces.json', 'session.json', 'resume.json', 'bookmarks.json', 'history.json', 'dashboards.json', 'routines.json', 'memories.bin', 'sidebar.json', 'sidebar-panels.json', 'plugins.json', 'looks.json', 'start-page.json', 'sources.json', 'skill-approvals.json', 'permissions.json', 'zoom.json', 'commands.json', 'panels.json', 'chats.bin', 'vault.bin', 'autofill.bin',
   'reading-list.json', 'archived-tabs.json', 'site-styles.json', 'extensions.json', 'home-theme.json', // the last five: 155
   // §175: stores that had been left out (account metadata only: tokens stay in the Keychain; agent tokens are stored as hashes)
   'accounts.json', 'dashboard-defaults.json', 'widget-types.json', 'focus.json', 'site-time.json', 'password-health.json', 'captures.json',

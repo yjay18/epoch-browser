@@ -466,6 +466,7 @@ function menuItems(m, id, P, { split = [], W } = {}) {
       }) }] : []),
       ...(!P?.incognito && /^https?:\/\//i.test(s.url) && web(s) ? [{ label: 'Install as app…', click: live(() => { if (W?.tabs === m) require('./site-apps').edit(W, { tabId: id, url: info(m, id)?.s.url }); }) }] : []),
       { label: 'Duplicate', enabled: !s.internal, click: run('duplicate') },
+      ...(web(s) && /^https?:\/\//i.test(s.url) && !s.pinned ? require('./snooze').menuItems(P, m, id) : []), // §193
       s.pinned ? { label: 'Unpin tab', click: run('unpin') } : { label: 'Pin tab', click: run('pin') },
       ...(web(s) ? [s.muted ? { label: 'Unmute tab', click: run('unmute') } : { label: 'Mute tab', click: run('mute') }] : [])
     ],
@@ -827,7 +828,7 @@ if (require.main === module) {
     const SPLIT = [{ label: 'Split with…', submenu: [] }];
     M = fake([{ id: 1, pinned: true }, { id: 2 }, { id: 3, group: 7 }, { id: 4, url: 'dot://home' }, { id: 5, url: 'dot://settings', internal: 'settings' }], [{ id: 7, name: '<b>Research</b> & more, a long name over forty' }]);
     let t = menuItems(M, 2, P, { split: SPLIT });
-    assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
+    assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Snooze', 'Pin tab', 'Mute tab', '-', 'Add to new group', 'Add to group', '-', 'Split with…', '-',
       'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right']);
     assert.deepEqual(t.find(i => i.label === 'Add to group').submenu.map(i => i.label), ['<b>Research</b> & more, a long name ove…'], 'plain text, cut to 40');
     assert.equal(t.find(i => i.label === 'Add to group').submenu[0].label.length, 40);
@@ -836,7 +837,8 @@ if (require.main === module) {
     assert.deepEqual(labels(t), ['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Unpin tab', 'Mute tab', '-', 'Split with…', '-', 'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right'], 'no groups for a pinned tab');
     assert.equal(t.find(i => i.label === 'Move left').enabled, false, 'Move left from canMove');
     t = menuItems(M, 3, P, { split: SPLIT });
-    assert.deepEqual(labels(t).slice(6, 9), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
+    assert.deepEqual(labels(t).slice(7, 10), ['-', 'Add to new group', 'Remove from group'], 'its own group is not offered');
+    assert.ok(!labels(menuItems(M, 2, INC)).includes('Snooze'), '§193: no snooze in a private window');
     assert.equal(t.find(i => i.label === 'Close tabs to the right').enabled, true);
     t = menuItems(M, 4, P, { split: SPLIT });
     assert.ok(!labels(t).includes('Mute tab') && !labels(t).includes('Unmute tab'), 'the start page has no mute');

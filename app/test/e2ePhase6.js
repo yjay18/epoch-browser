@@ -36,6 +36,32 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
       check('190 Close closes the picked tabs only', !!await until(() => !tabs.has(open[0]) && !tabs.has(open[1]) && tabs.has(open[2]), 3000), { left: open.filter(id => tabs.has(id)), labels: (menu || []).map(i => i.label) });
     } finally { split._setPopup(null); }
 
+    // §192: a link rule that moves a link to another space says so in the bar, with Undo
+    const settings = require('../settings-store').of(P0), savedLinks = settings.get('links'), sp = require('../spaces').of(P0), here = tabs.currentSpace();
+    const other = sp.ids().find(x => x !== here) || sp.create('Phase six');
+    settings.set('links', { rules: [{ domain: 'route.localhost', profile: '', space: other, target: 'tab' }] });
+    try {
+      const link = 'http://route.localhost:' + server.address().port + '/routed';
+      const r = await require('../navigation').openLink(W.tabs, link, { space: here, activate: false }); // the window's manager, as the page menu and pop-ups pass it
+      open.push(r.id);
+      check('192 the rule opens the link in the other space', r.ok && tabs.spaceOf(r.id) === other, r);
+      check('192 the bar says where, with Undo', !!await until(() => S(`!document.getElementById('routedChip').hidden && document.getElementById('routedText').textContent === ${JSON.stringify('Opened in ' + sp.labelOf(other) + ' ·')}`), 3000),
+        await S(`[document.getElementById('routedChip').hidden, document.getElementById('routedText').textContent]`));
+      const count = tabs.list().tabs.length;
+      await S(`document.getElementById('routedUndo').click(); true`);
+      check('192 Undo closes it there and opens the link here', !!await until(() => !tabs.has(r.id) && tabs.spaceOf(tabs.activeId()) === here && /\/routed$/.test(tabs.wcOf(tabs.activeId())?.getURL() || ''), 5000), { count, active: tabs.wcOf(tabs.activeId())?.getURL() });
+      open.push(tabs.activeId());
+    } finally { settings.set('links', savedLinks); }
+
+    // §193: snooze closes a tab now and brings it back, in the background, when it is due
+    const snooze = require('../snooze'), z = tabs.create({ url: base + '/later', activate: false }); open.push(z); await loaded(z);
+    const zm = require('../tab-actions').menuItems(tabs, z, P0).find(i => i.label === 'Snooze');
+    check('193 the tab menu offers Snooze with its times', !!zm && zm.submenu.map(i => i.label).includes('Tomorrow'), zm?.submenu?.map(i => i.label));
+    check('193 Snooze closes the tab and keeps it for later', snooze.snooze(P0, tabs, z, Date.now() + 60000).ok && !tabs.has(z) && snooze.of(P0).list().some(x => x.url === base + '/later'));
+    const n0 = tabs.list().tabs.length;
+    check('193 when due it comes back in the background', snooze.wake(P0, tabs, Date.now() + 120000) === 1 && tabs.list().tabs.length === n0 + 1 && tabs.list().tabs.some(t => t.url === base + '/later' && t.id !== tabs.activeId()));
+    for (const t of tabs.list().tabs) if (t.url === base + '/later') open.push(t.id);
+
     // §191: under auto-hide the vertical tab rail is a 4 px edge until the pointer reaches it
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });
     check('191 auto-hide narrows the tab rail to its edge', !!await until(() => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 4, 5000), W.tabRail?.getBounds());
