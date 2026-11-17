@@ -76,11 +76,12 @@ function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onHeadersReceived({ urls: URLS }, (d, cb) => {
     require('./cloudflare').response(d);
     require('./google-signin').response(d);
-    if (d.resourceType && d.resourceType !== 'mainFrame') return cb({});
+    const sw = require('./site-switches').responseHeaders(profile, d); // §186: the site's JavaScript switch, on its documents
+    if (d.resourceType && d.resourceType !== 'mainFrame') return cb(sw ? { responseHeaders: sw } : {});
     const o = askableOrigin(d.url), set = optedIn(ses);
     if (d.resourceType === 'mainFrame' && o && asksFull(d.responseHeaders) && set.size < MAX_OPT_IN) set.add(o);
     // the preload refuses EME in every frame it runs in; this covers the about:blank and srcdoc frames it never reaches
-    let headers = isGhost(d.webContents) ? withoutDrm(d.responseHeaders) : null;
+    let headers = isGhost(d.webContents) ? withoutDrm(sw || d.responseHeaders) : sw;
     if (privateWindow) {
       headers = { ...(headers || d.responseHeaders) };
       const key = Object.keys(headers).find(k => k.toLowerCase() === 'permissions-policy') || 'Permissions-Policy';
@@ -93,8 +94,9 @@ function hook(ses, privateWindow = false, profile = null) {
   ses.webRequest.onBeforeSendHeaders({ urls: URLS }, (d, cb) => {
     require('./autofill').onRequest(d);
     const o = askableOrigin(d.url), top = d.resourceType === 'mainFrame' ? o : topOf(d.webContents);
-    cb({ requestHeaders: require('./cloudflare').forRequest(d) ? d.requestHeaders
-      : require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top) });
+    if (require('./cloudflare').forRequest(d)) return cb({ requestHeaders: d.requestHeaders });
+    const h = require('./google-signin').headers(d.url, d.requestHeaders, require('./google-signin').enabled(profile), !!o && o === top && optedIn(ses).has(o), top);
+    cb({ requestHeaders: { ...require('./site-switches').requestHeaders(profile, d, h), 'Sec-GPC': '1' } }); // §186: mobile site; Global Privacy Control
   });
   if (!ses.getPreloadScripts().some(s => s.id === 'dot-page')) ses.registerPreloadScript({ type: 'frame', id: 'dot-page', filePath: PRELOAD }); // a space's session can be hooked again after spaces.forget
   return ses;

@@ -39,7 +39,8 @@ function register() {
     const native = forFrame(e.sender, e.senderFrame), part = fn => { try { return fn() ?? null; } catch { return null; } };
     e.returnValue = native ? { native } : { native,
       scriptlets: part(() => require('./blocker').scriptletsForFrame(e.sender, e.senderFrame)),
-      privacy: part(() => require('./privacy-guard').forFrame(e.sender, e.senderFrame)) };
+      privacy: part(() => require('./privacy-guard').forFrame(e.sender, e.senderFrame)),
+      site: part(() => require('./site-switches').forFrame(e.sender, e.senderFrame)) }; // §186
   });
 }
 module.exports = { challengeURL, mitigated, response, forFrame, forRequest, register };

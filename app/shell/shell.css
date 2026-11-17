@@ -556,7 +556,7 @@ body.overlay.pane-drop::before { display: none; }
 #blocked svg { width: 14px; height: 14px; fill: currentColor; }
 #shieldMenu { width: 320px; max-height: calc(100vh - var(--bar-h) - 24px); overflow-y: auto; }
 #shieldMenu button::before { display: none; }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { display: block; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)::before { display: block; }
 .site-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 7px 10px; color: var(--fg); font: 12px var(--sans); }
 .site-row select { min-width: 64px; max-width: 160px; }
 .site-row select, #panelForm input { color: var(--fg); background: var(--menu); border: 1px solid var(--line-strong); border-radius: 5px; padding: 4px; font: inherit; }
@@ -664,11 +664,11 @@ html.bar-bottom .command-popover { top:auto; bottom:calc(100% + 6px); }
 #shieldConnection { color:var(--muted); font:11px var(--sans); }
 #siteSafe { border-top:1px solid var(--line); margin-top:8px; }
 /* the same switch as quick settings and Performance: tinted track, accent thumb when on */
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid var(--line-strong); background:var(--hover); box-shadow:none; }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners) { position:relative; }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--muted); }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
-#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners)[aria-checked="true"]::after { left:28px; background:var(--accent); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)::before { width:32px; height:18px; box-sizing:border-box; border-radius:9px; border:1px solid var(--line-strong); background:var(--hover); box-shadow:none; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch) { position:relative; }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)::after { content:''; position:absolute; left:14px; top:50%; transform:translateY(-50%); width:10px; height:10px; border-radius:50%; background:var(--muted); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)[aria-checked="true"]::before { background:color-mix(in srgb,var(--accent) 16%,var(--bg)); border-color:var(--accent); }
+#shieldMenu :is(#shieldSite, #shieldPrint, #shieldBanners, .site-switch)[aria-checked="true"]::after { left:28px; background:var(--accent); }
 /* one typeface in the popover: the counts and dates were the only mono text left */
 #shieldMenu .sm-n, #shieldMenu .sm-when { font-family:var(--sans); }
 
@@ -824,8 +824,8 @@ body.dimmed::before { opacity: 1; }
 @starting-style { :root.motion-ready :is(#dl,#spend,#zoom,#pip,#blocked,#mode,#working,.exts,.bms):not([hidden]) { opacity: 0; scale: .85; } }
 .motion-pop { animation: shell-pop var(--t-base) var(--ease-pop); }
 @keyframes shell-pop { from { scale: .85; } to { scale: 1; } }
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)::before { transition: background-color var(--t-base), border-color var(--t-base); }
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)::after { transition: transform var(--t-base) var(--ease-pop), background-color var(--t-base); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch)::before { transition: background-color var(--t-base), border-color var(--t-base); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch)::after { transition: transform var(--t-base) var(--ease-pop), background-color var(--t-base); }
 .icon.ext img { transition: opacity var(--t-quick), filter var(--t-quick); }
 
 /* Keep the trigger edge, but bound every floating surface to the available content frame. */
@@ -882,7 +882,7 @@ body.dimmed::before { opacity: 1; }
 #startPanel input.switch:checked::after { left: 3px; transform: translateX(14px); }
 #profileMenu [aria-checked="true"] .mswitch::after { left: 2px; transform: translateX(12px); }
 :is(#quickSettings,#performance,#panelEditor) input[role=switch]:checked::after { left: 3px; transform: translateX(14px); }
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners)[aria-checked=true]::after { left: 14px; transform: translate(14px,-50%); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch)[aria-checked=true]::after { left: 14px; transform: translate(14px,-50%); }
 .motion-keyboard .command-entry:focus-visible { transition-duration: 0s; }
 #profileMenu { position: fixed; top: calc(var(--bar-h) + 6px); right: 12px; }
 :root.bar-bottom #profileMenu { top: auto; bottom: calc(var(--bar-h) + 6px); }
@@ -922,9 +922,9 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 .lab-toggle input[role=switch]:disabled { opacity:.4; border-color:var(--line-strong); background:var(--hover); }
 .lab-toggle input[role=switch]:disabled::after { background:var(--muted); transform:none; }
 
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true]) { opacity:.4; }
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::before { border-color:var(--line-strong); background:var(--hover); box-shadow:none; }
-#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners):is(:disabled,[aria-disabled=true])::after { left:14px; transform:translateY(-50%); background:var(--muted); }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:disabled,[aria-disabled=true]) { opacity:.4; }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:disabled,[aria-disabled=true])::before { border-color:var(--line-strong); background:var(--hover); box-shadow:none; }
+#shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:disabled,[aria-disabled=true])::after { left:14px; transform:translateY(-50%); background:var(--muted); }
 
 /* Owner: icon-only buttons brighten on hover instead of sitting in a faded box; an on state uses the accent. Keyboard focus keeps its ring. */
 :is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { background: none !important; }

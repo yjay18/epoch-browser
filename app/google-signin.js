@@ -262,6 +262,8 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
         let frame = f;
         while (frame && /^about:(blank|srcdoc)/.test(frame.url) && frame.parent) frame = frame.parent;
         if (sessions.has(e.sender.session) && frame && hostOf(frame.url) && !require('./cloudflare').forFrame(e.sender, f)) value = { ...identity(frame.url, enabled(P)), workerBlob: f === frame && !f.parent && enabled(P) && accounts(frame.url) && workerDocuments.get(e.sender)?.url === frame.url && workerDocuments.get(e.sender)?.unrestricted === true };
+        const mobile = value && require('./site-switches').forFrame(e.sender, f)?.mobile; // §186: the shield's Mobile site wins
+        if (mobile) value = { ...value, ua: mobile, appVersion: mobile.slice(8), platform: 'Linux armv8l' };
       } catch {}
       e.returnValue = value;
     });

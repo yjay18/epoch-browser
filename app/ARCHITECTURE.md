@@ -12399,3 +12399,20 @@ The app's Info.plist (`build.mac.extendInfo`) now declares `CFBundleDocumentType
 Also in this change, a test fix: the hidden `viewer2` suite failed whenever it ran after the `ext` suite in the same process (seen once new suites moved it there). The extensions suite leaves an extension installed for the relaunch suite, and with an extension in the session `ghost.adopt` deliberately reloads a moved tab instead of moving its page, which the viewer suite's no-reload checks did not allow for. The viewer suite now turns installed extensions off while it runs and back on afterwards. The same failure happened on the phase 3 code, so it was not caused by §181–§184.
 
 Node proof: `test/wave2-nav.js` (links and web pages declared; the file handler exists). Hidden: the main group, `viewer2`, `wave2nav` and `relaunch` in one process.
+
+## 186. Per-site switches in the shield, Site broken? and Global Privacy Control
+
+Phase 5 of the November plan: the shield gains the owner's per-site switches, each kept per profile in `settings.siteSwitches.sites[site]` (only what differs from the default; at most 500 sites; an incognito window follows its parent's, like the other shield settings). `site-switches.js` owns them.
+
+- **JavaScript** off adds `Content-Security-Policy: script-src 'none'` to the site's documents (main frame, and frames under one of its pages) in `streaming.js`'s response hook, so the page's scripts and inline handlers never run. Dot's own preload and isolated-world scripts are not page scripts and keep working. `<noscript>` content does not show, because scripting itself is still on.
+- **Autoplay** off: the page preload listens for `play` in every frame of the site and pauses media that starts without the frame's transient user activation (a click or key in the last few seconds). Media never put in the document is not seen.
+- **Mobile site** sends Android Chrome's User-Agent, `Sec-CH-UA-Mobile: ?1` and the Android platform hint on the site's requests, and the preload's main-world part gives `navigator` the same user agent, platform, touch points and `userAgentData.mobile`. The window keeps its width, so a site that only looks at width stays as it is.
+- **Dark page** inserts an inverting stylesheet (images, video and frames are inverted back) when the page's DOM is ready; switching it takes effect without a reload.
+- **Hidden elements**: right-click › Hide element picks the element under the pointer in isolated world 1023 (a fixed or sticky ancestor first, else the nearest box worth hiding, grown over same-size wrappers; never the whole page), stores a unique selector and a short label, and hides it at once with inserted CSS. Selectors are checked in main before they are stored or used: nothing outside a CSS escape may contain `{`, `}`, `;`, `@`, a comment or a line break, and each rule is inserted alone. The shield lists them as `Hidden · <label>` with Show, at most 50 a site.
+- **Site broken?** puts the site's switches back to the defaults, clears its hidden elements and turns its blocking, fingerprint protection and cookie-banner rejection off, then reloads. Each of those stays visible and can be turned on again in the same shield.
+
+JavaScript, autoplay and mobile site reload the page, as fingerprint protection does (§69). Dark page and Show do not.
+
+**Global Privacy Control**: every web request carries `Sec-GPC: 1` and pages see `navigator.globalPrivacyControl === true` (frames only; workers keep their own navigator). There is no switch: the signal only asks sites not to sell or share data.
+
+Node proof: `node site-switches.js` (selector safety, validation, headers, set). Hidden: `sitesw` (JavaScript, autoplay, mobile, dark, hide, Show, Site broken?, the GPC header and property on a loopback page).

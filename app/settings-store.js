@@ -44,6 +44,7 @@ const DEFAULTS = Object.freeze({
   fingerprint: { level: 'standard', off: [] },                  // 69: off|standard|strict; off: sites switched off in the shield
   cookieBanners: { enabled: true, off: [] },                    // 69: reject cookie banners; off: sites switched off in the shield
   httpsOnly: { enabled: false, always: [] },                    // 69: always: sites the owner let load over http
+  siteSwitches: { sites: {} },                                  // §186: per-site JavaScript, autoplay, mobile, dark, hidden elements
   dns: { provider: 'off', nextdns: '', custom: '', strict: false }, // 69, browser-wide: secure DNS (secure-dns.js)
   media: require('./media-config').DEFAULTS,
   passwordHealth: { weekly: false },                             // 69: written only by password-health.js (Touch ID first)
@@ -194,6 +195,7 @@ const VALIDATE = {
   fingerprint(v) { v = withDefaults('fingerprint', v); return { level: oneOf(v.level, ['off', 'standard', 'strict'], 'level'), off: siteList(v.off) }; },
   cookieBanners(v) { v = withDefaults('cookieBanners', v); return { enabled: bool(v.enabled, 'enabled'), off: siteList(v.off) }; },
   httpsOnly(v) { v = withDefaults('httpsOnly', v); return { enabled: bool(v.enabled, 'enabled'), always: siteList(v.always) }; },
+  siteSwitches(v) { try { return require('./site-switches').validate(v); } catch (e) { bad(e.message); } },
   dns(v) { try { return require('./secure-dns').validate({ ...DEFAULTS.dns, ...obj(v) }); } catch (e) { bad(e.message); } },
   passwordHealth(v) { v = withDefaults('passwordHealth', v); return { weekly: bool(v.weekly, 'weekly') }; },
   sidebar(v) {
@@ -286,7 +288,7 @@ function readFile(f, keys) {
 // 'ai.mode', 'chat.retention': one field of a key (other modules use both spellings)
 const split = key => (typeof key === 'string' && key.includes('.') ? key.split('.', 2) : [key, null]);
 const OWN_KEYS = Object.keys(DEFAULTS).filter(k => !SHARED_KEYS.includes(k));
-const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'agentSites', 'fingerprint', 'cookieBanners', 'httpsOnly']); // pass D1: an open incognito window follows its parent's
+const FOLLOWED = Object.freeze(['search', 'blocker', 'safeBrowsing', 'pip', 'spellcheck', 'agentSites', 'fingerprint', 'cookieBanners', 'httpsOnly', 'siteSwitches']); // pass D1: an open incognito window follows its parent's
 const anyListeners = new Set(); // fn(P, key, value) after any profile's change (a shared key: once per open profile)
 const live = new Set();         // every instance, so a shared change reaches each profile's listeners
 

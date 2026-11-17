@@ -32,7 +32,8 @@ function register(ctx) {
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
       safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) },
-      guard: require('./privacy-guard').siteView(P, wc, t.url) }; // 69: fingerprint protection and cookie banners here
+      guard: require('./privacy-guard').siteView(P, wc, t.url), // 69: fingerprint protection and cookie banners here
+      switches: require('./site-switches').of(P, t.url) }; // §186
   });
   ctx.handle('site:set', async (p, { profile: P }) => {
     const x = target(P, p);
@@ -52,6 +53,19 @@ function register(ctx) {
       const r = require('./privacy-guard').setSite(P, p.op, t.url, p.value);
       if (r.ok && target(P, p)) m.reload(t.id);
       return r.ok ? { ok: true } : r;
+    }
+    const sw = require('./site-switches'); // §186: JavaScript, autoplay and mobile reload the page; dark and Show do not
+    if (['js', 'autoplay', 'mobile'].includes(p.op) && typeof p.value === 'boolean') {
+      const r = sw.set(P, t.url, p.op, p.value);
+      if (r.ok && target(P, p)) m.reload(t.id);
+      return r.ok ? { ok: true } : r;
+    }
+    if (p.op === 'dark' && typeof p.value === 'boolean') { const r = sw.setDark(P, wc, t.url, p.value); return r.ok ? { ok: true } : r; }
+    if (p.op === 'unhide' && typeof p.value === 'string') { const r = sw.unhide(P, wc, t.url, p.value); return r.ok ? { ok: true } : r; }
+    if (p.op === 'broken') {
+      const r = sw.siteBroken(P, t.url);
+      if (r.ok && target(P, p)) m.reload(t.id);
+      return r;
     }
     if (p.op === 'zoom' && ['in', 'out', 'reset'].includes(p.value)) { require('./nav-extras').zoom(p.value, P); return { ok: true }; }
     if (p.op === 'agent' && ['default', 'never', 'ask'].includes(p.value)) {

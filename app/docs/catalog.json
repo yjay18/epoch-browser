@@ -305,7 +305,8 @@
         "safe-browsing.js",
         "scriptlets.js",
         "secure-dns.js",
-        "site-shield.js"
+        "site-shield.js",
+        "site-switches.js"
       ]
     },
     "profiles-spaces": {
@@ -717,6 +718,7 @@
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
         "test/e2eScriptlets.js",
+        "test/e2eSiteSwitches.js",
         "test/e2eSketch.js",
         "test/e2eStore.js",
         "test/e2eStream.js",
@@ -3474,6 +3476,21 @@
       "areas": [
         "shell-ipc",
         "tests"
+      ]
+    },
+    "186": {
+      "summary": "Per-site switches in the shield, Site broken? and Global Privacy Control",
+      "areas": [
+        "privacy-blocking",
+        "voice-media",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "69",
+          "scope": "the shield's per-site switches"
+        }
       ]
     }
   },

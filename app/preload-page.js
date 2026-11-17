@@ -96,7 +96,11 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
     let guard = null;
     try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('dot:privacy'); } catch {}
-    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null }] });
+    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null }] });
+    if (policy.site && policy.site.autoplay === false) { // §186: media in this frame starts only right after a click or key
+      // shortcut: media never added to the document (new Audio()) is not seen; catch play() too if a site needs it
+      document.addEventListener('play', e => { const m = e.target; if (m instanceof HTMLMediaElement && !navigator.userActivation.isActive) m.pause(); }, true);
+    }
     if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
   }
 }
@@ -124,6 +128,8 @@ function inPage(opts) {
   // opts (built from process.argv above, where streaming.pageArgs sets the arguments, or from the scriptlets IPC) ----
   passkeys(kit);
   if (opts.fp) fingerprint(kit, opts.fp);
+  if (opts.mobile) mobileSite(kit, opts.mobile);
+  privacySignal(kit);
   if (opts.identity !== false) chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
   if (typeof opts.media === 'function') mediaActions(kit, opts.media);
@@ -400,6 +406,16 @@ function inPage(opts) {
   }
 
   /** navigator.userAgentData: Chromium's two brands become Chrome's three (streaming.brands), full versions Chrome Stable's. */
+  function mobileSite(kit, ua) { // §186: the shield's Mobile site, as Android Chrome (site-switches.js sends the same headers)
+    // shortcut: getHighEntropyValues still reports the desktop platform; override it too if a site checks there
+    const N = Navigator.prototype, as = (key, value) => kit.getter(N, key, getDesc({ get [key]() { return value; } }, key).get);
+    as('userAgent', ua); as('appVersion', ua.slice(8)); as('platform', 'Linux armv8l'); as('maxTouchPoints', 5);
+    if (typeof NavigatorUAData === 'function') for (const [key, value] of [['mobile', true], ['platform', 'Android']]) kit.getter(NavigatorUAData.prototype, key, getDesc({ get [key]() { return value; } }, key).get);
+  }
+  function privacySignal(kit) { // §186: Global Privacy Control, beside the Sec-GPC header (streaming.js); frames only, not workers
+    if (typeof Navigator !== 'function' || 'globalPrivacyControl' in Navigator.prototype) return;
+    defineProperty(Navigator.prototype, 'globalPrivacyControl', { configurable: true, enumerable: true, get: kit.native(getDesc({ get globalPrivacyControl() { return true; } }, 'globalPrivacyControl').get, 'get globalPrivacyControl') });
+  }
   function chromeBrands(kit, { chromeFull }) {
     if (typeof NavigatorUAData !== 'function') return; // secure contexts only
     const UA = NavigatorUAData.prototype, { apply, hasOwn } = kit;

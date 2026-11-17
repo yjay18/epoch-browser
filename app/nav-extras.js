@@ -152,7 +152,7 @@ function contextMenuItems(tabId, p, P, hit = null) {
   let marks = []; try { marks = require('./highlights').menuItems(tabId, p, P, m(), hit); } catch {} // §179: with Copy, on selected text
   edit.splice(edit.findIndex(i => i.label === 'Copy') + 1, 0, ...marks);
   edit.splice(at, 0, ...image);
-  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./docs-capture', []), ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], inspectItem];
+  const groups = [Array.isArray(pr.top) ? pr.top : [], link, [...edit, ...codes, ...extra('./docs-capture', []), ...extra('./source-local', []), ...extra('./read-aloud', []), ...(Array.isArray(write) ? write : []), ...(Array.isArray(pip) ? pip : [])], Array.isArray(pr.bottom) ? pr.bottom : [], [...extra('./site-switches', []), ...inspectItem]]; // §186: Hide element beside Inspect
   return groups.filter(g => g.length).flatMap((g, i) => (i ? [{ type: 'separator' }, ...g] : g));
 }
 

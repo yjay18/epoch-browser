@@ -26,6 +26,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §153 binds outgoing Home agent checks to a regular destination before a warning can replace a renderer. Owner Continue retains its gesture/token and session checks and routes registered tabs through the shared tab navigation boundary; returning Home checks the actual surface rather than its pending URL.
 
+§186: per-site JavaScript, autoplay, mobile site, dark page and hidden elements live in `site-switches.js` (settings `siteSwitches`); Site broken? resets them and turns the site's protections off; every request sends Global Privacy Control.
+
 ## Verification
 
 `node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).
@@ -45,4 +47,5 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 - [scriptlets.js](../../scriptlets.js) — Dot&#39;s scriptlets: the table of names, aliases and trust for &#96;&#35;&#35;+js&#40;name, args…&#41;&#96; filters, and their self-check.
 - [secure-dns.js](../../secure-dns.js) — Secure DNS &#40;ARCHITECTURE.md 69&#41;: the owner&#39;s DNS-over-HTTPS choice, browser-wide &#40;settings.dns is a shared key&#41;, applied with…
 - [site-shield.js](../../site-shield.js) — The shell&#39;s site popover. The target is attested again on every edit; a page cannot choose another origin.
+- [site-switches.js](../../site-switches.js) — §186: the shield&#39;s per-site switches: JavaScript, autoplay, mobile site, dark page and hidden elements. Per profile in…
 <!-- generated:files:end -->

@@ -56,6 +56,7 @@ const SUITES = [
   ['highlights', 'e2eHighlights.js', 'highlights checks ran to the end'],
   ['trail', 'e2eTrail.js', 'trail checks ran to the end'],
   ['sketch', 'e2eSketch.js', 'sketch checks ran to the end'],
+  ['sitesw', 'e2eSiteSwitches.js', 'site switches checks ran to the end'],
   ['voice', 'e2eWave5Voice.js', 'Wave 5 Voice checks ran to the end'],
   ['w6tabs', 'e2eW6Tabs.js', 'W6 Tabs checks ran to the end'],
   ['spaces', 'e2eW6Spaces.js', 'W6 Spaces checks ran to the end'],

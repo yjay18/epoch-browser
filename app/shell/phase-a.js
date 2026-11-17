@@ -26,6 +26,8 @@ async function loadSite() {
   $('#siteAgent').disabled = true;
   $('#siteClear').disabled = true;
   $('#shieldPrint').hidden = $('#shieldBanners').hidden = true;
+  for (const b of document.querySelectorAll('#shieldMenu .site-switch, #siteBroken')) b.disabled = true;
+  $('#siteHidden').replaceChildren();
   if (!target) return;
   const r = await call(dot.site.get(target));
   if (request !== siteRequest || shieldMenu.hidden || !sameTarget(target)) return;
@@ -56,6 +58,18 @@ async function loadSite() {
   $('#shieldBanners').textContent = 'Reject cookie banners' + (g.banners.count ? ` · ${g.banners.count}` : '');
   $('#shieldPrint').onclick = () => siteEdit({ op: 'fingerprint', value: !g.fingerprint.on });
   $('#shieldBanners').onclick = () => siteEdit({ op: 'cookies', value: !g.banners.on });
+  // §186: the site's own switches; Site broken? puts them back and turns its protections off
+  const sw = r.switches;
+  for (const [id, op] of [['#siteJs', 'js'], ['#siteAutoplay', 'autoplay'], ['#siteMobile', 'mobile'], ['#siteDark', 'dark']]) {
+    $(id).setAttribute('aria-checked', String(sw[op])); $(id).disabled = false;
+    $(id).onclick = () => siteEdit({ op, value: !sw[op] });
+  }
+  $('#siteHidden').replaceChildren(...sw.hidden.map(h => {
+    const row = el('div', 'site-row'), label = el('span', '', 'Hidden · ' + h.label), show = el('button', '', 'Show');
+    show.type = 'button'; show.onclick = () => siteEdit({ op: 'unhide', value: h.sel }); row.append(label, show); return row;
+  }));
+  $('#siteBroken').disabled = false;
+  $('#siteBroken').onclick = () => siteEdit({ op: 'broken' });
 }
 $('#siteZoomOut').onclick = () => siteEdit({ op: 'zoom', value: 'out' });
 $('#siteZoomIn').onclick = () => siteEdit({ op: 'zoom', value: 'in' });
