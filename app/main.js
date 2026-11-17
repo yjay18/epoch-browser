@@ -1448,7 +1448,25 @@ app.whenReady().then(async () => {
 });
 
 // A site asking for a client (identity) certificate never gets one: Electron's default would send the first match.
-app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preventDefault(); callback(); });
+// §217: a site asking for a client certificate (work and government sign-ins) asks in its tab's window which one to send, or
+// none. Only the certificates' names reach the bar; Chromium remembers the answer for that site until Dot quits.
+app.on('select-client-certificate', (e, wc, url, list, callback) => {
+  e.preventDefault();
+  const answer = cert => { try { callback(cert); } catch {} };
+  if (!wc || wc.isDestroyed() || !Array.isArray(list) || !list.length) return answer();
+  const P = require('./profiles').ofWebContents(wc), m = tabs.managerOf(wc), W = P && windowsOf(P).find(x => x.tabs === m);
+  if (!W || !alive(W) || tabs.idOf(wc) == null) return answer();
+  let host = ''; try { host = new URL(url).host; } catch {}
+  const certs = list.slice(0, 20), name = c => [c.subjectName || c.subject?.commonName || 'Certificate', c.issuerName || c.issuer?.commonName].filter(Boolean).map(String).join(' · ').slice(0, 120);
+  const gone = new AbortController(), abort = () => gone.abort();
+  wc.once('destroyed', abort);
+  prompt(W, { kind: 'client-cert', origin: host.slice(0, 200), text: 'Choose a certificate to sign in',
+    choices: [...certs.map((c, i) => ({ id: 'cert:' + i, label: name(c) })), { id: 'none', label: 'Don’t use one' }], safe: 'none' },
+  { signal: gone.signal, timeoutMs: 0 }).then(choice => {
+    if (!wc.isDestroyed()) wc.removeListener('destroyed', abort);
+    answer(/^cert:\d+$/.test(choice) ? certs[Number(choice.slice(5))] : undefined);
+  });
+});
 // §187: a site or proxy asking for HTTP authentication (basic or digest) asks in the bar of its tab's window. The user
 // name and password go from that card to Chromium only: never stored, logged, or shown to chat or agents. Pages outside
 // the owner's tabs (ghosts, Dot's own views) are refused, as before.

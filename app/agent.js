@@ -555,9 +555,14 @@ const presetChoice = (id, model) => (id === 'anthropic' ? { provider: 'anthropic
  * that is not free is swapped for the first free-tier provider with a key (never Ollama), else a friendly no-key.
  * Something on this machine (Ollama, a loopback server) is always free.
  */
-function select(cheap, P) {
+/** §219: /do's own model (Settings › AI › Agent) when one is set, else the chat model. */
+function agentChoice(P) {
+  let a = {}; try { a = require('./settings-store').of(profileOr(P)).get('agentModel') || {}; } catch {}
+  return a.preset && a.model && reg.preset(a.preset) ? presetChoice(a.preset, a.model) : configured(P);
+}
+function select(cheap, P, job = '') {
   if (override) return override.available(P) ? { p: override, model: cheap ? MODELS.cheap : MODELS.default, preset: override.name || 'test', label: override.name || 'test', local: false } : { err: err('no-key', NO_KEY_MESSAGE) };
-  const sel = route(configured(P), cheap, P);
+  const sel = route(job === 'agent' ? agentChoice(P) : configured(P), cheap, P);
   if (reg.mode(P) !== 'free' || (sel.p && (sel.local || reg.isFree(sel.preset, sel.model)))) return sel;
   const pick = reg.freePick(P);
   if (!pick) return { err: err('no-key', FREE_NO_KEY) };
@@ -667,10 +672,10 @@ function guardFor(signal) {
 const isStop = e => !!e && e.code === 'stopped';
 
 // One request at a time per profile; every outcome is a Result (never rejects). fn gets the selection for the run.
-async function exclusive(cheap, P, fn) {
-  const chats = require('./chat-store').of;
+async function exclusive(how, P, fn) { // how: cheap (boolean), or { cheap, job } where job 'agent' is /do's own model (§219)
+  const chats = require('./chat-store').of, { cheap = false, job = '' } = typeof how === 'object' ? how : { cheap: how };
   if (P && chats.has(P.id)) await chats(P).ready;
-  const sel = select(cheap, P);
+  const sel = select(cheap, P, job);
   if (sel.err) return sel.err;
   if (busy.has(P.id)) return { ok: false, error: 'busy', message: 'the agent is already working' };
   busy.add(P.id);
@@ -833,7 +838,7 @@ function ask({ question, others = [], prior = [], page, log = () => {}, signal, 
 /** §206: the steps a /do run would take, as plain lines, from the goal and the current page's title and address. */
 function plan({ goal, page, log = () => {}, signal, profile } = {}) {
   const P = profileOr(profile);
-  return exclusive(false, P, async sel => {
+  return exclusive({ cheap: false, job: 'agent' }, P, async sel => {
     const guard = guardFor(signal), task = newTask(guard, signal, log, P); task.reasoningJob = 'agent';
     log({ kind: 'info', text: `planning with ${sel.model}` });
     const title = page && typeof page.title === 'function' ? String(page.title() || '').slice(0, 200) : '';
@@ -1184,7 +1189,7 @@ async function run(opts) {
 function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, personalValues = [], voiceTainted = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
-  return exclusive(goal.length < 80 && SINGLE_CLICK.test(goal), P, async sel => {
+  return exclusive({ cheap: goal.length < 80 && SINGLE_CLICK.test(goal), job: routine ? '' : 'agent' }, P, async sel => {
     const gm = ghostApi(P);
     const inGhost = require('./settings-store').of(P).get('backgroundAgent')?.enabled !== false && !!gm && inTab !== true && (background === true || BACKGROUND.test(goal)) && (routine || !USE_TAB.test(goal));
     if (page && page.tabId == null && Number.isInteger(tabId)) page.tabId = tabId;
@@ -1931,6 +1936,8 @@ module.exports = { plan, planSteps, networkCode, isBusy: P => busy.has(P?.id), a
 // busy, refusal and the no-key path, all against fakes (no network, no Electron).
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('node:assert/strict');
+  let finished = false; // an await that never settles empties the event loop: that must fail, not exit quietly
+  process.on('exit', () => { if (!finished) { console.error('agent self-test did not finish'); process.exitCode = 1; } });
   (async () => {
     const savedKey = process.env.ANTHROPIC_API_KEY;
     const realFetch = globalThis.fetch;
@@ -1947,6 +1954,11 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const logs = [];
     const log = e => logs.push(e);
     const noSpend = r => { const { spend, ...rest } = r || {}; return rest; }; // pass 4.6 results also say what they spent
+    { // §219: /do's own model when set, else the chat model
+      const g = ss.get; ss.get = k => (k === 'agentModel' ? { preset: 'anthropic', model: 'claude-haiku-5-5' } : g(k));
+      assert.equal(agentChoice({ id: 'agent-model' }).model, 'claude-haiku-5-5'); assert.equal(configured({ id: 'agent-model' }).model, cfg.model, 'chat keeps its own');
+      ss.get = k => (k === 'agentModel' ? { preset: '', model: '' } : g(k)); assert.equal(agentChoice({ id: 'agent-model' }).model, cfg.model); ss.get = g;
+    }
 
     // Fake tab: answers pageTool ops with canned results and records them.
     const ops = [];
@@ -3420,7 +3432,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.equal(immediateAsks.length, 0, "the owner's own search text never triggers a data question");
     const ordinaryPageFor = fakeM.pageFor;
     let finishSlow;
-    reset48();
+    reset48('about:blank'); // a blank tab, not Home: a command from Home waits for the whole load (§153)
     fakeM.pageFor = id => ({ ...handleOf(id), navigate: () => new Promise(resolve => { finishSlow = resolve; }) });
     const immediate = await quick({ text: 'open slow.test', profile: instantProfile });
     assert.equal(immediate.ok, true, 'instant commands return while the full load still waits');
@@ -3429,7 +3441,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     finishSlow({ ok: true, url: 'https://slow.test/' });
     await new Promise(r => setImmediate(r));
     assert.equal(T48.recs.get(1).gate, newerGate, 'an instant command finally clears only its own gate');
-    reset48();
+    reset48('about:blank');
     let failSlow;
     fakeM.pageFor = id => ({ ...handleOf(id), navigate: () => new Promise((_resolve, reject) => { failSlow = reject; }) });
     await quick({ text: 'open failed.test', profile: instantProfile });
@@ -3538,6 +3550,6 @@ if (require.main === module && process.argv.includes('--selftest')) {
     setProvider(anthropic);
     globalThis.fetch = realFetch;
     if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = savedKey;
-    console.log('agent self-test ok');
+    finished = true; console.log('agent self-test ok');
   })().catch(e => { console.error(e); process.exit(1); });
 }

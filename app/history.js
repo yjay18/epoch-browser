@@ -116,7 +116,7 @@ function create(c = {}) {
     if (!file) return;
     clearTimeout(timer);
     timer = null;
-    if (!now) { timer = setTimeout(() => save(true), SAVE_DELAY_MS); timer.unref?.(); return; }
+    if (!now) { timer = setTimeout(() => { timer = null; store.writeSoon(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); }, SAVE_DELAY_MS); timer.unref?.(); return; } // §220: fsync off the main thread
     try { store.writePrivate(file, JSON.stringify({ v: 1, entries: [...entries.values()] })); }
     catch (e) { process.stderr.write(`history not saved: ${e.code || 'error'}\n`); }
   }
@@ -340,7 +340,7 @@ function create(c = {}) {
   }
 
   /** Synchronous write of pending changes (main calls it on window close). */
-  function flush() { if (timer) save(true); }
+  function flush() { if (timer) save(true); store.flushSoon(); }
 
   load();
   const inst = { profile: P, add, markTyped, importMany, title, titleOf, search, suggest, topSites, remove, clear, flush,

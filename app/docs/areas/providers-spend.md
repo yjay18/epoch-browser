@@ -24,6 +24,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §154 starts a fresh install with a 20 USD whole-browser monthly cap; saved caps, including no cap, are kept.
 
+§219: Settings › AI › Agent (/do) has its own model (`agentModel`); empty means the chat model.
+
 ## Verification
 
 `node providers.js`, `node http.js`, `node usage.js`, `node test/prompt-cache.js`, `node test/w6-reasoning.js`; suites `pass4,pass46,aiset,reasoning,base`. See [test selection](../testing.md).

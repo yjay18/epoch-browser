@@ -26,6 +26,7 @@ const DEFAULTS = Object.freeze({
   blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
   ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 }, // pass 4: mode free|paid (16.2)
   translation: { model: 'claude-haiku-5-5' },
+  agentModel: { preset: '', model: '' }, // §219: /do's own model; empty is the chat model
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
@@ -177,6 +178,7 @@ const VALIDATE = {
     if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.has(u.hostname))) bad('the base URL must be https://, or http:// to this computer');
     return { provider, model, baseUrl: (u.origin + u.pathname).replace(/\/+$/, ''), mode, defaultsVersion: v.defaultsVersion === 0 ? 0 : 1 };
   },
+  agentModel(v) { obj(v); const preset = text(v.preset ?? '', 60, 'preset'), model = text(v.model ?? '', 200, 'model'); if (!preset !== !model || preset && (!/^[\w.-]{1,60}$/.test(preset) || !/^[\w.:/@-]{1,200}$/.test(model))) bad('choose an agent model'); return { preset, model }; },
   translation(v) { obj(v); const model = text(v.model, 200, 'model'); if (!/^[\w.:/@-]{1,200}$/.test(model)) bad('choose a translation model'); return { model }; },
   chat(v) { v = withDefaults('chat', v); return { retention: oneOf(v.retention, require('./chat-store').RETENTIONS, 'retention'), readPages: bool(v.readPages, 'readPages') }; },
   ghost(v) {
@@ -717,5 +719,6 @@ if (require.main === module) {
     process.stderr.write = errWrite;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+  { const v = VALIDATE.agentModel; assert.deepEqual(v({ preset: 'anthropic', model: 'claude-haiku-5-5' }), { preset: 'anthropic', model: 'claude-haiku-5-5' }); assert.deepEqual(v({}), { preset: '', model: '' }); for (const bad of [{ preset: 'anthropic' }, { preset: 'a b', model: 'x' }, { preset: 'x', model: 'a b' }]) assert.throws(() => v(bad)); } // §219
   console.log('settings-store self-check ok');
 }

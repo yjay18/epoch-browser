@@ -1700,7 +1700,7 @@ const PROMPT_ARM_MS = 500;
 const KIND_TAG = { cap: 'Spend cap', login: 'Save login', mcp: 'Outside agent', key: 'API key', data: 'Dot data', takeover: 'Takeover',
   steps: 'Step cap', checkin: 'Check-in', lab:'Lab · Run code and work with files', 'lab-export':'Export', 'lab-widget':'Dashboard', 'lab-network':'This Mac',
   'tab-edits': 'Tabs', background: 'Background', ghosts: 'Background tabs', extension: 'Extension', autofill: 'Autofill',
-  'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code', 'http-auth': 'Sign in' };
+  'space-delete': 'Spaces', signin: 'Agent sign-in', passkey: 'Passkey', twofactor: '2FA code', 'http-auth': 'Sign in', 'client-cert': 'Certificate' };
 function renderPrompt() {
   const p = prompts[0] || null;
   if (!p) {
@@ -1723,13 +1723,14 @@ function renderPrompt() {
       else if (!lead) { lead = true; b.classList.add('lead'); }
       return b;
     }));
-    const sources = p.kind === 'permission' ? p.choices.filter(c => c.id.startsWith('src:')) : [];
-    if (sources.length) { // §187: a screen request lists the screens and windows; one select and Share
-      const select = el('select'); select.setAttribute('aria-label', 'Share');
+    // §187: a screen request lists the screens and windows, §217 a certificate request the certificates: one select and its button
+    const pick = p.kind === 'permission' ? ['src:', 'Share'] : p.kind === 'client-cert' ? ['cert:', 'Use'] : null, sources = pick ? p.choices.filter(c => c.id.startsWith(pick[0])) : [];
+    if (sources.length) {
+      const select = el('select'); select.setAttribute('aria-label', pick[1]);
       for (const c of sources) { const o = el('option', null, c.label); o.value = c.id; select.append(o); }
-      const share = el('button', 'btn lead', 'Share'); share.type = 'button'; share.dataset.choice = sources[0].id;
+      const share = el('button', 'btn lead', pick[1]); share.type = 'button'; share.dataset.choice = sources[0].id;
       select.onchange = () => { share.dataset.choice = select.value; };
-      for (const b of [...promptChoices.children]) if (b.dataset.choice.startsWith('src:')) b.remove();
+      for (const b of [...promptChoices.children]) if (b.dataset.choice.startsWith(pick[0])) b.remove();
       promptChoices.prepend(select, share);
     }
     if (p.kind === 'space-delete') {

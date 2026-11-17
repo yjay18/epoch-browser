@@ -12662,3 +12662,29 @@ Shortcut: a draft file of a drawing that is later deleted stays until that profi
 Every web contents gets the WebRTC policy `default_public_interface_only` as it is created (main's `web-contents-created`), in every profile and private windows alike. Calls and peer-to-peer pages then gather candidates only from the network the connection already uses and its public address; other interfaces are never offered, so a VPN's underlying real address and second networks stay hidden. Chromium already hides local addresses behind mDNS names. There is no setting: video calls through STUN and TURN keep working, and only rare pages that talk directly between two machines over a second network lose that path.
 
 **Checks.** Hidden `phase9` e2e: a web tab and the chat page report the policy.
+
+## 217. Client certificate picker
+
+Sites that sign in with a client certificate (work, school and government portals) used to get none: Dot answered every request with no certificate. Now a request from one of the owner's tabs shows a card in that window's bar (kind `client-cert`, tagged Certificate) with the site's host, a select of the offered certificates by subject and issuer name (at most 20), Use, and Don't use one (the safe answer). Use sends the picked certificate to Chromium, which remembers the choice for that site until Dot quits; closing the tab answers none. Only names reach the bar; certificates and keys stay with macOS. Requests from anything that is not an owner tab (Dot's own views, background tabs) still get none. The bar's select-and-button layout is shared with the screen picker (§187).
+
+**Checks.** Hidden `phase9` e2e with made-up certificate names (no Keychain): the card lists both, Use sends the second, Don't use one sends none.
+
+## 218. Autoplay off also covers sound started in code
+
+§186's autoplay switch paused media whose `play` event reached the document, so sound a page started without adding it to the page (`new Audio(src).play()`) still played. With the switch off, the page preload now also replaces `HTMLMediaElement.prototype.play` in the page's own world (through the same native-looking `kit` as the other overrides): a call without a recent click or key (`navigator.userActivation.isActive`) is refused with the `NotAllowedError` Chromium itself gives for blocked autoplay, which pages already handle; a call right after a click plays as before. Media with the `autoplay` attribute is still paused by the play listener.
+
+**Checks.** Hidden `phase9` e2e: a page that plays a detached `Audio` plays with the switch on and is refused with `NotAllowedError` with it off, and `play` still prints as native code.
+
+## 219. The agent's own model
+
+Settings › AI's Agent (/do) row used to show and change the chat model. It now has its own setting, `agentModel` `{ preset, model }`, empty by default, meaning the chat model; its list starts with Automatic › Chat model, then the same providers and models as the Chat row. `/do` runs and `/rehearse` plans (§206) use it; chat, `/ask`, summaries, routines and every other model call keep the chat model. Free mode still swaps a paid choice for a free one, as for chat. The Agent row keeps its own reasoning level (§211). A chosen provider whose key is later removed fails that run with the provider's own error rather than switching silently.
+
+**Checks.** `agent.js --selftest` (the agent choice when set and when empty, chat unchanged), `settings-store.js` (validation), hidden `phase9` e2e (the row starts on Chat model, its menu offers it first, choosing it saves an empty setting).
+
+## 220. Background saves and fewer viewer listeners
+
+**Background saves.** `writePrivate` writes a temporary file, flushes it to disk (fsync) and swaps it in, all on the main thread; for a large history that flush took about 9 ms per 200 KB and froze the window while browsing. `store.writeSoon` does the write and flush in the background into a file of its own, then swaps it in with a synchronous rename, so a newer save always wins: only the latest data per file is written, and a direct `writePrivate` of the same file makes any older background save drop. `store.flushSoon` writes whatever is waiting or on its way synchronously; history's flush (each window close, and quit) calls it. History's 2-second save uses it; its immediate saves (deleting entries, quit) stay synchronous. Other stores keep `writePrivate`: they are small or read back during the run.
+
+**Viewer listeners.** A full chat tab moving between chats made one viewer record per chat, each holding listeners on the same tab until it closed (the e2e run's MaxListeners warning). A new record now disposes that tab's records that hold no pages.
+
+**Checks.** `store.js` self-check (latest of several wins, `flushSoon` beats one on its way, a direct save beats an older background one, no temporary files left, mode 600); `history.js` self-check; the `viewer2` suite.

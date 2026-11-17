@@ -96,7 +96,7 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     // 69: this frame's fingerprint seed and whether cookie banners are rejected, from main's own facts (privacy-guard.js)
     let guard = null;
     try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('dot:privacy'); } catch {}
-    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null }] });
+    contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null, quiet: !!(policy.site && policy.site.autoplay === false) }] });
     // §194: where the owner leaves a long page (top frame of a tab, not a ghost or a private window), for the outline's mark
     const dom = typeof document === 'object'; // the Node harnesses run this file without a DOM
     if (dom && window === window.top && !ghost && !process.argv.includes('--dot-private')) {
@@ -109,7 +109,7 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     if (dom) document.addEventListener('play', e => setVolume(e.target), true);
     if (dom) ipcRenderer.on('dot:volume', (_e, v) => { if (typeof v === 'number' && v >= 0 && v <= 1) { volume = v; for (const m of document.querySelectorAll('audio,video')) setVolume(m); } });
     if (policy.site && policy.site.autoplay === false) { // §186: media in this frame starts only right after a click or key
-      // shortcut: media never added to the document (new Audio()) is not seen; catch play() too if a site needs it
+      // media never added to the document (new Audio()) has no play event here: inPage's noAutoplay refuses its play() (§218)
       document.addEventListener('play', e => { const m = e.target; if (m instanceof HTMLMediaElement && !navigator.userActivation.isActive) m.pause(); }, true);
     }
     if (guard && guard.banners) cookieBanners(() => ipcRenderer.send('dot:banner'), css => webFrame.insertCSS(css, { cssOrigin: 'user' }));
@@ -140,6 +140,7 @@ function inPage(opts) {
   passkeys(kit);
   if (opts.fp) fingerprint(kit, opts.fp);
   if (opts.mobile) mobileSite(kit, opts.mobile);
+  if (opts.quiet) noAutoplay(kit);
   privacySignal(kit);
   if (opts.identity !== false) chromeBrands(kit, opts);
   if (opts.ghost) noDrm(kit);
@@ -422,6 +423,14 @@ function inPage(opts) {
     const N = Navigator.prototype, as = (key, value) => kit.getter(N, key, getDesc({ get [key]() { return value; } }, key).get);
     as('userAgent', ua); as('appVersion', ua.slice(8)); as('platform', 'Linux armv8l'); as('maxTouchPoints', 5);
     if (typeof NavigatorUAData === 'function') for (const [key, value] of [['mobile', true], ['platform', 'Android']]) kit.getter(NavigatorUAData.prototype, key, getDesc({ get [key]() { return value; } }, key).get);
+  }
+  function noAutoplay(kit) { // §218: autoplay off: play() without a click or key is refused as Chromium refuses it, attached to the page or not
+    if (typeof HTMLMediaElement !== 'function' || typeof navigator === 'undefined' || !navigator.userActivation) return;
+    const play = HTMLMediaElement.prototype.play, nav = navigator, activation = getDesc(Navigator.prototype, 'userActivation').get, active = getDesc(Object.getPrototypeOf(nav.userActivation), 'isActive').get;
+    kit.method(HTMLMediaElement.prototype, 'play', { play() {
+      if (!kit.apply(active, kit.apply(activation, nav, []), [])) return kit.apply(kit.reject, kit.Promise, [new kit.DOMException('play() failed because the user didn\'t interact with the document first.', 'NotAllowedError')]);
+      return kit.apply(play, this, []);
+    } }.play);
   }
   function privacySignal(kit) { // §186: Global Privacy Control, beside the Sec-GPC header (streaming.js); frames only, not workers
     if (typeof Navigator !== 'function' || 'globalPrivacyControl' in Navigator.prototype) return;

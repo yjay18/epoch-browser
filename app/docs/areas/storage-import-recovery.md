@@ -23,6 +23,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 §207: two launches in a row that never finish starting turn on safe mode (no tabs reopened, extensions off) through `launch-guard.js`.
 §209: Settings › Privacy › Storage shows replays, the Recall index and space snapshots beside their caps (`storage-use.js`).
 
+§220: `store.writeSoon` saves in the background (history's timed save); `flushSoon` writes what waits before a window closes.
+
 ## Verification
 
 `node store.js`, `node migrate.js`, `node importers/index.js`, `node backup.js`, `node recovery.js`, `node updates.js`, `node test/wave3-import.js`; suites `migration,crash,phaseF,w3import`. See [test selection](../testing.md).

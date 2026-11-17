@@ -36,6 +36,10 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §216: WebRTC only uses the default network's public address (`default_public_interface_only`) in every page.
 
+§217: a site asking for a client certificate shows a Certificate card in its window (pick one, or Don't use one).
+
+§218: autoplay off also refuses `play()` without a click, for media never added to the page.
+
 ## Verification
 
 `node blocker.js`, `node safe-browsing.js`, `node permissions.js`, `node test/wave3-guard.js`, `node test/cloudflare.js`; suites `safe,scriptlets,w3guard,permissions,google`. See [test selection](../testing.md).

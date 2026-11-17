@@ -75,7 +75,10 @@ window.DotAISettings = (() => {
     const dashGroups = [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }, { text: 'Cheapest model', value: 'cheap' }] }, ...groups];
     $('aiDefaults').replaceChildren(
       dropdown('Chat', ai.model, groups, saveAI),
-      dropdown('Agent (/do)', ai.model, groups, saveAI),
+      dropdown('Agent (/do)', S.settings.agentModel?.model || 'Chat model', [{ label: 'Automatic', items: [{ text: 'Chat model', value: 'chat' }] }, ...groups], async item => { // §219
+        const r = await env.call(env.api.settings.set('agentModel', item.value === 'chat' ? { preset: '', model: '' } : { preset: item.p.id, model: item.m.id }));
+        if (!r.ok) env.fail('ai', r); else { S.settings.agentModel = r.value; defaults(); }
+      }),
       dropdown('Translate and writing help', translated, translationGroups, async item => {
         const r = await env.call(env.api.settings.set('translation', { model: item.m.id }));
         if (!r.ok) env.fail('ai', r); else { S.settings.translation = r.value; defaults(); }

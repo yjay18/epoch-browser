@@ -3807,6 +3807,64 @@
           "scope": "WebRTC leaks closed beside the per-site switches"
         }
       ]
+    },
+    "217": {
+      "summary": "Client certificate picker",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "187",
+          "scope": "certificate requests use the same bar card"
+        }
+      ]
+    },
+    "218": {
+      "summary": "Autoplay off also covers sound started in code",
+      "areas": [
+        "privacy-blocking",
+        "voice-media"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "186",
+          "scope": "autoplay off refuses unprompted play() too"
+        }
+      ]
+    },
+    "219": {
+      "summary": "The agent's own model",
+      "areas": [
+        "chat-agent",
+        "providers-spend"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "204",
+          "scope": "the agent has its own model setting"
+        }
+      ]
+    },
+    "220": {
+      "summary": "Background saves and fewer viewer listeners",
+      "areas": [
+        "storage-import-recovery",
+        "tabs-navigation",
+        "ghost-viewer"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "14",
+          "scope": "frequent saves may go through store.writeSoon"
+        }
+      ]
     }
   },
   "fileSummaries": {

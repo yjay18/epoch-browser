@@ -11,12 +11,45 @@ function writePrivate(file, data) {
   if (isEphemeral(file)) return;
   // 155: a file that exists but could not be read this run is never replaced by the empty state loaded in its place
   if (unreadable.has(file)) { process.stderr.write(`${path.basename(file)} not saved: it could not be read earlier\n`); return; }
+  const s = soon.get(file); if (s) s.done = ++gens; // §220: a background save of older data never lands over this one
   const tmp = file + '.tmp';
   fs.rmSync(tmp, { force: true }); // a leftover tmp would keep its old mode
   const fd = fs.openSync(tmp, 'w', 0o600);
   try { fs.writeFileSync(fd, data); fs.fsyncSync(fd); } // on disk before the rename, or a power cut leaves an empty file
   finally { fs.closeSync(fd); }
   fs.renameSync(tmp, file);
+}
+// §220: writePrivate for frequent saves, off the main thread. The slow part (write and fsync to a file of its own) runs in
+// the background; the rename that swaps it in is synchronous, so a newer save (or flushSoon) always wins. Only the latest
+// data per file is written. flushSoon, before a window closes or Dot quits, writes whatever is waiting or on its way.
+const soon = new Map(); let gens = 0;
+function writeSoon(file, data) {
+  if (isEphemeral(file)) return;
+  let s = soon.get(file);
+  if (!s) soon.set(file, s = { data: null, gen: 0, done: 0, flying: null });
+  s.data = data; s.gen = ++gens;
+  if (!s.flying) drain(file, s);
+}
+async function drain(file, s) {
+  while (s.data !== null) {
+    const data = s.data, gen = s.gen, tmp = `${file}.${gen}.tmp`; s.data = null; s.flying = { data, gen };
+    try {
+      const fh = await fs.promises.open(tmp, 'w', 0o600);
+      try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+      if (gen > s.done && !unreadable.has(file)) { fs.renameSync(tmp, file); s.done = gen; } else fs.rmSync(tmp, { force: true });
+    } catch (e) { fs.rmSync(tmp, { force: true }); process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
+  }
+  s.flying = null;
+  if (s.data === null) soon.delete(file);
+}
+/** Writes every background save still waiting or on its way, now. */
+function flushSoon() {
+  for (const [file, s] of soon) {
+    const next = s.data !== null ? { data: s.data, gen: s.gen } : s.flying && s.flying.gen > s.done ? s.flying : null;
+    if (!next) continue;
+    s.data = null; s.done = next.gen;
+    try { writePrivate(file, next.data); } catch (e) { process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
+  }
 }
 const unreadable = new Set(); // full paths readJson could not read for a reason other than damage (EACCES, EMFILE, EIO)
 
@@ -75,7 +108,7 @@ async function readSealed(file, safe, maxBytes = 64 * 1024 * 1024) {
   return { state: 'reset' };
 }
 
-module.exports = { writePrivate, readJson, readSealed, setAside, isEphemeral, leaveAlone };
+module.exports = { writePrivate, writeSoon, flushSoon, readJson, readSealed, setAside, isEphemeral, leaveAlone };
 
 // node store.js : an incognito path is never touched on disk; an ordinary one round-trips.
 if (require.main === module) {
@@ -104,6 +137,16 @@ if (require.main === module) {
     }
     const bad = path.join(tmp, 'bad.json'); fs.writeFileSync(bad, '{nope'); assert.equal(readJson(bad), undefined);
     assert.ok(readJson.damaged.has('bad.json') && fs.existsSync(bad + '.bad'), 'a parse failure is still set aside');
-    readSealed(f, null).then(r => { assert.deepEqual(r, { state: 'none' }); console.log('store self-check ok'); });
+    const later = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-soon-')), hf = path.join(later, 'h.json');
+    (async () => { // §220: the latest of several background saves lands; flushSoon wins over one still on its way
+      writeSoon(hf, '1'); writeSoon(hf, '2'); writeSoon(hf, '3');
+      await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '3');
+      writeSoon(hf, '4'); flushSoon(); assert.equal(fs.readFileSync(hf, 'utf8'), '4', 'written at once');
+      await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '4');
+      writeSoon(hf, '5'); writePrivate(hf, '6'); await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '6', 'a direct save beats an older background one');
+      assert.deepEqual(fs.readdirSync(later), ['h.json'], 'no temporary files left'); assert.equal((fs.statSync(hf).mode & 0o777), 0o600);
+      await readSealed(f, null).then(r => assert.deepEqual(r, { state: 'none' }));
+      console.log('store self-check ok');
+    })().finally(() => fs.rmSync(later, { recursive: true, force: true }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

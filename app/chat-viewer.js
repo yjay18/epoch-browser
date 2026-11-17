@@ -167,6 +167,7 @@ function adoptInto(r, ids, front = ids.at(-1)) {
 function record(P, chatId, W, source, saved = []) {
   let r = find(P, chatId, source);
   if (!r) {
+    for (const old of [...records]) if (old.source === source && !old.pages.length) dispose(old); // §220: a tab moving between chats keeps no empty viewers (nor their listeners)
     r = { P, chatId, W, source, tabId: W.tabs.idOf(source), space: W.tabs.spaceOf(W.tabs.idOf(source)), open: true, active: null, rect: null,
       pages: urlsOnly(saved).map(url => ({ id: --seq, url, title: '' })) };
     r.active = r.pages[0]?.id ?? null;

@@ -3,10 +3,14 @@
 'use strict';
 const http = require('node:http');
 const C215 = url => { const z = url && require('electron').nativeImage.createFromDataURL(url).getSize(); return !!z && z.height > z.width * 1.5; };
+const WAV = (() => { const n = 8000, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); b.fill(128, 44); return b; })();
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
   const store = require('../settings-store').of(P0), chat = require('../chat-store').of(P0), previous = tabs.activeId();
   const saved = { ai: store.get('ai'), pick: chat.catalog().pick }, requests = [], open = [];
   const server = http.createServer((req, res) => {
+    if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': WAV.length }); return res.end(WAV); }
+    if (req.url === '/detached') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>waiting</title><script>const a = new Audio("/tone.wav"); a.loop = true; a.play().then(() => { document.title = "played"; }, e => { document.title = "refused:" + e.name; });</script>'); }
+    if (!req.url.startsWith('/v1/')) { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<!doctype html><title>Page</title><p>ok'); }
     let raw = ''; req.on('data', d => raw += d); req.on('end', () => {
       requests.push(JSON.parse(raw || '{}'));
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -55,6 +59,49 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
 
     // §216: every page, private or not, keeps WebRTC to the default network's public address
     check('216 web pages use WebRTC on the default public address only', [tabs.wcOf(previous), tabs.wcOf(CT)].filter(Boolean).every(w => w.getWebRTCIPHandlingPolicy() === 'default_public_interface_only'));
+
+    // §217: a site asking for a client certificate shows a select of their names in its window; the pick goes to Chromium
+    {
+      const W = mainExports.windowOf(P0), shell = W.shellView.webContents, web = tabs.create({ url: base + '/cert', activate: true }); open.push(web); await loaded(web);
+      const certs = [{ subjectName: 'Fixture Person', issuerName: 'Fixture CA' }, { subjectName: 'Fixture Work', issuerName: 'Fixture CA' }];
+      const ask = () => new Promise(resolve => require('electron').app.emit('select-client-certificate', { preventDefault() {} }, tabs.wcOf(web), base + '/cert', certs, resolve));
+      const card = () => [...W.prompts.values()].find(p => p.ask.kind === 'client-cert');
+      const within = p => Promise.race([p, new Promise(r => setTimeout(() => r('timeout'), 5000))]);
+      let got = ask();
+      check('217 a certificate request shows the certificates by name, with Don\u2019t use one', !!await until(() => shell.executeJavaScript(`[...document.querySelectorAll('#promptChoices select option')].map(o => o.textContent).join('|') === 'Fixture Person · Fixture CA|Fixture Work · Fixture CA' && [...document.querySelectorAll('#promptChoices button')].map(b => b.textContent).join('|') === 'Use|Don’t use one'`), 5000),
+        await shell.executeJavaScript(`document.getElementById('promptChoices')?.textContent`));
+      await new Promise(r => setTimeout(r, 800)); // the bar ignores clicks on a card that has only just appeared
+      await shell.executeJavaScript(`(s => { s.value = 'cert:1'; s.dispatchEvent(new Event('change')); document.querySelector('#promptChoices button.lead').click(); return true; })(document.querySelector('#promptChoices select'))`);
+      const used = await within(got); check('217 Use sends the picked certificate', used === certs[1] && !card(), used);
+      got = ask(); await until(card, 5000); await new Promise(r => setTimeout(r, 800));
+      await shell.executeJavaScript(`[...document.querySelectorAll('#promptChoices button')].find(b => b.textContent === 'Don’t use one').click(); true`);
+      const none = await within(got); check('217 Don\u2019t use one sends none', none === undefined && !card(), none);
+    }
+
+    // §218: autoplay off also refuses sound a page starts in code without adding it to the page
+    {
+      const sw = require('../site-switches'), savedSwitches = store.get('siteSwitches');
+      try {
+        const run = async () => { const id = tabs.create({ url: base + '/detached', activate: false }); open.push(id); await loaded(id); tabs.wcOf(id).setBackgroundThrottling(false); return (await until(() => { const t = tabs.wcOf(id).getTitle(); return t !== 'waiting' && t; }, 5000)) || tabs.wcOf(id).getTitle(); };
+        const before = await run();
+        sw.set(P0, base + '/detached', 'autoplay', false);
+        const after = await run();
+        check('218 autoplay off refuses play() of sound never added to the page', before === 'played' && after === 'refused:NotAllowedError', { before, after });
+        check('218 the refusal looks native to the page', await tabs.wcOf(open.at(-1)).executeJavaScript('HTMLMediaElement.prototype.play.toString()') === 'function play() { [native code] }');
+      } finally { store.set('siteSwitches', savedSwitches); }
+    }
+
+    // §219: Settings › AI offers /do its own model, Chat model by default
+    {
+      const SET = tabs.openSettings(); open.push(SET); await loaded(SET);
+      const I = js => tabs.wcOf(SET).executeJavaScript(js);
+      await I("openSettingsSection('ai'); loadProviders(); true");
+      check('219 the Agent row starts on Chat model', !!await until(() => I(`document.querySelector('#aiDefaults [aria-label="Agent (/do)"]')?.textContent.includes('Chat model')`), 5000));
+      await I(`document.querySelector('#aiDefaults [aria-label="Agent (/do)"]').click(); true`);
+      check('219 its menu offers Chat model first, selected', !!await until(() => I(`(o => !!o && o.textContent === 'Chat model' && o.getAttribute('aria-selected') === 'true')(document.querySelector('.ai-pick-menu[aria-label="Agent (/do)"] [role=option]'))`), 3000));
+      await I(`document.querySelector('.ai-pick-menu [role=option]').click(); true`);
+      check('219 choosing Chat model saves an empty agent model', !!await until(() => JSON.stringify(store.get('agentModel')) === '{"preset":"","model":""}', 3000), store.get('agentModel'));
+    }
 
     // §214: a model that takes pictures sees the board too, drawn by its open editor from what is stored
     const docs = require('../docs'), win = mainExports.windowOf(P0);
