@@ -49,7 +49,7 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
 
     const box = await js('(() => { const b = document.getElementById("ad").getBoundingClientRect(); return { x: b.x + 20, y: b.y + 20 }; })()');
     const labels = nav.contextMenuItems(tab, { x: box.x, y: box.y, editFlags: {} }, P0).map(i => i.label).filter(Boolean);
-    check('186 the page menu offers Hide element beside Inspect', labels.includes('Hide element') && labels.indexOf('Hide element') === labels.indexOf('Inspect element') - 1, labels);
+    check('186 the page menu offers Hide element with Inspect', labels.includes('Hide element') && labels.indexOf('Hide element') === labels.indexOf('Inspect element') - 2 && labels[labels.indexOf('Inspect element') - 1] === 'Identify font', labels); // §200 sits between
     const item = await sw.hide(P0, wc, box.x, box.y);
     const display = () => js('getComputedStyle(document.getElementById("ad")).display');
     check('186 Hide element hides the fixed bar under the pointer and names it', item?.label === 'Buy now' && !!await until(async () => await display() === 'none', 3000), { item, display: await display() });

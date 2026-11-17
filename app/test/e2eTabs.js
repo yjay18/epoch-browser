@@ -87,7 +87,7 @@ module.exports = async h => {
 
     // ================= the tab menu (27.7) and pinned tabs =================
     let menu = await tabMenu(A);
-    check('a web tab\'s menu: reload, add to sidebar, install as app, duplicate, pin, mute, captions, notes, groups, split, move, close (in that order)', JSON.stringify(labels(menu || [])) === JSON.stringify(['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Pin tab', 'Mute tab', '-', 'Live captions', 'Take meeting notes', '-',
+    check('a web tab\'s menu: reload, add to sidebar, install as app, duplicate, snooze, pin, mute, captions, notes, groups, split, move, close (in that order)', JSON.stringify(labels(menu || [])) === JSON.stringify(['Reload', 'Add to sidebar…', 'Install as app…', 'Duplicate', 'Snooze', 'Pin tab', 'Mute tab', '-', 'Live captions', 'Take meeting notes', '-',
       'Add to new group', '-', 'Split with…', '-', 'Move left', 'Move right', 'Move to new window', '-', 'Close tab', 'Close other tabs', 'Close tabs to the right']), labels(menu || []));
     check('its labels are plain text and Move left / right follow the strip', (menu || []).every(i => i.type === 'separator' || (typeof i.label === 'string' && !/[<>]/.test(i.label)))
       && item(menu, 'Move left').enabled === true && item(menu, 'Move right').enabled === true && item(menu, 'Close tabs to the right').enabled === true);
