@@ -152,6 +152,7 @@ if (page) {
       saveCard: card => call('wallet:save-card', { card: plain(card) }),
       delete: id => call('wallet:delete', { id })
     },
+    storage: { sizes: () => call('storage:sizes', {}) }, // §209
     mcp: {
       list: () => call('mcp:list', {}),
       revoke: id => call('mcp:revoke', { id }), set: (id, isolated) => call('mcp:set', { id, isolated }) // §204

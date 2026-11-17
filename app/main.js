@@ -214,13 +214,15 @@ function newWindow(P, fill) {
 }
 
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
+let launchMarked = false; // §207: the first window marks the launch as started
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
-  W.recoveryPending = crashed && !SMOKE && !SHOT;
+  W.safeMode = firstOfP && require('./launch-guard').safe(); // §207: two launches in a row never finished starting
+  W.recoveryPending = (crashed || W.safeMode) && !SMOKE && !SHOT;
   allW.add(W);
   const n = allW.size - 1; // a second window opens a little down and right of the first
   const win = W.win = new BaseWindow({
@@ -253,6 +255,7 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('will-navigate', e => e.preventDefault());
   swc.on('will-redirect', e => e.preventDefault());
   swc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  if (!launchMarked && !SMOKE && !SHOT) { launchMarked = true; setImmediate(() => W.shellReady?.then(() => setTimeout(() => { if (alive(W)) require('./launch-guard').started(app.getVersion()); }, 10000).unref?.())); } // §207, §208
   W.shellReady = new Promise(resolve => swc.on('did-finish-load', () => {
     send(W, 'tabs:update', W.tabs.list());
     send(W, 'tab:active', { id: W.tabs.activeId() });
@@ -356,7 +359,7 @@ function createWindow(P, { fill, body } = {}) {
     if (W.recoveryPending) {
       m.create();
       W.shellReady.then(async () => {
-        const choice = await prompt(W, { kind: 'recovery', origin: 'Dot', text: 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }, { timeoutMs: 0 });
+        const choice = await prompt(W, { kind: 'recovery', origin: 'Dot', text: W.safeMode ? 'Dot did not start properly · safe mode: tabs not reopened, extensions off' : 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }, { timeoutMs: 0 });
         if (!alive(W)) return;
         W.recoveryPending = false;
         if (choice === 'restore') {
@@ -1307,6 +1310,7 @@ app.whenReady().then(async () => {
   const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
   if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
+  if (!SMOKE && !SHOT) require('./launch-guard').start(userData, app.getVersion()); // §207: before any window
   let restoreResult; // a damaged restore journal must not stop Dot from starting; .restore stays for a later try
   try { restoreResult = require('./backup').applyPending(userData); } catch { process.stderr.write('restore could not be applied\n'); }
   if (restoreResult?.rolledBack) process.stderr.write('restore could not finish; previous data kept\n');
@@ -1399,7 +1403,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx); require('./inspector').register(ctx); require('./tab-collect').register(ctx); require('./source-jump').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx); require('./inspector').register(ctx); require('./tab-collect').register(ctx); require('./source-jump').register(ctx); require('./storage-use').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);
@@ -1489,7 +1493,7 @@ app.on('web-contents-created', (_e, wc) => {
 
 let importsStopped = false;
 app.on('before-quit', e => {
-  quitting = true;
+  quitting = true; require('./launch-guard').quitting(); // §207: the owner quit; not a failed start
   if (importsStopped) return;
   e.preventDefault();
   importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies

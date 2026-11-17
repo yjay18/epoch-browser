@@ -617,6 +617,7 @@
         "importers/safari.js",
         "importers/source-path.js",
         "importers/temp-copies.js",
+        "launch-guard.js",
         "migrate.js",
         "pages/import-samples.js",
         "pages/import.css",
@@ -624,6 +625,7 @@
         "pages/import.js",
         "recovery.js",
         "shell/import-view.js",
+        "storage-use.js",
         "store-transaction.js",
         "store.js",
         "updates.js"
@@ -676,6 +678,7 @@
         "bin/mcp-tools.js",
         "bin/release.js",
         "build/after-pack.js",
+        "build/dist.js",
         "build/entitlements.mac.plist",
         "build/make-icon.js",
         "mcp-server.js",
@@ -3683,6 +3686,38 @@
       "areas": [
         "chat-agent",
         "tests"
+      ]
+    },
+    "207": {
+      "summary": "Crash-loop safe mode",
+      "areas": [
+        "storage-import-recovery"
+      ]
+    },
+    "208": {
+      "summary": "Update rollback",
+      "areas": [
+        "build-install"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "155",
+          "scope": "the previous app is kept until the new one has started"
+        }
+      ]
+    },
+    "209": {
+      "summary": "Storage sizes in Settings",
+      "areas": [
+        "storage-import-recovery",
+        "tests"
+      ]
+    },
+    "210": {
+      "summary": "Notarised builds from npm run dist",
+      "areas": [
+        "build-install"
       ]
     }
   },

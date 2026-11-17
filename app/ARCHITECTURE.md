@@ -12582,3 +12582,27 @@ Node proof: `node source-jump.js` (a found quote kept, an invented one dropped, 
 `/rehearse <task>` ("Plan a task, edit the steps, then run it") asks the model for 3 to 8 short browser steps (`agent.plan`, a plain-text call from the task and the current page's title and address only; nothing is read or done), and the panel shows them as an editable list with Run and Cancel. Each step can be edited in place. Run starts `/do` with the task and the edited steps ("Follow this plan, and adapt when a step does not fit:" then the numbered steps), so the run keeps every card and rule of `/do`. Cancel closes the panel. `/do` itself is unchanged.
 
 Hidden: `phase7` (the steps shown with no action taken; an edited step reaching the run's request).
+
+## 207. Crash-loop safe mode
+
+`launch-guard.js`. At app ready, before any window, Dot writes `<userData>/launch.json` as starting; 10 seconds after the first window's bar has loaded it writes it as started. A launch that finds the previous one still marked starting counts a failed start. After two in a row, this launch is in safe mode: the first window of each profile does not reopen its tabs and shows the recovery card ("Dot did not start properly · safe mode: tabs not reopened, extensions off", with Restore tabs and Not now, as after a crash), and no extensions load into any session for this run. A launch that reaches the mark clears the count, so the next start is normal. Quitting during startup is the owner's choice, not a failure: it closes the mark without counting. Test runs never use it.
+
+Node proof: `node launch-guard.js` (first launch, one failure, two in a row, a working launch clearing it, a quit not counting).
+
+## 208. Update rollback
+
+An update's swap (`updates.SWAP`, run after Dot quits) now waits for the new app to say it started: the launch guard's mark, `<userData>/update-launched`, written 10 seconds after the first window loads (§207). It removes any old mark first, moves the installed app aside (`.Dot-update-<hex>.app.old`, as before), puts the new one in place and opens it, then waits up to 120 seconds. Without the mark in time it closes the new app, sets it aside as `.app.old.failed`, puts the previous app back and opens that. When the folder is not writable nothing is swapped and nothing is rolled back. The weekly sweep removes `.failed` copies with the rest. The swap stays positional (no path or release text is evaluated as shell code) and takes its wait and opener as arguments, so the self-check runs it for real with a two-second wait and a recording opener.
+
+Node proof: `node updates.js` (a started update stays with the previous app kept; one that never starts is set aside and the previous app comes back and opens).
+
+## 209. Storage sizes in Settings
+
+The three stores that grow on their own were already capped: agent replays at 200 MB in all (40 MB a run), the Recall index at 200 MB (oldest pages go first) and space snapshots at 24 MB. Settings › Privacy › Storage now shows what each uses beside its cap ("Agent replays · 12 MB of 200 MB"), from `storage:sizes` (Settings only; folder and file sizes, never contents; nothing in a private window). `storage-use.js`.
+
+Node proof: `node storage-use.js`. Hidden: `phase7` (the three rows in Settings).
+
+## 210. Notarised builds from npm run dist
+
+Dot was already signed with the owner's Developer ID with the hardened runtime, and `build.mac.notarize` was on, but electron-builder skipped notarisation because no credentials were given, so Gatekeeper reported "Unnotarized Developer ID". `npm run dist` now runs `build/dist.js`, which checks for a notarytool Keychain profile (`dot-notary`, or `APPLE_KEYCHAIN_PROFILE` / `DOT_NOTARY_PROFILE`) with `xcrun notarytool history` and, when it works, passes it to electron-builder, which notarises and staples the app. Without it the build is the same as before and says it was not notarised. The password never passes through Dot's code: the owner stores it once with `xcrun notarytool store-credentials "dot-notary" --apple-id <Apple ID> --team-id <Team ID>` (it asks for an app-specific password), as build/RELEASING.md already described for releases.
+
+Check: `spctl -a -vv -t exec /Applications/Dot.app` says `source=Notarized Developer ID` once installed.

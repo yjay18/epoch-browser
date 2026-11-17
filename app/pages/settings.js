@@ -1140,6 +1140,13 @@ function wireWallet() {
     say('wallet', '✓ saved the address'); closeWalletForms(); loadWallet();
   });
 }
+/** §209: what the capped stores use, each beside its cap. */
+async function loadStorage() {
+  const r = await call(api.storage.sizes());
+  if (!r.ok) { $('storageSizes').replaceChildren(); return; }
+  const mb = b => (b < 1024 * 1024 ? Math.max(0, Math.round(b / 1024)) + ' KB' : (b / 1024 / 1024).toFixed(b < 10 * 1024 * 1024 ? 1 : 0) + ' MB');
+  $('storageSizes').replaceChildren(...r.rows.map(x => el('li', null, null, el('span', 'site', String(x.label)), el('span', 'sub', mb(x.bytes) + ' of ' + mb(x.cap)))));
+}
 async function loadAgents() {
   const r = await call(api.mcp.list());
   if (!r.ok) { $('agents').replaceChildren(); $('noAgents').hidden = true; fail('agents', r); return; }
@@ -1382,7 +1389,7 @@ async function start() {
   });
   newColours(); renderStartPage();
   loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
-  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadWallet(); loadAgents(); loadLists();
+  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadWallet(); loadAgents(); loadLists(); loadStorage(); // §209
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); loadVault(); closeWalletForms(); return; }

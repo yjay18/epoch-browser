@@ -51,11 +51,26 @@ async function verify(candidate, installed, version, run = execFile) {
   const marker = JSON.parse(fs.readFileSync(path.join(candidate, 'Contents/Resources/dot-vmp.json'), 'utf8'));
   if (marker.vmp !== true) throw new Error('Update is not VMP signed');
 }
-/** 155: the previous app each update leaves beside Dot is removed once it is a week old (phase 8 adds rollback from it). */
+/**
+ * §208: the swap after Dot quits. Positional arguments only; no paths or release strings are evaluated as shell code, and
+ * the swap stays on one volume. $1 old pid, $2 installed app, $3 new app, $4 where the previous app is kept, $5 the mark
+ * the new app writes once it has started (launch-guard), $6 seconds to wait for it, $7 the opener. Without the mark in
+ * time the new app is closed and set aside ($4.failed) and the previous one comes back and opens. Dot reopens even when
+ * the folder is not writable (nothing was swapped then, and nothing is rolled back).
+ */
+const SWAP = [
+  'while kill -0 "$1" 2>/dev/null; do sleep 1; done',
+  'rm -f "$5"',
+  'if mv "$2" "$4"; then mv "$3" "$2" || mv "$4" "$2"; fi',
+  '"$7" "$2"',
+  'i=0; while [ ! -f "$5" ] && [ "$i" -lt "$6" ] && [ -d "$4" ]; do sleep 1; i=$((i+1)); done',
+  'if [ ! -f "$5" ] && [ -d "$4" ]; then pkill -f "$2/Contents/MacOS/Dot"; sleep 2; if mv "$2" "$4.failed"; then mv "$4" "$2"; fi; "$7" "$2"; fi'
+].join('\n');
+/** 155: the previous app each update leaves beside Dot is removed once it is a week old; §208 keeps it until then for rollback. */
 function sweepOld(parent, now = Date.now()) {
   let names = []; try { names = fs.readdirSync(parent); } catch {}
   // ctime: the swap's rename stamps it; mtime is still the old build's date
-  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app\.old$/.test(n)) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
+  return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app\.old(?:\.failed)?$/.test(n)) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
 function register(ctx) {
@@ -104,9 +119,8 @@ function register(ctx) {
       const parent = path.dirname(s.installed); next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app'); const old = next + '.old';
       await execFile('/usr/bin/ditto', [s.candidate, next]); await verify(next, s.installed, s.version);
       if (active()) throw new Error('Finish agent work before restarting');
-      // Positional arguments only; no paths or release strings are evaluated as shell code. Swap on the same volume.
-      const script = 'while kill -0 "$1" 2>/dev/null; do sleep 1; done\nif mv "$2" "$4"; then mv "$3" "$2" || mv "$4" "$2"; fi\n/usr/bin/open "$2"'; // Dot reopens even when the folder is not writable
-      ctx.app.once('will-quit', () => require('node:child_process').spawn('/bin/sh', ['-c', script, 'dot-update', String(process.pid), s.installed, next, old], { detached: true, stdio: 'ignore' }).unref());
+      const marker = path.join(ctx.root, require('./launch-guard').STARTED);
+      ctx.app.once('will-quit', () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), s.installed, next, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref());
       ctx.app.quit(); return { ok: true };
     } catch (e) { s.status = 'ready'; if (next) fs.rmSync(next, { recursive: true, force: true }); throw e; }
   }
@@ -123,5 +137,5 @@ function register(ctx) {
     const timer = setInterval(tick, 60000); timer.unref(); setTimeout(tick, 15000).unref();
   }
 }
-module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT };
+module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT, SWAP };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });

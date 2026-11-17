@@ -1,4 +1,4 @@
-// Hidden phase 7 (§201–§206): collect tabs into a note, Compare tabs, answers whose citations find their words, the
+// Hidden phase 7 (§201–§206) and §209's storage rows: collect tabs into a note, Compare tabs, answers whose citations find their words, the
 // outside agent's signed-out switch, /rehearse. Loopback pages and a fake model only; the model is put back afterwards.
 'use strict';
 const http = require('node:http');
@@ -51,6 +51,12 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const goal = JSON.stringify(seen[1]?.messages || '');
     check('206 Run sends the goal with the edited plan to /do', goal.includes('buy socks') && goal.includes('2. Search for wool socks') && goal.includes('Follow this plan'), goal.slice(0, 400));
     await until(() => S(`!document.querySelector('.thinking')`), 8000); await S('closePanel()');
+
+    // §209: Settings › Privacy shows what the capped stores use
+    const SET = tabs.openSettings(); open.push(SET); await loaded(SET);
+    const I = js => tabs.wcOf(SET).executeJavaScript(js);
+    check('209 Settings shows replays, the Recall index and space snapshots beside their caps', !!await until(() => I(`(rows => rows.length === 3 && rows[0].includes('Agent replays') && / of 200 MB$/.test(rows[0]) && rows[2].includes('Space snapshots'))([...document.querySelectorAll('#storageSizes li')].map(li => li.textContent))`), 5000),
+      await I(`[...document.querySelectorAll('#storageSizes li')].map(li => li.textContent)`));
 
     // §204: an approved outside agent can work signed out
     const reg = require('../agents-registry').of(P0), aid = reg.approve({ name: 'phase seven', tokenHash: require('../agents-registry').hashToken('p'.repeat(40)) });

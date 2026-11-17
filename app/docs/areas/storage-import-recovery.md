@@ -20,6 +20,9 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 §175: backups also carry accounts metadata, widget types, dashboard defaults, focus, site time, password health, captures, meeting notes, captions, downloads, bar mode, outside apps and agents, recommended models, art, spending and the /draw library; Recall and the local-file proof key stay out.
 
+§207: two launches in a row that never finish starting turn on safe mode (no tabs reopened, extensions off) through `launch-guard.js`.
+§209: Settings › Privacy › Storage shows replays, the Recall index and space snapshots beside their caps (`storage-use.js`).
+
 ## Verification
 
 `node store.js`, `node migrate.js`, `node importers/index.js`, `node backup.js`, `node recovery.js`, `node updates.js`, `node test/wave3-import.js`; suites `migration,crash,phaseF,w3import`. See [test selection](../testing.md).
@@ -34,6 +37,7 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 - [importers/safari.js](../../importers/safari.js) — Main only. Safari&#39;s protected files are read from disposable copies; no Keychain access.
 - [importers/source-path.js](../../importers/source-path.js) — Reject links before reading any source profile, metadata or SQLite sidecar.
 - [importers/temp-copies.js](../../importers/temp-copies.js) — Only marked, private Dot import directories are recovered; source paths never enter this registry.
+- [launch-guard.js](../../launch-guard.js) — §207: crash-loop safe mode, and the &#34;it started&#34; mark an update waits for &#40;§208&#41;. Each launch is marked as starting before any window opens and as…
 - [migrate.js](../../migrate.js) — The one-time, zero-loss move of the pass-3/pass-4 data at the userData root into the first profile &#40;Profiles/default&#41;: stage copies, verify them…
 - [pages/import-samples.js](../../pages/import-samples.js) — Preview formatting is shared with the reader so duplicates are removed before the five-row limit.
 - [pages/import.css](../../pages/import.css) — Styles for import.
@@ -41,6 +45,7 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 - [pages/import.js](../../pages/import.js) — Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
 - [recovery.js](../../recovery.js) — A per-profile dirty marker. Logs contain process reasons only, never page data, and are opt-in.
 - [shell/import-view.js](../../shell/import-view.js) — Import is painted in the trusted shell; its backing tab has no bridge.
+- [storage-use.js](../../storage-use.js) — §209: how much the profile&#39;s capped stores use, for Settings › Privacy › Storage: agent replays, the Recall index and space snapshots, each beside…
 - [store-transaction.js](../../store-transaction.js) — Vault/wallet writes and pre-import snapshots share one profile transaction.
 - [store.js](../../store.js) — Tiny shared file helpers for everything under userData.
 - [updates.js](../../updates.js) — Private GitHub updates, no service or runtime dependency. A release must pass hash, identity, Gatekeeper and VMP gates.

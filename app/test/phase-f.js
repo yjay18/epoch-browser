@@ -150,6 +150,20 @@ async function updates() {
     const left = path.join(root, '.Dot-update-0123456789abcdef.app.old'), manual = path.join(root, '.Dot-update-manual-1794529767.app.old'); fs.mkdirSync(left); fs.mkdirSync(manual); fs.mkdirSync(path.join(root, '.Dot-update-nope.app.old'));
     await U.sweepOld(root); assert.ok(fs.existsSync(left) && fs.existsSync(manual), 'under a week old');
     await U.sweepOld(root, Date.now() + 8 * 86400000); assert.ok(!fs.existsSync(left) && !fs.existsSync(manual) && fs.existsSync(b) && fs.existsSync(path.join(root, '.Dot-update-nope.app.old')), 'week-old updater and hand-install copies go (§177)');
+    { // §208: the swap keeps the previous app; a new one that never says it started is set aside and the previous comes back
+      const { execFileSync } = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+      const run = (started) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-swap-')), app = path.join(dir, 'Dot.app'), next = path.join(dir, '.Dot-update-x.app'), old = next + '.old', mark = path.join(dir, 'update-launched'), opened = path.join(dir, 'opened');
+        fs.mkdirSync(app); fs.writeFileSync(path.join(app, 'v'), 'old'); fs.mkdirSync(next); fs.writeFileSync(path.join(next, 'v'), 'new');
+        const opener = path.join(dir, 'open.sh'); fs.writeFileSync(opener, `#!/bin/sh\necho "$1" >> "${opened}"\n${started ? `touch "${mark}"` : ''}\n`, { mode: 0o755 });
+        execFileSync('/bin/sh', ['-c', U.SWAP, 'dot-update', '999999', app, next, old, mark, '2', opener]);
+        const out = { v: fs.readFileSync(path.join(app, 'v'), 'utf8'), kept: fs.existsSync(old), failed: fs.existsSync(old + '.failed'), opens: fs.readFileSync(opened, 'utf8').trim().split('\n').length };
+        fs.rmSync(dir, { recursive: true, force: true }); return out;
+      };
+      assert.deepEqual(run(true), { v: 'new', kept: true, failed: false, opens: 1 }, 'started: the new app stays, the previous one is kept');
+      assert.deepEqual(run(false), { v: 'old', kept: false, failed: true, opens: 2 }, 'never started: the previous app comes back and opens');
+      assert.ok(U.sweepOld && /\.failed/.test(U.sweepOld.toString()), 'set-aside copies are swept like the rest');
+    }
     console.log('updates self-check ok');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }

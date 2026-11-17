@@ -17,3 +17,5 @@ Enter an app-specific password at the prompt. Then export `APPLE_KEYCHAIN_PROFIL
 5. Check for updates. The updater checks/downloads daily while Dot is open, verifies SHA-512, code signature, the installed developer's Team ID, bundle ID, version, Gatekeeper acceptance and the signed VMP marker. Choose Install and restart after agent work ends. The install folder must be writable by the owner. A failed swap puts the old app back; the old bundle remains beside it for manual recovery after a successful swap.
 
 No release/build/signing/notarization/upload command is run by implementing Phase F. Beta/prerelease versions and non-Mac installs are not updated. Updates intentionally require notarized release builds even though ordinary local builds can skip notarization. The release script does not overwrite an existing asset.
+
+`npm run dist` (§210) notarises by itself whenever the `dot-notary` Keychain profile above exists (or the one named by `APPLE_KEYCHAIN_PROFILE` / `DOT_NOTARY_PROFILE`), and prints whether it did. Check an installed build with `spctl -a -vv -t exec /Applications/Dot.app`: it should say `source=Notarized Developer ID`.

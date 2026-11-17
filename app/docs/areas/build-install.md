@@ -26,6 +26,9 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 §177: `generate-docs` refuses a design-log section numbered 170 or higher placed before a lower number; append new sections at the end.
 
+§208: an update keeps the previous app and swaps back if the new one has not started within 120 seconds (`updates.SWAP`).
+§210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); the owner stores it once with `xcrun notarytool store-credentials`.
+
 ## Verification
 
 `node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).
@@ -39,6 +42,7 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 - [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Dot offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Dot&#41; and bin/dot-mcp.js &#40;the…
 - [bin/release.js](../../bin/release.js) — Owner-run only: build &#40;afterPack fuses + VMP&#41;, Apple sign + notarize, verify, manifest, private GitHub upload.
 - [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
+- [build/dist.js](../../build/dist.js) — §210: &#96;npm run dist&#96; builds Dot, notarised and stapled whenever the owner&#39;s notary profile is in the Keychain &#40;the one-time step in…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
 - [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
