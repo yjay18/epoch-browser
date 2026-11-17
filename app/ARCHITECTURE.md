@@ -12508,3 +12508,11 @@ Node proof: `node test/dotted.js` (an audible tab counts, a muted one does not; 
 `listen:start` was already the live captions channel, hence `reading-list:listen`.
 
 Hidden: `phase6` (the oldest unread article opens and plays, Finished marks it read and plays the next in the same tab, the queue ends after the last).
+
+## 198. Live tiles
+
+`/tile` (command menu, "Pin part of this page as a live tile") lays a trusted picker over the page, as `/sketch` does (§184): the page's masked picture, a box the owner drags (at least 40 × 30), Pin and Cancel (`pages/tile-pick.*`, `tile:done` from that page only). Pin opens a small window that stays on top, sized to the box, titled "Tile · <page title>". Inside is the real page, live: its own copy in the profile's session (sign-ins carry), laid out at the tab's size and moved so only the box shows (`WebContentsView` bounds at minus the box's position), scrolled to where the tab was, with page scrolling switched off. It reloads every 5 minutes for pages that change only on a reload. Links in it open as tabs in the window it came from and the tile keeps its page. Closing the window ends it. Tiles are not saved, at most 8 are open, and private windows have none (`tile:` is off there).
+
+Known limits: a page that lays out differently at a later load can move the part the box showed; content placed by the page's own scrolling scripts may not follow.
+
+Hidden: `phase6` (the picker over a scrolled page, Pin opening a tile of the box's size that never appears in a test, the page inside at the tab's size and offset, scrolled the same, closing it).

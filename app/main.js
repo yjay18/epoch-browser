@@ -415,7 +415,7 @@ function closeWindow(W) {
   if (!P.incognito && windowsOf(P).length === 1) require('./recovery').clean(P);
   ghost.panelClosed(W.tabs);
   require('./image-actions').close(W);
-  require('./page-selection').closeWindow(W); require('./sketch-page').closeWindow(W);
+  require('./page-selection').closeWindow(W); require('./sketch-page').closeWindow(W); require('./live-tile').closeWindow(W);
   allW.delete(W);
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
@@ -1382,7 +1382,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

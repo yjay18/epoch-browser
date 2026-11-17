@@ -32,6 +32,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   trail: { get: () => call('trail:get', {}), go: id => call('trail:go', { id }) },
   sketch: { start: () => call('sketch:start', {}) },
+  tile: { start: () => call('tile:start', {}) }, // §198
   page: { outline: () => call('page:outline', {}) }, // §194
   readingListen: () => call('reading-list:listen', {}), // §197
   image: { screenshot: () => call('image:screenshot', {}), page: () => call('image:page', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },

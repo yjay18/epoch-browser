@@ -1031,6 +1031,7 @@ const commandHandlers = {
   '/meetings': () => window.dotListen.openNotes(),
   '/screenshot ask': () => dot.image.screenshot(),
   '/screenshot page': () => dot.image.page(),
+  '/tile': async () => { const r = await call(dot.tile.start()); if (r && !r.ok) echo(r.message || errText(r)); return r; },
   '/sketch': async () => { const r = await call(dot.sketch.start()); if (r && !r.ok && r.error !== 'cancelled') echo(errText(r)); return r; },
   '/art': opener(() => dot.image.art()),
   '/describe images': () => dot.image.describe(),

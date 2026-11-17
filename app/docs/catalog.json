@@ -144,6 +144,7 @@
         "bookmarks.js",
         "highlights.js",
         "history.js",
+        "live-tile.js",
         "nav-extras.js",
         "navigation-page.js",
         "navigation-state.js",
@@ -281,9 +282,13 @@
         "pages/preload-draw.js",
         "pages/preload-internal.js",
         "pages/preload-sketch.js",
+        "pages/preload-tile-pick.js",
         "pages/sketch.css",
         "pages/sketch.html",
         "pages/sketch.js",
+        "pages/tile-pick.css",
+        "pages/tile-pick.html",
+        "pages/tile-pick.js",
         "reading-page.js",
         "reading.js",
         "shell/notes-panel.js",
@@ -3599,6 +3604,14 @@
       "summary": "Listen to the reading list",
       "areas": [
         "voice-media",
+        "tests"
+      ]
+    },
+    "198": {
+      "summary": "Live tiles",
+      "areas": [
+        "tabs-navigation",
+        "internal-pages-docs",
         "tests"
       ]
     }

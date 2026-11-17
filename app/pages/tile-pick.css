@@ -1,0 +1,4 @@
+/* §198: the box the owner drags over the page's picture; the rest dims */
+#box { position: absolute; border: 2px solid #ff6a2b; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); pointer-events: none; }
+#hint { flex: 1; min-width: 0; padding: 0 6px; color: #a9a8a3; }
+#bar #send:disabled { opacity: .45; cursor: default; }

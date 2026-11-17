@@ -208,9 +208,13 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/preload-draw.js](../../pages/preload-draw.js) — The whiteboard&#39;s narrow bridge &#40;§159&#41;; main checks the exact page, main frame and profile again on every call.
 - [pages/preload-internal.js](../../pages/preload-internal.js) — Preload for two internal pages: pages/settings.html and pages/import.html. Web tabs never get a preload.
 - [pages/preload-sketch.js](../../pages/preload-sketch.js) — Preload for pages/sketch.html only &#40;§184&#41;: show the page picture, send back the finished sketch or a cancel.
+- [pages/preload-tile-pick.js](../../pages/preload-tile-pick.js) — Preload for pages/tile-pick.html only &#40;§198&#41;: show the page picture, send back the chosen box or a cancel.
 - [pages/sketch.css](../../pages/sketch.css) — §184: the page&#39;s picture, the owner&#39;s marks over it, and one quiet bar
 - [pages/sketch.html](../../pages/sketch.html) — No leading header comment &#40;html&#41;.
 - [pages/sketch.js](../../pages/sketch.js) — §184: draw over the page&#39;s picture; Restyle sends the picture with the marks and what should change.
+- [pages/tile-pick.css](../../pages/tile-pick.css) — §198: the box the owner drags over the page&#39;s picture; the rest dims
+- [pages/tile-pick.html](../../pages/tile-pick.html) — No leading header comment &#40;html&#41;.
+- [pages/tile-pick.js](../../pages/tile-pick.js) — §198: drag a box over the page&#39;s picture; Pin sends it &#40;in the page&#39;s CSS pixels&#41;, Escape or Cancel goes back.
 - [reading-page.js](../../reading-page.js) — Self-contained owner reading runtime, injected only into world 1009. No page-world bridge or IPC.
 - [reading.js](../../reading.js) — Owner-only reading commands. Page content is data; this module exposes no agent tool.
 - [shell/notes-panel.js](../../shell/notes-panel.js) — Built-in Notes pin and the same quick-settings entry point as other panels.

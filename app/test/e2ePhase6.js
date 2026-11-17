@@ -110,6 +110,20 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
       require('../read-aloud').dispose?.(W);
     }
 
+    // §198: /tile pins a box of the page as a small window showing that part of the real page, scrolled as it was
+    const tile = require('../live-tile'), tt = tabs.create({ url: base + '/long' }); open.push(tt); await loaded(tt); tabs.activate(tt);
+    const tw = tabs.wcOf(tt); tw.setBackgroundThrottling(false); await tw.executeJavaScript('scrollTo(0, 600); true');
+    await until(() => tw.executeJavaScript('scrollY').then(y => y === 600), 2000);
+    const tb = await tile.begin(W), ts = tile.pending.get(W);
+    check('198 /tile shows the picker over the page', tb.ok && !!ts && ts.scroll[1] === 600, ts?.scroll);
+    const pinned = ts ? tile.done(ts, { rect: { x: 10, y: 20, width: 300, height: 200 } }) : null, made = [...tile.tiles].at(-1);
+    check('198 Pin opens the tile at the box\'s size, never on screen in a test', pinned?.ok && !!made && !made.win.isVisible() && made.win.getContentSize().join() === '300,200' && !tile.pending.has(W), made && made.win.getContentSize());
+    const vb = made?.view.getBounds(), tabBox = tabs.viewOf(tt).getBounds();
+    check('198 the page inside keeps the tab\'s size, moved so only the box shows', !!vb && vb.x === -10 && vb.y === -20 && vb.width === tabBox.width && vb.height === tabBox.height, { vb, tabBox });
+    check('198 ... scrolled to where the page was', !!made && !!await until(() => made.view.webContents.executeJavaScript('scrollY').then(y => y === 600).catch(() => false), 6000));
+    made?.win.close();
+    check('198 closing the window ends the tile', !!await until(() => !tile.tiles.has(made), 3000));
+
     // §191: under auto-hide the vertical tab rail is a 4 px edge until the pointer reaches it
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });
     check('191 auto-hide narrows the tab rail to its edge', !!await until(() => W.tabRail?.getVisible() && W.tabRail.getBounds().width === 4, 5000), W.tabRail?.getBounds());
