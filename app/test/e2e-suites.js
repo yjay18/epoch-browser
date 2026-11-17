@@ -61,6 +61,7 @@ const SUITES = [
   ['temptab', 'e2eTempTab.js', 'temporary tab checks ran to the end'],
   ['phase6', 'e2ePhase6.js', 'phase 6 checks ran to the end'],
   ['phase7', 'e2ePhase7.js', 'phase 7 checks ran to the end'],
+  ['phase9', 'e2ePhase9.js', 'phase 9 checks ran to the end'],
   ['voice', 'e2eWave5Voice.js', 'Wave 5 Voice checks ran to the end'],
   ['w6tabs', 'e2eW6Tabs.js', 'W6 Tabs checks ran to the end'],
   ['spaces', 'e2eW6Spaces.js', 'W6 Spaces checks ran to the end'],

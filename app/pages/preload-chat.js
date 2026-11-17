@@ -30,6 +30,7 @@ if (trustedPage === 'pages/chat.html') {
     rename: (id, title) => call('chat:rename', { id: s(id), title: s(title) }),
     delete: id => call('chat:delete', { id: s(id) }),
     selectPage: () => call('chat:select-page', {}),
+    attachImage: (bytes, name) => call('chat:attach-image', { bytes: bytes instanceof Uint8Array ? bytes : new Uint8Array(0), name: s(name) || '' }), // §212: a dropped or pasted picture
     selectionAction: (id, action) => call('chat:selection-action', { id, action }),
     context: (text, refs = {}) => call('chat:context', { text: s(text), mentions: refs.mentions, mentionSpans: refs.mentionSpans }),   // which tabs @page / @tab n would attach (titles only)
     openLink: (url, chatId) => call('chat:open-link', { url: s(url), ...(chatId ? { chatId: s(chatId) } : {}) }),   // a link in a reply opens in a new web tab

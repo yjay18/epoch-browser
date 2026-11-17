@@ -55,6 +55,8 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §206: `/rehearse` shows the planned steps to edit; Run sends the task and edited plan to `/do`.
 
+§212: a picture dropped on chat or pasted into its box is attached (Ask and Remove only); a model that cannot see pictures is refused before sending.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

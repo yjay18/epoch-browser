@@ -96,6 +96,16 @@ function attachImage(P, tabs, tabId, bytes, mime) {
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url, space: tabs.spaceOf(tabId), text: '', structure: { tag: 'img', role: 'img', label: '', links: [] }, locator: { css: 'img', tag: 'img', attrs: {}, anchor: '', pattern: { kind: 'text', prefix: '', suffix: '' } }, image: { mime, data: bytes.toString('base64') } });
   return { id, url, thumbnail: image.resize({ width: 180 }).toDataURL(), text: 'Image' };
 }
+/** §212: a picture dropped or pasted into chat. No page stands behind it, so it can be asked about and removed, nothing else. */
+function attachFile(P, tabs, bytes, name) {
+  const buf = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.alloc(0);
+  const mime = require('./image-source').sniff(buf), image = require('electron').nativeImage.createFromBuffer(buf);
+  if (image.isEmpty()) throw Error('Choose a PNG, JPEG or WebP image');
+  const id = crypto.randomUUID(), label = clean(name, 80) || 'Image';
+  attachments.set(id, { id, profile: P, tabs, at: Date.now(), url: '', dropped: true, text: '', structure: { tag: 'img', role: 'img', label, links: [] }, image: { mime, data: buf.toString('base64') } });
+  return { id, thumbnail: image.resize({ width: 180 }).toDataURL(), text: label, dropped: true };
+}
+const dropped = id => attachments.get(id)?.dropped === true;
 function closeWindow(W) {
   pending.get(W)?.end();
   for(const [id,a]of attachments)if(a.tabs===W.tabs)attachments.delete(id);
@@ -103,9 +113,11 @@ function closeWindow(W) {
 function register(c) {
   ctx = c;
   c.handle('chat:select-page', (_p, meta) => begin(meta), 'chat');
+  c.handle('chat:attach-image', ({ bytes, name }, { profile, W }) => ({ ok: true, selection: attachFile(profile, W.tabs, bytes, typeof name === 'string' ? name : '') }), 'chat');
   c.handle('chat:selection-action', ({ id, action }, { profile, W }) => {
     const a = get(id, profile, W.tabs);
     if (action === 'remove') { attachments.delete(id); return { ok: true }; }
+    if (a.dropped) throw Error('Invalid selection action');
     if (profile.incognito) throw Error('Widgets are unavailable in incognito');
     if (!['widget', 'watch'].includes(action)) throw Error('Invalid selection action');
     return require('./widget-service').fromSelection(profile, a, action);
@@ -118,11 +130,11 @@ function register(c) {
   });
   setInterval(() => { for (const [id, a] of attachments) if (Date.now() - a.at > 3600e3 || !require('./profiles').windowOf(a.profile)) attachments.delete(id); }, 60000).unref();
 }
-module.exports = { attachImage, confirmPrivate, begin, register, closeWindow, get, forget, rect, clean, pending, pick };
+module.exports = { attachImage, attachFile, dropped, confirmPrivate, begin, register, closeWindow, get, forget, rect, clean, pending, pick };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   assert.deepEqual(rect({ x: -1, y: 2, width: 500, height: 20 }, { width: 100, height: 100 }), { x: 0, y: 2, width: 100, height: 20 });
   assert.throws(() => rect({ x: NaN }, {})); assert.throws(() => get('forged', {}, {}));
-  assert.equal(clean('4242 4242 4242 4242'), ''); assert.equal(clean('A useful fact'), 'A useful fact');
+  assert.equal(clean('4242 4242 4242 4242'), ''); assert.throws(() => attachFile({}, {}, Buffer.from('not an image'), 'x.png'), /PNG, JPEG or WebP/); assert.equal(clean('A useful fact'), 'A useful fact');
   console.log('page-selection self-check ok');
 }

@@ -733,6 +733,7 @@
         "test/e2ePermissions.js",
         "test/e2ePhase6.js",
         "test/e2ePhase7.js",
+        "test/e2ePhase9.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
@@ -3738,6 +3739,20 @@
           "kind": "amends",
           "target": "69",
           "scope": "sites by the Public Suffix List"
+        }
+      ]
+    },
+    "212": {
+      "summary": "Pictures dropped or pasted into chat",
+      "areas": [
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "50",
+          "scope": "Select on page attachments also come from dropped or pasted pictures"
         }
       ]
     }

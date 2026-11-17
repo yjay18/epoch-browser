@@ -12624,3 +12624,11 @@ Checked against the code; these were real and are fixed.
 Not changed: Settings › AI's Chat and Agent (/do) rows both pick the one chat model (each row also carries its own reasoning level, so the Agent row stays; a separate agent model is a feature, not a fix); Lab's local network access (the owner's decision); `nodeIntegrationInSubFrames`, which frame preloads need; whole-root backups, which already refuse unless every profile is unlocked.
 
 Node proof: `node extensions.js`, `node test/phase-a.js`, the redaction and site checks in `node test/w8-tabsread.js` and `node agent.js --selftest`, `node updates.js`.
+
+## 212. Pictures dropped or pasted into chat
+
+A PNG, JPEG or WebP picture dropped anywhere on the chat page, or pasted into its box, becomes the turn's attachment the way a Select on page picture does (§50): `page-selection.attachFile` sniffs the bytes in main (`image-source.sniff`, 20 MB at most), keeps them in memory beside the sending window for an hour, and returns a thumbnail. It has no page behind it, so its chip offers Ask and Remove only, and `chat:selection-action` refuses widget and watch for it. The sent message names it (`Image · <file name>`); the model gets the picture as an image part after the question.
+
+A model that cannot take pictures (`providers.acceptsImages`) is refused before anything is sent, with a reason, instead of silently dropping the picture. Any other dropped file is refused with what chat takes. The channel is `chat:attach-image`, chat's own sender only; like every `chat:` channel it follows the private-window AI switch.
+
+**Checks.** `page-selection.js` self-check; hidden `phase9` e2e: drop, paste, the image part on the wire, the blind-model refusal, and both refusals of non-pictures.
