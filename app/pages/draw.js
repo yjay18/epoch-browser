@@ -6,7 +6,7 @@
 (() => {
 const C = window.DotDrawCore, boards = new Map();
 // Main asks every open board of a drawing to save before the model reads or edits it.
-window.DotBoards = { flush: async id => { const b = boards.get(id); return b ? b.flush() : true; } };
+window.DotBoards = { flush: async id => { const b = boards.get(id); return b ? b.flush() : true; }, picture: (id, scene) => boards.get(id)?.picture(scene) ?? null }; // §214: what the model sees of a board
 /** page: the board owns the whole document (title, leave checks, global keys). @returns {{flush, dispose, state}|null} */
 async function mount(root, api, id, { page = false } = {}) {
   const off = [], listen = (target, type, fn, options) => { target.addEventListener(type, fn, options); off.push(() => target.removeEventListener(type, fn, options)); };
@@ -218,7 +218,7 @@ async function mount(root, api, id, { page = false } = {}) {
     })().catch(() => { status.textContent = 'Drawing could not be saved'; return false; });
     const ok = await saving; saving = null; draw(); return ok;
   }
-  const leave = async () => { commitEditor(); return flush(); }; boards.set(id, { flush: leave });
+  const leave = async () => { commitEditor(); return flush(); }; boards.set(id, { flush: leave, picture: sc => picture(sc?.elements || [], 1200) });
   if (page) { window.DotDocs = { leave, resume() {} }; listen(window, 'beforeunload', e => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } }); } // main asks this before a close, reload or quit
   listen(window, 'blur', () => { space = false; canvas.dataset.pan = 'false'; flush(); });
   function showDraft(on) { draftBar.hidden = !on; }

@@ -3768,6 +3768,19 @@
           "scope": "board drafts persist across quits"
         }
       ]
+    },
+    "214": {
+      "summary": "/draw: the model sees a picture of the board",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "board_read can include a picture of the board"
+        }
+      ]
     }
   },
   "fileSummaries": {

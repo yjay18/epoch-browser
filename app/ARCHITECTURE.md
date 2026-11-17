@@ -12640,3 +12640,9 @@ The model's pending edit to a board (§161: Keep or Undo) was kept in memory onl
 Shortcut: a draft file of a drawing that is later deleted stays until that profile's docs folder is cleared; it is never offered again.
 
 **Checks.** `board-tools.js` self-check: an edit, a simulated restart (`docs.of.drop`), then Undo takes it back and leaves no file.
+
+## 214. /draw: the model sees a picture of the board
+
+`board_read` gave the model the board only as shapes and numbers (§161). For a model that takes pictures (`providers.acceptsImages`, the same gate as `view_page`) it now also returns a PNG of the board: `docs.boardPicture` asks an open editor of that drawing (the draw tab, or the board beside the chat, which `board_read` always opens first) to paint the stored scene with the page's own renderer (`DotBoards.picture`, every element fitted into 1200 px, at most twice its size), and the result travels as an image in the tool result like other tool pictures, so only the latest picture stays in a request. With no editor open, or for a model that cannot see, the read is text only as before. The picture is untrusted data like the rest of the board.
+
+**Checks.** `board-tools.js` self-check (a seeing session gets the image part); hidden `phase9` e2e: a stored box is drawn wider than tall by an open draw tab, and with no editor open there is no picture.

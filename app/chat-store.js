@@ -947,7 +947,7 @@ function create(c = {}) {
       let widgetTools=dashboard?require('./w6-widget').session(prof,skills.state,{onStep:step=>steps.widget(step)}):null;
       // 161: the whiteboard opens beside the chat as the model works on it; the board in front at Send needs no card
       const boardViewer = () => viewer || require('./chat-viewer').session(prof, chat.id, ownerWindow, sender, chat.viewerUrls);
-      const boardTools = require('./board-tools').session({ profile: prof, front: sent.board, consent, signal: ctrl.signal, shown: id => !!boardViewer()?.hasBoard(id) || !!ownerWindow?.tabs.list().tabs.some(t => t.url === 'dot://draw/' + id),
+      const boardTools = require('./board-tools').session({ profile: prof, front: sent.board, consent, signal: ctrl.signal, picture: sees && prof ? id => require('./docs').boardPicture(prof, id) : null, shown: id => !!boardViewer()?.hasBoard(id) || !!ownerWindow?.tabs.list().tabs.some(t => t.url === 'dot://draw/' + id),
         show: id => { const v = boardViewer(); if (v) v.board(id); else if (ownerWindow) require('./docs').openDrawing(ownerWindow, id); }, // the docked chat has no viewer: the board opens as a tab beside it
         onRead: () => { skills.state.viewTainted = skills.state.tabTainted = skills.state.dashboardTainted = true; } });
       const docTools = require('./docs-tools').session({ board: boardTools, profile: prof, chatId: chat.id, attached: attached.filter(r => r.docId).map(r => r.docId), notesGrant: sent.notes?.reason, consent, signal: ctrl.signal, readBudget,

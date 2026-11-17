@@ -2,7 +2,7 @@
 // setting is put back afterwards.
 'use strict';
 const http = require('node:http');
-module.exports = async ({ check, until, tabs, loaded, P0 }) => {
+module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
   const store = require('../settings-store').of(P0), chat = require('../chat-store').of(P0), previous = tabs.activeId();
   const saved = { ai: store.get('ai'), pick: chat.catalog().pick }, requests = [], open = [];
   const server = http.createServer((req, res) => {
@@ -51,6 +51,17 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     await C(`status(''); true`);
     await drop(file('fake.png', 'image/png', Buffer.from('not a png').toString('base64')));
     check('212 bytes that are not a picture are refused by main', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG or WebP') && document.getElementById('selectionChip').hidden`), 3000));
+
+    // §214: a model that takes pictures sees the board too, drawn by its open editor from what is stored
+    const docs = require('../docs'), win = mainExports.windowOf(P0);
+    const ds = docs.of(P0), d = ds.drawings.add(), box = { id: 'p9box001', type: 'rect', x: 0, y: 0, w: 400, h: 200, stroke: 'ink', width: 2, rough: 0, seed: 3 };
+    ds.drawings.save(d.id, { ...d.scene, elements: [box] }, d.updatedAt);
+    const DT = docs.openDrawing(win, d.id).tabId; open.push(DT); await loaded(DT);
+    await until(() => tabs.wcOf(DT).executeJavaScript(`typeof window.DotBoards?.picture === 'function'`), 5000);
+    const pic = await until(() => docs.boardPicture(P0, d.id), 5000);
+    const img = pic && require('electron').nativeImage.createFromDataURL(pic), size = img?.getSize();
+    check('214 the board is drawn as a picture for the model', !!size && size.width > 100 && size.height > 40 && size.width / size.height > 1.5, size);
+    check('214 with no editor of it open there is no picture', (tabs.close(DT, { quiet: true }), await docs.boardPicture(P0, d.id)) === null);
   } finally {
     store.set('ai', saved.ai); if (saved.pick) chat.setModel(saved.pick.provider, saved.pick.model);
     for (const id of open) if (tabs.has(id)) tabs.close(id, { quiet: true });

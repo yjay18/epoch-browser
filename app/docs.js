@@ -321,6 +321,18 @@ async function flushBoards(profile, id) {
     try { await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.flush(${JSON.stringify(id)}) ?? true`)); } catch {}
   }
 }
+/** §214: the board as a PNG data URL for a model that takes pictures, drawn by an open editor from the stored scene; null when none is open. */
+async function boardPicture(profile, id) {
+  const scene = JSON.stringify(of(profile).drawings.get(id).scene);
+  for (const W of context?.windows?.() || []) if (W.profile === profile) for (const wc of [...W.tabs.internalContents('draw'), ...W.tabs.internalContents('chat')]) {
+    if (wc.isDestroyed()) continue;
+    try {
+      const url = await require('./contents-wait').wait(wc, () => wc.executeJavaScript(`window.DotBoards?.picture?.(${JSON.stringify(id)}, ${scene}) ?? null`));
+      if (typeof url === 'string' && url.length < 8e6 && PNG_URL.test(url)) return url;
+    } catch {}
+  }
+  return null;
+}
 /**
  * The model changes a board: change(scene) returns the next scene. Never in a private window.
  * @returns the saved drawing
@@ -505,4 +517,4 @@ async function beforeLeave(contents, { signal } = {}) {
   if (!ok) resume(current);
   return ok;
 }
-module.exports = { annotate, placement, cardSources, cardFor, cardOpen, boardAdd, excerpt, boardEdit, boardDraft, hasDraft, flushBoards, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
+module.exports = { annotate, placement, cardSources, cardFor, cardOpen, boardAdd, excerpt, boardEdit, boardDraft, hasDraft, flushBoards, boardPicture, openDrawing, newDrawing, resume, TRASH_AGE, onHardDelete(fn) { hardDeleteHooks.add(fn); return () => hardDeleteHooks.delete(fn); }, beforeLeave, create, of, register, open, workspace, newDoc, link, linkId, idOK, titleOK, markdownOK, validate, MAX_DOCS, MAX_MARKDOWN, MAX_TITLE, MAX_REVISIONS, FULL, EDITING };
