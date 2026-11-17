@@ -961,8 +961,12 @@ function registerIpc() {
     const W = [...allW].find(W => W.tabs.idOf(e.sender) != null && !tabs.isInternalUrl(e.senderFrame.url));
     if (W && profiles.isUnlocked(W.profile)) openFiles(W, paths);
   });
-  handle('tabs:new', ({ url }, meta) => {
+  handle('tabs:new', ({ url, temporary }, meta) => {
     const m = M(meta);
+    if (temporary === true) { // §189: a temporary tab, its cookies and storage thrown away when it closes
+      if (meta.profile.incognito) return { ok: false, error: 'refused', message: 'Private windows are temporary already' };
+      const id = m.create({ url: 'about:blank', temporary: true }); focusShell(Wof(meta.profile), 'address'); return { ok: true, id };
+    }
     if (url == null) return { ok: true, id: newTab(Wof(meta.profile)) };
     const input = str(url);
     if (input == null) return BAD;
@@ -1437,6 +1441,7 @@ app.on('login', (e, wc, details, info, callback) => {
 });
 
 app.on('web-contents-created', (_e, wc) => {
+  require('./temp-tabs').track(wc); // §189
   require('./google-signin').guardDebugger(wc);
   wc.on('will-attach-webview', ev => ev.preventDefault()); // no <webview> anywhere
   wc.on('before-mouse-event', (_e, input) => {

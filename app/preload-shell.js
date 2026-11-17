@@ -77,6 +77,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   widgets: { generate: request => call('widget:generate', { request }), pick: note => call('watch:pick', { note }) },
   tabs: {
     new: url => call('tabs:new', { url }),
+    temporary: () => call('tabs:new', { temporary: true }), // §189
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
     menu: id => call('tabs:menu', { id }),  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)

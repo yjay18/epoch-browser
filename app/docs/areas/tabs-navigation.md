@@ -34,6 +34,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §182: holding Back (or right-clicking it) shows the tab's trail as a small diagram, branches kept; memory only.
 
+§189: `/temporary` opens a tab with its own in-memory session (`temp-tabs.js`), shared with its pop-ups, never saved, wiped once its last page is gone.
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -76,5 +78,6 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [tab-activity.js](../../tab-activity.js) — Owner activity and turn-local research groups. No Electron, timers, storage or page content.
 - [tab-groups.js](../../tab-groups.js) — Tab groups: names, colours, the order rules and the tab model&#39;s IPC &#40;drag commits, group edits, the tab search list&#41;.
 - [tabs.js](../../tabs.js) — Tab managers &#40;one per window, pass 4.5&#41; + spaces + URL rules + home bridge + error pages + agent page adapter. Main process.
+- [temp-tabs.js](../../temp-tabs.js) — §189: temporary tabs. Each gets its own in-memory session &#40;cookies, storage, cache&#41;, prepared with every hook the profile&#39;s sessions get &#40;blocker,…
 - [trail.js](../../trail.js) — §182: the trail map. Per tab and in memory only, the pages a tab went through as a tree: going back and then somewhere new starts a branch instead…
 <!-- generated:files:end -->

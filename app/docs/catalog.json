@@ -175,6 +175,7 @@
         "tab-activity.js",
         "tab-groups.js",
         "tabs.js",
+        "temp-tabs.js",
         "trail.js"
       ]
     },
@@ -725,6 +726,7 @@
         "test/e2eStream.js",
         "test/e2eTabs.js",
         "test/e2eTabsFix.js",
+        "test/e2eTempTab.js",
         "test/e2eTitles.js",
         "test/e2eTrail.js",
         "test/e2eW10Notes.js",
@@ -3522,6 +3524,13 @@
           "target": "69",
           "scope": "HTTPS-only pauses in a tab signing in to a network"
         }
+      ]
+    },
+    "189": {
+      "summary": "Temporary tabs with throwaway cookies",
+      "areas": [
+        "tabs-navigation",
+        "tests"
       ]
     }
   },

@@ -260,9 +260,10 @@ function renderTabs() {
     n.setAttribute('aria-selected', String(on)); n.tabIndex = on ? 0 : -1;
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
     n.classList.toggle('sleeping', t.sleeping === true);
+    n.classList.toggle('temporary', t.temporary === true); // §189
     n.classList.toggle('pinned', t.pinned === true);   // icon only; the title lives in title=""
     n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '')
-      + (t.sleeping ? ' · sleeping' : '') + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
+      + (t.sleeping ? ' · sleeping' : '') + (t.temporary ? ' · temporary' : '') + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
     n.querySelector('.t').textContent = title;
     n.querySelector('.pipmark').hidden = !t.pip;
     // 27.6: a group's tabs carry its colour band; a collapsed group shows only its label
@@ -1015,6 +1016,7 @@ const commandHandlers = {
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
+  '/temporary': () => call(dot.tabs.temporary()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }),
   '/close': () => activeId && call(dot.tabs.close(activeId)),
   '/reload': () => call(dot.nav.reload()),
   '/home': () => call(dot.dashboards.home()),

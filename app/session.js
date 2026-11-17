@@ -96,7 +96,7 @@ function cleanSplits(list, index) {
  * and its groups (27.4: TabState.group -> an index into the space's groups, those with a kept member) when any.
  */
 function keepSpace(list = {}) {
-  const kept = (list.tabs || []).filter(t => !t.homeItem && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS);
+  const kept = (list.tabs || []).filter(t => !t.homeItem && !t.temporary && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS);
   const at = new Map(kept.map((t, i) => [t.id, i]));
   const known = new Map((Array.isArray(list.groups) ? list.groups : []).map(g => [g.id, g])), gi = new Map();
   for (const t of kept) if (!t.pinned && known.has(t.group) && !gi.has(t.group) && gi.size < tabGroups.MAX_GROUPS) gi.set(t.group, gi.size);
@@ -109,7 +109,7 @@ function keepSpace(list = {}) {
 
 /** tabs.list()-shaped {tabs, activeId} -> what goes in the file. */
 const keep = ({ tabs = [], activeId = null } = {}) =>
-  tabs.filter(t => !t.homeItem && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
+  tabs.filter(t => !t.homeItem && !t.temporary && t.url !== HOME_LABEL && !isHomeUrl(t.url) && restorable(t.url)).slice(0, MAX_TABS).map(t => ({ url: t.url, ...fileRoots(t), active: t.id === activeId }));
 
 // The session JSON is editable; only a MAC from the profile's separate private key authenticates grants.
 const KEY_FILE = 'local-file-session.key';

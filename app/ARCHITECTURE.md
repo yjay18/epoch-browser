@@ -12436,3 +12436,15 @@ The engine's own `rewrite` result applies only the first generic `$removeparam` 
 **Wi-Fi sign-in.** A hotel or café network that holds every page behind its sign-in page breaks https loads, so with HTTPS-only on (§69) the sign-in page could never appear. After a main-frame load fails with a connection or certificate error (codes −100 to −299), `https-only.js` asks Apple's check page (`http://captive.apple.com/hotspot-detect.html`) over plain http, as macOS does, at most once every 15 seconds. Any answer but its `Success` page means a sign-in page is in the way, and the tab that failed opens the check page so the network can show its sign-in, unless the owner has gone elsewhere in that tab meanwhile. HTTPS-only upgrades pause in that tab until the check passes again after one of its loads. Offline (no answer) is not a sign-in page. Tests replace the check and the page, and the e2e build turns the check off so tests never reach Apple.
 
 Node proof: `node blocker.js` (fixture rules; the shipped lists strip `gclid` and `fbclid`, and several Reddit rules together), `node test/wave3-guard.js` (Success, a redirect, offline, the tab opening the page, upgrades paused and back, other error codes ignored). Hidden: `sitesw` (a loopback page load loses `gclid` and `fbclid`; a refused connection with a faked sign-in network opens the sign-in page).
+
+## 189. Temporary tabs with throwaway cookies
+
+The command menu's `/temporary` ("New temporary tab") opens a tab with its own in-memory session: cookies, local storage and cache start empty and are not shared with the profile's other tabs. It starts blank with the address bar focused. `temp-tabs.js` owns it.
+
+- The session is a fresh `temp-<uuid>` partition (no `persist:`), prepared with every hook the profile's sessions get (`spaces.prepare`: blocker, HTTPS-only, Safe Browsing, permissions, downloads, request headers, Google sign-in), so the tab is protected like any other.
+- Pop-ups and links it opens with `window.open` or a target (`setWindowOpenHandler`) share its session and are temporary too. "Open link in new tab" from the page menu opens an ordinary tab.
+- The tab keeps its session when it sleeps, moves to a split or crosses to a Home or file page and back (`t.tempSession` is used wherever a tab's view is made again).
+- A few seconds after the last page using the session is gone, Dot clears its storage, cache and sign-in cache and forgets it. Temporary tabs are never written to the saved session, so they do not come back at the next start; a reopened closed tab is an ordinary one.
+- The strip marks one with a dashed underline under its title and "· temporary" in its tooltip. History is kept as for any tab; extensions do not run in it. An incognito window refuses the command (it is temporary already).
+
+Node proof: `node temp-tabs.js` (a pop-up keeps the session, a sleeping tab's new page keeps it, the last page's close wipes it), `node session.js`. Hidden: `temptab` (own cookies, apart from an ordinary tab, request hooks run, a pop-up shares it, never saved, wiped when its last page closes).

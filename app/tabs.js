@@ -281,7 +281,7 @@ function createManager(o) {
       title: home ? 'Home' : ITEM[t.internal] ? (title || INTERNAL[t.internal].title) : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
-      ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}),
+      ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}), ...(t.tempSession ? { temporary: true } : {}), // §189
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
@@ -501,7 +501,7 @@ function createManager(o) {
         action: 'allow', outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: { ...tabPrefs(opts.profile), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } },
         // o.webContents is the new page that keeps window.opener; it is absent for noopener, then the tab loads url itself
-        createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id })).view.webContents
+        createWindow: o => tabs.get(create({ url: blank ? 'about:blank' : url, activate: disposition !== 'background-tab', space: t.space, webContents: o.webContents, opener: t.id, temporary: t.tempSession || null })).view.webContents
       };
     });
     on('before-input-event', (e, input) => {
@@ -525,7 +525,7 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null } = {}) {
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     // regular (§160): + and ⌘T open an ordinary, closable tab on Home beside the space's fixed Home item
@@ -550,6 +550,9 @@ function createManager(o) {
     if (internal) prefs.preload = INTERNAL[internal].preload;
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
+    // §189: a temporary tab's own throwaway session (true: a new one; a session: its opener's, for the pop-ups it opens)
+    const tempSession = !internal && temporary && opts.profile && !opts.profile.incognito ? (temporary === true ? require('./temp-tabs').session(opts.profile) : temporary) : null;
+    if (tempSession) prefs.session = tempSession;
     const handoff = adopt && detached.get(adopt);
     const local = handoff?.localFiles || (files.isLocalPage(url) ? localSessions.create(opts.profile, fileRoots) : null);
     if (adopt) detached.delete(adopt);
@@ -559,7 +562,7 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && (require('./home-themes').usesHost(opts.profile) || require('./plugins').isInitialized()) && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, homeItem, pinned: homeItem, view, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
+    const t = { id: nextId++, homeItem, pinned: homeItem, view, tempSession, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     if (handoff) { Object.assign(t, handoff); if (t.restoring?.settled) delete t.restoring; else if (t.restoring) t.restoring.tab = t; }
@@ -657,7 +660,7 @@ function createManager(o) {
     t.internal = internalOf(url);
     const home = isHomeUrl(url), plugin = !fallback && home && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     t.plugin = plugin; t.backgroundId = plugin?.id || null;
-    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload } : { ...tabPrefs(opts.profile), preload: undefined }), session: t.internal ? (opts.profile?.incognito ? require('./incognito').uiSession(opts.profile) : undefined) : sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+    t.view = plugin ? plugin.view : new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload } : { ...tabPrefs(opts.profile), preload: undefined }), session: t.internal ? (opts.profile?.incognito ? require('./incognito').uiSession(opts.profile) : undefined) : t.tempSession || sp.sessionFor(t.space), ...(files.isLocalPage(url) ? filePrefs(t.localFiles) : {}), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
     require('./profiles').tag(t.view.webContents, opts.profile);
     if(t.internal&&opts.profile)require('./looks').attach(t.view.webContents,opts.profile,t.internal);
     if (t.muted && !home) t.view.webContents.setAudioMuted(true); // 27.9: muted while the tab lives (never the start page)
@@ -1200,7 +1203,7 @@ function createManager(o) {
         for (const [ev, fn] of t.listeners || []) wc.removeListener(ev, fn);
         if (t.unhook) { t.unhook(); t.unhook = null; }
         opts.win.contentView.removeChildView(old);
-        t.view = new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload, ...(opts.profile?.incognito ? { session: require('./incognito').uiSession(opts.profile) } : {}) } : { ...tabPrefs(opts.profile), session: sp.sessionFor(t.space), ...(files.isLocalPage(saved.url) ? filePrefs(t.localFiles) : {}) }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
+        t.view = new (require('electron').WebContentsView)({ webPreferences: { ...opts.viewPrefs, ...(t.internal ? { preload: INTERNAL[t.internal].preload, ...(opts.profile?.incognito ? { session: require('./incognito').uiSession(opts.profile) } : {}) } : { ...tabPrefs(opts.profile), session: t.tempSession || sp.sessionFor(t.space), ...(files.isLocalPage(saved.url) ? filePrefs(t.localFiles) : {}) }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS } });
         require('./profiles').tag(t.view.webContents, opts.profile);
         if (t.muted) t.view.webContents.setAudioMuted(true);
         t.pending = saved.url; t.savedTitle = saved.title; t.favicon = saved.favicon;

@@ -566,6 +566,7 @@ body.overlay.pane-drop::before { display: none; }
 .site-confirm p { margin: 4px 0 10px; }
 :root.fade-sleeping-tabs .tab.sleeping .t, :root.fade-sleeping-tabs .tab.sleeping .ico { opacity: .5; }
 :root.fade-sleeping-tabs .tab.sleeping .led { background: none; border: 1px dotted var(--muted); }
+.tab.temporary .t { text-decoration: underline dashed var(--muted); text-underline-offset: 3px; } /* §189 */
 #sidebarStrip, #panelToolbar, #performance, #panelFrame { display: none; }
 :root[data-surface] .bar, :root[data-surface] #divider { display: none !important; }
 :root[data-surface] body { background: var(--bg); }
