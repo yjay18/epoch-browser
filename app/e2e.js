@@ -883,11 +883,11 @@ async function main() {
   check('the shell may load images only from itself and data: URLs', /img-src 'self' data:;/.test(fs.readFileSync(path.join(APP, 'shell', 'index.html'), 'utf8')));
   tabs.close(FV);
 
-  // --- a site asking for a client certificate never gets one silently
+  // --- a client certificate is never sent silently: outside the owner's tabs (here the bar itself) the answer is none (§217)
   const certEv = { prevented: false, preventDefault() { this.prevented = true; } };
   let certArgs = null;
   app.emit('select-client-certificate', certEv, shell, 'https://bank.test/', [{ subjectName: 'me' }], (...a) => { certArgs = a; });
-  check('a client-certificate request is answered with no certificate', certEv.prevented && Array.isArray(certArgs) && certArgs.length === 0, certArgs);
+  check('a client-certificate request is answered with no certificate', certEv.prevented && Array.isArray(certArgs) && certArgs[0] === undefined, certArgs);
 
   // --- a page with unsaved changes (beforeunload) asks before the address bar takes it elsewhere
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/guard')})`); const GU = r.id; await loaded(GU);
