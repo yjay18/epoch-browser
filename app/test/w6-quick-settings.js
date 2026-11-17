@@ -36,7 +36,7 @@ async function selftest() {
   document = { body, head: el('head'), activeElement: null, addEventListener() {} };
   const $ = s => body.querySelector(s), make = (tag, id, parent = body, text = '') => { const n = el(tag, '', text); n.id = id; parent.append(n); return n; };
   const root = make('section', 'quickSettings'), page = make('fieldset', '', root); make('legend', '', page, 'This page');
-  for (const [id, tag] of [['quickBlock', 'input'], ['quickReader', 'input'], ['quickTranslate', 'input'], ['readingLanguage', 'select'], ['quickBookmark', 'input'], ['bookmarkFolder', 'input']]) { const label = make('label', '', page); make(tag, id, label); }
+  for (const [id, tag] of [['quickBlock', 'input'], ['quickReader', 'input'], ['quickVolume', 'input'], ['quickTranslate', 'input'], ['readingLanguage', 'select'], ['quickBookmark', 'input'], ['bookmarkFolder', 'input']]) { const label = make('label', '', page); make(tag, id, label); }
   make('div', 'readerPreferences', page); make('datalist', 'bookmarkFolders', page);
   for (const id of ['readerSize', 'readerWidth', 'readerBook', 'translationOffer']) make('input', id);
   make('button', 'quickReadAloud', page, 'Read aloud'); make('p', 'quickMessage', root);

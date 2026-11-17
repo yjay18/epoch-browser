@@ -40,7 +40,8 @@ function register() {
     e.returnValue = native ? { native } : { native,
       scriptlets: part(() => require('./blocker').scriptletsForFrame(e.sender, e.senderFrame)),
       privacy: part(() => require('./privacy-guard').forFrame(e.sender, e.senderFrame)),
-      site: part(() => require('./site-switches').forFrame(e.sender, e.senderFrame)) }; // §186
+      site: part(() => require('./site-switches').forFrame(e.sender, e.senderFrame)), // §186
+      volume: part(() => require('./tabs').volumeOf(e.sender)) }; // §195
   });
 }
 module.exports = { challengeURL, mitigated, response, forFrame, forRequest, register };

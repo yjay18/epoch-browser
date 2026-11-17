@@ -32,6 +32,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   trail: { get: () => call('trail:get', {}), go: id => call('trail:go', { id }) },
   sketch: { start: () => call('sketch:start', {}) },
+  page: { outline: () => call('page:outline', {}) }, // §194
   image: { screenshot: () => call('image:screenshot', {}), page: () => call('image:page', {}), describe: () => call('image:describe-page', {}), art: () => call('image:open-art', {}), action: (token, action, question) => call('image:card-action', { token, action, question }) },
   voice: { prepare: text => call('voice:prepare', { text }), execute: (token, tapped) => call('voice:execute', { token, tapped }), state: () => call('voice:state', {}), dictation: () => call('voice:dictation', {}) },
   readAloud: { start: () => call('read-aloud:start', {}), stop: () => call('read-aloud:stop', {}) },
@@ -79,6 +80,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     new: url => call('tabs:new', { url }),
     temporary: () => call('tabs:new', { temporary: true }), // §189
     unroute: token => call('tabs:unroute', { token }), // §192
+    volume: (id, value) => call('tabs:volume', { id, value }), // §195
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
     menu: (id, ids) => call('tabs:menu', { id, ...(Array.isArray(ids) ? { ids } : {}) }), // §190: ids: the picked tabs  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)

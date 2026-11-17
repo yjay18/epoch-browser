@@ -42,6 +42,10 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §193: Snooze in the tab menu closes a tab and `snooze.wake` reopens it at the chosen time (`snoozed.json`).
 
+§194: `/outline` shows the page's headings as a native menu; the page preload's `dot:read-mark` keeps where you stopped (memory only).
+
+§195: Quick settings › Volume sets a tab's media volume in every frame (`tabs:volume`, `dot:volume`).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).
@@ -57,6 +61,7 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 - [navigation-page.js](../../navigation-page.js) — Runs only in an isolated world of an owner&#39;s tab. Native events wake main; there is no page IPC.
 - [navigation-state.js](../../navigation-state.js) — Persist URLs and titles only: Chromium&#39;s serialized page state may contain form values.
 - [navigation.js](../../navigation.js) — Owner-only navigation surfaces. Peek never enters the tab registry or an agent page adapter.
+- [page-outline.js](../../page-outline.js) — §194: the page outline. /outline shows the page&#39;s headings as a native menu under the bar; a pick scrolls there. Where the owner left a long page…
 - [pages/dangerous.css](../../pages/dangerous.css) — Styles for dangerous.
 - [pages/dangerous.html](../../pages/dangerous.html) — Markup for Dangerous site.
 - [pages/dangerous.js](../../pages/dangerous.js) — No preload or IPC. Main binds these links to this document and an owner input event.

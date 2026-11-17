@@ -31,6 +31,7 @@ const DotCommands = Object.freeze([
     d: 'Open a new tab'
   },
   { c: '/temporary', d: 'New temporary tab' }, // §189: its cookies and storage go when it closes
+  { c: '/outline', d: 'Page outline' }, // §194: the page's headings; where you stopped
   {
     c: '/close', shortcut: 'CmdOrCtrl+W', group: 'Tabs',
     d: 'Close this tab',

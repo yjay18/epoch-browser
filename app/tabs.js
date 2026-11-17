@@ -282,6 +282,7 @@ function createManager(o) {
       url,
       loading: wc.isLoading(),
       ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}), ...(t.tempSession ? { temporary: true } : {}), // §189
+      ...(t.volume != null ? { volume: Math.round(t.volume * 100) } : {}), // §195
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
       isHome: home,
@@ -1514,6 +1515,15 @@ function createManager(o) {
     });
   }
   /** @returns {boolean} pins (out of its group, end of the pinned zone) or unpins (first unpinned) id's unit */
+  /** §195: the tab's volume (0..1; 1 is untouched), sent to every frame now; new pages get it from the page preload's policy. */
+  function setVolume(id, v) {
+    const t = tabOk(id);
+    if (!t || !isWeb(t) || !(typeof v === 'number' && v >= 0 && v <= 1)) return false;
+    t.volume = v === 1 ? null : v;
+    const wc = t.view.webContents;
+    try { for (const f of wc.mainFrame.framesInSubtree) f.send('dot:volume', v); } catch {}
+    emit(); return true;
+  }
   function pin(id, on) {
     const t = tabOk(id);
     if (!t || t.homeItem || typeof on !== 'boolean') return false;
@@ -1665,7 +1675,7 @@ function createManager(o) {
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
-    move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, // 27.2
+    move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, setVolume, // 27.2; setVolume §195
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
     forgetSpace(space) { if (sp.has(space)) return false; for (const t of tabs.values()) if (t.space === space) close(t.id, { quiet: true }); lastActive.delete(space); lastWeb.delete(space); return true; },
@@ -1705,6 +1715,8 @@ function managerOf(wcOrTabId) {
   for (const m of managers) if (typeof wcOrTabId === 'number' ? m.has(wcOrTabId) : m.owns(wcOrTabId)) return m;
   return null;
 }
+/** §195: the volume (0..1) of the tab showing wc, or null when untouched. */
+function volumeOf(wc) { const m = managerOf(wc), id = m ? m.idOf(wc) : null, t = id == null ? null : m.list().tabs.find(x => x.id === id); return t?.volume != null ? t.volume / 100 : null; }
 /** Tab id of a WebContents (or webContents id), in any window. @returns {number|null} */
 function idOf(wc) { for (const m of managers) { const id = m.idOf(wc); if (id != null) return id; } return null; }
 /** Counts one blocked request on the page in that WebContents (blocker.js); its bar hears about it within 250 ms. */
@@ -1731,7 +1743,7 @@ const noHome = () => { throw codeErr('no-home', 'no home tab'); };
 /** deprecated (pass 4.5): the first window's manager; use createManager(opts). @returns {object} TabManager */
 function init(o) { return createManager(o); }
 
-module.exports = {
+module.exports = { volumeOf,
   of, setCurrent, createManager, managerOf, init, tabPrefs, allManagers: () => [...managers],
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,

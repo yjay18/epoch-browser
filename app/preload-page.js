@@ -97,6 +97,16 @@ else if (!['chrome-extension:', 'file:'].includes(location.protocol)) {
     let guard = null;
     try { guard = 'privacy' in policy ? policy.privacy : ipcRenderer.sendSync('dot:privacy'); } catch {}
     contextBridge.executeInMainWorld({ func: inPage, args: [{ ghost, identity: policy.identity !== false, privateWindow: process.argv.includes('--dot-private'), chromeFull: arg('dot-chrome-full'), scriptlets: sl || null, store, listen, noStore: storeOrigin && !store, media, fp: (guard && guard.fp) || null, mobile: (policy.site && policy.site.mobile) || null }] });
+    // §194: where the owner leaves a long page (top frame of a tab, not a ghost or a private window), for the outline's mark
+    if (window === window.top && !ghost && !process.argv.includes('--dot-private')) {
+      const leave = () => { const h = document.documentElement.scrollHeight; if (h > innerHeight * 2) ipcRenderer.send('dot:read-mark', Math.min(1, Math.max(0, scrollY / h))); };
+      addEventListener('pagehide', leave); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+    }
+    // §195: the tab's volume (Quick settings) on every audio and video element of every frame, as it plays and as it changes
+    let volume = typeof policy.volume === 'number' && policy.volume >= 0 && policy.volume <= 1 ? policy.volume : null;
+    const setVolume = m => { if (volume != null && m instanceof HTMLMediaElement && m.volume !== volume) m.volume = volume; };
+    document.addEventListener('play', e => setVolume(e.target), true);
+    ipcRenderer.on('dot:volume', (_e, v) => { if (typeof v === 'number' && v >= 0 && v <= 1) { volume = v; for (const m of document.querySelectorAll('audio,video')) setVolume(m); } });
     if (policy.site && policy.site.autoplay === false) { // §186: media in this frame starts only right after a click or key
       // shortcut: media never added to the document (new Audio()) is not seen; catch play() too if a site needs it
       document.addEventListener('play', e => { const m = e.target; if (m instanceof HTMLMediaElement && !navigator.userActivation.isActive) m.pause(); }, true);

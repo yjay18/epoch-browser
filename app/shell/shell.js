@@ -1045,6 +1045,7 @@ const commandHandlers = {
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
+  '/outline': () => call(dot.page.outline()).then(r => { if (!r.ok) echo(r.message || errText(r)); }),
   '/temporary': () => call(dot.tabs.temporary()).then(r => { if (r.ok && Number.isInteger(r.id)) { activeId = r.id; restoreBar(); } focusAddress(); }),
   '/close': () => activeId && call(dot.tabs.close(activeId)),
   '/reload': () => call(dot.nav.reload()),

@@ -148,6 +148,7 @@
         "navigation-page.js",
         "navigation-state.js",
         "navigation.js",
+        "page-outline.js",
         "pages/dangerous.css",
         "pages/dangerous.html",
         "pages/dangerous.js",
@@ -3568,6 +3569,21 @@
       "areas": [
         "tabs-navigation",
         "storage-import-recovery",
+        "tests"
+      ]
+    },
+    "194": {
+      "summary": "Page outline with where you stopped",
+      "areas": [
+        "tabs-navigation",
+        "tests"
+      ]
+    },
+    "195": {
+      "summary": "Per-tab volume",
+      "areas": [
+        "tabs-navigation",
+        "voice-media",
         "tests"
       ]
     }

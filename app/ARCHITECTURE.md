@@ -12476,3 +12476,19 @@ Hidden: `phase6` (a rule to another space opens it there, the bar names the spac
 The tab menu of an unpinned web page has Snooze with Later today (+3 hours), This evening (19:00, offered before 17:00), Tomorrow (9:00) and Next week (Monday 9:00), in local time. Snoozing closes the tab at once, without adding it to ⌘⇧T (it is coming back), and stores `{url, title, space, at}` in the profile's `snoozed.json` (at most 500; backups carry it). Every 30 seconds, and 5 seconds after start, `snooze.wake` reopens what is due in each profile's window, in its space (the current one if that space is gone), in the background. Like schedules it only reopens the page. A time that passed while Dot was closed reopens at the next start. Private windows have no snooze.
 
 Node proof: `node snooze.js` (the times on a weekday, no evening after 17:00, next Monday from a Monday, the store keeps and takes only what is due, non-web addresses refused). Hidden: `phase6` (the menu's times, snoozing closes the tab, waking reopens it in the background).
+
+## 194. Page outline with where you stopped
+
+`/outline` (command menu, "Page outline") shows the active page's headings (h1–h3 that are shown and have text, at most 60, 80 characters each) as a native menu under the bar, indented by level; a pick scrolls the page to that heading (isolated world 1024, checked against its text so a page that changed does not scroll to the wrong one). A page with fewer than two headings says "This page has no outline".
+
+Where the owner left a long page (taller than two screens) is kept: the page preload, in a tab's top frame only (never a ghost or a private window), sends `dot:read-mark` with its scroll position as a fraction when the page is hidden or left. Main keys it by the tab's own address without its #fragment, per profile, in memory only (at most 1000 pages; never written to disk). On the next visit the outline starts with "Where you stopped" (when that is not where the page is now) and marks the heading above it "· you stopped here".
+
+Node proof: `node page-outline.js` (marks, refusals, the menu's items and their clicks). Hidden: `phase6` (leaving a long page keeps the place, the outline marks it, a heading scrolls there).
+
+## 195. Per-tab volume
+
+Quick settings › This page has a Volume slider (0–100 %, steps of 5) for the active web page. `tabs:volume {id, value}` sets the tab's volume (`setVolume`; 100 % means untouched and is not kept), main sends `dot:volume` to every frame of the tab at once, and a page loaded later in the tab gets it in the page preload's policy (`volume`, from `tabs.volumeOf`). The preload, in every frame, sets it on each audio and video element now and whenever one starts playing. It sits beside mute: muting still silences the tab whatever its volume.
+
+Known limits: sound made with Web Audio (games, some players) is not changed; a page that sets its own media volume afterwards wins until the slider moves or the media plays again.
+
+Hidden: `phase6` (the audio's volume changes at once, again after a reload, and full volume leaves the tab untouched).

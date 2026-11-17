@@ -90,6 +90,7 @@
     legend.textContent = p ? 'This page · ' + new URL(p.url).hostname.replace(/^www\./, '') : 'This page';
     bookmarkRow.hidden = incog.on; $('#quickReadingSave').hidden = incog.on; $('#quickReader').closest('label').hidden = $('#quickReader').disabled; // unavailable options are hidden, not explained
     $('#quickReadAloud').disabled = !p;
+    if (document.activeElement !== $('#quickVolume')) $('#quickVolume').value = String((p && active()?.volume) ?? 100); // §195
     $('#quickReadingSave').disabled = !p || incog.on;
     if (key(p) !== savedTarget) {
       savedTarget = key(p); saved = false; closeFolder(); languagePicker.close(); folderPicker.close(); folderPicker.wrap.hidden = true;
@@ -105,6 +106,7 @@
     if (ticket !== request || key(p) !== key(target()) || root.hidden) return;
     saved = r.ok && r.items.some(item => item.url === p.url); paint();
   }
+  $('#quickVolume').oninput = e => { const p = target(); if (p) call(dot.tabs.volume(p.tabId, Number(e.target.value))); }; // §195: this tab's audio and video
   $('#quickReadingSave').onclick = async () => {
     const p = target(); if (!p || incog.on) return;
     const r = await call(dot.readingList.save(p)); if (key(p) !== key(target())) return;

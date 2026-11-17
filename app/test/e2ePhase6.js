@@ -4,7 +4,15 @@ const http = require('node:http');
 module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
   const W = mainExports.windowOf(P0), shell = W.shellView.webContents, S = js => shell.executeJavaScript(js);
   const plugins = require('../plugins'), savedLayout = { ...plugins.of(P0).data.layout };
-  const server = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Page ' + req.url.slice(1) + '</title><p>x'); });
+  const wav = (() => { const n = 8000, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); b.fill(128, 44); return b; })();
+  const long = '<!doctype html><title>Long read</title><body style="font:16px sans-serif"><h1>Intro</h1><div style="height:1800px"></div><h2>Middle part</h2><div style="height:1800px"></div><h2>The end</h2><div style="height:1800px"></div>';
+  const server = http.createServer((req, res) => {
+    if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(wav); }
+    res.writeHead(200, { 'content-type': 'text/html' });
+    if (req.url === '/long') return res.end(long);
+    if (req.url === '/sound') return res.end('<!doctype html><title>Sound</title><audio id="a" src="/tone.wav" autoplay loop></audio>');
+    res.end('<!doctype html><title>Page ' + req.url.slice(1) + '</title><p>x');
+  });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + server.address().port, previous = tabs.activeId(), open = [];
   try {
@@ -61,6 +69,27 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const n0 = tabs.list().tabs.length;
     check('193 when due it comes back in the background', snooze.wake(P0, tabs, Date.now() + 120000) === 1 && tabs.list().tabs.length === n0 + 1 && tabs.list().tabs.some(t => t.url === base + '/later' && t.id !== tabs.activeId()));
     for (const t of tabs.list().tabs) if (t.url === base + '/later') open.push(t.id);
+
+    // §194: the outline lists the headings and marks where the owner left the page last time
+    const outline = require('../page-outline'), lt = tabs.create({ url: base + '/long' }); open.push(lt); await loaded(lt); tabs.activate(lt);
+    const lw = tabs.wcOf(lt); lw.setBackgroundThrottling(false);
+    await lw.executeJavaScript('scrollTo(0, 2200); true');
+    lw.loadURL(base + '/a').catch(() => {}); await until(() => !lw.isLoading() && lw.getURL().endsWith('/a'), 5000);
+    check('194 leaving a long page keeps where the owner stopped', !!await until(() => outline.stoppedAt(P0, base + '/long') > 0.3, 3000), outline.stoppedAt(P0, base + '/long'));
+    lw.loadURL(base + '/long').catch(() => {}); await until(() => !lw.isLoading() && lw.getURL().endsWith('/long'), 5000);
+    const or = await outline.outline(W), ol = (outline._lastMenu() || []).map(i => i.label || '-');
+    check('194 /outline shows the headings with the mark', or.ok && ol[0] === 'Where you stopped' && ol.includes('Intro') && ol.includes('    Middle part · you stopped here') && ol.includes('    The end'), { or, ol });
+    outline._lastMenu().find(i => i.label === '    The end').click();
+    check('194 a heading scrolls the page there', !!await until(async () => await lw.executeJavaScript('scrollY') > 3000, 3000), await lw.executeJavaScript('scrollY'));
+
+    // §195: the tab's volume reaches its audio now and on the next page load
+    const st = tabs.create({ url: base + '/sound' }); open.push(st); await loaded(st);
+    const sw = tabs.wcOf(st); sw.setBackgroundThrottling(false);
+    const vol = () => sw.executeJavaScript('document.getElementById("a").volume');
+    check('195 setting the tab volume changes its audio at once', W.tabs.setVolume(st, 0.3) && !!await until(async () => Math.abs(await vol() - 0.3) < 0.01, 3000) && tabs.list().tabs.find(t => t.id === st)?.volume === 30, await vol());
+    sw.reload(); await until(() => !sw.isLoading(), 5000);
+    check('195 ... and on the next load as it plays', !!await until(async () => Math.abs(await vol() - 0.3) < 0.01, 4000), await vol());
+    check('195 back to full, the tab is untouched again', W.tabs.setVolume(st, 1) && !!await until(async () => await vol() === 1, 3000) && tabs.list().tabs.find(t => t.id === st)?.volume === undefined);
 
     // §191: under auto-hide the vertical tab rail is a 4 px edge until the pointer reaches it
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });
