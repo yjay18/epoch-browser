@@ -2,6 +2,7 @@
 // OWNER: SPLIT builder (pass D1). Contract: ARCHITECTURE.md 25.5. The pane geometry, focus and the splitter view live in
 // tabs.js (its split parts); session.js keeps splits across relaunches. Electron is required inside functions only.
 'use strict';
+const unsplittable = t => require('./tabs').unsplittable(t); // §223: Home and the pages the shell paints
 
 const MAX_MENU_TABS = 20, MAX_TITLE = 60, MAX_REF = 200;
 const BAD = { ok: false, error: 'bad-input' };
@@ -25,10 +26,10 @@ function menuItems(m, id) {
 }
 /** The split rows alone (the tab pass, 27.7: tab-actions builds the whole tab menu around them). */
 function splitItems(m, id) {
-  if (m.list().tabs.find(t => t.id === id)?.homeItem) return [];
+  if (unsplittable(m.list().tabs.find(t => t.id === id))) return [];
   const s = m.splitOf(id), partner = s ? (s.left === id ? s.right : s.left) : null;
   const live = fn => () => { if (m.has(id)) fn(); };
-  const others = m.list().tabs.filter(t => !t.homeItem && t.id !== id && t.id !== partner).slice(0, MAX_MENU_TABS)
+  const others = m.list().tabs.filter(t => !unsplittable(t) && t.id !== id && t.id !== partner).slice(0, MAX_MENU_TABS)
     .map(t => ({ label: cut(String(t.title || t.url || 'Tab')), click: live(() => { if (m.has(t.id)) m.split(id, t.id); }) }));
   return [
     { label: 'Split with…', submenu: others, enabled: others.length > 0 },
@@ -48,7 +49,7 @@ function register(ctx) {
   ctx.handle('split:new', withTabs((m, p) => {
     const a = m.activeId();
     if (a == null) return NO_TAB;
-    if (m.list().tabs.find(t => t.id === a)?.homeItem) return BAD;
+    if (unsplittable(m.list().tabs.find(t => t.id === a))) return BAD;
     const s = m.splitOf(a), partner = s ? (s.left === a ? s.right : s.left) : null;
     let b = null;
     if (p.with !== undefined) {
@@ -59,9 +60,9 @@ function register(ctx) {
       if (typeof p.ref !== 'string' || !p.ref.trim() || p.ref.length > MAX_REF) return BAD;
       b = m.resolveRef(p.ref.trim());
       if (b == null || b === a) return { ok: false, error: 'not-found', message: 'no other tab matches that' };
-    } else b = m.recentTab([a, partner, ...m.list().tabs.filter(t => t.homeItem).map(t => t.id)]);
+    } else b = m.recentTab([a, partner, ...m.list().tabs.filter(unsplittable).map(t => t.id)]);
     if (b == null) return { ok: false, error: 'not-found', message: 'no other tab to split with' };
-    if (m.list().tabs.find(t => t.id === b)?.homeItem) return BAD;
+    if (unsplittable(m.list().tabs.find(t => t.id === b))) return BAD;
     const r = m.split(a, b, {});
     return r.ok ? { ok: true, left: r.left, right: r.right } : r;
   }));
@@ -119,7 +120,7 @@ if (require.main === module) {
     const rec = (name, ...a) => f.calls.push([name, ...a]);
     Object.assign(f, {
       activeId: () => f.active, has: id => f.ids.includes(id), spaceOf: id => (f.ids.includes(id) ? 'home' : null),
-      list: () => ({ tabs: f.ids.map(id => ({ id, title: id === 3 ? 'x'.repeat(80) : 'Tab ' + id, url: 'https://t' + id + '.example/', ...(id === f.home ? { homeItem: true } : {}) })) }),
+      list: () => ({ tabs: f.ids.map(id => ({ id, title: id === 3 ? 'x'.repeat(80) : 'Tab ' + id, url: 'https://t' + id + '.example/', ...(id === f.home ? { homeItem: true } : {}), ...(id === f.painted ? { internal: 'tasks' } : {}) })) }),
       splitOf: id => (f.pair && (f.pair.left === id || f.pair.right === id) ? { ...f.pair } : null),
       resolveRef: r => (r === '2' || r === 'two' ? 2 : null), recentTab: ex => { rec('recentTab', ex); return f.ids.find(id => !ex.includes(id)) ?? null; },
       create: o => { rec('create', o); const id = 10 + ++f.made; f.ids.push(id); return id; },
@@ -165,6 +166,9 @@ if (require.main === module) {
   M.active = 0; assert.equal(call('split:new').error, 'bad-input');
   assert.deepEqual(menuItems(M, 0).map(i => i.label), ['Reload']);
   M.active = null; assert.equal(call('split:new').error, 'no-tab');
+  M.ids.push(9); M.painted = 9; M.active = 1; // §223: a page the shell paints (Task manager) is refused like Home
+  assert.equal(call('split:new', { with: 9 }).error, 'bad-input'); assert.ok(!splitItems(M, 1)[0].submenu.some(i => /Tab 9/.test(i.label)));
+  M.active = 9; assert.equal(call('split:new').error, 'bad-input'); assert.deepEqual(splitItems(M, 9), []);
 
   // close (default: the focused side), swap, ratio, drag
   M = fake();

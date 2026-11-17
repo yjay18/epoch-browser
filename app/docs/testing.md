@@ -11,6 +11,7 @@ npm run check:docs
 npm run docs:generate
 ```
 
+`npm run check` runs the commands in `test/checks.json` one at a time; each check must end its output with a line saying ok or passed, so a check that stops early fails the gate.
 `check:docs` compares generated output in memory and never repairs it.
 `docs:generate` writes only the decision index and generated area file blocks.
 Enable the optional fast pre-commit guard from the repository root:

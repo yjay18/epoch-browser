@@ -558,7 +558,8 @@ const presetChoice = (id, model) => (id === 'anthropic' ? { provider: 'anthropic
 /** §219: /do's own model (Settings › AI › Agent) when one is set, else the chat model. */
 function agentChoice(P) {
   let a = {}; try { a = require('./settings-store').of(profileOr(P)).get('agentModel') || {}; } catch {}
-  return a.preset && a.model && reg.preset(a.preset) ? presetChoice(a.preset, a.model) : configured(P);
+  const c = a.preset && a.model && reg.preset(a.preset) ? presetChoice(a.preset, a.model) : null;
+  return c && !route(c, false, P).err ? c : configured(P); // §224: a provider that lost its key falls back to the chat model
 }
 function select(cheap, P, job = '') {
   if (override) return override.available(P) ? { p: override, model: cheap ? MODELS.cheap : MODELS.default, preset: override.name || 'test', label: override.name || 'test', local: false } : { err: err('no-key', NO_KEY_MESSAGE) };
@@ -1955,9 +1956,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const log = e => logs.push(e);
     const noSpend = r => { const { spend, ...rest } = r || {}; return rest; }; // pass 4.6 results also say what they spent
     { // §219: /do's own model when set, else the chat model
-      const g = ss.get; ss.get = k => (k === 'agentModel' ? { preset: 'anthropic', model: 'claude-haiku-5-5' } : g(k));
+      const g = ss.get; setKeySource(s => (s === 'anthropic' ? 'sk-ant-test' : null)); ss.get = k => (k === 'agentModel' ? { preset: 'anthropic', model: 'claude-haiku-5-5' } : g(k));
       assert.equal(agentChoice({ id: 'agent-model' }).model, 'claude-haiku-5-5'); assert.equal(configured({ id: 'agent-model' }).model, cfg.model, 'chat keeps its own');
-      ss.get = k => (k === 'agentModel' ? { preset: '', model: '' } : g(k)); assert.equal(agentChoice({ id: 'agent-model' }).model, cfg.model); ss.get = g;
+      ss.get = k => (k === 'agentModel' ? { preset: 'openai', model: 'gpt-5-mini' } : g(k)); assert.equal(agentChoice({ id: 'agent-model' }).model, cfg.model, '§224: a provider without a key falls back to the chat model');
+      ss.get = k => (k === 'agentModel' ? { preset: '', model: '' } : g(k)); assert.equal(agentChoice({ id: 'agent-model' }).model, cfg.model); ss.get = g; setKeySource(defaultKeySource);
     }
 
     // Fake tab: answers pageTool ops with canned results and records them.

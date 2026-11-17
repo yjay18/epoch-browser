@@ -25,7 +25,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const png = require('electron').nativeImage.createFromBitmap(Buffer.alloc(8 * 8 * 4, 160), { width: 8, height: 8 }).toPNG().toString('base64');
     const CT = tabs.openChat(); open.push(CT); await loaded(CT);
     const C = js => tabs.wcOf(CT).executeJavaScript(js);
-    await until(() => C(`typeof attachPicture === 'function'`), 5000);
+    await until(() => C(`typeof attachFile === 'function'`), 5000);
     const file = (name, type, b64) => `new File([Uint8Array.from(atob(${JSON.stringify(b64)}), c => c.charCodeAt(0))], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} })`;
     const drop = f => C(`(() => { const dt = new DataTransfer(); dt.items.add(${f}); document.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); return true; })()`);
     const chip = () => C(`(c => c.hidden ? null : { name: c.querySelector('.selection-name')?.textContent, buttons: [...c.querySelectorAll('button')].map(b => b.textContent) })(document.getElementById('selectionChip'))`);
@@ -49,13 +49,12 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const blind = await chat.send({ provider: 'custom', model: 'p9-text', text: 'What is this?', selectionId: await C('selection.id') });
     check('212 a model that cannot see pictures is refused, nothing sent', !blind.ok && /can.t see pictures/.test(blind.message) && requests.length === n, blind);
 
-    // anything else dropped says what it takes
     await C(`selection = null; renderSelection(); true`);
-    await drop(file('notes.txt', 'text/plain', Buffer.from('hello').toString('base64')));
-    check('212 a dropped file that is not a picture is refused with a reason', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG or WebP') && document.getElementById('selectionChip').hidden`), 3000));
+    await drop(file('archive.zip', 'application/zip', Buffer.from('not a zip').toString('base64')));
+    check('212 an unsupported dropped file is refused with a reason', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG, WebP, PDF or text file') && document.getElementById('selectionChip').hidden`), 3000));
     await C(`status(''); true`);
     await drop(file('fake.png', 'image/png', Buffer.from('not a png').toString('base64')));
-    check('212 bytes that are not a picture are refused by main', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG or WebP') && document.getElementById('selectionChip').hidden`), 3000));
+    check('212 bytes that are not a picture are refused by main', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG, WebP, PDF or text file') && document.getElementById('selectionChip').hidden`), 3000));
 
     // §216: every page, private or not, keeps WebRTC to the default network's public address
     check('216 web pages use WebRTC on the default public address only', [tabs.wcOf(previous), tabs.wcOf(CT)].filter(Boolean).every(w => w.getWebRTCIPHandlingPolicy() === 'default_public_interface_only'));
@@ -131,7 +130,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     const [rx, ry] = at(200, 50);
     await drag([[rx + 5, ry], [rx + 45, ry], [rx + 85, ry]]);
     check('215 the right side handle widens the shape and leaves its height', !!await until(() => one().w > 200 + 60 / view.cam.z && Math.abs(one().h - 100) < 1e-6 && Math.abs(one().x) < 1e-6, 5000), { el: one(), view, state: await D('window.DotDraw.state()'), rx, ry });
-    const b = one(), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, [cx, cy] = at(c.x, c.y), top = at(c.x, b.y + b.h)[1] + 28;
+    const b = one(), c = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, [cx, cy] = at(c.x, c.y), top = at(c.x, b.y + b.h)[1] + 36;
     await drag([[cx, top], [cx - 40, top - 10], [cx - 80, cy + 20], [cx - 100, cy]]);
     check('215 the turn handle turns it, settling on a quarter turn', !!await until(() => Math.abs((one().r || 0) - Math.PI / 2) < 1e-6, 5000), { el: one(), cx, cy, top });
     check('215 a turned shape is drawn turned on the board', await D(`(() => { const s = window.DotDraw.state(); return s.selected.length === 1; })()`) && C215(await docs.boardPicture(P0, t.id)), null);

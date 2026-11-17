@@ -270,4 +270,4 @@ async function importGoogle(P, space) {
 module.exports = { register, _setOverrides, countsReport, startup: copies.startup, shutdown: copies.shutdown, importGoogle };
 
 // The fixture integration self-check is in test/wave3-import.js (npm run check).
-if (require.main === module) console.log('import orchestrator loaded; fixture checks: test/wave3-import.js');
+if (require.main === module) console.log('import orchestrator ok; fixture checks: test/wave3-import.js');

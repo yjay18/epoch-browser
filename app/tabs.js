@@ -5,6 +5,8 @@
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const P = require('./paths');
+// §223: pages the shell paints over the whole content area (shell/wave2.js, shell/import-view.js); like the Home item they never sit in split view
+const SHELL_PAGES = Object.freeze(['reading-list', 'tasks', 'import']), unsplittable = t => !!t?.homeItem || SHELL_PAGES.includes(t?.internal);
 const files = require('./local-files');
 const localSessions = require('./local-file-session');
 const tabGroups = require('./tab-groups'); // pure helpers (no Electron; its IPC requires this module lazily)
@@ -901,7 +903,7 @@ function createManager(o) {
   function split(a, b, { ratio = 0.5, focus, activate: act = true } = {}) {
     const ta = tabs.get(a), tb = tabs.get(b);
     if (!ta || !tb || !alive(ta) || !alive(tb)) return { ok: false, error: 'no-tab', message: 'that tab is gone' };
-    if (ta.homeItem || tb.homeItem || a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
+    if (unsplittable(ta) || unsplittable(tb) || a === b || ta.space !== tb.space) return { ok: false, error: 'bad-input', message: 'pick two tabs of one space' };
     const was = visibleIds();
     for (const x of was) require('./tab-activity').touch(tabs.get(x)); // a pane this pair replaces was in use until now (activate only sees the new pair)
     dropPair(a); dropPair(b);
@@ -1743,7 +1745,7 @@ const noHome = () => { throw codeErr('no-home', 'no home tab'); };
 /** deprecated (pass 4.5): the first window's manager; use createManager(opts). @returns {object} TabManager */
 function init(o) { return createManager(o); }
 
-module.exports = { volumeOf,
+module.exports = { SHELL_PAGES, unsplittable, volumeOf,
   of, setCurrent, createManager, managerOf, init, tabPrefs, allManagers: () => [...managers],
   PROJECT_DIR, HOME_URL, HOME_LABEL, SETTINGS_URL, SETTINGS_LABEL, SEARCH_URL,
   CHAT_URL, CHAT_LABEL, IMPORT_URL, IMPORT_LABEL, GHOSTS_URL, GHOSTS_LABEL,

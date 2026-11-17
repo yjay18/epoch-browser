@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
+`shotW22Draw.js` enables animation frames on its hidden drawing tabs and waits for pixels at the frame and all four card outlines before the Boards capture; loaded scene counts alone do not establish canvas paint readiness.
+
 §150 adds `node test/w16-notes-a.js`, hidden suite `notes16a` and four `shotW16NotesA.js` dark/light captures through `passW9Docs`. The Node suite executes production block/tool handlers with inert DOM/range fixtures and covers source preservation, history, literal search, offline syntax tokens, counts, legacy storage and existing IPC validation. Native and visual checks remain separate.
 
 §151 adds `node test/w16-notes-b.js`, hidden suite `notes16b` and two `shotW16NotesB.js` captures through `passW9Docs`. Node coverage includes organisation, authority, Trash, templates, the combined editor More menu and lossless replacements across tags, wiki links and highlights. Both shot modules contribute to `EXPECTED_PNGS`.
@@ -59,7 +61,11 @@ The §139 restyle controller/audit regressions run through `node test/w11-restyl
 
 Persistent Home fixtures release hosted dashboard renderers with `test/home-harness.js` before replacing store revisions; closing the fixed item cannot perform that teardown. Relaunch inspection loads Homes created while visiting previously hidden spaces before executing renderer JavaScript.
 
+§222: `npm run check` runs `test/checks.json` through `test/run-checks.js`; a check must end by saying ok or passed.
+
 ## Verification
+
+§221: `node page-selection.js`, `node chat-store.js` and `node test/w8-ctx.js` cover file validation, provider wire gating and binary retention/context fitting. Hidden suite `phase10` covers text/PDF drops, chip actions, text delivery, PDF refusal and oversized text; `phase9` retains picture coverage.
 
 `npm run check:docs`, `node test/e2e-suites.js`, `node test/run-parallel.js --selftest`; hidden suite selection is in testing.md. Under §129, the drift check deletes every hard root rule independently, tests parser failures in memory, and verifies staged/unstaged differences and symlink rejection in disposable fixtures. It never stages or edits the owner’s index. See [test selection](../testing.md).
 
@@ -75,6 +81,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [shot.js](../../shot.js) — Screenshot QA mode: &#96;electron . --shot &#60;dir&#62;&#96; &#40;main.js calls run&#41;. Five scenes at two window sizes plus six pass-3, eight pass-4, seven pass-4.5…
 - [test/autofill-spa.js](../../test/autofill-spa.js) — Execute the production isolated-world hook/fill and SPA fixture, including native request-id correlation.
 - [test/chat-title.js](../../test/chat-title.js) — Checks auto-title cadence, wire handling and cache behavior.
+- [test/checks.json](../../test/checks.json) — No leading header comment &#40;json&#41;.
 - [test/cloudflare.js](../../test/cloudflare.js) — Checks verification URL policy, descendants and protection exemptions.
 - [test/context-size.js](../../test/context-size.js) — Measures on-demand skill context against the earlier request fixture.
 - [test/credential-masking.js](../../test/credential-masking.js) — Run both production screenshot descriptors, including Chromium&#39;s closed-shadow-root callback.
@@ -114,6 +121,8 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eHttpAuth.js](../../test/e2eHttpAuth.js) — Hidden HTTP authentication &#40;§187&#41;: a loopback page that asks for a user name and password shows the bar&#39;s sign-in card; a wrong password asks…
 - [test/e2ePanels.js](../../test/e2ePanels.js) — Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
 - [test/e2ePermissions.js](../../test/e2ePermissions.js) — Agent permissions: real settings IPC/DOM, document-bound forms, page input and redirect policy; local fixtures only.
+- [test/e2ePhase10.js](../../test/e2ePhase10.js) — §221: hidden file drops with a loopback model; no real files or providers.
+- [test/e2ePhase10b.js](../../test/e2ePhase10b.js) — Hidden phase 10b &#40;§224&#41;: two views of one drawing keep both edits, and dot:page-policy &#40;one blocking call per web frame&#41; answers fast. A throwaway…
 - [test/e2ePhase6.js](../../test/e2ePhase6.js) — Hidden phase 6 &#40;§190–&#41;: picked tabs and their menu; the auto-hidden tab rail. Loopback pages only; settings put back.
 - [test/e2ePhase7.js](../../test/e2ePhase7.js) — Hidden phase 7 &#40;§201–§206&#41; and §209&#39;s storage rows: collect tabs into a note, Compare tabs, answers whose citations find their words, the outside…
 - [test/e2ePhase9.js](../../test/e2ePhase9.js) — Hidden phase 9 &#40;§212&#41;: pictures dropped or pasted into chat. A loopback model and fixture pictures only; the model setting is put back afterwards.
@@ -227,6 +236,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
+- [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.

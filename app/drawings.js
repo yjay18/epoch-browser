@@ -55,7 +55,7 @@ function create(dir) {
       if (folder) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); store.writePrivate(path.join(folder, 'library.json'), json); }
       library = clean; return structuredClone(clean);
     },
-    remove(id) { if (!all.delete(id)) return; if (folder) fs.rmSync(path.join(folder, id + '.json'), { force: true }); },
+    remove(id) { if (!all.delete(id)) return; if (folder) { fs.rmSync(path.join(folder, id + '.json'), { force: true }); fs.rmSync(path.join(dir, 'board-drafts', id + '.json'), { force: true }); } }, // §224: and its pending AI edit (docs.js §213)
     /** The image references every stored drawing still needs, as text for the Notes image sweep. */
     assetText: () => [...all.values()].map(assetText).join('\n'),
     /**
@@ -97,9 +97,10 @@ if (require.main === module) {
     fs.writeFileSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json'), '{"id":"x"}');
     const again = create(dir); assert.equal(again.get(d.id).scene.elements.length, 2); assert.equal(again.complete(), false); assert.ok(fs.existsSync(path.join(dir, 'drawings', 'f'.repeat(16) + '.json')));
     // sweep: named drawings stay; an unnamed fresh one stays an hour; a deleted note's goes at once
-    const fresh = s.add(), old = s.add();
+    const fresh = s.add(), old = s.add(), draft = path.join(dir, 'board-drafts', old.id + '.json');
+    fs.mkdirSync(path.dirname(draft), { recursive: true }); fs.writeFileSync(draft, '{}');
     assert.deepEqual(s.sweep(new Set([d.id])), []); assert.ok(s.has(fresh.id));
-    assert.equal(s.sweep(new Set([d.id]), new Set([old.id])).length, 1); assert.equal(s.has(old.id), false); assert.equal(fs.existsSync(path.join(dir, 'drawings', old.id + '.json')), false);
+    assert.equal(s.sweep(new Set([d.id]), new Set([old.id])).length, 1); assert.equal(s.has(old.id), false); assert.equal(fs.existsSync(path.join(dir, 'drawings', old.id + '.json')), false); assert.equal(fs.existsSync(draft), false, 'its draft goes too');
     assert.equal(s.sweep(new Set([d.id]), new Set(), Date.now() + FRESH_MS + 1).length, 1); assert.equal(s.has(fresh.id), false); assert.ok(s.has(d.id));
     // 161: the canvas has one fixed id, is made once, outlives every sweep, and keeps its paper, camera and cover
     const board = s.main(); assert.equal(board.id, MAIN); assert.equal(s.main().createdAt, board.createdAt); assert.equal(board.scene.paper, 'white');

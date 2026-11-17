@@ -734,6 +734,10 @@
         "test/e2ePhase6.js",
         "test/e2ePhase7.js",
         "test/e2ePhase9.js",
+        "test/e2ePhase10b.js",
+        "test/run-checks.js",
+        "test/checks.json",
+        "test/e2ePhase10.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
@@ -3863,6 +3867,75 @@
           "kind": "amends",
           "target": "14",
           "scope": "frequent saves may go through store.writeSoon"
+        }
+      ]
+    },
+    "221": {
+      "summary": "Text and PDF files dropped or pasted into chat",
+      "areas": [
+        "chat-agent",
+        "ghost-viewer",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "212",
+          "scope": "text and PDF attachments share file drops and paste; PDFs require Anthropic Messages"
+        }
+      ]
+    },
+    "225": {
+      "summary": "Boards screenshot waits for canvas paint",
+      "areas": [
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "181",
+          "scope": "the hidden Boards screenshot waits for canvas pixels"
+        }
+      ]
+    },
+    "222": {
+      "summary": "The gate fails a check that stops early",
+      "areas": [
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "14",
+          "scope": "the Node gate is a runner over test/checks.json"
+        }
+      ]
+    },
+    "223": {
+      "summary": "Split view refuses pages the shell paints",
+      "areas": [
+        "tabs-navigation"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "14",
+          "scope": "split view leaves out shell-painted pages"
+        }
+      ]
+    },
+    "224": {
+      "summary": "Phase 10 small fixes",
+      "areas": [
+        "internal-pages-docs",
+        "chat-agent",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "turned text editing, draft cleanup, two-view check"
         }
       ]
     }

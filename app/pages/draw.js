@@ -111,7 +111,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const turnedIn = () => chosen().some(x => x.r);
   const handlesOf = b => turnedIn() ? corners(b) : [...corners(b), [b.x + b.w / 2, b.y], [b.x + b.w, b.y + b.h / 2], [b.x + b.w / 2, b.y + b.h], [b.x, b.y + b.h / 2]];
   /** The turn handle below one turnable element (the context bar sits above), in screen pixels, or null. */
-  const turnAt = () => { const one = single(); if (!one || one.lock || !C.turnable(one)) return null; const s = screenBox(C.bounds(one)); return [s.x + s.w / 2, s.y + s.h + 28]; };
+  const turnAt = () => { const one = single(); if (!one || one.lock || !C.turnable(one)) return null; const s = screenBox(C.bounds(one)); return [s.x + s.w / 2, s.y + s.h + 36]; }; // §224: clear of the bottom connect dot
   const traceTurned = e => { ctx.beginPath(); corners(e).forEach(([x, y], i) => { const q = C.turn(e, x, y); ctx[i ? 'lineTo' : 'moveTo'](sx(q.x), sy(q.y)); }); ctx.closePath(); ctx.stroke(); };
   const connectable = () => { const e = tool === 'select' && !drag && !editing && single(); return e && C.closed(e) && e.type !== 'frame' && Math.min(e.w, e.h) * cam.z >= 28 ? e : null; };
   const dots = e => C.sides(e, 16 / cam.z).map(p => [sx(p.x), sy(p.y)]);
@@ -410,7 +410,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const list = chosen(); if (!list.length || drag || editing || anim) { context.dataset.away = 'true'; return; }
     const s = screenBox(C.union(list)), w = context.offsetWidth, h = context.offsetHeight, above = s.y - h - 22;
     context.dataset.away = String(s.x > W || s.y > H || s.x + s.w < 0 || s.y + s.h < 0);
-    context.style.left = Math.max(8, Math.min(W - w - 8, s.x + s.w / 2 - w / 2)) + 'px'; context.style.top = Math.max(8, Math.min(H - h - 64, above >= 8 ? above : s.y + s.h + (turnAt() ? 46 : 22))) + 'px';
+    context.style.left = Math.max(8, Math.min(W - w - 8, s.x + s.w / 2 - w / 2)) + 'px'; context.style.top = Math.max(8, Math.min(H - h - 64, above >= 8 ? above : s.y + s.h + (turnAt() ? 54 : 22))) + 'px';
   }
 
   // ---- pointer ----
@@ -581,6 +581,8 @@ async function mount(root, api, id, { page = false } = {}) {
       const w = Math.max(40, room * cam.z); t.style.width = w + 'px'; t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px';
       t.style.left = sx(e.type === 'frame' ? e.x : mid.x) - (e.type === 'frame' ? 0 : w / 2) + 'px'; t.style.top = (e.type === 'frame' ? sy(e.y) - px * 1.6 : sy(mid.y) - t.offsetHeight / 2) + 'px'; }
     else { t.style.left = sx(b.x) + 'px'; t.style.top = sy(b.y) + 'px'; const lines = (t.value || ' ').split('\n'); t.style.width = Math.ceil(Math.max(...lines.map(l => measure(l, px))) + px) + 'px'; t.style.height = Math.ceil(lines.length * px * 1.25) + 'px'; }
+    const e = b.target && (elements.find(x => x.id === b.target.id) || b.target), c = e?.r && C.centre(e); // §224: a turned element is edited turned, about its centre
+    t.style.transformOrigin = c ? `${sx(c.x) - parseFloat(t.style.left)}px ${sy(c.y) - parseFloat(t.style.top)}px` : ''; t.style.transform = c ? `rotate(${e.r}rad)` : '';
   }
   function editor(value, colour, label) {
     const t = el('textarea', label ? 'draw-text draw-label' : 'draw-text'); t.value = value; t.maxLength = C.LIMITS.text; t.spellcheck = false; t.setAttribute('aria-label', 'Text'); t.style.color = pal[colour] || pal.ink;

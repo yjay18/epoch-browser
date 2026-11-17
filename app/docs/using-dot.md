@@ -130,6 +130,9 @@ Ordinary live transfers keep the page and history; tabs whose session runs exten
 The @ picker attaches this page, selected tabs/groups/spaces/panels or Notes.
 An ordinary textual @ name alone does not grant access to a saved doc.
 
+Drop a PNG, JPEG, WebP, PDF or text file onto chat, or paste a file into its box, to attach it with Ask and Remove.
+Text files can be up to 200 KB and PDFs up to 20 MB. PDFs need a model using Anthropic Messages; pictures need an image-capable model.
+
 Browser work uses the visible page unless Background is enabled or separately approved.
 Background pages appear in the ghost panel; inspect, stop or take over them there.
 Clicking, scrolling or typing in an agent-controlled page pauses its task.

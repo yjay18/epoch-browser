@@ -12688,3 +12688,41 @@ Settings › AI's Agent (/do) row used to show and change the chat model. It now
 **Viewer listeners.** A full chat tab moving between chats made one viewer record per chat, each holding listeners on the same tab until it closed (the e2e run's MaxListeners warning). A new record now disposes that tab's records that hold no pages.
 
 **Checks.** `store.js` self-check (latest of several wins, `flushSoon` beats one on its way, a direct save beats an older background one, no temporary files left, mode 600); `history.js` self-check; the `viewer2` suite.
+
+## 221. Text and PDF files dropped or pasted into chat
+
+Amends §212: chat attaches the first dropped or pasted file through the same chat-only `chat:attach-image` channel. Main's `page-selection.attachFile` accepts pictures through the existing byte sniff, text by `text/*`, `application/json` or the supported filename extensions, and PDFs by MIME or filename. Text is at most 200 KB, fatal UTF-8 decoded and NUL-free; PDFs are at most 20 MB and must start with `%PDF-`. Unsupported or invalid files are refused. Attachments retain the one-hour, exact profile/window lifetime and never gain widget/watch actions. Text and PDF chips have no thumbnail, with Ask and Remove only; plain text paste stays native.
+
+Text joins the turn's untrusted context JSON with its filename for every model (`File · <name>`). PDFs remain base64 in memory and join the last user message as an Anthropic `document` block (`PDF · <name>`), only when the selected turn's resolved route is Anthropic Messages. OpenAI-compatible routes, including Claude models on them, are refused before sending. Binary document bytes are excluded from saved chat wire and summary text; context fitting treats them like binary pictures rather than base64 text. Picture behavior and refs remain unchanged.
+
+**Checks.** `node page-selection.js` validates text, UTF-8, NUL, size, PDF magic and attachment isolation/expiry. `node chat-store.js` covers text on both wires, PDF delivery/refusal and no PDF replay after switching models. `node test/w8-ctx.js` checks PDF context fitting and retention. Hidden `phase10` covers Markdown drop/chip/wire, OpenAI-compatible PDF refusal without a request, oversized text refusal and plain-text paste; `phase9` retains picture drop/paste and unsupported-file coverage.
+
+## 222. The gate fails a check that stops early
+
+`npm run check` was one long `&&` chain. A self-test whose `await` never settled let Node empty its event loop and exit 0 without a word: `agent.js --selftest` had stopped at its persistent-Home case (§153) since Nov 7 and the gate stayed green while half of it never ran. The gate is now `test/run-checks.js`, which runs the commands in `test/checks.json` one at a time, streams their output, stops at the first failure, and also fails a command that exits 0 without ending its output on a line saying ok or passed (a node:test summary with `ℹ fail 0` counts). Every existing check already ended that way except `importers/index.js`, whose one line now says ok. The agent self-test now starts that case from a blank tab (a command from Home waits for the whole load by design) and fails if it ever stalls again.
+
+**Checks.** `node test/run-checks.js --self-test` (the decision on fixtures) runs first in the list.
+
+## 223. Split view refuses pages the shell paints
+
+Reading list, Task manager and Import are drawn by the shell over the whole content area while their backing tab stays blank (`shell/wave2.js`, `shell/import-view.js`). In split view that drawing covered both panes, or, with the other pane focused, left a blank or 'not available' page in its own pane. Like the Home item, these pages now never sit in split view: `tabs.SHELL_PAGES` and `tabs.unsplittable` are the one list; `tabs.split`, `split:new` and the Split with menus refuse or leave them out, and main's two shell-page checks use the same list.
+
+**Checks.** `split.js` self-check: Task manager is refused as a partner and as the focused tab, and is missing from the menu.
+
+## 224. Phase 10 small fixes
+
+**Agent model fallback.** `/do`'s own model (§219) falls back to the chat model when its provider cannot be called (no key), using the same route check every call already makes.
+
+**Turned text.** Typing in a turned text box (§215) shows the editor turned about the element's centre; the turn handle sits 36 px below the selection, clear of the bottom connect dot, and the context bar steps below it when it must sit below.
+
+**Draft files.** Removing a drawing (or sweeping it) also removes its pending AI edit file (§213).
+
+**Two views of one drawing.** Already merged by element on save (§161); a hidden check now proves two tabs drawing on one drawing keep both edits and each shows the other's.
+
+**Page-load request.** Each web frame's one blocking call (`dot:page-policy`, §156) is timed on a real frame by a hidden check; its median must stay under 5 ms.
+
+**Checks.** `agent.js --selftest`, `drawings.js`, hidden `phase10b` (two views, page-policy timing) and `phase9` (turn handle offset).
+
+## 225. Boards screenshot waits for canvas paint
+
+Amends §181's screenshot fixture only. The draw page exposes its scene and zoom before its queued animation frame paints the canvas. `shotW22Draw.js` disables background throttling on its disposable hidden drawing tabs, as the drawing interaction checks do, and waits for nontransparent, nonwhite pixels at the frame and all four card outlines before capturing Boards. A loaded scene count and a delay alone are insufficient paint readiness. The scene, camera and application painter stay unchanged.

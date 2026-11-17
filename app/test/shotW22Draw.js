@@ -7,7 +7,8 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
   const saved = { theme: plugins.data.theme, active: tabs.activeId(), ratio: settings.get('chatViewerRatio') }, fitted = [], opened = []; let note, fig;
   let seed = 22; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const key = (wc, keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode, modifiers }); };
-  const open = async id => { const tab = docs.openDrawing(W, id).tabId; opened.push(tab); await loaded(tab); const wc = tabs.wcOf(tab); await until('W22 board ready', () => wc.executeJavaScript('window.__drawReady === true')); await fit(wc, tabs.viewOf(tab).getBounds()); fitted.push(wc); wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true"); return { tab, wc }; };
+  // §225: scene readiness precedes the rAF paint; hidden captures need frames enabled even without input.
+  const open = async id => { const tab = docs.openDrawing(W, id).tabId; opened.push(tab); await loaded(tab); const wc = tabs.wcOf(tab); wc.setBackgroundThrottling(false); await until('W22 board ready', () => wc.executeJavaScript('window.__drawReady === true')); await fit(wc, tabs.viewOf(tab).getBounds()); fitted.push(wc); wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true"); return { tab, wc }; };
   const flow = { add: [
     { ref: 'cart', type: 'rect', x: 0, y: 0, w: 150, h: 70, text: 'Cart' }, { ref: 'ask', type: 'diamond', x: 250, y: -15, w: 190, h: 100, text: 'Signed in?', stroke: 'accent' }, { ref: 'pay', type: 'pill', x: 540, y: 0, w: 150, h: 70, text: 'Pay', fill: 'tint' },
     { ref: 'sign', type: 'rect', x: 270, y: 190, w: 150, h: 70, text: 'Sign in', stroke: 'muted', dash: 'dashed' }, { ref: 'orders', type: 'cylinder', x: 560, y: 180, w: 110, h: 90, text: 'Orders', stroke: 'blue' },
@@ -63,7 +64,18 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
         card(270, 0, 110, { kind: 'note', id: note.id, title: 'Checkout redesign', sub: 'The signed-out path sends people to sign in before they can pay.' }),
         card(270, 140, 210, { kind: 'draw', id: fig.id, title: 'Checkout flow', sub: 'Drawing', shot: store.drawings.get(fig.id).preview }),
         card(540, 0, 110, { kind: 'clip', url: 'https://guide.example/tram', title: 'Tram 28 guide', sub: 'Board at Martim Moniz before nine to get a seat by the window.' })], camera: { x: 390, y: 190, z: 1.1 } }, b.updatedAt);
-      const { wc: bwc } = await open(B); await until('W22 board cards', () => bwc.executeJavaScript("document.title === 'Boards' && window.DotDraw.state().count === 5")); await sleep(settle + 400); await shoot(p + 'w22-draw-board-light');
+      const { wc: bwc } = await open(B); await until('W22 board cards', () => bwc.executeJavaScript("document.title === 'Boards' && window.DotDraw.state().count === 5"));
+      const edges = store.drawings.get(B).scene.elements.map(e => [e.x + e.w / 2, e.y]);
+      await until('W22 frame and four cards painted', () => bwc.executeJavaScript(`(() => {
+        const c = document.querySelector('.draw-canvas'), ctx = c.getContext('2d'), s = window.DotDraw.state(), r = devicePixelRatio || 1;
+        if (c.width !== Math.round(c.clientWidth * r) || c.height !== Math.round(c.clientHeight * r)) return false;
+        return ${JSON.stringify(edges)}.every(([x, y]) => {
+          const px = Math.round(((x - s.camera.x) * s.zoom + c.clientWidth / 2) * r), py = Math.round(((y - s.camera.y) * s.zoom + c.clientHeight / 2) * r);
+          const d = ctx.getImageData(px - 8, py - 3, 16, 6).data;
+          return d.some((v, i) => i % 4 === 0 && d[i + 3] > 0 && Math.min(v, d[i + 1], d[i + 2]) < 240);
+        });
+      })()`));
+      await sleep(settle + 400); await shoot(p + 'w22-draw-board-light');
       const cleared = store.drawings.get(B); store.drawings.save(B, { v: 2, elements: [] }, cleared.updatedAt); }
   } finally {
     for (const wc of fitted) if (!wc.isDestroyed()) { await wc.executeJavaScript('document.activeElement?.blur();true').catch(() => {}); await unfit(wc).catch(() => {}); }

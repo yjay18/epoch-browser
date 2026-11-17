@@ -652,9 +652,11 @@ function closeChatMenus() {
 function renderSelection() {
   const chip = $('selectionChip'); chip.replaceChildren(); chip.hidden = !selection;
   if (!selection) return;
-  const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = selection.dropped ? 'Image' : 'Page selection';
+  if (selection.thumbnail) {
+    const img = document.createElement('img'); img.src = selection.thumbnail; img.alt = selection.dropped ? 'Image' : 'Page selection'; chip.append(img);
+  }
   const actions = el('div', 'selection-actions');
-  chip.append(img, el('span', 'selection-name mono', selection.text || 'Page selection'), actions);
+  chip.append(el('span', 'selection-name mono', selection.text || 'Page selection'), actions);
   for (const [action, title] of [...(selection.dropped ? [] : [['widget', 'Make a widget'], ['watch', 'Watch this']]), ['ask', 'Ask'], ['remove', 'Remove']]) {
     const b = el('button', 'btn small quiet', title); b.type = 'button';
     b.addEventListener('click', async () => {
@@ -665,17 +667,17 @@ function renderSelection() {
     }); actions.append(b);
   }
 }
-// §212: a picture dropped on the chat or pasted into the box is attached like a page selection
-async function attachPicture(file) {
+async function attachFile(file) {
   if (S.busy) return;
-  if (!file?.type.startsWith('image/')) return status('Choose a PNG, JPEG or WebP image', true);
-  const r = await call(api.attachImage(new Uint8Array(await file.arrayBuffer()), file.name));
+  const pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  const text = !pdf && (file.type.startsWith('text/') || file.type === 'application/json' || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|js|ts|py|html|css|sh|sql)$/i.test(file.name));
+  if (file.size > (text ? 200 * 1024 : 20 * 1024 * 1024)) return status(pdf ? 'Choose a PDF of 20 MB or less' : text ? 'Choose a text file of 200 KB or less' : 'Images must be 20 MB or less', true);
+  const r = await call(api.attachFile(new Uint8Array(await file.arrayBuffer()), file.name, file.type));
   if (r.ok) { selection = r.selection; renderSelection(); status(''); $('input').focus(); } else status(errText(r), true);
 }
-const fileOf = list => [...(list || [])].find(f => f.type.startsWith('image/')) || list?.[0];
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-document.addEventListener('drop', e => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); attachPicture(fileOf(e.dataTransfer.files)); });
-$('input').addEventListener('paste', e => { const f = fileOf(e.clipboardData?.files); if (f?.type.startsWith('image/')) { e.preventDefault(); attachPicture(f); } });
+document.addEventListener('drop', e => { const f = e.dataTransfer?.files[0]; if (!f) return; e.preventDefault(); attachFile(f); });
+$('input').addEventListener('paste', e => { const f = e.clipboardData?.files[0]; if (f) { e.preventDefault(); attachFile(f); } });
 async function selectOnPage() {
   if (S.busy) return;
   $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false');

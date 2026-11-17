@@ -52,6 +52,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §201: `/collect` makes one note of the space's pages with a line each; picked tabs offer Compare N tabs (a chat turn with them attached).
 
+§223: split view refuses Reading list, Task manager and Import, like Home (`tabs.SHELL_PAGES`).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).

@@ -57,6 +57,10 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §212: a picture dropped on chat or pasted into its box is attached (Ask and Remove only); a model that cannot see pictures is refused before sending.
 
+§221 extends the same attachment to UTF-8 text files up to 200 KB and PDFs up to 20 MB. Text enters untrusted context with its filename for every model; PDFs use a document block only on the turn's resolved Anthropic Messages route, with other routes refused before sending. Text/PDF chips have no image; binary attachments stay out of saved chat wire and summary text.
+
+The page checks file size before reading bytes or sending IPC; main independently validates the attachment. Non-Anthropic wires strip document blocks, including tool-result content, regardless of picture support. Compaction recognizes attachment text after leading whitespace and budgets each PDF as at least one picture or its base64 length divided by five, whichever is larger; pictures retain their fixed budget.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

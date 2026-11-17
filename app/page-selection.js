@@ -96,14 +96,32 @@ function attachImage(P, tabs, tabId, bytes, mime) {
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url, space: tabs.spaceOf(tabId), text: '', structure: { tag: 'img', role: 'img', label: '', links: [] }, locator: { css: 'img', tag: 'img', attrs: {}, anchor: '', pattern: { kind: 'text', prefix: '', suffix: '' } }, image: { mime, data: bytes.toString('base64') } });
   return { id, url, thumbnail: image.resize({ width: 180 }).toDataURL(), text: 'Image' };
 }
-/** §212: a picture dropped or pasted into chat. No page stands behind it, so it can be asked about and removed, nothing else. */
-function attachFile(P, tabs, bytes, name) {
+/** §221: dropped files have no page behind them, so only Ask and Remove apply. */
+function attachFile(P, tabs, bytes, name, type = '') {
   const buf = Buffer.isBuffer(bytes) ? bytes : bytes instanceof Uint8Array ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.alloc(0);
-  const mime = require('./image-source').sniff(buf), image = require('electron').nativeImage.createFromBuffer(buf);
-  if (image.isEmpty()) throw Error('Choose a PNG, JPEG or WebP image');
-  const id = crypto.randomUUID(), label = clean(name, 80) || 'Image';
-  attachments.set(id, { id, profile: P, tabs, at: Date.now(), url: '', dropped: true, text: '', structure: { tag: 'img', role: 'img', label, links: [] }, image: { mime, data: buf.toString('base64') } });
-  return { id, thumbnail: image.resize({ width: 180 }).toDataURL(), text: label, dropped: true };
+  const unknown = 'Choose a PNG, JPEG, WebP, PDF or text file';
+  let kind, content, thumbnail;
+  if (type === 'application/pdf' || /\.pdf$/i.test(name)) {
+    if (buf.length > 20 * 1024 * 1024) throw Error('Choose a PDF of 20 MB or less');
+    if (buf.subarray(0, 5).toString() !== '%PDF-') throw Error(unknown);
+    kind = 'pdf'; content = { data: buf.toString('base64') };
+  } else if (type.startsWith('text/') || type === 'application/json' || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|js|ts|py|html|css|sh|sql)$/i.test(name)) {
+    if (buf.length > 200 * 1024) throw Error('Choose a text file of 200 KB or less');
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { throw Error(unknown); }
+    if (text.includes('\u0000')) throw Error(unknown);
+    kind = 'text'; content = { text };
+  } else {
+    let mime;
+    try { mime = require('./image-source').sniff(buf); } catch { throw Error(unknown); }
+    const image = require('electron').nativeImage.createFromBuffer(buf);
+    if (image.isEmpty()) throw Error(unknown);
+    kind = 'image'; content = { image: { mime, data: buf.toString('base64') } };
+    thumbnail = image.resize({ width: 180 }).toDataURL();
+  }
+  const id = crypto.randomUUID(), label = clean(name, 80) || (kind === 'image' ? 'Image' : 'File');
+  attachments.set(id, { id, profile: P, tabs, at: Date.now(), url: '', dropped: true, kind, text: '', structure: { tag: kind === 'image' ? 'img' : kind, role: kind === 'image' ? 'img' : '', label, links: [] }, ...content });
+  return { id, ...(thumbnail ? { thumbnail } : {}), text: label, dropped: true };
 }
 const dropped = id => attachments.get(id)?.dropped === true;
 function closeWindow(W) {
@@ -113,7 +131,7 @@ function closeWindow(W) {
 function register(c) {
   ctx = c;
   c.handle('chat:select-page', (_p, meta) => begin(meta), 'chat');
-  c.handle('chat:attach-image', ({ bytes, name }, { profile, W }) => ({ ok: true, selection: attachFile(profile, W.tabs, bytes, typeof name === 'string' ? name : '') }), 'chat');
+  c.handle('chat:attach-image', ({ bytes, name, type }, { profile, W }) => ({ ok: true, selection: attachFile(profile, W.tabs, bytes, typeof name === 'string' ? name : '', typeof type === 'string' ? type : '') }), 'chat');
   c.handle('chat:selection-action', ({ id, action }, { profile, W }) => {
     const a = get(id, profile, W.tabs);
     if (action === 'remove') { attachments.delete(id); return { ok: true }; }
@@ -135,6 +153,26 @@ if (require.main === module) {
   const assert = require('node:assert/strict');
   assert.deepEqual(rect({ x: -1, y: 2, width: 500, height: 20 }, { width: 100, height: 100 }), { x: 0, y: 2, width: 100, height: 20 });
   assert.throws(() => rect({ x: NaN }, {})); assert.throws(() => get('forged', {}, {}));
-  assert.equal(clean('4242 4242 4242 4242'), ''); assert.throws(() => attachFile({}, {}, Buffer.from('not an image'), 'x.png'), /PNG, JPEG or WebP/); assert.equal(clean('A useful fact'), 'A useful fact');
+  assert.equal(clean('4242 4242 4242 4242'), ''); assert.throws(() => attachFile({}, {}, Buffer.from('not an image'), 'x.png'), /Choose a PNG, JPEG, WebP, PDF or text file/); assert.equal(clean('A useful fact'), 'A useful fact');
+  const P = {}, tabs = {}, text = '# A file\nA useful fact';
+  for (const [name, type] of [['notes.MD', ''], ['notes', 'text/plain'], ['data', 'application/json']]) {
+    const a = attachFile(P, tabs, Buffer.from(text), name, type);
+    assert.equal(get(a.id, P, tabs).kind, 'text'); assert.equal(get(a.id, P, tabs).text, text);
+    assert.equal(a.text, name); assert.equal(a.thumbnail, undefined); assert.equal(dropped(a.id), true);
+    assert.throws(() => get(a.id, {}, tabs)); assert.throws(() => get(a.id, P, {}));
+    forget(a.id, P, tabs);
+  }
+  assert.throws(() => attachFile(P, tabs, Buffer.from('a\u0000b'), 'notes.txt'), /Choose a PNG, JPEG, WebP, PDF or text file/);
+  assert.throws(() => attachFile(P, tabs, Buffer.from([0xff]), 'notes.txt'), /Choose a PNG, JPEG, WebP, PDF or text file/);
+  const limit = attachFile(P, tabs, Buffer.alloc(200 * 1024, 97), 'notes.txt'); forget(limit.id, P, tabs);
+  assert.throws(() => attachFile(P, tabs, Buffer.alloc(200 * 1024 + 1, 97), 'notes.txt'), /Choose a text file of 200 KB or less/);
+  assert.throws(() => attachFile(P, tabs, Buffer.from('not a pdf'), 'report.pdf'), /Choose a PNG, JPEG, WebP, PDF or text file/);
+  assert.throws(() => attachFile(P, tabs, Buffer.alloc(20 * 1024 * 1024 + 1), 'report.pdf'), /Choose a PDF of 20 MB or less/);
+  assert.throws(() => attachFile(P, tabs, Buffer.alloc(20 * 1024 * 1024 + 1), 'archive.zip'), /Choose a PNG, JPEG, WebP, PDF or text file/);
+  for (const [name, type] of [['report.PDF', ''], ['report', 'application/pdf']]) {
+    const bytes = Buffer.from('%PDF-1.7\nfixture'), a = attachFile(P, tabs, bytes, name, type), stored = get(a.id, P, tabs);
+    assert.equal(stored.kind, 'pdf'); assert.equal(stored.data, bytes.toString('base64')); assert.equal(a.thumbnail, undefined);
+    stored.at -= 3600e3 + 1; assert.throws(() => get(a.id, P, tabs)); attachments.delete(a.id);
+  }
   console.log('page-selection self-check ok');
 }

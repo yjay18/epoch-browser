@@ -24,6 +24,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 §140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks.
 
+§221: `page-selection.attachFile` validates dropped/pasted pictures, UTF-8 text and PDFs in main. All stay in memory for one hour, bound to their exact profile and window; dropped files permit only Ask and Remove. See [chat](chat-agent.md) for turn context and wire gating.
+
 ## Verification
 
 `node ghost.js`, `node takeover.js`, `node test/w8-chatview.js`, `node test/w9-viewer2.js`; suites `phaseD,pass45,chatview,viewer2,bgread`. See [test selection](../testing.md).
