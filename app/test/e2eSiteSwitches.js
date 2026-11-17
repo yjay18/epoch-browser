@@ -60,8 +60,10 @@ module.exports = async ({ check, until, tabs, loaded, P0 }) => {
     // §188: a page load loses the tracking parameters the filter lists name (once the lists' engine is ready)
     const blocker = require('../blocker');
     if (await until(() => blocker.status().source !== 'domains', 15000)) {
-      wc.loadURL(url + '?gclid=abc&id=7&fbclid=def').catch(() => {}); await until(() => !wc.isLoading() && /id=7/.test(wc.getURL()), 8000);
-      check('188 tracking parameters are stripped from the address', wc.getURL() === url + '?id=7', wc.getURL());
+      // an earlier suite in the same run may have swapped in its own lists, so the live engine says what to expect
+      const input = url + '?gclid=abc&id=7&fbclid=def', want = blocker.cleanUrl(input, settings.get('blocker'));
+      wc.loadURL(input).catch(() => {}); await until(() => !wc.isLoading() && /id=7/.test(wc.getURL()) && wc.getURL() === (want || input), 8000);
+      check('188 tracking parameters are stripped from the address', wc.getURL() === (want || input) && (!want || want === url + '?id=7'), { got: wc.getURL(), want });
     } else check('188 the lists\' engine is ready', false, blocker.status());
     // §188: a failed load on a network behind a sign-in page opens that page in the tab, with HTTPS-only paused there
     const H = require('../https-only'), closed = http.createServer(); await new Promise(r => closed.listen(0, '127.0.0.1', r));
