@@ -202,3 +202,5 @@ Edges apply where rules differ; a scoped override leaves other earlier rules int
 | <a id="193"></a>[§193](../../ARCHITECTURE.md#193-snooze-a-tab) | Snooze a tab | [tabs-navigation](../areas/tabs-navigation.md), [storage-import-recovery](../areas/storage-import-recovery.md), [tests](../areas/tests.md) | — | — |
 | <a id="194"></a>[§194](../../ARCHITECTURE.md#194-page-outline-with-where-you-stopped) | Page outline with where you stopped | [tabs-navigation](../areas/tabs-navigation.md), [tests](../areas/tests.md) | — | — |
 | <a id="195"></a>[§195](../../ARCHITECTURE.md#195-per-tab-volume) | Per-tab volume | [tabs-navigation](../areas/tabs-navigation.md), [voice-media](../areas/voice-media.md), [tests](../areas/tests.md) | — | — |
+| <a id="196"></a>[§196](../../ARCHITECTURE.md#196-dotted-home-pulses-while-a-tab-plays-sound) | Dotted Home pulses while a tab plays sound | [dashboards-widgets](../areas/dashboards-widgets.md), [tests](../areas/tests.md) | — | — |
+| <a id="197"></a>[§197](../../ARCHITECTURE.md#197-listen-to-the-reading-list) | Listen to the reading list | [voice-media](../areas/voice-media.md), [tests](../areas/tests.md) | — | — |

@@ -274,7 +274,7 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
+    onChange: s => { W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
       W.chatViewerLayout?.();
       navigation.changed(W);
@@ -1382,7 +1382,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
-  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx);
+  require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
   require('./source-local').register(ctx);require('./focus').register(ctx);require('./site-time').register(ctx);

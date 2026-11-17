@@ -10,6 +10,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav' }); return res.end(wav); }
     res.writeHead(200, { 'content-type': 'text/html' });
     if (req.url === '/long') return res.end(long);
+    if (/^\/article\d$/.test(req.url)) return res.end('<!doctype html><title>Article ' + req.url.slice(-1) + '</title><article><h1>Article ' + req.url.slice(-1) + '</h1><p>The harbour was quiet at dawn and the boats waited for the tide to turn.</p><p>Later the wind rose and the gulls came back over the stones.</p></article>');
     if (req.url === '/sound') return res.end('<!doctype html><title>Sound</title><audio id="a" src="/tone.wav" autoplay loop></audio>');
     res.end('<!doctype html><title>Page ' + req.url.slice(1) + '</title><p>x');
   });
@@ -90,6 +91,24 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     sw.reload(); await until(() => !sw.isLoading(), 5000);
     check('195 ... and on the next load as it plays', !!await until(async () => Math.abs(await vol() - 0.3) < 0.01, 4000), await vol());
     check('195 back to full, the tab is untouched again', W.tabs.setVolume(st, 1) && !!await until(async () => await vol() === 1, 3000) && tabs.list().tabs.find(t => t.id === st)?.volume === undefined);
+
+    // §197: /listen plays the unread reading list one article after another in one tab, marking each read
+    const rl = require('../reading-list').of(P0), lq = require('../listen-queue'), added = [];
+    for (const n of [1, 2]) { const r = rl.add({ url: base + '/article' + n, title: 'Article ' + n, text: 'The harbour was quiet at dawn.' }); if (r.ok) added.push(r.id); }
+    const unreadBefore = rl.list().filter(x => !x.read).map(x => x.id).filter(id => !added.includes(id));
+    for (const id of unreadBefore) rl.update(id, { read: true }); // only this test's two are unread
+    try {
+      const b = await lq.begin(W), q = lq._queue(W);
+      check('197 /listen opens the oldest unread article and reads it aloud', b.ok && !!q && /\/article1$/.test(tabs.wcOf(q.tab)?.getURL() || '') && !!W.readAloudView, b);
+      if (q) open.push(q.tab);
+      const f1 = await lq.finished(W);
+      check('197 when it finishes it is marked read and the next one plays in the same tab', f1.ok && f1.done === false && rl.get(added[0])?.read === true && /\/article2$/.test(tabs.wcOf(q.tab)?.getURL() || '') && !!W.readAloudView, f1);
+      const f2 = await lq.finished(W);
+      check('197 after the last one the queue ends', f2.ok && f2.done === true && rl.get(added[1])?.read === true && !lq._queue(W));
+    } finally {
+      lq.end(W); for (const id of added) rl.remove(id); for (const id of unreadBefore) rl.update(id, { read: false });
+      require('../read-aloud').dispose?.(W);
+    }
 
     // §191: under auto-hide the vertical tab rail is a 4 px edge until the pointer reaches it
     plugins.of(P0).configure({ layout: { position: 'top', verticalTabs: true, autoHide: true, compact: false } });

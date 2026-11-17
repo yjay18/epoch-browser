@@ -56,6 +56,8 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 
 §145 keeps Weather's ambient rain when the forecast is unavailable and hides its forecast line; actual forecasts still select the appropriate weather field. Freeze supplies synthetic rain unless explicitly overridden with `weather:null`, and Weather uses its prototype's fixed 17.25-second particle phase. Murmuration renders its original transparent flock layer before compositing over the sky in the same context; Orrery integrates solar grain at bounded resolution. Registry `clock` metadata places Home's HTML above the art (including responsive rules and Flip-dot's omitted clock), and `coverage` records prototype-specific spatial minima. Preserve Nebula's strict volume thresholds when admitting Mercury's intentionally small rest cluster. `test/shotDotted.js` captures complete frozen Home pages through the shot runner.
 
+§196: Dotted designs beat their minute pulse every 1.25 s while a window's tab plays sound (`sound` in the payload; never under reduced motion).
+
 ## Verification
 
 §153 adds hidden suite `home18` for persistent Home, save/relaunch and the Home design select. Native dashboard fixtures return a hosted Home to its start renderer before deleting boards or resetting store revisions, using `test/home-harness.js`; closing Home does not dispose its renderer.

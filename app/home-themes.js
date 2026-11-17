@@ -51,8 +51,14 @@ function payload(r) {
   let look = 'dark'; try { look = require('./plugins').look(r.P, now, require('electron').nativeTheme.shouldUseDarkColors).tokens['color-scheme'] || 'dark'; } catch {}
   const state = { ...of(r.P).arrive('surface'), ...design(r) }, wantsWeather = registry.designs.find(d => d.id === state.current)?.weather === true;
   const weather = wantsWeather ? SI.weather(r.P, r.kind === 'home' && live(r)) : null;
-  return { ...state, visible: live(r), look, testing, hour12: SI.hour12(), country: SI.country(), weather: weather?.temp == null ? null : weather };
+  return { ...state, visible: live(r), look, testing, hour12: SI.hour12(), country: SI.country(), weather: weather?.temp == null ? null : weather, sound: soundOf(r.win) };
 }
+// §196: the Dotted designs pulse while a tab in their window plays sound (not muted); never under reduced motion (host.js)
+const audible = W => !!W?.tabs && W.tabs.list().tabs.some(t => t.audible && !t.muted);
+const soundOf = win => audible(ctx?.windows?.().find(W => W.win === win));
+const heard = new WeakMap(); // W -> what its Home last heard
+/** main's tab-change hook: tell the window's Home pages when sound starts or stops. */
+function soundChanged(W) { const now = audible(W); if (heard.get(W) === now) return now; heard.set(W, now); if (usesHost(W.profile)) sync(W.profile); return now; }
 // One origin survives internal navigation stages; only a newer owner action cancels it.
 function request(P, win, tabId) {
   let pending = requests.get(win); if (!pending) requests.set(win, pending = new Map());
@@ -171,4 +177,4 @@ function register(c) {
   c.handle('themes:set', ({ patch }, { profile }) => configure(profile, patch), ['shell', 'settings']);
   ticker = setInterval(() => sync(), 60000); ticker.unref();
 }
-module.exports = { create, of, design, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };
+module.exports = { soundChanged, create, of, design, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };

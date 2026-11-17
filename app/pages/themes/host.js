@@ -70,7 +70,9 @@
     stage.hidden = false;
     design.pointer(reduced || frozen ? { x: 0, y: 0, strength: 0 } : { ...pointer, strength: pointer.strength * Math.exp(-Math.max(0, idle - pointerAt - .3) * 3) });
     // Wall-clock epoch milliseconds belong to scene text, never to float shader animation time.
-    design.frame({ time: frozen ? t * (a ? timing()[a.name] : 0) : idle, tickAge: frozen ? 99 : idle - tickAt, t, active, from, to, art, scene, frozen: !!frozen });
+    // §196: while a tab plays sound the minute's pulse beats every 1.25 s (every design already answers it); still when reduced
+    const beat = config.sound && !reduced ? idle % 1.25 : 99;
+    design.frame({ time: frozen ? t * (a ? timing()[a.name] : 0) : idle, tickAge: frozen ? 99 : Math.min(idle - tickAt, beat), t, active, from, to, art, scene, frozen: !!frozen });
     if (frozen) { canvas.getContext?.('webgl2')?.finish(); window.__frameReady = true; return; }
     if (animation && !active) { state = to; animation = null; if (state !== 'home') { release(); stage.hidden = true; return; } }
     if (!reduced || active) raf = requestAnimationFrame(render);

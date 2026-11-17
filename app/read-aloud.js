@@ -36,7 +36,7 @@
     const view = W.readAloudView; W.readAloudView = null;
     if (view) { try { W.win.contentView.removeChildView(view); view.webContents.close(); } catch {} }
   }
-  async function start(W, tabId) {
+  async function start(W, tabId, opts = {}) { // opts.listen: §197's queue (plays at once; Finished asks for the next)
     const m = W.tabs, id = tabId ?? m.activeId(), t = m.list().tabs.find(t => t.id === id), wc = m.wcOf(id);
     if (!ctx || !wc || !t || t.internal || t.isHome || !/^https?:/.test(t.url)) return bad('Choose a web page');
     const documents = require('./page-document'), document = documents.snapshot(wc);
@@ -57,7 +57,7 @@
     require('./profiles').tag(view.webContents, W.profile); require('./looks').attach(view.webContents, W.profile, 'shell');
     view.setBackgroundColor('#00000000');
     view.webContents.on('will-navigate', e => e.preventDefault()); view.webContents.on('will-redirect', e => e.preventDefault()); view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    const s = { wc, id, document, url: wc.getURL(), ...extracted, ...safeReading(extracted.text), title: require('./media-text').redact(extracted.title), view, privateConfirmed: token };
+    const s = { wc, id, document, url: wc.getURL(), ...extracted, ...safeReading(extracted.text), title: require('./media-text').redact(extracted.title), view, privateConfirmed: token, listen: opts.listen === true };
     s.start = s.fromPage(s.start || 0);
     W.readAloudLayout = () => layout(W);
     sessions.set(W, s); W.win.contentView.addChildView(view);
@@ -95,13 +95,14 @@
   function register(c) {
     ctx = c;
     c.handle('read-aloud:start', (_p, { W }) => start(W));
-    c.handle('read-aloud:data', (_p, { W }) => { const s = sessions.get(W); return s ? { ok: true, text: s.text, start: s.start, title: s.title, privateConfirmed: !!s.privateConfirmed, settings: require('./settings-store').of(W.profile).get('media'), ...require('./media-ai').capabilities(W.profile), isTest: !!ctx.isTest, prices: require('./media-ai').PRICES, symbols: require('./data/voice-symbols.json') } : bad('Stopped'); }, 'read-player');
+    c.handle('read-aloud:data', (_p, { W }) => { const s = sessions.get(W); return s ? { ok: true, text: s.text, start: s.start, title: s.title, privateConfirmed: !!s.privateConfirmed, listen: !!s.listen, settings: require('./settings-store').of(W.profile).get('media'), ...require('./media-ai').capabilities(W.profile), isTest: !!ctx.isTest, prices: require('./media-ai').PRICES, symbols: require('./data/voice-symbols.json') } : bad('Stopped'); }, 'read-player');
     c.handle('read-aloud:highlight', async (p, { W }) => {
       const s = sessions.get(W);
       if (!s || Object.keys(p).some(k => !['start', 'end'].includes(k)) || !Number.isInteger(p.start) || !Number.isInteger(p.end) || p.start < 0 || p.end <= p.start || p.end > s.text.length || !require('./page-document').current(s.wc, s.document)) return bad('The page changed');
       return { ok: !!await exec(s.wc, 'highlight', { start: s.toPage(p.start), end: s.toPage(p.end) }) };
     }, 'read-player');
-    c.handle('read-aloud:stop', (_p, { W }) => { stop(W); return { ok: true }; }, ['shell', 'read-player']);
+    c.handle('read-aloud:stop', (_p, { W }) => { stop(W); require('./listen-queue').stopped(W); return { ok: true }; }, ['shell', 'read-player']);
+    c.handle('read-aloud:finished', (_p, { W }) => (sessions.get(W)?.listen ? require('./listen-queue').finished(W) : { ok: true, done: true }), 'read-player'); // §197
     c.handle('read-aloud:reader-request', (_p, { W }) => start(W));
   }
 })(typeof window === 'undefined' ? globalThis : window);

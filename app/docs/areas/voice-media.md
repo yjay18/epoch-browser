@@ -35,6 +35,8 @@ Dot style for site captions defaults off and is separate from transcription. A s
 
 §180: captures leave Chromium's PDF viewer uncovered (only that embed), so a PDF page can be annotated; the canvas exports PDF.
 
+§197: `/listen` reads unread reading-list articles back to back in one tab (`listen-queue.js`; `read-aloud:finished` asks for the next).
+
 ## Verification
 
 `node test/wave2-apps.js`, `node test/w6-tabs.js`, `node test/wave5-base.js`, `node test/wave5-listen.js`, `node test/wave5-image.js`, `node test/wave5-voice.js`, `node test/wave5-security.js`, `node test/w10-stt.js`, `node test/w10-stt-regressions.js`; suites `w2apps,w6tabs,base,listen,stt,image,voice,stream,d1`. Streaming tests use the loopback `test/stt-fixture.js` and fake capture. See [test selection](../testing.md).
@@ -49,6 +51,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [image-describe.js](../../image-describe.js) — On-demand visible image descriptions. Snapshot bytes are always cropped from page-capture&#39;s masked frame.
 - [image-source.js](../../image-source.js) — Image fetches use the chosen tab&#39;s Chromium session through http.js/globalThis.fetch. Never execute SVG.
 - [image-tools.js](../../image-tools.js) — Shared local image math and editor history. No DOM, network, profiles or Electron at load time.
+- [listen-queue.js](../../listen-queue.js) — §197: the listen queue. /listen reads the reading list&#39;s unread articles aloud one after another, oldest first, in one tab: when the player…
 - [media-ai.js](../../media-ai.js) — Main-only voice/image transport. Lanes call this API, never providers or key slots themselves &#40;§77&#41;. No Electron at load time. Raw audio/images…
 - [media-config.js](../../media-config.js) — Shared settings data for voice and images; no keys, network or platform access.
 - [media-ipc.js](../../media-ipc.js) — Owner-only media IPC and per-use private confirmation. No media authority is added to agents or MCP.

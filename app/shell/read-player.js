@@ -49,7 +49,7 @@
       if (data.isTest) return;
       at++;
     }
-    if (turn === generation) { pause(); at = 0; status('Finished'); }
+    if (turn === generation) { pause(); at = 0; status('Finished'); if (data.listen) api.finished(); } // §197: the next article
   }
   $('readPlay').onclick = () => {
     if (playing) { playing = false; paused = true; player?.pause(); window.speechSynthesis?.pause(); paint(); }
@@ -65,5 +65,5 @@
   window.addEventListener('keydown', e => { if (e.key === 'Escape') stop(); });
   window.addEventListener('pagehide', () => { closed = true; pause(); media.stop(); });
   // Switching tabs hides only the player; playback continues until navigation or explicit Stop.
-  paint(); if (data.text.length > 5000 && $('readVoice').value === 'natural') status(''); else play();
+  paint(); if (!data.listen && data.text.length > 5000 && $('readVoice').value === 'natural') status(''); else play(); // §197: a queue plays at once
 })();

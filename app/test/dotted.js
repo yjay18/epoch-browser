@@ -364,5 +364,10 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
   const third = fixture(); third.view.setBackgroundColor = () => { throw Error('Object has been destroyed'); };
   a.equal(Home.exit(profile, third.win, third.view, () => {}), true, 'a failed native exit still owns cleanup so the caller cannot detach it twice');
   a.equal(third.wc.closed, true, 'native setup failure immediately releases the retained WebContents');
+  { // §196: Home hears a tab in its window playing sound; a muted one does not count
+    const tabsNow = [{ audible: true, muted: false }], W = { profile, win: {}, tabs: { list: () => ({ tabs: tabsNow }) } };
+    a.equal(Home.soundChanged(W), true); tabsNow[0].muted = true; a.equal(Home.soundChanged(W), false, 'muted');
+    a.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '../pages/themes/host.js'), 'utf8'), /config\.sound && !reduced \? idle % 1\.25 : 99/, 'the beat stops under reduced motion');
+  }
   console.log('Dotted topage deadline and cancellation checks ok');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -12492,3 +12492,19 @@ Quick settings › This page has a Volume slider (0–100 %, steps of 5) for the
 Known limits: sound made with Web Audio (games, some players) is not changed; a page that sets its own media volume afterwards wins until the slider moves or the media plays again.
 
 Hidden: `phase6` (the audio's volume changes at once, again after a reload, and full volume leaves the tab untouched).
+
+## 196. Dotted Home pulses while a tab plays sound
+
+Every Dotted design already answers the minute's pulse (the shared `tickAge` the host passes each frame: a short swell when the clock turns over). While any tab in the window plays sound and is not muted (`t.audible && !t.muted`, from Chromium's audio state), the Home page's configure payload carries `sound: true` and the host (`pages/themes/host.js`) makes that pulse beat every 1.25 seconds, so each design breathes in its own way. Under reduced motion the host never beats (the designs already ignore the pulse there). main's tab-change hook calls `home-themes.soundChanged(W)`, which re-sends the payload only when the window's state flips.
+
+Known limit: the beat is steady, not timed to the music; Electron reports whether a tab is audible, not how loud it is.
+
+Node proof: `node test/dotted.js` (an audible tab counts, a muted one does not; the beat stops under reduced motion).
+
+## 197. Listen to the reading list
+
+`/listen` (command menu, "Listen to the reading list") reads the reading list's unread articles aloud one after another, oldest first, in one new tab (`listen-queue.js`, `reading-list:listen`). Each article loads from its address and read aloud starts on it with `listen: true`, so the player plays at once even when a long text would otherwise wait for a click. When the player reaches Finished it calls `read-aloud:finished` (the read player's own page only); main marks that article read and loads the next one in the same tab. After the last one the queue ends. Closing the player, going elsewhere in that tab or closing it ends the queue. Not in a private window (it has no reading list). An article that no longer loads ends the queue.
+
+`listen:start` was already the live captions channel, hence `reading-list:listen`.
+
+Hidden: `phase6` (the oldest unread article opens and plays, Finished marks it read and plays the next in the same tab, the queue ends after the last).

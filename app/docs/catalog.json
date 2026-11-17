@@ -445,6 +445,7 @@
         "image-describe.js",
         "image-source.js",
         "image-tools.js",
+        "listen-queue.js",
         "media-ai.js",
         "media-config.js",
         "media-ipc.js",
@@ -3583,6 +3584,20 @@
       "summary": "Per-tab volume",
       "areas": [
         "tabs-navigation",
+        "voice-media",
+        "tests"
+      ]
+    },
+    "196": {
+      "summary": "Dotted Home pulses while a tab plays sound",
+      "areas": [
+        "dashboards-widgets",
+        "tests"
+      ]
+    },
+    "197": {
+      "summary": "Listen to the reading list",
+      "areas": [
         "voice-media",
         "tests"
       ]

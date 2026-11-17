@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 if (trustedPage === 'shell/read-player.html') {
   contextBridge.exposeInMainWorld('dotRead', {
-    data: () => ipcRenderer.invoke('read-aloud:data', {}), highlight: value => ipcRenderer.invoke('read-aloud:highlight', value), close: () => ipcRenderer.invoke('read-aloud:stop', {}),
+    data: () => ipcRenderer.invoke('read-aloud:data', {}), highlight: value => ipcRenderer.invoke('read-aloud:highlight', value), close: () => ipcRenderer.invoke('read-aloud:stop', {}), finished: () => ipcRenderer.invoke('read-aloud:finished', {}),
     onJump: cb => ipcRenderer.on('read-aloud:jump', (_e, p) => cb(p)),
     onLook: cb => ipcRenderer.on('looks:update', (_e, p) => cb(p))
   });
