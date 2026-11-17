@@ -36,6 +36,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §189: `/temporary` opens a tab with its own in-memory session (`temp-tabs.js`), shared with its pop-ups, never saved, wiped once its last page is gone.
 
+§190: ⌘- or Shift-click picks tabs; a right-click on one shows `selectionItems` (group, bookmark, move, close for all of them).
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).

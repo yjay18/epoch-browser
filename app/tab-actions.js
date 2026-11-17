@@ -493,6 +493,32 @@ function menuItems(m, id, P, { split = [], W } = {}) {
   );
 }
 
+/**
+ * §190: the menu for several tabs picked in the strip (⌘-click, Shift-click): group, bookmark, move to a new window, close.
+ * The same model calls as the single-tab menu; every click re-checks which of them still exist.
+ */
+function selectionItems(m, ids, P) {
+  const rows = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
+  const picked = [...new Set(ids)].filter(id => m.has(id) && rows.has(id) && !rows.get(id).homeItem);
+  if (picked.length < 2) return [];
+  const tabs = n => n === 1 ? '1 tab' : n + ' tabs', alive = () => picked.filter(id => m.has(id));
+  const live = fn => () => { const now = alive(); if (now.length) fn(now); };
+  const loose = picked.filter(id => !rows.get(id).pinned), oneSpace = new Set(picked.map(id => m.spaceOf(id))).size === 1;
+  const pages = picked.filter(id => web(rows.get(id)) && /^https?:\/\//i.test(rows.get(id).url));
+  const units = now => [...new Set(now.flatMap(id => unitOf(m, id)))], first = info(m, picked[0]);
+  return sections(
+    [
+      ...(loose.length > 1 && oneSpace ? [{ label: `Add ${tabs(loose.length)} to new group`, click: live(now => editGroup(P, m.group(now.filter(id => !rows.get(id).pinned)))) }] : []),
+      ...(pages.length && !P?.incognito ? [{ label: `Bookmark ${tabs(pages.length)}`, click: live(now => {
+        const b = require('./bookmarks').of(P), all = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
+        for (const id of now) { const t = all.get(id); if (t && web(t) && /^https?:\/\//i.test(t.url)) b.add({ url: t.url, title: t.title, space: t.space }); }
+      }) }] : [])
+    ],
+    !P || P.incognito ? [] : [{ label: `Move ${tabs(picked.length)} to new window`, enabled: !!first && !refuseMove(P, m, units(picked), first.total), click: live(now => quiet(moveOut(P, m, units(now), pc(P)))) }],
+    [{ label: `Close ${tabs(picked.length)}`, click: live(now => closeMany(P, m, now)) }]
+  );
+}
+
 /** The group label's menu (27.7). Every click re-checks that the group still exists. */
 function groupMenuItems(m, gid, P) {
   const g = m.groupOf(gid);
@@ -534,7 +560,7 @@ function register(ctx) {
 /** Tests: fn(template, win) instead of the real menu (null: back to the real one; under ctx.isTest the default records). */
 function _setPopup(fn) { popup = typeof fn === 'function' ? fn : null; }
 
-module.exports = { CHAT_TOOLS, chatTurn, OPS, act, preview, menuItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
+module.exports = { CHAT_TOOLS, chatTurn, OPS, act, preview, menuItems, selectionItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
 
 // node tab-actions.js (npm run check): every op, both menus and both handlers against fake managers and a fake newWindow.
 if (require.main === module) {
@@ -821,6 +847,10 @@ if (require.main === module) {
     M.tabs.find(t => t.id === 2).muted = true;
     assert.ok(labels(menuItems(M, 2, P)).includes('Unmute tab'));
     for (const i of menuItems(M, 2, P, { split: SPLIT }).flatMap(i => [i, ...(i.submenu || [])])) assert.ok(i.type === 'separator' || typeof i.label === 'string');
+    // §190: several picked tabs: group (unpinned, one space), bookmark (web pages), move, close; Home and gone tabs never count
+    assert.deepEqual(labels(selectionItems(M, [1, 2, 3, 4, 5, 99], P)), ['Add 4 tabs to new group', 'Bookmark 3 tabs', '-', 'Move 5 tabs to new window', '-', 'Close 5 tabs']);
+    assert.deepEqual(labels(selectionItems(M, [1, 2], INC)), ['Close 2 tabs'], 'incognito: close only (a pinned tab never groups alone)');
+    assert.deepEqual(selectionItems(M, [2, 99], P), [], 'one tab left is no selection');
     M = fake([{ id: 1 }]);
     t = menuItems(M, 1, P);
     assert.deepEqual(['Move to new window', 'Close other tabs', 'Close tabs to the right'].map(l => t.find(i => i.label === l).enabled), [false, false, false], 'the only tab');

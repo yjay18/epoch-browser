@@ -89,17 +89,19 @@ function register(ctx) {
   // a native menu over the window, at the mouse (tab titles are page text: native menu labels only, never markup)
   ctx.handle('tabs:menu', withTabs((m, p, meta) => {
     if (!Number.isInteger(p.id) || !m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
+    // §190: several picked tabs (the right-clicked one among them) get the selection menu
+    const many = Array.isArray(p.ids) && p.ids.length >= 2 && p.ids.length <= 100 && p.ids.every(Number.isInteger) && p.ids.includes(p.id) ? p.ids : null;
     const show = () => {
       if (!m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
       let template = null;
-      try { template = composeMenu(m, p.id, meta.profile, meta.W); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
+      try { template = many ? require('./tab-actions').selectionItems(m, many, meta.profile) : composeMenu(m, p.id, meta.profile, meta.W); } catch (e) { process.stderr.write(`tab menu: ${e.message}\n`); }
       if (!Array.isArray(template) || !template.length) template = menuItems(m, p.id);
       const win = meta.ctx && meta.ctx.win ? meta.ctx.win() : null;
       if (popup) popup(template, win);
       else require('electron').Menu.buildFromTemplate(template).popup(win ? { window: win } : {});
       return { ok: true };
     };
-    return meta.W?.tabs ? require('./site-captions').probe(meta.W.tabs.wcOf(p.id)).then(show) : show();
+    return meta.W?.tabs && !many ? require('./site-captions').probe(meta.W.tabs.wcOf(p.id)).then(show) : show();
   }));
 }
 

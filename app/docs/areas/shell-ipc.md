@@ -36,6 +36,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §187: `app.on('login')` asks in the bar (`http-auth` card with user name and password, shell replies only); the values go to Chromium and are never kept.
 
+§191: under auto-hide the vertical tab rail is a 4 px edge revealed over the page (`ui:rail-reveal`).
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

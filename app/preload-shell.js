@@ -80,7 +80,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     temporary: () => call('tabs:new', { temporary: true }), // §189
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
-    menu: id => call('tabs:menu', { id }),  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)
+    menu: (id, ids) => call('tabs:menu', { id, ...(Array.isArray(ids) ? { ids } : {}) }), // §190: ids: the picked tabs  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)
     // the tab pass (27.11): a drag's drop (group: a number joins, null leaves, omitted keeps), a group label's drop,
     // every tab of this window for tab search, and one tab action (id omitted = the active tab)
     move: (id, index, group) => call('tabs:move', { id, index, ...(group === null || Number.isInteger(group) ? { group } : {}) }),
@@ -237,6 +237,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   ui: {
     focus: (target,text) => call('ui:focus-bar',{target,text}),
     revealBar: open => call('ui:bar-reveal', { open: open === true }),
+    revealRail: open => call('ui:rail-reveal', { open: open === true }), // §191
     overlay: (open, page) => call('ui:overlay', { open: open === true, page: page === true })
   },
   // Returns an unsubscribe function. The raw IPC event object never reaches the page.

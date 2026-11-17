@@ -234,6 +234,8 @@ function setIcon(n, fav, file = '') {
 let shownActive = 0, editing = 0, editPending = 0, reordering = false;   // the label being renamed; a rename asked for before its label arrived; renderTabs moving nodes
 // Keyed update, so a click is not lost when a load event re-renders mid-press.
 function renderTabs() {
+  for (const id of picked) if (!tabs.some(t => t.id === id)) picked.delete(id); // §190: closed or moved away
+  if (picked.size < 2) picked.clear();
   const gs = new Map(groupList.map(g => [g.id, g])), seq = [], entering = [];
   const order = tabs.map(t => t.id).join(','), moved = tabsEl.dataset.order && tabsEl.dataset.order !== order;
   const before = moved && !drag && !settle ? new Map([...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving')).map(n => [n, { x: n.offsetLeft, y: n.offsetTop }])) : null;
@@ -261,6 +263,7 @@ function renderTabs() {
     n.classList.toggle('loading', !!t.loading); n.classList.toggle('home', !!t.isHome); n.classList.toggle('err', !!t.error);
     n.classList.toggle('sleeping', t.sleeping === true);
     n.classList.toggle('temporary', t.temporary === true); // §189
+    n.classList.toggle('picked', picked.has(t.id)); // §190
     n.classList.toggle('pinned', t.pinned === true);   // icon only; the title lives in title=""
     n.title = (t.error === 'crash' ? title + ' · stopped working' : t.error ? title + ' · did not load' : title) + (t.pip ? ' · picture in picture' : '')
       + (t.sleeping ? ' · sleeping' : '') + (t.temporary ? ' · temporary' : '') + (muted ? ' · muted' : t.audible ? ' · playing sound' : '');
@@ -349,13 +352,30 @@ function renderStrip() {
 tabsEl.addEventListener('click', e => { if (noClick) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
 // With a split on screen, a press on another tab activates it on click instead: a drag of it can then still reach a pane (27.5)
 const offSplit = id => !isRail && !!splitNow && splitNow.left?.id !== id && splitNow.right?.id !== id;
+// §190: ⌘-click picks or unpicks a tab, Shift-click picks the run from the active tab; a right-click on a picked tab acts
+// on all of them; a plain click or Escape lets them go
+const picked = new Set();
+const pickKey = e => e.metaKey || e.ctrlKey || e.shiftKey;
+function pickTabs(n, e) {
+  const id = +n.dataset.id;
+  if (!picked.size && activeId != null) picked.add(activeId);
+  if (e.shiftKey) {
+    const ids = tabs.filter(t => !t.homeItem).map(t => t.id), a = ids.indexOf(activeId), b = ids.indexOf(id);
+    if (a >= 0 && b >= 0) { picked.clear(); for (const x of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) picked.add(x); }
+  } else if (picked.has(id) && id !== activeId) picked.delete(id); else picked.add(id);
+  if (picked.size < 2) picked.clear();
+  renderTabs();
+}
+function unpickTabs() { if (!picked.size) return false; picked.clear(); renderTabs(); return true; }
 tabsEl.addEventListener('mousedown', e => {
   const n = e.target.closest('.tab:not(.leaving)');
-  if (n && !n.classList.contains('home-item') && e.button === 0 && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
+  if (n && !n.classList.contains('home-item') && e.button === 0 && !pickKey(e) && !e.target.closest('.x, .aud') && +n.dataset.id !== activeId && !offSplit(+n.dataset.id)) call(dot.tabs.activate(+n.dataset.id));
 });
 tabsEl.addEventListener('click', e => {
   if (e.target.closest('input')) return;   // the rename field
   const n = e.target.closest('.tab:not(.leaving)'), x = e.target.closest('.x'), a = e.target.closest('.aud'), l = e.target.closest('.glabel');
+  if (n && !x && !a && !n.classList.contains('home-item') && pickKey(e)) return pickTabs(n, e);
+  if (!x && !a) unpickTabs();
   if (n?.classList.contains('home-item') && !x && !a) call(dot.tabs.activate(+n.dataset.id));
   else if (n && x) call(dot.tabs.close(+n.dataset.id));
   else if (n && a) muteTab(+n.dataset.id, a.getAttribute('aria-pressed') === 'true');   // never activates the tab
@@ -369,7 +389,7 @@ tabsEl.addEventListener('contextmenu', e => {
   const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab:not(.leaving)'); if (!l && !n) return;
   e.preventDefault();
   if (drag) return;
-  call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id)).then(r => { if (!r.ok) echo(errText(r)); });
+  call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id, picked.has(+n.dataset.id) ? [...picked] : undefined)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
   if (e.target.closest('input')) return;
@@ -2226,6 +2246,7 @@ dot.on('agent:confirm', req => {
 // Esc never hands back and never stops a paused task: in the hand-back note it only blurs.
 function onEscape() {
   menuCommand = null;
+  if (unpickTabs()) return; // §190
   if (window.dotWave2?.closeCheat()) return;
   if (!$('#commandPopover').hidden) return closeCommands(true);
   if (document.activeElement === handNote) return handNote.blur();
@@ -2369,6 +2390,11 @@ const edgeHides = () => !isSplit && !isRail && document.documentElement.classLis
 document.addEventListener('mouseenter',()=>{clearTimeout(hideBarTimer);if(edgeHides())dot.ui.revealBar(true);});
 document.addEventListener('mouseleave',()=>{if(edgeHides())hideBarTimer=setTimeout(()=>{if(edgeHides()&&!document.hasFocus())dot.ui.revealBar(false);},500);});
 window.addEventListener('blur',()=>{if(edgeHides())dot.ui.revealBar(false);});
+// §191: the vertical tab rail hides the same way, revealed while the pointer is on it
+const railHides = () => isRail && document.documentElement.classList.contains('auto-hide');
+let hideRailTimer;
+document.addEventListener('mouseenter',()=>{clearTimeout(hideRailTimer);if(railHides())dot.ui.revealRail(true);});
+document.addEventListener('mouseleave',()=>{if(railHides())hideRailTimer=setTimeout(()=>{if(railHides())dot.ui.revealRail(false);},500);});
 
 async function loadDashboards(){const r=await call(dot.dashboards.list());if(r.ok){dashboardCmds=r.dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name+' dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(d.id)}));if(!menu.hidden)renderMenu();}}
 dot.on('dashboards:update',loadDashboards);dot.on('watch:picked',r=>echo(r.ok?'✓ watch added to your dashboard':r.message||'Could not save the watch',4000));loadDashboards();

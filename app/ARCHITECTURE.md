@@ -12448,3 +12448,17 @@ The command menu's `/temporary` ("New temporary tab") opens a tab with its own i
 - The strip marks one with a dashed underline under its title and "· temporary" in its tooltip. History is kept as for any tab; extensions do not run in it. An incognito window refuses the command (it is temporary already).
 
 Node proof: `node temp-tabs.js` (a pop-up keeps the session, a sleeping tab's new page keeps it, the last page's close wipes it), `node session.js`. Hidden: `temptab` (own cookies, apart from an ordinary tab, request hooks run, a pop-up shares it, never saved, wiped when its last page closes).
+
+## 190. Picking several tabs in the strip
+
+Phase 6. In the tab strip, ⌘-click (Ctrl-click) picks or unpicks a tab, and Shift-click picks the run from the active tab to the clicked one; the active tab is always part of a pick. Picked tabs get a quiet hover background and a hairline, never the accent. A plain click on the strip, Escape, or the pick shrinking below two tabs (closed or moved away) lets them go. ⌘- and Shift-clicks never activate a tab.
+
+A right-click on a picked tab sends `tabs:menu {id, ids}` and main shows `tab-actions.selectionItems`: Add N tabs to new group (unpinned tabs of one space, then the group's name field, as Add to new group), Bookmark N tabs (web pages; not in a private window), Move N tabs to new window (with split partners; refused as for one tab when it would empty the window or the agent uses one), Close N tabs (`closeMany`, so ⌘⇧T brings them back and the agent's tabs stay). Every click re-checks which tabs still exist. A right-click on a tab that is not picked shows its own menu as before.
+
+Node proof: `node tab-actions.js` (items and counts, Home and closed tabs never count, a private window closes only). Hidden: `phase6` (⌘-click, Shift-click, the menu, grouping, closing exactly the picked tabs, a plain click letting go).
+
+## 191. Auto-hide also hides the vertical tab rail
+
+Phase 6's compact mode. Dot already had auto-hide for the bar (Settings › Look › Auto-hide: a 4 px edge until the pointer reaches it). With vertical tabs on, the 184 px tab rail stayed. Under auto-hide the rail is now a 4 px edge at the left too; when the pointer enters it the rail's view sends `ui:rail-reveal {open: true}` and lies over the page (the page keeps its 4 px offset, so nothing reflows), and half a second after the pointer leaves it goes back to its edge. A bar card or overlay keeps it shown. The channel acts only on the sender's window and is allowed in private windows like `ui:bar-reveal`.
+
+Hidden: `phase6` (the rail is 4 px under auto-hide, 184 px over an unmoved page when revealed, 4 px again after).

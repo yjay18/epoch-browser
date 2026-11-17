@@ -114,6 +114,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eHttpAuth.js](../../test/e2eHttpAuth.js) — Hidden HTTP authentication &#40;§187&#41;: a loopback page that asks for a user name and password shows the bar&#39;s sign-in card; a wrong password asks…
 - [test/e2ePanels.js](../../test/e2ePanels.js) — Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
 - [test/e2ePermissions.js](../../test/e2ePermissions.js) — Agent permissions: real settings IPC/DOM, document-bound forms, page input and redirect policy; local fixtures only.
+- [test/e2ePhase6.js](../../test/e2ePhase6.js) — Hidden phase 6 &#40;§190–&#41;: picked tabs and their menu; the auto-hidden tab rail. Loopback pages only; settings put back.
 - [test/e2eR4.js](../../test/e2eR4.js) — R4 hidden app checks. Voice uses a text-only fake host; native dictation remains unavailable.
 - [test/e2eRestyle.js](../../test/e2eRestyle.js) — Real chat dispatch and real DOM hit testing, with a loopback streaming model only. Runs hidden from e2e.js.
 - [test/e2eSafe.js](../../test/e2eSafe.js) — Safe Browsing: real session interception and owner clicks; local feeds and a fake Google v4 service only.

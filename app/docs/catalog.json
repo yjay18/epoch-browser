@@ -716,6 +716,7 @@
         "test/e2eHttpAuth.js",
         "test/e2ePanels.js",
         "test/e2ePermissions.js",
+        "test/e2ePhase6.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
@@ -3530,6 +3531,27 @@
       "summary": "Temporary tabs with throwaway cookies",
       "areas": [
         "tabs-navigation",
+        "tests"
+      ]
+    },
+    "190": {
+      "summary": "Picking several tabs in the strip",
+      "areas": [
+        "tabs-navigation",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "27",
+          "scope": "the tab menu for several picked tabs"
+        }
+      ]
+    },
+    "191": {
+      "summary": "Auto-hide also hides the vertical tab rail",
+      "areas": [
+        "shell-ipc",
         "tests"
       ]
     }

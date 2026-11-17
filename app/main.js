@@ -216,7 +216,7 @@ function newWindow(P, fill) {
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 function createWindow(P, { fill, body } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
-    memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
+    memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
   const firstOfP = !windowsOf(P).length;
   const crashed = firstOfP && require('./recovery').begin(P);
@@ -483,7 +483,9 @@ function layout(W) {
   const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
   const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
-  const bottom = W.barBottom = options.position === 'bottom', rail = options.verticalTabs ? 184 : 0;
+  // §191: under auto-hide the tab rail is a 4 px edge too; revealed, it lies over the page (the page keeps its width)
+  const railShown = !autoHide || W.railRevealed || W.overlayOpen || W.prompts.size > 0;
+  const bottom = W.barBottom = options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : 184) : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
   const bg = motion.color(W.profile);
   const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right, bg });
@@ -502,7 +504,8 @@ function layout(W) {
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
-    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: 184, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -184 }, finishLeft);
+    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: railShown ? 184 : 4, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -184 }, finishLeft);
+    if (autoHide && railShown && options.verticalTabs && !page) W.win.contentView.addChildView(W.tabRail); // over the page
   }
   W.shellView.setVisible(!page);
   W.shellView.setBounds({ x: 0, y: W.overlayOpen ? 0 : bottom ? height - visibleH : 0, width, height: W.overlayOpen ? height : visibleH });
@@ -1102,6 +1105,11 @@ function registerIpc() {
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
   handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find','tabs'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; }); // 'tabs': the rail's tab search button (27.6)
+  handle('ui:rail-reveal', ({ open }, { W }) => { // §191: the auto-hidden tab rail's edge; the sender's window
+    if (typeof open !== 'boolean') return BAD;
+    if (W.railRevealed !== open) { W.railRevealed = open; layout(W); }
+    return { ok: true };
+  });
   handle('ui:bar-reveal', ({ open }, { W }) => { // Ordinary auto-hide; the sender's window (PASSIVE).
     if (typeof open !== 'boolean') return BAD;
     W.barRevealed = open; layout(W); return { ok: true };
