@@ -1473,6 +1473,7 @@ app.on('login', (e, wc, details, info, callback) => {
 
 app.on('web-contents-created', (_e, wc) => {
   require('./temp-tabs').track(wc); // §189
+  wc.setWebRTCIPHandlingPolicy('default_public_interface_only'); // §216: calls use the one address the connection already shows, never other networks' (a VPN's real address stays hidden)
   require('./google-signin').guardDebugger(wc);
   wc.on('will-attach-webview', ev => ev.preventDefault()); // no <webview> anywhere
   wc.on('before-mouse-event', (_e, input) => {

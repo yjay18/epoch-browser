@@ -3794,6 +3794,19 @@
           "scope": "elements may be turned; side handles; hand-drawn font switch"
         }
       ]
+    },
+    "216": {
+      "summary": "WebRTC stays on the default public address",
+      "areas": [
+        "privacy-blocking"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "186",
+          "scope": "WebRTC leaks closed beside the per-site switches"
+        }
+      ]
     }
   },
   "fileSummaries": {

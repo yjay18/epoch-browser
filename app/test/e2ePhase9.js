@@ -53,6 +53,9 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports }) => {
     await drop(file('fake.png', 'image/png', Buffer.from('not a png').toString('base64')));
     check('212 bytes that are not a picture are refused by main', !!await until(() => C(`document.getElementById('status').textContent.includes('PNG, JPEG or WebP') && document.getElementById('selectionChip').hidden`), 3000));
 
+    // §216: every page, private or not, keeps WebRTC to the default network's public address
+    check('216 web pages use WebRTC on the default public address only', [tabs.wcOf(previous), tabs.wcOf(CT)].filter(Boolean).every(w => w.getWebRTCIPHandlingPolicy() === 'default_public_interface_only'));
+
     // §214: a model that takes pictures sees the board too, drawn by its open editor from what is stored
     const docs = require('../docs'), win = mainExports.windowOf(P0);
     const ds = docs.of(P0), d = ds.drawings.add(), box = { id: 'p9box001', type: 'rect', x: 0, y: 0, w: 400, h: 200, stroke: 'ink', width: 2, rough: 0, seed: 3 };

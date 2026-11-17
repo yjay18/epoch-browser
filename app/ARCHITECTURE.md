@@ -12656,3 +12656,9 @@ Shortcut: a draft file of a drawing that is later deleted stays until that profi
 **Hand-drawn font.** More › Hand-drawn font is a per-drawing switch (`scene.hand`): labels, the text editor and SVG export use macOS's own hand-drawn faces (Noteworthy, Chalkboard SE, Bradley Hand, Comic Sans MS, then any cursive); nothing is bundled.
 
 **Checks.** `test/w22-draw.js`: turned hit, bounds, enclosure, side middles, validation and SVG; hidden `phase9` e2e on a real draw tab: a side handle widens without changing height, the turn handle makes a quarter turn that is saved and drawn turned, and the font switch is saved; the existing `draw` suite still passes.
+
+## 216. WebRTC stays on the default public address
+
+Every web contents gets the WebRTC policy `default_public_interface_only` as it is created (main's `web-contents-created`), in every profile and private windows alike. Calls and peer-to-peer pages then gather candidates only from the network the connection already uses and its public address; other interfaces are never offered, so a VPN's underlying real address and second networks stay hidden. Chromium already hides local addresses behind mDNS names. There is no setting: video calls through STUN and TURN keep working, and only rare pages that talk directly between two machines over a second network lose that path.
+
+**Checks.** Hidden `phase9` e2e: a web tab and the chat page report the policy.
