@@ -244,6 +244,7 @@ function register(ctx) {
       const pre = wc && displayOk.get(wc.id);
       if (wc) displayOk.delete(wc.id);
       const allowed = pre && pre.origin === origin && pre.until > Date.now();
+      if (!allowed && decide(mine().origins.get(origin), ['display-capture']) === 'deny') return deny(); // before listing: no screen-recording ask for a refused site
       require('electron').desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then(async sources => {
         if (!sources.length) return deny();
         const picked = allowed && sources.length === 1 ? 0 : await request(pc(P), mine(), { origin, names: ['display-capture'], wc, sources: sources.map(s => s.name) });

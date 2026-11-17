@@ -325,9 +325,9 @@ function unloadFrom(ses, id) {
 const sessionsOf = P => [...sessions].filter(([, s]) => s.P.id === P.id).map(([ses]) => ses);
 async function loadEverywhere(P, it) { const reg = of(P); await Promise.all(sessionsOf(P).map(ses => loadInto(ses, P, it, reg))); barSoon(P); listSoon(P); }
 
-/** spaces.onSession: every space session of a saved profile gets that profile's enabled extensions. Never incognito or a twin. */
+/** spaces.onSession: every space session of a saved profile gets that profile's enabled extensions. Never incognito, a twin or a temporary tab. */
 function onSession(ses, space, P) {
-  if (!P || P.incognito || twins.has(ses) || sessions.has(ses)) return;
+  if (!P || P.incognito || twins.has(ses) || sessions.has(ses) || require('./temp-tabs').isTemporary(ses)) return; // §189: not in temporary tabs
   sessions.set(ses, { P, space, ext: null, loaded: new Set(), holds: 0, waiting: new Set() });
   let reg; try { reg = of(P); } catch { return; }
   for (const it of reg.items) if (it.enabled) loadInto(ses, P, it, reg);

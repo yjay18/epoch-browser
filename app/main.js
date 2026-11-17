@@ -1424,6 +1424,7 @@ app.on('select-client-certificate', (e, _wc, _url, _list, callback) => { e.preve
 // the owner's tabs (ghosts, Dot's own views) are refused, as before.
 app.on('login', (e, wc, details, info, callback) => {
   e.preventDefault();
+  if (!wc || wc.isDestroyed()) return callback();
   const P = require('./profiles').ofWebContents(wc), m = tabs.managerOf(wc), W = windowsOf(P).find(x => x.tabs === m);
   if (!W || !alive(W) || tabs.idOf(wc) == null) return callback();
   let host = String(info?.host || ''); try { host = new URL(details?.url || '').host || host; } catch {}
