@@ -3781,6 +3781,19 @@
           "scope": "board_read can include a picture of the board"
         }
       ]
+    },
+    "215": {
+      "summary": "/draw: turning shapes, side handles and a hand-drawn font",
+      "areas": [
+        "internal-pages-docs"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "elements may be turned; side handles; hand-drawn font switch"
+        }
+      ]
     }
   },
   "fileSummaries": {

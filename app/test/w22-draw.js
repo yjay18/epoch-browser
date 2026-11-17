@@ -15,6 +15,17 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   const grown = C.scale(line, { x: 0, y: 100, w: 100, h: 100 }, { x: 0, y: 100, w: 200, h: 50 }); a.deepEqual(C.absolute(grown), [0, 100, 200, 150], 'a resize moves a line\'s points with its box');
   a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 50 }).size, 40, 'text grows with its box'); a.equal(C.scale(word, C.bounds(word), { ...C.bounds(word), h: 25e9 }).size, C.LIMITS.size[1]);
   a.deepEqual(C.translate(box, 5, -5).x, 5); a.equal(C.snap(37, 24), 48); a.equal(C.snap(37, 0), 37);
+  { // §215: a turned shape is hit, bounded, bound to and exported turned; frames and connectors never turn; the hand font is a scene switch
+    const tall = el('rect', 0, 0, 100, 20, { fill: 'ink', r: Math.PI / 2 });
+    a.equal(C.hit(tall, 50, 5), true, 'its turned body'); a.equal(C.hit(tall, 5, 10), false, 'not where it was before the turn');
+    const b = C.bounds(tall); a.ok(Math.abs(b.x - 40) < 1e-9 && Math.abs(b.y + 40) < 1e-9 && Math.abs(b.w - 20) < 1e-9 && Math.abs(b.h - 100) < 1e-9, JSON.stringify(b));
+    a.equal(C.enclosed(tall, { x: 35, y: -45, w: 30, h: 110 }), true); a.equal(C.enclosed(tall, { x: -1, y: -1, w: 102, h: 22 }), false);
+    const right = C.sides(tall, 0)[0]; a.ok(Math.abs(right.x - 50) < 1e-9 && Math.abs(right.y - 60) < 1e-9, 'its right side middle turns with it');
+    a.equal(C.element(tall).r, Math.PI / 2); a.equal('r' in C.element({ ...tall, r: 0 }), false);
+    for (const bad of [{ ...tall, r: 4 }, { ...el('frame', 0, 0, 10, 10), r: 1 }, { ...line, r: 1 }]) a.throws(() => C.element(bad), /Invalid drawing/);
+    a.ok(C.toSVG([tall], C.WHITE).includes('rotate(90 50 10)'));
+    a.equal(C.scene({ v: 2, elements: [], hand: true }).hand, true); a.equal('hand' in C.scene({ v: 2, elements: [], hand: 'yes' }), false);
+  }
   // ---- strokes: one element always draws the same; clean is exact ----
   const lines = e => C.paint(e).filter(p => p.t === 'stroke');
   a.deepEqual(C.paint(box), C.paint({ ...box })); a.notDeepEqual(C.paint(box), C.paint({ ...box, seed: 12 }));

@@ -18,6 +18,14 @@ const linear = type => type === 'pen' || type === 'line' || type === 'arrow';
 const connector = e => e.type === 'line' || e.type === 'arrow';
 const closed = e => SHAPES.includes(e.type) || e.type === 'card';
 const K = e => e.k || 1;
+const HAND = '"Noteworthy", "Chalkboard SE", "Bradley Hand", "Comic Sans MS", cursive'; // §215: macOS's own hand-drawn faces, nothing bundled
+const turnable = e => SHAPES.includes(e.type) && e.type !== 'frame' || e.type === 'text' || e.type === 'image';
+/** A point turned by the element's own rotation about its centre (sign -1 turns it back into the element's frame). */
+function turn(e, x, y, sign = 1) {
+  if (!e.r) return { x, y };
+  const cx = e.x + e.w / 2, cy = e.y + e.h / 2, c = Math.cos(e.r * sign), n = Math.sin(e.r * sign), dx = x - cx, dy = y - cy;
+  return { x: cx + dx * c - dy * n, y: cy + dx * n + dy * c };
+}
 
 /** look: { fg, muted, accent, bg } as CSS colours. @returns the colours a scene on this paper draws with */
 function palette(paper, look) {
@@ -36,6 +44,8 @@ function element(e) {
   if (e.dash !== undefined) { if (!DASHES.includes(e.dash)) bad(); out.dash = e.dash; }
   if (e.g !== undefined) { if (!ID.test(e.g)) bad(); out.g = e.g; }
   if (e.lock === true) out.lock = true;
+  // §215: a turn in radians about the box's centre, for shapes (not frames), text and images
+  if (e.r !== undefined && e.r !== 0) { if (!num(e.r, -Math.PI, Math.PI) || !turnable(e)) bad(); out.r = e.r; }
   const label = need => {
     if (e.text === undefined || e.text === '') { if (need) bad(); return; }
     if (typeof e.text !== 'string' || e.text.length > LIMITS.text || e.text.includes('\0') || !num(e.size, ...LIMITS.size)) bad();
@@ -85,6 +95,7 @@ function scene(s) {
   for (const e of elements) if (connector(e)) for (const end of ['a', 'b']) if (e[end] && !shapes.has(e[end])) delete e[end];
   const out = { v: 2, elements, paper: s.paper || (s.v === 1 ? 'look' : 'white') };
   if (s.grid === true) out.grid = true;
+  if (s.hand === true) out.hand = true; // §215: labels in a hand-drawn font
   if (s.cover !== undefined) { const c = s.cover; if (!c || typeof c !== 'object' || !num(c.x) || !num(c.y) || !num(c.w, 1e-12) || !num(c.h, 1e-12)) bad(); out.cover = { x: c.x, y: c.y, w: c.w, h: c.h }; }
   if (s.camera !== undefined) { const c = s.camera; if (!c || typeof c !== 'object' || !num(c.x) || !num(c.y) || !num(c.z, ...LIMITS.zoom)) bad(); out.camera = { x: c.x, y: c.y, z: c.z }; }
   return out;
@@ -104,11 +115,16 @@ function sketchLayout(list) {
 const assets = s => [...new Set(s.elements.flatMap(e => e.type === 'image' ? [e.ref] : e.type === 'card' && e.card?.shot ? [e.card.shot] : []))];
 
 // ---- boxes ----
-const bounds = e => ({ x: e.x, y: e.y, w: e.w, h: e.h });
+/** The box an element covers, turned ones included. */
+function bounds(e) {
+  if (!e.r) return { x: e.x, y: e.y, w: e.w, h: e.h };
+  const c = Math.abs(Math.cos(e.r)), n = Math.abs(Math.sin(e.r)), w = e.w * c + e.h * n, h = e.w * n + e.h * c;
+  return { x: e.x + (e.w - w) / 2, y: e.y + (e.h - h) / 2, w, h };
+}
 function union(list) {
   if (!list.length) return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const e of list) { x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.w); y1 = Math.max(y1, e.y + e.h); }
+  for (const e of list) { const b = e.r ? bounds(e) : e; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 /** Absolute points [x,y,...] -> the box they span and the same points relative to it. */
@@ -128,7 +144,7 @@ function scale(e, from, to) {
   return out;
 }
 const snap = (v, step) => step ? Math.round(v / step) * step : v;
-const enclosed = (e, r) => e.x >= r.x && e.y >= r.y && e.x + e.w <= r.x + r.w && e.y + e.h <= r.y + r.h;
+const enclosed = (e, r) => { const b = e.r ? bounds(e) : e; return b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h; };
 const centre = e => ({ x: e.x + e.w / 2, y: e.y + e.h / 2 });
 
 // ---- shapes, in a box from the origin (the caller scales and places them) ----
@@ -200,24 +216,26 @@ function polylineDistance(px, py, pts, loop) {
   return best;
 }
 /** The exact outline of an element in world coordinates, without jitter. */
-function outline(e, n) {
+function outline(e, n, flat = false) {
   if (e.type === 'pen') return { pts: absolute(e), closed: false };
   if (connector(e)) return { ...route(e), closed: false };
-  const f = form(e.type, e.w, e.h, n);
-  return { pts: f.pts.map((v, i) => v + (i % 2 ? e.y : e.x)), closed: true, smooth: f.smooth };
+  const f = form(e.type, e.w, e.h, n), pts = f.pts.map((v, i) => v + (i % 2 ? e.y : e.x));
+  if (e.r && !flat) for (let i = 0; i < pts.length; i += 2) { const q = turn(e, pts[i], pts[i + 1]); pts[i] = q.x; pts[i + 1] = q.y; }
+  return { pts, closed: true, smooth: f.smooth };
 }
 function inside(e, px, py) {
+  if (e.r) ({ x: px, y: py } = turn(e, px, py, -1));
   if (px < e.x || py < e.y || px > e.x + e.w || py > e.y + e.h) return false;
   if (!closed(e) || ['rect', 'sticky', 'frame', 'card'].includes(e.type)) return true;
   if (e.type === 'ellipse') { const u = e.w ? (px - e.x) / e.w - .5 : 0, v = e.h ? (py - e.y) / e.h - .5 : 0; return u * u + v * v <= .25; }
-  const p = outline(e, 24).pts; let hit = false;
+  const p = outline(e, 24, true).pts; let hit = false;
   for (let i = 0, j = p.length / 2 - 1; i < p.length / 2; j = i++) { const xi = p[i * 2], yi = p[i * 2 + 1], xj = p[j * 2], yj = p[j * 2 + 1]; if (yi > py !== yj > py && px < (xj - xi) * (py - yi) / (yj - yi) + xi) hit = !hit; }
   return hit;
 }
 /** Is the point on this element? Text, images, filled or labelled shapes take their whole area; outlines take `tol` around the line. */
 function hit(e, px, py, tol = 6) {
-  const t = tol + e.width * K(e), tag = e.type === 'frame' ? 20 * K(e) : 0;
-  if (px < e.x - t || py < e.y - t - tag || px > e.x + e.w + t || py > e.y + e.h + t) return false;
+  const t = tol + e.width * K(e), tag = e.type === 'frame' ? 20 * K(e) : 0, b = e.r ? bounds(e) : e;
+  if (px < b.x - t || py < b.y - t - tag || px > b.x + b.w + t || py > b.y + b.h + t) return false;
   if (e.type === 'frame' && py < e.y && px <= e.x + Math.min(e.w, 180 * K(e))) return true;
   if (e.type === 'text' || e.type === 'image' || e.type === 'sticky' || e.type === 'card') return inside(e, px, py);
   const o = outline(e, 24);
@@ -232,7 +250,7 @@ function shapeAt(elements, px, py, max = Infinity, frames = false) {
   return best;
 }
 /** Everything a frame or shape holds: the other elements wholly inside its box. */
-const contents = (elements, c) => elements.filter(e => e !== c && e.id !== c.id && enclosed(e, c));
+const contents = (elements, c) => { const box = bounds(c); return elements.filter(e => e !== c && e.id !== c.id && enclosed(e, box)); };
 
 // ---- bindings: a connector end follows its shape ----
 /** Where the ray from a shape's centre towards (tx,ty) leaves its outline, pushed out by `gap`. */
@@ -250,7 +268,7 @@ function border(shape, tx, ty, gap = 0) {
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
 /** The four side middles of a shape, a `gap` outside its box: right, bottom, left, top. */
-const sides = (s, gap = 0) => [{ x: s.x + s.w + gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y + s.h + gap }, { x: s.x - gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y - gap }];
+const sides = (s, gap = 0) => [{ x: s.x + s.w + gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y + s.h + gap }, { x: s.x - gap, y: s.y + s.h / 2 }, { x: s.x + s.w / 2, y: s.y - gap }].map(p => turn(s, p.x, p.y));
 /**
  * Re-aim every bound connector at its shapes. Straight and curved ends leave the outline towards the other end;
  * elbow ends leave the facing side middles. @returns the same array when nothing moved
@@ -264,7 +282,7 @@ function anchorAt(shape, x, y, tol) {
   return best;
 }
 /** Where a pin sits: on the shape's own outline, towards that point of its box. */
-function pinned(shape, f, gap = 0) { return border(shape, shape.x + f[0] * shape.w, shape.y + f[1] * shape.h, gap); }
+function pinned(shape, f, gap = 0) { const q = turn(shape, shape.x + f[0] * shape.w, shape.y + f[1] * shape.h); return border(shape, q.x, q.y, gap); }
 function rebind(elements) {
   const by = new Map(elements.map(e => [e.id, e])); let changed = false;
   const out = elements.map(e => {
@@ -577,7 +595,7 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
   const b = union(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
   let body = clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`;
   for (const e of elements) {
-    body += `<g transform="translate(${f(e.x)} ${f(e.y)}) scale(${f(K(e))})">`;
+    body += `<g transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})">`;
     for (const p of paint(e)) {
       const colour = xml(colours[p.colour] || colours.ink);
       if (p.t === 'image') { if (images[p.ref]) body += `<image${p.x ? ` x="${f(p.x)}"` : ''}${p.y ? ` y="${f(p.y)}"` : ''} width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none" href="${xml(images[p.ref])}"/>`; }
@@ -645,6 +663,6 @@ function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdef
 
 const api = { sketchLayout, SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
   ANCHORS, anchorAt, pinned, form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
-  clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K };
+  clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

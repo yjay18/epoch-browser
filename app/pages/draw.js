@@ -30,7 +30,7 @@ async function mount(root, api, id, { page = false } = {}) {
   // ---- state ----
   const history = C.History(first.drawing.scene.elements), images = new Map(), cache = new WeakMap(), widths = new Map();
   let elements = history.state, synced = elements, updatedAt = first.drawing.updatedAt, selected = new Set(), tool = 'select';
-  let paper = first.drawing.scene.paper, grid = first.drawing.scene.grid === true, cover = first.drawing.scene.cover || null;
+  let paper = first.drawing.scene.paper, grid = first.drawing.scene.grid === true, hand = first.drawing.scene.hand === true, cover = first.drawing.scene.cover || null;
   // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, dash: null, size: 16 };
@@ -42,7 +42,7 @@ async function mount(root, api, id, { page = false } = {}) {
 
   // ---- colours: the drawing's own paper decides them, not the tab around it ----
   const look = () => { const s = getComputedStyle(document.documentElement), v = (n, d) => s.getPropertyValue(n).trim() || d; return { fg: v('--fg', '#ecebe6'), muted: v('--muted', '#8b8982'), accent: v('--accent', '#ff6a2b'), bg: v('--bg', '#09090a') }; };
-  function repaper() { pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; family = getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); }
+  function repaper() { pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; family = hand ? C.HAND : getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); root.classList.toggle('draw-hand', hand); for (const e of elements || []) cache.delete(e); }
   repaper();
   const measure = (text, size) => { let w = widths.get(text); if (w === undefined) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.font = `100px ${family}`; w = ctx.measureText(text).width; ctx.restore(); if (widths.size > 4000) widths.clear(); widths.set(text, w); } return w * size / 100; };
   const primsOf = (e, n) => { let c = cache.get(e); if (!c || c.n !== n) { c = { n, prims: C.paint(e, measure, n) }; cache.set(e, c); } return c.prims; };
@@ -68,12 +68,14 @@ async function mount(root, api, id, { page = false } = {}) {
     const box = [-64, -64, v.w + 64, v.h + 64];
     for (const e of list) {
       const s = v.z * C.K(e), ox = (e.x - v.x) * v.z + v.w / 2, oy = (e.y - v.y) * v.z + v.h / 2, ew = e.w * v.z, eh = e.h * v.z, margin = (e.width * 2 + 24) * s;
-      if (ox + ew < -margin || oy + eh < -margin || ox > v.w + margin || oy > v.h + margin) continue;
+      const bb = e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
+      if (bx + bb.w * v.z < -margin || by + bb.h * v.z < -margin || bx > v.w + margin || by > v.h + margin) continue;
       const big = Math.max(ew, eh);
       if (big < .75) { if (marks) marks.push(ox, oy); continue; } // too small to see: skipped, and marked
       c.globalAlpha = big < 1.5 ? (big - .75) / .75 : 1; c.lineCap = c.lineJoin = 'round';
       if (big < 5) { c.fillStyle = colours[e.stroke]; c.fillRect(ox, oy, Math.max(1, ew), Math.max(1, eh)); continue; }
-      const huge = big > 20000, fade = c.globalAlpha;
+      const huge = big > 20000 && !e.r, fade = c.globalAlpha; // shortcut: a turned shape is never cut to the window first, so one wider than ~20000 px on screen may draw less exactly
+      if (e.r) { c.save(); c.translate(ox + ew / 2, oy + eh / 2); c.rotate(e.r); c.translate(-ox - ew / 2, -oy - eh / 2); }
       for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768)) {
         const colour = colours[p.colour] || colours.ink;
         if (p.t === 'image') { const img = image(p.ref), ix = ox + (p.x || 0) * s, iy = oy + (p.y || 0) * s; if (img.complete && img.naturalWidth) c.drawImage(img, ix, iy, p.w * s, p.h * s); else { c.save(); c.globalAlpha = .3; c.strokeStyle = colours.muted; c.strokeRect(ix, iy, p.w * s, p.h * s); c.restore(); } }
@@ -95,6 +97,7 @@ async function mount(root, api, id, { page = false } = {}) {
           c.stroke(); c.setLineDash([]);
         }
       }
+      if (e.r) c.restore();
     }
     c.globalAlpha = 1;
   }
@@ -104,6 +107,12 @@ async function mount(root, api, id, { page = false } = {}) {
   const corners = b => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
   const ends = e => { const p = C.absolute(e); return [[sx(p[0]), sy(p[1])], [sx(p[2]), sy(p[3])]]; };
   const single = () => selected.size === 1 ? chosen()[0] : null;
+  // §215: corners resize both ways and side middles one way; with a turned element in the selection only corners, keeping its shape
+  const turnedIn = () => chosen().some(x => x.r);
+  const handlesOf = b => turnedIn() ? corners(b) : [...corners(b), [b.x + b.w / 2, b.y], [b.x + b.w, b.y + b.h / 2], [b.x + b.w / 2, b.y + b.h], [b.x, b.y + b.h / 2]];
+  /** The turn handle below one turnable element (the context bar sits above), in screen pixels, or null. */
+  const turnAt = () => { const one = single(); if (!one || one.lock || !C.turnable(one)) return null; const s = screenBox(C.bounds(one)); return [s.x + s.w / 2, s.y + s.h + 28]; };
+  const traceTurned = e => { ctx.beginPath(); corners(e).forEach(([x, y], i) => { const q = C.turn(e, x, y); ctx[i ? 'lineTo' : 'moveTo'](sx(q.x), sy(q.y)); }); ctx.closePath(); ctx.stroke(); };
   const connectable = () => { const e = tool === 'select' && !drag && !editing && single(); return e && C.closed(e) && e.type !== 'frame' && Math.min(e.w, e.h) * cam.z >= 28 ? e : null; };
   const dots = e => C.sides(e, 16 / cam.z).map(p => [sx(p.x), sy(p.y)]);
 
@@ -133,16 +142,18 @@ async function mount(root, api, id, { page = false } = {}) {
     // what is selected, and the handles it offers
     ctx.strokeStyle = ctx.fillStyle = pal.accent; ctx.lineWidth = 1;
     const list = chosen(), one = list.length === 1 ? list[0] : null;
-    if (hover && !drag) { const h = elements.find(x => x.id === hover); if (h) { const s = screenBox(h); ctx.globalAlpha = .45; ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4); ctx.globalAlpha = 1; } }
+    if (hover && !drag) { const h = elements.find(x => x.id === hover); if (h) { const s = screenBox(h); ctx.globalAlpha = .45; if (h.r) traceTurned(h); else ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4); ctx.globalAlpha = 1; } }
     if (aim) { const s = screenBox(aim); ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.strokeRect(s.x - 3, s.y - 3, s.w + 6, s.h + 6); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
     if (aim) for (const f of C.ANCHORS) { const q = C.pinned(aim, f), on = aimPin === f; ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y), on ? 5 : 3, 0, Math.PI * 2); ctx.globalAlpha = on ? 1 : .55; ctx.fill(); ctx.globalAlpha = 1; } // the eight pins; the one under the pointer is larger
     if (list.length && !editing) {
       if (one && C.connector(one)) { for (const [x, y] of ends(one)) { ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); } ctx.fillStyle = pal.accent; }
       else {
-        if (list.length > 1 && list.length <= 60) { ctx.globalAlpha = .45; for (const e of list) { const s = screenBox(e); ctx.strokeRect(s.x, s.y, s.w, s.h); } ctx.globalAlpha = 1; }
+        if (list.length > 1 && list.length <= 60 || one?.r) { ctx.globalAlpha = .45; for (const e of list) { const s = screenBox(e); if (e.r) traceTurned(e); else ctx.strokeRect(s.x, s.y, s.w, s.h); } ctx.globalAlpha = 1; }
         const s = screenBox(C.union(list)), b = { x: s.x - 5, y: s.y - 5, w: s.w + 10, h: s.h + 10 };
         ctx.strokeRect(b.x, b.y, b.w, b.h);
-        if (tool === 'select' && (!drag || drag.kind === 'resize')) for (const [x, y] of corners(b)) { ctx.fillStyle = pal.paper; ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8); }
+        if (tool === 'select' && (!drag || drag.kind === 'resize')) for (const [x, y] of handlesOf(b)) { ctx.fillStyle = pal.paper; ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8); }
+        const t = tool === 'select' && (!drag || drag.kind === 'turn') ? turnAt() : null;
+        if (t) { ctx.beginPath(); ctx.moveTo(t[0], t[1] - 5); ctx.lineTo(t[0], b.y + b.h); ctx.stroke(); ctx.beginPath(); ctx.arc(t[0], t[1], 5, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); }
         ctx.fillStyle = pal.accent;
       }
       const link = connectable(); if (link) for (const [x, y] of dots(link)) { ctx.globalAlpha = .55; ctx.beginPath(); ctx.arc(x, y, 4, 0, 6.2832); ctx.fill(); ctx.globalAlpha = 1; }
@@ -193,7 +204,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
 
   // ---- saving: 600 ms after a change, with the note's picture; the view alone is saved on leaving ----
-  const scene = () => ({ v: 2, elements, paper, ...(grid ? { grid: true } : {}), ...(cover ? { cover } : {}), ...(page ? { camera: { x: cam.x, y: cam.y, z: cam.z } } : kept ? { camera: kept } : {}) });
+  const scene = () => ({ v: 2, elements, paper, ...(grid ? { grid: true } : {}), ...(hand ? { hand: true } : {}), ...(cover ? { cover } : {}), ...(page ? { camera: { x: cam.x, y: cam.y, z: cam.z } } : kept ? { camera: kept } : {}) });
   function changed() { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 600); paintBar(); paintContext(); draw(); }
   /** Every change goes through here: connectors lose ends whose shape is gone and re-aim at the ones that moved. */
   function settle(list) { const ids = new Set(list.map(e => e.id)); return C.rebind(list.map(e => C.connector(e) && (e.a && !ids.has(e.a) || e.b && !ids.has(e.b)) ? { ...e, a: ids.has(e.a) ? e.a : undefined, b: ids.has(e.b) ? e.b : undefined } : e)); }
@@ -227,7 +238,7 @@ async function mount(root, api, id, { page = false } = {}) {
     showDraft(r.draft);
     if (r.drawing.updatedAt === updatedAt || dirty || saving || drag || editing) return; // unsaved work meets the newer scene in flush()
     updatedAt = r.drawing.updatedAt; synced = r.drawing.scene.elements; history.record(synced); elements = history.state; kept = r.drawing.scene.camera;
-    cover = r.drawing.scene.cover || null; if (r.drawing.scene.paper !== paper) { paper = r.drawing.scene.paper; repaper(); }
+    cover = r.drawing.scene.cover || null; if (r.drawing.scene.paper !== paper) { paper = r.drawing.scene.paper; repaper(); } if ((r.drawing.scene.hand === true) !== hand) { hand = !hand; repaper(); }
     select([...selected].filter(i => elements.some(e => e.id === i))); paintBar(); draw();
     if (!page) fitAll(); // beside the chat, the view follows what the model just drew
     else if (focus && [focus.x, focus.y, focus.z].every(Number.isFinite)) { cam.x = focus.x; cam.y = focus.y; cam.z = Math.min(1e5, Math.max(1e-3, focus.z)); draw(); } // §178: a capture to annotate
@@ -341,7 +352,7 @@ async function mount(root, api, id, { page = false } = {}) {
     !first.private && ['Export PDF', async () => { commitEditor(); return await flush() && api.export(id, 'pdf', { data: picture(list, 4096) }); }], // §180: a marked-up page saved as a copy
     !first.private && !whole && ['Export clear PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096, undefined, true) }); }]]; };
   function openMore() {
-    rows(more, [['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
+    rows(more, [['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
       elements.length && ['Fit all', fitAll], elements.some(e => e.lock) && ['Unlock all', () => commit(elements.map(e => e.lock ? { ...e, lock: undefined } : e))], cover && ['Clear cover', () => { cover = null; changed(); }],
       ...(elements.length ? exporting(elements) : [])]);
   }
@@ -399,7 +410,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const list = chosen(); if (!list.length || drag || editing || anim) { context.dataset.away = 'true'; return; }
     const s = screenBox(C.union(list)), w = context.offsetWidth, h = context.offsetHeight, above = s.y - h - 22;
     context.dataset.away = String(s.x > W || s.y > H || s.x + s.w < 0 || s.y + s.h < 0);
-    context.style.left = Math.max(8, Math.min(W - w - 8, s.x + s.w / 2 - w / 2)) + 'px'; context.style.top = Math.max(8, Math.min(H - h - 64, above >= 8 ? above : s.y + s.h + 22)) + 'px';
+    context.style.left = Math.max(8, Math.min(W - w - 8, s.x + s.w / 2 - w / 2)) + 'px'; context.style.top = Math.max(8, Math.min(H - h - 64, above >= 8 ? above : s.y + s.h + (turnAt() ? 46 : 22))) + 'px';
   }
 
   // ---- pointer ----
@@ -414,7 +425,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const bindable = p => C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z);
   function handleAt(e) {
     const list = chosen(); if (!list.length || list.length === 1 && C.connector(list[0])) return -1;
-    const s = screenBox(C.union(list)); return corners({ x: s.x - 5, y: s.y - 5, w: s.w + 10, h: s.h + 10 }).findIndex(([x, y]) => near(e, x, y));
+    const s = screenBox(C.union(list)); return handlesOf({ x: s.x - 5, y: s.y - 5, w: s.w + 10, h: s.h + 10 }).findIndex(([x, y]) => near(e, x, y));
   }
   function shaped(d, to, square) {
     let w = Math.abs(to.x - d.from.x), h = Math.abs(to.y - d.from.y); if (square) w = h = Math.max(w, h);
@@ -436,10 +447,12 @@ async function mount(root, api, id, { page = false } = {}) {
     if (e.button !== 0) return;
     if (tool === 'select') {
       const one = single(), link = connectable(), end = one && C.connector(one) ? ends(one).findIndex(([x, y]) => near(e, x, y, 9)) : -1, dot = link ? dots(link).findIndex(([x, y]) => near(e, x, y, 9)) : -1, handle = end < 0 && dot < 0 ? handleAt(e) : -1;
-      const under = end < 0 && dot < 0 && handle < 0 && C.pick(elements, p.x, p.y, 6 / cam.z);
-      if (end >= 0) drag = { kind: 'end', which: end, base: elements, target: one };
+      const turnHandle = end < 0 && dot < 0 && handle < 0 && turnAt(), turning = turnHandle && near(e, turnHandle[0], turnHandle[1], 9);
+      const under = end < 0 && dot < 0 && handle < 0 && !turning && C.pick(elements, p.x, p.y, 6 / cam.z);
+      if (turning) { const c = C.centre(one); drag = { kind: 'turn', target: one, c, from: Math.atan2(p.y - c.y, p.x - c.x), start: one.r || 0, base: elements }; }
+      else if (end >= 0) drag = { kind: 'end', which: end, base: elements, target: one };
       else if (dot >= 0) drag = { kind: 'link', base: { ...fresh('arrow', C.K(link)), route: 'elbow' }, a: link, from: C.centre(link), quick: true };
-      else if (handle >= 0) { const box = C.union(chosen()), c = corners(box); drag = { kind: 'resize', box, anchor: { x: c[(handle + 2) % 4][0], y: c[(handle + 2) % 4][1] }, base: elements }; }
+      else if (handle >= 0) { const box = C.union(chosen()), c = handlesOf(box), o = handle < 4 ? (handle + 2) % 4 : 4 + (handle - 2) % 4; drag = { kind: 'resize', box, anchor: { x: c[o][0], y: c[o][1] }, axis: handle < 4 ? '' : handle % 2 ? 'x' : 'y', even: turnedIn(), base: elements }; }
       else if (under) { if (e.shiftKey) selected.has(under.id) ? select([...selected].filter(i => i !== under.id)) : select([...selected, under.id]); else if (!selected.has(under.id)) select([under.id]); drag = { kind: 'move', from: p, base: elements, set: C.carried(elements, selected), clone: e.altKey }; }
       else { if (!e.shiftKey) select([]); drag = { kind: 'marquee', from: p, keep: new Set(selected) }; }
       draw(); return;
@@ -459,7 +472,7 @@ async function mount(root, api, id, { page = false } = {}) {
     else if (tool === 'select') {
       const one = single(), link = connectable();
       if (one && C.connector(one) && ends(one).some(([x, y]) => near(e, x, y, 9)) || link && dots(link).some(([x, y]) => near(e, x, y, 9))) cursor = 'crosshair';
-      else { const h = handleAt(e); if (h >= 0) cursor = h % 2 ? 'nesw-resize' : 'nwse-resize'; else { over = C.pick(elements, p.x, p.y, 6 / cam.z) || null; if (over) cursor = over.lock ? '' : 'move'; } }
+      else { const h = handleAt(e), t = h < 0 && turnAt(); if (h >= 4) cursor = h % 2 ? 'ew-resize' : 'ns-resize'; else if (h >= 0) cursor = h % 2 ? 'nesw-resize' : 'nwse-resize'; else if (t && near(e, t[0], t[1], 9)) cursor = 'grab'; else { over = C.pick(elements, p.x, p.y, 6 / cam.z) || null; if (over) cursor = over.lock ? '' : 'move'; } }
     } else if (tool === 'line' || tool === 'arrow') pins = bindable(p) || null;
     canvas.style.cursor = cursor;
     const id = over && !selected.has(over.id) ? over.id : null, pinNow = pins ? pin(pins, p) || null : null;
@@ -479,9 +492,16 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     else if (d.kind === 'resize') {
       let q = snapped(p), w = Math.max(1 / cam.z, Math.abs(q.x - d.anchor.x)), h = Math.max(1 / cam.z, Math.abs(q.y - d.anchor.y));
-      if (e.shiftKey && d.box.w && d.box.h) { const k = Math.max(w / d.box.w, h / d.box.h); w = d.box.w * k; h = d.box.h * k; }
-      const to = { x: q.x < d.anchor.x ? d.anchor.x - w : d.anchor.x, y: q.y < d.anchor.y ? d.anchor.y - h : d.anchor.y, w, h };
+      if (d.axis === 'x') h = d.box.h; else if (d.axis === 'y') w = d.box.w;
+      else if ((e.shiftKey || d.even) && d.box.w && d.box.h) { const k = Math.max(w / d.box.w, h / d.box.h); w = d.box.w * k; h = d.box.h * k; }
+      const to = { x: d.axis === 'y' ? d.box.x : q.x < d.anchor.x ? d.anchor.x - w : d.anchor.x, y: d.axis === 'x' ? d.box.y : q.y < d.anchor.y ? d.anchor.y - h : d.anchor.y, w, h };
       d.moved = true; elements = C.rebind(d.base.map(x => selected.has(x.id) ? grown(C.scale(x, d.box, to)) : x));
+    }
+    else if (d.kind === 'turn') { // §215: Shift turns in 15° steps; near a quarter turn it settles on it
+      let a = d.start + Math.atan2(p.y - d.c.y, p.x - d.c.x) - d.from; const step = Math.PI / 12, quarter = Math.PI / 2;
+      a = e.shiftKey ? Math.round(a / step) * step : Math.abs(a - Math.round(a / quarter) * quarter) < .06 ? Math.round(a / quarter) * quarter : a;
+      a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; if (Math.abs(a) < 1e-6) a = 0;
+      d.moved = true; elements = C.rebind(d.base.map(x => { if (x.id !== d.target.id) return x; const { r, ...rest } = x; return a ? { ...rest, r: a } : rest; }));
     }
     else if (d.kind === 'marquee') { marquee = rect(d.from, p); selected = C.expand(elements, new Set([...d.keep, ...elements.filter(x => !x.lock && C.enclosed(x, marquee)).map(x => x.id)])); }
     else if (d.kind === 'erase') erase(p);
@@ -516,7 +536,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const d = drag; drag = null; guideLines = []; aim = null; aimPin = null; if (!d) return;
     if (d.kind === 'pan') { if (!reduced.matches && Math.hypot(d.vx, d.vy) > .15 && performance.now() - d.at < 60) { glide = { vx: d.vx, vy: d.vy, at: performance.now() }; } draw(); return; }
     if (d.kind === 'move') { if (d.moved) { const next = elements; elements = d.base; if (d.clone) { const copies = copied(next.filter(x => d.set.has(x.id)), 0); commit([...d.base, ...copies]); select(copies.map(c => c.id)); } else commit(next); } } // Option-drag leaves the original and moves a copy
-    else if (d.kind === 'resize' || d.kind === 'end') { if (d.moved) { const next = elements; elements = d.base; commit(next); } }
+    else if (d.kind === 'resize' || d.kind === 'end' || d.kind === 'turn') { if (d.moved) { const next = elements; elements = d.base; commit(next); } }
     else if (d.kind === 'erase') { if (elements !== d.base) { const kept = elements; elements = d.base; commit(kept); } }
     else if (d.kind === 'marquee') { marquee = null; paintContext(); }
     else if (d.kind === 'pen') {
