@@ -4,7 +4,7 @@ const MATERIALS = ['smoked', 'instrument', 'ink', 'phosphor'];
 module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle }) => {
   const http = require('node:http'), plugins = require('../plugins').of(profile), store = require('../settings-store').of(profile);
   const H = require('../home-themes');
-  const saved = { theme: plugins.data.theme, auto: structuredClone(plugins.data.auto), home: H.of(profile).state, layout: { ...plugins.data.layout }, sidebar: store.get('sidebar') };
+  const saved = { theme: plugins.data.theme, mode: plugins.data.mode, colors: structuredClone(plugins.data.colors), auto: structuredClone(plugins.data.auto), home: H.of(profile).state, layout: { ...plugins.data.layout }, sidebar: store.get('sidebar') };
   const server = http.createServer((req, res) => {
     const dark = req.url === '/dark';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -61,8 +61,8 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     const homeLook = async (theme, look) => {
       await until('material Home live look ' + theme, () => execute(homeWC, `document.documentElement.dataset.dotTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dottedLook === ${JSON.stringify(look)}`));
     };
-    const captureHome = async (name, look) => {
-      tabs.activate(home); homeWC.setBackgroundThrottling(false); await close(); await homeLook(name === 'dotlight' ? 'dot-light' : 'dot-' + name, look);
+    const captureHome = async (name, look, theme = name === 'dotlight' ? 'dot-light' : 'dot-' + name) => {
+      tabs.activate(home); homeWC.setBackgroundThrottling(false); await close(); await homeLook(theme, look);
       await fit(homeWC, tabs.viewOf(home).getBounds()); fitted.add(homeWC);
       await until('material Home fonts ' + name, () => execute(homeWC, 'document.fonts.status === "loaded"'));
       try {
@@ -77,53 +77,76 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
       }
     };
     for (const material of MATERIALS) {
-      plugins.configure({ theme: 'dot-dark' }); await homeLook('dot-dark', 'dark');
-      plugins.configure({ theme: 'dot-' + material });
-      try { await until('material applied to shell', () => S(`document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)}`)); }
-      catch (e) { // say what the shell and the look store held, so a full-run-only stall can be diagnosed
-        const shellState = await S('JSON.stringify({ theme: document.documentElement.dataset.dotTheme, material: document.documentElement.dataset.dotMaterial })').catch(x => 'shell unreachable: ' + x.message);
-        let look = ''; try { look = require('../plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors).theme; } catch (x) { look = 'look failed: ' + x.message; }
-        throw Error(`${e.message}; shell ${shellState}; stored theme ${plugins.data.theme}; auto ${JSON.stringify(plugins.data.auto)}; look ${look}; enabled ${plugins.state('dot-' + material)?.enabled}`);
+      const native = ['instrument', 'ink'].includes(material) ? 'light' : 'dark', opposite = native === 'dark' ? 'light' : 'dark';
+      for (const scenario of [
+        { name: material, mode: native, kind: 'native' },
+        { name: material + '-mode-' + opposite, mode: opposite, kind: 'mode' },
+        { name: material + '-colours', mode: native, kind: 'colours' }
+      ]) {
+        plugins.configure({ theme: 'dot-dark', mode: 'dark', colors: {} }); await homeLook('dot-dark', 'dark');
+        await until('material reset applied', () => S('document.documentElement.dataset.dotTheme === "dot-dark"'));
+        const colors = scenario.kind === 'colours' ? { ['dot-' + material]: { main: '#2f6fed', second: '#3b5bdb' } } : {};
+        plugins.configure({ theme: 'dot-' + material, mode: scenario.mode, colors });
+        try { await until('material applied to shell', () => S(`document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)} && document.documentElement.dataset.dotScheme === ${JSON.stringify(scenario.mode)}`)); }
+        catch (e) { // say what the shell and the look store held, so a full-run-only stall can be diagnosed
+          const shellState = await S('JSON.stringify({ theme: document.documentElement.dataset.dotTheme, material: document.documentElement.dataset.dotMaterial })').catch(x => 'shell unreachable: ' + x.message);
+          let look = ''; try { look = require('../plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors).theme; } catch (x) { look = 'look failed: ' + x.message; }
+          throw Error(`${e.message}; shell ${shellState}; stored theme ${plugins.data.theme}; auto ${JSON.stringify(plugins.data.auto)}; look ${look}; enabled ${plugins.state('dot-' + material)?.enabled}`);
+        }
+        for (const page of scenario.kind === 'colours' ? ['white'] : ['white', 'dark']) {
+          tabs.activate(ids[page]);
+          await until('material active tab', () => S(`document.querySelector('#tabs .tab[aria-selected="true"] .t')?.textContent === ${JSON.stringify(page === 'white' ? 'White page' : 'Dark page')}`));
+          const wc = tabs.wcOf(ids[page]); await fit(wc, tabs.viewOf(ids[page]).getBounds()); fitted.add(wc);
+          await close(); if (scenario.kind === 'native') await capture(scenario.name, 1, 'bar', page, false);
+          shell.send('ui:focus', { target: 'command', text: '' });
+          await until('material command focus', () => S("document.activeElement?.id === 'cmd' && document.activeElement.value === ''"));
+          await shell.insertText('/');
+          await until('material slash menu', () => visible('#menu'));
+          await capture(scenario.name, 2, 'menu', page, true); await close();
+          if (scenario.kind === 'colours') continue;
+          if (scenario.kind === 'native') {
+            shell.send('ui:focus', { target: 'command', text: '' });
+            await until('material query focus', () => S("document.activeElement?.id === 'cmd' && document.activeElement.value === ''"));
+            await shell.insertText('design journal');
+            await until('material suggestions', async () => await visible('#suggest') && await S("document.querySelectorAll('#suggest li').length > 0"));
+            await capture(scenario.name, 3, 'suggest', page, true); await close();
+          }
+          if (scenario.kind === 'native' || page === 'dark') {
+            // Exercise the real confirm renderer with a synthetic request; no agent/provider is started.
+            shell.send('agent:confirm', { id: 'materials-confirm', action: 'click', target: 'Delete account', reason: 'This action deletes the account.' });
+            await until('material confirm', () => visible('#confirm'));
+            await capture(scenario.name, 4, 'confirm', page, true); await close();
+          }
+          if (scenario.kind !== 'native') continue;
+          await until('material shield available', () => visible('#blocked'));
+          await S("document.getElementById('blocked').click(); true");
+          await until('material shield', () => visible('#shieldMenu'));
+          await capture(scenario.name, 5, 'shield', page, true); await close();
+          shell.send('ui:focus', { target: 'tabs' });
+          await until('material tab search', async () => await visible('#tabSearch') && await S("document.querySelectorAll('#tabResults li').length > 0"));
+          await capture(scenario.name, 6, 'tabs', page, true); await close();
+        }
+        if (scenario.kind !== 'colours') await captureHome(scenario.name, scenario.mode, 'dot-' + material);
       }
-      for (const page of ['white', 'dark']) {
-        tabs.activate(ids[page]);
-        await until('material active tab', () => S(`document.querySelector('#tabs .tab[aria-selected="true"] .t')?.textContent === ${JSON.stringify(page === 'white' ? 'White page' : 'Dark page')}`));
-        const wc = tabs.wcOf(ids[page]); await fit(wc, tabs.viewOf(ids[page]).getBounds()); fitted.add(wc);
-        await close(); await capture(material, 1, 'bar', page, false);
-        shell.send('ui:focus', { target: 'command', text: '' });
-        await until('material command focus', () => S("document.activeElement?.id === 'cmd' && document.activeElement.value === ''"));
-        await shell.insertText('/');
-        await until('material slash menu', () => visible('#menu'));
-        await capture(material, 2, 'menu', page, true); await close();
-        shell.send('ui:focus', { target: 'command', text: '' });
-        await until('material query focus', () => S("document.activeElement?.id === 'cmd' && document.activeElement.value === ''"));
-        await shell.insertText('design journal');
-        await until('material suggestions', async () => await visible('#suggest') && await S("document.querySelectorAll('#suggest li').length > 0"));
-        await capture(material, 3, 'suggest', page, true); await close();
-        // Exercise the real confirm renderer with a synthetic request; no agent/provider is started.
-        shell.send('agent:confirm', { id: 'materials-confirm', action: 'click', target: 'Delete account', reason: 'This action deletes the account.' });
-        await until('material confirm', () => visible('#confirm'));
-        await capture(material, 4, 'confirm', page, true); await close();
-        await until('material shield available', () => visible('#blocked'));
-        await S("document.getElementById('blocked').click(); true");
-        await until('material shield', () => visible('#shieldMenu'));
-        await capture(material, 5, 'shield', page, true); await close();
-        shell.send('ui:focus', { target: 'tabs' });
-        await until('material tab search', async () => await visible('#tabSearch') && await S("document.querySelectorAll('#tabResults li').length > 0"));
-        await capture(material, 6, 'tabs', page, true); await close();
-      }
-      await captureHome(material, ['instrument', 'ink'].includes(material) ? 'light' : 'dark');
     }
-    plugins.configure({ theme: 'dot-dark' }); await homeLook('dot-dark', 'dark');
+    plugins.configure({ theme: 'dot-dark', mode: 'dark', colors: {} }); await homeLook('dot-dark', 'dark');
     plugins.configure({ theme: 'dot-light' });
     await until('Dot light applied to shell', () => S('document.documentElement.dataset.dotTheme === "dot-light"'));
     await captureHome('dotlight', 'light');
+    plugins.configure({ theme: 'dot-smoked', mode: 'dark', colors: {} });
+    const settings = tabs.openSettings(); tabs.activate(settings); const settingsWC = tabs.wcOf(settings);
+    await until('material Settings loaded', () => !settingsWC.isLoading() && execute(settingsWC, 'typeof openSettingsSection === "function"'));
+    await until('material Settings Looks', () => execute(settingsWC, `openSettingsSection('looks'); document.getElementById('lookTheme').value === 'dot-smoked' && ['lookMode','lookMain','lookSecond'].every(id => { const e = document.getElementById(id); return !e.hidden && e.getClientRects().length > 0; })`));
+    await close(); await fit(settingsWC, tabs.viewOf(settings).getBounds()); fitted.add(settingsWC);
+    await until('material Settings fonts', () => execute(settingsWC, 'document.fonts.status === "loaded"'));
+    await fit(shell, owner.shellView.getBounds()); fitted.add(shell); await sleep(settle);
+    await shoot(p + 'materials-settings-looks', [], { on: owner });
   } finally {
     if (homeWC && !homeWC.isDestroyed()) homeWC.setBackgroundThrottling(homeThrottling);
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     if (owner && !owner.win.isDestroyed()) owner.win.close();
     H.configure(profile, { theme: saved.home.theme, pinned: saved.home.pinned, shuffle: saved.home.shuffle });
-    plugins.configure({ theme: saved.theme || 'dot-dark', auto: saved.auto, layout: saved.layout }); store.set('sidebar', saved.sidebar);
+    plugins.configure({ theme: saved.theme || 'dot-dark', mode: saved.mode, colors: saved.colors, auto: saved.auto, layout: saved.layout }); store.set('sidebar', saved.sidebar);
     server.closeAllConnections?.(); // keep-alive sockets from the pages would hold close() open until the run's timeout
     await new Promise(resolve => server.close(resolve));
   }

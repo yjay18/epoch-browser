@@ -46,8 +46,9 @@ function panelSymbols(value) {
 }
 function theme(value) {
   if (!plain(value)) error('invalid theme');
-  const { panelSymbols: symbols = {}, ...rest } = value;
-  return { tokens: tokens(rest), panelSymbols: panelSymbols(symbols) };
+  const { panelSymbols: symbols = {}, modes = {}, ...rest } = value;
+  keys(modes, ['light', 'dark'], 'theme modes');
+  return { tokens: tokens(rest), modes: Object.fromEntries(Object.entries(modes).map(([mode, set]) => [mode, tokens(set)])), panelSymbols: panelSymbols(symbols) };
 }
 function tokens(value) {
   if (!plain(value) || Object.keys(value).length > Object.keys(TOKENS).length) error('invalid theme tokens');
@@ -150,6 +151,9 @@ if (require.main === module) {
   for (const v of [{ secret: 'red' }, { bg: 'url(https://evil.test)' }, { radius: '999px' }]) a.throws(() => tokens(v));
   a.deepEqual(theme({ fg: '#fff', panelSymbols: { x: [[2, 3, 'fg']] } }).panelSymbols.x, [[2, 3, 'fg']]);
   for (const symbols of [{ unknown: [[1, 1, '#fff']] }, { x: '<svg/>' }, { x: [] }, { x: Array(197).fill([1, 1, '#fff']) }, ...[[14, 0, '#fff'], [1.5, 0, '#fff'], [1, 1, 'url(x)'], [1, 1, 'sans'], [1, 1, '#fff', 'extra']].map(d => ({ x: [d] })), { x: [[1, 1, '#fff'], [1, 1, 'fg']] }]) a.throws(() => panelSymbols(symbols));
+  a.deepEqual(theme({ fg: '#fff' }), { tokens: { fg: '#fff' }, modes: {}, panelSymbols: {} });
+  a.deepEqual(theme({ modes: { light: { bg: '#fff', 'color-scheme': 'light' }, dark: {} } }).modes.dark, {});
+  for (const modes of [{ light: { bg: 'url(x)' } }, { dark: { modes: {} } }, { light: { panelSymbols: {} } }, { other: {} }, []]) a.throws(() => theme({ modes }));
   a.equal(css('.tab { color: #eee; border-radius: 8px }').length, 1);
   for (const v of ['body {color:red}', '.x {position:fixed}', '@import "x";', '.x {background:url(x)}', '.x {color:var(--x)}', '.x{color:red!important}', '.x{c\\6flor:red}']) a.throws(() => css(v));
   a.ok(!fileName('../x') && !fileName('x/../y') && !fileName('/tmp/x'));

@@ -11,6 +11,22 @@
   function check(label, value, fn) { const row = node('label', undefined, 'switch-row'), name = node('span', label), input = node('input'); input.type = 'checkbox'; input.className = 'switch'; input.setAttribute('role', 'switch'); input.checked = value; input.addEventListener('change', () => fn(input.checked)); row.append(name, input); return row; }
   function button(label, fn) { const b = node('button', label, 'btn quiet'); b.type = 'button'; b.addEventListener('click', fn); return b; }
   const configure = patch => run(api.plugins.configure(patch), 'lookStatus');
+  let colourTimer, colourLast = 0;
+  const colourPending = {};
+  function flushColours() {
+    clearTimeout(colourTimer); colourTimer = null;
+    if (!Object.keys(colourPending).length) return;
+    const colors = { ...state.options.colors };
+    for (const [id, patch] of Object.entries(colourPending)) { colors[id] = { ...colors[id], ...patch }; delete colourPending[id]; }
+    state.options.colors = colors; colourLast = Date.now();
+    return configure({ colors });
+  }
+  function queueColour(key, value) {
+    const id = state.options.theme;
+    if ((colourPending[id]?.[key] || state.options.colors?.[id]?.[key]) === value) return;
+    colourPending[id] = { ...colourPending[id], [key]: value };
+    if (!colourTimer) colourTimer = setTimeout(flushColours, Math.max(0, 100 - (Date.now() - colourLast)));
+  }
   function settingsControl(p, key, def) {
     const label = node('label', sentence(def.label), 'k'); let field;
     if (p.id === 'road' && ['time', 'weather', 'car', 'pull', 'speed', 'depth', 'dot', 'force', 'accent'].includes(key)) {
@@ -65,6 +81,13 @@
     }
     const o = state.options, themes = state.plugins.filter(p => p.provides?.includes('theme')), transitions = state.plugins.filter(p => p.provides?.includes('transition'));
     for (const [id, value] of [['lookTheme', o.theme], ['lookDay', o.auto.day], ['lookNight', o.auto.night]]) pick(id, themes, value);
+    const palette = themes.find(p => p.id === o.theme)?.colours;
+    for (const id of ['lookModeLabel', 'lookMode', 'lookMainLabel', 'lookMain', 'lookSecondLabel', 'lookSecond']) $(id).hidden = !palette;
+    $('lookMode').value = o.mode;
+    if (palette) for (const [id, key] of [['lookMain', 'main'], ['lookSecond', 'second']]) {
+      if (document.activeElement !== $(id)) $(id).value = colourPending[o.theme]?.[key] || palette[key];
+    }
+    $('lookReset').hidden = $('lookResetLabel').hidden = !palette || !Object.keys(o.colors?.[o.theme] || {}).length;
     pick('lookBackground', state.plugins.filter(p => p.provides?.includes('background')), o.background, true); pick('transitionDefault', transitions, o.transitions.default, true);
     $('lookPosition').value = o.layout.position; $('lookAutoHide').checked = o.layout.autoHide; $('lookVertical').checked = o.layout.verticalTabs; $('lookCompact').checked = o.layout.compact;
     $('pluginLive').checked = o.liveEditing; $('lookAuto').value = o.auto.mode;
@@ -82,6 +105,16 @@
   $('homeTheme').onchange = e => themeChange({ theme: e.target.value });
   $('homeDesign').onchange = e => themeChange(e.target.value ? { pinned: e.target.value } : { pinned: null, shuffle: true });
   api.on('themes:update', load);
+  $('lookMode').onchange = e => configure({ mode: e.target.value });
+  for (const [id, key] of [['lookMain', 'main'], ['lookSecond', 'second']]) {
+    $(id).oninput = e => queueColour(key, e.target.value);
+    $(id).onchange = e => queueColour(key, e.target.value);
+  }
+  $('lookReset').onclick = () => {
+    const id = state.options.theme; delete colourPending[id];
+    const colors = { ...state.options.colors }; delete colors[id];
+    state.options.colors = colors; return configure({ colors });
+  };
   $('lookTheme').onchange = e => configure({ theme: e.target.value }); $('lookBackground').onchange = e => configure({ background: e.target.value });
   for (const [id, key] of [['lookPosition', 'position'], ['lookAutoHide', 'autoHide'], ['lookVertical', 'verticalTabs'], ['lookCompact', 'compact']]) $(id).onchange = e => configure({ layout: { ...state.options.layout, [key]: key === 'position' ? e.target.value : e.target.checked } });
   for (const [id, key] of [['lookAuto', 'mode'], ['lookDay', 'day'], ['lookNight', 'night']]) $(id).onchange = e => configure({ auto: { ...state.options.auto, [key]: e.target.value } });
@@ -90,5 +123,5 @@
   $('savePairs').onclick = () => { try { const pairs = {}; for (const line of $('transitionPairs').value.split('\n').filter(x => x.trim())) { const m = /^([^>=]+)>\s*([^>=]+)=\s*([a-z0-9-]*)$/.exec(line); if (!m) throw new Error(); pairs[m[1].trim() + '>' + m[2].trim()] = m[3]; } configure({ transitions: { ...state.options.transitions, pairs } }); } catch { status({ message: 'Use from > to = plugin on each line' }, 'lookStatus'); } };
   $('pluginLive').onchange = e => run(api.plugins.configure({ liveEditing: e.target.checked })); $('pluginLoad').onclick = () => run(api.plugins.load());
   $('lookEdit').onsubmit = async e => { e.preventDefault(); const button = $('lookEdit').querySelector('button'); button.disabled = true; try { await run(api.looks.change($('lookRequest').value), 'lookStatus'); } finally { button.disabled = false; } };
-  api.on('plugins:update', load); api.on('sources:update', load); document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); }); load();
+  api.on('looks:update', load); api.on('plugins:update', load); api.on('sources:update', load); document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); }); load();
 })();

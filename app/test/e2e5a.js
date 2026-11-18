@@ -103,7 +103,31 @@ module.exports = async h => {
     // §227: each material starter stamps its material on the shell, whose material stylesheets loaded
     for (const material of ['smoked','instrument','ink','phosphor']) { store.configure({theme:'dot-'+material}); check('the '+material+' starter stamps its material on the shell', !!await until(()=>S(`document.documentElement.dataset.dotMaterial===${JSON.stringify(material)}&&[...document.styleSheets].some(s=>s.href&&s.href.endsWith('materials/${material}.css'))`))); }
     store.configure({theme:'dot-dark'}); check('a theme without a material is classic', !!await until(()=>S(`document.documentElement.dataset.dotMaterial==='classic'`)));
-    store.configure({theme:m.id});
+    // §233: variants and colour controls through the installed Settings bridge and live shell.
+    const appearance = require('electron').nativeTheme, savedAppearance = appearance.themeSource;
+    try {
+      store.configure({ theme: 'dot-smoked', mode: 'light', colors: {} });
+      check('Smoked light stamps its scheme and light surface live', !!await until(async () => await S(`document.documentElement.dataset.dotScheme==='light'`) && await css(shell, 'bg') === '#efeeea'));
+      store.configure({ mode: 'system' });
+      for (const scheme of ['dark', 'light']) {
+        appearance.themeSource = scheme;
+        require('../looks').refresh(P0);
+        check('Match Mac follows the faked ' + scheme + ' appearance', !!await until(() => S(`document.documentElement.dataset.dotScheme===${JSON.stringify(scheme)}`)));
+      }
+      store.configure({ theme: 'dot-phosphor', mode: 'dark', colors: {} });
+      const stock = plugins.look(P0, new Date(), true).tokens.accent;
+      await I(`dotInternal.plugins.configure({colors:{'dot-phosphor':{main:'#2f6fed'}}})`);
+      const custom = plugins.look(P0, new Date(), true).tokens.accent;
+      check('Phosphor owner main colour reaches the shell', custom !== stock && !!await until(async () => await css(shell, 'accent') === custom));
+      check('material Settings exposes Mode and colour pickers', !!await until(() => I(`['lookMode','lookMain','lookSecond','lookReset'].every(id=>!document.getElementById(id).hidden)`)));
+      await I(`document.getElementById('lookReset').click(); true`);
+      check('Reset colours restores the stock accent and removes its override', !!await until(async () => !store.data.colors['dot-phosphor'] && await css(shell, 'accent') === stock));
+      store.configure({ theme: 'dot-dark' });
+      check('Classic hides Mode and all colour controls', !!await until(() => I(`['lookMode','lookMain','lookSecond','lookReset'].every(id=>document.getElementById(id).hidden)`)));
+    } finally {
+      appearance.themeSource = savedAppearance;
+      store.configure({ theme: m.id, mode: saved.mode, colors: saved.colors });
+    }
     const count=usage.totals({by:'feature',id:'look'}).calls;agent.setProvider({name:'look-fake',available:()=>true,complete:async()=>({stop_reason:'end_turn',content:[{type:'text',text:'{"tokens":{"accent":"#bd7137"}}'}],usage:{inTokens:50,outTokens:10}})});
     r=await S(`run('/look a warm quiet accent')`);check('/look applies a validated live edit and records provider usage',r.ok && usage.totals({by:'feature',id:'look'}).calls===count+1 && !!await until(async()=>await css(shell,'accent')==='#bd7137'));store.undo(m.id);
     let step=0;agent.setProvider({name:'look-tool-fake',available:()=>true,complete:async()=>step++?{stop_reason:'end_turn',content:[{type:'text',text:'Updated.'}]}:{stop_reason:'tool_use',content:[{type:'tool_use',id:'look-tool',name:'change_look',input:{id:m.id,patch:'{"tokens":{"accent":"#ba6532"}}'}}]}});

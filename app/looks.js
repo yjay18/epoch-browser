@@ -6,7 +6,13 @@ const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[d
 function cssFor(look, surface) {
   const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme', 'material'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
   const accentImage = look.accentImage;
-  let out = `:root{${declarations};color-scheme:${look.tokens['color-scheme'] || 'dark'}!important}\n`;
+  let materialColours = '';
+  if (look.colors && look.tokens.material && look.tokens.material !== 'classic') {
+    // Native Ink keeps its white field; owner ink/paper and key labels use the guarded colour pair.
+    if (look.tokens.material === 'ink') materialColours += ';--m-field-bg:var(--bg)!important';
+    if (look.colors.main) materialColours += `;--m-lead-bg:var(--accent)!important;--m-lead-hover-bg:var(--accent)!important;--m-lead-fg:${require('./colour').nudge('#000000', [look.tokens.accent])}!important`;
+  }
+  let out = `:root{${declarations}${materialColours};color-scheme:${look.tokens['color-scheme'] || 'dark'}!important}\n`;
   // User-origin important radii would prevent core materials from shaping their surfaces.
   if (surface !== 'shell' || !look.tokens.material || look.tokens.material === 'classic') out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
   out += `button,input,select,textarea{transition-duration:var(--motion,150ms)}\n`;
@@ -37,7 +43,7 @@ async function apply(wc, P, surface) {
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
     if (seq !== state.seq || wc.isDestroyed()) return debug(surface, seq, 'superseded after removal');
-    await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
+    await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
     debug(surface, seq, 'done ' + look.theme);
   } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load
@@ -89,6 +95,9 @@ if (require.main === module) {
     '.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n' +
     'button,input,select,textarea{transition-duration:var(--motion,150ms)}\n';
   a.equal(cssFor(look, 'settings'), settings);
+  const customInk = cssFor({ ...look, tokens: { ...look.tokens, material: 'ink', accent: '#3b5bdb' }, colors: { main: '#3b5bdb' } }, 'shell');
+  a.ok(customInk.includes('--m-field-bg:var(--bg)!important') && customInk.includes('--m-lead-fg:'));
+  a.equal(cssFor({ ...look, colors: { main: '#3b5bdb' } }, 'settings'), settings, 'Classic material paint stays unchanged');
   for (const material of ['classic', 'smoked']) a.equal(cssFor({ ...look, tokens: { ...look.tokens, material } }, 'settings'), settings);
   (async () => {
     const electronId = require.resolve('electron'), previous = require.cache[electronId], art = require('./art');
@@ -122,7 +131,7 @@ if (require.main === module) {
     const homes = [content('persistent-home'), content('hidden-home'), content('retained-home')], privateHome = content('private-home');
     let currentTheme = 'dot-smoked', currentTokens = { material: 'smoked' };
     const module0 = { exports: {} }, require0 = name => ({
-      './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
+      './colour': require('./colour'), './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
       electron: { nativeTheme: { shouldUseDarkColors: true } }, './art': { accent: () => null },
       './incognito': { childOf: p => p === P ? I : null },
       './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: () => [] } } : null },
@@ -153,6 +162,36 @@ if (require.main === module) {
     isolated.attach(nav, P, 'shell'); attached[0].cb();
     await new Promise(setImmediate);
     a.equal(seen.at(-1), 'navigation', 'attached preview gets the material on load too');
+    // Exercise the real variant builder, Home registry/payload and renderer host together, without Electron.
+    const path = require('node:path'), tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dot-look-mode-'));
+    const profile = { id: 'mode-home', name: 'Fixture', dir: path.join(tmp, 'profile'), locked: false }; fs.mkdirSync(profile.dir);
+    try {
+      plugins.init(tmp); const store = plugins.of(profile);
+      const document = { hidden: true, documentElement: { dataset: {} }, body: { dataset: {}, prepend() {} },
+        createElement: () => ({ setAttribute() {} }), getElementById: () => null, querySelector: () => null, addEventListener() {} };
+      const runtime = { document, window: { DotThemeRegistry: require('./theme-registry') }, matchMedia: () => ({ matches: false, addEventListener() {} }),
+        addEventListener() {}, setInterval: () => 0, cancelAnimationFrame() {} };
+      vm.createContext(runtime); vm.runInContext(fs.readFileSync(path.join(__dirname, 'pages/themes/host.js'), 'utf8'), runtime);
+      const hm = { exports: {} }, lm = { exports: {} }, homeState = require('./home-themes').create();
+      const electron = { nativeTheme: { shouldUseDarkColors: true } };
+      const shared = name => ({ './plugins': plugins, electron, './art': { accent: () => null }, './incognito': { childOf: () => null },
+        './profiles': { scoped: () => () => homeState, windowOf: () => null }, './owner-fill': { lookContents: () => [] }, './site-apps': { lookContents: () => [] },
+        './scene-info': { weather: () => null, country: () => '', hour12: () => false }, './looks': lm.exports, './home-themes': hm.exports })[name] || require(name);
+      vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'home-themes.js'), 'utf8'), { module: hm, require: shared });
+      vm.runInNewContext(fs.readFileSync(__filename, 'utf8'), { module: lm, require: shared });
+      const wc = new (require('node:events').EventEmitter)();
+      Object.assign(wc, { isDestroyed: () => false, getURL: () => require('node:url').pathToFileURL(path.join(__dirname, 'pages/start.html')).href,
+        insertCSS: async () => 'look', removeInsertedCSS: async () => {}, executeJavaScript: async script => vm.runInContext(script, runtime) });
+      hm.exports.attach(profile, { isDestroyed: () => false, isVisible: () => false }, { webContents: wc, getVisible: () => false }, 'home', 'launch', { valid: false });
+      wc.emit('did-finish-load');
+      for (const mode of ['light', 'dark', 'light']) {
+        store.configure({ theme: 'dot-smoked', mode }); lm.exports.refresh(profile); await new Promise(setImmediate);
+        a.equal(document.documentElement.dataset.dottedLook, mode, 'a mode change flips the existing Home host');
+        a.equal(document.documentElement.dataset.dotScheme, mode, 'the scheme stamp follows the final variant');
+      }
+      store.configure({ colors: { 'dot-smoked': { main: '#2f6fed', second: '#3b5bdb' } } }); lm.exports.refresh(profile); await new Promise(setImmediate);
+      a.equal(document.documentElement.dataset.dottedLook, 'light', 'colour refresh retains the selected Home mode');
+    } finally { plugins.of.drop(profile.id); plugins.dispose(); fs.rmSync(tmp, { recursive: true, force: true }); }
     console.log('looks self-check ok');
   })().catch(error => { console.error(error); process.exitCode = 1; });
 }

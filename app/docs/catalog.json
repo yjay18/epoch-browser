@@ -519,6 +519,7 @@
     },
     "extensions-plugins": {
       "files": [
+        "colour.js",
         "crx.js",
         "extensions.js",
         "look-editor.js",
@@ -4076,6 +4077,26 @@
           "scope": "refresh loaded Home surfaces through the host registry and protect light Home and chrome contrast"
         }
       ]
+    },
+    "233": {
+      "summary": "Light and dark modes, own colours",
+      "areas": [
+        "extensions-plugins",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "227",
+          "scope": "partial light/dark token modes, profile colours and untouched material renewal"
+        },
+        {
+          "kind": "amends",
+          "target": "232",
+          "scope": "scheme stamp, live Home mode changes and native-pinned/opposite/custom/Settings captures"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -4230,6 +4251,7 @@
     "plugin-starters/dot-ink/dot-plugin.json": "Bundled plugin manifest: Ink.",
     "plugin-starters/dot-ink/tokens.json": "Theme color, typography and material tokens for dot-ink.",
     "plugin-starters/dot-phosphor/dot-plugin.json": "Bundled plugin manifest: Phosphor.",
-    "plugin-starters/dot-phosphor/tokens.json": "Theme color, typography and material tokens for dot-phosphor."
+    "plugin-starters/dot-phosphor/tokens.json": "Theme color, typography and material tokens for dot-phosphor.",
+    "colour.js": "sRGB parsing, mixing, luminance, contrast and lightness nudges for theme variants and owner colours."
   }
 }

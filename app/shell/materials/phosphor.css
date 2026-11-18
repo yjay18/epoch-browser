@@ -1,45 +1,47 @@
 /* Phosphor: core material values and its distinctive surface treatment. */
 :root[data-dot-material="phosphor"] {
+  --m-text-glow: 0 0 9px rgb(from var(--accent) r calc(g - 45) calc(b - 44) / .6);
+  --m-spill: rgb(from var(--accent) r calc(g - 40) calc(b - 44) / .2);
   --m-field-dot-idle: transparent;
   --m-field-decoration: none;
   --m-row-lamp: none;
   --m-row-small-lamp: none;
   --m-row-ai-lamp: none;
   --m-row-shadow: none;
-  --m-tab-shadow: 0 0 16px #ff2d1e8c;
+  --m-tab-shadow: 0 0 16px rgb(from var(--accent) r calc(g - 45) calc(b - 44) / .5490196078431373);
   --m-key-shadow: none;
-  --m-lead-shadow: 0 0 16px #ff2d1e8c;
-  --m-bar: radial-gradient(120% 160% at 50% 0, #190504, #050303);
-  --m-pop: #060403;
-  --m-card: #060403;
+  --m-lead-shadow: 0 0 16px rgb(from var(--accent) r calc(g - 45) calc(b - 44) / .5490196078431373);
+  --m-bar: radial-gradient(120% 160% at 50% 0, rgb(from var(--bg) calc(r + 20) calc(g + 2) calc(b + 1)), var(--bg));
+  --m-pop: rgb(from var(--panel) calc(r + -5) calc(g + -2) calc(b + -3));
+  --m-card: var(--m-pop);
   --m-ring: transparent;
-  --m-shadow: 0 0 50px -6px #ff321e40, 0 24px 50px #000b;
-  --m-surface-shadow: inset 0 0 40px #ff321e12, var(--m-shadow);
+  --m-shadow: 0 0 50px -6px rgb(from var(--accent) r calc(g - 40) calc(b - 44) / .25098039215686274), 0 24px 50px #000b;
+  --m-surface-shadow: inset 0 0 40px rgb(from var(--accent) r calc(g - 40) calc(b - 44) / .07058823529411765), var(--m-shadow);
   --m-quiet: var(--accent);
   --m-row: var(--accent);
-  --m-row-fg: #1a0200;
-  --m-row-focus: inset 0 0 0 1px #1a0200;
+  --m-row-fg: rgb(from var(--bg) calc(r + 21) calc(g + -1) calc(b + -3));
+  --m-row-focus: inset 0 0 0 1px var(--m-row-fg);
   --m-tab-bg: var(--accent);
-  --m-focus: 1px solid #ff5a4a80;
-  --m-field-bg: #170706;
-  --m-field-active-bg: #200a08;
-  --m-field-state-bg: #170706;
-  --m-field-state-focus-bg: #200a08;
+  --m-focus: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  --m-field-bg: rgb(from var(--bg) calc(r + 18) calc(g + 4) calc(b + 3));
+  --m-field-active-bg: rgb(from var(--bg) calc(r + 27) calc(g + 7) calc(b + 5));
+  --m-field-state-bg: var(--m-field-bg);
+  --m-field-state-focus-bg: var(--m-field-active-bg);
   --m-field-fg: var(--accent);
   --m-field-shadow: none;
-  --m-field-focus-shadow: inset 0 0 12px #ff5a4a26;
-  --m-key-bg: #240c09;
+  --m-field-focus-shadow: inset 0 0 12px color-mix(in srgb, var(--accent) 15%, transparent);
+  --m-key-bg: rgb(from var(--bg) calc(r + 31) calc(g + 9) calc(b + 6));
   --m-key-fg: var(--accent);
   --m-lead-bg: var(--accent);
-  --m-lead-fg: #1a0200;
+  --m-lead-fg: var(--m-row-fg);
   --r-pop: 6px;
   --r-row: 3px;
   --r-field: 3px;
   --r-tab: 3px;
   --r-key: 3px;
-  --m-drop-bg: #ff5a4a14;
-  --m-divider: radial-gradient(ellipse, #ff5a4a80, transparent);
-  --m-tint-bg: #170706;
+  --m-drop-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+  --m-divider: radial-gradient(ellipse, color-mix(in srgb, var(--accent) 50%, transparent), transparent);
+  --m-tint-bg: var(--m-field-bg);
   --m-field-quiet: var(--accent);
 }
 :root[data-dot-material="phosphor"] .bar,
@@ -47,8 +49,8 @@
 :root[data-dot-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill),
 :root[data-dot-material="phosphor"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#listItems,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu,#aiList,.fill) *,
 :root[data-dot-material="phosphor"] :is(.agent-head,.agent-head *,.pcard .ptext,.confirm .ask,.confirm .what,.confirm .what b,.confirm .why,#aiTitle,.consent-heading,.consent-heading *,#panelEditorUrl,#phoneUrl,#aiQuestion,#aiScope),
-:root[data-dot-material="phosphor"] :is(button,kbd,.chip,.badge,.foot,.sm-n,.sm-when,label) { font-family: var(--mono); color: var(--accent); text-shadow: 0 0 9px #ff2d1e99; }
-:root[data-dot-material="phosphor"] .bar::after { height: 10px; background: linear-gradient(transparent, #ff321e33); mask: none; pointer-events: none; }
+:root[data-dot-material="phosphor"] :is(button,kbd,.chip,.badge,.foot,.sm-n,.sm-when,label) { font-family: var(--mono); color: var(--accent); text-shadow: var(--m-text-glow); }
+:root[data-dot-material="phosphor"] .bar::after { height: 10px; background: linear-gradient(transparent, var(--m-spill)); mask: none; pointer-events: none; }
 :root[data-dot-material="phosphor"] .bar::before { pointer-events: none; }
 :root[data-dot-material="phosphor"] .tab:not(.loading):not(.home) .led { visibility: hidden; }
 :root[data-dot-material="phosphor"] .term input { caret-color: var(--accent); }
@@ -66,7 +68,7 @@
 :root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage),
 :root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) * { color: var(--fg); font-family: var(--sans); text-shadow: none; }
 :root[data-dot-material="phosphor"] :is(#agent,#aiPopover) :is(.out,#aiDraft,#aiMessage) :is(code,pre,kbd) { font-family: var(--mono); }
-:root[data-dot-material="phosphor"] :is(#panelEditor,#phonePopover,#aiPopover,#schedulesPanel,#scheduleConfirm,#hover,#imagePopover,#externalAppSheet) :is(h1,h2,h3,strong,label) { color: var(--accent); font-family: var(--mono); text-shadow: 0 0 9px #ff2d1e99; }
+:root[data-dot-material="phosphor"] :is(#panelEditor,#phonePopover,#aiPopover,#schedulesPanel,#scheduleConfirm,#hover,#imagePopover,#externalAppSheet) :is(h1,h2,h3,strong,label) { color: var(--accent); font-family: var(--mono); text-shadow: var(--m-text-glow); }
 :root[data-dot-material="phosphor"] .tab:is(.loading,.home)[aria-selected="true"] .led { background: var(--m-row-fg); box-shadow: none; }
 :root[data-dot-material="phosphor"] :is(.bar,.tab,.term,.agent,.pcard,.confirm,#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,#schedulesPanel) { border-color: transparent; }
 /* Neutralise existing separator/control strokes; focus uses the explicit quiet outline. */
@@ -79,3 +81,26 @@
 :root[data-dot-material="phosphor"] #tabs > .tab[aria-selected="true"] :is(.aud,.pipmark) { color: var(--m-row-fg); text-shadow: none; }
 :root[data-dot-material="phosphor"] #tabs > .tab.pinned[aria-selected="true"] :is(.aud,.pipmark) { background: var(--m-tab-bg); }
 :root[data-dot-material="phosphor"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }
+
+/* Daylight print has inverse red ink blocks and no emitted light. */
+:root[data-dot-material="phosphor"][data-dot-scheme="light"] {
+  --m-bar: var(--bg);
+  --m-pop: var(--panel);
+  --m-card: var(--panel);
+  --m-ring: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+  --m-shadow: 0 12px 32px #0002;
+  --m-surface-shadow: var(--m-ring), var(--m-shadow);
+  --m-tab-shadow: none;
+  --m-lead-shadow: none;
+  --m-text-glow: none;
+  --m-spill: transparent;
+  --m-row-fg: var(--bg);
+  --m-field-bg: var(--bg);
+  --m-field-active-bg: var(--panel);
+  --m-field-focus-shadow: inset 0 -1px 0 var(--accent);
+  --m-key-bg: color-mix(in srgb, var(--accent) 8%, var(--bg));
+  --m-key-fg: color-mix(in srgb, var(--accent) 95%, var(--fg));
+  --m-lead-fg: var(--bg);
+  --m-focus: 1px solid var(--accent);
+  --m-tint-bg: var(--bg);
+}

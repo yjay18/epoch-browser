@@ -21,10 +21,10 @@
   --m-row-focus: inset 0 0 0 1.5px var(--bg);
   --m-tab-bg: var(--bg);
   --m-focus: 1.5px solid var(--fg);
-  --m-field-bg: #fff;
-  --m-field-active-bg: #fff;
-  --m-field-state-bg: #fff;
-  --m-field-state-focus-bg: #fff;
+  --m-field-bg: var(--bg);
+  --m-field-active-bg: var(--m-field-bg);
+  --m-field-state-bg: var(--m-field-bg);
+  --m-field-state-focus-bg: var(--m-field-bg);
   --m-field-fg: var(--fg);
   --m-field-shadow: inset 0 -1.5px 0 var(--fg);
   --m-field-focus-shadow: inset 0 -2.5px 0 var(--fg);
@@ -38,18 +38,18 @@
   --r-field: 3px;
   --r-tab: 2px;
   --r-key: 2px;
-  --m-drop-bg: radial-gradient(circle, #111 1px, transparent 1.4px) 0 0 / 4px 4px;
-  --m-divider: #111;
+  --m-drop-bg: radial-gradient(circle, var(--fg) 1px, transparent 1.4px) 0 0 / 4px 4px;
+  --m-divider: var(--fg);
   --m-tint-bg: var(--bg);
   --m-field-quiet: var(--fg);
 }
 :root[data-dot-material="ink"] .bar::after {
-  height: 10px; background: radial-gradient(circle, #111 1.2px, transparent 1.5px) 0 0 / 4px 4px;
+  height: 10px; background: radial-gradient(circle, var(--fg) 1.2px, transparent 1.5px) 0 0 / 4px 4px;
   mask: linear-gradient(transparent, #000); pointer-events: none;
 }
 :root[data-dot-material="ink"] .bar::before { pointer-events: none; }
-:root[data-dot-material="ink"] .tab .led { background: none; box-shadow: inset 0 0 0 1.2px #111; opacity: 1; }
-:root[data-dot-material="ink"] .tab:is([aria-selected="true"],.loading,.home) .led { background: #111; box-shadow: none; }
+:root[data-dot-material="ink"] .tab .led { background: none; box-shadow: inset 0 0 0 1.2px var(--fg); opacity: 1; }
+:root[data-dot-material="ink"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--fg); box-shadow: none; }
 :root[data-dot-material="ink"] .tab[aria-selected="true"] .t { font-weight: 600; }
 :root[data-dot-material="ink"] .term > :is(.chip,.badge,.tk,.hint,.stop,.prompt,.meter,.working,.becho,.urlview,.findtools,.restyle-strip),
 :root[data-dot-material="ink"] .term > :is(.urlview,.meter,.findtools) :is(span,button,kbd) { color: var(--fg); }
@@ -63,7 +63,7 @@
   top: calc(anchor(top) + 9px); right: calc(anchor(right) - 9px);
   bottom: calc(anchor(bottom) - 9px); left: calc(anchor(left) + 9px);
   z-index: 140; pointer-events: none;
-  background: radial-gradient(circle, #111 1.2px, transparent 1.5px) 0 0 / 4px 4px;
+  background: radial-gradient(circle, var(--fg) 1.2px, transparent 1.5px) 0 0 / 4px 4px;
   clip-path: polygon(calc(100% - 8px) 0, 100% 0, 100% 100%, 0 100%, 0 calc(100% - 8px), calc(100% - 8px) calc(100% - 8px));
 }
 :root[data-dot-material="ink"] :is(.pcard,.confirm,#prompt.consent-sheet) :is(.btn.lead,.btn.primary,#allow) :is(span,kbd) { color: var(--m-lead-fg); }
@@ -71,8 +71,8 @@
 :root[data-dot-material="ink"] :is(.pcard,.tkstrip)::before,
 :root[data-dot-material="ink"] .thinking .led { box-shadow: none; }
 :root[data-dot-material="ink"] :is(.sp-chip[aria-pressed="true"],#panelPin[aria-pressed="true"],#pip[aria-pressed="true"],.archive-toggle[aria-pressed="true"],#panelIconPicker button[aria-pressed="true"],.tab:hover):not(:where(.sp-row:hover *)) { background: var(--bg); }
-:root[data-dot-material="ink"] :is(#tabs > .tab.dragging,.lab-card,#aiDraft,.xbadge) { background: var(--bg); box-shadow: inset 0 0 0 1.5px #111; }
-:root[data-dot-material="ink"] .term input::placeholder { color: #111; opacity: 1; }
+:root[data-dot-material="ink"] :is(#tabs > .tab.dragging,.lab-card,#aiDraft,.xbadge) { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--fg); }
+:root[data-dot-material="ink"] .term input::placeholder { color: var(--fg); opacity: 1; }
 
 :root[data-dot-material="ink"] body::after { position-anchor: --m-ink-popover; }
 :root[data-dot-material="ink"]::after { position-anchor: --m-ink-card; }
@@ -84,3 +84,6 @@
 :root[data-dot-material="ink"] #swipe :is(#fill,#arrow) { stroke: var(--fg); }
 :root[data-dot-material="ink"] #swipe .track { stroke: color-mix(in srgb, var(--fg) 20%, var(--bg)); }
 :root[data-dot-material="ink"] :is(.btn.lead,.primary,.dot-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote):hover:not(:disabled) { filter: none; }
+
+:root[data-dot-material="ink"][data-dot-scheme="light"] { --m-field-bg: #fff; }
+:root[data-dot-material="ink"][data-dot-scheme="dark"] { --m-field-bg: var(--bg); }

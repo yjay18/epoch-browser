@@ -69,6 +69,7 @@
   "node command-sources.js",
   "node start-page.js",
   "node pages/spend-words.js",
+  "node colour.js",
   "node plugin-format.js",
   "node plugins.js",
   "node plugin-host.js",

@@ -4,7 +4,7 @@ Owns verified Chrome extensions and local Dot look/skill/art plugin packages.
 
 ## Entry points
 
-`extensions.js`, `crx.js`, `plugins.js`, `plugin-format.js`, `plugin-host.js`, `looks.js`, `plugin-starters/`.
+`colour.js`, `extensions.js`, `crx.js`, `plugins.js`, `plugin-format.js`, `plugin-host.js`, `looks.js`, `plugin-starters/`.
 
 ## Dependencies and consumers
 
@@ -16,9 +16,11 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§233 adds validated partial light/dark token modes, profile mode (Match Mac by default) and up to 50 per-theme main/second overrides, persisted with look Undo. Variant merge precedes main and material-strength surface tint, then the 4.5:1 fg/muted and Ink/Phosphor accent guard; `colour.js` owns numeric hex/rgb(a) operations (hsl(a) remains valid grammar and is left unchanged by that guard). Ink retains one ink and one paper. Theme list entries with modes project effective `colours` for Settings; absence hides the Mode and colour controls. Configure rejects non-plain/empty patches and prototype-related keys; colours require installed themes, stale saved theme entries drop individually and removal clears loaded profile colours. Older look versions reset mode/colours to their defaults. Partial variants default their scheme before merging, and AI patches also update matching active-variant keys. Translucent panels and low-alpha menus score over bg; menus at alpha ≥ 0.85 score over white/black pages. Nudges start from visible alpha composites, prefer a reachable same-side pole and keep the best result when contrast is unreachable. Pickers coalesce writes to 100 ms and consecutive colour-only history within one second; Reset removes only that theme, including queued input. `.starters-v7` renews only exact shipped §227/§232 snapshots, additionally checking manifest bytes, extra files and folder symlinks; cached profile edits/pending code and all choices stay, including Undo/Restore after renewal on later list/look calls. Classic without modes/overrides stays byte-identical. See [scheme paint](shell-ipc.md) and [capture checks](tests.md).
+
 §232 adds `home-themes.lookContents(P)` to live look refresh before the main-window lookup, with host sync alongside it even without a profile window, covering loaded Home tabs and retained Home views across windows. The existing host registry filters by profile, load readiness, native lifetime and exact installed start page; lazy, navigated and plugin content receive no tokens. The Home load callback also applies surface `start` after its installed-page check. Per-tab designs remain unchanged.
 
-§229–§231 add Instrument, Ink and red Phosphor through core CSS only. Starter token changes: Instrument darkens `warn` to `#9a3412`; Ink uses ink for muted/soft/warn/line and paper for panel/hover; Phosphor lifts `muted` to `#c2938c`, keeping `fg` and `sans` neutral for reading. Existing owner theme folders are never overwritten; these starter values describe fresh copies. Material styles never redefine user-origin tokens or alter Classic output.
+§229–§231 add Instrument, Ink and red Phosphor through core CSS only. Starter token changes: Instrument darkens `warn` to `#9a3412`; Ink uses ink for muted/soft/warn/line and paper for panel/hover; Phosphor lifts `muted` to `#c2938c`, keeping `fg` and `sans` neutral for reading. Edited owner theme folders are never overwritten; §233 renews only exact untouched shipped copies. Material styles never redefine user-origin tokens or alter Classic output.
 
 §228 adds Smoked styling without overriding user-origin theme tokens. `looks.refresh(P)` also reaches live autofill and site-app chrome through profile-filtered registry accessors (including standalone site apps), plus `W.navigationView`; navigation chrome attaches as `shell` on creation. Previewed web contents receive no look. Classic CSS output remains unchanged.
 
@@ -39,11 +41,12 @@ close a newer preview or prevent Apply. The lane regression simulates a delayed 
 
 ## Verification
 
-`node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).
+`node colour.js`, `node plugin-format.js`, `node plugins.js`, `node crx.js`, `node extensions.js`, `node test/plugins-settings.js`; suites `pass5a,ext,store`. See [test selection](../testing.md).
 
 ## Files
 
 <!-- generated:files:start -->
+- [colour.js](../../colour.js) — Small sRGB colour operations for theme variants and owner colour overrides. No Electron.
 - [crx.js](../../crx.js) — Chrome Web Store packages &#40;CRX3&#41;: download, signature check, a safe unzip, the store&#39;s update check. No Electron, no dependency.
 - [extensions.js](../../extensions.js) — Chrome extensions, per profile: installed from the Chrome Web Store &#40;crx.js&#41; or loaded unpacked, loaded into each of the profile&#39;s shared session,…
 - [look-editor.js](../../look-editor.js) — The model only receives the selected plugin&#39;s public look data, never a tab, key or another profile.

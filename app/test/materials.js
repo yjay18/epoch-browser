@@ -16,6 +16,26 @@ function selectors(list) {
   return [...result, list.slice(start).trim()];
 }
 const variables = css => Object.fromEntries([...rules(css)[0].body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, key, value]) => [key, value.trim()]));
+function resolvePaint(value, tokens, vars) {
+  const C = require('../colour');
+  const hex = c => C.hex(c) + (c[3] < 1 ? Math.round(c[3] * 255).toString(16).padStart(2, '0') : '');
+  value = value.replace(/var\((--[\w-]+)\)/g, (_, key) => resolvePaint(vars[key] || tokens[key.slice(2)], tokens, vars));
+  // Relative endpoints preserve native paint while allowing owner tints to reach metal and tube surfaces.
+  value = value.replace(/rgb\(from (#[\da-f]+) (r|calc\(r [+-] -?\d+\)) (g|calc\(g [+-] -?\d+\)) (b|calc\(b [+-] -?\d+\))(?: \/ ([\d.]+))?\)/gi, (_, color, r, g, b, alpha) => {
+    const c = C.parse(color).slice(0, 3).map((v, i) => { const delta = [r,g,b][i].match(/([+-]) ?(-?\d+)/); return Math.max(0, Math.min(255, v + (delta ? Number(delta[2]) * (delta[1] === '-' ? -1 : 1) : 0))); });
+    return hex([...c, alpha ? Number(alpha) : 1]);
+  }).replace(/rgba?\([^()]+\)/g, value => hex(C.parse(value)));
+  let before;
+  do {
+    before = value;
+    value = value.replace(/color-mix\(in srgb, (#[\da-f]+) ([\d.]+)%, (#[\da-f]+|transparent)\)/gi, (_, a, percent, b) => {
+      const first = C.parse(a), k = Number(percent) / 100;
+      if (b === 'transparent') return hex([...first.slice(0, 3), first[3] * k]);
+      const second = C.parse(b); return hex(C.mix(second, first, k));
+    });
+  } while (before !== value);
+  return value;
+}
 function styles() {
   const sheets = Object.fromEntries(['base', ...MATERIALS].map(name => [name, read(`shell/materials/${name}.css`)]));
   for (const [name, css] of Object.entries(sheets)) {
@@ -29,7 +49,7 @@ function styles() {
       }
       for (const [, value] of body.matchAll(/pointer-events\s*:\s*([^;]+);/g)) assert.equal(value.trim(), 'none', 'decoration never catches input');
       for (const [, token] of body.matchAll(/(?:^|;)\s*(--[\w-]+)\s*:/g)) assert.match(token, /^--(?:m-|r-)/, 'never redefine a theme token');
-      for (const [, value] of body.matchAll(/(?:^|;)\s*(?:border(?:-color)?|box-shadow)\s*:\s*([^;]+)/g)) assert.ok(!value.includes('var(--accent)') || /0 0 8px var\(--accent\)/.test(value), 'no solid accent frame');
+      for (const [, value] of body.matchAll(/(?:^|;)\s*(?:border(?:-color)?|box-shadow)\s*:\s*([^;]+)/g)) assert.ok(!value.includes('var(--accent)') || /0 0 (?:8px var\(--accent\)|6px 1px color-mix\(in srgb, var\(--accent\) 80%, transparent\))/.test(value), 'no solid accent frame');
     }
     assert.ok(!/backdrop-filter|@keyframes|animation\s*:/.test(css), 'blur and opening/animated glow belong to later phases');
   }
@@ -41,7 +61,7 @@ function styles() {
   assert.match(sheets.phosphor, /\.agent \.out,#aiDraft,#aiMessage/);
   materialRegressions(sheets);
   smokedMapping(sheets);
-  return contrast(sheets);
+  return { ...contrast(sheets), modes: schemeContrast(sheets) };
 }
 function materialRegressions(sheets) {
   const opaque = SCOPE + ':not([data-dot-material="smoked"])';
@@ -83,7 +103,7 @@ function smokedMapping(sheets) {
   const expand = value => value.replace(/var\((--[\w-]+)\)/g, (match, key) => !original.has(key) && aliases[key] ? expand(aliases[key]) : match);
   const mapping = new Map([['root values', [JSON.stringify([...original].map(key => [key, aliases[key]]))]]]);
   for (const { selector, body } of rules(sheets.base + sheets.smoked)) {
-    if (selector.includes(':not([data-dot-material="smoked"])') || selector === SCOPE + ' ::before,\n' + SCOPE + ' ::after') continue;
+    if (selector.includes('[data-dot-scheme=') || selector.includes(':not([data-dot-material="smoked"])') || selector === SCOPE + ' ::before,\n' + SCOPE + ' ::after') continue;
     const key = selector.replaceAll(SCOPE, ':root[data-dot-material="smoked"]').replace(/\s+/g, ' ');
     if (key === ':root[data-dot-material="smoked"]') continue;
     // The fallback dot expression is resolved on the input, keeping its local focus variable live.
@@ -101,7 +121,7 @@ function contrast(sheets) {
   const result = {};
   for (const material of MATERIALS) {
     const tokens = JSON.parse(read(`plugin-starters/dot-${material}/tokens.json`)), vars = variables(sheets[material]);
-    const resolve = value => value.replace(/var\((--[\w-]+)\)/g, (_, key) => resolve(vars[key] || tokens[key.slice(2)]));
+    const resolve = value => resolvePaint(value, tokens, vars);
     // Extract actual gradient endpoints/solid fills from material variables, never duplicate their values.
     const colours = value => [...resolve(value).matchAll(/#[\da-f]{3,8}\b/gi)].map(([hex]) => rgb(hex));
     const solid = name => colours(vars['--m-' + name])[0];
@@ -170,7 +190,7 @@ function contrast(sheets) {
   for (const name of ['ink', 'instrument', 'light']) {
     const tokens = JSON.parse(read(`plugin-starters/dot-${name}/tokens.json`)), bg = rgb(tokens.bg), fg = rgb(tokens.fg), muted = rgb(tokens.muted);
     const fills = [bg, mix(fg, bg, .055)];
-    if (name === 'instrument') fills.push(...[...sheets.instrument.matchAll(/--m-bar:([^;]+);/g)][0][1].match(/#[\da-f]{6}(?![\da-f])/gi).map(rgb));
+    if (name === 'instrument') fills.push(...resolvePaint(variables(sheets.instrument)['--m-bar'], tokens, variables(sheets.instrument)).match(/#[\da-f]{6}(?![\da-f])/gi).map(rgb));
     for (const fill of fills) {
       assert.ok(ratio(muted, fill) >= 4.5, name + ' quiet labels/meter');
       assert.ok(ratio(mix(rgb(tokens.soft), fill, navOpacity), fill) >= 3, name + ' disabled navigation');
@@ -202,10 +222,54 @@ function contrast(sheets) {
   result.lightAccent = ratio(text, rgb(light.bg)).toFixed(2) + ':1';
   return result;
 }
+function schemeContrast(sheets) {
+  const C = require('../colour'), result = {};
+  for (const material of MATERIALS) for (const mode of ['light', 'dark']) {
+    const source = JSON.parse(read(`plugin-starters/dot-${material}/tokens.json`)), tokens = { ...source, ...source.modes[mode] };
+    const vars = { ...variables(sheets[material]) };
+    const scope = `:root[data-dot-material="${material}"][data-dot-scheme="${mode}"]`;
+    // Use the first matching scheme block; reduced-transparency only makes Smoked more opaque.
+    const scheme = rules(sheets[material]).find(r => r.selector === scope);
+    if (scheme) for (const [, key, value] of scheme.body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) vars[key] = value.trim();
+    if (material === 'phosphor' && mode === 'light') {
+      assert.equal(vars['--m-ring'], 'inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent)');
+      assert.equal(vars['--m-shadow'], '0 12px 32px #0002');
+      assert.equal(vars['--m-surface-shadow'], 'var(--m-ring), var(--m-shadow)');
+      assert.equal(vars['--m-key-bg'], 'color-mix(in srgb, var(--accent) 8%, var(--bg))');
+      for (const name of ['text-glow', 'tab-shadow', 'lead-shadow']) assert.equal(vars['--m-' + name], 'none', 'daylight stays glow-free');
+    }
+    const endpoints = name => [...resolvePaint(vars['--m-' + name], tokens, vars).matchAll(/#[\da-f]{3,8}\b/gi)].map(([color]) => C.parse(color));
+    let worst = Infinity;
+    const check = (text, surface, label) => { const ratio = C.contrast(text, surface); worst = Math.min(worst, ratio); assert.ok(ratio >= 4.5, `${material}/${mode} ${label}: ${ratio.toFixed(2)}:1`); };
+    for (const name of ['bg','panel','menu']) {
+      const color = C.parse(tokens[name]), surfaces = [];
+      if (color[3] === 1) surfaces.push(color);
+      else for (const behind of name === 'menu' && color[3] >= .85 ? ['#fff', '#000'] : [tokens.bg]) surfaces.push(C.over(color, C.parse(behind)));
+      for (const surface of surfaces) for (const text of ['fg','muted','soft', ...(['ink','phosphor'].includes(material) ? ['accent'] : [])]) check(C.parse(tokens[text]), surface, text + '/' + name);
+    }
+    for (const name of ['bar','pop','card']) for (const fill of endpoints(name)) {
+      const surface = C.over(fill, C.parse(tokens.bg));
+      for (const text of ['fg','muted']) check(C.parse(tokens[text]), surface, text + '/' + name);
+      if (material === 'phosphor') check(C.parse(tokens.accent), surface, 'accent/' + name);
+    }
+    for (const fill of endpoints('field-bg')) {
+      const surface = C.over(fill, C.parse(tokens.bg));
+      const field = vars['--m-field-fg'] || tokens.fg;
+      const quiet = vars['--m-field-quiet'] || tokens.muted;
+      for (const text of [field, quiet]) check(C.parse(resolvePaint(text, tokens, vars)), surface, 'field');
+    }
+    for (const [fillName, textName] of [['lead-bg','lead-fg'], ['key-bg','key-fg'], ['row','row-fg']]) {
+      const text = vars['--m-' + textName] || tokens.fg;
+      for (const fill of endpoints(fillName)) check(C.parse(resolvePaint(text, tokens, vars)), C.over(fill, C.parse(tokens.bg)), textName + '/' + fillName);
+    }
+    result[material + '/' + mode] = worst.toFixed(2) + ':1';
+  }
+  return result;
+}
 async function shots(fail = false) {
   const profile = { id: 'fixture' }, captures = [], patches = [], waits = [], urls = new Map();
   const throttling = [], freezes = [];
-  let active = 0, height = 81, material = 'classic', materialPolls = 0, closed = false, serverClosed = false;
+  let active = 0, height = 81, material = 'classic', mode = 'dark', materialPolls = 0, closed = false, serverClosed = false;
   const debugger0 = { isAttached: () => false, attach() {}, sendCommand: async () => {} };
   const wc = { isDestroyed: () => false, isLoading: () => false, debugger: debugger0, getBackgroundThrottling: () => true, setBackgroundThrottling: value => throttling.push(value),
     executeJavaScript: async script => {
@@ -218,15 +282,15 @@ async function shots(fail = false) {
       }
       if (script.includes('status().fallback')) return false;
       if (script.includes("getElementById('blocked').click()")) height = 800;
-      if (script.includes('dataset.dotMaterial')) { materialPolls++; if (materialPolls < 3) return false; return script.endsWith(JSON.stringify(material)); }
+      if (script.includes('dataset.dotMaterial')) { materialPolls++; if (materialPolls < 3) return false; return script.includes(JSON.stringify(material)) && script.endsWith(JSON.stringify(mode)); }
       if (script.includes('dataset.dotTheme')) return script.includes(JSON.stringify('dot-' + material));
       if (script.includes("['menu','suggest','agent'")) return false;
       return true;
     }, send: (channel, data) => { if (channel === 'ui:focus' || channel === 'agent:confirm' && !data.settled) height = 800; },
     sendInputEvent: () => { height = 81; }, insertText: async () => { height = 800; } };
-  const tabs = { create: ({ url }) => { urls.set(++active, url || 'fixture-home'); if (!url) assert.equal(material, 'dark', 'Home loads before the live switches'); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
+  const tabs = { openSettings: () => { urls.set(++active, 'dot://settings'); return active; }, create: ({ url }) => { urls.set(++active, url || 'fixture-home'); if (!url) assert.equal(material, 'dark', 'Home loads before the live switches'); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
   const owner = { profile, shellReady: Promise.resolve(), tabs, win: { setContentSize: (w, h) => assert.deepEqual([w, h], [1280, 800]), emit() {}, isDestroyed: () => false, close: () => { closed = true; } }, shellView: { webContents: wc, getBounds: () => ({ width: 1280, height }) } };
-  const plugins = { data: { theme: 'dot-dark', layout: {} }, configure: patch => { patches.push(patch); if (patch.theme) material = patch.theme.slice(4); } };
+  const plugins = { data: { theme: 'dot-dark', mode: 'system', colors: { 'dot-ink': { main: '#112233' } }, layout: {} }, configure: patch => { patches.push(patch); if (patch.theme) material = patch.theme.slice(4); if (patch.mode) mode = patch.mode; } };
   const server = { listen: (_port, host, cb) => { assert.equal(host, '127.0.0.1'); cb(); }, address: () => ({ port: 1234 }), close: cb => { serverClosed = true; cb(); } };
   const module0 = { exports: {} }, modules = { 'node:http': { createServer: () => server }, '../home-themes': { of: () => ({ state: { theme: 'dotted', pinned: null, shuffle: true } }), configure() {} }, '../plugins': { of: () => plugins }, '../settings-store': { of: () => ({ get: () => ({ enabled: false }), set() {} }) }, '../main': { newWindow: (_p, init) => { init(tabs); return { ok: true }; } }, '../profiles': { windowOf: () => owner } };
   vm.runInNewContext(read('test/shotMaterials.js'), { module: module0, require: name => modules[name], structuredClone, setTimeout: (fn, ms) => { assert.equal(ms, 2000); return setTimeout(fn, 1); }, clearTimeout });
@@ -236,15 +300,23 @@ async function shots(fail = false) {
     const labels = { loaded: 'loaded', look: 'live look dot-dark', fonts: 'fonts smoked', freeze: 'freeze smoked', frame: 'frozen frame smoked' };
     await assert.rejects(run(), fail === true ? /capture failed/ : new RegExp('timed out waiting for material Home ' + labels[fail]));
   } else {
-    await run(); assert.equal(captures.length, 53); assert.equal(new Set(captures).size, 53);
+    await run(); assert.equal(captures.length, 74); assert.equal(new Set(captures).size, 74);
     for (const name of MATERIALS) for (const page of ['white','dark']) for (const [i, what] of ['bar','menu','suggest','confirm','shield','tabs'].entries()) assert.ok(captures.includes(`1280-materials-${name}-${i + 1}-${what}-${page}`));
     for (const name of [...MATERIALS, 'dotlight']) assert.ok(captures.includes(`1280-materials-${name}-7-home`));
-    assert.equal(freezes.filter(script => script.includes('freeze({')).length, 5);
-    assert.equal(freezes.filter(script => script.includes('freeze(null)')).length, 5);
+    for (const name of MATERIALS) {
+      const mode = ['instrument','ink'].includes(name) ? 'dark' : 'light';
+      for (const suffix of ['2-menu-white', '2-menu-dark', '4-confirm-dark', '7-home']) assert.ok(captures.includes(`1280-materials-${name}-mode-${mode}-${suffix}`));
+      assert.ok(captures.includes(`1280-materials-${name}-colours-2-menu-white`));
+      assert.ok(patches.some(p => p.theme === 'dot-' + name && p.mode === mode));
+      assert.ok(patches.some(p => p.colors?.['dot-' + name]?.main === '#2f6fed' && p.colors['dot-' + name].second === '#3b5bdb'));
+    }
+    assert.ok(captures.includes('1280-materials-settings-looks'));
+    assert.equal(freezes.filter(script => script.includes('freeze({')).length, 9);
+    assert.equal(freezes.filter(script => script.includes('freeze(null)')).length, 9);
     assert.ok(materialPolls >= 3, 'waits for asynchronous material application');
     assert.ok(waits.includes('material query focus') && waits.includes('material overlay geometry'));
   }
   assert.ok(throttling.at(-1) === true && throttling.every((v, i) => v || throttling[i + 1] === true), 'Home throttling is off only while capturing, restored on success and failure');
-  assert.equal(patches.at(-1).theme, 'dot-dark'); assert.ok(closed && serverClosed, 'cleanup also runs after failed capture');
+  assert.equal(patches.at(-1).theme, 'dot-dark'); assert.equal(patches.at(-1).mode, 'system'); assert.equal(patches.at(-1).colors['dot-ink'].main, '#112233'); assert.ok(closed && serverClosed, 'cleanup also runs after failed capture');
 }
-(async () => { const contrast = styles(); await shots(); await shots(true); for (const wait of ['loaded', 'look', 'fonts', 'freeze', 'frame']) await shots(wait); console.log('materials self-check ok · scoped styling, no geometry/token changes, contrast ' + JSON.stringify(contrast) + ', 53 captures and failure cleanup'); })().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => { const contrast = styles(); await shots(); await shots(true); for (const wait of ['loaded', 'look', 'fonts', 'freeze', 'frame']) await shots(wait); console.log('materials self-check ok · scoped styling, no geometry/token changes, contrast ' + JSON.stringify(contrast) + ', 74 captures and failure cleanup'); })().catch(error => { console.error(error); process.exitCode = 1; });

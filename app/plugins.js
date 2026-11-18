@@ -1,6 +1,7 @@
 // Local shared library; all selections, settings, edits and undo stacks belong to the calling profile.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
+const Colour = require('./colour');
 const F = require('./plugin-format'), { readJson, writePrivate } = require('./store');
 const N = 10, copy = x => JSON.parse(JSON.stringify(x));
 let ctx = null, library = '', trash = null;
@@ -65,6 +66,36 @@ function seedMaterials() {
   }
   writePrivate(marker, '1');
 }
+// §233: identical at 3cc543a (§227) and 0db9bc0 (§232); keep EARLIER unchanged.
+const MATERIAL_EARLIER = {
+  "dot-smoked": [
+    "0327200e2e24b3593275bdeb5d1043af2493a7bff4963691427da1e246bc0498"
+  ],
+  "dot-instrument": [
+    "1aaa601f3ce34f16647da3eb201e8102032f396497385635c844f023d86aa21c"
+  ],
+  "dot-ink": [
+    "b0ed020144a5d7c801176a088f665361ffd5a57a1588e175b86253a4c3f5b4d5"
+  ],
+  "dot-phosphor": [
+    "202449169cfcdd59bc7d3039ea4a610ad7e121ca2e095d98d655374a2875f48b"
+  ]
+};
+const earlierMaterial = (id, s) => !!MATERIAL_EARLIER[id]?.includes(hash(s));
+function renewModes() {
+  const marker = path.join(library, '.starters-v7'); if (fs.existsSync(marker)) return;
+  for (const id of Object.keys(MATERIAL_EARLIER)) {
+    const dest = path.join(library, id);
+    try {
+      const s = F.snapshot(dest);
+      // Extra owner files (including unpacked pointers) must never be removed by renewal.
+      if (!fs.lstatSync(dest).isSymbolicLink() && earlierMaterial(id, s) && fs.readdirSync(dest).sort().join() === ['dot-plugin.json', ...Object.keys(s.files)].sort().join() && fs.readFileSync(path.join(dest, 'dot-plugin.json')).equals(fs.readFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json')))) {
+        fs.rmSync(dest, { recursive: true }); copyStarter(id, dest);
+      }
+    } catch {} // missing, edited and invalid packages stay exactly as they are
+  }
+  writePrivate(marker, '1');
+}
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
   let timer;
@@ -85,7 +116,7 @@ function scan() {
 }
 function init(root, { starters = true } = {}) {
   library = path.join(root, 'Shared', 'plugins'); fs.mkdirSync(library, { recursive: true, mode: 0o700 });
-  if (starters) { seed(); renew(); seedMaterials(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
+  if (starters) { seed(); renew(); seedMaterials(); renewModes(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
 }
 function reload(id) {
   if(require('./skills').builtin(id))F.error('built-in skills are read-only');
@@ -106,11 +137,16 @@ function loadUnpacked(folder) {
   for (const st of instances.values()) emit(st.P, 'library');
   return { ok: true, id };
 }
-function defaults() { return { v: 1, starters: 2, liveEditing: true, theme: 'dot-dark', background: 'hk-street', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'hk-street', random: [], pairs: {} }, lookVersions: [], plugins: {}, accentImages: {} }; }
-function options(value) {
+function defaults() { return { v: 1, starters: 2, liveEditing: true, theme: 'dot-dark', mode: 'system', colors: {}, background: 'hk-street', skins: {}, layout: { position: 'top', autoHide: false, verticalTabs: false, compact: false }, auto: { mode: 'off', day: 'dot-light', night: 'dot-dark', schedule: [] }, transitions: { default: 'hk-street', random: [], pairs: {} }, lookVersions: [], plugins: {}, accentImages: {} }; }
+function options(value, { loading = false } = {}) {
+  if (!F.plain(value) || !Object.keys(value).length || Object.keys(value).some(k => ['__proto__', 'constructor', 'prototype'].includes(k))) F.error('invalid plugin options');
   const d = defaults(), out = {};
   for (const [k, v] of Object.entries(value)) {
     if (k === 'accentImages') { if (!F.plain(v) || Object.keys(v).length > 100 || Object.entries(v).some(([theme, id]) => !themeId(theme) || !/^[a-f0-9]{32}$/.test(id))) F.error('invalid accent images'); }
+    else if (k === 'mode') { if (!['system', 'light', 'dark'].includes(v)) F.error('invalid look mode'); }
+    else if (k === 'colors') {
+      if (!F.plain(v) || Object.keys(v).length > 50 || Object.entries(v).some(([id, colors]) => ['__proto__', 'constructor', 'prototype'].includes(id) || !F.ID.test(id) || !loading && !themeId(id) || !F.plain(colors) || Object.entries(colors).some(([key, color]) => ['__proto__', 'constructor', 'prototype'].includes(key) || !['main', 'second'].includes(key) || typeof color !== 'string' || !/^#[a-f0-9]{6}$/i.test(color)))) F.error('invalid look colours');
+    }
     else if (k === 'liveEditing') { if (typeof v !== 'boolean') F.error('live editing must be on or off'); }
     else if (['theme', 'background'].includes(k)) { if (v !== '' && (typeof v !== 'string' || !F.ID.test(v) || !entries.get(v)?.snapshot?.manifest.provides.includes(k === 'theme' ? 'theme' : 'background'))) F.error('unknown ' + k); }
     else if (k === 'layout') {
@@ -122,7 +158,7 @@ function options(value) {
     } else if (k === 'transitions') {
       if (!F.plain(v) || Object.keys(v).some(x => !Object.hasOwn(d.transitions, x)) || !transitionId(v.default) || !Array.isArray(v.random) || v.random.length > 20 || v.random.some(x => !transitionId(x) || x === '') || !F.plain(v.pairs) || Object.keys(v.pairs).length > 100 || Object.entries(v.pairs).some(([pair, id]) => pair.length > 100 || !/^[^\x00-\x1f>]+>[^\x00-\x1f>]+$/.test(pair) || !transitionId(id))) F.error('invalid transition mix');
     } else F.error('unknown plugin option: ' + k);
-    out[k] = copy(v);
+    out[k] = k === 'colors' ? Object.fromEntries(Object.entries(v).filter(([id, colors]) => themeId(id) && Object.keys(colors).length).map(([id, colors]) => [id, copy(colors)])) : copy(v);
   }
   return out;
 }
@@ -131,11 +167,11 @@ const transitionId = id => id === '' || typeof id === 'string' && !!entries.get(
 function create(c) {
   const P = c.profile, file = path.join(c.userData, 'plugins.json'), saved = readJson(file, 512 * 1024), data = defaults();
   if (saved && saved.v === 1) {
-    for (const k of ['liveEditing', 'theme', 'background', 'skins', 'layout', 'auto', 'transitions', 'accentImages']) try { Object.assign(data, options({ [k]: saved[k] })); } catch {}
+    for (const k of ['liveEditing', 'theme', 'mode', 'colors', 'background', 'skins', 'layout', 'auto', 'transitions', 'accentImages']) try { Object.assign(data, options({ [k]: saved[k] }, { loading: true })); } catch {}
     if (F.plain(saved.plugins)) for (const [id, v] of Object.entries(saved.plugins)) if (F.ID.test(id) && F.plain(v)) data.plugins[id] = { enabled: v.enabled === true, showInBar: v.showInBar === true, interactive: v.interactive !== false, sound: v.sound === true, settings: F.plain(v.settings) ? v.settings : {} };
     // Once per profile: the start page and transition still on the first starters' defaults move to the street (24.6).
     if (saved.starters !== 2 && entries.get('hk-street')?.snapshot) { if (data.background === 'road') data.background = 'hk-street'; if (data.transitions.default === 'fade') data.transitions.default = 'hk-street'; }
-    if (Array.isArray(saved.lookVersions)) for (const row of saved.lookVersions.slice(-N)) try { data.lookVersions.push({ id: String(row.id).slice(0,40), at: Number(row.at), options: options(row.options) }); } catch {}
+    if (Array.isArray(saved.lookVersions)) for (const row of saved.lookVersions.slice(-N)) try { data.lookVersions.push({ id: String(row.id).slice(0,40), at: Number(row.at), options: { mode: 'system', colors: {}, ...options(row.options, { loading: true }) } }); } catch {}
   }
   const edits = new Map(), editDir = path.join(c.userData, 'plugin-versions'); fs.mkdirSync(editDir, { recursive: true, mode: 0o700 });
   function save() { writePrivate(file, JSON.stringify(data)); }
@@ -178,22 +214,27 @@ function create(c) {
   function sync(id) {
     const item = entries.get(id); if (!item?.snapshot) return;
     const e = edit(id), h = hash(item.snapshot), old = current(id), s = item.snapshot;
+    if (e.base === h) return;
     // A renewed library must also replace its untouched cached profile version, rather than wait as a code preview.
-    if (earlier(id, old) && h === hash(starterSnapshot(id))) {
-      if (!e.pending || earlier(id, e.pending)) { e.pending = null; record(id, s, 'starter update'); }
+    if ((earlier(id, old) || earlierMaterial(id, old)) && h === hash(starterSnapshot(id))) {
+      if (!e.pending || earlier(id, e.pending) || earlierMaterial(id, e.pending)) { e.pending = null; record(id, s, 'starter update'); }
       e.base = h; persist(id); return;
     }
-    if (e.base === h) return;
+    if (MATERIAL_EARLIER[id]?.includes(e.base) && h === hash(starterSnapshot(id)) && !earlierMaterial(id, old)) {
+      e.base = h; persist(id); return; // the library renewed, but this profile has its own token edits
+    }
     if (!e.versions.length) record(id, s, 'installed ' + s.manifest.version);
     else if (codeChanged(old, s)) { e.pending = copy(s); persist(id); }
     else record(id, s, 'local look edit');
     e.base = h; persist(id);
   }
-  function list() {
+  function list(dark = false) {
     return [...entries].map(([id, item]) => {
       if (!item.snapshot) return { id, error: item.error, name: id };
       sync(id); const s = state(id), m = current(id).manifest, e = edit(id);
-      return { ...m, readOnly:require('./skills').builtin(id), ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
+      const parsed = m.entries.theme ? F.theme(JSON.parse(bytes(current(id), m.entries.theme))) : null;
+      const palette = parsed && Object.keys(parsed.modes).length ? effective(parsed, data, id, dark).colours : undefined;
+      return { ...m, colours: palette, readOnly:require('./skills').builtin(id), ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
     });
   }
   function set(id, patch, { fromRoad = false } = {}) {
@@ -216,14 +257,35 @@ function create(c) {
     emit(P, 'settings');
     return { ok: true };
   }
-  function coreOptions() { return Object.fromEntries(['liveEditing','theme','background','skins','layout','auto','transitions','accentImages'].map(k => [k,copy(data[k])])); }
-  function configure(patch) { const valid = options(patch); if(valid.accentImages)for(const id of Object.values(valid.accentImages))require('./art').library(P).read(id); for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot'); data.lookVersions.push({id:crypto.randomUUID(),at:Date.now(),options:coreOptions()}); data.lookVersions=data.lookVersions.slice(-N); Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true; save(); emit(P); return { ok: true }; }
+  function coreOptions() { return Object.fromEntries(['liveEditing','theme','mode','colors','background','skins','layout','auto','transitions','accentImages'].map(k => [k,copy(data[k])])); }
+  let lastColourConfigure = null;
+  function configure(patch) {
+    const valid = options(patch);
+    if(valid.accentImages)for(const id of Object.values(valid.accentImages))require('./art').library(P).read(id);
+    for(const kind of ['theme','background'])if(valid[kind]&&!current(valid[kind]).manifest.provides.includes(kind))F.error('apply the pending plugin version before selecting this slot');
+    const now = Date.now(), coloursOnly = Object.keys(valid).length === 1 && Object.hasOwn(valid, 'colors');
+    if (!coloursOnly || lastColourConfigure === null || now - lastColourConfigure >= 1000) {
+      data.lookVersions.push({ id: crypto.randomUUID(), at: now, options: coreOptions() }); data.lookVersions = data.lookVersions.slice(-N);
+    }
+    lastColourConfigure = coloursOnly ? now : null;
+    Object.assign(data, valid); for (const id of [valid.theme, valid.background].filter(Boolean)) state(id).enabled = true;
+    save(); emit(P); return { ok: true };
+  }
   function restoreLook(id) { const row=id ? data.lookVersions.find(r=>r.id===id) : data.lookVersions.at(-1); if(!row)F.error('no earlier look'); return configure(row.options); }
   function patch(id, patch, label = 'look edit') {
     if(require('./skills').builtin(id))F.error('built-in skills are read-only');
     const before = current(id), s = copy(before);
     if (!F.plain(patch) || !Object.keys(patch).length || Object.keys(patch).some(k => !['tokens', 'css', 'files'].includes(k))) F.error('invalid plugin patch');
-    if (patch.tokens !== undefined) { if (!s.manifest.entries.theme) F.error('this plugin has no theme'); const f = s.manifest.entries.theme; s.files[f] = Buffer.from(JSON.stringify({ ...JSON.parse(bytes(s, f)), ...F.tokens(patch.tokens) })).toString('base64'); }
+    if (patch.tokens !== undefined) {
+      if (!s.manifest.entries.theme) F.error('this plugin has no theme');
+      const f = s.manifest.entries.theme, theme = JSON.parse(bytes(s, f)), tokens = F.tokens(patch.tokens);
+      if (theme.modes) {
+        const variant = data.mode === 'system' ? (require('electron').nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : data.mode;
+        const block = theme.modes[variant];
+        if (block) for (const [key, value] of Object.entries(tokens)) if (Object.hasOwn(block, key)) block[key] = value;
+      }
+      s.files[f] = Buffer.from(JSON.stringify({ ...theme, ...tokens })).toString('base64');
+    }
     if (patch.css !== undefined) { if (!F.plain(patch.css)) F.error('invalid skin patch'); for (const [surface, css] of Object.entries(patch.css)) { const f = s.manifest.entries.skin?.[surface]; if (!f) F.error('this skin does not provide ' + surface); F.css(css); s.files[f] = Buffer.from(css).toString('base64'); } }
     if (patch.files !== undefined) { if (!s.manifest.provides.some(k=>['background','transition'].includes(k))) F.error('themes and skins cannot execute code'); if (!F.plain(patch.files) || Object.entries(patch.files).some(([f, text]) => !Object.hasOwn(s.files, f) || !/\.(js|html)$/.test(f) || typeof text !== 'string' || Buffer.byteLength(text) > 1024 * 1024)) F.error('code patch must replace existing HTML/JS files'); for (const [f, text] of Object.entries(patch.files)) s.files[f] = Buffer.from(text).toString('base64'); }
     F.validateSnapshot(s); const e = edit(id); if (!e.versions.length) record(id, before, 'installed');
@@ -248,10 +310,45 @@ function autoTheme(s, date = new Date(), dark = false) {
   if (a.mode === 'schedule' && a.schedule.length) { const rows = [...a.schedule].sort((a, b) => a.at.localeCompare(b.at)), now = String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0'); id = rows.filter(r => r.at <= now).at(-1)?.theme || rows.at(-1).theme; }
   return enabled(id) ? id : enabled('dot-dark') ? 'dot-dark' : 'core';
 }
+function effective(parsed, data, id, dark) {
+  const variant = data.mode === 'system' ? (dark ? 'dark' : 'light') : data.mode;
+  const tokens = { ...parsed.tokens, ...(Object.keys(parsed.modes).length ? { 'color-scheme': variant } : {}), ...parsed.modes[variant] }, own = Object.hasOwn(data.colors, id) ? data.colors[id] : {};
+  const second = own.second || tokens.bg;
+  if (own.main) {
+    tokens.accent = own.main;
+    if (tokens.material === 'ink') for (const key of ['fg', 'soft', 'muted', 'line-strong']) tokens[key] = own.main;
+  }
+  if (own.second) {
+    const strength = { smoked: .08, instrument: .16, phosphor: .10, ink: 1 }[tokens.material] || .10;
+    for (const key of ['bg', 'panel', 'menu']) {
+      const base = Colour.parse(tokens[key]);
+      if (base) tokens[key] = Colour.format(Colour.mix(base, Colour.parse(own.second), strength));
+    }
+  }
+  // Classic without overrides retains its literal tokens, including colour spelling and alpha.
+  if (Object.keys(parsed.modes).length || Object.keys(own).length) {
+    const bg = Colour.parse(tokens.bg), backgrounds = [tokens.bg];
+    for (const key of ['panel', 'menu']) {
+      const c = Colour.parse(tokens[key]);
+      if (c && c[3] < 1) {
+        const behind = key === 'menu' && c[3] >= .85 ? [Colour.parse('#fff'), Colour.parse('#000')] : [bg];
+        for (const b of behind.filter(Boolean)) backgrounds.push(Colour.over(c, b));
+      } else backgrounds.push(tokens[key]);
+    }
+    for (const key of ['fg', 'muted', ...(['phosphor', 'ink'].includes(tokens.material) ? ['accent'] : [])]) if (tokens[key]) tokens[key] = Colour.nudge(tokens[key], backgrounds);
+    if (tokens.material === 'ink') {
+      // Ink always has one ink colour, even when the contrast guard moves it.
+      for (const key of ['accent', 'soft', 'muted', 'line', 'line-strong', 'warn']) tokens[key] = tokens.fg;
+      tokens.hover = tokens.bg;
+    }
+  }
+  return { tokens, colours: { main: Colour.hex(Colour.parse(tokens.accent) || Colour.parse('#ff6a2b')), second: Colour.hex(Colour.parse(second) || Colour.parse('#09090a')) } };
+}
 function look(P, date, dark) {
-  const s = of(P); s.list(); const id = autoTheme(s, date, dark), theme = id === 'core' ? null : s.current(id), parsed = F.theme(theme ? JSON.parse(bytes(theme, theme.manifest.entries.theme)) : JSON.parse(fs.readFileSync(path.join(__dirname, 'plugin-starters/dot-dark/tokens.json')))), tokens = parsed.tokens, skins = [];
+  const s = of(P); s.list(); const id = autoTheme(s, date, dark), theme = id === 'core' ? null : s.current(id), parsed = F.theme(theme ? JSON.parse(bytes(theme, theme.manifest.entries.theme)) : JSON.parse(fs.readFileSync(path.join(__dirname, 'plugin-starters/dot-dark/tokens.json')))), tokens = effective(parsed, s.data, id, dark).tokens, skins = [];
   for (const [surface, ids] of Object.entries(s.data.skins)) for (const id of ids) { if (!entries.get(id)?.snapshot || !s.state(id).enabled) continue; const snap = s.current(id), f = snap.manifest.entries.skin?.[surface]; if (f) skins.push({ surface, rules: F.css(bytes(snap, f)) }); }
-  return { theme: id, tokens, panelSymbols: parsed.panelSymbols, skins, layout: copy(s.data.layout) };
+  const colors = Object.hasOwn(s.data.colors, id) ? s.data.colors[id] : null;
+  return { theme: id, tokens, panelSymbols: parsed.panelSymbols, skins, layout: copy(s.data.layout), ...(colors ? { colors: copy(colors) } : {}) };
 }
 function transition(P, from, to, random = Math.random) { const s = of(P), t = s.data.transitions, valid=id=>entries.get(id)?.snapshot&&s.current(id).manifest.provides.includes('transition')&&s.state(id).enabled, pair = t.pairs[from + '>' + to], pool = t.random.filter(valid), id = pair !== undefined ? pair : pool.length ? pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))] : t.default; return id && valid(id) ? id : null; }
 function addSource(id) { require('./command-sources').add({ id: 'plugin:' + id, label: entries.get(id)?.snapshot?.manifest.name || id, hint: 'plugin command · turn on Show in bar in Settings › Plugins', commands:P=>commands(P).filter(c=>c.id===id).map(c=>({...c,changes:true})), run:(P,text)=>runCommand(P,id,text,{model:true}), showInBar: P => entries.has(id) && of(P).state(id).enabled && of(P).state(id).showInBar, setShowInBar: (P, on) => of(P).set(id, { showInBar: on }) }); }
@@ -266,7 +363,7 @@ async function remove(id) {
   const item = entries.get(id); if (!item) F.error('plugin not found');
   await (trash || (p => require('electron').shell.trashItem(p)))(item.dir);
   watchers.get(id)?.close(); watchers.delete(id); entries.delete(id); require('./command-sources').remove('plugin:' + id);
-  for (const s of instances.values()) emit(s.P, 'code');
+  for (const s of instances.values()) { if (Object.hasOwn(s.data.colors, id)) { delete s.data.colors[id]; s.save(); } emit(s.P, 'code'); }
   return { ok: true };
 }
 function register(c) {
@@ -275,7 +372,7 @@ function register(c) {
   const ipc = (name, fn, from = 'settings') => c.handle('plugins:' + name, async (p, { profile }) => { try { return await fn(of(profile), p, profile); } catch (e) { return fail(e); } }, from);
   ipc('review-skill',(s,p)=>{const snap=s.edit(p.id).pending;if(!snap?.manifest.entries.skill||snap.manifest.provides.some(k=>k!=='skill'))F.error('review executable art with Preview code');s.markPreview(p.id,snap);const e=snap.manifest.entries.skill;return {ok:true,instructions:bytes(snap,e.instructions),actions:e.actions,apis:e.apis};});
   ipc('read', (s,p) => { const snap=s.current(p.id); return {ok:true, manifest:snap.manifest, files:Object.fromEntries(Object.entries(snap.files).filter(([f])=>/\.(json|css|js|html|md)$/.test(f)).map(([f,b])=>[f,Buffer.from(b,'base64').toString()]))}; });
-  ipc('list', s => ({ ok: true, plugins: s.list(), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings', 'dashboard']);
+  ipc('list', s => ({ ok: true, plugins: s.list(require('electron').nativeTheme.shouldUseDarkColors), options: copy({ ...s.data, plugins: undefined }), commands: commands(s.P) }), ['shell', 'settings', 'dashboard']);
   ipc('set', (s, p) => s.set(p.id, p.patch)); ipc('configure', (s, p) => s.configure(p.patch));
   ipc('restore-look',(s,p)=>s.restoreLook(p.version));
   ipc('reload', (_s, p) => reload(p.id)); ipc('patch', (s, p) => s.patch(p.id, p.patch));
@@ -294,6 +391,7 @@ if (require.main === module) {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
     const x = of(A), y = of(B); a.equal(x.list().length, 21); a.equal(y.list().length, 21); a.equal(x.data.liveEditing, true);
+    a.deepEqual(effective(F.theme({ bg: '#fff', fg: '#111', accent: '#111' }), defaults(), 'constructor', false).tokens, { bg: '#fff', fg: '#111', accent: '#111' }, 'theme ids never inherit colour-map properties');
     for (const material of ['smoked', 'instrument', 'ink', 'phosphor']) a.equal(F.theme(JSON.parse(bytes(x.current('dot-' + material), 'tokens.json'))).tokens.material, material);
     for (const id of ['dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor']) a.equal(x.list().find(p => p.id === id).enabled, true);
     const savedAuto = copy(x.data.auto), date = new Date(2026, 1, 1, 12);
@@ -327,7 +425,125 @@ if (require.main === module) {
     library = lib5; seedMaterials(); seedMaterials(); library = keep;
     a.deepEqual(fs.readdirSync(path.join(lib5, 'dot-smoked')), ['owner.txt']);
     a.equal(fs.readFileSync(path.join(lib5, 'dot-smoked/owner.txt'), 'utf8'), 'owner content');
-    x.configure({ theme: 'dot-dark' });
+    const modeLib = path.join(tmp, 'modes/Shared/plugins'); fs.mkdirSync(modeLib, { recursive: true });
+    const oldMaterials = {};
+    // Recreate the exact historical JSON bytes (before the appended modes property).
+    for (const id of materials) {
+      const old = starterSnapshot(id), file = old.manifest.entries.theme, value = JSON.parse(bytes(old, file)); delete value.modes;
+      old.files[file] = Buffer.from(JSON.stringify(value, null, 2) + '\n').toString('base64');
+      a.ok(earlierMaterial(id, old), 'recognises both shipped releases: ' + id); oldMaterials[id] = old;
+      const dest = path.join(modeLib, id); fs.mkdirSync(dest);
+      fs.copyFileSync(path.join(__dirname, 'plugin-starters', id, 'dot-plugin.json'), path.join(dest, 'dot-plugin.json'));
+      fs.writeFileSync(path.join(dest, file), bytes(old, file));
+    }
+    fs.appendFileSync(path.join(modeLib, 'dot-ink/tokens.json'), ' ');
+    fs.writeFileSync(path.join(modeLib, 'dot-phosphor/owner.txt'), 'mine');
+    library = modeLib; renewModes(); library = keep;
+    for (const id of ['dot-smoked', 'dot-instrument']) a.deepEqual(F.snapshot(path.join(modeLib, id)), starterSnapshot(id));
+    a.ok(fs.readFileSync(path.join(modeLib, 'dot-ink/tokens.json'), 'utf8').endsWith(' '), 'edited tokens survive renewal');
+    a.ok(fs.existsSync(path.join(modeLib, 'dot-phosphor/owner.txt')), 'extra owner files survive renewal');
+    a.ok(fs.existsSync(path.join(modeLib, '.starters-v7')));
+    fs.rmSync(path.join(modeLib, 'dot-smoked'), { recursive: true }); library = modeLib; renewModes(); library = keep;
+    a.ok(!fs.existsSync(path.join(modeLib, 'dot-smoked')), 'renewal runs once');
+    const modeProfile = { id: 'modes', dir: path.join(tmp, 'modes-profile') }; fs.mkdirSync(modeProfile.dir);
+    const cache = path.join(modeProfile.dir, 'plugin-versions'); fs.mkdirSync(cache);
+    for (const id of materials) fs.writeFileSync(path.join(cache, id + '.json'), JSON.stringify({ base: hash(oldMaterials[id]), versions: [{ id: 'old', at: 1, label: 'installed', snapshot: oldMaterials[id] }] }));
+    const renewed = create({ profile: modeProfile, userData: modeProfile.dir }); renewed.list();
+    for (const id of materials) a.deepEqual(renewed.current(id), starterSnapshot(id), 'untouched cached look renews too');
+    renewed.undo('dot-smoked'); renewed.list();
+    a.deepEqual(renewed.current('dot-smoked'), oldMaterials['dot-smoked'], 'list does not clobber Undo after renewal');
+    renewed.restore('dot-instrument', 'old'); renewed.list();
+    a.deepEqual(renewed.current('dot-instrument'), oldMaterials['dot-instrument'], 'list does not clobber Restore after renewal');
+    const edited = copy(oldMaterials['dot-ink']); edited.files['tokens.json'] = Buffer.from(bytes(edited, 'tokens.json') + ' ').toString('base64'); // different bytes, valid whitespace
+    const inkEdit = renewed.edit('dot-ink'); inkEdit.versions = [{ id: 'mine', at: 2, label: 'mine', snapshot: F.validateSnapshot(edited) }]; inkEdit.base = hash(oldMaterials['dot-ink']);
+    renewed.list(); a.deepEqual(renewed.current('dot-ink'), edited, 'edited cached version stays');
+    x.configure({ theme: 'dot-dark', mode: 'system', colors: {} });
+    for (const theme of ['dot-dark', 'dot-light']) {
+      x.configure({ theme }); const classic = JSON.stringify(look(A, date, false));
+      const { panelSymbols = {}, ...oldTokens } = JSON.parse(bytes(x.current(theme), 'tokens.json'));
+      const expected = { theme, tokens: oldTokens, panelSymbols, skins: [], layout: copy(x.data.layout) };
+      a.equal(classic, JSON.stringify(expected), 'Classic look is byte-identical');
+      x.configure({ mode: 'dark' }); a.equal(JSON.stringify(look(A, date, true)), classic, 'mode has no effect without variants');
+    }
+    for (const mode of ['bad', '', null, 1]) a.throws(() => x.configure({ mode }));
+    const beforeInvalid = fs.readFileSync(path.join(A.dir, 'plugins.json'), 'utf8'), beforeVersions = copy(x.data.lookVersions);
+    for (const patch of [null, undefined, [], '', 1, new Date(), {}, Object.create(null)]) a.throws(() => x.configure(patch), /invalid plugin options/);
+    for (const key of ['__proto__', 'constructor', 'prototype']) {
+      a.throws(() => x.configure(Object.fromEntries([[key, {}]])), /invalid plugin options/);
+      a.throws(() => x.configure({ colors: Object.fromEntries([[key, { main: '#112233' }]]) }), /invalid look colours/);
+      a.throws(() => x.configure({ colors: { 'dot-ink': Object.fromEntries([[key, '#112233']]) } }), /invalid look colours/);
+    }
+    for (const colors of [[], { missing: { main: '#112233' } }, { paper: { main: '#112233' } }, { 'dot-ink': { main: '#abc' } }, { 'dot-ink': { main: 'red' } }, { 'dot-ink': { third: '#112233' } }, { 'dot-ink': null }, Object.fromEntries(Array.from({length:51}, (_, i) => ['theme-'+i, {}]))]) a.throws(() => x.configure({ colors }));
+    a.equal(fs.readFileSync(path.join(A.dir, 'plugins.json'), 'utf8'), beforeInvalid, 'invalid options never rewrite plugins.json');
+    a.deepEqual(x.data.lookVersions, beforeVersions, 'invalid options never push history');
+    const partial = F.theme({ bg: '#000', panel: 'rgba(255,255,255,.1)', menu: 'rgba(255,255,255,.1)', fg: '#fff', muted: '#fff', 'color-scheme': 'dark', modes: { light: {} } });
+    const partialLook = effective(partial, { ...defaults(), mode: 'light' }, 'dot-smoked', false).tokens;
+    a.equal(partialLook['color-scheme'], 'light', 'partial mode stamps its selected scheme');
+    a.equal(partialLook.fg, '#fff', 'low-alpha panel and menu are scored over bg, never as opaque RGB or over pages');
+    for (const alpha of [.84, .85]) {
+      const theme = F.theme({ bg: '#000', panel: 'rgba(0,0,0,.1)', menu: `rgba(0,0,0,${alpha})`, fg: '#888', modes: { dark: {} } });
+      const t = effective(theme, defaults(), 'dot-smoked', true).tokens;
+      if (alpha < .85) a.equal(t.fg, '#888', 'low-alpha menus stay on bg');
+      else a.ok(Colour.contrast(Colour.parse(t.fg), Colour.over(Colour.parse(t.menu), Colour.parse('#fff'))) >= 4.5, 'floating menus also protect white pages at alpha 0.85');
+    }
+    a.equal(effective(F.theme({ bg: '#000', 'color-scheme': 'dark', modes: { light: { 'color-scheme': 'dark' } } }), { ...defaults(), mode: 'light' }, 'dot-smoked', false).tokens['color-scheme'], 'dark', 'explicit mode scheme still wins');
+    for (const material of ['smoked', 'instrument', 'ink', 'phosphor']) for (const mode of ['light', 'dark']) {
+      const theme = 'dot-' + material; x.configure({ theme, mode, colors: {} });
+      const base = look(A, date, mode !== 'dark').tokens; a.equal(base['color-scheme'], mode);
+      const parsed = F.theme(JSON.parse(bytes(x.current(theme), 'tokens.json')));
+      a.equal(base.bg, parsed.modes[mode].bg || parsed.tokens.bg, 'variant merges over base');
+      for (const colors of [{}, { [theme]: { main: '#2f6fed', second: '#3b5bdb' } }, { [theme]: { main: '#888888', second: '#EEEEEE' } }, { [theme]: { main: '#111111', second: '#111111' } }]) {
+        x.configure({ colors }); const t = look(A, date, true).tokens;
+        const surfaces = [Colour.parse(t.bg)];
+        for (const key of ['panel','menu']) {
+          const surface = Colour.parse(t[key]);
+          if (surface[3] === 1) surfaces.push(surface);
+          else for (const behind of key === 'menu' && surface[3] >= .85 ? ['#fff', '#000'] : [t.bg]) surfaces.push(Colour.over(surface, Colour.parse(behind)));
+        }
+        for (const key of ['fg', 'muted', ...(['ink', 'phosphor'].includes(material) ? ['accent'] : [])]) for (const surface of surfaces) a.ok(Colour.contrast(Colour.parse(t[key]), surface) >= 4.5, material + ' ' + mode + ' ' + key);
+        if (material === 'ink') for (const key of ['fg', 'soft', 'muted', 'line-strong']) a.equal(t[key], t.accent);
+        if (material === 'smoked' && colors[theme]) a.equal(Colour.parse(t.menu)[3], .97, 'menu alpha survives tint');
+      }
+    }
+    x.configure({ theme: 'dot-smoked', mode: 'system', colors: { 'dot-smoked': { main: '#AbCdEf' }, 'dot-ink': {} } });
+    a.equal(look(A, date, true).tokens['color-scheme'], 'dark'); a.equal(look(A, date, false).tokens['color-scheme'], 'light');
+    a.ok(!Object.hasOwn(x.data.colors, 'dot-ink'), 'empty entry removes that theme');
+    const persisted = create({ profile: { id: 'persisted' }, userData: A.dir }); a.equal(persisted.data.mode, 'system'); a.deepEqual(persisted.data.colors, x.data.colors);
+    x.configure({ mode: 'light', colors: {} }); x.restoreLook(); a.equal(x.data.mode, 'system'); a.equal(x.data.colors['dot-smoked'].main, '#AbCdEf');
+    a.equal(y.data.mode, 'system'); a.deepEqual(y.data.colors, {});
+    const legacyDir = path.join(tmp, 'legacy-colours'); fs.mkdirSync(legacyDir);
+    fs.writeFileSync(path.join(legacyDir, 'plugins.json'), JSON.stringify({ v: 1, mode: 'dark', colors: { 'dot-ink': { main: '#123456' }, removed: { main: '#654321' } }, lookVersions: [{ id: 'legacy', at: 1, options: { theme: 'dot-dark' } }] }));
+    const legacy = create({ profile: { id: 'legacy-colours' }, userData: legacyDir });
+    a.deepEqual(legacy.data.colors, { 'dot-ink': { main: '#123456' } }, 'stale saved themes do not discard installed colours');
+    legacy.restoreLook('legacy'); a.equal(legacy.data.mode, 'system'); a.deepEqual(legacy.data.colors, {}, 'old look versions reset newer options');
+    const dragDir = path.join(tmp, 'colour-drag'); fs.mkdirSync(dragDir);
+    const drag = create({ profile: { id: 'colour-drag' }, userData: dragDir }), realNow = Date.now; let clock = 1000;
+    try {
+      Date.now = () => clock;
+      for (let i = 0; i < 20; i++, clock += 100) drag.configure({ colors: { 'dot-smoked': { main: '#' + i.toString(16).padStart(6, '0') } } });
+      a.equal(drag.data.colors['dot-smoked'].main, '#000013', 'every drag preview remains live');
+      a.equal(drag.data.lookVersions.length, 1, 'a sustained drag keeps one pre-drag version');
+      clock += 1000; drag.configure({ colors: { 'dot-smoked': { main: '#123456' } } });
+      a.equal(drag.data.lookVersions.length, 2, 'a later colour edit starts another version');
+      drag.configure({ mode: 'light' }); drag.configure({ colors: {} });
+      a.equal(drag.data.lookVersions.length, 4, 'other options break colour coalescing');
+      drag.restoreLook(drag.data.lookVersions[0].id); a.deepEqual(drag.data.colors, {}, 'one restore returns to before the drag');
+    } finally { Date.now = realNow; }
+    const electronId = require.resolve('electron'), savedElectron = require.cache[electronId];
+    try {
+      for (const [mode, dark] of [['light', true], ['dark', false], ['system', false], ['system', true]]) {
+        require.cache[electronId] = { exports: { nativeTheme: { shouldUseDarkColors: dark } } };
+        x.configure({ theme: 'dot-smoked', mode, colors: {} });
+        const variant = mode === 'system' ? (dark ? 'dark' : 'light') : mode, other = variant === 'dark' ? 'light' : 'dark';
+        const before = JSON.parse(bytes(x.current('dot-smoked'), 'tokens.json'));
+        x.patch('dot-smoked', { tokens: { bg: '#dedede' } });
+        const after = JSON.parse(bytes(x.current('dot-smoked'), 'tokens.json'));
+        a.equal(after.bg, '#dedede'); a.equal(after.modes[variant].bg, Object.hasOwn(before.modes[variant], 'bg') ? '#dedede' : undefined);
+        a.deepEqual(after.modes[other], before.modes[other], 'patch preserves the inactive variant');
+        a.equal(look(A, date, dark).tokens.bg, '#dedede', 'patch reaches the active variant'); x.undo('dot-smoked');
+      }
+    } finally { if (savedElectron) require.cache[electronId] = savedElectron; else delete require.cache[electronId]; }
+    x.configure({ theme: 'dot-dark', mode: 'system', colors: {} });
     // 46: v3 libraries and untouched cached versions renew; edits, previews and saved settings stay.
     const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
     const oldFade = F.snapshot(starter('fade')); oldFade.manifest.settings.duration.default = .2;
@@ -379,6 +595,10 @@ if (require.main === module) {
     // A new instance reads A's versions and settings, never B's.
     const fresh=create({profile:A,userData:A.dir}); a.equal(fresh.state('test-art').settings.flag,true); a.equal(fresh.data.layout.position,'bottom');
     trash = async dir => fs.renameSync(dir,path.join(tmp,'trashed-test-art')); await remove('test-art'); a.ok(fs.existsSync(path.join(tmp,'trashed-test-art/.unpacked.json'))); a.ok(fs.existsSync(dev));
+    for (const s of [fresh, y]) s.configure({ colors: { 'dot-light': { main: '#123456' } } });
+    trash = async dir => fs.renameSync(dir, path.join(tmp, 'trashed-theme')); await remove('dot-light');
+    for (const s of instances.values()) a.ok(!Object.hasOwn(s.data.colors, 'dot-light'), 'removal clears colours in every profile instance');
+    for (const P of [A, B]) a.ok(!Object.hasOwn(JSON.parse(fs.readFileSync(path.join(P.dir, 'plugins.json'))).colors, 'dot-light'), 'removed colours are saved');
     console.log('plugins self-check ok');
   } finally { dispose(); fs.rmSync(tmp,{recursive:true,force:true}); } })().catch(e=>{console.error(e);process.exitCode=1;});
 }
