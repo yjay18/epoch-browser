@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§229–§231 add Instrument, Ink and red Phosphor through core CSS only. Starter token changes: Instrument darkens `warn` to `#9a3412`; Ink uses ink for muted/soft/warn/line and paper for panel/hover; Phosphor lifts `muted` to `#c2938c`, keeping `fg` and `sans` neutral for reading. Existing owner theme folders are never overwritten; these starter values describe fresh copies. Material styles never redefine user-origin tokens or alter Classic output.
+
 §228 adds Smoked styling without overriding user-origin theme tokens. `looks.refresh(P)` also reaches live autofill and site-app chrome through profile-filtered registry accessors (including standalone site apps), plus `W.navigationView`; navigation chrome attaches as `shell` on creation. Previewed web contents receive no look. Classic CSS output remains unchanged.
 
 §19 owns local plugins and theme grammar; §21 owns approved skill APIs. §31 owns verified CRX loading and §41 adds the store’s narrowly scoped shim. §104 preserves two extension-install approvals before download and activation. §85 loads extensions once per profile session.

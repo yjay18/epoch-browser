@@ -4015,6 +4015,51 @@
           "scope": "Smoked core styling and live look refresh for autofill, site-app and navigation chrome; Classic stays unchanged"
         }
       ]
+    },
+    "229": {
+      "summary": "Instrument",
+      "areas": [
+        "shell-ipc",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "228",
+          "scope": "share the material mapping without changing Smoked; opaque metal Instrument and dark recessed fields"
+        }
+      ]
+    },
+    "230": {
+      "summary": "Ink",
+      "areas": [
+        "shell-ipc",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "229",
+          "scope": "paper and ink surfaces, inverse rows and an anchored halftone offset shadow without changing scroll geometry"
+        }
+      ]
+    },
+    "231": {
+      "summary": "Phosphor",
+      "areas": [
+        "shell-ipc",
+        "extensions-plugins",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "229",
+          "scope": "red mono chrome and inverse selection, static glow without strokes, neutral reading bodies"
+        }
+      ]
     }
   },
   "fileSummaries": {

@@ -1,1 +1,82 @@
-/* Instrument material: every rule must be scoped to :root[data-dot-material="instrument"]. */
+/* Instrument: core material values and its distinctive surface treatment. */
+:root[data-dot-material="instrument"] {
+  --m-field-dot-idle: transparent;
+  --m-field-decoration: none;
+  --m-row-lamp: radial-gradient(circle at 4px 50%, var(--accent) 1.5px, transparent 2px);
+  --m-row-small-lamp: radial-gradient(circle at 3px 50%, var(--accent) 1.2px, transparent 1.7px);
+  --m-row-ai-lamp: radial-gradient(circle at 2.5px 50%, var(--accent) 1.2px, transparent 1.7px);
+  --m-row-shadow: inset 0 1px 2px #00000038, inset 0 -1px 0 #ffffffb3;
+  --m-tab-shadow: inset 0 1px 3px #00000047, inset 0 -1px 0 #ffffffbf;
+  --m-key-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px #0003, 0 2px 0 #0003;
+  --m-lead-shadow: inset 0 1px 0 #ffffff73, inset 0 0 0 1px #78280080, 0 2px 0 #78280080;
+  --m-bar: repeating-linear-gradient(90deg, #ffffff38 0 1px, transparent 1px 3px), linear-gradient(#ebe9e4, #dbd9d2);
+  --m-pop: linear-gradient(#eceae5, #e2e0da);
+  --m-card: linear-gradient(#eceae5, #e2e0da);
+  --m-ring: #00000024;
+  --m-shadow: 0 20px 44px -10px #0008;
+  --m-surface-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px var(--m-ring), var(--m-shadow);
+  --m-quiet: var(--muted);
+  --m-row: #d3d1ca;
+  --m-row-fg: var(--fg);
+  --m-row-focus: inset 0 0 0 1px #55524b;
+  --m-tab-bg: #d0cec7;
+  --m-focus: 1px solid #55524b;
+  --m-field-bg: #151513;
+  --m-field-active-bg: #191917;
+  --m-field-state-bg: #151513;
+  --m-field-state-focus-bg: #191917;
+  --m-field-fg: #f0ede4;
+  --m-field-shadow: inset 0 2px 5px #000b, 0 1px 0 #ffffffd9;
+  --m-field-focus-shadow: inset 0 2px 5px #000b, inset 0 0 10px #ffffff26, 0 1px 0 #ffffffd9;
+  --m-key-bg: linear-gradient(#f6f5f1, #dcdad4);
+  --m-key-fg: var(--fg);
+  --m-lead-bg: linear-gradient(#ff7d45, #f55f20);
+  --m-lead-fg: #2a0e00;
+  --r-pop: 10px;
+  --r-row: 6px;
+  --r-field: 6px;
+  --r-tab: 6px;
+  --r-key: 6px;
+  --m-drop-bg: #d3d1ca80;
+  --m-divider: #55524b;
+  --m-tint-bg: #dedcd6;
+  --m-field-quiet: #c8c5bc;
+}
+:root[data-dot-material="instrument"] .bar { box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 #0003, 0 3px 8px #0004; }
+:root[data-dot-material="instrument"] .tab .t { font-family: var(--mono); font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; }
+:root[data-dot-material="instrument"] .tab .led { background: #a7a49b; opacity: 1; box-shadow: inset 0 1px 1px #0006; }
+:root[data-dot-material="instrument"] .tab:is([aria-selected="true"],.loading,.home) .led { background: var(--accent); box-shadow: 0 0 6px 1px #ff6a2bcc, inset 0 -1px 1px #0003; }
+/* Do not recolour the nested light popovers or the consent card as display-window children. */
+:root[data-dot-material="instrument"] .term > :is(input,button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip),
+:root[data-dot-material="instrument"] .term > :is(button,.urlview,.becho,.preview-controls,.meter,.findtools,.working,.tkstrip,.restyle-strip) :is(span,button,kbd,svg,input),
+:root[data-dot-material="instrument"] .term .tkwrap > button { color: var(--m-field-fg); caret-color: var(--m-field-fg); }
+:root[data-dot-material="instrument"] .term > input::placeholder,
+:root[data-dot-material="instrument"] .term #handNote::placeholder { color: #c8c5bc; opacity: 1; }
+:root[data-dot-material="instrument"] .term > :is(.meter,.findtools,.working,.tkstrip) :is(.modetag,.count,.wt,kbd),
+:root[data-dot-material="instrument"] .term > .urlview :is(.s,.p,.i) { color: #c8c5bc; opacity: 1; }
+:root[data-dot-material="instrument"] .term > :is(button,.meter,.findtools,.tkstrip,.restyle-strip) :is(button,kbd),
+:root[data-dot-material="instrument"] .term > button { border-color: transparent; }
+:root[data-dot-material="instrument"] .term > button:is(:hover,[aria-pressed="true"],[aria-expanded="true"]),
+:root[data-dot-material="instrument"] .term > :is(.meter,.findtools,.tkstrip,.restyle-strip) button:hover { background-color: #353530; color: var(--m-field-fg); }
+:root[data-dot-material="instrument"] .term #cmd::selection { background: #f0ede4; color: #151513; }
+:root[data-dot-material="instrument"] .term #handBack { background: var(--m-lead-bg); color: var(--m-lead-fg); }
+:root[data-dot-material="instrument"] .term #handBack :is(span,kbd) { color: var(--m-lead-fg); }
+/* Orange is a lamp or key, never low-contrast text on metal. */
+:root[data-dot-material="instrument"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#profileMenu,#shieldMenu,#quickSettings,#aiPopover,.agent,.pcard,.confirm) :is(a,.n,.c,.ico,.ptext,.t,.u,mark) { color: var(--fg); }
+:root[data-dot-material="instrument"] :is(#aiMessage,.chip,.restyle-strip,#watch[aria-pressed="true"]) { color: var(--fg); }
+:root[data-dot-material="instrument"] .term > :is(.chip,.restyle-strip),
+:root[data-dot-material="instrument"] .term #watch[aria-pressed="true"],
+:root[data-dot-material="instrument"] .pcard .prompt-field { color: var(--m-field-fg); }
+:root[data-dot-material="instrument"] .term > .urlview > span { color: #c8c5bc; }
+:root[data-dot-material="instrument"] .term > .urlview .h { color: var(--m-field-fg); }
+:root[data-dot-material="instrument"] .term :is(#echo,#pluginPreview) button { color: var(--m-field-fg); background: #353530; }
+:root[data-dot-material="instrument"] :is(#panelEditorMessage,#phoneMessage,.confirm .what b,.tab .pipmark,.icon[aria-pressed="true"],#sidebarStrip button[aria-pressed="true"],#panelToolbar button[aria-pressed="true"]) { color: var(--fg); }
+:root[data-dot-material="instrument"] .term > :is(button,.tkstrip,.restyle-strip) :focus-visible,
+:root[data-dot-material="instrument"] .term > button:focus-visible { outline-color: #c8c5bc; }
+:root[data-dot-material="instrument"] .xbadge { color: var(--fg); }
+/* Match ID-scoped active/hover colours in the existing address controls. */
+:root[data-dot-material="instrument"] .term > :is(#cmd,#key,#find,#reload,#barMode,#pip,#zoom,#dl,#extAdd,#commandButton,#teachRecord,#watch,#stop,#readerBook,#translationOffer,#localFile,#blocked,#skipTransition),
+:root[data-dot-material="instrument"] .term :is(#spend,#mode,#findCount,#findPrev,#findNext,#findClose,#takeoverText,#handNote,#showTab,#keepTab,#working,#echo,#pluginPreview,#takeOver) { color: var(--m-field-fg); }
+:root[data-dot-material="instrument"] .term #siteStyleKeep { background: var(--m-lead-bg); color: var(--m-lead-fg); }
+:root[data-dot-material="instrument"] #externalAppChip > span:last-child { color: var(--fg); }
+:root[data-dot-material="instrument"] #swipe :is(#fill,#arrow) { stroke: var(--accent); }

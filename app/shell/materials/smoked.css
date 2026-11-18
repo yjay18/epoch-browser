@@ -1,7 +1,7 @@
 /* Smoked: opaque chrome, smoked surfaces and state carried by dots, never accent strokes. */
 :root[data-dot-material="smoked"] {
   --m-bar: var(--bg);
-  --m-pop: color-mix(in srgb, var(--bg) 96%, var(--fg)); /* solid until popovers can blur the page (plan Phase 5) */
+  --m-pop: color-mix(in srgb, var(--bg) 96%, var(--fg)); /* solid until page blur ships */
   --m-card: color-mix(in srgb, var(--bg) 96%, var(--fg));
   --m-ring: color-mix(in srgb, var(--fg) 12%, transparent);
   --m-shadow: 0 18px 48px #0006;
@@ -10,161 +10,47 @@
   --r-pop: 14px;
   --r-row: 9px;
   --r-field: 9px;
+  --m-surface-shadow: inset 0 0 0 1px var(--m-ring), var(--m-shadow);
+  --m-row-fg: var(--fg);
+  --m-tab-bg: var(--m-row);
+  --m-tab-shadow: none;
+  --r-tab: 7px;
+  --m-focus: 1px solid color-mix(in srgb, var(--fg) 45%, transparent);
+  --m-row-focus: inset 0 0 0 1px color-mix(in srgb, var(--fg) 40%, transparent);
+  --m-field-dot-idle: color-mix(in srgb, var(--fg) 14%, transparent);
+  --m-field-bg: color-mix(in srgb, var(--fg) 6%, transparent);
+  --m-field-active-bg: color-mix(in srgb, var(--fg) 8%, transparent);
+  --m-field-state-bg: color-mix(in srgb, var(--accent) 6%, transparent);
+  --m-field-state-focus-bg: color-mix(in srgb, var(--accent) 9%, transparent);
+  --m-field-shadow: none;
+  --m-field-focus-shadow: none;
+  --m-row-lamp: radial-gradient(circle at 4px 50%, var(--accent) 1.5px, transparent 2px);
+  --m-row-small-lamp: radial-gradient(circle at 3px 50%, var(--accent) 1.2px, transparent 1.7px);
+  --m-row-ai-lamp: radial-gradient(circle at 2.5px 50%, var(--accent) 1.2px, transparent 1.7px);
+  --r-key: 7px;
+  --m-key-bg: color-mix(in srgb, var(--fg) 10%, transparent);
+  --m-lead-bg: var(--accent);
+  --m-lead-fg: var(--bg);
+  --m-tint-bg: color-mix(in srgb, var(--fg) 8%, transparent);
 }
-:root[data-dot-material="smoked"] .bar { background: var(--m-bar); }
-:root[data-dot-material="smoked"] .tab[aria-selected="true"] {
-  border-color: transparent; border-radius: 7px; background: var(--m-row); box-shadow: none;
-}
-:root[data-dot-material="smoked"].rail .tab[aria-selected="true"] { box-shadow: none; }
 :root[data-dot-material="smoked"] .tab[aria-selected="true"] .led {
   background: var(--accent); opacity: 1; box-shadow: 0 0 8px var(--accent);
-}
-:root[data-dot-material="smoked"] .term {
-  --m-field-dot: color-mix(in srgb, var(--fg) 14%, transparent);
-  border-color: transparent; border-radius: var(--r-field); box-shadow: none;
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 :root[data-dot-material="smoked"] .term::after {
   content: ''; position: absolute; left: 14px; right: 14px; bottom: 2px; height: 3px;
   background: radial-gradient(circle, var(--m-field-dot) 1px, transparent 1.4px) 0 0 / 4px 3px repeat-x;
   pointer-events: none;
 }
-:root[data-dot-material="smoked"] .term:has(:is(#cmd,#key,#find):focus) {
-  --m-field-dot: var(--accent); border-color: transparent; box-shadow: none;
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
-}
-:root[data-dot-material="smoked"] .term:is(.prompting,.paused) {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-}
-:root[data-dot-material="smoked"] .term:is(.prompting,.paused):has(:is(#cmd,#key,#find):focus) {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-}
-/* Match the shell's ID-scoped focus rules, including its outline resets. */
-:root[data-dot-material="smoked"] :focus-visible,
-:root[data-dot-material="smoked"] :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#list,#listItems,#profileMenu,#takeOverMenu,#phonePopover,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#quickSettings,#shieldMenu,#sidebarStrip,#panelToolbar,#performance,#panelEditor,#startPanel,#tabs,#aiPopover,#aiList,#trailPopover,#agentOut,#prompt,#voicePill,#googleSignInBar,#externalAppSheet,.wave2-page,.wave2-cheat) :focus-visible,
-:root[data-dot-material="smoked"] :is(#commandButton,#divider,#panelResize,#externalAppChip,#imageQuestion):focus-visible {
-  outline: 1px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: 2px;
-}
-:root[data-dot-material="smoked"] :is(.term input,.confirm,.agent,.pcard),
-:root[data-dot-material="smoked"] :is(#cmd,#key,#find,.confirm,.agent,.pcard):focus-visible {
-  outline: none;
-}
-/* Inputs cannot host pseudo-elements; paint the same bottom dots in their background. */
-:root[data-dot-material="smoked"] :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename) {
-  --m-field-dot: color-mix(in srgb, var(--fg) 14%, transparent);
-  outline: none; border-color: transparent; border-radius: var(--r-field);
-  background: radial-gradient(circle, var(--m-field-dot) 1px, transparent 1.4px) left bottom 2px / 4px 3px repeat-x;
-  background-color: color-mix(in srgb, var(--fg) 6%, transparent);
-}
-:root[data-dot-material="smoked"] :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename):is(:focus,:focus-visible) {
-  --m-field-dot: var(--accent); outline: none; border-color: transparent;
-  background-color: color-mix(in srgb, var(--fg) 8%, transparent);
-}
-:root[data-dot-material="smoked"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list:not(.fill),#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#list.fill,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover),
-:root[data-dot-material="smoked"] #quickSettings .quick-options,
-:root[data-dot-material="smoked"] #listItems .row-menu,
-:root[data-dot-material="smoked"] #prompt.consent-sheet {
-  background: var(--m-pop); color: var(--fg); border-color: transparent; border-radius: var(--r-pop);
-  box-shadow: inset 0 0 0 1px var(--m-ring), var(--m-shadow);
-}
 :root[data-dot-material="smoked"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list:not(.fill),#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#list.fill,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover)::before {
   content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 3px;
   background: radial-gradient(circle, color-mix(in srgb, var(--fg) 50%, transparent) .9px, transparent 1.3px) 0 0 / 4px 3px repeat-x;
   mask-image: linear-gradient(90deg, transparent, #000 28% 72%, transparent); pointer-events: none;
 }
-/* A pcard already has a real, in-flow lamp. Keep its existing placement and consent visibility. */
-:root[data-dot-material="smoked"] :is(.pcard,.confirm) {
-  border-color: transparent; border-radius: var(--r-pop); background: var(--m-card);
-  box-shadow: inset 0 0 0 1px var(--m-ring), var(--m-shadow);
-}
-:root[data-dot-material="smoked"] #prompt.consent-sheet { background: var(--m-card); }
 :root[data-dot-material="smoked"] #prompt.consent-sheet::after {
   content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 3px;
   background: radial-gradient(circle, color-mix(in srgb, var(--fg) 50%, transparent) .9px, transparent 1.3px) 0 0 / 4px 3px repeat-x;
   mask-image: linear-gradient(90deg, transparent, #000 28% 72%, transparent); pointer-events: none;
 }
-:root[data-dot-material="smoked"] :is(#menu,#suggest,#tabResults,#listItems,.fill) li,
-:root[data-dot-material="smoked"] :is(.command-entry,.sp-row,.site-row),
-:root[data-dot-material="smoked"] :is(#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu) button {
-  border-radius: var(--r-row);
-}
-/* 4px sits wholly inside the existing 10px padding, clear of text and icons. */
-:root[data-dot-material="smoked"] :is(#menu,.fill) li:is(:hover,[aria-selected="true"],.current),
-:root[data-dot-material="smoked"] .command-entry:is(:hover,:focus-visible,[aria-selected="true"]),
-:root[data-dot-material="smoked"] #profileMenu :is(button:hover,button:focus-visible,li.current button),
-:root[data-dot-material="smoked"] #shieldMenu button:is(:hover,:focus-visible),
-:root[data-dot-material="smoked"] #takeOverMenu button:is(:hover,:focus-visible),
-:root[data-dot-material="smoked"] #scheduleMenu button:is(:hover,:focus-visible) {
-  outline: none; color: var(--fg); background: radial-gradient(circle at 4px 50%, var(--accent) 1.5px, transparent 2px), var(--m-row);
-}
-:root[data-dot-material="smoked"] #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]),
-:root[data-dot-material="smoked"] #shieldMenu .site-row:is(:hover,:focus-visible) {
-  outline: none; color: var(--fg); border-color: transparent;
-  background: radial-gradient(circle at 3px 50%, var(--accent) 1.2px, transparent 1.7px), var(--m-row);
-}
-:root[data-dot-material="smoked"] #aiList button { border-radius: var(--r-row); }
-:root[data-dot-material="smoked"] #aiList button:is(:hover,:focus-visible,[aria-selected="true"]) {
-  outline: none; background: radial-gradient(circle at 2.5px 50%, var(--accent) 1.2px, transparent 1.7px), var(--m-row);
-}
-:root[data-dot-material="smoked"] #aiList button:is(:hover,:focus-visible,[aria-selected="true"]) .n { color: var(--fg); }
-/* Keep existing row lamps and icons as the only indicator. */
-:root[data-dot-material="smoked"] :is(#suggest,#tabResults,#listItems) li:is(:hover,.current,[aria-selected="true"]),
-:root[data-dot-material="smoked"] #profileMenu :is(button:hover,button:focus-visible,li.current button):has(:is(.pdot,.mswitch)),
-:root[data-dot-material="smoked"] #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:hover,:focus-visible),
-:root[data-dot-material="smoked"] #quickSettings .quick-tiles button:is(:hover,:focus-visible,[aria-selected="true"]) {
-  color: var(--fg); background: var(--m-row);
-}
-/* Keyboard focus must remain distinct even on a selected or current row. */
-:root[data-dot-material="smoked"] .command-entry:focus-visible,
-:root[data-dot-material="smoked"] #commandPopover .command-entry:focus-visible,
-:root[data-dot-material="smoked"] :is(#profileMenu,#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:focus-visible,
-:root[data-dot-material="smoked"] #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):focus-visible {
-  outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 40%, transparent);
-}
-:root[data-dot-material="smoked"] :is(#menu li[aria-selected="true"] .c,#suggest li[aria-selected="true"] .ico,#profileMenu li.current .s,#listItems button.main:hover .t) { color: var(--fg); }
-/* These rows have no spare left padding; a fill carries state without covering text. */
-:root[data-dot-material="smoked"] .sp-row:hover,
-:root[data-dot-material="smoked"] #quickSettings .site-row:is(:hover,:focus-within) { background: var(--m-row); color: var(--fg); border-color: transparent; }
-/* Quiet copy must remain readable even when the translucent surface covers a white page. */
-:root[data-dot-material="smoked"] :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,.pcard,.confirm,#schedulesPanel,#hover,#peekHeader) :is(.d,.arg,.s,.u,.sw,.foot,.m,.l,.num,.ask,.why,.sm-n,.sm-when,.quick-note,.quiet,small,time,.run-status,.run-cost,.pq,.tool,.thinking,summary,.meta,.tag,.archive-toggle,.sp,.mk,.act,.more,.tk,.sp-chip,.sp-reset,.msg,.note,.empty,kbd),
-:root[data-dot-material="smoked"] :is(#panelEditorUrl,#phoneUrl,#aiQuestion,#aiScope,#peekUrl,#domain,#scheduleStatus,#scheduleChatHint,#scheduleLimitsText),
-:root[data-dot-material="smoked"] #schedulesPanel :is(label,h3,.label,nav button),
-:root[data-dot-material="smoked"] .consent-heading div > span { color: var(--m-quiet); }
-:root[data-dot-material="smoked"] :is(.pcard,.confirm) button,
-:root[data-dot-material="smoked"] :is(#peekHeader,#hover) button {
-  border-color: transparent; border-radius: 7px; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg);
-}
-:root[data-dot-material="smoked"] :is(.btn.lead,.btn.primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote),
-:root[data-dot-material="smoked"] #prompt.consent-sheet .btn.lead,
-:root[data-dot-material="smoked"] #panelEditor #panelEditorSave,
-:root[data-dot-material="smoked"] #aiPopover #aiAccept {
-  border-color: transparent; background: var(--accent); color: var(--bg);
-}
-:root[data-dot-material="smoked"] .chip { border-color: transparent; background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--accent); }
-:root[data-dot-material="smoked"] :is(.lab-card,#aiDraft,.xbadge) {
-  border-color: transparent; background-color: color-mix(in srgb, var(--fg) 8%, transparent);
-}
-:root[data-dot-material="smoked"] :is(.sp-chip[aria-pressed="true"],#panelPin[aria-pressed="true"],#pip[aria-pressed="true"],.archive-toggle[aria-pressed="true"],#panelIconPicker button[aria-pressed="true"]) {
-  border-color: transparent; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg);
-}
-:root[data-dot-material="smoked"] .tk.keep[aria-pressed="true"]::before { border-color: transparent; border-radius: 50%; background: var(--accent); }
-:root[data-dot-material="smoked"] #startPanel input.switch:checked,
-:root[data-dot-material="smoked"] #profileMenu [aria-checked="true"] .mswitch,
-:root[data-dot-material="smoked"] :is(#quickSettings,#performance,#panelEditor) input[role="switch"]:checked,
-:root[data-dot-material="smoked"] .lab-toggle input[role="switch"]:checked,
-:root[data-dot-material="smoked"] #shieldMenu button[aria-checked="true"]::before,
-:root[data-dot-material="smoked"] #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch)[aria-checked="true"]::before {
-  border-color: transparent; background: color-mix(in srgb, var(--fg) 10%, var(--bg)); box-shadow: none;
-}
-:root[data-dot-material="smoked"] #profileMenu [aria-checked="true"] .mswitch::after,
-:root[data-dot-material="smoked"] #startPanel input.switch:checked::after { box-shadow: none; }
-/* Neutral row labels; status is the lamp. */
-:root[data-dot-material="smoked"] :is(#menu li[aria-selected="true"],#suggest li[aria-selected="true"],#tabResults li[aria-selected="true"],#listItems li.current,#profileMenu li.current) :is(.c,.s,.t,.ico,.u),
-:root[data-dot-material="smoked"] #quickSettings .quick-options button[aria-selected="true"] { color: var(--fg); }
-:root[data-dot-material="smoked"] #suggest li:is(:hover,[aria-selected="true"]) mark { color: var(--fg); }
-:root[data-dot-material="smoked"] :is(.pcard,.confirm,#panelEditor,#aiPopover) :is(.btn.lead,.btn.primary,#panelEditorSave,#aiAccept) :is(kbd,span) { color: var(--bg); }
-/* A border image on an existing border would miss borderless drop targets. Paint four dotted edges. */
 :root[data-dot-material="smoked"] :is(#splitDrop,.glabel.drop) {
   box-shadow: none;
   background-image: radial-gradient(circle, var(--accent) 1px, transparent 1.4px), radial-gradient(circle, var(--accent) 1px, transparent 1.4px), radial-gradient(circle, var(--accent) 1px, transparent 1.4px), radial-gradient(circle, var(--accent) 1px, transparent 1.4px);
@@ -172,25 +58,12 @@
   background-position: left top, left bottom, left top, right top;
   background-repeat: repeat-x, repeat-x, repeat-y, repeat-y;
 }
-:root[data-dot-material="smoked"] :is(.wave2-page .wave2-controls [aria-pressed="true"],.wave2-page .btn:hover,.wave2-cheat .btn:hover) { border-color: transparent; background: var(--m-row); }
-:root[data-dot-material="smoked"] #schedulesPanel nav [aria-selected="true"] { box-shadow: none; color: var(--fg); background: var(--m-row); border-radius: var(--r-row); }
 :root[data-dot-material="smoked"].split #divider:is(:hover,:focus-visible)::before,
 :root[data-dot-material="smoked"].split.dragging #divider::before,
 :root[data-dot-material="smoked"] #panelResize:is(:hover,:focus-visible)::before,
 :root[data-dot-material="smoked"] .dragging #panelResize::before {
   background: radial-gradient(circle, var(--accent) 1px, transparent 1.4px) 0 0 / 3px 4px repeat-y;
 }
-:root[data-dot-material="smoked"] body:has(> header #host) { background: var(--m-bar); color: var(--fg); }
-:root[data-dot-material="smoked"] body:has(> header #host) button { color: var(--fg); }
-:root[data-dot-material="smoked"] :is(#hover,#peekHeader) { color: var(--fg); }
-:root[data-dot-material="smoked"] :is(#shieldConnection,#imageMessage,#agentOut .receipt,#quickSettings legend,.consent-permissions,.confirm .ask,.confirm .why,.log,.out .cite,.esc,.close-button),
-:root[data-dot-material="smoked"] #schedulesPanel :is(.schedule-open small,.run-what time,.run-status,.run-cost,.run-detail small,.zone-text,.field-group > label,.routine-grid label,.trigger-fields label > span),
-:root[data-dot-material="smoked"] #hover span { color: var(--m-quiet); }
-:root[data-dot-material="smoked"] :is(#quickSettings .quick-action,#quickSettings .quick-tiles button,#quickSettings .quick-picker > button):hover:enabled { border-color: transparent; }
-:root[data-dot-material="smoked"] :is(#menu,#suggest,#tabSearch,#list,#commandPopover,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,.pcard,.confirm,#schedulesPanel) input::placeholder { color: var(--m-quiet); opacity: 1; }
-:root[data-dot-material="smoked"] :is(#externalAppSheet p,#trailPopover .trail-row,#aiDraft del) { color: var(--m-quiet); }
-:root[data-dot-material="smoked"] :is(.tk.keep,#listItems .main,#shieldMenu button,#divider,#panelResize)::before,
-:root[data-dot-material="smoked"] :is(#profileMenu .mswitch,#startPanel input.switch)::after { pointer-events: none; }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-dot-material="smoked"] { --m-pop: var(--bg); --m-card: var(--bg); }
 }

@@ -1,6 +1,6 @@
-// Twelve hidden Smoked captures over local white/dark pages; no provider or owner data.
+// Forty-eight hidden material captures over local white/dark pages; no provider or owner data.
 'use strict';
-const MATERIALS = ['smoked'];
+const MATERIALS = ['smoked', 'instrument', 'ink', 'phosphor'];
 module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle }) => {
   const http = require('node:http'), plugins = require('../plugins').of(profile), store = require('../settings-store').of(profile);
   const saved = { theme: plugins.data.theme, layout: { ...plugins.data.layout }, sidebar: store.get('sidebar') };

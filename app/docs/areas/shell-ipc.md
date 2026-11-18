@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§229–§231 share the four-material selector mapping in `materials/base.css`; each material owns its values and unique artwork. Instrument uses opaque metal, pressed wells, raised keys and dark fields with light controls; Ink uses paper/ink inverse rows and outermost-only halftone shadows anchored outside scroll clips; Phosphor uses red mono chrome and static glow with neutral sans reading bodies. Their popover/row/field radii are 10/6/6, 4/2/3 and 6/3/3 px. No content geometry or theme tokens are redefined. Smoked keeps its §228 paint declarations, checked by fingerprint. Fields show focus through their surface, code-focused cards get no ring, and other controls retain quiet keyboard rings. ID-qualified inverse rows exclude submenus; primary keys override shared media paint, selected pins retain material fills and readable media indicators, Instrument button children keep light field labels, and swipe strokes follow each material. Ink extension badges use ink text. Native rendering and Ink shadow precedence remain separate verification.
+
 §228 draws Smoked with core material variables, inner rings, solid popover/card fills and dot state indicators. Material CSS changes no layout geometry or theme tokens; Classic stays unchanged. Address dots follow text-input focus, rows retain existing lamps/icons without a second dot, and keyboard row focus adds a quiet inset ring alongside restored control rings; text fields and code-focused cards keep their exclusions. Reduced transparency makes surfaces solid background. See [theme propagation](extensions-plugins.md) and [reference captures](tests.md).
 
 §153 renders the fixed Home first with the pinned layout and a house glyph/accessible name Home in horizontal and vertical strips. Pointer drag is disabled and its close button is hidden. A click uses the existing dashboard Home request even when already active or hosting a dashboard. ⌘T/+ activate Home and focus the bar. The smoke inspector preserves the active selection and leaves lazy background Homes unloaded. IPC sender admission is unchanged.
@@ -30,7 +32,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §143 adds the theme manager and fixed themes:get/themes:set shell/settings channels under existing exact-sender checks. Theme presentation never delays page loading; plain tab activation stays instant. See [home themes](dashboards-widgets.md).
 
-§227 stamps `data-dot-material` beside `data-dot-theme`, defaulting to `classic`; only shell surfaces with non-classic materials omit the injected blanket radius rule. Internal pages retain it. Shell surfaces link empty core material stylesheets; future rules must be scoped to the four non-classic material names. See [theme grammar](extensions-plugins.md).
+§227 stamps `data-dot-material` beside `data-dot-theme`, defaulting to `classic`; only shell surfaces with non-classic materials omit the injected blanket radius rule. Internal pages retain it. Shell surfaces link core material stylesheets; rules must be scoped to the four non-classic material names. See [theme grammar](extensions-plugins.md).
 
 §163 sets one row grammar for Settings: a short label left, its control right, a hairline above every row (`.switch-row`, `.grid` pairs, `.choice`, `.rows > li` and the module rows). Controls are filled from `--fg`, 30 px tall with a 7 px radius; selects are 200–280 px. The accent marks only keyboard focus, the current section, switches that are on and one primary action (`.btn.lead`). Section descriptions are search words, never drawn; no helper lines under controls. The sidebar is grouped by `NAV` in `settings-groups.js` without moving sections in the DOM.
 
@@ -85,10 +87,10 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
-- [shell/materials/base.css](../../shell/materials/base.css) — Core material vocabulary; theme tokens remain user-origin and are never redefined here.
-- [shell/materials/ink.css](../../shell/materials/ink.css) — Ink material: every rule must be scoped to :root&#91;data-dot-material=&#34;ink&#34;&#93;.
-- [shell/materials/instrument.css](../../shell/materials/instrument.css) — Instrument material: every rule must be scoped to :root&#91;data-dot-material=&#34;instrument&#34;&#93;.
-- [shell/materials/phosphor.css](../../shell/materials/phosphor.css) — Phosphor material: every rule must be scoped to :root&#91;data-dot-material=&#34;phosphor&#34;&#93;.
+- [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
+- [shell/materials/ink.css](../../shell/materials/ink.css) — Ink: core material values and its distinctive surface treatment.
+- [shell/materials/instrument.css](../../shell/materials/instrument.css) — Instrument: core material values and its distinctive surface treatment.
+- [shell/materials/phosphor.css](../../shell/materials/phosphor.css) — Phosphor: core material values and its distinctive surface treatment.
 - [shell/materials/smoked.css](../../shell/materials/smoked.css) — Smoked: opaque chrome, smoked surfaces and state carried by dots, never accent strokes.
 - [shell/motion.css](../../shell/motion.css) — Styles for motion.
 - [shell/motion.js](../../shell/motion.js) — One open gets one row entrance; typing and live snapshots never restart it.

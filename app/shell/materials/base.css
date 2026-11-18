@@ -1,11 +1,249 @@
-/* Core material vocabulary; theme tokens remain user-origin and are never redefined here. */
-:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) {
-  --m-bar: var(--bg);
-  --m-pop: var(--bg);
-  --m-card: var(--bg);
-  --m-ring: color-mix(in srgb, var(--fg) 12%, transparent);
-  --m-shadow: 0 18px 48px #0006;
-  --r-pop: 14px;
-  --r-row: 9px;
-  --r-field: 9px;
+/* Shared material element mapping; values live in each material, never theme tokens. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .bar { background: var(--m-bar); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .tab[aria-selected="true"] {
+  border-color: transparent; border-radius: var(--r-tab); background: var(--m-tab-bg); box-shadow: var(--m-tab-shadow);
 }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]).rail .tab[aria-selected="true"] { box-shadow: var(--m-tab-shadow); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .term {
+  --m-field-dot: var(--m-field-dot-idle);
+  border-color: transparent; border-radius: var(--r-field); box-shadow: var(--m-field-shadow);
+  background: var(--m-field-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .term:has(:is(#cmd,#key,#find):focus) {
+  --m-field-dot: var(--accent); border-color: transparent; box-shadow: var(--m-field-focus-shadow);
+  background: var(--m-field-active-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .term:is(.prompting,.paused) {
+  border-color: transparent;
+  background: var(--m-field-state-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .term:is(.prompting,.paused):has(:is(#cmd,#key,#find):focus) {
+  background: var(--m-field-state-focus-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,#suggest,#commandPopover,#tabSearch,#tabResults,#list,#listItems,#profileMenu,#takeOverMenu,#phonePopover,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#quickSettings,#shieldMenu,#sidebarStrip,#panelToolbar,#performance,#panelEditor,#startPanel,#tabs,#aiPopover,#aiList,#trailPopover,#agentOut,#prompt,#voicePill,#googleSignInBar,#externalAppSheet,.wave2-page,.wave2-cheat) :focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#commandButton,#divider,#panelResize,#externalAppChip,#imageQuestion):focus-visible {
+  outline: var(--m-focus); outline-offset: 2px;
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.term input,.confirm,.agent,.pcard),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#cmd,#key,#find,.confirm,.agent,.pcard):focus-visible {
+  outline: none;
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename) {
+  --m-field-dot: var(--m-field-dot-idle);
+  outline: none; border-color: transparent; border-radius: var(--r-field);
+  background: var(--m-field-decoration, radial-gradient(circle, var(--m-field-dot) 1px, transparent 1.4px) left bottom 2px / 4px 3px repeat-x);
+  background-color: var(--m-field-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename):is(:focus,:focus-visible) {
+  --m-field-dot: var(--accent); outline: none; border-color: transparent;
+  background-color: var(--m-field-active-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,#suggest,#commandPopover,#tabSearch,#list:not(.fill),#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,#list.fill,#schedulesPanel,#scheduleMenu,#scheduleConfirm,#peekHeader,#hover,.wave2-cheat,#imagePopover,#externalAppSheet,#trailPopover),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings .quick-options,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #listItems .row-menu,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #prompt.consent-sheet {
+  background: var(--m-pop); color: var(--fg); border-color: transparent; border-radius: var(--r-pop);
+  box-shadow: var(--m-surface-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.pcard,.confirm) {
+  border-color: transparent; border-radius: var(--r-pop); background: var(--m-card);
+  box-shadow: var(--m-surface-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #prompt.consent-sheet { background: var(--m-card); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.command-entry,.sp-row,.site-row),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#scheduleMenu) button {
+  border-radius: var(--r-row);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,.fill) li:is(:hover,[aria-selected="true"],.current),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .command-entry:is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #profileMenu :is(button:hover,button:focus-visible,li.current button),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #shieldMenu button:is(:hover,:focus-visible),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #takeOverMenu button:is(:hover,:focus-visible),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #scheduleMenu button:is(:hover,:focus-visible) {
+  outline: none; color: var(--m-row-fg); background: var(--m-row-lamp), var(--m-row);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #shieldMenu .site-row:is(:hover,:focus-visible) {
+  outline: none; color: var(--m-row-fg); border-color: transparent;
+  background: var(--m-row-small-lamp), var(--m-row);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #aiList button { border-radius: var(--r-row); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #aiList button:is(:hover,:focus-visible,[aria-selected="true"]) {
+  outline: none; background: var(--m-row-ai-lamp), var(--m-row);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #aiList button:is(:hover,:focus-visible,[aria-selected="true"]) .n { color: var(--m-row-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#suggest,#tabResults,#listItems) li:is(:hover,.current,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #profileMenu :is(button:hover,button:focus-visible,li.current button):has(:is(.pdot,.mswitch)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:hover,:focus-visible),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings .quick-tiles button:is(:hover,:focus-visible,[aria-selected="true"]) {
+  color: var(--m-row-fg); background: var(--m-row);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .command-entry:focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #commandPopover .command-entry:focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#profileMenu,#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):focus-visible {
+  outline: none; box-shadow: var(--m-row-focus);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu li[aria-selected="true"] .c,#suggest li[aria-selected="true"] .ico,#profileMenu li.current .s,#listItems button.main:hover .t) { color: var(--m-row-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .sp-row:hover,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings .site-row:is(:hover,:focus-within) { background: var(--m-row); color: var(--m-row-fg); border-color: transparent; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,#suggest,#commandPopover,#tabSearch,#list,#startPanel,#profileMenu,#shieldMenu,#takeOverMenu,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,.pcard,.confirm,#schedulesPanel,#hover,#peekHeader) :is(.d,.arg,.s,.u,.sw,.foot,.m,.l,.num,.ask,.why,.sm-n,.sm-when,.quick-note,.quiet,small,time,.run-status,.run-cost,.pq,.tool,.thinking,summary,.meta,.tag,.archive-toggle,.sp,.mk,.act,.more,.tk,.sp-chip,.sp-reset,.msg,.note,.empty,kbd),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#panelEditorUrl,#phoneUrl,#aiQuestion,#aiScope,#peekUrl,#domain,#scheduleStatus,#scheduleChatHint,#scheduleLimitsText),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #schedulesPanel :is(label,h3,.label,nav button),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .consent-heading div > span { color: var(--m-quiet); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.pcard,.confirm) button,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#peekHeader,#hover) button {
+  border-color: transparent; border-radius: var(--r-key); background: var(--m-key-bg); color: var(--fg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.btn.lead,.btn.primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #prompt.consent-sheet .btn.lead,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #panelEditor #panelEditorSave,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #aiPopover #aiAccept {
+  border-color: transparent; background: var(--m-lead-bg); color: var(--m-lead-fg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .chip { border-color: transparent; background: var(--m-field-active-bg); color: var(--accent); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.lab-card,#aiDraft,.xbadge) {
+  border-color: transparent; background-color: var(--m-tint-bg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.sp-chip[aria-pressed="true"],#panelPin[aria-pressed="true"],#pip[aria-pressed="true"],.archive-toggle[aria-pressed="true"],#panelIconPicker button[aria-pressed="true"]) {
+  border-color: transparent; background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .tk.keep[aria-pressed="true"]::before { border-color: transparent; border-radius: 50%; background: var(--accent); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #startPanel input.switch:checked,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #profileMenu [aria-checked="true"] .mswitch,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#quickSettings,#performance,#panelEditor) input[role="switch"]:checked,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) .lab-toggle input[role="switch"]:checked,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #shieldMenu button[aria-checked="true"]::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch)[aria-checked="true"]::before {
+  border-color: transparent; background: color-mix(in srgb, var(--fg) 10%, var(--bg)); box-shadow: none;
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #profileMenu [aria-checked="true"] .mswitch::after,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #startPanel input.switch:checked::after { box-shadow: none; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu li[aria-selected="true"],#suggest li[aria-selected="true"],#tabResults li[aria-selected="true"],#listItems li.current,#profileMenu li.current) :is(.c,.s,.t,.ico,.u),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #quickSettings .quick-options button[aria-selected="true"] { color: var(--m-row-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #suggest li:is(:hover,[aria-selected="true"]) mark { color: var(--m-row-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.pcard,.confirm,#panelEditor,#aiPopover) :is(.btn.lead,.btn.primary,#panelEditorSave,#aiAccept) :is(kbd,span) { color: var(--m-lead-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.wave2-page .wave2-controls [aria-pressed="true"],.wave2-page .btn:hover,.wave2-cheat .btn:hover) { border-color: transparent; background: var(--m-row); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #schedulesPanel nav [aria-selected="true"] { box-shadow: none; color: var(--m-row-fg); background: var(--m-row); border-radius: var(--r-row); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) body:has(> header #host) { background: var(--m-bar); color: var(--fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) body:has(> header #host) button { color: var(--fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#hover,#peekHeader) { color: var(--fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#shieldConnection,#imageMessage,#agentOut .receipt,#quickSettings legend,.consent-permissions,.confirm .ask,.confirm .why,.log,.out .cite,.esc,.close-button),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #schedulesPanel :is(.schedule-open small,.run-what time,.run-status,.run-cost,.run-detail small,.zone-text,.field-group > label,.routine-grid label,.trigger-fields label > span),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) #hover span { color: var(--m-quiet); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#quickSettings .quick-action,#quickSettings .quick-tiles button,#quickSettings .quick-picker > button):hover:enabled { border-color: transparent; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#menu,#suggest,#tabSearch,#list,#commandPopover,#quickSettings,#panelEditor,#phonePopover,#aiPopover,.agent,.pcard,.confirm,#schedulesPanel) input::placeholder { color: var(--m-quiet); opacity: 1; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#externalAppSheet p,#trailPopover .trail-row,#aiDraft del) { color: var(--m-quiet); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(.tk.keep,#listItems .main,#shieldMenu button,#divider,#panelResize)::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) :is(#profileMenu .mswitch,#startPanel input.switch)::after { pointer-events: none; }
+
+/* Additional key/field treatment for the three opaque materials; Smoked keeps its original mapping. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.btn,.sp-chip,.sp-reset,.esc,.archive-toggle),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.pcard,.confirm,#peekHeader,#hover,#panelEditor,#phonePopover,#aiPopover,#scheduleConfirm,#schedulesPanel) button:not([role="tab"]):not([role="switch"]):not(:where(#aiList *,nav *)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #quickSettings :is(.quick-action,.quick-picker > button,.quick-tiles button) {
+  border-color: transparent; border-radius: var(--r-key); background: var(--m-key-bg); color: var(--m-key-fg); box-shadow: var(--m-key-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename) {
+  color: var(--m-field-fg); box-shadow: var(--m-field-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename):is(:focus,:focus-visible) {
+  box-shadow: var(--m-field-focus-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.btn,.sp-chip,.sp-reset,.esc,.archive-toggle):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.pcard,.confirm,#peekHeader,#hover,#panelEditor,#phonePopover,#aiPopover,#scheduleConfirm,#schedulesPanel) button:focus-visible {
+  outline: var(--m-focus); outline-offset: 2px;
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.btn.lead,.primary,.dot-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #prompt.consent-sheet .btn.lead,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #panelEditor #panelEditorSave,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #externalAppSheet button.dot-primary,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #schedulesPanel button.primary,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #aiPopover #aiAccept {
+  border-color: transparent !important; background: var(--m-lead-bg) !important; color: var(--m-lead-fg) !important; box-shadow: var(--m-lead-shadow);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.btn.lead,.primary,.dot-primary,#siteStyleKeep,#allow,#panelEditorSave,#aiAccept,#promote):hover:not(:disabled),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #prompt.consent-sheet .btn.lead:hover:not(:disabled),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #panelEditor #panelEditorSave:hover:not(:disabled),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #externalAppSheet button.dot-primary:hover:not(:disabled),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #schedulesPanel button.primary:hover:not(:disabled),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #aiPopover #aiAccept:hover:not(:disabled) {
+  background: var(--m-lead-hover-bg, var(--m-lead-bg)) !important;
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(.pcard,.confirm,#panelEditor,#aiPopover) :is(.btn.lead,.btn.primary,#panelEditorSave,#aiAccept) :is(kbd,span) {
+  color: var(--m-lead-fg);
+}
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) .command-entry:is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #profileMenu :is(button:hover,button:focus-visible,li.current button),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) .sp-row:hover,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #quickSettings .site-row:is(:hover,:focus-within),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #schedulesPanel nav [aria-selected="true"],
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #listItems .row-menu button:is(:hover,:focus-visible) {
+  box-shadow: var(--m-row-shadow);
+}
+/* All material decoration is pointer-transparent, including existing state lamps. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) ::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) ::after { pointer-events: none; }
+
+/* Restore offset keyboard rings after raised/pressed key shadows. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) .command-entry:is(:hover,:focus-visible,[aria-selected="true"]):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #profileMenu :is(button:hover,button:focus-visible,li.current button):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) .sp-row:hover:focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #quickSettings .site-row:is(:hover,:focus-within):focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #schedulesPanel nav [aria-selected="true"]:focus-visible,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #listItems .row-menu button:is(:hover,:focus-visible):focus-visible { outline: var(--m-focus); outline-offset: 2px; }
+
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#splitDrop,.glabel.drop) { box-shadow: none; background: var(--m-drop-bg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]).split #divider:is(:hover,:focus-visible)::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]).split.dragging #divider::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #panelResize:is(:hover,:focus-visible)::before,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) .dragging #panelResize::before { background: var(--m-divider); }
+
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) :is(#tabQuery,.command-popover input,#aiInstruction,#handNote,.agent-follow input,.pcard .prompt-field,#listItems input.rename)::placeholder { color: var(--m-field-quiet); opacity: 1; }
+
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]) #externalAppSheet button { border-color: transparent; background: var(--m-key-bg); color: var(--m-key-fg); box-shadow: var(--m-key-shadow); border-radius: var(--r-key); }
+
+/* Ink and Phosphor share inverse rows, including nested key fills and lamps. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]) *:not(:where(.row-menu,.row-menu *)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #commandPopover .command-entry:is(:hover,:focus-visible,[aria-selected="true"]) *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #profileMenu :is(button:hover,button:focus-visible,li.current button) *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]) *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]) *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #startPanel .sp-row:hover *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings .site-row:is(:hover,:focus-within) *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #schedulesPanel nav [aria-selected="true"] *,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #listItems .row-menu button:is(:hover,:focus-visible) * { color: var(--m-row-fg); text-shadow: none; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #commandPopover .command-entry:is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #profileMenu :is(button:hover,button:focus-visible,li.current button),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #startPanel .sp-row:hover,
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings .site-row:is(:hover,:focus-within),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #schedulesPanel nav [aria-selected="true"],
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #listItems .row-menu button:is(:hover,:focus-visible) { background: var(--m-row); color: var(--m-row-fg); text-shadow: none; }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]) :is(button,kbd,input,select,.chip,.badge):not(:where(.row-menu,.row-menu *)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #commandPopover .command-entry:is(:hover,:focus-visible,[aria-selected="true"]) :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #profileMenu :is(button:hover,button:focus-visible,li.current button) :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]) :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]) :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #startPanel .sp-row:hover :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings .site-row:is(:hover,:focus-within) :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #schedulesPanel nav [aria-selected="true"] :is(button,kbd,input,select,.chip,.badge),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #listItems .row-menu button:is(:hover,:focus-visible) :is(button,kbd,input,select,.chip,.badge) { background: transparent; box-shadow: none; color: var(--m-row-fg); }
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#menu,#suggest,#tabResults,#listItems,.fill) li:is(:hover,.current,[aria-selected="true"]) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)):not(:where(.row-menu,.row-menu *)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #commandPopover .command-entry:is(:hover,:focus-visible,[aria-selected="true"]) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #profileMenu :is(button:hover,button:focus-visible,li.current button) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) :is(#shieldMenu,#takeOverMenu,#scheduleMenu,#aiList) button:is(:hover,:focus-visible,[aria-selected="true"]) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings :is(.quick-action,.quick-tiles button,.quick-picker > button,.quick-options button):is(:hover,:focus-visible,[aria-selected="true"]) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #startPanel .sp-row:hover :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #quickSettings .site-row:is(:hover,:focus-within) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #schedulesPanel nav [aria-selected="true"] :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)),
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]):not([data-dot-material="smoked"]):not([data-dot-material="instrument"]) #listItems .row-menu button:is(:hover,:focus-visible) :is(.led,.pdot,.mark:not(.bookmark,.tab,.recall)) { background: var(--m-row-fg); box-shadow: none; }
