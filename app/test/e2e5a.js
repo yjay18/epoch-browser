@@ -100,6 +100,10 @@ module.exports = async h => {
     const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === '11px'; });
     check('schedule mode shows its editor and keeps switches pill-shaped', !!scheduleControls, autoDetail);
     store.configure({auto:{...saved.auto,mode:'off'},theme:m.id});
+    // §227: each material starter stamps its material on the shell, whose material stylesheets loaded
+    for (const material of ['smoked','instrument','ink','phosphor']) { store.configure({theme:'dot-'+material}); check('the '+material+' starter stamps its material on the shell', !!await until(()=>S(`document.documentElement.dataset.dotMaterial===${JSON.stringify(material)}&&[...document.styleSheets].some(s=>s.href&&s.href.endsWith('materials/${material}.css'))`))); }
+    store.configure({theme:'dot-dark'}); check('a theme without a material is classic', !!await until(()=>S(`document.documentElement.dataset.dotMaterial==='classic'`)));
+    store.configure({theme:m.id});
     const count=usage.totals({by:'feature',id:'look'}).calls;agent.setProvider({name:'look-fake',available:()=>true,complete:async()=>({stop_reason:'end_turn',content:[{type:'text',text:'{"tokens":{"accent":"#bd7137"}}'}],usage:{inTokens:50,outTokens:10}})});
     r=await S(`run('/look a warm quiet accent')`);check('/look applies a validated live edit and records provider usage',r.ok && usage.totals({by:'feature',id:'look'}).calls===count+1 && !!await until(async()=>await css(shell,'accent')==='#bd7137'));store.undo(m.id);
     let step=0;agent.setProvider({name:'look-tool-fake',available:()=>true,complete:async()=>step++?{stop_reason:'end_turn',content:[{type:'text',text:'Updated.'}]}:{stop_reason:'tool_use',content:[{type:'tool_use',id:'look-tool',name:'change_look',input:{id:m.id,patch:'{"tokens":{"accent":"#ba6532"}}'}}]}});

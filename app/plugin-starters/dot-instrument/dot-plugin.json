@@ -1,0 +1,16 @@
+{
+  "id": "dot-instrument",
+  "name": "Instrument",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Instrument · calm local starter",
+  "provides": [
+    "theme"
+  ],
+  "entries": {
+    "theme": "tokens.json"
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

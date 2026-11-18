@@ -115,6 +115,11 @@
         "shell/external-apps.css",
         "shell/external-apps.js",
         "shell/index.html",
+        "shell/materials/base.css",
+        "shell/materials/ink.css",
+        "shell/materials/instrument.css",
+        "shell/materials/phosphor.css",
+        "shell/materials/smoked.css",
         "shell/motion.css",
         "shell/motion.js",
         "shell/navigation.css",
@@ -528,8 +533,16 @@
         "plugin-starters/dot-dissolve/transition.css",
         "plugin-starters/dot-dissolve/transition.html",
         "plugin-starters/dot-dissolve/transition.js",
+        "plugin-starters/dot-ink/dot-plugin.json",
+        "plugin-starters/dot-ink/tokens.json",
+        "plugin-starters/dot-instrument/dot-plugin.json",
+        "plugin-starters/dot-instrument/tokens.json",
         "plugin-starters/dot-light/dot-plugin.json",
         "plugin-starters/dot-light/tokens.json",
+        "plugin-starters/dot-phosphor/dot-plugin.json",
+        "plugin-starters/dot-phosphor/tokens.json",
+        "plugin-starters/dot-smoked/dot-plugin.json",
+        "plugin-starters/dot-smoked/tokens.json",
         "plugin-starters/fade/dot-plugin.json",
         "plugin-starters/fade/transition.css",
         "plugin-starters/fade/transition.html",
@@ -3969,6 +3982,20 @@
           "scope": "file attachments replace older attachments in the same window"
         }
       ]
+    },
+    "227": {
+      "summary": "Materials: a theme names a look Dot draws (plumbing)",
+      "areas": [
+        "extensions-plugins",
+        "shell-ipc"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "19",
+          "scope": "optional material token selects core CSS; classic output stays unchanged; material starters seed once without replacing existing folders"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -4115,6 +4142,14 @@
     "test/w16-notes-c.js": "Node checks for Notes capture, output, images, migration and IPC.",
     "test/e2eW16NotesC.js": "Hidden native Notes capture, image paste/drop and output suite.",
     "test/shotW16NotesC.js": "Dark export and light panel local-image capture fixtures.",
-    "test/w19-agent.js": "Checks §154's Yes cards on settings changes and owner-list reads with temp profiles and fake prompts."
+    "test/w19-agent.js": "Checks §154's Yes cards on settings changes and owner-list reads with temp profiles and fake prompts.",
+    "plugin-starters/dot-smoked/dot-plugin.json": "Bundled plugin manifest: Smoked.",
+    "plugin-starters/dot-smoked/tokens.json": "Theme color, typography and material tokens for dot-smoked.",
+    "plugin-starters/dot-instrument/dot-plugin.json": "Bundled plugin manifest: Instrument.",
+    "plugin-starters/dot-instrument/tokens.json": "Theme color, typography and material tokens for dot-instrument.",
+    "plugin-starters/dot-ink/dot-plugin.json": "Bundled plugin manifest: Ink.",
+    "plugin-starters/dot-ink/tokens.json": "Theme color, typography and material tokens for dot-ink.",
+    "plugin-starters/dot-phosphor/dot-plugin.json": "Bundled plugin manifest: Phosphor.",
+    "plugin-starters/dot-phosphor/tokens.json": "Theme color, typography and material tokens for dot-phosphor."
   }
 }

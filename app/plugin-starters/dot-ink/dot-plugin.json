@@ -1,0 +1,16 @@
+{
+  "id": "dot-ink",
+  "name": "Ink",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Ink · calm local starter",
+  "provides": [
+    "theme"
+  ],
+  "entries": {
+    "theme": "tokens.json"
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

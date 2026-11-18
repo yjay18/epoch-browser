@@ -4,11 +4,11 @@ const plugins = require('./plugins');
 const states = new WeakMap(); let ctx;
 const ROOTS = { bar: '.bar', tabs: '#tabs', search: '.term, #suggest', chat: '[data-dot-surface="chat"]', ghosts: '[data-dot-surface="ghosts"]', settings: '[data-dot-surface="settings"]', cards: '.agent, .pcard, #profileMenu, #startPanel, #menu, #suggest, .ghost, .card, dialog' };
 function cssFor(look, surface) {
-  const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
+  const declarations = Object.entries(look.tokens).filter(([k]) => !['bar-height', 'color-scheme', 'material'].includes(k)).map(([k, v]) => `--${k}:${v}!important`).join(';');
   const accentImage = look.accentImage;
   let out = `:root{${declarations};color-scheme:${look.tokens['color-scheme'] || 'dark'}!important}\n`;
-  // The radius token shapes surfaces; switches, radio dots and icon buttons retain their functional silhouettes.
-  out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
+  // User-origin important radii would prevent core materials from shaping their surfaces.
+  if (surface !== 'shell' || !look.tokens.material || look.tokens.material === 'classic') out += `.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n`;
   out += `button,input,select,textarea{transition-duration:var(--motion,150ms)}\n`;
   if (look.tokens['font-weight']) out += `body,body *{font-weight:var(--font-weight)!important}\n`;
   if (surface === 'shell') out += `.row1{padding-right:var(--spacing,12px)}.row2{padding-inline:var(--spacing,12px)}\n`;
@@ -35,7 +35,8 @@ async function apply(wc, P, surface) {
     if (seq !== state.seq || wc.isDestroyed()) { if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
-    await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
+    if (seq !== state.seq || wc.isDestroyed()) return;
+    await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
   } catch {} // a reload or closed view gets the current look on its next did-finish-load
 }
@@ -59,4 +60,46 @@ function register(c) {
   const timer = setInterval(update, 30000); timer.unref();
 }
 module.exports = { ROOTS, cssFor, apply, attach, refresh, register };
-if (require.main === module) { const a = require('node:assert/strict'); const css = cssFor({ tokens: { bg: '#fff' }, skins: [{ surface: 'tabs', rules: [{ selectors: ['.tab'], declarations: 'color:#eee' }] }, { surface: 'chat', rules: [{ selectors: ['.msg'], declarations: 'color:#eee' }] }] }, 'shell'); a.match(css, /#tabs \.tab\{/); a.ok(!css.includes('.msg')); a.match(css, /--bg:#fff/); console.log('looks self-check ok'); }
+if (require.main === module) {
+  const a = require('node:assert/strict');
+  const look = { tokens: { bg: '#fff' }, skins: [{ surface: 'tabs', rules: [{ selectors: ['.tab'], declarations: 'color:#eee' }] }, { surface: 'chat', rules: [{ selectors: ['.msg'], declarations: 'color:#eee' }] }] };
+  const css = cssFor(look, 'shell');
+  a.equal(css, ':root{--bg:#fff!important;color-scheme:dark!important}\n' +
+    '.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n' +
+    'button,input,select,textarea{transition-duration:var(--motion,150ms)}\n' +
+    '.row1{padding-right:var(--spacing,12px)}.row2{padding-inline:var(--spacing,12px)}\n' +
+    '#tabs .tab{color:#eee!important}\n');
+  const smoked = cssFor({ ...look, tokens: { ...look.tokens, material: 'smoked' } }, 'shell');
+  a.ok(!smoked.includes('--material')); a.ok(!smoked.includes('border-radius:var(--radius,8px)!important'));
+  const classic = cssFor({ ...look, tokens: { ...look.tokens, material: 'classic' } }, 'shell');
+  a.equal(classic, css); a.ok(!classic.includes('--material'));
+  const settings = ':root{--bg:#fff!important;color-scheme:dark!important}\n' +
+    '.field:not(.switch),.btn,.tab,.term,.card,.agent,#input{border-radius:var(--radius,8px)!important}\n' +
+    'button,input,select,textarea{transition-duration:var(--motion,150ms)}\n';
+  a.equal(cssFor(look, 'settings'), settings);
+  for (const material of ['classic', 'smoked']) a.equal(cssFor({ ...look, tokens: { ...look.tokens, material } }, 'settings'), settings);
+  (async () => {
+    const electronId = require.resolve('electron'), previous = require.cache[electronId], art = require('./art');
+    const savedLook = plugins.look, savedAccent = art.accent;
+    require.cache[electronId] = { exports: { nativeTheme: { shouldUseDarkColors: false } } };
+    plugins.look = P => ({ ...look, theme: P, tokens: { material: P } }); art.accent = () => null;
+    try {
+      let release, started, key = 0, destroyed = false;
+      const waiting = new Promise(resolve => { started = resolve; }), stamps = [], updates = [];
+      const wc = { isDestroyed: () => destroyed, insertCSS: async () => String(++key),
+        removeInsertedCSS: id => id === '1' ? new Promise(resolve => { release = resolve; started(); }) : Promise.resolve(),
+        executeJavaScript: async script => { stamps.push(script); }, send: (channel, value) => updates.push({ channel, theme: value.theme }) };
+      await apply(wc, 'classic', 'shell'); stamps.length = updates.length = 0;
+      const stale = apply(wc, 'smoked', 'shell'); await waiting;
+      await apply(wc, 'ink', 'shell'); release(); await stale;
+      a.equal(stamps.length, 1); a.ok(stamps[0].includes('dataset.dotTheme="ink"; document.documentElement.dataset.dotMaterial="ink"'));
+      a.deepEqual(updates, [{ channel: 'looks:update', theme: 'ink' }]);
+      wc.removeInsertedCSS = async () => { destroyed = true; };
+      await apply(wc, 'phosphor', 'shell'); a.equal(stamps.length, 1); a.equal(updates.length, 1);
+    } finally {
+      plugins.look = savedLook; art.accent = savedAccent;
+      if (previous) require.cache[electronId] = previous; else delete require.cache[electronId];
+    }
+    console.log('looks self-check ok');
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+}

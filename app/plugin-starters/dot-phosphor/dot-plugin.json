@@ -1,0 +1,16 @@
+{
+  "id": "dot-phosphor",
+  "name": "Phosphor",
+  "version": "1.0.0",
+  "author": "Dot",
+  "description": "Phosphor · calm local starter",
+  "provides": [
+    "theme"
+  ],
+  "entries": {
+    "theme": "tokens.json"
+  },
+  "assets": [],
+  "settings": {},
+  "capabilities": []
+}

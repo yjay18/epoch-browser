@@ -5,7 +5,7 @@ const path = require('node:path');
 const ID = /^[a-z][a-z0-9-]{0,47}$/;
 const SLOTS = ['theme', 'skin', 'background', 'transition', 'skill'];
 const SURFACES = ['bar', 'tabs', 'search', 'chat', 'ghosts', 'settings', 'cards'];
-const TOKENS = { bg: 'color', fg: 'color', muted: 'color', soft: 'color', line: 'color', 'line-strong': 'color', hover: 'color', menu: 'color', panel: 'color', accent: 'color', warn: 'color', sans: 'font', mono: 'font', 'font-weight': 'weight', radius: 'radius', spacing: 'spacing', motion: 'motion', 'bar-height': 'bar', 'color-scheme': 'scheme' };
+const TOKENS = { bg: 'color', fg: 'color', muted: 'color', soft: 'color', line: 'color', 'line-strong': 'color', hover: 'color', menu: 'color', panel: 'color', accent: 'color', warn: 'color', sans: 'font', mono: 'font', 'font-weight': 'weight', radius: 'radius', spacing: 'spacing', motion: 'motion', 'bar-height': 'bar', 'color-scheme': 'scheme', material: 'material' };
 const error = message => { throw Object.assign(new Error(message), { code: 'bad-input' }); };
 const plain = x => !!x && typeof x === 'object' && !Array.isArray(x) && [Object.prototype, null].includes(Object.getPrototypeOf(x));
 function keys(x, allowed, label) { if (!plain(x) || Object.keys(x).some(k => !allowed.includes(k))) error('invalid ' + label + ' fields'); }
@@ -58,6 +58,7 @@ function tokens(value) {
       : t === 'weight' ? /^(?:[1-8]\d{2}|900|normal|bold)$/.test(v)
       : t === 'font' ? /^(?:"[\w -]+"|'[\w -]+'|-?[a-zA-Z_][\w -]*)(?:,\s*(?:"[\w -]+"|'[\w -]+'|-?[a-zA-Z_][\w -]*))*$/.test(v)
       : t === 'scheme' ? ['dark', 'light'].includes(v)
+      : t === 'material' ? ['classic', 'smoked', 'instrument', 'ink', 'phosphor'].includes(v)
       : t === 'motion' ? /^(0|\d{1,3}(ms)|[01](\.\d+)?s)$/.test(v)
       : /^\d{1,3}px$/.test(v) && (t === 'bar' ? +v.slice(0, -2) >= 72 && +v.slice(0, -2) <= 128 : +v.slice(0, -2) <= (t === 'radius' ? 24 : 32));
     if (!ok) error('invalid token value: ' + k);
@@ -144,6 +145,8 @@ module.exports = { ID, SLOTS, SURFACES, TOKENS, PANEL_IDS, panelSymbols, theme, 
 if (require.main === module) {
   const a = require('node:assert/strict');
   a.deepEqual(tokens({ accent: '#ff6a2b', 'bar-height': '89px' }), { accent: '#ff6a2b', 'bar-height': '89px' });
+  for (const material of ['classic', 'smoked', 'instrument', 'ink', 'phosphor']) a.deepEqual(tokens({ material }), { material });
+  for (const material of ['glass', '', 'Smoked', 1]) a.throws(() => tokens({ material }));
   for (const v of [{ secret: 'red' }, { bg: 'url(https://evil.test)' }, { radius: '999px' }]) a.throws(() => tokens(v));
   a.deepEqual(theme({ fg: '#fff', panelSymbols: { x: [[2, 3, 'fg']] } }).panelSymbols.x, [[2, 3, 'fg']]);
   for (const symbols of [{ unknown: [[1, 1, '#fff']] }, { x: '<svg/>' }, { x: [] }, { x: Array(197).fill([1, 1, '#fff']) }, ...[[14, 0, '#fff'], [1.5, 0, '#fff'], [1, 1, 'url(x)'], [1, 1, 'sans'], [1, 1, '#fff', 'extra']].map(d => ({ x: [d] })), { x: [[1, 1, '#fff'], [1, 1, 'fg']] }]) a.throws(() => panelSymbols(symbols));

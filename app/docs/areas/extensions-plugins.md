@@ -18,6 +18,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 §19 owns local plugins and theme grammar; §21 owns approved skill APIs. §31 owns verified CRX loading and §41 adds the store’s narrowly scoped shim. §104 preserves two extension-install approvals before download and activation. §85 loads extensions once per profile session.
 
+§227 adds the optional `material` token (`classic`, `smoked`, `instrument`, `ink`, `phosphor`): themes name core CSS, never supply material rules. Classic remains unchanged; `.starters-v6` adds the four starters once without replacing existing folders or changing the active theme. The four default to enabled when missing from saved profile entries, like the other starter themes, so automatic theme selection can use them immediately; saved enabled choices stay unchanged.
+
 §139's built-in Site styles apply runs the main-owned review loop. The skill supplies one complete stylesheet per owner turn; later same-turn apply calls cannot create additional review loops. External skills/plugins still cannot acquire owner-turn authority. See [restyle](internal-pages-docs.md).
 
 §143 adds Home theme (Dotted or City), Shuffle and Pin in Looks, independent of colour/token Looks. Dotted overrides legacy plugin home/transition defaults; City selects Road. City controls/commands are hidden for Dotted. See [home themes](dashboards-widgets.md).
@@ -50,8 +52,16 @@ close a newer preview or prevent Apply. The lane regression simulates a delayed 
 - [plugin-starters/dot-dissolve/transition.css](../../plugin-starters/dot-dissolve/transition.css) — Styles for transition in the dot-dissolve plugin.
 - [plugin-starters/dot-dissolve/transition.html](../../plugin-starters/dot-dissolve/transition.html) — Markup for Dot dissolve in the dot-dissolve plugin.
 - [plugin-starters/dot-dissolve/transition.js](../../plugin-starters/dot-dissolve/transition.js) — Only the two space names become dots. No page picture or page text enters this sandbox.
+- [plugin-starters/dot-ink/dot-plugin.json](../../plugin-starters/dot-ink/dot-plugin.json) — Bundled plugin manifest: Ink.
+- [plugin-starters/dot-ink/tokens.json](../../plugin-starters/dot-ink/tokens.json) — Theme color, typography and material tokens for dot-ink.
+- [plugin-starters/dot-instrument/dot-plugin.json](../../plugin-starters/dot-instrument/dot-plugin.json) — Bundled plugin manifest: Instrument.
+- [plugin-starters/dot-instrument/tokens.json](../../plugin-starters/dot-instrument/tokens.json) — Theme color, typography and material tokens for dot-instrument.
 - [plugin-starters/dot-light/dot-plugin.json](../../plugin-starters/dot-light/dot-plugin.json) — Bundled plugin manifest: Dot light.
 - [plugin-starters/dot-light/tokens.json](../../plugin-starters/dot-light/tokens.json) — Theme color and typography tokens for dot-light.
+- [plugin-starters/dot-phosphor/dot-plugin.json](../../plugin-starters/dot-phosphor/dot-plugin.json) — Bundled plugin manifest: Phosphor.
+- [plugin-starters/dot-phosphor/tokens.json](../../plugin-starters/dot-phosphor/tokens.json) — Theme color, typography and material tokens for dot-phosphor.
+- [plugin-starters/dot-smoked/dot-plugin.json](../../plugin-starters/dot-smoked/dot-plugin.json) — Bundled plugin manifest: Smoked.
+- [plugin-starters/dot-smoked/tokens.json](../../plugin-starters/dot-smoked/tokens.json) — Theme color, typography and material tokens for dot-smoked.
 - [plugin-starters/fade/dot-plugin.json](../../plugin-starters/fade/dot-plugin.json) — Bundled plugin manifest: Fade.
 - [plugin-starters/fade/transition.css](../../plugin-starters/fade/transition.css) — Styles for transition in the fade plugin.
 - [plugin-starters/fade/transition.html](../../plugin-starters/fade/transition.html) — Markup for Fade in the fade plugin.

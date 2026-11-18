@@ -58,6 +58,13 @@ function renew() {
   for (const id of Object.keys(EARLIER)) { const dest = path.join(library, id); try { if (earlier(id, F.snapshot(dest))) { fs.rmSync(dest, { recursive: true }); copyStarter(id, dest); } } catch {} }
   writePrivate(v5, '1');
 }
+function seedMaterials() {
+  const marker = path.join(library, '.starters-v6'); if (fs.existsSync(marker)) return;
+  for (const id of ['dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor']) {
+    const dest = path.join(library, id); if (!fs.existsSync(dest)) copyStarter(id, dest);
+  }
+  writePrivate(marker, '1');
+}
 function watch(id, dir) {
   if (watchers.has(id)) { const w = watchers.get(id); w.close(); }
   let timer;
@@ -78,7 +85,7 @@ function scan() {
 }
 function init(root, { starters = true } = {}) {
   library = path.join(root, 'Shared', 'plugins'); fs.mkdirSync(library, { recursive: true, mode: 0o700 });
-  if (starters) { seed(); renew(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
+  if (starters) { seed(); renew(); seedMaterials(); for(const name of require('./skills').BUILTINS){ const id='skill-'+name,dest=path.join(library,id); if(!fs.existsSync(dest))fs.cpSync(path.join(__dirname,'plugin-starters',id),dest,{recursive:true}); } } scan();
 }
 function reload(id) {
   if(require('./skills').builtin(id))F.error('built-in skills are read-only');
@@ -136,7 +143,7 @@ function create(c) {
     const item = entries.get(id); if (!item?.snapshot) F.error(item?.error || 'plugin not found');
     if (!Object.hasOwn(data.plugins, id)) {
       const legacy = id === 'road' ? readJson(path.join(c.userData, 'start-page.json'), 65536) : null;
-      data.plugins[id] = { enabled: require('./skills').builtin(id) || ['dot-dark', 'dot-light', 'road', 'hk-street', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
+      data.plugins[id] = { enabled: require('./skills').builtin(id) || ['dot-dark', 'dot-light', 'dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor', 'road', 'hk-street', 'fade', 'dot-dissolve'].includes(id), showInBar: legacy?.showInBar === true, interactive: true, sound: false, settings: F.plain(legacy?.prefs) ? Object.fromEntries(Object.entries(legacy.prefs).filter(([,v]) => v !== null)) : {} };
     }
     if(require('./skills').builtin(id))data.plugins[id].enabled=true;
     const s = data.plugins[id], schema = current(id).manifest.settings;
@@ -286,15 +293,41 @@ if (require.main === module) {
   (async () => { try {
     const profiles = require('./profiles'); await profiles.init(tmp); init(tmp);
     const A = profiles.fallback(), B = { id: 'testbbbb', name: 'other', dir: path.join(tmp, 'Profiles/testbbbb') }; fs.mkdirSync(B.dir);
-    const x = of(A), y = of(B); a.equal(x.list().length, 17); a.equal(y.list().length, 17); a.equal(x.data.liveEditing, true);
+    const x = of(A), y = of(B); a.equal(x.list().length, 21); a.equal(y.list().length, 21); a.equal(x.data.liveEditing, true);
+    for (const material of ['smoked', 'instrument', 'ink', 'phosphor']) a.equal(F.theme(JSON.parse(bytes(x.current('dot-' + material), 'tokens.json'))).tokens.material, material);
+    for (const id of ['dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor']) a.equal(x.list().find(p => p.id === id).enabled, true);
+    const savedAuto = copy(x.data.auto), date = new Date(2026, 1, 1, 12);
+    x.configure({ auto: { mode: 'system', day: 'dot-ink', night: 'dot-smoked', schedule: [] } });
+    a.equal(look(A, date, false).theme, 'dot-ink'); a.equal(look(A, date, true).theme, 'dot-smoked');
+    x.configure({ auto: savedAuto });
+    a.ok(fs.existsSync(path.join(library, '.starters-v6')));
     a.equal(x.data.background, 'hk-street'); a.equal(x.data.transitions.default, 'hk-street'); a.equal(x.state('hk-street').enabled, true); a.equal(transition(A, 'home', 'work'), 'hk-street');
     a.deepEqual(x.current('hk-street').manifest.provides, ['background', 'transition']); a.ok(fs.existsSync(path.join(library, '.starters-v2')));
     // an older profile on the first starters' defaults moves to the street once; a later choice of Road stays
-    const C = { id: 'testcccc', name: 'older', dir: path.join(tmp, 'Profiles/testcccc') }; fs.mkdirSync(C.dir); fs.writeFileSync(path.join(C.dir, 'plugins.json'), JSON.stringify({ v: 1, background: 'road', transitions: { default: 'fade', random: [], pairs: {} } }));
+    const C = { id: 'testcccc', name: 'older', dir: path.join(tmp, 'Profiles/testcccc') }; fs.mkdirSync(C.dir); fs.writeFileSync(path.join(C.dir, 'plugins.json'), JSON.stringify({ v: 1, background: 'road', transitions: { default: 'fade', random: [], pairs: {} }, plugins: { 'dot-light': { enabled: false } } }));
     const z = of(C); a.equal(z.data.background, 'hk-street'); a.equal(z.data.transitions.default, 'hk-street'); z.configure({ background: 'road' }); a.equal(create({ profile: C, userData: C.dir }).data.background, 'road');
+    for (const id of ['dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor']) a.equal(z.list().find(p => p.id === id).enabled, true);
+    a.equal(z.state('dot-light').enabled, false, 'saved starter choices stay');
     // a library seeded by the first starter set gets the street once, and never again after the owner removes it
     const lib2 = path.join(tmp, 'lib2'), keep = library; fs.mkdirSync(path.join(lib2, 'Shared/plugins'), { recursive: true }); fs.writeFileSync(path.join(lib2, 'Shared/plugins/.starters-v1'), '1');
     library = path.join(lib2, 'Shared/plugins'); seed(); a.deepEqual(fs.readdirSync(library).filter(f => !f.startsWith('.')), ['hk-street']); fs.rmSync(path.join(library, 'hk-street'), { recursive: true }); seed(); a.ok(!fs.existsSync(path.join(library, 'hk-street'))); library = keep;
+    const lib4 = path.join(tmp, 'lib4/Shared/plugins'), materials = ['dot-smoked', 'dot-instrument', 'dot-ink', 'dot-phosphor']; fs.mkdirSync(lib4, { recursive: true });
+    for (const marker of ['.starters-v2', '.starters-v5']) fs.writeFileSync(path.join(lib4, marker), '1');
+    x.configure({ theme: 'dot-light' }); const savedTheme = fs.readFileSync(path.join(A.dir, 'plugins.json'), 'utf8');
+    library = lib4; seed(); renew(); seedMaterials();
+    a.deepEqual(fs.readdirSync(lib4).filter(f => !f.startsWith('.')).sort(), [...materials].sort());
+    for (const id of materials) a.deepEqual(F.snapshot(path.join(lib4, id)), starterSnapshot(id));
+    a.ok(fs.existsSync(path.join(lib4, '.starters-v6')));
+    fs.rmSync(path.join(lib4, 'dot-instrument'), { recursive: true }); seed(); renew(); seedMaterials();
+    a.ok(!fs.existsSync(path.join(lib4, 'dot-instrument')), 'removed materials are not copied again');
+    a.equal(fs.readFileSync(path.join(A.dir, 'plugins.json'), 'utf8'), savedTheme);
+    a.equal(x.data.theme, 'dot-light', 'material seeding preserves the active theme');
+    const lib5 = path.join(tmp, 'lib5/Shared/plugins'); fs.mkdirSync(path.join(lib5, 'dot-smoked'), { recursive: true });
+    fs.writeFileSync(path.join(lib5, 'dot-smoked/owner.txt'), 'owner content');
+    library = lib5; seedMaterials(); seedMaterials(); library = keep;
+    a.deepEqual(fs.readdirSync(path.join(lib5, 'dot-smoked')), ['owner.txt']);
+    a.equal(fs.readFileSync(path.join(lib5, 'dot-smoked/owner.txt'), 'utf8'), 'owner content');
+    x.configure({ theme: 'dot-dark' });
     // 46: v3 libraries and untouched cached versions renew; edits, previews and saved settings stay.
     const lib3 = path.join(tmp, 'lib3/Shared/plugins'), starter = id => path.join(__dirname, 'plugin-starters', id); fs.mkdirSync(lib3, { recursive: true });
     const oldFade = F.snapshot(starter('fade')); oldFade.manifest.settings.duration.default = .2;
