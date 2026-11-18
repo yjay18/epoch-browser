@@ -25,6 +25,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 §220: `store.writeSoon` saves in the background (history's timed save); `flushSoon` writes what waits before a window closes.
 
+§226: temporary-file removal in the background writer is best effort on both failed and superseded writes. Cleanup failures cannot reject the drain or strand `flying`; `node store.js` verifies that subsequent saves still land.
+
 ## Verification
 
 `node store.js`, `node migrate.js`, `node importers/index.js`, `node backup.js`, `node recovery.js`, `node updates.js`, `node test/wave3-import.js`; suites `migration,crash,phaseF,w3import`. See [test selection](../testing.md).

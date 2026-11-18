@@ -3938,6 +3938,37 @@
           "scope": "turned text editing, draft cleanup, two-view check"
         }
       ]
+    },
+    "226": {
+      "summary": "Audit fixes for phases 9 and 10",
+      "areas": [
+        "internal-pages-docs",
+        "storage-import-recovery",
+        "ghost-viewer",
+        "chat-agent"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "213",
+          "scope": "saved board drafts retain both scenes' image assets; Undo clears its draft after a successful save"
+        },
+        {
+          "kind": "amends",
+          "target": "220",
+          "scope": "temporary-file cleanup cannot strand background writes; running turns reacquire pruned viewers without reviving closed sessions"
+        },
+        {
+          "kind": "amends",
+          "target": "212",
+          "scope": "replace previous window attachments; WebP uses RIFF size validation and no thumbnail"
+        },
+        {
+          "kind": "amends",
+          "target": "221",
+          "scope": "file attachments replace older attachments in the same window"
+        }
+      ]
     }
   },
   "fileSummaries": {

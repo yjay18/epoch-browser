@@ -174,6 +174,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §224: turned text is edited turned; a removed drawing's draft file goes too; two views of one drawing keep both edits.
 
+§226: image sweeps retain assets in both scenes of every validly named saved board draft, read with the draft loader's size cap, including before first use after restart. Private windows skip draft files. Undo clears its draft only after the restored drawing saves; failed saves keep it available for retry. Keep only clears it. `node board-tools.js` covers recovery and retained assets with temporary fixtures.
+
 ## Verification
 
 `node drawings.js`, `node test/w22-draw.js`, `node test/w16-notes-a.js`, `node test/w16-notes-b.js`, `node test/w16-notes-c.js`, `node test/w11-docs-blocks.js`, `node test/w11-docs-editor.js`, `node test/w11-docs-regressions.js`, `node test/w9-docs.js`, `node test/w9-file.js`, `node test/w9-file-round2.js`, `node test/w8-restyle.js`, `node test/w11-restyle.js`, `node test/w10-notes.js`, `node test/w10-notes-panel.js`; suites `notes16a,notes16b,notes16c,docs,notes,notespanel,file,restyle,restyle2,phaseB`. The Notes Node runner includes workspace, preload and round-two regressions. See [test selection](../testing.md).

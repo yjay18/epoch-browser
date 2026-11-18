@@ -37,6 +37,23 @@ for (const rect of [null, [], {}, { x: -1, y: 0, width: 50, height: 50 }, { x: 4
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../chat-viewer.js'), 'utf8'), { module: mod, require: name => { assert.ok(deps[name], name); return deps[name]; }, URL, setTimeout: (fn, ms) => { const t = { fn, ms, unref() {} }; timers.add(t); return t; }, clearTimeout: t => timers.delete(t), Promise });
   const V = mod.exports;
   V.register({ handle: (ch, fn, from) => { channels[ch] = fn; assert.equal(from, 'chat'); }, forProfile: () => ({ raiseShell() {} }) });
+  deps['./docs'] = { of: () => ({ get: () => ({ title: 'Fixture note' }), drawings: { get: () => ({}) }, drawingDoc: () => null }), link: id => 'dot://docs/' + id };
+  for (const method of ['open', 'first', 'doc', 'board']) {
+    const id = 'pruned-' + method, waiting = V.session(P, id, W, source);
+    for (let i = 0; i < 20; i++) V.session(P, 'switch-' + i, W, source);
+    assert.equal(source.listenerCount('destroyed'), 1, 'empty records and their listeners are still pruned');
+    assert.doesNotThrow(() => waiting[method]('https://fixture.test/'), method + ' reacquires a pruned turn');
+    await V.closeChat(P, id);
+    for (const action of ['open', 'first', 'doc', 'board']) assert.throws(() => waiting[action]('fixture'), /The chat is closed/, action + ' refuses a closed chat');
+    V.closeWindow(W);
+  }
+  for (const close of ['chat', 'window']) {
+    const id = 'closed-pruned-' + close, waiting = V.session(P, id, W, source);
+    V.session(P, 'another-chat', W, source);
+    if (close === 'chat') await V.closeChat(P, id); else V.closeWindow(W);
+    for (const action of ['open', 'first', 'doc', 'board']) assert.throws(() => waiting[action]('fixture'), /The chat is closed/, 'pruning cannot reopen a closed ' + close);
+    V.closeWindow(W);
+  }
   const call = p => channels['chat:viewer'](p, { profile: P, W, sender: source });
   const currentList = W.tabs.list;
   W.tabs.listAll = () => ({ spaces: { home: currentList(), research: { tabs: [{ id: 12, url: 'https://research.test/' }] } } });

@@ -3,7 +3,7 @@
 const CAP = 8, SLEEP_MS = 10 * 60e3;
 const hosted = p => !!(p.docId || p.drawId); // a note or a board: shown by the chat page itself, with no web view behind it
 const BAD = { ok: false, error: 'bad-input' }, GONE = { ok: false, error: 'not-found' };
-const records = new Set();
+const records = new Set(), chatClosures = new WeakMap(), windowClosures = new WeakMap();
 // Real tabs a docked chat opened (its research) or handed back from its viewer: tab manager -> Map(tab id -> chat id).
 // Memory only: after a restart the tabs are ordinary tabs and expanding that chat moves none of them.
 const owners = new WeakMap(), showing = new WeakMap(); // showing: full chat tab WebContents -> the chat it shows
@@ -167,7 +167,7 @@ function adoptInto(r, ids, front = ids.at(-1)) {
 function record(P, chatId, W, source, saved = []) {
   let r = find(P, chatId, source);
   if (!r) {
-    for (const old of [...records]) if (old.source === source && !old.pages.length) dispose(old); // §220: a tab moving between chats keeps no empty viewers (nor their listeners)
+    for (const old of [...records]) if (old.source === source && !old.pages.length) { old.pruned = true; dispose(old); } // §220: a tab moving between chats keeps no empty viewers (nor their listeners)
     r = { P, chatId, W, source, tabId: W.tabs.idOf(source), space: W.tabs.spaceOf(W.tabs.idOf(source)), open: true, active: null, rect: null,
       pages: urlsOnly(saved).map(url => ({ id: --seq, url, title: '' })) };
     r.active = r.pages[0]?.id ?? null;
@@ -244,8 +244,12 @@ function docChanged(P, id) {
   for (const r of records) if (r.P === P) { const p = r.pages.find(p => p.docId === id); if (p) { if (!s.has(id)) closePage(r, p); else { p.title = s.get(id).title; emit(r); } } }
 }
 // Deleting a chat closes the pages it opened; pages that were the owner's tabs go back to the strip.
-async function closeChat(P, chatId) { for (const r of [...records]) if (r.P === P && r.chatId === chatId) { await handBack(r, r.pages.filter(p => p.adopted)); dispose(r); } }
-function closeWindow(W) { for (const r of [...records]) if (r.W === W) dispose(r); }
+async function closeChat(P, chatId) {
+  if (!chatClosures.has(P)) chatClosures.set(P, new Map());
+  const closed = chatClosures.get(P); closed.set(chatId, (closed.get(chatId) || 0) + 1);
+  for (const r of [...records]) if (r.P === P && r.chatId === chatId) { await handBack(r, r.pages.filter(p => p.adopted)); dispose(r); }
+}
+function closeWindow(W) { windowClosures.set(W, (windowClosures.get(W) || 0) + 1); for (const r of [...records]) if (r.W === W) dispose(r); }
 function show(r, p) {
   r.active = p.id; r.open = true;
   r.W.tabs.activate(r.tabId); r.source.send('chat:update', { kind: 'show', chatId: r.chatId }); emit(r); layout(r.W);
@@ -302,11 +306,17 @@ function turn(P, chatId, W, source, saved, atSend = beside(W, source)) {
 }
 function session(P, chatId, W, source, saved = []) {
   if (!fullSender(W, source)) return null;
-  const r = record(P, chatId, W, source, saved);
+  let r = record(P, chatId, W, source, saved);
+  const chatLife = chatClosures.get(P)?.get(chatId), windowLife = windowClosures.get(W);
+  const current = () => {
+    if (chatClosures.get(P)?.get(chatId) !== chatLife || windowClosures.get(W) !== windowLife) throw Error('The chat is closed');
+    if (r.pruned && !source.isDestroyed() && !W.win.isDestroyed?.() && fullSender(W, source)) r = record(P, chatId, W, source, saved);
+    if (!records.has(r)) throw Error('The chat is closed');
+  };
   const read = new Set(); // viewer pages this turn's reads and pictures used, so pausing or promoting one reaches the task
   const api = {
     open(dest, fresh = false) {
-      if (!records.has(r)) throw Error('The chat is closed');
+      current();
       let p = !fresh && r.pages.find(p => !hosted(p) && p.id === r.active && (!p.url || p.url === dest));
       if (!p) {
         if (r.pages.filter(p => !p.returning).length >= CAP) evict(r);
@@ -318,6 +328,7 @@ function session(P, chatId, W, source, saved = []) {
       emit(r); layout(W); return pg;
     },
     doc(id) {
+      current();
       const d = require('./docs').of(P).get(id);
       let p = r.pages.find(p => p.docId === id);
       if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, docId: id, url: require('./docs').link(id), title: d.title }; r.pages.push(p); }
@@ -325,6 +336,7 @@ function session(P, chatId, W, source, saved = []) {
     },
     /** 161: a whiteboard beside the chat, where the owner watches the model draw. */
     board(id) {
+      current();
       const store = require('./docs').of(P); store.drawings.get(id);
       let p = r.pages.find(p => p.drawId === id);
       if (!p) { if (r.pages.filter(p => !p.returning).length >= CAP) evict(r); p = { id: --seq, drawId: id, url: 'dot://draw/' + id, title: store.drawingDoc(id)?.title || 'Canvas' }; r.pages.push(p); }
@@ -332,7 +344,7 @@ function session(P, chatId, W, source, saved = []) {
     },
     hasBoard: id => r.pages.some(p => p.drawId === id),
     first() {
-      if (!records.has(r)) throw Error('The chat is closed');
+      current();
       const p = r.pages.find(p => p.id === r.active && !hosted(p)) || r.pages.find(p => !hosted(p));
       if (!p) return api.open('');
       const pg = wake(r, p); for (const page of r.pages) page.driving = page === p;

@@ -11,6 +11,7 @@ function get(id, P, tabs) {
   return a;
 }
 function forget(id, P, tabs) { get(id, P, tabs); attachments.delete(id); }
+function prune(tabs) { for (const [id, old] of attachments) if (Date.now() - old.at > 3600e3 || old.tabs === tabs) attachments.delete(id); }
 function rect(r, b) {
   if (!r || !['x', 'y', 'width', 'height'].every(k => Number.isFinite(r[k]))) throw Error('Invalid selection');
   const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y));
@@ -81,8 +82,8 @@ async function pick(s, p) {
       structure: { tag: clean(raw.tag, 40), role: clean(raw.role, 80), label: clean(raw.label, 200), links: raw.links.map(l => ({ text: clean(l.text, 200), url: clean(require('./takeover').cleanUrl(l.url), 500) })) },
       locator: { css: clean(raw.css, 2048), tag: raw.tag, attrs: {}, anchor: text.slice(0, 160), pattern: { kind: 'text', prefix: text.slice(0, 60), suffix: '' } },
       image: { mime: 'image/jpeg', data: image.toJPEG(75).toString('base64') } };
-    for (const [key, old] of attachments) if (Date.now() - old.at > 3600e3 || old.tabs === s.tabs) attachments.delete(key);
     if (s.purpose === 'image') { a.png = image.toPNG(); if (a.png.length > require('./image-source').MAX_IMAGE) throw Error('Choose a smaller image'); }
+    prune(s.tabs);
     attachments.set(id, a);
     const thumbnail = image.resize({ width: Math.min(180, image.getSize().width) }).toDataURL();
     s.end({ ok: true, selection: { id, thumbnail, text: text.slice(0, 100), url, ...(s.purpose === 'image' ? { rect: area, tabId: s.id } : {}) } });
@@ -93,8 +94,9 @@ function attachImage(P, tabs, tabId, bytes, mime) {
   const wc = tabs.wcOf(tabId), url = clean(require('./takeover').cleanUrl(wc?.getURL()), 500);
   if (!url || !/^https?:/.test(url) || require('./image-source').sniff(bytes) !== mime) throw Error('Choose an image on a web page');
   const id = crypto.randomUUID(), image = require('electron').nativeImage.createFromBuffer(bytes);
+  prune(tabs);
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url, space: tabs.spaceOf(tabId), text: '', structure: { tag: 'img', role: 'img', label: '', links: [] }, locator: { css: 'img', tag: 'img', attrs: {}, anchor: '', pattern: { kind: 'text', prefix: '', suffix: '' } }, image: { mime, data: bytes.toString('base64') } });
-  return { id, url, thumbnail: image.resize({ width: 180 }).toDataURL(), text: 'Image' };
+  return { id, url, ...(!image.isEmpty() ? { thumbnail: image.resize({ width: 180 }).toDataURL() } : {}), text: 'Image' };
 }
 /** §221: dropped files have no page behind them, so only Ask and Remove apply. */
 function attachFile(P, tabs, bytes, name, type = '') {
@@ -114,12 +116,17 @@ function attachFile(P, tabs, bytes, name, type = '') {
   } else {
     let mime;
     try { mime = require('./image-source').sniff(buf); } catch { throw Error(unknown); }
-    const image = require('electron').nativeImage.createFromBuffer(buf);
-    if (image.isEmpty()) throw Error(unknown);
+    if (mime === 'image/webp') {
+      if (buf.readUInt32LE(4) + 8 !== buf.length) throw Error(unknown);
+    } else {
+      const image = require('electron').nativeImage.createFromBuffer(buf);
+      if (image.isEmpty()) throw Error(unknown);
+      thumbnail = image.resize({ width: 180 }).toDataURL();
+    }
     kind = 'image'; content = { image: { mime, data: buf.toString('base64') } };
-    thumbnail = image.resize({ width: 180 }).toDataURL();
   }
   const id = crypto.randomUUID(), label = clean(name, 80) || (kind === 'image' ? 'Image' : 'File');
+  prune(tabs);
   attachments.set(id, { id, profile: P, tabs, at: Date.now(), url: '', dropped: true, kind, text: '', structure: { tag: kind === 'image' ? 'img' : kind, role: kind === 'image' ? 'img' : '', label, links: [] }, ...content });
   return { id, ...(thumbnail ? { thumbnail } : {}), text: label, dropped: true };
 }
@@ -174,5 +181,37 @@ if (require.main === module) {
     assert.equal(stored.kind, 'pdf'); assert.equal(stored.data, bytes.toString('base64')); assert.equal(a.thumbnail, undefined);
     stored.at -= 3600e3 + 1; assert.throws(() => get(a.id, P, tabs)); attachments.delete(a.id);
   }
-  console.log('page-selection self-check ok');
+  (async () => {
+    const electronId = require.resolve('electron'), previous = require.cache[electronId], inspect = capture.inspect;
+    let decoded = 0, empty = false;
+    const image = { isEmpty: () => empty, resize() { assert.equal(empty, false); return this; }, toDataURL: () => 'data:image/png;base64,fixture', toJPEG: () => Buffer.from('fixture'), getSize: () => ({ width: 20 }) };
+    require.cache[electronId] = { exports: { nativeImage: { createFromBuffer() { decoded++; return image; } } } };
+    const wc = { getURL: () => 'https://fixture.test/' }, windowTabs = { wcOf: () => wc, spaceOf: () => 'home' }, otherTabs = {};
+    try {
+      const other = attachFile(P, otherTabs, Buffer.from('other window'), 'other.txt');
+      let last = attachFile(P, windowTabs, Buffer.from('%PDF-1.7\nfixture'), 'old.pdf');
+      const png = Buffer.from('89504e470d0a1a0a', 'hex');
+      const next = attachImage(P, windowTabs, 1, png, 'image/png');
+      assert.throws(() => get(last.id, P, windowTabs), /Select on page again/); last = next;
+      const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+      const calls = decoded, file = attachFile(P, windowTabs, webp, 'fixture.webp');
+      assert.equal(decoded, calls, 'WebP bypasses nativeImage'); assert.equal(file.thumbnail, undefined);
+      assert.equal(get(file.id, P, windowTabs).image.data, webp.toString('base64'));
+      assert.throws(() => get(last.id, P, windowTabs), /Select on page again/);
+      for (const bad of [webp.subarray(0, -1), Buffer.concat([webp, Buffer.from([0])])]) assert.throws(() => attachFile(P, windowTabs, bad, 'bad.webp'), /Choose a PNG, JPEG, WebP, PDF or text file/);
+      assert.ok(get(file.id, P, windowTabs), 'failed validation keeps the current attachment');
+      empty = true;
+      const attached = attachImage(P, windowTabs, 1, webp, 'image/webp');
+      assert.equal(attached.thumbnail, undefined); assert.throws(() => get(file.id, P, windowTabs));
+      empty = false;
+      capture.inspect = async () => ({ selection: { rect: { x: 0, y: 0, width: 20, height: 20 }, text: 'Fixture', css: 'img', tag: 'img', links: [] } });
+      let result;
+      const s = { wc, document: documents.snapshot(wc), zoom: 1, b: { width: 100, height: 100 }, image: { crop: () => image }, P, tabs: windowTabs, id: 1, url: wc.getURL(), end: value => result = value };
+      assert.equal((await pick(s, { x: 0, y: 0, commit: true })).ok, true);
+      assert.throws(() => get(attached.id, P, windowTabs)); assert.ok(get(result.selection.id, P, windowTabs));
+      assert.ok(get(other.id, P, otherTabs), 'replacement preserves other windows');
+      closeWindow({ tabs: windowTabs }); closeWindow({ tabs: otherTabs });
+    } finally { capture.inspect = inspect; if (previous) require.cache[electronId] = previous; else delete require.cache[electronId]; }
+    console.log('page-selection self-check ok');
+  })().catch(e => { console.error(e); process.exitCode = 1; });
 }

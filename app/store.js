@@ -36,8 +36,8 @@ async function drain(file, s) {
     try {
       const fh = await fs.promises.open(tmp, 'w', 0o600);
       try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
-      if (gen > s.done && !unreadable.has(file)) { fs.renameSync(tmp, file); s.done = gen; } else fs.rmSync(tmp, { force: true });
-    } catch (e) { fs.rmSync(tmp, { force: true }); process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
+      if (gen > s.done && !unreadable.has(file)) { fs.renameSync(tmp, file); s.done = gen; } else { try { fs.rmSync(tmp, { force: true }); } catch {} }
+    } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch {} process.stderr.write(`${path.basename(file)} not saved: ${e.code || 'error'}\n`); }
   }
   s.flying = null;
   if (s.data === null) soon.delete(file);
@@ -145,6 +145,20 @@ if (require.main === module) {
       await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '4');
       writeSoon(hf, '5'); writePrivate(hf, '6'); await new Promise(r => setTimeout(r, 200)); assert.equal(fs.readFileSync(hf, 'utf8'), '6', 'a direct save beats an older background one');
       assert.deepEqual(fs.readdirSync(later), ['h.json'], 'no temporary files left'); assert.equal((fs.statSync(hf).mode & 0o777), 0o600);
+      // A failed temporary-file removal cannot strand this file's background writer.
+      const open = fs.promises.open, rm = fs.rmSync;
+      for (const stale of [false, true]) {
+        const s = { data: 'failed', gen: ++gens, done: stale ? gens : 0, flying: null };
+        soon.set(hf, s);
+        fs.promises.open = async () => { if (!stale) throw Object.assign(Error('write failed'), { code: 'ENOSPC' }); return { async writeFile() {}, async sync() {}, async close() {} }; };
+        fs.rmSync = () => { throw Object.assign(Error('unlink failed'), { code: 'EACCES' }); };
+        try { await drain(hf, s); }
+        finally { fs.promises.open = open; fs.rmSync = rm; }
+        assert.equal(s.flying, null); assert.equal(soon.has(hf), false);
+        writeSoon(hf, 'recovered');
+        while (soon.has(hf)) await new Promise(r => setTimeout(r, 10));
+        assert.equal(fs.readFileSync(hf, 'utf8'), 'recovered', 'later saves still land');
+      }
       await readSealed(f, null).then(r => assert.deepEqual(r, { state: 'none' }));
       console.log('store self-check ok');
     })().finally(() => fs.rmSync(later, { recursive: true, force: true }));

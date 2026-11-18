@@ -12726,3 +12726,15 @@ Reading list, Task manager and Import are drawn by the shell over the whole cont
 ## 225. Boards screenshot waits for canvas paint
 
 Amends §181's screenshot fixture only. The draw page exposes its scene and zoom before its queued animation frame paints the canvas. `shotW22Draw.js` disables background throttling on its disposable hidden drawing tabs, as the drawing interaction checks do, and waits for nontransparent, nonwhite pixels at the frame and all four card outlines before capturing Boards. A loaded scene count and a delay alone are insufficient paint readiness. The scene, camera and application painter stay unchanged.
+
+## 226. Audit fixes for phases 9 and 10
+
+**Board recovery (§213).** Image cleanup includes references returned by `draw-core.assets` for both scenes of every saved board draft, even before that draft is loaded into memory. Only `.json` filenames with a `drawingStore.idOK` id are read through `store.readJson`, using the same bounded size as draft loading. Private windows have no draft directory. Undo clears its draft only after the restored drawing saves successfully; a failed save keeps both the in-memory and on-disk draft for retry. Keep only clears the draft.
+
+**Background writes (§220).** Temporary-file removal is best effort both when a background write fails and when a newer save supersedes it. A failed removal cannot reject the drain or strand its flying state; later saves can still run.
+
+**Viewer pruning (§220).** Empty records for a shared chat page are still disposed with their listeners, but are marked as pruned. A running turn reacquires its record before `open`, `doc`, `board` or `first` uses it. Chat and window closure invalidate existing sessions, including already-pruned ones; these continue to throw `The chat is closed`.
+
+**Attachments (§212, §221).** Picking page content, attaching a page image and dropping a file share the same pruning helper: before storing a new attachment, discard expired attachments and older attachments of that window. Other windows retain their own attachments. Sniffed WebP files bypass nativeImage, require the RIFF size field plus eight to equal the byte length, and return no thumbnail. Page images that nativeImage cannot decode also return no thumbnail. Existing byte limits, profile/window checks and provider routing remain.
+
+**Checks.** Node-only `board-tools.js` covers saved before/after assets across restart, invalid draft filenames and retrying Undo after a failed save; `store.js` injects failed writes and failed temporary-file removals, then verifies later saves; `page-selection.js` uses mocked images and capture to cover replacement across all three attachment paths, window isolation, WebP size validation and missing thumbnails; `test/w8-chatview.js` covers reacquisition, bounded listeners and closure refusal. All disk fixtures use temporary directories; no native windows are launched.

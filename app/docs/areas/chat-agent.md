@@ -61,6 +61,8 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 The page checks file size before reading bytes or sending IPC; main independently validates the attachment. Non-Anthropic wires strip document blocks, including tool-result content, regardless of picture support. Compaction recognizes attachment text after leading whitespace and budgets each PDF as at least one picture or its base64 length divided by five, whichever is larger; pictures retain their fixed budget.
 
+§226: a new attachment replaces the previous one in its window; WebP chips may have no picture. [Selection and viewer](ghost-viewer.md) owns attachment pruning, byte validation and thumbnail rules. Provider gates and saved-chat exclusions remain as above.
+
 ## Verification
 
 `node agent.js --selftest`, `node test/w7-yescards.js`, `node test/w8-ctx.js`, `node test/w8-tabsread.js`, `node test/w9-bgread.js`; `node test/w6-markdown.js` checks Markdown parsing and the inline task-checkbox styles shared with Docs/Notes. `node chat-store.js` and `node test/w10-notes.js` cover send-time Notes access; the hidden `notes` suite covers docked no-card edits/history and web-tab consent. Suites `chat,context,asks,permissions,yescards,ctx,tabsread,mention,bgread,markdown`. See [test selection](../testing.md).

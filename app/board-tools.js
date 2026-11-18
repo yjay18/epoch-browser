@@ -168,6 +168,34 @@ if (require.main === module) {
       docs.of.drop(P.id); s = docs.of(P); // §213: a quit keeps the draft; after it Undo still takes the model's edit back
       assert.equal(docs.hasDraft(P, drawings.MAIN), true); assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), true); assert.deepEqual(s.drawings.get(drawings.MAIN).scene.elements.map(e => e.id), ['ownerown']);
       assert.ok(!fs.existsSync(path.join(dir, 'docs', 'board-drafts', drawings.MAIN + '.json')), 'a settled draft leaves no file');
+      // Saved drafts retain both scenes' assets, even before the draft is loaded after a restart.
+      const assets = path.join(dir, 'docs', 'assets'), draftFile = path.join(dir, 'docs', 'board-drafts', drawings.MAIN + '.json');
+      fs.mkdirSync(assets, { recursive: true });
+      const refs = ['a', 'b', 'c', 'd'].map(c => 'dot-asset:' + c.repeat(32) + '.png');
+      for (const ref of refs) { const file = path.join(assets, ref.slice(10)); fs.writeFileSync(file, 'fixture'); fs.utimesSync(file, 1, 1); }
+      const image = (id, ref) => core.element({ ...mine, id, type: 'image', ref });
+      const before = s.drawings.get(drawings.MAIN);
+      s.drawings.save(drawings.MAIN, { ...before.scene, elements: [image('imageone', refs[0])] }, before.updatedAt);
+      docs.boardEdit(P, drawings.MAIN, scene => ({ ...scene, elements: [image('imagetwo', refs[1])] }));
+      const after = s.drawings.get(drawings.MAIN);
+      s.drawings.save(drawings.MAIN, { ...after.scene, elements: [] }, after.updatedAt);
+      const ignoredDraft = path.join(path.dirname(draftFile), 'invalid.json');
+      fs.writeFileSync(ignoredDraft, JSON.stringify({ before: { elements: [image('ignored1', refs[2])] }, after: { elements: [] } }));
+      docs.of.drop(P.id); s = docs.of(P);
+      assert.deepEqual(fs.readdirSync(assets).sort(), refs.slice(0, 2).map(ref => ref.slice(10)), 'only valid saved drafts retain assets from before and after');
+      fs.rmSync(ignoredDraft);
+      const savedDraft = fs.readFileSync(draftFile, 'utf8'), save = s.drawings.save;
+      s.drawings.save = () => { throw Error('disk full'); };
+      try { assert.throws(() => docs.boardDraft(P, drawings.MAIN, 'undo'), /disk full/); }
+      finally { s.drawings.save = save; }
+      assert.equal(docs.hasDraft(P, drawings.MAIN), true, 'failed Undo retains its in-memory draft');
+      assert.equal(fs.readFileSync(draftFile, 'utf8'), savedDraft, 'failed Undo retains its saved draft');
+      docs.of.drop(P.id); s = docs.of(P);
+      assert.equal(docs.boardDraft(P, drawings.MAIN, 'undo'), true, 'Undo can be retried after restart');
+      assert.equal(s.drawings.get(drawings.MAIN).scene.elements[0].ref, refs[0]);
+      assert.ok(fs.existsSync(path.join(assets, refs[0].slice(10))));
+      const restored = s.drawings.get(drawings.MAIN);
+      s.drawings.save(drawings.MAIN, { ...restored.scene, elements: [mine] }, restored.updatedAt);
       await tool('board_edit', { add: [{ type: 'rect', x: 0, y: 0, w: 50, h: 50 }] }); assert.equal(docs.boardDraft(P, drawings.MAIN, 'keep'), true); assert.equal(s.drawings.get(drawings.MAIN).scene.elements.length, 2);
       // another drawing asks for itself; No refuses and changes nothing; a private window never draws
       open = false; answer = false;

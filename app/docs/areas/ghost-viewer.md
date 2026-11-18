@@ -24,7 +24,11 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 §140 masks every embedded frame during capture until its contents can be independently checked in an isolated world. Main-world frame enumeration cannot attest that sensitive fields are absent. Top-level and closed-shadow masks retain their existing isolated/debugger checks.
 
-§221: `page-selection.attachFile` validates dropped/pasted pictures, UTF-8 text and PDFs in main. All stay in memory for one hour, bound to their exact profile and window; dropped files permit only Ask and Remove. See [chat](chat-agent.md) for turn context and wire gating.
+§221: `page-selection.attachFile` validates dropped/pasted pictures, UTF-8 text and PDFs in main. The current attachment stays in memory for at most one hour, bound to its exact profile and window; §226 replaces older attachments in that window. Dropped files permit only Ask and Remove. See [chat](chat-agent.md) for turn context and wire gating.
+
+§226: empty viewer records still release their listeners when pruned. Running sessions reacquire only pruned records before opening a page, note or board or selecting the first page; closing a chat or window invalidates its existing sessions, even if already pruned. `node test/w8-chatview.js` covers both paths.
+
+Picking page content, attaching a page image and attaching a file share pruning: discard expired attachments and older attachments with the same window's tab manager before storing the new one. WebP file bytes bypass nativeImage and must match the RIFF length; their chip has no thumbnail. An empty nativeImage for a page image also yields no thumbnail. `node page-selection.js` verifies these rules with mocked images/capture and no windows.
 
 ## Verification
 

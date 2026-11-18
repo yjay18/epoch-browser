@@ -40,7 +40,15 @@ function create(P) {
   const writeTree = (next = tree, options = prefs) => { next = folders.validate(next); options = folders.preferences(options); options.collapsed = options.collapsed.filter(id => next.some(f => f.id === id)); if (folderFile) { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); store.writePrivate(folderFile, JSON.stringify({ folders: next, preferences: options })); } tree = next; prefs = options; };
   const target = id => { if (id !== null && (!idOK(id) || !tree.some(f => f.id === id))) throw Error('Folder not found'); return id; };
   const assetMarkdown = d => [d.markdown, ...d.revisions.map(r => r.markdown)].join('\n');
-  const survivingMarkdown = () => [...docs.values()].map(assetMarkdown).concat(templates.list().map(t => t.markdown), drawings.assetText());
+  const survivingMarkdown = () => {
+    const remaining = [...docs.values()].map(assetMarkdown).concat(templates.list().map(t => t.markdown), drawings.assetText()), folder = dir && path.join(dir, 'board-drafts');
+    if (folder && fs.existsSync(folder)) for (const file of fs.readdirSync(folder).filter(f => f.endsWith('.json') && drawingStore.idOK(f.slice(0, -5)))) {
+      const d = store.readJson(path.join(folder, file), DRAFT_BYTES), core = require('./pages/draw-core');
+      if (d?.before) remaining.push(...core.assets(d.before));
+      if (d?.after) remaining.push(...core.assets(d.after));
+    }
+    return remaining;
+  };
   const cleanupAssets = (retired = []) => {
     // An unreadable note may still own images; defer sweeping until a complete reload.
     if (!completeAssetInventory) return;
@@ -298,10 +306,11 @@ async function boardAdd(P, data) {
 // <profile>/docs/board-drafts/<drawing>.json, so Keep and Undo still work after a quit (never written in a private window).
 const drafts = new Map(), draftKey = (profile, id) => profile.id + ':' + id;
 const draftDir = profile => !profile.incognito && profile.dir ? path.join(profile.dir, 'docs', 'board-drafts') : null;
+const DRAFT_BYTES = require('./pages/draw-core').LIMITS.bytes * 2 + 4096;
 function draftOf(profile, id) {
   const key = draftKey(profile, id);
   if (!drafts.has(key)) {
-    const dir = draftDir(profile), d = dir && drawingStore.idOK(id) ? store.readJson(path.join(dir, id + '.json'), require('./pages/draw-core').LIMITS.bytes * 2 + 4096) : null;
+    const dir = draftDir(profile), d = dir && drawingStore.idOK(id) ? store.readJson(path.join(dir, id + '.json'), DRAFT_BYTES) : null;
     drafts.set(key, d?.before && d?.after ? d : null);
   }
   return drafts.get(key);
@@ -348,13 +357,13 @@ function boardDraft(profile, id, what) {
   if (!['keep', 'undo'].includes(what)) throw Error('Invalid drawing');
   const d = draftOf(profile, id);
   if (!d) return false;
-  setDraft(profile, id, null);
   if (what === 'undo') {
     const s = of(profile), now = s.drawings.get(id), core = require('./pages/draw-core'), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const scene = { ...now.scene, elements: core.merge(d.after.elements, now.scene.elements, d.before.elements), cover: same(now.scene.cover, d.after.cover) ? d.before.cover : now.scene.cover };
     if (scene.cover === undefined) delete scene.cover;
     s.drawings.save(id, scene, now.updatedAt);
   }
+  setDraft(profile, id, null);
   told(profile, id); return true;
 }
 const hasDraft = (profile, id) => !!draftOf(profile, id);
