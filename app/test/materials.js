@@ -138,34 +138,113 @@ function contrast(sheets) {
     }
     result[material] = worst.toFixed(2) + ':1';
   }
+  const declaration = (css, selector, property = 'color') => {
+    const body = rules(css).filter(rule => rule.selector === selector).at(-1)?.body;
+    assert.ok(body, 'contrast rule exists: ' + selector);
+    const value = body.match(new RegExp('(?:^|;)\\s*' + property + '\\s*:\\s*([^;]+)'))?.[1].trim();
+    assert.ok(value, property + ' exists: ' + selector); return value;
+  };
+  const home = read('pages/themes/theme.css'), host = 'html[data-theme-host="true"]', scheme = look => `html[data-dotted-look="${look}"]`;
+  let homeWorst = Infinity;
+  for (const look of ['dark', 'light']) {
+    const light = look === 'light', bg = rgb(declaration(home, host + (light ? '[data-dotted-look="light"]' : ''), 'background'));
+    const fg = rgb(declaration(home, host + (light ? '[data-dotted-look="light"]' : '') + ' body'));
+    const date = rgb(declaration(home, light ? scheme(look) + ' .dotted-date' : '.dotted-date'));
+    const weather = 'html[data-dotted-design="weather"]' + (light ? '[data-dotted-look="light"]' : '');
+    const murmur = 'html[data-dotted-design="murmuration"]' + (light ? '[data-dotted-look="light"]' : '');
+    const opacity = Number(declaration(home, murmur + ' .dotted-date', 'opacity'));
+    const texts = [fg, date, rgb(declaration(home, light ? scheme(look) + ' .dotted-weather' : '.dotted-weather')),
+      rgb(declaration(home, light ? scheme(look) + ' .dotted-weather strong' : '.dotted-weather strong')),
+      rgb(declaration(home, murmur + ' .dotted-clock')), mix(fg, bg, opacity)];
+    if (light) texts.push(rgb(declaration(home, weather + ' .dotted-clock')), rgb(declaration(home, weather + ' :is(.dotted-date,.dotted-weather)')));
+    for (const text of texts) { const n = ratio(text, bg); homeWorst = Math.min(homeWorst, n); assert.ok(n >= 4.5, `Home ${look} text contrast ${n.toFixed(2)}:1`); }
+  }
+  result.home = homeWorst.toFixed(2) + ':1';
+  const shell = read('shell/shell.css'), lightScope = ':root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"])';
+  assert.equal(declaration(shell, lightScope + ' :is(.modetag,#blocked.off)', 'opacity'), '1');
+  for (const selector of ['.bar::after', ':not(.rail) .tab.separator::before']) {
+    assert.equal(declaration(shell, lightScope + (selector.startsWith(':') ? '' : ' ') + selector, 'background'), 'var(--muted)');
+  }
+  assert.equal(declaration(shell, lightScope + ' :is(#menu li.sep,#profileMenu li.sep)::before', 'border-top-color'), 'var(--muted)');
+  const navOpacity = Number(declaration(shell, lightScope + ' .nav .icon:disabled', 'opacity'));
+  for (const name of ['ink', 'instrument', 'light']) {
+    const tokens = JSON.parse(read(`plugin-starters/dot-${name}/tokens.json`)), bg = rgb(tokens.bg), fg = rgb(tokens.fg), muted = rgb(tokens.muted);
+    const fills = [bg, mix(fg, bg, .055)];
+    if (name === 'instrument') fills.push(...[...sheets.instrument.matchAll(/--m-bar:([^;]+);/g)][0][1].match(/#[\da-f]{6}(?![\da-f])/gi).map(rgb));
+    for (const fill of fills) {
+      assert.ok(ratio(muted, fill) >= 4.5, name + ' quiet labels/meter');
+      assert.ok(ratio(mix(rgb(tokens.soft), fill, navOpacity), fill) >= 3, name + ' disabled navigation');
+      assert.ok(ratio(muted, fill) >= 3, name + ' separators and placeholder icons');
+    }
+  }
+  const led = rgb(declaration(sheets.instrument, ':root[data-dot-material="instrument"] .tab .led', 'background'));
+  for (const fill of ['#d0cec7', '#dbd9d2', '#ebe9e4']) assert.ok(ratio(led, rgb(fill)) >= 3, 'Instrument LED/ring');
+  const count = declaration(sheets.instrument, ':root[data-dot-material="instrument"] .term #dl .downloads-count', 'background');
+  assert.equal(count, 'var(--m-field-quiet)');
+  assert.equal(declaration(sheets.instrument, ':root[data-dot-material="instrument"] .term #dl .downloads-count'), 'var(--m-field-bg)');
+  assert.ok(ratio(rgb(variables(sheets.instrument)['--m-field-quiet']), rgb(variables(sheets.instrument)['--m-field-bg'])) >= 4.5, 'Instrument downloads count');
+  const light = JSON.parse(read('plugin-starters/dot-light/tokens.json'));
+  const track = rgb(declaration(shell, ':root[data-dot-material="ink"] #dl .downloads-ring', 'background').match(/#[\da-f]+/i)[0]);
+  for (const name of ['ink', 'light']) {
+    const tokens = JSON.parse(read(`plugin-starters/dot-${name}/tokens.json`));
+    assert.ok(ratio(track, rgb(tokens.bg)) >= 3 && ratio(track, rgb(tokens.fg)) >= 3, name + ' download track contrasts with chrome and progress');
+  }
+  for (const { selector } of rules(shell)) for (const item of selectors(selector)) {
+    if (item.includes('[data-dot-theme="dot-light"]')) assert.ok(item.includes('[data-dot-theme="dot-light"][data-dot-material="classic"]'), 'Dot light corrections exclude named materials');
+  }
+  const lead = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)');
+  assert.equal(lead, 'var(--bg)', 'primary label follows the theme background');
+  const accentText = declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.agent-head .q,.log .tool)::before');
+  assert.equal(accentText, 'color-mix(in srgb, var(--accent) 72%, var(--fg))');
+  const text = mix(rgb(light.accent), rgb(light.fg), .72);
+  for (const fill of [light.bg, light.panel, '#fff']) assert.ok(ratio(text, rgb(fill)) >= 4.5, 'Dot light accent labels');
+  assert.equal(declaration(shell, ':root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept)', 'background'), accentText);
+  result.lightAccent = ratio(text, rgb(light.bg)).toFixed(2) + ':1';
   return result;
 }
 async function shots(fail = false) {
   const profile = { id: 'fixture' }, captures = [], patches = [], waits = [], urls = new Map();
+  const throttling = [], freezes = [];
   let active = 0, height = 81, material = 'classic', materialPolls = 0, closed = false, serverClosed = false;
   const debugger0 = { isAttached: () => false, attach() {}, sendCommand: async () => {} };
-  const wc = { isDestroyed: () => false, isLoading: () => false, debugger: debugger0,
+  const wc = { isDestroyed: () => false, isLoading: () => false, debugger: debugger0, getBackgroundThrottling: () => true, setBackgroundThrottling: value => throttling.push(value),
     executeJavaScript: async script => {
+      const hangs = { loaded: '!!window.DotThemeHost', look: 'dataset.dottedLook ===', fonts: 'document.fonts.status', freeze: 'DotThemeHost.freeze({', frame: 'window.__frameReady' };
+      if (hangs[fail] && script.includes(hangs[fail]) && (fail !== 'fonts' || urls.get(active) === 'fixture-home')) return new Promise(() => {});
+      if (script.includes('DotThemeHost.freeze(')) {
+        freezes.push(script);
+        if (script.includes('freeze({')) assert.ok(script.includes('look: document.documentElement.dataset.dottedLook'), 'freeze uses the verified live host look');
+        return true;
+      }
+      if (script.includes('status().fallback')) return false;
       if (script.includes("getElementById('blocked').click()")) height = 800;
       if (script.includes('dataset.dotMaterial')) { materialPolls++; if (materialPolls < 3) return false; return script.endsWith(JSON.stringify(material)); }
+      if (script.includes('dataset.dotTheme')) return script.includes(JSON.stringify('dot-' + material));
       if (script.includes("['menu','suggest','agent'")) return false;
       return true;
     }, send: (channel, data) => { if (channel === 'ui:focus' || channel === 'agent:confirm' && !data.settled) height = 800; },
     sendInputEvent: () => { height = 81; }, insertText: async () => { height = 800; } };
-  const tabs = { create: ({ url }) => { urls.set(++active, url); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
+  const tabs = { create: ({ url }) => { urls.set(++active, url || 'fixture-home'); if (!url) assert.equal(material, 'dark', 'Home loads before the live switches'); return active; }, wcOf: id => ({ ...wc, getURL: () => urls.get(id) }), activate: id => { active = id; }, viewOf: () => ({ getBounds: () => ({ width: 1280, height: 719 }) }) };
   const owner = { profile, shellReady: Promise.resolve(), tabs, win: { setContentSize: (w, h) => assert.deepEqual([w, h], [1280, 800]), emit() {}, isDestroyed: () => false, close: () => { closed = true; } }, shellView: { webContents: wc, getBounds: () => ({ width: 1280, height }) } };
   const plugins = { data: { theme: 'dot-dark', layout: {} }, configure: patch => { patches.push(patch); if (patch.theme) material = patch.theme.slice(4); } };
   const server = { listen: (_port, host, cb) => { assert.equal(host, '127.0.0.1'); cb(); }, address: () => ({ port: 1234 }), close: cb => { serverClosed = true; cb(); } };
-  const module0 = { exports: {} }, modules = { 'node:http': { createServer: () => server }, '../plugins': { of: () => plugins }, '../settings-store': { of: () => ({ get: () => ({ enabled: false }), set() {} }) }, '../main': { newWindow: (_p, init) => { init(tabs); return { ok: true }; } }, '../profiles': { windowOf: () => owner } };
-  vm.runInNewContext(read('test/shotMaterials.js'), { module: module0, require: name => modules[name] });
-  const run = () => module0.exports({ p: '1280-', profile, until: async (name, fn) => { waits.push(name); for (let i = 0; i < 10; i++) if (await fn()) return; throw Error('readiness failed: ' + name); }, fit: async () => {}, unfit: async () => {}, sleep: async () => {}, settle: 0,
-    shoot: async (name, _extras, options) => { assert.equal(options.on, owner); captures.push(name); if (fail && captures.length === 3) throw Error('capture failed'); } });
-  if (fail) await assert.rejects(run(), /capture failed/); else {
-    await run(); assert.equal(captures.length, 48); assert.equal(new Set(captures).size, 48);
+  const module0 = { exports: {} }, modules = { 'node:http': { createServer: () => server }, '../home-themes': { of: () => ({ state: { theme: 'dotted', pinned: null, shuffle: true } }), configure() {} }, '../plugins': { of: () => plugins }, '../settings-store': { of: () => ({ get: () => ({ enabled: false }), set() {} }) }, '../main': { newWindow: (_p, init) => { init(tabs); return { ok: true }; } }, '../profiles': { windowOf: () => owner } };
+  vm.runInNewContext(read('test/shotMaterials.js'), { module: module0, require: name => modules[name], structuredClone, setTimeout: (fn, ms) => { assert.equal(ms, 2000); return setTimeout(fn, 1); }, clearTimeout });
+  const run = () => module0.exports({ p: '1280-', profile, until: async (name, fn) => { waits.push(name); for (let i = 0; i < 10; i++) { try { if (await fn()) return; } catch {} } throw Error('timed out waiting for ' + name); }, fit: async () => {}, unfit: async () => {}, sleep: async () => {}, settle: 0,
+    shoot: async (name, _extras, options) => { assert.equal(options.on, owner); captures.push(name); if (fail === true && captures.length === 3) throw Error('capture failed'); } });
+  if (fail) {
+    const labels = { loaded: 'loaded', look: 'live look dot-dark', fonts: 'fonts smoked', freeze: 'freeze smoked', frame: 'frozen frame smoked' };
+    await assert.rejects(run(), fail === true ? /capture failed/ : new RegExp('timed out waiting for material Home ' + labels[fail]));
+  } else {
+    await run(); assert.equal(captures.length, 53); assert.equal(new Set(captures).size, 53);
     for (const name of MATERIALS) for (const page of ['white','dark']) for (const [i, what] of ['bar','menu','suggest','confirm','shield','tabs'].entries()) assert.ok(captures.includes(`1280-materials-${name}-${i + 1}-${what}-${page}`));
+    for (const name of [...MATERIALS, 'dotlight']) assert.ok(captures.includes(`1280-materials-${name}-7-home`));
+    assert.equal(freezes.filter(script => script.includes('freeze({')).length, 5);
+    assert.equal(freezes.filter(script => script.includes('freeze(null)')).length, 5);
     assert.ok(materialPolls >= 3, 'waits for asynchronous material application');
     assert.ok(waits.includes('material query focus') && waits.includes('material overlay geometry'));
   }
+  assert.ok(throttling.at(-1) === true && throttling.every((v, i) => v || throttling[i + 1] === true), 'Home throttling is off only while capturing, restored on success and failure');
   assert.equal(patches.at(-1).theme, 'dot-dark'); assert.ok(closed && serverClosed, 'cleanup also runs after failed capture');
 }
-(async () => { const contrast = styles(); await shots(); await shots(true); console.log('materials self-check ok · scoped styling, no geometry/token changes, contrast ' + JSON.stringify(contrast) + ', 48 captures and failure cleanup'); })().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => { const contrast = styles(); await shots(); await shots(true); for (const wait of ['loaded', 'look', 'fonts', 'freeze', 'frame']) await shots(wait); console.log('materials self-check ok · scoped styling, no geometry/token changes, contrast ' + JSON.stringify(contrast) + ', 53 captures and failure cleanup'); })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -931,6 +931,22 @@ body:not(.dimmed)::before { transition-duration: var(--t-quick); transition-timi
 #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:disabled,[aria-disabled=true])::before { border-color:var(--line-strong); background:var(--hover); box-shadow:none; }
 #shieldMenu :is(#shieldSite,#shieldPrint,#shieldBanners,.site-switch):is(:disabled,[aria-disabled=true])::after { left:14px; transform:translateY(-50%); background:var(--muted); }
 
+/* Light chrome needs readable quiet labels and structural marks; Classic dark keeps its paint. */
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]) .bar::after { background: var(--muted); }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]):not(.rail) .tab.separator::before { background: var(--muted); }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]) :is(#menu li.sep,#profileMenu li.sep)::before { border-top-color: var(--muted); }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]) :is(.out:not(:empty),#startFoot,.downloads-panel footer) { border-top-color: var(--muted); }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]) :is(.modetag,#blocked.off) { opacity: 1; }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]) .nav .icon:disabled { opacity: .65; }
+:root:is([data-dot-material="ink"],[data-dot-material="instrument"],[data-dot-theme="dot-light"][data-dot-material="classic"]).fade-sleeping-tabs .tab.sleeping :is(.t,.ico) { opacity: 1; }
+:root[data-dot-theme="dot-light"][data-dot-material="classic"] .tab.home:not([aria-selected="true"]):not(.loading) .led { opacity: 1; }
+:root[data-dot-material="ink"] #dl .downloads-ring { color: var(--fg); }
+:root[data-dot-material="ink"] #dl .downloads-count { background: var(--fg); color: var(--bg); }
+:root[data-dot-material="ink"] #dl .downloads-ring { background: conic-gradient(currentColor var(--download-progress), #85837c 0); }
+:root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.ghost-count,.term .prompt,.stop,.restyle-strip,#watch[aria-pressed="true"],.chip,#menu li[aria-selected="true"] .c,#suggest li[aria-selected="true"] .ico,#profileMenu li.current .s,.out .agent-doc,#listItems button.main:hover .t,.sp-chip[aria-pressed="true"],.confirm .what b,#skipTransition,.lab-on .lab-toggle,.term .mode-toggle:hover,.term.ask-mode .mode-toggle,#panelEditorMessage,#phoneMessage,#aiList .n,#aiMessage,#suggest mark) { color: color-mix(in srgb, var(--accent) 72%, var(--fg)); }
+:root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.agent-head .q,.log .tool)::before { color: color-mix(in srgb, var(--accent) 72%, var(--fg)); }
+:root[data-dot-theme="dot-light"][data-dot-material="classic"] :is(.btn.lead,#panelEditor #panelEditorSave,#aiPopover #aiAccept) { background: color-mix(in srgb, var(--accent) 72%, var(--fg)); color: var(--bg); }
+
 /* Owner: icon-only buttons brighten on hover instead of sitting in a faded box; an on state uses the accent. Keyboard focus keeps its ring. */
 :is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { background: none !important; }
 :is(.icon, .tab .x, .close-button, .esc, #listItems .more, .row-more .more):hover:not(:disabled) { color: var(--fg); }

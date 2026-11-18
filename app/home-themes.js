@@ -23,6 +23,12 @@ function available(r) {
   try { if (!r.wc.isDestroyed() && !r.win.isDestroyed?.()) return true; } catch {}
   records.delete(r.wc); return false;
 }
+// Reuse the host registry, including hidden Homes and retained views in other windows.
+function lookContents(P) {
+  if (!P) return [];
+  return [...records.values()].filter(r => r.P.id === P.id && available(r) && r.ready && r.kind === 'home' &&
+    require('./internal-pages').pageOf(r.wc.getURL()) === 'pages/start.html').map(r => r.wc);
+}
 function windowVisible(r) {
   try {
     if (!available(r)) return false;
@@ -82,7 +88,7 @@ function request(P, win, tabId) {
 }
 function sync(P, origin = null) {
   const selected = [...records.values()].filter(r => (!P || r.P.id === P.id) && available(r));
-  for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; if (!visible && r.origin !== origin) r.origin.cancel(); } }
+  for (const r of selected) { const visible = live(r); if (r.visible !== visible) { r.visible = visible; if (!visible && r.origin !== origin) r.origin?.cancel(); } }
   for (const r of selected) if (r.arrival && live(r)) { design(r, 'home'); r.arrival = false; }
   for (const r of selected) if (r.ready && records.get(r.wc) === r) run(r.wc, 'configure', payload(r));
 }
@@ -109,6 +115,7 @@ function attach(P, win, view, kind, moment = 'launch', origin = null) {
     // Only the installed file that the manager assigned may receive configuration.
     const page = require('./internal-pages').pageOf(wc.getURL());
     if (page !== (kind === 'home' ? 'pages/start.html' : 'pages/dashboard.html')) { records.delete(wc); return; }
+    if (kind === 'home') require('./looks').apply(wc, P, 'start');
     if (r.arrival && visible) { design(r, 'home'); r.arrival = false; }
     if (origin.valid && visible) present(r, kind === 'home' ? moment : null, { state: moment === 'frompage' ? 'page' : 'blank' }, { state: 'home' }, origin);
     else run(wc, 'configure', payload(r));
@@ -177,4 +184,4 @@ function register(c) {
   c.handle('themes:set', ({ patch }, { profile }) => configure(profile, patch), ['shell', 'settings']);
   ticker = setInterval(() => sync(), 60000); ticker.unref();
 }
-module.exports = { soundChanged, create, of, design, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };
+module.exports = { lookContents, soundChanged, create, of, design, usesHost, backgroundId, background, request, attach, bindWindow, sync, arrival, transition, geometry, exit, cancelExit, cancelPresentation, configure, register };

@@ -1,9 +1,10 @@
-// Forty-eight hidden material captures over local white/dark pages; no provider or owner data.
+// Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 'use strict';
 const MATERIALS = ['smoked', 'instrument', 'ink', 'phosphor'];
 module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle }) => {
   const http = require('node:http'), plugins = require('../plugins').of(profile), store = require('../settings-store').of(profile);
-  const saved = { theme: plugins.data.theme, layout: { ...plugins.data.layout }, sidebar: store.get('sidebar') };
+  const H = require('../home-themes');
+  const saved = { theme: plugins.data.theme, auto: structuredClone(plugins.data.auto), home: H.of(profile).state, layout: { ...plugins.data.layout }, sidebar: store.get('sidebar') };
   const server = http.createServer((req, res) => {
     const dark = req.url === '/dark';
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -11,14 +12,23 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const url = 'http://127.0.0.1:' + server.address().port, fitted = new Set();
-  let owner;
+  // Electron may leave renderer promises pending in hidden/background views.
+  const execute = async (wc, code, gesture = false) => {
+    let timer;
+    try {
+      return await Promise.race([wc.executeJavaScript(code, gesture), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('material renderer script timed out')), 2000); })]);
+    } finally { clearTimeout(timer); }
+  };
+  let owner, homeWC, homeThrottling;
   try {
+    plugins.configure({ theme: 'dot-dark', auto: { ...saved.auto, mode: 'off' } });
+    H.configure(profile, { theme: 'dotted', pinned: 'kinetic', shuffle: false });
     const result = require('../main').newWindow(profile, m => m.create({ url: url + '/white' }));
     if (!result.ok) throw Error('Material shot window did not open');
     owner = require('../profiles').windowOf(profile);
     await owner.shellReady;
     const shell = owner.shellView.webContents, tabs = owner.tabs;
-    const S = code => shell.executeJavaScript(code, true);
+    const S = code => execute(shell, code, true);
     const visible = selector => S(`(e => !!e && !e.hidden && e.getClientRects().length > 0)(document.querySelector(${JSON.stringify(selector)}))`);
     const press = keyCode => { for (const type of ['keyDown', 'keyUp']) shell.sendInputEvent({ type, keyCode }); };
     const close = async () => {
@@ -32,7 +42,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     const capture = async (material, n, what, page, overlay) => {
       await until('material overlay geometry', () => (owner.shellView.getBounds().height === 800) === overlay);
       await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
-      await S('document.fonts.ready.then(() => true)');
+      await until('material shell fonts', () => S('document.fonts.status === "loaded"'));
       await sleep(settle);
       await shoot(p + `materials-${material}-${n}-${what}-${page}`, [], { on: owner });
     };
@@ -43,11 +53,38 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     const ids = {};
     for (const page of ['white', 'dark']) {
       const id = ids[page] = tabs.create({ url: url + '/' + page });
-      await until('material fixture ' + page, () => { const wc = tabs.wcOf(id); return !wc.isLoading() && wc.getURL() === url + '/' + page && wc.executeJavaScript("document.readyState === 'complete'"); });
+      await until('material fixture ' + page, () => { const wc = tabs.wcOf(id); return !wc.isLoading() && wc.getURL() === url + '/' + page && execute(wc, "document.readyState === 'complete'"); });
     }
+    const home = tabs.create({ homeDefault: false }); homeWC = tabs.wcOf(home);
+    homeThrottling = homeWC.getBackgroundThrottling();
+    await until('material Home loaded', () => !homeWC.isLoading() && execute(homeWC, '!!window.DotThemeHost && !!document.querySelector(".dotted-clock")'));
+    const homeLook = async (theme, look) => {
+      await until('material Home live look ' + theme, () => execute(homeWC, `document.documentElement.dataset.dotTheme === ${JSON.stringify(theme)} && document.documentElement.dataset.dottedLook === ${JSON.stringify(look)}`));
+    };
+    const captureHome = async (name, look) => {
+      tabs.activate(home); homeWC.setBackgroundThrottling(false); await close(); await homeLook(name === 'dotlight' ? 'dot-light' : 'dot-' + name, look);
+      await fit(homeWC, tabs.viewOf(home).getBounds()); fitted.add(homeWC);
+      await until('material Home fonts ' + name, () => execute(homeWC, 'document.fonts.status === "loaded"'));
+      try {
+        // Hidden hosts release their canvas; freeze renders synchronously without animation frames.
+        await until('material Home freeze ' + name, () => execute(homeWC, `DotThemeHost.freeze({ design: 'kinetic', look: document.documentElement.dataset.dottedLook, moment: 'launch', t: 1, shape: 1, state: 'start', time: ${Date.UTC(2026, 10, 5, 14, 22)} })`));
+        await until('material Home frozen frame ' + name, () => execute(homeWC, 'window.__frameReady === true && DotThemeHost.status().mounted && !!document.querySelector(".dotted-clock").textContent'));
+        if (await execute(homeWC, 'DotThemeHost.status().fallback')) throw Error('material Home fallback ' + name);
+        await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
+        await sleep(settle); await shoot(p + `materials-${name}-7-home`, [], { on: owner });
+      } finally { // an active, unthrottled Home keeps drawing its art and starves the shell in the full run
+        await execute(homeWC, 'DotThemeHost.freeze(null)').catch(() => {}); homeWC.setBackgroundThrottling(homeThrottling); tabs.activate(ids.white);
+      }
+    };
     for (const material of MATERIALS) {
+      plugins.configure({ theme: 'dot-dark' }); await homeLook('dot-dark', 'dark');
       plugins.configure({ theme: 'dot-' + material });
-      await until('material applied to shell', () => S(`document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)}`));
+      try { await until('material applied to shell', () => S(`document.documentElement.dataset.dotMaterial === ${JSON.stringify(material)}`)); }
+      catch (e) { // say what the shell and the look store held, so a full-run-only stall can be diagnosed
+        const shellState = await S('JSON.stringify({ theme: document.documentElement.dataset.dotTheme, material: document.documentElement.dataset.dotMaterial })').catch(x => 'shell unreachable: ' + x.message);
+        let look = ''; try { look = require('../plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors).theme; } catch (x) { look = 'look failed: ' + x.message; }
+        throw Error(`${e.message}; shell ${shellState}; stored theme ${plugins.data.theme}; auto ${JSON.stringify(plugins.data.auto)}; look ${look}; enabled ${plugins.state('dot-' + material)?.enabled}`);
+      }
       for (const page of ['white', 'dark']) {
         tabs.activate(ids[page]);
         await until('material active tab', () => S(`document.querySelector('#tabs .tab[aria-selected="true"] .t')?.textContent === ${JSON.stringify(page === 'white' ? 'White page' : 'Dark page')}`));
@@ -75,11 +112,19 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
         await until('material tab search', async () => await visible('#tabSearch') && await S("document.querySelectorAll('#tabResults li').length > 0"));
         await capture(material, 6, 'tabs', page, true); await close();
       }
+      await captureHome(material, ['instrument', 'ink'].includes(material) ? 'light' : 'dark');
     }
+    plugins.configure({ theme: 'dot-dark' }); await homeLook('dot-dark', 'dark');
+    plugins.configure({ theme: 'dot-light' });
+    await until('Dot light applied to shell', () => S('document.documentElement.dataset.dotTheme === "dot-light"'));
+    await captureHome('dotlight', 'light');
   } finally {
+    if (homeWC && !homeWC.isDestroyed()) homeWC.setBackgroundThrottling(homeThrottling);
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     if (owner && !owner.win.isDestroyed()) owner.win.close();
-    plugins.configure({ theme: saved.theme || 'dot-dark', layout: saved.layout }); store.set('sidebar', saved.sidebar);
+    H.configure(profile, { theme: saved.home.theme, pinned: saved.home.pinned, shuffle: saved.home.shuffle });
+    plugins.configure({ theme: saved.theme || 'dot-dark', auto: saved.auto, layout: saved.layout }); store.set('sidebar', saved.sidebar);
+    server.closeAllConnections?.(); // keep-alive sockets from the pages would hold close() open until the run's timeout
     await new Promise(resolve => server.close(resolve));
   }
 };

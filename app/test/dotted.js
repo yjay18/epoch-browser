@@ -185,9 +185,11 @@ console.log('Dotted selection, persistence and design contract checks ok');
   host.configure({ visible: false }); a.equal(host.status().active, null); a.equal(host.status().mounted, false);
   a.equal(callbacks.size, 0, 'hidden tabs release GPU resources and stop frames');
   host.configure({ visible: true }); step(); a.equal(host.status().mounted, false, 'a settled dashboard has no context');
+  doc.hidden = true; host.configure({ visible: false });
   host.configure({ testing: true }); media.matches = true; mediaEvents.get('change')();
   a.equal(host.freeze({ design: 'nebula', look: 'light', state: 'start', moment: 'launch', shape: 1, t: .5, time: 1793888520000 }), true);
-  a.equal(runtime.window.__frameReady, true); a.equal(host.status().reduced, true);
+  a.equal(runtime.window.__frameReady, true, 'hidden host freezes synchronously without stepping animation frames');
+  a.equal(host.status().mounted, true); a.equal(host.status().reduced, true);
   a.equal(doc.documentElement.dataset.dottedMotion, 'crossfade'); a.equal(frames.at(-1).time, .65, 'shader time is animation seconds, never epoch seconds');
   a.equal(themes.at(-1), 'light', 'freeze applies the pinned Look');
   a.equal(frames.at(-1).t, .5); a.equal(clock.textContent, new Date(1793888520000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }));
@@ -212,11 +214,33 @@ console.log('Dotted host visibility, freeze and reduced-motion checks ok');
 (async () => {
   const { EventEmitter } = require('node:events');
   const flush = () => new Promise(resolve => setImmediate(resolve));
-  const homeModule = { exports: {} };
+  const homeModule = { exports: {} }, lookApplications = [];
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../home-themes.js'), 'utf8'), { module: homeModule,
-    require: name => name === './scene-info' ? { weather: () => null, country: () => '', hour12: () => false } : require(name.startsWith('.') ? path.join(__dirname, '..', name) : name),
+    require: name => name === './looks' ? { apply: (wc, P, surface) => lookApplications.push({ wc, P, surface }) } : name === './scene-info' ? { weather: () => null, country: () => '', hour12: () => false } : require(name.startsWith('.') ? path.join(__dirname, '..', name) : name),
     setTimeout, clearTimeout, setInterval, setImmediate });
   const Home = homeModule.exports;
+  { // Only loaded, installed Home surfaces in this profile receive look tokens.
+    const P = { id: 'home-look-fixture', locked: false }, other = { id: 'other-home-look', locked: false }, fixtures = [];
+    const fixture = (profile = P, kind = 'home', file = 'start.html') => {
+      const wc = new EventEmitter(), win = new EventEmitter(); let url = file ? require('node:url').pathToFileURL(path.join(__dirname, '../pages', file)).href : '', dead = false;
+      wc.isDestroyed = () => dead; wc.getURL = () => url; wc.executeJavaScript = async () => null;
+      win.isDestroyed = () => false; win.isVisible = () => false;
+      Home.attach(profile, win, { webContents: wc, getVisible: () => false }, kind);
+      const f = { wc, win, navigate: () => { url = 'https://fixture.example/'; }, destroy: () => { dead = true; } }; fixtures.push(f); return f;
+    };
+    const persistent = fixture(), hidden = fixture(), retained = fixture(), foreign = fixture(other), dashboard = fixture(P, 'dashboard', 'dashboard.html'), lazy = fixture(P, 'home', null), unready = fixture(), navigated = fixture(), destroyed = fixture();
+    for (const f of fixtures) if (f !== lazy && f !== unready) f.wc.emit('did-finish-load');
+    a.ok(lookApplications.some(x => x.wc === persistent.wc && x.P === P && x.surface === 'start'), 'Home receives current tokens on load');
+    a.ok(!lookApplications.some(x => x.wc === dashboard.wc || x.wc === lazy.wc));
+    navigated.navigate(); destroyed.destroy();
+    a.deepEqual([...Home.lookContents({ id: P.id })], [persistent.wc, hidden.wc, retained.wc], 'all windows and hidden Home views; never foreign, dashboard, lazy, destroyed or navigated content');
+    a.deepEqual([...Home.lookContents()], [], 'missing profile gets no Home content');
+    a.ok(!Home.lookContents(P).includes(unready.wc), 'installed URL alone does not make a Home ready');
+    persistent.wc.emit('destroyed');
+    a.ok(!Home.lookContents(P).includes(persistent.wc), 'destroyed Home leaves the registry');
+    for (const f of fixtures) f.wc.emit('destroyed');
+    Home.of.drop(P.id); Home.of.drop(other.id);
+  }
   // Native views/windows can disappear before their still-live WebContents finishes loading.
   for (const part of ['view', 'window', 'minimized', 'destroyed']) for (const when of ['attach', 'load', 'configure']) {
     const P = { id: `dotted-destroyed-${part}-${when}`, locked: false }, wc = new EventEmitter(), win = new EventEmitter();

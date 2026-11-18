@@ -4060,6 +4060,22 @@
           "scope": "red mono chrome and inverse selection, static glow without strokes, neutral reading bodies"
         }
       ]
+    },
+    "232": {
+      "summary": "Home follows live look changes",
+      "areas": [
+        "dashboards-widgets",
+        "extensions-plugins",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "228",
+          "scope": "refresh loaded Home surfaces through the host registry and protect light Home and chrome contrast"
+        }
+      ]
     }
   },
   "fileSummaries": {

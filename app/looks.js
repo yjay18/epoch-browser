@@ -25,35 +25,46 @@ function cssFor(look, surface) {
 }
 async function apply(wc, P, surface) {
   if (!wc || wc.isDestroyed()) return;
-  const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
-  look.accentImage = require('./art').accent(P, look.theme);
-  const css = cssFor(look, surface);
   let state = states.get(wc); if (!state) { state = { seq: 0 }; states.set(wc, state); }
   const seq = ++state.seq;
-  try {
+  try { // building the look (tokens, accent art, CSS) can throw too; the window must still get the next one
+    const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
+    look.accentImage = require('./art').accent(P, look.theme);
+    const css = cssFor(look, surface);
+    debug(surface, seq, 'start ' + look.theme);
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
-    if (seq !== state.seq || wc.isDestroyed()) { if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
+    if (seq !== state.seq || wc.isDestroyed()) { debug(surface, seq, 'superseded'); if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
-    if (seq !== state.seq || wc.isDestroyed()) return;
+    if (seq !== state.seq || wc.isDestroyed()) return debug(surface, seq, 'superseded after removal');
     await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
-  } catch {} // a reload or closed view gets the current look on its next did-finish-load
+    debug(surface, seq, 'done ' + look.theme);
+  } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load
 }
+function debug(surface, seq, what) { if (typeof process !== 'undefined' && process.env.DOT_LOOK_DEBUG && surface === 'shell') process.stderr.write(`looks apply ${seq} ${what}\n`); }
 function attach(wc, P, surface) { wc.on('did-finish-load', () => { const state=states.get(wc); if(state){state.seq++;state.key=null;} apply(wc, P, surface); }); }
 function refresh(P) {
   const Pi = require('./incognito').childOf(P); if (Pi) refresh(Pi); // pass D1: B's look reaches its incognito window too
-  for (const mod of ['./owner-fill', './site-apps']) for (const wc of require(mod).lookContents(P)) apply(wc, P, 'shell');
-  const W = require('./profiles').windowOf(P); if (!W) return;
-  apply(W.shellView.webContents, P, 'shell');
-  if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
-  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView, W.navigationView]) if (v) apply(v.webContents, P, 'shell');
-  if (W.notesView) apply(W.notesView.webContents, P, 'docs');
-  for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
-  ctx?.forProfile(P).applyLookLayout?.();
-  require('./home-themes').sync(P);
+  for (const mod of ['./owner-fill', './site-apps']) safely(mod, () => { for (const wc of require(mod).lookContents(P)) apply(wc, P, 'shell'); });
+  // Every window of the profile, not only the focused one: a second window would otherwise keep the old look until it reloads.
+  const Ws = ctx?.windowsOf?.(P) || [require('./profiles').windowOf(P)].filter(Boolean);
+  if (!Ws.length) return home(P);
+  for (const W of Ws) {
+    apply(W.shellView.webContents, P, 'shell');
+    if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
+    for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView, W.navigationView]) if (v) apply(v.webContents, P, 'shell');
+    if (W.notesView) apply(W.notesView.webContents, P, 'docs');
+    for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
+    if (ctx?.layout) ctx.layout(W);
+  }
+  if (!ctx?.layout) ctx?.forProfile(P).applyLookLayout?.();
+  home(P);
   require('./dashboards').syncBackground(P);
 }
+// One broken target (a closed popup, a Home mid-navigation) must never stop the rest of the window from changing look.
+function safely(what, fn) { try { fn(); } catch (e) { if (typeof process !== "undefined" && process.env.DOT_LOOK_DEBUG) process.stderr.write(`looks refresh ${what} failed: ${e.stack}\n`); } }
+function home(P) { safely('home', () => { const H = require('./home-themes'); for (const wc of H.lookContents(P)) apply(wc, P, 'start'); H.sync(P); }); }
 function register(c) {
   ctx = c; plugins.onChange((P, kind) => { if (kind === 'code') require('./dashboards').closeBackground(P); refresh(P); if (['code', 'settings', 'look'].includes(kind)) { const m = require('./tabs').of(P); m?.refreshBackgrounds?.(); } });
   const update = () => { for (const P of c.profiles.list()) if (c.profiles.windowOf(P)) refresh(P); };
@@ -102,25 +113,40 @@ if (require.main === module) {
       if (previous) require.cache[electronId] = previous; else delete require.cache[electronId];
     }
     // Execute production refresh with isolated registries, including a site app with no browser window.
-    const fs = require('node:fs'), vm = require('node:vm'), seen = [], attached = [];
+    let homeThrows = false;
+    const fs = require('node:fs'), vm = require('node:vm'), seen = [], attached = [], painted = [], synced = [];
     const P = { id: 'owner' }, I = { id: 'private' }, B = { id: 'other' };
-    const content = name => ({ isDestroyed: () => false, insertCSS: async () => name, removeInsertedCSS: async () => {},
+    const content = name => ({ isDestroyed: () => false, insertCSS: async css => { painted.push({ name, css }); return name; }, removeInsertedCSS: async () => {},
       executeJavaScript: async () => {}, send: () => seen.push(name), on: (event, cb) => attached.push({ name, event, cb }) });
     const shell = content('shell'), nav = content('navigation'), fill = content('fill'), site = content('site'), privateFill = content('private-fill');
+    const homes = [content('persistent-home'), content('hidden-home'), content('retained-home')], privateHome = content('private-home');
+    let currentTheme = 'dot-smoked', currentTokens = { material: 'smoked' };
     const module0 = { exports: {} }, require0 = name => ({
-      './plugins': { look: () => ({ theme: 'dot-smoked', tokens: { material: 'smoked' }, skins: [] }) },
+      './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
       electron: { nativeTheme: { shouldUseDarkColors: true } }, './art': { accent: () => null },
       './incognito': { childOf: p => p === P ? I : null },
       './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: () => [] } } : null },
       './owner-fill': { lookContents: p => p === P ? [fill] : p === I ? [privateFill] : [] },
       './site-apps': { lookContents: p => p === P || p === B ? [site] : [] },
-      './home-themes': { sync() {} }, './dashboards': { syncBackground() {} }
+      './home-themes': { lookContents: p => p === P ? homes : p === I ? [privateHome] : [], sync: p => { if (homeThrows) throw Error('hidden Home without an origin'); synced.push(p.id); } }, './dashboards': { syncBackground() {} }
     })[name];
     vm.runInNewContext(fs.readFileSync(__filename, 'utf8'), { require: require0, module: module0, console });
     const isolated = module0.exports;
     isolated.refresh(P);
     await new Promise(setImmediate);
+    a.deepEqual(synced, ['private', 'owner'], 'Home host sync reaches private descendants without a window');
     a.deepEqual(seen.sort(), ['fill', 'navigation', 'private-fill', 'shell', 'site']);
+    a.deepEqual(painted.filter(p => p.name.includes('home')).map(p => p.name).sort(), ['hidden-home', 'persistent-home', 'private-home', 'retained-home']);
+    a.ok(painted.filter(p => p.name.includes('home')).every(p => p.css.includes('color-scheme:dark!important')));
+    for (const theme of ['dot-ink', 'dot-light']) {
+      currentTheme = theme; currentTokens = { fg: '#222', 'color-scheme': 'light' }; painted.length = 0;
+      isolated.refresh(P); await new Promise(setImmediate);
+      const refreshed = painted.filter(p => p.name.includes('home'));
+      a.equal(refreshed.length, 4);
+      a.ok(refreshed.every(p => p.css.includes('--fg:#222!important') && p.css.includes('color-scheme:light!important')), 'live Home tokens follow ' + theme);
+    }
+    homeThrows = true; seen.length = 0; isolated.refresh(P); await new Promise(setImmediate); homeThrows = false;
+    a.ok(seen.includes('shell'), 'a failing Home sync never stops the chrome from changing look');
     seen.length = 0; isolated.refresh(B);
     await new Promise(setImmediate);
     a.deepEqual(seen, ['site'], 'standalone site-app chrome refreshes without a browser window');

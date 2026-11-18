@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§232 adds `home-themes.lookContents(P)` to live look refresh before the main-window lookup, with host sync alongside it even without a profile window, covering loaded Home tabs and retained Home views across windows. The existing host registry filters by profile, load readiness, native lifetime and exact installed start page; lazy, navigated and plugin content receive no tokens. The Home load callback also applies surface `start` after its installed-page check. Per-tab designs remain unchanged.
+
 §229–§231 add Instrument, Ink and red Phosphor through core CSS only. Starter token changes: Instrument darkens `warn` to `#9a3412`; Ink uses ink for muted/soft/warn/line and paper for panel/hover; Phosphor lifts `muted` to `#c2938c`, keeping `fg` and `sans` neutral for reading. Existing owner theme folders are never overwritten; these starter values describe fresh copies. Material styles never redefine user-origin tokens or alter Classic output.
 
 §228 adds Smoked styling without overriding user-origin theme tokens. `looks.refresh(P)` also reaches live autofill and site-app chrome through profile-filtered registry accessors (including standalone site apps), plus `W.navigationView`; navigation chrome attaches as `shell` on creation. Previewed web contents receive no look. Classic CSS output remains unchanged.
