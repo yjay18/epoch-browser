@@ -1,1 +1,11 @@
-/* Shared materials: every rule must be scoped to :root[data-dot-material="smoked"], :root[data-dot-material="instrument"], :root[data-dot-material="ink"] or :root[data-dot-material="phosphor"]. */
+/* Core material vocabulary; theme tokens remain user-origin and are never redefined here. */
+:root:is([data-dot-material="smoked"],[data-dot-material="instrument"],[data-dot-material="ink"],[data-dot-material="phosphor"]) {
+  --m-bar: var(--bg);
+  --m-pop: var(--bg);
+  --m-card: var(--bg);
+  --m-ring: color-mix(in srgb, var(--fg) 12%, transparent);
+  --m-shadow: 0 18px 48px #0006;
+  --r-pop: 14px;
+  --r-row: 9px;
+  --r-field: 9px;
+}

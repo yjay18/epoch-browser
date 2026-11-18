@@ -16,6 +16,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 ## Current rules
 
+§228 exposes `owner-fill.lookContents(P)` from the existing popup registry so theme/material changes reach live autofill chrome. It returns only webContents for that profile; fill contents and authority are unchanged. See [look propagation](extensions-plugins.md).
+
 §42 owns owner address/card fill; §48 grants exact-site sign-in and masked verification. §112 with §118 owns Chrome identity; §119 retains verification exemptions. §124 restricts worker bootstrap to enabled Google hosts. §125 captures SPA outcomes and multi-step usernames only within the same form/container; ordinary typing alone saves nothing.
 
 §155: a vault or wallet file in a newer build's format reads as locked and is never overwritten.

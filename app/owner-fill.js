@@ -288,7 +288,7 @@ function popupOf(win, P, prefs) {
   try { require('./looks').attach(wc, P, 'shell'); } catch {}
   view.setVisible(false);
   win.contentView.addChildView(view);
-  const p = { view, open: null, ready: wc.loadFile(path.join(__dirname, 'shell', 'fill.html')).catch(() => {}) };
+  const p = { view, profile: P, open: null, ready: wc.loadFile(path.join(__dirname, 'shell', 'fill.html')).catch(() => {}) };
   popups.set(win, p);
   p.closed = () => { close(win); popups.delete(win); seqs.delete(win); }; win.once('closed', p.closed);
   return p;
@@ -429,7 +429,8 @@ function register(c) {
 /** For e2e: the list of a window ({ view, open: { items, sel, token, card } | null }). */
 const _popup = win => { const p = popups.get(win); return p ? { view: p.view, open: p.open && { items: p.open.items, sel: p.open.sel, token: p.open.token, card: p.open.card } } : null; };
 
-module.exports = { fieldKind, PAGE_ARGS, onInput, close, pick, register, _popup, _src: src };
+const lookContents = P => [...popups.values()].filter(p => p.profile.id === P.id).map(p => p.view.webContents);
+module.exports = { lookContents, fieldKind, PAGE_ARGS, onInput, close, pick, register, _popup, _src: src };
 
 // ---------------------------------------------------------------------------------------------
 if (require.main === module) {
@@ -483,5 +484,13 @@ if (require.main === module) {
   // the page code parses, carries only JSON literals, and embeds the classifier
   for (const op of ['focus', 'fill', 'capture']) new Function(src(op, { values: { 'cc-number': '"</script>' } }));
   new Function(`(${PAGE_ARGS})`);
+  const owner = { id: 'fixture-owner' }, other = { id: 'fixture-other' }, window = {}, otherWindow = {};
+  const wc = {}, otherWC = {};
+  try {
+    popups.set(window, { profile: owner, view: { webContents: wc } });
+    popups.set(otherWindow, { profile: other, view: { webContents: otherWC } });
+    assert.deepEqual(lookContents({ id: owner.id }), [wc], 'look refresh only receives this profile chrome');
+    popups.delete(window); assert.deepEqual(lookContents(owner), [], 'closed autofill is not a refresh target');
+  } finally { popups.delete(window); popups.delete(otherWindow); }
   console.log('owner-fill self-check ok');
 }

@@ -43,10 +43,11 @@ async function apply(wc, P, surface) {
 function attach(wc, P, surface) { wc.on('did-finish-load', () => { const state=states.get(wc); if(state){state.seq++;state.key=null;} apply(wc, P, surface); }); }
 function refresh(P) {
   const Pi = require('./incognito').childOf(P); if (Pi) refresh(Pi); // pass D1: B's look reaches its incognito window too
+  for (const mod of ['./owner-fill', './site-apps']) for (const wc of require(mod).lookContents(P)) apply(wc, P, 'shell');
   const W = require('./profiles').windowOf(P); if (!W) return;
   apply(W.shellView.webContents, P, 'shell');
   if (W.tabRail) apply(W.tabRail.webContents, P, 'shell');
-  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView]) if (v) apply(v.webContents, P, 'shell');
+  for (const v of [W.sidebarView, W.panelBar, W.panelDivider, W.readAloudView, W.schedulesView, W.navigationView]) if (v) apply(v.webContents, P, 'shell');
   if (W.notesView) apply(W.notesView.webContents, P, 'docs');
   for (const surface of ['settings', 'chat', 'ghosts', 'import', 'dashboard', 'lab', 'focus', 'captions', 'notes', 'docs', 'draw', 'art', 'image-edit', 'downloads']) for (const wc of W.tabs.internalContents(surface)) apply(wc, P, surface);
   ctx?.forProfile(P).applyLookLayout?.();
@@ -100,6 +101,32 @@ if (require.main === module) {
       plugins.look = savedLook; art.accent = savedAccent;
       if (previous) require.cache[electronId] = previous; else delete require.cache[electronId];
     }
+    // Execute production refresh with isolated registries, including a site app with no browser window.
+    const fs = require('node:fs'), vm = require('node:vm'), seen = [], attached = [];
+    const P = { id: 'owner' }, I = { id: 'private' }, B = { id: 'other' };
+    const content = name => ({ isDestroyed: () => false, insertCSS: async () => name, removeInsertedCSS: async () => {},
+      executeJavaScript: async () => {}, send: () => seen.push(name), on: (event, cb) => attached.push({ name, event, cb }) });
+    const shell = content('shell'), nav = content('navigation'), fill = content('fill'), site = content('site'), privateFill = content('private-fill');
+    const module0 = { exports: {} }, require0 = name => ({
+      './plugins': { look: () => ({ theme: 'dot-smoked', tokens: { material: 'smoked' }, skins: [] }) },
+      electron: { nativeTheme: { shouldUseDarkColors: true } }, './art': { accent: () => null },
+      './incognito': { childOf: p => p === P ? I : null },
+      './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: () => [] } } : null },
+      './owner-fill': { lookContents: p => p === P ? [fill] : p === I ? [privateFill] : [] },
+      './site-apps': { lookContents: p => p === P || p === B ? [site] : [] },
+      './home-themes': { sync() {} }, './dashboards': { syncBackground() {} }
+    })[name];
+    vm.runInNewContext(fs.readFileSync(__filename, 'utf8'), { require: require0, module: module0, console });
+    const isolated = module0.exports;
+    isolated.refresh(P);
+    await new Promise(setImmediate);
+    a.deepEqual(seen.sort(), ['fill', 'navigation', 'private-fill', 'shell', 'site']);
+    seen.length = 0; isolated.refresh(B);
+    await new Promise(setImmediate);
+    a.deepEqual(seen, ['site'], 'standalone site-app chrome refreshes without a browser window');
+    isolated.attach(nav, P, 'shell'); attached[0].cb();
+    await new Promise(setImmediate);
+    a.equal(seen.at(-1), 'navigation', 'attached preview gets the material on load too');
     console.log('looks self-check ok');
   })().catch(error => { console.error(error); process.exitCode = 1; });
 }

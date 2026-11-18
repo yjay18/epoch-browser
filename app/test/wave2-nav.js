@@ -78,7 +78,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       frame: () => ({ x: 0, y: 93, width: 1280, height: 727 }), fullscreenId: () => null, has: id => rows.some(t => t.id === id), wcOf: id => rows.find(t => t.id === id)?.wc,
       spaceOf: () => 'home', resourceTabs: () => rows, list: () => ({ tabs: [{ ...rows[0], canGoBack: true, canGoForward: true }] }),
       create: t => { created.push(t); return 50; }, back: () => opened.push('back'), forward: () => opened.push('forward') };
-    const target = { ...m, profile: B }, children = [];
+    const target = { ...m, profile: B }, children = [], lookTargets = [];
     const W = { profile: P, tabs: m, shellView: new View(), win: { getContentSize: () => [1280, 820], isDestroyed: () => false, isFocused: () => false,
       contentView: { addChildView: v => { const i = children.indexOf(v); if (i >= 0) children.splice(i, 1); children.push(v); }, removeChildView: v => { const i = children.indexOf(v); if (i >= 0) children.splice(i, 1); } } } };
     W.shellView.setBounds({ x: 0, y: 0, width: 1280, height: 93 });
@@ -90,6 +90,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       setTimeout, clearTimeout, setInterval, clearInterval, require: name => {
         if (name.startsWith('node:')) return require(name);
         if (name === 'electron') return { WebContentsView: View };
+        if (name === './looks') return { attach: (wc, p, surface) => lookTargets.push({ wc, p, surface }) };
         if (name === './profiles') return fakeProfiles;
         if (name === './tabs') return { of: () => target, allManagers: () => [], tabPrefs: () => ({ nodeIntegrationInSubFrames: true }) };
         if (name === './settings-store') return { of: () => S };
@@ -118,6 +119,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     S.set('links', { rules: [] });
     assert.ok(nav.peekLink(m, 'https://page.test/preview').ok);
     const preview = nav.state(W).peek.view;
+    assert.equal(lookTargets.length, 1);
+    assert.equal(lookTargets[0].wc, W.navigationView.webContents);
+    assert.equal(lookTargets[0].p, P); assert.equal(lookTargets[0].surface, 'shell');
+    assert.ok(!lookTargets.some(t => t.wc === preview.webContents), 'page pixels never receive a shell look');
     assert.equal(preview.options.webPreferences.session, sourceWC.session); assert.equal(preview.options.webPreferences.nodeIntegration, false);
     assert.equal(preview.radius, 14); assert.equal(rows.length, 1);
     const madeBefore = created.length; preview.webContents.popup({ url: 'https://spam.test/' }); assert.equal(created.length, madeBefore, 'Peek popups require a native gesture');

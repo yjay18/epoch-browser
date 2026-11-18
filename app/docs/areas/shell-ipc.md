@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§228 draws Smoked with core material variables, inner rings, solid popover/card fills and dot state indicators. Material CSS changes no layout geometry or theme tokens; Classic stays unchanged. Address dots follow text-input focus, rows retain existing lamps/icons without a second dot, and keyboard row focus adds a quiet inset ring alongside restored control rings; text fields and code-focused cards keep their exclusions. Reduced transparency makes surfaces solid background. See [theme propagation](extensions-plugins.md) and [reference captures](tests.md).
+
 §153 renders the fixed Home first with the pinned layout and a house glyph/accessible name Home in horizontal and vertical strips. Pointer drag is disabled and its close button is hidden. A click uses the existing dashboard Home request even when already active or hosting a dashboard. ⌘T/+ activate Home and focus the bar. The smoke inspector preserves the active selection and leaves lazy background Homes unloaded. IPC sender admission is unchanged.
 
 §160 amends §153: the fixed Home keeps its keyed node but is hidden in both strips, so pins and drags skip it while model indexes still count it. `#space` is the spaces glyph alone; `#spaceHome` shows the space label, calls the existing `dashboards:home` request and sets `aria-current="page"` while the fixed Home is active. `tabs:new` without an address and the New tab menu item open a regular Home tab through `newTab(W)`. Group labels never shrink or ellipsize; in the rail a long name wraps.
@@ -83,11 +85,11 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
-- [shell/materials/base.css](../../shell/materials/base.css) — Shared materials: every rule must be scoped to :root&#91;data-dot-material=&#34;smoked&#34;&#93;, :root&#91;data-dot-material=&#34;instrument&#34;&#93;,…
+- [shell/materials/base.css](../../shell/materials/base.css) — Core material vocabulary; theme tokens remain user-origin and are never redefined here.
 - [shell/materials/ink.css](../../shell/materials/ink.css) — Ink material: every rule must be scoped to :root&#91;data-dot-material=&#34;ink&#34;&#93;.
 - [shell/materials/instrument.css](../../shell/materials/instrument.css) — Instrument material: every rule must be scoped to :root&#91;data-dot-material=&#34;instrument&#34;&#93;.
 - [shell/materials/phosphor.css](../../shell/materials/phosphor.css) — Phosphor material: every rule must be scoped to :root&#91;data-dot-material=&#34;phosphor&#34;&#93;.
-- [shell/materials/smoked.css](../../shell/materials/smoked.css) — Smoked material: every rule must be scoped to :root&#91;data-dot-material=&#34;smoked&#34;&#93;.
+- [shell/materials/smoked.css](../../shell/materials/smoked.css) — Smoked: opaque chrome, smoked surfaces and state carried by dots, never accent strokes.
 - [shell/motion.css](../../shell/motion.css) — Styles for motion.
 - [shell/motion.js](../../shell/motion.js) — One open gets one row entrance; typing and live snapshots never restart it.
 - [shell/navigation.css](../../shell/navigation.css) — Styles for navigation.

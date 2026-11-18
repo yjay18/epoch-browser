@@ -62,6 +62,8 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     assert.equal(info.CFBundleName, 'Fixture'); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('open -n -b com.yuuv.dotbrowser --args')); assert.notEqual(apps.partition(actual, a.id), apps.partition(B, a.id)); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('--site-app=' + a.id)); assert.equal(fs.statSync(path.join(dest, 'Contents/MacOS/launch')).mode & 0o777, 0o755);
     assert.equal(settings.of(B).get('siteApps').length, 0); assert.equal(settings.create(pc(actual)).get('siteApps')[0].id, a.id);
     const record = apps.live.get('default:' + a.id); assert.ok(record); assert.ok(!record.view.webContents.prefs.nodeIntegration); assert.equal(record.chrome.webContents.prefs.preload.endsWith('preload-site-app.js'), true);
+    assert.deepEqual(apps.lookContents(actual), [record.chrome.webContents]);
+    assert.deepEqual(apps.lookContents(B), [], 'site-app look targets stay inside the owning profile');
     const e = { sender: wc, senderFrame: wc.mainFrame }; assert.equal(channels['site-app:action'](e, null).ok, false); assert.equal(channels['site-app:action'](e, { op: 'reload' }).ok, false);
     assert.equal(channels['site-app:action']({ sender: record.chrome.webContents, senderFrame: record.chrome.webContents.mainFrame }, { op: 'reload' }).ok, true);
     let prevented = false; record.view.webContents.emit('will-navigate', { preventDefault() { prevented = true; } }, 'https://elsewhere.test/'); assert.equal(prevented, true); assert.deepEqual(normalUrls, ['https://elsewhere.test/']);

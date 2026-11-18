@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§228 adds `passMaterials` / `test/shotMaterials.js`: twelve 1280 × 800 Smoked scenes over local white/dark pages, selectable with `DOT_SHOT_PASSES=passMaterials`. The pass waits for the material dataset and surface/overlay readiness, then restores theme/layout and closes its temporary window. `node test/materials.js` covers CSS scope/token/geometry contracts, reference-theme contrast arithmetic and capture orchestration/failure cleanup using fakes; `node looks.js` covers additional refresh targets. Native rendering and visual contrast remain separate evidence.
+
 §34 makes readiness/history deterministic. §113 owns adaptive parallel groups and load-aware reruns; §116 amends lock reclamation, descendants and stalled-run cleanup. EXPECTED_PNGS in shot.js owns the scene count. Fixture files are excluded explicitly in catalog.json.
 
 `shotW22Draw.js` enables animation frames on its hidden drawing tabs and waits for pixels at the frame and all four card outlines before the Boards capture; loaded scene counts alone do not establish canvas paint readiness.
@@ -210,6 +212,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
 - [test/make-legacy.js](../../test/make-legacy.js) — Legacy fixture maker &#40;ARCHITECTURE.md 17.5.6&#41;: runs an OLD commit&#39;s own app, in test mode, to write a realistic pass-3 or pass-4 userData folder…
 - [test/manual-site.js](../../test/manual-site.js) — A tiny local site for hand-testing Dot&#39;s sign-in grants and routines: node app/test/manual-site.js &#91;port&#93; Serves on 127.0.0.1 only. /login takes…
+- [test/materials.js](../../test/materials.js) — Material contracts, contrast arithmetic and screenshot orchestration; no Electron or real profile.
 - [test/media-fake.js](../../test/media-fake.js) — Local-only OpenAI media fixture. Never records auth values or retains uploaded audio/image bytes.
 - [test/motion-pages.js](../../test/motion-pages.js) — Production motion helpers: state changes stay synchronous and refreshed lists never re-enter.
 - [test/motion-shell.js](../../test/motion-shell.js) — Real renderer functions with deterministic timers; no Electron or owner data.
@@ -240,6 +243,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
+- [test/shotMaterials.js](../../test/shotMaterials.js) — Twelve hidden Smoked captures over local white/dark pages; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.

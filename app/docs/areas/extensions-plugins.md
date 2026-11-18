@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§228 adds Smoked styling without overriding user-origin theme tokens. `looks.refresh(P)` also reaches live autofill and site-app chrome through profile-filtered registry accessors (including standalone site apps), plus `W.navigationView`; navigation chrome attaches as `shell` on creation. Previewed web contents receive no look. Classic CSS output remains unchanged.
+
 §19 owns local plugins and theme grammar; §21 owns approved skill APIs. §31 owns verified CRX loading and §41 adds the store’s narrowly scoped shim. §104 preserves two extension-install approvals before download and activation. §85 loads extensions once per profile session.
 
 §227 adds the optional `material` token (`classic`, `smoked`, `instrument`, `ink`, `phosphor`): themes name core CSS, never supply material rules. Classic remains unchanged; `.starters-v6` adds the four starters once without replacing existing folders or changing the active theme. The four default to enabled when missing from saved profile entries, like the other starter themes, so automatic theme selection can use them immediately; saved enabled choices stay unchanged.

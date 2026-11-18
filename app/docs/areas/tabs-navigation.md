@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§228 attaches the trusted navigation chrome to Looks as a shell surface and includes `W.navigationView` in refresh. Previewed web pages remain separate and receive no look. See [look propagation](extensions-plugins.md).
+
 §153 makes Home an implicit, immutable pinned item first in each shown space. `create()` deduplicates Home, `homeTab()` uses stable identity, `destination()` hands outgoing navigation to a regular tab before agent safety checks; `navigate()` and native links share that boundary and adapter/gate binding for web destinations only. Retained adapters exclude internal pages again at execution and after asynchronous checks. Close/detach/move/pin/split/group/discard guards protect the item. Home is excluded from closable counts and saved tabs. Legacy Homes are dropped; restore explicitly remembers implicit Home selection in unvisited spaces and reapplies saved selection even in the current recovery space without constructing background Homes. Split menus exclude Home; `/split` requires another regular tab. Named group/ungroup commands may target regular tabs while Home is active. Suite `home18` covers the persistent item; the tabs self-check also runs production ghost handoffs, warning continuation, native-link gate cleanup and restore/probe regressions.
 
 §160 adds `create({ regular: true })`: an ordinary, closable tab on the Home page beside the fixed item, never deduplicated against it. It navigates in place with Home in its back history, may be pinned, grouped, moved and split, and is dropped from session writes until it has navigated. + and ⌘T use it; Home URLs reached any other way still resolve to the fixed item.

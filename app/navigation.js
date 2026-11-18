@@ -70,6 +70,7 @@ function chrome(W) {
   const view = s.chrome = W.navigationView = new (require('electron').WebContentsView)({ webPreferences: { ...W.viewPrefs,
     preload: path.join(__dirname, 'preload-shell.js'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
   profiles.tag(view.webContents, W.profile);
+  require('./looks').attach(view.webContents, W.profile, 'shell');
   view.setBackgroundColor('#00000000'); view.setVisible(false);
   W.win.contentView.addChildView(view);
   view.webContents.on('will-navigate', e => e.preventDefault());

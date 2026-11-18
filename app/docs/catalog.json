@@ -705,6 +705,7 @@
         "shot.js",
         "test/autofill-spa.js",
         "test/chat-title.js",
+        "test/checks.json",
         "test/cloudflare.js",
         "test/context-size.js",
         "test/credential-masking.js",
@@ -744,13 +745,11 @@
         "test/e2eHttpAuth.js",
         "test/e2ePanels.js",
         "test/e2ePermissions.js",
+        "test/e2ePhase10.js",
+        "test/e2ePhase10b.js",
         "test/e2ePhase6.js",
         "test/e2ePhase7.js",
         "test/e2ePhase9.js",
-        "test/e2ePhase10b.js",
-        "test/run-checks.js",
-        "test/checks.json",
-        "test/e2ePhase10.js",
         "test/e2eR4.js",
         "test/e2eRestyle.js",
         "test/e2eSafe.js",
@@ -835,6 +834,7 @@
         "test/lab-native-probes.js",
         "test/make-legacy.js",
         "test/manual-site.js",
+        "test/materials.js",
         "test/media-fake.js",
         "test/motion-pages.js",
         "test/motion-shell.js",
@@ -861,9 +861,11 @@
         "test/real-keys-realtime.js",
         "test/real-keys.js",
         "test/restyle-review-script.js",
+        "test/run-checks.js",
         "test/run-parallel.js",
         "test/settings-groups.js",
         "test/shotDotted.js",
+        "test/shotMaterials.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
         "test/shotMotionShell.js",
@@ -3994,6 +3996,23 @@
           "kind": "amends",
           "target": "19",
           "scope": "optional material token selects core CSS; classic output stays unchanged; material starters seed once without replacing existing folders"
+        }
+      ]
+    },
+    "228": {
+      "summary": "Smoked: smoked glass lit by dots",
+      "areas": [
+        "shell-ipc",
+        "extensions-plugins",
+        "tests",
+        "identity-autofill",
+        "tabs-navigation"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "227",
+          "scope": "Smoked core styling and live look refresh for autofill, site-app and navigation chrome; Classic stays unchanged"
         }
       ]
     }

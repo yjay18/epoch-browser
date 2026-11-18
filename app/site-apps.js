@@ -182,4 +182,5 @@ function register(c) {
     return { ok: true };
   });
 }
-module.exports = { register, edit, install, manage, open, clean, forget, has: P => [...live.values()].some(r => r.profile.id === P.id), validate, validId, fromArgv, validName, webUrl, partition, writeLauncher, bundlePath, live };
+const lookContents = P => [...live.values()].filter(r => r.profile.id === P.id).map(r => r.chrome.webContents);
+module.exports = { lookContents, register, edit, install, manage, open, clean, forget, has: P => [...live.values()].some(r => r.profile.id === P.id), validate, validId, fromArgv, validName, webUrl, partition, writeLauncher, bundlePath, live };
