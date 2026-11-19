@@ -3,10 +3,13 @@
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle, owner }) => {
   const store = require('../settings-store').of(profile), saved = store.get('aiFeatures');
   const themes = require('../home-themes'), savedTheme = themes.of(profile).state;
-  const shell = owner.shellView.webContents, fitted = new Set(); let settings;
+  const savedSpace = tabs.currentSpace(), savedActive = tabs.activeId();
+  const savedDashboard = { dashboardId: owner.dashboardId, dashboardName: owner.dashboardName };
+  const shell = owner.shellView.webContents, fitted = new Set(); let settings, space;
   try {
     // Selected passes run inside withCity; use the trusted Home document for this capture.
-    themes.configure(profile, { theme: 'dotted' });
+    themes.of(profile).configure({ theme: 'dotted' });
+    space = tabs.spaces.create('AI off captures'); tabs.setSpace(space);
     store.set('aiFeatures', { enabled: false });
     await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
@@ -22,8 +25,11 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await sleep(settle); await shoot(p + 'ai-off-home', [], { on: owner });
   } finally {
     store.set('aiFeatures', saved);
-    themes.configure(profile, { theme: savedTheme.theme });
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
-    if (settings && tabs.has(settings)) tabs.close(settings);
+    themes.of(profile).remember(savedTheme);
+    tabs.setSpace(savedSpace); if (tabs.has(savedActive)) tabs.activate(savedActive);
+    if (space) require('./home-harness').removeSpace(tabs, space);
+    Object.assign(owner, savedDashboard);
+    themes.of(profile).remember(savedTheme);
   }
 };

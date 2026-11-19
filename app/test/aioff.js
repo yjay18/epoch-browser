@@ -12,6 +12,85 @@ function isolated(file, mocks = {}, globals = {}) {
   }, { filename: file });
   return module.exports;
 }
+async function harnessCleanup(store, kind, initial, failure) {
+  const agent = require('../agent'), themes = require('../home-themes').create();
+  themes.remember({ theme: kind === 'shot' ? 'city' : 'dotted', pinned: null, current: 'kinetic', chosenAt: 123, shape: 4, shuffle: true });
+  const savedTheme = themes.state, savedAI = store.get('aiFeatures'), captures = [], checks = [], fitted = new Set();
+  const savedActive = initial === 'no-home' ? 2 : 1;
+  let current = 'original', active = savedActive, next = 3, template = 'https://fixture.test/?q=%s', closed = 0, board = null, restored = 0;
+  const spaces = new Set(['original']), rows = new Map(), originals = [];
+  const render = id => ({ isDestroyed: () => !rows.has(id), executeJavaScript: async () => true });
+  if (initial !== 'no-home') rows.set(1, { id: 1, space: current, homeItem: true, url: initial, wc: render(1) });
+  rows.set(2, { id: 2, space: current, url: 'owner-settings', wc: render(2) });
+  for (const row of rows.values()) originals.push({ ...row });
+  const add = (url, homeItem = false) => {
+    const id = next++; rows.set(id, { id, space: current, url, homeItem, wc: render(id) }); active = id;
+    themes.arrive('newtab', 9999, () => 0); return id;
+  };
+  const home = () => [...rows.values()].find(r => r.space === current && r.homeItem)?.id;
+  const tabs = {
+    currentSpace: () => current, activeId: () => active, has: id => rows.has(id),
+    spaces: { create: () => { spaces.add('fixture'); return 'fixture'; }, ids: () => [...spaces], has: id => spaces.has(id), remove: id => spaces.delete(id) },
+    setSpace: id => { current = id; active = [...rows.values()].find(r => r.space === id)?.id; if (!active) add('home', true); },
+    activate: id => { assert(rows.has(id)); active = id; current = rows.get(id).space; },
+    homeTab: ({ create = false } = {}) => home() ?? (create ? add('home', true) : null),
+    create: options => { if (options?.url) return add(options.url); assert.equal(options.homeDefault, false); return (active = home() ?? add('home', true)); },
+    openSettings: () => add('settings'), wcOf: id => rows.get(id)?.wc ?? null, viewOf: () => ({ getBounds: () => ({}) }),
+    list: () => ({ tabs: [...rows.values()].filter(r => r.space === current) }),
+    close: id => { if (rows.get(id)?.homeItem && spaces.has(current)) return false; return rows.delete(id); },
+    forgetSpace: id => { assert(!spaces.has(id)); for (const row of rows.values()) if (row.space === id) rows.delete(row.id); },
+    setSearchTemplate: value => { template = value; }
+  };
+  const shell = { isDestroyed: () => false, executeJavaScript: async code => {
+    if (code.includes("run('ordinary fixture search')")) {
+      const row = rows.get(active); if (row.url === 'settings') row.wc = null;
+      row.url = 'http://fixture.test/?q=ordinary+fixture+search';
+      if (failure === 'search') throw Error('injected search');
+    }
+    if (code.startsWith('!!document.getElementById(')) return store.get('aiFeatures.enabled');
+    return true;
+  } };
+  const owner = { shellView: { webContents: shell, getBounds: () => ({}) }, dashboardId: 'original-board', dashboardName: 'Original board' };
+  const boards = { state: { revision: 0 }, create: () => (board = { id: 'fixture-board' }), remove: () => { board = null; } };
+  const mocks = {
+    '../settings-store': { of: () => ({ get: key => store.get(key), set: (...args) => store.set(...args), searchTemplate: () => template }) },
+    '../home-themes': { of: () => themes }, '../agent': agent,
+    './real-keys': { fakeServers: async () => ({ requests: [], close: async () => { closed++; } }) },
+    './home-harness': { homeReady: async wc => themes.state.theme === 'dotted' && current === 'fixture' && wc === tabs.wcOf(home()), removeSpace: require('./home-harness').removeSpace },
+    '../dashboards': { of: () => boards, open: () => { owner.dashboardId = board.id; owner.dashboardName = 'Fixture'; return { tabId: home() }; } }
+  };
+  const provider = { name: 'outer-fixture', available: () => true }, previous = agent.setProvider(provider);
+  const driver = isolated('test/' + (kind === 'e2e' ? 'e2eAiOff.js' : 'shotAiOff.js'), mocks);
+  const run = driver({ p: 'fixture-', P0: {}, profile: {}, tabs, owner, mainExports: { windowOf: () => owner }, S: shell.executeJavaScript,
+    BASE: 'http://fixture.test', loaded: async id => { assert(tabs.wcOf(id)); },
+    until: async (label, ready) => { assert(await (ready || label)()); },
+    check: (name, ok) => {
+      assert(ok, name); checks.push(name);
+      if ((failure === 'dashboard' && name.includes('refuses dashboard chat')) || (failure === 'end' && name.endsWith('ran to the end'))) throw Error('injected ' + failure);
+    },
+    invoke: async channel => {
+      if (channel === 'settings:set') { store.set('aiFeatures', { enabled: false }); return { ok: true }; }
+      if (channel === 'recall:open-page') return { ok: true, id: add('recall') };
+      if (channel === 'recall:search' && failure === 'recall') throw Error('injected recall');
+      if (['agent:ask', 'chat:bar', 'media:transcribe', 'looks:change', 'dashboard:chat'].includes(channel)) return { error: 'ai-off' };
+      return { ok: true, entries: [] };
+    },
+    fit: async wc => { fitted.add(wc); }, unfit: async wc => { fitted.delete(wc); restored++; }, sleep: async () => {}, settle: 0,
+    shoot: async name => { captures.push(name); if (failure && name.endsWith('-' + failure)) throw Error('injected ' + failure); }
+  });
+  try {
+    if (failure) await assert.rejects(run, /injected/); else await run;
+    assert.deepEqual([...rows.values()], originals, kind + ' restores all original tabs/renderers');
+    assert.deepEqual([...spaces], ['original']); assert.equal(current, 'original'); assert.equal(active, savedActive);
+    assert.deepEqual(themes.state, savedTheme); assert.deepEqual(store.get('aiFeatures'), savedAI);
+    assert.equal(template, 'https://fixture.test/?q=%s'); assert.equal(board, null);
+    assert.equal(owner.dashboardId, 'original-board'); assert.equal(owner.dashboardName, 'Original board');
+    assert.equal(fitted.size, 0); assert.equal(closed, kind === 'e2e' ? 1 : 0);
+    if (kind === 'shot') assert.equal(restored, failure === 'settings' ? 2 : 3);
+    assert.equal(agent.setProvider(previous), provider, 'restores exact harness provider');
+    if (!failure) assert(kind === 'e2e' ? checks.includes('AI off checks ran to the end') : captures.length === 3);
+  } finally { agent.setProvider(previous); store.set('aiFeatures', savedAI); }
+}
 async function regressions(A) {
   const source = fs.readFileSync(path.join(__dirname, '../agent.js'), 'utf8');
   let calls = 0;
@@ -95,23 +174,10 @@ async function regressions(A) {
   assert.equal((await recall.suggest(R, 'what did I read')).length, 1, 'local Recall offer remains available');
   assert(require('../command-list').available(false).some(c => c.c === '/recall'));
 
-  // Selected shot passes enter in City; verify explicit Dotted setup and cleanup.
-  for (const failHome of [false, true]) {
-    let theme = 'city', fixed = false, restored = 0; const captures = [];
-    const shell = { isDestroyed: () => false, executeJavaScript: async () => true }, home = { ...shell }, settingsWC = { ...shell };
-    const shot = isolated('test/shotAiOff.js', {
-      '../settings-store': { of: () => A },
-      '../home-themes': { of: () => ({ state: { theme } }), configure: (_P, patch) => { theme = patch.theme; } },
-      './home-harness': { homeReady: wc => wc === home && theme === 'dotted' && fixed }
-    });
-    const run = shot({ p: 'fixture-', profile: P, owner: { shellView: { webContents: shell, getBounds: () => ({}) } },
-      tabs: { openSettings: () => 2, create: options => { assert.equal(options.homeDefault, false); fixed = true; return 1; }, activate() {},
-        wcOf: id => id === 1 ? home : settingsWC, viewOf: () => ({ getBounds: () => ({}) }), has: () => true, close() {} },
-      loaded: async () => {}, until: async (_label, ready) => { assert(await ready()); }, fit: async () => {}, unfit: async () => { restored++; },
-      sleep: async () => {}, settle: 0, shoot: async name => { captures.push(name); if (failHome && name.endsWith('-home')) throw Error('capture fixture'); }
-    });
-    if (failHome) await assert.rejects(run, /capture fixture/); else await run;
-    assert.equal(theme, 'city'); assert.equal(A.get('aiFeatures.enabled'), false); assert.equal(restored, 3); assert.equal(captures.length, 3);
+  // Replay both native drivers with inert renderers; failures must release the whole fixture space.
+  for (const kind of ['e2e', 'shot']) for (const initial of ['no-home', 'home', 'dashboard']) {
+    const failures = kind === 'e2e' ? ['', 'search', 'recall', 'dashboard', 'end'] : ['', 'settings', 'home'];
+    for (const failure of failures) await harnessCleanup(A, kind, initial, failure);
   }
 
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');

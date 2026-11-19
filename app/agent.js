@@ -1874,8 +1874,9 @@ async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-look
 /**
  * Use a test provider for every request. A built-in provider (providers.anthropic, providers['openai-compatible'])
  * or null goes back to the one chosen in the AI settings, so `setProvider(agent.providers.anthropic)` still "restores".
+ * Returns the previous override so a nested fixture can restore its caller's provider exactly.
  */
-function setProvider(p) { override = !p || Object.values(PROVIDERS).includes(p) ? null : p; }
+function setProvider(p) { const previous = override; override = !p || Object.values(PROVIDERS).includes(p) ? null : p; return previous; }
 /** Test hooks: a fake ghost manager (false = given tab, null = ghost.js; returns the prior override), and fake login. */
 function setGhost(m) { const previous = ghostOverride; ghostOverride = m === undefined ? null : m; return previous; }
 function setLogin(fn) { loginOverride = typeof fn === 'function' ? fn : null; }
