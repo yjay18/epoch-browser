@@ -265,6 +265,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
+- [test/shotLaunch.js](../../test/shotLaunch.js) — Seven launch-page screenshots across five looks; runs only via DOT&#95;SHOT&#95;PASSES=passLaunch.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
