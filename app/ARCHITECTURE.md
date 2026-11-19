@@ -12905,3 +12905,7 @@ Hidden acceptance now asserts the fixed Home's off attribute, a present but hidd
 seeded Plan usage widget, blocked dashboard chat/Looks changes and working local
 Recall. Node checks cover retry refusal, one-shot/translation aborts, no post-disable
 caps/accounting, retained Teach state, non-model refresh and live Home stamps.
+
+The look refresh writes `data-dot-ai` only when the value changes. Shell flag observers call main
+(mode, voice capabilities), so rewriting the same value on every look refresh made a background
+window current again; the hidden `aioff` suite runs after the suites that assume a fresh browser.

@@ -43,7 +43,8 @@ async function apply(wc, P, surface) {
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
     if (seq !== state.seq || wc.isDestroyed()) return debug(surface, seq, 'superseded after removal');
-    await wc.executeJavaScript(`document.documentElement.dataset.dotAi=${JSON.stringify(require('./settings-store').aiOn() ? 'on' : 'off')}; document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
+    const ai = JSON.stringify(require('./settings-store').aiOn() ? 'on' : 'off'); // §234: write only a change; flag observers call main
+    await wc.executeJavaScript(`if (document.documentElement.dataset.dotAi !== ${ai}) document.documentElement.dataset.dotAi=${ai}; document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
     debug(surface, seq, 'done ' + look.theme);
   } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load

@@ -2,7 +2,7 @@
 'use strict';
 (async () => {
   const api = window.dotInternal, input = document.getElementById('aiFeatures');
-  const apply = value => { input.checked = value.enabled; document.documentElement.dataset.dotAi = value.enabled ? 'on' : 'off'; };
+  const apply = value => { input.checked = value.enabled; const v = value.enabled ? 'on' : 'off'; if (document.documentElement.dataset.dotAi !== v) document.documentElement.dataset.dotAi = v; };
   const r = await api.settings.get(); if (r.ok) apply(r.settings.aiFeatures);
   input.onchange = async () => { const r = await api.settings.set('aiFeatures', { enabled: input.checked }); if (r.ok) apply(r.value); };
   api.on('settings:changed', ({ key, value }) => { if (key === 'aiFeatures') apply(value); });
