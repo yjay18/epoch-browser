@@ -20,6 +20,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §237 adds a per-window MRU cycle within the current space, including Home. `tab-activity.js` snapshots `lastActiveAt` with existing `seenAt` ties; live steps change neither recency value. Control release or three seconds idle commits the landed tab. Ordinary activation, space changes and disposal end a cycle; vanished tabs are skipped. `node tabs.js` covers snapshot, reverse, landed recency, Home, scope and idle cleanup; `node test/wave2-keys.js` covers main input, legacy shortcut preservation and copy boundaries (including active warnings and all app-owned file URLs). Hidden suite `w2keys` exercises native input.
 
+§239 reports main-frame HTTP(S) navigation starts through one shared first-web-page gate from each tab manager’s tracked listener lifecycle. Installed site-app page WebContents also report before their initial load, including site-app-only sessions. Only owner tabs and site-app page content qualify; ghosts, agent-only views, sidebar panels and site-app chrome do not report. It covers restored tabs and every owner window/profile; Home, internal/file pages, subframes and same-document changes do not release the gate.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §228 attaches the trusted navigation chrome to Looks as a shell surface and includes `W.navigationView` in refresh. Previewed web pages remain separate and receive no look. See [look propagation](extensions-plugins.md).

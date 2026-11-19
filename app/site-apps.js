@@ -87,6 +87,9 @@ function open(P, id) {
   const chrome = new WebContentsView({ webPreferences: { ...prefs, preload: path.join(__dirname, 'preload-site-app.js') } });
   const wc = view.webContents, bar = chrome.webContents, record = { win, view, chrome, profile: P, app: a, session: ses };
   live.set(key, record); profiles.tag(wc, P); profiles.tag(bar, P); require('./looks').attach(bar, P, 'shell');
+  wc.on('did-start-navigation', (e, url, inPlace, mainFrame) => {
+    require('./first-web-page').observe(e.url ?? url, e.isMainFrame ?? mainFrame, e.isSameDocument ?? inPlace);
+  });
   require('./safe-browsing').watch(P, wc); const off = require('./blocker').watch(P, null, wc);
   const normal = url => { if (!webUrl(url)) return; ctx.openBrowser(P).tabs.create({ url }); };
   // Same registrable site stays in the app (app.example.com <-> example.com, www). Server redirects are not checked, so

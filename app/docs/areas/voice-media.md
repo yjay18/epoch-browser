@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§239 keeps castLabs components.whenReady() at launch in every mode, including smoke/shot status/error logging. The first window never waits for it. Dot never writes updatesEnabled and has no component-hold probe. The measured updater contacts Google's update service at about 0.7 seconds even without whenReady. A false flag still allowed pings every roughly 30–60 seconds, and enabling it plus whenReady after navigation left Widevine not-installed 60 seconds later without a download. Holding it breaks installation; castLabs manages Widevine independently of Dot's first-web-page gate. Dot's own background jobs remain gated. First-page DRM can still race installation; no automatic reload is added.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
@@ -102,7 +104,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [shell/wave5-image.css](../../shell/wave5-image.css) — imagePopover&#123;position:fixed;z-index:32;width:360px;max-width:calc&#40;100vw - 24px&#41;;max-height:calc&#40;100vh -…
 - [shell/wave5-image.js](../../shell/wave5-image.js) — Shell-only result card; page/model strings are text nodes and every action carries the main-owned token.
 - [site-captions.js](../../site-captions.js) — Site-owned text tracks only. No audio, speech recognition, model call or page bridge.
-- [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30&#41;: Widevine comes from castLabs&#39; Electron &#40;main.js waits for it&#41;, and every web session presents Google Chrome&#39;s…
+- [streaming.js](../../streaming.js) — Streaming &#40;ARCHITECTURE.md 30, 239&#41;: castLabs manages Widevine at launch without a window wait, and every web session presents Google Chrome&#39;s…
 - [tab-audio-page.js](../../tab-audio-page.js) — Runs only in Dot&#39;s dedicated isolated world. There is no main-world bridge or page IPC.
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…

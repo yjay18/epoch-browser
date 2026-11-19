@@ -108,7 +108,6 @@ const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', '
 // pass FS (ARCHITECTURE.md 28): cards that cannot wait behind a page in full screen (it ends first); every other card waits
 const URGENT = new Set(['action', 'cap', 'steps', 'takeover']);
 const FS_WORLD = 1008; // isolated world for the one constant full-screen snippet (1001 agent … 1007 picture in picture, 1010 watch)
-const WIDEVINE_WAIT_MS = 10000; // the first run's Widevine download (a few seconds); once installed it is ready at once
 const FS_EXIT = 'document.fullscreenElement && void document.exitFullscreen().catch(() => {}); true';
 
 // Test modes never touch the real session, keys or cookies: a throwaway profile, set before the app is ready.
@@ -827,6 +826,10 @@ function startPromptClock(W) {
   if (head && !(W.tabs && W.tabs.fullscreenId() != null && !URGENT.has(head.ask.kind))) head.start(); // pass FS: it waits, unseen, without its clock
 }
 
+function showMinimalStart(W) {
+  return W.shellReady.then(() => require('./minimal-start').show((req, o) => prompt(W, req, o)));
+}
+
 const BAD = { ok: false, error: 'bad-input' };
 const str = v => (typeof v === 'string' ? v.trim().slice(0, MAX_STR) : null);
 const posInt = v => (Number.isInteger(v) && v > 0 ? v : null);
@@ -1309,12 +1312,11 @@ app.whenReady().then(async () => {
     process.stdout.write(JSON.stringify(r) + '\n'); return app.exit(0);
   }
   if (SHOT && !SHOT_DIR) return report({ ok: false, error: 'usage: electron . --shot <dir>' });
-  // castLabs' Electron installs and updates Widevine through Chromium's component updater; the first window waits for it
-  // as castLabs documents. Installed: no wait. First run or offline: at most WIDEVINE_WAIT_MS, then it lands in the
-  // background and pages already open see it. Test modes never wait (e2eStream waits itself) and log what it reports.
+  // §239: let castLabs install/update Widevine at launch in every mode; the first window never waits for it.
   const widevine = components ? components.whenReady().then(() => null, e => e) : Promise.resolve(new Error('not castLabs\' Electron: no Widevine'));
   if (SMOKE || SHOT) widevine.then(e => process.stderr.write(`components: ${JSON.stringify(components ? components.status() : {})}${e ? ` (${e.message})` : ''}\n`));
   const userData = app.getPath('userData');
+  const freshInstall = require('./minimal-start').isFreshInstall(userData);
   if (!SMOKE && !SHOT) require('./launch-guard').start(userData, app.getVersion()); // §207: before any window
   let restoreResult; // a damaged restore journal must not stop Dot from starting; .restore stays for a later try
   try { restoreResult = require('./backup').applyPending(userData); } catch { process.stderr.write('restore could not be applied\n'); }
@@ -1445,12 +1447,12 @@ app.whenReady().then(async () => {
     if (SMOKE || SHOT) return report({ ok: false, error: 'locked' });
     return app.quit();
   }
-  if (!SMOKE && !SHOT) await Promise.race([widevine, new Promise(r => setTimeout(r, WIDEVINE_WAIT_MS))]);
   await require('./space-merge').run(P, { root: userData });
   require('./site-apps').clean(P);
   const siteId = require('./site-apps').fromArgv(process.argv);
   const siteOnly = !!siteId && !SMOKE && !SHOT && require('./site-apps').open(P, siteId).ok;
   if (!siteOnly) first = openWindow(P);
+  if (freshInstall && !SMOKE && !SHOT && first) showMinimalStart(first).catch(() => {});
   started = true;
   // a link whose rule waits for Touch ID never holds up the rest of startup
   const links = [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)];
@@ -1540,7 +1542,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
 
 // for e2e and shot; nothing else imports main.js
-module.exports = { setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+module.exports = { showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },

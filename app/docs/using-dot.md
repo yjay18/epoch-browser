@@ -3,6 +3,9 @@
 For implementation contracts and exceptions, use the [area router](index.md).
 Available controls depend on this profile’s enabled features and configured models.
 
+New installs show Start minimal or with AI: choose Minimal to turn AI features off, or With AI to keep them on. Upgrades keep their existing setup.
+Dot's filter lists, extension store checks, Safe Browsing refresh and automatic release checks wait for your first tab or site-app web page; ready-update restart offers remain available from launch. Widevine's component updater can contact Google at launch.
+
 ## Search, Ask and commands
 
 The leading bar icon switches Search and Ask; Search is the default, saved per profile.

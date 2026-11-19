@@ -12932,3 +12932,80 @@ Amends §67's shortcut inventory with three owner-only commands: `/copy link` (C
 Main's existing window-scoped native-input route handles these commands from web pages and the bar. The current window's current space, including its fixed Home item, supplies a snapshot sorted by existing `lastActiveAt`, with existing `seenAt` breaking ties. Control+Tab walks backward through recency, Shift reverses and wraps the same snapshot. Live activation adds no overlay and changes neither recency value while cycling; Control release commits only the landed tab. Three seconds idle ends a cycle if release is lost. Ordinary activation/space changes end it, closed tabs are skipped, and disposal clears its timer. A binding without Control makes one step and commits immediately. Shortcut recording suppresses both native menu and main input handling and cleans up on navigation/destruction. No parallel recency clock, IPC channel or sensitive grant is introduced.
 
 `node tabs.js` covers the manager cycle and idle cleanup using fake views; `test/wave2-keys.js` checks bindings, saved-owner collisions and settings reload, browser-only keywords, active warning refusal and app-directory clipboard boundaries. Hidden `w2keys` sends native events to page/bar and private contents using a fake clipboard, including Home's no-op. Native checks and shots are written for the owner to run separately.
+
+## 238. Minimal start
+
+Amends §234 and §17. Before migration or profile creation, main samples whether
+both `<userData>/Profiles` and `<userData>/profiles.json` are absent and migration's
+shared `hasLegacy(root)` detector finds no root legacy store or space partition.
+Unreadable legacy stores still identify an upgrade and remain untouched by copying
+and cleanup. Upgrades never get this card. Only a fresh install's first browser
+window queues the existing bar prompt after its shell is ready: Start minimal or
+with AI, with Minimal and With AI. Minimal writes shared
+`aiFeatures: { enabled: false }`; all §234 behaviour follows through the existing
+notifications. With AI, Escape and closing the window keep the default unchanged.
+The card has no timeout and stores no first-run marker: migration creates the
+profile/index, so later launches cannot qualify. Existing installs are unchanged.
+
+Smoke/shot never show the card automatically. Main's `showMinimalStart` test hook
+uses the same prompt and setting path on demand. `test/quiet-launch.js` checks
+fresh/legacy detection (including a disposable migration) and choices without
+Electron. Hidden `aioff` chooses Minimal, checks AI state and agent visibility, restores AI and checks
+dismissal. `test/shotAiOff.js` adds one first-launch card capture to `passAiOff`;
+`shot.js` expects 521 PNGs. Native interaction and visual evidence require a later run.
+
+## 239. Quiet launch
+
+Amends §30's first-window wait, §31's extension update timing, §32's background
+refresh and §167's filter-list schedule. Dot's own background jobs wait for the
+first owner web page; castLabs' component updater is an explicit exception.
+`first-web-page.js` provides one process-wide promise, resolved once when an owner
+tab or installed site-app page starts an HTTP(S) main-frame navigation in any
+window/profile. Tabs report it from their tracked listener lifecycle, including
+restored/replaced views. Site apps attach the same reporter before their initial
+load, including a `--site-app`-only session. Only tab content and site-app page
+WebContents qualify; ghosts, agent-only views, sidebar panels and site-app chrome
+do not report. Internal pages, Home, file pages, subframes and same-document
+changes do not resolve it. The primitive retains no URL and creates no timer,
+session or network request.
+
+Blocker still loads shipped/cached filters at startup; its first check is two
+minutes after the gate and its interval is hourly. Extension store timers start
+at the gate (one minute, then daily). Safe Browsing still loads local data and
+protects navigations; database-open, key/setting-triggered background refresh and
+the 15-minute timer wait for the gate. Automatic GitHub update checks also wait,
+including installs with a stored token. The launch timer still runs local
+`offerRestart` retries from startup; only its automatic network-check branch is
+gated. Explicit update actions remain available.
+
+Widevine is managed by castLabs' component updater. Main calls
+`components.whenReady()` at launch in every mode, including smoke/shot, which
+also log components.status() and any installation error as before. Missing
+components use the existing non-castLabs fallback. The first window no longer
+waits for the result: the old 10-second WIDEVINE_WAIT_MS race remains removed.
+Dot does not write updatesEnabled and has no component-hold probe flag.
+
+The owner's hidden, fresh-profile net logs measured the updater contacting
+update.googleapis.com about 0.7 seconds after launch and downloading Widevine
+from edgedl.me.gvt1.com even without whenReady. With updatesEnabled held false,
+it still pinged Google's update service at 0.7 seconds and every roughly 30–60
+seconds, although it did not download. Enabling it and calling whenReady after
+a page loaded at 19 seconds still left Widevine not-installed 60 seconds later,
+with no download. This hold therefore neither silences the updater nor permits
+installation to resume in the measured castLabs build; reapplying it each launch
+would break streaming installation and updates. It is removed entirely. Dot
+cannot promise a network-silent launch: Google's component-update traffic can
+occur before any owner web page. A first page may still reach DRM before a
+missing component finishes installing; no automatic tab reload is added.
+
+Blocker listUrls, extension _setStore and Safe Browsing fixture/direct-refresh
+hooks retain their test behaviour. `test/quiet-launch.js` checks fresh/legacy
+startup, one-shot resolution, protocol/frame filtering and local restart retries
+before the gate with automatic network checks only afterwards.
+`test/wave2-apps.js` checks the actual site-app page reporter without any tab,
+including ignored chrome/subframe/internal navigations. The Safe Browsing Node
+self-check covers deferred background initialization. Hidden `core` observes the
+unresolved promise before any web page and its resolution after a loopback
+fixture loads. Hidden `aioff` and `passAiOff` check the card text and choices.
+Native interactions and rendering require separate verification. No real
+profile, Keychain or external provider is a test input.

@@ -1,6 +1,6 @@
 // Hidden native AI-off acceptance; all requests use the harness fake provider and disposable profile.
 'use strict';
-module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke, BASE }) => {
+module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke, BASE, card, answerCard, esc }) => {
   const store = require('../settings-store').of(P0), previous = store.get('aiFeatures');
   const savedSearch = store.searchTemplate(), savedSpace = tabs.currentSpace(), savedActive = tabs.activeId();
   const owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
@@ -13,6 +13,19 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   let settingsTab, dashboardTab, fixture, space;
   const visible = id => S(`!!document.getElementById(${JSON.stringify(id)})?.getClientRects().length`);
   try {
+    store.set('aiFeatures', { enabled: true });
+    const choice = mainExports.showMinimalStart(owner);
+    check('minimal start card appears on demand', await until(async () => (await card())?.text.includes('Start minimal or with AI')));
+    await answerCard('minimal');
+    check('minimal start chooses Minimal', await choice === 'minimal' && !require('../settings-store').aiOn());
+    const off = await until(() => S("document.documentElement.dataset.dotAi === 'off'"));
+    check('minimal start hides the agent bar', off && !await visible('agent') && !await visible('barMode'));
+    store.set('aiFeatures', { enabled: true });
+    const dismissed = mainExports.showMinimalStart(owner);
+    await until(async () => (await card())?.text.includes('Start minimal or with AI'));
+    esc();
+    if (!await until(() => ![...owner.prompts.values()].some(p => p.ask.kind === 'minimal-start'))) throw Error('minimal start card did not dismiss');
+    check('dismissing minimal start keeps AI on', await dismissed === 'ai' && require('../settings-store').aiOn());
     // New fixtures get Dotted without refreshing the harness's existing Home renderers.
     themes.of(P0).configure({ theme: 'dotted' });
     space = tabs.spaces.create('AI off fixture'); tabs.setSpace(space);
@@ -66,6 +79,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('AI on restores chat and mode controls', await visible('chat') && await visible('barMode'));
     check('AI off checks ran to the end', true);
   } finally {
+    for (const p of [...owner.prompts.values()]) if (p.ask.kind === 'minimal-start') p.finish(p.ask.safe);
     try {
       agent.setProvider(savedProvider); store.set('aiFeatures', previous); tabs.setSearchTemplate(savedSearch);
       themes.of(P0).remember(savedTheme);

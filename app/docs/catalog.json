@@ -143,7 +143,9 @@
         "sidebar.js",
         "task-manager.js",
         "w6-memory.js",
-        "tab-keys.js"
+        "tab-keys.js",
+        "first-web-page.js",
+        "minimal-start.js"
       ]
     },
     "tabs-navigation": {
@@ -1005,7 +1007,8 @@
         "test/widgets60.js",
         "test/aioff.js",
         "test/e2eAiOff.js",
-        "test/shotAiOff.js"
+        "test/shotAiOff.js",
+        "test/quiet-launch.js"
       ]
     }
   },
@@ -4165,6 +4168,65 @@
           "kind": "amends",
           "target": "67",
           "scope": "three rebindable tab commands, owner-binding priority, safe copy links and window-scoped MRU cycling"
+        }
+      ]
+    },
+    "238": {
+      "summary": "Minimal start for new installs, excluding legacy upgrades",
+      "areas": [
+        "shell-ipc",
+        "tests",
+        "storage-import-recovery"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "234",
+          "scope": "first-launch card chooses the existing shared AI-off setting"
+        },
+        {
+          "kind": "amends",
+          "target": "17",
+          "scope": "shared legacy detection excludes upgrades from the first-launch card"
+        }
+      ]
+    },
+    "239": {
+      "summary": "Quiet launch until the first web page",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation",
+        "voice-media",
+        "privacy-blocking",
+        "extensions-plugins",
+        "storage-import-recovery",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "30",
+          "scope": "first window no longer waits for Widevine; castLabs component initialization remains at launch in every mode"
+        },
+        {
+          "kind": "amends",
+          "target": "31",
+          "scope": "extension store background timers begin after the first web page"
+        },
+        {
+          "kind": "amends",
+          "target": "32",
+          "scope": "Safe Browsing background refresh waits for the first web page"
+        },
+        {
+          "kind": "amends",
+          "target": "167",
+          "scope": "filter-list background timers begin after the first web page"
+        },
+        {
+          "kind": "amends",
+          "target": "68",
+          "scope": "owner site-app pages also release the shared first-web-page gate"
         }
       ]
     }

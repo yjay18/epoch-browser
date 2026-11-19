@@ -846,10 +846,12 @@ function register(c) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) return BAD;
     return loadUnpacked(meta.profile, dir);
   }, 'settings');
-  // the store's updates: a minute after launch, then daily while Dot is open (never in a test unless _setStore was called)
+  // Store timers begin at the first web page; direct fixture-backed checkUpdates calls remain available in tests.
   if (!c.isTest) {
     const run = () => { for (const P of new Set([...sessions.values()].map(s => s.P))) checkUpdates(P).catch(() => {}); };
-    setTimeout(run, FIRST_CHECK_MS).unref?.(); setInterval(run, DAY).unref?.();
+    require('./first-web-page').ready.then(() => {
+      setTimeout(run, FIRST_CHECK_MS).unref?.(); setInterval(run, DAY).unref?.();
+    });
   }
 }
 

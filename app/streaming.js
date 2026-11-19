@@ -1,4 +1,4 @@
-// Streaming (ARCHITECTURE.md 30): Widevine comes from castLabs' Electron (main.js waits for it), and every web session
+// Streaming (ARCHITECTURE.md 30, 239): castLabs manages Widevine at launch without a window wait, and every web session
 // presents Google Chrome's User-Agent Client Hints. OWNER: STREAMING. The only module that uses
 // ses.webRequest.onBeforeSendHeaders / onHeadersReceived (blocker.js keeps onBeforeRequest) and the web pages' preload.
 // Why headers plus a preload: Electron has no switch or API for the brand list (its brands are Chromium's, and it sends
