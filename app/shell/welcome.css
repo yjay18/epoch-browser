@@ -39,3 +39,6 @@
 #welcomeSpot { position:absolute; box-sizing:border-box; border:2px solid var(--accent); border-radius:8px; box-shadow:0 0 0 9999px #0005; pointer-events:none; }
 @media(max-width:580px) { #welcomeOverlay.sheet { padding-left:12px; padding-right:12px; } #welcomeCard { padding:20px; } .welcome-provider { grid-template-columns:1fr auto; } .welcome-provider input { grid-column:1; } }
 @media(prefers-reduced-motion:reduce) { #welcomeOverlay *, #welcomeSpot { transition:none; animation:none; } }
+
+#welcomeOverlay.tour[data-route=restyle] { background:transparent; }
+#welcomeOverlay.tour[data-route=restyle] #welcomeSpot { box-shadow:0 0 0 9999px #0001; }

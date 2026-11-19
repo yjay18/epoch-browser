@@ -16,6 +16,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§241.1 serves bundled tour article assets through an HTTP handler in one temporary memory session. This is an untrusted web page with no preload, scripts or external resources, not an installed internal page. The real web shield remains governed by its ordinary HTTP and blocking state rules. A shipped CSS look is inserted only into that exact example renderer, without calling site-styles or a provider. User origin important rules keep the complete dark look above the plain author sheet. Each demonstration owns its CSS keys and waits for the transition before reporting completion.
+
 §240 adds Take the tour to Settings › About and a stable Settings › AI heading hook. The Settings bridge may reopen the shell tour but cannot choose a welcome option, finish it or choose a tour route. Tour navigation selects the AI section without changing Settings values or touching owner documents.
 
 §234 amendment: AI off aborts page translation controllers and their page observer; enabling restores translation offers through the normal probe. Looks hides Change live and its heading while retaining manual controls; local Recall settings remain available.

@@ -97,7 +97,7 @@ function register(ctx) {
       const s = all.spaces[space];
       if (!s) continue;
       const gs = new Map((s.groups || []).map(g => [g.id, g]));
-      for (const t of s.tabs) {
+      for (const t of s.tabs.filter(t => !t.tour)) {
         const g = gs.get(t.group);
         out.push({ id: t.id, title: t.title, url: t.url, space, spaceLabel: labels.get(space) || space, current: space === l.space,
           active: t.id === act, ...(t.pinned ? { pinned: true } : {}), ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
@@ -184,5 +184,7 @@ if (require.main === module) {
   assert.deepEqual(all.tabs[1].group, { id: 7, name: 'Read', color: PALETTE[1] }); assert.equal(all.tabs[1].audible, true);
   assert.deepEqual([all.tabs[0].pinned, all.tabs[0].favicon, all.tabs[0].group, all.tabs[3].muted], [true, 'data:image/png;base64,x', undefined, true]);
   assert.ok(!('pinned' in all.tabs[1]) && !('muted' in all.tabs[1]) && !('favicon' in all.tabs[2]));
+  const savedAll=M.listAll;M.listAll=()=>{const all=savedAll();all.spaces.home.tabs.push(st(99,'home',{tour:true}));return all;};
+  assert(!call('tabs:all').tabs.some(t=>t.id===99),'tab search excludes the example');
   console.log('tab-groups self-check ok');
 }

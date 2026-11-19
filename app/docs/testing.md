@@ -112,4 +112,16 @@ Hidden captures omit native traffic lights and cannot prove real window dragging
 
 `node test/quiet-launch.js` covers §§238–239 without Electron, including legacy migration exclusion and launch-time restart retries with deferred network checks. `node test/wave2-apps.js` checks the site-app page/chrome gate boundary. Hidden `core` checks the first-web-page gate against its loopback fixture; `welcome` covers the sheets, Minimal, provider setup with loopback model lists, tour navigation, Skip, Finish, Escape and reopening; `aioff` retains AI-off surfaces. `passAiOff` captures welcome, provider setup, quick and AI tour steps as well as AI-off surfaces. Test modes never show welcome automatically. Node `test/welcome.js` covers tour content, sender checks and key validation. Widevine whenReady runs at launch in every mode, including smoke/shot component status/error logging. The first window never waits for it. Direct streaming checks retain their existing component API calls. There is no component-hold probe flag; the measured hold neither stopped Google's update pings nor allowed installation to resume. Quiet-launch checks cover Dot's own background jobs, not castLabs' autonomous component-update traffic.
 
-`node test/welcome-modal.js` covers the welcome modal's shortcut, native view, AI-off key and capture cleanup regressions without Electron. `passAiOff` has seven scenes and named waits; its handoff does not restore address focus. Its fixture cleanup closes partial HTTP connections, and shot wait deadlines include pending renderer promises.
+`node test/welcome-modal.js` covers the welcome modal's shortcut, native view, AI-off key and capture cleanup regressions without Electron. `passAiOff` uses named waits; its handoff does not restore address focus. Its fixture cleanup closes partial HTTP connections, and shot wait deadlines include pending renderer promises.
+
+`node test/welcome-example.js` checks the packaged offline response, protocol/session lifetime, transient tab and CSS behavior, navigation gate reporting and Recall exclusion. `tourtargets` is the hidden matrix for every step in both quick and AI tours, starting from one Home tab or ten background tabs plus an active Home tab, with Sidebar closed. It requires a visible spotlight at every step and verifies original tab restoration on Finish, Skip and Escape, plus cleanup on window close. `passAiOff` includes the premade Restyle demonstration; use shot.js for the current full count.
+
+Tour follow up regressions: `test/welcome-example.js` covers per demonstration
+cancellation, stale CSS keys, Back restoration, focus calls and dark text
+contrast; `test/w7-chattabs.js`, `test/w8-mention.js`, `tab-actions.js`,
+`tab-groups.js`, `tabs.js`, `page-context.js` and `test/wave2-apps.js` cover the
+agent inventory, mutation, search, mention and Handoff boundaries. Hidden
+`tourtargets` reads real Chromium document focus after native activation and
+sends native Tab and Escape, without focusing the shell from the test. Its
+hidden shell and example are unthrottled for this check. `passAiOff` waits for
+the completed restyle transition, visible spotlight and dark body before capture.

@@ -7,10 +7,20 @@ const { steps } = require('../shell/tour-steps'), providerKey = require('../page
   assert(ai.length > quick.length);
   assert(quick.every(s => !s.ai));
   for (const s of ai) {
-    assert(s.target && s.title && s.text && ['shell','ai'].includes(s.route) && s.placement);
+    assert(s.target && s.title && s.text && ['shell','ai','shield','restyle'].includes(s.route) && s.placement);
     assert(!/[-–—]/.test(s.title + s.text));
     assert(fs.readFileSync(s.route === 'ai' ? 'pages/settings.html' : 'shell/index.html','utf8').includes(`data-tour="${s.target}"`));
   }
+  const layout = require('../shell/tour-layout');
+  for (const [vw,vh] of [[2000,1300],[1280,800],[900,650]]) {
+    for (const box of [{x:vw-185,y:5,width:28,height:28},{x:16,y:5,width:28,height:28},{x:100,y:52,width:vw-200,height:30}]) {
+      const placed=layout.place(box,340,170,vw,vh);
+      assert(placed.visible);assert(placed.x>=16 && placed.x+340<=vw-16);assert(placed.y>=16 && placed.y+170<=vh-16);
+    }
+  }
+  assert(!layout.place(null,340,170,1280,800).visible);
+  assert(!steps(false).some(s=>s.route==='restyle'));
+  assert(steps(true).some(s=>s.route==='restyle'));
   const ui = fs.readFileSync('shell/welcome.js','utf8');
   const codeNames = new Set(['aria-hidden','aria-modal','aria-labelledby','aria-describedby','aria-label','aria-live','close-button','welcome-choices','welcome-provider','tour-count','data-dot-ai','welcome-group']);
   for (const m of ui.matchAll(/'([^'\n]*)'/g)) if (!codeNames.has(m[1])) assert(!/[-–—]/.test(m[1]), 'welcome copy');

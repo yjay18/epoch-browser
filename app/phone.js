@@ -2,7 +2,7 @@
 'use strict';
 const { webUrl } = require('./site-apps');
 let ctx, activity, current = null, published = '';
-const target = W => !W?.profile.incognito && W?.tabs?.list().tabs.find(t => t.id === W.tabs.activeId() && !t.internal && !t.isHome && !t.error);
+const target = W => !W?.profile.incognito && W?.tabs?.list().tabs.find(t => t.id === W.tabs.activeId() && !t.internal && !t.isHome && !t.error && !t.tour);
 function update(W, force = false) {
   if (!ctx || (!force && !ctx.isTest && !W?.win.isFocused())) return;
   current = W;

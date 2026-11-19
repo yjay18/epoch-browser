@@ -10,13 +10,13 @@ const BANK_SITES = ['aib.ie', 'bankofireland.com', 'ptsb.ie', 'revolut.com', 'n2
   'schwab.com', 'fidelity.com', 'vanguard.com', 'coinbase.com', 'venmo.com', 'boi.ie',
   'stripe.com', 'adyen.com', 'braintreegateway.com', 'braintreepayments.com', 'klarna.com', 'squareup.com'];
 const short = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
-const web = t => !!t && !t.incognito && !t.internal && !t.isHome && !t.error && /^https?:\/\//i.test(t.url);
+const web = t => !!t && !t.incognito && !t.internal && !t.isHome && !t.error && !t.tour && /^https?:\/\//i.test(t.url);
 const address = url => { const u = new URL(url); return u.origin + u.pathname; };
 
 // Self-contained: the same URL/title policy runs again beside extraction in the isolated world.
 function refusal(t, sites, allowAccount = false, banks = []) {
   if (t.incognito) return 'Incognito page reading is refused.';
-  if (t.internal || t.isHome || t.error || !/^https?:\/\//i.test(t.url || '')) return 'This page cannot be read.';
+  if (t.internal || t.isHome || t.error || t.tour || !/^https?:\/\//i.test(t.url || '')) return 'This page cannot be read.';
   let u;
   try { u = new URL(t.url); } catch { return 'This page could not be checked.'; }
   const host = u.hostname.toLowerCase().replace(/\.$/, '');
@@ -286,7 +286,7 @@ if (require.main === module) {
     'https://accounts.google.com/', 'https://login.example.test/', 'https://github.com/login', 'https://example.test/cart',
     'https://example.test/?route=account/login', 'https://example.test/?route=account%2Flogin', 'https://example.test/?route=checkout'])
     assert.ok(refusal({ url, title: 'Example' }, sites), url);
-  for (const t of [{ incognito: true }, { internal: 'settings' }, { url: 'dot://settings' }, { url: 'file:///tmp/a.html' }, { title: 'My account' }])
+  for (const t of [{ incognito: true }, { tour: true }, { internal: 'settings' }, { url: 'dot://settings' }, { url: 'file:///tmp/a.html' }, { title: 'My account' }])
     assert.ok(refusal({ ...normal, ...t }, sites));
   assert.equal(refusal(normal, sites), '');
   assert.ok(ownerNames('Read AI', { ...normal, title: 'AI' }), 'short title words can name a tab');

@@ -53,6 +53,10 @@ async function renderer(rows) {
 }
 (async () => {
   try {
+    home.push({...tab(55,'Built in example',7),tour:true});
+    assert(!main.snapshot(W).some(r=>r.id===55 || r.members?.some(t=>t.id===55)),'mentions exclude example tabs and group members');
+    assert.throws(()=>resolve([{kind:'tab',id:55}]),/not available/,'a guessed example id cannot be attached');
+    home.pop();
     const rows = main.snapshot(W);
     assert.deepEqual([...new Set(rows.map(r => r.section))], ['This page', 'Tabs', 'Groups', 'Spaces', 'Side panels']);
     assert.deepEqual(rows.filter(r => r.kind === 'tab').map(r => r.id), [1, 2, 3, ...work.map(t => t.id)]);

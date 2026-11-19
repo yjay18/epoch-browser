@@ -5,7 +5,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const previousTab = tabs.activeId(), beforeTabs = new Set(tabs.list().tabs.map(t => t.id));
   const owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
   const fake = await require('./welcome-fixture')();
-  const button = label => S(`[...document.querySelectorAll('#welcomeCard button')].find(b=>(b.querySelector('strong')?.textContent || b.textContent)===${JSON.stringify(label)})?.click(); true`);
+  const button = async label => { if (label==='Next' || label==='Finish') await until(() => S("!document.getElementById('tourNext').disabled")); return S(`[...document.querySelectorAll('#welcomeCard button')].find(b=>(b.querySelector('strong')?.textContent || b.textContent)===${JSON.stringify(label)})?.click(); true`); };
   const mode = value => until(() => S(`document.getElementById('welcomeOverlay').dataset.mode===${JSON.stringify(value)}`));
   const keyRow = async (id, key) => {
     await S(`(()=>{const row=document.querySelector('.welcome-provider[data-provider="${id}"]');row.querySelector('input').value=${JSON.stringify(key)};row.requestSubmit();return true})()`);

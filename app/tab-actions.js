@@ -42,7 +42,7 @@ function info(m, id) {
   const space = m.spaceOf(id);
   if (space == null) return null;
   const spaces = m.listAll().spaces, here = spaces[space] || { tabs: [] }, s = here.tabs.find(t => t.id === id);
-  return s ? { s, space, strip: here.tabs, groups: here.groups || [], total: Object.values(spaces).reduce((n, x) => n + x.tabs.filter(t => !t.homeItem).length, 0) } : null;
+  return s ? { s, space, strip: here.tabs.filter(t => !t.tour), groups: here.groups || [], total: Object.values(spaces).reduce((n, x) => n + x.tabs.filter(t => !t.homeItem).length, 0) } : null;
 }
 /** The tab and its split partner (a unit, 27.2). */
 const unitOf = (m, id) => { const p = m.splitOf(id); return p ? [p.left, p.right] : [id]; };
@@ -112,7 +112,7 @@ function closeMany(P, m, ids, record, focus) {
   try { state = m.listAll(); } catch {}
   const rows = new Map(Object.values(state?.spaces || {}).flatMap(s => s.tabs).map(t => [t.id, t]));
   const targets = [...new Set(ids)].filter(id => {
-    if (!m.has(id)) return false;
+    if (!m.has(id) || rows.get(id)?.tour) return false;
     const unit = unitOf(m, id);
     const reason = unit.some(id => rows.get(id)?.pinned) ? 'pinned tabs stay' : unit.some(id => m.isOwnerTyping?.(id)) ? 'the owner is typing in this tab' : unit.some(id => busy.includes(id)) ? BUSY.message : null;
     if (reason) { reasons.add(reason); return false; }
@@ -237,7 +237,7 @@ async function act(P, m, op, { id, text, ctx } = {}) {
   if (!OPS.includes(op) || (id != null && !Number.isInteger(id)) || (text !== undefined && (typeof text !== 'string' || text.length > MAX_TEXT))) return BAD;
   if (!m) return NO_TAB;
   const tab = id == null ? m.activeId() : id, i = tab == null ? null : info(m, tab);
-  if (!i) return NO_TAB;
+  if (!i || i.s.tour) return NO_TAB;
   const clean = typeof text === 'string' ? text.replace(CTRLS, ' ').trim().replace(/\s+/g, ' ') : '';
   if (i.s.homeItem && !['reload', 'close-others', 'close-right'].includes(op) && !(clean && ['group', 'ungroup'].includes(op))) return BAD;
   return RUN[op](P, m, tab, i, clean, ctx || pc(P));
@@ -268,7 +268,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
   const inactiveTargets = new Map();
   let rechecks = 0; // tab changes cancelled after a Yes: each one gives every later card a new key, so no Yes is reused
   const closed = [], opened = new Set(), touched = new Set(), changes = [], decisions = new Map();
-  const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs);
+  const all = () => Object.values(m.listAll().spaces).flatMap(s => s.tabs).filter(t => !t.tour);
   const live = () => m && (!m.profile || require('./tabs').managerOf(m.activeId()) === m);
   const check = () => {
     if (signal?.aborted) throw new Error('stopped');
@@ -299,10 +299,12 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     if (name === 'close_group') { g = m.groupOf(input.group); if (!g) throw new Error('no such group here'); ids = g.tabs; }
     if (name !== 'open_tab') {
       if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !Number.isInteger(id) || !m.has(id))) throw new Error('pick tabs in this window');
+      if (ids.some(id => info(m,id)?.s.tour)) throw new Error('pick tabs from list_tabs');
       ids = name === 'show_tabs' ? [...new Set(showTargets(ids))] : [...new Set(ids.flatMap(id => unitOf(m, id)))];
       if (name === 'show_tabs' && ids.length > 8) throw new Error('pick at most eight tabs including the page beside the chat');
       if (ids.length > 500) throw new Error('pick at most 500 tabs at a time');
       const states = ids.map(id => info(m, id).s);
+      if (states.some(t => t.tour)) throw new Error('pick tabs from list_tabs');
       if (states.some(t => t.pinned)) throw new Error('pinned tabs stay');
       if (ids.some(id => m.isOwnerTyping?.(id))) throw new Error('the owner is typing in this tab');
       if (targetBusy().some(id => ids.includes(id))) throw new Error('the agent is using this tab');
@@ -312,7 +314,7 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
         if (input.group !== undefined) {
           g = m.groupOf(input.group);
           if (!g || g.space !== m.spaceOf(ids[0])) throw new Error('no such group here');
-          if (g.tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('this group is in use');
+          if (g.tabs.some(id => info(m,id)?.s.tour || m.isOwnerTyping?.(id) || busyTabs(P).includes(id))) throw new Error('this group is in use');
         }
       }
     } else if (typeof input.url !== 'string' || (input.url !== 'about:blank' && !/^https?:/i.test(m.normalizeInput(input.url).url || ''))) throw new Error('invalid tab address');
@@ -345,9 +347,9 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
       if (!unchangedInactive()) throw new Error('these tabs changed or are in use');
       if (requestedLayout !== layoutKey(m)) throw new Error('these tabs changed while asking');
       // Revalidate after a permission card: native owner input and other tasks may have changed the target tabs.
-      if (ids?.some(id => !m.has(id) || info(m, id).s.pinned || m.isOwnerTyping?.(id) || targetBusy().includes(id))) throw new Error('these tabs changed or are in use');
+      if (ids?.some(id => !m.has(id) || info(m, id).s.tour || info(m, id).s.pinned || m.isOwnerTyping?.(id) || targetBusy().includes(id))) throw new Error('these tabs changed or are in use');
       if (sites && ids.some((id, i) => require('./page-document').origin(info(m, id).s.url) !== sites[i])) throw new Error('these tabs changed while asking');
-      if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
+      if (g && name === 'group_tabs' && (!m.groupOf(g.id) || m.groupOf(g.id).tabs.some(id => info(m,id)?.s.tour || m.isOwnerTyping?.(id) || busyTabs(P).includes(id)))) throw new Error('this group changed or is in use');
     } catch (e) { if (asks) rechecks++; throw e; } // the cancelled Yes is spent, here and in the chat's card cache
     if (name === 'show_tabs') { const result = show(ids); if (before) after = layoutKey(m); return result; } // not part of Keep/Undo: Open as tab reverses it
     if (before && after !== requestedLayout) conflicted = true;
@@ -396,20 +398,20 @@ function chatTurn(P, m, { tainted = () => true, ownerAsked = () => true, confirm
     const idOf = id => restored.get(id) ?? id;
     for (const space of touched) {
       const s = before.spaces[space]; if (!s) continue;
-      for (const t of s.tabs) if (t.split?.side === 'left' && m.has(idOf(t.id)) && m.has(idOf(t.split.with))) m.split(idOf(t.id), idOf(t.split.with), { ratio: t.split.ratio, activate: false });
-      s.tabs.forEach((t, at) => { if (m.has(idOf(t.id))) m.move(idOf(t.id), at, { group: null }); });
+      for (const t of s.tabs.filter(t => !t.tour)) if (t.split?.side === 'left' && m.has(idOf(t.id)) && m.has(idOf(t.split.with))) m.split(idOf(t.id), idOf(t.split.with), { ratio: t.split.ratio, activate: false });
+      s.tabs.forEach((t, at) => { if (!t.tour && m.has(idOf(t.id))) m.move(idOf(t.id), at, { group: null }); });
       for (const g of s.groups || []) {
-        const ids = s.tabs.filter(t => t.group === g.id).map(t => idOf(t.id)).filter(id => m.has(id));
+        const ids = s.tabs.filter(t => !t.tour && t.group === g.id).map(t => idOf(t.id)).filter(id => m.has(id));
         if (ids.length) m.group(ids, { name: g.name, color: g.color, collapsed: g.collapsed, restoreId: g.id });
       }
     }
-    if (m.has(idOf(before.active))) m.activate(idOf(before.active));
+    if (m.has(idOf(before.active)) && !info(m,idOf(before.active))?.s.tour) m.activate(idOf(before.active));
     settled = true;
     return { ok: true };
   }
   async function command(text) {
     const q = text.trim(), id = m.activeId(), i = info(m, id);
-    if (!i) return NO_TAB;
+    if (!i || i.s.tour) return NO_TAB;
     if (/^\/close (others|right)$/i.test(q)) {
       const ids = (/others$/i.test(q) ? others : rightOf)(m, id, i).filter(id => !i.strip.find(t => t.id === id)?.pinned);
       return ids.length ? call('close_tabs', { ids }) : { ok: true, closed: 0 };

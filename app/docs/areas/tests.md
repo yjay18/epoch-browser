@@ -16,6 +16,10 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§241.1 follow up checks native focus restoration through document focus and native Tab/Escape delivery, Back restoration, delayed CSS insertion races, explicit dark text contrast, and agent/search/mention/Handoff exclusions. Restyle capture waits for finished transitions, a real spotlight and dark body.
+
+§241.1 adds test/welcome-example.js for the offline response allowlist, temporary tab reuse, CSS ownership, late cancellation and original tab restoration. The hidden tourtargets suite checks every quick and AI step in fresh and crowded Home states, without fallback, and checks Finish, Skip, Escape and window close cleanup. passAiOff adds tour-restyle after the premade CSS is applied. The canonical image count stays in shot.js.
+
 §241 adds Node test/welcome-modal.js for shortcut/native-view isolation, AI-off resume/save refusal, address-focus handoff and partial HTTP fixture cleanup. Provider/key self-checks cover inline error and refresh provenance. shot.js bounds even unresolved wait predicates. The welcome and AI-off capture waits are named and close without restoring address focus. Hidden welcome adds Peek, shortcut, echo and AI-off key-write checks; rerun it and passAiOff for native evidence.
 
 §238–§239 add node test/quiet-launch.js for fresh/legacy detection, actual disposable migration, the one-shot gate and local update retries before any page. Widevine initialization and smoke/shot status logging run at launch independently of this gate; component-hold/probe checks are removed. test/wave2-apps.js also covers the site-app navigation reporter and its page/chrome boundary. Hidden core checks the unresolved gate before its first fixture navigation and resolution afterwards; §240 welcome replaces the old bar prompt acceptance with hidden sheet, key setup and tour coverage. Node test/welcome.js checks the model/copy, key validation and sender boundary. passAiOff replaces the single minimal-start capture with welcome, provider setup with connected/error rows, quick tour and AI tour captures. EXPECTED_PNGS in shot.js remains the count authority. These native additions require a later hidden run.
@@ -154,6 +158,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTabsFix.js](../../test/e2eTabsFix.js) — The tab pass review fixes: each check reproduces one finding of the pass&#39;s security and real-use reviews and shows it fixed. A profile of its own…
 - [test/e2eTempTab.js](../../test/e2eTempTab.js) — Hidden temporary tab &#40;§189&#41;: its own cookies, shared with its pop-ups, apart from the profile&#39;s; the profile&#39;s hooks run on it; it is never saved;…
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
+- [test/e2eTourTargets.js](../../test/e2eTourTargets.js) — Every tour target must resolve in fresh and crowded Home states. Hidden disposable windows only.
 - [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
@@ -304,7 +309,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotWave5Image.js](../../test/shotWave5Image.js) — Seven frames in the hidden shot profile. Model output and the page are entirely synthetic/loopback.
 - [test/shotWave5Listen.js](../../test/shotWave5Listen.js) — Seven frames in the hidden shot profile. Synthetic transcripts only; no real media or sound.
 - [test/shotWave5Voice.js](../../test/shotWave5Voice.js) — Seven hidden, deterministic surfaces. Fake microphones/transports; no provider calls, sound or owner data.
-- [test/shotWelcome.js](../../test/shotWelcome.js) — Four welcome/tour scenes using the same loopback setup as hidden acceptance, with fake keys only.
+- [test/shotWelcome.js](../../test/shotWelcome.js) — Five welcome/tour scenes using the same loopback setup as hidden acceptance, with fake keys only.
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
@@ -392,6 +397,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/wave5-listen.js](../../test/wave5-listen.js) — Pure Node: temporary profiles, fake streams/models and a loopback fixture. Never Electron, owner files or hardware.
 - [test/wave5-security.js](../../test/wave5-security.js) — Security regressions: synthetic pixels/keys, fake clocks and loopback provider only. Never Electron/devices/profiles.
 - [test/wave5-voice.js](../../test/wave5-voice.js) — Synthetic voice, clocks, DOM and loopback HTTP. Never Electron, owner profiles, Keychain, microphone or sound.
+- [test/welcome-example.js](../../test/welcome-example.js) — Offline example response, style ownership, cancellation and tab restoration. Fake session/views, no Electron.
 - [test/welcome-modal.js](../../test/welcome-modal.js) — Modal regressions with production handlers, fake views and loopback sockets. No Electron or secret backend.
 - [test/welcome.js](../../test/welcome.js) — Node only: tour copy/model, trusted entry points and shared key editor boundary. No Electron or keys on disk.
 - [test/widgets60.js](../../test/widgets60.js) — Editable owner data, saved template approvals and structured offers; temporary profiles only, no Electron/network.

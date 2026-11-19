@@ -1,6 +1,6 @@
 // Window-local mention metadata and attachment validation. No reads, storage or network.
 'use strict';
-const web = t => !!t && !t.internal && !t.isHome && !t.error && /^https?:\/\//i.test(t.url);
+const web = t => !!t && !t.internal && !t.isHome && !t.error && !t.tour && /^https?:\/\//i.test(t.url);
 const short = s => String(s || '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, 160);
 const host = url => { try { return new URL(url).host; } catch { return ''; } };
 
@@ -17,8 +17,8 @@ function snapshot(W, tabs = W?.tabs) {
       title: short(t.title || host(t.url)), host: host(t.url), url: t.url, favicon: t.favicon || '',
       groupName: short(groups.find(g => g.id === t.group)?.name) });
     for (const g of groups) groupRows.push({ kind: 'group', id: g.id, section: 'Groups', title: short(g.name || 'Group'),
-      spaceName: name, color: g.color, count: s.tabs.filter(t => t.group === g.id).length, members: members.filter(t => t.group === g.id) });
-    spaceRows.push({ kind: 'space', id, section: 'Spaces', title: name, count: s.tabs.length, members });
+      spaceName: name, color: g.color, count: s.tabs.filter(t => !t.tour && t.group === g.id).length, members: members.filter(t => t.group === g.id) });
+    spaceRows.push({ kind: 'space', id, section: 'Spaces', title: name, count: s.tabs.filter(t => !t.tour).length, members });
   }
   const active = state.tabs.find(t => t.id === (state.activeId ?? tabs.activeId?.()));
   const currentId = web(active) ? active.id : active?.internal === 'chat' ? tabs.lastWebTab?.() : null;

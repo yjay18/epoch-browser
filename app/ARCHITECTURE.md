@@ -13106,3 +13106,80 @@ self-checks cover inline-only errors and change provenance; shot's self-check
 covers an unresolved renderer wait. Hidden welcome adds Peek, shortcut, echo
 and AI-off write regressions. Native suites and the seven passAiOff captures
 must be rerun separately after these fixes.
+
+### 241.1. Visible tour targets and the built in example
+
+Amends §240. The owner screenshot exposed a placement error, not a Sidebar
+visibility dependency. The Sidebar button has one stable hook and stays visible
+when its panel is closed. The old placement candidates used its top left corner
+for every side; for a control near the top right all candidates could fail the
+16 px viewport margin, and that incorrectly hid a valid spotlight. tour-layout.js
+clamps the cross axis first and retains a spotlight whenever its target is
+visible. Centered fallback now describes a missing target rather than a failed
+callout placement. Geometry is shared with Node regressions for top edge controls.
+
+Both tours add Notes and drawing, pointing at Address and search with /notes and
+/draw. Shield moves after Sidebar and opens a bundled article in one temporary
+tour tab. AI then adds Restyle a page on that same tab: show the plain page for
+900 ms, insert the shipped alternate CSS with a short reduced-motion-aware
+transition, and explain /restyle with a concrete example. The page and look are
+explicitly labelled as built in. No model, site style store or setting is used.
+
+welcome-example.js installs HTTP and HTTPS handlers in that tab's own temporary
+memory session. Only the exact bundled article and stylesheet paths are served;
+all other requests are refused. No server is opened and no external fetch is
+made. The normal HTTP URL and blocking boolean make the real shield visible,
+without changing its admission rules. The page has no preload or scripts and a
+restrictive CSP. No real web page can request the internal tour tab flag through
+IPC, navigate this renderer outside the fixed article URL, or acquire trust from
+its URL. Regular web sessions and their security rules stay unchanged.
+
+The tour flag excludes visits/titles, Recall, background launch gate reporting
+and session persistence. Normal owner site-style/media hooks are not attached to
+this immutable example; blocking still observes it. The controller removes only
+its inserted CSS, cancels a pending style on step changes, unregisters handlers
+and wipes the temporary session after its renderer closes. It closes the example
+and any Settings tab that the tour itself created, then activates the original
+tab. Finish, Skip, Escape, restarting a tour, late readiness and window close all
+share this lifetime. Settings AI targets wait for the installed heading and use
+its actual native bounds, including page zoom, without writing section settings.
+
+Node checks cover the geometry, exact offline response allowlist, styling and
+cancellation, history/gate/Recall exclusions and restoration. Hidden tourtargets
+requires every step to spotlight a visible real control, with no fallback, in
+both fresh and crowded Home states with Sidebar closed, for quick and AI tours.
+It also checks closure through Finish, Skip, Escape and window close. passAiOff
+adds a Restyle capture after the premade CSS is applied; shot.js owns the count.
+Native reruns and visual acceptance remain separate from source checks.
+
+The native matrix follow up found a second target issue: on web pages Dot makes
+#cmd transparent and paints the idle URL over it. Address steps now target the
+visible #term address bar, rather than rejecting the invisible input. Example
+activation returns native focus to the shell, just like the Settings route.
+Hidden checks use native Tab and Escape input and read document.hasFocus() in
+both shell and example, without calling focus from the test. Hidden windows do
+not report OS window focus; their unthrottled Chromium documents report focus.
+
+Linked plain author CSS could beat the inserted author CSS, leaving the page
+half light. The premade look uses user origin important rules for explicit root,
+body and text colours, with larger body and aside type. The plain view lasts
+900 ms. Insertion changes phase to styling; only after the 300 ms transition,
+with any deferred hidden renderer transitions finished, does phase become
+restyled. The shot waits for this final phase, visible spotlight and dark body.
+Each demonstration has a generation token and owns every inserted key. Back
+removes applied keys; late keys remove themselves without touching a newer
+look. Leaving the example steps closes the example, cancels pending operations
+and restores the starting tab, so Back from Shield to Sidebar restores Home.
+
+The old random URL segment was not a security token. The readable address is now
+http://127.0.0.1/dot-tour/article.html. Isolation comes from the private disposable
+session, its exact response allowlist and navigation gate, not URL secrecy. No
+loopback server listens. Tour tabs are absent from agent listings, tab search,
+mentions and page context. Agent tab mutations and page adapters refuse them,
+including guessed ids. Handoff and QR export also refuse the example. These
+boundaries have Node regressions; focus and rendered appearance require the
+separate hidden native and shot passes.
+
+Chat tab Undo also skips tour entries when restoring splits, positions, groups
+and active focus from its earlier layout snapshot. This prevents a concurrent
+agent edit from moving or activating the example indirectly through Undo.

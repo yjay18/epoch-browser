@@ -16,6 +16,10 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§241.1 follow up excludes tour tabs from agent inventory, tab search and page adapters, and refuses guessed ids in tab mutations. Back out of example steps closes the example and restores the starting tab. Per demonstration generations cancel pending routes and styles; late CSS keys remove only themselves.
+
+§241.1 reserves tour:true for the internal bundled example controller. Such tabs use a temporary session, emit no history/title visits, never release the first web page gate and are excluded from persistence. The controller allows only its fixed article URL. Existing real web tab security and sender rules are unchanged. Finish, Skip, Escape and window close remove the example and newly created Settings tabs; normal completion restores the original tab.
+
 §241 closes Peek without animation before welcome/tour entry. Navigation refuses to raise Peek or hover views while welcome is modal; main keeps the modal shell above native views and exits page fullscreen through the existing path.
 
 §235 adds bundled Kagi bangs after owner site keywords. Only main lazily loads `bangs.json`; browser uses of `site-keywords.js` retain owner lookup alone. A standalone `!trigger` or alias matches case-insensitively anywhere, searches with the other words or opens its HTTPS domain alone. Bare keywords never select bundled entries; slash commands and explicit URLs retain precedence. The shell asks main for bang resolution in Ask mode. `bin/build-bangs.js <upstream-json>` regenerates the compact fallback from commit `af28e0bd9169fc76ada4db54536e4d72c5350a4a`, retaining safe HTTPS templates and cheap plus-space encoding; `bangs.LICENSE` keeps the MIT notice.

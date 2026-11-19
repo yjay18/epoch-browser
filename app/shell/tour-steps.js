@@ -6,9 +6,9 @@
     step('address', 'Address and search', 'Type an address or search the web. Use bangs such as !w to search Wikipedia.'),
     step('tabs', 'Tabs', 'New tab and ⌘T open Home in a new tab. Ctrl+Tab switches tabs in recent order.'),
     step('space', 'Home and spaces', 'Click the space name to return Home. The spaces button beside it switches your tab sets.'),
-    step('shield', 'Site settings', 'The shield shows blocking for this page. Open it to change blocking and other site switches.'),
+    step('address', 'Notes and drawing', 'Type /notes for Notes, or /draw for a drawing canvas.'),
     step('sidebar', 'Sidebar', 'Keep Notes and web panels beside your page. The Sidebar button shows or hides them.'),
-    step('commands', 'Commands and shortcuts', 'The / button lists commands. ⌘/ opens Keyboard shortcuts.')
+    step('shield', 'Site settings', 'The shield shows blocking and site switches. This page is a built in example.', false, 'shield')
   ];
   const ai = [
     step('ask', 'Ask mode', 'Switch to Ask in the bar to send a question to Chat. Addresses and commands still work.', true),
@@ -18,7 +18,9 @@
     step('ai-settings', 'Settings › AI', 'Choose providers and models in Settings › AI. Settings › Spending sets spending caps.', true, 'ai', 'right')
   ];
   const end = step('commands', 'Take the tour again', 'Type /tour, use Take the tour in Settings › About, or open Help › Take the tour.');
-  const steps = enabled => [...quick, ...(enabled ? ai : []), end];
+  const restyle = step('address', 'Restyle a page', 'Try /restyle make this page dark with bigger text. This page and its new look are a built in example.', true, 'restyle', 'bottom-end');
+  const commands = step('commands', 'Commands and shortcuts', 'The / button lists commands. ⌘/ opens Keyboard shortcuts.');
+  const steps = enabled => [...quick, ...(enabled ? [restyle] : []), commands, ...(enabled ? ai : []), end];
   const model = { steps };
   if (typeof module !== 'undefined') module.exports = model;
   else root.DotTour = model;

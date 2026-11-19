@@ -266,6 +266,7 @@ function createWindow(P, { fill, body } = {}) {
   // The bar's renderer died: a dead full-window overlay would block every click, so shrink it and bring the bar back.
   swc.on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit' || !alive(W)) return;
+    require('./welcome-example').end(W);
     W.overlayOpen = false; W.welcomeModal = false; swc.setIgnoreMenuShortcuts(false);
     layout(W);
     setImmediate(() => { if (!swc.isDestroyed()) swc.reload(); });
@@ -299,7 +300,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc) => { if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc, { tour = false } = {}) => { if (tour) return blocker.watch(P, id, wc); if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
@@ -339,6 +340,7 @@ function createWindow(P, { fill, body } = {}) {
       chatStore.of(P).flush().then(() => { if (!win.isDestroyed()) win.close(); });
       return;
     }
+    require('./welcome-example').end(W);
     clearTimeout(W.saveTimer); W.saveTimer = null;
     if (P.incognito) return; // pass D1 (25.4): nothing of an incognito window is saved
     // 27.3: quitting saves every window of P once; closing one of several leaves its tabs out
@@ -406,6 +408,7 @@ function restore(m, body = {}) {
 
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
+  require('./welcome-example').end(W, false);
   const P = W.profile;
   require('./chat-viewer').closeWindow(W);
   navigation.dispose(W);

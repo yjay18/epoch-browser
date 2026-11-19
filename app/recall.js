@@ -196,7 +196,7 @@ function seen(W) {
   const P = W?.profile, m = W?.tabs;
   if (!m || P.incognito) return;
   const id = m.activeId(), t = m.list().tabs.find(x => x.id === id), w = watches.get(W);
-  const url = t && !t.internal && !t.isHome && !t.error && !t.loading && /^https?:\/\//.test(t.url) ? t.url : null;
+  const url = t && !t.tour && !t.internal && !t.isHome && !t.error && !t.loading && /^https?:\/\//.test(t.url) ? t.url : null;
   if (w && w.id === id && w.url === url) return;
   clearTimeout(w?.timer); watches.delete(W);
   if (!url || !enabled(P) || cfg(P).paused) return;

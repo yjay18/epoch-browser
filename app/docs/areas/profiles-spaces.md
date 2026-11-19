@@ -16,6 +16,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§241.1 gives the bundled tour example its own isolated temporary session in private windows too. Owner requests for ordinary temporary tabs remain refused there. The quick tour can demonstrate the real shield without leaving the private session boundary or contacting a provider.
+
 §240 permits reopening the quick tour in private windows without saving completion. Welcome choices and shared tour setting writes are refused there. AI setup and the Settings AI tour route remain unavailable in private windows.
 
 §153 gives each window/space its own persistent Home, created lazily when shown. Restore never adds legacy Home records as regular tabs; writers omit the implicit item and preserve Home-active selection through inactive regular rows, including saves made before a background space is visited. Recovery explicitly applies the restored selection even when its space is already current. Private windows keep memory-only sessions and themes. Space deletion excludes Home from tab counts/moves and disposes it only after removing the space.

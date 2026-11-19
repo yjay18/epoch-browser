@@ -8,7 +8,7 @@
   card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-labelledby', 'welcomeTitle');
   overlay.append(spot, card); document.body.append(overlay);
   let mode = '', steps = [], index = 0, previousFocus, inert = [], frame = 0, revision = 0, remoteRect = null, lastPoll = 0, polling = false;
-  let title, body, foot, next, back;
+  let title, body, foot, next, back, starting, ready = false, attempts = 0;
   const button = (text, action, cls = 'btn') => { const b = el('button', cls, text); b.type = 'button'; b.onclick = action; return b; };
   const aiOn = () => document.documentElement.dataset.dotAi !== 'off' && !incog.on;
   function enter(value) {
@@ -121,7 +121,7 @@
     body.scrollTop = 0;
   }
   function start(enabled) {
-    enter('tour'); steps = window.DotTour.steps(typeof enabled === 'boolean' ? enabled : aiOn()); index = 0;
+    enter('tour'); starting = call(dot.welcome.route('start', true)); steps = window.DotTour.steps(typeof enabled === 'boolean' ? enabled : aiOn()); index = 0;
     const text = el('p'); text.id = 'tourText'; body.append(text); card.setAttribute('aria-describedby', 'tourText');
     const count = el('span', 'tour-count'); count.id = 'tourCount';
     back = button('Back', () => move(-1)); back.id = 'tourBack';
@@ -134,50 +134,43 @@
     index = Math.max(0, Math.min(steps.length - 1, index + delta)); paint();
   }
   function paint() {
-    revision++; remoteRect = null; lastPoll = 0;
+    revision++; remoteRect = null; lastPoll = 0; ready = false; attempts = 0;
     const step = steps[index]; overlay.dataset.step = String(index); overlay.dataset.total = String(steps.length);
-    overlay.dataset.target = step.target; title.textContent = step.title; $('#tourText').textContent = step.text;
+    overlay.dataset.target = step.target; overlay.dataset.route = step.route; title.textContent = step.title; $('#tourText').textContent = step.text;
     $('#tourCount').textContent = `${index + 1} / ${steps.length}`;
     back.disabled = index === 0; next.textContent = index === steps.length - 1 ? 'Finish' : 'Next';
     // AI disabled from another window: never retain steps describing unavailable actions.
     if (step.ai && !aiOn()) { steps = window.DotTour.steps(false); index = steps.length - 1; return paint(); }
-    if (step.route === 'ai') pollRoute(true); else call(dot.welcome.route('shell'));
+    pollRoute(true);
     next.focus(); position();
   }
   async function pollRoute(navigate = false) {
-    const token = revision; polling = true; lastPoll = performance.now();
-    const r = await call(dot.welcome.route('ai', navigate));
-    if (revision === token) remoteRect = r.ok ? r.rect : null;
-    polling = false;
+    const token = revision, step = steps[index]; polling = true; lastPoll = performance.now();
+    await starting;
+    if (revision !== token || mode !== 'tour') { polling = false; return; }
+    const r = await call(dot.welcome.route(step.route, navigate));
+    if (revision === token) {
+      remoteRect = r.ok ? r.rect : null;
+      ready = r.ok && r.ready === true || ++attempts >= 20;
+      overlay.dataset.demoPhase = r.phase || '';
+    }
+    polling = false; position();
   }
   function position() {
     if (mode !== 'tour') return;
     const step = steps[index], target = document.querySelector(`[data-tour="${step.target}"]`);
     const painted = target && getComputedStyle(target);
     const box = step.route === 'ai' ? remoteRect : target?.getClientRects().length && painted.visibility !== 'hidden' && painted.opacity !== '0' ? target.getBoundingClientRect() : null;
-    const vw = innerWidth, vh = innerHeight, w = card.offsetWidth, h = card.offsetHeight, gap = 14, pad = 16;
-    const visible = box && box.width > 0 && box.height > 0 && box.x >= 0 && box.y >= 0 && box.x + box.width <= vw && box.y + box.height <= vh;
-    overlay.dataset.centered = String(!visible);
-    let x = (vw - w) / 2, y = (vh - h) / 2;
-    spot.hidden = !visible;
-    if (visible) {
-      Object.assign(spot.style, { left: `${box.x - 4}px`, top: `${box.y - 4}px`, width: `${box.width + 8}px`, height: `${box.height + 8}px` });
-      const places = {
-        bottom: [box.x, box.y + box.height + gap], top: [box.x, box.y - h - gap],
-        right: [box.x + box.width + gap, box.y], left: [box.x - w - gap, box.y]
-      };
-      const order = [step.placement, ...Object.keys(places).filter(p => p !== step.placement)];
-      const fit = order.map(p => places[p]).find(([a,b]) => a >= pad && b >= pad && a + w <= vw - pad && b + h <= vh - pad);
-      if (fit) [x,y] = fit;
-      else { overlay.dataset.centered = 'true'; spot.hidden = true; }
-    }
-    card.style.left = `${Math.max(pad, Math.min(x, vw - w - pad))}px`;
-    card.style.top = `${Math.max(pad, Math.min(y, vh - h - pad))}px`;
+    const layout = window.DotTourLayout.place(ready ? box : null, card.offsetWidth, card.offsetHeight, innerWidth, innerHeight, step.placement);
+    overlay.dataset.centered = String(!layout.visible); overlay.dataset.ready = String(ready);
+    next.disabled = !ready; spot.hidden = !layout.visible;
+    if (layout.visible) Object.assign(spot.style, { left:`${Math.max(0,box.x - 4)}px`, top:`${Math.max(0,box.y - 4)}px`, width:`${Math.min(box.width + 8, innerWidth)}px`, height:`${Math.min(box.height + 8, innerHeight)}px` });
+    card.style.left = `${layout.x}px`; card.style.top = `${layout.y}px`;
   }
   function tick() {
     if (mode !== 'tour') return;
     if (!aiOn() && steps.some(s => s.ai)) { steps = window.DotTour.steps(false); index = Math.min(index, steps.length - 1); paint(); }
-    if (steps[index]?.route === 'ai' && !polling && performance.now() - lastPoll > 300) pollRoute();
+    if (!polling && performance.now() - lastPoll > 150 && (!ready || steps[index]?.route !== 'shell')) pollRoute();
     position(); frame = setTimeout(tick, 150);
   }
   // Capture before shell handlers. Focus and all pointer interaction stay inside the modal.

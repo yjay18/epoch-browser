@@ -72,10 +72,10 @@
   <!-- row 2 (48 px): the one bar, full width: the page's address while idle; search, address, Ask and / commands while typing.
        The bar's last pixel row is the dotted hairline (.bar::after). -->
   <div class="row2">
-    <div class="term" id="term">
+    <div class="term" id="term" data-tour="address">
       <button id="reload" class="icon" aria-label="Reload" title="Reload  ⌘R"><svg aria-hidden="true"><use href="#g-reload"/></svg></button>
       <button id="barMode" data-tour="ask" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
-      <input id="cmd" data-tour="address" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
+      <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
       <!-- idle: the address drawn over the field, host emphasised (never page text as HTML) -->
       <span id="urlView" class="urlview" aria-hidden="true"></span>
@@ -269,6 +269,6 @@
 </section>
 <script src="shell.js"></script><script src="trail.js"></script><script src="motion.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="performance-choices.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script><script src="wave3-ai.js"></script>
 <script src="google-signin.js"></script>
-<script src="../pages/provider-key.js"></script><script src="tour-steps.js"></script><script src="welcome.js"></script>
+<script src="../pages/provider-key.js"></script><script src="tour-steps.js"></script><script src="tour-layout.js"></script><script src="welcome.js"></script>
 </body>
 </html>

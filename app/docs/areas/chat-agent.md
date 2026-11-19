@@ -16,6 +16,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§241.1 excludes the bundled tour tab from list_tabs, mentions and numbered page context. Tab mutations, switching and page adapters refuse tour targets, including guessed ids and group members, before consent or side effects. Chat Undo also skips tour tabs when restoring layout and focus.
+
 §234 amendment: Standalone one-shot calls and active reading translation controllers abort on disable; translation callbacks cannot prompt for caps or record usage while AI is off.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.

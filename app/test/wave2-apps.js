@@ -88,6 +88,9 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     assert.equal((await apps.manage(W, { id: a.id, op: 'uninstall', confirmed: true })).ok, true); assert.equal(settings.of(actual).get('siteApps').length, 0); assert.equal(fs.existsSync(apps.bundlePath(actual, { ...a, name: 'Renamed' })), false);
     const part = path.join(tmp, 'Partitions', apps.partition(actual, a.id).slice(8)); fs.mkdirSync(part, { recursive: true }); fs.writeFileSync(path.join(part, 'fixture'), 'old session'); apps.clean(actual); assert.equal(fs.existsSync(part), false);
     phone.update(W, true); assert.deepEqual(activity.at(-1), ['NSUserActivityTypeBrowsingWeb', {}, wc.url]); assert.equal(phone.send(W, { tabId: 1, url: wc.url }).ok, true); assert.equal(phone.send(W, { tabId: 1, url: 'https://stale.test/' }).ok, false);
+    const tourWindow={...W,tabs:{...W.tabs,list:()=>({tabs:W.tabs.list().tabs.map(t=>({...t,tour:true}))})}};
+    phone.update(tourWindow,true);assert.equal(activity.at(-1),null,'tour activation invalidates Handoff');
+    assert.equal(phone.state(),'');assert.equal(phone.send(tourWindow,{tabId:1,url:wc.url}).ok,false,'tour has no QR or Handoff export');
     phone.update({ ...W, profile: { incognito: true } }, true); assert.equal(activity.at(-1), null); wc.url = 'file:///tmp/test'; phone.update(W, true); assert.equal(activity.at(-1), null); wc.url = 'https://a.test/';
     media.watch(W, wc, { tabId: 1 }); media.watch(W, other, { panelId: 'mail' }); wc.emit('media-started-playing'); await require('../media-state').reconcile(wc); assert.equal(await media.state(W), null, 'active views are excluded'); active = 2;
     let player = await media.state(W); assert.equal(player.tabId, 1); assert.equal(player.next, false);

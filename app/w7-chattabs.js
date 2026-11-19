@@ -73,6 +73,7 @@ function openedPages(tabs, available, signal) {
 }
 function switchTab(m, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(k => k !== 'id') || !Number.isInteger(input.id) || !m.has(input.id)) throw Error('pick a tab in this window');
+  if (Object.values(m.listAll().spaces).some(s=>s.tabs.some(t=>t.id===input.id && t.tour))) throw Error('pick a tab from list_tabs');
   if (m.isOwnerTyping?.(input.id) || m.isOwnerTyping?.(m.activeId())) throw Error('the owner is typing in this tab');
   if (!m.activate(input.id)) throw Error('pick a tab in this window');
   return { ok: true, id: input.id };

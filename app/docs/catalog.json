@@ -149,7 +149,12 @@
         "welcome.js",
         "shell/welcome.js",
         "shell/welcome.css",
-        "shell/tour-steps.js"
+        "shell/tour-steps.js",
+        "welcome-example.js",
+        "shell/tour-layout.js",
+        "pages/tour-example/article.html",
+        "pages/tour-example/plain.css",
+        "pages/tour-example/restyled.css"
       ]
     },
     "tabs-navigation": {
@@ -1017,7 +1022,9 @@
         "test/welcome.js",
         "test/e2eWelcome.js",
         "test/shotWelcome.js",
-        "test/welcome-modal.js"
+        "test/welcome-modal.js",
+        "test/welcome-example.js",
+        "test/e2eTourTargets.js"
       ]
     }
   },
@@ -4263,18 +4270,27 @@
       ]
     },
     "241": {
-      "summary": "Welcome modal boundaries and capture handoff",
+      "summary": "Welcome modal boundaries, visible targets and isolated offline tour demonstrations",
       "areas": [
         "shell-ipc",
         "tabs-navigation",
         "providers-spend",
-        "tests"
+        "tests",
+        "internal-pages-docs",
+        "schedules-memory",
+        "profiles-spaces",
+        "chat-agent"
       ],
       "edges": [
         {
           "kind": "amends",
           "target": "240",
           "scope": "guard shortcut and native view boundaries, AI-off welcome saves and inline checks; release capture focus and sockets"
+        },
+        {
+          "kind": "amends",
+          "target": "240",
+          "scope": "241.1 fixes visible target and focus routing, adds Notes/drawing and offline Shield/Restyle, cancels stale styles and excludes the example from agents and Handoff"
         }
       ]
     }

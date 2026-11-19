@@ -38,6 +38,20 @@ function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages repo
 }
 (async () => {
   assert.ok(CHAT_TOOLS.includes('switch_tab'));
+  const protectedTour=fixture();protectedTour.rows[1].tour=true;
+  protectedTour.m.splitOf=()=>null;
+  protectedTour.m.groupOf=id=>id===7?{id:7,tabs:[2],space:'home'}:null;
+  const edits=chatTurn({id:'test'},protectedTour.m,{tainted:()=>false,show:()=>{throw Error('must not move the example');}});
+  assert(!(await edits.call('list_tabs')).tabs.some(t=>t.id===2),'the example never reaches agent inventory');
+  for(const [name,input] of [['switch_tab',{id:2}],['close_tabs',{ids:[2]}],['group_tabs',{ids:[2]}],['ungroup_tabs',{ids:[2]}],['show_tabs',{ids:[2]}],['close_group',{group:7}]])
+    await assert.rejects(edits.call(name,input),/list_tabs/,'agent refuses '+name+' on the example');
+  assert.equal(protectedTour.m.activeId(),1);assert(protectedTour.m.has(2));
+  const undoTour=fixture();undoTour.rows[1].tour=true;undoTour.rows[1].space='work';undoTour.m.activate(2);
+  undoTour.m.close=id=>{assert.notEqual(id,2);undoTour.rows.splice(undoTour.rows.findIndex(t=>t.id===id),1);return true;};
+  undoTour.m.move=id=>assert.notEqual(id,2,'Undo cannot move the tour tab');
+  const activate=undoTour.m.activate;undoTour.m.activate=id=>{assert.notEqual(id,2,'Undo cannot activate the tour tab');return activate(id);};
+  const undoEdit=chatTurn({id:'test'},undoTour.m,{tainted:()=>false});
+  await undoEdit.call('open_tab',{url:'https://new.test/'});assert.equal(undoEdit.undo().ok,true);
   const f = fixture(), { id, tab } = f.open('https://research.test/article');
   assert.equal(tab, 2); assert.equal(f.pagesSession.registerOpened(id), tab, 'registration is idempotent');
   assert.equal((await f.pagesSession.call({ tab })).page.text, 'Release on Friday', 'new tab needs no owner name');
@@ -69,7 +83,7 @@ function fixture(options = {}, ownerSignal = false) { // ownerSignal: pages repo
     const a = fixture(), o = a.open(url); await assert.rejects(a.pagesSession.call({ tab: o.tab }), /Sign-in, account|Bank and payment/);
     await assert.rejects(a.pagesSession.view({ tab: o.tab }), /Pictures of account|Bank and payment/); assert.equal(a.captures, 0);
   }
-  for (const flag of ['password', 'payment', 'incognito', 'internal']) {
+  for (const flag of ['password', 'payment', 'incognito', 'internal', 'tour']) {
     const a = fixture(), o = a.open('https://research.test/'); const row = a.rows.find(t => t.id === o.id);
     row[flag] = true;
     await assert.rejects(a.pagesSession.call({ tab: o.tab }), /password field|payment field|embedded|Incognito|cannot be read/);

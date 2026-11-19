@@ -303,7 +303,7 @@ function createManager(o) {
       title: home ? 'Home' : ITEM[t.internal] ? (title || INTERNAL[t.internal].title) : t.internal ? INTERNAL[t.internal].title : err ? hostOf(err.url) : (title && title !== raw ? title : (t.lazy && t.savedTitle) || hostOf(raw)),
       url,
       loading: wc.isLoading(),
-      ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}), ...(t.tempSession ? { temporary: true } : {}), // §189
+      ...(t.sleeping ? { sleeping: true } : {}), ...(t.lazy ? { lazy: true } : {}), ...(t.tour ? { tour: true } : {}), ...(t.tempSession || t.tour ? { temporary: true } : {}), // §189
       ...(t.volume != null ? { volume: Math.round(t.volume * 100) } : {}), // §195
       canGoBack: wc.navigationHistory.canGoBack() || !!t.boundaryBack?.length,
       canGoForward: wc.navigationHistory.canGoForward() || !!t.boundaryForward?.length,
@@ -405,7 +405,7 @@ function createManager(o) {
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
     on('did-start-navigation', (e, url, inPlace, mainFrame) => {
-      require('./first-web-page').observe(e.url ?? url, e.isMainFrame ?? mainFrame, e.isSameDocument ?? inPlace);
+      if (!t.tour) require('./first-web-page').observe(e.url ?? url, e.isMainFrame ?? mainFrame, e.isSameDocument ?? inPlace);
     });
     // A popup can close itself; Electron then clears view.webContents. Discard replaces its own destroyed view.
     on('destroyed', () => {
@@ -433,13 +433,13 @@ function createManager(o) {
         }
         if (dropped) changed();
       });
-      if (opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: false });
+      if (!t.tour && opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: false });
       if (opts.onNavigated) opts.onNavigated(t.id, url);
     });
     on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame && opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: true });
+      if (!t.tour && isMainFrame && opts.onVisit) opts.onVisit({ tabId: t.id, space: t.space, url, title: wc.getTitle(), inPage: true });
     });
-    on('page-title-updated', (_e, title, explicitSet) => { t.explicitTitle = explicitSet; if (opts.onTitle) opts.onTitle({ tabId: t.id, space: t.space, url: wc.getURL(), title }); });
+    on('page-title-updated', (_e, title, explicitSet) => { t.explicitTitle = explicitSet; if (!t.tour && opts.onTitle) opts.onTitle({ tabId: t.id, space: t.space, url: wc.getURL(), title }); });
     for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page', 'page-title-updated']) on(ev, changed);
     on('page-favicon-updated', (_e, favicons) => {
       const u = favicons.find(f => /^(https?:|data:image\/)/i.test(f)), page = wc.getURL();
@@ -543,7 +543,7 @@ function createManager(o) {
     // pass D1 (25.2): picture in picture and the blocker's cosmetic filtering watch every tab's page (they add their own listeners)
     require('./safe-browsing').markAgent(wc, !!t.gate);
     // a hook may return a disposer (blocker.watch): detach() calls it when the page goes back to being a ghost
-    if (opts.onWebContents) { try { const off = opts.onWebContents(t.id, wc); t.unhook = typeof off === 'function' ? off : null; } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
+    if (opts.onWebContents) { try { const off = opts.onWebContents(t.id, wc, { tour:t.tour }); t.unhook = typeof off === 'function' ? off : null; } catch (e) { process.stderr.write(`tab hook failed: ${e.message}\n`); } }
   }
 
   /**
@@ -551,7 +551,7 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null } = {}) {
+  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null, tour = false } = {}) {
     if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(internalByLabel(url) || internalOf(url))) return null;
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
@@ -578,7 +578,7 @@ function createManager(o) {
     else if (sp.sessionFor) prefs.session = sp.sessionFor(space);
     if (internal && opts.profile && opts.profile.incognito) prefs.session = require('./incognito').uiSession(opts.profile); // 25.4: never the saved default session
     // §189: a temporary tab's own throwaway session (true: a new one; a session: its opener's, for the pop-ups it opens)
-    const tempSession = !internal && temporary && opts.profile && !opts.profile.incognito ? (temporary === true ? require('./temp-tabs').session(opts.profile) : temporary) : null;
+    const tempSession = !internal && temporary && opts.profile && (!opts.profile.incognito || tour) ? (temporary === true ? require('./temp-tabs').session(opts.profile) : temporary) : null;
     if (tempSession) prefs.session = tempSession;
     const handoff = adopt && detached.get(adopt);
     const local = handoff?.localFiles || (files.isLocalPage(url) ? localSessions.create(opts.profile, fileRoots) : null);
@@ -589,7 +589,7 @@ function createManager(o) {
     const homePlugin = !internal && !adopt && !guest && isHomeUrl(url) && opts.profile && require('./plugins').isInitialized() ? require('./home-themes').background(opts.profile, opts.viewPrefs) : null;
     if (!internal && !adopt && !guest && isHomeUrl(url) && opts.profile && (require('./home-themes').usesHost(opts.profile) || require('./plugins').isInitialized()) && !homePlugin) url = pathToFileURL(path.join(P.PAGES_DIR, 'start.html')).href;
     const view = homePlugin ? homePlugin.view : adopt && !internal ? adopt : new WebContentsView(guest && !internal ? { webContents: guest } : { webPreferences: prefs });
-    const t = { id: nextId++, homeItem, pinned: homeItem, view, tempSession, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
+    const t = { id: nextId++, tour, homeItem, pinned: homeItem, view, tempSession, localFiles: local, plugin: homePlugin, backgroundId: homePlugin?.id || null, pending: url, favicon: undefined, closed: null, space, internal, dashboardId, blocked: 0, lazy: false, lastUsedAt: Number.isSafeInteger(lastUsedAt) && lastUsedAt >= 0 && lastUsedAt <= Date.now() ? lastUsedAt : Date.now(), gestureAt: 0, gate,
       lastActiveAt: require('./tab-activity').validTime(lastActiveAt) ? lastActiveAt : Date.now(),
       opener: Number.isInteger(opener) ? opener : null, mediaPlaying: !!(adopt || guest) }; // the tab whose page opened this one (takeover ties pop-ups to a task)
     if (handoff) { Object.assign(t, handoff); if (t.restoring?.settled) delete t.restoring; else if (t.restoring) t.restoring.tab = t; }
@@ -1346,10 +1346,10 @@ function createManager(o) {
    */
   function pageFor(id) {
     let t = tabs.get(id);
-    if (!t || t.internal) return null;
+    if (!t || t.internal || t.tour) return null;
     // the tab's current page: leaving the start page swaps the view (replaceView), so it is read on every call
     const binding = t.pageBinding ||= { tab: t };
-    const W = () => { t = binding.tab; id = t.id; if (t.internal) throw new Error('internal page unavailable'); return t.view.webContents; };
+    const W = () => { t = binding.tab; id = t.id; if (t.internal || t.tour) throw new Error('internal page unavailable'); return t.view.webContents; };
     const alive = () => { if (W().isDestroyed() || tabs.get(id) !== t) throw new Error('tab closed'); };
     // a page stuck in alert() or a slow load must not hang the agent forever (stop only aborts the agent's wait)
     const bounded = (p, watchClose = true) => {
@@ -1880,6 +1880,27 @@ if (require.main === module) {
     has: id => l.some(x => x.id === id), remove: id => { const i = l.findIndex(x => x.id === id); if (i >= 0) l.splice(i, 1); }, defaultId: () => l[0].id, add: id => l.push({ id, name: id }), sessionFor: id => ({ partition: PA + id }) }; };
   const PA = { id: 'default', name: 'main' }, PB = { id: 'bbbbbbbb', name: 'b' }, changes = { a: 0, b: 0 };
   const base = { win, barHeight: 81, raiseShell() {}, onActive() {}, onSlash() {} };
+  {
+    const seen = [], titles = [], M = createManager({ ...base, spaces: mkSpaces(['home'], 'tour-'), onChange() {}, onVisit:v=>seen.push(v), onTitle:v=>titles.push(v) });
+    const demo = M.create({url:'http://127.0.0.1/dot-tour/fixture/article.html',tour:true});
+    assert.equal(M.pageFor(demo),null,'the agent cannot read or mutate a tour page');
+    const wc = M.wcOf(demo); wc.emit('did-navigate',{},wc.getURL()); wc.emit('page-title-updated',{},'Bundled example',true);
+    assert.equal(seen.length,0); assert.equal(titles.length,0,'the tour never records a visit or title');
+    assert.equal(M.list().tabs.find(t=>t.id===demo).temporary,true,'tour tabs never enter session snapshots'); M.dispose();
+    const Pi={id:'private-tour-test',incognito:true,parent:PA}, privateSession={partition:'tour-memory'};
+    const settings=require('./settings-store'), originalOf=settings.of;
+    // Only session selection is under test; the private settings store stays a fixture.
+    settings.of=P=>P===Pi?{get:key=>settings.DEFAULTS[key]}:originalOf(P);
+    try {
+      const privateTabs=createManager({...base,profile:Pi,spaces:mkSpaces(['home'],'private-tour-'),onChange(){}});
+      const privateDemo=privateTabs.create({url:'http://127.0.0.1/dot-tour/fixture/article.html',tour:true,temporary:privateSession,activate:false,lazy:true});
+      assert.equal(privateTabs.viewOf(privateDemo).prefs.session,privateSession,'private tours also use the offline session');
+      const ordinary=privateTabs.create({url:'https://fixture.test/',temporary:privateSession,activate:false,lazy:true});
+      assert.notEqual(privateTabs.viewOf(ordinary).prefs.session,privateSession,'ordinary private tab session rules are unchanged'); privateTabs.dispose();
+    } finally { settings.of=originalOf; }
+
+  }
+
   {
     const M = createManager({ ...base, spaces: mkSpaces(['home'], 'popup-'), onChange() {} });
     const first = M.create({ url: 'https://first.test/' }), opener = M.create({ url: 'https://opener.test/' });
