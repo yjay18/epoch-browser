@@ -190,5 +190,7 @@
   "node test/w22-draw.js",
   "node test/w19-agent.js",
   "node test/aioff.js",
-  "node test/quiet-launch.js"
+  "node test/quiet-launch.js",
+  "node test/welcome.js",
+  "node test/welcome-modal.js"
 ]

@@ -6,7 +6,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Dot</title>
 <link rel="stylesheet" href="../pages/fonts.css">
-<link rel="stylesheet" href="shell.css">
+<link rel="stylesheet" href="shell.css"><link rel="stylesheet" href="welcome.css">
 <link rel="stylesheet" href="google-signin.css">
 <link rel="stylesheet" href="../pages/panel-presets.css">
 <link rel="stylesheet" href="wave3-ai.css">
@@ -49,20 +49,20 @@
     <div class="nav">
       <button id="back" class="icon" aria-label="Back" title="Back" disabled><svg aria-hidden="true"><use href="#g-back"/></svg></button>
       <button id="forward" class="icon" aria-label="Forward" title="Forward" disabled><svg aria-hidden="true"><use href="#g-forward"/></svg></button>
-      <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="Ghost tabs · Background tabs where agents work for you · click to watch, stop or take over" data-dot-ai-only><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
+      <button id="ghosts" data-tour="ghosts" class="icon" aria-label="0 ghost tabs" title="Ghost tabs · Background tabs where agents work for you · click to watch, stop or take over" data-dot-ai-only><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
     </div>
     <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg></button>
-    <button id="spaceHome" class="space-home">Home</button>
+    <button id="spaceHome" data-tour="space" class="space-home">Home</button>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
-    <button id="newtab" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
+    <button id="newtab" data-tour="tabs" class="icon" aria-label="New tab" title="New tab  ⌘T"><svg aria-hidden="true"><use href="#g-plus"/></svg></button>
     <span class="grow" aria-hidden="true"></span>
     <!-- the tab pass (27.8): tab search; with vertical tabs it sits at the end of the rail's list -->
     <button id="tabSearchBtn" class="icon" aria-label="Search tabs" title="Search tabs  /tabs" aria-haspopup="listbox" aria-expanded="false" aria-controls="tabSearch"><svg aria-hidden="true"><use href="#g-tabs"/></svg></button>
     <!-- 31: pinned extensions' action buttons (icon, badge), then the menu with every extension -->
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
     <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
-    <button id="sidebarToggle" class="icon" aria-label="Sidebar" title="Sidebar  ⌘⇧S" aria-pressed="false"><svg aria-hidden="true"><use href="#g-sidebar"/></svg></button>
-    <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
+    <button id="sidebarToggle" data-tour="sidebar" class="icon" aria-label="Sidebar" title="Sidebar  ⌘⇧S" aria-pressed="false"><svg aria-hidden="true"><use href="#g-sidebar"/></svg></button>
+    <button id="chat" data-tour="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
     <!-- pass 4.5: this window's profile (colour + name); the menu switches, adds and manages profiles. Overlay. -->
     <div class="prof">
       <button id="profile" class="profile" aria-haspopup="true" aria-expanded="false" aria-controls="profileMenu" hidden><i class="pdot" aria-hidden="true"></i><span class="pn"></span></button>
@@ -74,8 +74,8 @@
   <div class="row2">
     <div class="term" id="term">
       <button id="reload" class="icon" aria-label="Reload" title="Reload  ⌘R"><svg aria-hidden="true"><use href="#g-reload"/></svg></button>
-      <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
-      <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
+      <button id="barMode" data-tour="ask" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
+      <input id="cmd" data-tour="address" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
       <!-- idle: the address drawn over the field, host emphasised (never page text as HTML) -->
       <span id="urlView" class="urlview" aria-hidden="true"></span>
@@ -114,7 +114,7 @@
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
       <!-- 31: on a Chrome Web Store extension page that is not installed yet -->
       <button id="extAdd" class="tk" type="button" hidden>Add to Dot</button>
-      <button id="commandButton" class="hint" type="button" aria-label="Commands" aria-haspopup="dialog" aria-expanded="false" aria-controls="commandPopover" title="Commands">/</button>
+      <button id="commandButton" data-tour="commands" class="hint" type="button" aria-label="Commands" aria-haspopup="dialog" aria-expanded="false" aria-controls="commandPopover" title="Commands">/</button>
       <!-- pass 6: while an AI task of this profile works: its live step, Watch for a background (ghost) task, and one Take over
            whose menu says what each way of taking over does (pass 4.5's pause and see). The menu is an overlay. -->
       <button id="teachRecord" class="tk" aria-label="Record a routine" title="Teach Dot · Record steps to make a reusable task  /teach" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-record"/></svg><span>Record</span></button>
@@ -135,7 +135,7 @@
       <div id="routedChip" class="restyle-strip" role="status" hidden><span id="routedText"></span><button id="routedUndo" class="tk">Undo</button></div>
       <div id="siteStyleDraft" class="restyle-strip" role="group" aria-label="Restyle draft" hidden><span>Restyled ·</span><button id="siteStyleKeep" class="tk">Keep</button><button id="siteStyleUndo" class="tk">Undo</button></div>
       <span id="localFile" class="badge" title="Local file" hidden>Local file</span>
-      <button id="blocked" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden title="Site settings"><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
+      <button id="blocked" data-tour="shield" class="badge" aria-label="Site settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="shieldMenu" hidden title="Site settings"><svg aria-hidden="true"><use href="#g-shield"/></svg><span id="blockedCount"></span></button>
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
         <p id="shieldGrant" class="sm-n" hidden></p>
@@ -269,5 +269,6 @@
 </section>
 <script src="shell.js"></script><script src="trail.js"></script><script src="motion.js"></script><script src="../pages/panel-presets.js"></script><script src="../pages/performance-gauges.js"></script><script src="performance-choices.js"></script><script src="phase-a.js"></script><script src="wave2-apps.js"></script><script src="reading.js"></script><script src="routines.js"></script><script src="site-styles.js"></script><script src="wave3-ai.js"></script>
 <script src="google-signin.js"></script>
+<script src="../pages/provider-key.js"></script><script src="tour-steps.js"></script><script src="welcome.js"></script>
 </body>
 </html>

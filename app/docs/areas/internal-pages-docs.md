@@ -16,6 +16,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§240 adds Take the tour to Settings › About and a stable Settings › AI heading hook. The Settings bridge may reopen the shell tour but cannot choose a welcome option, finish it or choose a tour route. Tour navigation selects the AI section without changing Settings values or touching owner documents.
+
 §234 amendment: AI off aborts page translation controllers and their page observer; enabling restores translation offers through the normal probe. Looks hides Change live and its heading while retaining manual controls; local Recall settings remain available.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.

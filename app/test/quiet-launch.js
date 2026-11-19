@@ -100,18 +100,6 @@ async function run() {
     } finally { if (fs.existsSync(original)) fs.chmodSync(original, 0o600); }
     await updateRetries(dir);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  const settings = require('../settings-store'), saved = settings.shared.get('aiFeatures');
-  try {
-    settings.shared.set('aiFeatures', { enabled: true });
-    await minimal.show(async (req, opts) => {
-      assert.equal(req.text, 'Start minimal or with AI');
-      assert.deepEqual(req.choices.map(c => c.label), ['Minimal', 'With AI']);
-      assert.equal(opts.timeoutMs, 0); return req.safe;
-    });
-    assert.equal(settings.aiOn(), true, 'dismiss keeps the default');
-    await minimal.show(async () => 'minimal'); assert.equal(settings.aiOn(), false);
-    await minimal.show(async () => 'ai'); assert.equal(settings.aiOn(), false, 'With AI leaves the current default untouched');
-  } finally { settings.shared.set('aiFeatures', saved); }
   console.log('quiet launch ok');
 }
 run().catch(e => { console.error(e); process.exitCode = 1; });

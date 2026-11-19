@@ -145,7 +145,11 @@
         "w6-memory.js",
         "tab-keys.js",
         "first-web-page.js",
-        "minimal-start.js"
+        "minimal-start.js",
+        "welcome.js",
+        "shell/welcome.js",
+        "shell/welcome.css",
+        "shell/tour-steps.js"
       ]
     },
     "tabs-navigation": {
@@ -625,7 +629,8 @@
         "prompt-cache.js",
         "providers.js",
         "reasoning.js",
-        "usage.js"
+        "usage.js",
+        "pages/provider-key.js"
       ]
     },
     "storage-import-recovery": {
@@ -1008,7 +1013,11 @@
         "test/aioff.js",
         "test/e2eAiOff.js",
         "test/shotAiOff.js",
-        "test/quiet-launch.js"
+        "test/quiet-launch.js",
+        "test/welcome.js",
+        "test/e2eWelcome.js",
+        "test/shotWelcome.js",
+        "test/welcome-modal.js"
       ]
     }
   },
@@ -4227,6 +4236,45 @@
           "kind": "amends",
           "target": "68",
           "scope": "owner site-app pages also release the shared first-web-page gate"
+        }
+      ]
+    },
+    "240": {
+      "summary": "Welcome, provider setup and optional tours",
+      "areas": [
+        "shell-ipc",
+        "providers-spend",
+        "internal-pages-docs",
+        "tests",
+        "storage-import-recovery",
+        "profiles-spaces"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "238",
+          "scope": "replace the bar card with welcome sheets while retaining fresh and legacy gating"
+        },
+        {
+          "kind": "amends",
+          "target": "234",
+          "scope": "explicit welcome choices use the shared AI switch; tours hide unavailable AI steps"
+        }
+      ]
+    },
+    "241": {
+      "summary": "Welcome modal boundaries and capture handoff",
+      "areas": [
+        "shell-ipc",
+        "tabs-navigation",
+        "providers-spend",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "240",
+          "scope": "guard shortcut and native view boundaries, AI-off welcome saves and inline checks; release capture focus and sockets"
         }
       ]
     }

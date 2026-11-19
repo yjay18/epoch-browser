@@ -14,7 +14,7 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 521; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 524; // --motion frames (§76) keep their own manifests
 const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
@@ -77,11 +77,16 @@ function D1_PDF() {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(what, fn, ms = 30000) {
-  for (const t0 = Date.now(); ;) {
-    try { if (await fn()) return; } catch {}
-    if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what);
-    await sleep(50);
-  }
+  let timer, finished = false;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timed out waiting for ' + what)), ms); });
+  try {
+    await Promise.race([timeout, (async () => {
+      while (!finished) {
+        try { if (await fn()) return; } catch {}
+        if (!finished) await sleep(50);
+      }
+    })()]);
+  } finally { finished = true; clearTimeout(timer); }
 }
 // A new WebContents can report idle at about:blank before its requested navigation starts.
 async function tabReady(wc, url) {
@@ -2259,7 +2264,7 @@ if (require.main === module) {
   const shellCSS = fs.readFileSync(path.join(__dirname, 'shell/shell.css'), 'utf8');
   assert.ok(/id="space"[^>]*title="Space · click to switch"[^>]*aria-haspopup="listbox"[^>]*><svg[^>]*><use href="#g-spaces"/.test(shellHTML));
   // §160: the glyph alone opens the spaces list; the name beside it is its own button; a group name is never cut
-  assert.ok(/id="space"[^>]*><svg[^>]*><use href="#g-spaces"\/><\/svg><\/button>\s*<button id="spaceHome" class="space-home">/.test(shellHTML));
+  assert.ok(/id="space"[^>]*><svg[^>]*><use href="#g-spaces"\/><\/svg><\/button>\s*<button id="spaceHome"[^>]*class="space-home"[^>]*>/.test(shellHTML));
   assert.ok(!/\.glabel[^{}]*\{[^}]*(text-overflow|max-width: min)/.test(fs.readFileSync(path.join(__dirname, 'shell/w6-tabs.css'), 'utf8').split('/* §160: the rail')[0]));
   assert.ok(/id="g-spaces" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
   assert.ok(/id="g-sidebar" viewBox="0 0 14 14"><g class="glyph-dots">(?:<circle cx="\d+" cy="\d+" r=".8"\/>)+<\/g><path class="glyph-stroke"[^>]+\/><\/symbol>/.test(shellHTML));
@@ -2317,6 +2322,7 @@ if (require.main === module) {
     destroyed = true;
     assert.strictEqual(await tabReady(wc, target), false, 'a closed tab is not ready');
     await assert.rejects(until('missing element', () => false, 1), /timed out waiting for missing element/);
+    await assert.rejects(until('stalled renderer', () => new Promise(() => {}), 5), /timed out waiting for stalled renderer/);
     console.log('shot composite and readiness self-check ok');
   })().catch(e => { console.error(e); process.exitCode = 1; });
 }

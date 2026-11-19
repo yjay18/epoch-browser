@@ -146,7 +146,7 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = (window.dotWelcome?.tourOpen() || window.dotWelcome?.sheetOpen()) || window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#trailPopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
@@ -1065,6 +1065,7 @@ const commandHandlers = {
   '/recall': text => opener(() => dot.recall.open(text))(),
   '/summarise video': () => window.dotAi.video(),
   '/shortcuts': () => window.dotWave2.cheat(),
+  '/tour': () => dot.welcome.tour(),
   ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
@@ -1207,6 +1208,7 @@ function focusCmd(text) {
 // pick = the highlighted menu item when Enter was pressed, used for a partial command.
 // Returns the agent's Result for /ask, /do and /tldr (e2e awaits it), else whatever the command returns.
 async function run(raw, pick) {
+  if (globalThis.window?.dotWelcome?.active()) return { ok: false, error: 'busy' };
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
   if (document.documentElement.dataset.dotAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);

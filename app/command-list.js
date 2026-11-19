@@ -1,6 +1,7 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = [
+  { c: '/tour', d: 'Take the tour', secret: true, group: 'Help' },
   { c: '/new doc', d: 'New doc', secret: true },
   { c: '/reading save', d: 'Save to reading list', secret: true, shortcut: 'CmdOrCtrl+Shift+D', group: 'Reading' },
   { c: '/reading list', d: 'Reading list', secret: true },

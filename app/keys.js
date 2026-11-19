@@ -26,7 +26,7 @@ const badSlot = () => Object.assign(new Error('unknown key slot'), { code: 'bad-
 const valid = slot => typeof slot === 'string' && SLOT.test(slot);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = s => typeof s === 'string' && DATE.test(s) && new Date(s + 'T00:00:00Z').toISOString().slice(0, 10) === s;
-function emit(slot, isSet, P) { for (const fn of [...listeners]) { try { fn(slot, isSet, P || null); } catch (e) { process.stderr.write(`keys listener failed: ${e.message}\n`); } } }
+function emit(slot, isSet, P, inline = false) { for (const fn of [...listeners]) { try { fn(slot, isSet, P || null, inline); } catch (e) { process.stderr.write(`keys listener failed: ${e.message}\n`); } } }
 
 /** One folder's key map (keys.bin) and its meta (key-meta.json). owner: the profile for an override, null when shared. */
 function makeStore(owner) {
@@ -69,7 +69,7 @@ function makeStore(owner) {
     if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error('the macOS Keychain is not available'), { code: 'no-keychain' });
     writePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
   }
-  function set(k, slot) {
+  function set(k, slot, inline = false) {
     if (!valid(slot)) return Promise.reject(badSlot());
     return serial(async () => { // after ready: a late load() must not overwrite the new key with the old one
       await unlocked();
@@ -79,7 +79,7 @@ function makeStore(owner) {
       const m = slotMeta(slot);
       m.addedAt = Date.now(); delete m.rejected; // a new key starts clean
       saveMeta();
-      emit(slot, true, owner);
+      emit(slot, true, owner, inline);
     });
   }
   function clear(slot) {
@@ -186,11 +186,11 @@ function keyFor(slot, P) { return (!slot || slot === 'anthropic' ? process.env.A
 
 const noOwn = () => Object.assign(new Error('this profile cannot keep its own keys yet'), { code: 'bad-input' });
 /** Store (or replace) the key for one slot; the other slots are kept. opts.profile: P's own override, else the shared key. */
-function set(k, slot = 'anthropic', { profile } = {}) {
-  if (!profile) return shared.set(k, slot);
+function set(k, slot = 'anthropic', { profile, inline = false } = {}) {
+  if (!profile) return shared.set(k, slot, inline);
   if (!valid(slot)) return Promise.reject(badSlot());
   let o; try { o = overrides(profile); } catch (e) { return Promise.reject(e); }
-  return o.own ? o.set(k, slot) : Promise.reject(noOwn());
+  return o.own ? o.set(k, slot, inline) : Promise.reject(noOwn());
 }
 /** Forget one slot (file rewritten, or removed when it was the last). opts.profile: P's override, else the shared key. */
 function clear(slot = 'anthropic', { profile } = {}) {
@@ -299,14 +299,19 @@ function register(ctx, slotFor) {
     const isSet = sc === 'profile' ? !!(o && o.has(slot)) : sc === 'shared' ? shared.has(slot) || (slot === 'anthropic' && !!process.env.ANTHROPIC_API_KEY) : !!keyFor(slot, profile);
     return { ok: true, set: isSet, scope: scopeOf(slot, profile), ...(locked(profile) ? { locked: true } : {}) }; // locked: the Keychain would not unlock a keys.bin
   }, 'both');
-  ctx.handle('keys:set', async ({ key, provider, scope }, { profile } = {}) => {
+  ctx.handle('keys:set', async ({ key, provider, scope, welcome }, { profile, W, sender, from } = {}) => {
+    if (welcome !== undefined && typeof welcome !== 'boolean') return BAD;
+    const welcomeGuard = () => welcome === true ? !require('./settings-store').aiOn() ? require('./settings-store').AI_OFF
+      : from !== 'shell' || sender !== W?.shellView?.webContents || !W?.welcomeModal ? { ok: false, error: 'forbidden' } : null : null;
+    if (welcomeGuard()) return welcomeGuard();
     const k = typeof key === 'string' ? key.trim() : '';
     if (k.length < 20 || k.length > 512 || !/^[\x21-\x7e]+$/.test(k)) return BAD_KEY;
     const sc = scopeArg(scope), slot = slotFor(provider, profile);
     if (sc === null || !slot) return BAD;
     await readyFor(profile);
+    if (welcomeGuard()) return welcomeGuard();
     const own = sc === 'profile' || (sc === undefined && scopeOf(slot, profile) === 'profile');
-    try { await set(k, slot, own ? { profile } : {}); }
+    try { await set(k, slot, { ...(own ? { profile } : {}), inline: welcome === true }); }
     catch (e) { return fails(e, 'the key could not be saved'); }
     return { ok: true, set: true, scope: own ? 'profile' : 'shared' };
   }, 'both');
@@ -437,6 +442,9 @@ if (require.main === module) {
       await set(A2, 'anthropic', { profile: PA });
       assert.deepEqual(who, [['anthropic', true, PA]], 'the change names the profile');
       offWho();
+      let inlineNotice; const offInline = onChange((_slot, _set, _profile, inline) => { inlineNotice = inline; });
+      await set(A2, 'anthropic', { profile: PA, inline: true });
+      assert.equal(inlineNotice, true, 'welcome save tells model listeners to leave the check to its inline caller'); offInline();
       assert.equal(get('anthropic', PA), A2, 'A uses its own'); assert.equal(get('anthropic', PB), A, 'B the shared one');
       assert.equal(get('anthropic'), A, 'no profile: the shared key');
       assert.equal(info('anthropic', PA).scope, 'profile'); assert.equal(info('anthropic', PB).scope, 'shared');

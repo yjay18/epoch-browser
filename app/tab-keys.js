@@ -34,6 +34,7 @@ function link(manager) {
   return raw;
 }
 async function copy(W) {
+  if (W.welcomeModal) return false;
   const url = link(W.tabs);
   if (!url) return false;
   try {
@@ -43,6 +44,7 @@ async function copy(W) {
   } catch { return false; }
 }
 function input(W, wc, event, i) {
+  if (W.welcomeModal) return false;
   if (i.type === 'keyUp' && (i.key === 'Control' || !i.control)) W.tabs.endRecentCycle();
   if (i.type !== 'keyDown' || recordings.has(wc)) return false;
   const id = require('./shortcuts').match({ key: i.key, code: i.code, metaKey: i.meta, ctrlKey: i.control, altKey: i.alt, shiftKey: i.shift }, require('./settings-store').of(W.profile).get('shortcuts'), process.platform);

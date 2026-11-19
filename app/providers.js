@@ -23,18 +23,18 @@ const RECOMMENDED = Object.freeze({
 const OC = 'https://opencode.ai';
 const PRESETS = Object.freeze([
   // --- paid ---
-  { id: 'anthropic', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', modelsUrl: '/models', free: false, needsKey: true,
+  { id: 'anthropic', keysUrl: 'https://console.anthropic.com/settings/keys', label: 'Anthropic', kind: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', modelsUrl: '/models', free: false, needsKey: true,
     docsUrl: 'https://docs.anthropic.com', pricingUrl: 'https://www.anthropic.com/pricing' },
-  { id: 'openai', label: 'OpenAI (ChatGPT)', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', free: false, needsKey: true,
+  { id: 'openai', keysUrl: 'https://platform.openai.com/api-keys', label: 'OpenAI (ChatGPT)', kind: 'openai-compatible', baseUrl: 'https://api.openai.com/v1', free: false, needsKey: true,
     pricingUrl: 'https://openai.com/api/pricing' },
-  { id: 'openrouter', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', free: false, needsKey: true,
+  { id: 'openrouter', keysUrl: 'https://openrouter.ai/settings/keys', label: 'OpenRouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', free: false, needsKey: true,
     pricingUrl: 'https://openrouter.ai/models' }, // /models carries per-token prices and ":free" ids
-  { id: 'deepseek', label: 'DeepSeek', kind: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', free: false, needsKey: true,
+  { id: 'deepseek', keysUrl: 'https://platform.deepseek.com/api_keys', label: 'DeepSeek', kind: 'openai-compatible', baseUrl: 'https://api.deepseek.com/v1', free: false, needsKey: true,
     pricingUrl: 'https://api-docs.deepseek.com/quick_start/pricing' },
   // OpenCode (key from opencode.ai/auth). Its docs now list /inference/... endpoints (Go and Zen); older sources say
   // /zen/go/v1 or /zen/v1. On key entry Dot probes each candidate's /models and keeps the first that answers.
   // Claude models go to the Anthropic /messages endpoint, everything else to /chat/completions.
-  { id: 'opencode', label: 'OpenCode', kind: 'mixed', baseUrl: `${OC}/inference/go/openai/v1`, modelsUrl: `${OC}/inference/go/v1/models`,
+  { id: 'opencode', keysUrl: 'https://opencode.ai/auth', label: 'OpenCode', kind: 'mixed', baseUrl: `${OC}/inference/go/openai/v1`, modelsUrl: `${OC}/inference/go/v1/models`,
     messagesUrl: `${OC}/inference/go/anthropic/v1/messages`, free: false, needsKey: true,
     docsUrl: `${OC}/auth`, pricingUrl: `${OC}/docs/go/`,
     probe: [
@@ -50,16 +50,16 @@ const PRESETS = Object.freeze([
     free: false, needsKey: true, docsUrl: 'https://commandcode.ai/blog/command-code-provider-api', pricingUrl: 'https://commandcode.ai/models',
     pricingAlt: 'https://commandcode.ai/docs/resources/pricing-limits' },
   // --- free tier (the owner's free keys) ---
-  { id: 'gemini', label: 'Google Gemini', kind: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', free: true, needsKey: true,
+  { id: 'gemini', keysUrl: 'https://aistudio.google.com/apikey', label: 'Google Gemini', kind: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', free: true, needsKey: true,
     pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing', docsUrl: 'https://ai.google.dev/gemini-api/docs/openai' },
-  { id: 'groq', label: 'Groq', kind: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', free: true, needsKey: true,
+  { id: 'groq', keysUrl: 'https://console.groq.com/keys', label: 'Groq', kind: 'openai-compatible', baseUrl: 'https://api.groq.com/openai/v1', free: true, needsKey: true,
     pricingUrl: 'https://groq.com/pricing' }, // docs page refused the fetch (403); this base is Groq's long-standing one
-  { id: 'cerebras', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', free: true, needsKey: true,
+  { id: 'cerebras', keysUrl: 'https://inference-docs.cerebras.ai/console/api-keys', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', free: true, needsKey: true,
     pricingUrl: 'https://www.cerebras.ai/pricing', docsUrl: 'https://inference-docs.cerebras.ai/resources/openai' },
-  { id: 'mistral', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
+  { id: 'mistral', keysUrl: 'https://console.mistral.ai/api-keys', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
     pricingUrl: 'https://mistral.ai/pricing' },
   // GitHub Models was retired on 2026-07-30 (docs.github.com), so it is not offered.
-  { id: 'ollama', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false } // an option, never the default
+  { id: 'ollama', keysUrl: 'https://docs.ollama.com/quickstart', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false } // an option, never the default
 ].map(p => Object.freeze({ ...p, recommended: Object.freeze([...(RECOMMENDED[p.id] || [])]),
   ...(p.probe ? { probe: Object.freeze(p.probe.map(c => Object.freeze(c))) } : {}) })));
 const BY_ID = new Map(PRESETS.map(p => [p.id, p]));
@@ -252,7 +252,7 @@ const errText = (b, key) => {
  * Live GET of a preset's model list; write-through to the cache with a timestamp and the source URL.
  * Only on demand (key added, refresh pressed). @returns {Promise<{ok:true, models:Row[], at:number, source:string}|{ok:false,error,message}>}
  */
-async function fetchModels({ id, key, baseUrl, signal, probing = false, profile } = {}) {
+async function fetchModels({ id, key, baseUrl, signal, probing = false, inline = false, profile } = {}) {
   require('./settings-store').requireAI();
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
@@ -266,7 +266,7 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false, profile 
   if (!r.ok) {
     const msg = errText(r.body, key);
     if (isKeyRejection(r.status, msg)) {
-      if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`, profile); // a wrong probe candidate says nothing about the key
+      if (!probing) keyRejected(e.slot, e.host, msg || `HTTP ${r.status}`, profile, inline); // a wrong probe candidate says nothing about the key
       return { ok: false, error: /expired/i.test(msg) ? 'expired' : 'no-key', message: `${p.label} rejected the key${msg ? ': ' + msg : ''}` };
     }
     if (r.status === 429) return { ok: false, error: 'quota', message: `${p.label} is rate-limiting · try again shortly` };
@@ -287,13 +287,13 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false, profile 
 }
 
 /** Try each probe candidate's /models with the key; keep (and cache) the first that answers. */
-async function probeBaseUrl({ id, key, signal, profile } = {}) {
+async function probeBaseUrl({ id, key, signal, inline = false, profile } = {}) {
   require('./settings-store').requireAI();
   const p = preset(id);
   if (!p || !p.probe) return { ok: false, error: 'bad-input', message: 'this provider has nothing to probe' };
   let last = null;
   for (const c of overrides.has(id) ? [overrides.get(id)] : p.probe) {
-    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal, probing: true, profile });
+    const r = await fetchModels({ id, key, baseUrl: c.baseUrl, signal, probing: true, inline, profile });
     if (r.ok) return { ...r, baseUrl: norm(c.baseUrl) };
     if (r.error === 'stopped') return r;
     last = r;
@@ -490,12 +490,12 @@ async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
  * Refresh one preset: probe (OpenCode) or fetch its /models; with lookup, then read the pricing page for models still
  * priced "est." (refresh button only, never on key add).
  */
-async function refresh(id, { signal, lookup = false, profile } = {}) {
+async function refresh(id, { signal, lookup = false, inline = false, profile } = {}) {
   require('./settings-store').requireAI();
   if (profile?.incognito) return { ok: false, error: 'forbidden', message: 'Refresh models in a regular window' };
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
-  const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal, profile }) : await fetchModels({ id, signal, profile });
+  const r = p.probe && !overrides.has(id) ? await probeBaseUrl({ id, signal, inline, profile }) : await fetchModels({ id, signal, inline, profile });
   if (!r.ok) return r;
   const looked = lookup ? await lookupPrices(id, { signal, profile }) : null;
   const e = store()[id];
@@ -596,11 +596,11 @@ function keyAccepted(slot, P) {
   if (had) everyWindow(c => { if (c.sendTo) c.sendTo('settings', 'key:rejected', { slot, host: hostOfSlot(slot), cleared: true }); });
 }
 /** A provider rejected a key (isKeyRejection): flag it at once (settings shows it), key:rejected, one notification per slot. */
-function keyRejected(slot, host, message, P) {
+function keyRejected(slot, host, message, P, inline = false) {
   if (!slot) return;
   const msg = String(message || '').replace(/\bsk-[\w-]{8,}/g, 'sk-…').slice(0, 200);
   try { require('./keys').flagRejected(slot, msg, P || undefined); } catch {}
-  if (!ctx) return;
+  if (!ctx || inline) return;
   const ev = { slot, host: host || hostOfSlot(slot), message: msg };
   everyWindow(c => { c.send('key:rejected', ev); if (c.sendTo) c.sendTo('settings', 'key:rejected', ev); });
   if (!warned.has('rejected|' + slot)) { warned.add('rejected|' + slot); ctx.notify({ title: 'Dot · API key', body: `${ev.host} rejected your key${msg ? ': ' + msg : ''}` }); }
@@ -613,8 +613,8 @@ function publicPresets(m = mode(), P, all = false) {
     const e = endpoints(p.id), c = store()[p.id] || {};
     const models = modelsFor(p.id, all ? 'paid' : m, P);
     return {
-      id: p.id, label: p.label, kind: p.kind, free: p.free, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
-      pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot, P), ...keys.info(e.slot, P),
+      id: p.id, label: p.label, kind: p.kind, free: p.free, presetNeedsKey: p.needsKey, needsKey: p.needsKey && !e.loopback, baseUrl: effectiveBase(p.id),
+      keysUrl: p.keysUrl || p.docsUrl || p.pricingUrl || '', pricingUrl: e.pricing || '', docsUrl: p.docsUrl || '', keySet: !!keyFor(e.slot, P), ...keys.info(e.slot, P),
       offered: m === 'paid' || models.some(r => freeEligible(p, r)), recommended: require('./ai-settings').recommended(p.id, P), at: c.at || 0, source: c.source || '', models
     };
   });
@@ -641,7 +641,12 @@ function register(c) {
     try { ai = settingsOf(profile).get('ai') || {}; } catch {}
     return { ok: true, symbols: require('./data/ai-settings-symbols.json'), mode: m, current: { preset: currentPresetId(profile), model: String(ai.model || '') }, free: [...FREE_IDS], paid: [...PAID_IDS], presets: publicPresets(m, profile, all === true) };
   }, 'both');
-  c.handle('ai:refresh-models', ({ provider }, { profile } = {}) => refresh(providerArg(provider, profile), { lookup: true, profile }), 'both');
+  c.handle('ai:refresh-models', ({ provider, lookup, welcome }, { profile, W, sender, from } = {}) => {
+    if (welcome !== undefined && typeof welcome !== 'boolean') return { ok: false, error: 'bad-input' };
+    if (welcome === true && (from !== 'shell' || sender !== W?.shellView?.webContents || !W?.welcomeModal)) return { ok: false, error: 'forbidden' };
+    if (lookup !== undefined && typeof lookup !== 'boolean') return { ok: false, error: 'bad-input' };
+    return refresh(providerArg(provider, profile), { lookup: welcome === true ? false : lookup !== false, inline: welcome === true, profile });
+  }, 'both');
   // the bar reads the mode; only Settings › AI switches it
   c.handle('ai:mode', ({ mode: m }, { profile, from } = {}) => (m === undefined ? { ok: true, mode: mode(profile) }
     : from !== 'settings' ? { ok: false, error: 'forbidden', message: 'Free or Paid is set in Settings › AI' } : { ok: true, mode: setMode(profile, m) }), 'both');
@@ -655,7 +660,8 @@ function register(c) {
     return { ok: true, expires: keys.expiry(slot, profile), warnDays: warnDays() };
   }, 'both');
   // A key added for a preset: fetch its live model list (OpenCode: probe its endpoints first). Tests only reach fakes.
-  require('./keys').onChange((slot, isSet, P) => {
+  require('./keys').onChange((slot, isSet, P, inline) => {
+    if (inline) return; // welcome owns its one inline model list check
     if (!isSet) { everyWindow(x => x.sendTo('chat', 'chat:update', { kind: 'models' })); return; } // a cleared key: the chat picker drops it
     for (const p of PRESETS) {
       const e = endpoints(p.id);
@@ -696,9 +702,9 @@ if (require.main === module) {
       const vault = { 'openai-compatible@https://openrouter.ai': 'sk-or-v1-test-' + 'r'.repeat(30), 'openai-compatible@https://opencode.ai': 'oc-test-key-0123456789abcdef',
         'openai-compatible@https://api.groq.com': 'gsk_test_' + 'g'.repeat(30), 'openai-compatible@https://api.commandcode.ai': 'cc-test-key-0123456789abcdef' };
       agent.setKeySource(slot => vault[slot] || null);
-      const handlers = {}, events = [], cards = [];
+      const handlers = {}, events = [], cards = [], notifications = [];
       register({ userData: tmp, isTest: true, handle: (ch, fn, from) => { handlers[ch] = { fn, from }; }, send: (ch, d) => events.push([ch, d]),
-        sendTo: () => {}, notify: () => {}, prompt: async req => { cards.push(req); return 'dismiss'; } });
+        sendTo: () => {}, notify: ev => notifications.push(ev), prompt: async req => { cards.push(req); return 'dismiss'; } });
 
       // presets, routing per family
       assert.ok(preset('anthropic') && preset('opencode').probe.length === 4 && preset('nope') === null && !preset('github-models'));
@@ -821,6 +827,10 @@ if (require.main === module) {
       assert.ok(ev && ev[1].slot === 'openai-compatible@https://api.groq.com' && ev[1].host === 'api.groq.com');
       assert.ok(!JSON.stringify(events).includes('gggggggg') && !rj.message.includes('gggggggg'), 'no key in events or messages');
       assert.ok(require('./keys').info('openai-compatible@https://api.groq.com').rejected);
+      keyAccepted('openai-compatible@https://api.groq.com');
+      const beforeInline = [events.length, notifications.length];
+      assert.equal((await fetchModels({ id: 'groq', inline: true })).error, 'expired');
+      assert.deepEqual([events.length, notifications.length], beforeInline, 'welcome rejection only returns its inline error');
       assert.equal((await fetchModels({ id: 'gemini' })).error, 'no-key', 'no key: no request');
       answer = () => ({ status: 429, body: {} });
       assert.equal((await fetchModels({ id: 'openrouter' })).error, 'quota');

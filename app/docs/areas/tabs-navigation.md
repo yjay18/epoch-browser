@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§241 closes Peek without animation before welcome/tour entry. Navigation refuses to raise Peek or hover views while welcome is modal; main keeps the modal shell above native views and exits page fullscreen through the existing path.
+
 §235 adds bundled Kagi bangs after owner site keywords. Only main lazily loads `bangs.json`; browser uses of `site-keywords.js` retain owner lookup alone. A standalone `!trigger` or alias matches case-insensitively anywhere, searches with the other words or opens its HTTPS domain alone. Bare keywords never select bundled entries; slash commands and explicit URLs retain precedence. The shell asks main for bang resolution in Ask mode. `bin/build-bangs.js <upstream-json>` regenerates the compact fallback from commit `af28e0bd9169fc76ada4db54536e4d72c5350a4a`, retaining safe HTTPS templates and cheap plus-space encoding; `bangs.LICENSE` keeps the MIT notice.
 
 §237 adds a per-window MRU cycle within the current space, including Home. `tab-activity.js` snapshots `lastActiveAt` with existing `seenAt` ties; live steps change neither recency value. Control release or three seconds idle commits the landed tab. Ordinary activation, space changes and disposal end a cycle; vanished tabs are skipped. `node tabs.js` covers snapshot, reverse, landed recency, Home, scope and idle cleanup; `node test/wave2-keys.js` covers main input, legacy shortcut preservation and copy boundaries (including active warnings and all app-owned file URLs). Hidden suite `w2keys` exercises native input.

@@ -13009,3 +13009,100 @@ unresolved promise before any web page and its resolution after a loopback
 fixture loads. Hidden `aioff` and `passAiOff` check the card text and choices.
 Native interactions and rendering require separate verification. No real
 profile, Keychain or external provider is a test input.
+
+## 240. Welcome and tour
+
+Amends §238 and §234. Welcome to Dot replaces §238's bar prompt with a
+centered trusted shell sheet over the page area. The detector in minimal-start.js
+still runs before migration and excludes existing Profiles/profiles.json or any
+legacy root stores/space partitions, including unreadable originals. Smoke/shot
+never auto show welcome; main's existing showMinimalStart hook opens the real
+sheet on demand. Minimal explicitly writes shared aiFeatures off and offers
+Start tour or Not now. With AI explicitly enables it and opens provider setup.
+Closing or Escape changes no AI setting and opens no tour.
+
+PRESETS owns provider names, Free/Paid grouping and keysUrl, with docsUrl/pricing
+fallback. Ollama has a Connect action without a key field. Settings and welcome
+share pages/provider-key.js's clear-before-save helper and the existing keys:set
+sender/scope/storage/validation path. Welcome then calls ai:refresh-models with
+lookup:false, reusing the existing model list, key rejection, rate limit and
+redaction logic without an AI pricing lookup. A successful list marks Connected;
+an error is inline plain text. Continue requires a connected row; Set up later
+always proceeds. Neither action changes a model, mode or cap. Keys never return
+to the renderer, and no secret enters prose, logging or prompts.
+
+shell/tour-steps.js owns route/target/title/text/placement and quick versus AI
+content. Both include browser controls and reopening; AI adds Ask, Chat, ghost
+tabs, /do/page tools and Settings AI/spending guidance. Stable data-tour hooks
+identify actual controls. The shell owns the inert modal backdrop, focus trap,
+Escape/Skip/Finish/Back/Next and spotlight. Geometry follows scroll, resize and
+layout; preferred placement flips to fit, and missing/hidden/offscreen targets
+use a centered card. No transition is required, including with reduced motion.
+Settings AI is a fixed installed page route and fixed heading measurement in
+main; page/model text cannot supply scripts or selectors. The guide never
+presses controls, submits, sends, grants consent or changes a setting.
+
+Shared tour.seen records explicit dismissal/completion to suppress auto offers,
+without weakening fresh-install gating. /tour, Settings About's Take the tour
+row and Help's Take the tour always reopen. Only the exact main shell can choose,
+finish or route; installed Settings can request reopening. Native keyboard
+shortcuts pause while the modal is visible, and renderer recovery clears that
+state. Key links open a normal tab and leave a Set up AI button in the bar to
+resume the same rows. Private windows can reopen the quick tour but never write
+completion or welcome choices to shared storage. AI disabled during a
+tour removes unavailable AI steps. Modal sheets use the existing shell overlay
+layout and block native panels as well as shell controls; sheet geometry stays
+within the page area.
+
+Node test/welcome.js checks steps, copy, stable hooks, trusted handlers and the
+shared password editor. It invokes the real keys:set validator with a backend
+that must never be reached for empty/oversize input. test/quiet-launch.js keeps
+the actual disposable fresh/legacy/migration checks. Hidden suite welcome adds
+both choices, every step, Back/Skip/Finish/Escape/reopen, missing target fallback,
+key rejection and connection through loopback overrides, and settings snapshots.
+passAiOff replaces §238's single card capture with welcome, provider setup with
+one connected and one error row, quick tour and AI tour scenes, retaining the
+three AI-off scenes. shot.js expects 524 PNGs. These native suites/captures are
+written but must be run separately; no Electron or real profile/Keychain access
+is needed for the Node checks.
+
+## 241. Welcome modal boundaries and capture handoff
+
+Amends §240. The welcome modal pauses the early window capture shortcut
+dispatcher, the shortcut IPC/menu path and native input routes, including the
+shared tab-key helper. Text editing remains available. Modal entry closes Peek
+without a closing animation, ends page fullscreen through main's normal path,
+and puts the shell above other native views. Navigation cannot raise its Peek
+or hover views while the modal is active.
+
+Suspended setup rechecks AI before restoring and hides its resume control when
+AI is off. Welcome key submissions carry welcome:true through the existing
+keys:set path. Only the exact main shell with an active welcome modal may use
+that path, and AI is checked before and after key-store readiness. The regular
+Settings key path remains available independently. An inline change marker
+prevents the automatic duplicate model refresh; welcome checks the same model
+list explicitly. Rejections retain their stored mark but return inline without
+shell warning events or system notifications. Other key checks keep their
+existing warnings. Opening a sheet or tour clears old bar echoes.
+
+The choice cards include the two owner-requested descriptions. Empty footer
+space and tour spacing are reduced, the noninteractive card has no focus ring
+around its existing border, provider group headings stick within each group,
+and provider setup starts at the top. Keyboard focus remains visible on its
+controls. Spending copy describes spending caps, including per-task and monthly.
+
+Restoring address focus on close can reopen suggestions, so overlayOpen is not
+a welcome-specific completion flag. Capture handoff uses close(false, false)
+to release modal state without refocusing the address field, then waits for the
+named renderer/native close condition before taking the AI-off scenes. Every
+wait in these capture passes is named. The shot wait deadline now also rejects
+an unresolved predicate, and fixture shutdown destroys remaining connections,
+including partial HTTP requests, rather than waiting for Chromium sockets.
+
+Node test/welcome-modal.js runs the production dispatchers, modal entry,
+stacking, close/resume and key handlers with fake views/storage, and checks
+fixture cleanup with a partial loopback HTTP connection. Provider and key
+self-checks cover inline-only errors and change provenance; shot's self-check
+covers an unresolved renderer wait. Hidden welcome adds Peek, shortcut, echo
+and AI-off write regressions. Native suites and the seven passAiOff captures
+must be rerun separately after these fixes.

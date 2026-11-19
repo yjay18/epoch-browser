@@ -18,11 +18,13 @@ if (page) {
   const scoped = s => (s === 'shared' || s === 'profile' ? { scope: s } : {});
   const str = v => (typeof v === 'string' ? v : '');
   const profilesList = () => call('profiles:list', {});
+  const tour = () => call('tour:open', {});
 
   const api = page === 'import' ? {
     // dot://import (IMPORT builder's page): detect browsers, preview, apply ticked items, dropped files.
     profiles: { list: profilesList }
   } : {
+    tour,
     platform: process.platform,
     imageArt: () => call('image:open-art', {}),
     accounts: {list:()=>call('accounts:list',{}),add:account=>call('accounts:add',plain(account)),edit:(id,patch)=>call('accounts:edit',{id:str(id),patch:plain(patch)}),remove:id=>call('accounts:remove',{id:str(id)})},

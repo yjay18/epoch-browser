@@ -116,6 +116,7 @@ const SUITES = [
   ['titles', 'e2eTitles.js', 'chat title checks ran to the end'],
   ['phaseF', 'e2eF.js', 'phase F checks ran to the end'],
   ['wave2nav', null, 'Wave 2 checks ran to the end', 'main'],
+  ['welcome', 'e2eWelcome.js', 'welcome checks ran to the end'],
   ['aioff', 'e2eAiOff.js', 'AI off checks ran to the end'], // after the suites that assume a fresh browser (tab ids, first tabs)
   ['relaunch', null, 'relaunch checks ran to the end', 'main'],
   ['migration', null, 'migration checks ran to the end'],

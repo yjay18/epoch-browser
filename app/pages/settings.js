@@ -5,6 +5,7 @@
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotInternal;
+document.getElementById('takeTour').onclick = () => api.tour();
 const $ = id => document.getElementById(id);
 // last known state from main; the Maps/Sets belong to the providers list (open panels, key chips, expiry fields, rejected slots)
 const S = { settings: null, defaultsDir: '', pendingCustom: false, presets: [], plans: {}, provSig: null, loadedMode: null, warnDays: null,
@@ -804,10 +805,7 @@ async function savePrice(p, m, price) {
   loadProviders();
 }
 async function saveKey(p, input, scope) {
-  const pending = input.value;
-  input.value = ''; // cleared before the call, so the page never holds the key while waiting
-  if (!pending.trim()) { say('prov', 'Paste a key first', 'note'); return; }
-  const r = await call(api.keys.set(pending, p.id, scope));
+  const r = await window.DotProviderKey.save(api, p.id, input, scope);
   if (!r.ok) { fail('prov', r); return; }
   S.rejected.delete(slotOf(p));
   say('prov', `✓ ${p.label} key saved${r.scope === 'profile' || scope === 'profile' ? ' for this profile only' : ' · Shared key'} · fetching its models`);

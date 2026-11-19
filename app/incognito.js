@@ -13,7 +13,7 @@ const AI_CHANNELS = Object.freeze(['agent:', 'chat:', 'sketch:', 'selection:', '
  * Always refused in an incognito window: each would write outside the window's memory (bookmarks excepted, 25.4).
  * looks:change is here, not with AI: its edit lands in the parent profile's saved look.
  */
-const OFF_CHANNELS = Object.freeze(['storage:sizes', 'tabs:collect', 'tabs:unroute', 'tile:', 'reading-list:listen', 'dashboards:layout', 'dashboards:gallery', 'dashboards:refresh', 'dashboards:defaults', 'dashboards:default', 'archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
+const OFF_CHANNELS = Object.freeze(['welcome:choose', 'storage:sizes', 'tabs:collect', 'tabs:unroute', 'tile:', 'reading-list:listen', 'dashboards:layout', 'dashboards:gallery', 'dashboards:refresh', 'dashboards:defaults', 'dashboards:default', 'archived:', 'navigation:hover', 'reading-list:', 'routines:', 'teach:', 'bookmarks:add', 'bookmarks:remove', 'bookmarks:toggle', 'memory:', 'resume:', 'backup:', 'updates:', 'lab:', 'widget-types:', 'keys:set', 'keys:clear', 'keys:import', 'import:', 'profiles:create',
   'profiles:update', 'profiles:delete', 'spaces:create', 'spaces:rename', 'spaces:delete', 'vault:', 'signin:', 'mcp:', 'skills:approve',
   'capture:', 'commands:owner-run', 'privacy:clear', 'history:delete', 'startpage:set', 'sources:set', 'plugins:load', 'plugins:reload', 'plugins:remove',
   'plugins:set', 'plugins:configure', 'plugins:patch', 'plugins:resolve', 'plugins:restore', 'plugins:undo',
@@ -161,7 +161,7 @@ if (require.main === module) {
 
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('files:open ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
-    'shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
+    'welcome:visible tour:open tour:done tour:route shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo dashboards:accept dashboards:discard downloads:cancel ' +
     'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'themes:get themes:set incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +

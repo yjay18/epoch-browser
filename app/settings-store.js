@@ -10,6 +10,7 @@ const { SHARED_DIRNAME } = require('./paths');
 
 const DEFAULTS = Object.freeze({
   aiFeatures: { enabled: true },
+  tour: { seen: false },
   siteTime: {enabled:false,offered:false},
   links: { rules: [] },
   navigation: { archiveHours: 0, swipe: true },
@@ -67,7 +68,7 @@ const FILE = 'settings.json';
 const MAX_FILE = 256 * 1024;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-const SHARED_KEYS = Object.freeze(['aiFeatures', 'downloads', 'schedules', 'dns']); // browser-wide: Shared/settings.json, never a profile's file
+const SHARED_KEYS = Object.freeze(['aiFeatures', 'tour', 'downloads', 'schedules', 'dns']); // browser-wide: Shared/settings.json, never a profile's file
 
 const copy = v => JSON.parse(JSON.stringify(v));
 
@@ -116,6 +117,7 @@ const VALIDATE = {
   shortcuts(v) { try { return require('./shortcuts').validate(v); } catch (e) { bad(e.message); } },
   siteApps: value => require('./site-apps').validate(value),
   aiFeatures(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
+  tour(v) { obj(v); return { seen: bool(v.seen, 'seen') }; },
   memory(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
   recall: v => require('./recall').validate(v, bad),
   resume(v) { obj(v); return { days: oneOf(v.days, [7, 30, 90], 'days') }; },
@@ -422,7 +424,7 @@ function register(ctx) {
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first
-    return profile?.incognito && ['siteTime', 'links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching', 'lab'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
+    return profile?.incognito && ['tour', 'siteTime', 'links', 'navigation', 'siteKeywords', 'shortcuts', 'memory', 'recall', 'resume', 'recovery', 'updates', 'schedules', 'teaching', 'lab'].includes(key.split?.('.')[0] ?? key) ? { ok: false, error: 'incognito' } : typeof key === 'string' ? of(profile).set(key, value) : { ok: false, error: 'bad-input', message: 'unknown setting' };
   }, 'settings');
   const picking = new Set(); // one folder dialog at a time per profile
   ctx.handle('settings:pick-downloads-dir', async (_p, { profile, ctx: pc } = {}) => {
@@ -697,7 +699,7 @@ if (require.main === module) {
     assert.ok(of(PB).set('downloads', { dir: dl2 }).ok);
     assert.deepStrictEqual(A.get('downloads'), { dir: dl2 }, 'the downloads folder is browser-wide');
     assert.deepStrictEqual(shared.get('downloads'), { dir: dl2 });
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, aiFeatures: DEFAULTS.aiFeatures, downloads: { dir: dl2 }, schedules: DEFAULTS.schedules, dns: DEFAULTS.dns });
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, SHARED_DIRNAME, FILE), 'utf8')), { v: 1, aiFeatures: DEFAULTS.aiFeatures, tour: DEFAULTS.tour, downloads: { dir: dl2 }, schedules: DEFAULTS.schedules, dns: DEFAULTS.dns });
     assert.ok(!('downloads' in JSON.parse(fs.readFileSync(path.join(PA.dir, FILE), 'utf8'))), 'never in a profile\'s own file');
     assert.deepStrictEqual(heardB, [['downloads', { dir: dl2 }]]);
     assert.deepStrictEqual(heard.filter(h => h[1] === 'downloads').map(h => h[0]).sort(), ['a', 'b'], 'every profile is told');

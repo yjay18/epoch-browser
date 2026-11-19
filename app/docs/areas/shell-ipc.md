@@ -16,9 +16,11 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§241 pauses both window capture shortcuts and main shortcut/menu/native routes while welcome is modal. Modal entry closes Peek and exits page fullscreen; the shell remains above native views. Captures close without restoring address focus, which can reopen suggestions independently of welcome. Sheets and tours clear old bar echoes. Choice descriptions are explicitly requested by the owner; provider rows still have no helper subtext.
+
 §237 registers `/copy link` (CmdOrCtrl+Shift+C), `/previous tab` (Ctrl+Tab) and `/next tab` (Ctrl+Shift+Tab) in the shared, rebindable command table, menu, Settings and shortcut sheet. Their defaults yield to saved owner assignments on the same physical key; only the conflicting new command becomes unbound, without rewriting or discarding the saved table. Menu accelerators, labels, matching and validation use the same effective binding. Clearing the collision restores the default. `tab-keys.js` handles matching before page/bar input; the existing exact-window route also handles key-up after focus moves. Shortcut recording suppresses these actions and native menus until cancelled, navigation or destruction. Copy reads the active tab's real HTTP(S)/owner-file URL, refuses Home, internal/error pages, active Safe Browsing warnings and every file address within Dot's own app directory, works in private windows and echoes “✓ Copied link” after clipboard success. Captions retains CmdOrCtrl+Alt+Shift+C. Rebindings without Control perform a single MRU step; held Control uses the tab manager's snapshot. Node regressions in `test/wave2-keys.js` cover legacy shortcut reload, collisions and copy refusals, with an in-memory clipboard. No new IPC grant or renderer bundle is added. §235 suggestions mark explicit site searches so Ask-mode bang queries resolve in main.
 
-§238 shows Start minimal or with AI only when Profiles/profiles.json are absent and migration’s shared hasLegacy detector finds no root legacy stores or space partitions, including unreadable originals. Minimal writes the existing shared AI-off setting; With AI and dismissal leave it alone. No first-run flag is saved. Smoke/shot suppress it unless the main test hook is called. §239 gates Dot's own background jobs through one first-web-page promise when an owner tab or site-app page starts an HTTP(S) main-frame navigation in any window/profile. Home, internal/file pages, subframes and same-document changes do not release it. Widevine remains under castLabs' autonomous component updater: whenReady runs at launch in every mode, with smoke/shot status logging, and the first window never waits. No updatesEnabled writes or hold probe remain; the measured hold still pinged Google and prevented installation from resuming.
+§240 replaces the §238 bar card with Welcome to Dot, a trusted modal sheet over the page area. The pre-migration fresh/legacy detector is unchanged, and smoke/shot still require main's showMinimalStart test hook. Minimal explicitly switches shared AI features off and offers the quick tour; With AI enables them and opens provider setup. Closing leaves the switch alone. The optional tour uses stable data-tour hooks, contained keyboard focus, an inert shell backdrop, viewport fitting and centered fallback. It only navigates and points. Settings › AI is the only page route; main measures its fixed installed hook without reading fields. The shared tour.seen flag remembers dismissal/completion and suppresses auto offers only; /tour, Settings › About and Help › Take the tour always reopen. Node: test/welcome.js. Hidden: welcome. Captures remain in passAiOff. §239 gates Dot's own background jobs through one first-web-page promise when an owner tab or site-app page starts an HTTP(S) main-frame navigation in any window/profile. Home, internal/file pages, subframes and same-document changes do not release it. Widevine remains under castLabs' autonomous component updater: whenReady runs at launch in every mode, with smoke/shot status logging, and the first window never waits. No updatesEnabled writes or hold probe remain; the measured hold still pinged Google and prevented installation from resuming.
 
 §234 amendment: The AI-off IPC check remains after exact-sender admission and before UI mutations. It covers singular dashboard chat/generation, Looks changes, watch re-finding and model image-card actions; manual image actions, local widget refresh and local Recall remain available.
 
@@ -72,7 +74,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
-- [minimal-start.js](../../minimal-start.js) — Fresh-install choice, sampled before migration creates a profile. No separate first-run setting is needed.
+- [minimal-start.js](../../minimal-start.js) — Fresh-install detection, sampled before migration creates a profile. Legacy upgrades never show welcome.
 - [motion.js](../../motion.js) — Native views move at their final size; layout always owns the destination.
 - [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site&#39;s other remembered permissions.
 - [pages/fonts.css](../../pages/fonts.css) — Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt.
@@ -118,15 +120,19 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/quick-settings.js](../../shell/quick-settings.js) — Page actions and compact pickers reuse the trusted reading and sidebar handlers.
 - [shell/shell.css](../../shell/shell.css) — Styles for shell.
 - [shell/shell.js](../../shell/shell.js) — Top bar UI.
+- [shell/tour-steps.js](../../shell/tour-steps.js) — Tour content is data. Routes only navigate; targets name stable hooks on real controls.
 - [shell/trail.js](../../shell/trail.js) — §182: holding Back &#40;or right-clicking it&#41; shows this tab&#39;s trail as a small diagram; a page on it opens again. Page titles are text nodes; the…
 - [shell/wave2-apps.js](../../shell/wave2-apps.js) — Owner-only phone and media UI; page strings are always text.
 - [shell/wave2.css](../../shell/wave2.css) — Styles for wave2.
 - [shell/wave2.js](../../shell/wave2.js) — These pages are painted by the shell. Their backing tabs have no preload, page adapter or IPC.
 - [shell/wave3-ai.css](../../shell/wave3-ai.css) — 70: the AI card and the bar&#39;s Recall rows. Look tokens only, so every look and the light theme carry over.
 - [shell/wave3-ai.js](../../shell/wave3-ai.js) — 70: the AI card &#40;rewrite, ask about this space, video summary&#41; and the bar&#39;s Recall rows. Model and page text are always text nodes; main keeps…
+- [shell/welcome.css](../../shell/welcome.css) — Welcome sheets and the inert spotlight share Dot&#39;s current look tokens.
+- [shell/welcome.js](../../shell/welcome.js) — Trusted welcome sheets and optional spotlight. The tour only navigates and points.
 - [shortcuts.js](../../shortcuts.js) — One command table drives menu accelerators, recording and the shell&#39;s shortcut hints.
 - [sidebar.js](../../sidebar.js) — Owner-only web panels, outside the tab/agent registry. Panels share the profile session.
 - [tab-keys.js](../../tab-keys.js) — §237: owner keyboard actions, shared by native menus and all window input surfaces.
 - [task-manager.js](../../task-manager.js) — Owner-only process inventory. End resolves an opaque row again; a shell never supplies an OS PID.
 - [w6-memory.js](../../w6-memory.js) — One row per OS process; view owners and idle lifetimes stay in main.
+- [welcome.js](../../welcome.js) — Welcome and tour entry points. Only the installed main shell may choose or finish; Settings may reopen.
 <!-- generated:files:end -->

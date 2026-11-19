@@ -16,7 +16,9 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
-§238–§239 add node test/quiet-launch.js for fresh/legacy detection, actual disposable migration, prompt copy/choices, the one-shot gate and local update retries before any page. Widevine initialization and smoke/shot status logging run at launch independently of this gate; component-hold/probe checks are removed. test/wave2-apps.js also covers the site-app navigation reporter and its page/chrome boundary. Hidden core checks the unresolved gate before its first fixture navigation and resolution afterwards; aioff chooses Minimal and dismisses the first-launch card. passAiOff adds one minimal-start capture. These native additions require a later hidden run.
+§241 adds Node test/welcome-modal.js for shortcut/native-view isolation, AI-off resume/save refusal, address-focus handoff and partial HTTP fixture cleanup. Provider/key self-checks cover inline error and refresh provenance. shot.js bounds even unresolved wait predicates. The welcome and AI-off capture waits are named and close without restoring address focus. Hidden welcome adds Peek, shortcut, echo and AI-off key-write checks; rerun it and passAiOff for native evidence.
+
+§238–§239 add node test/quiet-launch.js for fresh/legacy detection, actual disposable migration, the one-shot gate and local update retries before any page. Widevine initialization and smoke/shot status logging run at launch independently of this gate; component-hold/probe checks are removed. test/wave2-apps.js also covers the site-app navigation reporter and its page/chrome boundary. Hidden core checks the unresolved gate before its first fixture navigation and resolution afterwards; §240 welcome replaces the old bar prompt acceptance with hidden sheet, key setup and tour coverage. Node test/welcome.js checks the model/copy, key validation and sender boundary. passAiOff replaces the single minimal-start capture with welcome, provider setup with connected/error rows, quick tour and AI tour captures. EXPECTED_PNGS in shot.js remains the count authority. These native additions require a later hidden run.
 
 §234 amendment: The existing `node test/aioff.js` gate entry covers retry/abort races, retained Teach state, local watch/computed refresh, Recall and IPC names; `node chat-store.js` covers no post-disable translation caps/accounting and `node looks.js` covers Home stamps on load/live changes. AI-off captures explicitly select Dotted and return the fixed Home to its start renderer, avoiding the selected-pass City wrapper. Hidden aioff asserts a real fixed Home off stamp, a seeded hidden Plan usage card, refused dashboard chat/Looks changes and available local Recall.
 
@@ -214,6 +216,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eWave5Image.js](../../test/e2eWave5Image.js) — Hidden Electron integration with loopback media/images, synthetic key and an in-memory clipboard.
 - [test/e2eWave5Listen.js](../../test/e2eWave5Listen.js) — Hidden Electron integration. The source injects synthetic bytes; all HTTP goes to the loopback media fixture.
 - [test/e2eWave5Voice.js](../../test/e2eWave5Voice.js) — Integrator-only hidden Electron. Local fake providers, fake capture/transport and no device or sound APIs.
+- [test/e2eWelcome.js](../../test/e2eWelcome.js) — Hidden onboarding acceptance. Disposable profiles, mocked secrets and loopback model lists only.
 - [test/e2eWidgets.js](../../test/e2eWidgets.js) — Phase 60. Native renderer/IPC, Settings form and Lab template execution in the hidden test profile.
 - [test/electron-lock-test.js](../../test/electron-lock-test.js) — Disposable Node/shell lock fixtures; called by run-parallel.js --selftest. No Electron or real profiles.
 - [test/electron-lock.js](../../test/electron-lock.js) — Shared dev-test lock for the parallel runner and shell entry point &#40;ARCHITECTURE.md 113&#41;.
@@ -255,7 +258,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
-- [test/shotAiOff.js](../../test/shotAiOff.js) — Four hidden captures of first launch and the minimal browser, using the shot harness profile only.
+- [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
@@ -301,6 +304,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotWave5Image.js](../../test/shotWave5Image.js) — Seven frames in the hidden shot profile. Model output and the page are entirely synthetic/loopback.
 - [test/shotWave5Listen.js](../../test/shotWave5Listen.js) — Seven frames in the hidden shot profile. Synthetic transcripts only; no real media or sound.
 - [test/shotWave5Voice.js](../../test/shotWave5Voice.js) — Seven hidden, deterministic surfaces. Fake microphones/transports; no provider calls, sound or owner data.
+- [test/shotWelcome.js](../../test/shotWelcome.js) — Four welcome/tour scenes using the same loopback setup as hidden acceptance, with fake keys only.
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
@@ -388,5 +392,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/wave5-listen.js](../../test/wave5-listen.js) — Pure Node: temporary profiles, fake streams/models and a loopback fixture. Never Electron, owner files or hardware.
 - [test/wave5-security.js](../../test/wave5-security.js) — Security regressions: synthetic pixels/keys, fake clocks and loopback provider only. Never Electron/devices/profiles.
 - [test/wave5-voice.js](../../test/wave5-voice.js) — Synthetic voice, clocks, DOM and loopback HTTP. Never Electron, owner profiles, Keychain, microphone or sound.
+- [test/welcome-modal.js](../../test/welcome-modal.js) — Modal regressions with production handlers, fake views and loopback sockets. No Electron or secret backend.
+- [test/welcome.js](../../test/welcome.js) — Node only: tour copy/model, trusted entry points and shared key editor boundary. No Electron or keys on disk.
 - [test/widgets60.js](../../test/widgets60.js) — Editable owner data, saved template approvals and structured offers; temporary profiles only, no Electron/network.
 <!-- generated:files:end -->

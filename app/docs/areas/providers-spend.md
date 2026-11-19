@@ -16,6 +16,10 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§241 tags welcome saves on keys:set and checks exact main-shell/modal identity and AI state before and after key-store readiness. Its inline change marker skips the automatic duplicate check. The explicit model-list request uses the same welcome sender guard and keeps rejection marks without shell echo events or system notifications. Ordinary Settings saves/checks retain their behavior.
+
+§240 adds keysUrl metadata to PRESETS, with docs/pricing fallback, for the welcome provider rows. Settings and welcome share pages/provider-key.js, which clears the password input before invoking keys:set. Existing sender, scope, validation and encrypted storage rules remain. Welcome explicitly refreshes the existing model list with lookup:false, so checking a key does not run the AI pricing lookup. Connected means a successful model list, never a default model or paid mode change. Public presetNeedsKey preserves the real editor shape with loopback test overrides. Ollama has no key field. Inline errors use the existing credential redaction and plain text.
+
 §234 amendment: Provider retries recheck AI immediately before each fetch; standalone one-shot calls abort on disable. Translation text requests check the live switch before cap prompts and ledger writes.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
@@ -44,6 +48,7 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 - [pages/ai-reasoning.js](../../pages/ai-reasoning.js) — Four choices shared by AI defaults and the composer&#39;s existing model menu.
 - [pages/ai-settings.css](../../pages/ai-settings.css) — AI page on the shared row grammar &#40;163&#41;; shared colours and §76 timing also cover standalone light Looks.
 - [pages/ai-settings.js](../../pages/ai-settings.js) — Calm AI settings over the existing secure key forms and profile settings.
+- [pages/provider-key.js](../../pages/provider-key.js) — The Settings and welcome key editor share the same clear-before-save path. Keys never come back.
 - [pages/spend-words.js](../../pages/spend-words.js) — The words for a spend, in ONE place &#40;pass 4.6 review&#41;: main &#40;usage.spendTag: cards, notifications, /usage&#41; requires it, and the bar, the chat, the…
 - [pricing-lookup.js](../../pricing-lookup.js) — Ghost-tab price / free-flag lookup: when the owner presses &#34;refresh&#34;, a cheap model reads a provider&#39;s own official pricing/models page &#40;never the…
 - [prompt-cache.js](../../prompt-cache.js) — Raw HTTP prompt caching. Automatic placement rolls forward without changing old message blocks.
