@@ -12,6 +12,9 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
     await until(() => S('!!window.dotWave3Import'));
     const Q = code => S(`(()=>{const q=s=>dotWave3Import.query(s);${code}})()`);
     await until(() => Q(`return !!q('#browsers .row button')`));
+    check('W33 Helium appears in the import picker', await Q(`return q('#browsers').textContent.includes('Helium')`));
+    const helium = await S(`dot.import.preview({browserId:'helium'})`);
+    check('W33 Helium reads synthetic bookmarks', helium.samples?.bookmarks?.[0]?.url === 'https://helium-fixture.test/');
     await Q(`q('#browsers .row button').click();return true`);
     await until(() => Q(`return !q('#preview').hidden && q('#pCats').children.length===8`));
     check('W3 cookies and cards default off with the required copy', await Q(`return !q('[data-category="cookies"] input').checked && !q('[data-category="cards"] input').checked && q('[data-category="cookies"]').textContent.includes('Keeps you signed in. Some sites may still ask you to sign in again.')`));

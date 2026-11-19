@@ -398,7 +398,7 @@ function register(ctx) {
     if (!m) return { ok: true, items: [] };
     const l = m.list();
     const hit = !KEYISH.test(q) && require('./site-keywords').resolve(q, require('./settings-store').of(profile).get('siteKeywords'));
-    if (hit) return { ok: true, items: [{ kind: 'search', title: hit.title, url: hit.url }] };
+    if (hit) return { ok: true, siteSearch: true, items: [{ kind: 'search', title: hit.title, url: hit.url }] };
     const items = of(profile).suggest(q, { space: l.space, tabs: l.tabs, active: l.activeId, marks: require('./bookmarks').of(profile).list(l.space) });
     if (!profile?.incognito && q.length <= 200 && !q.startsWith('/')) {
       const archived = require('./archived-tabs').of(profile).search(q, 3).map(e => ({ kind: 'archived', title: e.title, url: e.url, archiveId: e.id, space: e.space }));

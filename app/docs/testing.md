@@ -85,6 +85,10 @@ Focused Node entry points are `node test/w10-notes.js`, `node test/w10-notes-pan
 `node test/w10-passkey.js`, `node test/w10-stt.js` and `node test/w10-stt-regressions.js`;
 the required gate includes all five plus the existing downloads checks.
 
+`node test/wave2-keys.js` checks legacy shortcut preservation and clipboard refusal for warnings/app-owned files. `node importers/chromium.js` and `node test/wave3-import.js` enforce the Helium service/account with synthetic login decryption; the importer self-check also mocks both security CLI lookups.
+
+`w2keys` also covers bundled bang suggestions, native MRU cycling from page/bar and copy-link input with an in-memory clipboard. `w3import` covers the synthetic Helium picker/preview. Existing `shot.js` passes `passWave2Keys` and `passWave3Import` capture the IMDB suggestion, shared shortcut rows and Helium source list. Select those two capture passes with `DOT_SHOT_PASSES=passWave2Keys,passWave3Import test/electron-lock.sh npm run shot -- /tmp/dot-w33-shots`. No additional suite or capture count is introduced.
+
 Light depth selects affected checks; full depth includes boundary consumers and broad regressions.
 The mandatory Node gate stays the same. Native omissions must remain visible in the report.
 `test/lab-native-probes.js --native` is a separate macOS sandbox probe, not a Node-safe command.

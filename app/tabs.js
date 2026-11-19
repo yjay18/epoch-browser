@@ -259,6 +259,26 @@ function createManager(o) {
   let insetLeft = 0, bottomBar = false;
   let insetRight = 0;           // px the chat side panel takes from the right of the tab area
   let template = null;          // this window's search engine (its profile's); null = the module default
+  let recentCycle = null, recentTimer = null, recentStepping = false;
+  function endRecentCycle() {
+    clearTimeout(recentTimer); recentTimer = null;
+    if (!recentCycle) return;
+    recentCycle = null;
+    const t = tabs.get(active);
+    if (t) { require('./tab-activity').touch(t); t.seenAt = ++seen; }
+  }
+  function cycleRecent(direction = 1, held = false) {
+    const activity = require('./tab-activity');
+    recentCycle ||= activity.mruSnapshot(inSpace(current), active);
+    const id = activity.mruStep(recentCycle, direction, id => tabs.get(id)?.space === current && alive(tabs.get(id)));
+    if (id == null) { endRecentCycle(); return false; }
+    recentStepping = true;
+    try { activate(id); } finally { recentStepping = false; }
+    clearTimeout(recentTimer);
+    if (held) { recentTimer = setTimeout(endRecentCycle, 3000); recentTimer.unref?.(); }
+    else endRecentCycle();
+    return true;
+  }
 
   function emit() { if (managers.has(m)) opts.onChange(list()); }
   let emitTimer = null;
@@ -792,6 +812,7 @@ function createManager(o) {
   function activate(id, origin = null) {
     const t = tabs.get(id);
     if (!t) return false;
+    if (!recentStepping) endRecentCycle();
     if (t.homeItem && !alive(t)) replaceView(t, t.internal === 'dashboard' ? INTERNAL.dashboard.url : HOME_URL);
     cancelChatClose(t);
     if (origin) { if (t.origin !== origin) t.origin?.cancel(); t.origin = origin; origin.move(id); }
@@ -802,11 +823,11 @@ function createManager(o) {
     const previous = current, wasVisible = visibleIds();
     active = id;
     t.lastUsedAt = Date.now();
-    require('./tab-activity').touch(t);
+    if (!recentCycle) require('./tab-activity').touch(t);
     current = t.space;
     if (homeTab() == null) create({ space: current, activate: false, lazy: true });
     if (previous !== current) require('./space-sleep').changed(m);
-    t.seenAt = ++seen;
+    if (!recentCycle) t.seenAt = ++seen;
     if (t.group != null && gmap.has(t.group)) gmap.get(t.group).collapsed = false; // 27.2 invariant 4: the active tab shows
     if (previous !== current && opts.onSpaceChange) opts.onSpaceChange(sp.labelOf(previous) || previous, sp.labelOf(current) || current);
     lastActive.set(t.space, id);
@@ -827,7 +848,7 @@ function createManager(o) {
     if (opts.onDeactivate) for (const x of wasVisible) if (!shown.includes(x) && tabs.has(x)) { try { opts.onDeactivate(x); } catch {} }
     for (const x of tabs.values()) {
       if (wasVisible.includes(x.id) && !shown.includes(x.id)) x.lastUsedAt = Date.now();
-      if (wasVisible.includes(x.id) || shown.includes(x.id)) require('./tab-activity').touch(x);
+      if (!recentCycle && (wasVisible.includes(x.id) || shown.includes(x.id))) require('./tab-activity').touch(x);
       x.view.setVisible(shown.includes(x.id));
     }
     if (opts.profile) require('./home-themes').sync(opts.profile, origin);
@@ -1016,6 +1037,7 @@ function createManager(o) {
   /** Show a space (by id): its last active tab, else its first, else a new home tab there. @returns {boolean} false if unknown */
   function setSpace(name, { restore = false } = {}) {
     if (!sp.has(name)) return false;
+    endRecentCycle();
     if (name === current && active != null && !restore) return true;
     let home = tabs.get(homeTab({ space: name }));
     const remembered = tabs.get(lastActive.get(name));
@@ -1644,6 +1666,7 @@ function createManager(o) {
 
   /** The window closed: close every tab's page (a BaseWindow does not) and forget this manager. Save the session first. */
   function dispose() {
+    endRecentCycle();
     require('./space-sleep').dispose(m);
     managers.delete(m);
     if (m.profile && currentOf.get(m.profile.id) === m) currentOf.delete(m.profile.id);
@@ -1672,7 +1695,7 @@ function createManager(o) {
         t.history = require('./navigation-state').clean(live?.savedHistory || (h?.getAllEntries ? { entries: h.getAllEntries(), index: h.getActiveIndex() } : null));
       }
       return all;
-    }, activeId, currentSpace, setSpace, create, close, activate, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
+    }, activeId, currentSpace, setSpace, create, close, activate, cycleRecent, endRecentCycle, navigate: byOwner(navigate), back: byOwner(back), forward: byOwner(forward), reload: byOwner(reload), stop, layout, setFrame, frame,
     dockView, lastWebTab, openInternal, themedSurface, navigationOf: id => tabs.get(id)?.navigation, presentationRequest: id => { const t = tabs.get(id); return t && invalidateNavigation(t); }, openSettings: () => openInternal('settings'), openChat: () => openInternal('chat'),
     openImport: () => openInternal('import'), openGhosts: () => openInternal('ghosts'), resolveRef, spaceOf, wcOf, refresh,
     settingsContents: () => internalContents('settings'), internalContents, isSettingsSender: e => isInternalSender(e, 'settings'),
@@ -1871,6 +1894,35 @@ if (require.main === module) {
     detachedView.webContents.close(); assert.ok(!M.has(detached), 'a detached view no longer belongs to this manager');
     M.close(first); const lastWC = M.wcOf(opener); lastWC.close();
     assert.ok(!M.has(opener) && M.list().tabs.length === 1 && M.list().tabs[0].isHome, 'external close of the last tab opens Home');
+    M.dispose();
+  }
+  { // §237: real manager activation against fake views, including ties and Home.
+    const M = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'mru-'), onChange() {} });
+    const a = M.create({ url: 'https://a.test/' }), b = M.create({ url: 'https://b.test/' }), c = M.create({ url: 'https://c.test/' });
+    const other = M.create({ url: 'https://other.test/', space: 'work', activate: false });
+    M.activate(a); M.activate(b); M.activate(c);
+    assert.ok(M.cycleRecent(1, true)); assert.equal(M.activeId(), b);
+    assert.ok(M.cycleRecent(1, true)); assert.equal(M.activeId(), a, 'snapshot survives live activation');
+    assert.ok(M.cycleRecent(-1, true)); assert.equal(M.activeId(), b, 'Shift reverses the same snapshot');
+    M.cycleRecent(1, true); M.endRecentCycle();
+    assert.equal(M.activeId(), a);
+    M.cycleRecent(1, true); assert.equal(M.activeId(), c, 'only the landed tab becomes most recent');
+    M.cycleRecent(1, true); assert.equal(M.activeId(), b);
+    M.cycleRecent(1, true); assert.equal(M.activeId(), M.homeTab(), 'Home participates');
+    assert.notEqual(M.activeId(), other, 'other spaces do not participate');
+    M.endRecentCycle();
+    M.activate(c); M.cycleRecent(1, true); M.close(a); M.cycleRecent(1, true);
+    assert.ok(M.has(M.activeId()), 'closed tabs cannot strand a cycle');
+    M.setSpace('work'); M.cycleRecent(1, true); assert.equal(M.spaceOf(M.activeId()), 'work');
+    M.endRecentCycle();
+    let idle;
+    const originalTimeout = global.setTimeout;
+    try {
+      global.setTimeout = (fn, ms, ...args) => { if (ms === 3000) idle = fn; return originalTimeout(fn, ms, ...args); };
+      M.cycleRecent(1, true);
+    } finally { global.setTimeout = originalTimeout; }
+    assert.equal(typeof idle, 'function', 'missing Control key-up has a three-second idle fallback');
+    idle();
     M.dispose();
   }
   { // §153: production restore/navigation with disposable session data and fake views.

@@ -47,6 +47,8 @@
     },
     "files": [
       "*.js",
+      "bangs.json",
+      "bangs.LICENSE",
       "!e2e.js",
       "!shot.js",
       "importers/**",

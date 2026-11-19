@@ -50,6 +50,11 @@ function fixture({ cookieVersion = 24, large = false, extensionStates = false, r
   } }));
   fs.writeFileSync(path.join(appSupport, 'BraveSoftware/Brave-Browser/Profile 1/Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { type: 'folder', name: 'Work', children: [{ type: 'url', name: 'Work bookmark', url: 'https://work-profile.test/' }] } } }));
 
+  const helium = path.join(appSupport, 'net.imput.helium/Default');
+  fs.mkdirSync(helium, { recursive: true });
+  fs.copyFileSync(path.join(profile, 'Login Data'), path.join(helium, 'Login Data'));
+  fs.writeFileSync(path.join(helium, 'Bookmarks'), JSON.stringify({ roots: { bookmark_bar: { type: 'folder', name: 'Helium', children: [{ type: 'url', name: 'Helium fixture', url: 'https://helium-fixture.test/' }] } } }));
+
   const h = new DatabaseSync(path.join(profile, 'History'));
   h.exec('CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER, hidden INTEGER)');
   const hi = h.prepare('INSERT INTO urls (url, title, visit_count, last_visit_time, hidden) VALUES (?, ?, ?, ?, ?)');
@@ -132,7 +137,10 @@ function fixture({ cookieVersion = 24, large = false, extensionStates = false, r
   fs.writeFileSync(htmlPath, '<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<H1>Bookmarks</H1>\n<DL><p>\n<DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bar</H3>\n'
     + '<DL><p>\n<DT><A HREF="https://html.test/one" ADD_DATE="1">One &amp; Two</A>\n</DL><p>\n<DT><A HREF="https://html.test/two">Two</A>\n</DL><p>\n');
 
-  return { root, appSupport, profile, secret, passwords, csvPath, htmlPath, at, safariDir, cookieValue, cardNumber, extensionId, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, appSupport, profile, secret, passwords, heliumSecretProvider(service, account) {
+    if (service !== 'Helium Storage Key' || account !== 'Helium') throw new Error('Wrong fixture Helium Keychain identity');
+    return secret;
+  }, csvPath, htmlPath, at, safariDir, cookieValue, cardNumber, extensionId, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
 module.exports = { fixture, encrypt };

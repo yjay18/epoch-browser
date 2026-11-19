@@ -15,6 +15,32 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
       ['cats !yt and dogs', 'Search YouTube for cats and dogs', 'https://www.youtube.com/results?search_query=cats%20and%20dogs']
     ]) assert.deepEqual(keywords.resolve(text, table), { url, title, query: text.includes('dogs') ? 'cats and dogs' : text.includes('bridges') ? 'bridges' : text.includes('dot') ? 'dot' : 'cats' });
     assert.ok(keywords.resolve('YT café & tea/$&', table).url.endsWith('caf%C3%A9%20%26%20tea%2F%24%26'));
+    assert.ok(keywords.resolve('!w cats', table).url.includes('wikipedia.org'));
+    assert.ok(keywords.resolve('!w cats', []).url.includes('wikipedia.org'));
+    assert.ok(keywords.resolve('!bunpro red fox', []).url.endsWith('red+fox'));
+    assert.ok(keywords.resolve('cats !gh', []).url.includes('github.com/search?q=cats'));
+    assert.ok(keywords.resolve('cats !gh', table).url.includes('github.com/search?q=cats'));
+    assert.equal(keywords.resolve('!GITHUB cats', []).title, 'Search GitHub for cats');
+    assert.equal(keywords.resolve('!imdb dune', []).title, 'Search IMDB for dune');
+    assert.equal(keywords.resolve('dune !imdb', []).title, 'Search IMDB for dune');
+    assert.deepEqual(keywords.resolve('!imdb', []), { url: 'https://www.imdb.com', query: '', title: 'Open IMDB' });
+    const override = keywords.validate([{ keyword: 'imdb', template: 'https://owner.test/%s' }]);
+    assert.equal(keywords.resolve('!imdb dune', override).url, 'https://owner.test/dune');
+    assert.equal(keywords.resolve('imdb dune', override).url, 'https://owner.test/dune');
+    for (const text of ['!not-a-known-dot-bang cats', 'imdb dune', '/new !imdb', 'https://example.test/?q=!imdb']) assert.equal(keywords.resolve(text, []), null);
+    const { build } = require('../bin/build-bangs');
+    const source = { t: 'test', ts: ['alias'], s: 'Test', d: 'test.example', u: 'https://test.example/?q={{{s}}}' };
+    assert.equal(build([{ ...source, u: 'http://test.example/?q={{{s}}}' }]).entries.length, 0);
+    for (const u of ['https://user:pass@test.example/{{{s}}}', 'https://test.example/{{{s}}}/{{{s}}}', 'https://{{{s}}}.test.example/', 'https://test.example/\u007f{{{s}}}', 'https://test.example/' + 'x'.repeat(512)]) assert.equal(build([{ ...source, u }]).entries.length, 0);
+    assert.deepEqual(build([source]).entries[0][0], ['test', 'alias']);
+    assert.equal(build([{ ...source, u: 'https://test.example/' }]).entries.length, 1);
+    assert.equal(build([{ ...source, fmt: ['unknown'] }]).entries.length, 0);
+    assert.equal(build([{ ...source, fmt: ['url_encode_space_to_plus'] }]).entries[0][4], 1);
+    const browserKeywords = { URL };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../site-keywords'), 'utf8'), browserKeywords);
+    assert.equal(browserKeywords.DotKeywords.resolve('!imdb dune', []), null, 'browser script has no bundle');
+    assert.ok(browserKeywords.DotKeywords.resolve('yt cats', table).url.includes('youtube.com'));
+
     for (const text of ['/yt cats', '/new !yt', 'cats!yt', 'cats !unknown', 'yt', '!yt', 'https://example.test/?q=cats !yt']) assert.equal(keywords.resolve(text, table), null);
     for (const row of [{ keyword: '/new', template: 'https://x.test/%s' }, { keyword: '!yt', template: 'https://x.test/%s' }, { keyword: 'yt', template: 'http://x.test/%s' }, { keyword: 'yt', template: 'https://u:p@x.test/%s' }, { keyword: 'yt', template: 'https://x.test/%s/%s' }, { keyword: 'yt', template: 'https://x.test/no' }, { keyword: 'yt', template: 'https://x.test/%s\n' }]) {
       // Trailing whitespace is normalised, embedded controls are refused.
@@ -24,8 +50,24 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     assert.throws(() => keywords.validate([{ keyword: 'host', template: 'https://%s.example.test/' }]));
     assert.throws(() => keywords.validate([table[0], table[0]])); assert.throws(() => keywords.validate(Array(65).fill(table[0])));
     assert.deepEqual(shortcuts.validate({}), {});
+    assert.equal(shortcuts.match({ key: 'Tab', ctrlKey: true }, {}, 'darwin'), '/previous tab');
+    assert.equal(shortcuts.match({ key: 'Tab', ctrlKey: true, shiftKey: true }, {}, 'darwin'), '/next tab');
+    assert.equal(shortcuts.match({ key: 'c', metaKey: true, shiftKey: true }, {}, 'darwin'), '/copy link');
+    assert.ok(shortcuts.validate({ '/previous tab': 'Ctrl+Y', '/next tab': 'Ctrl+Shift+Y', '/copy link': 'CmdOrCtrl+Alt+C' }, 'darwin'));
     assert.equal(shortcuts.normalize('shift+cmd+k'), 'CmdOrCtrl+Shift+K');
     const saved = shortcuts.validate({ '/new': 'CmdOrCtrl+Alt+N' });
+    const ownerBindings = { '/new': 'Ctrl+Tab', '/close': 'Ctrl+Shift+Tab', '/bookmark': 'CmdOrCtrl+Shift+C', '/find': 'CmdOrCtrl+Alt+F' };
+    assert.deepEqual(shortcuts.validate(ownerBindings, 'darwin'), ownerBindings, 'new defaults cannot discard owner shortcuts');
+    for (const id of ['/previous tab', '/next tab', '/copy link']) {
+      assert.equal(shortcuts.effective(id, ownerBindings, 'darwin'), '', id + ' yields its default');
+      assert.equal(shortcuts.label(id, ownerBindings, 'darwin'), '');
+    }
+    assert.equal(shortcuts.match({ key: 'Tab', ctrlKey: true }, ownerBindings, 'darwin'), '/new');
+    assert.equal(shortcuts.match({ key: 'Tab', ctrlKey: true, shiftKey: true }, ownerBindings, 'darwin'), '/close');
+    assert.equal(shortcuts.match({ key: 'c', metaKey: true, shiftKey: true }, ownerBindings, 'darwin'), '/bookmark');
+    assert.equal(shortcuts.effective('/previous tab', {}, 'darwin'), 'Ctrl+Tab', 'clearing the owner collision restores the default');
+    assert.throws(() => shortcuts.validate({ '/new': 'Ctrl+Tab', '/previous tab': 'Ctrl+Tab' }, 'darwin'), /Already used/, 'explicit owner assignments still cannot duplicate one another');
+
     assert.equal(shortcuts.effective('/new', saved), 'CmdOrCtrl+Alt+N');
     assert.equal(shortcuts.label('/new', saved, 'darwin'), '⌘⌥N');
     assert.throws(() => shortcuts.validate({ '/new': 'CmdOrCtrl+R' }), /Already used/);
@@ -42,6 +84,13 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     assert.equal(shortcuts.match({ key: '+', code: 'Equal', metaKey: true, shiftKey: true }, {}, 'darwin'), '/zoom in');
     const A = { id: 'a', dir: path.join(dir, 'A') }, B = { id: 'b', dir: path.join(dir, 'B') };
     fs.mkdirSync(A.dir); fs.mkdirSync(B.dir);
+    const legacyDir = path.join(dir, 'legacy'); fs.mkdirSync(legacyDir);
+    const legacyFile = path.join(legacyDir, 'settings.json'), legacyJson = JSON.stringify({ v: 1, shortcuts: ownerBindings });
+    fs.writeFileSync(legacyFile, legacyJson);
+    const legacy = settings.create({ profile: { id: 'legacy', dir: legacyDir }, userData: legacyDir });
+    assert.deepEqual(legacy.get('shortcuts'), ownerBindings, 'load retains every pre-existing owner assignment');
+    assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyJson, 'load does not rewrite owner settings'); legacy.dispose();
+
     const sa = settings.create({ profile: A, userData: A.dir }), sb = settings.create({ profile: B, userData: B.dir });
     const custom = [{ keyword: 'docs', template: 'https://docs.test/%s' }];
     assert.ok(sa.set('siteKeywords', custom).ok); assert.ok(sa.set('shortcuts', saved).ok);
@@ -50,6 +99,41 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-wave2-'));
     const reload = settings.create({ profile: A, userData: A.dir });
     assert.deepEqual(reload.get('siteKeywords'), custom); assert.deepEqual(reload.get('shortcuts'), saved);
     assert.deepEqual(sb.get('siteKeywords'), table); assert.deepEqual(sb.get('shortcuts'), {});
+    { // Main input/clipboard behavior with fake contents; no OS clipboard is touched.
+      require('electron');
+      const tabKeys = require('../tab-keys'), safeBrowsing = require('../safe-browsing'), realWarningOf = safeBrowsing.warningOf, electron = require.cache[require.resolve('electron')], original = electron.exports;
+      let row = { id: 1, url: 'https://fixture.test/', isHome: false }, raw = row.url, copied = [], echoes = [], steps = [], ends = 0, prevented = 0;
+      const wc = { getURL: () => raw, isDestroyed: () => false, once() {}, removeListener() {}, setIgnoreMenuShortcuts() {} };
+      const manager = { activeId: () => 1, list: () => ({ tabs: [row] }), wcOf: () => wc, cycleRecent: (...args) => steps.push(args), endRecentCycle: () => ends++ };
+      const W = { profile: A, tabs: manager, shellView: { webContents: { send: (...args) => echoes.push(args) } } };
+      let warning = null; safeBrowsing.warningOf = () => warning;
+      electron.exports = { clipboard: { writeText: text => copied.push(text) } };
+      try {
+        assert.ok(await tabKeys.copy(W)); assert.equal(copied[0], raw); assert.equal(echoes[0][1].text, '✓ Copied link');
+        raw = 'file:///tmp/owner-fixture.txt'; assert.ok(await tabKeys.copy({ ...W, profile: { incognito: true } }));
+        for (const address of ['about:blank', require('../tabs').HOME_URL, require('../tabs').SETTINGS_URL, 'dot://home', 'javascript:alert(1)']) { raw = address; assert.equal(await tabKeys.copy(W), false); }
+        const { pathToFileURL } = require('node:url'), appDir = require('../paths').APP_DIR, beforeRefusal = copied.length;
+        raw = pathToFileURL(path.join(appDir, 'pages/dangerous.html')).href + '?url=https%3A%2F%2Ffixture.test&token=fixture-only';
+        warning = { token: 'fixture-only' }; assert.equal(await tabKeys.copy(W), false, 'warning tokens never reach the clipboard');
+        raw = 'https://fixture.test/'; assert.equal(await tabKeys.copy(W), false, 'warning state refuses even before the warning file commits');
+        warning = null;
+        for (const file of [appDir, path.join(appDir, 'pages/dangerous.html'), path.join(appDir, 'data/test.json'), path.join(appDir, 'shell/index.html')]) {
+          raw = pathToFileURL(file).href; assert.equal(await tabKeys.copy(W), false, 'all app-owned file addresses are refused');
+        }
+        assert.equal(copied.length, beforeRefusal);
+        raw = pathToFileURL(path.join(appDir + '-owner', 'document.txt')).href; assert.ok(await tabKeys.copy(W), 'a sibling directory is an owner file');
+        raw = 'https://fixture.test/'; row.internal = 'settings'; assert.equal(await tabKeys.copy(W), false); delete row.internal;
+        row.isHome = true; assert.equal(await tabKeys.copy(W), false); row.isHome = false;
+        const ev = { preventDefault: () => prevented++ };
+        assert.ok(tabKeys.input(W, wc, ev, { type: 'keyDown', key: 'Tab', control: true }));
+        assert.ok(tabKeys.input(W, wc, ev, { type: 'keyDown', key: 'Tab', control: true, shift: true }));
+        assert.deepEqual(steps, [[1, true], [-1, true]]);
+        tabKeys.input(W, wc, ev, { type: 'keyUp', key: 'Control', control: false }); assert.equal(ends, 1);
+        tabKeys.recording(wc, true);
+        assert.equal(tabKeys.input(W, wc, ev, { type: 'keyDown', key: 'Tab', control: true }), false, 'shortcut recording receives Control+Tab');
+        assert.equal(prevented, 2);
+      } finally { electron.exports = original; safeBrowsing.warningOf = realWarningOf; }
+    }
     const store = reading.create({ profile: A, dir: A.dir }), other = reading.create({ profile: B, dir: B.dir });
     const article = { url: 'https://reading.test/story', title: '<script>title</script>', text: 'Calm reading.\n\n'.repeat(100) };
     const r = store.add(article); assert.ok(r.ok); assert.equal(other.list().length, 0); assert.ok(!('text' in store.list()[0]));

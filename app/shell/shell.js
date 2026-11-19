@@ -104,6 +104,14 @@ const typedAddress = text =>
   /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text) ||
   /^[^\s/:?#.@]+(?:\.[^\s/:?#.@]+)*\.[a-z]{2,}(?::\d{1,5})?(?:[/?#]\S*)?$/i.test(text);
 
+// Only main resolves the bundled list; the shell asks about a bang-shaped input.
+const bangInput = text => /(?:^|\s)![^\s!]+(?=\s|$)/.test(text);
+async function siteAddress(text) {
+  if (typedAddress(text)) return true;
+  if (!bangInput(text) || text.startsWith('/') || KEYISH.test(text)) return false;
+  return (await call(dot.omni.suggest(text))).siteSearch === true;
+}
+
 // name: provider label ('Anthropic', 'OpenRouter', …) or '' while unknown.
 const keyPhFor = (name, set) => (set ? `Replace ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`
   : `Paste ${name ? name + ' ' : ''}API key · Enter saves · Esc cancels`);
@@ -805,7 +813,7 @@ cmd.addEventListener('keydown', e => {
 async function submit(v, pick) {
   const text = v.trim();
   if (document.documentElement.dataset.dotAi === 'off') askMode = false;
-  if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !typedAddress(text))) {
+  if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !await siteAddress(text))) {
     cmd.value = '';
     const r = run(v, pick);
     if (document.activeElement === cmd && !cmd.value) cmd.blur();   // done: the address comes back (a command that wants more text refilled it)
@@ -877,13 +885,14 @@ function updateSuggest() {
   const text = typedText().trim(), seq = ++sugSeq;
   // commands have the / menu; Ask words are a question, not a place (an address typed in Ask still gets its list).
   // An empty bar in Search shows the quick picks.
-  if ((askMode && !typedAddress(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.dotWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
+  if ((askMode && !typedAddress(text) && !bangInput(text)) || text.startsWith('/') || (text.length > 2048 || (text.length > 200 && !window.dotWave2?.siteSearch(text))) || KEYISH.test(text) || document.activeElement !== cmd) {
     return closeSuggest();
   }
   sugTimer = setTimeout(async () => {
     const [r, recalled] = await Promise.all([call(dot.omni.suggest(text)), call(dot.recall.suggest(text))]);   // 70: Recall rows join the list
     // the text changed, the field was left, or a command or address was set without typing meanwhile
     if (seq !== sugSeq || document.activeElement !== cmd || typedText().trim() !== text) return;
+    if (askMode && !typedAddress(text) && !r.siteSearch) return closeSuggest();
     let items = r.ok && Array.isArray(r.items)
       ? r.items.filter(s => s && typeof s.title === 'string' && typeof s.url === 'string' && Object.hasOwn(KIND, s.kind)).slice(0, 8) : [];
     const extra = recalled.ok && Array.isArray(recalled.items) ? recalled.items.filter(s => s?.kind === 'recall' && typeof s.title === 'string' && typeof s.url === 'string').slice(0, 2) : [];
@@ -1056,7 +1065,7 @@ const commandHandlers = {
   '/recall': text => opener(() => dot.recall.open(text))(),
   '/summarise video': () => window.dotAi.video(),
   '/shortcuts': () => window.dotWave2.cheat(),
-  ...Object.fromEntries(['/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
+  ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
   '/start': openStartPanel,
   '/space delete': name => deleteSpace(name || space),
   '/new': newTab,
@@ -1238,7 +1247,7 @@ async function run(raw, pick) {
   if (!hit) {
     // Search keeps plain text as web navigation; Ask sends words to the streamed chat panel.
     if (!q.startsWith('/')) {
-      if(!askMode||typedAddress(text))return go(text);
+      if(!askMode||await siteAddress(text))return go(text);
       const r=await call(dot.chat.ask(text));
       if(!r.ok)echo(errText(r),4000);
       return r;

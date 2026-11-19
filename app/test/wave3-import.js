@@ -64,6 +64,11 @@ const digest = folder => {
     const original = digest(fx.appSupport), originalSafari = digest(fx.safariDir);
     const detected = await call('import:detect');
     assert.equal(detected.browsers[0].profileNames.Default, 'Personal'); assert.equal(detected.browsers[0].profileNames['Profile 1'], 'Work');
+    assert.equal(detected.browsers.find(b => b.id === 'helium').name, 'Helium');
+    const helium = await call('import:preview', { browserId: 'helium' });
+    assert.equal(helium.samples.bookmarks[0].url, 'https://helium-fixture.test/');
+    const heliumLogins = await chromium.read({ browserId: 'helium', appSupport: fx.appSupport, want: { logins: true }, secretProvider: fx.heliumSecretProvider });
+    assert.equal(heliumLogins.logins[0].password, fx.passwords[0]);
     const preview = await call('import:preview', { browserId: 'brave' });
     const workPreview = await call('import:preview', { browserId: 'brave', sourceProfile: 'Profile 1' });
     assert.equal(workPreview.counts.bookmarks, 1); assert.equal(workPreview.samples.bookmarks[0].url, 'https://work-profile.test/');

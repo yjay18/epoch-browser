@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§237 registers `/copy link` (CmdOrCtrl+Shift+C), `/previous tab` (Ctrl+Tab) and `/next tab` (Ctrl+Shift+Tab) in the shared, rebindable command table, menu, Settings and shortcut sheet. Their defaults yield to saved owner assignments on the same physical key; only the conflicting new command becomes unbound, without rewriting or discarding the saved table. Menu accelerators, labels, matching and validation use the same effective binding. Clearing the collision restores the default. `tab-keys.js` handles matching before page/bar input; the existing exact-window route also handles key-up after focus moves. Shortcut recording suppresses these actions and native menus until cancelled, navigation or destruction. Copy reads the active tab's real HTTP(S)/owner-file URL, refuses Home, internal/error pages, active Safe Browsing warnings and every file address within Dot's own app directory, works in private windows and echoes “✓ Copied link” after clipboard success. Captions retains CmdOrCtrl+Alt+Shift+C. Rebindings without Control perform a single MRU step; held Control uses the tab manager's snapshot. Node regressions in `test/wave2-keys.js` cover legacy shortcut reload, collisions and copy refusals, with an in-memory clipboard. No new IPC grant or renderer bundle is added. §235 suggestions mark explicit site searches so Ask-mode bang queries resolve in main.
+
 §234 amendment: The AI-off IPC check remains after exact-sender admission and before UI mutations. It covers singular dashboard chat/generation, Looks changes, watch re-finding and model image-card actions; manual image actions, local widget refresh and local Recall remain available.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
@@ -120,6 +122,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/wave3-ai.js](../../shell/wave3-ai.js) — 70: the AI card &#40;rewrite, ask about this space, video summary&#41; and the bar&#39;s Recall rows. Model and page text are always text nodes; main keeps…
 - [shortcuts.js](../../shortcuts.js) — One command table drives menu accelerators, recording and the shell&#39;s shortcut hints.
 - [sidebar.js](../../sidebar.js) — Owner-only web panels, outside the tab/agent registry. Panels share the profile session.
+- [tab-keys.js](../../tab-keys.js) — §237: owner keyboard actions, shared by native menus and all window input surfaces.
 - [task-manager.js](../../task-manager.js) — Owner-only process inventory. End resolves an opaque row again; a shell never supplies an OS PID.
 - [w6-memory.js](../../w6-memory.js) — One row per OS process; view owners and idle lifetimes stay in main.
 <!-- generated:files:end -->

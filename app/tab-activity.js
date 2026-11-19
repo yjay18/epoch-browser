@@ -5,6 +5,19 @@ const validTime = (value, now = Date.now()) => Number.isSafeInteger(value) && va
 const metadata = (tab, now = Date.now()) => validTime(tab.lastActiveAt, now) ? { lastActiveAt: tab.lastActiveAt } : {};
 const minutesAgo = (tab, now = Date.now()) => validTime(tab.lastActiveAt, now) ? Math.max(0, (now - tab.lastActiveAt) / 60000) : 0;
 const touch = (tab, now = Date.now()) => { tab.lastActiveAt = now; };
+// §237: freeze recency while the owner walks it; seenAt breaks same-millisecond ties.
+function mruSnapshot(rows, active) {
+  const ids = [...rows].sort((a, b) => b.lastActiveAt - a.lastActiveAt || (b.seenAt || 0) - (a.seenAt || 0)).map(t => t.id);
+  return { ids: [active, ...ids.filter(id => id !== active)].filter(id => ids.includes(id)), index: 0 };
+}
+function mruStep(cycle, direction, exists) {
+  for (let n = 0; n < cycle.ids.length; n++) {
+    cycle.index = (cycle.index + direction + cycle.ids.length) % cycle.ids.length;
+    const id = cycle.ids[cycle.index];
+    if (exists(id)) return id;
+  }
+  return null;
+}
 const protectedTab = (m, tab) => tab.id === m.activeId() || !!tab.pinned || !!tab.audible || !!m.isOwnerTyping?.(tab.id);
 function inactive(m, tab, minutes, now = Date.now()) {
   return !protectedTab(m, tab) && validTime(tab.lastActiveAt, now) && minutesAgo(tab, now) >= minutes;
@@ -65,4 +78,4 @@ function researchTurn(m, title) {
   }
   return { add(id) { if (!seen.has(id)) { seen.add(id); opened.set(id, undefined); moves.set(id, m.movesOf?.(id) || 0); } sync(); }, sync };
 }
-module.exports = { validTime, metadata, minutesAgo, touch, inactive, filter, selectionUnchanged, closeDetails, groupName, researchTurn };
+module.exports = { validTime, metadata, minutesAgo, touch, mruSnapshot, mruStep, inactive, filter, selectionUnchanged, closeDetails, groupName, researchTurn };

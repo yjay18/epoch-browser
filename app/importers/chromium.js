@@ -3,12 +3,12 @@
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto');
 const { sourcePath } = require('./source-path'), copies = require('./temp-copies');
 const MAC_PROFILES = Object.freeze({ chrome: 'Google/Chrome/Default', brave: 'BraveSoftware/Brave-Browser/Default',
-  edge: 'Microsoft Edge/Default', vivaldi: 'Vivaldi/Default', arc: 'Arc/User Data/Default', comet: 'Comet/Default',
+  edge: 'Microsoft Edge/Default', vivaldi: 'Vivaldi/Default', arc: 'Arc/User Data/Default', helium: 'net.imput.helium/Default', comet: 'Comet/Default',
   perplexity: 'Perplexity/Default', chromium: 'Chromium/Default', opera: 'com.operasoftware.Opera/Default', operagx: 'com.operasoftware.OperaGX/Default' });
-const NAMES = Object.freeze({ chrome: 'Chrome', brave: 'Brave', edge: 'Microsoft Edge', vivaldi: 'Vivaldi', arc: 'Arc',
+const NAMES = Object.freeze({ chrome: 'Chrome', brave: 'Brave', edge: 'Microsoft Edge', vivaldi: 'Vivaldi', arc: 'Arc', helium: 'Helium',
   comet: 'Comet', perplexity: 'Perplexity', chromium: 'Chromium', opera: 'Opera', operagx: 'Opera GX' });
 const SAFE_STORAGE_ACCOUNT = name => `${name} Safe Storage`;
-const SERVICES = { comet: ['Comet Safe Storage', 'Perplexity Safe Storage', 'Chrome Safe Storage'],
+const SERVICES = { helium: ['Helium Storage Key'], comet: ['Comet Safe Storage', 'Perplexity Safe Storage', 'Chrome Safe Storage'],
   perplexity: ['Perplexity Safe Storage', 'Comet Safe Storage', 'Chrome Safe Storage'],
   operagx: ['Opera Safe Storage', 'Opera GX Safe Storage'], arc: ['Arc Safe Storage', 'Chrome Safe Storage'],
   chromium: ['Chromium Safe Storage', 'Chrome Safe Storage'] };
@@ -126,7 +126,7 @@ function decryptPassword(enc, key) { const b = decryptBytes(enc, key); if (!b) r
 async function storageKey(browserId, provider) {
   if (typeof provider !== 'function') throw Object.assign(new Error('no Keychain access for passwords'), { code: 'refused' });
   for (const service of SERVICES[browserId] || [SAFE_STORAGE_ACCOUNT(NAMES[browserId])]) {
-    const secret = await copies.wait(Promise.resolve().then(() => provider(service))); if (secret) return keyFrom(secret);
+    const secret = await copies.wait(Promise.resolve().then(() => provider(service, browserId === 'helium' ? 'Helium' : undefined))); if (secret) return keyFrom(secret);
   }
   throw Object.assign(new Error('macOS did not hand over the browser Safe Storage key'), { code: 'cancelled' });
 }
@@ -282,13 +282,14 @@ async function preview(a = {}) {
   }
   return { counts, samples, errors };
 }
-function keychainSecret(service) {
+function keychainSecret(service, account) {
   const exec = args => new Promise(resolve => require('node:child_process').execFile('/usr/bin/security', args, { timeout: 120000, signal: copies.signal() }, (error, stdout) => resolve({ error, stdout })));
+  const identity = ['-s', service, ...(account ? ['-a', account] : [])];
   return (async () => {
-    const found = await exec(['find-generic-password', '-s', service]);
+    const found = await exec(['find-generic-password', ...identity]);
     if (found.error?.code === 44) return null; // missing service: continue the ordered candidate list
     if (found.error) throw Object.assign(new Error('macOS did not unlock browser Safe Storage'), { code: 'cancelled' });
-    const result = await exec(['find-generic-password', '-w', '-s', service]);
+    const result = await exec(['find-generic-password', '-w', ...identity]);
     if (result.error) throw Object.assign(new Error('macOS did not unlock browser Safe Storage'), { code: 'cancelled' });
     return String(result.stdout).trim() || null;
   })();
@@ -312,7 +313,17 @@ if (require.main === module) {
     const temps = () => fs.readdirSync(os.tmpdir()).filter(n => n.startsWith('dot-import-')).sort().join();
     const tempsBefore = temps();
     try {
-      assert.deepEqual(detect(fx.appSupport), [{ id: 'brave', name: 'Brave', profiles: ['Default', 'Profile 1'], profileNames: { Default: 'Personal', 'Profile 1': 'Work' } }]);
+      assert.deepEqual(detect(fx.appSupport).filter(b => b.id !== 'helium'), [{ id: 'brave', name: 'Brave', profiles: ['Default', 'Profile 1'], profileNames: { Default: 'Personal', 'Profile 1': 'Work' } }]);
+      assert.equal(detect(fx.appSupport).find(b => b.id === 'helium').name, 'Helium');
+      const helium = await read({ browserId: 'helium', appSupport: fx.appSupport, want: { bookmarks: true, logins: true }, secretProvider: fx.heliumSecretProvider });
+      assert.equal(helium.logins[0].password, fx.passwords[0]);
+      assert.equal(helium.bookmarks[0].url, 'https://helium-fixture.test/');
+      const cp = require('node:child_process'), realExec = cp.execFile, calls = [];
+      cp.execFile = (bin, args, _opts, done) => { assert.equal(bin, '/usr/bin/security'); calls.push(args); done(null, fx.secret); };
+      try {
+        assert.equal(await keychainSecret('Helium Storage Key', 'Helium'), fx.secret);
+        assert.deepEqual(calls, [['find-generic-password', '-s', 'Helium Storage Key', '-a', 'Helium'], ['find-generic-password', '-w', '-s', 'Helium Storage Key', '-a', 'Helium']]);
+      } finally { cp.execFile = realExec; }
       const dir = profileDir('brave', { appSupport: fx.appSupport });
       const before = fs.readFileSync(path.join(dir, 'Login Data'));
       const p = await preview({ browserId: 'brave', appSupport: fx.appSupport });

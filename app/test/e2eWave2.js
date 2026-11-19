@@ -4,10 +4,42 @@ const ARTICLE = '<!doctype html><html lang="en"><meta charset="utf-8"><title>A q
 module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainExports, invoke, base }) => {
   const settings = require('../settings-store').of(P0), store = require('../reading-list').of(P0), win = mainExports.windowOf(P0), shell = win.shellView.webContents;
   const saved = { keywords: settings.get('siteKeywords'), shortcuts: settings.get('shortcuts'), sidebar: settings.get('sidebar') }, ids = [], initial = tabs.activeId(); let inc, network, background;
+  const { clipboard } = require('electron'), realClipboard = { writeText: clipboard.writeText, readText: clipboard.readText };
+  let clipboardText = '';
+  clipboard.writeText = async value => { clipboardText = String(value); };
+  clipboard.readText = async () => clipboardText; // Native key route, in-memory clipboard only.
   try {
+    settings.set('shortcuts', {});
     await until(() => S('!!window.dotWave2'));
     const yt = await S(`dot.omni.suggest('yt cats')`), bang = await S(`dot.omni.suggest('cats !yt')`);
     check('W2 keyword and bang suggestions preview the same site query', yt.items?.[0]?.title === 'Search YouTube for cats' && yt.items[0].url === bang.items?.[0]?.url);
+    const imdb = await S(`dot.omni.suggest('!imdb dune')`);
+    check('W33 bundled IMDB bang suggestion', imdb.items?.[0]?.title === 'Search IMDB for dune' && new URL(imdb.items[0].url).hostname.endsWith('imdb.com'));
+    const recent = [];
+    for (const label of ['a', 'b', 'c']) {
+      const id = tabs.create({ url: base + '/wave2-article#' + label }); ids.push(id); recent.push(id); await loaded(id);
+    }
+    const [a, b, c] = recent;
+    tabs.activate(a); tabs.activate(b); tabs.activate(c);
+    const press = (wc, keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); };
+    W(c).focus(); W(c).sendInputEvent({ type: 'keyDown', keyCode: 'Control', modifiers: ['control'] });
+    press(W(c), 'Tab', ['control']);
+    check('W33 Control+Tab from a web page activates B', !!await until(() => tabs.activeId() === b));
+    press(W(b), 'Tab', ['control']);
+    check('W33 held Control walks the snapshot to A', !!await until(() => tabs.activeId() === a));
+    W(a).sendInputEvent({ type: 'keyUp', keyCode: 'Control', modifiers: [] });
+    await sleep(50);
+    shell.focus(); await S(`document.querySelector('#cmd').focus();true`);
+    press(shell, 'Tab', ['control']);
+    check('W33 landed A is most recent and the bar uses the same cycle', !!await until(() => tabs.activeId() === c));
+    W(c).sendInputEvent({ type: 'keyUp', keyCode: 'Control', modifiers: [] });
+    press(W(c), 'C', ['meta', 'shift']);
+    check('W33 copy link shortcut copies the real page URL', !!await until(async () => await clipboard.readText() === base + '/wave2-article#c'));
+    const copied = await clipboard.readText();
+    tabs.activate(tabs.homeTab());
+    press(W(tabs.homeTab()), 'C', ['meta', 'shift']); await sleep(80);
+    check('W33 Home leaves the clipboard unchanged', await clipboard.readText() === copied);
+    tabs.activate(c);
     check('W2 site searches resolve before navigation', tabs.normalizeInput('gh dot').url === 'https://github.com/search?q=dot' && tabs.normalizeInput('w bridges').url.includes('search=bridges') && tabs.normalizeInput('/new !yt').error === 'command');
     const st = await S(`dot.settings.open('search')`); ids.push(st.id); await loaded(st.id); const swc = W(st.id), js = code => swc.executeJavaScript(code);
     await until(() => js(`document.querySelectorAll('#siteKeywords .keyword-row').length === 8`));
@@ -94,9 +126,15 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, PB, mainE
     if (privateOpen.ok && inc) {
       await until(() => !inc.shellView.webContents.isLoading());
       const I = code => inc.shellView.webContents.executeJavaScript(code);
+      const privateId = inc.tabs.create({ url: base + '/wave2-article#private' }), pwc = inc.tabs.wcOf(privateId);
+      await until(() => pwc.getURL() === base + '/wave2-article#private' && !pwc.isLoading()); pwc.focus();
+      press(pwc, 'C', ['meta', 'shift']);
+      check('W33 copy link works in a private window', !!await until(async () => await clipboard.readText() === base + '/wave2-article#private'));
       check('W2 private windows cannot read or store offline copies', (await I('dot.readingList.list()')).error === 'incognito' && (await I('dot.readingList.save()')).error === 'incognito');
     } else check('W2 private window opens for isolation check', false);
   } finally {
+    Object.assign(clipboard, realClipboard);
+    win.tabs.endRecentCycle();
     network?.disableNetworkEmulation(); background?.close();
     if (inc) inc.win.close();
     await S('dotWave2?.closeCheat()').catch(() => {});

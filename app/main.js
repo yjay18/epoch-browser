@@ -1073,7 +1073,7 @@ function registerIpc() {
   handle('settings:sections', ({ open, recording }, { W, sender }) => {
     if (recording !== undefined && typeof recording !== 'boolean') return BAD;
     if (open !== undefined && (!Array.isArray(open) || open.length > SECTIONS.size || open.some(s => !SECTIONS.has(s)))) return BAD;
-    if (recording !== undefined) sender.setIgnoreMenuShortcuts(recording);
+    if (recording !== undefined) require('./tab-keys').recording(sender, recording);
     if (open !== undefined) W.settingsSections = [...new Set(open)];
     return { ok: true, open: W.settingsSections || [] };
   }, 'settings');
@@ -1150,7 +1150,7 @@ function buildMenu(target = focusedW()) {
   const on = fn => () => { const W = shortcutWindow || focusedW(); if (W) fn(W, W.profile); }, fsW = target;
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
   const shortcuts = require('./shortcuts'), saved = fsW ? settings.of(fsW.profile).get('shortcuts') : {};
-  const binding = id => ({ id: 'shortcut:' + id, visible: settings.aiOn() || !require('./command-list').find(c => c.c === id)?.ai, accelerator: !settings.aiOn() && require('./command-list').find(c => c.c === id)?.ai ? undefined : shortcuts.effective(id, saved) });
+  const binding = id => ({ id: 'shortcut:' + id, visible: settings.aiOn() || !require('./command-list').find(c => c.c === id)?.ai, accelerator: !settings.aiOn() && require('./command-list').find(c => c.c === id)?.ai ? undefined : shortcuts.effective(id, saved) || undefined });
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -1166,6 +1166,9 @@ function buildMenu(target = focusedW()) {
       submenu: [
         { label: 'New tab', ...binding('/new'), click: on(W => { newTab(W); }) },
         { label: 'New incognito window', click: on(W => incognito.open(profiles.base(W.profile))) }, // pass D1: no shortcut
+        { label: "Copy this page's link", ...binding('/copy link'), click: on(W => require('./tab-keys').copy(W)) },
+        { label: 'Previous recent tab', ...binding('/previous tab'), click: on(W => W.tabs.cycleRecent(1)) },
+        { label: 'Next recent tab', ...binding('/next tab'), click: on(W => W.tabs.cycleRecent(-1)) },
         { label: 'Reopen closed tab', ...binding('/reopen'), click: on((_W, P) => navExtras.reopen(P)) },
         { label: 'Close tab', ...binding('/close'), click: (...a) => { const f = BaseWindow.getFocusedWindow(); if (siteAppWindow(f)) f.close(); else onActive((W, id) => W.tabs.close(id))(...a); } },
         { label: 'Open location', ...binding('/location'), click: on(W => focusShell(W, 'address')) },
@@ -1517,6 +1520,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
     const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.notesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
+    if (owner && require('./tab-keys').input(owner, wc, e, i)) return;
     if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));
     if (W && i.type === 'keyDown' && i.key === 'Escape') { e.preventDefault(); setGhosts(W, false); return; }

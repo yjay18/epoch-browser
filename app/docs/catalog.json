@@ -11,7 +11,8 @@
     ".json"
   ],
   "sourceFiles": [
-    "package.json"
+    "package.json",
+    "bangs.LICENSE"
   ],
   "exclusions": [
     {
@@ -141,7 +142,8 @@
         "shortcuts.js",
         "sidebar.js",
         "task-manager.js",
-        "w6-memory.js"
+        "w6-memory.js",
+        "tab-keys.js"
       ]
     },
     "tabs-navigation": {
@@ -187,7 +189,9 @@
         "tab-groups.js",
         "tabs.js",
         "temp-tabs.js",
-        "trail.js"
+        "trail.js",
+        "bangs.json",
+        "bangs.LICENSE"
       ]
     },
     "chat-agent": {
@@ -696,7 +700,8 @@
         "build/entitlements.mac.plist",
         "build/make-icon.js",
         "mcp-server.js",
-        "package.json"
+        "package.json",
+        "bin/build-bangs.js"
       ]
     },
     "tests": {
@@ -4117,6 +4122,51 @@
         "extensions-plugins"
       ],
       "edges": []
+    },
+    "235": {
+      "summary": "Bundled Kagi bangs",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc",
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "67",
+          "scope": "main-only bundled bang fallback after owner site keywords"
+        }
+      ]
+    },
+    "236": {
+      "summary": "Import from Helium",
+      "areas": [
+        "storage-import-recovery",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "71",
+          "scope": "Helium source metadata and confirmed service/account identity"
+        }
+      ]
+    },
+    "237": {
+      "summary": "Copy link and recent tab keys",
+      "areas": [
+        "tabs-navigation",
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "67",
+          "scope": "three rebindable tab commands, owner-binding priority, safe copy links and window-scoped MRU cycling"
+        }
+      ]
     }
   },
   "fileSummaries": {
@@ -4272,6 +4322,8 @@
     "plugin-starters/dot-ink/tokens.json": "Theme color, typography and material tokens for dot-ink.",
     "plugin-starters/dot-phosphor/dot-plugin.json": "Bundled plugin manifest: Phosphor.",
     "plugin-starters/dot-phosphor/tokens.json": "Theme color, typography and material tokens for dot-phosphor.",
-    "colour.js": "sRGB parsing, mixing, luminance, contrast and lightness nudges for theme variants and owner colours."
+    "colour.js": "sRGB parsing, mixing, luminance, contrast and lightness nudges for theme variants and owner colours.",
+    "bangs.json": "Generated compact HTTPS bang fallback from the pinned Kagi source; loaded only in main.",
+    "bangs.LICENSE": "Kagi Search copyright and MIT permission notice for the bundled bang list."
   }
 }

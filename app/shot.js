@@ -1754,7 +1754,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     try {
       importer._setOverrides({ appSupport: fx.appSupport, safariDir: fx.safariDir, secretProvider: () => fx.secret });
       ip = tabs.openImport(); await loaded(ip);
-      await until('Wave 3 browser profiles', () => J(`return q('#browsers')?.textContent.includes('Personal')`));
+      await until('Wave 3 browser profiles', () => J(`return q('#browsers')?.textContent.includes('Personal') && q('#browsers')?.textContent.includes('Helium')`));
       await J(`q('#pCancel').click();q('#s-summary').hidden=true;q('#import').scrollIntoView({block:'start'});return true`);
       await sleep(SETTLE_MS); await shoot(p + 'w3-import-01-profiles');
       await J(`q('#browsers .row button').click();return true`);
@@ -1781,9 +1781,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       settings.set('shortcuts', {});
       const web = tabs.create({ url: url + 'wave2-article' }); made.push(web); await loaded(web, url + 'wave2-article');
       await until('Wave 2 controller', () => S('!!window.dotWave2'));
-      focusShell('command', 'yt cats'); await typed('yt cats');
+      focusShell('command', '!imdb dune'); await typed('!imdb dune');
       await S(`document.querySelector('#cmd').dispatchEvent(new Event('input')); true`);
-      await until('keyword suggestion', () => S(`document.querySelector('#suggest')?.textContent.includes('Search YouTube for cats')`));
+      await until('keyword suggestion', () => S(`document.querySelector('#suggest')?.textContent.includes('Search IMDB for dune')`));
       await sleep(SETTLE_MS); await shoot(p + 'w2-01-keyword-suggestion');
       await S('closeSuggest(); document.querySelector("#cmd").blur(); true');
       const st = tabs.openSettings(); made.push(st); await loaded(st);
@@ -2237,7 +2237,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW9Docs, passWave5Listen };
+      if (ONLY) { const named = { passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW9Docs, passWave5Listen };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

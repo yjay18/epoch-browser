@@ -16,6 +16,10 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§235 adds bundled Kagi bangs after owner site keywords. Only main lazily loads `bangs.json`; browser uses of `site-keywords.js` retain owner lookup alone. A standalone `!trigger` or alias matches case-insensitively anywhere, searches with the other words or opens its HTTPS domain alone. Bare keywords never select bundled entries; slash commands and explicit URLs retain precedence. The shell asks main for bang resolution in Ask mode. `bin/build-bangs.js <upstream-json>` regenerates the compact fallback from commit `af28e0bd9169fc76ada4db54536e4d72c5350a4a`, retaining safe HTTPS templates and cheap plus-space encoding; `bangs.LICENSE` keeps the MIT notice.
+
+§237 adds a per-window MRU cycle within the current space, including Home. `tab-activity.js` snapshots `lastActiveAt` with existing `seenAt` ties; live steps change neither recency value. Control release or three seconds idle commits the landed tab. Ordinary activation, space changes and disposal end a cycle; vanished tabs are skipped. `node tabs.js` covers snapshot, reverse, landed recency, Home, scope and idle cleanup; `node test/wave2-keys.js` covers main input, legacy shortcut preservation and copy boundaries (including active warnings and all app-owned file URLs). Hidden suite `w2keys` exercises native input.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §228 attaches the trusted navigation chrome to Looks as a shell surface and includes `W.navigationView` in refresh. Previewed web pages remain separate and receive no look. See [look propagation](extensions-plugins.md).
@@ -66,6 +70,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 <!-- generated:files:start -->
 - [archived-tabs.js](../../archived-tabs.js) — Auto-archived URLs belong to their profile. No page content, images or private-window history is saved.
+- [bangs.LICENSE](../../bangs.LICENSE) — Kagi Search copyright and MIT permission notice for the bundled bang list.
+- [bangs.json](../../bangs.json) — Generated compact HTTPS bang fallback from the pinned Kagi source; loaded only in main.
 - [bookmarks.js](../../bookmarks.js) — Bookmarks: storage, the bookmarks panel/bar, /bookmarks, ⌘D, and omnibox suggestions. Per profile, per space. Not secret, so plain JSON…
 - [highlights.js](../../highlights.js) — §179: highlights on web pages. The owner selects text, right-clicks, Highlight; it comes back on later visits. Painted with the CSS Custom…
 - [history.js](../../history.js) — Browsing history &#40;per profile&#41; and the address bar&#39;s suggestions. No Electron at the top level.

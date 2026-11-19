@@ -5,7 +5,7 @@ const chromium = require('../importers/chromium'), samples = require('../pages/i
 (async () => {
   const fx = require('../importers/fixture').fixture({ extensionStates: true, repeatedHistory: true });
   try {
-    for (const browserId of ['chrome', 'edge', 'brave', 'arc']) {
+    for (const browserId of ['chrome', 'edge', 'brave', 'arc', 'helium']) {
       const p = await chromium.preview({ browserId, profilePath: fx.profile });
       const enabled = Object.fromEntries(p.samples.extensions.map(r => [r.id[0], r.enabled]));
       assert.deepEqual(enabled, { a: true, c: false, d: false, e: false, f: true, g: true, h: false }, browserId + ' uses the shared Chromium keys');

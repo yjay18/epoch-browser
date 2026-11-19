@@ -69,6 +69,8 @@ The divider can be dragged or adjusted from the keyboard.
 
 Cmd+T opens a tab, Cmd+W closes it, Cmd+R reloads, Cmd+F finds and Cmd+D bookmarks.
 Cmd+Plus/Minus/0 controls zoom, Cmd+P prints and Cmd+Option+I opens developer tools.
+Cmd+Shift+C copies this page’s link; Control+Tab / Control+Shift+Tab walk recent tabs in this space until you release Control (all three are rebindable in Settings › Shortcuts, and existing assignments take priority).
+Use `!imdb dune` or `dune !imdb` to search a bundled site, or `!imdb` to open it; your own site keywords take priority.
 Custom shortcut settings and the command menu are the current shortcut inventory.
 
 ## Downloads, permissions and privacy
@@ -297,7 +299,7 @@ AI only hears "signed in as <username>" or why it failed. Owner address/card aut
 ## Import and bookmarks
 
 `/import` opens the trusted import controls. Choose a source browser/profile and a target Dot profile.
-Chromium sources include Chrome, Brave, Edge, Arc, Vivaldi and Comet; Safari has a separate importer.
+Chromium sources include Chrome, Brave, Edge, Arc, Helium, Vivaldi and Comet; Safari has a separate importer.
 Select only the categories you want: passwords, bookmarks, history, cookies, addresses, cards,
 search engines or extensions where the source supports them. Cookies/cards are separate opt-ins;
 session-only cookies have their own option. Previews never show passwords or full card numbers.
