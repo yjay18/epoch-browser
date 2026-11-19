@@ -384,6 +384,9 @@ function createManager(o) {
     // every listener is recorded, so detach() can hand the page back to a ghost without closing it (pass 4.5, 17.6.4)
     t.listeners = [];
     const on = (ev, fn) => { wc.on(ev, fn); t.listeners.push([ev, fn]); };
+    on('did-start-navigation', (e, url, inPlace, mainFrame) => {
+      require('./first-web-page').observe(e.url ?? url, e.isMainFrame ?? mainFrame, e.isSameDocument ?? inPlace);
+    });
     // A popup can close itself; Electron then clears view.webContents. Discard replaces its own destroyed view.
     on('destroyed', () => {
       if (managers.has(m) && tabs.get(t.id) === t && t.view === view && !t.discarding) {

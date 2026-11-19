@@ -62,6 +62,17 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     assert.equal(info.CFBundleName, 'Fixture'); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('open -n -b com.yuuv.dotbrowser --args')); assert.notEqual(apps.partition(actual, a.id), apps.partition(B, a.id)); assert.ok(fs.readFileSync(path.join(dest, 'Contents/MacOS/launch'), 'utf8').includes('--site-app=' + a.id)); assert.equal(fs.statSync(path.join(dest, 'Contents/MacOS/launch')).mode & 0o777, 0o755);
     assert.equal(settings.of(B).get('siteApps').length, 0); assert.equal(settings.create(pc(actual)).get('siteApps')[0].id, a.id);
     const record = apps.live.get('default:' + a.id); assert.ok(record); assert.ok(!record.view.webContents.prefs.nodeIntegration); assert.equal(record.chrome.webContents.prefs.preload.endsWith('preload-site-app.js'), true);
+    const firstWebPage = require('../first-web-page'); let released = false;
+    firstWebPage.ready.then(() => { released = true; });
+    record.chrome.webContents.emit('did-start-navigation', { url: 'https://chrome-fixture.test/', isMainFrame: true });
+    record.view.webContents.emit('did-start-navigation', { url: a.url, isMainFrame: false });
+    record.view.webContents.emit('did-start-navigation', { url: a.url, isMainFrame: true, isSameDocument: true });
+    record.view.webContents.emit('did-start-navigation', { url: 'file:///fixture/app.html', isMainFrame: true });
+    await Promise.resolve(); assert.equal(firstWebPage.seen, false); assert.equal(released, false);
+    record.view.webContents.emit('did-start-navigation', { url: a.url, isMainFrame: true });
+    await Promise.resolve();
+    assert.equal(firstWebPage.seen, true, 'a site-app page releases quiet launch without a browser tab');
+    assert.equal(released, true, 'site-app navigation resolves the shared promise');
     assert.deepEqual(apps.lookContents(actual), [record.chrome.webContents]);
     assert.deepEqual(apps.lookContents(B), [], 'site-app look targets stay inside the owning profile');
     const e = { sender: wc, senderFrame: wc.mainFrame }; assert.equal(channels['site-app:action'](e, null).ok, false); assert.equal(channels['site-app:action'](e, { op: 'reload' }).ok, false);

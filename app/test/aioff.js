@@ -50,10 +50,15 @@ async function harnessCleanup(store, kind, initial, failure) {
     if (code.startsWith('!!document.getElementById(')) return store.get('aiFeatures.enabled');
     return true;
   } };
-  const owner = { shellView: { webContents: shell, getBounds: () => ({}) }, dashboardId: 'original-board', dashboardName: 'Original board' };
+  const owner = { shellView: { webContents: shell, getBounds: () => ({}) }, prompts: new Map(), dashboardId: 'original-board', dashboardName: 'Original board' };
+  const mainExports = { windowOf: () => owner, showMinimalStart: () => require('../minimal-start').show((req, opts) => {
+    assert.equal(opts.timeoutMs, 0);
+    return new Promise(resolve => { owner.prompts.set('minimal-start', { ask: req, finish(choice) { owner.prompts.delete('minimal-start'); resolve(choice); } }); });
+  }) };
   const boards = { state: { revision: 0 }, create: () => (board = { id: 'fixture-board' }), remove: () => { board = null; } };
   const mocks = {
-    '../settings-store': { of: () => ({ get: key => store.get(key), set: (...args) => store.set(...args), searchTemplate: () => template }) },
+    '../settings-store': { aiOn: settings.aiOn, of: () => ({ get: key => store.get(key), set: (...args) => store.set(...args), searchTemplate: () => template }) },
+    '../main': mainExports,
     '../home-themes': { of: () => themes }, '../agent': agent,
     './real-keys': { fakeServers: async () => ({ requests: [], close: async () => { closed++; } }) },
     './home-harness': { homeReady: async wc => themes.state.theme === 'dotted' && current === 'fixture' && wc === tabs.wcOf(home()), removeSpace: require('./home-harness').removeSpace },
@@ -61,9 +66,12 @@ async function harnessCleanup(store, kind, initial, failure) {
   };
   const provider = { name: 'outer-fixture', available: () => true }, previous = agent.setProvider(provider);
   const driver = isolated('test/' + (kind === 'e2e' ? 'e2eAiOff.js' : 'shotAiOff.js'), mocks);
-  const run = driver({ p: 'fixture-', P0: {}, profile: {}, tabs, owner, mainExports: { windowOf: () => owner }, S: shell.executeJavaScript,
+  const run = driver({ p: 'fixture-', P0: {}, profile: {}, tabs, owner, mainExports, S: shell.executeJavaScript,
+    card: async () => owner.prompts.get('minimal-start')?.ask,
+    answerCard: async choice => owner.prompts.get('minimal-start').finish(choice),
+    esc: () => { const p = owner.prompts.get('minimal-start'); p.finish(p.ask.safe); },
     BASE: 'http://fixture.test', loaded: async id => { assert(tabs.wcOf(id)); },
-    until: async (label, ready) => { assert(await (ready || label)()); },
+    until: async (label, ready) => { const result = await (ready || label)(); assert(result); return result; },
     check: (name, ok) => {
       assert(ok, name); checks.push(name);
       if ((failure === 'dashboard' && name.includes('refuses dashboard chat')) || (failure === 'end' && name.endsWith('ran to the end'))) throw Error('injected ' + failure);
@@ -86,9 +94,10 @@ async function harnessCleanup(store, kind, initial, failure) {
     assert.equal(template, 'https://fixture.test/?q=%s'); assert.equal(board, null);
     assert.equal(owner.dashboardId, 'original-board'); assert.equal(owner.dashboardName, 'Original board');
     assert.equal(fitted.size, 0); assert.equal(closed, kind === 'e2e' ? 1 : 0);
-    if (kind === 'shot') assert.equal(restored, failure === 'settings' ? 2 : 3);
+    assert.equal(owner.prompts.size, 0, 'first-launch cards always settle during cleanup');
+    if (kind === 'shot') assert.equal(restored, failure === 'minimal-start' ? 1 : failure === 'settings' ? 2 : 3);
     assert.equal(agent.setProvider(previous), provider, 'restores exact harness provider');
-    if (!failure) assert(kind === 'e2e' ? checks.includes('AI off checks ran to the end') : captures.length === 3);
+    if (!failure) assert(kind === 'e2e' ? checks.includes('AI off checks ran to the end') : captures.length === 4);
   } finally { agent.setProvider(previous); store.set('aiFeatures', savedAI); }
 }
 async function regressions(A) {
@@ -176,7 +185,7 @@ async function regressions(A) {
 
   // Replay both native drivers with inert renderers; failures must release the whole fixture space.
   for (const kind of ['e2e', 'shot']) for (const initial of ['no-home', 'home', 'dashboard']) {
-    const failures = kind === 'e2e' ? ['', 'search', 'recall', 'dashboard', 'end'] : ['', 'settings', 'home'];
+    const failures = kind === 'e2e' ? ['', 'search', 'recall', 'dashboard', 'end'] : ['', 'minimal-start', 'settings', 'home'];
     for (const failure of failures) await harnessCleanup(A, kind, initial, failure);
   }
 

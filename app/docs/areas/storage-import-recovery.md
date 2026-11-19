@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+§238 samples absence of Profiles/profiles.json and uses migrate.hasLegacy before migration; any root legacy store or space partition excludes the card, including unreadable originals. No separate first-run marker is saved. §239 gates automatic token-backed GitHub network checks until the first owner tab/site-app navigation; its timer and local offerRestart retries still run from launch. Manual update checks remain explicit.
+
 §17 defines byte-verified profile migration and retained originals. §52 owns encrypted backup, opt-in reason-only crash logs and signed/notarized update verification. §71 expands import sources; §83 revises import presentation. §85 owns session consolidation in profiles-spaces, including retained old partitions. §155 adds Notes and five more stores to backups, prunes pre-import snapshots (newest only, seven days), syncs `writePrivate` before its rename, keeps files that failed to read or belong to a newer build's format, and removes week-old update leftovers.
 
 §175: backups also carry accounts metadata, widget types, dashboard defaults, focus, site time, password health, captures, meeting notes, captions, downloads, bar mode, outside apps and agents, recommended models, art, spending and the /draw library; Recall and the local-file proof key stay out.

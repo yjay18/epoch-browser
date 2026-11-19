@@ -37,6 +37,8 @@ const rawJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } ca
 const parses = f => { try { JSON.parse(fs.readFileSync(f, 'utf8')); return true; } catch { return false; } };
 const isFile = f => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 const isDir = f => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
+// An unreadable original still identifies an upgrade; staging and cleanup leave that original untouched.
+const hasLegacy = root => LEGACY_FILES.some(f => isFile(path.join(root, f))) || LEGACY_SPACES.some(s => isDir(path.join(root, 'Partitions', 'space-' + s)));
 const sha = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const two = n => String(n).padStart(2, '0');
 /** Local YYYYMMDD-HHMMSS. */
@@ -189,7 +191,7 @@ async function migrate(root, { now = Date.now(), crashAt, onStaged } = {}) { // 
   const unreadable = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !readable(path.join(root, f)));
   const present = LEGACY_FILES.filter(f => isFile(path.join(root, f)) && !unreadable.includes(f));
   if (unreadable.length) notes.unreadable = unreadable;
-  const legacy = present.length > 0 || LEGACY_SPACES.some(s => isDir(path.join(root, 'Partitions', 'space-' + s)));
+  const legacy = hasLegacy(root);
   const stamp = stampOf(now);
   const meta = extra => JSON.stringify({ v: 1, id: DEFAULT_ID, name: 'main', color: FIRST_COLOR, locked: false, createdAt: now, ...extra });
 
@@ -268,7 +270,7 @@ async function run(root, opts = {}) {
   } finally { if (release) release(); }
 }
 
-module.exports = { LEGACY_FILES, SHARED_FILES, LEGACY_SPACES, BACKUP_PREFIX, LATE_PREFIX, CRASH_POINTS, run, stampOf };
+module.exports = { LEGACY_FILES, SHARED_FILES, LEGACY_SPACES, BACKUP_PREFIX, LATE_PREFIX, CRASH_POINTS, hasLegacy, run, stampOf };
 
 // node migrate.js : 17.5.5 over temp fixture folders with a fake safeStorage (never the real Keychain).
 if (require.main === module) {

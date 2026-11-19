@@ -1,4 +1,4 @@
-// Three hidden captures of the minimal browser, using the shot harness profile only.
+// Four hidden captures of first launch and the minimal browser, using the shot harness profile only.
 'use strict';
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle, owner }) => {
   const store = require('../settings-store').of(profile), saved = store.get('aiFeatures');
@@ -10,6 +10,16 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     // Selected passes run inside withCity; use the trusted Home document for this capture.
     themes.of(profile).configure({ theme: 'dotted' });
     space = tabs.spaces.create('AI off captures'); tabs.setSpace(space);
+    const start = tabs.homeTab({ create: true }); await loaded(start);
+    await until('first launch Home ready', () => require('./home-harness').homeReady(tabs.wcOf(start), profile));
+    store.set('aiFeatures', { enabled: true });
+    await until('AI on for first launch', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'on'"));
+    await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
+    const choice = require('../main').showMinimalStart(owner);
+    await until('minimal start card', () => shell.executeJavaScript("!document.querySelector('#prompt').hidden && document.querySelector('#prompt').dataset.kind === 'minimal-start' && document.querySelector('#promptText').textContent.includes('Start minimal or with AI')"));
+    await sleep(settle); await shoot(p + 'minimal-start', [], { on: owner });
+    for (const pending of [...owner.prompts.values()]) if (pending.ask.kind === 'minimal-start') pending.finish(pending.ask.safe);
+    await choice;
     store.set('aiFeatures', { enabled: false });
     await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
@@ -24,6 +34,7 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.dotAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
     await sleep(settle); await shoot(p + 'ai-off-home', [], { on: owner });
   } finally {
+    for (const pending of [...owner.prompts.values()]) if (pending.ask.kind === 'minimal-start') pending.finish(pending.ask.safe);
     store.set('aiFeatures', saved);
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     themes.of(profile).remember(savedTheme);

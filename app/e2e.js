@@ -159,6 +159,10 @@ async function main() {
   const INLINE = {}; // the suites written in this file, by name (test/e2e-suites.js has the order)
 
   INLINE.core = async () => { // (body kept at its old indent)
+  const firstWebPage = require('./first-web-page'); let firstWebPageResolved = false;
+  firstWebPage.ready.then(() => { firstWebPageResolved = true; });
+  await Promise.resolve();
+  check('quiet launch waits before any web page', !firstWebPage.seen && !firstWebPageResolved);
   // --- shell rendering
   check('shell draws no Home tab; the space name stands for it', await until(() => S(`document.querySelectorAll('.tab:not(.leaving)').length===1 && document.querySelectorAll('.tab:not(.leaving):not([hidden])').length===0 && document.querySelector('#spaceHome').getAttribute('aria-current')==='page'`)));
   check('the bar is empty on the start page, with the search placeholder', await S(`(c => c.value === '' && c.placeholder === 'Search or enter address · / for commands' && !document.querySelector('#address'))(document.querySelector('#cmd'))`));
@@ -212,6 +216,7 @@ async function main() {
   // --- web tab
   r = await S(`dot.tabs.new(${JSON.stringify(BASE + '/')})`); check('tabs:new http', r.ok && r.id === 2, r);
   check('shell shows Fixture tab active', await until(() => S(`document.querySelector('.tab:not(.leaving)[aria-selected=true] .t')?.textContent==='Fixture'`)));
+  check('quiet launch resolves on the fixture web page', await until(() => firstWebPage.seen && firstWebPageResolved));
   // §160: the fixed Home is not drawn, so the strip is measured on this first ordinary tab
   const geo = await S(`(() => { const r = s => document.querySelector(s).getBoundingClientRect();
     return { cmdTop: r('#term').top, rowBottom: r('.row1').bottom, termW: r('#term').width, termBottom: r('#term').bottom, rowH: r('.row1').height, tabH: r('.tab:not(.leaving):not([hidden])').height, tabBottom: r('.tab:not(.leaving):not([hidden])').bottom, titleSize: getComputedStyle(document.querySelector('.tab:not(.leaving):not([hidden]) .t')).fontSize, w: innerWidth }; })()`);

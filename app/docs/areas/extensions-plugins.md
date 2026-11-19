@@ -16,6 +16,8 @@ Validate packages and permissions before activation. Local plugin art receives n
 
 ## Current rules
 
+§239 starts extension store background timers only after the session’s first owner web navigation: first check one minute later, then daily. Explicit checks and _setStore fixture hooks are unchanged.
+
 §234 amendment: AI off also hides the Change live heading/form; manual Looks remain available. Recall settings remain available because Recall uses local text search.
 
 §234 stamps the shared AI enable state alongside material/theme on trusted surfaces. AI-only controls disappear live; bundled non-model Home art stays.

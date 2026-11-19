@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§238–§239 add node test/quiet-launch.js for fresh/legacy detection, actual disposable migration, prompt copy/choices, the one-shot gate and local update retries before any page. Widevine initialization and smoke/shot status logging run at launch independently of this gate; component-hold/probe checks are removed. test/wave2-apps.js also covers the site-app navigation reporter and its page/chrome boundary. Hidden core checks the unresolved gate before its first fixture navigation and resolution afterwards; aioff chooses Minimal and dismisses the first-launch card. passAiOff adds one minimal-start capture. These native additions require a later hidden run.
+
 §234 amendment: The existing `node test/aioff.js` gate entry covers retry/abort races, retained Teach state, local watch/computed refresh, Recall and IPC names; `node chat-store.js` covers no post-disable translation caps/accounting and `node looks.js` covers Home stamps on load/live changes. AI-off captures explicitly select Dotted and return the fixed Home to its start renderer, avoiding the selected-pass City wrapper. Hidden aioff asserts a real fixed Home off stamp, a seeded hidden Plan usage card, refused dashboard chat/Looks changes and available local Recall.
 
 AI-off acceptance and captures use a disposable space, preserving existing Home/dashboard renderers and Settings tabs. Dotted is configured on the profile store before creating the fixtures, without refreshing existing Homes. Cleanup removes the space and its fixed Home, restores the prior space/active tab, complete Home theme state and window dashboard metadata, and acceptance restores its search template and exact prior provider override. `node test/aioff.js` replays both drivers with inert renderers across success and injected failures, including an ordinary search that replaces the active renderer and failures while Recall or a dashboard is open. Native order and rendering remain separate checks.
@@ -245,6 +247,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/probe-1password.js](../../test/probe-1password.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-1password.js
 - [test/probe-cloudflare.js](../../test/probe-cloudflare.js) — cd app &#38;&#38; test/electron-lock.sh ./node&#95;modules/.bin/electron test/probe-cloudflare.js https://frame.work/
 - [test/prompt-cache.js](../../test/prompt-cache.js) — No provider calls. Exercises raw wire shapes and money, not an imitation cache server.
+- [test/quiet-launch.js](../../test/quiet-launch.js) — Node-only fresh/legacy startup and local update retry checks; all filesystem inputs are disposable.
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
@@ -252,7 +255,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
-- [test/shotAiOff.js](../../test/shotAiOff.js) — Three hidden captures of the minimal browser, using the shot harness profile only.
+- [test/shotAiOff.js](../../test/shotAiOff.js) — Four hidden captures of first launch and the minimal browser, using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.

@@ -455,9 +455,9 @@ async function check() {
   return update();
 }
 function schedule() {
-  if (S.timer || !scheduled()) return;
+  if (S.timer || !scheduled() || !S.isTest && !require('./first-web-page').seen) return;
   S.timer = setInterval(() => { check(); }, HOUR);
-  const first = setTimeout(() => { check(); }, 2 * 60e3); // and once soon after start: Dot is often open for less than an hour
+  const first = setTimeout(() => { check(); }, 2 * 60e3); // soon after the first web page: many sessions last less than an hour
   for (const t of [S.timer, first]) if (t.unref) t.unref();
 }
 
@@ -521,7 +521,7 @@ function register(ctx) {
   const { ipcMain } = require('electron');
   if (ipcMain && typeof ipcMain.on === 'function') ipcMain.on('dot:scriptlets', e => { e.returnValue = scriptletsForFrame(e.sender, e.senderFrame); });
   ctx.handle('blocker:update', () => update(), 'settings');
-  if (S.root) setImmediate(() => load().then(schedule));
+  if (S.root) setImmediate(() => load().then(() => S.isTest ? schedule() : require('./first-web-page').ready.then(schedule)));
 }
 
 module.exports = { cleanUrl, attachSession, shouldBlock, parseList, register, blockingFor, watch, verdict, pageAllowed, hidingSelectors, isAuth, status, scriptletsFor, scriptletsForFrame,

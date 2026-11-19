@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§238 shows Start minimal or with AI only when Profiles/profiles.json are absent and migration’s shared hasLegacy detector finds no root legacy stores or space partitions, including unreadable originals. Minimal writes the existing shared AI-off setting; With AI and dismissal leave it alone. No first-run flag is saved. Smoke/shot suppress it unless the main test hook is called. §239 gates Dot's own background jobs through one first-web-page promise when an owner tab or site-app page starts an HTTP(S) main-frame navigation in any window/profile. Home, internal/file pages, subframes and same-document changes do not release it. Widevine remains under castLabs' autonomous component updater: whenReady runs at launch in every mode, with smoke/shot status logging, and the first window never waits. No updatesEnabled writes or hold probe remain; the measured hold still pinged Google and prevented installation from resuming.
+
 §234 amendment: The AI-off IPC check remains after exact-sender admission and before UI mutations. It covers singular dashboard chat/generation, Looks changes, watch re-finding and model image-card actions; manual image actions, local widget refresh and local Recall remain available.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
@@ -65,8 +67,10 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
 - [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
+- [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
+- [minimal-start.js](../../minimal-start.js) — Fresh-install choice, sampled before migration creates a profile. No separate first-run setting is needed.
 - [motion.js](../../motion.js) — Native views move at their final size; layout always owns the destination.
 - [pages/external-apps.js](../../pages/external-apps.js) — App handoffs live beside the site&#39;s other remembered permissions.
 - [pages/fonts.css](../../pages/fonts.css) — Geist 1.5.1, vercel/geist-font commit 3c80bfcc1ba4988ece0eda46a282e15d29e61bbf. License: fonts/OFL.txt.

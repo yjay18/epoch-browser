@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§239 keeps shipped/cached blocking and threat data available at startup. The blocker schedules its first check two minutes after the first owner web navigation and then hourly. Safe Browsing database-open refresh, key/setting-triggered background refresh and its 15-minute timer wait on the same session gate. Direct fixture-backed refresh/listUrls hooks keep their test behaviour.
+
 §32 owns prefix-based Safe Browsing. §33 amends earlier no-preload rules with bounded scriptlet delivery. §69 owns fingerprint/banner/DNS choices. §112 and §119 exempt verification documents and descendants while ordinary pages retain protection. §85 scopes clearing and site data to a profile.
 
 §167: YouTube frames also get Dot's own `media-ad-skip` scriptlet (an ad needs the player's ad state and ad UI; it is muted, moved to its end, skipped and hidden, then the owner's mute and speed are restored). Filter lists refresh daily.

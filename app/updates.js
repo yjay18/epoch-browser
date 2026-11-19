@@ -137,7 +137,7 @@ function register(ctx) {
     }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Open Settings › About to finish updating', choices: [{ id: 'later', label: 'Later' }], safe: 'later' }));
   }
   if (!ctx.isTest) {
-    const tick = () => { for (const P of profiles.list()) if (profiles.isUnlocked(P)) { offerRestart(P); if (require('./settings-store').of(P).get('updates').automatic && Date.now() - state(P).checked > 86400000 && keys.get(SLOT, P)) check(P).catch(() => {}); } };
+    const tick = () => { for (const P of profiles.list()) if (profiles.isUnlocked(P)) { offerRestart(P); if (require('./first-web-page').seen && require('./settings-store').of(P).get('updates').automatic && Date.now() - state(P).checked > 86400000 && keys.get(SLOT, P)) check(P).catch(() => {}); } };
     const timer = setInterval(tick, 60000); timer.unref(); setTimeout(tick, 15000).unref();
   }
 }

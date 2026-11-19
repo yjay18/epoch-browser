@@ -239,6 +239,7 @@ function stateOf(P) {
   const newProfile = !states.has(P?.id || '');
   if (newProfile) states.set(P?.id || '', { P });
   const start = s => s.ready.then(async () => {
+    if (context && !context.isTest) await require('./first-web-page').ready;
     if (context && !context.isTest) await require('./keys').readyFor(P);
     if (context && database === s && prefs(P) && (!context.isTest || fixtures)) await refresh(P);
   }).catch(() => {});
@@ -413,13 +414,17 @@ async function beforeRequest(P, ses, d) {
   if (wc) { watch(P, wc); show(wc, d.url, hit, d.resourceType !== 'mainFrame'); }
   return { cancel: true };
 }
-const backgroundRefresh = P => refresh(P).catch(() => {});
+const backgroundRefresh = async P => {
+  if (context && !context.isTest) await require('./first-web-page').ready;
+  return refresh(P).catch(() => {});
+};
 function register(ctx) {
   context = ctx;
   ctx.handle('safe-browsing:status', (_p, { profile } = {}) => { const s = stateOf(profile); return { ok: true, lists: [...LISTS.map(l => ({ name: l.name, at: s.updated[l.id] || null })), ...(keyOf(profile) ? [{ name: 'Google Safe Browsing', at: s.updated.google || null }] : [])] }; }, 'settings');
   require('./settings-store').onAnyChange((P, key, value) => { if (key === 'safeBrowsing' && value.enabled) backgroundRefresh(P); });
   require('./keys').onChange(slot => { if (slot === SLOT) for (const s of states.values()) { if (!prefs(s.P)) continue; const db = stateOf(s.P); db.next = 0; db.fullNext = 0; db.full.clear(); backgroundRefresh(s.P); } });
-  const timer = setInterval(() => { for (const s of states.values()) if (prefs(s.P)) backgroundRefresh(s.P); }, 15 * 60000); timer.unref();
+  const start = () => { const timer = setInterval(() => { for (const s of states.values()) if (prefs(s.P)) backgroundRefresh(s.P); }, 15 * 60000); timer.unref(); };
+  if (ctx.isTest) start(); else require('./first-web-page').ready.then(start);
 }
 module.exports = { markAgent(wc, on) { if (on) agents.add(wc); else agents.delete(wc); }, register, beforeRequest, watch, check, agentCheck, assertPage, warningVersion: () => warningVersion, clearWarning: wc => warnings.delete(wc), warningOf: wc => warnings.get(wc), safetyError, canonical, expressions, parseList, localMatch, indexList, applyUpdate, prefixHits, allowList, refresh, SLOT, TYPES, WARNING,
   _fixtures(f) { if (!context?.isTest) throw new Error('test mode only'); fixtures = f; database = null; states.clear(); },
@@ -636,6 +641,9 @@ if (isMainThread && require.main === module) (async () => {
       keys.readyFor = async P => { keyReads.push(P.id); throw new Error('key read failed'); };
       context.isTest = false; database = null; states.clear();
       await stateOf(P).ready; await new Promise(r => setImmediate(r));
+      assert.deepEqual(keyReads, [], 'background startup waits for the first web page before reading keys');
+      require('./first-web-page').observe('https://quiet-launch.test/', true);
+      await new Promise(r => setImmediate(r));
       assert.ok(keyReads.includes(P.id), 'startup key-read rejection is caught');
       const another = { id: 'another-key', dir }; stateOf(another); await new Promise(r => setImmediate(r));
       assert.ok(keyReads.includes(another.id), 'each profile initializes its own key over shared data');
