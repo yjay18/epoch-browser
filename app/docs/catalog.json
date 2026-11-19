@@ -4293,6 +4293,27 @@
           "scope": "241.1 fixes visible target and focus routing, adds Notes/drawing and offline Shield/Restyle, cancels stale styles and excludes the example from agents and Handoff"
         }
       ]
+    },
+    "242": {
+      "summary": "Welcome hero, paid-first setup and example step lifetime",
+      "areas": [
+        "shell-ipc",
+        "providers-spend",
+        "tabs-navigation",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "240",
+          "scope": "redesign welcome and order paid providers before free without changing setup authority"
+        },
+        {
+          "kind": "amends",
+          "target": "241",
+          "scope": "acknowledge example cleanup before callout changes and restore the starting tab before closing tour-owned tabs"
+        }
+      ]
     }
   },
   "fileSummaries": {

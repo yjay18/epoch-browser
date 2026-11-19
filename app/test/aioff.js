@@ -57,7 +57,7 @@ async function harnessCleanup(store, kind, initial, failure) {
     '../settings-store': { aiOn: settings.aiOn, of: () => ({ get: key => store.get(key), set: (...args) => store.set(...args), searchTemplate: () => template }) },
     '../main': mainExports,
     '../home-themes': { of: () => themes }, '../agent': agent,
-    './shotWelcome': async ({shoot,p}) => { for (const name of ['welcome','welcome-providers','tour-quick','tour-ai','tour-restyle']) await shoot(p+name); },
+    './shotWelcome': async ({shoot,p}) => { for (const name of ['welcome','welcome-dark','welcome-narrow-dark','welcome-narrow-light','welcome-providers','tour-quick','tour-ai','tour-restyle']) await shoot(p+name); },
     './real-keys': { fakeServers: async () => ({ requests: [], close: async () => { closed++; } }) },
     './home-harness': { homeReady: async wc => themes.state.theme === 'dotted' && current === 'fixture' && wc === tabs.wcOf(home()), removeSpace: require('./home-harness').removeSpace },
     '../dashboards': { of: () => boards, open: () => { owner.dashboardId = board.id; owner.dashboardName = 'Fixture'; return { tabId: home() }; } }
@@ -92,7 +92,7 @@ async function harnessCleanup(store, kind, initial, failure) {
     assert.equal(owner.prompts.size, 0, 'first-launch cards always settle during cleanup');
     if (kind === 'shot') assert.equal(restored, failure === 'welcome' ? 1 : failure === 'settings' ? 2 : 3);
     assert.equal(agent.setProvider(previous), provider, 'restores exact harness provider');
-    if (!failure) assert(kind === 'e2e' ? checks.includes('AI off checks ran to the end') : captures.length === 8);
+    if (!failure) assert(kind === 'e2e' ? checks.includes('AI off checks ran to the end') : captures.length === 11);
   } finally { agent.setProvider(previous); store.set('aiFeatures', savedAI); }
 }
 async function regressions(A) {

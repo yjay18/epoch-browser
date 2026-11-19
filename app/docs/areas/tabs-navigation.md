@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§242 restores the starting tab before closing tour-owned tabs, avoiding native close's automatic neighbour activation. The shell awaits example exit before showing another step. Quick tours expose the plain bundled page only at Shield; only the AI Restyle step inserts its alternate CSS.
+
 §241.1 follow up excludes tour tabs from agent inventory, tab search and page adapters, and refuses guessed ids in tab mutations. Back out of example steps closes the example and restores the starting tab. Per demonstration generations cancel pending routes and styles; late CSS keys remove only themselves.
 
 §241.1 reserves tour:true for the internal bundled example controller. Such tabs use a temporary session, emit no history/title visits, never release the first web page gate and are excluded from persistence. The controller allows only its fixed article URL. Existing real web tab security and sender rules are unchanged. Finish, Skip, Escape and window close remove the example and newly created Settings tabs; normal completion restores the original tab.

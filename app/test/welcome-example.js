@@ -2,7 +2,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),{EventEmitter}=require('node:events');
 (async()=>{
-  const timers=new Map(), handlers=new Map(), changes=[], rows=new Map(); let active=1, next=2, seq=0, styleSeq=0, nativeFocus='page', pauseInsert;
+  const timers=new Map(), handlers=new Map(), changes=[], actions=[], rows=new Map(); let active=1, next=2, seq=0, styleSeq=0, nativeFocus='page', pauseInsert;
   const ses={protocol:{handle:async(s,f)=>handlers.set(s,f),unhandle:s=>handlers.delete(s)}};
   class WC extends EventEmitter {
     constructor(url){super();this.url=url;this.gone=false;this.styles=new Set();}
@@ -14,7 +14,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   rows.set(1,new WC('file:///fixture/home'));
   const W={welcomeModal:true,shellView:{webContents:{focus:()=>{nativeFocus='shell';}}},profile:{id:'fixture'},tabs:{activeId:()=>active,currentSpace:()=> 'home',has:id=>rows.has(id),wcOf:id=>rows.get(id),
     create:o=>{assert.equal(o.temporary,ses);assert(o.tour);assert(!o.gate('https://outside.invalid/'));const id=next++;rows.set(id,new WC(o.url));return id;},
-    activate:id=>{assert(rows.has(id));active=id;nativeFocus='page';},close:(id,o)=>{assert(o.quiet);const wc=rows.get(id);rows.delete(id);wc.gone=true;wc.styles.clear();wc.emit('destroyed');}
+    activate:id=>{actions.push(['activate',id]);assert(rows.has(id));active=id;nativeFocus='page';},close:(id,o)=>{actions.push(['close',id]);assert(o.quiet);const wc=rows.get(id);rows.delete(id);wc.gone=true;wc.styles.clear();wc.emit('destroyed');}
   }};
   const module={exports:{}}, appDir=path.resolve(__dirname,'..');
   vm.runInNewContext(fs.readFileSync(path.join(appDir,'welcome-example.js'),'utf8'),{module,__dirname:appDir,Response,Buffer,
@@ -33,16 +33,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   r=await demo.page(W,'restyle',true);assert.equal(r.phase,'plain');assert.equal(changes.length,0);
   await fire(900);assert.equal((await demo.page(W,'restyle',false)).phase,'styling','insertion is not transition completion');await fire(350);r=await demo.page(W,'restyle',false);assert.equal(r.phase,'restyled');assert.equal(demo.current(W).id,id);assert.equal(rows.size,2);
   await demo.page(W,'shield',true);assert.equal(changes.at(-1),'plain','Back removes only the example style');
-  await demo.page(W,'restyle',true);demo.leave(W);assert.equal(timers.size,0,'leaving cancels the pending demonstration');assert.equal(active,1,'Back to Sidebar restores the starting tab');assert.equal(rows.size,1,'Back closes the example');
+  await demo.page(W,'restyle',true);actions.length=0;demo.leave(W);assert.deepEqual(actions,[['activate',1],['close',id]],'restore before closing so native close cannot flash a neighbour');assert.equal(timers.size,0,'leaving cancels the pending demonstration');assert.equal(active,1,'Back to Sidebar restores the starting tab');assert.equal(rows.size,1,'Back closes the example');
   assert.equal(demo.current(W).id,null);await demo.page(W,'shield',true);assert.notEqual(demo.current(W).id,id,'reentry creates a new lifetime');
-  // An old insertion resolving during a new demonstration must remove only its own key.
+  // Back cannot expose Shield while an old insertion might still apply its dark CSS.
   await demo.page(W,'restyle',true);let resume;pauseInsert=new Promise(resolve=>{resume=resolve;});const stale=fire(900);
-  await demo.page(W,'shield',true);await demo.page(W,'restyle',true);await fire(900);await fire(350);
-  const liveWC=rows.get(demo.current(W).id), liveKeys=[...liveWC.styles];assert.equal(liveKeys.length,1);
-  resume();await stale;assert.deepEqual([...liveWC.styles],liveKeys,'stale completion cannot survive or remove the new look');
+  let backReady=false;const back=demo.page(W,'shield',true).then(result=>{backReady=true;return result;});
+  await new Promise(resolve=>setImmediate(resolve));assert(!backReady,'Shield waits for an in-flight insertion and its removal');
+  resume();await stale;await back;assert.equal(rows.get(demo.current(W).id).styles.size,0,'Shield is plain before its route is acknowledged');
+  await demo.page(W,'restyle',true);await fire(900);await fire(350);
+  const liveWC=rows.get(demo.current(W).id);assert.equal(liveWC.styles.size,1,'the new demonstration owns its own look');
   await demo.page(W,'shield',true);assert.equal(liveWC.styles.size,0,'Back removes every applied key');
   await demo.page(W,'restyle',true);pauseInsert=new Promise(resolve=>{resume=resolve;});const abandoned=fire(900);demo.leave(W);resume();await abandoned;assert.equal(liveWC.styles.size,0,'a completion after Back to Sidebar is removed');
   demo.end(W);assert.equal(rows.size,1);assert.equal(active,1);assert.equal(handlers.size,0);assert(!demo.current(W));
+  demo.begin(W);await demo.page(W,'shield',true);const finishId=demo.current(W).id;actions.length=0;demo.end(W);assert.deepEqual(actions,[['activate',1],['close',finishId]],'Finish and Escape restore before closing too');
   demo.begin(W);await demo.page(W,'shield',true);demo.end(W,false);assert.equal(rows.size,1,'window close removes its temporary tour tab');
   active=1;demo.begin(W);const loading=demo.page(W,'shield',true);demo.end(W);await loading;assert.equal(rows.size,1,'late protocol readiness cannot create a tab after Skip');
   demo.begin(W);const backDuringSetup=demo.page(W,'shield',true);demo.leave(W);await backDuringSetup;assert.equal(rows.size,1,'Back invalidates protocol setup before tab creation');demo.end(W);

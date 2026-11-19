@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§242 adds Node keyboard and deferred transition regressions plus restore-before-close ordering. Hidden welcome adds native arrow/Enter, provider ordering, reduced motion and 1280 × 800 / 420 × 700 fit checks. Hidden tourtargets records quick-tour tab activations, navigation URLs, CSS insertions and callout route changes in fresh and crowded states, asserting example exposure only at Shield and no example styling. passAiOff adds dark welcome with keyboard focus and narrow light/dark welcome captures; provider results now use the first paid rows. These are authored checks, requiring an owner-run native/visual pass; shot.js owns the image count.
+
 §241.1 follow up checks native focus restoration through document focus and native Tab/Escape delivery, Back restoration, delayed CSS insertion races, explicit dark text contrast, and agent/search/mention/Handoff exclusions. Restyle capture waits for finished transitions, a real spotlight and dark body.
 
 §241.1 adds test/welcome-example.js for the offline response allowlist, temporary tab reuse, CSS ownership, late cancellation and original tab restoration. The hidden tourtargets suite checks every quick and AI step in fresh and crowded Home states, without fallback, and checks Finish, Skip, Escape and window close cleanup. passAiOff adds tour-restyle after the premade CSS is applied. The canonical image count stays in shot.js.
@@ -309,7 +311,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotWave5Image.js](../../test/shotWave5Image.js) — Seven frames in the hidden shot profile. Model output and the page are entirely synthetic/loopback.
 - [test/shotWave5Listen.js](../../test/shotWave5Listen.js) — Seven frames in the hidden shot profile. Synthetic transcripts only; no real media or sound.
 - [test/shotWave5Voice.js](../../test/shotWave5Voice.js) — Seven hidden, deterministic surfaces. Fake microphones/transports; no provider calls, sound or owner data.
-- [test/shotWelcome.js](../../test/shotWelcome.js) — Five welcome/tour scenes using the same loopback setup as hidden acceptance, with fake keys only.
+- [test/shotWelcome.js](../../test/shotWelcome.js) — Welcome in both looks and a narrow window, plus provider/tour scenes with fake keys only.
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.

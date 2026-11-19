@@ -54,6 +54,9 @@ async function renderer() {
   vm.runInContext(between(ui,'  async function close(','  function offer()'),context);
   await context.close(false);assert(suggestion&&focuses===1,'restoring address focus can retain the global overlay');
   context.mode='tour';await context.close(false,false);assert(!suggestion&&focuses===1,'capture close does not reopen address suggestions');
+  context.mode='tour';overlay.hidden=false;let cleanup;
+  context.dot.welcome.visible=()=>new Promise(resolve=>{cleanup=resolve;});
+  const closing=context.close(false,false);assert(!overlay.hidden,'the callout stays over the native example until cleanup is acknowledged');cleanup({ok:true});await closing;assert(overlay.hidden);
   let calls=0;
   const submit=vm.runInNewContext('('+between(ui,'row.onsubmit = async e => {',';\n        group.append').replace('row.onsubmit = ','')+')',{save:{disabled:false},input,aiOn:()=>false,mode:'providers',dot:{welcome:{key:()=>{calls++;}}}});
   await submit({preventDefault(){}});assert(calls===0&&input.value==='','AI off drops a stale form submission');
@@ -67,6 +70,33 @@ async function keyBoundary() {
   assert.equal((await handlers['keys:set'](payload,meta)).error,'ai-off');assert.equal(reads,0);
   on=true;assert.equal((await handlers['keys:set'](payload,meta)).error,'ai-off');assert.equal(reads,1);assert.equal(writes,0,'AI is rechecked after loading the key store');
   on=true;assert.equal((await handlers['keys:set'](payload,{...meta,sender:{}})).error,'forbidden');
+}
+async function choicesAndTransitions() {
+  const document={activeElement:null}, choices=['minimal','ai'].map(id=>({id,focus(){document.activeElement=this;},click(){picked=this.id;}}));
+  let keydown,picked;
+  document.addEventListener=(_event,fn)=>{keydown=fn;};
+  const context={document,mode:'welcome',card:{querySelectorAll:()=>choices},close(){context.mode='';}};
+  vm.runInNewContext(between(ui,"  document.addEventListener('keydown'","  document.addEventListener('focusin'"),context);
+  const key=value=>{let prevented=false;keydown({key:value,preventDefault(){prevented=true;},stopImmediatePropagation(){}});assert(prevented);};
+  choices[0].focus();key('ArrowRight');assert.equal(document.activeElement,choices[1]);
+  key('ArrowRight');assert.equal(document.activeElement,choices[0]);
+  key('ArrowUp');assert.equal(document.activeElement,choices[1]);key('Enter');assert.equal(picked,'ai');
+  key('ArrowDown');key('Enter');assert.equal(picked,'minimal');
+  let release,paints=0,route;
+  Object.assign(context,{mode:'tour',moving:false,ready:true,index:0,revision:1,next:{},back:{},steps:[{route:'shield'},{route:'shell'}],call:p=>p,
+    dot:{welcome:{route:value=>{route=value;return new Promise(resolve=>{release=resolve;});}}},paint(){paints++;context.revision++;}});
+  vm.createContext(context);vm.runInContext(between(ui,'  async function move(','  function paint()'),context);
+  let pending=context.move(1);assert.equal(route,'shell');assert.equal(context.index,0,'Shield remains showing until main closes its example');assert(context.next.disabled);
+  await context.move(1);assert.equal(paints,0,'repeated Next cannot skip cleanup');release({ok:true});await pending;assert.equal(context.index,1);assert.equal(paints,1);
+  Object.assign(context,{index:0,steps:[{route:'restyle'},{route:'shield'}]});
+  pending=context.move(1);assert.equal(route,'shield');assert.equal(context.index,0,'Restyle remains showing until its CSS is removed');release({ok:true});await pending;assert.equal(context.index,1);
+  Object.assign(context,{index:0,steps:[{route:'shield'},{route:'shell'}]});pending=context.move(1);context.revision++;context.mode='welcome';release({ok:true});await pending;assert.equal(context.index,0,'late cleanup cannot paint over a new sheet');
+  let startReady;const routes=[];
+  Object.assign(context,{mode:'tour',moving:false,ready:true,index:0,starting:new Promise(resolve=>{startReady=resolve;}),performance:{now:()=>0},position(){},
+    dot:{welcome:{route:value=>{routes.push(value);return new Promise(resolve=>{release=resolve;});}}}});
+  vm.runInContext(between(ui,'  async function pollRoute(','  function position()'),context);
+  const oldPoll=context.pollRoute(true);pending=context.move(1);startReady();await oldPoll;
+  assert.deepEqual(routes,['shell'],'a late route poll cannot reopen Shield after exit cleanup starts');release({ok:true});await pending;
 }
 function inlineRefresh() {
   let listener, calls=0;
@@ -86,4 +116,4 @@ async function fixtureCleanup() {
     await Promise.race([fixture.close(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('fixture cleanup stalled on a partial HTTP connection')),1000);})]);
   } finally {clearTimeout(deadline);socket.destroy();}
 }
-(async()=>{await shortcuts();nativeViews();await entryPoints();await renderer();await keyBoundary();inlineRefresh();await fixtureCleanup();console.log('welcome modal regressions ok');})().catch(e=>{console.error(e);process.exitCode=1;});
+(async()=>{await shortcuts();nativeViews();await entryPoints();await renderer();await choicesAndTransitions();await keyBoundary();inlineRefresh();await fixtureCleanup();console.log('welcome modal regressions ok');})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -8,13 +8,26 @@
 #welcomeCard header { display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:24px; flex-shrink:0; }
 #welcomeCard h1 { margin:0; font:550 24px/1.3 Geist,sans-serif; }
 #welcomeCard p { margin:16px 0 22px; font:14px/1.6 Geist,sans-serif; }
-#welcomeCard .welcome-choices { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:4px 0; }
+#welcomeCard .welcome-choices { display:grid; grid-template-columns:1fr 1fr; gap:16px; padding:5px; }
 #welcomeCard button, #welcomeCard input, #welcomeCard a { font:13px Geist,sans-serif; }
 #welcomeCard .btn, #welcomeCard input { border:1px solid var(--line-strong); border-radius:8px; color:var(--fg); background:var(--hover); padding:10px 14px; }
 #welcomeCard .lead { background:var(--fg); color:var(--bg); }
-#welcomeCard .welcome-choices button { text-align:left; min-height:122px; padding:22px; font-size:21px; display:flex; flex-direction:column; gap:10px; }
+#welcomeCard .welcome-choices button { text-align:center; align-items:center; min-width:0; min-height:226px; padding:24px; font-size:22px; display:flex; flex-direction:column; gap:10px; background:var(--bg); transition:background 120ms ease,border-color 120ms ease,transform 120ms ease; }
 #welcomeCard .welcome-choices strong { font-weight:550; }
-#welcomeCard .welcome-choices span { font:13px/1.5 Geist,sans-serif; opacity:.85; }
+#welcomeCard .welcome-choices span { font:13px/1.6 Geist,sans-serif; color:var(--soft,var(--fg)); }
+#welcomeCard .welcome-choices svg { width:160px; max-width:100%; height:88px; margin-bottom:10px; fill:none; stroke:currentColor; stroke-width:1.5; flex-shrink:0; }
+#welcomeCard .welcome-dot { fill:currentColor; stroke:none; }
+#welcomeCard .welcome-choices button:hover { background:color-mix(in srgb,var(--fg) 5%,var(--bg)); border-color:color-mix(in srgb,var(--fg) 45%,var(--bg)); transform:translateY(-2px); }
+#welcomeCard .welcome-choices button:active { background:color-mix(in srgb,var(--fg) 10%,var(--bg)); transform:translateY(1px); }
+#welcomeOverlay[data-mode=welcome] #welcomeCard { position:relative; isolation:isolate; width:min(740px,100%); padding:36px; border-radius:24px; animation:welcome-enter 160ms ease-out; }
+#welcomeOverlay[data-mode=welcome] #welcomeCard::before { content:''; position:absolute; inset:0; z-index:-1; border-radius:inherit; pointer-events:none; background:radial-gradient(circle,color-mix(in srgb,var(--fg) 14%,transparent) 1px,transparent 1.5px) 0 0 / 14px 14px; mask-image:linear-gradient(#000,transparent 65%); }
+#welcomeOverlay[data-mode=welcome] header { display:flex; flex-direction:column; gap:16px; margin:4px 0 30px; text-align:center; }
+#welcomeOverlay[data-mode=welcome] h1 { font:600 clamp(30px,4vw,42px)/1.15 var(--display,Geist,sans-serif); letter-spacing:-.035em; }
+#welcomeOverlay[data-mode=welcome] .close-button { position:absolute; top:16px; right:16px; }
+#welcomeCard .welcome-mark { display:grid; place-items:center; width:56px; height:56px; font:32px/1 var(--sans); border:1px solid var(--line-strong); border-radius:50%; background:var(--bg); box-shadow:0 0 0 8px color-mix(in srgb,var(--fg) 3%,transparent),0 0 0 20px color-mix(in srgb,var(--fg) 2%,transparent); }
+#welcomeOverlay[data-mode=welcome] footer { justify-content:center; margin-top:24px; }
+#welcomeCard .welcome-later { font:12px/1.5 var(--sans); color:var(--soft,var(--fg)); text-align:center; }
+@keyframes welcome-enter { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
 #welcomeCard footer:empty { display:none; }
 #welcomeCard button { cursor:pointer; }
 #welcomeCard button:disabled { opacity:.4; cursor:default; }
@@ -37,8 +50,21 @@
 #welcomeOverlay.tour #welcomeCard h1 { font-size:18px; }
 #welcomeOverlay.tour { background:color-mix(in srgb,var(--bg) 30%,transparent); }
 #welcomeSpot { position:absolute; box-sizing:border-box; border:2px solid var(--accent); border-radius:8px; box-shadow:0 0 0 9999px #0005; pointer-events:none; }
-@media(max-width:580px) { #welcomeOverlay.sheet { padding-left:12px; padding-right:12px; } #welcomeCard { padding:20px; } .welcome-provider { grid-template-columns:1fr auto; } .welcome-provider input { grid-column:1; } }
-@media(prefers-reduced-motion:reduce) { #welcomeOverlay *, #welcomeSpot { transition:none; animation:none; } }
+@media(max-width:580px) {
+  #welcomeOverlay.sheet { padding-left:12px; padding-right:12px; }
+  #welcomeCard, #welcomeOverlay[data-mode=welcome] #welcomeCard { padding:24px 18px; }
+  #welcomeCard .welcome-choices { grid-template-columns:1fr; gap:12px; }
+  #welcomeCard .welcome-choices button { display:grid; grid-template-columns:68px 1fr; align-items:center; gap:4px 14px; min-height:124px; padding:18px; }
+  #welcomeCard .welcome-choices svg { grid-row:1/3; width:68px; height:64px; margin:0; }
+  #welcomeCard .welcome-choices strong { align-self:end; }
+  #welcomeCard .welcome-choices span { align-self:start; }
+  .welcome-provider { grid-template-columns:1fr auto; } .welcome-provider input { grid-column:1; }
+}
+@media(prefers-reduced-motion:reduce) {
+  #welcomeOverlay *, #welcomeSpot { transition:none; animation:none; }
+  #welcomeOverlay[data-mode=welcome] #welcomeCard { animation:none; }
+  #welcomeCard .welcome-choices button { transition:none; transform:none; }
+}
 
 #welcomeOverlay.tour[data-route=restyle] { background:transparent; }
 #welcomeOverlay.tour[data-route=restyle] #welcomeSpot { box-shadow:0 0 0 9999px #0001; }

@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§242 orders welcome setup Paid first: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode and Command Code; then Free: Google Gemini, Groq, Cerebras, Mistral and Ollama. Names and order within each group come from PRESETS. No provider mode, model, connection or key-storage rule changes.
+
 §241 tags welcome saves on keys:set and checks exact main-shell/modal identity and AI state before and after key-store readiness. Its inline change marker skips the automatic duplicate check. The explicit model-list request uses the same welcome sender guard and keeps rejection marks without shell echo events or system notifications. Ordinary Settings saves/checks retain their behavior.
 
 §240 adds keysUrl metadata to PRESETS, with docs/pricing fallback, for the welcome provider rows. Settings and welcome share pages/provider-key.js, which clears the password input before invoking keys:set. Existing sender, scope, validation and encrypted storage rules remain. Welcome explicitly refreshes the existing model list with lookup:false, so checking a key does not run the AI pricing lookup. Connected means a successful model list, never a default model or paid mode change. Public presetNeedsKey preserves the real editor shape with loopback test overrides. Ollama has no key field. Inline errors use the existing credential redaction and plain text.

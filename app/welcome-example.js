@@ -35,14 +35,14 @@ function leave(W, restore = true) {
   removeStyles(d,wc);
   if(wc && !wc.isDestroyed()) wc.once('destroyed',()=>release(d));
   else Promise.resolve(d.setup).then(()=>release(d),()=>release(d));
-  if(d.id!=null && W.tabs.has(d.id)) W.tabs.close(d.id,{quiet:true});
   if(restore && W.tabs.has(s.origin)) { W.tabs.activate(s.origin); focusShell(W); }
+  if(d.id!=null && W.tabs.has(d.id)) W.tabs.close(d.id,{quiet:true});
 }
 function end(W, restore = true) {
   const s=current(W); if(!s) return;
+  if(restore && W.tabs.has(s.origin)) { W.tabs.activate(s.origin); focusShell(W); }
   leave(W,false); records.delete(W);
   for(const id of s.settings) if(W.tabs.has(id)) W.tabs.close(id,{quiet:true});
-  if(restore && W.tabs.has(s.origin)) { W.tabs.activate(s.origin); focusShell(W); }
 }
 async function page(W, route, navigate) {
   const s=current(W); if(!s) return {ok:false,error:'cancelled'};
@@ -57,7 +57,8 @@ async function page(W, route, navigate) {
   if(navigate || route!==d.route) {
     d.generation++; d.route=route; d.phase='plain'; d.started=false;
     clearTimeout(d.timer); clearTimeout(d.finishTimer);
-    d.reset=removeStyles(d,d.id!=null && W.tabs.wcOf(d.id));
+    // Back must drain an insertion already in flight before exposing the plain step.
+    d.reset=Promise.resolve(d.insertion).then(()=>removeStyles(d,d.id!=null && W.tabs.wcOf(d.id)));
   }
   const generation=d.generation, valid=()=>current(W)===s && s.demo===d && !d.closed && generation===d.generation;
   await d.setup; await d.reset;
@@ -70,7 +71,7 @@ async function page(W, route, navigate) {
   if(!valid()) return {ok:false,error:'cancelled'};
   if(route==='restyle' && !d.started) {
     d.started=true;
-    d.timer=setTimeout(async()=>{
+    d.timer=setTimeout(()=>d.insertion=(async()=>{
       if(!valid() || wc.isDestroyed() || wc.getURL()!==d.url || !require('./settings-store').aiOn()) return;
       const key=await wc.insertCSS(restyleCSS,{cssOrigin:'user'}).catch(()=>null);
       if(!key) return;
@@ -84,7 +85,7 @@ async function page(W, route, navigate) {
         await wc.executeJavaScript("document.getAnimations().forEach(animation => animation.finish()); true").catch(()=>{});
         if(valid()) d.phase='restyled';
       },350);
-    },900);
+    })(),900);
   }
   return {ok:true,ready:true,phase:d.phase};
 }

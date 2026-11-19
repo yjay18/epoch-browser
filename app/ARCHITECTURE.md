@@ -13183,3 +13183,47 @@ separate hidden native and shot passes.
 Chat tab Undo also skips tour entries when restoring splits, positions, groups
 and active focus from its earlier layout snapshot. This prevents a concurrent
 agent edit from moving or activating the example indirectly through Undo.
+
+
+## 242. Welcome design and example step lifetime
+
+Amends §240 and §241. Welcome uses the existing Doto display face, dot glyph,
+look colours and a soft dotted field confined to the sheet. The larger hero
+sits above two equally weighted choice cards with fixed original inline SVG
+artwork. Descriptions stay unchanged. Arrow keys wrap between cards and Enter
+chooses the focused card; Tab and Escape retain modal behavior. Hover, pressed
+and keyboard focus states are distinct. Cards stack in narrow windows and the
+short entrance and hover transitions stop with reduced motion. The only footer
+copy states the existing Settings AI route for changing the choice.
+
+Welcome setup renders Paid before Free, preserving PRESETS order within each
+group: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode, Command Code;
+then Google Gemini, Groq, Cerebras, Mistral, Ollama. Provider names, key handling,
+connection checks and default model/mode behavior are unchanged.
+
+The quick model contains Shield but no Restyle route and does not preload the
+example. Source inspection found a transition gap: paint changed the callout
+before the asynchronous main route removed the example. Closing an active tour
+tab could also invoke normal neighbouring-tab activation before restoring Home.
+Next and Back now retain the current callout until main acknowledges example
+exit or removal of Restyle CSS. Repeated navigation cannot bypass this wait.
+Navigation invalidates old route polls before waiting, so a delayed poll cannot
+reopen Shield during exit cleanup.
+Back also drains any CSS insertion already in flight and removes its key before
+acknowledging Shield, preventing a late style from flashing over the plain page.
+Close retains its callout through native cleanup. AI disable likewise removes
+the example before replacing AI steps. Restoration precedes closing tour-owned
+tabs, preventing automatic neighbour activation. The plain bundled page appears
+only at Shield in quick tours; alternate CSS belongs only to AI Restyle. The
+existing session, sender, fixed URL and cancellation boundaries remain in force.
+
+Node checks cover arrow/Enter behavior, exact provider order, held cleanup
+promises, stale completion and restoration before close. Hidden welcome adds
+native keyboard, reduced-motion and wide/narrow geometry checks. Hidden
+tourtargets records tab activations, navigation URLs, CSS insertions and shell
+route changes throughout quick tours in fresh and crowded states, including
+Shield Back/Next. It checks that the example is exposed only at Shield and never
+receives CSS. passAiOff adds dark welcome with visible keyboard focus and narrow
+light/dark scenes over Dotted Home; its provider capture uses connected/error
+rows in the first Paid group. Native runs and visual acceptance are separate
+from Node evidence; shot.js remains the count authority.

@@ -18,9 +18,43 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
   };
   const store=require('../settings-store').of(P0), savedAI=store.get('aiFeatures'), savedSidebar=store.get('sidebar'), savedTour=store.get('tour');
   const savedSpace=m.currentSpace(), savedActive=m.activeId(), model=require('../shell/tour-steps'), example=require('../welcome-example');
-  const spaces=[];let second;
+  const spaces=[];let second, stopRecording;
   const click=async text=>{await wait("tour navigation ready",()=>S("!document.getElementById('tourNext').disabled"));await S(`[...document.querySelectorAll('#welcomeCard button')].find(b=>b.textContent===${JSON.stringify(text)}).click();true`);};
   const settled=i=>wait("visible target at step "+i,()=>S(`(()=>{const o=document.getElementById('welcomeOverlay');return o.dataset.step==='${i}' && o.dataset.ready==='true' && o.dataset.centered==='false' && !document.getElementById('welcomeSpot').hidden})()`));
+  async function recordQuick() {
+    const events=[], pending=[], undo=[], originalSend=shellWC.send, originalCreate=m.create;
+    await S(`window.quickExposure=[];window.quickObserver=new MutationObserver(()=>{
+      const o=document.getElementById('welcomeOverlay'), row=tabs.find(t=>t.id===activeId);
+      window.quickExposure.push({type:'step',route:o.dataset.route,mode:o.dataset.mode,id:activeId,url:row?.url,tour:!!row?.tour,active:true});
+    });window.quickObserver.observe(document.getElementById('welcomeOverlay'),{attributes:true,attributeFilter:['data-route','data-mode']});true`);
+    const record=(type,id,url,tour,active)=>{
+      const event={type,id,url,tour,active};events.push(event);
+      pending.push(S("(()=>{const o=document.getElementById('welcomeOverlay');return {route:o.dataset.route,mode:o.dataset.mode}})()").then(state=>Object.assign(event,state),()=>{event.mode='unavailable';}));
+    };
+    const watch=(id,wc,tour)=>{
+      const navigate=(_event,url,_inPlace,mainFrame)=>{if(mainFrame!==false)record('url',id,url,tour,m.activeId()===id);};
+      for(const event of ['did-start-navigation','did-navigate','did-navigate-in-page']) {
+        wc.on(event,navigate);undo.push(()=>wc.removeListener(event,navigate));
+      }
+      const insert=wc.insertCSS;
+      wc.insertCSS=function(...args){record('css',id,this.getURL(),tour,m.activeId()===id);return insert.apply(this,args);};
+      undo.push(()=>{wc.insertCSS=insert;});
+    };
+    for(const row of m.list().tabs)watch(row.id,m.wcOf(row.id),!!row.tour);
+    m.create=function(options){const id=originalCreate.call(this,options);watch(id,m.wcOf(id),!!options.tour);record('create',id,options.url,!!options.tour,m.activeId()===id);return id;};
+    shellWC.send=function(channel,data){
+      if(channel==='tab:active') {
+        const row=m.list().tabs.find(t=>t.id===data.id);record('activate',data.id,row?.url,!!row?.tour,true);
+      }
+      return originalSend.call(this,channel,data);
+    };
+    return async()=>{
+      shellWC.send=originalSend;m.create=originalCreate;for(const restore of undo)restore();
+      const exposure=await S('window.quickObserver.disconnect();window.quickExposure');
+      await S('delete window.quickObserver;delete window.quickExposure;true');
+      await Promise.all(pending);return events.concat(exposure);
+    };
+  }
   try {
     store.set('sidebar',{...savedSidebar,enabled:false});
     for(const crowded of [false,true]) {
@@ -31,6 +65,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
       for(const enabled of [false,true]) {
         store.set('aiFeatures',{enabled});await wait("AI feature state",()=>S(`document.documentElement.dataset.dotAi==='${enabled?'on':'off'}'`));
         const before=store.all(), ids=m.list().tabs.map(t=>t.id), steps=model.steps(enabled);
+        if(!enabled)stopRecording=await recordQuick();
         await S('window.dotWelcome.start();true');
         let demoId;
         for(let i=0;i<steps.length;i++) {
@@ -40,6 +75,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
             const wc=m.wcOf(m.activeId());check(label+' points at installed Settings',await wc.executeJavaScript("!!document.querySelector('[data-tour=ai-settings]')?.getClientRects().length"));
           } else check(label+' resolves a unique real control',await S(`document.querySelectorAll('[data-tour="${step.target}"]').length===1 && document.querySelector('[data-tour="${step.target}"]').getClientRects().length>0`));
           if(step.target==='sidebar')check(label+' leaves Sidebar closed',await S("document.getElementById('sidebarToggle').getAttribute('aria-pressed')==='false'"));
+          if(!enabled)check(label+' exposes the example only at Shield',step.route==='shield' ? m.activeId()===example.current(owner).id : !m.list().tabs.some(t=>t.tour));
           if(step.route==='shield') {
             await nativeFocus(label);
             await click('Back');await settled(i-1);
@@ -61,6 +97,13 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
         check('Finish returns to '+(crowded?'crowded':'fresh')+' Home',await wait('starting tab restored and tour lifetime closed',()=>m.activeId()===origin&&!example.current(owner)));
         check('tour removed its owned tabs',JSON.stringify(m.list().tabs.map(t=>t.id))===JSON.stringify(ids));
         const after=store.all();delete before.tour;delete after.tour;check('tour changed no settings',JSON.stringify(before)===JSON.stringify(after));
+        if(!enabled) {
+          const events=await stopRecording();stopRecording=null;
+          check('quick trace records example creation, URL and activation',events.some(e=>e.type==='create'&&e.tour) && events.some(e=>e.type==='url'&&e.tour) && events.some(e=>e.type==='activate'&&e.tour));
+          check('quick trace never creates or activates the example outside Shield',events.filter(e=>e.tour).every(e=>e.mode==='tour'&&e.route==='shield'));
+          check('quick trace never inserts CSS in the example',!events.some(e=>e.type==='css'&&e.tour));
+          check('quick trace keeps example navigation at the bundled URL',events.filter(e=>e.tour&&e.url).every(e=>e.url==='http://127.0.0.1/dot-tour/article.html'));
+        }
         // Skip and Escape must also remove the example, including a pending restyle.
         for(const how of ['Skip','Escape']) {
           await S('window.dotWelcome.start();true');
@@ -85,6 +128,7 @@ module.exports = async ({check,until,tabs,loaded,P0,mainExports,BASE}) => {
     check('window close cleans up its example lifetime',await wait("closed window tour lifetime removed",()=>!example.current(second)));
     check('tour targets checks ran to the end',true);
   } finally {
+    if(stopRecording)await stopRecording();
     await S('window.dotWelcome.close(false,false).then(()=>true)').catch(()=>{});
     if(second&&!second.win.isDestroyed())second.win.close();
     shellWC.setBackgroundThrottling(throttled);

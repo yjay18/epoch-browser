@@ -125,3 +125,15 @@ agent inventory, mutation, search, mention and Handoff boundaries. Hidden
 sends native Tab and Escape, without focusing the shell from the test. Its
 hidden shell and example are unthrottled for this check. `passAiOff` waits for
 the completed restyle transition, visible spotlight and dark body before capture.
+
+§242 expands `welcome` with native arrow/Enter selection, Paid-before-Free order,
+reduced motion and wide/narrow welcome geometry. `tourtargets` records quick-tour
+activations, URLs, CSS insertion calls and callout route changes, including Back
+from Shield. It requires the plain example only at Shield and no inserted example
+styles. Node `test/welcome-modal.js` holds route cleanup promises to verify that
+the callout cannot advance early; `test/welcome-example.js` asserts restoration
+before close. `passAiOff` adds welcome-dark and welcome-narrow-light/dark scenes
+over Dotted Home, and uses paid rows for its connected/error provider capture.
+Run `node test/run-parallel.js --only welcome,tourtargets,aioff --no-shots` and
+`DOT_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/dot-w34-welcome`
+for separate hidden interaction and visual evidence. Do not run them during edits.

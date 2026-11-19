@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§242 gives welcome a Doto title, dot hero and original decorative choice illustrations using existing look tokens. Both choices have equal treatment, visible keyboard focus and arrow/Enter control. Narrow windows stack the cards; reduced motion removes the short entrance and hover transitions. Setup lists Paid before Free in registry order. Example exit and Restyle Back invalidate old polls and await native page/style cleanup, including in-flight CSS insertion, before changing the callout; closing restores the starting tab before removing the example or tour Settings tabs. The quick tour creates no example before Shield and inserts no example CSS.
+
 §241.1 follow up targets the visible address bar wrapper because the idle web URL makes #cmd transparent. Example activation restores native shell focus. The demo keeps a plain interval, then publishes restyled only after its complete dark look and transition finish. Its short loopback URL is session isolated, not a secret; Handoff and QR export exclude tour tabs.
 
 §241.1 clamps callout placement along the cross axis before rejecting a side, so visible top edge controls remain spotlighted. Tour content adds Notes and drawing. Shield and Restyle routes share one isolated built in example tab; Settings navigation tracks any newly created tab so dismissal returns to the starting tab. The built in CSS demonstration runs no model and changes no saved site style. Hidden tourtargets requires every step to resolve without fallback in fresh and crowded Home states.

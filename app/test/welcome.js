@@ -22,9 +22,13 @@ const { steps } = require('../shell/tour-steps'), providerKey = require('../page
   assert(!steps(false).some(s=>s.route==='restyle'));
   assert(steps(true).some(s=>s.route==='restyle'));
   const ui = fs.readFileSync('shell/welcome.js','utf8');
-  const codeNames = new Set(['aria-hidden','aria-modal','aria-labelledby','aria-describedby','aria-label','aria-live','close-button','welcome-choices','welcome-provider','tour-count','data-dot-ai','welcome-group']);
+  const codeNames = new Set(['aria-hidden','aria-modal','aria-labelledby','aria-describedby','aria-label','aria-live','close-button','welcome-choices','welcome-provider','tour-count','data-dot-ai','welcome-group','welcome-mark','btn welcome-choice','welcome-later','[data-choice]']);
   for (const m of ui.matchAll(/'([^'\n]*)'/g)) if (!codeNames.has(m[1])) assert(!/[-–—]/.test(m[1]), 'welcome copy');
   for (const p of require('../providers').PRESETS) { assert(!/[-–—]/.test(p.label)); assert(p.keysUrl || p.docsUrl || p.pricingUrl); }
+  const groups = [...ui.match(/for \(const free of \[([^\]]+)\]/)[1].matchAll(/true|false/g)].map(m => m[0] === 'true');
+  const presets = require('../providers').PRESETS;
+  assert.deepEqual(groups.flatMap(free => presets.filter(p => p.free === free).map(p => p.id)),
+    ['anthropic','openai','openrouter','deepseek','opencode','commandcode','gemini','groq','cerebras','mistral','ollama']);
   const writes = [], fields = { value: '' };
   const api = { keys: { set: async (key, provider, scope) => { assert.equal(fields.value, ''); writes.push({ provider, scope }); return { ok: true, set: true }; } } };
   assert.equal((await providerKey.save(api, 'groq', fields)).ok, false); assert.equal(writes.length, 0);

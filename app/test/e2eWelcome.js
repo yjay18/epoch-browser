@@ -28,7 +28,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('welcome blocks shortcut IPC', (await invoke('shortcuts:run', shell, {id:'/close'})).error==='busy');
     check('welcome shortcuts leave tabs alone', tabs.list().tabs.length===tabCount && tabs.activeId()===tabBefore);
     check('welcome appears only by hook in tests', await mode('welcome'));
-    await button('Minimal'); check('Minimal explicitly disables AI', await mode('offer') && !require('../settings-store').aiOn());
+    const debuggerAttached=shell.debugger.isAttached();if(!debuggerAttached)shell.debugger.attach();
+    try {
+      await shell.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+      check('welcome respects reduced motion',await S("matchMedia('(prefers-reduced-motion: reduce)').matches && getComputedStyle(document.getElementById('welcomeCard')).animationName==='none' && [...document.querySelectorAll('[data-choice]')].every(n=>getComputedStyle(n).transitionProperty==='none')"));
+      for(const [width,height] of [[1280,800],[420,700]]) {
+        await shell.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:0,mobile:false});
+        check('welcome fits '+width+' by '+height,await until(()=>S(`(()=>{const c=document.getElementById('welcomeCard'),r=c.getBoundingClientRect(),b=document.getElementById('welcomeBody');return innerWidth===${width} && r.left>=0 && r.right<=innerWidth && r.top>=0 && r.bottom<=innerHeight && b.scrollWidth<=b.clientWidth && [...document.querySelectorAll('[data-choice]')].every(n=>n.getBoundingClientRect().width>0)})()`)));
+      }
+    } finally {
+      await shell.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+      await shell.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]});
+      if(!debuggerAttached)shell.debugger.detach();
+    }
+    const press=async keyCode=>{for(const type of ['keyDown','keyUp'])shell.sendInputEvent({type,keyCode});};
+    await press('Right');check('Right focuses With AI',await until(()=>S("document.activeElement.dataset.choice==='ai' && document.activeElement.matches(':focus-visible')")));
+    await press('Down');check('Down wraps to Minimal',await until(()=>S("document.activeElement.dataset.choice==='minimal'")));
+    await press('Left');check('Left wraps to With AI',await until(()=>S("document.activeElement.dataset.choice==='ai'")));
+    await press('Up');await until(()=>S("document.activeElement.dataset.choice==='minimal'"));
+    await press('Return');check('Enter picks Minimal and explicitly disables AI', await mode('offer') && !require('../settings-store').aiOn());
     await button('Start tour'); check('Minimal opens the quick tour', await mode('tour'));
     const quickCount = await S("Number(document.getElementById('welcomeOverlay').dataset.total)");
     for (let i=0; i<quickCount; i++) {
@@ -51,6 +69,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('With AI opens setup and enables AI', await mode('providers') && require('../settings-store').aiOn());
     await until(() => S("!!document.querySelector('.welcome-provider[data-provider=groq] input')"));
     check('provider list opens at the top', await S("document.getElementById('welcomeBody').scrollTop===0"));
+    check('setup lists Paid before Free in registry order', await S("JSON.stringify([...document.querySelectorAll('.welcome-provider')].map(n=>n.dataset.provider))===JSON.stringify(['anthropic','openai','openrouter','deepseek','opencode','commandcode','gemini','groq','cerebras','mistral','ollama']) && [...document.querySelectorAll('.welcome-group h2')].map(n=>n.textContent).join(',')==='Paid,Free'"));
     check('Continue waits for a connection', await S("[...document.querySelectorAll('#welcomeCard button')].find(b=>b.textContent==='Continue').disabled"));
     check('key field is password and clears before network', await S("document.querySelector('.welcome-provider[data-provider=groq] input').type==='password'"));
     await keyRow('groq', fake.valid);
