@@ -187,13 +187,12 @@ function create(c, safe = () => require('electron').safeStorage, deps = {}) {
   return { add, search, clear, status, revoke, applySettings, evict: () => applySettings(), get: id => docs.get(id), ready: () => serial(async () => { await load(); evict(); }), flush: () => queue, dispose: () => { for (const check of [...(captures.get(P?.id)?.values() || [])]) check.dispose(); captures.delete(P?.id); } };
 }
 const of = profiles.scoped(create);
-const enabled = P => require('./settings-store').aiOn() && !!P && !P.incognito && cfg(P).enabled === true;
+const enabled = P => !!P && !P.incognito && cfg(P).enabled === true;
 
 // ---- capture: the active tab, visible for DWELL_MS, or reader mode ----
 const watches = new WeakMap(); // window -> {id, url, timer}
 /** tabs onChange: arm (or move) the dwell timer when the window's active web page changes. */
 function seen(W) {
-  if (!require('./settings-store').aiOn()) return;
   const P = W?.profile, m = W?.tabs;
   if (!m || P.incognito) return;
   const id = m.activeId(), t = m.list().tabs.find(x => x.id === id), w = watches.get(W);

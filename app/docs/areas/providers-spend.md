@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§234 amendment: Provider retries recheck AI immediately before each fetch; standalone one-shot calls abort on disable. Translation text requests check the live switch before cap prompts and ledger writes.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §55 overrides earlier Node fetch paths: main HTTP uses cookie-free Chromium transport. §18 owns plan/report accounting, §53 prompt caching, §89 settings role selection and §90 effort. §77 adds media roles. §104 pins translation consent to the chosen provider identity.

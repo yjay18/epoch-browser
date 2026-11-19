@@ -7,9 +7,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
   const fake = await require('./real-keys').fakeServers();
   const agent = require('../agent'); let providerCalls = 0;
   agent.setProvider({ name: 'ai-off-fixture', available: () => true, complete: async () => { providerCalls++; throw Error('unexpected provider call'); } });
-  let settingsTab, dashboardTab;
+  const themes = require('../home-themes'), savedTheme = themes.of(P0).state;
+  const boards = require('../dashboards').of(P0);
+  let settingsTab, dashboardTab, fixture;
+  const fixedHome = tabs.homeTab({ create: true });
   const visible = id => S(`!!document.getElementById(${JSON.stringify(id)})?.getClientRects().length`);
   try {
+    themes.configure(P0, { theme: 'dotted' });
     settingsTab = tabs.openSettings(); await loaded(settingsTab);
     const I = code => tabs.wcOf(settingsTab).executeJavaScript(code);
     check('AI off setting IPC succeeds', (await invoke('settings:set', tabs.wcOf(settingsTab), { key: 'aiFeatures', value: { enabled: false } })).ok);
@@ -24,16 +28,37 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await S("run('ordinary fixture search'); true");
     await until(() => /ordinary.*fixture.*search/.test(tabs.list().tabs.find(t => t.id === tabs.activeId())?.url || ''));
     check('AI off typed words search without a turn', fake.requests.length === before && providerCalls === 0);
-    const home = tabs.create({ url: 'dot://home' }); await loaded(home);
+    await I("openSettingsSection('looks'); true");
+    check('AI off hides Change live and its heading', await I("!document.getElementById('lookEdit').getClientRects().length && !document.querySelector('#lookEdit').previousElementSibling.getClientRects().length"));
+    check('AI off refuses Looks changes', (await invoke('looks:change', tabs.wcOf(settingsTab), { request: 'fixture' })).error === 'ai-off');
+    check('AI off keeps local Recall suggestions', (await invoke('recall:suggest', shell, { text: 'what did I read' })).ok);
+    const recall = await invoke('recall:open-page', shell, { text: 'fixture' });
+    check('AI off opens local Recall', recall.ok && tabs.has(recall.id));
+    await loaded(recall.id);
+    check('AI off searches local Recall', (await invoke('recall:search', tabs.wcOf(recall.id), { text: 'fixture' })).ok);
+    tabs.close(recall.id);
+    const home = tabs.create({ homeDefault: false }); await loaded(home);
+    check('AI off uses the fixed Home', home === fixedHome && tabs.homeTab() === home);
+    await until(() => require('./home-harness').homeReady(tabs.wcOf(home), P0));
     await until(() => tabs.wcOf(home).executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     check('AI off Home has no visible AI controls', await tabs.wcOf(home).executeJavaScript("[...document.querySelectorAll('[data-dot-ai-only]')].every(e=>!e.getClientRects().length)"));
-    const board = require('../dashboards').of(P0).state.dashboards[0];
-    dashboardTab = tabs.openInternal('dashboard', board.id); await loaded(dashboardTab);
+    check('AI off fixed Home attribute is off', await tabs.wcOf(home).executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
+    fixture = boards.create('AI off fixture', [{ id: 'ai-off-plan', type: 'table', title: 'Plan usage', source: { kind: 'dot', data: 'plans' } }]);
+    dashboardTab = require('../dashboards').open(P0, fixture.id).tabId; await loaded(dashboardTab);
+    check('AI off dashboard uses the fixed Home', dashboardTab === home);
+    const D = code => tabs.wcOf(dashboardTab).executeJavaScript(code);
+    await until(() => D("document.documentElement.dataset.dotAi === 'off' && !!document.querySelector('[data-widget-id=\"ai-off-plan\"]')"));
+    check('AI off hides seeded Plan usage', await D("!document.querySelector('[data-widget-id=\"ai-off-plan\"]').getClientRects().length"));
+    const dockBefore = mainExports.windowOf(P0).dock;
+    check('AI off refuses dashboard chat before creating a dock', (await invoke('dashboard:chat', tabs.wcOf(dashboardTab), { id: fixture.id })).error === 'ai-off' && mainExports.windowOf(P0).dock === dockBefore);
     const gallery = await invoke('dashboards:gallery', tabs.wcOf(dashboardTab), {});
     check('AI off gallery IPC omits AI entries', gallery.ok && !gallery.entries.some(e => e.chat || ['plans','budget','routines','stat','ai'].includes(e.type)));
     store.set('aiFeatures', { enabled: true });
     await until(() => S("document.documentElement.dataset.dotAi === 'on'"));
+    await until(() => D("document.documentElement.dataset.dotAi === 'on' && !!document.querySelector('[data-widget-id=\"ai-off-plan\"]').getClientRects().length"));
+    await until(() => I("document.documentElement.dataset.dotAi === 'on' && !!document.getElementById('lookEdit').getClientRects().length"));
+    check('AI on restores Change live', await I("!!document.getElementById('lookEdit').getClientRects().length"));
     check('AI on restores chat and mode controls', await visible('chat') && await visible('barMode'));
     check('AI off checks ran to the end', true);
-  } finally { tabs.setSearchTemplate(savedSearch); agent.setProvider(null); store.set('aiFeatures', previous); for (const id of [settingsTab, dashboardTab]) if (id && tabs.has(id)) tabs.close(id); await fake.close(); }
+  } finally { if (dashboardTab) await require('./home-harness').closeDashboard(tabs, dashboardTab); if (fixture) boards.remove(fixture.id, boards.state.revision); themes.configure(P0, { theme: savedTheme.theme }); tabs.setSearchTemplate(savedSearch); agent.setProvider(null); store.set('aiFeatures', previous); for (const id of [settingsTab, dashboardTab]) if (id && tabs.has(id)) tabs.close(id); await fake.close(); }
 };

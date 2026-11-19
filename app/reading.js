@@ -66,7 +66,7 @@ async function probe(s) {
     if (states.get(s.wc) !== s || !documents.current(s.wc, s.document)) return;
     s.readable = data.readable; s.reader = data.reader;
     s.language = language(data.declared) || detect(data.sample);
-    s.offer = !s.P.incognito && !!s.language && s.language.split('-')[0] !== settings.of(s.P).get('reading').language.split('-')[0]
+    s.offer = settings.aiOn() && !s.P.incognito && !!s.language && s.language.split('-')[0] !== settings.of(s.P).get('reading').language.split('-')[0]
       && !refusal({ url, title: s.wc.getTitle() }, sites) && !privateFrame(s.wc);
     publish(s);
   } catch {}
@@ -86,11 +86,18 @@ function watch(P, id, wc, send) {
   const ready = () => { const s = states.get(wc); s.url = wc.getURL(); probe(s); };
   const inPage = (_e, _url, main) => { if (main === false) return; const s = states.get(wc); s.url = wc.getURL(); if (refusal({ url: s.url, title: wc.getTitle() }, sites)) { cancel(s); exec(wc, s.url, 'stop', {}, false).catch(() => {}); } ready(); };
   wc.on('did-navigate', reset); wc.on('did-start-navigation', navigated); wc.on('did-finish-load', ready); wc.on('did-navigate-in-page', inPage);
-  const dispose = () => { const s = states.get(wc); if (s) cancel(s); states.delete(wc); wc.removeListener('did-navigate', reset); wc.removeListener('did-start-navigation', navigated); wc.removeListener('did-finish-load', ready); wc.removeListener('did-navigate-in-page', inPage); wc.removeListener('destroyed', dispose); };
+  const off = settings.onAnyChange((_P, key) => {
+    if (key !== 'aiFeatures') return;
+    const s = states.get(wc); if (!s) return;
+    if (settings.aiOn()) { probe(s); return; }
+    cancel(s); s.offer = false; publish(s);
+    exec(wc, s.url, 'stop', {}, false).catch(() => {});
+  });
+  const dispose = () => { off(); const s = states.get(wc); if (s) cancel(s); states.delete(wc); wc.removeListener('did-navigate', reset); wc.removeListener('did-start-navigation', navigated); wc.removeListener('did-finish-load', ready); wc.removeListener('did-navigate-in-page', inPage); wc.removeListener('destroyed', dispose); };
   wc.on('destroyed', dispose); return dispose;
 }
 async function pump(s, ctrl, to) {
-  const current = () => states.get(s.wc) === s && s.ctrl === ctrl && !ctrl.signal.aborted && documents.current(s.wc, s.document);
+  const current = () => states.get(s.wc) === s && s.ctrl === ctrl && settings.aiOn() && !ctrl.signal.aborted && documents.current(s.wc, s.document);
   try {
     if (!current()) return;
     if (privateFrame(s.wc)) throw new Error('Translation unavailable on sign-in, bank or payment pages');
@@ -151,7 +158,7 @@ async function translate(P, p = {}, manager, expectedProvider) {
   if (s.reader) await reader(P, p, x.m);
   const revision = s.revision;
   const started = await exec(x.wc, x.t.url, 'start');
-  if (!started || states.get(x.wc) !== s || s.revision !== revision) return BAD;
+  if (!started || !settings.aiOn() || states.get(x.wc) !== s || s.revision !== revision) return BAD;
   s.expectedProvider = expectedProvider;
   s.ctrl = new AbortController(); s.offer = false; s.message = ''; publish(s); pump(s, s.ctrl, to);
   return { ok: true, ...view(s) };

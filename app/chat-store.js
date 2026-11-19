@@ -1526,8 +1526,8 @@ function create(c = {}) {
     const word = feature === 'translate' ? 'Translation' : 'Answer';
     const usage = deps().usage, input = estTokens(system + text);
     let output = '', result, called = false;
-    const gate = async () => sel.local || ['ok', 'continue'].includes(await usage.capGate({ kind: 'chat', provider: sel.id,
-      origin: sel.label, usd: costFor(sel, input, estTokens(output)), signal, profile: prof }));
+    const gate = async () => require('./settings-store').aiOn() && !signal.aborted && (sel.local || ['ok', 'continue'].includes(await usage.capGate({ kind: 'chat', provider: sel.id,
+      origin: sel.label, usd: costFor(sel, input, estTokens(output)), signal, profile: prof })));
     if (!await gate() || signal.aborted) throw new Error(word + ' stopped');
     try {
       called = true;
@@ -1536,7 +1536,7 @@ function create(c = {}) {
       if (result.tools.length || result.stop === 'max_tokens' || signal.aborted) throw new Error('Incomplete ' + word.toLowerCase());
       return output;
     } finally {
-      if (called) {
+      if (called && require('./settings-store').aiOn()) {
         const ti = result?.inTokens ?? input, to = result?.outTokens ?? estTokens(output), worth = worthOf(sel, ti, to, result?.reported);
         usage.record({ provider: sel.id, model: sel.model, feature, profile: prof?.id, transient: !!prof?.incognito, inTokens: ti, outTokens: to, ...worth,
           ...(!result || result.inTokens == null || result.outTokens == null ? { est: true } : {}) });
@@ -2731,6 +2731,15 @@ if (require.main === module) {
       assert.equal(reqs.length, callsBefore);
       pageScript.push({ name: 'read_page', input: {} });
       await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }), /Incomplete/);
+      // Flip during the provider stream: no later cap prompt or ledger write.
+      const sharedSettings = require('./settings-store'), beforeDisableSpend = spent.length;
+      let capCallsAfterDisable = 0;
+      usage.capGate = async () => { if (!sharedSettings.aiOn()) capCallsAfterDisable++; return 'ok'; };
+      pageScript.push({ text: 'Partial translation', hook: () => sharedSettings.shared.set('aiFeatures', { enabled: false }) });
+      try {
+        await assert.rejects(C.requestText({ system: 'Translate', text: envelope, signal: new AbortController().signal }), /stopped|off|Incomplete/i);
+        assert.equal(capCallsAfterDisable, 0); assert.equal(spent.length, beforeDisableSpend);
+      } finally { sharedSettings.shared.set('aiFeatures', { enabled: true }); usage.capGate = gateBefore; }
       console.log('chat-store self-check ok');
     } finally {
       server.close();

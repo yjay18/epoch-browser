@@ -104,4 +104,4 @@ If a check fails under load, retain the failure, rerun it alone after work settl
 A repeatable isolated failure is a real failure; do not loosen assertions or add sleeps blindly.
 Hidden captures omit native traffic lights and cannot prove real window dragging/full-screen transitions.
 
-`node test/aioff.js` checks AI disable without Electron. Hidden suite `aioff` and captures `passAiOff` cover the minimal shell, Settings and Home.
+`node test/aioff.js` (already in `test/checks.json`) checks AI disable, retry/cancellation races, retained Teach state, local watch/computed refresh, local Recall and IPC names without Electron. `node chat-store.js` covers translation cap/accounting refusal after disable; `node looks.js` covers installed Home AI stamps on load and live refresh. Hidden suite `aioff` and captures `passAiOff` cover the minimal shell, Settings and Home.

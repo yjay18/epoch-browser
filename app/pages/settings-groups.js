@@ -27,7 +27,7 @@
   let selected = key(groups[0]), changed = false;
   const indicator=window.DotPageMotion&&document.createElement('span');
   if(indicator){indicator.className='section-indicator';indicator.setAttribute('aria-hidden','true');nav.append(indicator);}
-  const aiGroups = new Set(['media', 'chat', 'memory', 'recall', 'skills', 'routines', 'ghost', 'agents', 'spending', 'usage', 'lab', 'widgets']);
+  const aiGroups = new Set(['media', 'chat', 'memory', 'skills', 'routines', 'ghost', 'agents', 'spending', 'usage', 'lab', 'widgets']);
   function display() {
     const off = document.documentElement?.dataset?.dotAi === 'off';
     const q = search.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);

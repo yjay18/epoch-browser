@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§234 amendment: The AI-off IPC check remains after exact-sender admission and before UI mutations. It covers singular dashboard chat/generation, Looks changes, watch re-finding and model image-card actions; manual image actions, local widget refresh and local Recall remain available.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §233 stamps final `data-dot-scheme` beside material. Scheme-scoped opposite treatments add milky light Smoked, brushed dark Instrument with a recessed address display, light halftone Ink on night paper and cream/red Phosphor print without glow/spill. Phosphor light cards/popovers have a 1px inset 25% accent ring and soft neutral shadow; non-lead buttons have an 8% accent fill. Hard-coded ink and native surface endpoints follow tokens; material rules still change no content geometry or theme tokens. Owner-colour keys get a contrasting label; Ink owner-colour fields use its paper. Native material shots pin their mode; Classic without overrides is unchanged. Settings shows Mode, Main colour and Second colour only for themes with modes, and Reset colours only with overrides. See [format, options and renewal](extensions-plugins.md).

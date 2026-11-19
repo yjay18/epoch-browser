@@ -36,7 +36,7 @@ async function apply(wc, P, surface) {
   try { // building the look (tokens, accent art, CSS) can throw too; the window must still get the next one
     const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
     look.accentImage = require('./art').accent(P, look.theme);
-    const css = cssFor(look, surface) + '\n:root[data-dot-ai="off"] :is([data-dot-ai-only],#chat,#agent,#agentBar,#voicePill,#aiCard,#aiPopover,#modeToggle,.mode-toggle,#mic,#dictate,#ghosts,#takeOver,#aiMode,#mode,#voice,#voiceCommand,#translationOffer,#translationBar,#readingLanguage,#schedulesOpen,#quickLanguage,#quickTranslate,#quickTeach,#quickChat,#quickModel,#changeChat,#emptyChat,#makeArt,#aiTools,.lab-toggle,.ai-pick-menu,#schedulesPanel){display:none!important}\n:root[data-dot-ai="off"] .widget-grid {grid-auto-flow:row dense!important}\n:root[data-dot-ai="off"] .widget-card {grid-row:auto!important}\n:root[data-dot-ai="off"] #s-ai-body > :not(#aiFeaturesRow){display:none!important}\n:root[data-dot-ai="off"] :is(#s-media,#s-chat,#s-memory,#s-recall,#s-skills,#s-routines,#s-ghost,#s-agents,#s-spending,#s-usage,#s-lab){display:none!important}\n';
+    const css = cssFor(look, surface) + '\n:root[data-dot-ai="off"] :is([data-dot-ai-only],#chat,#agent,#agentBar,#voicePill,#aiCard,#aiPopover,#modeToggle,.mode-toggle,#mic,#dictate,#ghosts,#takeOver,#aiMode,#mode,#voice,#voiceCommand,#translationOffer,#translationBar,#readingLanguage,#schedulesOpen,#quickLanguage,#quickTranslate,#quickTeach,#quickChat,#quickModel,#changeChat,#emptyChat,#makeArt,#aiTools,.lab-toggle,.ai-pick-menu,#schedulesPanel){display:none!important}\n:root[data-dot-ai="off"] .widget-grid {grid-auto-flow:row dense!important}\n:root[data-dot-ai="off"] .widget-card {grid-row:auto!important}\n:root[data-dot-ai="off"] #s-ai-body > :not(#aiFeaturesRow){display:none!important}\n:root[data-dot-ai="off"] :is(#s-media,#s-chat,#s-memory,#s-skills,#s-routines,#s-ghost,#s-agents,#s-spending,#s-usage,#s-lab){display:none!important}\n';
     debug(surface, seq, 'start ' + look.theme);
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
     if (seq !== state.seq || wc.isDestroyed()) { debug(surface, seq, 'superseded'); if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
@@ -183,7 +183,16 @@ if (require.main === module) {
       Object.assign(wc, { isDestroyed: () => false, getURL: () => require('node:url').pathToFileURL(path.join(__dirname, 'pages/start.html')).href,
         insertCSS: async () => 'look', removeInsertedCSS: async () => {}, executeJavaScript: async script => vm.runInContext(script, runtime) });
       hm.exports.attach(profile, { isDestroyed: () => false, isVisible: () => false }, { webContents: wc, getVisible: () => false }, 'home', 'launch', { valid: false });
-      wc.emit('did-finish-load');
+      const settings = require('./settings-store');
+      settings.shared.set('aiFeatures', { enabled: false });
+      try {
+        wc.emit('did-finish-load'); await new Promise(setImmediate);
+        a.equal(document.documentElement.dataset.dotAi, 'off', 'the installed Home receives AI off on load');
+        for (const enabled of [true, false, true]) {
+          settings.shared.set('aiFeatures', { enabled }); lm.exports.refresh(profile); await new Promise(setImmediate);
+          a.equal(document.documentElement.dataset.dotAi, enabled ? 'on' : 'off', 'loaded Home receives live AI changes');
+        }
+      } finally { settings.shared.set('aiFeatures', { enabled: true }); }
       for (const mode of ['light', 'dark', 'light']) {
         store.configure({ theme: 'dot-smoked', mode }); lm.exports.refresh(profile); await new Promise(setImmediate);
         a.equal(document.documentElement.dataset.dottedLook, mode, 'a mode change flips the existing Home host');

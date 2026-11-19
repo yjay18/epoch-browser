@@ -759,7 +759,7 @@ function handle(channel, fn, from = 'shell') {
       if (via) { W = X; break; }
     }
     if (!via) return FORBIDDEN;
-    if (!settings.aiOn() && /^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|generate-image|edit-image|see|text)|listen:.*(?:start|begin)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|widget:(?:generate|refind)|dashboards:(?:generate|chat))/.test(channel)) return settings.AI_OFF;
+    if (!settings.aiOn() && (/^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|arm-mic|generate-image|edit-image|see|text)|listen:(?:.*(?:start|begin)|confirm-notes|arm-mic)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:open|widget|run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|looks:change|sketch:start|takeover:(?:hand-back|show|watch)|watch:refind|widget:(?:generate|refind)|dashboards?:(?:generate|chat))/.test(channel) || channel === 'image:card-action' && ['ask', 'ocr', 'chat'].includes(payload?.action))) return settings.AI_OFF;
     if (windows.get(P.id) !== W && !PASSIVE.has(channel)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -1393,7 +1393,7 @@ app.whenReady().then(async () => {
         require('./captions').stop(W);
         for (const wc of W.tabs.internalContents('chat')) require('./voice-realtime').stopSender(wc);
         if (W.dock) require('./voice-realtime').stopSender(W.dock.webContents); require('./voice-realtime').stopSender(W.shellView.webContents);
-        require('./write-ai').close(P); require('./teach').discard(P);
+        require('./write-ai').close(P); require('./teach').pause(P);
       }
       if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
       if (key === 'sidebar') layout(W);

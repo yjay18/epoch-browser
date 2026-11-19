@@ -12862,7 +12862,8 @@ Audit inventory (entry-point line references; native evidence remains separate):
 | Models, provider keys, reasoning, usage and agent Settings | pages/settings.html:259; pages/settings-groups.js:28 | AI switch only; suppress groups/search/nav | Shared setting; IPC/model gates |
 | Ghosts, takeover, Lab/files | tabs.js:1160; ghost.js:657 | Hide chrome; close ghost/chat views | Refuse internal pages and AI IPC; stop agent |
 | Teach, routines, AI schedules | teach.js:39; routines.js:51 | Hide commands/settings/panel | Refuse start; timer skips; active abort |
-| Memory, owner facts and recall indexing | memories.js:51; recall.js:190 | Hide AI settings | Chat abort/request gate; capture skips |
+| Memory and owner facts | memories.js:51 | Hide AI settings | Chat abort/request gate |
+| Recall indexing, search and suggestions | recall.js:172; recall.js:190 | Available: local text search, no model | Existing local capture/search and private-window guards |
 | Titles, compaction, summaries and pricing | chat-store.js:267; agent.js:1835; pricing-lookup.js:79 | Hide chat/usage surfaces | stream/oneShot/callModel and pricing gate |
 | Transcription, realtime, voice pill, captions and meeting notes | media-ai.js:68; media-ipc.js:12; voice-realtime.js:16 | Hide AI controls/commands/captions tab | Media run/stream gate; stop transports/capture |
 | Model speech; system read aloud | media-ai.js:150; read-aloud.js:39 | Model capability unavailable | Media gate; system speech stays available |
@@ -12879,3 +12880,28 @@ spellcheck, blocker, Safe Browsing, history and autofill: they do not call model
 `node test/aioff.js` checks sharing/private visibility, validation, command filtering
 and zero transport calls. Hidden suite `aioff` and `passAiOff` captures cover shell,
 Settings and Home; they require a separately authorized native run.
+
+
+Amended: provider `post()` checks AI immediately before every attempt, including
+429/5xx retries, and standalone `oneShot()` calls abort on disable. Reading cancels
+its own translation controllers and page observer; text requests recheck AI before
+cap prompts and usage writes. Teach stops recording and pending model calls while
+retaining captured steps, completed drafts and routine test state; disabling does
+not call Discard. Teach recordings/drafts remain in their existing in-memory
+lifecycle; this switch adds no persistence or deletion. Widget scheduling skips
+model recipes and AI re-finding only: saved-locator watches, ordinary alerts and
+approved local JavaScript/Python computations keep refreshing, including when an
+AI recipe is paused. The exact-sender IPC gate covers singular `dashboard:chat`
+and `dashboard:generate`, `looks:change`, `watch:refind`, sketch/Lab/capture entry
+points and model image-card actions before opening controls. Change live's heading
+and form, watch Auto re-find with AI and its estimate hide live. Recall is entirely
+local lexical ranking, not a model feature; its capture, command, settings, search
+and suggestions stay available. The inventory row above corrects that classification.
+The AI-off shot explicitly selects Dotted and returns the fixed Home to its start
+renderer: selected passes otherwise run inside the legacy City wrapper, whose
+plugin page does not receive trusted look tokens. Existing installed Home load and
+live refresh paths already stamp AI state; dashboards attach Looks independently.
+Hidden acceptance now asserts the fixed Home's off attribute, a present but hidden
+seeded Plan usage widget, blocked dashboard chat/Looks changes and working local
+Recall. Node checks cover retry refusal, one-shot/translation aborts, no post-disable
+caps/accounting, retained Teach state, non-model refresh and live Home stamps.

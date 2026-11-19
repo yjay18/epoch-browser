@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§234 amendment: AI off skips model recipes and AI re-finding; saved-locator watches, alerts and approved local JavaScript/Python computations keep refreshing. A paused AI recipe does not block these local refreshes. Watch scheduling hides only Auto re-find with AI and its model estimate.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §74 overrides §29’s chat-only layout rule with direct edits. §94 tests draft widgets through real refresh paths. §101 transforms displayed rows without mutating definitions. §102 validates carousels and uses deterministic missing covers. §109 separates visual templates from saved widget-type ids. §60 preserves owner notes/checklists.

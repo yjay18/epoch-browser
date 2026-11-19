@@ -2,8 +2,11 @@
 'use strict';
 module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle, owner }) => {
   const store = require('../settings-store').of(profile), saved = store.get('aiFeatures');
+  const themes = require('../home-themes'), savedTheme = themes.of(profile).state;
   const shell = owner.shellView.webContents, fitted = new Set(); let settings;
   try {
+    // Selected passes run inside withCity; use the trusted Home document for this capture.
+    themes.configure(profile, { theme: 'dotted' });
     store.set('aiFeatures', { enabled: false });
     await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
@@ -13,11 +16,13 @@ module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sl
     await until('AI off Settings', () => wc.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
     await fit(wc, tabs.viewOf(settings).getBounds()); fitted.add(wc);
     await sleep(settle); await shoot(p + 'ai-off-settings', [], { on: owner });
-    const home = tabs.homeTab({ create: true }); tabs.activate(home); await loaded(home);
-    const hw = tabs.wcOf(home); await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.dotAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
+    const home = tabs.create({ homeDefault: false }); tabs.activate(home); await loaded(home);
+    const hw = tabs.wcOf(home); await until('AI off Home ready', () => require('./home-harness').homeReady(hw, profile));
+    await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.dotAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
     await sleep(settle); await shoot(p + 'ai-off-home', [], { on: owner });
   } finally {
     store.set('aiFeatures', saved);
+    themes.configure(profile, { theme: savedTheme.theme });
     for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
     if (settings && tabs.has(settings)) tabs.close(settings);
   }

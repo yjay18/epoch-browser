@@ -16,6 +16,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
+§234 amendment: AI disable pauses Teach recording/model activity without Discard, retaining captured steps, completed drafts and successful routine test state in their existing lifecycle. Recall is local lexical search with no model: capture, settings, commands, suggestions and page entry stay available while AI is off.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §51 defines routines/Teach and bounded execution. §52 defines memory and resume; §70 keeps recall encrypted and local. §91 owns the Schedules panel and §96 adds chat draft cards: only a live validated owner answer can mutate the routine store.

@@ -88,9 +88,9 @@ function networkCode(e, key) {
 let NET_RETRY_MS = 1000;
 /** POST JSON: 150 s per attempt, one retry on 429/5xx or no answer, and never follow a redirect (a key must not move to another host). */
 async function post(url, headers, body, { signal, who, key }) {
-  require('./settings-store').requireAI();
   const json = JSON.stringify(body);
   for (let attempt = 0; ; attempt++) {
+    require('./settings-store').requireAI();
     const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
     let res;
     try {
@@ -1834,34 +1834,41 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
  */
 async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false, cacheTtl, cachePrefix } = {}) {
   if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
-  const P = profileOr(profile);
-  const chats = require('./chat-store').of;
-  if (P && chats.has(P.id)) await chats(P).ready;
-  if (reg.mode(P) === 'free') choice = null; // a saved paid widget model cannot override Free mode
-  const fallback = choice && !override ? route(presetChoice(choice.id, choice.model), false, P) : select(!current, P);
-  // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
-  const pick = override || current || choice ? null : reg.cheapPick(P);
-  const cheap = pick ? route(presetChoice(pick.id, pick.model), false, P) : null;
-  const sels = [cheap && !cheap.err ? cheap : null, fallback.err ? null : fallback]
-    .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);
-  if (!sels.length) return fallback.err || { ok: false, error: 'no-key', message: NO_KEY_MESSAGE };
-  const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
-  task.reasoningJob = ['widget', 'dashboard', 'watch-refind', 'teach', 'look'].includes(feature) ? 'dashboard' : 'agent';
-  task.onCap = onCap;
-  task.session = session || task.taskId; // one id for the whole lookup, however many calls it makes
-  let out = null;
-  for (const sel of (single ? sels.slice(0, 1) : sels)) {
-    try {
-      const res = await callModel(sel, { system, maxTokens, effort: 'low', cacheTtl, cachePrefix: !!cachePrefix, messages: [{ role: 'user', content: cachePrefix ? [{ type: 'text', text: cachePrefix }, { type: 'text', text: String(prompt) }] : String(prompt) }] }, task);
-      // every caller asks for JSON only; a model that still wraps it in a Markdown fence (Haiku does) is unwrapped
-      const text = textOf(res.content).replace(/^```[\w-]*[ \t]*\n([\s\S]*?)\n?```$/, '$1').trim();
-      return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
-    } catch (e) {
-      out = { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) };
-      if (isStop(e) || (e && e.code === 'paused')) return out; // a stop or a spend-cap stop is final
+  const ac = new AbortController();
+  signal = signal ? AbortSignal.any([signal, ac.signal]) : ac.signal;
+  const off = require('./settings-store').onAnyChange((_P, key) => {
+    if (key === 'aiFeatures' && !require('./settings-store').aiOn()) ac.abort();
+  });
+  try {
+    const P = profileOr(profile);
+    const chats = require('./chat-store').of;
+    if (P && chats.has(P.id)) await chats(P).ready;
+    if (reg.mode(P) === 'free') choice = null; // a saved paid widget model cannot override Free mode
+    const fallback = choice && !override ? route(presetChoice(choice.id, choice.model), false, P) : select(!current, P);
+    // the cheapest capable model P has a key for (pass 4.6), then the usual cheap choice if that one fails
+    const pick = override || current || choice ? null : reg.cheapPick(P);
+    const cheap = pick ? route(presetChoice(pick.id, pick.model), false, P) : null;
+    const sels = [cheap && !cheap.err ? cheap : null, fallback.err ? null : fallback]
+      .filter((x, i, a) => x && a.findIndex(y => y && y.preset === x.preset && y.model === x.model) === i);
+    if (!sels.length) return fallback.err || { ok: false, error: 'no-key', message: NO_KEY_MESSAGE };
+    const task = { ...newTask(guardFor(signal), signal, () => {}, P), feature };
+    task.reasoningJob = ['widget', 'dashboard', 'watch-refind', 'teach', 'look'].includes(feature) ? 'dashboard' : 'agent';
+    task.onCap = onCap;
+    task.session = session || task.taskId; // one id for the whole lookup, however many calls it makes
+    let out = null;
+    for (const sel of (single ? sels.slice(0, 1) : sels)) {
+      try {
+        const res = await callModel(sel, { system, maxTokens, effort: 'low', cacheTtl, cachePrefix: !!cachePrefix, messages: [{ role: 'user', content: cachePrefix ? [{ type: 'text', text: cachePrefix }, { type: 'text', text: String(prompt) }] : String(prompt) }] }, task);
+        // every caller asks for JSON only; a model that still wraps it in a Markdown fence (Haiku does) is unwrapped
+        const text = textOf(res.content).replace(/^```[\w-]*[ \t]*\n([\s\S]*?)\n?```$/, '$1').trim();
+        return text ? { ok: true, text, usd: task.spent, model: sel.model, provider: sel.preset } : { ok: false, error: 'api', message: 'empty answer' };
+      } catch (e) {
+        out = { ok: false, error: (e && e.code) || 'internal', message: short((e && e.message) || e, 200) };
+        if (isStop(e) || (e && e.code === 'paused')) return out; // a stop or a spend-cap stop is final
+      }
     }
-  }
-  return out;
+    return out;
+  } finally { off(); }
 }
 
 /**
