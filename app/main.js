@@ -538,7 +538,7 @@ function layout(W) {
 /** The ghost list covers this window's tab area without becoming a tab or changing the active page. */
 function setGhosts(W, open) {
   if (!alive(W)) return false;
-  open = !!open && !(W.profile.incognito && !incognito.aiOn(W.profile));
+  open = !!open && settings.aiOn() && !(W.profile.incognito && !incognito.aiOn(W.profile));
   if (open && !W.ghostView) {
     const view = W.ghostView = new WebContentsView({ webPreferences: { ...OFFSCREEN,
       ...(W.profile.incognito ? { session: incognito.uiSession(W.profile) } : {}),
@@ -567,6 +567,7 @@ function setGhosts(W, open) {
 
 /** The chat side panel beside the current page: the same chat page, docked (?dock=1), with the chat preload. */
 function setDock(W, open) {
+  open = !!open && settings.aiOn();
   motion.snap(W.win);
   if (open && !W.dock && alive(W)) {
     const dock = W.dock = new WebContentsView({ webPreferences: { ...OFFSCREEN, preload: path.join(__dirname, 'pages', 'preload-chat.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
@@ -758,6 +759,7 @@ function handle(channel, fn, from = 'shell') {
       if (via) { W = X; break; }
     }
     if (!via) return FORBIDDEN;
+    if (!settings.aiOn() && /^(schedules:(?:open|run-now|chat|replay)|agent:|chat:|ghost|voice:|dictation:|media:(?:transcribe|speak|realtime|stream|stt-start|generate-image|edit-image|see|text)|listen:.*(?:start|begin)|captions:.*(?:start|begin)|meeting-notes:.*(?:start|begin)|write-ai:|image:(?:open-art|screenshot|ask|describe|generate|edit)|teach:|routines:(?:run|test)|lab:(?:run|exec)|skills:|memory:|providers:|ai:|pricing:|reading:translate|widget:(?:generate|refind)|dashboards:(?:generate|chat))/.test(channel)) return settings.AI_OFF;
     if (windows.get(P.id) !== W && !PASSIVE.has(channel)) setCurrent(W);
     if (P.incognito && !sidebar.privateAllowed(W, channel)) { const no = incognito.refuse(channel, P); if (no) return no; } // pass D1 (25.4): AI off, nothing persisted
     const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -1148,7 +1150,7 @@ function buildMenu(target = focusedW()) {
   const on = fn => () => { const W = shortcutWindow || focusedW(); if (W) fn(W, W.profile); }, fsW = target;
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
   const shortcuts = require('./shortcuts'), saved = fsW ? settings.of(fsW.profile).get('shortcuts') : {};
-  const binding = id => ({ id: 'shortcut:' + id, accelerator: shortcuts.effective(id, saved) });
+  const binding = id => ({ id: 'shortcut:' + id, visible: settings.aiOn() || !require('./command-list').find(c => c.c === id)?.ai, accelerator: !settings.aiOn() && require('./command-list').find(c => c.c === id)?.ai ? undefined : shortcuts.effective(id, saved) });
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
@@ -1195,13 +1197,13 @@ function buildMenu(target = focusedW()) {
         { label: 'Keyboard shortcuts', ...binding('/shortcuts'), click: on(W => focusShell(W, 'shortcuts')) },
         { label: 'Settings', click: on(W => W.tabs.openSettings()) }, // no accelerator: pass 3 adds only the listed shortcuts
         { label: 'Screenshot and ask', ...binding('/screenshot ask'), click: on(W => { require('./image-actions').screenshot(W).catch(() => {}); }) },
-        { label: 'Make art', enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
-        { label: 'Describe images on this page', enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
+        { label: 'Make art', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => require('./art').open(W)) },
+        { label: 'Describe images on this page', visible: settings.aiOn(), enabled: !fsW?.profile.incognito, click: on(W => { require('./image-actions').describe(W).catch(() => {}); }) },
         { label: 'Live captions', ...binding('/captions'), click: on(W => { require('./captions').begin(W, 'captions').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
         { label: 'Notes', click: on(W => require('./docs').workspace(W)) },
         { label: 'New doc', click: on(W => { const r = require('./docs').newDoc(W); if (!r.ok) prompt(W, { kind: 'docs', origin: 'Notes', text: r.message, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }); }) },
         { label: 'Take meeting notes', ...binding('/meeting notes'), click: on(W => { require('./captions').begin(W, 'sheet').then(r => { if (!r.ok) send(W, 'listen:error', r); }); }) },
-        { label: 'Talk to Dot', id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
+        { label: 'Talk to Dot', visible: settings.aiOn(), id: 'shortcut:/talk', click: on(W => send(W, 'voice:push', { toggle: true })) },
         { label: 'Read aloud', ...binding('/read aloud'), click: on(W => require('./read-aloud').start(W).catch(() => {})) },
         { label: 'Downloads', ...binding('/downloads'), click: on(W => focusShell(W, 'downloads')) }
       ]
@@ -1379,8 +1381,20 @@ app.whenReady().then(async () => {
   agent.setKeySource((slot, P) => keys.keyFor(slot, P)); // P's own key, else the shared one; the environment wins for anthropic
   keys.load(userData); // the shared keys, not awaited; ask, do and keys:status wait for keys.readyFor(P)
   settings.onAnyChange((P, key) => {
+    if (key === 'aiFeatures') { require('./looks').refresh(P); buildMenu(); }
     for (const W of windowsOf(P)) { // 27.3: every window of the profile
       if (!W.tabs) continue;
+      if (key === 'aiFeatures' && !settings.aiOn()) {
+        stopAgent(W); setDock(W, false); setGhosts(W, false);
+        if (W.panelId === '$schedules') sidebar.close(W);
+        layout(W);
+        for (const t of W.tabs.list().tabs) if (['chat', 'ghosts', 'lab', 'art', 'captions'].includes(t.internal)) W.tabs.close(t.id, { quiet: true });
+        require('./media-ai').abortProfile(P); require('./widget-service').close(P); require('./ghost').closeAll(P);
+        require('./captions').stop(W);
+        for (const wc of W.tabs.internalContents('chat')) require('./voice-realtime').stopSender(wc);
+        if (W.dock) require('./voice-realtime').stopSender(W.dock.webContents); require('./voice-realtime').stopSender(W.shellView.webContents);
+        require('./write-ai').close(P); require('./teach').discard(P);
+      }
       if (key === 'shortcuts' || key === 'siteKeywords') { send(W, 'shortcuts:update', { value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }); if (focusedW()?.profile === P) buildMenu(); }
       if (key === 'sidebar') layout(W);
       if (key === 'schedules') send(W, 'routines:update', {});
@@ -1391,7 +1405,7 @@ app.whenReady().then(async () => {
     }
   });
   commandSources.setCore({
-    commands:P=>[...require('./command-list'),...dashboards.of(P).list().dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name}))],
+    commands:P=>[...require('./command-list').available(settings.aiOn()),...dashboards.of(P).list().dashboards.map(d=>({c:'/'+d.slug,d:'Open '+d.name}))],
     run:(P,text)=>commandSources.inShell(P,text),
     preview:(P,text)=>tabActions.preview(P,text) // the tab pass (27.10): the card says how many tabs close
   });

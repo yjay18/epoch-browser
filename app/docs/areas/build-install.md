@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §16 and §17 define outside-agent approval, token/profile binding and takeover. §30 sets the castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
 
 §129 owns documentation validation: every hard root rule is listed in the checker, decision keys are unique except the two named legacy 75 headings, and full subsection identifiers must exist outside code fences. Source symlinks outside explicit scan exclusions fail closed. Repository-local Node commands and npm scripts must resolve; absolute installation examples are outside that inventory.

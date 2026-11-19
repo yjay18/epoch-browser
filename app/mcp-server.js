@@ -272,6 +272,7 @@ function pageResult(r) {
 }
 
 async function call(conn, name, a, meta, reqId) {
+  if (!require('./settings-store').aiOn()) return toolError('AI features are off');
   const P0 = conn.profile || deps.focused();
   if (P0 && !deps.windowOf(P0)) return toolError(P0.locked ? `Dot's "${P0.name}" profile is locked · open it in Dot` : `open Dot's "${P0.name}" profile first`);
   const ok = await approved(conn);

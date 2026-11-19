@@ -128,7 +128,7 @@ async function regressions() {
   const main = fs.readFileSync(path.join(P.APP_DIR, 'main.js'), 'utf8'), handlers = {}, profile = { id: 'fixture' };
   const panelUrl = pathToFileURL(path.join(P.PAGES_DIR, 'schedules-panel.html')).href + '?surface=schedules';
   const panel = { mainFrame: { url: panelUrl } }, W = { tabs: { isInternalSender: () => false }, shellView: {}, schedulesView: { webContents: panel } };
-  const sandbox = { ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => profile, isUnlocked: () => true },
+  const sandbox = { settings: require('../settings-store'), ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => profile, isUnlocked: () => true },
     windowsOf: () => [W], windows: new Map([[profile.id, W]]), internalPages: trust, FORBIDDEN: { ok: false, error: 'forbidden' },
     PASSIVE: new Set(), KEY_GUARDED: new Set(), ctx: { forProfile: () => ({}) }, CODES: new Set() };
   vm.runInNewContext(main.slice(main.indexOf('function handle(channel,'), main.indexOf('// ---- prompts in the bar')), sandbox);

@@ -49,15 +49,17 @@
     const mods = [e.metaKey ? 'CmdOrCtrl' : null, e.ctrlKey ? (platform === 'darwin' ? 'Ctrl' : 'CmdOrCtrl') : null, e.altKey ? 'Alt' : null, e.shiftKey ? 'Shift' : null].filter(Boolean);
     return normalize(mods.concat(key).join('+'));
   }
+  const aiOn = () => typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.dotAi !== 'off';
+  const visibleRows = () => rows.filter(r => aiOn() || !commands.find(c => c.c === r.id)?.ai);
   function match(e, saved, platform) {
     let key; try { key = physical(fromEvent(e, platform), platform); } catch { return null; }
     if (['CmdOrCtrl+=', 'CmdOrCtrl+Shift+='].some(k => physical(k, platform) === key) && effective('/zoom in', saved) === 'CmdOrCtrl+Plus') return '/zoom in';
-    return rows.find(r => physical(effective(r.id, saved), platform) === key)?.id || null;
+    return visibleRows().find(r => physical(effective(r.id, saved), platform) === key)?.id || null;
   }
   function label(id, saved, platform) {
     const value = effective(id, saved);
     return platform === 'darwin' ? value.replace('CmdOrCtrl+', '⌘').replace('Ctrl+', '⌃').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Plus', '+') : value.replace('CmdOrCtrl', 'Ctrl').replace('Plus', '+');
   }
-  const api = { rows, normalize, validate, effective, fromEvent, match, label };
+  const api = { get rows() { return visibleRows(); }, normalize, validate, effective, fromEvent, match, label };
   if (typeof module !== 'undefined') module.exports = api; else root.DotShortcuts = api;
 })(typeof window === 'undefined' ? globalThis : window);

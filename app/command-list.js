@@ -1,6 +1,6 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
-const DotCommands = Object.freeze([
+const DotCommands = [
   { c: '/new doc', d: 'New doc', secret: true },
   { c: '/reading save', d: 'Save to reading list', secret: true, shortcut: 'CmdOrCtrl+Shift+D', group: 'Reading' },
   { c: '/reading list', d: 'Reading list', secret: true },
@@ -287,5 +287,9 @@ const DotCommands = Object.freeze([
   { c: '/schedules', d: 'Schedules', category: 'AI', secret: true },
   { c: '/extensions', d: 'Extensions', secret: true },
   { c: '/restyle', d: 'Restyle this page', opt: 'change', secret: true }
-]);
+];
+const AI_COMMANDS = new Set('/recall|/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
+for (const row of DotCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
+Object.defineProperty(DotCommands, 'available', { value: on => DotCommands.filter(row => on || !row.ai) });
+Object.freeze(DotCommands);
 if (typeof module !== 'undefined') module.exports = DotCommands;

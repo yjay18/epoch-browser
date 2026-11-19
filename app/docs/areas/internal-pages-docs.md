@@ -16,6 +16,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §153 replaces Looks' separate Shuffle/Pin controls with Home design: Shuffle, then each Dotted display name. Pin applies immediately; Shuffle unpins and enables shuffle. Legacy unpinned shuffle-off profiles show their current design. City hides this select. Search retains home design, wallpaper, wall screen, pin and shuffle keywords. Themes validation and installed Settings sender checks remain unchanged.
 
 §155: a note file that parses but fails validation stays on disk, is counted by the store and reported once per run; backups now include Notes, folders, templates and images.

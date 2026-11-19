@@ -37,6 +37,7 @@ function draftFrom(abstract, j) {
 function emit(P) { const c = context?.forProfile(P); c?.send('routines:update', {}); c?.sendToAll('settings', 'routines:update', {}); }
 function discard(P) { require('./routines').clearTest(P); drafts.get(P.id)?.ac?.abort(); const r = records.get(P.id); r?.end(); records.delete(P.id); drafts.delete(P.id); emit(P); return { ok: true }; }
 async function start(P) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (records.has(P.id)) return { ok: true, recording: true };
   if (drafts.has(P.id)) S.bad('save or discard the current draft first');
   const T = require('./tabs').of(P), id = T?.activeId(), wc = T?.wcOf(id);

@@ -1,5 +1,12 @@
 // Calm AI settings over the existing secure key forms and profile settings.
 'use strict';
+(async () => {
+  const api = window.dotInternal, input = document.getElementById('aiFeatures');
+  const apply = value => { input.checked = value.enabled; document.documentElement.dataset.dotAi = value.enabled ? 'on' : 'off'; };
+  const r = await api.settings.get(); if (r.ok) apply(r.settings.aiFeatures);
+  input.onchange = async () => { const r = await api.settings.set('aiFeatures', { enabled: input.checked }); if (r.ok) apply(r.value); };
+  api.on('settings:changed', ({ key, value }) => { if (key === 'aiFeatures') apply(value); });
+})();
 window.DotAISettings = (() => {
   const $ = id => document.getElementById(id);
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };

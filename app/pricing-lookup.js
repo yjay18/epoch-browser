@@ -77,6 +77,7 @@ async function readPage({ url, preset, ghost, ids, log, signal, complete, profil
  * @returns {Promise<{ok:true, models:Object<string,{free:boolean,in:number,out:number}>, source:string, at:number, usd:number}|{ok:false, error:string, message:string}>}
  */
 async function lookup({ preset, ghost, models = [], log = () => {}, signal, complete, profile } = {}) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   const url = preset && preset.pricingUrl;
   if (!url || !/^https?:\/\//i.test(url)) return { ok: false, error: 'not-found', message: 'no pricing page known' };
   if (!ghost) return { ok: false, error: 'internal', message: 'no ghost tab for the lookup' };

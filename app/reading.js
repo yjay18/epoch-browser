@@ -138,6 +138,7 @@ async function reader(P, p = {}, manager) {
   return s.reader ? { ok: true, ...view(s) } : { ok: true, ...view(s), message: s.readable ? '' : 'No article found' };
 }
 async function translate(P, p = {}, manager, expectedProvider) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   const x = target(P, p, manager); if (!x) return BAD;
   const s = states.get(x.wc); if (!s) return BAD;
   if ((s.ctrl && !p.language && p.start !== true) || p.original === true) {

@@ -529,6 +529,7 @@ function createManager(o) {
    * Activates it unless activate:false. @returns {number} id
    */
   function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null } = {}) {
+    if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(internalByLabel(url) || internalOf(url))) return null;
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
     // regular (§160): + and ⌘T open an ordinary, closable tab on Home beside the space's fixed Home item
@@ -1040,6 +1041,7 @@ function createManager(o) {
     return tabs.get(id);
   }
   function navigate(id, url, { gated = false, owner = true } = {}) {
+    if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(internalByLabel(url) || internalOf(url))) return { ...require('./settings-store').AI_OFF };
     const t = tabs.get(id);
     if (!t) return false;
     if (gated && t.gate && !t.gate(url)) return false;
@@ -1156,6 +1158,7 @@ function createManager(o) {
 
   /** Activate the named internal tab (settings in any space of this window), else create one. @returns {number} id */
   function openInternal(name, dashboardId, origin = null) {
+    if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(name)) return null;
     if (!Object.hasOwn(INTERNAL, name)) throw new Error('unknown internal page');
     const t = inSpace(current).find(x => x.internal === name)
       || (name === 'settings' && [...tabs.values()].find(x => x.internal === name && alive(x)));

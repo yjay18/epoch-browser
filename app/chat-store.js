@@ -265,6 +265,7 @@ function toolContent(result,model){
  * @returns {Promise<{ inTokens:number|null, outTokens:number|null, stop:string }>}
  */
 async function stream({ sel, key, system, messages, signal, onText, onWait = () => {}, session, title = false, lookTool = false, tools = require('./skills').TOOLS, maxTokens = MAX_TOKENS, usage = {} }) {
+  require('./settings-store').requireAI();
   const anth = sel.route === 'anthropic';
   const url = anth ? sel.e.messages : sel.e.chat;
   // session: this chat's id; OpenCode routes every request of one conversation by it (x-opencode-session, pass 4.6)
@@ -318,7 +319,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
       // socket open but silent, and Chromium never errors it): the one retry then goes out on a fresh connection, so
       // it is not left only the end of the window.
       const attempt = new AbortController(), cut = setTimeout(() => attempt.abort(), ATTEMPT_MS);
-      try { out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
+      try { require('./settings-store').requireAI(); out.sent = true; res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.any([signal, idle.signal, attempt.signal]) }); }
       catch (e) {
         if (signal.aborted) throw fail('stopped', 'stopped');
         if (idle.signal.aborted) throw fail('timeout', nothingRan);
@@ -746,6 +747,7 @@ function create(c = {}) {
   }
 
   async function send(p, pageTabs = tabsOf(), ownerWindow, sender) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
     if (typeof p.chatId === 'string') consents.get(p.chatId)?.close();
     let attached;
     try { attached = resolveRefs(typeof p.text === 'string' ? p.text.trim() : '', ownerWindow, pageTabs, p.mentions, p.mentionSpans); }
@@ -1518,6 +1520,7 @@ function create(c = {}) {
     return { label: sel.label, token: textIdentity(sel) };
   }
   async function requestText({ system, text, signal, feature = 'translate', expectedProvider }) {
+    require('./settings-store').requireAI();
     const sel = await textSelection(feature);
     if (expectedProvider && expectedProvider !== textIdentity(sel)) throw Error('Translation provider changed');
     const word = feature === 'translate' ? 'Translation' : 'Answer';
@@ -1698,6 +1701,7 @@ function create(c = {}) {
   let offSettings = () => {};
   try {
     offSettings = settingsOf().onChange(key => {
+      if (key === 'aiFeatures' && !require('./settings-store').aiOn()) for (const s of streams.values()) s.abort();
       if (key === 'chat.retention' || key === 'chat') purgeNow();
       if (key === 'reasoning' || key.startsWith('reasoning.')) emit('chat:update', { kind: 'models' });
       if (key === 'ai.mode' || key === 'ai') emit('chat:update', { kind: 'mode' });

@@ -36,14 +36,14 @@ async function apply(wc, P, surface) {
   try { // building the look (tokens, accent art, CSS) can throw too; the window must still get the next one
     const e = require('electron'), look = plugins.look(P, new Date(), e.nativeTheme.shouldUseDarkColors);
     look.accentImage = require('./art').accent(P, look.theme);
-    const css = cssFor(look, surface);
+    const css = cssFor(look, surface) + '\n:root[data-dot-ai="off"] :is([data-dot-ai-only],#chat,#agent,#agentBar,#voicePill,#aiCard,#aiPopover,#modeToggle,.mode-toggle,#mic,#dictate,#ghosts,#takeOver,#aiMode,#mode,#voice,#voiceCommand,#translationOffer,#translationBar,#readingLanguage,#schedulesOpen,#quickLanguage,#quickTranslate,#quickTeach,#quickChat,#quickModel,#changeChat,#emptyChat,#makeArt,#aiTools,.lab-toggle,.ai-pick-menu,#schedulesPanel){display:none!important}\n:root[data-dot-ai="off"] .widget-grid {grid-auto-flow:row dense!important}\n:root[data-dot-ai="off"] .widget-card {grid-row:auto!important}\n:root[data-dot-ai="off"] #s-ai-body > :not(#aiFeaturesRow){display:none!important}\n:root[data-dot-ai="off"] :is(#s-media,#s-chat,#s-memory,#s-recall,#s-skills,#s-routines,#s-ghost,#s-agents,#s-spending,#s-usage,#s-lab){display:none!important}\n';
     debug(surface, seq, 'start ' + look.theme);
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
     if (seq !== state.seq || wc.isDestroyed()) { debug(surface, seq, 'superseded'); if (!wc.isDestroyed()) await wc.removeInsertedCSS(key); return; }
     const previous = state.key; state.key = key;
     if (previous) await wc.removeInsertedCSS(previous).catch(() => {});
     if (seq !== state.seq || wc.isDestroyed()) return debug(surface, seq, 'superseded after removal');
-    await wc.executeJavaScript(`document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
+    await wc.executeJavaScript(`document.documentElement.dataset.dotAi=${JSON.stringify(require('./settings-store').aiOn() ? 'on' : 'off')}; document.documentElement.dataset.dotTheme=${JSON.stringify(look.theme)}; document.documentElement.dataset.dotMaterial=${JSON.stringify(look.tokens.material || 'classic')}; document.documentElement.dataset.dotScheme=${JSON.stringify(look.tokens['color-scheme'] || 'dark')}; document.body.dataset.dotSurface=${JSON.stringify(surface)}; true`);
     if (['shell', 'settings'].includes(surface)) wc.send('looks:update', look);
     debug(surface, seq, 'done ' + look.theme);
   } catch (x) { debug(surface, seq, 'failed ' + x.stack); } // a reload or closed view gets the current look on its next did-finish-load
@@ -131,7 +131,7 @@ if (require.main === module) {
     const homes = [content('persistent-home'), content('hidden-home'), content('retained-home')], privateHome = content('private-home');
     let currentTheme = 'dot-smoked', currentTokens = { material: 'smoked' };
     const module0 = { exports: {} }, require0 = name => ({
-      './colour': require('./colour'), './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
+      './settings-store': require('./settings-store'), './colour': require('./colour'), './plugins': { look: () => ({ theme: currentTheme, tokens: currentTokens, skins: [] }) },
       electron: { nativeTheme: { shouldUseDarkColors: true } }, './art': { accent: () => null },
       './incognito': { childOf: p => p === P ? I : null },
       './profiles': { windowOf: p => p === P ? { shellView: { webContents: shell }, navigationView: { webContents: nav }, tabs: { internalContents: () => [] } } : null },

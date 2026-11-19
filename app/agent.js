@@ -88,6 +88,7 @@ function networkCode(e, key) {
 let NET_RETRY_MS = 1000;
 /** POST JSON: 150 s per attempt, one retry on 429/5xx or no answer, and never follow a redirect (a key must not move to another host). */
 async function post(url, headers, body, { signal, who, key }) {
+  require('./settings-store').requireAI();
   const json = JSON.stringify(body);
   for (let attempt = 0; ; attempt++) {
     const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
@@ -145,6 +146,7 @@ function anthropicAt({ url, slot, direct = true, ep = null }) {
     name: 'anthropic', who: 'Claude',
     available: P => Boolean(getKey(slot(), P)),
     async complete({ model, system, messages, tools, maxTokens, effort, reasoning = 'auto', signal, profile, session, cacheTtl, cachePrefix }) {
+      require('./settings-store').requireAI();
       const key = getKey(slot(), profile); // read per call; never logged, stored or sent anywhere else
       if (!key) throw fail('no-key', direct ? NO_KEY_MESSAGE : `no API key for ${hostOf(url())} · type /key to add one`);
       const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', ...reg.sessionHeaders(ep, session) };
@@ -234,6 +236,7 @@ function openaiAt(epOf) {
     name: 'openai-compatible', who: 'the model',
     available(P) { const ep = epOf(P); return !!ep && (ep.loopback || !!getKey(ep.slot, P)); },
     async complete({ model, system, messages, tools, maxTokens, reasoning = 'auto', signal, profile, session }) {
+      require('./settings-store').requireAI();
       const ep = epOf(profile);
       if (!ep) throw fail('no-model', NO_BASE_MESSAGE);
       const key = getKey(ep.slot, profile); // only the key saved for this exact origin
@@ -673,7 +676,8 @@ function guardFor(signal) {
 const isStop = e => !!e && e.code === 'stopped';
 
 // One request at a time per profile; every outcome is a Result (never rejects). fn gets the selection for the run.
-async function exclusive(how, P, fn) { // how: cheap (boolean), or { cheap, job } where job 'agent' is /do's own model (§219)
+async function exclusive(how, P, fn) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF; // how: cheap (boolean), or { cheap, job } where job 'agent' is /do's own model (§219)
   const chats = require('./chat-store').of, { cheap = false, job = '' } = typeof how === 'object' ? how : { cheap: how };
   if (P && chats.has(P.id)) await chats(P).ready;
   const sel = select(cheap, P, job);
@@ -725,6 +729,7 @@ async function holdOn(tk, why, signal, ask) {
   } finally { tk.waiting(null); }
 }
 async function callModel(sel, req, task) {
+  require('./settings-store').requireAI();
   const q = capQuery(sel, req, task);
   if (task.budget) {
     const price = reg.priceOf(sel.preset, sel.model);
@@ -800,6 +805,7 @@ function answerOf(res, p) {
  */
 function ask({ question, others = [], prior = [], page, log = () => {}, signal, profile }) {
   const P = profileOr(profile);
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   return exclusive(false, P, async sel => {
     const guard = guardFor(signal);
     const task = newTask(guard, signal, log, P); task.reasoningJob = 'chat';
@@ -1181,6 +1187,7 @@ function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, 
  *   steps = number of tool calls made; url = where a ghost run ended. error 'stopped' after an abort, 'paused' at a cap.
  */
 async function run(opts) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (!opts.voiceTainted && !opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
     const r = await quick({ text: opts.goal, profile: opts.profile, log: opts.log || (() => {}), confirm: opts.confirm, signal: opts.signal });
     if (r) return r.ok ? { ...r, steps: 1, instant: true, spend: spendOf({}) } : r;
@@ -1568,6 +1575,7 @@ const startFailed = log => e => { if (e?.code === 'stopped' || e?.code === HELD)
 
 // Throws on failure; the loop turns that into an is_error tool_result (a 'stopped' error ends the run instead).
 async function runTool(name, input, { env, log, confirm, guard, jump = { url: '' }, tk, settle, readPage }) {
+  require('./settings-store').requireAI();
   const page = env.page;
   const s = k => String(input[k] == null ? '' : input[k]).slice(0, 2000);
   const exec = code => guard(() => { assertAgentSite(page.url(), tk?.profile || env.profile); return page.exec(code); });
@@ -1825,6 +1833,7 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
  * @returns {Promise<{ok:true, text:string, usd:number, model:string, provider:string}|{ok:false, error, message}>}
  */
 async function oneShot({ system, prompt, maxTokens = 4000, feature = 'price-lookup', signal, profile, session, current = false, choice, onCap, single = false, cacheTtl, cachePrefix } = {}) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   const P = profileOr(profile);
   const chats = require('./chat-store').of;
   if (P && chats.has(P.id)) await chats(P).ready;

@@ -14,7 +14,7 @@ const IMAGES = ['image/png', 'image/jpeg', 'image/webp'];
 // gpt-image-1 shut down on 2026-10-23 (models/gpt-image-1), so images use gpt-image-1.5; prices here are estimates.
 const PRICES = Object.freeze({ transcribePerMin: .003, realtimeTranscribePerMin: .017, ttsPer1kChars: .015, imagePerSize: Object.freeze({ '1024x1024': .042, '1536x1024': .063, '1024x1536': .063 }), editPerImage: .08, realtime: Object.freeze({ 'gpt-realtime': Object.freeze({ floorPerMin: .10, est: true, audioIn: 32, audioOut: 64, textIn: 4, textOut: 16, cachedAudioIn: .40 }), 'gpt-realtime-mini': Object.freeze({ floorPerMin: .03, est: true, audioIn: 10, audioOut: 20, textIn: .60, textOut: 2.40, cachedAudioIn: 10 }) }) });
 const MESSAGES = { 'no-key': 'Add an OpenAI key in Settings › AI', quota: 'Provider limit reached · try again shortly', cap: 'Stopped at your spending cap', api: 'The media request failed · try again', 'bad-input': 'Check the media input', aborted: 'Stopped' };
-const failure = error => error === 'key-in-text' ? { ...secret.KEY_IN_TEXT } : ({ ok: false, error, message: MESSAGES[error] || MESSAGES.api });
+const failure = error => error === 'ai-off' ? { ...require('./settings-store').AI_OFF } : error === 'key-in-text' ? { ...secret.KEY_IN_TEXT } : ({ ok: false, error, message: MESSAGES[error] || MESSAGES.api });
 let injected = {}, baseOverride = null;
 const deps = () => ({ providers: require('./providers'), keys: require('./keys'), usage: require('./usage'), settings: require('./settings-store'), chat: require('./chat-store'), ...injected });
 function _setDeps(value) { injected = value || {}; }
@@ -54,6 +54,7 @@ function visionChoice(P) {
   return null;
 }
 function capabilities(P) {
+  if (!require('./settings-store').aiOn()) return { stt: false, naturalVoice: false, imageGen: false, imageEdit: false, vision: false, provider: null, systemVoice: true };
   try { const has = validProfile(P) && !!openai(P).key; return { stt: has, naturalVoice: has, imageGen: has && !P.incognito, imageEdit: has && !P.incognito, vision: validProfile(P) && !!visionChoice(P), provider: has ? 'openai' : null, systemVoice: true }; }
   catch { return { stt: false, naturalVoice: false, imageGen: false, imageEdit: false, vision: false, provider: null, systemVoice: true }; }
 }
@@ -65,6 +66,7 @@ function state(P) { if (!profiles.has(P.id)) profiles.set(P.id, { jobs: new Set(
 function abortProfile(P) { const s = profiles.get(typeof P === 'string' ? P : P?.id); if (s) for (const j of s.jobs) j.ctrl.abort(); }
 function drain(s) { while (s.active < 3 && s.queue.length) { const j = s.queue.shift(); if (j.ctrl.signal.aborted) { j.resolve(false); continue; } s.active++; j.active = true; j.resolve(true); } }
 async function run(P, opts, operation) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (!validProfile(P) || !opts || !deps().usage.FEATURES.includes(opts.feature) || opts.signal !== undefined && !(opts.signal instanceof AbortSignal)) return failure('bad-input');
   if (['prompt', 'question', 'system', 'text', 'instructions', 'title'].some(k => secret.has(opts[k])) || secret.has(opts.session?.instructions)) return failure('key-in-text');
   if (opts.signal?.aborted) return failure('aborted');
@@ -77,10 +79,11 @@ async function run(P, opts, operation) {
     const entered = await new Promise(resolve => { job.resolve = resolve; s.queue.push(job); ctrl.signal.addEventListener('abort', () => { if (!job.active) { s.queue = s.queue.filter(x => x !== job); resolve(false); } }, { once: true }); drain(s); });
     if (!entered || ctrl.signal.aborted) return failure('aborted');
     return await operation(ctrl.signal, job);
-  } catch (e) { return failure(ctrl.signal.aborted || e?.name === 'AbortError' ? 'aborted' : e?.mediaError || (e?.code === 'quota' ? 'quota' : e?.code === 'expired' || e?.code === 'no-key' ? 'no-key' : 'api')); }
+  } catch (e) { return failure(ctrl.signal.aborted || e?.name === 'AbortError' ? 'aborted' : e?.mediaError || (e?.code === 'ai-off' ? 'ai-off' : e?.code === 'quota' ? 'quota' : e?.code === 'expired' || e?.code === 'no-key' ? 'no-key' : 'api')); }
   finally { clearTimeout(timeout); opts.signal?.removeEventListener('abort', abort); reservations.delete(job); s.jobs.delete(job); if (job.active) s.active--; drain(s); if (!s.jobs.size) profiles.delete(P.id); }
 }
 async function gate(P, opts, signal, job, provider, usd) {
+  require('./settings-store').requireAI();
   reservations.set(job, usd);
   const pending = pendingSpend();
   const verdict = await deps().usage.capGate({ kind: 'chat', provider, origin: 'Voice and images', usd: pending, profile: P, signal, stopOnCap: true });
@@ -341,6 +344,7 @@ function realtimeHeartbeat(P, { callId } = {}) {
   s.heartbeat = Date.now(); return { ok: true, usd: s.usd };
 }
 async function realtimeCheck(P, { callId } = {}) {
+  if (!require('./settings-store').aiOn()) return endRealtime(P, callId, require('./settings-store').AI_OFF);
   const s = realtimeCalls.get(callId);
   if (!s || s.profile !== P?.id) return failure('bad-input');
   // Serialize ticks and renderer usage checks; a slow cap gate must not race another check or hangup.
@@ -375,6 +379,7 @@ module.exports._realtimeFixture = async (P, opts) => {
 
 // Shared transcription lifetime; only owner-started lanes can supply audio. Failures switch once to chunked STT.
 async function streamTranscription(P, opts) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (!validProfile(P) || !opts || !['voice','captions','notes'].includes(opts.feature) || opts.signal !== undefined && !(opts.signal instanceof AbortSignal)) return { ...failure('bad-input'), stop() {} };
   if (opts.signal?.aborted) return { ...failure('aborted'), stop() {} };
   const protocol = require('./transcription'), ctrl = new AbortController(), job = { ctrl }, s = state(P);

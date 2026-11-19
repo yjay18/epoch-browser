@@ -268,7 +268,7 @@ async function senderGuards() {
   const docs = m.create({ url: tabs.normalizeInput('dot://docs').url }), chat = m.create({ url: tabs.CHAT_URL });
   const dock = new View().webContents; dock.mainFrame.url = tabs.CHAT_URL + '?dock=1'; m.dockView('chat', dock);
   const main = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8');
-  const sandbox = { ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => P, isUnlocked: () => true },
+  const sandbox = { settings: require('../settings-store'), ipcMain: { handle: (ch, fn) => handlers[ch] = fn }, profiles: { ofSender: () => P, isUnlocked: () => true },
     windowsOf: () => [W], windows: new Map([[P.id, W]]), internalPages: trust, FORBIDDEN: { ok: false, error: 'forbidden' },
     sidebar: require('../sidebar'), PASSIVE: new Set(), KEY_GUARDED: new Set(), ctx: { forProfile: () => ({}) }, CODES: new Set() };
   vm.runInNewContext(main.slice(main.indexOf('function handle(channel,'), main.indexOf('// ---- prompts in the bar')), sandbox);

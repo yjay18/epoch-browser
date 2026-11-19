@@ -302,6 +302,7 @@ module.exports = async ({ P, check, reject }) => {
         return true;
       },
       echo: () => {},
+      document: { documentElement: { dataset: { dotAi: 'on' } } },
       commandRows: [],
       rememberCommand() {},
       commands: () => [],

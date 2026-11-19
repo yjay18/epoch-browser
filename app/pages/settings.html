@@ -127,7 +127,7 @@
   <section id="s-plugins" aria-labelledby="h-plugins">
     <h2 id="h-plugins"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-plugins-body"><span class="n">6</span>Plugins<span class="section-status sub"></span></button></h2><div id="s-plugins-body" class="section-body">
     <div class="body">
-      <label class="switch-row"><span class="label">AI live editing</span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
+      <label class="switch-row" data-dot-ai-only><span class="label">AI live editing</span><input id="pluginLive" type="checkbox" class="switch" role="switch" checked></label>
       <div class="actions"><button id="pluginLoad" class="btn">Load unpacked…</button></div>
       <p id="pluginStatus" class="status" aria-live="polite"></p><div id="pluginLibrary"></div>
     </div>
@@ -230,7 +230,7 @@
       <ul id="perms" class="rows"></ul>
       <p id="noPerms" class="empty" hidden>No saved permissions</p>
       <p class="status" id="st-permissions" aria-live="polite"></p>
-      <h3>Restyled by chat</h3><ul id="siteStyles" class="rows"></ul><p id="noSiteStyles" class="empty">No saved site styles</p>
+      <h3 data-dot-ai-only>Restyled by chat</h3><ul data-dot-ai-only id="siteStyles" class="rows"></ul><p data-dot-ai-only id="noSiteStyles" class="empty">No saved site styles</p>
     </div>
   </div></section>
 
@@ -256,8 +256,9 @@
     </div>
   </div></section>
 
-  <section id="s-ai" aria-labelledby="h-ai">
+  <section id="s-ai" data-keywords="ai off minimal" aria-labelledby="h-ai">
     <h2 id="h-ai"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ai-body"><span class="n">14</span>AI<span class="section-status sub"></span></button></h2><div id="s-ai-body" class="section-body">
+<label class="switch-row" id="aiFeaturesRow"><span class="label">AI features</span><input id="aiFeatures" class="switch" role="switch" type="checkbox"></label>
     <div class="body">
       <h3>Defaults</h3>
       <div id="aiDefaults"></div>
@@ -541,7 +542,7 @@
     </div>
   </div></section>
 
-  <section id="s-widgets" aria-labelledby="h-widgets">
+  <section id="s-widgets" data-dot-ai-only aria-labelledby="h-widgets">
     <h2 id="h-widgets"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-widgets-body"><span class="n">27</span>Dashboards &amp; widgets<span class="section-status sub"></span></button></h2><div id="s-widgets-body" class="section-body">
     <div class="body">
       <div id="widgetDefaults" class="widget-defaults"></div>

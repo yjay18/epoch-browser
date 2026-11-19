@@ -66,13 +66,14 @@ function setCore(provider) {
 }
 async function index(P) {
   const rows = core ? await core.commands(P) : [];
-  if (P?.dir && !P.incognito) rows.push(...require('./routines').catalog(P).map(r => ({ c: '/run ' + r.name, d: r.description, secret: true })));
+  if (require('./settings-store').aiOn() && P?.dir && !P.incognito) rows.push(...require('./routines').catalog(P).map(r => ({ c: '/run ' + r.name, d: r.description, secret: true })));
   const result = rows.map(row => ({ ...row, source: 'dot' }));
   for (const source of sources.values())
     if (source.commands) {
       for (const row of await source.commands(P)) result.push({ ...row, source: source.id });
     }
   return result
+    .filter(row => require('./settings-store').aiOn() || !row.ai && row.category !== 'AI')
     .filter(row => typeof row.c === 'string' && row.c.startsWith('/') && row.c.length <= 160)
     .map(({ c, d, arg, opt, source, secret, changes }) => ({
       c,
@@ -164,6 +165,7 @@ function inShell(P, command) {
 
 // Persist only this UI preference, per profile; Search is the default for an existing or new profile.
 function barMode(P, mode) {
+  if (!require('./settings-store').aiOn()) return { ok: true, mode: 'search' };
   const file = require('node:path').join(P.dir, 'bar-mode.json'),
     { readJson, writePrivate } = require('./store');
   if (mode !== undefined) {

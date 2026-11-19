@@ -17,6 +17,8 @@
     return categories.find(([, re]) => re.test(row.c))?.[0] || 'Other';
   }
   function groups(rows, filter = '', recent = []) {
+    const on = typeof module !== 'undefined' ? require('./settings-store').aiOn() : document.documentElement.dataset.dotAi !== 'off';
+    if (!on) rows = rows.filter(row => !row.ai && row.category !== 'AI' && !(typeof module !== 'undefined' ? require('./command-list') : DotCommands).some(c => c.ai && (row.c === c.c || row.c.startsWith(c.c + ' '))));
     const q = filter.trim().toLowerCase(), out = new Map();
     for (const row of rows) {
       if (q && !(row.c + ' ' + row.d + ' ' + category(row)).toLowerCase().includes(q)) continue;

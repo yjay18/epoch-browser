@@ -804,6 +804,7 @@ cmd.addEventListener('keydown', e => {
 // Words and addresses keep their text on a refusal (a blocked address stays, so it can be fixed); commands and keys clear it.
 async function submit(v, pick) {
   const text = v.trim();
+  if (document.documentElement.dataset.dotAi === 'off') askMode = false;
   if (!text || text.startsWith('/') && (!fileInput(text) || pick?.c?.startsWith(norm(text))) || KEYISH.test(text) || (askMode && !typedAddress(text))) {
     cmd.value = '';
     const r = run(v, pick);
@@ -1155,9 +1156,10 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...routineCmds, ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => !home.some(h => h.c === b.c))];
+  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
 }
 
+new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
 let matches = [], sel = 0;
 function renderMenu() {
   const q = norm(cmd.value);
@@ -1198,6 +1200,7 @@ function focusCmd(text) {
 async function run(raw, pick) {
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
+  if (document.documentElement.dataset.dotAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
   // "/key <anything>": the argument may be the key itself, so it is dropped unread and the hidden field opens.
   if (/^\/key\s/i.test(text) && q !== '/key clear') { enterKeyMode(); return echo('Paste the key into the hidden field'); }
   if (KEYISH.test(text)) return echo(ERR['key-in-text'], 4000);
@@ -2582,7 +2585,7 @@ $('#commandButton').onclick = async () => {
   $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); $('#commandFilter').focus();
   const r = await call(dot.sources.commands());
   if (!$('#commandPopover').hidden && r.ok) {
-    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.map(row => ({ ...row, source: 'dot' })), ...r.commands];
+    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off').map(row => ({ ...row, source: 'dot' })), ...r.commands];
     commandRows = all.filter((row, i) => all.findIndex(x => x.c === row.c && x.source === row.source) === i); renderCommands();
   }
 };

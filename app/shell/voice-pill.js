@@ -52,7 +52,9 @@
       const text = (heldText ? heldText + ' ' : '') + r.text; heldText = ''; await understood(text);
     } catch { if (turn === generation) { pending = false; show('Could not hear that · try again'); } }
   }
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') stop(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
   async function start(held = false) {
+    if (document.documentElement.dataset.dotAi === 'off') return;
     stop(); heldText = ''; const turn = generation; pending = true; push = held; elapsed = performance.now();
     show('Listening');
     try {

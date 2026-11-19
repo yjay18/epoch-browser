@@ -103,3 +103,5 @@ Known timing-sensitive checks include `test/w9-bgread.js` (300 ms races),
 If a check fails under load, retain the failure, rerun it alone after work settles and report both results.
 A repeatable isolated failure is a real failure; do not loosen assertions or add sleeps blindly.
 Hidden captures omit native traffic lights and cannot prove real window dragging/full-screen transitions.
+
+`node test/aioff.js` checks AI disable without Electron. Hidden suite `aioff` and captures `passAiOff` cover the minimal shell, Settings and Home.

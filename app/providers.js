@@ -253,6 +253,7 @@ const errText = (b, key) => {
  * Only on demand (key added, refresh pressed). @returns {Promise<{ok:true, models:Row[], at:number, source:string}|{ok:false,error,message}>}
  */
 async function fetchModels({ id, key, baseUrl, signal, probing = false, profile } = {}) {
+  require('./settings-store').requireAI();
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
   const e = resolve(baseUrl || effectiveBase(id));
@@ -287,6 +288,7 @@ async function fetchModels({ id, key, baseUrl, signal, probing = false, profile 
 
 /** Try each probe candidate's /models with the key; keep (and cache) the first that answers. */
 async function probeBaseUrl({ id, key, signal, profile } = {}) {
+  require('./settings-store').requireAI();
   const p = preset(id);
   if (!p || !p.probe) return { ok: false, error: 'bad-input', message: 'this provider has nothing to probe' };
   let last = null;
@@ -466,6 +468,7 @@ function applyLookup(id, found, source, at) {
 }
 
 async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
+  require('./settings-store').requireAI();
   const p = preset(id), e = endpoints(id);
   const want = ((store()[id] || {}).models || []).filter(r => r.priceSource === 'est' || (r.priceSource === 'provider' && r.cacheReadPrice === undefined)).map(r => r.id);
   if (!want.length) return { ok: true, updated: 0, message: 'every model already has a price' };
@@ -488,6 +491,7 @@ async function lookupPrices(id, { signal, log = () => {}, profile } = {}) {
  * priced "est." (refresh button only, never on key add).
  */
 async function refresh(id, { signal, lookup = false, profile } = {}) {
+  require('./settings-store').requireAI();
   if (profile?.incognito) return { ok: false, error: 'forbidden', message: 'Refresh models in a regular window' };
   const p = preset(id);
   if (!p) return { ok: false, error: 'bad-input', message: 'unknown provider' };
@@ -550,6 +554,7 @@ function everyWindow(fn) {
 /** Warn (bar card + notification + key:expiring) for each key within its warn window, in every open window that uses
  * it; once per key per day (the notification once per key). */
 function scanExpiry(now = Date.now()) {
+  if (!require('./settings-store').aiOn()) return [];
   if (!ctx) return [];
   const keys = require('./keys');
   const out = [];

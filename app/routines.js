@@ -49,6 +49,7 @@ function runtime(over = {}) {
   const key = (P, r) => P.id + ':' + r.id;
   const spentToday = (P, r) => d.store(P).state.charges[r.id]?.[day(d.now(), d.prefs(P).zone)] || 0;
   async function start(P, id, { scheduled = false, unattended = false, late = false, parameters = {}, signal, draft, test = false } = {}) {
+    if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
     if (P.incognito || !d.open(P)) S.bad('open a saved profile first');
     const store = d.store(P), r = draft ? { ...F.clean(draft), id: 'draft', version: 0 } : store.get(id);
     if (!r) S.bad('routine not found');
@@ -95,6 +96,7 @@ function runtime(over = {}) {
     } finally { clearTimeout(deadline); card.ended = d.now(); active.delete(k); store.flush(); d.update(P); }
   }
   async function tick(P) {
+  if (!require('./settings-store').aiOn()) return;
     if (P.incognito || !d.open(P)) { opened.delete(P.id); close(P); return; }
     const first = !opened.has(P.id); opened.add(P.id);
     if (d.prefs(P).paused || !d.enabled(P) || checking.has(P.id)) return;
@@ -154,6 +156,7 @@ function remove(P, id) {
 }
 function register(c) {
   context = c; engine = runtime();
+  require('./settings-store').onAnyChange((_P, key) => { if (key === 'aiFeatures' && !require('./settings-store').aiOn()) for (const a of engine.active.values()) a.ac.abort(); });
   require('./schedules-chat').register(c);
   require('./schedules-panel').register(c);
   c.handle('routines:list', (_p, { profile: P }) => ({ ok: true, routines: of(P).state.routines.map(r => ({ ...r, triggerText: r.triggers.map(require('./schedules-chat').phrase).join('; ') })), zone: require('./settings-store').of(P).get('schedules').zone, paused: require('./settings-store').of(P).get('schedules').paused }), ['settings', 'shell', 'schedules']);

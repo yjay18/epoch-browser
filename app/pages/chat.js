@@ -828,3 +828,5 @@ $('attachmentMenu').addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus(); }
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('attachmentMenu').hidden = true; $('addAttachment').setAttribute('aria-expanded', 'false'); $('addAttachment').focus(); }
 });
+
+if (typeof MutationObserver !== 'undefined') new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') { voice.stop(); stopDictation(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });

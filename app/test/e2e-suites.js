@@ -3,6 +3,7 @@
 // Suites with the same group read state an earlier one left (tabs, spaces, the second profile, settings), so a chunk
 // always holds the whole group, in this order. A suite without a group needs only e2e.js's shared setup.
 const SUITES = [
+  ['aioff', 'e2eAiOff.js', 'AI off checks ran to the end'],
   ['core', null, 'core checks ran to the end', 'main'],
   ['pass4', 'e2e4.js', 'pass 4 checks ran to the end', 'main'],
   ['siterestyle', 'e2eRestyle.js', 'site restyle checks ran to the end'],

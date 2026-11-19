@@ -17,6 +17,19 @@
   const status = text => { $('readStatus').textContent = text; };
   const paint = () => { icon('readPlay', playing ? 'voice-pause' : 'voice-play'); $('readPlay').setAttribute('aria-label', playing ? 'Pause' : 'Play'); $('readPlay').title = playing ? 'Pause' : 'Play'; };
   function pause() { playing = paused = false; speechResolve?.(false); speechResolve = null; generation++; player?.stop(); window.speechSynthesis?.cancel(); next = null; paint(); }
+  let beforeAI = $('readVoice').value;
+  new MutationObserver(async () => {
+    if (document.documentElement.dataset.dotAi === 'off') {
+      beforeAI = $('readVoice').value; if (beforeAI === 'natural') pause();
+      data.naturalVoice = false; $('readVoice').value = 'mac';
+      $('readVoice').options[0].hidden = $('readVoice').options[0].disabled = true;
+    } else {
+      const caps = await media.capabilities(); if (document.documentElement.dataset.dotAi === 'off') return;
+      data.naturalVoice = !!caps.naturalVoice;
+      $('readVoice').options[0].hidden = $('readVoice').options[0].disabled = !data.naturalVoice;
+      $('readVoice').value = data.naturalVoice ? beforeAI : 'mac';
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
   async function stop() { if (closed) return; closed = true; pause(); await media.stop(); api.close(); }
   const request = i => media.speak({ text: chunks[i].text, voice: data.settings.voice.startsWith('system:') ? 'alloy' : data.settings.voice, speed: Number($('readSpeed').value), feature: 'voice', confirmationToken });
   async function play() {

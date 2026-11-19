@@ -472,8 +472,8 @@ function menuItems(m, id, P, { split = [], W } = {}) {
     ],
     web(s) && W ? [
       ...(require('./site-captions').has(W.tabs.wcOf(id)) ? [{ label: 'Dot captions', type: 'checkbox', checked: !!require('./captions').states.get(W)?.site && require('./captions').states.get(W)?.tab.id === id, click: live(() => require('./captions').beginSite(W, { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }] : []),
-      { label: 'Live captions', click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
-      { label: 'Take meeting notes', click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
+      { label: 'Live captions', visible: require('./settings-store').aiOn(), click: live(() => require('./captions').begin(W, 'captions', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) },
+      { label: 'Take meeting notes', visible: require('./settings-store').aiOn(), click: live(() => require('./captions').begin(W, 'sheet', { tabId: id }).then(r => { if (!r.ok) W.shellView.webContents.send('listen:error', r); })) }
     ] : [],
     s.pinned ? [] : [
       { label: 'Add to new group', click: live(() => editGroup(P, m.group([id]))) },

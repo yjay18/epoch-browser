@@ -88,6 +88,7 @@ function show(P, data) { const c = ctx?.forProfile(P); c?.focusShell?.('write-ai
 // ---- rewrite ----
 /** ⌘J, the page menu or /rewrite: pin the focused field of the active tab and open the card. */
 async function open(P, m) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (!P || P.incognito) return { ok: false, error: 'incognito', message: 'Rewrite is off in private windows' };
   const x = target(m);
   if (!x) { show(P, { mode: 'rewrite', message: 'Click into a text field on a web page first' }); return bad('no field'); }
@@ -142,6 +143,7 @@ function discard(P, m, p) { const s = states.get(P.id); if (s && s.token === p.t
 
 /** Menu item for an editable spot in a web page (never in private windows; password fields are left out at once). */
 function menuItems(tabId, p, P) {
+  if (!require('./settings-store').aiOn()) return [];
   if (!P || P.incognito || !p.isEditable || p.inputFieldType === 'password' || p.formControlType === 'input-password') return [];
   return [{ label: 'Rewrite with AI', click: () => { const m = require('./tabs').of(P); if (m.activeId() === tabId) open(P, m).catch(() => {}); } }];
 }
@@ -266,6 +268,7 @@ function points(text, duration) {
   return out;
 }
 async function video(P, m) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   const x = target(m);
   if (!x) return bad('Open a video page first');
   close(P);

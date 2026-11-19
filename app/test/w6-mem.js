@@ -118,7 +118,7 @@ async function main() {
   vm.runInNewContext(fillSource.slice(fillStart, fillEnd) + ';this.show=show;this.close=close;', fill);
   // Run main's real lazy dock/ghost functions without booting Electron or opening a window.
   const mainSource = fs.readFileSync(path.join(__dirname, '../main.js'), 'utf8'), begin = mainSource.indexOf('function setGhosts('), end = mainSource.indexOf('// ---- full screen', begin);
-  const sandbox = { W, require, path, __dirname: path.join(__dirname, '..'), WebContentsView: View, OFFSCREEN: {}, alive: () => true, incognito: { aiOn: () => true }, profiles, looks: look, tabs, ghost: { panelClosed() {}, paint() {} }, motion, layout() {}, endPageFs() {}, ownerFill: { close() {} }, send() {}, raiseShell() {}, setImmediate, process };
+  const sandbox = { W, require, path, __dirname: path.join(__dirname, '..'), WebContentsView: View, OFFSCREEN: {}, alive: () => true, incognito: { aiOn: () => true }, settings: { aiOn: () => true }, profiles, looks: look, tabs, ghost: { panelClosed() {}, paint() {} }, motion, layout() {}, endPageFs() {}, ownerFill: { close() {} }, send() {}, raiseShell() {}, setImmediate, process };
   sandbox.require = name => name.startsWith('./') ? require('../' + name.slice(2)) : require(name);
   vm.runInNewContext(mainSource.slice(begin, end) + ';this.setGhosts=setGhosts;this.setDock=setDock;', sandbox);
   const chat = require('../chat-store').of(P), busy = chat.busy, takeover = require('../takeover'), list = takeover.list, realtime = require('../voice-realtime'), active = realtime.active;

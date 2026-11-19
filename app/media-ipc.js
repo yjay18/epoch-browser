@@ -15,6 +15,13 @@ function register(ctx) {
     return !!wc && !wc.isDestroyed() && ctx.windows().some(W => [W.shellView, W.navigationView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.performanceView, W.panelFrame, W.readAloudView].some(v => v?.webContents === wc) || SENDERS.slice(1).some(k => W.tabs?.isInternalSender(event, k)));
   };
   require('./permissions').media.configure({ isTest: ctx.isTest, isInternal: own });
+  require('./settings-store').onAnyChange?.((_P, key) => {
+    if (key !== 'aiFeatures' || require('./settings-store').aiOn()) return;
+    for (const W of ctx.windows()) {
+      const senders = [W.shellView?.webContents, W.dock?.webContents, W.readAloudView?.webContents, ...SENDERS.slice(1).flatMap(k => W.tabs?.internalContents(k) || [])];
+      for (const sender of senders) if (sender) owners.get(sender)?.stop();
+    }
+  });
   function session(sender) {
     if (!owners.has(sender)) {
       const s = { tokens: new Map(), calls: new Set(), spoken: 0, generation: 0 };

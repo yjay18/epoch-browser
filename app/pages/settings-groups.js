@@ -27,12 +27,14 @@
   let selected = key(groups[0]), changed = false;
   const indicator=window.DotPageMotion&&document.createElement('span');
   if(indicator){indicator.className='section-indicator';indicator.setAttribute('aria-hidden','true');nav.append(indicator);}
+  const aiGroups = new Set(['media', 'chat', 'memory', 'recall', 'skills', 'routines', 'ghost', 'agents', 'spending', 'usage', 'lab', 'widgets']);
   function display() {
+    const off = document.documentElement?.dataset?.dotAi === 'off';
     const q = search.value.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
     let matches = 0;
     for (const g of groups) {
-      const text = (g.textContent + ' ' + (g.dataset?.keywords || '') + ' ' + (summaries[key(g)] || '') + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
-      const match = g.dataset?.unavailable !== 'true' && (!q || words.every(w => text.includes(w)));
+      const text = off && key(g) === 'ai' ? 'ai features ai off minimal' : (g.textContent + ' ' + (g.dataset?.keywords || '') + ' ' + (summaries[key(g)] || '') + ' ' + [...g.querySelectorAll('input, select, textarea')].map(n => n.id + ' ' + (n.placeholder || '')).join(' ')).toLowerCase();
+      const match = !(off && aiGroups.has(key(g))) && g.dataset?.unavailable !== 'true' && (!q || words.every(w => text.includes(w)));
       g.hidden = !match || (!q && key(g) !== selected);
       g.toggleAttribute('data-query',!!q);
       for (const row of g.querySelectorAll('label, .switch-row, .moderow, .inline')) {
@@ -78,5 +80,6 @@
   window.addEventListener('hashchange', hash);
   api?.on('settings:section', ({ section }) => show(section));
   api?.settings.sections().then(r => { if (!changed && r.ok && r.open.length) show(r.open[0], false); hash(); });
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(display).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
   display(); if (!api) hash();
 })();

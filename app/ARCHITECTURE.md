@@ -12839,3 +12839,43 @@ Like the other starter themes, all four default to enabled in fresh profiles and
 **Settings and captures.** Themes with modes project one `colours: { main, second }` pair through the existing plugin list; absence hides Mode, both pickers and Reset colours. Mode uses Match Mac / Light / Dark. Main colour and Second colour coalesce picker events into at most one configure per 100 ms; consecutive colours-only configures less than one second apart share one pre-drag look version while every configure still previews live; Reset colours removes only the current theme's entry, including a queued picker value. Looks updates refresh effective picker values after appearance changes. No helper copy or new IPC is added. Material captures pin native mode and clear owner overrides; opposite-mode menu-white/menu-dark/confirm-dark/Home scenes add sixteen frames, four owner-colour menu-white scenes add four, and Settings Looks adds one. Renderer calls remain bounded to two seconds with labelled waits; theme, mode, colours, auto, Home, layout and sidebar options restore on success/failure. `shot.js` owns the updated expected total.
 
 **Evidence boundary.** Node checks cover grammar, validation/persistence/Undo, Classic equality, merge/tint/contrast, renewal and edit preservation, scheme paint, Settings throttle/reset/hiding, live Home host updates, capture names/restoration and hung probes. Hidden e2e is wired for scheme/bg, faked appearance, owner accent/Reset and Classic control hiding. This section's implementation runs Node only; native e2e, screenshots and installation remain the owner's separate verification.
+
+## 234. AI off
+
+Browser-wide `aiFeatures: { enabled: true }` lives in Shared/settings.json. Every
+profile, including private windows, reads the same value. Existing shared-key
+notifications update open windows. Settings > AI begins with AI features, with
+no helper copy; off leaves that switch alone. AI groups leave Settings search/nav.
+Main-process `settings.aiOn()` / `settings.requireAI()` gate model work before
+network, spend reservations and cap prompts with `AI features are off`.
+Trusted views receive `data-dot-ai` beside material/theme; attribute CSS removes
+controls without layout holes. Command metadata filters model entries and typed
+AI text searches/navigates. Off cancels turns, transports, routines and widgets,
+closes agent views and refuses MCP tools. Stored content/configuration is retained.
+
+Audit inventory (entry-point line references; native evidence remains separate):
+
+| Surface | Where (file:line) | How hidden | How blocked |
+| --- | --- | --- | --- |
+| Agent bar, card, chat button/panel/tabs/list | shell/index.html:65; chat-store.js:748 | Root attribute; close chat/dock | IPC, send/exclusive/callModel/provider post |
+| AI commands, suggestions, help, shortcuts and native menus | command-list.js:3; shortcuts.js:4 | Command metadata filtering; invisible native bindings | Typed AI commands search; request gates |
+| Models, provider keys, reasoning, usage and agent Settings | pages/settings.html:259; pages/settings-groups.js:28 | AI switch only; suppress groups/search/nav | Shared setting; IPC/model gates |
+| Ghosts, takeover, Lab/files | tabs.js:1160; ghost.js:657 | Hide chrome; close ghost/chat views | Refuse internal pages and AI IPC; stop agent |
+| Teach, routines, AI schedules | teach.js:39; routines.js:51 | Hide commands/settings/panel | Refuse start; timer skips; active abort |
+| Memory, owner facts and recall indexing | memories.js:51; recall.js:190 | Hide AI settings | Chat abort/request gate; capture skips |
+| Titles, compaction, summaries and pricing | chat-store.js:267; agent.js:1835; pricing-lookup.js:79 | Hide chat/usage surfaces | stream/oneShot/callModel and pricing gate |
+| Transcription, realtime, voice pill, captions and meeting notes | media-ai.js:68; media-ipc.js:12; voice-realtime.js:16 | Hide AI controls/commands/captions tab | Media run/stream gate; stop transports/capture |
+| Model speech; system read aloud | media-ai.js:150; read-aloud.js:39 | Model capability unavailable | Media gate; system speech stays available |
+| Image generate/edit/describe/OCR/translate and screenshot ask | image-actions.js:172; pages/image-edit.js:53 | Hide model controls/context items | Media gate before keys/spend/network |
+| Rewrite, Ask space and video summary | write-ai.js:90; write-ai.js:270 | Hide commands/context/popover | Entry and text transport gates |
+| Model restyle and look review | look-editor.js:1; site-styles.js:273 | Hide model commands | oneShot/chat/agent gates |
+| Draw/board/Docs/Notes model tools | drawings.js:1; board-tools.js:1; docs.js:1 | Hidden chat entry points; manual editors stay | Shared model transport gates |
+| Dashboard chat, AI refresh, AI gallery, Plan usage | widget-service.js:19; dashboard-gallery.js:51; pages/dashboard.js:76 | Hide AI controls/gallery/cards | Timer skips; model gate; active widget abort |
+| MCP outside-agent bridge | mcp-server.js:274 | Hide agents Settings | Every tool call refuses before approval/dispatch |
+| Home and plugin starters | looks.js:74; plugin-starters/hk-street/street.js:1 | Stamp loaded Home; bundled scene art stays | Main-process model transports |
+
+Manual Notes/drawing, direct layout editing and local widgets remain, as do Reader,
+spellcheck, blocker, Safe Browsing, history and autofill: they do not call models.
+`node test/aioff.js` checks sharing/private visibility, validation, command filtering
+and zero transport calls. Hidden suite `aioff` and `passAiOff` captures cover shell,
+Settings and Home; they require a separately authorized native run.

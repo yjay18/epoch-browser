@@ -330,3 +330,5 @@ approved agents and revokes them (a revoke cuts a live connection at once). Tool
 your history, cannot type into password or card fields, and cannot press pay or buy buttons.
 
 Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.
+
+Settings › AI › AI features hides and disables model features across profiles. Turn it on to show them again. Saved chats, keys and settings remain.

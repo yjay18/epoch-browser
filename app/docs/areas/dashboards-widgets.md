@@ -16,6 +16,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §74 overrides §29’s chat-only layout rule with direct edits. §94 tests draft widgets through real refresh paths. §101 transforms displayed rows without mutating definitions. §102 validates carousels and uses deterministic missing covers. §109 separates visual templates from saved widget-type ids. §60 preserves owner notes/checklists.
 
 §132 amends §60 by removing the automatic “Make a dashboard from this?” offer from chat and `/do`, including structured research results. Explicit `/dash` and owner-requested dashboard tools retain normal draft, Accept/Discard and Lab gates. Keep research notes and finished reports in [Notes](internal-pages-docs.md); saved types and owner checklist/note widgets remain available.

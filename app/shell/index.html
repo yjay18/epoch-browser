@@ -49,7 +49,7 @@
     <div class="nav">
       <button id="back" class="icon" aria-label="Back" title="Back" disabled><svg aria-hidden="true"><use href="#g-back"/></svg></button>
       <button id="forward" class="icon" aria-label="Forward" title="Forward" disabled><svg aria-hidden="true"><use href="#g-forward"/></svg></button>
-      <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="Ghost tabs · Background tabs where agents work for you · click to watch, stop or take over"><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
+      <button id="ghosts" class="icon" aria-label="0 ghost tabs" title="Ghost tabs · Background tabs where agents work for you · click to watch, stop or take over" data-dot-ai-only><svg aria-hidden="true"><use href="#g-ghost"/></svg><span class="ghost-count" hidden aria-hidden="true"></span></button>
     </div>
     <button id="space" class="space" title="Space · click to switch" aria-haspopup="listbox" aria-expanded="false"><svg aria-hidden="true"><use href="#g-spaces"/></svg></button>
     <button id="spaceHome" class="space-home">Home</button>
@@ -62,7 +62,7 @@
     <div id="exts" class="exts" role="group" aria-label="Extensions" hidden></div>
     <button id="extMenu" class="icon" aria-label="Extensions" title="Extensions" aria-haspopup="menu" hidden><svg aria-hidden="true"><use href="#g-ext"/></svg></button>
     <button id="sidebarToggle" class="icon" aria-label="Sidebar" title="Sidebar  ⌘⇧S" aria-pressed="false"><svg aria-hidden="true"><use href="#g-sidebar"/></svg></button>
-    <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
+    <button id="chat" class="icon" aria-label="Chat" title="Chat  /chat" aria-pressed="false" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
     <!-- pass 4.5: this window's profile (colour + name); the menu switches, adds and manages profiles. Overlay. -->
     <div class="prof">
       <button id="profile" class="profile" aria-haspopup="true" aria-expanded="false" aria-controls="profileMenu" hidden><i class="pdot" aria-hidden="true"></i><span class="pn"></span></button>
@@ -74,7 +74,7 @@
   <div class="row2">
     <div class="term" id="term">
       <button id="reload" class="icon" aria-label="Reload" title="Reload  ⌘R"><svg aria-hidden="true"><use href="#g-reload"/></svg></button>
-      <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask"><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
+      <button id="barMode" class="prompt mode-toggle" type="button" aria-label="Ask mode" aria-pressed="false" title="Switch to Ask" data-dot-ai-only><svg aria-hidden="true"><use href="#g-chat"/></svg></button>
       <input id="cmd" placeholder="Search or enter address · / for commands" aria-label="Address and search" autocomplete="off" spellcheck="false"
              role="combobox" aria-autocomplete="list" aria-controls="menu suggest" aria-expanded="false">
       <!-- idle: the address drawn over the field, host emphasised (never page text as HTML) -->
@@ -106,11 +106,11 @@
         <input id="handNote" placeholder="Note (optional)" aria-label="Note for the agent" maxlength="1000" autocomplete="off" spellcheck="false">
         <button id="showTab" class="tk" title="Bring the agent's tab to the front" hidden>Go to its tab</button>
         <button id="keepTab" class="tk keep" aria-pressed="false" title="After hand back, the agent's tab stays a normal tab" hidden>Keep this tab</button>
-        <button id="handBack" class="btn lead">Hand back</button>
+        <button id="handBack" class="btn lead" data-dot-ai-only>Hand back</button>
       </div>
       <button id="dl" class="chip" title="Downloads" hidden></button>
       <!-- Dot's own spend today (click = /usage), with a quiet "Free" tag in Free mode. Free/Paid itself is set in Settings › AI. -->
-      <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden></button></span>
+      <span class="meter"><span id="mode" class="modetag" title="Free mode · change it in Settings › AI" hidden>Free</span><button id="spend" hidden data-dot-ai-only></button></span>
       <!-- pass 4.5: the start page's own controls, only while the active tab is home -->
       <!-- 31: on a Chrome Web Store extension page that is not installed yet -->
       <button id="extAdd" class="tk" type="button" hidden>Add to Dot</button>
@@ -122,12 +122,12 @@
       <button id="watch" class="tk" aria-pressed="false" title="Show the agent's background tab here, live · it keeps working" hidden>Watch</button>
       <div class="tkwrap">
         <button id="takeOver" class="tk" aria-haspopup="menu" aria-expanded="false" aria-controls="takeOverMenu" title="Take the wheel from the agent" hidden>Take over</button>
-        <div id="takeOverMenu" class="tkmenu" role="menu" aria-label="Take over" hidden>
-          <button id="pause" role="menuitem" type="button"><span class="n">Pause the agent</span><span class="s">You drive until you hand back</span></button>
-          <button id="see" role="menuitem" type="button"><span class="n">Show the agent what I do</span><span class="s">Your clicks and typing, never passwords</span></button>
+        <div id="takeOverMenu" class="tkmenu" role="menu" aria-label="Take over" hidden data-dot-ai-only>
+          <button id="pause" role="menuitem" type="button" data-dot-ai-only><span class="n">Pause the agent</span><span class="s">You drive until you hand back</span></button>
+          <button id="see" role="menuitem" type="button" data-dot-ai-only><span class="n">Show the agent what I do</span><span class="s">Your clicks and typing, never passwords</span></button>
         </div>
       </div>
-      <button id="stop" class="stop" title="Stop the agent" hidden>Stop <kbd>Esc</kbd></button>
+      <button id="stop" class="stop" title="Stop the agent" hidden data-dot-ai-only>Stop <kbd>Esc</kbd></button>
       <ul id="menu" role="listbox" aria-label="Commands" hidden></ul>
       <button id="readerBook" class="icon" title="Reader mode  ⌘⇧R" aria-label="Reader mode" aria-pressed="false" hidden><svg aria-hidden="true"><use href="#g-book"/></svg></button>
       <button id="translationOffer" class="tk" hidden>Translate</button>
@@ -139,7 +139,7 @@
       <!-- pass D1: the shield's menu, hanging from the box's right end; overlay -->
       <div id="shieldMenu" role="dialog" aria-label="Site settings" hidden>
         <p id="shieldGrant" class="sm-n" hidden></p>
-        <button id="shieldRevoke" type="button" hidden>Revoke agent sign-in</button>
+        <button id="shieldRevoke" type="button" hidden data-dot-ai-only>Revoke agent sign-in</button>
         <header class="site-header"><strong id="shieldDomain"></strong><span id="shieldConnection"></span></header>
         <p id="shieldCount" class="sm-n"></p>
         <button id="shieldSite" type="button" role="switch" aria-checked="false">Blocking</button>
@@ -158,8 +158,8 @@
         <p id="siteData" class="sm-n"></p>
         <button id="siteClear" type="button" class="site-action">Clear this site's data</button>
         <div id="siteClearConfirm" class="site-confirm" hidden><p>Clear cookies and site data? Cookies shared with subdomains are cleared too.</p><button id="siteClearYes">Clear data</button><button id="siteClearNo">Cancel</button></div>
-        <label class="site-row">Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
-        <button id="siteAgentSettings" type="button" class="site-action">Manage agent rules</button>
+        <label class="site-row" data-dot-ai-only>Agent rules<select id="siteAgent" aria-label="Agent rules"><option value="default">Default</option><option value="never">Never open</option><option value="ask">Always ask</option></select></label>
+        <button id="siteAgentSettings" type="button" class="site-action" data-dot-ai-only>Manage agent rules</button>
         <button id="siteInstallApp">Install as app…</button><button id="siteSendPhone">Send to phone</button><button id="siteAddPanel" type="button" class="site-action">Add to sidebar…</button><p id="siteSafe" class="sm-n"></p><p id="siteMessage" class="sm-n" role="status"></p>
       </div>
       <!-- omnibox suggestions while typing words or an address; overlay -->
@@ -172,7 +172,7 @@
         <p id="listFoot" class="foot"></p>
       </section>
       <!-- Agent answers, step log and confirm card. Shown only while the overlay is open. -->
-      <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden>
+      <section id="agent" class="agent" aria-label="Agent" tabindex="-1" hidden data-dot-ai-only>
         <div class="agent-head"><span id="agentQ" class="q"></span><label class="lab-toggle"><input id="agentLab" type="checkbox" role="switch"><span>Lab<small>Run code and work with files</small></span></label><button id="openLab" class="tk">Files</button><button id="agentPause" class="tk" title="Pause the agent and take the wheel" hidden>Pause</button><button id="agentClose" class="esc close-button" aria-label="Close" title="Close (Esc)">×</button></div>
         <div id="agentPast" class="agent-past"></div>
         <ol id="agentLog" class="log" aria-live="polite"></ol>
@@ -239,9 +239,9 @@
   <label class="site-row">Bookmark page<input id="quickBookmark" type="checkbox" role="switch"></label>
   <label class="site-row">Folder<input id="bookmarkFolder" aria-label="Bookmark folder" list="bookmarkFolders" maxlength="300" autocomplete="off"></label><datalist id="bookmarkFolders"></datalist>
   </fieldset><fieldset><legend>Automation</legend>
-  <label class="site-row">Pause all schedules<input id="quickSchedules" type="checkbox" role="switch"></label>
-  <label class="site-row"><span>Teach Dot<small>Record steps to make a reusable task</small></span><input id="quickTeach" type="checkbox" role="switch"></label>
-  <label class="site-row">Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
+  <label class="site-row" data-dot-ai-only>Pause all schedules<input id="quickSchedules" type="checkbox" role="switch"></label>
+  <label class="site-row" data-dot-ai-only><span>Teach Dot<small>Record steps to make a reusable task</small></span><input id="quickTeach" type="checkbox" role="switch"></label>
+  <label class="site-row" data-dot-ai-only>Background agent<input id="quickAgent" type="checkbox" role="switch"></label>
   </fieldset><fieldset id="quickBrowser"><legend>Browser</legend><button id="quickPerformance">Performance</button><button id="quickManage">Manage panels</button></fieldset><p id="quickMessage" role="status"></p>
 </section>
 <section id="panelEditor" role="dialog" aria-modal="true" aria-labelledby="panelEditorTitle" hidden>
@@ -257,7 +257,7 @@
   </form>
 </section>
 <section id="phonePopover" role="dialog" aria-modal="true" aria-labelledby="phoneTitle" hidden><div class="quick-head"><strong id="phoneTitle">Send to phone</strong><button id="phoneClose" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div><canvas id="phoneQR" aria-label="Scan with your phone"></canvas><p id="phoneUrl"></p><p id="phoneMessage" role="status"></p></section>
-<section id="aiPopover" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden>
+<section id="aiPopover" role="dialog" aria-modal="true" aria-labelledby="aiTitle" hidden data-dot-ai-only>
   <div class="quick-head"><strong id="aiTitle">Rewrite with AI</strong><button id="aiClose" type="button" class="close-button" aria-label="Close" title="Close (Esc)">×</button></div>
   <p id="aiQuestion" hidden></p>
   <div id="aiPresets" role="group" aria-labelledby="aiScope" hidden></div>

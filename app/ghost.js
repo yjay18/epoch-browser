@@ -718,14 +718,16 @@ if (require.main === module) {
     constructor(options) { this.options = options; this.webContents = new EventEmitter(); Object.assign(this.webContents, { focus() {}, isDestroyed: () => false, async loadURL(url) { this.url = url; }, setWindowOpenHandler(fn) { this.open = fn; } }); hosted.push(this); }
     setVisible(on) { this.visible = on; } setBackgroundColor() {}
   }
+  let aiFeatures = true;
   const host = vm.runInNewContext(main.slice(main.indexOf('function setGhosts('), main.indexOf('/** The chat side panel')) + '; setGhosts', {
-    WebContentsView: View, OFFSCREEN: {}, path, __dirname, motion: require('./motion'), alive: W => !!W, incognito: { aiOn: P => P.ai, uiSession: P => P.session },
+    WebContentsView: View, OFFSCREEN: {}, path, __dirname, motion: require('./motion'), alive: W => !!W, incognito: { aiOn: P => P.ai, uiSession: P => P.session }, settings: { aiOn: () => aiFeatures },
     profiles: { tag: (wc, P) => tagged.push([wc, P]) }, looks: { attach() {} }, tabs: { GHOSTS_URL: 'file:///ghost.html' },
     ghost: { panelClosed: m => hidden.push(m), paint() {} }, layout: W => W.ghostView?.setVisible(W.ghostsOpen), endPageFs() {}, ownerFill: { close() {} }, send() {}, setImmediate
   });
   const windowOf = profile => ({ profile, win: { contentView: { addChildView() {} } }, ghostsOpen: false,
     tabs: { dockView(name, wc) { this.hosted = [name, wc]; }, activeId: () => 17, wcOf: () => ({ focus() { profile.focused = true; } }) } });
   const wa = windowOf(A), wb = windowOf(B), pi = { incognito: true, ai: false, session: {} }, wi = windowOf(pi);
+  aiFeatures = false; assert.equal(host(wa, true), false); assert.equal(hosted.length, 0); aiFeatures = true; // §234: AI off opens no ghost view
   assert.equal(host(wa, true), true); const firstView = wa.ghostView;
   assert.equal(host(wb, true), true); assert.notEqual(wb.ghostView, firstView); assert.equal(tagged[0][1], A); assert.equal(tagged[1][1], B);
   assert.equal(wa.tabs.hosted[0], 'ghosts'); assert.equal(firstView.webContents.url, 'file:///ghost.html'); assert.equal(firstView.webContents.open().action, 'deny');

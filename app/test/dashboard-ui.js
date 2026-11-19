@@ -6,6 +6,7 @@ class Element {
  async decode(){this.complete=true;this.naturalWidth=100;}
  constructor(tag){this.tagName=tag;this.children=[];this.attrs={};this.dataset={};this.props={};this.style={setProperty:(k,v)=>{this.props[k]=v;}};this.value='';this.disabled=false;this.classes=new Set();this.classList={remove:c=>this.classes.delete(c),add:c=>this.classes.add(c),toggle:(c,on)=>on?this.classes.add(c):this.classes.delete(c)};}
  append(...xs){this.children.push(...xs);} replaceChildren(...xs){this.children=xs;this.text='';}
+ toggleAttribute(k,on){if(on)this.attrs[k]='';else delete this.attrs[k];}
  setAttribute(k,v){this.attrs[k]=String(v);} set textContent(v){this.text=String(v);this.children=[];} get textContent(){return (this.text||'')+this.children.map(x=>typeof x==='string'?x:x.textContent).join('');}
  getAttribute(k){return this.attrs[k]??null;}
  querySelectorAll(selector){const matches=n=>selector==='svg[aria-label],img'?n.tagName==='svg'&&n.attrs['aria-label']!==undefined||n.tagName==='img':['h2','img','textarea','button'].includes(selector)?n.tagName===selector:selector==='*'||selector===':not(.motion-previous,.motion-previous *)'?true:selector.startsWith('.')?n.className?.split(' ').includes(selector.slice(1)):false;return this.children.filter(n=>typeof n==='object').flatMap(n=>[...(matches(n)?[n]:[]),...n.querySelectorAll(selector)]);}

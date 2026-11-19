@@ -997,7 +997,10 @@
         "test/wave5-listen.js",
         "test/wave5-security.js",
         "test/wave5-voice.js",
-        "test/widgets60.js"
+        "test/widgets60.js",
+        "test/aioff.js",
+        "test/e2eAiOff.js",
+        "test/shotAiOff.js"
       ]
     }
   },
@@ -4097,6 +4100,23 @@
           "scope": "scheme stamp, live Home mode changes and native-pinned/opposite/custom/Settings captures"
         }
       ]
+    },
+    "234": {
+      "summary": "AI off",
+      "areas": [
+        "shell-ipc",
+        "chat-agent",
+        "providers-spend",
+        "voice-media",
+        "dashboards-widgets",
+        "schedules-memory",
+        "internal-pages-docs",
+        "tabs-navigation",
+        "build-install",
+        "tests",
+        "extensions-plugins"
+      ],
+      "edges": []
     }
   },
   "fileSummaries": {
@@ -4183,7 +4203,7 @@
     "plugin-starters/fade/transition.js": "One-shot fade animation using the plugin context and completion bridge.",
     "plugin-starters/hk-street/background.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/hk-street/dot-plugin.json": "Bundled plugin manifest: Hong Kong street.",
-    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street · preview in the hk-street plugin.",
+    "plugin-starters/hk-street/preview.html": "Markup for Hong Kong street \u00b7 preview in the hk-street plugin.",
     "plugin-starters/hk-street/street.css": "Styles for street in the hk-street plugin.",
     "plugin-starters/hk-street/transition.html": "Markup for Hong Kong street in the hk-street plugin.",
     "plugin-starters/paper/bar.css": "Styles for bar in the paper plugin.",
@@ -4243,7 +4263,7 @@
     "test/w16-notes-c.js": "Node checks for Notes capture, output, images, migration and IPC.",
     "test/e2eW16NotesC.js": "Hidden native Notes capture, image paste/drop and output suite.",
     "test/shotW16NotesC.js": "Dark export and light panel local-image capture fixtures.",
-    "test/w19-agent.js": "Checks §154's Yes cards on settings changes and owner-list reads with temp profiles and fake prompts.",
+    "test/w19-agent.js": "Checks \u00a7154's Yes cards on settings changes and owner-list reads with temp profiles and fake prompts.",
     "plugin-starters/dot-smoked/dot-plugin.json": "Bundled plugin manifest: Smoked.",
     "plugin-starters/dot-smoked/tokens.json": "Theme color, typography and material tokens for dot-smoked.",
     "plugin-starters/dot-instrument/dot-plugin.json": "Bundled plugin manifest: Instrument.",

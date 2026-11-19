@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §233 expands `passMaterials` to 74 scenes: the existing 53, sixteen opposite-mode captures, four custom-colour menus and Settings Looks. Existing material scenes pin native mode; every scenario clears unrelated overrides. Mode/colours restore with theme/auto/layout/Home/sidebar options even on failure. Two-second renderer bounds and labelled waits remain. `node colour.js` joins the required gate; review regressions cover invalid patch non-mutation, stale-theme colours/removal, legacy look defaults, live colour-history coalescing, alpha-aware best-effort nudges, active-variant edits and renewal followed by Undo/Restore; plugin/Looks/Settings/material checks cover variants, guard arithmetic, byte-identical Classic output, exact renewal and cached edits, persistence/Undo, live Home data-dotted-look, colour throttling/reset/hiding and all capture names. `pass5a` adds hidden native scheme/bg, fake appearance, owner accent/reset and Classic visibility assertions; these require the owner's separate native run.
 
 §228–§232 add `passMaterials` / `test/shotMaterials.js`: fifty-three 1280 × 800 scenes (twelve each for Smoked, Instrument, Ink and Phosphor over local white/dark pages, one live-switched Home per material, and one Dot light Home), selectable with `DOT_SHOT_PASSES=passMaterials`. Home loads under Dot dark before any material switch; each Home capture waits for both live token and host-look datasets before freezing that verified host look to render a complete frame synchronously while hidden. Home background throttling is disabled and restored on exit; all renderer scripts are bounded to two seconds and readiness/font probes retain labelled wait failures. Auto theme selection is disabled for the pass and restored with the prior Home options. The pass waits for the material dataset and surface/overlay readiness, then restores theme/layout and closes its temporary window. `node test/materials.js` covers every selector in all four material sheets and base, token/geometry contracts, a fixed Smoked paint declaration fingerprint, reference-theme contrast arithmetic including muted labels, inverse rows and focused fields, static regressions for ID-qualified inverse rows/submenu exclusions, important primary paint and Ink badge text, and capture orchestration, hung Home probes and failure cleanup using fakes; `node looks.js` covers additional refresh targets. Native rendering and visual contrast remain separate evidence.
@@ -83,6 +85,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [e2e.js](../../e2e.js) — End-to-end check &#40;hidden window&#41;: boots the real app via --smoke, then drives real IPC through the shell&#39;s window.dot, the agent tool loop &#40;fake…
 - [external-apps-test.js](../../external-apps-test.js) — Installed before any test window: no OS protocol handler or Finder can run.
 - [shot.js](../../shot.js) — Screenshot QA mode: &#96;electron . --shot &#60;dir&#62;&#96; &#40;main.js calls run&#41;. Five scenes at two window sizes plus six pass-3, eight pass-4, seven pass-4.5…
+- [test/aioff.js](../../test/aioff.js) — Browser-wide AI gate checks with memory-only profiles and inert provider transports.
 - [test/autofill-spa.js](../../test/autofill-spa.js) — Execute the production isolated-world hook/fill and SPA fixture, including native request-id correlation.
 - [test/chat-title.js](../../test/chat-title.js) — Checks auto-title cadence, wire handling and cache behavior.
 - [test/checks.json](../../test/checks.json) — No leading header comment &#40;json&#41;.
@@ -107,6 +110,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2e5f.js](../../test/e2e5f.js) — Pass 5f &#40;ARCHITECTURE.md 24&#41;: the Hong Kong street as start page and transition, its live signs, the weather from a local stand-in for Open-Meteo…
 - [test/e2e6.js](../../test/e2e6.js) — Pass 6 &#40;ARCHITECTURE.md 26&#41;: front screen first. Chat, Ask and /do act on the visible browser; simple commands are one direct action; the owner&#39;s…
 - [test/e2eA.js](../../test/e2eA.js) — Phase A integration: hidden windows, local HTTP fixtures, throwaway profiles and no real permission grants.
+- [test/e2eAiOff.js](../../test/e2eAiOff.js) — Hidden native AI-off acceptance; all requests use the harness fake provider and disposable profile.
 - [test/e2eAsks.js](../../test/e2eAsks.js) — Permission review regressions: real focus/IPC and DOM, injected notifications and local fixtures only.
 - [test/e2eAutofillSpa.js](../../test/e2eAutofillSpa.js) — Called by the fill suite. Real tab/preload/network hooks, local fixture and existing Yes/No save UI.
 - [test/e2eB.js](../../test/e2eB.js) — Phase B: real DOM work in hidden, disposable Electron windows; local pages and model only.
@@ -244,6 +248,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
+- [test/shotAiOff.js](../../test/shotAiOff.js) — Three hidden captures of the minimal browser, using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.

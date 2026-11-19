@@ -49,6 +49,7 @@ function panelURL(W, p) {
   return wc && !wc.isDestroyed() ? wc.getURL() || p.url : W.panelURLs?.get(p.id) || p.url;
 }
 function open(W, id) {
+  if (id === SCHEDULES && !require('./settings-store').aiOn()) return false;
   if (!state(W).enabled || W.profile.incognito && id !== NOTES) return false;
   W.panels ||= new Map();
   const p = config(W.profile).panels.find(p => p.id === id);

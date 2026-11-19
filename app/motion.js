@@ -133,7 +133,7 @@ if (require.main === module) (async () => {
     tabs: { fullscreenId: () => null, setFrame(f) { frames.push(f); }, layout() {} } };
   const code = source.slice(source.indexOf('function layout(W)'), source.indexOf('/** The ghost list')) + source.slice(source.indexOf('function setDock(W, open)'), source.indexOf('function setDock(W, open)') + source.slice(source.indexOf('function setDock(W, open)')).indexOf('\n}\n') + 3);
   const host = vm.runInNewContext(code + ';({layout,setDock})', { motion: module.exports, alive: () => true, plugins: { of: () => ({ data: { layout: opts } }) }, sidebar: { state: () => ({ enabled: false }), layout: () => ({ strip: 0 }) }, wantBarH: () => 80, DOCK_W: 360,
-    navigation: { layout() {} }, raiseShell() {}, send() {}, pluginHost: { layout() {} }, dashboards: { syncBackground() {} }, settings: { of: () => ({ get: () => ({}) }) }, process: { platform: 'linux' }, queueMicrotask });
+    navigation: { layout() {} }, raiseShell() {}, send() {}, pluginHost: { layout() {} }, dashboards: { syncBackground() {} }, settings: { aiOn: () => true, of: () => ({ get: () => ({}) }) }, process: { platform: 'linux' }, queueMicrotask });
   host.layout(W); host.setDock(W, true); a.equal(frames.at(-1).right, 0); a.equal(W.dock.b.width, 360); a.ok(W.dock.b.x > 664);
   await settled(); a.equal(frames.at(-1).right, 360); a.equal(W.dock.b.x, 664);
   host.setDock(W, false); a.equal(frames.at(-1).right, 0); a.equal(W.dock.visible, true); await settled(); a.equal(W.dock.visible, false);

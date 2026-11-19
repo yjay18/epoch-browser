@@ -1,0 +1,24 @@
+// Three hidden captures of the minimal browser, using the shot harness profile only.
+'use strict';
+module.exports = async ({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle, owner }) => {
+  const store = require('../settings-store').of(profile), saved = store.get('aiFeatures');
+  const shell = owner.shellView.webContents, fitted = new Set(); let settings;
+  try {
+    store.set('aiFeatures', { enabled: false });
+    await until('AI off shell', () => shell.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
+    await fit(shell, owner.shellView.getBounds()); fitted.add(shell);
+    await sleep(settle); await shoot(p + 'ai-off-bar', [], { on: owner });
+    settings = tabs.openSettings(); await loaded(settings);
+    const wc = tabs.wcOf(settings); await wc.executeJavaScript("openSettingsSection('ai'); true");
+    await until('AI off Settings', () => wc.executeJavaScript("document.documentElement.dataset.dotAi === 'off'"));
+    await fit(wc, tabs.viewOf(settings).getBounds()); fitted.add(wc);
+    await sleep(settle); await shoot(p + 'ai-off-settings', [], { on: owner });
+    const home = tabs.homeTab({ create: true }); tabs.activate(home); await loaded(home);
+    const hw = tabs.wcOf(home); await until('AI off Home', () => hw.executeJavaScript("document.documentElement.dataset.dotAi === 'off'")); await fit(hw, tabs.viewOf(home).getBounds()); fitted.add(hw);
+    await sleep(settle); await shoot(p + 'ai-off-home', [], { on: owner });
+  } finally {
+    store.set('aiFeatures', saved);
+    for (const wc of fitted) if (!wc.isDestroyed()) await unfit(wc).catch(() => {});
+    if (settings && tabs.has(settings)) tabs.close(settings);
+  }
+};

@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §55 overrides earlier Node fetch paths: main HTTP uses cookie-free Chromium transport. §18 owns plan/report accounting, §53 prompt caching, §89 settings role selection and §90 effort. §77 adds media roles. §104 pins translation consent to the chosen provider identity.
 
 §139's restyle review calls reuse the selected chat provider/model, wire transport, pre-call/streaming cap gate and usage recorder. Both review requests contribute input/output tokens, cache/plan provenance and cost to the existing reply total; image input is included in estimates. No model switch, alternate key path or separate cost display is introduced.

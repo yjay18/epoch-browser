@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 Main-process clipboard writes are awaited (Electron 45's clipboard is promise-based): Copy text from image shows Copied only
 after the write commits, otherwise Text could not be copied.
 

@@ -16,6 +16,8 @@ Model memories select exact owner excerpts, never tool/page facts. Keep routine 
 
 ## Current rules
 
+§234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
+
 §51 defines routines/Teach and bounded execution. §52 defines memory and resume; §70 keeps recall encrypted and local. §91 owns the Schedules panel and §96 adds chat draft cards: only a live validated owner answer can mutate the routine store.
 
 §164: every routine cap is optional; an empty (`null`) cap is no limit for that cap, a saved schedule keeps its numbers, and the app-wide spend caps still apply on top. The Schedules panel is one column laid out by its own width with the document as its only scroller; a new schedule needs a goal and a trigger (name derived from the goal, daily at the next half hour by default, caps behind a closed Limits disclosure), Enabled is the list row switch, and Run now, Edit and Delete live in each row's menu.

@@ -172,7 +172,7 @@ async function contextAction(W, id, p, action) {
 function menuItems(id, p, P, manager) {
   if (p.mediaType !== 'image' || !source.webURL(manager?.wcOf(id)?.getURL())) return [];
   const labels = [['explain', 'Explain image'], ['ocr', 'Copy text from image'], ['translate', 'Translate text in image'], ['describe', 'Describe for me'], ['lens', 'Find image source'], ['edit', 'Edit image…']];
-  return [{ label: 'Image tools', submenu: labels.map(([action, label]) => ({ label, enabled: ['lens', 'edit'].includes(action) ? !!source.webURL(p.srcURL) : true, click: () => {
+  return [{ label: 'Image tools', submenu: labels.filter(([action]) => require('./settings-store').aiOn() || ['lens', 'edit'].includes(action)).map(([action, label]) => ({ label, enabled: ['lens', 'edit'].includes(action) ? !!source.webURL(p.srcURL) : true, click: () => {
     const W = ctx?.windows().find(w => w.tabs === manager && w.profile === P);
     if (W) contextAction(W, id, p, action).catch(() => {});
   } })) }];

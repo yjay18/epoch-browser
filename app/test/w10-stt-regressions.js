@@ -20,7 +20,7 @@ function captionsFixture(noteDeps = {}) {
   class View { constructor() { this.webContents = new EventEmitter(); Object.assign(this.webContents, { isDestroyed: () => false, close() {}, send() {}, loadFile: async () => {}, setWindowOpenHandler() {} }); } setBackgroundColor() {} setBounds() {} setVisible() {} }
   const audio = load('tab-audio.js'), create = audio.create;
   audio.create = opts => { captures.push(opts); return create(opts); };
-  const settings = { of: () => ({ get: () => ({ siteCaptions: enabled, captionsLanguage: 'auto', translateTo: '' }) }), onAnyChange() {} };
+  const settings = { aiOn: () => true, of: () => ({ get: () => ({ siteCaptions: enabled, captionsLanguage: 'auto', translateTo: '' }) }), onAnyChange() {} };
   const media = { capabilities: () => ({ stt: true }), PRICES: { transcribePerMin: 0 }, streamTranscription: (_P, opts) => { const ready = deferred(); opens.push({ opts, ready }); return ready.promise; }, transcribe: async () => ({ ok: true, text: 'Yes. Please continue.', durationSec: 1 }) };
   let C;
   const site = load('site-captions.js', { './settings-store': settings, './captions': new Proxy({}, { get: (_t, key) => C[key] }) });
@@ -50,7 +50,7 @@ function audioFixture(pill = false) {
     createGain() { return { ...node(), gain: { value: 0 } }; }
     async resume() {} async close() {}
   }
-  const document = { hidden: false, hasFocus: () => true, head: node(), body: node(), createElement: node, getElementById: () => node(), addEventListener() {} };
+  const document = { documentElement: { dataset: { dotAi: 'on' } }, hidden: false, hasFocus: () => true, head: node(), body: node(), createElement: node, getElementById: () => node(), addEventListener() {} };
   const media = { capabilities: async () => ({ ok: true, stt: true, isTest: false, symbols: {} }), confirm: async () => ({ ok: true }), armMic: async () => ({ ok: true }), onSTT: fn => { listener = fn; return () => listener = null; }, sttStart: async () => ({ ok: true, id: 'session' }), sttAudio: async p => { audio.push(p); return { ok: true }; }, sttCommit: (id, wait) => { commits.push({ id, wait }); return wait ? drain.promise : Promise.resolve({ ok: true }); }, sttStop: async () => sessionStops++, stop: async () => {}, transcribe: async p => { uploads.push(p); return { ok: true, text: 'the remaining words' }; } };
   const window = { dotMedia: media, addEventListener() {}, dotPanelPresets: { addMasks() {}, symbol: () => '' } };
   const dot = { on: (name, fn) => handlers[name] = fn, voice: { state: async () => ({}), prepare: async text => { prepared.push(text); return { ok: true, route: { kind: 'ignore' } }; } } };

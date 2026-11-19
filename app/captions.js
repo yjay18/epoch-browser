@@ -158,6 +158,7 @@ async function beginSite(W, p = {}) {
 }
 function cancelAutomaticSite(W) { const opening = starting.get(W); if (opening?.siteAutomatic) opening.cancelled = true; }
 async function begin(W, mode, p = {}) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   if (!['captions', 'sheet', 'notes'].includes(mode)) return BAD;
   if (W.profile.incognito && mode !== 'captions') return notes.PRIVATE;
   if (states.get(W)?.active || states.get(W)?.stopping || states.get(W)?.unsaved || starting.has(W)) return { ok: false, error: 'busy', message: 'Stop the current recording first' };
