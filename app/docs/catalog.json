@@ -26,6 +26,11 @@
       "scan": false
     },
     {
+      "pattern": "build/release.local.json",
+      "reason": "Owner-only release config (feed and feedback addresses); gitignored, never committed.",
+      "scan": false
+    },
+    {
       "pattern": "docs/**",
       "reason": "Documentation validated separately."
     },
