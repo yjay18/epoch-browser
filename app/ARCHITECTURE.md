@@ -13243,6 +13243,12 @@ command runner; importing the module never probes Keychain or starts a build.
 dot-notary exists on the release Mac, created with an App Store Connect API
 key which notarytool reads from Keychain.
 
+The first real 0.1.1 run showed electron-builder leaves the DMG unsigned by
+default: notarised and stapled, yet `spctl -t open --context
+context:primary-signature` rejected it ("no usable signature"). build.dmg.sign
+is now true, so the Developer ID signs the DMG before the notarisation step;
+0.1.1's DMG was signed, notarised and stapled by hand to match.
+
 Node test/release.js uses fake runners and disposable files to check arguments,
 per-run selection, failures and no-profile behavior. Real build, signing,
 notarisation and installation remain separate owner-run release evidence.
