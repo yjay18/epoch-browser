@@ -267,6 +267,7 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('render-process-gone', (_e, d) => {
     if (d.reason === 'clean-exit' || !alive(W)) return;
     require('./welcome-example').end(W);
+    require('./feedback').closeWindow(W);
     W.overlayOpen = false; W.welcomeModal = false; swc.setIgnoreMenuShortcuts(false);
     layout(W);
     setImmediate(() => { if (!swc.isDestroyed()) swc.reload(); });
@@ -409,6 +410,7 @@ function restore(m, body = {}) {
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
   require('./welcome-example').end(W, false);
+  require('./feedback').closeWindow(W);
   const P = W.profile;
   require('./chat-viewer').closeWindow(W);
   navigation.dispose(W);
@@ -666,7 +668,7 @@ function raiseShell(W) {
     sidebar.raise(W);
   }
   navigation.raise(W);
-  if (W.welcomeModal) { W.win.contentView.addChildView(W.shellView); return; }
+  if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); return; }
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
 }
 async function focusShell(W, target, text) {
@@ -985,6 +987,7 @@ function newTab(W) {
 
 function registerIpc() {
   require('./welcome').register({ handle, settings, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); } });
+  require('./feedback').register({ handle, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); raiseShell(W); } });
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
   handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
   ipcMain.on('files:drop', (e, paths) => {
@@ -1070,7 +1073,7 @@ function registerIpc() {
   }, ['shell','chat','lab']);
   handle('shortcuts:get', (_p, { profile: P }) => ({ ok: true, value: settings.of(P).get('shortcuts'), siteKeywords: settings.of(P).get('siteKeywords') }));
   handle('shortcuts:run', ({ id }, { W }) => {
-    if (W.welcomeModal) return { ok: false, error: 'busy' };
+    if (W.welcomeModal || W.feedbackModal) return { ok: false, error: 'busy' };
     if (!require('./shortcuts').rows.some(row => row.id === id)) return BAD;
     if (menuProfile !== W.profile.id) buildMenu(W);
     const item = Menu.getApplicationMenu()?.getMenuItemById('shortcut:' + id);
@@ -1156,7 +1159,7 @@ function registerIpc() {
 }
 
 function buildMenu(target = focusedW()) {
-  const on = fn => () => { const W = shortcutWindow || focusedW(); if (W && !W.welcomeModal) fn(W, W.profile); }, fsW = target;
+  const on = fn => () => { const W = shortcutWindow || focusedW(); if (W && !W.welcomeModal && !W.feedbackModal) fn(W, W.profile); }, fsW = target;
   const onActive = fn => on(W => { const id = W.tabs.activeId(); if (id != null) fn(W, id); });
   const shortcuts = require('./shortcuts'), saved = fsW ? settings.of(fsW.profile).get('shortcuts') : {};
   const binding = id => ({ id: 'shortcut:' + id, visible: settings.aiOn() || !require('./command-list').find(c => c.c === id)?.ai, accelerator: !settings.aiOn() && require('./command-list').find(c => c.c === id)?.ai ? undefined : shortcuts.effective(id, saved) || undefined });
@@ -1165,7 +1168,7 @@ function buildMenu(target = focusedW()) {
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [{ label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }] },
     { role: 'editMenu' }, // copy/paste need it on macOS
-    { label: 'Help', submenu: [{ label: 'Take the tour', click: on(W => require('./welcome').tour(W)) }] },
+    { label: 'Help', submenu: [{ label: 'Take the tour', click: on(W => require('./welcome').tour(W)) }, ...(require('./feedback').configured() ? [{ label: 'Send feedback…', click: on(W => { require('./feedback').open(W).catch(() => {}); }) }] : [])] },
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
       ...binding('/fullscreen'), click: on(W => toggleFullScreen(W)) },
@@ -1529,7 +1532,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (e, i) => {
     const P=profiles.ofWebContents(wc);
     const owner = P && windowsOf(P).find(w => [w.shellView, w.tabRail, w.sidebarView, w.panelBar, w.panelDivider, w.performanceView, w.schedulesView, w.notesView, w.readAloudView, w.dock, ...w.panels?.values() || []].some(v => v?.webContents === wc) || w.tabs.idOf(wc) != null);
-    if (owner?.welcomeModal) {
+    if (owner?.welcomeModal || owner?.feedbackModal) {
       // Keep native text editing, including paste into password fields, while other shortcuts pause.
       wc.setIgnoreMenuShortcuts(!((i.meta || i.control) && ['a', 'c', 'v', 'x', 'z'].includes(String(i.key).toLowerCase())));
       return;
@@ -1554,7 +1557,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) profiles.open(profiles.lastUsed().id).catch(() => {}); });
 
 // for e2e and shot; nothing else imports main.js
-module.exports = { showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
+module.exports = { refreshTestMenu: () => { if (SMOKE || SHOT) buildMenu(); }, showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
   windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },

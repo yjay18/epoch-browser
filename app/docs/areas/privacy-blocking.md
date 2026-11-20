@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§245: Nothing uploads a log. Send feedback sends only what the sheet shows, only on Send. Main owns the masked JPEG and URL; private windows strip both. The cookie-less dot-http POST has a 30-second timeout, no redirects and a 4 MB cap. Preview preparation stays local and window memory clears on close/recovery. [Shell](shell-ipc.md) owns the sheet and exact-sender IPC.
+
 §239 keeps shipped/cached blocking and threat data available at startup. The blocker schedules its first check two minutes after the first owner web navigation and then hourly. Safe Browsing database-open refresh, key/setting-triggered background refresh and its 15-minute timer wait on the same session gate. Direct fixture-backed refresh/listUrls hooks keep their test behaviour.
 
 §32 owns prefix-based Safe Browsing. §33 amends earlier no-preload rules with bounded scriptlet delivery. §69 owns fingerprint/banner/DNS choices. §112 and §119 exempt verification documents and descendants while ordinary pages retain protection. §85 scopes clearing and site data to a profile.

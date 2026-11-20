@@ -73,29 +73,61 @@ function sweepOld(parent, now = Date.now()) {
   return Promise.all(names.filter(n => /^\.Dot-update-(?:[a-f0-9]{16}|manual-\d{10,13})\.app(?:\.old(?:\.failed)?)?$/.test(n) /* §211: a copy a failed swap left too */) /* §177: hand installs leave manual-<time> copies */.map(n => path.join(parent, n)).filter(f => { try { const s = fs.lstatSync(f); return s.isDirectory() && now - s.ctimeMs > 7 * 86400000; } catch { return false; } })
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
+// Feed transport never sends credentials and never follows redirects.
+function validateFeedManifest(meta, current, arch = process.arch) {
+  if (!meta || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
+    || typeof meta.file !== 'string' || !/^Dot-\d+\.\d+\.\d+-(arm64|x64)\.zip$/.test(meta.file)
+    || meta.arch !== arch || meta.file !== `Dot-${meta.version}-${arch}.zip`
+    || meta.vmp !== true || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)) throw new Error('Invalid update manifest');
+  return { current: !newer(meta.version, current), meta };
+}
+async function requestFeed(url, feed, max, json = false) {
+  if (!require('./release-config').validate({ updateFeed: feed }, { allowLoopback: require('./release-config').testLoopback() }).updateFeed) throw new Error('Invalid update feed');
+  const base = new URL(feed), u = new URL(url, base);
+  if (u.origin !== base.origin || u.username || u.password) throw new Error('Cross-origin update refused');
+  const response = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+  if (response.redirected || response.status >= 300 && response.status < 400 || response.url && new URL(response.url).origin !== base.origin) throw new Error('Update redirect refused');
+  if (!response.ok) throw new Error('Feed update request failed (' + response.status + ')');
+  const chunks = []; let size = 0;
+  for await (const chunk of response.body) { size += chunk.length; if (size > max) throw new Error('Update asset is too large'); chunks.push(chunk); }
+  const data = Buffer.concat(chunks); return json ? JSON.parse(data.toString()) : data;
+}
 function register(ctx) {
   if (!ctx.isTest && ctx.app.isPackaged) sweepOld(path.dirname(path.resolve(process.execPath, '../../..')));
   if (!ctx.isTest) for (const name of fs.readdirSync(ctx.root)) if (/^update-[a-f0-9]{16}$/.test(name)) fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true });
   const keys = require('./keys'), profiles = require('./profiles'), states = new Map();
   const state = P => { if (!states.has(P.id)) states.set(P.id, { status: 'idle', version: '', checked: readJson(path.join(P.dir, 'update-state.json'), 8192)?.checked || 0 }); return states.get(P.id); };
   const active = () => profiles.list().some(P => require('./takeover').list(P).length || require('./agent').isBusy(P) || require('./chat-store').of.has(P.id) && require('./chat-store').of(P).busy());
-  ctx.handle('updates:status', (_, { profile }) => ({ ok: true, status: state(profile).status, version: state(profile).version, checked: state(profile).checked, token: !!keys.get(SLOT, profile) }), 'settings');
+  const sourceOf = P => keys.get(SLOT, P) ? 'github' : require('./release-config').load().updateFeed ? 'feed' : null;
+  ctx.handle('updates:status', (_, { profile }) => ({ ok: true, status: state(profile).status, version: state(profile).version, checked: state(profile).checked, token: !!keys.get(SLOT, profile), source: sourceOf(profile) }), 'settings');
   ctx.handle('updates:token', async ({ token }, { profile }) => { if (typeof token !== 'string' || token.length > 512) throw new Error('Invalid token'); if (token.trim()) await keys.set(token.trim(), SLOT, { profile }); else await keys.clear(SLOT, { profile }); return { ok: true }; }, 'settings');
   async function check(P) {
     const s = state(P); if (s.status === 'checking' || s.status === 'ready') return { ok: true, ...s };
-    if (ctx.isTest || !ctx.app.isPackaged || process.platform !== 'darwin') throw new Error('Updates need a packaged Mac build');
-    await keys.readyFor(P); const token = keys.get(SLOT, P); if (!token) throw new Error('Save a read-only GitHub token first');
+    const testFeed = ctx.isTest && !ctx.app.isPackaged && require('./release-config').testLoopback() && !!require('./release-config').load().updateFeed && !keys.get(SLOT, P);
+    if (!testFeed && (ctx.isTest || !ctx.app.isPackaged || process.platform !== 'darwin')) throw new Error('Updates need a packaged Mac build');
+    await keys.readyFor(P); const token = keys.get(SLOT, P), feed = token ? null : require('./release-config').load().updateFeed; if (!token && !feed) throw new Error('Save a read-only GitHub token first');
+    if (testFeed && token) throw new Error('Updates need a packaged Mac build');
     s.status = 'checking'; s.checked = Date.now(); writePrivate(path.join(P.dir, 'update-state.json'), JSON.stringify({ checked: s.checked }));
     const dir = path.join(ctx.root, 'update-' + crypto.randomBytes(8).toString('hex'));
     try {
-      const release = await request(API + '/releases/latest', token, 1024 * 1024, true);
-      if (release.draft || release.prerelease || !newer(release.tag_name, require('./package.json').version)) { s.status = 'current'; return { ok: true, ...s }; }
-      const assets = release.assets || [], manifest = assets.find(a => a.name === 'dot-update-' + process.arch + '.json');
-      if (!manifest) throw new Error('Release has no update for this Mac');
-      const meta = JSON.parse((await request(manifest.url, token, 16384)).toString());
-      if (meta.version !== release.tag_name.replace(/^v/, '') || meta.arch !== process.arch || meta.vmp !== true || !/^[a-f0-9]{128}$/.test(meta.sha512)) throw new Error('Invalid update manifest');
-      const asset = assets.find(a => a.name === meta.file && a.name.endsWith('.zip')); if (!asset) throw new Error('Release zip is missing');
-      const bytes = await request(asset.url, token, MAX);
+      let meta, bytes;
+      if (token) {
+        const release = await request(API + '/releases/latest', token, 1024 * 1024, true);
+        if (release.draft || release.prerelease || !newer(release.tag_name, require('./package.json').version)) { s.status = 'current'; return { ok: true, ...s }; }
+        const assets = release.assets || [], manifest = assets.find(a => a.name === 'dot-update-' + process.arch + '.json');
+        if (!manifest) throw new Error('Release has no update for this Mac');
+        meta = JSON.parse((await request(manifest.url, token, 16384)).toString());
+        if (meta.version !== release.tag_name.replace(/^v/, '') || meta.arch !== process.arch || meta.vmp !== true || !/^[a-f0-9]{128}$/.test(meta.sha512)) throw new Error('Invalid update manifest');
+        const asset = assets.find(a => a.name === meta.file && a.name.endsWith('.zip')); if (!asset) throw new Error('Release zip is missing');
+        bytes = await request(asset.url, token, MAX);
+      } else {
+        meta = await requestFeed(new URL(`dot-update-${process.arch}.json`, feed), feed, 16384, true);
+        if (validateFeedManifest(meta, require('./package.json').version).current) { s.status = 'current'; return { ok: true, ...s }; }
+        if (testFeed) throw new Error('Update staging needs a packaged Mac build');
+        bytes = await requestFeed(new URL(meta.file, feed), feed, MAX);
+        // Hex is case insensitive; keep the shared checksum gate unchanged.
+        meta = { ...meta, sha512: meta.sha512.toLowerCase() };
+      }
       if (crypto.createHash('sha512').update(bytes).digest('hex') !== meta.sha512) throw new Error('Update checksum does not match');
       zipEntries(bytes); fs.mkdirSync(dir, { mode: 0o700 }); writePrivate(path.join(dir, 'update.zip'), bytes);
       await execFile('/usr/bin/ditto', ['-x', '-k', path.join(dir, 'update.zip'), dir]);
@@ -137,9 +169,9 @@ function register(ctx) {
     }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Open Settings › About to finish updating', choices: [{ id: 'later', label: 'Later' }], safe: 'later' }));
   }
   if (!ctx.isTest) {
-    const tick = () => { for (const P of profiles.list()) if (profiles.isUnlocked(P)) { offerRestart(P); if (require('./first-web-page').seen && require('./settings-store').of(P).get('updates').automatic && Date.now() - state(P).checked > 86400000 && keys.get(SLOT, P)) check(P).catch(() => {}); } };
+    const tick = () => { for (const P of profiles.list()) if (profiles.isUnlocked(P)) { offerRestart(P); if (require('./first-web-page').seen && require('./settings-store').of(P).get('updates').automatic && Date.now() - state(P).checked > 86400000 && sourceOf(P)) check(P).catch(() => {}); } };
     const timer = setInterval(tick, 60000); timer.unref(); setTimeout(tick, 15000).unref();
   }
 }
-module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT, SWAP };
+module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT, SWAP, validateFeedManifest, requestFeed };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });

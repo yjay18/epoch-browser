@@ -112,7 +112,7 @@ function layout(W) {
 }
 function raise(W) {
   const s = states.get(W);
-  if (W.welcomeModal || !s?.mode || W.tabs.fullscreenId() != null) { s?.chrome?.setVisible(false); s?.peek?.view.setVisible(false); return; }
+  if (W.welcomeModal || W.feedbackModal || !s?.mode || W.tabs.fullscreenId() != null) { s?.chrome?.setVisible(false); s?.peek?.view.setVisible(false); return; }
   s.chrome.setVisible(true); W.win.contentView.addChildView(s.chrome);
   if (s.peek) { s.peek.view.setVisible(true); W.win.contentView.addChildView(s.peek.view); }
 }

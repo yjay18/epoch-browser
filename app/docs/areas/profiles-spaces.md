@@ -16,6 +16,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§245 permits explicit feedback in private windows, with only note and version/system/chip metadata. Main never prepares or sends an image or page address there; feedback state stays in window memory. The four feedback IPC channels are explicitly classified by the private-window channel audit.
+
 §241.1 gives the bundled tour example its own isolated temporary session in private windows too. Owner requests for ordinary temporary tabs remain refused there. The quick tour can demonstrate the real shield without leaving the private session boundary or contacting a provider.
 
 §240 permits reopening the quick tour in private windows without saving completion. Welcome choices and shared tour setting writes are refused there. AI setup and the Settings AI tour route remain unavailable in private windows.

@@ -154,7 +154,10 @@
         "shell/tour-layout.js",
         "pages/tour-example/article.html",
         "pages/tour-example/plain.css",
-        "pages/tour-example/restyled.css"
+        "pages/tour-example/restyled.css",
+        "feedback.js",
+        "shell/feedback.js",
+        "shell/feedback.css"
       ]
     },
     "tabs-navigation": {
@@ -713,7 +716,9 @@
         "build/make-icon.js",
         "mcp-server.js",
         "package.json",
-        "bin/build-bangs.js"
+        "bin/build-bangs.js",
+        "release-config.js",
+        "build/release.local.example.json"
       ]
     },
     "tests": {
@@ -1024,7 +1029,13 @@
         "test/shotWelcome.js",
         "test/welcome-modal.js",
         "test/welcome-example.js",
-        "test/e2eTourTargets.js"
+        "test/e2eTourTargets.js",
+        "test/release.js",
+        "test/updatefeed.js",
+        "test/feedback.js",
+        "test/e2eFeedback.js",
+        "test/e2eUpdatefeed.js",
+        "test/shotFeedback.js"
       ]
     }
   },
@@ -4312,6 +4323,76 @@
           "kind": "amends",
           "target": "241",
           "scope": "acknowledge example cleanup before callout changes and restore the starting tab before closing tour-owned tabs"
+        }
+      ]
+    },
+    "243": {
+      "summary": "Forward build flags and notarise current-run DMGs",
+      "areas": [
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "210",
+          "scope": "notarise versioned DMGs after the builder and forward target flags"
+        }
+      ]
+    },
+    "244": {
+      "summary": "Public tester feed with unchanged GitHub and local update gates",
+      "areas": [
+        "build-install",
+        "storage-import-recovery",
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "52",
+          "scope": "public feed fallback retains all verification gates"
+        },
+        {
+          "kind": "amends",
+          "target": "208",
+          "scope": "feed shares the unchanged swap and rollback"
+        }
+      ]
+    },
+    "245": {
+      "summary": "Explicit feedback with a masked preview and private-window stripping",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
+        "tests",
+        "profiles-spaces"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "52",
+          "scope": "clarify no log uploads and explicit feedback submission"
+        },
+        {
+          "kind": "amends",
+          "target": "241",
+          "scope": "feedback modal isolation without welcome setup authority"
+        }
+      ]
+    },
+    "246": {
+      "summary": "Feedback preparation readiness and quiet focus",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "245",
+          "scope": "gate Send on prepared state and await readiness in acceptance and captures"
         }
       ]
     }

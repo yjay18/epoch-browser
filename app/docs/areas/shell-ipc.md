@@ -16,6 +16,10 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§246 keeps feedback Send disabled until preparation resolves and publishes `data-ready` on the sheet. Pending switches and previews stay hidden; main rejects early sends and refuses to omit a selected screenshot. Feedback fields and keyboard focus use quiet foreground-based borders/rings; the switch on state retains the accent.
+
+§245 adds Help → Send feedback… and `/feedback` only when configured. The exact owning main shell prepares a masked, memory-only preview and sends only note and boolean choices. Feedback has separate modal isolation from welcome, including native stacking/shortcuts and renderer recovery. Private windows omit screenshot/address. See [privacy](privacy-blocking.md), Node `node test/feedback.js`, hidden `feedback` and capture `passFeedback`.
+
 §242 gives welcome a Doto title, dot hero and original decorative choice illustrations using existing look tokens. Both choices have equal treatment, visible keyboard focus and arrow/Enter control. Narrow windows stack the cards; reduced motion removes the short entrance and hover transitions. Setup lists Paid before Free in registry order. Example exit and Restyle Back invalidate old polls and await native page/style cleanup, including in-flight CSS insertion, before changing the callout; closing restores the starting tab before removing the example or tour Settings tabs. The quick tour creates no example before Shield and inserts no example CSS.
 
 §241.1 follow up targets the visible address bar wrapper because the idle web URL makes #cmd transparent. Example activation restores native shell focus. The demo keeps a plain interval, then publishes restyled only after its complete dark look and transition finish. Its short loopback URL is session isolated, not a secret; Handoff and QR export exclude tour tabs.
@@ -77,6 +81,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
 - [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
+- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
@@ -111,6 +116,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
+- [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
+- [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245&#41;.
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
 - [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
 - [shell/materials/ink.css](../../shell/materials/ink.css) — Ink: core material values and its distinctive surface treatment.

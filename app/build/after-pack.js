@@ -4,6 +4,31 @@
 // signs with Developer ID as before. Uses the owner's own EVS sign-in; never asks for it (--no-ask, no TTY) and never
 // touches its stored tokens. DOT_SKIP_VMP=1 builds without the VMP signature (streaming services will refuse that build).
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs'), path = require('node:path');
+const releaseConfig = require('../release-config');
+const RELEASE_CONFIG_PATH = 'Contents/Resources/' + releaseConfig.FILE;
+
+function writeReleaseConfig(appDir, opts = {}) {
+  const localFile = opts.localFile ?? path.join(__dirname, 'release.local.json');
+  const env = opts.env ?? process.env;
+  const target = path.join(appDir, RELEASE_CONFIG_PATH);
+  let raw = null;
+  if (fs.existsSync(localFile)) {
+    try { raw = JSON.parse(fs.readFileSync(localFile, 'utf8')); }
+    catch { throw new Error('Invalid release configuration JSON'); }
+  } else if (env.DOT_UPDATE_FEED || env.DOT_FEEDBACK_URL || env.DOT_FEEDBACK_KEY) {
+    raw = { updateFeed: env.DOT_UPDATE_FEED, feedbackURL: env.DOT_FEEDBACK_URL, feedbackKey: env.DOT_FEEDBACK_KEY };
+  }
+  const cfg = releaseConfig.validate(raw);
+  fs.rmSync(target, { force: true });
+  if (Object.keys(cfg).length > 0) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, JSON.stringify(cfg, null, 2) + '\n');
+  }
+  return cfg;
+}
+
+exports.writeReleaseConfig = writeReleaseConfig;
 
 // EVS signs only this set of fuse changes (castLabs FAQ); every other fuse stays at Electron's default
 const FUSES = { runAsNode: false, enableCookieEncryption: true, enableNodeOptionsEnvironmentVariable: false, enableNodeCliInspectArguments: false,
@@ -20,9 +45,10 @@ function failure(out) {
 const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(l => l.replace(/^\s*-\s*/, '').trim())
   .filter(l => /^(Retain existing signature|Using cached signature|Signature request successful):/.test(l)).pop() || 'signed'}`;
 
-exports.default = async ctx => {
+exports.default = async (ctx, configOpts) => {
   await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
   if (ctx.electronPlatformName !== 'darwin') return; // the VMP step for Windows would go after its code signing (castLabs), not here
+  writeReleaseConfig(path.join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app'), configOpts);
   const marker = require('node:path').join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app', 'Contents/Resources/dot-vmp.json');
   require('node:fs').rmSync(marker, { force: true });
   if (process.env.DOT_SKIP_VMP === '1') {
@@ -53,8 +79,16 @@ if (require.main === module) {
     const fused = [];
     const ctx = os => ({ electronPlatformName: os, appOutDir: '/nonexistent', packager: { generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => fused.push([os, f.runAsNode]) } });
     await exports.default(ctx('win32')); await exports.default(ctx('linux'));
-    process.env.DOT_SKIP_VMP = '1'; const warn = console.warn; let warned = ''; console.warn = m => { warned += m; };
-    await exports.default(ctx('darwin')); console.warn = warn; delete process.env.DOT_SKIP_VMP;
+    const os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-afterpack-'));
+    const previous = process.env.DOT_SKIP_VMP, warn = console.warn; let warned = '';
+    try {
+      process.env.DOT_SKIP_VMP = '1'; console.warn = m => { warned += m; };
+      await exports.default({ ...ctx('darwin'), appOutDir: tmp }, { localFile: path.join(tmp, 'absent.json'), env: {} });
+    } finally {
+      console.warn = warn;
+      if (previous === undefined) delete process.env.DOT_SKIP_VMP; else process.env.DOT_SKIP_VMP = previous;
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
     assert.deepStrictEqual(fused, [['win32', false], ['linux', false], ['darwin', false]]);
     assert.match(warned, /NO production VMP signature/);
     console.log('after-pack self-check ok');

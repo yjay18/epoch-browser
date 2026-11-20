@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+§243 forwards target flags and notarises/staples/validates current-run versioned DMGs after the builder. §244 adds validated build-time release config before existing VMP signing; `--feed` stages verified upload files without GitHub. `release-config.js` owns runtime validation. See [release runbook](../../build/RELEASING.md) and Node `node test/release.js`.
+
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
 §16 and §17 define outside-agent approval, token/profile binding and takeover. §30 sets the castLabs build path; §48 covers signing/passkeys, §52 release/update verification. Follow [the release runbook](../../build/RELEASING.md) for shipping; root AGENTS.md owns installation and push policy.
@@ -45,9 +47,11 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 - [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Dot offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Dot&#41; and bin/dot-mcp.js &#40;the…
 - [bin/release.js](../../bin/release.js) — Owner-run only: build &#40;afterPack fuses + VMP&#41;, Apple sign + notarize, verify, manifest, private GitHub upload.
 - [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
-- [build/dist.js](../../build/dist.js) — §210: &#96;npm run dist&#96; builds Dot, notarised and stapled whenever the owner&#39;s notary profile is in the Keychain &#40;the one-time step in…
+- [build/dist.js](../../build/dist.js) — Build Dot.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
+- [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
 - [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
 - [package.json](../../package.json) — Pinned dependencies, Node gates, development scripts and Mac packaging configuration.
+- [release-config.js](../../release-config.js) — Build-time public update feed and feedback configuration &#40;ARCHITECTURE.md §244, §245&#41;.
 <!-- generated:files:end -->

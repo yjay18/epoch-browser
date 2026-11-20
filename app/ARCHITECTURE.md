@@ -13227,3 +13227,115 @@ receives CSS. passAiOff adds dark welcome with visible keyboard focus and narrow
 light/dark scenes over Dotted Home; its provider capture uses connected/error
 rows in the first Paid group. Native runs and visual acceptance are separate
 from Node evidence; shot.js remains the count authority.
+
+
+## 243. Notarise DMGs and forward build flags
+
+Amends §210. build/dist.js forwards process.argv.slice(2) to electron-builder,
+including --arm64 and --x64 from bin/release.js. It snapshots versioned DMGs
+before building and only submits new or changed Dot-<package version>-*.dmg
+files after electron-builder succeeds. With a ready notary profile it runs
+/usr/bin/xcrun notarytool submit with --keychain-profile and --wait, then
+stapler staple and stapler validate for each DMG. Any failure fails dist with
+the artifact and operation in the message. Without a profile the prior signed
+build behavior remains; --dir needs no DMG. The exported notariseDmgs takes a
+command runner; importing the module never probes Keychain or starts a build.
+dot-notary exists on the release Mac, created with an App Store Connect API
+key which notarytool reads from Keychain.
+
+Node test/release.js uses fake runners and disposable files to check arguments,
+per-run selection, failures and no-profile behavior. Real build, signing,
+notarisation and installation remain separate owner-run release evidence.
+
+## 244. Public update feed for testers
+
+Amends §52. release-config.js loads validated dot-release.json from packaged
+resources; development reads only DOT_RELEASE_CONFIG when supplied, otherwise
+an empty configuration. updateFeed must be an HTTPS folder ending in / on a
+.public.blob.vercel-storage.com host without credentials, query or hash.
+feedbackURL is HTTPS and feedbackKey is a string up to 128 characters. Invalid
+fields are dropped independently. Only hidden smoke/shot fixtures may use
+loopback HTTP via DOT_RELEASE_CONFIG; packaged loading never permits that.
+
+The afterPack hook writes validated build/release.local.json, or environment
+DOT_UPDATE_FEED / DOT_FEEDBACK_URL / DOT_FEEDBACK_KEY, into
+Contents/Resources/dot-release.json before VMP signing and Apple sealing. A local
+file takes precedence. No config leaves no resource. The local file is ignored;
+the committed example contains dummy values. Existing fuses, noninteractive
+EVS signing, failure handling and VMP marker behavior remain.
+
+A saved GitHub token retains the original release API, authentication, manifest
+and redirect path. Without a token, a configured feed fetches
+dot-update-<arch>.json with a 16 KB cap, validates version, matching architecture,
+exact versioned ZIP filename, vmp:true and 128-hex SHA-512, and downloads only a
+newer candidate. Feed requests send no auth, reject redirects, use 120-second
+deadlines and retain the existing ZIP cap. URLs must retain the feed origin.
+Both paths converge before the existing checksum, zipEntries, extraction,
+codesign/team/bundle-id, Gatekeeper, version and VMP checks. §208's positional
+120-second swap and rollback and §211's cancelled-quit recovery are unchanged.
+Daily checks retain unlocked-profile, automatic and first-web-page gates and
+also run in feed mode. updates:status adds source github, feed or null;
+Settings keeps the token field and enables Check for either source.
+
+bin/release.js --feed retains credentials, VMP and all local verification, then
+leaves dist/Dot-<version>-<arch>.zip and dist/dot-update-<arch>.json without
+GitHub commands. Upload with Vercel CLI, ZIP first and manifest last, following
+build/RELEASING.md. Node test/release.js and test/updatefeed.js cover config,
+transport and GitHub precedence alongside the existing updater self-check.
+Hidden updatefeed uses a disposable loopback fixture and actual Settings IPC
+to refuse a bad manifest. Test mode never stages or installs feed candidates.
+
+## 245. Send feedback
+
+Amends §52's privacy wording and applies §241's modal isolation to feedback.
+Nothing uploads a log. Send feedback sends only what the sheet shows, only on
+Send: the required note, Dot version, macOS version and chip architecture, plus
+optional masked screenshot and page address. Help → Send feedback… and /feedback
+hide without feedbackURL. The trusted shell sheet uses current look/material
+tokens, a required 5000-character textarea, thumbnail and switches, one metadata
+line, Cancel and Send. Screenshot defaults on when an ordinary HTTP(S) page can
+be captured; Page address defaults off. Private windows hide both and main strips
+both regardless of renderer selections. Sent appears briefly before closing;
+Couldn't send retains the note. Escape closes. No helper subtext is added.
+
+feedback:prepare and feedback:send accept only the exact owning main shell via
+main.handle. Preparation uses page-capture's masked capture, limits JPEG width
+to 1600 pixels, and holds image bytes and sanitized URL only in a window-keyed
+WeakMap. The sheet receives a thumbnail and availability. Closing, renderer
+recovery and window teardown discard state; a late capture cannot restore it.
+Send accepts only note and two boolean selections, rejects extra fields and
+uses only main's prepared image and URL. Concurrent sends are refused. JSON is
+capped at 4 MB and POSTed to feedbackURL with x-dot-feedback through http.js's
+cookie-less dot-http fetch, redirect refusal and a 30-second timeout. Nothing is
+submitted before Send. Errors never echo endpoint, key, note, image or address.
+
+Feedback modal entry closes native navigation, exits page fullscreen, raises
+the shell and pauses menu/tab shortcuts while retaining text editing. Separate
+modal state grants no welcome setup-key authority. The backdrop is inert and
+Tab stays within the sheet; unavailable switches hide.
+
+Node test/feedback.js checks limits, private stripping, exact sender, forged
+field rejection, resizing, no early POST and capture cleanup. Hidden feedback
+and updatefeed suites plus passFeedback are authored for separate native/visual
+evidence. passFeedback captures one sheet without sending; shot.js owns the
+image count. Node tests never launch Electron, access real profiles/Keychain,
+install an app or perform a release operation.
+
+## 246. Feedback preparation readiness and quiet focus
+
+Amends §245. The feedback sheet exposes `data-ready="false"` while main prepares
+its preview. The owner can type or cancel, but Send is disabled and screenshot
+and address choices stay hidden until preparation resolves. Only then does the
+sheet publish the final switches, thumbnail and `data-ready="true"`. Closing
+resets readiness; a cancelled preparation cannot restore it. Main also refuses
+Send until its prepared record is ready, and a selected screenshot without an
+image fails instead of silently posting a note-only payload. Private stripping
+is unchanged.
+
+Feedback uses the existing quiet foreground-mixed border treatment for the note
+field and a thin neutral keyboard ring for controls. Screenshot/address switches
+retain their accent on state. Hidden feedback assertions and passFeedback await
+readiness explicitly; thumbnail and payload assertions are unchanged. Node
+coverage holds capture promises to check early-send refusal, final selection and
+close-during-capture cleanup. Native interaction and visual review remain
+separate evidence.

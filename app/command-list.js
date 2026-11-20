@@ -1,6 +1,7 @@
 // Shared names and help for the bar and the model's command index.
 'use strict';
 const DotCommands = [
+  { c: '/feedback', d: 'Send feedback', secret: true, group: 'Help', feedback: true },
   { c: '/tour', d: 'Take the tour', secret: true, group: 'Help' },
   { c: '/new doc', d: 'New doc', secret: true },
   { c: '/reading save', d: 'Save to reading list', secret: true, shortcut: 'CmdOrCtrl+Shift+D', group: 'Reading' },
@@ -294,6 +295,6 @@ const DotCommands = [
 ];
 const AI_COMMANDS = new Set('/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
 for (const row of DotCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
-Object.defineProperty(DotCommands, 'available', { value: on => DotCommands.filter(row => on || !row.ai) });
+Object.defineProperty(DotCommands, 'available', { value: (on, feedback = false) => DotCommands.filter(row => (on || !row.ai) && (!row.feedback || feedback)) });
 Object.freeze(DotCommands);
 if (typeof module !== 'undefined') module.exports = DotCommands;

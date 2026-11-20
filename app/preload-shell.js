@@ -29,6 +29,7 @@ const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : 
 if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
   docs: { workspace: () => ipcRenderer.invoke('docs:workspace-open', {}), new: () => ipcRenderer.invoke('docs:new', {}), draw: () => ipcRenderer.invoke('draw:new', {}), boards: () => ipcRenderer.invoke('draw:boards', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
   platform: process.platform,
+  feedback: { status: () => call('feedback:status', {}), prepare: () => call('feedback:prepare', {}), visible: open => call('feedback:visible', { open }), send: ({ note, screenshot, address }) => call('feedback:send', { note, screenshot, address }) },
   welcome: { key: (key, provider) => call('keys:set', { key: typeof key === 'string' ? key : '', ...prov(provider), welcome: true }), check: provider => call('ai:refresh-models', { ...prov(provider), lookup: false, welcome: true }), visible: open => call('welcome:visible', { open: open === true }), choose: choice => call('welcome:choose', { choice }), done: () => call('tour:done', {}), tour: () => call('tour:open', {}), route: (route, navigate = false) => call('tour:route', { route, navigate }) },
   files: { open: files => call('files:open', { paths: Array.from(files || []).slice(0, 32).map(pathOf).filter(Boolean) }) },
   trail: { get: () => call('trail:get', {}), go: id => call('trail:go', { id }) },

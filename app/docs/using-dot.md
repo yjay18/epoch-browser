@@ -78,6 +78,8 @@ Custom shortcut settings and the command menu are the current shortcut inventory
 
 ## Downloads, permissions and privacy
 
+Nothing uploads a log. If Send feedback is configured, open it from Help → Send feedback… or `/feedback`. The sheet shows the note, version/system/chip information and optional masked screenshot and page address. Screenshot starts on for ordinary web pages; Page address starts off. Send feedback sends only what the sheet shows, only on Send. Private windows send neither image nor address.
+
 Downloads stage privately while the save decision is pending.
 The Downloads button opens the panel; the full Downloads page has list management.
 It highlights unseen activity until you open the panel, stays recent for 30 seconds, then rests muted.

@@ -193,5 +193,8 @@
   "node test/quiet-launch.js",
   "node test/welcome.js",
   "node test/welcome-modal.js",
-  "node test/welcome-example.js"
+  "node test/welcome-example.js",
+  "node test/release.js",
+  "node test/updatefeed.js",
+  "node test/feedback.js"
 ]

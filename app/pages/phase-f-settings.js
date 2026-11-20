@@ -36,7 +36,7 @@
   $('updateAuto').onchange = () => run('update', () => api.settings.set('updates', { automatic: $('updateAuto').checked }), 'Updates changed');
   $('updateTokenSave').onclick = () => { const token = $('updateToken').value; $('updateToken').value = ''; run('update', () => api.updates.token(token), 'Token saved'); };
   $('updateTokenClear').onclick = () => run('update', () => api.updates.token(''), 'Token removed');
-  async function updates() { const r = await api.updates.status(); if (r.ok) { $('updateInstall').hidden = r.status !== 'ready'; $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose' : r.status === 'current' ? 'Dot is up to date' : r.status === 'error' ? 'Could not update · Check again' : r.status === 'installing' ? 'Restarting' : ''; } }
+  async function updates() { const r = await api.updates.status(); if (r.ok) { $('updateCheck').disabled = !r.source; $('updateInstall').hidden = r.status !== 'ready'; $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose' : r.status === 'current' ? 'Dot is up to date' : r.status === 'error' ? 'Could not update · Check again' : r.status === 'installing' ? 'Restarting' : ''; } }
   $('updateCheck').onclick = async () => { $('updateCheck').disabled = true; const r = await run('update', () => api.updates.check()); if (r.ok) updates(); $('updateCheck').disabled = false; };
   $('updateInstall').onclick = () => run('update', () => api.updates.install(), 'Restarting');
   const r = await api.settings.get(); if (r.ok) { $('resumeDays').value = r.settings.resume.days; $('crashLog').checked = r.settings.recovery.log; $('updateAuto').checked = r.settings.updates.automatic; }

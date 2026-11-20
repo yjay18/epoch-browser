@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§245 extends the existing tab-key and navigation modal guards to feedback sheets. Feedback does not move owner tabs or grant welcome setup authority; [shell](shell-ipc.md) owns its lifetime and IPC.
+
 §242 restores the starting tab before closing tour-owned tabs, avoiding native close's automatic neighbour activation. The shell awaits example exit before showing another step. Quick tours expose the plain bundled page only at Shield; only the AI Restyle step inserts its alternate CSS.
 
 §241.1 follow up excludes tour tabs from agent inventory, tab search and page adapters, and refuses guessed ids in tab mutations. Back out of example steps closes the example and restores the starting tab. Per demonstration generations cancel pending routes and styles; late CSS keys remove only themselves.

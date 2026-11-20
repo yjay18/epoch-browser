@@ -161,7 +161,7 @@ if (require.main === module) {
 
   // every channel any module registers is either gated or known to stay inside the window (a new channel must be placed)
   const ALLOWED = new Set(('files:open ai:mode ai:models ai:providers ai:set-model bar:mode blocker:status blocker:toggle-site blocker:update ' +
-    'welcome:visible tour:open tour:done tour:route shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
+    'feedback:status feedback:visible feedback:prepare feedback:send welcome:visible tour:open tour:done tour:route shortcuts:get shortcuts:run tasks:open tasks:list tasks:end bookmarks:list dashboard:link dashboards:configure dashboards:current ' +
     'dashboards:home dashboards:list dashboards:new dashboards:open dashboards:undo dashboards:accept dashboards:discard downloads:cancel ' +
     'downloads:list downloads:acknowledge downloads:open downloads:reveal find:start find:stop history:search home:command home:state ' +
     'themes:get themes:set incognito:open incognito:set-ai incognito:state keys:status looks:get nav:back nav:forward nav:go nav:reload nav:stop omni:suggest ' +

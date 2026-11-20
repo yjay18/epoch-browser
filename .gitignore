@@ -4,3 +4,5 @@ dist/
 *.log
 *.bad
 dist-latest/
+
+app/build/release.local.json

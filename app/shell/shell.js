@@ -146,7 +146,7 @@ function motionDuration(token) {
   return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000) || 0;
 }
 function syncOverlay() {
-  const blocking = (window.dotWelcome?.tourOpen() || window.dotWelcome?.sheetOpen()) || window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
+  const blocking = window.dotFeedback?.active() || (window.dotWelcome?.tourOpen() || window.dotWelcome?.sheetOpen()) || window.dotConsent?.open() || window.dotExternalAppsUI?.open() || window.dotVoicePill?.open() || window.dotWave2?.sheetOpen() || $('#commandPopover')?.hidden === false || !menu.hidden || !panel.hidden || !suggest.hidden || !list.hidden || !profileMenu.hidden || !startPanel.hidden || !shieldMenu.hidden || !takeOverMenu.hidden
     || $('#imagePopover')?.hidden === false || $('#trailPopover')?.hidden === false || $('#phonePopover')?.hidden === false || $('#aiPopover')?.hidden === false || !tabSearch.hidden || $('#quickSettings')?.hidden === false || $('#panelEditor')?.hidden === false || !!drag?.overlay || $('#downloadsPanel')?.hidden === false;
   const pageOpen = !!window.dotWave2?.pageOpen() || !!window.dotWave3Import?.pageOpen();
   const pageOnly = !blocking && pageOpen, want = !!blocking || pageOpen;
@@ -1065,6 +1065,7 @@ const commandHandlers = {
   '/recall': text => opener(() => dot.recall.open(text))(),
   '/summarise video': () => window.dotAi.video(),
   '/shortcuts': () => window.dotWave2.cheat(),
+  '/feedback': () => window.dotFeedback?.open(),
   '/tour': () => dot.welcome.tour(),
   ...Object.fromEntries(['/copy link', '/previous tab', '/next tab', '/rewrite', '/location','/find','/bookmark','/reopen','/zoom in','/zoom out','/zoom reset','/fullscreen','/devtools'].map(id => [id, () => dot.shortcuts.run(id)])),
   '/start': openStartPanel,
@@ -1125,6 +1126,8 @@ const commandHandlers = {
   '/read aloud': () => dot.readAloud.start(),
   '/restyle': async text => { const r = await call(dot.chat.ask('/restyle' + (text ? ' ' + text : ''))); if (!r.ok) echo(r.error === 'refused' && r.message || errText(r)); return r; }
 };
+let feedbackAvailable = false;
+dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
 const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
 
 const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall|restyle)\s+(\S[\s\S]*)$/i;
@@ -1166,7 +1169,7 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
+  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (!b.feedback || feedbackAvailable) && (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
 }
 
 new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
@@ -1208,7 +1211,7 @@ function focusCmd(text) {
 // pick = the highlighted menu item when Enter was pressed, used for a partial command.
 // Returns the agent's Result for /ask, /do and /tldr (e2e awaits it), else whatever the command returns.
 async function run(raw, pick) {
-  if (globalThis.window?.dotWelcome?.active()) return { ok: false, error: 'busy' };
+  if (globalThis.window?.dotWelcome?.active() || globalThis.window?.dotFeedback?.active()) return { ok: false, error: 'busy' };
   const text = String(raw).trim(), q = norm(text);
   if (!text) return;
   if (document.documentElement.dataset.dotAi === 'off' && (!text.startsWith('/') || DotCommands.some(row => row.ai && (q === row.c || q.startsWith(row.c + ' '))))) return go(text);
@@ -2588,6 +2591,7 @@ function renderCommands() {
   }));
 }
 $('#commandButton').onclick = async () => {
+  const feedback = await call(dot.feedback.status()); feedbackAvailable = feedback.ok && feedback.configured;
   if (!$('#commandPopover').hidden) return closeCommands(true);
   menuCommand = null; closeMenu(); closeSuggest(); closeList(); closeStartPanel(); closeProfileMenu();
   commandOpen = new Set(['Recent']);
@@ -2596,7 +2600,7 @@ $('#commandButton').onclick = async () => {
   $('#commandButton').setAttribute('aria-expanded', 'true'); syncOverlay(); $('#commandFilter').focus();
   const r = await call(dot.sources.commands());
   if (!$('#commandPopover').hidden && r.ok) {
-    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off').map(row => ({ ...row, source: 'dot' })), ...r.commands];
+    const all = [...dashboardCmds, ...routineCmds.map(row => ({ ...row, source: 'dot', category: 'AI' })), ...DotCommands.available(document.documentElement.dataset.dotAi !== 'off', feedbackAvailable).map(row => ({ ...row, source: 'dot' })), ...r.commands];
     commandRows = all.filter((row, i) => all.findIndex(x => x.c === row.c && x.source === row.source) === i); renderCommands();
   }
 };

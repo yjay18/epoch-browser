@@ -146,7 +146,7 @@
   dot.on('ui:focus', d => { if (d.target === 'internal-page' && !page.hidden) page.focus({ preventScroll: true }); if (d.target === 'shortcuts') showCheat(); if (d.target === 'reading-save') save(); });
   call(dot.shortcuts.get()).then(r => { if (r.ok) { bindings = r.value; siteKeywords = r.siteKeywords; } });
   addEventListener('keydown', e => {
-    if (window.dotWelcome?.active() || e.defaultPrevented || e.isComposing || e.repeat) return;
+    if (window.dotWelcome?.active() || window.dotFeedback?.active() || e.defaultPrevented || e.isComposing || e.repeat) return;
     const id = window.DotShortcuts.match(e, bindings, dot.platform); if (!id) return;
     e.preventDefault(); e.stopImmediatePropagation(); call(dot.shortcuts.run(id));
   }, true);

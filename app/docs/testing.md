@@ -137,3 +137,18 @@ over Dotted Home, and uses paid rows for its connected/error provider capture.
 Run `node test/run-parallel.js --only welcome,tourtargets,aioff --no-shots` and
 `DOT_SHOT_PASSES=passAiOff test/electron-lock.sh npm run shot -- /tmp/dot-w34-welcome`
 for separate hidden interaction and visual evidence. Do not run them during edits.
+
+
+§§243–245 Node checks: `node test/release.js`, `node test/updatefeed.js`,
+`node test/feedback.js` (all included in `npm run check`). Build/sign/notary runners
+are fakes; configuration uses disposable files. Hidden `feedback,updatefeed`
+use a temporary DOT_RELEASE_CONFIG and a local HTTP receiver; test mode refuses
+update staging. Run separately after edits:
+
+```sh
+node test/run-parallel.js --only feedback,updatefeed --no-shots
+DOT_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/dot-w36-feedback-shots
+```
+
+The shot sends nothing. It adds one image to shot.js's expected count. Native
+regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.

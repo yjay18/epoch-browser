@@ -16,6 +16,10 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§246 adds deferred feedback preparation checks for disabled Send, main-process refusal, final screenshot selection and cancelled capture completion. Hidden `feedback` and `passFeedback` wait for the sheet's `data-ready="true"` before checking or using the prepared controls; thumbnail and payload assertions remain strict.
+
+§§243–245 add Node `test/release.js`, `test/updatefeed.js` and `test/feedback.js` to the required gate. Hidden `feedback` and `updatefeed` use `test/release-fixture.js` with disposable DOT_RELEASE_CONFIG and loopback HTTP; the existing test/*fixture* exclusion classifies this synthetic helper. `passFeedback` adds one unsent sheet capture; shot.js owns the count. Run these suites/captures separately after edits; Node evidence does not prove native behavior or appearance. Feedback preparation uses the real tour registry in Node coverage, including example exclusion and the renderer-to-main open path; the hidden command check awaits its result and stops on failed prerequisites.
+
 §242 adds Node keyboard and deferred transition regressions plus restore-before-close ordering. Hidden welcome adds native arrow/Enter, provider ordering, reduced motion and 1280 × 800 / 420 × 700 fit checks. Hidden tourtargets records quick-tour tab activations, navigation URLs, CSS insertions and callout route changes in fresh and crowded states, asserting example exposure only at Shield and no example styling. passAiOff adds dark welcome with keyboard focus and narrow light/dark welcome captures; provider results now use the first paid rows. These are authored checks, requiring an owner-run native/visual pass; shot.js owns the image count.
 
 §241.1 follow up checks native focus restoration through document focus and native Tab/Escape delivery, Back restoration, delayed CSS insertion races, explicit dark text contrast, and agent/search/mention/Handoff exclusions. Restyle capture waits for finished transitions, a real spotlight and dark body.
@@ -139,6 +143,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eExt.js](../../test/e2eExt.js) — Chrome extensions &#40;ARCHITECTURE.md 31&#41;, in the first profile&#39;s window: Load unpacked &#40;a fixture MV3 extension copied into the throwaway profile&#41;,…
 - [test/e2eF.js](../../test/e2eF.js) — Phase F: real trusted senders in the hidden harness. No real network, app restart, dialogs or credentials.
 - [test/e2eFS.js](../../test/e2eFS.js) — Pass FS &#40;ARCHITECTURE.md 28&#41;: a page&#39;s full screen and macOS full screen. Every window stays hidden: macOS full screen is never reached in a test…
+- [test/e2eFeedback.js](../../test/e2eFeedback.js) — Authored hidden feedback acceptance; disposable config and loopback POST receiver only.
 - [test/e2eHighlights.js](../../test/e2eHighlights.js) — Hidden highlights &#40;§179&#41;: select, Highlight, reload, it comes back; hit test and menu items; loopback page only.
 - [test/e2eHttpAuth.js](../../test/e2eHttpAuth.js) — Hidden HTTP authentication &#40;§187&#41;: a loopback page that asks for a user name and password shows the bar&#39;s sign-in card; a wrong password asks…
 - [test/e2ePanels.js](../../test/e2ePanels.js) — Phase 58: hidden native overlay views, local responsive pages and temporary profiles only.
@@ -162,6 +167,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
 - [test/e2eTourTargets.js](../../test/e2eTourTargets.js) — Every tour target must resolve in fresh and crowded Home states. Hidden disposable windows only.
 - [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
+- [test/e2eUpdatefeed.js](../../test/e2eUpdatefeed.js) — Authored hidden feed-mode acceptance; bad manifests never reach native staging or install.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
@@ -229,6 +235,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/electron-lock.js](../../test/electron-lock.js) — Shared dev-test lock for the parallel runner and shell entry point &#40;ARCHITECTURE.md 113&#41;.
 - [test/electron-lock.sh](../../test/electron-lock.sh) — Shared Node lock/leases for any Electron command &#40;ARCHITECTURE.md 113&#41;. test/electron-lock.sh ./node&#95;modules/.bin/electron e2e.js
 - [test/electron-watchdog-test.js](../../test/electron-watchdog-test.js) — Advance the runner clock without waiting twenty minutes or launching Electron.
+- [test/feedback.js](../../test/feedback.js) — Node feedback boundaries: payloads, main-owned capture, sender, private mode and explicit submission.
 - [test/history-scale.js](../../test/history-scale.js) — CPU work, calibrated in this process: a 20x larger history gets 80x the budget; quadratic growth needs about 400x. Warm both indices first; CPU…
 - [test/home-harness.js](../../test/home-harness.js) — Home readiness and scoped legacy City scenes for disposable screenshot/e2e profiles only.
 - [test/lab-native-probes.js](../../test/lab-native-probes.js) — Run ONLY by the main session, outside the builder sandbox. Every denied file is a throwaway fixture.
@@ -261,12 +268,14 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
+- [test/release.js](../../test/release.js) — Node-only build/config regressions; command runners are fakes and all files are disposable.
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
 - [test/settings-groups.js](../../test/settings-groups.js) — Plain Node: run the actual group controller; session state never uses disk or web storage.
 - [test/shotAiOff.js](../../test/shotAiOff.js) — Welcome/tour and AI off captures using the shot harness profile only.
 - [test/shotDotted.js](../../test/shotDotted.js) — Twenty-four frozen real Home scenes, including HTML clocks, weather and the design canvas; shot profile only.
+- [test/shotFeedback.js](../../test/shotFeedback.js) — One hidden sheet capture with a disposable local page and main&#39;s actual masked preview.
 - [test/shotMaterials.js](../../test/shotMaterials.js) — Hidden material captures over local white/dark pages and live-switched Home; no provider or owner data.
 - [test/shotMotionNative.js](../../test/shotMotionNative.js) — Local native-view transitions. The parent owns the hidden, disposable profile and compositor.
 - [test/shotMotionPages.js](../../test/shotMotionPages.js) — Uses only the shot run&#39;s disposable profile. No model calls, jobs, imports or page actions are sent.
@@ -314,6 +323,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotWelcome.js](../../test/shotWelcome.js) — Welcome in both looks and a narrow window, plus provider/tour scenes with fake keys only.
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
+- [test/updatefeed.js](../../test/updatefeed.js) — Public-feed and GitHub precedence regressions with fake network, keys and disposable state.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.
 - [test/w10-notes-preload.js](../../test/w10-notes-preload.js) — The bridge never exposes folder approval; only the isolated preload&#39;s trusted click sends it.
