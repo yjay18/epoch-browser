@@ -34,11 +34,54 @@
   $('exportBookmarks').onclick = () => run('backup', () => api.backup.export('bookmarks'), 'Bookmarks exported');
   $('exportHistory').onclick = () => run('backup', () => api.backup.export('history'), 'History exported');
   $('updateAuto').onchange = () => run('update', () => api.settings.set('updates', { automatic: $('updateAuto').checked }), 'Updates changed');
-  $('updateTokenSave').onclick = () => { const token = $('updateToken').value; $('updateToken').value = ''; run('update', () => api.updates.token(token), 'Token saved'); };
-  $('updateTokenClear').onclick = () => run('update', () => api.updates.token(''), 'Token removed');
-  async function updates() { const r = await api.updates.status(); if (r.ok) { $('updateCheck').disabled = !r.source; $('updateInstall').hidden = r.status !== 'ready'; $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose' : r.status === 'current' ? 'Dot is up to date' : r.status === 'error' ? 'Could not update · Check again' : r.status === 'installing' ? 'Restarting' : ''; } }
-  $('updateCheck').onclick = async () => { $('updateCheck').disabled = true; const r = await run('update', () => api.updates.check()); if (r.ok) updates(); $('updateCheck').disabled = false; };
+  $('updateEarly').onchange = async () => { const r = await run('update', () => api.updates.early($('updateEarly').checked), 'Updates changed'); if (r.ok) updates(true); };
+  function formatTime(at) {
+    try { return new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+    catch { return ''; }
+  }
+  function renderHistory(items) {
+    const list = $('updateHistory');
+    list.replaceChildren();
+    if (!Array.isArray(items) || !items.length) { list.hidden = true; return; }
+    for (const h of items) {
+      const li = document.createElement('li');
+      const res = document.createElement('span'); res.className = 'uh-result'; res.textContent = h.result;
+      li.append(res);
+      if (h.channel === 'early') {
+        const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'Early';
+        li.append(badge);
+      }
+      const when = document.createElement('span'); when.className = 'uh-time'; when.textContent = formatTime(h.at);
+      li.append(when);
+      list.append(li);
+    }
+    list.hidden = false;
+  }
+  async function updates(keepStatus = false) {
+    const r = await api.updates.status();
+    if (!r.ok) return;
+    $('updateEarlyRow').hidden = r.source !== 'feed';
+    $('updateEarly').checked = !!r.early;
+    $('updateCheck').disabled = !r.source;
+    $('updateMove').hidden = r.status !== 'move-needed';
+    $('updateInstall').hidden = r.status !== 'ready';
+    if (!keepStatus) {
+      $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose'
+        : r.status === 'move-needed' ? 'Move Dot to Applications to update'
+        : r.status === 'not-writable' ? "Dot can't update itself here"
+        : r.status === 'current' ? 'Dot is up to date'
+        : r.status === 'checking' ? 'Checking for updates'
+        : r.status === 'error' ? 'Could not update · Check again'
+        : r.status === 'installing' ? 'Restarting' : '';
+    }
+    $('updateNotes').textContent = r.notes || '';
+    $('updateNotes').hidden = !r.notes;
+    renderHistory(r.history);
+  }
+  $('updateCheck').onclick = async () => { $('updateCheck').disabled = true; const r = await run('update', () => api.updates.check()); await updates(!r.ok); };
+  $('updateMove').onclick = async () => { $('updateMove').disabled = true; const r = await run('update', () => api.updates.move(), 'Moving to Applications'); await updates(!r.ok); if (!r.ok) $('updateMove').disabled = false; };
   $('updateInstall').onclick = () => run('update', () => api.updates.install(), 'Restarting');
+  api.on('updates:ready', () => updates());
   const r = await api.settings.get(); if (r.ok) { $('resumeDays').value = r.settings.resume.days; $('crashLog').checked = r.settings.recovery.log; $('updateAuto').checked = r.settings.updates.automatic; }
   await Promise.all([memories(), backupStatus(), updates()]);
   setInterval(updates, 5000);

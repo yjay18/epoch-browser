@@ -1,5 +1,6 @@
 {
   "updateFeed": "https://example.public.blob.vercel-storage.com/feed/",
   "feedbackURL": "https://example.com/api/feedback",
-  "feedbackKey": "example-feedback-key"
+  "feedbackKey": "example-feedback-key",
+  "updateKey": "MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
 }

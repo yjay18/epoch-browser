@@ -1,57 +1,380 @@
-// Node-only build/config regressions; command runners are fakes and all files are disposable.
+// Node-only build, config and one-command release regressions (§243, §248, §251); runners are fakes and files disposable.
 'use strict';
-const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
-const C = require('../release-config'), D = require('../build/dist'), A = require('../build/after-pack');
+const assert = require('node:assert/strict'), crypto = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const C = require('../release-config'), D = require('../build/dist'), A = require('../build/after-pack'), R = require('../bin/release'), U = require('../updates');
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
 (async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const pubKey = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
   const feed = 'https://fixture.public.blob.vercel-storage.com/feed/';
-  assert.deepEqual(C.validate({ updateFeed: feed, feedbackURL: 'https://example.test/feedback', feedbackKey: 'dummy' }), { updateFeed: feed, feedbackURL: 'https://example.test/feedback', feedbackKey: 'dummy' });
-  for (const updateFeed of ['https://evil.test/', 'http://fixture.public.blob.vercel-storage.com/', feed.slice(0,-1), feed+'?x=1', feed+'#x', feed+'?', feed+'#', feed.replace('https://','https://u:p@'), 'https://public.blob.vercel-storage.com/', 'https://fixture.public.blob.vercel-storage.com.evil.test/']) assert.equal(C.validate({ updateFeed }).updateFeed, undefined);
+  const fullCfg = { updateFeed: feed, feedbackURL: 'https://example.test/feedback', feedbackKey: 'fixture-fb-secret', updateKey: pubKey };
+
+  // §248 release-config validation (all 4 fields including Ed25519 SPKI DER updateKey)
+  assert.deepEqual(C.validate(fullCfg), fullCfg);
+  assert.equal(C.hasAllFields(C.validate(fullCfg)), true);
+  assert.equal(C.hasAllFields(C.validate({ ...fullCfg, updateKey: undefined })), false);
+  for (const updateFeed of ['https://evil.test/', 'http://fixture.public.blob.vercel-storage.com/', feed.slice(0, -1), feed + '?x=1', feed + '#x', feed + '?', feed + '#', feed.replace('https://', 'https://u:p@'), 'https://public.blob.vercel-storage.com/', 'https://fixture.public.blob.vercel-storage.com.evil.test/']) {
+    assert.equal(C.validate({ updateFeed }).updateFeed, undefined);
+  }
+  const rsaPub = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  for (const badKey of ['not-base64!!!', Buffer.from('short').toString('base64'), rsaPub, pubKey + 'AAAA']) {
+    assert.equal(C.validate({ updateKey: badKey }).updateKey, undefined);
+  }
   assert.deepEqual(C.validate({ feedbackURL: 'http://example.test/', feedbackKey: 'x'.repeat(129) }), {});
   assert.deepEqual(C.validate(null), {});
-  const config = path.join(root, 'config.json'); fs.writeFileSync(config, JSON.stringify({updateFeed:feed}));
-  assert.deepEqual(C.load({packaged:false,env:{DOT_RELEASE_CONFIG:config}}), {updateFeed:feed});
-  assert.deepEqual(C.load({packaged:true,resourcesPath:root,env:{DOT_RELEASE_CONFIG:config}}), {});
-  fs.writeFileSync(path.join(root,C.FILE), JSON.stringify({feedbackKey:'baked'}));
-  assert.deepEqual(C.load({packaged:true,resourcesPath:root,env:{DOT_RELEASE_CONFIG:config}}), {feedbackKey:'baked'});
-  assert.deepEqual(C.load({packaged:false,env:{}}), {});
-  fs.writeFileSync(config, '{'); assert.deepEqual(C.load({packaged:false,env:{DOT_RELEASE_CONFIG:config}}), {});
-  const bundle = path.join(root,'Dot.app');
-  assert.throws(()=>A.writeReleaseConfig(bundle,{localFile:config,env:{}}),/^Error: Invalid release configuration JSON$/);
-  fs.writeFileSync(config, JSON.stringify({updateFeed:feed}));
-  assert.deepEqual(A.writeReleaseConfig(bundle,{localFile:config,env:{DOT_FEEDBACK_KEY:'ignored'}}),{updateFeed:feed});
-  assert.deepEqual(A.writeReleaseConfig(bundle,{localFile:path.join(root,'missing'),env:{DOT_FEEDBACK_URL:'https://example.test/send'}}),{feedbackURL:'https://example.test/send'});
-  A.writeReleaseConfig(bundle,{localFile:path.join(root,'missing'),env:{}}); assert(!fs.existsSync(path.join(bundle,'Contents/Resources',C.FILE)));
-  // The actual hook preserves all fuse/VMP behavior; skip VMP, supply a temp local-file default in a VM.
-  const hook = {exports:{}}, calls=[];
-  const hookSource=fs.readFileSync(require.resolve('../build/after-pack'),'utf8');
-  vm.runInNewContext(hookSource,{exports:hook.exports,module:hook,require:Object.assign(id=>id==='../release-config'?C:require(id),{main:null}),__dirname:root,process:{env:{DOT_SKIP_VMP:'1'}},console:{warn:()=>{},log:()=>{}}});
-  fs.writeFileSync(path.join(root,'release.local.json'),JSON.stringify({updateFeed:feed}));
-  await hook.exports.default({electronPlatformName:'darwin',appOutDir:root,packager:{appInfo:{productFilename:'Dot'},generateFuseConfig:async f=>f,addElectronFuses:async(_c,f)=>calls.push(f)}});
-  assert.equal(calls[0].grantFileProtocolExtraPrivileges,true); assert.equal(calls[0].enableCookieEncryption,true);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(bundle,'Contents/Resources',C.FILE))),{updateFeed:feed});
-  const dmgs=[path.join(root,'Dot-1.2.3-arm64.dmg'),path.join(root,'Dot-1.2.3-x64.dmg')], commands=[];
-  D.notariseDmgs(dmgs,'fixture',(cmd,args)=>{commands.push([cmd,args]);});
-  assert.deepEqual(commands,dmgs.flatMap(d=>[['/usr/bin/xcrun',['notarytool','submit',d,'--keychain-profile','fixture','--wait']],['/usr/bin/xcrun',['stapler','staple',d]],['/usr/bin/xcrun',['stapler','validate',d]]]));
-  for(let fail=0;fail<3;fail++){let n=0;assert.throws(()=>D.notariseDmgs(dmgs,'fixture',()=>({status:n++===fail?1:0})),/dist:.*failed/);assert.equal(n,fail+1);}
-  fs.writeFileSync(dmgs[1],'old'); fs.writeFileSync(path.join(root,'Dot-0.1.0-arm64.dmg'),'stale');
-  let builderArgs,steps=[];
-  assert.equal(D.runDist({root,distDir:root,version:'1.2.3',env:{},argv:['--arm64'],checkProfile:()=>true,log:()=>{},spawnBuilder:(_bin,args)=>{builderArgs=args;fs.writeFileSync(dmgs[0],'new');return {status:0};},execStep:(cmd,args)=>{steps.push(args);}}),0);
-  assert.deepEqual(builderArgs,['--mac','--publish','never','--arm64']);assert.equal(steps.length,3);assert.equal(steps[0][2],dmgs[0]);
-  steps=[];assert.equal(D.runDist({root,distDir:root,version:'1.2.3',env:{},argv:['--x64'],checkProfile:()=>false,log:()=>{},spawnBuilder:()=>({status:0}),execStep:()=>{throw Error('must not run');}}),0);
-  assert.equal(D.runDist({root,distDir:root,version:'1.2.3',env:{},checkProfile:()=>true,log:()=>{},spawnBuilder:()=>({status:7})}),7);
-  assert.equal(D.runDist({root,distDir:root,version:'1.2.3',env:{},argv:['--dir'],checkProfile:()=>true,log:()=>{},spawnBuilder:()=>({status:0}),execStep:()=>{throw Error('unchanged DMGs must not be notarised');}}),0);
-  // Execute release.js with an in-memory fs and command recorder: --feed still verifies before output.
-  const releaseSource=fs.readFileSync(require.resolve('../bin/release'),'utf8');
-  function release(feedMode, marker=true, env={APPLE_KEYCHAIN_PROFILE:'fixture'}) {
-    const commands=[],writes=[],mod={exports:{}};
-    const req=id=>id==='node:child_process'?{execFileSync:(cmd,args)=>{commands.push([cmd,args]);}}:id==='node:fs'?{readFileSync:p=>String(p).endsWith('dot-vmp.json')?JSON.stringify({vmp:marker}):Buffer.from('zip'),writeFileSync:(p,s)=>writes.push([p,s])}:id==='../package.json'?{version:'1.2.3'}:require(id);
-    req.main=mod;
-    vm.runInNewContext('(function(){\n'+releaseSource.replace(/^#!.*\n/,'')+'\n})();',{module:mod,exports:mod.exports,require:req,__dirname:path.resolve(__dirname,'../bin'),process:{arch:'arm64',argv:['node','release.js','x64',...(feedMode?['--feed']:[])],env},console:{log:()=>{}}});
-    return {commands,writes};
+
+  const config = path.join(root, 'config.json'); fs.writeFileSync(config, JSON.stringify({ updateFeed: feed }));
+  assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: config } }), { updateFeed: feed });
+  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { DOT_RELEASE_CONFIG: config } }), {});
+  fs.writeFileSync(path.join(root, C.FILE), JSON.stringify({ feedbackKey: 'baked' }));
+  assert.deepEqual(C.load({ packaged: true, resourcesPath: root, env: { DOT_RELEASE_CONFIG: config } }), { feedbackKey: 'baked' });
+  assert.deepEqual(C.load({ packaged: false, env: {} }), {});
+  fs.writeFileSync(config, '{'); assert.deepEqual(C.load({ packaged: false, env: { DOT_RELEASE_CONFIG: config } }), {});
+
+  // §248 after-pack: DOT_RELEASE_LOCAL precedence + writes dot-release.json BEFORE darwin early return
+  const bundle = path.join(root, 'Dot.app');
+  assert.throws(() => A.writeReleaseConfig(bundle, { localFile: config, env: {} }), /^Error: Invalid release configuration JSON$/);
+  fs.writeFileSync(config, JSON.stringify(fullCfg));
+  assert.deepEqual(A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: config, DOT_FEEDBACK_KEY: 'ignored' } }), fullCfg);
+  assert.throws(() => A.writeReleaseConfig(bundle, { env: { DOT_RELEASE_LOCAL: path.join(root, 'missing.json') } }), /not found/);
+  assert.deepEqual(A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: { DOT_FEEDBACK_URL: 'https://example.test/send', DOT_UPDATE_KEY: pubKey } }), { feedbackURL: 'https://example.test/send', updateKey: pubKey });
+  A.writeReleaseConfig(bundle, { localFile: path.join(root, 'missing'), env: {} });
+  assert(!fs.existsSync(path.join(bundle, 'Contents/Resources', C.FILE)));
+
+  // Non-darwin platforms also receive resources/dot-release.json before the darwin-only early return
+  const hook = { exports: {} }, calls = [];
+  const hookSource = fs.readFileSync(require.resolve('../build/after-pack'), 'utf8');
+  vm.runInNewContext(hookSource, { exports: hook.exports, module: hook, require: Object.assign(id => id === '../release-config' ? C : require(id), { main: null }), __dirname: root, process: { env: { DOT_SKIP_VMP: '1' } }, console: { warn: () => {}, log: () => {} } });
+  fs.writeFileSync(path.join(root, 'release.local.json'), JSON.stringify(fullCfg));
+  const winOut = path.join(root, 'win-out'), macOut = path.join(root, 'mac-out');
+  await hook.exports.default({ electronPlatformName: 'win32', appOutDir: winOut, packager: { appInfo: { productFilename: 'Dot' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['win32', f]) } });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(winOut, 'resources', C.FILE), 'utf8')), fullCfg, 'non-darwin writes resources/dot-release.json');
+  await hook.exports.default({ electronPlatformName: 'darwin', appOutDir: macOut, packager: { appInfo: { productFilename: 'Dot' }, generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => calls.push(['darwin', f]) } });
+  assert.equal(calls[1][1].grantFileProtocolExtraPrivileges, true);
+  assert.equal(calls[1][1].enableCookieEncryption, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(macOut, 'Dot.app/Contents/Resources', C.FILE), 'utf8')), fullCfg);
+
+  // §243 dist.js DMG notarisation checks
+  const dmgs = [path.join(root, 'Dot-1.2.3-arm64.dmg'), path.join(root, 'Dot-1.2.3-x64.dmg')], commands = [];
+  D.notariseDmgs(dmgs, 'fixture', (cmd, args) => { commands.push([cmd, args]); });
+  assert.deepEqual(commands, dmgs.flatMap(d => [['/usr/bin/xcrun', ['notarytool', 'submit', d, '--keychain-profile', 'fixture', '--wait']], ['/usr/bin/xcrun', ['stapler', 'staple', d]], ['/usr/bin/xcrun', ['stapler', 'validate', d]]]));
+  for (let fail = 0; fail < 3; fail++) { let n = 0; assert.throws(() => D.notariseDmgs(dmgs, 'fixture', () => ({ status: n++ === fail ? 1 : 0 })), /dist:.*failed/); assert.equal(n, fail + 1); }
+  fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Dot-0.1.0-arm64.dmg'), 'stale');
+  let builderArgs, steps = [];
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--arm64'], checkProfile: () => true, log: () => {}, spawnBuilder: (_bin, args) => { builderArgs = args; fs.writeFileSync(dmgs[0], 'new'); return { status: 0 }; }, execStep: (_cmd, args) => { steps.push(args); } }), 0);
+  assert.deepEqual(builderArgs, ['--mac', '--publish', 'never', '--arm64']); assert.equal(steps.length, 3); assert.equal(steps[0][2], dmgs[0]);
+  steps = []; assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--x64'], checkProfile: () => false, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('must not run'); } }), 0);
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 7 }) }), 7);
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--dir'], checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('unchanged DMGs must not be notarised'); } }), 0);
+
+  // §248 keygen: 0600, refuse overwrite, prints ONLY public key
+  const keyFile = path.join(root, 'keys/update.pem');
+  let keygenOut = '';
+  const generatedPub = R.keygen(keyFile, { write: s => { keygenOut += s; } });
+  assert.equal(fs.statSync(keyFile).mode & 0o777, 0o600, 'private key written with mode 0600');
+  assert.equal(keygenOut, generatedPub + '\n', 'keygen prints only the public key');
+  assert(!keygenOut.includes('PRIVATE KEY'));
+  assert.equal(C.validate({ updateKey: generatedPub }).updateKey, generatedPub);
+  assert.throws(() => R.keygen(keyFile, { write: () => {} }), /overwrite/);
+
+  // §248 one-command release with injected runner
+  const SECRET_BLOB = 'vercel_blob_rw_SUPER_SECRET_TOKEN_999';
+  const SECRET_STARS = 'alpha-beta-gamma-constellation-secret';
+  const privPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
+
+  function makeReleaseEnv(name, opts = {}) {
+    const base = path.join(root, name), appDir = path.join(base, 'app'), siteDir = path.join(base, 'site'), secretDir = path.join(base, 'secret');
+    fs.mkdirSync(path.join(appDir, 'build'), { recursive: true });
+    fs.mkdirSync(siteDir, { recursive: true });
+    fs.mkdirSync(secretDir, { recursive: true });
+    fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify({ version: opts.version || '0.2.0' }));
+    const ownerCfgFile = path.join(secretDir, 'release.local.json');
+    if (opts.withConfig !== false) fs.writeFileSync(ownerCfgFile, JSON.stringify(opts.ownerCfg || fullCfg));
+    const privPath = path.join(secretDir, 'update-signing.pem');
+    fs.writeFileSync(privPath, privPem, { mode: 0o600 });
+    fs.writeFileSync(path.join(secretDir, 'constellation.txt'), SECRET_STARS + '\n');
+    fs.writeFileSync(path.join(secretDir, 'payload.json'), JSON.stringify(opts.payload || { downloads: {} }, null, 2));
+
+    const ran = [], logs = [];
+    let pollHits = 0, uploadedManifest = null;
+    const seedDist = (arch = 'arm64') => {
+      const resDir = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app/Contents/Resources');
+      fs.mkdirSync(resDir, { recursive: true });
+      fs.writeFileSync(path.join(resDir, 'dot-vmp.json'), JSON.stringify({ vmp: opts.vmp !== false }));
+      const baked = opts.bakedCfg === undefined ? fullCfg : opts.bakedCfg;
+      if (baked) fs.writeFileSync(path.join(resDir, C.FILE), JSON.stringify(baked));
+      fs.writeFileSync(path.join(appDir, 'dist', `Dot-${opts.version || '0.2.0'}-${arch}.dmg`), Buffer.from('FAKE-DMG-BYTES'));
+    };
+    if (opts.prebuildArch) seedDist(opts.prebuildArch);
+    const run = (cmd, args, runOpts = {}) => {
+      ran.push({ cmd, args: [...args], cwd: runOpts.cwd, env: runOpts.env });
+      if (opts.failOn && opts.failOn(cmd, args)) throw new Error(`Injected failure: ${cmd} ${args.join(' ')}`);
+      if (cmd === 'git' && args[0] === 'rev-parse') return opts.branch ?? 'main';
+      if (cmd === 'git' && args[0] === 'status') return opts.dirty ?? '';
+      if (cmd === 'git' && args[0] === 'diff') return ' vault.bin | 2 +-\n';
+      if (cmd === 'npm' && args[1] === 'dist') {
+        seedDist(args.at(-1).replace(/^--/, ''));
+      }
+      if (cmd === '/usr/bin/ditto') {
+        fs.writeFileSync(args.at(-1), Buffer.from('FAKE-ZIP-BYTES'));
+      }
+      if (cmd === '/fake/vercel' && args[0] === 'blob' && args[1] === 'put' && args[2].endsWith('.json')) {
+        uploadedManifest = JSON.parse(fs.readFileSync(args[2], 'utf8'));
+      }
+      return '';
+    };
+    const fetchImpl = async (url, init = {}) => {
+      const s = String(url);
+      if (s.endsWith('.zip')) {
+        if (opts.existingZip) return new Response(null, { status: 200 });
+        return new Response('not found', { status: 404 });
+      }
+      if (s.endsWith('.dmg')) {
+        if (opts.dmgBytes) return new Response(opts.dmgBytes);
+        return new Response('not found', { status: 404 });
+      }
+      if (opts.liveManifest && !uploadedManifest) return new Response(JSON.stringify(opts.liveManifest));
+      if (!uploadedManifest) return new Response('not found', { status: 404 });
+      pollHits++;
+      if (pollHits < 2) return new Response(JSON.stringify({ version: '0.1.1', sha512: '0'.repeat(128) }));
+      return new Response(JSON.stringify(uploadedManifest));
+    };
+    const env = {
+      ...(opts.noNotaryEnv ? {} : { APPLE_KEYCHAIN_PROFILE: 'dot-notary' }),
+      DOT_RELEASE_LOCAL: opts.withConfig === false ? path.join(secretDir, 'absent.json') : ownerCfgFile,
+      DOT_UPDATE_SIGNING_KEY: privPath,
+      BLOB_READ_WRITE_TOKEN: SECRET_BLOB,
+      VERCEL_BIN: '/fake/vercel',
+      DOT_SITE_DIR: siteDir,
+      DOT_SECRET_DIR: secretDir,
+      ...(opts.extraEnv || {})
+    };
+    return { appDir, siteDir, secretDir, env, ran, logs, run, fetchImpl, getUploaded: () => uploadedManifest, getPollHits: () => pollHits };
   }
-  const staged=release(true);assert(staged.commands.some(([c,a])=>c==='npm'&&a.at(-1)==='--x64'));assert(!staged.commands.some(([c])=>c==='gh'));assert(staged.commands.some(([c])=>c==='/usr/sbin/spctl'));assert.equal(JSON.parse(staged.writes[0][1]).sha512.length,128);
-  assert(release(false).commands.some(([c,a])=>c==='gh'&&a[1]==='upload'));
-  assert.throws(()=>release(true,false),/VMP/);assert.throws(()=>release(true,true,{}),/notarization/);assert.throws(()=>release(true,true,{DOT_SKIP_VMP:'1'}),/VMP/);
+
+  // 1) No owner config stops BEFORE building
+  {
+    const e = makeReleaseEnv('no-config', { withConfig: false });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64', '--notes', 'Test'], env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl, log: s => e.logs.push(s), ask: async () => 'n', sleep: async () => {} }), /config is missing/);
+    assert(!e.ran.some(c => c.cmd === 'npm'), 'must stop before building when owner config is missing');
+  }
+
+  // 2) Dirty tree or non-main branch stops BEFORE building
+  {
+    const e1 = makeReleaseEnv('not-main', { branch: 'feature' });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64'], env: e1.env, appDir: e1.appDir, run: e1.run, fetch: e1.fetchImpl, log: () => {}, ask: async () => 'n', sleep: async () => {} }), /main/);
+    assert(!e1.ran.some(c => c.cmd === 'npm'));
+
+    const e2 = makeReleaseEnv('dirty', { dirty: ' M app/updates.js' });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64'], env: e2.env, appDir: e2.appDir, run: e2.run, fetch: e2.fetchImpl, log: () => {}, ask: async () => 'n', sleep: async () => {} }), /clean/);
+    assert(!e2.ran.some(c => c.cmd === 'npm'));
+  }
+
+  // 3) Version not newer than live feed stops BEFORE building
+  {
+    const e = makeReleaseEnv('not-newer', { version: '0.1.1', liveManifest: { version: '0.1.1' } });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64'], env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl, log: () => {}, ask: async () => 'n', sleep: async () => {} }), /not newer/);
+    assert(!e.ran.some(c => c.cmd === 'npm'));
+  }
+
+  // 4) Built bundle missing a field in dot-release.json stops BEFORE upload
+  {
+    const e = makeReleaseEnv('missing-field', { bakedCfg: { updateFeed: feed, feedbackURL: fullCfg.feedbackURL, feedbackKey: fullCfg.feedbackKey } });
+    await assert.rejects(R.runRelease({ argv: ['--feed', '--arch', 'arm64'], env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl, log: () => {}, ask: async () => 'n', sleep: async () => {} }), /missing required fields/);
+    assert(e.ran.some(c => c.cmd === 'npm'), 'built before checking bundle');
+    assert(!e.ran.some(c => c.cmd === '/fake/vercel'), 'must stop before upload when bundle misses a field');
+  }
+
+  // 5) Full arm64 release: order (zip -> DMG -> seal/commit/push -> manifest last -> poll), cache-control 60, SEAL_PAYLOAD, zero secret leaks
+  {
+    const e = makeReleaseEnv('full-arm64', { version: '0.2.0', liveManifest: { version: '0.1.1' } });
+    const meta = await R.runRelease({
+      argv: ['--feed', '--arch', 'arm64', '--notes', 'Faster tabs\x07'],
+      env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl,
+      log: s => e.logs.push(s), ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(meta.platform, 'darwin'); assert.equal(meta.channel, 'regular'); assert.equal(meta.notes, 'Faster tabs');
+    U.verifyManifestSignature(meta, pubKey);
+    // All three uploads pass --cache-control-max-age 60
+    const vercelCalls = e.ran.filter(c => c.cmd === '/fake/vercel');
+    assert.deepEqual(vercelCalls.map(c => c.args[c.args.indexOf('--pathname') + 1]), ['feed/Dot-0.2.0-arm64.zip', 'feed/Dot-0.2.0-arm64.dmg', 'feed/dot-update-arm64.json']);
+    for (const vc of vercelCalls) {
+      const idx = vc.args.indexOf('--cache-control-max-age');
+      assert(idx >= 0 && vc.args[idx + 1] === '60', 'zip, DMG and manifest all use --cache-control-max-age 60');
+    }
+    // Exact order: zip < DMG < seal < git commit < git push < manifest
+    const idxZip = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Dot-0.2.0-arm64.zip'));
+    const idxDmg = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/Dot-0.2.0-arm64.dmg'));
+    const idxSeal = e.ran.findIndex(c => c.args.includes('tools/seal.mjs'));
+    const idxCommit = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'commit' && c.cwd === e.siteDir);
+    const idxPush = e.ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'push' && c.cwd === e.siteDir);
+    const idxManifest = e.ran.findIndex(c => c.cmd === '/fake/vercel' && c.args.includes('feed/dot-update-arm64.json'));
+    assert(idxZip < idxDmg && idxDmg < idxSeal && idxSeal < idxCommit && idxCommit < idxPush && idxPush < idxManifest, 'manifest uploads strictly last after site commit & push');
+    // No gh anywhere
+    assert(!e.ran.some(c => c.cmd === 'gh'), 'GitHub upload retired');
+    // Site vault payload updated, legacy download === mac-arm64
+    const payload = JSON.parse(fs.readFileSync(path.join(e.secretDir, 'payload.json'), 'utf8'));
+    assert.equal(payload.downloads['mac-arm64'].version, '0.2.0');
+    assert.equal(payload.downloads['mac-arm64'].notarised, true);
+    assert.equal(payload.downloads['mac-arm64'].url, feed + 'Dot-0.2.0-arm64.dmg');
+    assert.deepEqual(payload.download, payload.downloads['mac-arm64']);
+    // seal.mjs ran in DOT_SITE_DIR with SEAL_STARS and absolute SEAL_PAYLOAD in env, never argv
+    const seal = e.ran[idxSeal];
+    assert(seal && seal.cwd === e.siteDir && seal.env.SEAL_STARS === SECRET_STARS);
+    assert.equal(seal.env.SEAL_PAYLOAD, path.resolve(e.secretDir, 'payload.json'), 'SEAL_PAYLOAD points at DOT_SECRET_DIR/payload.json');
+    assert(!seal.args.some(a => a.includes(SECRET_STARS)), 'stars never on command line');
+    // Live poll retried past stale cache
+    assert.equal(e.getPollHits(), 2);
+    // Output mentions download size and 10 GB/month free plan, and NEVER prints any secret
+    const allLogs = e.logs.join('\n');
+    const allArgs = e.ran.map(c => c.args.join(' ')).join('\n');
+    assert.match(allLogs, /Download size:/);
+    assert.match(allLogs, /10 GB a month/);
+    for (const secret of [SECRET_BLOB, SECRET_STARS, fullCfg.feedbackKey, 'BEGIN PRIVATE KEY']) {
+      assert(!allLogs.includes(secret), 'secret must never appear in logs');
+      assert(!allArgs.includes(secret), 'secret must never appear in command args');
+    }
+  }
+
+  // 6) Answering 'n' aborts BEFORE manifest upload and prints exact resume command; x64 keeps legacy download === mac-arm64
+  {
+    const armEntry = { url: feed + 'Dot-0.2.0-arm64.dmg', version: '0.2.0', bytes: 10, sha256: 'a'.repeat(64), notarised: true };
+    const e = makeReleaseEnv('abort-n-x64', { version: '0.2.0', payload: { download: armEntry, downloads: { 'mac-arm64': armEntry } } });
+    await assert.rejects(R.runRelease({
+      argv: ['--feed', '--arch', 'x64', '--notes', 'Intel build'],
+      env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl,
+      log: s => e.logs.push(s), ask: async () => 'n', sleep: async () => {}, pollIntervalMs: 1
+    }), /manifest was not uploaded/i);
+    const payload = JSON.parse(fs.readFileSync(path.join(e.secretDir, 'payload.json'), 'utf8'));
+    assert.equal(payload.downloads['mac-x64'].version, '0.2.0');
+    assert.deepEqual(payload.download, armEntry, 'legacy download stays equal to mac-arm64');
+    assert(!e.ran.some(c => c.cmd === 'git' && c.args[0] === 'push' && c.cwd === e.siteDir), 'answering n skips push');
+    assert.equal(e.getUploaded(), null, 'answering n does NOT upload manifest');
+    assert(e.logs.some(l => l.includes('npm run release -- --feed --no-build --arch x64 --replace --notes')), 'prints exact resume command');
+  }
+
+  // 6b) Failure in seal.mjs aborts before manifest upload and prints exact resume command
+  {
+    const e = makeReleaseEnv('seal-fail', { version: '0.2.0', failOn: (_cmd, args) => args.includes('tools/seal.mjs') });
+    await assert.rejects(R.runRelease({
+      argv: ['--feed', '--arch', 'arm64', '--notes', 'Seal test'],
+      env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl,
+      log: s => e.logs.push(s), ask: async () => 'y', sleep: async () => {}
+    }), /seal\.mjs/);
+    assert.equal(e.getUploaded(), null, 'seal failure leaves manifest not uploaded');
+    assert(e.logs.some(l => l.includes('npm run release -- --feed --no-build --arch arm64 --replace')), 'prints exact resume command on failure');
+  }
+
+  // 6c) --no-build skips npm run dist (and notarization creds check) but still runs every bundle check on dist
+  {
+    const e = makeReleaseEnv('no-build-ok', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true });
+    const meta = await R.runRelease({
+      argv: ['--feed', '--no-build', '--arch', 'arm64'],
+      env: e.env, appDir: e.appDir, run: e.run, fetch: e.fetchImpl,
+      log: s => e.logs.push(s), ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(meta.version, '0.2.0');
+    assert(!e.ran.some(c => c.cmd === 'npm'), '--no-build skips npm run dist');
+    assert(e.ran.some(c => c.cmd === '/usr/bin/codesign'), '--no-build still runs codesign');
+    assert(e.ran.some(c => c.cmd === '/usr/sbin/spctl'), '--no-build still runs spctl');
+    assert.equal(e.ran.filter(c => c.cmd === '/usr/bin/xcrun' && c.args[0] === 'stapler').length, 2, '--no-build still staples-validates bundle and DMG');
+
+    // --no-build still rejects bad bundle in dist
+    const eBad = makeReleaseEnv('no-build-bad', { version: '0.2.0', prebuildArch: 'arm64', noNotaryEnv: true, vmp: false });
+    await assert.rejects(R.runRelease({
+      argv: ['--feed', '--no-build', '--arch', 'arm64'],
+      env: eBad.env, appDir: eBad.appDir, run: eBad.run, fetch: eBad.fetchImpl,
+      log: () => {}, ask: async () => 'y', sleep: async () => {}
+    }), /VMP marker/);
+  }
+
+  // 6d) Existing zip URL refused unless --replace; with --replace prints 60 s CDN warning
+  {
+    const eRefuse = makeReleaseEnv('zip-exists', { version: '0.2.0', existingZip: true });
+    await assert.rejects(R.runRelease({
+      argv: ['--feed', '--arch', 'arm64'],
+      env: eRefuse.env, appDir: eRefuse.appDir, run: eRefuse.run, fetch: eRefuse.fetchImpl,
+      log: () => {}, ask: async () => 'y', sleep: async () => {}
+    }), /already exists.*--replace/i);
+    assert(!eRefuse.ran.some(c => c.cmd === 'npm'), 'stops before building when zip exists without --replace');
+
+    const eReplace = makeReleaseEnv('zip-replace', { version: '0.2.0', existingZip: true, prebuildArch: 'arm64', noNotaryEnv: true });
+    await R.runRelease({
+      argv: ['--feed', '--no-build', '--replace', '--arch', 'arm64'],
+      env: eReplace.env, appDir: eReplace.appDir, run: eReplace.run, fetch: eReplace.fetchImpl,
+      log: s => eReplace.logs.push(s), ask: async () => 'y', sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert(eReplace.logs.some(l => /CDN.*60\s*s/i.test(l)), '--replace prints 60 s CDN cache warning');
+  }
+
+  // 7) promote <version>: refuses if not newer than live regular; updates/seals/pushes site BEFORE uploading regular manifest; refuses cleanly if site not updated
+  {
+    const e = makeReleaseEnv('promote-test');
+    const earlyMeta = { platform: 'darwin', arch: 'arm64', channel: 'early', version: '0.3.0', file: 'Dot-0.3.0-arm64.zip', sha512: 'c'.repeat(128), vmp: true, notes: 'Early feature' };
+    earlyMeta.sig = U.signManifest(earlyMeta, privateKey);
+    const dmgBytes = Buffer.from('PROMOTED-DMG-BYTES');
+    const ran = [];
+    let uploaded = null;
+    const promoteRun = (cmd, args, runOpts = {}) => {
+      ran.push({ cmd, args: [...args], cwd: runOpts.cwd, env: runOpts.env });
+      if (cmd === 'git' && args[0] === 'diff') return ' vault.bin | 2 +-\n';
+      if (cmd === '/fake/vercel') uploaded = JSON.parse(fs.readFileSync(args[2], 'utf8'));
+      return '';
+    };
+    const makePromoteFetch = liveReg => async url => {
+      const s = String(url);
+      if (s.includes('early')) return new Response(JSON.stringify(earlyMeta));
+      if (s.endsWith('.dmg')) return new Response(dmgBytes);
+      if (uploaded) return new Response(JSON.stringify(uploaded));
+      if (liveReg) return new Response(JSON.stringify(liveReg));
+      return new Response('not found', { status: 404 });
+    };
+
+    // Refuse when promoted version is equal to or older than live regular
+    await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: e.env, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.3.0' }),
+      ask: async () => 'y', log: () => {}, sleep: async () => {}
+    }), /not newer than live regular/i);
+    assert.equal(uploaded, null);
+
+    // Refuse when site env missing with clear message saying site was not updated
+    await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: { ...e.env, DOT_SITE_DIR: '' }, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
+      ask: async () => 'y', log: () => {}, sleep: async () => {}
+    }), /site was not updated/i);
+    assert.equal(uploaded, null);
+
+    // Refuse when user answers 'n' — site not pushed and manifest not uploaded
+    const declineLogs = [];
+    await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: e.env, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
+      ask: async () => 'n', log: s => declineLogs.push(s), sleep: async () => {}
+    }), /site was not updated/i);
+    assert.equal(uploaded, null);
+    assert(declineLogs.some(l => l.includes('node bin/release.js promote 0.3.0 --arch arm64')));
+
+    // Happy path: seals with SEAL_PAYLOAD, commits & pushes site BEFORE uploading regular manifest
+    ran.length = 0;
+    const promoted = await R.promote(['0.3.0', '--arch', 'arm64'], {
+      env: e.env, appDir: e.appDir, run: promoteRun, fetch: makePromoteFetch({ version: '0.2.0' }),
+      ask: async () => 'y', log: () => {}, sleep: async () => {}, pollIntervalMs: 1
+    });
+    assert.equal(promoted.channel, 'regular');
+    assert.equal(promoted.version, '0.3.0');
+    assert.equal(promoted.notes, 'Early feature');
+    assert.notEqual(promoted.sig, earlyMeta.sig, 're-signed for regular channel');
+    U.verifyManifestSignature(promoted, pubKey);
+    const pSeal = ran.findIndex(c => c.args.includes('tools/seal.mjs'));
+    const pPush = ran.findIndex(c => c.cmd === 'git' && c.args[0] === 'push' && c.cwd === e.siteDir);
+    const pUpload = ran.findIndex(c => c.cmd === '/fake/vercel');
+    assert(pSeal >= 0 && pPush > pSeal && pUpload > pPush, 'promote seals and pushes site before uploading regular manifest');
+    assert.equal(ran[pSeal].env.SEAL_PAYLOAD, path.resolve(e.secretDir, 'payload.json'));
+    const promotedPayload = JSON.parse(fs.readFileSync(path.join(e.secretDir, 'payload.json'), 'utf8'));
+    assert.equal(promotedPayload.downloads['mac-arm64'].version, '0.3.0');
+    assert.equal(promotedPayload.downloads['mac-arm64'].bytes, dmgBytes.length);
+    assert.equal(promotedPayload.downloads['mac-arm64'].sha256, crypto.createHash('sha256').update(dmgBytes).digest('hex'));
+  }
+
   console.log('release checks passed');
-})().finally(()=>fs.rmSync(root,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1;});
+})().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });

@@ -16,7 +16,7 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
-§243 forwards target flags and notarises/staples/validates current-run versioned DMGs after the builder. §244 adds validated build-time release config before existing VMP signing; `--feed` stages verified upload files without GitHub. `release-config.js` owns runtime validation. See [release runbook](../../build/RELEASING.md) and Node `node test/release.js`.
+§§247–248 and §251 retire GitHub release uploads and make `npm run release` (`bin/release.js`) feed-only. `release-config.js` validates `updateFeed`, `feedbackURL`, `feedbackKey` and `updateKey` (Ed25519 base64 SPKI DER). `build/after-pack.js` reads `DOT_RELEASE_LOCAL` or `build/release.local.json` and writes `dot-release.json` to the platform resources folder before the darwin-only early return. `npm run release -- --feed [--early] [--no-build] [--replace] [--arch arm64|x64] --notes "<text ≤500>"` enforces a clean `main` tree, newer version than live feed, no existing zip overwrite unless `--replace` (printing a 60 s CDN cache warning), all four owner config fields before build and in the built bundle before upload, `--no-build` verification of existing `dist` artifacts, Ed25519 manifest signing (`DOT_UPDATE_SIGNING_KEY`), Vercel Blob uploads with `--cache-control-max-age 60` (`VERCEL_BIN`, `BLOB_READ_WRITE_TOKEN` in env only) ordered as zip, DMG, site-vault `payload.json` update + sealing in `DOT_SITE_DIR` (`SEAL_STARS` and absolute `SEAL_PAYLOAD` in env only, `git diff --stat`, `y/N` commit/push; answering `N` or failing before the manifest aborts without uploading the manifest and prints the exact `--no-build` resume command), manifest last, download-size/free-plan printout, and 3-minute live manifest polling. `bin/release.js` also provides `keygen <privateKeyPath>` (`0600`, no overwrite, public key only) and `promote <version>` (verifies newer than live regular manifest and runs the site vault/seal/push step for the promoted DMG before uploading the regular manifest). §243 forwards target flags and notarises/staples/validates current-run versioned DMGs after the builder. See [release runbook](../../build/RELEASING.md) and Node `node test/release.js`.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
 
@@ -45,7 +45,7 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 - [bin/dot-mcp.js](../../bin/dot-mcp.js) — Dot MCP bridge: a tiny stdio &#60;-&#62; Unix-socket relay that an outside agent &#40;Claude Code, etc.&#41; launches. It finds the running Dot via the discovery…
 - [bin/generate-docs.js](../../bin/generate-docs.js) — Deterministic documentation projections; validation and tests use the same in-memory snapshot.
 - [bin/mcp-tools.js](../../bin/mcp-tools.js) — The MCP surface Dot offers outside agents: tool list, instructions, protocol versions. Shared by mcp-server.js &#40;Dot&#41; and bin/dot-mcp.js &#40;the…
-- [bin/release.js](../../bin/release.js) — Owner-run only: build &#40;afterPack fuses + VMP&#41;, Apple sign + notarize, verify, manifest, private GitHub upload.
+- [bin/release.js](../../bin/release.js) — Feed-only Mac release tool &#40;§248, §251&#41;: keygen, build/verify/sign/upload/site-vault/poll, and early-to-regular promote.
 - [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
 - [build/dist.js](../../build/dist.js) — Build Dot.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
@@ -53,5 +53,5 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 - [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
 - [mcp-server.js](../../mcp-server.js) — Local MCP endpoint inside Dot: a Unix-domain socket that the stdio bridge &#40;bin/dot-mcp.js&#41; connects to. Dot speaks MCP here &#40;initialize, ping,…
 - [package.json](../../package.json) — Pinned dependencies, Node gates, development scripts and Mac packaging configuration.
-- [release-config.js](../../release-config.js) — Build-time public update feed and feedback configuration &#40;ARCHITECTURE.md §244, §245&#41;.
+- [release-config.js](../../release-config.js) — Build-time public update feed, signing key and feedback configuration &#40;ARCHITECTURE.md §244, §245, §248&#41;.
 <!-- generated:files:end -->

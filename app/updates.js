@@ -1,13 +1,54 @@
-// Private GitHub updates, no service or runtime dependency. A release must pass hash, identity, Gatekeeper and VMP gates.
+// Signed app-wide feed updates (§247, §249–§252). Every release passes signature, hash, zip, identity, Gatekeeper and VMP gates.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const { promisify } = require('node:util'), execFile = promisify(require('node:child_process').execFile);
-const API = 'https://api.github.com/repos/yjay18/dot-browser', MAX = 768 * 1024 * 1024, SLOT = 'github-updates';
+const { promisify } = require('node:util'), cp = require('node:child_process'), execFile = promisify(cp.execFile), execFileSync = cp.execFileSync;
+const MAX = 768 * 1024 * 1024, MAX_HISTORY = 10, MAX_NOTES = 500;
 const { writePrivate, readJson } = require('./store');
+
+function readBundleVersion(appPath, runSync = execFileSync) {
+  const plist = path.join(appPath, 'Contents/Info.plist');
+  try {
+    const out = String(runSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', plist], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) || '').trim();
+    return /^v?\d+\.\d+\.\d+$/.test(out) ? out.replace(/^v/, '') : null;
+  } catch { return null; }
+}
+
 function newer(next, current) {
   const parse = v => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
   const a = parse(next), b = parse(current); if (!a || !b) return false;
   for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return false;
+}
+function cleanNotes(raw) {
+  if (raw == null) return '';
+  return String(raw).replace(/[\u0000-\u001f\u007f-\u009f]/g, '').trim();
+}
+function manifestPayload(meta) {
+  return Buffer.from(JSON.stringify([
+    meta.platform, meta.arch, meta.channel, meta.version, meta.file,
+    String(meta.sha512 || '').toLowerCase(), meta.vmp, meta.notes ?? ''
+  ]));
+}
+function signManifest(meta, privateKey) {
+  return crypto.sign(null, manifestPayload(meta), privateKey).toString('base64');
+}
+function verifyManifestSignature(meta, updateKey) {
+  if (typeof updateKey !== 'string' || !updateKey.trim()) throw new Error('Update signing key is missing');
+  if (!meta || typeof meta.sig !== 'string' || !meta.sig || !/^[A-Za-z0-9+/]+=*$/.test(meta.sig)) throw new Error('Invalid update signature');
+  let pub;
+  try {
+    pub = crypto.createPublicKey({ key: Buffer.from(updateKey.trim(), 'base64'), format: 'der', type: 'spki' });
+  } catch { throw new Error('Invalid update signing key'); }
+  if (pub.asymmetricKeyType !== 'ed25519') throw new Error('Invalid update signing key');
+  const sig = Buffer.from(meta.sig, 'base64');
+  if (sig.length !== 64 || !crypto.verify(null, manifestPayload(meta), pub, sig)) throw new Error('Invalid update signature');
+}
+function shortError(err) {
+  let msg = String((err && err.message) || err || '').replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
+  msg = msg.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, '');
+  msg = msg.replace(/(?:^|[\s(:,'"])(?:\/[^\s:,'")]+)+/g, ' ');
+  msg = msg.replace(/[A-Za-z]:\\[^\s:,'")]+/g, '');
+  msg = msg.replace(/\s+/g, ' ').trim().slice(0, 80);
+  return msg || 'Update check failed';
 }
 function zipEntries(buf) {
   let end = -1; for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) if (buf.readUInt32LE(i) === 0x06054b50) { end = i; break; }
@@ -25,20 +66,6 @@ function zipEntries(buf) {
   }
   for (const e of entries.filter(e => e.link)) if (entries.some(x => x.name.startsWith(e.name + '/'))) throw new Error('Unsafe linked zip entry');
   return entries;
-}
-async function request(url, token, max, json = false) {
-  const u = new URL(url);
-  if (u.origin !== 'https://api.github.com' || !u.pathname.startsWith('/repos/yjay18/dot-browser/')) throw new Error('Invalid release asset');
-  let response = await fetch(u, { headers: { Authorization: 'Bearer ' + token, Accept: json ? 'application/vnd.github+json' : 'application/octet-stream', 'X-GitHub-Api-Version': '2022-11-28' }, redirect: 'manual', signal: AbortSignal.timeout(120000) });
-  if ([301, 302, 307, 308].includes(response.status)) {
-    const dest = new URL(response.headers.get('location'));
-    if (dest.protocol !== 'https:' || !['release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(dest.hostname) || dest.username || dest.password) throw new Error('Invalid asset redirect');
-    response = await fetch(dest, { redirect: 'error', signal: AbortSignal.timeout(120000) }); // GitHub token never follows the signed storage URL
-  }
-  if (!response.ok) throw new Error('GitHub update request failed (' + response.status + ')');
-  const chunks = []; let size = 0;
-  for await (const chunk of response.body) { size += chunk.length; if (size > max) throw new Error('Update asset is too large'); chunks.push(chunk); }
-  const data = Buffer.concat(chunks); return json ? JSON.parse(data.toString()) : data;
 }
 async function verify(candidate, installed, version, run = execFile) {
   for (const app of [installed, candidate]) await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
@@ -74,104 +101,507 @@ function sweepOld(parent, now = Date.now()) {
     .map(f => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {})));
 }
 // Feed transport never sends credentials and never follows redirects.
-function validateFeedManifest(meta, current, arch = process.arch) {
-  if (!meta || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
+function validateFeedManifest(meta, current, opts = {}) {
+  const { arch = process.arch, channel = 'regular', updateKey } = typeof opts === 'string' ? { arch: opts } : (opts || {});
+  if (typeof updateKey !== 'string' || !updateKey.trim()) throw new Error('Update signing key is missing');
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)
+    || meta.platform !== 'darwin'
+    || (channel !== 'regular' && channel !== 'early') || meta.channel !== channel
+    || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
     || typeof meta.file !== 'string' || !/^Dot-\d+\.\d+\.\d+-(arm64|x64)\.zip$/.test(meta.file)
     || meta.arch !== arch || meta.file !== `Dot-${meta.version}-${arch}.zip`
-    || meta.vmp !== true || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)) throw new Error('Invalid update manifest');
-  return { current: !newer(meta.version, current), meta };
+    || meta.vmp !== true || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)
+    || (meta.notes !== undefined && (typeof meta.notes !== 'string' || meta.notes.length > MAX_NOTES))) {
+    throw new Error('Invalid update manifest');
+  }
+  verifyManifestSignature(meta, updateKey);
+  return { current: !newer(meta.version, current), meta: { ...meta, sha512: meta.sha512.toLowerCase(), notes: cleanNotes(meta.notes) } };
 }
 async function requestFeed(url, feed, max, json = false) {
-  if (!require('./release-config').validate({ updateFeed: feed }, { allowLoopback: require('./release-config').testLoopback() }).updateFeed) throw new Error('Invalid update feed');
+  const rc = require('./release-config');
+  if (!rc.validate({ updateFeed: feed }, { allowLoopback: rc.testLoopback() }).updateFeed) throw new Error('Invalid update feed');
   const base = new URL(feed), u = new URL(url, base);
   if (u.origin !== base.origin || u.username || u.password) throw new Error('Cross-origin update refused');
   const response = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(120000) });
   if (response.redirected || response.status >= 300 && response.status < 400 || response.url && new URL(response.url).origin !== base.origin) throw new Error('Update redirect refused');
-  if (!response.ok) throw new Error('Feed update request failed (' + response.status + ')');
+  if (!response.ok) {
+    const err = new Error('Feed update request failed (' + response.status + ')');
+    err.status = response.status;
+    throw err;
+  }
   const chunks = []; let size = 0;
   for await (const chunk of response.body) { size += chunk.length; if (size > max) throw new Error('Update asset is too large'); chunks.push(chunk); }
   const data = Buffer.concat(chunks); return json ? JSON.parse(data.toString()) : data;
 }
+
+let liveController = null;
+let testOpsOverride = null;
+
+function _setTestOps(ops) {
+  testOpsOverride = ops && typeof ops === 'object' ? ops : null;
+  if (liveController) liveController.resetForTest();
+}
+function onLaunch(W) {
+  return liveController ? liveController.onLaunch(W) : Promise.resolve();
+}
+
 function register(ctx) {
   if (!ctx.isTest && ctx.app.isPackaged) sweepOld(path.dirname(path.resolve(process.execPath, '../../..')));
-  if (!ctx.isTest) for (const name of fs.readdirSync(ctx.root)) if (/^update-[a-f0-9]{16}$/.test(name)) fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true });
-  const keys = require('./keys'), profiles = require('./profiles'), states = new Map();
-  const state = P => { if (!states.has(P.id)) states.set(P.id, { status: 'idle', version: '', checked: readJson(path.join(P.dir, 'update-state.json'), 8192)?.checked || 0 }); return states.get(P.id); };
+  if (!ctx.isTest) {
+    try { for (const name of fs.readdirSync(ctx.root)) if (/^update-[a-f0-9]{16}$/.test(name)) fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true }); } catch {}
+  }
+  const profiles = require('./profiles');
+  const statePath = path.join(ctx.root, 'update-state.json');
+  const historyPath = path.join(ctx.root, 'update-history.json');
+
+  function loadPersisted() {
+    const saved = readJson(statePath, 8192);
+    return {
+      checked: Number.isFinite(saved?.checked) ? saved.checked : 0,
+      early: saved?.early === true,
+      moveDismissed: saved?.moveDismissed === true,
+      moveAskedUpdate: saved?.moveAskedUpdate === true,
+      tokenCleared: saved?.tokenCleared === true,
+      tokenClearedProfiles: Array.isArray(saved?.tokenClearedProfiles) ? saved.tokenClearedProfiles.filter(x => typeof x === 'string') : []
+    };
+  }
+  let persisted = loadPersisted();
+  const savePersisted = () => writePrivate(statePath, JSON.stringify(persisted));
+
+  function readHistory() {
+    const raw = readJson(historyPath, 32768);
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(x => x && Number.isFinite(x.at) && (x.channel === 'regular' || x.channel === 'early') && typeof x.result === 'string').slice(0, MAX_HISTORY);
+  }
+  function recordHistory(channel, result) {
+    const list = [{ at: Date.now(), channel: channel === 'early' ? 'early' : 'regular', result: String(result).slice(0, 80) }, ...readHistory()].slice(0, MAX_HISTORY);
+    writePrivate(historyPath, JSON.stringify(list));
+  }
+
+  let state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
+  let installLocked = false;
+  let moving = false;
+  let moveQuitTimer = null;
+  let checkInFlight = null;
+  let movePromptedThisRun = false;
+
+  const ops = () => {
+    const injected = ctx.updateOps || (ctx.isTest ? testOpsOverride : null);
+    const installedPath = () => injected?.installedPath ? injected.installedPath() : path.resolve(process.execPath, '../../..');
+    return {
+      injected: !!injected,
+      isPackaged: () => (injected?.isPackaged ? injected.isPackaged() : ctx.app.isPackaged),
+      platform: () => (injected?.platform ? injected.platform() : process.platform),
+      arch: () => (injected?.arch ? injected.arch() : process.arch),
+      installedPath,
+      applicationsAppPath: () => (injected?.applicationsAppPath ? injected.applicationsAppPath() : '/Applications/Dot.app'),
+      readAppVersion: injected?.readAppVersion || (p => readBundleVersion(p)),
+      isInApplicationsFolder: () => (injected?.isInApplicationsFolder ? injected.isInApplicationsFolder()
+        : (typeof ctx.app.isInApplicationsFolder === 'function' ? ctx.app.isInApplicationsFolder() : false)),
+      isParentWritable: () => {
+        if (injected?.isParentWritable) return injected.isParentWritable();
+        try { fs.accessSync(path.dirname(installedPath()), fs.constants.W_OK); return true; } catch { return false; }
+      },
+      releaseSingleInstanceLock: () => (injected?.releaseSingleInstanceLock ? injected.releaseSingleInstanceLock() : ctx.app.releaseSingleInstanceLock?.()),
+      requestSingleInstanceLock: () => (injected?.requestSingleInstanceLock ? injected.requestSingleInstanceLock() : ctx.app.requestSingleInstanceLock?.()),
+      quit: () => (injected?.quit ? injected.quit() : ctx.app.quit?.()),
+      moveQuitTimeoutMs: Number.isFinite(injected?.moveQuitTimeoutMs) ? injected.moveQuitTimeoutMs : 60000,
+      moveToApplicationsFolder: opts => (injected?.moveToApplicationsFolder ? injected.moveToApplicationsFolder(opts) : ctx.app.moveToApplicationsFolder(opts)),
+      extract: injected?.extract || (async (zipFile, dir) => { await execFile('/usr/bin/ditto', ['-x', '-k', zipFile, dir]); }),
+      verify: injected?.verify || verify,
+      armInstall: injected?.armInstall || null
+    };
+  };
+
+  const isPackagedMac = () => {
+    const o = ops();
+    return o.isPackaged() && o.platform() === 'darwin';
+  };
+  const needsMove = () => isPackagedMac() && !ops().isInApplicationsFolder();
+  const cantUpdateHere = () => {
+    const o = ops();
+    return isPackagedMac() && o.isInApplicationsFolder() && !o.isParentWritable();
+  };
+
   const active = () => profiles.list().some(P => require('./takeover').list(P).length || require('./agent').isBusy(P) || require('./chat-store').of.has(P.id) && require('./chat-store').of(P).busy());
-  const sourceOf = P => keys.get(SLOT, P) ? 'github' : require('./release-config').load().updateFeed ? 'feed' : null;
-  ctx.handle('updates:status', (_, { profile }) => ({ ok: true, status: state(profile).status, version: state(profile).version, checked: state(profile).checked, token: !!keys.get(SLOT, profile), source: sourceOf(profile) }), 'settings');
-  ctx.handle('updates:token', async ({ token }, { profile }) => { if (typeof token !== 'string' || token.length > 512) throw new Error('Invalid token'); if (token.trim()) await keys.set(token.trim(), SLOT, { profile }); else await keys.clear(SLOT, { profile }); return { ok: true }; }, 'settings');
-  async function check(P) {
-    const s = state(P); if (s.status === 'checking' || s.status === 'ready') return { ok: true, ...s };
-    const testFeed = ctx.isTest && !ctx.app.isPackaged && require('./release-config').testLoopback() && !!require('./release-config').load().updateFeed && !keys.get(SLOT, P);
-    if (!testFeed && (ctx.isTest || !ctx.app.isPackaged || process.platform !== 'darwin')) throw new Error('Updates need a packaged Mac build');
-    await keys.readyFor(P); const token = keys.get(SLOT, P), feed = token ? null : require('./release-config').load().updateFeed; if (!token && !feed) throw new Error('Save a read-only GitHub token first');
-    if (testFeed && token) throw new Error('Updates need a packaged Mac build');
-    s.status = 'checking'; s.checked = Date.now(); writePrivate(path.join(P.dir, 'update-state.json'), JSON.stringify({ checked: s.checked }));
+  const loadConfig = () => require('./release-config').load();
+
+  function targetProfile() {
+    const ordered = [profiles.lastUsed?.(), ...(profiles.recentList?.() || []), ...profiles.list()];
+    const seen = new Set();
+    for (const P of ordered) {
+      if (!P || P.incognito || seen.has(P.id)) continue;
+      seen.add(P.id);
+      if (profiles.isUnlocked(P) && profiles.windowOf(P)) return P;
+    }
+    return null;
+  }
+
+  function statusView() {
+    const cfg = loadConfig();
+    const effective = (state.status === 'idle' || state.status === 'move-needed' || state.status === 'not-writable')
+      ? (needsMove() ? 'move-needed' : cantUpdateHere() ? 'not-writable' : 'idle')
+      : state.status;
+    return {
+      ok: true,
+      status: effective,
+      version: state.version,
+      notes: state.notes,
+      channel: state.channel,
+      checked: state.checked,
+      source: cfg.updateFeed ? 'feed' : null,
+      early: persisted.early,
+      history: readHistory()
+    };
+  }
+
+  // §247: clear any stored legacy GitHub update token slot once across shared keys and every profile with a key file (including locked ones as they unlock).
+  let sharedTokenCleared = persisted.tokenCleared;
+  const purgedProfiles = new Set(persisted.tokenClearedProfiles);
+
+  function hasKeyFile(P) {
+    return !!(P && !P.incognito && P.dir && (fs.existsSync(path.join(P.dir, 'keys.bin')) || fs.existsSync(path.join(P.dir, 'key-meta.json'))));
+  }
+
+  function purgeLegacyTokens(onlyProfile = null) {
+    if (persisted.tokenCleared) return Promise.resolve();
+    let keys; try { keys = require('./keys'); } catch { return Promise.resolve(); }
+    if (!keys || typeof keys.purgeRetired !== 'function') return Promise.resolve();
+    const tasks = [];
+    if (!sharedTokenCleared) {
+      tasks.push(Promise.resolve(keys.ready).then(() => keys.purgeRetired('github-updates')).then(res => {
+        if (res !== 'locked') sharedTokenCleared = true;
+      }));
+    }
+    const candidates = onlyProfile ? [onlyProfile] : profiles.list();
+    for (const P of candidates) {
+      if (!hasKeyFile(P) || !profiles.isUnlocked(P) || purgedProfiles.has(P.id)) continue;
+      tasks.push(Promise.resolve(keys.readyFor(P)).then(() => keys.purgeRetired('github-updates', P)).then(res => {
+        if (res !== 'locked') purgedProfiles.add(P.id);
+      }));
+    }
+    return Promise.allSettled(tasks).then(() => {
+      if (persisted.tokenCleared) return;
+      const pending = profiles.list().some(P => hasKeyFile(P) && !purgedProfiles.has(P.id));
+      if (sharedTokenCleared && !pending) {
+        persisted.tokenCleared = true;
+        persisted.tokenClearedProfiles = [];
+        savePersisted();
+      } else {
+        const nextList = [...purgedProfiles];
+        if (JSON.stringify(nextList) !== JSON.stringify(persisted.tokenClearedProfiles)) {
+          persisted.tokenClearedProfiles = nextList;
+          savePersisted();
+        }
+      }
+    }).catch(() => {});
+  }
+  purgeLegacyTokens();
+  if (typeof profiles.onUnlock === 'function') profiles.onUnlock(P => { purgeLegacyTokens(P); });
+
+  async function moveToApplications(fromPrompt = false, promptWin = null) {
+    if (moving) throw new Error('Already moving to Applications');
+    const o = ops();
+    if (!o.isPackaged() || o.platform() !== 'darwin') throw new Error('Move to Applications needs a packaged Mac build');
+    if (o.isInApplicationsFolder()) throw new Error("Dot can't update itself here");
+    moving = true;
+    let runningConflict = false, newerConflict = false;
+    const retakeLock = () => {
+      let got = false;
+      try { got = o.requestSingleInstanceLock(); } catch { got = false; }
+      if (got === false) o.quit();
+    };
+    const notifyConflict = msg => {
+      if (fromPrompt) {
+        const ask = promptWin && ctx.promptInWindow ? (req, opt) => ctx.promptInWindow(promptWin, req, opt)
+          : (() => { const P = targetProfile(); return P ? (req, opt) => ctx.forProfile(P).prompt(req, opt) : null; })();
+        if (ask) ask({ kind: 'update', origin: 'Dot', text: msg, choices: [{ id: 'ok', label: 'OK' }], safe: 'ok' }).catch(() => {});
+        return { ok: false, message: msg };
+      }
+      throw new Error(msg);
+    };
+    o.releaseSingleInstanceLock();
+    let moved = false;
+    try {
+      moved = !!o.moveToApplicationsFolder({
+        conflictHandler: conflictType => {
+          if (conflictType === 'existsAndRunning') { runningConflict = true; return false; }
+          if (conflictType === 'exists') {
+            const existingVersion = o.readAppVersion(o.applicationsAppPath());
+            const currentVersion = require('./package.json').version;
+            if (existingVersion && !newer(currentVersion, existingVersion)) {
+              newerConflict = true;
+              return false;
+            }
+            return true;
+          }
+          return false;
+        }
+      });
+    } catch (e) {
+      moving = false;
+      retakeLock();
+      throw e;
+    }
+    if (runningConflict) {
+      moving = false;
+      retakeLock();
+      return notifyConflict('Quit the other Dot first');
+    }
+    if (newerConflict) {
+      moving = false;
+      retakeLock();
+      return notifyConflict('A newer Dot is already in Applications');
+    }
+    if (!moved) {
+      moving = false;
+      retakeLock();
+      throw new Error('Could not move Dot to Applications');
+    }
+    // Still running after moveToApplicationsFolder returned true means quit was cancelled: re-take the lock (or quit if lost).
+    let finished = false;
+    const onWillQuit = () => {
+      finished = true;
+      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
+    };
+    ctx.app.once?.('will-quit', onWillQuit);
+    moveQuitTimer = setTimeout(() => {
+      if (finished) return;
+      moveQuitTimer = null;
+      ctx.app.removeListener?.('will-quit', onWillQuit);
+      moving = false;
+      retakeLock();
+    }, o.moveQuitTimeoutMs);
+    moveQuitTimer.unref?.();
+    return { ok: true };
+  }
+
+  function promptMove(W, { rememberDismiss }) {
+    const ask = W && ctx.promptInWindow ? (req, opt) => ctx.promptInWindow(W, req, opt)
+      : (() => { const P = targetProfile(); return P ? (req, opt) => ctx.forProfile(P).prompt(req, opt) : null; })();
+    if (!ask) return Promise.resolve('later');
+    return ask({ kind: 'update', origin: 'Dot', text: 'Move Dot to Applications?', choices: [{ id: 'later', label: 'Not now' }, { id: 'move', label: 'Move' }], safe: 'later' }, { timeoutMs: 0 })
+      .then(choice => {
+        if (choice === 'move') return moveToApplications(true, W);
+        if (rememberDismiss) { persisted.moveDismissed = true; savePersisted(); }
+      }).catch(() => {});
+  }
+
+  async function handleLaunch(W) {
+    const o = ops();
+    if ((ctx.isTest && !o.injected) || !o.isPackaged() || o.platform() !== 'darwin') return;
+    if (o.isInApplicationsFolder() || persisted.moveDismissed || movePromptedThisRun) return;
+    movePromptedThisRun = true;
+    if (W && W.shellReady) { try { await W.shellReady; } catch {} }
+    return promptMove(W, { rememberDismiss: true });
+  }
+
+  function maybePromptMoveForUpdate() {
+    const o = ops();
+    if (!o.isPackaged() || o.platform() !== 'darwin' || o.isInApplicationsFolder()) return;
+    if (!persisted.moveDismissed || persisted.moveAskedUpdate) return;
+    const P = targetProfile();
+    if (!P) return;
+    persisted.moveAskedUpdate = true;
+    savePersisted();
+    promptMove(null, { rememberDismiss: false });
+  }
+
+  async function fetchBestManifest(cfg, currentVersion, arch) {
+    const loadOne = async (name, channel) => {
+      const raw = await requestFeed(new URL(name, cfg.updateFeed), cfg.updateFeed, 16384, true);
+      return validateFeedManifest(raw, currentVersion, { arch, channel, updateKey: cfg.updateKey });
+    };
+    if (!persisted.early) {
+      return loadOne(`dot-update-${arch}.json`, 'regular');
+    }
+    const results = await Promise.allSettled([
+      loadOne(`dot-update-${arch}.json`, 'regular'),
+      loadOne(`dot-update-early-${arch}.json`, 'early')
+    ]);
+    const valid = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+    if (!valid.length) {
+      const errors = results.filter(r => r.status === 'rejected').map(r => r.reason);
+      throw errors.find(e => e && e.status !== 404) || errors[0];
+    }
+    if (valid.length === 1) return valid[0];
+    const [reg, early] = valid;
+    return newer(early.meta.version, reg.meta.version) ? early : reg;
+  }
+
+  async function runCheck() {
+    if (state.status === 'ready' || installLocked || state.status === 'installing') return statusView();
+    const o = ops();
+    const cfg = loadConfig();
+    const testFeed = ctx.isTest && !o.isPackaged() && require('./release-config').testLoopback() && !!cfg.updateFeed;
+    if (!testFeed && ((ctx.isTest && !o.injected) || !o.isPackaged() || o.platform() !== 'darwin')) {
+      throw new Error('Updates need a packaged Mac build');
+    }
+    if (!cfg.updateFeed) throw new Error('Update feed is not configured');
+    if (!cfg.updateKey) throw new Error('Update signing key is missing');
+
+    state.status = 'checking';
+    state.checked = Date.now();
+    persisted.checked = state.checked;
+    savePersisted();
+
     const dir = path.join(ctx.root, 'update-' + crypto.randomBytes(8).toString('hex'));
     try {
-      let meta, bytes;
-      if (token) {
-        const release = await request(API + '/releases/latest', token, 1024 * 1024, true);
-        if (release.draft || release.prerelease || !newer(release.tag_name, require('./package.json').version)) { s.status = 'current'; return { ok: true, ...s }; }
-        const assets = release.assets || [], manifest = assets.find(a => a.name === 'dot-update-' + process.arch + '.json');
-        if (!manifest) throw new Error('Release has no update for this Mac');
-        meta = JSON.parse((await request(manifest.url, token, 16384)).toString());
-        if (meta.version !== release.tag_name.replace(/^v/, '') || meta.arch !== process.arch || meta.vmp !== true || !/^[a-f0-9]{128}$/.test(meta.sha512)) throw new Error('Invalid update manifest');
-        const asset = assets.find(a => a.name === meta.file && a.name.endsWith('.zip')); if (!asset) throw new Error('Release zip is missing');
-        bytes = await request(asset.url, token, MAX);
-      } else {
-        meta = await requestFeed(new URL(`dot-update-${process.arch}.json`, feed), feed, 16384, true);
-        if (validateFeedManifest(meta, require('./package.json').version).current) { s.status = 'current'; return { ok: true, ...s }; }
-        if (testFeed) throw new Error('Update staging needs a packaged Mac build');
-        bytes = await requestFeed(new URL(meta.file, feed), feed, MAX);
-        // Hex is case insensitive; keep the shared checksum gate unchanged.
-        meta = { ...meta, sha512: meta.sha512.toLowerCase() };
+      const currentVersion = require('./package.json').version;
+      const arch = o.arch();
+      const chosen = await fetchBestManifest(cfg, currentVersion, arch);
+      if (chosen.current) {
+        state.status = needsMove() ? 'move-needed' : cantUpdateHere() ? 'not-writable' : 'current';
+        state.version = '';
+        state.notes = '';
+        state.channel = chosen.meta.channel;
+        recordHistory(chosen.meta.channel, 'current');
+        return statusView();
       }
-      if (crypto.createHash('sha512').update(bytes).digest('hex') !== meta.sha512) throw new Error('Update checksum does not match');
-      zipEntries(bytes); fs.mkdirSync(dir, { mode: 0o700 }); writePrivate(path.join(dir, 'update.zip'), bytes);
-      await execFile('/usr/bin/ditto', ['-x', '-k', path.join(dir, 'update.zip'), dir]);
-      const candidate = path.join(dir, 'Dot.app'), installed = path.resolve(process.execPath, '../../..');
-      await verify(candidate, installed, meta.version);
-      Object.assign(s, { status: 'ready', version: meta.version, candidate, installed });
-      ctx.forProfile(P).sendInternal('updates:ready', { version: s.version });
-      offerRestart(P);
-      return { ok: true, status: s.status, version: s.version };
-    } catch (e) { s.status = 'error'; fs.rmSync(dir, { recursive: true, force: true }); throw e; }
+      if (needsMove()) {
+        state.status = 'move-needed';
+        state.version = chosen.meta.version;
+        state.notes = chosen.meta.notes;
+        state.channel = chosen.meta.channel;
+        recordHistory(chosen.meta.channel, 'Move to Applications needed');
+        maybePromptMoveForUpdate();
+        return statusView();
+      }
+      if (cantUpdateHere()) {
+        state.status = 'not-writable';
+        state.version = chosen.meta.version;
+        state.notes = chosen.meta.notes;
+        state.channel = chosen.meta.channel;
+        recordHistory(chosen.meta.channel, "Dot can't update itself here");
+        return statusView();
+      }
+      if (testFeed) throw new Error('Update staging needs a packaged Mac build');
+
+      const bytes = await requestFeed(new URL(chosen.meta.file, cfg.updateFeed), cfg.updateFeed, MAX);
+      if (crypto.createHash('sha512').update(bytes).digest('hex') !== chosen.meta.sha512) throw new Error('Update checksum does not match');
+      zipEntries(bytes);
+      fs.mkdirSync(dir, { mode: 0o700 });
+      writePrivate(path.join(dir, 'update.zip'), bytes);
+      await o.extract(path.join(dir, 'update.zip'), dir);
+      const candidate = path.join(dir, 'Dot.app'), installed = o.installedPath();
+      await o.verify(candidate, installed, chosen.meta.version);
+      Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, candidate, installed, prompted: false });
+      recordHistory(chosen.meta.channel, 'ready ' + chosen.meta.version);
+      for (const P of profiles.list()) {
+        if (profiles.isUnlocked(P) && profiles.windowOf(P)) ctx.forProfile(P).sendInternal('updates:ready', { version: state.version, notes: state.notes });
+      }
+      offerRestart();
+      return statusView();
+    } catch (e) {
+      state.status = 'error';
+      recordHistory(persisted.early ? 'early' : 'regular', shortError(e));
+      fs.rmSync(dir, { recursive: true, force: true });
+      throw e;
+    }
   }
-  ctx.handle('updates:check', (_, { profile }) => check(profile), 'settings');
-  async function install(profile) {
-    const s = state(profile); if (s.status !== 'ready') throw new Error('Check for updates first');
+
+  function check() {
+    if (checkInFlight) return checkInFlight;
+    const p = runCheck().finally(() => { if (checkInFlight === p) checkInFlight = null; });
+    checkInFlight = p;
+    return p;
+  }
+
+  async function install() {
+    if (installLocked || state.status === 'installing') throw new Error('Already installing');
+    if (state.status !== 'ready') throw new Error('Check for updates first');
     if (active()) throw new Error('Finish agent work before restarting');
-    s.status = 'installing';
+    installLocked = true;
+    state.status = 'installing';
+    const o = ops();
     let next;
     try {
-      await verify(s.candidate, s.installed, s.version);
+      if (o.armInstall) {
+        await o.armInstall({ version: state.version, candidate: state.candidate, installed: state.installed });
+        return { ok: true };
+      }
+      await o.verify(state.candidate, state.installed, state.version);
       if (active()) throw new Error('Finish agent work before restarting');
-      const parent = path.dirname(s.installed); next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app'); const old = next + '.old';
-      await execFile('/usr/bin/ditto', [s.candidate, next]); await verify(next, s.installed, s.version);
+      const parent = path.dirname(state.installed);
+      next = path.join(parent, '.Dot-update-' + crypto.randomBytes(8).toString('hex') + '.app');
+      const old = next + '.old';
+      await execFile('/usr/bin/ditto', [state.candidate, next]);
+      await o.verify(next, state.installed, state.version);
       if (active()) throw new Error('Finish agent work before restarting');
       const marker = path.join(ctx.root, require('./launch-guard').STARTED), copy = next;
-      const swap = () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), s.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
+      const swap = () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
       ctx.app.once('will-quit', swap);
       ctx.app.quit();
       // §211: still running a minute later means the quit was cancelled: disarm the swap and offer the update again
-      setTimeout(() => { ctx.app.removeListener('will-quit', swap); s.status = 'ready'; s.prompted = false; fs.rmSync(copy, { recursive: true, force: true }); }, 60000).unref?.();
+      setTimeout(() => {
+        ctx.app.removeListener('will-quit', swap);
+        installLocked = false;
+        state.status = 'ready';
+        state.prompted = false;
+        fs.rmSync(copy, { recursive: true, force: true });
+      }, 60000).unref?.();
       return { ok: true };
-    } catch (e) { s.status = 'ready'; if (next) fs.rmSync(next, { recursive: true, force: true }); throw e; }
+    } catch (e) {
+      installLocked = false;
+      state.status = 'ready';
+      if (next) fs.rmSync(next, { recursive: true, force: true });
+      throw e;
+    }
   }
-  ctx.handle('updates:install', (_, { profile }) => install(profile), 'settings');
-  function offerRestart(P) {
-    const s = state(P); if (s.status !== 'ready' || s.prompted || active() || !profiles.windowOf(P)) return;
-    s.prompted = true;
-    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Version ' + s.version + ' is ready', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }).then(choice => {
-      if (choice === 'install') return install(P);
+
+  function offerRestart() {
+    if (state.status !== 'ready' || state.prompted || active()) return;
+    const P = targetProfile();
+    if (!P) return;
+    state.prompted = true;
+    const text = state.notes ? `Version ${state.version} is ready · ${state.notes}` : `Version ${state.version} is ready`;
+    ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }).then(choice => {
+      if (choice === 'install') return install();
     }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Open Settings › About to finish updating', choices: [{ id: 'later', label: 'Later' }], safe: 'later' }));
   }
+
+  ctx.handle('updates:status', () => statusView(), 'settings');
+  ctx.handle('updates:check', () => check(), 'settings');
+  ctx.handle('updates:install', () => install(), 'settings');
+  ctx.handle('updates:move', () => moveToApplications(false), 'settings');
+  ctx.handle('updates:early', ({ enabled }) => {
+    if (typeof enabled !== 'boolean') throw new Error('Invalid early builds setting');
+    persisted.early = enabled;
+    savePersisted();
+    return { ok: true, early: persisted.early };
+  }, 'settings');
+
+  const tick = () => {
+    offerRestart();
+    if (!require('./first-web-page').seen) return;
+    const cfg = loadConfig();
+    if (!cfg.updateFeed || !cfg.updateKey) return;
+    if (Date.now() - state.checked <= 86400000) return;
+    const anyAuto = profiles.list().some(P => !P.incognito && profiles.isUnlocked(P) && require('./settings-store').of(P).get('updates').automatic);
+    if (anyAuto) check().catch(() => {});
+  };
   if (!ctx.isTest) {
-    const tick = () => { for (const P of profiles.list()) if (profiles.isUnlocked(P)) { offerRestart(P); if (require('./first-web-page').seen && require('./settings-store').of(P).get('updates').automatic && Date.now() - state(P).checked > 86400000 && sourceOf(P)) check(P).catch(() => {}); } };
     const timer = setInterval(tick, 60000); timer.unref(); setTimeout(tick, 15000).unref();
   }
+
+  liveController = {
+    onLaunch: handleLaunch,
+    tick,
+    resetForTest() {
+      persisted = loadPersisted();
+      sharedTokenCleared = persisted.tokenCleared;
+      purgedProfiles.clear();
+      for (const id of persisted.tokenClearedProfiles) purgedProfiles.add(id);
+      state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
+      installLocked = false;
+      moving = false;
+      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
+      checkInFlight = null;
+      movePromptedThisRun = false;
+    }
+  };
+  return liveController;
 }
-module.exports = { register, newer, zipEntries, verify, request, sweepOld, SLOT, SWAP, validateFeedManifest, requestFeed };
+
+module.exports = { register, newer, zipEntries, verify, sweepOld, SWAP, cleanNotes, manifestPayload, signManifest, verifyManifestSignature, validateFeedManifest, requestFeed, shortError, readBundleVersion, onLaunch, _setTestOps };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });

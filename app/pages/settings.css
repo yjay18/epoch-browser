@@ -251,6 +251,11 @@ input[type=range]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(-
 .about dt, .about dd { min-height: 40px; padding: 9px 0; border-top: 1px solid var(--line); }
 .about dt { color: var(--soft); font-family: var(--sans); }
 .about dd { color: var(--fg); text-align: right; overflow-wrap: anywhere; padding-left: 20px; }
+#updateNotes { margin-top: 8px; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.update-history { margin-top: 14px; }
+.update-history > li { min-height: 34px; padding: 6px 0; font-size: 12.5px; }
+.update-history .uh-result { flex: 1 1 180px; min-width: 0; color: var(--soft); overflow-wrap: anywhere; }
+.update-history .uh-time { flex: none; color: var(--muted); font: 11.5px var(--mono); }
 
 /* ---------- AI: providers, models ---------- */
 .moderow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }

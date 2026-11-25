@@ -29,6 +29,7 @@ let last = null;            // the most recently focused profile id
 const tags = new Map();     // webContents id -> profile id
 const windows = new Map();  // profile id -> the window record main.js binds (17.3.1)
 const unlocked = new Set(); // locked profiles opened with Touch ID this run (until their window closes)
+const unlockListeners = new Set(); // fn(P) whenever a locked profile unlocks
 let touchId = null;         // test hook: async reason -> boolean
 let trashFn = null;         // test hook: async absolutePath -> void (throws on failure)
 let opener = null;          // main: async P -> void, opens (or focuses) P's window
@@ -147,6 +148,7 @@ function get(id) { return (typeof id === 'string' && records.get(id)) || null; }
 /** The most recently focused profile (else the first): the deprecated unscoped ctx calls use its window. */
 function fallback() { return records.get(last) || list()[0] || null; }
 function lastUsed() { return fallback(); }
+function recentList() { return [...new Set([last, ...recent, ...order])].map(id => records.get(id)).filter(Boolean); }
 function setLast(P) {
   if (!P || records.get(P.id) !== P) return;
   const was = JSON.stringify([last, recent]);
@@ -263,12 +265,22 @@ function _setTrash(fn) { trashFn = typeof fn === 'function' ? fn : null; }
 /** A one-off unlock (an import into a closed locked profile) is over: it asks Touch ID again next time. */
 function relock(P) { if (P && !windows.has(P.id)) unlocked.delete(P.id); }
 
+function onUnlock(fn) {
+  if (typeof fn !== 'function') return () => {};
+  unlockListeners.add(fn);
+  return () => unlockListeners.delete(fn);
+}
+function emitUnlock(P) {
+  for (const fn of [...unlockListeners]) { try { fn(P); } catch {} }
+}
+
 /** Touch ID before a locked profile opens (a profile already open stays open). @returns {Promise<boolean>} */
 async function unlock(P) {
   if (!P) return false;
   if (isUnlocked(P)) return true;
   if (!(await touch(`open the "${P.name}" profile`))) return false;
   unlocked.add(P.id);
+  emitUnlock(P);
   return true;
 }
 
@@ -372,6 +384,7 @@ async function setLocked(id, on) {
   if (!(await touch(`${on ? 'lock' : 'unlock'} the "${P.name}" profile`))) return fail('locked', 'Touch ID was not confirmed');
   P.locked = on;
   if (on && windows.has(P.id)) unlocked.add(P.id); // its open window keeps working; the next open asks
+  if (!on) emitUnlock(P);
   writeMeta(P);
   writeRegistry();
   broadcast();
@@ -453,8 +466,8 @@ function register(c) {
   c.handle('profiles:delete', ({ id, confirmed }) => (!idOk(id) ? BAD_ID : confirmed !== true ? fail('bad-input', 'confirm first') : remove(id)), 'settings');
 }
 
-module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
-  bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, open, launchProfile, emptyTrash,
+module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, recentList, setLast, tag, ofWebContents, ofSender,
+  bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, onUnlock, open, launchProfile, emptyTrash,
   ephemeral, base, dropEphemeral, // pass D1 (25.4): incognito pseudo-profiles
   create, rename, recolour, setLocked, remove, trashSpace, register, _setTouchId, _setTrash };
 
@@ -537,7 +550,10 @@ if (require.main === module) {
       of.drop(Wp.id);
       assert.throws(() => of(Wp), e => e.code === 'locked');
       answer = false; assert.equal(await unlock(Wp), false); assert.throws(() => of(Wp), e => e.code === 'locked');
+      const unlockedIds = []; const offUnlock = onUnlock(P => unlockedIds.push(P.id));
       answer = true; assert.equal(await unlock(Wp), true); assert.ok(of(Wp));
+      assert.deepEqual(unlockedIds, [Wp.id], 'onUnlock fires when a locked profile unlocks');
+      offUnlock();
       unbindWindow(Wp); assert.ok(!isUnlocked(Wp), 'locks again when its window closes');
       assert.ok(asked.every(s => /profile/.test(s)));
       // opening: no window opener yet -> no-window; with one, a locked profile asks first

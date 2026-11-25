@@ -13345,3 +13345,131 @@ readiness explicitly; thumbnail and payload assertions are unchanged. Node
 coverage holds capture promises to check early-send refusal, final selection and
 close-during-capture cleanup. Native interaction and visual review remain
 separate evidence.
+
+## 247. One update for the whole app
+
+Amends §52, §208, §239 and §244. Updates are app-wide rather than per profile.
+`updates.js` replaces the per-profile `states` Map with one app-wide state
+(`status`, `version`, `notes`, `channel`, `checked`, `candidate`, `installed`)
+persisted at `ctx.root/update-state.json`. Concurrent checks coalesce onto one
+in-flight check so multiple profiles trigger at most one download. One app-wide
+install lock refuses any second `updates:install` while an install is running or
+armed with `Already installing`. The restart prompt shows once, in the most
+recently focused unlocked profile window (`profiles.recentList()`). The daily
+timer still waits for `first-web-page.seen` and checks once for the app whenever
+any unlocked profile has automatic updates enabled.
+
+The GitHub-token update route is retired: `updates.js` removes `API`, `request`,
+`SLOT` and `updates:token`; `keys.js` removes `github-updates` from `SLOT` and
+exposes `purgeRetired` so any legacy stored token is purged once on start;
+Settings › About removes the token field; `bin/release.js` removes GitHub
+release uploads and becomes feed-only. Compatibility with 0.1.1 testers is
+preserved by keeping `dot-update-<arch>.json`, `Dot-<v>-<arch>.zip` and the
+Vercel Blob origin unchanged while only adding manifest fields.
+
+Amends §247: locked profiles are no longer skipped permanently by the legacy
+token purge. `profiles.onUnlock` triggers purging each profile with a key file
+(`keys.bin` or `key-meta.json`) when it unlocks, tracking cleared profile ids in
+`update-state.json` and setting `tokenCleared` only once shared keys and every
+profile with a key file have been purged.
+
+## 248. Release config and one-command release
+
+Amends §243 and §244. `release-config.js` validates all four owner fields:
+`updateFeed`, `feedbackURL`, `feedbackKey` and `updateKey` (an Ed25519 public
+key encoded as canonical base64 SPKI DER). `build/after-pack.js` reads owner
+config from `DOT_RELEASE_LOCAL` first, falling back to
+`app/build/release.local.json`, and writes `dot-release.json` into the
+platform's resources folder before the darwin-only early return (`Contents/Resources`
+on macOS, `resources` on Windows/Linux).
+
+`package.json` adds `npm run release` (`bin/release.js`), which runs feed-only
+releases (`--feed [--early] [--arch arm64|x64] --notes "<text ≤500>"`) and stops
+at the first failure: clean `main` working tree, owner config present with all
+four fields, package version newer than the live feed manifest, build via
+`npm run dist`, local verification of VMP/codesign/spctl/stapler (app and DMG)
+and all four fields in the built bundle's `dot-release.json`, Ed25519 manifest
+signing with `DOT_UPDATE_SIGNING_KEY`, ordered Vercel Blob uploads via
+`VERCEL_BIN` (zip, DMG, manifest last) using `BLOB_READ_WRITE_TOKEN` only in the
+environment, site-vault `payload.json` update (`downloads['mac-<arch>']` plus
+legacy `download` kept equal to `mac-arm64`), vault sealing in `DOT_SITE_DIR`
+with `SEAL_STARS` read from `DOT_SECRET_DIR/constellation.txt` only in the
+environment, `git diff --stat` plus `y/N` confirmation before committing and
+pushing the site, and polling the live manifest for up to three minutes until
+its `sha512` matches. Release output prints the zip/DMG size and notes that
+Vercel Blob's free plan serves about 10 GB a month without ever printing
+secrets. `bin/release.js` also provides `keygen <privateKeyPath>` (mode `0600`,
+no overwrite, prints only the public key) and `promote <version>` (re-signs the
+live early manifest for `regular` and uploads it).
+
+Amends §248: `bin/release.js` passes `SEAL_PAYLOAD` (absolute path to
+`payload.json`) alongside `SEAL_STARS`, uploads zip and DMG with
+`--cache-control-max-age 60`, refuses to overwrite an existing zip URL unless
+`--replace` is given (warning that a CDN may serve old bytes for up to 60 s),
+and reorders publishing so a failure leaves nothing live: upload zip, upload
+DMG, update/seal/diff/confirm/commit/push the site, then upload the manifest
+last and poll. Answering `N` or failing before the manifest aborts without
+uploading the manifest and prints the exact `--no-build` resume command.
+`--no-build` skips `npm run dist` while still running every bundle check on
+existing `dist` output. `promote` checks that the promoted version is newer than
+the live regular manifest and runs the same vault/seal/push step for the
+promoted DMG before uploading the regular manifest, aborting with a clear
+message if the site was not updated.
+
+## 249. Move to Applications
+
+Amends §52 and §247. On packaged macOS builds launched outside `/Applications`,
+first launch shows one Dot prompt card (`Move Dot to Applications?` with
+`Not now` and `Move`). Choosing `Not now` is remembered app-wide in
+`ctx.root/update-state.json`, and Dot asks again only once when a newer update
+is ready on the feed. Choosing `Move` (from the card or Settings › About) calls
+`app.releaseSingleInstanceLock()` and then `app.moveToApplicationsFolder` with a
+conflict handler that replaces a non-running existing copy (`exists`) and
+refuses a running one (`existsAndRunning`) with `Quit the other Dot first`.
+
+The updater downloads an update zip only when `app.isInApplicationsFolder()` is
+true and the parent folder is writable; otherwise status is `move-needed`,
+Settings › About shows a `Move` button, and nothing downloads. All tests inject
+location and move fakes and never invoke the real move.
+
+Amends §249: Move is offered only when `!app.isInApplicationsFolder()`. When
+already in `/Applications` without write access, status is `not-writable`,
+Settings › About shows `Dot can't update itself here` with no Move button and no
+download, and `updates:move` refuses without releasing the single-instance lock.
+Before replacing an existing `/Applications/Dot.app` (`exists`), the conflict
+handler reads `CFBundleShortVersionString` from `Contents/Info.plist` and
+refuses equal or newer versions with `A newer Dot is already in Applications`.
+Repeated Move clicks are guarded while a move is active; whenever the process
+remains running after a move attempt (`false` return, exception, conflict or a
+cancelled quit), `app.requestSingleInstanceLock()` is re-taken and Dot quits if
+it returns `false`.
+
+## 250. What's new and early builds
+
+Amends §244 and §247. Feed manifests carry `notes` (plain text, at most 500
+characters, control characters stripped) and `channel` (`regular` or `early`),
+which must match the manifest filename read (`dot-update-<arch>.json` vs
+`dot-update-early-<arch>.json`). Both the restart prompt card and Settings ›
+About display `notes` as plain text. Settings › About exposes an app-wide
+`Early builds` switch (`updates:early`, persisted in `update-state.json`), shown
+only when `updateFeed` is configured. When on, checks read both regular and
+early manifests and pick the newer valid one; when off, checks read only the
+regular manifest and never downgrade.
+
+## 251. Signed manifests
+
+Amends §244 and §248. Every feed manifest includes `platform: 'darwin'` and
+`sig`, the base64 Ed25519 signature (`node:crypto`) over
+`Buffer.from(JSON.stringify([platform, arch, channel, version, file, sha512.toLowerCase(), vmp, notes ?? '']))`.
+`updates.js` requires a valid signature verified against `release-config`'s
+`updateKey` for every feed manifest; a missing `updateKey`, missing `sig`, wrong
+key, tampered field or channel mismatch refuses updates before any zip download.
+
+## 252. Update history
+
+Amends §247. `updates.js` keeps the last 10 app-wide check results at
+`ctx.root/update-history.json` as `{ at, channel, result }`, where `result` is
+`current`, `ready <version>`, `Move to Applications needed` or a short error
+string with URLs and file paths stripped. Settings › About renders them as a
+compact list using plain `textContent`.
+

@@ -59,7 +59,7 @@ module.exports = async ({ check, until, P0, mainExports, invoke, base }) => {
     check('F: restore previews replacements before mutation', preview.ok && preview.files[0].action === 'Replace' && !fs.existsSync(path.join(P0.dir, '../../.restore')));
     check('F: wrong password cannot preview or restore', !(await I(`dotInternal.backup.preview('wrong password')`)).ok);
   } finally { dialog.showOpenDialog = originalPick; fs.rmSync(fixture, { force: true }); }
-  const about = await I('dotInternal.updates.status()'); check('F: About status contains no token secret', about.ok && typeof about.token === 'boolean');
+  const about = await I('dotInternal.updates.status()'); check('F: About status exposes no token secret', about.ok && !('token' in about));
   check('F: tests cannot download a real update', !(await I('dotInternal.updates.check()')).ok);
   check('F: new settings surfaces exist', await I(`['memoryEnabled','backupNow','backupPreview','updateCheck','updateAuto','crashLog'].every(id=>!!document.getElementById(id))`));
   for (const t of tabs.list().tabs) if (!before.includes(t.id) && t.id !== settings) tabs.close(t.id);

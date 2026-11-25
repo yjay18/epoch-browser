@@ -127,15 +127,7 @@ async function recovery() {
   finally { R.clean(P); require('../settings-store').of.drop(P.id); fs.rmSync(root, { recursive: true, force: true }); }
 }
 async function updates() {
-  const U = require('../updates'); assert.ok(U.newer('v0.2.0', '0.1.9')); assert.ok(!U.newer('0.1.0', '0.2.0')); assert.ok(!U.newer('1.0.0-beta', '0.1.0')); assert.throws(() => U.zipEntries(Buffer.alloc(32))); await assert.rejects(U.request('https://evil.test/release', 'NEVER-SEND', 100));
-  const fetchOriginal = globalThis.fetch, calls = [];
-  try {
-    globalThis.fetch = async (url, options) => { calls.push([String(url), options]); return calls.length === 1 ? new Response(null, { status: 302, headers: { location: 'https://release-assets.githubusercontent.com/fixture' } }) : new Response('asset'); };
-    assert.equal((await U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 20)).toString(), 'asset');
-    assert.equal(calls[0][1].headers.Authorization, 'Bearer FIXTURE'); assert.ok(!calls[1][1].headers, 'token never follows storage redirect');
-    globalThis.fetch = async () => new Response(null, { status: 302, headers: { location: 'https://evil.test/steal' } }); await assert.rejects(U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 20));
-    globalThis.fetch = async () => new Response('too large'); await assert.rejects(U.request('https://api.github.com/repos/yjay18/dot-browser/releases/assets/1', 'FIXTURE', 1));
-  } finally { globalThis.fetch = fetchOriginal; }
+  const U = require('../updates'); assert.ok(U.newer('v0.2.0', '0.1.9')); assert.ok(!U.newer('0.1.0', '0.2.0')); assert.ok(!U.newer('1.0.0-beta', '0.1.0')); assert.throws(() => U.zipEntries(Buffer.alloc(32))); assert.ok(!Object.hasOwn(U, 'request') && !Object.hasOwn(U, 'SLOT'));
   function zip(name, localName = name) {
     const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22), n = Buffer.from(name), l = Buffer.from(localName); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(l.length, 26); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(n.length, 28); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(local.length + l.length, 16); return Buffer.concat([local, l, central, n, end]);
   }

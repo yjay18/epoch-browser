@@ -644,8 +644,11 @@
   <div class="body">
       <h3>Updates</h3>
       <label class="switch-row"><span class="label">Update automatically</span><input id="updateAuto" type="checkbox" class="switch" role="switch"></label>
-      <div class="switch-row"><label class="label" for="updateToken">GitHub release token</label><span class="money"><input id="updateToken" class="field" type="password" autocomplete="off" maxlength="512"><button id="updateTokenSave" class="btn" type="button">Save</button><button id="updateTokenClear" class="btn quiet" type="button">Remove</button></span></div>
-      <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateInstall" class="btn" type="button" hidden>Install and restart</button></div><p id="updateStatus" class="status" role="status"></p>
+      <label id="updateEarlyRow" class="switch-row" hidden><span class="label">Early builds</span><input id="updateEarly" type="checkbox" class="switch" role="switch"></label>
+      <div class="actions"><button id="updateCheck" class="btn" type="button">Check for updates</button><button id="updateMove" class="btn lead" type="button" hidden>Move</button><button id="updateInstall" class="btn lead" type="button" hidden>Install and restart</button></div>
+      <p id="updateStatus" class="status" role="status"></p>
+      <p id="updateNotes" class="status note" hidden></p>
+      <ul id="updateHistory" class="rows update-history" aria-label="Update history" hidden></ul>
     </div>
   </div></section>
 

@@ -12,6 +12,7 @@
     "shot": "electron . --shot",
     "check": "node test/run-checks.js",
     "dist": "electron build/make-icon.js && node build/dist.js",
+    "release": "node bin/release.js",
     "docs:generate": "node bin/generate-docs.js",
     "check:docs": "node test/docs-drift.js"
   },

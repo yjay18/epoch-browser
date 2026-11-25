@@ -8,16 +8,26 @@ const fs = require('node:fs'), path = require('node:path');
 const releaseConfig = require('../release-config');
 const RELEASE_CONFIG_PATH = 'Contents/Resources/' + releaseConfig.FILE;
 
+function resourcesDir(ctx) {
+  if (ctx.electronPlatformName === 'darwin') {
+    return path.join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app', 'Contents/Resources');
+  }
+  return path.join(ctx.appOutDir, 'resources');
+}
+
 function writeReleaseConfig(appDir, opts = {}) {
-  const localFile = opts.localFile ?? path.join(__dirname, 'release.local.json');
   const env = opts.env ?? process.env;
-  const target = path.join(appDir, RELEASE_CONFIG_PATH);
+  const envLocal = typeof env.DOT_RELEASE_LOCAL === 'string' && env.DOT_RELEASE_LOCAL.trim() ? env.DOT_RELEASE_LOCAL.trim() : '';
+  const localFile = opts.localFile ?? (envLocal || path.join(__dirname, 'release.local.json'));
+  const target = opts.direct ? path.join(appDir, releaseConfig.FILE) : path.join(appDir, RELEASE_CONFIG_PATH);
   let raw = null;
   if (fs.existsSync(localFile)) {
     try { raw = JSON.parse(fs.readFileSync(localFile, 'utf8')); }
     catch { throw new Error('Invalid release configuration JSON'); }
-  } else if (env.DOT_UPDATE_FEED || env.DOT_FEEDBACK_URL || env.DOT_FEEDBACK_KEY) {
-    raw = { updateFeed: env.DOT_UPDATE_FEED, feedbackURL: env.DOT_FEEDBACK_URL, feedbackKey: env.DOT_FEEDBACK_KEY };
+  } else if (!opts.localFile && envLocal) {
+    throw new Error('Release configuration file not found');
+  } else if (env.DOT_UPDATE_FEED || env.DOT_FEEDBACK_URL || env.DOT_FEEDBACK_KEY || env.DOT_UPDATE_KEY) {
+    raw = { updateFeed: env.DOT_UPDATE_FEED, feedbackURL: env.DOT_FEEDBACK_URL, feedbackKey: env.DOT_FEEDBACK_KEY, updateKey: env.DOT_UPDATE_KEY };
   }
   const cfg = releaseConfig.validate(raw);
   fs.rmSync(target, { force: true });
@@ -28,6 +38,7 @@ function writeReleaseConfig(appDir, opts = {}) {
   return cfg;
 }
 
+exports.resourcesDir = resourcesDir;
 exports.writeReleaseConfig = writeReleaseConfig;
 
 // EVS signs only this set of fuse changes (castLabs FAQ); every other fuse stays at Electron's default
@@ -47,10 +58,10 @@ const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('
 
 exports.default = async (ctx, configOpts) => {
   await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
+  writeReleaseConfig(resourcesDir(ctx), { ...configOpts, direct: true });
   if (ctx.electronPlatformName !== 'darwin') return; // the VMP step for Windows would go after its code signing (castLabs), not here
-  writeReleaseConfig(path.join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app'), configOpts);
-  const marker = require('node:path').join(ctx.appOutDir, (ctx.packager.appInfo?.productFilename || 'Dot') + '.app', 'Contents/Resources/dot-vmp.json');
-  require('node:fs').rmSync(marker, { force: true });
+  const marker = path.join(resourcesDir(ctx), 'dot-vmp.json');
+  fs.rmSync(marker, { force: true });
   if (process.env.DOT_SKIP_VMP === '1') {
     console.warn('\n!!! DOT_SKIP_VMP=1: this build has NO production VMP signature. Netflix, Disney+ and other streaming services will refuse it. Do not ship it. !!!\n');
     return;
@@ -58,7 +69,7 @@ exports.default = async (ctx, configOpts) => {
   const r = spawnSync('python3', ['-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', ctx.appOutDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60000 });
   const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
   if (r.status !== 0) throw new Error(failure(out)); // stops the build before anything is code-signed
-  require('node:fs').writeFileSync(marker, JSON.stringify({ vmp: true }));
+  fs.writeFileSync(marker, JSON.stringify({ vmp: true }));
   console.log(`  • ${status(out)}`);
 };
 
@@ -74,16 +85,21 @@ if (require.main === module) {
     'VMP: Signature request successful: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Existing signature invalid: y\n - Checking cached signature\n - Using cached signature: \x1b[1mstreaming\x1b[0m, 1360 days left\n'), 'VMP: Using cached signature: streaming, 1360 days left');
   assert.strictEqual(status('Signing: x\n - Checking existing signature\n - Retain existing signature: streaming, 1360 days left\n'), 'VMP: Retain existing signature: streaming, 1360 days left');
-  // fuses on every platform, VMP on macOS only; DOT_SKIP_VMP skips only VMP
+  // fuses and release config on every platform, VMP on macOS only; DOT_SKIP_VMP skips only VMP
   (async () => {
     const fused = [];
-    const ctx = os => ({ electronPlatformName: os, appOutDir: '/nonexistent', packager: { generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => fused.push([os, f.runAsNode]) } });
-    await exports.default(ctx('win32')); await exports.default(ctx('linux'));
     const os = require('node:os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-afterpack-'));
+    const ctx = (plat, dir) => ({ electronPlatformName: plat, appOutDir: dir, packager: { generateFuseConfig: async f => f, addElectronFuses: async (_c, f) => fused.push([plat, f.runAsNode]) } });
     const previous = process.env.DOT_SKIP_VMP, warn = console.warn; let warned = '';
     try {
+      const cfgPath = path.join(tmp, 'owner.json');
+      fs.writeFileSync(cfgPath, JSON.stringify({ feedbackURL: 'https://example.test/fb' }));
+      await exports.default(ctx('win32', path.join(tmp, 'win')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
+      await exports.default(ctx('linux', path.join(tmp, 'lin')), { env: { DOT_RELEASE_LOCAL: cfgPath } });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'win/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(tmp, 'lin/resources/dot-release.json'), 'utf8')), { feedbackURL: 'https://example.test/fb' });
       process.env.DOT_SKIP_VMP = '1'; console.warn = m => { warned += m; };
-      await exports.default({ ...ctx('darwin'), appOutDir: tmp }, { localFile: path.join(tmp, 'absent.json'), env: {} });
+      await exports.default(ctx('darwin', path.join(tmp, 'mac')), { localFile: path.join(tmp, 'absent.json'), env: {} });
     } finally {
       console.warn = warn;
       if (previous === undefined) delete process.env.DOT_SKIP_VMP; else process.env.DOT_SKIP_VMP = previous;
