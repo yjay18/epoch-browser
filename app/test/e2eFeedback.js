@@ -2,7 +2,7 @@
 'use strict';
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const os = require('node:os');
-  const { Menu, nativeImage } = require('electron'), F = require('../feedback'), owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
+  const { app, Menu, nativeImage } = require('electron'), F = require('../feedback'), owner = mainExports.windowOf(P0), shell = owner.shellView.webContents;
   const before = tabs.activeId(), oldEnv = process.env.DOT_RELEASE_CONFIG;
   let fixture, tab, longQueryTab, longPathTab, IW;
   const shown = () => S("!document.getElementById('feedbackOverlay').hidden");
@@ -45,9 +45,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, id: 'FORG-ED00' })).error === 'bad-input' &&
       (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, replyTo: 42 })).error === 'bad-input' &&
       (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, errors: 'yes' })).error === 'bad-input' &&
-      (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, boxes: [[0, 0, 2, 0.2]] })).error === 'bad-input'
+      (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, boxes: [[0, 0, 2, 0.2]] })).error === 'bad-input' &&
+      (await invoke('feedback:send', shell, { note: 'fixture', screenshot: false, address: false, replyTo: 'a,b@x.com' })).error === 'bad-input'
     );
-    await S("document.getElementById('feedbackNote').value='Fixture feedback';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackReplyTo').value='tester@example.test';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').checked=true;document.getElementById('feedbackSend').click();true");
+    await S("document.getElementById('feedbackNote').value='Fixture feedback';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackReplyTo').value='a,b@x.com';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));true");
+    check('sheet rejects comma replyTo address', await S("document.getElementById('feedbackReplyTo').dataset.invalid==='true'&&document.getElementById('feedbackSend').disabled"));
+    await S("document.getElementById('feedbackReplyTo').value='tester@example.test';document.getElementById('feedbackReplyTo').dispatchEvent(new Event('input'));document.getElementById('feedbackAddress').checked=true;document.getElementById('feedbackSend').click();true");
     const posted = await until(() => fixture.posts.length === 1);
     check('Send posts selected fields with ID and replyTo', posted && Object.keys(fixture.posts[0].body).sort().join(',') === 'arch,id,image,note,os,replyTo,url,version' && F.REPORT_ID_RE.test(fixture.posts[0].body.id) && fixture.posts[0].body.replyTo === 'tester@example.test');
     if (!posted) throw Error('Send did not post feedback');
@@ -149,15 +152,27 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('decoded JPEG pixels inside redaction box (inset 2 px) are near black', maxInside <= 20 && undoneVal >= 180, { maxInside, undoneVal, sz });
     await closed();
 
-    // 6. Private window strips image, URL and recent errors
+    // 6. Private window strips image, URL and recent errors, and its crashes never leak to normal profiles (§256)
+    F._clearErrors();
     F.recordError('uncaughtException', 'private-check-error');
     await require('../incognito').open(P0); const Pi = require('../incognito').childOf(P0); IW = mainExports.windowOf(Pi); await IW.shellReady;
     const I = code => IW.shellView.webContents.executeJavaScript(code);
+    const privTab = IW.tabs.create({ url: fixture.base + '/page' }); IW.tabs.activate(privTab);
+    await until(() => { const w = IW.tabs.wcOf(privTab); return w && !w.isDestroyed() && w.getURL() === fixture.base + '/page'; });
+    app.emit('render-process-gone', {}, IW.tabs.wcOf(privTab), { reason: 'priv-crashed', exitCode: 7 });
+    app.emit('render-process-gone', {}, tabs.wcOf(tab), { reason: 'owner-oom', exitCode: 5 });
+    F.recordError('render-process-gone', 'other-profile-crashed', { profileId: 'other123', incognito: false });
     await F.open(IW);
     if (!await until(() => I("!document.getElementById('feedbackOverlay').hidden&&document.getElementById('feedbackOverlay').dataset.ready==='true'"))) throw Error('Private feedback preparation did not finish');
     check('private feedback hides screenshot, address and recent errors', await I("document.getElementById('feedbackScreenshotRow').hidden&&document.getElementById('feedbackAddressRow').hidden&&document.getElementById('feedbackErrorsRow').hidden"));
     const sent = await I("dot.feedback.send({note:'Private fixture',screenshot:true,address:true,errors:true})");
     check('private sends strip image, URL and errors while keeping ID', sent.ok && Object.keys(fixture.posts.at(-1).body).sort().join(',') === 'arch,id,note,os,version' && F.REPORT_ID_RE.test(fixture.posts.at(-1).body.id));
+    await I('window.dotFeedback.close();true');
+    await F.open(owner); if (!await until(ready)) throw Error('Isolation feedback preparation did not finish');
+    await S("document.getElementById('feedbackErrors').checked=true;document.getElementById('feedbackErrors').dispatchEvent(new Event('change'));true");
+    const scopedErrors = await S("document.getElementById('feedbackErrorsText').textContent");
+    check('normal profile recent errors exclude private-window and other-profile lines', typeof scopedErrors === 'string' && scopedErrors.includes('private-check-error') && scopedErrors.includes('owner-oom (5)') && !scopedErrors.includes('priv-crashed') && !scopedErrors.includes('other-profile-crashed'));
+    await S('window.dotFeedback.close();true'); await closed();
     check('feedback checks ran to the end', true);
   } finally {
     F._setCapture(null);

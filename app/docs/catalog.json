@@ -4454,6 +4454,22 @@
           "scope": "clickable thumbnail preview editor and refreshed thumbnail"
         }
       ]
+    },
+    "256": {
+      "summary": "Per-profile/private error-ring tagging, stricter reply-to character checks and unhandledRejection logging",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
+        "profiles-spaces",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "254",
+          "scope": "tag error-ring lines by profile/incognito, reject separator/control chars in replyTo and log unhandledRejection via console.error"
+        }
+      ]
     }
   },
   "fileSummaries": {

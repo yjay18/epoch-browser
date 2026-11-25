@@ -13399,3 +13399,26 @@ prepared record and, when boxes are present, fills each box solid black with
 Undo semantics. Hidden acceptance `feedback` decodes the posted JPEG and checks
 that pixels inside each box (inset 2 px) are near black while undone regions
 remain unmasked.
+
+## 256. Feedback error-ring isolation, reply-to characters and rejection logging
+
+Amends §254. Each entry recorded in `feedback.js`'s in-memory error ring is
+tagged with its `profileId` (`null` for app-wide events such as
+`uncaughtException`, `unhandledRejection` and `child-process-gone`) and an
+`incognito` flag. On `render-process-gone`, `feedback.js` maps the
+`webContents` to its owning profile through its `session` (tracked via
+`spaces.onSession`, falling back to `profiles.ofWebContents` for shared-session
+chrome and failing closed as `incognito: true` for unmapped non-persistent
+sessions). `recentErrorsText(profile)` returns only app-wide entries and
+entries tagged for the sending profile, never private-window entries; private
+windows still send no errors at all.
+
+Amends §254. `isValidEmail` (in both `app/feedback.js` and `app/shell/feedback.js`)
+and `buildPayload` reject `,`, `;`, `<`, `>`, `"`, whitespace and control
+characters anywhere in `replyTo`, matching the site's validation rule so a
+reply address cannot split into multiple recipients.
+
+Amends §254. Because attaching an `unhandledRejection` listener suppresses
+Node's default warning and main has no other rejection logger, the listener in
+`installErrorRing` also writes the sanitized error line to `console.error`.
+

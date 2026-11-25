@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§256 amends §254: each error-ring line is tagged with its `profileId` (`null` for app-wide exceptions/rejections/child exits) and `incognito` flag (mapping `render-process-gone` `webContents` via `session` / `spaces.onSession`, falling back to `profiles.ofWebContents`), reports include only app-wide and sending-profile lines and never private-window lines, `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters in both main and shell, and `installErrorRing`'s `unhandledRejection` listener also writes the sanitized line to `console.error`.
+
 §§253–255 extend Send feedback: cleaned page addresses over 2,048 characters drop query/hash or hide Page address while still capturing the screenshot, tracking the raw tab URL separately for the page-changed check. `feedback:prepare` creates a Crockford base32 report ID (`XXXX-XXXX`, reused on retry; sheet confirms `Sent · <id>`), snapshots an in-memory 20-line main-process error ring (≤300 chars/line, `~` home, origin-only URLs, never written to disk) behind an off-by-default Recent errors switch that displays the exact text (≤8,192 chars), and adds an optional Reply email field (≤254 chars). Clicking the thumbnail opens a larger in-sheet preview to drag up to 20 normalized boxes with Undo and live thumbnail refresh; main paints them solid black with 4 px padding on the full-size bitmap before JPEG encoding. `feedback:send` enforces strict type checks on `note`, `screenshot`, `address`, `replyTo`, `errors` and `boxes`.
 
 §246 keeps feedback Send disabled until preparation resolves and publishes `data-ready` on the sheet. Pending switches and previews stay hidden; main rejects early sends and refuses to omit a selected screenshot. Feedback fields and keyboard focus use quiet foreground-based borders/rings; the switch on state retains the accent.
@@ -83,7 +85,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [command-menu.js](../../command-menu.js) — Shared grouping for the owner&#39;s compact command menu. Unknown sources retain their own category.
 - [command-sources.js](../../command-sources.js) — Where the bar&#39;s commands come from, and whether each source&#39;s commands show in the bar, per profile. Dot&#39;s own commands &#40;source &#39;dot&#39;&#41; always…
 - [external-apps.js](../../external-apps.js) — External protocols are owner actions, bound to the initiating site&#39;s current document.
-- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§255&#41;.
+- [feedback.js](../../feedback.js) — Owner feedback capture, payload construction and cookie-less submission &#40;ARCHITECTURE.md §245, §253–§256&#41;.
 - [first-web-page.js](../../first-web-page.js) — Session-wide quiet-launch gate. Owner tabs and site-app pages report navigation starts; no URLs are retained.
 - [limiter.js](../../limiter.js) — Soft resource budgets. Metrics include the whole app; only this profile&#39;s safe background tabs are candidates.
 - [main.js](../../main.js) — Main process entry.
@@ -119,7 +121,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
-- [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§255&#41;.
+- [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§256&#41;.
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
 - [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
 - [shell/materials/ink.css](../../shell/materials/ink.css) — Ink: core material values and its distinctive surface treatment.

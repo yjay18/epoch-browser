@@ -1,4 +1,4 @@
-// Trusted shell sheet for Send feedback (ARCHITECTURE.md §245, §253–§255).
+// Trusted shell sheet for Send feedback (ARCHITECTURE.md §245, §253–§256).
 'use strict';
 (() => {
   const q = new URLSearchParams(location.search);
@@ -8,9 +8,12 @@
 
   const MAX_REPLY_TO = 254;
   const MAX_BOXES = 20;
-  const EMAIL_RE = /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/;
+  const CTRL_RE = /[\x00-\x1f\x7f-\x9f]/;
+  const EMAIL_RE = /^[^\s@,;<>"\x00-\x1f\x7f-\x9f]+@[^\s@,;<>"\x00-\x1f\x7f-\x9f]+\.[^\s@,;<>"\x00-\x1f\x7f-\x9f]+$/;
   const isValidEmail = raw => {
-    const s = String(raw || '').trim();
+    const str = String(raw || '');
+    if (CTRL_RE.test(str)) return false;
+    const s = str.trim();
     if (!s || s.length > MAX_REPLY_TO || !EMAIL_RE.test(s)) return false;
     const domain = s.slice(s.indexOf('@') + 1);
     return !domain.startsWith('.') && !domain.endsWith('.') && !domain.includes('..');
@@ -265,9 +268,10 @@
   function syncControls() {
     const ready = root.dataset.ready === 'true';
     const noteOk = note.value.trim().length > 0 && note.value.length <= 5000;
-    const replyVal = replyInput.value.trim();
-    const replyOk = !replyVal || isValidEmail(replyVal);
-    if (replyVal && !replyOk) replyInput.dataset.invalid = 'true';
+    const replyRaw = replyInput.value;
+    const replyVal = replyRaw.trim();
+    const replyOk = (!replyVal && !CTRL_RE.test(replyRaw)) || isValidEmail(replyRaw);
+    if ((replyVal || CTRL_RE.test(replyRaw)) && !replyOk) replyInput.dataset.invalid = 'true';
     else delete replyInput.dataset.invalid;
     sendBtn.disabled = !ready || sending || !noteOk || !replyOk;
     cancelBtn.disabled = sending;
@@ -395,8 +399,9 @@
     if (root.hidden || root.dataset.ready !== 'true' || sending) return;
     const text = note.value;
     if (!text.trim() || text.length > 5000) return;
-    const replyVal = replyInput.value.trim();
-    if (replyVal && !isValidEmail(replyVal)) return;
+    const replyRaw = replyInput.value;
+    const replyVal = replyRaw.trim();
+    if (CTRL_RE.test(replyRaw) || (replyVal && !isValidEmail(replyRaw))) return;
     const seq = openSeq;
     sending = true;
     setStatus('');

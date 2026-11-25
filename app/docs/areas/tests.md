@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§256 expands `node test/feedback.js` and hidden `feedback` to cover per-profile/private-window error-ring isolation via `webContents.session` and `profiles.tag`, rejection of `,`, `;`, `<`, `>`, `"`, whitespace and control characters in `replyTo` (main and renderer), and `console.error` logging from the `unhandledRejection` listener.
+
 §§253–255 expand `node test/feedback.js` and hidden `feedback` to cover long page addresses (>2,048 query/hash stripping and over-long path hiding with raw-URL tracking), Crockford report IDs with retry reuse and `Sent · <id>` confirmation, `replyTo` validation, the memory-only 20-line sanitized error ring and preview, strict `feedback:send` input type checks, and screenshot redaction boxes decoded from the sent JPEG with near-black interior pixels (inset 2 px).
 
 §246 adds deferred feedback preparation checks for disabled Send, main-process refusal, final screenshot selection and cancelled capture completion. Hidden `feedback` and `passFeedback` wait for the sheet's `data-ready="true"` before checking or using the prepared controls; thumbnail and payload assertions remain strict.

@@ -1,4 +1,4 @@
-// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§255).
+// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§256).
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -20,7 +20,8 @@ const TIMEOUT_MS = 30_000;
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const REPORT_ID_RE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
-const EMAIL_RE = /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/;
+const CTRL_RE = /[\x00-\x1f\x7f-\x9f]/;
+const EMAIL_RE = /^[^\s@,;<>"\x00-\x1f\x7f-\x9f]+@[^\s@,;<>"\x00-\x1f\x7f-\x9f]+\.[^\s@,;<>"\x00-\x1f\x7f-\x9f]+$/;
 const SEND_KEYS = new Set(['note', 'screenshot', 'address', 'replyTo', 'errors', 'boxes']);
 
 let cachedMacVersion = null;
@@ -89,7 +90,7 @@ function sanitizePageUrl(raw) {
 }
 
 function isValidEmail(raw) {
-  if (typeof raw !== 'string') return false;
+  if (typeof raw !== 'string' || CTRL_RE.test(raw)) return false;
   const s = raw.trim();
   if (!s || s.length > MAX_REPLY_TO || !EMAIL_RE.test(s)) return false;
   const domain = s.slice(s.indexOf('@') + 1);
@@ -125,10 +126,32 @@ function redactBitmap(src, width, height, boxes) {
   return buf;
 }
 
-// In-memory ring of the last 20 sanitized main-process error lines (§254). Never written to disk.
+// In-memory ring of the last 20 sanitized error lines (§254, §256). Never written to disk.
 const errorRing = [];
 const installedProcs = new WeakSet();
 const installedApps = new WeakSet();
+const sessionProfiles = new WeakMap();
+let sessionHookInstalled = false;
+
+function ownerOfWebContents(wc) {
+  if (!wc) return { profileId: null, incognito: false };
+  let ses = null;
+  try { ses = wc.session; } catch {}
+  if (ses) {
+    const bySes = sessionProfiles.get(ses);
+    if (bySes) return bySes;
+  }
+  try {
+    const P = require('./profiles').ofWebContents(wc);
+    if (P) return { profileId: P.id || null, incognito: !!P.incognito };
+  } catch {}
+  try {
+    if (ses && typeof ses.isPersistent === 'function' && !ses.isPersistent()) {
+      return { profileId: null, incognito: true };
+    }
+  } catch {}
+  return { profileId: null, incognito: false };
+}
 
 function sanitizeErrorLine(text, homeDir = os.homedir()) {
   let s = String(text ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -151,35 +174,62 @@ function sanitizeErrorLine(text, homeDir = os.homedir()) {
   return s.length > MAX_ERROR_LINE ? s.slice(0, MAX_ERROR_LINE) : s;
 }
 
-function recordError(kind, detail, homeDir) {
+function recordError(kind, detail, opts) {
+  const homeDir = typeof opts === 'string' ? opts : opts?.homeDir;
+  const profile = typeof opts === 'object' && opts ? opts.profile : null;
+  const profileId = typeof opts === 'object' && opts && 'profileId' in opts
+    ? (typeof opts.profileId === 'string' && opts.profileId ? opts.profileId : null)
+    : (typeof profile?.id === 'string' && profile.id ? profile.id : null);
+  const incognito = typeof opts === 'object' && opts && 'incognito' in opts
+    ? !!opts.incognito
+    : !!profile?.incognito;
   const raw = detail instanceof Error
     ? (detail.stack || `${detail.name || 'Error'}: ${detail.message || ''}`)
     : (typeof detail === 'string' ? detail : String(detail ?? ''));
   const line = sanitizeErrorLine(`${kind}: ${raw}`, homeDir);
   if (!line) return null;
-  errorRing.push(line);
+  errorRing.push({ line, profileId, incognito });
   if (errorRing.length > MAX_ERROR_LINES) errorRing.splice(0, errorRing.length - MAX_ERROR_LINES);
   return line;
 }
 
-function recentErrorsText() {
-  if (!errorRing.length) return '';
-  const joined = errorRing.join('\n');
+function recentErrorsText(profile = null) {
+  if (profile && typeof profile === 'object' && profile.incognito) return '';
+  const pid = typeof profile === 'string' ? profile : (typeof profile?.id === 'string' && profile.id ? profile.id : null);
+  const lines = [];
+  for (const entry of errorRing) {
+    if (entry.incognito) continue;
+    if (entry.profileId !== null && entry.profileId !== pid) continue;
+    lines.push(entry.line);
+  }
+  if (!lines.length) return '';
+  const joined = lines.join('\n');
   return joined.length > MAX_ERRORS_CHARS ? joined.slice(-MAX_ERRORS_CHARS) : joined;
 }
 
 function installErrorRing(appObj, proc = process) {
+  if (!sessionHookInstalled) {
+    sessionHookInstalled = true;
+    try {
+      require('./spaces').onSession((ses, _id, P) => {
+        if (ses && P) sessionProfiles.set(ses, { profileId: P.id || null, incognito: !!P.incognito });
+      });
+    } catch {}
+  }
   if (proc && typeof proc.on === 'function' && !installedProcs.has(proc)) {
     installedProcs.add(proc);
     proc.on('uncaughtExceptionMonitor', err => { recordError('uncaughtException', err); });
-    proc.on('unhandledRejection', reason => { recordError('unhandledRejection', reason); });
+    proc.on('unhandledRejection', reason => {
+      const line = recordError('unhandledRejection', reason);
+      if (line) console.error(line);
+    });
   }
   if (appObj && typeof appObj.on === 'function' && !installedApps.has(appObj)) {
     installedApps.add(appObj);
-    appObj.on('render-process-gone', (_e, _wc, d) => {
+    appObj.on('render-process-gone', (_e, wc, d) => {
       if (d?.reason === 'clean-exit') return;
       const code = Number.isInteger(d?.exitCode) ? ` (${d.exitCode})` : '';
-      recordError('render-process-gone', `${d?.reason || 'unknown'}${code}`);
+      recordError('render-process-gone', `${d?.reason || 'unknown'}${code}`, ownerOfWebContents(wc));
     });
     appObj.on('child-process-gone', (_e, d) => {
       if (d?.reason === 'clean-exit') return;
@@ -195,6 +245,7 @@ function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
   if (!note) return { ok: false, error: 'bad-input', message: 'Enter feedback first' };
   if (rawNote.length > MAX_NOTE || note.length > MAX_NOTE) return { ok: false, error: 'bad-input', message: 'Feedback is too long' };
   if (input?.replyTo !== undefined && typeof input.replyTo !== 'string') return { ok: false, error: 'bad-input' };
+  if (typeof input?.replyTo === 'string' && CTRL_RE.test(input.replyTo)) return { ok: false, error: 'bad-input', message: 'Enter a valid email address' };
   const replyTo = typeof input?.replyTo === 'string' ? input.replyTo.trim() : '';
   if (replyTo && !isValidEmail(replyTo)) return { ok: false, error: 'bad-input', message: 'Enter a valid email address' };
   if (!isPrivate && input?.screenshot === true && !prep?.image) return { ok: false, error: 'bad-input' };
@@ -267,7 +318,7 @@ function register(ctx, deps = {}) {
     const meta = metaInfo(deps.meta);
     let thumbnail = null, preview = null;
     if (!m.profile.incognito) {
-      const errText = recentErrorsText();
+      const errText = recentErrorsText(m.profile);
       if (errText) prep.errors = errText;
       const id = m.W.tabs.activeId(), wc = m.W.tabs.wcOf(id);
       if (wc && !wc.isDestroyed() && require('./welcome-example').current(m.W)?.id !== id && !require('./safe-browsing').warningOf(wc)) {

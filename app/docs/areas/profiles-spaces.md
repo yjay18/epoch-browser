@@ -16,6 +16,8 @@ Profiles never share browsing sessions. Private windows use memory sessions and 
 
 ## Current rules
 
+§256 amends §254: recent-error lines are tagged by `profileId` and `incognito` (resolving `render-process-gone` `webContents` through its `session` via `spaces.onSession` and `profiles.ofWebContents`) so a normal profile's report only receives app-wide lines and its own profile's lines, never private-window or other-profile lines.
+
 §254 keeps private-window feedback stripped of auto-captured browser state: main omits screenshot, page address and recent errors in private windows while retaining the report ID, note, optional typed reply email and version/system/chip metadata.
 
 §245 permits explicit feedback in private windows, with only note and version/system/chip metadata. Main never prepares or sends an image or page address there; feedback state stays in window memory. The four feedback IPC channels are explicitly classified by the private-window channel audit.

@@ -21,9 +21,15 @@ const F = require('../feedback');
   assert.equal(F.isValidEmail('tester@example.com'), true);
   assert.equal(F.isValidEmail('a+b@sub.domain.co'), true);
   assert.equal(F.isValidEmail('a'.repeat(248) + '@b.com'), true, '254-char email is valid');
-  for (const bad of ['', ' ', 'plain', 'a@b', 'a@.com', 'a@b.', 'a@b..c', 'a b@c.d', 'a@b@c.d', 'a'.repeat(249) + '@b.com']) {
-    assert.equal(F.isValidEmail(bad), false, 'rejects invalid email: ' + bad.slice(0, 30));
+  for (const bad of [
+    '', ' ', 'plain', 'a@b', 'a@.com', 'a@b.', 'a@b..c', 'a b@c.d', 'a@b@c.d', 'a'.repeat(249) + '@b.com',
+    'a,b@x.com', 'a@x.com,b@y.com', 'a;b@x.com', 'a@x.com;b@y.com', '<a@x.com>', 'a>b@x.com', '"a"@x.com',
+    'a\tb@x.com', 'a@x.com\n', 'a@x.com\r\n', 'a\x00@x.com', 'a\x7f@x.com', 'a\u0085@x.com'
+  ]) {
+    assert.equal(F.isValidEmail(bad), false, 'rejects invalid email: ' + JSON.stringify(bad.slice(0, 30)));
+    if (bad.trim()) assert.equal(F.buildPayload({ note: 'fixture', replyTo: bad }, prep, meta).error, 'bad-input', 'buildPayload rejects replyTo: ' + JSON.stringify(bad.slice(0, 30)));
   }
+  assert.equal(F.buildPayload({ note: 'fixture', replyTo: '\r\n' }, prep, meta).error, 'bad-input', 'buildPayload rejects control-only replyTo');
   const built = F.buildPayload({ note: '  Fixture note  ', screenshot: true, address: true, replyTo: '  me@example.test ', errors: true, image: 'forged', url: 'https://evil.test' }, prep, meta);
   assert.deepEqual(built.payload, { id: '2345-ABCD', note: 'Fixture note', ...meta, replyTo: 'me@example.test', url: 'https://example.test/path?q=1', image: 'jpeg-base64', errors: 'uncaughtException: boom' });
   assert.deepEqual(F.buildPayload({ note: 'private', screenshot: true, address: true, errors: true }, prep, meta, true).payload, { id: '2345-ABCD', note: 'private', ...meta });
@@ -52,10 +58,19 @@ const F = require('../feedback');
   assert(F.recentErrorsText().length <= 8192);
   F._clearErrors();
   const fakeApp = new EventEmitter(), fakeProc = new EventEmitter();
+  const spaces = require('../spaces'), profiles = require('../profiles');
   F.installErrorRing(fakeApp, fakeProc);
   F.installErrorRing(fakeApp, fakeProc); // idempotent
-  fakeProc.emit('uncaughtExceptionMonitor', new Error('boom'));
-  fakeProc.emit('unhandledRejection', 'rejected https://sub.example.test/secret');
+  const origConsoleError = console.error;
+  const loggedRejections = [];
+  console.error = (...args) => { loggedRejections.push(args.join(' ')); };
+  try {
+    fakeProc.emit('uncaughtExceptionMonitor', new Error('boom'));
+    fakeProc.emit('unhandledRejection', 'rejected https://sub.example.test/secret');
+  } finally {
+    console.error = origConsoleError;
+  }
+  assert.deepEqual(loggedRejections, ['unhandledRejection: rejected https://sub.example.test'], 'unhandledRejection also writes sanitized line to console.error');
   fakeApp.emit('render-process-gone', {}, null, { reason: 'clean-exit', exitCode: 0 });
   fakeApp.emit('render-process-gone', {}, null, { reason: 'crashed', exitCode: 9 });
   fakeApp.emit('child-process-gone', {}, { type: 'Utility', reason: 'clean-exit', exitCode: 0 });
@@ -66,6 +81,42 @@ const F = require('../feedback');
   assert.equal(hooked[1], 'unhandledRejection: rejected https://sub.example.test');
   assert.equal(hooked[2], 'render-process-gone: crashed (9)');
   assert.equal(hooked[3], 'child-process-gone: GPU killed (15)');
+
+  // §256: per-profile and private-window error-ring isolation via webContents session and profile tag
+  F._clearErrors();
+  const profA = { id: 'prof-a', incognito: false };
+  const profB = { id: 'prof-b', incognito: false };
+  const profPriv = { id: 'incognito-abc12345', incognito: true, parent: profA };
+  const sesA = { isPersistent: () => true }, sesB = { isPersistent: () => true }, sesPriv = { isPersistent: () => false }, sesUnknownMem = { isPersistent: () => false };
+  spaces.prepare(sesA, 'home', profA);
+  spaces.prepare(sesB, 'home', profB);
+  spaces.prepare(sesPriv, 'home', profPriv);
+  fakeProc.emit('uncaughtExceptionMonitor', new Error('app-wide-err'));
+  fakeApp.emit('render-process-gone', {}, { session: sesA }, { reason: 'crashed-a', exitCode: 1 });
+  fakeApp.emit('render-process-gone', {}, { session: sesB }, { reason: 'crashed-b', exitCode: 2 });
+  fakeApp.emit('render-process-gone', {}, { session: sesPriv }, { reason: 'crashed-priv', exitCode: 3 });
+  fakeApp.emit('render-process-gone', {}, { session: sesUnknownMem }, { reason: 'crashed-unmapped-mem', exitCode: 4 });
+  F.recordError('render-process-gone', 'other-origin https://other-profile.test/secret', { profileId: 'prof-b', incognito: false });
+  F.recordError('render-process-gone', 'private-origin https://private-site.test/secret', { profileId: 'prof-a', incognito: true });
+  const errA = F.recentErrorsText(profA);
+  assert(errA.includes('app-wide-err'), 'profile A sees app-wide errors');
+  assert(errA.includes('crashed-a (1)'), 'profile A sees its own session errors');
+  assert(!errA.includes('crashed-b') && !errA.includes('other-profile.test'), 'profile A never sees profile B errors or origins');
+  assert(!errA.includes('crashed-priv') && !errA.includes('crashed-unmapped-mem') && !errA.includes('private-site.test'), 'profile A never sees private-window or unmapped in-memory errors');
+  const errB = F.recentErrorsText(profB);
+  assert(errB.includes('app-wide-err') && errB.includes('crashed-b (2)') && errB.includes('https://other-profile.test'), 'profile B sees app-wide and its own errors');
+  assert(!errB.includes('crashed-a') && !errB.includes('crashed-priv') && !errB.includes('private-site.test'), 'profile B never sees profile A or private errors');
+  assert.equal(F.recentErrorsText(profPriv), '', 'private profile never gets any recent errors');
+  // Untracked session falls back to profiles.ofWebContents when wc is tagged
+  const wcTaggedA = { id: 999888, session: { isPersistent: () => true } };
+  const origOfWc = profiles.ofWebContents;
+  profiles.ofWebContents = w => (w === wcTaggedA ? profA : origOfWc(w));
+  try {
+    fakeApp.emit('render-process-gone', {}, wcTaggedA, { reason: 'tagged-a', exitCode: 5 });
+  } finally {
+    profiles.ofWebContents = origOfWc;
+  }
+  assert(F.recentErrorsText(profA).includes('tagged-a (5)') && !F.recentErrorsText(profB).includes('tagged-a (5)'));
   F._clearErrors();
 
   // §255: box validation and bitmap redaction with 4 px padding
@@ -90,9 +141,9 @@ const F = require('../feedback');
   const bitmap = Buffer.alloc(100 * 50 * 4, 200);
   const image = { getSize: () => ({ width: 100, height: 50 }), resize: ({ width }) => (sizes.push(width), image), toBitmap: () => bitmap, toJPEG: () => Buffer.from('masked-jpeg') };
   const wideImage = { getSize: () => ({ width: 2400, height: 1200 }), resize: ({ width }) => (sizes.push(width), image), toBitmap: () => bitmap, toJPEG: () => Buffer.from('masked-jpeg') };
-  const W = { shellView: { webContents: shell }, tabs: { activeId: () => 1, wcOf: () => ({ isDestroyed: () => false, getURL: () => tabUrl }) } }, m = { W, sender: shell, profile: {} };
+  const W = { shellView: { webContents: shell }, tabs: { activeId: () => 1, wcOf: () => ({ isDestroyed: () => false, getURL: () => tabUrl }) } }, m = { W, sender: shell, profile: { id: 'default' } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../feedback'), 'utf8'), {
-    exports: mod.exports, module: mod, Buffer, URL, AbortSignal, process, globalThis: {},
+    exports: mod.exports, module: mod, Buffer, URL, AbortSignal, process, console, globalThis: {},
     require: id => id === './release-config' ? { load: () => ({ feedbackURL: 'https://example.test/send', feedbackKey: 'fixture' }) }
       : id === './navigation' ? { close() {} }
       : id === './safe-browsing' ? { warningOf: () => null }
@@ -162,11 +213,17 @@ const F = require('../feedback');
   assert.equal(JSON.parse(posts.at(-1)[1].body).url, undefined);
   assert(JSON.parse(posts.at(-1)[1].body).image);
 
-  // §254: recent errors included only when toggled on; private windows strip image, url, errors
+  // §254, §256: recent errors scoped to app-wide + sending profile, excluding other profiles and private windows
   tabUrl = prep.url;
   mod.exports.recordError('uncaughtException', 'failed at /Users/bob/app.js https://a.test/secret', '/Users/bob');
+  mod.exports.recordError('render-process-gone', 'default-own-crash', { profileId: 'default', incognito: false });
+  mod.exports.recordError('render-process-gone', 'other-profile-crash https://other.test/p', { profileId: 'work1234', incognito: false });
+  mod.exports.recordError('render-process-gone', 'private-crash https://priv.test/p', { profileId: 'incognito-1', incognito: true });
   const withErrPrep = await handlers['feedback:prepare']({}, m);
   assert(withErrPrep.canErrors && withErrPrep.errors.includes('~/app.js') && withErrPrep.errors.includes('https://a.test'));
+  assert(withErrPrep.errors.includes('default-own-crash'), 'sending profile sees its own errors');
+  assert(!withErrPrep.errors.includes('other-profile-crash') && !withErrPrep.errors.includes('other.test'), 'sending profile excludes other profiles');
+  assert(!withErrPrep.errors.includes('private-crash') && !withErrPrep.errors.includes('priv.test'), 'sending profile excludes private-window errors');
   assert((await handlers['feedback:send']({ note: 'with errors', screenshot: false, address: false, errors: true }, m)).ok);
   assert.equal(JSON.parse(posts.at(-1)[1].body).errors, withErrPrep.errors);
 
@@ -244,6 +301,10 @@ const F = require('../feedback');
   assert(uiContext.errorsPreview.hidden && uiContext.errorsPreview.textContent === 'uncaughtException: sample');
   uiContext.note.value = 'Valid note'; uiContext.replyInput.value = 'bad-email'; uiContext.syncControls();
   assert(uiContext.sendBtn.disabled && uiContext.replyInput.dataset.invalid === 'true', 'invalid replyTo disables Send');
+  for (const badReply of ['a,b@x.com', 'a;b@x.com', '<a@x.com>', 'a>b@x.com', '"a"@x.com', 'a b@x.com', 'a@x.com\n', 'a\x00@x.com']) {
+    uiContext.replyInput.value = badReply; uiContext.syncControls();
+    assert(uiContext.sendBtn.disabled && uiContext.replyInput.dataset.invalid === 'true', 'renderer rejects replyTo: ' + JSON.stringify(badReply));
+  }
   uiContext.replyInput.value = 'ok@example.test'; uiContext.syncControls();
   assert(!uiContext.sendBtn.disabled && !uiContext.replyInput.dataset.invalid, 'valid replyTo enables Send');
   uiContext.errorsToggle.checked = true; uiContext.syncControls();
