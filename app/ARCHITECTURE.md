@@ -13473,3 +13473,80 @@ Amends §247. `updates.js` keeps the last 10 app-wide check results at
 string with URLs and file paths stripped. Settings › About renders them as a
 compact list using plain `textContent`.
 
+
+## 253. Long page addresses
+
+Amends §245. `sanitizePageUrl` strips credentials first, then drops the query
+string and fragment if the cleaned address exceeds 2,048 characters. If the
+cleaned address is still over 2,048 characters, `sanitizePageUrl` returns `null`,
+making Page address unavailable so its switch stays hidden while screenshot
+capture still proceeds for ordinary HTTP(S) pages.
+
+`feedback:prepare` tracks the tab's raw URL separately from the sanitized
+address for its page-changed guard during and after capture, so shortening a
+long address (or dropping an over-long path) never falsely discards the captured
+screenshot.
+
+## 254. Report number, reply-to and recent errors
+
+Amends §245 and §246. `feedback:prepare` generates a report ID of 8 Crockford
+base32 characters formatted as `XXXX-XXXX` (`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`)
+using `crypto.randomBytes` and stores it on the window's prepared record. A
+failed send leaves that prepared record in place so a retry reuses the same ID;
+a successful send clears it and returns the ID so the sheet confirms
+`Sent · <id>` before closing.
+
+The sheet adds an optional Reply email input (≤254 characters, simple email
+format check) sent as `replyTo` only when set, and an off-by-default Recent
+errors switch that hides when no errors exist. Because Dot has no existing
+main-process error ring, `feedback.js` keeps a memory-only ring of the last 20
+sanitized lines from `uncaughtException` (observed via `uncaughtExceptionMonitor`),
+`unhandledRejection`, `render-process-gone` and `child-process-gone` (skipping
+`clean-exit`). Each line is ≤300 characters with the home folder replaced by `~`
+and HTTP(S)/WS(S) URLs reduced to their origin; nothing is written to disk.
+Enabling Recent errors shows the exact text snapshot in the sheet before sending
+it as `errors` (≤8,192 characters). Private windows hide and strip `errors`
+alongside screenshot and page address.
+
+`payload` always includes `id`, and includes `replyTo` and `errors` only when
+set. `feedback:send` enforces strict type checks on its input keys (`note`,
+`screenshot`, `address`, optional `replyTo` string, `errors` boolean and `boxes`
+array) and rejects unknown or mistyped fields.
+
+## 255. Hide part of the screenshot
+
+Amends §245 and §246. Clicking the screenshot thumbnail opens a larger preview
+editor inside the feedback sheet. Dragging over the preview draws solid-black
+redaction boxes (up to 20); Undo removes the last box and Done (or Escape)
+returns to the sheet with the thumbnail refreshed to reflect the boxes.
+
+Boxes are submitted to `feedback:send` as normalized `[x, y, w, h]` tuples in
+`0–1`. Main retains a copy of the un-redacted full-size bitmap in the window's
+prepared record and, when boxes are present, fills each box solid black with
+4 px padding on a fresh bitmap copy before JPEG encoding, preserving retry and
+Undo semantics. Hidden acceptance `feedback` decodes the posted JPEG and checks
+that pixels inside each box (inset 2 px) are near black while undone regions
+remain unmasked.
+
+## 256. Feedback error-ring isolation, reply-to characters and rejection logging
+
+Amends §254. Each entry recorded in `feedback.js`'s in-memory error ring is
+tagged with its `profileId` (`null` for app-wide events such as
+`uncaughtException`, `unhandledRejection` and `child-process-gone`) and an
+`incognito` flag. On `render-process-gone`, `feedback.js` maps the
+`webContents` to its owning profile through its `session` (tracked via
+`spaces.onSession`, falling back to `profiles.ofWebContents` for shared-session
+chrome and failing closed as `incognito: true` for unmapped non-persistent
+sessions). `recentErrorsText(profile)` returns only app-wide entries and
+entries tagged for the sending profile, never private-window entries; private
+windows still send no errors at all.
+
+Amends §254. `isValidEmail` (in both `app/feedback.js` and `app/shell/feedback.js`)
+and `buildPayload` reject `,`, `;`, `<`, `>`, `"`, whitespace and control
+characters anywhere in `replyTo`, matching the site's validation rule so a
+reply address cannot split into multiple recipients.
+
+Amends §254. Because attaching an `unhandledRejection` listener suppresses
+Node's default warning and main has no other rejection logger, the listener in
+`installErrorRing` also writes the sanitized error line to `console.error`.
+

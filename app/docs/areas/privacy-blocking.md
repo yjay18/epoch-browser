@@ -16,6 +16,10 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§256 amends §254: error-ring lines carry `profileId` and `incognito` tags (mapped from `webContents.session` via `spaces.onSession` with `profiles.ofWebContents` fallback and fail-closed non-persistent handling) so reports include only app-wide and sending-profile lines and never private-window or other-profile lines; `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters.
+
+§254 adds an off-by-default Recent errors switch backed by a memory-only 20-line main-process ring (≤300 chars/line, `~` for home, origin-only URLs, never written to disk) whose exact snapshot is shown in the sheet before sending as `errors` (≤8,192 chars); optional `replyTo` is sent only when typed. Private windows strip `errors` along with screenshot and page address.
+
 §245: Nothing uploads a log. Send feedback sends only what the sheet shows, only on Send. Main owns the masked JPEG and URL; private windows strip both. The cookie-less dot-http POST has a 30-second timeout, no redirects and a 4 MB cap. Preview preparation stays local and window memory clears on close/recovery. [Shell](shell-ipc.md) owns the sheet and exact-sender IPC.
 
 §239 keeps shipped/cached blocking and threat data available at startup. The blocker schedules its first check two minutes after the first owner web navigation and then hourly. Safe Browsing database-open refresh, key/setting-triggered background refresh and its 15-minute timer wait on the same session gate. Direct fixture-backed refresh/listUrls hooks keep their test behaviour.
