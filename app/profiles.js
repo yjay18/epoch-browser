@@ -147,6 +147,7 @@ function get(id) { return (typeof id === 'string' && records.get(id)) || null; }
 /** The most recently focused profile (else the first): the deprecated unscoped ctx calls use its window. */
 function fallback() { return records.get(last) || list()[0] || null; }
 function lastUsed() { return fallback(); }
+function recentList() { return [...new Set([last, ...recent, ...order])].map(id => records.get(id)).filter(Boolean); }
 function setLast(P) {
   if (!P || records.get(P.id) !== P) return;
   const was = JSON.stringify([last, recent]);
@@ -453,7 +454,7 @@ function register(c) {
   c.handle('profiles:delete', ({ id, confirmed }) => (!idOk(id) ? BAD_ID : confirmed !== true ? fail('bad-input', 'confirm first') : remove(id)), 'settings');
 }
 
-module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, setLast, tag, ofWebContents, ofSender,
+module.exports = { DEFAULT_ID, PALETTE, ID_RE, init, list, get, fallback, lastUsed, recentList, setLast, tag, ofWebContents, ofSender,
   bindWindow, unbindWindow, windowOf, setOpener, isUnlocked, scoped, view, unlock, relock, open, launchProfile, emptyTrash,
   ephemeral, base, dropEphemeral, // pass D1 (25.4): incognito pseudo-profiles
   create, rename, recolour, setLocked, remove, trashSpace, register, _setTouchId, _setTrash };

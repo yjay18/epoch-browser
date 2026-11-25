@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§§247–252 expand Node `test/release.js`, `test/updatefeed.js`, `test/quiet-launch.js`, `keys.js`, `build/after-pack.js` and hidden `updatefeed` to cover app-wide update state, one download and one prompt across two profiles, the `Already installing` lock, legacy `github-updates` token retirement/purge, Ed25519 manifest signing/tampering/key/channel checks, Move to Applications fakes and writable-parent gating, Early builds channel selection, release notes, 10-entry sanitized history, and injected-runner one-command releases (`keygen`, `promote`, site vault sealing and secret redaction). `passF` is selectable via `DOT_SHOT_PASSES=passF` without changing `EXPECTED_PNGS`.
+
 §246 adds deferred feedback preparation checks for disabled Send, main-process refusal, final screenshot selection and cancelled capture completion. Hidden `feedback` and `passFeedback` wait for the sheet's `data-ready="true"` before checking or using the prepared controls; thumbnail and payload assertions remain strict.
 
 §§243–245 add Node `test/release.js`, `test/updatefeed.js` and `test/feedback.js` to the required gate. Hidden `feedback` and `updatefeed` use `test/release-fixture.js` with disposable DOT_RELEASE_CONFIG and loopback HTTP; the existing test/*fixture* exclusion classifies this synthetic helper. `passFeedback` adds one unsent sheet capture; shot.js owns the count. Run these suites/captures separately after edits; Node evidence does not prove native behavior or appearance. Feedback preparation uses the real tour registry in Node coverage, including example exclusion and the renderer-to-main open path; the hidden command check awaits its result and stops on failed prerequisites.
@@ -167,7 +169,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTitles.js](../../test/e2eTitles.js) — Normal chat IPC and renderer in the hidden harness; only a localhost fake provider.
 - [test/e2eTourTargets.js](../../test/e2eTourTargets.js) — Every tour target must resolve in fresh and crowded Home states. Hidden disposable windows only.
 - [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
-- [test/e2eUpdatefeed.js](../../test/e2eUpdatefeed.js) — Authored hidden feed-mode acceptance; bad manifests never reach native staging or install.
+- [test/e2eUpdatefeed.js](../../test/e2eUpdatefeed.js) — Hidden signed feed acceptance &#40;§247, §249–§252&#41;: two profiles give one download, one prompt and one install lock; no real move or quit.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
@@ -268,7 +270,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/real-keys-app.js](../../test/real-keys-app.js) — Real-key tasks that need the whole app &#40;real tabs, chat dock, dashboards, translation, Teach, the agent through the shell&#41;. Loaded by real-keys.js…
 - [test/real-keys-realtime.js](../../test/real-keys-realtime.js) — Opt-in paid probe only. A hidden receive-only peer exchanges SDP through main; no microphone or remote audio player.
 - [test/real-keys.js](../../test/real-keys.js) — Real-key test harness — BUILT IN PASS 4, NOT RUN IN THIS WORKFLOW. The main session runs it later, by hand. It reads &#126;/.config/dot/test-keys.env…
-- [test/release.js](../../test/release.js) — Node-only build/config regressions; command runners are fakes and all files are disposable.
+- [test/release.js](../../test/release.js) — Node-only build, config and one-command release regressions &#40;§243, §248, §251&#41;; runners are fakes and files disposable.
 - [test/restyle-review-script.js](../../test/restyle-review-script.js) — Scripted review responses for hidden loopback providers; never used by the product.
 - [test/run-checks.js](../../test/run-checks.js) — §222: &#96;npm run check&#96;. Runs test/checks.json one command at a time &#40;stops at the first failure, like &#96;&#38;&#38;&#96;&#41;. A check must end its output with a…
 - [test/run-parallel.js](../../test/run-parallel.js) — Adaptive parallel e2e runner &#40;ARCHITECTURE.md 113&#41;. Splits the suites of e2e.js into chunks &#40;whole dependency groups, balanced by…
@@ -323,7 +325,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotWelcome.js](../../test/shotWelcome.js) — Welcome in both looks and a narrow window, plus provider/tour scenes with fake keys only.
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
-- [test/updatefeed.js](../../test/updatefeed.js) — Public-feed and GitHub precedence regressions with fake network, keys and disposable state.
+- [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.
 - [test/w10-notes-preload.js](../../test/w10-notes-preload.js) — The bridge never exposes folder approval; only the isolated preload&#39;s trusted click sends it.

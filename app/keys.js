@@ -18,7 +18,8 @@ const profiles = require('./profiles');
 const FILE = 'keys.bin';
 const META = 'key-meta.json';
 const DAY = 86400000;
-const SLOT = /^(anthropic|google-safe-browsing|github-updates|(?:ics|github|linear|imap|17track):[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
+const SLOT = /^(anthropic|google-safe-browsing|(?:ics|github|linear|imap|17track):[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}|openai-compatible@https?:\/\/[a-z0-9.:[\]-]+)$/;
+const RETIRED_SLOTS = new Set(['github-updates']);
 const safe = () => require('electron').safeStorage; // looked up per call, so the self-check can swap in a fake
 const listeners = new Set();
 
@@ -34,6 +35,7 @@ function makeStore(owner) {
   let keys = Object.create(null); // slot -> key, in memory only
   let state = 'ok'; // 'locked': keys.bin exists but the Keychain would not decrypt it, so no write may replace it (retried per write)
   let meta = { v: 1, warnDays: 7, slots: {} }; // not secret: expiry dates, added/rejected marks
+  let retiredFound = new Set(); // retired slots present on disk, cleared once on start (§247)
   let settle;
   /** Settles when load() finishes, also on failure. */
   const ready = new Promise(resolve => { settle = resolve; });
@@ -44,6 +46,7 @@ function makeStore(owner) {
   async function load(d) {
     dir = d || null;
     keys = Object.create(null);
+    retiredFound = new Set();
     loadMeta();
     try { if (dir) await read(); } finally { settle(); }
   }
@@ -51,7 +54,12 @@ function makeStore(owner) {
     const r = await readSealed(path.join(dir, FILE), safe(), 1024 * 1024);
     state = r.state === 'locked' ? 'locked' : 'ok';
     keys = Object.create(null);
-    if (r.state === 'ok' && r.data && typeof r.data === 'object') for (const [slot, k] of Object.entries(r.data)) if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
+    if (r.state === 'ok' && r.data && typeof r.data === 'object') {
+      for (const [slot, k] of Object.entries(r.data)) {
+        if (valid(slot) && typeof k === 'string' && k) keys[slot] = k;
+        else if (RETIRED_SLOTS.has(slot)) retiredFound.add(slot);
+      }
+    }
     if (r.state === 'locked' && !quiet) process.stderr.write('stored key could not be read\n'); // Keychain denied: none in memory, file kept
   }
   // Before a write: keys.bin that the Keychain would not unlock is read again; still locked -> nothing is written over it.
@@ -102,6 +110,7 @@ function makeStore(owner) {
     if (!m || m.v !== 1 || !m.slots || typeof m.slots !== 'object') return;
     if (Number.isInteger(m.warnDays) && m.warnDays >= 0 && m.warnDays <= 90) meta.warnDays = m.warnDays;
     for (const [slot, v] of Object.entries(m.slots)) {
+      if (RETIRED_SLOTS.has(slot)) { retiredFound.add(slot); continue; }
       if (!valid(slot) || !v || typeof v !== 'object') continue;
       const o = {};
       if (validDate(v.expires)) o.expires = v.expires;
@@ -109,6 +118,17 @@ function makeStore(owner) {
       if (v.rejected && Number.isFinite(v.rejected.at)) o.rejected = { at: v.rejected.at, message: String(v.rejected.message || '').slice(0, 200) };
       meta.slots[slot] = o;
     }
+  }
+  function purgeRetired(slot) {
+    if (!RETIRED_SLOTS.has(slot)) return Promise.reject(badSlot());
+    return serial(async () => {
+      if (state === 'locked') return 'locked';
+      if (!retiredFound.has(slot)) return 'clean';
+      await save({ ...keys });
+      if (dir && fs.existsSync(path.join(dir, META))) saveMeta();
+      retiredFound.delete(slot);
+      return 'purged';
+    });
   }
   function saveMeta() { if (dir) writePrivate(path.join(dir, META), JSON.stringify(meta)); }
   const slotMeta = slot => (meta.slots[slot] ||= {});
@@ -148,7 +168,7 @@ function makeStore(owner) {
     return true;
   }
   function info(slot) { const m = (valid(slot) && meta.slots[slot]) || {}; return { expires: m.expires || null, addedAt: m.addedAt || null, rejected: m.rejected || null }; }
-  return { ready, load, dir: () => dir, locked: () => state === 'locked', has: slot => !!get(slot), get, set, clear,
+  return { ready, load, dir: () => dir, locked: () => state === 'locked', has: slot => !!get(slot), get, set, clear, purgeRetired,
     setExpiry, expiry, warnDays, expiringSoon, flagRejected, clearRejected, info, dispose() {} };
 }
 
@@ -198,6 +218,13 @@ function clear(slot = 'anthropic', { profile } = {}) {
   if (!valid(slot)) return Promise.reject(badSlot());
   let o; try { o = overrides(profile); } catch (e) { return Promise.reject(e); }
   return o.own ? o.clear(slot) : Promise.resolve(); // nothing of its own to clear
+}
+/** §247: remove a retired slot (github-updates) from disk without re-enabling it. */
+function purgeRetired(slot, P) {
+  if (!RETIRED_SLOTS.has(slot)) return Promise.reject(badSlot());
+  if (!P) return shared.purgeRetired(slot);
+  const o = overrideOf(P);
+  return o && o.own ? o.purgeRetired(slot) : Promise.resolve('clean');
 }
 
 /** fn(slot, isSet, P|null) after every successful set/clear (P: a profile's override; null: the shared key). @returns unsubscribe */
@@ -326,7 +353,7 @@ function register(ctx, slotFor) {
   }, 'both');
 }
 
-module.exports = { load, ready, loadProfile, readyFor, locked, get, keyFor, scopeOf, set, clear, onChange, setExpiry, expiry,
+module.exports = { load, ready, loadProfile, readyFor, locked, get, keyFor, scopeOf, set, clear, purgeRetired, onChange, setExpiry, expiry,
   expiringSoon, warnDays, flagRejected, clearRejected, info, register, ENV_NAMES, ENV_MAX, parseEnv, readEnvFile, importKeys };
 
 // ---------------------------------------------------------------------------------------------
@@ -525,6 +552,15 @@ if (require.main === module) {
       await load(tmp); assert.equal(get('google-safe-browsing'), KG);
       assert.ok(!fs.readFileSync(file, 'utf8').includes(KG));
       await clear('google-safe-browsing'); assert.equal(get('google-safe-browsing'), null);
+      // §247: github-updates slot is retired and purged cleanly from legacy keys.bin / key-meta.json
+      await assert.rejects(set('ghp_legacy_token_0123456789', 'github-updates'), e => e.code === 'bad-input');
+      fs.writeFileSync(file, await fake.encryptStringAsync(JSON.stringify({ anthropic: A, 'github-updates': 'ghp_legacy_token_0123456789' })));
+      fs.writeFileSync(metaFile, JSON.stringify({ v: 1, warnDays: 7, slots: { 'github-updates': { addedAt: 1 } } }));
+      await load(tmp); assert.equal(get('github-updates'), null); assert.equal(get('anthropic'), A);
+      assert.equal(await purgeRetired('github-updates'), 'purged');
+      assert.deepEqual(JSON.parse((await fake.decryptStringAsync(fs.readFileSync(file))).result), { anthropic: A });
+      assert.equal(JSON.parse(fs.readFileSync(metaFile, 'utf8')).slots['github-updates'], undefined);
+      assert.equal(await purgeRetired('github-updates'), 'clean');
       console.log('keys self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

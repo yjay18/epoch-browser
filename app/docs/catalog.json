@@ -4400,6 +4400,132 @@
           "scope": "gate Send on prepared state and await readiness in acceptance and captures"
         }
       ]
+    },
+    "247": {
+      "summary": "App-wide update state, single install lock and GitHub-token update retirement",
+      "areas": [
+        "storage-import-recovery",
+        "internal-pages-docs",
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "244",
+          "scope": "retire GitHub-token updates and consolidate state app-wide"
+        },
+        {
+          "kind": "amends",
+          "target": "52",
+          "scope": "feed-only app-wide updater with one install lock"
+        },
+        {
+          "kind": "amends",
+          "target": "208",
+          "scope": "one app-wide install lock around swap and rollback"
+        },
+        {
+          "kind": "amends",
+          "target": "239",
+          "scope": "daily check runs once for the app after first web page"
+        }
+      ]
+    },
+    "248": {
+      "summary": "Validated release config, cross-platform afterPack placement and one-command feed release",
+      "areas": [
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "243",
+          "scope": "verify stapled app/DMG and release config before feed upload"
+        },
+        {
+          "kind": "amends",
+          "target": "244",
+          "scope": "add updateKey, keygen, promote, Blob upload, site vault seal and live poll"
+        }
+      ]
+    },
+    "249": {
+      "summary": "Move to Applications prompt and writable-location download gate",
+      "areas": [
+        "storage-import-recovery",
+        "shell-ipc",
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "52",
+          "scope": "require Applications location and writable parent before downloading"
+        },
+        {
+          "kind": "amends",
+          "target": "247",
+          "scope": "remember Not now app-wide and re-ask once when an update is ready"
+        }
+      ]
+    },
+    "250": {
+      "summary": "Release notes display and app-wide Early builds channel switch",
+      "areas": [
+        "storage-import-recovery",
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "244",
+          "scope": "add plain-text notes and regular/early channel selection without downgrades"
+        },
+        {
+          "kind": "amends",
+          "target": "247",
+          "scope": "persist Early builds preference app-wide in update-state.json"
+        }
+      ]
+    },
+    "251": {
+      "summary": "Ed25519 signed update manifests verified against baked updateKey",
+      "areas": [
+        "storage-import-recovery",
+        "build-install",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "244",
+          "scope": "require valid Ed25519 signature and platform darwin for every feed manifest"
+        },
+        {
+          "kind": "amends",
+          "target": "248",
+          "scope": "sign manifests with DOT_UPDATE_SIGNING_KEY matching updateKey"
+        }
+      ]
+    },
+    "252": {
+      "summary": "App-wide compact update check history at update-history.json",
+      "areas": [
+        "storage-import-recovery",
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "247",
+          "scope": "record last 10 sanitized check results in ctx.root/update-history.json"
+        }
+      ]
     }
   },
   "fileSummaries": {

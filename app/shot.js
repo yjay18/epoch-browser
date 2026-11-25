@@ -1037,7 +1037,23 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await until('phase F settings', () => wc.executeJavaScript('!!document.getElementById("memoryItems")?.children.length'));
     for (const [section, name] of [['memory', '90-memory'], ['backup', '91-backup'], ['about', '92-updates']]) {
       await wc.executeJavaScript(`openSettingsSection('${section}'); document.fonts.ready.then(() => true)`);
-      if (section === 'about') await wc.executeJavaScript(`document.getElementById('updateInstall').hidden=false; document.getElementById('updateStatus').textContent='Version 0.2.0 is ready · restart when you choose'; true`);
+      if (section === 'about') await wc.executeJavaScript(`(() => {
+        document.getElementById('updateEarlyRow').hidden = false;
+        document.getElementById('updateCheck').disabled = false;
+        document.getElementById('updateInstall').hidden = false;
+        document.getElementById('updateStatus').textContent = 'Version 0.2.0 is ready · restart when you choose';
+        const n = document.getElementById('updateNotes'); n.textContent = 'Faster tab switching, signed updates and early builds.'; n.hidden = false;
+        const h = document.getElementById('updateHistory'); h.replaceChildren();
+        for (const [res, early, when] of [['ready 0.2.0', true, 'Nov 25, 10:15'], ['current', false, 'Nov 24, 09:00']]) {
+          const li = document.createElement('li');
+          const r = document.createElement('span'); r.className = 'uh-result'; r.textContent = res; li.append(r);
+          if (early) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = 'Early'; li.append(b); }
+          const t = document.createElement('span'); t.className = 'uh-time'; t.textContent = when; li.append(t);
+          h.append(li);
+        }
+        h.hidden = false;
+        return true;
+      })()`);
       await sleep(SETTLE_MS); await shoot(p + name);
     }
     const dialog = require('electron').dialog, originalPick = dialog.showOpenDialog;
@@ -1066,7 +1082,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await chat.remove(id); await memory.remove(item.id); tabs.activate(web);
     for (const [name, req] of [
       ['96-recovery', { kind: 'recovery', origin: 'Dot', text: 'Dot quit unexpectedly', choices: [{ id: 'restore', label: 'Restore tabs' }, { id: 'skip', label: 'Not now' }], safe: 'skip' }],
-      ['99-update-ready', { kind: 'update', origin: 'Dot', text: 'Version 0.2.0 is ready', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }],
+      ['99-update-ready', { kind: 'update', origin: 'Dot', text: 'Version 0.2.0 is ready · Faster tab switching and signed updates', choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }],
       ['97-hung', { kind: 'hung', origin: 'Dot', text: 'This tab is not responding', choices: [{ id: 'wait', label: 'Wait' }, { id: 'reload', label: 'Reload' }], safe: 'wait' }]
     ]) {
       const done = prompt(req); await until('phase F prompt', () => visible('#prompt')); await sleep(SETTLE_MS); await shoot(p + name); press('Escape'); await done; await gone('#prompt');
@@ -2246,7 +2262,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW9Docs, passWave5Listen };
+      if (ONLY) { const named = { passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW9Docs, passWave5Listen };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

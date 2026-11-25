@@ -1,39 +1,301 @@
-// Public-feed and GitHub precedence regressions with fake network, keys and disposable state.
+// Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions (§247, §249–§252).
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm');
-const U=require('../updates'),C=require('../release-config');
-const root=fs.mkdtempSync(path.join(os.tmpdir(),'dot-feed-'));
-(async()=>{
-  const feed='https://fixture.public.blob.vercel-storage.com/feed/',meta={version:'99.0.0',arch:process.arch,file:`Dot-99.0.0-${process.arch}.zip`,sha512:'a'.repeat(128),vmp:true};
-  assert.equal(U.validateFeedManifest(meta,'1.0.0').current,false);
-  assert.equal(U.validateFeedManifest({...meta,version:'0.0.1',file:`Dot-0.0.1-${process.arch}.zip`},'1.0.0').current,true);
-  for(const patch of [{file:'../Dot-99.0.0-arm64.zip'},{file:'https://evil.test/Dot-99.0.0-arm64.zip'},{arch:'wrong'},{version:'v99.0.0'},{vmp:false},{sha512:'a'.repeat(127)},{file:`Dot-99.0.1-${process.arch}.zip`}]) assert.throws(()=>U.validateFeedManifest({...meta,...patch},'1.0.0'),/manifest/);
-  const saved=globalThis.fetch,calls=[];
+const assert = require('node:assert/strict'), crypto = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
+const U = require('../updates'), C = require('../release-config');
+
+function makeZip(name = 'Dot.app/Contents/Info.plist') {
+  const n = Buffer.from(name);
+  const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
+  local.writeUInt32LE(0x04034b50); local.writeUInt16LE(n.length, 26);
+  central.writeUInt32LE(0x02014b50); central.writeUInt16LE(n.length, 28);
+  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 10); end.writeUInt32LE(local.length + n.length, 16);
+  return Buffer.concat([local, n, central, n, end]);
+}
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
+(async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { publicKey: wrongPub } = crypto.generateKeyPairSync('ed25519');
+  const pubKey = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  const wrongKey = wrongPub.export({ format: 'der', type: 'spki' }).toString('base64');
+  const feed = 'https://fixture.public.blob.vercel-storage.com/feed/';
+  const zipBuf = makeZip();
+  const zipHash = crypto.createHash('sha512').update(zipBuf).digest('hex');
+
+  const sign = fields => {
+    const m = {
+      platform: 'darwin', arch: process.arch, channel: 'regular', version: '99.0.0',
+      file: `Dot-99.0.0-${process.arch}.zip`, sha512: zipHash, vmp: true, notes: 'Faster tabs', ...fields
+    };
+    return { ...m, sig: U.signManifest(m, privateKey) };
+  };
+
+  // §251: signed manifest validation
+  const validMeta = sign({});
+  assert.equal(U.validateFeedManifest(validMeta, '1.0.0', { updateKey: pubKey }).current, false);
+  assert.equal(U.validateFeedManifest(sign({ version: '0.0.1', file: `Dot-0.0.1-${process.arch}.zip` }), '1.0.0', { updateKey: pubKey }).current, true);
+  // Notes control chars stripped while signature verified over raw notes
+  const ctrlMeta = sign({ notes: 'Hello\x07\x00 world\n' });
+  assert.equal(U.validateFeedManifest(ctrlMeta, '1.0.0', { updateKey: pubKey }).meta.notes, 'Hello world');
+  // Missing updateKey refuses updates
+  assert.throws(() => U.validateFeedManifest(validMeta, '1.0.0', {}), /signing key/);
+  // Missing sig refused
+  assert.throws(() => U.validateFeedManifest({ ...validMeta, sig: undefined }, '1.0.0', { updateKey: pubKey }), /signature/);
+  // Wrong key refused
+  assert.throws(() => U.validateFeedManifest(validMeta, '1.0.0', { updateKey: wrongKey }), /signature/);
+  // Tampered field breaks signature
+  for (const patch of [{ version: '99.0.1' }, { notes: 'Tampered' }, { sha512: 'b'.repeat(128) }, { arch: 'x64' }, { platform: 'linux' }, { vmp: false }]) {
+    assert.throws(() => U.validateFeedManifest({ ...validMeta, ...patch }, '1.0.0', { updateKey: pubKey }), /manifest|signature/);
+  }
+  // Wrong channel for file name refused
+  assert.throws(() => U.validateFeedManifest(sign({ channel: 'early' }), '1.0.0', { channel: 'regular', updateKey: pubKey }), /manifest/);
+  assert.throws(() => U.validateFeedManifest(sign({ channel: 'regular' }), '1.0.0', { channel: 'early', updateKey: pubKey }), /manifest/);
+  // Notes > 500 refused
+  assert.throws(() => U.validateFeedManifest(sign({ notes: 'a'.repeat(501) }), '1.0.0', { updateKey: pubKey }), /manifest/);
+
+  // §252: shortError strips URLs and paths
+  const cleaned = U.shortError(new Error('Failed fetching https://secret.blob.test/token?x=1 from /Users/owner/Library/Dot/file.zip'));
+  assert(!cleaned.includes('https://') && !cleaned.includes('/Users/') && cleaned.length <= 80);
+
+  // Feed transport: no auth headers, no redirects, origin lock, size cap
+  const savedFetch = globalThis.fetch, calls = [];
   try {
-    globalThis.fetch=async(url,opts)=>{calls.push([String(url),opts]);return new Response(JSON.stringify(meta));};
-    assert.deepEqual(await U.requestFeed(feed+'dot-update-arm64.json',feed,16384,true),meta);
-    assert(!calls[0][1].headers);assert.equal(calls[0][1].redirect,'error');assert(calls[0][1].signal instanceof AbortSignal);
-    const count=calls.length;
-    await assert.rejects(U.requestFeed('https://evil.test/file',feed,16384),/origin/);
-    await assert.rejects(U.requestFeed('https://evil.test/file','https://evil.test/',16384),/feed/);assert.equal(calls.length,count);
-    globalThis.fetch=async()=>new Response('x'.repeat(16385));await assert.rejects(U.requestFeed(feed+'m',feed,16384),/large/);
-    globalThis.fetch=async()=>new Response(null,{status:302,headers:{location:feed+'zip'}});await assert.rejects(U.requestFeed(feed+'m',feed,16384),/redirect/);
-    globalThis.fetch=async()=>({ok:true,url:'https://evil.test/x',status:200});await assert.rejects(U.requestFeed(feed+'m',feed,16384),/redirect/);
-  } finally {globalThis.fetch=saved;}
-  const src=fs.readFileSync(require.resolve('../updates'),'utf8');
-  let clock=Date.now(),token='fixture-token',config={updateFeed:feed},reply={tag_name:'v0.0.1'},network=[];const handlers={},timers=[];
-  const P={id:'fixture',dir:root},mod={exports:{}};
-  const req=id=>id==='./keys'?{get:()=>token,readyFor:async()=>{}}:id==='./profiles'?{list:()=>[P],isUnlocked:()=>true,windowOf:()=>null}:id==='./release-config'?{...C,load:()=>config}:id==='./first-web-page'?{seen:true}:id==='./settings-store'?{of:()=>({get:()=>({automatic:true})})}:require(path.resolve(__dirname,'..',id));
-  // Builtins stay on Node's resolver; app modules above are the only fakes.
-  const requireFake=id=>id.startsWith('node:')?require(id):req(id);
-  vm.runInNewContext(src,{module:mod,exports:mod.exports,require:requireFake,Buffer,URL,AbortSignal,Date:{now:()=>clock},process:{arch:process.arch,platform:'darwin',execPath:path.join(root,'Dot.app/Contents/MacOS/Dot'),env:{},argv:[]},setInterval:f=>(timers.push(f),{unref(){}}),setTimeout:f=>({unref(){}}),fetch:async(url,options)=>{network.push([String(url),options]);return new Response(JSON.stringify(reply));}});
-  mod.exports.register({isTest:false,app:{isPackaged:true},root,handle:(ch,fn,scope)=>{handlers[ch]=fn;assert.equal(scope,'settings');}});
-  const m={profile:P};assert.equal(handlers['updates:status']({},m).source,'github');
-  assert((await handlers['updates:check']({},m)).ok);assert(network[0][0].startsWith('https://api.github.com/repos/yjay18/dot-browser/'));assert.equal(network[0][1].headers.Authorization,'Bearer fixture-token');assert.equal(network[0][1].redirect,'manual');
-  token=null;assert.equal(handlers['updates:status']({},m).source,'feed');
-  reply={...meta,arch:'wrong'};await assert.rejects(handlers['updates:check']({},m),/manifest/);assert.equal(network.at(-1)[0],feed+`dot-update-${process.arch}.json`);assert(!network.at(-1)[1].headers);
-  const networkBeforeTick=network.length;clock+=86400001;reply={...meta,version:'0.0.1',file:`Dot-0.0.1-${process.arch}.zip`};timers[0]();await new Promise(setImmediate);
-  assert.equal(network.length,networkBeforeTick+1,'daily tick also checks token-free feeds');assert(!network.at(-1)[1].headers);assert.equal(handlers['updates:status']({},m).status,'current');
-  config={};assert.equal(handlers['updates:status']({},m).source,null);await assert.rejects(handlers['updates:check']({},m),/GitHub token/);
+    globalThis.fetch = async (url, opts) => { calls.push([String(url), opts]); return new Response(JSON.stringify(validMeta)); };
+    assert.deepEqual(await U.requestFeed(feed + 'dot-update-arm64.json', feed, 16384, true), validMeta);
+    assert(!calls[0][1].headers); assert.equal(calls[0][1].redirect, 'error'); assert(calls[0][1].signal instanceof AbortSignal);
+    const count = calls.length;
+    await assert.rejects(U.requestFeed('https://evil.test/file', feed, 16384), /origin/);
+    await assert.rejects(U.requestFeed('https://evil.test/file', 'https://evil.test/', 16384), /feed/);
+    assert.equal(calls.length, count);
+    globalThis.fetch = async () => new Response('x'.repeat(16385)); await assert.rejects(U.requestFeed(feed + 'm', feed, 16384), /large/);
+    globalThis.fetch = async () => new Response(null, { status: 302, headers: { location: feed + 'zip' } }); await assert.rejects(U.requestFeed(feed + 'm', feed, 16384), /redirect/);
+    globalThis.fetch = async () => ({ ok: true, url: 'https://evil.test/x', status: 200 }); await assert.rejects(U.requestFeed(feed + 'm', feed, 16384), /redirect/);
+  } finally { globalThis.fetch = savedFetch; }
+
+  // Full register() harness for §247, §249, §250, §251, §252
+  function makeHarness(subName) {
+    const dir = path.join(root, subName); fs.mkdirSync(dir, { recursive: true });
+    const src = fs.readFileSync(require.resolve('../updates'), 'utf8');
+    let clock = Date.now();
+    let config = { updateFeed: feed, updateKey: pubKey };
+    let currentVersion = '0.1.1';
+    let inApps = true, writable = true, moveResult = true, moveConflict = null;
+    let releaseCalls = 0, moveCalls = [], quitCalls = 0, purgedSlots = [];
+    let regularReply = null, earlyReply = null, zipReplies = 0, manifestDelay = 0;
+    const P1 = { id: 'p1', dir: path.join(dir, 'p1') }, P2 = { id: 'p2', dir: path.join(dir, 'p2') };
+    fs.mkdirSync(P1.dir); fs.mkdirSync(P2.dir);
+    let focused = P2, autoByProfile = { p1: false, p2: true };
+    const handlers = {}, timers = [], prompts = [], notices = [], network = [];
+    let promptAnswer = 'later';
+
+    const req = id => id === './keys' ? { ready: Promise.resolve(), readyFor: async () => {}, purgeRetired: async slot => { purgedSlots.push(slot); return 'purged'; } }
+      : id === './profiles' ? { list: () => [P1, P2], lastUsed: () => focused, recentList: () => [focused, focused === P2 ? P1 : P2], isUnlocked: () => true, windowOf: P => ({ profile: P }) }
+      : id === './release-config' ? { ...C, load: () => config }
+      : id === './first-web-page' ? { seen: true }
+      : id === './settings-store' ? { of: P => ({ get: () => ({ automatic: !!autoByProfile[P.id] }) }) }
+      : id === './takeover' ? { list: () => [] }
+      : id === './agent' ? { isBusy: () => false }
+      : id === './chat-store' ? { of: { has: () => false } }
+      : id === './package.json' ? { get version() { return currentVersion; } }
+      : require(path.resolve(__dirname, '..', id));
+    const requireFake = id => id.startsWith('node:') ? require(id) : req(id);
+    const mod = { exports: {} };
+    vm.runInNewContext(src, {
+      module: mod, exports: mod.exports, require: requireFake, Buffer, URL, AbortSignal,
+      Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
+      process: { arch: process.arch, platform: 'darwin', execPath: path.join(dir, 'Dot.app/Contents/MacOS/Dot'), env: {}, argv: [] },
+      setInterval: f => (timers.push(f), { unref() {} }),
+      setTimeout: (f, ms) => ({ unref() {} }),
+      fetch: async (url, options) => {
+        const u = String(url); network.push([u, options]);
+        if (manifestDelay) await new Promise(r => setTimeout(r, manifestDelay));
+        if (u.endsWith(`dot-update-${process.arch}.json`)) {
+          if (!regularReply) return new Response('not found', { status: 404 });
+          return new Response(JSON.stringify(regularReply));
+        }
+        if (u.endsWith(`dot-update-early-${process.arch}.json`)) {
+          if (!earlyReply) return new Response('not found', { status: 404 });
+          return new Response(JSON.stringify(earlyReply));
+        }
+        if (u.endsWith('.zip')) { zipReplies++; return new Response(zipBuf); }
+        return new Response('missing', { status: 404 });
+      }
+    });
+    const ctrl = mod.exports.register({
+      isTest: false,
+      app: { isPackaged: true, once() {}, removeListener() {}, quit() { quitCalls++; } },
+      root: dir,
+      updateOps: {
+        isPackaged: () => true, platform: () => 'darwin', arch: () => process.arch,
+        isInApplicationsFolder: () => inApps, isParentWritable: () => writable,
+        releaseSingleInstanceLock: () => { releaseCalls++; },
+        requestSingleInstanceLock: () => {},
+        moveToApplicationsFolder: opts => {
+          moveCalls.push(opts);
+          if (moveConflict) return opts.conflictHandler(moveConflict);
+          return moveResult;
+        },
+        extract: async () => {}, verify: async () => {},
+        armInstall: async () => { quitCalls++; }
+      },
+      handle: (ch, fn, scope) => { handlers[ch] = fn; assert.equal(scope, 'settings'); },
+      promptInWindow: async (W, reqObj) => { prompts.push({ profile: W.profile.id, ...reqObj }); return promptAnswer; },
+      forProfile: P => ({
+        sendInternal: (ch, d) => notices.push({ profile: P.id, ch, d }),
+        prompt: async reqObj => { prompts.push({ profile: P.id, ...reqObj }); return promptAnswer; }
+      })
+    });
+    return {
+      dir, ctrl, handlers, timers, prompts, notices, network, P1, P2,
+      get purgedSlots() { return purgedSlots; },
+      get zipReplies() { return zipReplies; },
+      get releaseCalls() { return releaseCalls; },
+      get moveCalls() { return moveCalls; },
+      get quitCalls() { return quitCalls; },
+      setConfig: c => { config = c; },
+      setVersion: v => { currentVersion = v; },
+      setRegular: r => { regularReply = r; },
+      setEarly: e => { earlyReply = e; },
+      setDelay: ms => { manifestDelay = ms; },
+      setLocation: (a, w) => { inApps = a; writable = w; },
+      setMoveOutcome: (res, conflict = null) => { moveResult = res; moveConflict = conflict; },
+      setPromptAnswer: a => { promptAnswer = a; },
+      setFocused: P => { focused = P; },
+      setAuto: m => { autoByProfile = m; },
+      advance: ms => { clock += ms; }
+    };
+  }
+
+  // §247: retired GitHub token route, one app-wide state, one download & prompt across 2 profiles, install lock
+  {
+    const h = makeHarness('appwide');
+    await new Promise(setImmediate);
+    assert.equal(h.handlers['updates:token'], undefined, 'token IPC retired');
+    assert(!('token' in h.handlers['updates:status']({}, { profile: h.P1 })), 'no token field in status');
+    assert.deepEqual(h.purgedSlots, ['github-updates'], 'legacy token slot cleared once on start');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir, 'update-state.json'), 'utf8')).tokenCleared, true);
+
+    h.setRegular(sign({ version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'Smoother scrolling' }));
+    h.setDelay(20);
+    h.setFocused(h.P2);
+    const [r1, r2] = await Promise.all([
+      h.handlers['updates:check']({}, { profile: h.P1 }),
+      h.handlers['updates:check']({}, { profile: h.P2 })
+    ]);
+    assert.equal(r1.status, 'ready'); assert.equal(r2.status, 'ready');
+    assert.equal(h.zipReplies, 1, 'two concurrent profile checks download once');
+    assert.equal(h.prompts.length, 1, 'restart prompt shows once');
+    assert.equal(h.prompts[0].profile, 'p2', 'prompt goes to most recently focused unlocked profile');
+    assert(h.prompts[0].text.includes('Smoother scrolling'), 'restart card shows notes as text');
+    assert.equal(h.handlers['updates:status']({}, { profile: h.P1 }).notes, 'Smoother scrolling');
+    assert(fs.existsSync(path.join(h.dir, 'update-state.json')), 'state stored at ctx.root/update-state.json');
+    assert(!fs.existsSync(path.join(h.P1.dir, 'update-state.json')), 'no per-profile update-state.json');
+
+    // Second install while armed/running refused with "Already installing"
+    assert.equal((await h.handlers['updates:install']({}, { profile: h.P1 })).ok, true);
+    await assert.rejects(h.handlers['updates:install']({}, { profile: h.P2 }), /^Error: Already installing$/);
+  }
+
+  // §247 daily tick: checks once when any unlocked profile has automatic on, skips when all off
+  {
+    const h = makeHarness('tick');
+    h.setRegular(sign({ version: '0.1.1', file: `Dot-0.1.1-${process.arch}.zip` }));
+    h.setAuto({ p1: false, p2: false });
+    h.advance(86400001);
+    h.timers[0](); await new Promise(setImmediate);
+    assert.equal(h.network.length, 0, 'no check when all profiles have automatic off');
+    h.setAuto({ p1: false, p2: true });
+    h.timers[0](); await new Promise(setImmediate);
+    assert.equal(h.network.length, 1, 'daily tick checks once for the app when any unlocked profile has automatic on');
+  }
+
+  // §249: Move to Applications
+  {
+    const h = makeHarness('move');
+    h.setLocation(false, true);
+    assert.equal(h.handlers['updates:status']({}, { profile: h.P1 }).status, 'move-needed');
+    // First launch shows "Move Dot to Applications?" with Not now and Move
+    h.setPromptAnswer('later');
+    await h.ctrl.onLaunch({ profile: h.P1 });
+    assert.equal(h.prompts.length, 1);
+    assert.equal(h.prompts[0].text, 'Move Dot to Applications?');
+    assert.deepEqual(Array.from(h.prompts[0].choices, c => c.label), ['Not now', 'Move']);
+    // Not now remembered app-wide: another launch does NOT prompt
+    h.ctrl.resetForTest();
+    await h.ctrl.onLaunch({ profile: h.P1 });
+    assert.equal(h.prompts.length, 1, 'Not now remembered across launches');
+
+    // Update check sees newer version -> status move-needed, nothing downloads, asks ONCE
+    h.setRegular(sign({ version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'New build' }));
+    const r = await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(r.status, 'move-needed');
+    assert.equal(h.zipReplies, 0, 'nothing downloads outside /Applications');
+    assert.equal(h.prompts.length, 2, 'asks again once when update is ready');
+    assert.equal(h.prompts[1].text, 'Move Dot to Applications?');
+    // Second check does NOT ask again
+    await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(h.prompts.length, 2, 'asks again ONLY once when update is ready');
+
+    // Move with conflict 'exists' replaces existing copy; calls releaseSingleInstanceLock first
+    h.setMoveOutcome(true, 'exists');
+    assert.equal((await h.handlers['updates:move']({}, { profile: h.P1 })).ok, true);
+    assert.equal(h.releaseCalls, 1);
+    assert.equal(h.moveCalls.length, 1);
+
+    // Move with conflict 'existsAndRunning' refuses with "Quit the other Dot first"
+    h.setMoveOutcome(false, 'existsAndRunning');
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Quit the other Dot first$/);
+
+    // In /Applications but parent not writable -> move-needed and nothing downloads
+    h.setLocation(true, false);
+    const rUnwritable = await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(rUnwritable.status, 'move-needed');
+    assert.equal(h.zipReplies, 0, 'nothing downloads when parent folder is not writable');
+  }
+
+  // §250: Early builds switch, newer valid wins, never downgrade; §252 history cap 10
+  {
+    const h = makeHarness('early');
+    assert.equal(h.handlers['updates:status']({}, { profile: h.P1 }).early, false);
+    await h.handlers['updates:early']({ enabled: true }, { profile: h.P1 });
+    assert.equal(h.handlers['updates:status']({}, { profile: h.P2 }).early, true, 'early switch is app-wide');
+
+    // Early ON: reads both regular and early, takes newer valid one (early 0.3.0 > regular 0.2.0)
+    h.setRegular(sign({ channel: 'regular', version: '0.2.0', file: `Dot-0.2.0-${process.arch}.zip`, notes: 'Reg notes' }));
+    h.setEarly(sign({ channel: 'early', version: '0.3.0', file: `Dot-0.3.0-${process.arch}.zip`, notes: 'Early notes' }));
+    const resEarly = await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(resEarly.status, 'ready');
+    assert.equal(resEarly.version, '0.3.0');
+    assert.equal(resEarly.channel, 'early');
+    assert.equal(resEarly.notes, 'Early notes');
+
+    // Early ON when regular (0.4.0) is newer than early (0.3.0): regular wins
+    h.ctrl.resetForTest();
+    h.setRegular(sign({ channel: 'regular', version: '0.4.0', file: `Dot-0.4.0-${process.arch}.zip`, notes: 'Reg 0.4' }));
+    const resReg = await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(resReg.version, '0.4.0');
+    assert.equal(resReg.channel, 'regular');
+
+    // Early OFF: regular only, and never downgrade (running 0.5.0 while regular is 0.4.0)
+    h.ctrl.resetForTest();
+    await h.handlers['updates:early']({ enabled: false }, { profile: h.P1 });
+    h.setVersion('0.5.0');
+    const netBefore = h.network.length;
+    const resOff = await h.handlers['updates:check']({}, { profile: h.P1 });
+    assert.equal(resOff.status, 'current', 'never downgrades when turning early builds off');
+    assert.equal(h.network.length, netBefore + 1, 'fetches regular manifest only when early is off');
+
+    // Missing updateKey refuses updates
+    h.setConfig({ updateFeed: feed });
+    await assert.rejects(h.handlers['updates:check']({}, { profile: h.P1 }), /signing key/);
+
+    // §252: history capped at 10 entries, newest first, no URLs/paths
+    h.setConfig({ updateFeed: feed, updateKey: pubKey });
+    for (let i = 0; i < 12; i++) await h.handlers['updates:check']({}, { profile: h.P1 });
+    const hist = JSON.parse(fs.readFileSync(path.join(h.dir, 'update-history.json'), 'utf8'));
+    assert.equal(hist.length, 10, 'history keeps last 10 check results');
+    assert(hist.every(x => Number.isFinite(x.at) && (x.channel === 'regular' || x.channel === 'early') && typeof x.result === 'string' && !x.result.includes('://')));
+  }
+
   console.log('updatefeed checks passed');
-})().finally(()=>fs.rmSync(root,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1;});
+})().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });

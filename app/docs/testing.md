@@ -152,3 +152,5 @@ DOT_SHOT_PASSES=passFeedback test/electron-lock.sh npm run shot -- /tmp/dot-w36-
 
 The shot sends nothing. It adds one image to shot.js's expected count. Native
 regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
+
+§§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `DOT_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/dot-w37-about-shots`.

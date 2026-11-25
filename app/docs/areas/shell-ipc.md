@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§249 calls `updates.onLaunch(first)` after startup window creation on packaged macOS builds so first launch outside `/Applications` shows one Dot prompt card (`Move Dot to Applications?`, `Not now` / `Move`).
+
 §246 keeps feedback Send disabled until preparation resolves and publishes `data-ready` on the sheet. Pending switches and previews stay hidden; main rejects early sends and refuses to omit a selected screenshot. Feedback fields and keyboard focus use quiet foreground-based borders/rings; the switch on state retains the accent.
 
 §245 adds Help → Send feedback… and `/feedback` only when configured. The exact owning main shell prepares a masked, memory-only preview and sends only note and boolean choices. Feedback has separate modal isolation from welcome, including native stacking/shortcuts and renderer recovery. Private windows omit screenshot/address. See [privacy](privacy-blocking.md), Node `node test/feedback.js`, hidden `feedback` and capture `passFeedback`.

@@ -1471,6 +1471,7 @@ app.whenReady().then(async () => {
   if (pendingFiles.length && first) openFiles(first, pendingFiles.splice(0));
   reportDamaged(first);
   reportMigration(first, mig);
+  require('./updates').onLaunch(first);
   if (IMPORT_ARG !== null) importFromFlag(first, IMPORT_ARG).catch(() => {});
   if (SMOKE) runSmoke(first);
   else if (SHOT) runShot(first);

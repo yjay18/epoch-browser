@@ -32,7 +32,7 @@ if (page) {
     recall: { status: () => call('recall:status', {}), clear: () => call('recall:clear', { confirmed: true }) }, // 70
     memory: { list: () => call('memory:list', {}), save: (text, id) => call('memory:save', { text, id }), remove: id => call('memory:delete', { id }) },
     backup: { weekly: enabled => call('backup:weekly', { enabled }), status: () => call('backup:status', {}), folder: () => call('backup:folder', {}), now: opts => call('backup:now', plain(opts)), preview: password => call('backup:preview', { password }), restore: id => call('backup:restore', { id }), export: kind => call('backup:export', { kind }) },
-    updates: { status: () => call('updates:status', {}), token: token => call('updates:token', { token }), check: () => call('updates:check', {}), install: () => call('updates:install', {}) },
+    updates: { status: () => call('updates:status', {}), check: () => call('updates:check', {}), install: () => call('updates:install', {}), move: () => call('updates:move', {}), early: enabled => call('updates:early', { enabled: enabled === true }) },
     routines: { list: () => call('routines:list', {}), test: value => call('routines:test', { value }), save: (value, id, version) => call('routines:save', { value, id, version }), remove: id => call('routines:delete', { id }), runs: () => call('schedules:open', { view: 'runs' }) },
     teach: { state: () => call('teach:state', {}), discard: () => call('teach:discard', {}) },
     skills:{list:()=>call('skills:list',{}),approve:(id,apis)=>call('skills:approve',{id,apis})},
@@ -165,7 +165,7 @@ if (page) {
     labWorkspaces: { list: () => call('lab-workspaces:list', {}), remove: name => call('lab-workspaces:delete', { name, confirmed: true }) }
   };
   const EVENTS = page === 'import' ? ['import:update', 'profiles:update']
-    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update'];
+    : ['looks:update', 'settings:section', 'routines:update', 'settings:changed', 'usage:update', 'key:expiring', 'key:rejected', 'keys:update', 'mcp:update', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'dashboards:update', 'extensions:update', 'accounts:update', 'updates:ready'];
   api.on = (event, cb) => {
     if (!EVENTS.includes(event)) throw new Error('dotInternal.on: unknown event ' + event);
     const handler = (_e, data) => cb(data);

@@ -16,7 +16,7 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
-§244: Settings About keeps the GitHub release token field and enables update checks for either a saved token or configured public feed, using updates:status.source. [Storage and recovery](storage-import-recovery.md) owns download and install gates.
+§§247, 249–252: Settings › About retires the GitHub release token controls, exposes an app-wide `Early builds` switch only when `updateFeed` is configured, shows a `Move` button when status is `move-needed`, displays manifest `notes` as plain text, and renders the last 10 app-wide checks as a compact list via `textContent`. [Storage and recovery](storage-import-recovery.md) owns signature, location, download and install gates.
 
 §241.1 serves bundled tour article assets through an HTTP handler in one temporary memory session. This is an untrusted web page with no preload, scripts or external resources, not an installed internal page. The real web shield remains governed by its ordinary HTTP and blocking state rules. A shipped CSS look is inserted only into that exact example renderer, without calling site-styles or a provider. User origin important rules keep the complete dark look above the plain author sheet. Each demonstration owns its CSS keys and waits for the transition before reporting completion.
 
