@@ -1,6 +1,6 @@
 {
   "name": "dot-browser",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "A design-led desktop browser with local pluggable looks and art.",
   "main": "main.js",
