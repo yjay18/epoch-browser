@@ -13367,6 +13367,12 @@ release uploads and becomes feed-only. Compatibility with 0.1.1 testers is
 preserved by keeping `dot-update-<arch>.json`, `Dot-<v>-<arch>.zip` and the
 Vercel Blob origin unchanged while only adding manifest fields.
 
+Amends §247: locked profiles are no longer skipped permanently by the legacy
+token purge. `profiles.onUnlock` triggers purging each profile with a key file
+(`keys.bin` or `key-meta.json`) when it unlocks, tracking cleared profile ids in
+`update-state.json` and setting `tokenCleared` only once shared keys and every
+profile with a key file have been purged.
+
 ## 248. Release config and one-command release
 
 Amends §243 and §244. `release-config.js` validates all four owner fields:
@@ -13396,6 +13402,20 @@ secrets. `bin/release.js` also provides `keygen <privateKeyPath>` (mode `0600`,
 no overwrite, prints only the public key) and `promote <version>` (re-signs the
 live early manifest for `regular` and uploads it).
 
+Amends §248: `bin/release.js` passes `SEAL_PAYLOAD` (absolute path to
+`payload.json`) alongside `SEAL_STARS`, uploads zip and DMG with
+`--cache-control-max-age 60`, refuses to overwrite an existing zip URL unless
+`--replace` is given (warning that a CDN may serve old bytes for up to 60 s),
+and reorders publishing so a failure leaves nothing live: upload zip, upload
+DMG, update/seal/diff/confirm/commit/push the site, then upload the manifest
+last and poll. Answering `N` or failing before the manifest aborts without
+uploading the manifest and prints the exact `--no-build` resume command.
+`--no-build` skips `npm run dist` while still running every bundle check on
+existing `dist` output. `promote` checks that the promoted version is newer than
+the live regular manifest and runs the same vault/seal/push step for the
+promoted DMG before uploading the regular manifest, aborting with a clear
+message if the site was not updated.
+
 ## 249. Move to Applications
 
 Amends §52 and §247. On packaged macOS builds launched outside `/Applications`,
@@ -13411,6 +13431,18 @@ The updater downloads an update zip only when `app.isInApplicationsFolder()` is
 true and the parent folder is writable; otherwise status is `move-needed`,
 Settings › About shows a `Move` button, and nothing downloads. All tests inject
 location and move fakes and never invoke the real move.
+
+Amends §249: Move is offered only when `!app.isInApplicationsFolder()`. When
+already in `/Applications` without write access, status is `not-writable`,
+Settings › About shows `Dot can't update itself here` with no Move button and no
+download, and `updates:move` refuses without releasing the single-instance lock.
+Before replacing an existing `/Applications/Dot.app` (`exists`), the conflict
+handler reads `CFBundleShortVersionString` from `Contents/Info.plist` and
+refuses equal or newer versions with `A newer Dot is already in Applications`.
+Repeated Move clicks are guarded while a move is active; whenever the process
+remains running after a move attempt (`false` return, exception, conflict or a
+cancelled quit), `app.requestSingleInstanceLock()` is re-taken and Dot quits if
+it returns `false`.
 
 ## 250. What's new and early builds
 

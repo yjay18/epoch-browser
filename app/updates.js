@@ -1,9 +1,17 @@
 // Signed app-wide feed updates (§247, §249–§252). Every release passes signature, hash, zip, identity, Gatekeeper and VMP gates.
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const { promisify } = require('node:util'), execFile = promisify(require('node:child_process').execFile);
+const { promisify } = require('node:util'), cp = require('node:child_process'), execFile = promisify(cp.execFile), execFileSync = cp.execFileSync;
 const MAX = 768 * 1024 * 1024, MAX_HISTORY = 10, MAX_NOTES = 500;
 const { writePrivate, readJson } = require('./store');
+
+function readBundleVersion(appPath, runSync = execFileSync) {
+  const plist = path.join(appPath, 'Contents/Info.plist');
+  try {
+    const out = String(runSync('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', plist], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) || '').trim();
+    return /^v?\d+\.\d+\.\d+$/.test(out) ? out.replace(/^v/, '') : null;
+  } catch { return null; }
+}
 
 function newer(next, current) {
   const parse = v => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
@@ -153,7 +161,8 @@ function register(ctx) {
       early: saved?.early === true,
       moveDismissed: saved?.moveDismissed === true,
       moveAskedUpdate: saved?.moveAskedUpdate === true,
-      tokenCleared: saved?.tokenCleared === true
+      tokenCleared: saved?.tokenCleared === true,
+      tokenClearedProfiles: Array.isArray(saved?.tokenClearedProfiles) ? saved.tokenClearedProfiles.filter(x => typeof x === 'string') : []
     };
   }
   let persisted = loadPersisted();
@@ -171,6 +180,8 @@ function register(ctx) {
 
   let state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
   let installLocked = false;
+  let moving = false;
+  let moveQuitTimer = null;
   let checkInFlight = null;
   let movePromptedThisRun = false;
 
@@ -183,6 +194,8 @@ function register(ctx) {
       platform: () => (injected?.platform ? injected.platform() : process.platform),
       arch: () => (injected?.arch ? injected.arch() : process.arch),
       installedPath,
+      applicationsAppPath: () => (injected?.applicationsAppPath ? injected.applicationsAppPath() : '/Applications/Dot.app'),
+      readAppVersion: injected?.readAppVersion || (p => readBundleVersion(p)),
       isInApplicationsFolder: () => (injected?.isInApplicationsFolder ? injected.isInApplicationsFolder()
         : (typeof ctx.app.isInApplicationsFolder === 'function' ? ctx.app.isInApplicationsFolder() : false)),
       isParentWritable: () => {
@@ -191,6 +204,8 @@ function register(ctx) {
       },
       releaseSingleInstanceLock: () => (injected?.releaseSingleInstanceLock ? injected.releaseSingleInstanceLock() : ctx.app.releaseSingleInstanceLock?.()),
       requestSingleInstanceLock: () => (injected?.requestSingleInstanceLock ? injected.requestSingleInstanceLock() : ctx.app.requestSingleInstanceLock?.()),
+      quit: () => (injected?.quit ? injected.quit() : ctx.app.quit?.()),
+      moveQuitTimeoutMs: Number.isFinite(injected?.moveQuitTimeoutMs) ? injected.moveQuitTimeoutMs : 60000,
       moveToApplicationsFolder: opts => (injected?.moveToApplicationsFolder ? injected.moveToApplicationsFolder(opts) : ctx.app.moveToApplicationsFolder(opts)),
       extract: injected?.extract || (async (zipFile, dir) => { await execFile('/usr/bin/ditto', ['-x', '-k', zipFile, dir]); }),
       verify: injected?.verify || verify,
@@ -202,12 +217,11 @@ function register(ctx) {
     const o = ops();
     return o.isPackaged() && o.platform() === 'darwin';
   };
-  const canDownloadLocation = () => {
+  const needsMove = () => isPackagedMac() && !ops().isInApplicationsFolder();
+  const cantUpdateHere = () => {
     const o = ops();
-    if (!o.isPackaged() || o.platform() !== 'darwin') return true;
-    return o.isInApplicationsFolder() && o.isParentWritable();
+    return isPackagedMac() && o.isInApplicationsFolder() && !o.isParentWritable();
   };
-  const needsMove = () => isPackagedMac() && !canDownloadLocation();
 
   const active = () => profiles.list().some(P => require('./takeover').list(P).length || require('./agent').isBusy(P) || require('./chat-store').of.has(P.id) && require('./chat-store').of(P).busy());
   const loadConfig = () => require('./release-config').load();
@@ -225,7 +239,9 @@ function register(ctx) {
 
   function statusView() {
     const cfg = loadConfig();
-    const effective = (state.status === 'idle' || state.status === 'move-needed') && needsMove() ? 'move-needed' : state.status;
+    const effective = (state.status === 'idle' || state.status === 'move-needed' || state.status === 'not-writable')
+      ? (needsMove() ? 'move-needed' : cantUpdateHere() ? 'not-writable' : 'idle')
+      : state.status;
     return {
       ok: true,
       status: effective,
@@ -239,47 +255,63 @@ function register(ctx) {
     };
   }
 
-  // §247: clear any stored legacy GitHub update token slot once on start.
-  function clearLegacyTokenOnce() {
-    if (persisted.tokenCleared) return;
-    let keys; try { keys = require('./keys'); } catch { return; }
-    if (!keys || typeof keys.purgeRetired !== 'function') return;
-    const jobs = [Promise.resolve(keys.ready).then(() => keys.purgeRetired('github-updates'))];
-    for (const P of profiles.list()) {
-      if (!P || P.incognito || !profiles.isUnlocked(P) || !P.dir) continue;
-      if (fs.existsSync(path.join(P.dir, 'keys.bin')) || fs.existsSync(path.join(P.dir, 'key-meta.json'))) {
-        jobs.push(Promise.resolve(keys.readyFor(P)).then(() => keys.purgeRetired('github-updates', P)));
-      }
+  // §247: clear any stored legacy GitHub update token slot once across shared keys and every profile with a key file (including locked ones as they unlock).
+  let sharedTokenCleared = persisted.tokenCleared;
+  const purgedProfiles = new Set(persisted.tokenClearedProfiles);
+
+  function hasKeyFile(P) {
+    return !!(P && !P.incognito && P.dir && (fs.existsSync(path.join(P.dir, 'keys.bin')) || fs.existsSync(path.join(P.dir, 'key-meta.json'))));
+  }
+
+  function purgeLegacyTokens(onlyProfile = null) {
+    if (persisted.tokenCleared) return Promise.resolve();
+    let keys; try { keys = require('./keys'); } catch { return Promise.resolve(); }
+    if (!keys || typeof keys.purgeRetired !== 'function') return Promise.resolve();
+    const tasks = [];
+    if (!sharedTokenCleared) {
+      tasks.push(Promise.resolve(keys.ready).then(() => keys.purgeRetired('github-updates')).then(res => {
+        if (res !== 'locked') sharedTokenCleared = true;
+      }));
     }
-    Promise.allSettled(jobs).then(res => {
-      if (res.every(r => r.status === 'fulfilled' && r.value !== 'locked')) {
+    const candidates = onlyProfile ? [onlyProfile] : profiles.list();
+    for (const P of candidates) {
+      if (!hasKeyFile(P) || !profiles.isUnlocked(P) || purgedProfiles.has(P.id)) continue;
+      tasks.push(Promise.resolve(keys.readyFor(P)).then(() => keys.purgeRetired('github-updates', P)).then(res => {
+        if (res !== 'locked') purgedProfiles.add(P.id);
+      }));
+    }
+    return Promise.allSettled(tasks).then(() => {
+      if (persisted.tokenCleared) return;
+      const pending = profiles.list().some(P => hasKeyFile(P) && !purgedProfiles.has(P.id));
+      if (sharedTokenCleared && !pending) {
         persisted.tokenCleared = true;
+        persisted.tokenClearedProfiles = [];
         savePersisted();
+      } else {
+        const nextList = [...purgedProfiles];
+        if (JSON.stringify(nextList) !== JSON.stringify(persisted.tokenClearedProfiles)) {
+          persisted.tokenClearedProfiles = nextList;
+          savePersisted();
+        }
       }
     }).catch(() => {});
   }
-  clearLegacyTokenOnce();
+  purgeLegacyTokens();
+  if (typeof profiles.onUnlock === 'function') profiles.onUnlock(P => { purgeLegacyTokens(P); });
 
   async function moveToApplications(fromPrompt = false, promptWin = null) {
+    if (moving) throw new Error('Already moving to Applications');
     const o = ops();
     if (!o.isPackaged() || o.platform() !== 'darwin') throw new Error('Move to Applications needs a packaged Mac build');
-    let runningConflict = false;
-    o.releaseSingleInstanceLock();
-    let moved = false;
-    try {
-      moved = !!o.moveToApplicationsFolder({
-        conflictHandler: conflictType => {
-          if (conflictType === 'existsAndRunning') { runningConflict = true; return false; }
-          return conflictType === 'exists';
-        }
-      });
-    } catch (e) {
-      try { o.requestSingleInstanceLock(); } catch {}
-      throw e;
-    }
-    if (runningConflict) {
-      try { o.requestSingleInstanceLock(); } catch {}
-      const msg = 'Quit the other Dot first';
+    if (o.isInApplicationsFolder()) throw new Error("Dot can't update itself here");
+    moving = true;
+    let runningConflict = false, newerConflict = false;
+    const retakeLock = () => {
+      let got = false;
+      try { got = o.requestSingleInstanceLock(); } catch { got = false; }
+      if (got === false) o.quit();
+    };
+    const notifyConflict = msg => {
       if (fromPrompt) {
         const ask = promptWin && ctx.promptInWindow ? (req, opt) => ctx.promptInWindow(promptWin, req, opt)
           : (() => { const P = targetProfile(); return P ? (req, opt) => ctx.forProfile(P).prompt(req, opt) : null; })();
@@ -287,11 +319,60 @@ function register(ctx) {
         return { ok: false, message: msg };
       }
       throw new Error(msg);
+    };
+    o.releaseSingleInstanceLock();
+    let moved = false;
+    try {
+      moved = !!o.moveToApplicationsFolder({
+        conflictHandler: conflictType => {
+          if (conflictType === 'existsAndRunning') { runningConflict = true; return false; }
+          if (conflictType === 'exists') {
+            const existingVersion = o.readAppVersion(o.applicationsAppPath());
+            const currentVersion = require('./package.json').version;
+            if (existingVersion && !newer(currentVersion, existingVersion)) {
+              newerConflict = true;
+              return false;
+            }
+            return true;
+          }
+          return false;
+        }
+      });
+    } catch (e) {
+      moving = false;
+      retakeLock();
+      throw e;
+    }
+    if (runningConflict) {
+      moving = false;
+      retakeLock();
+      return notifyConflict('Quit the other Dot first');
+    }
+    if (newerConflict) {
+      moving = false;
+      retakeLock();
+      return notifyConflict('A newer Dot is already in Applications');
     }
     if (!moved) {
-      try { o.requestSingleInstanceLock(); } catch {}
+      moving = false;
+      retakeLock();
       throw new Error('Could not move Dot to Applications');
     }
+    // Still running after moveToApplicationsFolder returned true means quit was cancelled: re-take the lock (or quit if lost).
+    let finished = false;
+    const onWillQuit = () => {
+      finished = true;
+      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
+    };
+    ctx.app.once?.('will-quit', onWillQuit);
+    moveQuitTimer = setTimeout(() => {
+      if (finished) return;
+      moveQuitTimer = null;
+      ctx.app.removeListener?.('will-quit', onWillQuit);
+      moving = false;
+      retakeLock();
+    }, o.moveQuitTimeoutMs);
+    moveQuitTimer.unref?.();
     return { ok: true };
   }
 
@@ -370,7 +451,7 @@ function register(ctx) {
       const arch = o.arch();
       const chosen = await fetchBestManifest(cfg, currentVersion, arch);
       if (chosen.current) {
-        state.status = needsMove() ? 'move-needed' : 'current';
+        state.status = needsMove() ? 'move-needed' : cantUpdateHere() ? 'not-writable' : 'current';
         state.version = '';
         state.notes = '';
         state.channel = chosen.meta.channel;
@@ -384,6 +465,14 @@ function register(ctx) {
         state.channel = chosen.meta.channel;
         recordHistory(chosen.meta.channel, 'Move to Applications needed');
         maybePromptMoveForUpdate();
+        return statusView();
+      }
+      if (cantUpdateHere()) {
+        state.status = 'not-writable';
+        state.version = chosen.meta.version;
+        state.notes = chosen.meta.notes;
+        state.channel = chosen.meta.channel;
+        recordHistory(chosen.meta.channel, "Dot can't update itself here");
         return statusView();
       }
       if (testFeed) throw new Error('Update staging needs a packaged Mac build');
@@ -500,8 +589,13 @@ function register(ctx) {
     tick,
     resetForTest() {
       persisted = loadPersisted();
+      sharedTokenCleared = persisted.tokenCleared;
+      purgedProfiles.clear();
+      for (const id of persisted.tokenClearedProfiles) purgedProfiles.add(id);
       state = { status: 'idle', version: '', notes: '', channel: '', checked: persisted.checked, candidate: '', installed: '', prompted: false };
       installLocked = false;
+      moving = false;
+      if (moveQuitTimer) { if (typeof clearTimeout === 'function') clearTimeout(moveQuitTimer); moveQuitTimer = null; }
       checkInFlight = null;
       movePromptedThisRun = false;
     }
@@ -509,5 +603,5 @@ function register(ctx) {
   return liveController;
 }
 
-module.exports = { register, newer, zipEntries, verify, sweepOld, SWAP, cleanNotes, manifestPayload, signManifest, verifyManifestSignature, validateFeedManifest, requestFeed, shortError, onLaunch, _setTestOps };
+module.exports = { register, newer, zipEntries, verify, sweepOld, SWAP, cleanNotes, manifestPayload, signManifest, verifyManifestSignature, validateFeedManifest, requestFeed, shortError, readBundleVersion, onLaunch, _setTestOps };
 if (require.main === module) require('./test/phase-f').updates().catch(e => { console.error(e); process.exitCode = 1; });

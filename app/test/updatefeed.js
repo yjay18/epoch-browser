@@ -73,23 +73,41 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
   } finally { globalThis.fetch = savedFetch; }
 
   // Full register() harness for §247, §249, §250, §251, §252
-  function makeHarness(subName) {
+  function makeHarness(subName, harnessOpts = {}) {
     const dir = path.join(root, subName); fs.mkdirSync(dir, { recursive: true });
     const src = fs.readFileSync(require.resolve('../updates'), 'utf8');
     let clock = Date.now();
     let config = { updateFeed: feed, updateKey: pubKey };
     let currentVersion = '0.1.1';
-    let inApps = true, writable = true, moveResult = true, moveConflict = null;
-    let releaseCalls = 0, moveCalls = [], quitCalls = 0, purgedSlots = [];
+    let inApps = true, writable = true, moveResult = true, moveConflict = null, moveThrows = null;
+    let releaseCalls = 0, retakeCalls = 0, retakeResult = true, moveCalls = [], quitCalls = 0, purgedSlots = [];
     let regularReply = null, earlyReply = null, zipReplies = 0, manifestDelay = 0;
     const P1 = { id: 'p1', dir: path.join(dir, 'p1') }, P2 = { id: 'p2', dir: path.join(dir, 'p2') };
     fs.mkdirSync(P1.dir); fs.mkdirSync(P2.dir);
+    if (harnessOpts.p1KeyFile) fs.writeFileSync(path.join(P1.dir, 'keys.bin'), 'stub');
+    if (harnessOpts.p2KeyFile) fs.writeFileSync(path.join(P2.dir, 'keys.bin'), 'stub');
+    const unlockedIds = new Set(harnessOpts.unlocked || ['p1', 'p2']);
+    const unlockCbs = new Set();
     let focused = P2, autoByProfile = { p1: false, p2: true };
-    const handlers = {}, timers = [], prompts = [], notices = [], network = [];
+    const handlers = {}, timers = [], timeouts = [], prompts = [], notices = [], network = [];
+    const appListeners = new Map();
     let promptAnswer = 'later';
+    const fakeAppsDir = path.join(dir, 'fake-Applications');
+    const fakeAppsBundle = path.join(fakeAppsDir, 'Dot.app');
+    const writeInstalledAppVersion = ver => {
+      if (!ver) { fs.rmSync(fakeAppsBundle, { recursive: true, force: true }); return; }
+      fs.mkdirSync(path.join(fakeAppsBundle, 'Contents'), { recursive: true });
+      fs.writeFileSync(path.join(fakeAppsBundle, 'Contents/Info.plist'),
+        `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleShortVersionString</key><string>${ver}</string></dict></plist>\n`);
+    };
 
-    const req = id => id === './keys' ? { ready: Promise.resolve(), readyFor: async () => {}, purgeRetired: async slot => { purgedSlots.push(slot); return 'purged'; } }
-      : id === './profiles' ? { list: () => [P1, P2], lastUsed: () => focused, recentList: () => [focused, focused === P2 ? P1 : P2], isUnlocked: () => true, windowOf: P => ({ profile: P }) }
+    const req = id => id === './keys' ? { ready: Promise.resolve(), readyFor: async () => {}, purgeRetired: async (slot, P) => { purgedSlots.push(P ? `${slot}:${P.id}` : slot); return 'purged'; } }
+      : id === './profiles' ? {
+          list: () => [P1, P2], lastUsed: () => focused, recentList: () => [focused, focused === P2 ? P1 : P2],
+          isUnlocked: P => unlockedIds.has(P.id),
+          onUnlock: fn => { unlockCbs.add(fn); return () => unlockCbs.delete(fn); },
+          windowOf: P => ({ profile: P })
+        }
       : id === './release-config' ? { ...C, load: () => config }
       : id === './first-web-page' ? { seen: true }
       : id === './settings-store' ? { of: P => ({ get: () => ({ automatic: !!autoByProfile[P.id] }) }) }
@@ -105,7 +123,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
       process: { arch: process.arch, platform: 'darwin', execPath: path.join(dir, 'Dot.app/Contents/MacOS/Dot'), env: {}, argv: [] },
       setInterval: f => (timers.push(f), { unref() {} }),
-      setTimeout: (f, ms) => ({ unref() {} }),
+      setTimeout: (f, ms) => { const t = { f, ms, cleared: false, unref() {} }; timeouts.push(t); return t; },
+      clearTimeout: t => { if (t) t.cleared = true; },
       fetch: async (url, options) => {
         const u = String(url); network.push([u, options]);
         if (manifestDelay) await new Promise(r => setTimeout(r, manifestDelay));
@@ -123,15 +142,22 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     });
     const ctrl = mod.exports.register({
       isTest: false,
-      app: { isPackaged: true, once() {}, removeListener() {}, quit() { quitCalls++; } },
+      app: {
+        isPackaged: true,
+        once(ev, fn) { appListeners.set(ev, fn); },
+        removeListener(ev, fn) { if (appListeners.get(ev) === fn) appListeners.delete(ev); },
+        quit() { quitCalls++; }
+      },
       root: dir,
       updateOps: {
         isPackaged: () => true, platform: () => 'darwin', arch: () => process.arch,
+        applicationsAppPath: () => fakeAppsBundle,
         isInApplicationsFolder: () => inApps, isParentWritable: () => writable,
         releaseSingleInstanceLock: () => { releaseCalls++; },
-        requestSingleInstanceLock: () => {},
+        requestSingleInstanceLock: () => { retakeCalls++; return retakeResult; },
         moveToApplicationsFolder: opts => {
           moveCalls.push(opts);
+          if (moveThrows) throw moveThrows;
           if (moveConflict) return opts.conflictHandler(moveConflict);
           return moveResult;
         },
@@ -146,10 +172,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       })
     });
     return {
-      dir, ctrl, handlers, timers, prompts, notices, network, P1, P2,
+      dir, ctrl, handlers, timers, timeouts, prompts, notices, network, P1, P2, fakeAppsBundle,
       get purgedSlots() { return purgedSlots; },
       get zipReplies() { return zipReplies; },
       get releaseCalls() { return releaseCalls; },
+      get retakeCalls() { return retakeCalls; },
       get moveCalls() { return moveCalls; },
       get quitCalls() { return quitCalls; },
       setConfig: c => { config = c; },
@@ -158,7 +185,11 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       setEarly: e => { earlyReply = e; },
       setDelay: ms => { manifestDelay = ms; },
       setLocation: (a, w) => { inApps = a; writable = w; },
-      setMoveOutcome: (res, conflict = null) => { moveResult = res; moveConflict = conflict; },
+      setMoveOutcome: (res, conflict = null, err = null) => { moveResult = res; moveConflict = conflict; moveThrows = err; },
+      setRetakeResult: r => { retakeResult = r; },
+      setInstalledAppVersion: writeInstalledAppVersion,
+      unlockProfile: P => { unlockedIds.add(P.id); for (const fn of unlockCbs) fn(P); },
+      fireMoveTimeout: () => { const t = timeouts.filter(x => !x.cleared && x.ms === 60000).at(-1); assert(t, 'move quit timeout armed'); t.f(); },
       setPromptAnswer: a => { promptAnswer = a; },
       setFocused: P => { focused = P; },
       setAuto: m => { autoByProfile = m; },
@@ -236,21 +267,79 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     await h.handlers['updates:check']({}, { profile: h.P1 });
     assert.equal(h.prompts.length, 2, 'asks again ONLY once when update is ready');
 
-    // Move with conflict 'exists' replaces existing copy; calls releaseSingleInstanceLock first
+    // Move with conflict 'exists' refuses equal or newer version in /Applications/Dot.app/Contents/Info.plist
+    h.setInstalledAppVersion('0.2.0');
+    assert.equal(U.readBundleVersion(h.fakeAppsBundle), '0.2.0', 'reads CFBundleShortVersionString from Info.plist');
     h.setMoveOutcome(true, 'exists');
-    assert.equal((await h.handlers['updates:move']({}, { profile: h.P1 })).ok, true);
-    assert.equal(h.releaseCalls, 1);
-    assert.equal(h.moveCalls.length, 1);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Dot is already in Applications$/);
+    assert.equal(h.retakeCalls, 1, 're-takes single-instance lock after newer conflict');
 
-    // Move with conflict 'existsAndRunning' refuses with "Quit the other Dot first"
+    h.setInstalledAppVersion('0.1.1');
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: A newer Dot is already in Applications$/);
+    assert.equal(h.retakeCalls, 2, 'refuses equal version too and re-takes lock');
+
+    // Move with conflict 'exists' replaces older copy; guards repeated clicks; cancelled quit re-takes lock
+    h.setInstalledAppVersion('0.1.0');
+    assert.equal((await h.handlers['updates:move']({}, { profile: h.P1 })).ok, true);
+    assert.equal(h.releaseCalls, 3);
+    assert.equal(h.moveCalls.length, 3);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Already moving to Applications$/);
+    assert.equal(h.moveCalls.length, 3, 'repeated click does not call moveToApplicationsFolder again');
+    // Cancelled quit (timer fires while still running): re-takes lock; false return quits
+    h.setRetakeResult(false);
+    const quitsBefore = h.quitCalls;
+    h.fireMoveTimeout();
+    assert.equal(h.retakeCalls, 3, 'cancelled quit re-takes single-instance lock');
+    assert.equal(h.quitCalls, quitsBefore + 1, 'quits when re-taking lock returns false after cancelled quit');
+
+    // Move with conflict 'existsAndRunning' refuses with "Quit the other Dot first" and quits if lock re-take returns false
+    h.setRetakeResult(false);
     h.setMoveOutcome(false, 'existsAndRunning');
     await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Quit the other Dot first$/);
+    assert.equal(h.retakeCalls, 4);
+    assert.equal(h.quitCalls, quitsBefore + 2, 'quits when lock re-take fails after existsAndRunning');
 
-    // In /Applications but parent not writable -> move-needed and nothing downloads
+    // False return and exception from moveToApplicationsFolder both re-take lock and quit on false
+    h.setMoveOutcome(false, null);
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /Could not move Dot/);
+    assert.equal(h.retakeCalls, 5);
+    assert.equal(h.quitCalls, quitsBefore + 3, 'quits when lock re-take fails after false return');
+
+    h.setMoveOutcome(false, null, new Error('move boom'));
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /move boom/);
+    assert.equal(h.retakeCalls, 6);
+    assert.equal(h.quitCalls, quitsBefore + 4, 'quits when lock re-take fails after exception');
+
+    // In /Applications but parent not writable -> status 'not-writable', no Move allowed, no lock release, nothing downloads
     h.setLocation(true, false);
+    assert.equal(h.handlers['updates:status']({}, { profile: h.P1 }).status, 'not-writable');
     const rUnwritable = await h.handlers['updates:check']({}, { profile: h.P1 });
-    assert.equal(rUnwritable.status, 'move-needed');
+    assert.equal(rUnwritable.status, 'not-writable');
     assert.equal(h.zipReplies, 0, 'nothing downloads when parent folder is not writable');
+    const relBefore = h.releaseCalls, movBefore = h.moveCalls.length;
+    await assert.rejects(h.handlers['updates:move']({}, { profile: h.P1 }), /^Error: Dot can't update itself here$/);
+    assert.equal(h.releaseCalls, relBefore, 'never releases lock when already in Applications');
+    assert.equal(h.moveCalls.length, movBefore, 'never calls moveToApplicationsFolder when already in Applications');
+  }
+
+  // §247 token purge: locked profile with a key file keeps tokenCleared false until it unlocks and is purged
+  {
+    const h = makeHarness('purge-locked', { p1KeyFile: true, p2KeyFile: true, unlocked: ['p1'] });
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+    assert.deepEqual(h.purgedSlots, ['github-updates', 'github-updates:p1']);
+    const mid = JSON.parse(fs.readFileSync(path.join(h.dir, 'update-state.json'), 'utf8'));
+    assert.equal(mid.tokenCleared, false, 'tokenCleared must stay false while a locked profile with a key file has not been purged');
+    assert.deepEqual(mid.tokenClearedProfiles, ['p1']);
+
+    // Unlock P2: purges P2 and ONLY THEN marks tokenCleared true
+    h.unlockProfile(h.P2);
+    await new Promise(setImmediate);
+    await new Promise(setImmediate);
+    assert.deepEqual(h.purgedSlots, ['github-updates', 'github-updates:p1', 'github-updates:p2']);
+    const after = JSON.parse(fs.readFileSync(path.join(h.dir, 'update-state.json'), 'utf8'));
+    assert.equal(after.tokenCleared, true, 'tokenCleared becomes true once every profile with a key file is purged');
+    assert.deepEqual(after.tokenClearedProfiles, []);
   }
 
   // §250: Early builds switch, newer valid wins, never downgrade; §252 history cap 10

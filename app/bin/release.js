@@ -51,11 +51,13 @@ function loadSigningKey(env, expectedPublicKey, fsImpl = fs) {
 }
 
 function parseReleaseArgs(argv, defaultArch = process.arch) {
-  let feed = false, early = false, arch = defaultArch, notes = '';
+  let feed = false, early = false, noBuild = false, replace = false, arch = defaultArch, notes = '';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--feed') feed = true;
     else if (a === '--early') early = true;
+    else if (a === '--no-build') noBuild = true;
+    else if (a === '--replace') replace = true;
     else if (a === '--arch') { if (i + 1 >= argv.length) throw new Error('Missing value for --arch'); arch = argv[++i]; }
     else if (a.startsWith('--arch=')) arch = a.slice('--arch='.length);
     else if (a === '--notes') { if (i + 1 >= argv.length) throw new Error('Missing value for --notes'); notes = argv[++i]; }
@@ -66,7 +68,20 @@ function parseReleaseArgs(argv, defaultArch = process.arch) {
   if (!['arm64', 'x64'].includes(arch)) throw new Error('Use arm64 or x64');
   const cleanedNotes = updates.cleanNotes(notes);
   if (cleanedNotes.length > 500) throw new Error('Release notes must be at most 500 characters');
-  return { feed, early, arch, notes: cleanedNotes };
+  return { feed, early, noBuild, replace, arch, notes: cleanedNotes };
+}
+
+function shellQuote(s) {
+  return /^[A-Za-z0-9._:/-]+$/.test(s) ? s : "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+function buildResumeCommand({ early, arch, notes, replace }) {
+  const parts = ['npm', 'run', 'release', '--', '--feed', '--no-build'];
+  if (early) parts.push('--early');
+  parts.push('--arch', arch);
+  if (replace) parts.push('--replace');
+  if (notes) parts.push('--notes', shellQuote(notes));
+  return parts.join(' ');
 }
 
 function keygen(targetPath, opts = {}) {
@@ -98,6 +113,61 @@ async function fetchJsonStrict(url, fetchImpl) {
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`Manifest fetch failed (${res.status})`);
   return JSON.parse(await res.text());
+}
+
+async function urlExists(url, fetchImpl) {
+  const res = await fetchImpl(url, { method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (res.redirected || (res.status >= 300 && res.status < 400)) throw new Error('Unexpected redirect checking asset');
+  if (res.status === 404) return false;
+  if (res.ok) return true;
+  throw new Error(`Asset existence check failed (${res.status})`);
+}
+
+async function fetchBytesStrict(url, fetchImpl) {
+  const res = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(120000) });
+  if (res.redirected || (res.status >= 300 && res.status < 400)) throw new Error('Unexpected redirect fetching DMG');
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`DMG fetch failed (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf }) {
+  const siteDir = env.DOT_SITE_DIR;
+  const secretDir = env.DOT_SECRET_DIR;
+  if (!siteDir) throw new Error('DOT_SITE_DIR is required; site was not updated');
+  if (!secretDir) throw new Error('DOT_SECRET_DIR is required; site was not updated');
+  const secretPayload = path.resolve(secretDir, 'payload.json');
+  const sitePayload = path.resolve(siteDir, 'payload.json');
+  const payloadPath = fsImpl.existsSync(secretPayload) ? secretPayload : fsImpl.existsSync(sitePayload) ? sitePayload : '';
+  if (!payloadPath) throw new Error('Site payload.json not found in DOT_SECRET_DIR or DOT_SITE_DIR; site was not updated');
+  const payload = JSON.parse(fsImpl.readFileSync(payloadPath, 'utf8'));
+  if (!payload.downloads || typeof payload.downloads !== 'object') payload.downloads = {};
+  const entry = {
+    url: new URL(dmgFile, cfg.updateFeed).href,
+    version,
+    bytes: dmgBuf.length,
+    sha256: crypto.createHash('sha256').update(dmgBuf).digest('hex'),
+    notarised: true
+  };
+  payload.downloads['mac-' + arch] = entry;
+  if (payload.downloads['mac-arm64']) payload.download = { ...payload.downloads['mac-arm64'] };
+  fsImpl.writeFileSync(payloadPath, JSON.stringify(payload, null, 2) + '\n');
+
+  const constellationPath = path.join(secretDir, 'constellation.txt');
+  if (!fsImpl.existsSync(constellationPath)) throw new Error('constellation.txt not found in DOT_SECRET_DIR; site was not updated');
+  const stars = fsImpl.readFileSync(constellationPath, 'utf8').trim();
+  if (!stars) throw new Error('constellation.txt is empty; site was not updated');
+  run(process.execPath, ['tools/seal.mjs'], { cwd: siteDir, env: { ...env, SEAL_STARS: stars, SEAL_PAYLOAD: payloadPath } });
+
+  const diffStat = String(run('git', ['diff', '--stat'], { cwd: siteDir, capture: true }) || '').trim();
+  if (diffStat) log(diffStat);
+  const answer = String(await ask('Commit and push site? [y/N] ') || '').trim();
+  if (!/^y(?:es)?$/i.test(answer)) {
+    throw new Error('Site commit and push declined; site was not updated and manifest was not uploaded');
+  }
+  run('git', ['add', '-u'], { cwd: siteDir });
+  run('git', ['commit', '-m', `Release Dot ${version} (${arch})`], { cwd: siteDir });
+  run('git', ['push'], { cwd: siteDir });
 }
 
 async function pollLiveManifest(url, expectedSha512, opts = {}) {
@@ -132,6 +202,7 @@ async function promote(argv, opts = {}) {
   const fsImpl = opts.fs || fs;
   const run = opts.run || defaultRun;
   const fetchImpl = opts.fetch || globalThis.fetch;
+  const ask = opts.ask || defaultAsk;
   const log = opts.log || (s => console.log(s));
   const appDir = opts.appDir || APP_DIR;
   let version = '', arch = process.arch;
@@ -147,12 +218,26 @@ async function promote(argv, opts = {}) {
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
+  if (!env.DOT_SITE_DIR) throw new Error('DOT_SITE_DIR is required; site was not updated');
+  if (!env.DOT_SECRET_DIR) throw new Error('DOT_SECRET_DIR is required; site was not updated');
 
   const earlyUrl = new URL(`dot-update-early-${arch}.json`, cfg.updateFeed).href;
   const earlyRaw = await fetchJsonStrict(earlyUrl, fetchImpl);
   if (!earlyRaw) throw new Error(`Early manifest not found for ${arch}`);
   const { meta } = updates.validateFeedManifest(earlyRaw, '0.0.0', { arch, channel: 'early', updateKey: cfg.updateKey });
   if (meta.version !== version) throw new Error(`Live early manifest is ${meta.version}, expected ${version}`);
+
+  const manifestName = `dot-update-${arch}.json`;
+  const regularUrl = new URL(manifestName, cfg.updateFeed).href;
+  const liveRegular = await fetchJsonStrict(regularUrl, fetchImpl);
+  if (liveRegular && typeof liveRegular.version === 'string' && !updates.newer(version, liveRegular.version)) {
+    throw new Error(`Version ${version} is not newer than live regular ${liveRegular.version}`);
+  }
+
+  const dmgFile = `Dot-${version}-${arch}.dmg`;
+  const dmgUrl = new URL(dmgFile, cfg.updateFeed).href;
+  const dmgBuf = await fetchBytesStrict(dmgUrl, fetchImpl);
+  if (!dmgBuf) throw new Error(`DMG ${dmgFile} not found on feed; site was not updated`);
 
   const regularMeta = {
     platform: 'darwin', arch, channel: 'regular', version: meta.version,
@@ -163,12 +248,20 @@ async function promote(argv, opts = {}) {
 
   const distDir = path.join(appDir, 'dist');
   fsImpl.mkdirSync(distDir, { recursive: true });
-  const manifestName = `dot-update-${arch}.json`;
   const manifestPath = path.join(distDir, manifestName);
   fsImpl.writeFileSync(manifestPath, JSON.stringify(regularMeta, null, 2) + '\n');
 
-  blobPut(run, env, manifestPath, feedPrefix(cfg.updateFeed) + manifestName, 60);
-  const regularUrl = new URL(manifestName, cfg.updateFeed).href;
+  let manifestUploaded = false;
+  try {
+    await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
+    blobPut(run, env, manifestPath, feedPrefix(cfg.updateFeed) + manifestName, 60);
+    manifestUploaded = true;
+  } catch (err) {
+    if (!manifestUploaded) {
+      log(`Manifest was not uploaded. Resume with: node bin/release.js promote ${version} --arch ${arch}`);
+    }
+    throw err;
+  }
   await pollLiveManifest(regularUrl, regularMeta.sha512, { ...opts, fetch: fetchImpl });
   log(`Promoted ${version} (${arch}) to regular channel.`);
   return regularMeta;
@@ -189,7 +282,7 @@ async function runRelease(opts = {}) {
   if (argv[0] === 'promote') return promote(argv.slice(1), opts);
 
   const parsed = parseReleaseArgs(argv, opts.defaultArch || process.arch);
-  const { early, arch, notes } = parsed;
+  const { early, noBuild, replace, arch, notes } = parsed;
   const channel = early ? 'early' : 'regular';
   const manifestName = early ? `dot-update-early-${arch}.json` : `dot-update-${arch}.json`;
 
@@ -202,7 +295,7 @@ async function runRelease(opts = {}) {
   // Step 2: refuse before building if owner config or credentials/keys are missing.
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
   if (env.DOT_SKIP_VMP === '1') throw new Error('Release needs VMP');
-  if (!(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
+  if (!noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
     throw new Error('Release needs Apple notarization credentials');
   }
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
@@ -215,16 +308,23 @@ async function runRelease(opts = {}) {
   const version = JSON.parse(fsImpl.readFileSync(path.join(appDir, 'package.json'), 'utf8')).version;
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
 
-  // Step 1 (continued): version must be newer than the live feed manifest.
+  // Step 1 (continued): version must be newer than the live feed manifest, and existing zip URL requires --replace.
   const liveUrl = new URL(manifestName, cfg.updateFeed).href;
   const live = await fetchJsonStrict(liveUrl, fetchImpl);
   if (live && typeof live.version === 'string' && !updates.newer(version, live.version)) {
     throw new Error(`Version ${version} is not newer than live ${live.version}`);
   }
+  const zipFile = `Dot-${version}-${arch}.zip`;
+  const zipUrl = new URL(zipFile, cfg.updateFeed).href;
+  if (await urlExists(zipUrl, fetchImpl)) {
+    if (!replace) throw new Error(`Zip ${zipFile} already exists on feed; pass --replace to overwrite`);
+  }
+  if (replace) log('Using --replace: a CDN may serve the old bytes for up to 60 s.');
 
-  // Step 3: build through dist path, then verify app, DMG and baked dot-release.json.
-  run('npm', ['run', 'dist', '--', '--' + arch], { cwd: appDir, env });
+  // Step 3: build through dist path (unless --no-build), then verify app, DMG and baked dot-release.json.
+  if (!noBuild) run('npm', ['run', 'dist', '--', '--' + arch], { cwd: appDir, env });
   const bundle = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app');
+  if (!fsImpl.existsSync(bundle)) throw new Error(`Built app not found: ${bundle}`);
   const dmgFile = `Dot-${version}-${arch}.dmg`;
   const dmg = path.join(appDir, 'dist', dmgFile);
   if (JSON.parse(fsImpl.readFileSync(path.join(bundle, 'Contents/Resources/dot-vmp.json'), 'utf8')).vmp !== true) {
@@ -243,7 +343,6 @@ async function runRelease(opts = {}) {
   if (!fsImpl.existsSync(dmg)) throw new Error(`DMG not found: ${dmgFile}`);
   run('/usr/bin/xcrun', ['stapler', 'validate', dmg], { cwd: appDir });
 
-  const zipFile = `Dot-${version}-${arch}.zip`;
   const zip = path.join(appDir, 'dist', zipFile);
   run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, zip], { cwd: appDir });
 
@@ -257,59 +356,35 @@ async function runRelease(opts = {}) {
   const manifestPath = path.join(appDir, 'dist', manifestName);
   fsImpl.writeFileSync(manifestPath, JSON.stringify(meta, null, 2) + '\n');
 
-  // Step 5: upload zip, then DMG, then manifest last.
+  // Step 5: upload zip, upload DMG, update/seal/push site vault, then upload manifest last.
   const prefix = feedPrefix(cfg.updateFeed);
-  blobPut(run, env, zip, prefix + zipFile);
-  blobPut(run, env, dmg, prefix + dmgFile);
-  blobPut(run, env, manifestPath, prefix + manifestName, 60);
-  log(`Download size: ${formatMB(zipBuf.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
-
-  // Step 6: update site vault on regular builds.
-  if (!early) {
-    const siteDir = env.DOT_SITE_DIR;
-    const secretDir = env.DOT_SECRET_DIR;
-    const secretPayload = path.join(secretDir, 'payload.json');
-    const sitePayload = path.join(siteDir, 'payload.json');
-    const payloadPath = fsImpl.existsSync(secretPayload) ? secretPayload : fsImpl.existsSync(sitePayload) ? sitePayload : '';
-    if (!payloadPath) throw new Error('Site payload.json not found in DOT_SECRET_DIR or DOT_SITE_DIR');
-    const payload = JSON.parse(fsImpl.readFileSync(payloadPath, 'utf8'));
-    if (!payload.downloads || typeof payload.downloads !== 'object') payload.downloads = {};
-    const entry = {
-      url: new URL(dmgFile, cfg.updateFeed).href,
-      version,
-      bytes: dmgBuf.length,
-      sha256: crypto.createHash('sha256').update(dmgBuf).digest('hex'),
-      notarised: true
-    };
-    payload.downloads['mac-' + arch] = entry;
-    if (payload.downloads['mac-arm64']) payload.download = { ...payload.downloads['mac-arm64'] };
-    fsImpl.writeFileSync(payloadPath, JSON.stringify(payload, null, 2) + '\n');
-
-    const constellationPath = path.join(secretDir, 'constellation.txt');
-    if (!fsImpl.existsSync(constellationPath)) throw new Error('constellation.txt not found in DOT_SECRET_DIR');
-    const stars = fsImpl.readFileSync(constellationPath, 'utf8').trim();
-    if (!stars) throw new Error('constellation.txt is empty');
-    run(process.execPath, ['tools/seal.mjs'], { cwd: siteDir, env: { ...env, SEAL_STARS: stars } });
-
-    const diffStat = String(run('git', ['diff', '--stat'], { cwd: siteDir, capture: true }) || '').trim();
-    if (diffStat) log(diffStat);
-    const answer = String(await ask('Commit and push site? [y/N] ') || '').trim();
-    if (/^y(?:es)?$/i.test(answer)) {
-      run('git', ['add', '-u'], { cwd: siteDir });
-      run('git', ['commit', '-m', `Release Dot ${version} (${arch})`], { cwd: siteDir });
-      run('git', ['push'], { cwd: siteDir });
-    } else {
-      log('Skipped site commit and push.');
+  let zipUploaded = false;
+  let manifestUploaded = false;
+  try {
+    blobPut(run, env, zip, prefix + zipFile, 60);
+    zipUploaded = true;
+    blobPut(run, env, dmg, prefix + dmgFile, 60);
+    log(`Download size: ${formatMB(zipBuf.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
+    if (!early) {
+      await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
     }
+    blobPut(run, env, manifestPath, prefix + manifestName, 60);
+    manifestUploaded = true;
+  } catch (err) {
+    if (!manifestUploaded) {
+      const resume = buildResumeCommand({ early, arch, notes, replace: replace || zipUploaded });
+      log(`Manifest was not uploaded. Resume with: ${resume}`);
+    }
+    throw err;
   }
 
-  // Step 7: poll live manifest until sha512 matches (up to 3 minutes).
+  // Step 6: poll live manifest until sha512 matches (up to 3 minutes).
   await pollLiveManifest(liveUrl, sha512, { ...opts, fetch: fetchImpl });
   log(`Release ${version} (${channel}, ${arch}) is live.`);
   return meta;
 }
 
-module.exports = { runRelease, keygen, promote, parseReleaseArgs, pollLiveManifest, BLOB_FREE_NOTE };
+module.exports = { runRelease, keygen, promote, parseReleaseArgs, pollLiveManifest, buildResumeCommand, BLOB_FREE_NOTE };
 
 if (require.main === module) {
   runRelease().catch(e => { console.error(e && e.message ? e.message : e); process.exitCode = 1; });

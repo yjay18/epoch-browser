@@ -26,8 +26,15 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     check('outside Applications reports move-needed without downloading zip',mv.ok&&mv.status==='move-needed'&&!fixture.gets.some(u=>u.endsWith('.zip')));
     check('Settings About shows Move button when move-needed',await until(()=>wc.executeJavaScript("document.getElementById('updateCheck') && !document.getElementById('updateMove').hidden")));
 
+    // In /Applications without write access: shows "Dot can't update itself here" with no Move button and no download
+    inApps=true;writable=false;
+    fixture.gets.length=0;
+    const nw=await invoke('updates:check',wc,{});
+    check('in Applications without write access reports not-writable without downloading zip',nw.ok&&nw.status==='not-writable'&&!fixture.gets.some(u=>u.endsWith('.zip')));
+    check('Settings About shows cannot-update status and hides Move button when not-writable',await until(()=>wc.executeJavaScript("document.getElementById('updateMove').hidden && document.getElementById('updateStatus').textContent === \"Dot can't update itself here\"")));
+
     // §247 & §250: Two profiles give ONE download, ONE prompt in the most recently focused window, and second install is refused
-    inApps=true;
+    inApps=true;writable=true;
     updates._setTestOps({
       isPackaged:()=>true,platform:()=>'darwin',arch:()=>process.arch,
       isInApplicationsFolder:()=>true,isParentWritable:()=>true,

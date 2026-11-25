@@ -68,6 +68,7 @@
     if (!keepStatus) {
       $('updateStatus').textContent = r.status === 'ready' ? 'Version ' + r.version + ' is ready · restart when you choose'
         : r.status === 'move-needed' ? 'Move Dot to Applications to update'
+        : r.status === 'not-writable' ? "Dot can't update itself here"
         : r.status === 'current' ? 'Dot is up to date'
         : r.status === 'checking' ? 'Checking for updates'
         : r.status === 'error' ? 'Could not update · Check again'
@@ -78,7 +79,7 @@
     renderHistory(r.history);
   }
   $('updateCheck').onclick = async () => { $('updateCheck').disabled = true; const r = await run('update', () => api.updates.check()); await updates(!r.ok); };
-  $('updateMove').onclick = async () => { $('updateMove').disabled = true; const r = await run('update', () => api.updates.move(), 'Moving to Applications'); await updates(!r.ok); $('updateMove').disabled = false; };
+  $('updateMove').onclick = async () => { $('updateMove').disabled = true; const r = await run('update', () => api.updates.move(), 'Moving to Applications'); await updates(!r.ok); if (!r.ok) $('updateMove').disabled = false; };
   $('updateInstall').onclick = () => run('update', () => api.updates.install(), 'Restarting');
   api.on('updates:ready', () => updates());
   const r = await api.settings.get(); if (r.ok) { $('resumeDays').value = r.settings.resume.days; $('crashLog').checked = r.settings.recovery.log; $('updateAuto').checked = r.settings.updates.automatic; }
