@@ -13345,3 +13345,57 @@ readiness explicitly; thumbnail and payload assertions are unchanged. Node
 coverage holds capture promises to check early-send refusal, final selection and
 close-during-capture cleanup. Native interaction and visual review remain
 separate evidence.
+
+## 253. Long page addresses
+
+Amends §245. `sanitizePageUrl` strips credentials first, then drops the query
+string and fragment if the cleaned address exceeds 2,048 characters. If the
+cleaned address is still over 2,048 characters, `sanitizePageUrl` returns `null`,
+making Page address unavailable so its switch stays hidden while screenshot
+capture still proceeds for ordinary HTTP(S) pages.
+
+`feedback:prepare` tracks the tab's raw URL separately from the sanitized
+address for its page-changed guard during and after capture, so shortening a
+long address (or dropping an over-long path) never falsely discards the captured
+screenshot.
+
+## 254. Report number, reply-to and recent errors
+
+Amends §245 and §246. `feedback:prepare` generates a report ID of 8 Crockford
+base32 characters formatted as `XXXX-XXXX` (`^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$`)
+using `crypto.randomBytes` and stores it on the window's prepared record. A
+failed send leaves that prepared record in place so a retry reuses the same ID;
+a successful send clears it and returns the ID so the sheet confirms
+`Sent · <id>` before closing.
+
+The sheet adds an optional Reply email input (≤254 characters, simple email
+format check) sent as `replyTo` only when set, and an off-by-default Recent
+errors switch that hides when no errors exist. Because Dot has no existing
+main-process error ring, `feedback.js` keeps a memory-only ring of the last 20
+sanitized lines from `uncaughtException` (observed via `uncaughtExceptionMonitor`),
+`unhandledRejection`, `render-process-gone` and `child-process-gone` (skipping
+`clean-exit`). Each line is ≤300 characters with the home folder replaced by `~`
+and HTTP(S)/WS(S) URLs reduced to their origin; nothing is written to disk.
+Enabling Recent errors shows the exact text snapshot in the sheet before sending
+it as `errors` (≤8,192 characters). Private windows hide and strip `errors`
+alongside screenshot and page address.
+
+`payload` always includes `id`, and includes `replyTo` and `errors` only when
+set. `feedback:send` enforces strict type checks on its input keys (`note`,
+`screenshot`, `address`, optional `replyTo` string, `errors` boolean and `boxes`
+array) and rejects unknown or mistyped fields.
+
+## 255. Hide part of the screenshot
+
+Amends §245 and §246. Clicking the screenshot thumbnail opens a larger preview
+editor inside the feedback sheet. Dragging over the preview draws solid-black
+redaction boxes (up to 20); Undo removes the last box and Done (or Escape)
+returns to the sheet with the thumbnail refreshed to reflect the boxes.
+
+Boxes are submitted to `feedback:send` as normalized `[x, y, w, h]` tuples in
+`0–1`. Main retains a copy of the un-redacted full-size bitmap in the window's
+prepared record and, when boxes are present, fills each box solid black with
+4 px padding on a fresh bitmap copy before JPEG encoding, preserving retry and
+Undo semantics. Hidden acceptance `feedback` decodes the posted JPEG and checks
+that pixels inside each box (inset 2 px) are near black while undone regions
+remain unmasked.

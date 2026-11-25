@@ -10,6 +10,7 @@ const tabs = require('./tabs');
 const internalPages = require('./internal-pages');
 const localFiles = require('./local-files');
 internalPages.register(ipcMain);
+require('./feedback').installErrorRing(app);
 const navigation = require('./navigation');
 const motion = require('./motion');
 const agent = require('./agent');

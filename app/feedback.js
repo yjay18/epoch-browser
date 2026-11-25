@@ -1,14 +1,27 @@
-// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245).
+// Owner feedback capture, payload construction and cookie-less submission (ARCHITECTURE.md §245, §253–§255).
 'use strict';
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const releaseConfig = require('./release-config');
 
 const MAX_NOTE = 5000;
+const MAX_URL = 2048;
+const MAX_REPLY_TO = 254;
+const MAX_ERROR_LINES = 20;
+const MAX_ERROR_LINE = 300;
+const MAX_ERRORS_CHARS = 8192;
+const MAX_BOXES = 20;
+const BOX_PAD_PX = 4;
 const MAX_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const MAX_CAPTURE_WIDTH = 1600;
 const THUMB_WIDTH = 360;
 const TIMEOUT_MS = 30_000;
+
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const REPORT_ID_RE = /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/;
+const EMAIL_RE = /^[^\s@\x00-\x1f\x7f]+@[^\s@\x00-\x1f\x7f]+\.[^\s@\x00-\x1f\x7f]+$/;
+const SEND_KEYS = new Set(['note', 'screenshot', 'address', 'replyTo', 'errors', 'boxes']);
 
 let cachedMacVersion = null;
 function macVersion() {
@@ -44,6 +57,21 @@ function configured(opts) {
   return !!releaseConfig.load(opts).feedbackURL;
 }
 
+function makeReportId() {
+  const bytes = crypto.randomBytes(8);
+  let out = '';
+  for (let i = 0; i < 8; i++) out += CROCKFORD[bytes[i] & 31];
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+function isHttpUrl(raw) {
+  if (typeof raw !== 'string' || !/^https?:\/\//i.test(raw)) return false;
+  try {
+    const u = new URL(raw);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch { return false; }
+}
+
 function sanitizePageUrl(raw) {
   if (typeof raw !== 'string' || !/^https?:\/\//i.test(raw)) return null;
   try {
@@ -51,8 +79,114 @@ function sanitizePageUrl(raw) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     u.username = '';
     u.password = '';
+    if (u.href.length > MAX_URL) {
+      u.search = '';
+      u.hash = '';
+    }
+    if (u.href.length > MAX_URL) return null;
     return u.href;
   } catch { return null; }
+}
+
+function isValidEmail(raw) {
+  if (typeof raw !== 'string') return false;
+  const s = raw.trim();
+  if (!s || s.length > MAX_REPLY_TO || !EMAIL_RE.test(s)) return false;
+  const domain = s.slice(s.indexOf('@') + 1);
+  return !domain.startsWith('.') && !domain.endsWith('.') && !domain.includes('..');
+}
+
+function isValidBoxes(boxes) {
+  if (!Array.isArray(boxes) || boxes.length > MAX_BOXES) return false;
+  for (const b of boxes) {
+    if (!Array.isArray(b) || b.length !== 4) return false;
+    const [x, y, w, h] = b;
+    if (![x, y, w, h].every(v => typeof v === 'number' && Number.isFinite(v))) return false;
+    if (x < 0 || y < 0 || w <= 0 || h <= 0 || x > 1 || y > 1 || w > 1 || h > 1) return false;
+    if (x + w > 1.000001 || y + h > 1.000001) return false;
+  }
+  return true;
+}
+
+function redactBitmap(src, width, height, boxes) {
+  const buf = Buffer.from(src);
+  for (const [x, y, w, h] of boxes) {
+    const x0 = Math.max(0, Math.floor(x * width) - BOX_PAD_PX);
+    const y0 = Math.max(0, Math.floor(y * height) - BOX_PAD_PX);
+    const x1 = Math.min(width, Math.ceil((x + w) * width) + BOX_PAD_PX);
+    const y1 = Math.min(height, Math.ceil((y + h) * height) + BOX_PAD_PX);
+    for (let py = y0; py < y1; py++) {
+      let i = (py * width + x0) * 4;
+      for (let px = x0; px < x1; px++, i += 4) {
+        buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 255;
+      }
+    }
+  }
+  return buf;
+}
+
+// In-memory ring of the last 20 sanitized main-process error lines (§254). Never written to disk.
+const errorRing = [];
+const installedProcs = new WeakSet();
+const installedApps = new WeakSet();
+
+function sanitizeErrorLine(text, homeDir = os.homedir()) {
+  let s = String(text ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  s = s.replace(/\b(?:https?|wss?):\/\/[^\s"'<>)\]]+/gi, match => {
+    const trail = /[.,;:!?]+$/.exec(match)?.[0] || '';
+    const core = trail ? match.slice(0, -trail.length) : match;
+    try {
+      const u = new URL(core);
+      if (u.origin && u.origin !== 'null') return u.origin + trail;
+    } catch {}
+    return match;
+  });
+  if (homeDir && homeDir.length > 1) {
+    const cleanHome = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
+    s = s.split(cleanHome).join('~');
+    const encHome = encodeURI(cleanHome);
+    if (encHome !== cleanHome) s = s.split(encHome).join('~');
+  }
+  return s.length > MAX_ERROR_LINE ? s.slice(0, MAX_ERROR_LINE) : s;
+}
+
+function recordError(kind, detail, homeDir) {
+  const raw = detail instanceof Error
+    ? (detail.stack || `${detail.name || 'Error'}: ${detail.message || ''}`)
+    : (typeof detail === 'string' ? detail : String(detail ?? ''));
+  const line = sanitizeErrorLine(`${kind}: ${raw}`, homeDir);
+  if (!line) return null;
+  errorRing.push(line);
+  if (errorRing.length > MAX_ERROR_LINES) errorRing.splice(0, errorRing.length - MAX_ERROR_LINES);
+  return line;
+}
+
+function recentErrorsText() {
+  if (!errorRing.length) return '';
+  const joined = errorRing.join('\n');
+  return joined.length > MAX_ERRORS_CHARS ? joined.slice(-MAX_ERRORS_CHARS) : joined;
+}
+
+function installErrorRing(appObj, proc = process) {
+  if (proc && typeof proc.on === 'function' && !installedProcs.has(proc)) {
+    installedProcs.add(proc);
+    proc.on('uncaughtExceptionMonitor', err => { recordError('uncaughtException', err); });
+    proc.on('unhandledRejection', reason => { recordError('unhandledRejection', reason); });
+  }
+  if (appObj && typeof appObj.on === 'function' && !installedApps.has(appObj)) {
+    installedApps.add(appObj);
+    appObj.on('render-process-gone', (_e, _wc, d) => {
+      if (d?.reason === 'clean-exit') return;
+      const code = Number.isInteger(d?.exitCode) ? ` (${d.exitCode})` : '';
+      recordError('render-process-gone', `${d?.reason || 'unknown'}${code}`);
+    });
+    appObj.on('child-process-gone', (_e, d) => {
+      if (d?.reason === 'clean-exit') return;
+      const code = Number.isInteger(d?.exitCode) ? ` (${d.exitCode})` : '';
+      recordError('child-process-gone', `${d?.type || 'process'} ${d?.reason || 'unknown'}${code}`);
+    });
+  }
 }
 
 function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
@@ -60,18 +194,28 @@ function buildPayload(input, prep, meta = metaInfo(), isPrivate = false) {
   const note = rawNote.trim();
   if (!note) return { ok: false, error: 'bad-input', message: 'Enter feedback first' };
   if (rawNote.length > MAX_NOTE || note.length > MAX_NOTE) return { ok: false, error: 'bad-input', message: 'Feedback is too long' };
+  if (input?.replyTo !== undefined && typeof input.replyTo !== 'string') return { ok: false, error: 'bad-input' };
+  const replyTo = typeof input?.replyTo === 'string' ? input.replyTo.trim() : '';
+  if (replyTo && !isValidEmail(replyTo)) return { ok: false, error: 'bad-input', message: 'Enter a valid email address' };
   if (!isPrivate && input?.screenshot === true && !prep?.image) return { ok: false, error: 'bad-input' };
+  if (!isPrivate && input?.errors === true && !prep?.errors) return { ok: false, error: 'bad-input' };
+  const id = typeof prep?.id === 'string' && REPORT_ID_RE.test(prep.id) ? prep.id : makeReportId();
   const payload = {
+    id,
     note,
     version: String(meta.version || ''),
     os: String(meta.os || ''),
     arch: String(meta.arch || '')
   };
+  if (replyTo) payload.replyTo = replyTo;
   if (!isPrivate) {
     const safeUrl = input?.address === true ? sanitizePageUrl(prep?.url) : null;
     if (safeUrl) payload.url = safeUrl;
     if (input?.screenshot === true && typeof prep?.image === 'string' && prep.image.length > 0) {
       payload.image = prep.image;
+    }
+    if (input?.errors === true && typeof prep?.errors === 'string' && prep.errors.length > 0) {
+      payload.errors = prep.errors.slice(0, MAX_ERRORS_CHARS);
     }
   }
   const body = JSON.stringify(payload);
@@ -101,6 +245,7 @@ function register(ctx, deps = {}) {
   // Hidden test windows have no display surface ("Current display surface not available"), so their suite swaps in a
   // stand-in image; masking stays page-capture's own and the passFeedback shot shows it.
   const capturePage = wc => (captureOverride || deps.capture || (w => require('./page-capture').capture(w)))(wc);
+  const encodeBitmap = deps.encodeBitmap || ((buf, size) => require('electron').nativeImage.createFromBitmap(buf, size).toJPEG(82).toString('base64'));
   const shellSender = m => !!m.W && m.sender === m.W.shellView?.webContents;
   ctx.handle('feedback:status', (_p, m) => shellSender(m) ? { ok: true, configured: !!loadConfig().feedbackURL } : { ok: false, error: 'forbidden' });
   ctx.handle('feedback:visible', ({ open }, m) => {
@@ -117,38 +262,77 @@ function register(ctx, deps = {}) {
   ctx.handle('feedback:prepare', async (_p, m) => {
     if (!shellSender(m) || !m.W.feedbackModal) return { ok: false, error: 'forbidden' };
     if (!loadConfig().feedbackURL) return { ok: false, error: 'not-found' };
-    const prep = { url: null, image: null, sending: false, ready: false };
+    const prep = { id: makeReportId(), rawUrl: null, url: null, image: null, bitmap: null, bitmapSize: null, errors: null, sending: false, ready: false };
     prepared.set(m.W, prep);
     const meta = metaInfo(deps.meta);
-    let thumbnail = null;
+    let thumbnail = null, preview = null;
     if (!m.profile.incognito) {
+      const errText = recentErrorsText();
+      if (errText) prep.errors = errText;
       const id = m.W.tabs.activeId(), wc = m.W.tabs.wcOf(id);
       if (wc && !wc.isDestroyed() && require('./welcome-example').current(m.W)?.id !== id && !require('./safe-browsing').warningOf(wc)) {
-        prep.url = sanitizePageUrl(wc.getURL());
-        if (prep.url) {
+        const rawUrl = wc.getURL();
+        if (isHttpUrl(rawUrl)) {
+          prep.rawUrl = rawUrl;
+          prep.url = sanitizePageUrl(rawUrl);
           try {
             const captured = await capturePage(wc);
-            if (wc.isDestroyed() || sanitizePageUrl(wc.getURL()) !== prep.url || m.W.tabs.activeId() !== id) throw new Error('Page changed');
+            if (wc.isDestroyed() || wc.getURL() !== prep.rawUrl || m.W.tabs.activeId() !== id) throw new Error('Page changed');
             const size = captured.getSize();
             const full = size.width > MAX_CAPTURE_WIDTH ? captured.resize({ width: MAX_CAPTURE_WIDTH }) : captured;
+            const fullSize = full.getSize();
+            const fullBitmap = typeof full.toBitmap === 'function' ? full.toBitmap() : null;
             prep.image = full.toJPEG(82).toString('base64');
             if (prep.image.length > MAX_PAYLOAD_BYTES - 65536) prep.image = null;
-            if (prep.image) thumbnail = 'data:image/jpeg;base64,' + (size.width > THUMB_WIDTH ? captured.resize({ width: THUMB_WIDTH }) : captured).toJPEG(74).toString('base64');
-          } catch { prep.image = null; }
-          if (wc.isDestroyed() || sanitizePageUrl(wc.getURL()) !== prep.url || m.W.tabs.activeId() !== id) { prep.url = null; prep.image = null; thumbnail = null; }
+            if (prep.image) {
+              if (fullBitmap && fullBitmap.length === fullSize.width * fullSize.height * 4) {
+                prep.bitmap = Buffer.from(fullBitmap);
+                prep.bitmapSize = fullSize;
+              }
+              thumbnail = 'data:image/jpeg;base64,' + (size.width > THUMB_WIDTH ? captured.resize({ width: THUMB_WIDTH }) : captured).toJPEG(74).toString('base64');
+              preview = 'data:image/jpeg;base64,' + prep.image;
+            }
+          } catch { prep.image = null; prep.bitmap = null; prep.bitmapSize = null; }
+          if (wc.isDestroyed() || wc.getURL() !== prep.rawUrl || m.W.tabs.activeId() !== id) {
+            prep.rawUrl = null; prep.url = null; prep.image = null; prep.bitmap = null; prep.bitmapSize = null; thumbnail = null; preview = null;
+          }
         }
       }
     }
     if (prepared.get(m.W) !== prep || !m.W.feedbackModal) return { ok: false, error: 'cancelled' };
     prep.ready = true;
-    return { ok: true, ...meta, canScreenshot: !!prep.image, canAddress: !!prep.url, thumbnail };
+    return {
+      ok: true,
+      id: prep.id,
+      ...meta,
+      canScreenshot: !!prep.image,
+      canAddress: !!prep.url,
+      canErrors: !!prep.errors,
+      errors: prep.errors,
+      thumbnail,
+      preview,
+      imageSize: prep.bitmapSize
+    };
   });
   ctx.handle('feedback:send', async (input, m) => {
     if (!shellSender(m) || !m.W.feedbackModal) return { ok: false, error: 'forbidden' };
-    if (Object.keys(input).some(k => !['note', 'screenshot', 'address'].includes(k)) || typeof input.screenshot !== 'boolean' || typeof input.address !== 'boolean') return { ok: false, error: 'bad-input' };
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return { ok: false, error: 'bad-input' };
+    if (Object.keys(input).some(k => !SEND_KEYS.has(k))) return { ok: false, error: 'bad-input' };
+    if (typeof input.note !== 'string' || typeof input.screenshot !== 'boolean' || typeof input.address !== 'boolean') return { ok: false, error: 'bad-input' };
+    if ('replyTo' in input && typeof input.replyTo !== 'string') return { ok: false, error: 'bad-input' };
+    if ('errors' in input && typeof input.errors !== 'boolean') return { ok: false, error: 'bad-input' };
+    if ('boxes' in input && !isValidBoxes(input.boxes)) return { ok: false, error: 'bad-input' };
     const cfg = loadConfig(), prep = prepared.get(m.W);
     if (!cfg.feedbackURL || !prep?.ready || prep.sending) return { ok: false, error: 'bad-input' };
-    const built = buildPayload(input, prep, metaInfo(deps.meta), !!m.profile.incognito);
+    let sendPrep = prep;
+    if (!m.profile.incognito && input.screenshot && Array.isArray(input.boxes) && input.boxes.length > 0) {
+      if (!prep.bitmap || !prep.bitmapSize) return { ok: false, error: 'bad-input' };
+      try {
+        const redacted = redactBitmap(prep.bitmap, prep.bitmapSize.width, prep.bitmapSize.height, input.boxes);
+        sendPrep = { ...prep, image: encodeBitmap(redacted, prep.bitmapSize) };
+      } catch { return { ok: false, error: 'bad-input' }; }
+    }
+    const built = buildPayload(input, sendPrep, metaInfo(deps.meta), !!m.profile.incognito);
     if (!built.ok) return built;
     prep.sending = true;
     try {
@@ -160,11 +344,18 @@ function register(ctx, deps = {}) {
       await res.body?.cancel();
       if (!res.ok || res.redirected) return { ok: false, error: 'api', message: "Couldn't send" };
       if (prepared.get(m.W) === prep) prepared.delete(m.W);
-      return { ok: true };
+      return { ok: true, id: prep.id };
     } catch { return { ok: false, error: 'api', message: "Couldn't send" }; }
     finally { prep.sending = false; }
   });
 }
 let captureOverride = null;
 function _setCapture(fn) { captureOverride = typeof fn === 'function' ? fn : null; }
-module.exports = { MAX_NOTE, MAX_PAYLOAD_BYTES, MAX_CAPTURE_WIDTH, metaInfo, configured, sanitizePageUrl, buildPayload, closeWindow, open, register, _setCapture };
+function _clearErrors() { errorRing.length = 0; }
+module.exports = {
+  MAX_NOTE, MAX_URL, MAX_REPLY_TO, MAX_ERROR_LINES, MAX_ERROR_LINE, MAX_ERRORS_CHARS, MAX_BOXES, BOX_PAD_PX,
+  MAX_PAYLOAD_BYTES, MAX_CAPTURE_WIDTH, REPORT_ID_RE,
+  metaInfo, configured, makeReportId, isHttpUrl, sanitizePageUrl, isValidEmail, isValidBoxes, redactBitmap,
+  sanitizeErrorLine, recordError, recentErrorsText, installErrorRing,
+  buildPayload, closeWindow, open, register, _setCapture, _clearErrors
+};

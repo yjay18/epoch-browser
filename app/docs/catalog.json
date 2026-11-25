@@ -4400,6 +4400,60 @@
           "scope": "gate Send on prepared state and await readiness in acceptance and captures"
         }
       ]
+    },
+    "253": {
+      "summary": "Long feedback page addresses drop query/hash or hide address while keeping screenshot",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "245",
+          "scope": "2048-char address cap and raw-URL page-changed check"
+        }
+      ]
+    },
+    "254": {
+      "summary": "Feedback report ID, optional reply-to and memory-only recent errors ring",
+      "areas": [
+        "shell-ipc",
+        "privacy-blocking",
+        "profiles-spaces",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "245",
+          "scope": "add Crockford ID, optional replyTo and sanitized memory-only recent errors"
+        },
+        {
+          "kind": "amends",
+          "target": "246",
+          "scope": "strict send input validation and Sent · <id> confirmation"
+        }
+      ]
+    },
+    "255": {
+      "summary": "In-sheet screenshot redaction boxes applied on main bitmap before JPEG encode",
+      "areas": [
+        "shell-ipc",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "245",
+          "scope": "optional normalized redaction boxes painted solid black with 4 px padding"
+        },
+        {
+          "kind": "amends",
+          "target": "246",
+          "scope": "clickable thumbnail preview editor and refreshed thumbnail"
+        }
+      ]
     }
   },
   "fileSummaries": {
