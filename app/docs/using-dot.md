@@ -375,8 +375,9 @@ Open Settings › **Visualizer** to change the design, palette, intensity and
 placements, or save an ElevenLabs key. With a saved key
 and AI enabled, turn on **Lyrics** in the Glyph rain quick controls. Lyrics use
 short clips from a pinned tab or an explicitly opened mic. Close and reopen the
-visualizer to bind a new source. Dot pauses clips during calls on the pinned
-tab, or during calls or audible playback on any Dot tab when using the mic.
+visualizer to bind a new source. Turn on **Lyrics** again for each mic session.
+Dot pauses clips during calls on the pinned tab. Mic lyrics pause during
+silence, calls or audible Dot playback, including visualizer PiP.
 Lyrics are unavailable in private windows and while AI features are off.
 Transcribed minutes and estimated charges appear in Settings › **Spending**.
 

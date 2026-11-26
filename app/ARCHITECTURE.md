@@ -13800,3 +13800,27 @@ Palette, Intensity, Bar pulse, Home background, Mini window and the ElevenLabs
 key. `screen.js` applies each design's built-in defaults regardless of stale
 saved per-design options, while `visualizer-settings.js` preserves `options`
 schema validation for legacy profiles.
+
+## 266. Visualizer clip privacy and capture restoration
+
+### 266.1 Lyrics authorization
+
+Mic lyrics require fresh consent from Glyph rain’s quick controls for each
+microphone session. The profile switch applies to tab clips. The listener
+starts clips only when the analyser reports playback and discards a mic clip
+when the analyser returns to silence. Main probes the top document and
+Chromium’s reachable child frames in isolated worlds. Frame changes and
+unavailable or timed-out probes withhold clips. Mic policy includes audible
+tab playback hosted by a visualizer helper in any window, including private
+windows and PiP. Helper audio transitions invalidate clips and abort uploads.
+
+### 266.2 Capture and presentation
+
+Destroying a helper releases its reservation before playback reconciliation.
+Reconciliation has a deadline and checks that the source and reservation
+generation still apply. Known playback bypasses the audible debounce when
+Web Audio is audible again after diversion. A floated visualizer returns to
+its pin or followed source. The PiP quick button uses that same source before
+falling back to the active tab. Direct PiP starts in mini mode. HTML full-screen
+layout can hide the shell while the full visualizer keeps its capture. Home
+frames omit the raw waveform, analyser mode and redundant beat flags.

@@ -45,6 +45,35 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
     wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
   }
+  async function submitClip(s, size = 16, generation = s.lyricGeneration, valid = true) {
+    const lyrics = require('../visualizer-lyrics'), clip = lyrics.clip;
+    let complete, received;
+    const arrived = new Promise(resolve => { received = resolve; });
+    const settled = new Promise(resolve => { complete = resolve; });
+    lyrics.clip = async (state, value, ctx) => {
+      const matches = state === s && value.bytes.length === size && value.generation === generation;
+      if (matches) received();
+      try { await clip(state, value, ctx); }
+      finally { if (matches) complete(); }
+    };
+    try {
+      await s.helper.executeJavaScript(`(() => {
+        const bytes = new Uint8Array(${size});
+        if (${valid}) bytes.set([26, 69, 223, 163]);
+        dotViz.clip({ bytes, mime: 'audio/webm', seconds: 10, generation: ${generation} });
+      })()`);
+      // Held requests cannot settle until the test cancels them.
+      {
+        const done = response === 'hold' && s.lyricEnabled && generation === s.lyricGeneration ? arrived : settled;
+        let timer;
+        try {
+          await Promise.race([done, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Error('Lyrics clip did not settle')), 5000);
+          })]);
+        } finally { clearTimeout(timer); }
+      }
+    } finally { lyrics.clip = clip; }
+  }
   async function command(text) { return S('run(' + JSON.stringify(text) + ')'); }
   async function tab(path) {
     const id = tabs.create({ url: base + path });
@@ -83,11 +112,18 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('Follow selects the last playback start', () => ready() && state(W)?.source === second);
     const menuCapture = state(W).helper;
     const screen = state(W).screen;
-    tabs.setFullscreen(a);
-    viz.raise(W);
-    check('Overlay is above the HTML full-screen tab view', tabs.fullscreenId() === a &&
-      W.win.contentView.children.at(-1).webContents === screen);
-    tabs.setFullscreen(null);
+    first.emit('enter-html-full-screen');
+    W.vizOccluded = true;
+    try {
+      // Re-enter through the tab's native hook so the actual layout sees shell occlusion.
+      first.emit('enter-html-full-screen');
+      check('HTML full-screen layout hides the shell and retains capture', tabs.fullscreenId() === a &&
+        !W.shellView.getVisible() && state(W).helper === menuCapture && state(W).rate === 60 &&
+        W.win.contentView.children.at(-1).webContents === screen);
+    } finally {
+      W.vizOccluded = false;
+      first.emit('leave-html-full-screen');
+    }
     key(screen, 'Right');
     await required('Arrow selects the next design', () => screen.executeJavaScript("document.querySelector('#design').value !== 'orbit'"));
     await required('Arrow selection persists to Settings', () => prefs.get('visualizer').design !== 'orbit');
@@ -122,7 +158,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       ready() && state(W)?.pin === first && state(W)?.source === first && media.current(second)?.playing);
     viz.close(W);
     const closePicture = async picture => {
-      await picture.screen.executeJavaScript("document.querySelector('#close').click()");
+      await picture.screen.executeJavaScript("setTimeout(() => document.querySelector('#close').click(), 0); true");
       await required('Picture close button disposes the panel', () => picture.screen.isDestroyed());
     };
     (await audioMenu('Mute'))[2].click();
@@ -262,7 +298,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const homeWC = tabs.wcOf(home);
     const homeChild = () => homeWC.mainFrame.frames.find(frame => frame.url.includes('visualizer.html?mode=home'));
     await required('Home loads the visualizer while playing', () => homeChild());
-    await required('Home receives drawable frames', () => homeChild()?.executeJavaScript('view.w > 0 && view.mode === "home" && frame?.waveform.length === 2048'));
+    await required('Home receives drawable frames', () => homeChild()?.executeJavaScript('view.w > 0 && view.mode === "home" && frame?.spectrum.length === 128 && !("waveform" in frame)'));
     await required('The Home visualizer hides Dotted art and renders at full opacity', async () =>
       await homeWC.executeJavaScript("getComputedStyle(document.querySelector('.dotted-stage')).visibility === 'hidden'") &&
       await homeChild()?.executeJavaScript("getComputedStyle(canvas).opacity === '1'"));
@@ -286,10 +322,18 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     placements({ bar: true, home: true, mini: true, design: 'tunnel' });
     await required('Home uses the design from settings', () => homeChild()?.executeJavaScript('view.w > 0 && view.design.id === "tunnel"'));
 
-    await homeChild().executeJavaScript('window.frameCount = 0; const receiveHome = window.dotVizHome; window.dotVizHome = value => { if (value.audio) window.frameCount++; return receiveHome(value); }; true');
-    await sleep(1000);
-    const homeCount = await homeChild().executeJavaScript('window.frameCount');
-    check('Home receives about 30 frames per second (' + homeCount + ')', homeCount >= 25 && homeCount <= 34);
+    await homeChild().executeJavaScript(`(() => {
+      window.homeFrameTimes = [];
+      const receive = window.dotVizHome;
+      window.dotVizHome = value => {
+        if (value.audio && homeFrameTimes.length < 61) homeFrameTimes.push(performance.now());
+        return receive(value);
+      };
+    })()`);
+    await required('Home delivers a sustained sequence of frames', () =>
+      homeChild()?.executeJavaScript('homeFrameTimes.length === 61'));
+    const homeFPS = await homeChild().executeJavaScript('60000 / (homeFrameTimes.at(-1) - homeFrameTimes[0])');
+    check('Home receives about 30 frames per second (' + homeFPS.toFixed(1) + ')', homeFPS >= 25 && homeFPS <= 34);
     const autoCapture = state(W, true).helper;
     await second.executeJavaScript('fixture.player.pause()');
     await first.executeJavaScript('fixture.player.pause()');
@@ -511,7 +555,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       privateState.screen.executeJavaScript("document.querySelector('#lyrics-control').hidden"));
     await keys.clear('elevenlabs');
     const closing = privateState.helper;
-    await closing.executeJavaScript(`dotViz.clip({ bytes: new Uint8Array(16), mime: 'audio/webm', seconds: 10, generation: ${privateState.lyricGeneration} }); true`);
+    await submitClip(privateState);
     check('Private microphone cannot enable lyrics', !privateState.lyricEnabled && requests.length === 0);
     privateWindow.win.close();
     await required('Window close stops mic capture', () => privateWindow.win.isDestroyed() && closing.isDestroyed());
@@ -523,13 +567,6 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const settingsWC = tabs.wcOf(sid);
     const ISettings = code => settingsWC.executeJavaScript(code);
     const set = value => invoke('settings:set', settingsWC, { key: 'visualizer', value });
-    const submitClip = (s, size = 16, generation = s.lyricGeneration, valid = true) => s.helper.executeJavaScript(
-      `(() => {
-        const bytes = new Uint8Array(${size});
-        if (${valid}) bytes.set([26, 69, 223, 163]);
-        dotViz.clip({ bytes, mime: 'audio/webm', seconds: 10, generation: ${generation} });
-      })()`
-    );
     const permissions = require('../permissions');
     const watched = new Map(), delivered = [];
     let leaked = false;
@@ -608,6 +645,92 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await first.executeJavaScript('fixture.player.pause()');
       await second.executeJavaScript('fixture.player.pause()');
 
+      // §266 privacy and presentation regressions.
+      const iframe = base.replace('127.0.0.1', 'localhost') + '/receive-only';
+      await first.executeJavaScript(`new Promise(resolve => {
+        const frame = document.createElement('iframe');
+        frame.id = 'receive-only';
+        frame.onload = resolve;
+        frame.src = ${JSON.stringify(iframe)};
+        document.body.append(frame);
+      })`);
+      const child = first.mainFrame.frames.find(frame => frame.url === iframe);
+      await child.executeJavaScript(`(async () => {
+        const context = new AudioContext({ sinkId: { type: 'none' } });
+        const output = context.createMediaStreamDestination();
+        const oscillator = context.createOscillator();
+        oscillator.connect(output);
+        oscillator.start();
+        const player = document.createElement('audio');
+        player.srcObject = output.stream;
+        player.muted = true;
+        document.body.append(player);
+        await context.resume();
+        await player.play();
+      })()`, true);
+      await viz.open(W, { tabId: a });
+      await required('Cross-origin receive-only playback blocks policy', () => ready() && state(W).lyricPolicy === 'false:');
+      await submitClip(state(W));
+      check('Cross-origin call sends no clip', requests.length === 0);
+      await first.executeJavaScript("document.getElementById('receive-only').remove()");
+      await required('Ordinary top-frame tab can enable lyrics again', () => state(W)?.lyricEnabled);
+      viz.close(W);
+
+      await second.executeJavaScript('fixture.player.play()');
+      await required('Follow source is playing', () => media.current(second)?.playing);
+      tabs.activate(a);
+      await viz.open(W);
+      await required('Follow has a different source from the active tab', () => ready() && state(W).source === second);
+      await state(W).screen.executeJavaScript("document.querySelector('#pip').click()");
+      await required('Follow PiP resolves the captured source', () => state(W)?.explicit && state(W).pin === second);
+      await closePicture(state(W));
+
+      await viz.open(W, { tabId: b, pip: true });
+      await required('Direct PiP loads in mini mode from the first document', () => ready() &&
+        new URL(state(W).screen.getURL()).searchParams.get('mode') === 'mini');
+      await closePicture(state(W));
+
+      const beforeMini = settings.get('visualizer');
+      settings.set('visualizer', { ...beforeMini, mini: true });
+      tabs.activate(a);
+      await viz.open(W, { tabId: b });
+      await required('Background pin captures before mini', ready);
+      W.win.emit('blur');
+      const backgroundPin = state(W);
+      await required('Mini returns to the background pin', () => backgroundPin.panel && backgroundPin.tabId === b);
+      await backgroundPin.screen.executeJavaScript('dotViz.restore()');
+      await required('Mini restores the pinned tab', () => !backgroundPin.panel && tabs.activeId() === b);
+      const reconcile = media.reconcile;
+      media.reconcile = () => new Promise(() => {});
+      try {
+        viz.close(W);
+        await viz.open(W, { tabId: b });
+        await required('Hung reconciliation cannot strand the reservation', ready);
+      } finally {
+        media.reconcile = reconcile;
+      }
+      // Model the audio-state event Chromium emits when Web Audio resumes after diversion.
+      await second.executeJavaScript('fixture.player.remove()');
+      const audible = second.isCurrentlyAudible;
+      let restored;
+      media.reconcile = async (wc, options) => {
+        const result = await reconcile(wc, options);
+        if (wc === second && options?.wasPlaying) restored = result;
+        return result;
+      };
+      second.isCurrentlyAudible = () => true;
+      try {
+        viz.close(W);
+        second.emit('audio-state-changed', { audible: true });
+        await required('Known Web Audio reconciles as playing before the audible debounce', () => restored?.playing);
+      } finally {
+        media.reconcile = reconcile;
+        second.isCurrentlyAudible = audible;
+        second.emit('audio-state-changed', { audible: false });
+        await second.executeJavaScript('fixture.player.pause(); document.body.append(fixture.player)');
+      }
+      settings.set('visualizer', beforeMini);
+
       const callId = secondWindow.tabs.create({ url: base + '/call' });
       const caller = secondWindow.tabs.wcOf(callId);
       await required('Second-window call tab loads', () => caller.getURL() === base + '/call' && !caller.isLoading());
@@ -622,22 +745,68 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       try { require('../spaces').prepare(ses, 'home', P0); }
       finally { ses.setPermissionRequestHandler = setHandler; }
       await viz.open(W, { mic: true });
-      await required('Mic lyrics start with quiet tabs', () => ready() && state(W)?.lyricEnabled);
+      await required('Mic session starts with the saved tab opt-in off', () => ready() &&
+        !state(W)?.lyricEnabled && state(W).screen.executeJavaScript("!document.querySelector('#lyrics').checked"));
+      await submitClip(state(W));
+      check('Saved tab opt-in sends no microphone clip', requests.length === 0);
       const mic = state(W);
       await mic.helper.executeJavaScript(`(() => {
         const start = MediaRecorder.prototype.start, stop = MediaRecorder.prototype.stop;
-        window.recorderFixture = { started: 0, stopped: 0 };
+        window.recorderFixture = { started: 0, stopped: 0, finished: 0, frames: 0, silent: true };
+        const update = DotVizAudio.update;
+        DotVizAudio.update = (...args) => {
+          const audio = update(...args);
+          recorderFixture.frames++;
+          return recorderFixture.silent ? { ...audio, playing: false } : audio;
+        };
         MediaRecorder.prototype.start = function (...args) {
           const result = start.apply(this, args);
           window.recorderFixture.started++;
           return result;
         };
         MediaRecorder.prototype.stop = function (...args) {
+          this.addEventListener('stop', () => window.recorderFixture.finished++, { once: true });
           const result = stop.apply(this, args);
           window.recorderFixture.stopped++;
           return result;
         };
       })()`);
+      await mic.screen.executeJavaScript("document.querySelector('#lyrics').click()");
+      await required('Mic lyrics start with fresh consent and quiet tabs', () => mic.lyricEnabled);
+      await required('Silent analyser has passed the recording warmup', () =>
+        mic.helper.executeJavaScript('recorderFixture.frames >= 120'));
+      check('Silent mic does not start a recorder', await mic.helper.executeJavaScript('recorderFixture.started === 0'));
+
+      const callerAudible = caller.isCurrentlyAudible;
+      caller.isCurrentlyAudible = () => false;
+      await play(caller);
+      await viz.open(secondWindow, { tabId: callId, pip: true });
+      await required('Second window has live PiP playback fixture', () => state(secondWindow)?.testAudio);
+      const pip = state(secondWindow), diverted = pip.helper;
+      // Preserve the diverted playback record without a MediaStream element
+      // independently keeping the mic's call policy closed.
+      await caller.executeJavaScript('fixture.player.remove()');
+      await required('Quiet caller allows mic lyrics before helper audio starts', () => mic.lyricEnabled);
+      const beforeHelper = mic.lyricGeneration;
+      let helperAudible = true;
+      const nativeAudible = diverted.isCurrentlyAudible;
+      diverted.isCurrentlyAudible = () => helperAudible;
+      try {
+        diverted.emit('audio-state-changed', { audible: true });
+        await required('Audible PiP helper blocks mic while its tab is inaudible', () =>
+          !caller.isCurrentlyAudible() && !mic.lyricEnabled && mic.lyricGeneration !== beforeHelper);
+        await submitClip(mic, 16, beforeHelper);
+        check('Diverted PiP invalidates clips before upload', requests.length === 0);
+        helperAudible = false;
+        diverted.emit('audio-state-changed', { audible: false });
+        await required('Mic lyrics resume when PiP audio stops', () => mic.lyricEnabled);
+      } finally {
+        diverted.isCurrentlyAudible = nativeAudible;
+        await closePicture(pip);
+        await caller.executeJavaScript('fixture.player.pause(); document.body.append(fixture.player)');
+        caller.isCurrentlyAudible = callerAudible;
+      }
+      await mic.helper.executeJavaScript('recorderFixture.silent = false');
       await required('Listener starts a real MediaRecorder on synthetic audio',
         () => mic.helper.executeJavaScript('recorderFixture.started === 1'));
       const generation = mic.lyricGeneration;
@@ -651,11 +820,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         }));
         check('Real permission handler grants the second window microphone request', granted &&
           permissions.usedFor(caller, base).includes('microphone'));
-        await required('Permission policy stops the real recorder', () => mic.helper.executeJavaScript('recorderFixture.stopped === 1'));
-        await sleep(100);
+        await required('Permission policy stops the real recorder', () => mic.helper.executeJavaScript('recorderFixture.stopped === 1 && recorderFixture.finished === 1'));
         check('Cancelled recorder sends no clip IPC', listenerClips === 0 && requests.length === 0);
         await submitClip(mic, 16, generation);
-        await sleep(100);
         check('Second-window call invalidates the clip and sends nothing', !mic.lyricEnabled &&
           mic.lyricGeneration !== generation && requests.length === 0);
       } finally {
@@ -700,7 +867,6 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       try {
         check('Ledger remains below the provider cap before adding a clip', !usage.checkCap({ provider: 'elevenlabs' }));
         await submitClip(lane);
-        await sleep(100);
         check('Projected clip charge prevents crossing the provider cap', requests.length === 0);
       } finally {
         await invoke('usage:caps', settingsWC, { caps: previousCaps });
@@ -725,8 +891,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await submitClip(lane);
       settings.set('aiFeatures', { enabled: true });
       await required('Lyrics can resume after AI is re-enabled', () => lane.lyricEnabled);
+      response = 'words';
       await submitClip(lane);
-      await sleep(100);
       check('Rolling rate limit holds across AI off and on', requests.length === 2);
       await viz.open(W, { tabId: b });
       await required('New pin gets a fresh lyrics binding', () => ready() && state(W)?.lyricEnabled);
@@ -753,7 +919,6 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const keyState = await invoke('visualizer:lyrics-status', settingsWC, {});
       check('Settings sees rejection and only saved status', keyState.rejected && keyState.saved && !JSON.stringify(keyState).includes(fixtureKey));
       await submitClip(lane);
-      await sleep(100);
       check('A rejected key makes no repeat request', requests.length === 4);
       check('Rejection sends no key to any page', !leaked);
     } finally {

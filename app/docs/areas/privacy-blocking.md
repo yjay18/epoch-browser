@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§266 checks the complete frame tree, probes reachable frames in isolated worlds and withholds a clip if any frame cannot be verified. Mic lyrics require fresh session consent and pause for audible diverted playback, including private windows and PiP.
+
 §260 blocks lyric uploads in private windows, while AI is off, and during calls detected from device permission requests or isolated-world MediaStream playback. Mic lyrics consult all Dot tabs and pause for audible tabs. Device permission markers last until cross-document navigation.
 
 §257 adds a short-lived, source-bound display-capture grant and registers the exact hidden listener with the internal microphone arm.

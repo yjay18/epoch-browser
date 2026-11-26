@@ -22,11 +22,12 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   });
   function record(audio, input) {
     if (!policy.enabled || !input || !mime) return;
+    if (mic && !audio.playing) return cancelClip();
     if (active) {
       active.drop ||= audio.section === 'drop';
       return;
     }
-    if (!mic && !audio.playing) return;
+    if (!audio.playing) return;
     const now = performance.now();
     while (attempts.length && now - attempts[0] >= 60000) attempts.shift();
     if (attempts.length >= 2 || (!audio.drop && (lastClip ? now - lastClip < 30000 : now - started < 1500))) return;

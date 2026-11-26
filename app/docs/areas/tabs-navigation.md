@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§266 uses the visualizer pin or followed source when restoring from mini or floating via the PiP quick control.
+
 §262 lets the speaker menu pin a web tab in visualizer PiP. Tab switches preserve the panel, cross-document navigation or source closure disposes it, and an artwork click activates the source tab in its window.
 
 §259 can move playing full-screen visualizers to mini on active-tab changes. Bundled Home admits a single fixed visualizer subframe while the placement is active. The tab pulse follows the latest playback start within the existing profile or private-window scope.
