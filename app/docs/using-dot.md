@@ -339,3 +339,40 @@ your history, cannot type into password or card fields, and cannot press pay or 
 Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.
 
 Settings › AI › AI features hides and disables model features across profiles. Turn it on to show them again. Saved chats, keys and settings remain.
+
+## Music visualizer
+
+Choose **View › Visualizer** or press **⌥⌘V** to follow the latest playing tab.
+Right-click a web tab’s speaker icon and choose **Visualize**, or use **Visualize**
+in the sidebar media player. Both open full screen pinned to that tab. Click
+the speaker icon to toggle mute.
+Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
+Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
+left and right arrows to switch designs and up and down arrows to change palette.
+Move the pointer to show the overlay controls. Press **Esc** to close the full-screen overlay.
+
+While music plays, the playing tab's dot pulses and built-in Home can show the
+chosen design behind its content. Leave the full-screen visualizer to move it
+into a mini window. Click the artwork to return to the original tab and window,
+or close it with **×** or the visualizer shortcut. The newest mini replaces
+the previous one. Automatic artwork fades when playback stops.
+
+Run `/visualize pip` or `/visualize pip tunnel` to pin the current web tab in
+picture in picture. Choose **Picture in picture** from a tab’s speaker menu
+or use the **PiP** button in the full-screen visualizer. The panel stays open
+across tabs, windows, apps and Spaces, and shows idle artwork during a pause.
+It works with automatic **Mini window** off. Click the artwork to return to
+the source tab, or click **×** to close it. Closing the source tab or window,
+or navigating the source to another document, also closes it.
+
+Open Settings › **Visualizer** to change the look, intensity, placements and
+options for the selected design, or save an ElevenLabs key. With a saved key
+and AI enabled, turn on **Lyrics** in the Glyph rain quick controls. Lyrics use
+short clips from a pinned tab or an explicitly opened mic. Close and reopen the
+visualizer to bind a new source. Dot pauses clips during calls on the pinned
+tab, or during calls or audible playback on any Dot tab when using the mic.
+Lyrics are unavailable in private windows and while AI features are off.
+Transcribed minutes and estimated charges appear in Settings › **Spending**.
+
+Unset placements follow macOS Reduce motion, which also softens the
+full-screen effects.

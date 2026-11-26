@@ -98,6 +98,8 @@ try {
 
 // Every embedded internal surface still receives its own bridge, including query-string variants.
 const surfaces = [
+  ['pages/preload-visualizer.js', 'pages/visualizer.html', '?design=orbit', 'dotViz'],
+  ['pages/preload-visualizer.js', 'pages/visualizer/listener.html', '', 'dotViz'],
   ['preload-shell.js', 'shell/index.html', '?rail=1', 'dot'],
   ...['sidebar', 'panelbar', 'panelresize', 'panelframe', 'performance'].map(surface => ['preload-shell.js', 'shell/index.html', '?surface=' + surface, 'dot']),
   ['preload-shell.js', 'shell/index.html', '?split=1', 'dot'],

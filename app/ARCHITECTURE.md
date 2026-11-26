@@ -13550,3 +13550,157 @@ Amends §254. Because attaching an `unhandledRejection` listener suppresses
 Node's default warning and main has no other rejection logger, the listener in
 `installErrorRing` also writes the sanitized error line to `console.error`.
 
+
+## 257. Music visualizer listener and full-screen overlay
+
+### 257.1 Source and capture lifetime
+
+The native overlay sits above tab views, including HTML full-screen video. The
+owner can open it from View, Option–Command–V, or a selectable visualizer
+command; explicit opens from a web tab pin that tab. Unpinned opens follow
+playback starts within the profile, or within the originating private window.
+Cross-document navigation, tab switching, hiding and window close dispose capture. Closing the
+overlay returns focus to the active tab.
+
+The hidden listener is a sandboxed local document. Main checks the actual
+WebContents and installed main frame for each listener or screen message.
+Immediately before getUserMedia, the listener requests a fresh helper-bound ID
+and a two-second single-use source grant. The permission handler checks the
+source URL, frame, listener origin and audio-only request. Electron 45 reports
+the source requesting URL with the listener security origin `file:///`. A silent-sink
+analyser feeds the visualizer while one audio element restores diverted sound
+and tracks tab mute through startup. Failed capture uses the isolated element
+tap at the producer PCM rate. A busy tap leaves the visualizer idle. Capture
+remains reserved through helper destruction and follow state is reconciled
+after diversion clears. Microphone
+capture needs Dot's internal mic arm and system permission. Private consent is
+per window. Close aborts pending consent and revokes the mic arm.
+
+### 257.2 Rendering and stream
+
+Subscribers request a rate, with full screen requesting 60 Hz. Frames carry
+the full engine contract and monotonic event counters for each capture.
+Silent input returns idle fields. The nine gallery designs keep their
+individual rendering and use shared bloom passes. Only the local screenshot
+fixture supplies the fixed clock and simulated signal. Lyrics are disabled.
+
+### 257.3 Settings
+
+The profile setting `visualizer` (`visualizer-settings.js`) holds the design,
+palette, intensity (0.3 to 1.7), the bar, Home and mini placements, per-design
+options and the lyrics switch. A placement left `null` follows the system: on,
+or off under Reduce motion. An explicit true or false is the owner's choice.
+Options are kept per design as bounded numbers, switches and short text.
+
+## 258. Tab and media player visualizer controls
+
+### 258.1 Speaker menu
+
+Right-clicking a tab's speaker opens a native Mute or Unmute and Visualize
+menu. A left click still toggles mute. The shell-only tab menu IPC checks the
+tab in the sender's window and its HTTP(S) URL. Menu callbacks recheck the
+live tab before acting. Visualize pins that tab regardless of other playback.
+
+### 258.2 Sidebar media player
+
+The sidebar media player offers Visualize for an HTTP(S) tab. The shell-only
+media action checks that the requested source is still the player's current
+candidate and belongs to that window before pinning it in the full-screen
+visualizer.
+
+## 259. Automatic music visualizer placements
+
+### 259.1 Visible subscriptions
+
+The tab strip pulses the followed playing tab at about 20 Hz using level and
+beat alone. With only a bar subscriber, the listener samples time-domain
+amplitude and skips the design analyser. The built-in Home hosts a dim,
+non-interactive iframe below its tiles at 30 Hz. Main admits only the fixed
+visualizer subframe URL for the active bundled Home and delivers audio to the
+matching child. Plugin Home keeps its own CSP and isolation. Playback stop ends
+capture demand and fades the remaining automatic artwork over five seconds.
+
+### 259.2 Mini panel and power
+
+Leaving a playing tab visualizer can move its view into a non-activating
+panel across Spaces and above full-screen apps. The newest mini replaces the
+previous one across windows. It anchors to the bottom right of the owner's
+display work area and is repositioned on display changes. A trusted artwork
+click restores the originating window and tab. Removing the return tab,
+clicking × or using the visualizer shortcut disposes the panel's WebContents.
+Escape reaches the active tab while a mini is open. Microphone sessions close
+on departure. The mini requests 60 Hz and retains its last frame during the
+five-second playback fade. A new source clears that frame. A visible full
+presentation retains its idle state after playback.
+
+Main gates the renderer's requested rate on native presentation visibility
+and releases capture on suspend and screen lock. Resume and unlock re-evaluate
+demand. Home requests frames only while on screen. The settings store updates
+placement switches live. Unset switches follow Reduce motion, which also caps
+intensity and suppresses flash events. macOS accessibility notifications
+refresh these policies in open presentations. Electron 45 has no Low Power
+Mode signal, so battery state remains the signal for the Home and mini tile
+tier. Consumers of the same source share the existing listener and capture grant.
+
+## 260. Visualizer preferences and optional lyrics
+
+### 260.1 Settings and overlay
+
+Settings and the full-screen overlay send only changed fields. Main merges
+patches into the current profile look and validates their shape. Settings and
+the full, mini and Home renderers validate design options against the shipped
+schema. Invalid saved values use the design defaults. Unset placements follow
+Reduce motion.
+
+### 260.2 Clip authorization and accounting
+
+Glyph rain lyrics default off. Explicitly opening a pinned tab or mic creates
+a binding for that visualizer session. Only a visible full or mini presentation
+with effective capture demand can record. Hiding or suspending it invalidates
+clips in flight. Cross-document navigation and source
+replacement invalidate capture, and closing the visualizer drops the binding.
+AI off, private windows and turning lyrics off prevent uploads.
+
+Dot pauses a pinned source after a camera or microphone request, or while an
+isolated-world probe sees playing media backed by a MediaStream. Mic mode
+checks every Dot window and profile for those conditions and for audible tabs.
+Device permission markers last for the requesting document. Audio-state and
+permission changes recheck policy. Policy invalidation discards clips in
+progress and aborts requests. Dot cannot see calls in other apps. The DOM
+probe covers the top document, same-origin frames and open shadow roots.
+
+The trusted Settings page accepts the key and sends it once to main for saving,
+as with other provider keys. It clears the input on success. The ElevenLabs
+slot uses Dot's Keychain-backed store. Main returns saved and rejected flags and
+never sends the key back to a renderer.
+
+Dot's own sandboxed listener probes recorder formats and waits for stop before
+issuing a clip. Main checks the sender, generation, eligibility, size (1 MB),
+claimed duration (at most 12 seconds) and the claimed container's WebM, Ogg or
+MP4 signature. Only main uploads to ElevenLabs Scribe. The spending cap,
+one concurrent request and rolling two-per-minute limit bound spending.
+Successful requests record audio duration and estimated cost in Spending at
+the Scribe batch rate of $0.20/hour, billed by the second. Transcripts stay in
+memory and the visualizer receives ranked words, weighted toward drops.
+
+## 262. Visualizer quick lyrics and pinned picture in picture
+
+### 262.1 Quick lyrics
+
+Glyph rain shows its Lyrics switch in the full-screen controls when the
+profile has a saved ElevenLabs key, AI is enabled and the window is public.
+The trusted visualizer document sends a boolean field patch. Main repeats
+the availability check and applies the existing profile validation. Settings
+retains the key and design options. Clip eligibility and accounting retain
+the source-bound policy in §260.
+
+### 262.2 Explicit picture in picture
+
+The shell command, tab speaker menu and full-screen PiP button pin an HTTP(S)
+tab in the existing non-activating panel. The panel survives tab and window
+focus changes, remains across Spaces and displays idle artwork on pause.
+Explicit PiP works with the automatic mini placement disabled and takes
+priority over that placement. A trusted artwork click restores the pin in its
+own window. The close button, source document changes and source tab or
+window closure dispose the panel. Starting another explicit PiP replaces it.
+Tab deactivation checks the pin before automatic video PiP enters.

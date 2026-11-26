@@ -7,7 +7,7 @@ function tabAudioPage(op, arg = {}) {
   if (op === 'finish') return globalThis[key]?.finish() || [];
   if (op === 'poll') { const s = globalThis[key]; return s ? { chunks: s.chunks.splice(0), pcm: s.pcm.splice(0), level: s.level, reason: s.reason, error: s.error } : null; }
   if (op !== 'start' || globalThis[key]) return false;
-  const context = new AudioContext({ sampleRate: 16000 }), destination = context.createMediaStreamDestination(), analyser = context.createAnalyser();
+  const context = new AudioContext({ sampleRate: arg.sampleRate }), destination = context.createMediaStreamDestination(), analyser = context.createAnalyser();
   destination.channelCount = 1; destination.channelCountMode = 'explicit'; analyser.fftSize = 512;
   const s = globalThis[key] = { chunks: [], pcm: [], level: 0, reason: 'No playing media elements were found', error: '', closed: false };
   let processor, silent;
@@ -79,4 +79,4 @@ function tabAudioPage(op, arg = {}) {
   }
   scan(); context.resume().then(() => { if (!arg.streaming) record(); }).catch(() => { s.error = 'Audio capture is unavailable'; s.close(); }); return true;
 }
-module.exports = { tabAudioPage };
+module.exports = { PCM_RATE: 16000, tabAudioPage };

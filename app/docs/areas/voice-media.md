@@ -16,6 +16,16 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§259 shares source capture across visible placements. The standalone bar listener computes only level and beat; Home and the mini use the design engine at 30 and 60 Hz. Capture stops when visible demand ends. Main gates capture on presentation visibility and system sleep or lock. macOS accessibility notifications update Reduce motion live.
+
+§262 moves Lyrics to the Glyph rain quick controls and adds explicit source-pinned visualizer PiP. The panel stays idle when playback pauses, works with automatic Mini window off and suppresses automatic video PiP for its source.
+
+§260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation, container signature, size and duration before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
+
+§257 adds the local music visualizer listener, primary tab diversion with mute-aware restoration, isolated tab audio fallback and per-window mic lifetime. The engine sends full frames and event counters. Same-document navigation preserves the pin. Tab grants are minted at capture time and a busy fallback stays idle. Hidden suite `visualizer` uses native tab capture with a quiet fixture and device-free microphone input. See [Testing](../testing.md) for the native probe and fixed-clock image pass.
+
+§258 adds Visualize to the sidebar player for the current HTTP(S) tab source. The action pins that source in the full-screen overlay.
+
 §239 keeps castLabs components.whenReady() at launch in every mode, including smoke/shot status/error logging. The first window never waits for it. Dot never writes updatesEnabled and has no component-hold probe. The measured updater contacts Google's update service at about 0.7 seconds even without whenReady. A false flag still allowed pings every roughly 30–60 seconds, and enabling it plus whenReady after navigation left Widevine not-installed 60 seconds later without a download. Holding it breaks installation; castLabs manages Widevine independently of Dot's first-web-page gate. Dot's own background jobs remain gated. First-page DRM can still race installation; no automatic reload is added.
 
 §234 adds browser-wide AI features. Shared changes reach trusted views live; model calls refuse before network/spend and AI controls hide while off. Saved content stays. Node check: `node test/aioff.js`; hidden suite `aioff`; captures `passAiOff`.
@@ -85,9 +95,29 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/media-voice-settings.js](../../pages/media-voice-settings.js) — Voice lane rows live only in the foundation slot. Re-renders replace handlers and DOM together.
 - [pages/preload-image.js](../../pages/preload-image.js) — Only the two local image pages receive these fixed owner actions. Main validates main frame/profile again.
 - [pages/preload-listen.js](../../pages/preload-listen.js) — Only the registered internal captions main frame receives this bridge.
+- [pages/preload-visualizer.js](../../pages/preload-visualizer.js) — Each visualizer document receives only its own fixed channels.
 - [pages/realtime-client.js](../../pages/realtime-client.js) — Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
 - [pages/transport/transcription-socket.html](../../pages/transport/transcription-socket.html) — No leading header comment &#40;html&#41;.
 - [pages/transport/transcription-socket.js](../../pages/transport/transcription-socket.js) — No app bridge, preload, microphone or storage in this transport document.
+- [pages/visualizer-settings-page.js](../../pages/visualizer-settings-page.js) — No leading header comment &#40;js&#41;.
+- [pages/visualizer.css](../../pages/visualizer.css) — No leading header comment &#40;css&#41;.
+- [pages/visualizer.html](../../pages/visualizer.html) — No leading header comment &#40;html&#41;.
+- [pages/visualizer/audio.js](../../pages/visualizer/audio.js) — Live visualization analysis and deterministic screenshot input.
+- [pages/visualizer/bloom.js](../../pages/visualizer/bloom.js) — Shared bloom passes preserve design-specific tone mapping and radius.
+- [pages/visualizer/constellation.js](../../pages/visualizer/constellation.js) — Constellation — a deep 3D starfield &#40;WebGL2&#41; with depth of field &#40;sharp near, bokeh far&#41;, a domain-warped nebula, hat twinkle, beat-drawn…
+- [pages/visualizer/gl.js](../../pages/visualizer/gl.js) — DotViz Shared WebGL2 Engine &#40;engine/gl.js&#41; ============================================================================ Maintains a SINGLE…
+- [pages/visualizer/glyph-rain.js](../../pages/visualizer/glyph-rain.js) — Glyph rain — cinematic runic rain in 3D &#40;WebGL2&#41;. Columns of original angular runes recede into depth with white-hot heads and fading tails;…
+- [pages/visualizer/host.js](../../pages/visualizer/host.js) — DotViz Host &#38; Design Contract &#40;engine/host.js&#41; ============================================================================ This file defines the…
+- [pages/visualizer/ink.js](../../pages/visualizer/ink.js) — Ink — a GPU stable-fluids simulation &#40;advection, divergence, Jacobi pressure, vorticity confinement, buoyancy&#41; carrying three dyes: pale smoke, a…
+- [pages/visualizer/kaleidoscope.js](../../pages/visualizer/kaleidoscope.js) — No leading header comment &#40;js&#41;.
+- [pages/visualizer/liquid-metal.js](../../pages/visualizer/liquid-metal.js) — Liquid metal — raymarched chrome metaballs in a procedural studio. Smooth-min SDF spheres, studio-environment reflections &#40;softbox, strips,…
+- [pages/visualizer/listener.html](../../pages/visualizer/listener.html) — No leading header comment &#40;html&#41;.
+- [pages/visualizer/listener.js](../../pages/visualizer/listener.js) — Analyse on the silent sink. Only captured tab audio gets a playback element.
+- [pages/visualizer/orbit.js](../../pages/visualizer/orbit.js) — Orbit — a 3D Keplerian particle galaxy &#40;WebGL2&#41;. Rings orbit at differential &#40;Kepler&#41; speeds under a slowly orbiting tilted camera. Bass breathes…
+- [pages/visualizer/screen.js](../../pages/visualizer/screen.js) — Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
+- [pages/visualizer/topography.js](../../pages/visualizer/topography.js) — No leading header comment &#40;js&#41;.
+- [pages/visualizer/tunnel.js](../../pages/visualizer/tunnel.js) — Tunnel — a raymarched neon tunnel on a curving path. Cross-section is a hexagon, circle, square or twisted prism. Travel speed is locked to bpm,…
+- [pages/visualizer/vinyl.js](../../pages/visualizer/vinyl.js) — No leading header comment &#40;js&#41;.
 - [pip.js](../../pip.js) — Picture in picture: the bar&#39;s PiP button, /pip, the video context-menu entry and auto picture in picture on a tab switch.
 - [print.js](../../print.js) — Print, Save as PDF, the built-in PDF viewer flag and the macOS spellchecker in web forms &#40;with its context-menu entries&#41;.
 - [read-aloud-page.js](../../read-aloud-page.js) — Isolated world 1009, beside Reader&#39;s closed root. No website bridge, attributes, control values or HTML sinks.
@@ -109,6 +139,9 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
+- [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
+- [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
+- [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
 - [voice-realtime.js](../../voice-realtime.js) — Chat-only Realtime authority. Call ids, tools, transcript ids and budgets are bound to one main-frame renderer.
 <!-- generated:files:end -->

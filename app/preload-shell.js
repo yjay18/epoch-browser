@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const trustedPage = ipcRenderer.sendSync('dot:internal-page');
 
 // main -> shell events the shell may subscribe to; anything else is refused.
-const EVENTS = ['navigation:update', 'tabs:update', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
+const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:routed', 'presentation:update', 'ui:echo', 'tab:active', 'agent:log', 'agent:confirm', 'ui:focus',
   'import:update', 'import:progress', 'find:result', 'prompt:ask', 'prompt:settled', 'downloads:update', 'downloads:attention',
   // pass 4 (ARCHITECTURE.md 16): ghost tabs, chat spend, key expiry/rejection, spend counters, bookmarks bar
   'routines:update', 'ghosts:update', 'chat:update', 'key:expiring', 'key:rejected', 'usage:update', 'bookmarks:update',
@@ -27,6 +27,8 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
 if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
+  visualize: command => call('visualizer:open', { command }),
+  visualizerVisibility: hidden => ipcRenderer.send('viz:visibility', hidden === true),
   docs: { workspace: () => ipcRenderer.invoke('docs:workspace-open', {}), new: () => ipcRenderer.invoke('docs:new', {}), draw: () => ipcRenderer.invoke('draw:new', {}), boards: () => ipcRenderer.invoke('draw:boards', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
   platform: process.platform,
   feedback: { status: () => call('feedback:status', {}), prepare: () => call('feedback:prepare', {}), visible: open => call('feedback:visible', { open }), send: (input = {}) => { const p = { note: input.note, screenshot: input.screenshot, address: input.address }; if (input.replyTo !== undefined) p.replyTo = input.replyTo; if (input.errors !== undefined) p.errors = input.errors; if (input.boxes !== undefined) p.boxes = input.boxes; return call('feedback:send', p); } },
@@ -90,6 +92,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     volume: (id, value) => call('tabs:volume', { id, value }), // §195
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
+    audioMenu: id => call('tabs:menu', { id, audio: true }),
     menu: (id, ids) => call('tabs:menu', { id, ...(Array.isArray(ids) ? { ids } : {}) }), // §190: ids: the picked tabs  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)
     // the tab pass (27.11): a drag's drop (group: a number joins, null leaves, omitted keeps), a group label's drop,
     // every tab of this window for tab search, and one tab action (id omitted = the active tab)

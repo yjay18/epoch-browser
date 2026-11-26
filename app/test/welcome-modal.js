@@ -30,7 +30,7 @@ async function shortcuts() {
 function nativeViews() {
   const order=[],shell={},peek={};
   const W={welcomeModal:true,win:{contentView:{addChildView:v=>order.push(v)}},shellView:shell,tabs:{fullscreenId:()=>1}};
-  const raise=vm.runInNewContext(between(main,'function raiseShell(W)','async function focusShell')+'\nraiseShell',{alive:()=>true,sidebar:{raise(){}},navigation:{raise:()=>order.push(peek)}});
+  const raise=vm.runInNewContext(between(main,'function raiseShell(W)','async function focusShell')+'\nraiseShell',{alive:()=>true,sidebar:{raise(){}},navigation:{raise:()=>order.push(peek)},visualizer:{sync:owner=>assert.equal(owner,W)}});
   raise(W);assert.equal(order.at(-1),shell,'the modal shell stays above Peek and fullscreen views');
   let chromeVisible=true,peekVisible=true;
   const navState={mode:'peek',chrome:{setVisible:v=>{chromeVisible=v;}},peek:{view:{setVisible:v=>{peekVisible=v;}}}};

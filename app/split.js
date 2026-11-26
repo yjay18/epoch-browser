@@ -90,6 +90,21 @@ function register(ctx) {
   // a native menu over the window, at the mouse (tab titles are page text: native menu labels only, never markup)
   ctx.handle('tabs:menu', withTabs((m, p, meta) => {
     if (!Number.isInteger(p.id) || !m.list().tabs.some(t => t.id === p.id)) return NO_TAB;
+    if (p.audio === true) {
+      const { W } = meta, wc = W?.tabs.wcOf(p.id);
+      const web = () => wc && W.tabs.wcOf(p.id) === wc && /^https?:/.test(wc.getURL());
+      if (!web()) return NO_TAB;
+      const template = [
+        { label: wc.isAudioMuted() ? 'Unmute' : 'Mute', click: () => { if (web()) W.tabs.setMuted(p.id, !wc.isAudioMuted()); } },
+        { label: 'Visualize', click: () => { if (web()) require('./visualizer').open(W, { tabId: p.id }); } },
+        ...(meta.sender === W.shellView.webContents || meta.sender === W.tabRail?.webContents ? [{
+          label: 'Picture in picture', click: () => { if (web()) require('./visualizer').open(W, { tabId: p.id, pip: true }); }
+        }] : [])
+      ];
+      if (popup) popup(template, W.win);
+      else require('electron').Menu.buildFromTemplate(template).popup({ window: W.win });
+      return { ok: true };
+    }
     // §190: several picked tabs (the right-clicked one among them) get the selection menu
     const many = Array.isArray(p.ids) && p.ids.length >= 2 && p.ids.length <= 100 && p.ids.every(Number.isInteger) && p.ids.includes(p.id) ? p.ids : null;
     const show = () => {

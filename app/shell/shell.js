@@ -412,6 +412,7 @@ tabsEl.addEventListener('contextmenu', e => {
   const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab:not(.leaving)'); if (!l && !n) return;
   e.preventDefault();
   if (drag) return;
+  if (n && e.target.closest('.aud')) { call(dot.tabs.audioMenu(+n.dataset.id)); return; }
   call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id, picked.has(+n.dataset.id) ? [...picked] : undefined)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
@@ -1128,7 +1129,9 @@ const commandHandlers = {
 };
 let feedbackAvailable = false;
 dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
-const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
+const BROWSER = DotCommands.map(command => ({
+  ...command, run: command.visualizer ? () => dot.visualize(command.c) : commandHandlers[command.c]
+}));
 
 const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall|restyle)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live
@@ -2287,6 +2290,28 @@ function onTabs() {
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
 }
+const syncVisualizerVisibility = () => dot.visualizerVisibility?.(document.hidden);
+document.addEventListener('visibilitychange', syncVisualizerVisibility);
+syncVisualizerVisibility();
+let pulseTab, fadingPulseTab;
+dot.on('viz:bar', value => {
+  const next = tabNodes.get(value.id);
+  if (fadingPulseTab && !value.fade) {
+    fadingPulseTab.classList.remove('viz-fade');
+    fadingPulseTab = null;
+  }
+  if (pulseTab && pulseTab !== next) {
+    pulseTab.classList.toggle('viz-fade', value.fade === true);
+    if (value.fade) fadingPulseTab = pulseTab;
+    pulseTab.style.removeProperty('--viz-glow');
+  }
+  pulseTab = next;
+  if (next) {
+    next.classList.remove('viz-fade');
+    const level = Math.min(1, Math.max(0, value.level));
+    next.style.setProperty('--viz-glow', String(Math.min(1, 0.15 + level * 0.6 + (value.beat ? 0.4 : 0))));
+  }
+});
 dot.on('tabs:update', d => {
   document.documentElement.classList.toggle('fade-sleeping-tabs', d?.fadeSleepingTabs === true);
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;

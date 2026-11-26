@@ -117,6 +117,7 @@ const SUITES = [
   ['phaseF', 'e2eF.js', 'phase F checks ran to the end'],
   ['wave2nav', null, 'Wave 2 checks ran to the end', 'main'],
   ['tourtargets', 'e2eTourTargets.js', 'tour targets checks ran to the end'],
+  ['visualizer', 'e2eVisualizer.js', 'visualizer checks ran to the end'],
   ['feedback', 'e2eFeedback.js', 'feedback checks ran to the end'],
   ['updatefeed', 'e2eUpdatefeed.js', 'updatefeed checks ran to the end'],
   ['welcome', 'e2eWelcome.js', 'welcome checks ran to the end'],

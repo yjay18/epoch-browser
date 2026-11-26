@@ -1,0 +1,18 @@
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0b0c; color-scheme: dark; }
+canvas { display: block; width: 100%; height: 100%; }
+#controls { position: fixed; z-index: 1; top: 14px; right: 14px; display: flex; gap: 6px; align-items: center; transition: opacity .2s; }
+#controls.dormant { opacity: 0; pointer-events: none; }
+#controls:focus-within { opacity: 1; pointer-events: auto; }
+select, button { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 4px 8px; font: 13px system-ui; }
+#lyrics-control { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 2px 8px; font: 13px system-ui; }
+#lyrics { vertical-align: middle; }
+#mic { position: fixed; z-index: 1; top: 20px; left: 20px; width: 8px; height: 8px; border-radius: 50%; background: #ff8248; }
+
+#mic.lyrics { background: #ffc56e; }
+
+html:has(body[data-mode="home"]), body[data-mode="home"] { background: transparent; }
+body[data-mode="home"] canvas { opacity: .32; }
+body[data-mode="home"] #controls, body[data-mode="mini"] select { display: none; }
+body[data-mode="mini"] { cursor: pointer; }
+body[data-mode="mini"] #controls { top: 6px; right: 6px; opacity: 1; pointer-events: auto; }
+body.fading canvas { opacity: 0; transition: opacity 5s linear; }

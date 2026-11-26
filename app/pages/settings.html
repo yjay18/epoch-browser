@@ -351,6 +351,7 @@
         <div class="actions"><button class="btn" type="submit">Save</button></div>
       </form>
       <p class="status" id="st-caps" aria-live="polite"></p>
+      <dl id="visualizerSpending" class="about mono" hidden><dt>Visualizer lyrics this month</dt><dd id="visualizerMinutes"></dd></dl>
 
       <h3>Long tasks</h3>
       <form id="stepsForm" class="grid caps">
@@ -660,11 +661,28 @@
       <p id="labWorkspaceStatus" class="status" role="status"></p>
     </div></div>
   </section>
+  <section id="s-visualizer" aria-labelledby="h-visualizer">
+    <h2 id="h-visualizer"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-visualizer-body"><span class="n">36</span>Visualizer</button></h2>
+    <div id="s-visualizer-body" class="section-body"><div class="body" id="visualizerControls"></div></div>
+  </section>
 </main>
 <script src="motion.js"></script><script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>
 <script src="spend-words.js"></script>
-<script src="panel-presets.js"></script><script src="settings-groups.js"></script><script src="link-rules.js"></script>
+<script src="panel-presets.js"></script>
+<script defer src="visualizer/host.js"></script>
+<script defer src="visualizer/bloom.js"></script>
+<script defer src="visualizer/constellation.js"></script>
+<script defer src="visualizer/glyph-rain.js"></script>
+<script defer src="visualizer/ink.js"></script>
+<script defer src="visualizer/kaleidoscope.js"></script>
+<script defer src="visualizer/liquid-metal.js"></script>
+<script defer src="visualizer/orbit.js"></script>
+<script defer src="visualizer/topography.js"></script>
+<script defer src="visualizer/tunnel.js"></script>
+<script defer src="visualizer/vinyl.js"></script>
+<script defer src="visualizer-settings-page.js"></script>
+<script src="settings-groups.js"></script><script src="link-rules.js"></script>
 <script src="ai-reasoning.js"></script><script src="ai-settings.js"></script><script src="provider-key.js"></script><script src="settings.js"></script>
 <script src="../widget-accounts.js"></script><script src="accounts-settings.js"></script>
 <script src="plugins-settings.js"></script><script src="skills-settings.js"></script>

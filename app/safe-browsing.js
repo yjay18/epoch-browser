@@ -655,7 +655,7 @@ if (isMainThread && require.main === module) (async () => {
       await assert.doesNotReject(() => backgroundRefresh(P), 'scheduled refresh rejection is caught');
     } finally { keys.get = realGet; fixtures.key = fixtureKey; }
     const headings = fs.readFileSync(path.join(__dirname, 'pages', 'settings.html'), 'utf8');
-    assert.deepEqual([...headings.matchAll(/<h2[^>]*><button class="section-toggle"[^>]*><span class="n">(\d+)<\/span>/g)].map(m => Number(m[1])), Array.from({ length: 35 }, (_, i) => i + 1), 'Settings sections keep consecutive numbers');
+    assert.deepEqual([...headings.matchAll(/<h2[^>]*><button class="section-toggle"[^>]*><span class="n">(\d+)<\/span>/g)].map(m => Number(m[1])), Array.from({ length: 36 }, (_, i) => i + 1), 'Settings sections keep consecutive numbers');
     console.log('safe browsing self-check ok');
   } finally { globalThis.fetch = realFetch; server.closeAllConnections(); await new Promise(r => server.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

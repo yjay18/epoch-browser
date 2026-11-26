@@ -22,6 +22,7 @@ const DEFAULTS = Object.freeze({
   updates: { automatic: true },
   siteKeywords: require('./site-keywords').BUILTINS.map(({ keyword, template }) => ({ keyword, template })),
   shortcuts: {},
+  visualizer: require('./visualizer-settings').DEFAULTS, // §257: look, automatic placements, design options, lyrics
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   safeBrowsing: { enabled: true },
@@ -115,6 +116,7 @@ const VALIDATE = {
   },
   siteKeywords(v) { try { return require('./site-keywords').validate(v); } catch (e) { bad(e.message); } },
   shortcuts(v) { try { return require('./shortcuts').validate(v); } catch (e) { bad(e.message); } },
+  visualizer(v) { try { return require('./visualizer-settings').validate(v); } catch (e) { bad(e.message); } },
   siteApps: value => require('./site-apps').validate(value),
   aiFeatures(v) { obj(v); return { enabled: bool(v.enabled, 'enabled') }; },
   tour(v) { obj(v); return { seen: bool(v.seen, 'seen') }; },
@@ -421,6 +423,7 @@ function register(ctx) {
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
   ctx.handle('settings:set', ({ key, value }, { profile, W } = {}) => {
+    if (key === 'visualizer') return require('./visualizer-settings').patch(of(profile), value);
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first

@@ -16,6 +16,10 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§260 blocks lyric uploads in private windows, while AI is off, and during calls detected from device permission requests or isolated-world MediaStream playback. Mic lyrics consult all Dot tabs and pause for audible tabs. Device permission markers last until cross-document navigation.
+
+§257 adds a short-lived, source-bound display-capture grant and registers the exact hidden listener with the internal microphone arm.
+
 §256 amends §254: error-ring lines carry `profileId` and `incognito` tags (mapped from `webContents.session` via `spaces.onSession` with `profiles.ofWebContents` fallback and fail-closed non-persistent handling) so reports include only app-wide and sending-profile lines and never private-window or other-profile lines; `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters.
 
 §254 adds an off-by-default Recent errors switch backed by a memory-only 20-line main-process ring (≤300 chars/line, `~` for home, origin-only URLs, never written to disk) whose exact snapshot is shown in the sheet before sending as `errors` (≤8,192 chars); optional `replyTo` is sent only when typed. Private windows strip `errors` along with screenshot and page address.

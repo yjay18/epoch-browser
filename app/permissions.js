@@ -119,6 +119,7 @@ async function request(ctx, st, { origin, names, wc, sources }) {
     if (!used.has(wc)) wc.once('did-navigate', () => used.delete(wc));
     if (used.get(wc)?.origin !== origin) used.set(wc, { origin, names: new Set() });
     for (const name of names) used.get(wc).names.add(name);
+    if (names.includes('camera') || names.includes('microphone')) require('./visualizer').mediaPolicyChanged();
   }
   const verdict = decide(st.origins.get(origin), names);
   if (verdict !== 'ask') return verdict === 'allow';
@@ -204,6 +205,11 @@ function register(ctx) {
       if (permission === 'media' && media.isInternal(wc)) return callback(media.allowed(wc, details));
       if(permission==='notifications'&&require('./focus').muted(P))return callback(false);
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
+      if (permission === 'display-capture' && details.securityOrigin === 'file:///' &&
+          details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio') {
+        // Electron attributes tab capture to the source WebContents and the listener's file origin.
+        return callback(require('./visualizer').allowCapture(wc, details));
+      }
       if (SILENT.has(permission)) return callback(true);
       const names = namesFor(permission, details.mediaTypes);
       let origin = null;

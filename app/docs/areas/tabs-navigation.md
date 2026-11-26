@@ -16,6 +16,14 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§262 lets the speaker menu pin a web tab in visualizer PiP. Tab switches preserve the panel, cross-document navigation or source closure disposes it, and an artwork click activates the source tab in its window.
+
+§259 can move playing full-screen visualizers to mini on active-tab changes. Bundled Home admits a single fixed visualizer subframe while the placement is active. The tab pulse follows the latest playback start within the existing profile or private-window scope.
+
+§257 consumes media playback starts and closes the visualizer on source navigation. Removing the return tab closes its mini. It follows live tab mute changes.
+
+§258 gives the tab speaker its own right-click menu with Mute or Unmute and Visualize. Left-click still toggles mute.
+
 §245 extends the existing tab-key and navigation modal guards to feedback sheets. Feedback does not move owner tabs or grant welcome setup authority; [shell](shell-ipc.md) owns its lifetime and IPC.
 
 §242 restores the starting tab before closing tour-owned tabs, avoiding native close's automatic neighbour activation. The shell awaits example exit before showing another step. Quick tours expose the plain bundled page only at Shield; only the AI Restyle step inserts its alternate CSS.

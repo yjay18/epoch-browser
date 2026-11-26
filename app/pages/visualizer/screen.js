@@ -1,0 +1,144 @@
+// Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
+'use strict';
+const params = new URLSearchParams(location.search);
+const clock = new URLSearchParams(location.hash.slice(1));
+const fixed = params.get('shots') === '1' && clock.has('t');
+const canvas = document.querySelector('canvas');
+const design = document.querySelector('#design'), palette = document.querySelector('#palette');
+const controls = document.querySelector('#controls'), mic = document.querySelector('#mic');
+let mode = params.get('mode') || 'full', calm = false, active = true;
+document.body.dataset.mode = mode;
+const view = new DotViz.View(canvas, null, { mode, quality: mode, directGL: !fixed && mode !== 'home' });
+for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
+for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
+design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
+palette.value = DotViz.getPalette().id;
+view.set(DotViz.getDesign(design.value));
+design.onchange = () => { view.set(DotViz.getDesign(design.value)); window.dotViz?.look({ design: design.value }); };
+palette.onchange = () => { DotViz.setPalette(palette.value); window.dotViz?.look({ palette: palette.value }); };
+const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
+const pip = document.querySelector('#pip');
+lyricsSwitch.onchange = () => window.dotViz?.look({ lyrics: lyricsSwitch.checked });
+pip.onclick = () => window.dotViz?.pip();
+document.querySelector('#close').onclick = () => window.dotViz?.close();
+document.body.onclick = event => {
+  if (mode === 'mini' && event.isTrusted && !event.target.closest('button, select')) window.dotViz?.restore();
+};
+function configure(policy) {
+  if (!policy) return;
+  calm = policy.calm;
+  document.body.dataset.mode = mode = policy.mode;
+  if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
+  const saved = policy.settings;
+  lyricsControl.hidden = !policy.lyricsAvailable;
+  lyricsSwitch.checked = saved.lyrics;
+  pip.hidden = !policy.pipAvailable;
+  for (const item of DotViz.designs) {
+    for (const option of item.settings) {
+      const value = saved.options?.[item.id]?.[option.key];
+      DotViz.setSetting(item, option.key, DotViz.validSetting(option, value) ? value : option.default, false);
+    }
+  }
+  const nextDesign = design.value !== saved.design;
+  design.value = saved.design;
+  palette.value = saved.palette;
+  DotViz.setPalette(saved.palette);
+  DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
+  if (nextDesign) view.set(DotViz.getDesign(saved.design));
+}
+window.dotViz?.onPolicy(configure);
+let timer;
+function showControls() {
+  controls.classList.remove('dormant');
+  clearTimeout(timer);
+  timer = setTimeout(() => controls.classList.add('dormant'), 2000);
+}
+window.addEventListener('mousemove', showControls);
+window.addEventListener('keydown', event => {
+  if (mode === 'full' && event.key === 'Escape') {
+    event.preventDefault();
+    dotViz.close();
+  }
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || event.target.tagName === 'SELECT') return;
+  event.preventDefault();
+  const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+  const select = event.key === 'ArrowUp' || event.key === 'ArrowDown' ? palette : design;
+  select.selectedIndex = (select.selectedIndex + direction + select.length) % select.length;
+  select.onchange();
+  showControls();
+});
+let frame = null, seen = null, lyrics;
+const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
+window.DotVizLyrics = { getState: () => lyrics || emptyLyrics };
+function receive(value) {
+  if (value?.active != null) {
+    active = value.active;
+    document.body.classList.toggle('fading', !active);
+  }
+  if (!value?.audio && value?.active != null) return;
+  lyrics = value?.lyrics;
+  mic.hidden = !value?.mic;
+  mic.classList.toggle('lyrics', !!lyrics?.enabled);
+  mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
+  frame = value?.audio || null;
+  if (!frame) seen = null;
+  if (mode === 'mini' && active && visible()) draw(performance.now());
+}
+window.dotViz?.onFrame(receive);
+window.dotVizHome = value => {
+  if (mode !== 'home') return;
+  configure(value.policy);
+  receive(value);
+  if (active && value.audio && visible()) draw(performance.now());
+  return true;
+};
+const visible = () => !document.hidden || params.get('fixture') === '1';
+function subscribe() {
+  dotViz.subscribe(visible() ? 60 : 0);
+}
+if (!fixed && mode !== 'home' && window.dotViz) {
+  document.addEventListener('visibilitychange', subscribe);
+  subscribe();
+}
+function draw(now) {
+  const time = now / 1000;
+  let audio = DotVizAudio.idle();
+  if (frame) {
+    const { events } = frame;
+    const changed = name => !calm && (seen ? seen[name] !== events[name] : !!events[name]);
+    audio = { ...frame, beat: changed('beat'), drop: changed('drop') };
+    for (const name of ['kick', 'snare', 'hat']) {
+      audio[name] = { ...frame[name], hit: changed(name), strength: calm ? 0 : frame[name].strength };
+    }
+    if (calm) {
+      audio.beatCount = 0;
+      audio.pulse = 0;
+    }
+    seen = events;
+  }
+  view.render(audio, time);
+}
+if (fixed) {
+  requestAnimationFrame(() => {
+    const end = Math.max(0, Math.min(1200, Math.round(Number(clock.get('t')) * 60)));
+    const section = clock.get('section');
+    for (let i = 0; i <= end; i++) {
+      const time = i / 60;
+      const audio = DotVizAudio.fixture(time, section);
+      if (i % 3 === 0 || i === end || audio.drop) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
+    }
+    if (mode === 'full') controls.style.visibility = 'hidden';
+    document.title = 'ready';
+  });
+} else if (mode !== 'home') {
+  showControls();
+  function animate(now) {
+    if (mode === 'full' && visible()) {
+      active = true;
+      document.body.classList.remove('fading');
+      draw(now);
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
+}
