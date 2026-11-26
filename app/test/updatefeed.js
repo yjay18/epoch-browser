@@ -82,6 +82,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     let inApps = true, writable = true, moveResult = true, moveConflict = null, moveThrows = null;
     let releaseCalls = 0, retakeCalls = 0, retakeResult = true, moveCalls = [], quitCalls = 0, purgedSlots = [];
     let regularReply = null, earlyReply = null, zipReplies = 0, manifestDelay = 0;
+    let verify = async () => {};
     const P1 = { id: 'p1', dir: path.join(dir, 'p1') }, P2 = { id: 'p2', dir: path.join(dir, 'p2') };
     fs.mkdirSync(P1.dir); fs.mkdirSync(P2.dir);
     if (harnessOpts.p1KeyFile) fs.writeFileSync(path.join(P1.dir, 'keys.bin'), 'stub');
@@ -161,7 +162,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
           if (moveConflict) return opts.conflictHandler(moveConflict);
           return moveResult;
         },
-        extract: async () => {}, verify: async () => {},
+        extract: async () => {}, verify: (...args) => verify(...args),
         armInstall: async () => { quitCalls++; }
       },
       handle: (ch, fn, scope) => { handlers[ch] = fn; assert.equal(scope, 'settings'); },
@@ -183,6 +184,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       setVersion: v => { currentVersion = v; },
       setRegular: r => { regularReply = r; },
       setEarly: e => { earlyReply = e; },
+      setVerify: fn => { verify = fn; },
       setDelay: ms => { manifestDelay = ms; },
       setLocation: (a, w) => { inApps = a; writable = w; },
       setMoveOutcome: (res, conflict = null, err = null) => { moveResult = res; moveConflict = conflict; moveThrows = err; },
@@ -357,6 +359,27 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     assert.equal(resEarly.version, '0.3.0');
     assert.equal(resEarly.channel, 'early');
     assert.equal(resEarly.notes, 'Early notes');
+
+    const staged = fs.readdirSync(h.dir).find(name => name.startsWith('update-') && !name.endsWith('.json'));
+    assert(staged, 'early candidate was staged');
+    await h.handlers['updates:early']({ enabled: false });
+    assert(!fs.existsSync(path.join(h.dir, staged)), 'opt-out removes the staged early update');
+    await assert.rejects(h.handlers['updates:install'](), /Check for updates first/);
+    assert.equal(h.quitCalls, 0);
+    await h.handlers['updates:early']({ enabled: true });
+
+    let enteredVerify, finishVerify;
+    const verifying = new Promise(resolve => { enteredVerify = resolve; });
+    h.setVerify(() => new Promise(resolve => { finishVerify = resolve; enteredVerify(); }));
+    const checking = h.handlers['updates:check']();
+    await verifying;
+    await h.handlers['updates:early']({ enabled: false });
+    finishVerify();
+    assert.equal((await checking).status, 'idle', 'opt-out during verification prevents ready status');
+    assert(!fs.readdirSync(h.dir).includes(staged));
+    assert(!fs.readdirSync(h.dir).some(name => name.startsWith('update-') && !name.endsWith('.json')));
+    h.setVerify(async () => {});
+    await h.handlers['updates:early']({ enabled: true });
 
     // Early ON when regular (0.4.0) is newer than early (0.3.0): regular wins
     h.ctrl.resetForTest();

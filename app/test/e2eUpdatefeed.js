@@ -4,6 +4,8 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
   const fixture=await require('./release-fixture')(),updates=require('../updates'),profiles=require('../profiles');
   let id,id2,secondId;const before=tabs.activeId();
   try {
+    await require('./release')();
+    check('release fixtures reject tampered DMGs, live asset replacement and wrong bundles',true);
     updates._setTestOps(null);
     id=tabs.openSettings();await loaded(id);const wc=tabs.wcOf(id);
     const status=await invoke('updates:status',wc,{});
@@ -50,6 +52,16 @@ module.exports=async({check,until,tabs,loaded,P0,mainExports,invoke})=>{
     id2=W2.tabs.openSettings();
     await until(()=>W2.tabs.wcOf(id2)&&W2.tabs.wcOf(id2).getURL().includes('/pages/settings.html')&&!W2.tabs.wcOf(id2).isLoading());
     const wc2=W2.tabs.wcOf(id2);
+
+    fixture.setEarlyManifest(fixture.sign({channel:'early',version:'99.1.0',file:`Dot-99.1.0-${process.arch}.zip`}));
+    await invoke('updates:early',wc,{enabled:true});
+    const early=await invoke('updates:check',wc,{});
+    const earlyPrompt=[...W2.prompts.values()].find(p=>p.ask.kind==='update');
+    await invoke('updates:early',wc,{enabled:false});
+    const disabled=await invoke('updates:install',wc,{});
+    check('opt-out discards the early candidate and refuses direct install',early.status==='ready'&&early.channel==='early'&&!disabled.ok&&armed===0);
+    if(earlyPrompt)await invoke('prompt:reply',W2.shellView.webContents,{id:earlyPrompt.ask.id,choice:'install'});
+    check('opt-out invalidates an early restart prompt already shown',!!earlyPrompt&&armed===0);
 
     fixture.gets.length=0;
     const [c1,c2]=await Promise.all([invoke('updates:check',wc,{}),invoke('updates:check',wc2,{})]);

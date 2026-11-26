@@ -3,8 +3,12 @@
 const assert = require('node:assert/strict'), crypto = require('node:crypto'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const C = require('../release-config'), D = require('../build/dist'), A = require('../build/after-pack'), R = require('../bin/release'), U = require('../updates');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
-(async () => {
+function runTests() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
+  return runFixtures(root).finally(() => fs.rmSync(root, { recursive: true, force: true }));
+}
+
+async function runFixtures(root) {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const pubKey = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
   const feed = 'https://fixture.public.blob.vercel-storage.com/feed/';
@@ -116,6 +120,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
       if (cmd === 'npm' && args[1] === 'dist') {
         seedDist(args.at(-1).replace(/^--/, ''));
       }
+      if (cmd === '/usr/libexec/PlistBuddy') return opts.bundleVersion || opts.version || '0.2.0';
       if (cmd === '/usr/bin/ditto') {
         fs.writeFileSync(args.at(-1), Buffer.from('FAKE-ZIP-BYTES'));
       }
@@ -134,7 +139,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
         if (opts.dmgBytes) return new Response(opts.dmgBytes);
         return new Response('not found', { status: 404 });
       }
-      if (opts.liveManifest && !uploadedManifest) return new Response(JSON.stringify(opts.liveManifest));
+      if (opts.liveManifest && !uploadedManifest && !s.includes('early')) return new Response(JSON.stringify(opts.liveManifest));
       if (!uploadedManifest) return new Response('not found', { status: 404 });
       pollHits++;
       if (pollHits < 2) return new Response(JSON.stringify({ version: '0.1.1', sha512: '0'.repeat(128) }));
@@ -311,9 +316,14 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
   // 7) promote <version>: refuses if not newer than live regular; updates/seals/pushes site BEFORE uploading regular manifest; refuses cleanly if site not updated
   {
     const e = makeReleaseEnv('promote-test');
-    const earlyMeta = { platform: 'darwin', arch: 'arm64', channel: 'early', version: '0.3.0', file: 'Dot-0.3.0-arm64.zip', sha512: 'c'.repeat(128), vmp: true, notes: 'Early feature' };
-    earlyMeta.sig = U.signManifest(earlyMeta, privateKey);
-    const dmgBytes = Buffer.from('PROMOTED-DMG-BYTES');
+    const early = makeReleaseEnv('publish-early', { version: '0.3.0' });
+    const earlyMeta = await R.runRelease({
+      argv: ['--feed', '--early', '--arch', 'arm64', '--notes', 'Early feature'],
+      env: early.env, appDir: early.appDir, run: early.run, fetch: early.fetchImpl, sleep: async () => {}, log: () => {}
+    });
+    const legacyBytes = Buffer.from(JSON.stringify(['darwin', 'arm64', 'early', '0.3.0', earlyMeta.file, earlyMeta.sha512, true, 'Early feature']));
+    assert(crypto.verify(null, legacyBytes, publicKey, Buffer.from(earlyMeta.sig, 'base64')));
+    const dmgBytes = Buffer.from('FAKE-DMG-BYTES');
     const ran = [];
     let uploaded = null;
     const promoteRun = (cmd, args, runOpts = {}) => {
@@ -322,14 +332,49 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
       if (cmd === '/fake/vercel') uploaded = JSON.parse(fs.readFileSync(args[2], 'utf8'));
       return '';
     };
-    const makePromoteFetch = liveReg => async url => {
+    const makePromoteFetch = (liveReg, bytes = dmgBytes, manifest = earlyMeta) => async url => {
       const s = String(url);
-      if (s.includes('early')) return new Response(JSON.stringify(earlyMeta));
-      if (s.endsWith('.dmg')) return new Response(dmgBytes);
+      if (s.includes('early')) return new Response(JSON.stringify(manifest));
+      if (s.endsWith('.dmg')) return new Response(bytes);
       if (uploaded) return new Response(JSON.stringify(uploaded));
       if (liveReg) return new Response(JSON.stringify(liveReg));
       return new Response('not found', { status: 404 });
     };
+
+    const payloadPath = path.join(e.secretDir, 'payload.json');
+    const before = fs.readFileSync(payloadPath, 'utf8');
+    for (const [fetch, expected] of [
+      [makePromoteFetch(null, Buffer.from('tampered')), /DMG checksum/],
+      [makePromoteFetch(null, dmgBytes, { ...earlyMeta, dmgSig: undefined }), /invalid signed DMG digest/]
+    ]) {
+      await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
+        env: e.env, appDir: e.appDir, run: promoteRun, fetch, log: () => {}
+      }), expected);
+      assert.equal(fs.readFileSync(payloadPath, 'utf8'), before);
+      assert.equal(ran.length, 0);
+    }
+
+    const regular = { ...earlyMeta, channel: 'regular' };
+    regular.sig = U.signManifest(regular, privateKey);
+    const collision = makeReleaseEnv('replace-live', { version: regular.version, liveManifest: regular });
+    await assert.rejects(R.runRelease({
+      argv: ['--early', '--replace', '--arch', 'arm64'],
+      env: collision.env, appDir: collision.appDir, run: collision.run, fetch: collision.fetchImpl
+    }), /assets referenced by the live regular manifest/);
+    assert(!collision.ran.some(c => c.cmd === '/fake/vercel' || c.cmd === 'npm'));
+
+    for (const [name, options, expected] of [
+      ['bundle-version', { bundleVersion: '0.1.1' }, /bundle version does not match/],
+      ['bundle-feed', { bakedCfg: { ...fullCfg, updateFeed: feed + 'wrong/' } }, /updateFeed or updateKey/],
+      ['bundle-key', { bakedCfg: { ...fullCfg, updateKey: generatedPub } }, /updateFeed or updateKey/]
+    ]) {
+      const wrong = makeReleaseEnv(name, { ...options, prebuildArch: 'arm64' });
+      await assert.rejects(R.runRelease({
+        argv: ['--no-build', '--arch', 'arm64'],
+        env: wrong.env, appDir: wrong.appDir, run: wrong.run, fetch: wrong.fetchImpl
+      }), expected);
+      assert(!wrong.ran.some(c => c.cmd === '/fake/vercel' || c.cmd === '/usr/bin/ditto'));
+    }
 
     // Refuse when promoted version is equal to or older than live regular
     await assert.rejects(R.promote(['0.3.0', '--arch', 'arm64'], {
@@ -377,4 +422,6 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-release-'));
   }
 
   console.log('release checks passed');
-})().finally(() => fs.rmSync(root, { recursive: true, force: true })).catch(e => { console.error(e); process.exitCode = 1; });
+}
+module.exports = runTests;
+if (require.main === module) runTests().catch(e => { console.error(e); process.exitCode = 1; });
