@@ -317,7 +317,9 @@ function homeFrame(s, value) {
 }
 function homeDocument(wc) {
   if (!wc || wc.isDestroyed()) return null;
-  const frame = wc.mainFrame, base = frame.url.split(/[?#]/)[0];
+  let frame, base;
+  // A render frame mid-swap or already disposed throws on access; it is no Home document.
+  try { frame = wc.mainFrame; base = frame.url.split(/[?#]/)[0]; } catch { return null; }
   return base === url('start') || base === pathToFileURL(require('./paths').HOME_FILE).href ? frame : null;
 }
 function allowsHomeFrame(wc, event, target) {
