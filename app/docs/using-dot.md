@@ -347,3 +347,11 @@ Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the ro
 Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
 arrow keys to switch designs or move the pointer to show the palette and close
 controls. Press **Esc** to close.
+
+While music plays, the playing tab's dot pulses and built-in Home can show the
+chosen design behind its content. Leave the full-screen visualizer to move it
+into a mini window. Click the artwork to return to the original tab and window,
+or click **×** to close it. Automatic artwork fades when playback stops.
+
+Use **Settings › Visualizer** to control each placement. Unset placements
+follow macOS Reduce motion, which also softens the full-screen effects.

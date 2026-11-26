@@ -6,7 +6,9 @@ const fixed = params.get('shots') === '1' && clock.has('t');
 const canvas = document.querySelector('canvas');
 const design = document.querySelector('#design'), palette = document.querySelector('#palette');
 const controls = document.querySelector('#controls'), mic = document.querySelector('#mic');
-const view = new DotViz.View(canvas, null, { mode: 'full', directGL: !fixed });
+let mode = params.get('mode') || 'full', calm = false, active = true;
+document.body.dataset.mode = mode;
+const view = new DotViz.View(canvas, null, { mode, quality: mode, directGL: !fixed && mode !== 'home' });
 for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
 for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
 design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
@@ -14,7 +16,25 @@ palette.value = DotViz.getPalette().id;
 view.set(DotViz.getDesign(design.value));
 design.onchange = () => view.set(DotViz.getDesign(design.value));
 palette.onchange = () => DotViz.setPalette(palette.value);
-document.querySelector('#close').onclick = () => dotViz.close();
+document.querySelector('#close').onclick = () => window.dotViz?.close();
+document.body.onclick = event => {
+  if (mode === 'mini' && !event.target.closest('button, select')) window.dotViz?.restore();
+};
+function configure(policy) {
+  if (!policy) return;
+  calm = policy.calm;
+  document.body.dataset.mode = mode = policy.mode;
+  if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
+  const look = policy.settings;
+  if (mode === 'home' && design.value !== look.design) {
+    design.value = look.design;
+    design.onchange();
+  }
+  palette.value = look.palette;
+  DotViz.setPalette(look.palette);
+  DotViz.setIntensity(calm ? Math.min(0.45, look.intensity) : look.intensity);
+}
+window.dotViz?.onPolicy(configure);
 let timer;
 function showControls() {
   controls.classList.remove('dormant');
@@ -35,15 +55,30 @@ window.addEventListener('keydown', event => {
   showControls();
 });
 let frame = null, seen = null;
-dotViz.onFrame(value => {
+function receive(value) {
+  if (value?.active != null) {
+    active = value.active;
+    document.body.classList.toggle('fading', !active);
+  }
+  if (!value?.audio && value?.active != null) return;
   mic.hidden = !value?.mic;
   frame = value?.audio || null;
   if (!frame) seen = null;
-});
-function subscribe() {
-  dotViz.subscribe(document.hidden && params.get('fixture') !== '1' ? 0 : 60);
+  if (mode === 'mini' && active && frame && visible()) draw(performance.now());
 }
-if (!fixed) {
+window.dotViz?.onFrame(receive);
+window.dotVizHome = value => {
+  if (mode !== 'home') return;
+  configure(value.policy);
+  receive(value);
+  if (active && value.audio && visible()) draw(performance.now());
+  return true;
+};
+const visible = () => !document.hidden || params.get('fixture') === '1';
+function subscribe() {
+  dotViz.subscribe(visible() ? 60 : 0);
+}
+if (!fixed && mode !== 'home' && window.dotViz) {
   document.addEventListener('visibilitychange', subscribe);
   subscribe();
 }
@@ -52,13 +87,18 @@ function draw(now) {
   let audio = DotVizAudio.idle();
   if (frame) {
     const { events } = frame;
-    const changed = name => seen ? seen[name] !== events[name] : !!events[name];
+    const changed = name => !calm && (seen ? seen[name] !== events[name] : !!events[name]);
     audio = { ...frame, beat: changed('beat'), drop: changed('drop') };
-    for (const name of ['kick', 'snare', 'hat']) audio[name] = { ...frame[name], hit: changed(name) };
+    for (const name of ['kick', 'snare', 'hat']) {
+      audio[name] = { ...frame[name], hit: changed(name), strength: calm ? 0 : frame[name].strength };
+    }
+    if (calm) {
+      audio.beatCount = 0;
+      audio.pulse = 0;
+    }
     seen = events;
   }
-  if (!document.hidden || params.get('fixture') === '1') view.render(audio, time);
-  requestAnimationFrame(draw);
+  view.render(audio, time);
 }
 if (fixed) {
   requestAnimationFrame(() => {
@@ -69,10 +109,18 @@ if (fixed) {
       const audio = DotVizAudio.fixture(time, section);
       if (i % 3 === 0 || i === end || audio.drop) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
     }
-    controls.style.visibility = 'hidden';
+    if (mode === 'full') controls.style.visibility = 'hidden';
     document.title = 'ready';
   });
-} else {
+} else if (mode !== 'home') {
   showControls();
-  requestAnimationFrame(draw);
+  function animate(now) {
+    if (mode === 'full' && visible()) {
+      active = true;
+      document.body.classList.remove('fading');
+      draw(now);
+    }
+    requestAnimationFrame(animate);
+  }
+  requestAnimationFrame(animate);
 }

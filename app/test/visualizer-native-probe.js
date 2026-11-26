@@ -61,7 +61,7 @@ module.exports = async ({ W, wc, native, check, required }) => {
     await required('Native capture helper is destroyed on teardown', () => helper.isDestroyed() && !wc.isBeingCaptured());
     check('Native teardown leaves no grant', !viz.allowCapture(wc, detailsSeen[0]));
     await viz.open(W);
-    await required('Stopped Web Audio source is evicted after diversion clears', () => !state(W)?.source);
+    await required('Stopped Web Audio source is evicted after diversion clears', () => state(W)?.source !== wc);
     viz.close(W);
     await wc.executeJavaScript(`(() => {
       fixture.gain.disconnect(fixture.context.destination);

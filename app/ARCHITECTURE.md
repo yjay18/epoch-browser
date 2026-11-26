@@ -13591,3 +13591,29 @@ palette, intensity (0.3 to 1.7), the bar, Home and mini placements, per-design
 options and the lyrics switch. A placement left `null` follows the system: on,
 or off under Reduce motion. An explicit true or false is the owner's choice.
 Options are kept per design as bounded numbers, switches and short text.
+
+## 259. Automatic music visualizer placements
+
+### 259.1 Visible subscriptions
+
+The tab strip pulses the followed playing tab at about 20 Hz using level and
+beat alone. With only a bar subscriber, the listener samples time-domain
+amplitude and skips the design analyser. The built-in Home hosts a dim,
+non-interactive iframe below its tiles at 30 Hz. Main admits only the fixed
+visualizer subframe URL for the active bundled Home and delivers audio to the
+matching child. Plugin Home keeps its own CSP and isolation. Playback stop ends
+capture demand and fades the remaining automatic artwork over five seconds.
+
+### 259.2 Mini panel and power
+
+Leaving an explicitly opened playing tab visualizer can move its view into a
+non-activating panel across Spaces and above full-screen apps. Clicking it
+restores the originating window and tab. Closing the panel disposes its
+WebContents. Microphone sessions close on departure. The mini subscribes at
+60 Hz, and a visible full presentation retains its idle state after playback.
+
+The settings store updates placement switches live. Unset switches follow
+Reduce motion, which also caps intensity and suppresses flash events. Electron
+45 exposes battery state, so battery power selects the tile tier for Home and
+mini. Hidden surfaces release demand. Consumers of the same source share the
+existing listener and its capture grant.

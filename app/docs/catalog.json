@@ -4630,6 +4630,10 @@
         "privacy-blocking",
         "tests"
       ]
+    },
+    "259": {
+      "summary": "Automatic visualizer placements, visibility and power policy",
+      "areas": ["voice-media", "tabs-navigation", "shell-ipc", "tests"]
     }
   },
   "fileSummaries": {

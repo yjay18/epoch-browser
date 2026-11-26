@@ -470,6 +470,7 @@ function createManager(o) {
     // while an agent run holds the tab, its gate decides every main-frame navigation and redirect (agent.run).
     const guard = (e, url) => {
       const u = e.url || url;
+      if (e.isMainFrame === false && isHomeUrl(wc.getURL()) && require('./visualizer').allowsHomeFrame(wc, e, u)) return;
       if (require('./external-apps').classify(u)) { e.preventDefault(); if (t.gate) t.externalRefusal = require('./external-apps').OWNER; opts.onExternalApp?.(t, u); return; }
       if (t.homeItem && e.isMainFrame !== false && isAllowedUrl(u, { from: wc.getURL() }) && (!t.gate || t.gate(u))) { e.preventDefault(); navigate(t.id, u, { owner: false }); return; }
       if(e.isMainFrame!==false&&opts.profile){

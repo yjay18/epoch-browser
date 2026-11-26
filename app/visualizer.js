@@ -1,13 +1,39 @@
 // The window owns its presentation. Capture belongs to the current source and subscription.
 'use strict';
-const { WebContentsView, ipcMain } = require('electron');
+const { BaseWindow, WebContentsView, ipcMain, powerMonitor, systemPreferences } = require('electron');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { media } = require('./permissions');
 const { senderPage } = require('./internal-pages');
 const playback = require('./media-state');
 const states = new Map(), helpers = new Map(), screens = new Map(), grants = new WeakMap();
-const captures = new WeakMap();
+const captures = new WeakMap(), automatic = new Map();
+const { DEFAULTS, placementOn } = require('./visualizer-settings');
+const settingsStore = require('./settings-store');
+const FADE = 5000;
+const settings = W => settingsStore.of(W.profile).get('visualizer') || DEFAULTS;
+const reduced = () => context.visualizerReduceMotion ?? systemPreferences.getAnimationSettings().prefersReducedMotion;
+const enabled = (W, mode) => placementOn(settings(W), mode, reduced());
+const subscribers = function* () { yield* states.values(); yield* automatic.values(); };
+const currentState = s => (s.automatic ? automatic : states).get(s.W) === s;
+const visible = W => !W.win.isDestroyed() && !W.vizHidden && (context.isTest || W.win.isVisible()) && !W.win.isMinimized();
+const policy = (W, mode) => ({
+  mode, quality: mode !== 'full' && powerMonitor.isOnBatteryPower() ? 'tile' : mode,
+  calm: reduced(), settings: settings(W)
+});
+
+function deliver(s, packet) {
+  if (s.screen && !s.screen.isDestroyed()) s.screen.send('viz:screen-frame', packet);
+}
+function updateAnalysis(source) {
+  const owner = captures.get(source)?.owner;
+  if (!owner?.helper || owner.helper.isDestroyed()) return;
+  const full = [...subscribers()].some(s => s.source === source && s.rate && (!s.automatic || s.home));
+  if (owner.full === full) return;
+  owner.full = full;
+  owner.helper.send('viz:analysis', full);
+}
+
 const playing = new Map(), privateConsent = new WeakSet();
 let order = 0, context;
 const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
@@ -54,15 +80,15 @@ function release(s, retry = false) {
         const state = await playback.reconcile(source);
         if (record && playing.get(source) === record && !state?.playing) {
           playing.delete(source);
-          for (const subscriber of states.values()) refresh(subscriber);
+          refreshPlayback();
         }
       }
       captures.delete(source);
-      if (retry && states.get(s.W) === s && s.source === source) start(s, true);
-      for (const subscriber of states.values()) {
+      if (retry && currentState(s) && s.source === source) start(s, true);
+      for (const subscriber of subscribers()) {
         if (subscriber.source !== source || subscriber === s || subscriber.helper || !subscriber.rate) continue;
         subscriber.lastFrame = 0;
-        subscriber.screen.send('viz:screen-frame', null);
+        deliver(subscriber, null);
         start(subscriber);
       }
       if (!retry && s.waitingSource === source && s.source === source) start(s);
@@ -71,7 +97,7 @@ function release(s, retry = false) {
     else { wc.once('destroyed', destroyed); wc.close(); }
   }
   s.lastFrame = 0;
-  if (s.screen && !s.screen.isDestroyed()) s.screen.send('viz:screen-frame', null);
+  if (!s.fading) deliver(s, null);
 }
 function close(W, focus = true) {
   const s = states.get(W);
@@ -84,13 +110,19 @@ function close(W, focus = true) {
     screens.delete(s.screen);
     if (!W.win.isDestroyed()) W.win.contentView.removeChildView(s.view);
     if (!s.screen.isDestroyed()) s.screen.close();
+    if (s.panel && !s.panel.isDestroyed()) {
+      s.panel.contentView.removeChildView(s.view);
+      s.panel.destroy();
+    }
   }
-  if (focus && !W.win.isDestroyed()) W.tabs.wcOf(W.tabs.activeId())?.focus();
+  clearTimeout(s.fadeTimer);
+  sync(W);
+  if (focus && !s.panel && !W.win.isDestroyed()) W.tabs.wcOf(W.tabs.activeId())?.focus();
   return true;
 }
 function raise(W) {
   const s = states.get(W);
-  if (!s?.view) return;
+  if (!s?.view || s.panel) return;
   const [width, height] = W.win.getContentSize();
   s.view.setBounds({ x: 0, y: 0, width, height });
   W.win.contentView.addChildView(s.view);
@@ -113,20 +145,21 @@ function refresh(s) {
   if (s.rate && source) start(s);
 }
 function watch(W, _id, wc) {
-  const refreshAll = () => { for (const s of states.values()) refresh(s); };
+
   const stop = playback.observe(wc, ({ playing: active, paused }) => {
-    if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, order: ++order });
+    if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, id: _id, order: ++order });
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
     if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
-    refreshAll();
+    refreshPlayback();
   });
   const changed = (event, _url, inPage, mainFrame) => {
     if (event?.isSameDocument ?? inPage) return;
     if ((event?.isMainFrame ?? mainFrame) === false) return;
     playing.delete(wc);
     for (const s of states.values()) {
-      if (s.source === wc || (s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) close(s.W);
+      if (s.source === wc || (!s.panel && s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) close(s.W);
     }
+    refreshPlayback();
   };
   const dispose = () => {
     stop();
@@ -137,7 +170,7 @@ function watch(W, _id, wc) {
   return dispose;
 }
 function muteChanged(W) {
-  for (const s of states.values()) if (s.source && s.helper && s.W.profile === W.profile) {
+  for (const s of subscribers()) if (s.source && s.helper && s.W.profile === W.profile) {
     const muted = s.source.isAudioMuted();
     if (muted !== s.muted) {
       s.muted = muted;
@@ -146,17 +179,17 @@ function muteChanged(W) {
   }
 }
 async function start(s, fallback = false) {
-  if (states.get(s.W) !== s || s.helper || !s.rate || (!s.mic && !s.source) || s.source?.isDestroyed()) return;
+  if (!currentState(s) || s.helper || !s.rate || (!s.mic && !s.source) || s.source?.isDestroyed()) return;
   // A page must never be diverted to two independent playback elements.
   if (s.source && captures.has(s.source)) { s.waitingSource = s.source; return; }
   s.waitingSource = null;
   s.helperView = view(s.source?.session || s.screen.session);
   const wc = s.helper = s.helperView.webContents;
-  const current = () => states.get(s.W) === s && s.helper === wc && !wc.isDestroyed();
+  const current = () => currentState(s) && s.helper === wc && !wc.isDestroyed();
   helpers.set(wc, s);
-  if (s.source) captures.set(s.source, { diverted: !fallback });
+  if (s.source) captures.set(s.source, { diverted: !fallback, owner: s });
   s.fallback = fallback;
-  wc.once('render-process-gone', () => { if (current()) close(s.W); });
+  wc.once('render-process-gone', () => { if (current()) s.automatic ? release(s) : close(s.W); });
   try {
     await wc.loadURL(url('visualizer/listener'));
     if (!current()) return;
@@ -168,7 +201,9 @@ async function start(s, fallback = false) {
     s.muted = s.source?.isAudioMuted() ?? true;
     if (context.isTest && !context.visualizerFixture) return release(s);
     const fixture = context.isTest && (s.mic || context.visualizerFixture === true);
-    wc.send('viz:config', { mic: s.mic, muted: s.muted, fixture, fallback });
+    s.full = !s.automatic || !!s.home;
+    wc.send('viz:config', { mic: s.mic, muted: s.muted, fixture, fallback, full: s.full });
+    updateAnalysis(s.source);
     if (fallback) {
       const tap = s.tap = require('./tab-audio').create({
         wc: s.source, streaming: true, onChunk() {},
@@ -182,11 +217,11 @@ async function start(s, fallback = false) {
     release(s, !fallback && !s.mic);
   }
 }
-async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
+async function open(W, { mic = false, design = settings(W).design, tabId } = {}) {
   close(W, false);
   const pin = tabId == null ? null : W.tabs.wcOf(tabId);
   if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
-  const s = { W, mic, pin, rate: 0 };
+  const s = { W, mic, pin, rate: 0, tabId: W.tabs.activeId() };
   states.set(W, s);
   try {
     const page = W.tabs.wcOf(W.tabs.activeId());
@@ -207,17 +242,248 @@ async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
     screens.set(wc, s);
     refresh(s);
     raise(W);
+    sync(W);
     wc.on('before-input-event', (event, key) => input(W, event, key));
     wc.once('render-process-gone', () => { if (states.get(W) === s) close(W); });
     await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(design) + (context.visualizerFixture ? '&fixture=1' : ''));
-    if (states.get(W) === s) wc.focus();
+    if (states.get(W) === s) {
+      configure(s);
+      if (!s.panel) wc.focus();
+    }
   } catch { if (states.get(W) === s) close(W); }
 }
 function toggle(W) {
   if (!close(W)) return open(W);
 }
+function due(s, key, rate, now) {
+  const step = 1000 / rate;
+  const next = s[key] || now;
+  if (now + 1 < next) return false;
+  s[key] = Math.max(next + step, now + 1);
+  return true;
+}
+
+function configure(s) {
+  if (s.screen && !s.screen.isDestroyed()) s.screen.send('viz:policy', policy(s.W, s.panel ? 'mini' : 'full'));
+}
+
+function pulse(W, value) {
+  for (const v of [W.shellView, W.tabRail]) {
+    if (v && !v.webContents.isDestroyed()) v.webContents.send('viz:bar', value);
+  }
+}
+
+const homeURL = () => url('visualizer') + '?mode=home' + (context.isTest ? '&fixture=1' : '');
+function homeFrame(s, value) {
+  const frame = s.home?.frames.find(f => f.url === homeURL());
+  if (!frame) return;
+  const initial = frame !== s.lastHomeFrame;
+  if (initial && !value.policy) value = { ...value, policy: policy(s.W, 'home') };
+  if (value.audio) {
+    const { waveform, spectrum } = value.audio;
+    value = { ...value, audio: { ...value.audio, waveform: Array.from(waveform), spectrum: Array.from(spectrum) } };
+  }
+  frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')').then(ready => {
+    if (initial && ready && !frame.detached && s.home === frame.parent) s.lastHomeFrame = frame;
+  }).catch(() => {});
+}
+function homeDocument(wc) {
+  if (!wc || wc.isDestroyed()) return null;
+  const frame = wc.mainFrame, base = frame.url.split(/[?#]/)[0];
+  return base === url('start') || base === pathToFileURL(require('./paths').HOME_FILE).href ? frame : null;
+}
+function allowsHomeFrame(wc, event, target) {
+  if (!context || event.isMainFrame !== false || target !== homeURL()) return false;
+  const frame = homeDocument(wc);
+  return !!frame && [...automatic.values()].some(s => s.home === frame);
+}
+function removeHome(s) {
+  if (!s.home) return;
+  clearTimeout(s.homeFade);
+  if (!s.home.detached) s.home.executeJavaScript("document.getElementById('dot-viz-home')?.remove()").catch(() => {});
+  s.home = null;
+  s.lastHomeFrame = null;
+  s.homeFade = null;
+}
+
+function sync(W, snapshot) {
+  if (snapshot) W.vizTabs = snapshot;
+  const s = automatic.get(W);
+  if (s) {
+    const full = states.get(W);
+    const showing = visible(W) && !W.vizOccluded && (!full?.view || full.panel) && !W.welcomeModal && !W.feedbackModal;
+    const source = showing && (!context.isTest || context.visualizerFixture === true) ? choose(s) : null;
+    const record = playing.get(source);
+    const stripState = record?.W === W && W.vizTabs;
+    const tab = stripState?.tabs?.find(t => t.id === record.id && !t.homeItem &&
+      (t.pinned || !stripState.groups.some(g => g.id === t.group && g.collapsed)));
+    const strip = showing && (W.tabRail?.getVisible()
+      ? W.tabRail.getBounds().width > 4
+      : W.shellView.getVisible() && W.shellView.getBounds().height > 4);
+    const bar = tab && strip && W.tabs.fullscreenId() == null && enabled(W, 'bar') ? tab.id : null;
+    const id = W.tabs.activeId();
+    const home = showing && !W.ghostsOpen && !W.pageOnly && W.tabs.viewOf(id)?.getVisible() &&
+      enabled(W, 'home') && homeDocument(W.tabs.wcOf(id));
+    if (s.bar != null && s.bar !== bar) {
+      s.barFading = !source && showing && enabled(W, 'bar');
+      pulse(W, { fade: s.barFading });
+    }
+    if (s.barFading && (!showing || !enabled(W, 'bar') || source)) {
+      s.barFading = false;
+      pulse(W, {});
+    }
+    if (s.bar !== bar) {
+      s.bar = bar;
+      s.barFrame = 0;
+      s.beatCount = 0;
+      s.beat = false;
+    }
+    if (s.home && home !== s.home) removeHome(s);
+    if (home && source) {
+      clearTimeout(s.homeFade);
+      s.homeFade = null;
+      if (!s.home) {
+        s.home = home;
+        s.homeFrame = 0;
+        home.executeJavaScript(`(() => {
+          const id = 'dot-viz-home';
+          if (document.getElementById(id)) return;
+          const frame = document.createElement('iframe');
+          frame.id = id;
+          frame.src = ${JSON.stringify(homeURL())};
+          frame.setAttribute('aria-hidden', 'true');
+          frame.tabIndex = -1;
+          frame.inert = true;
+          Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100%', height: '100%',
+            border: '0', pointerEvents: 'none', zIndex: location.pathname.endsWith('/start.html') ? '40' : '1' });
+          document.body.append(frame);
+        })()`).catch(() => {});
+      }
+      homeFrame(s, { policy: policy(W, 'home'), active: true });
+    } else if (s.home && !s.homeFade) {
+      homeFrame(s, { active: false });
+      s.homeFade = setTimeout(() => removeHome(s), FADE);
+    }
+    if (source !== s.source) {
+      release(s);
+      s.source = source;
+      s.failed = false;
+    }
+    s.rate = source ? (home ? 30 : bar != null ? 20 : 0) : 0;
+    if (!s.rate && s.helper) release(s);
+    if (s.rate && !s.failed) start(s);
+    updateAnalysis(source);
+  }
+  const mini = states.get(W);
+  if (!mini?.panel) return;
+  if (!enabled(W, 'mini')) { close(W, false); return; }
+  if (playing.has(mini.source)) {
+    if (mini.fading) {
+      mini.fading = false;
+      clearTimeout(mini.fadeTimer);
+      mini.rate = 60;
+      deliver(mini, { active: true });
+      start(mini);
+    }
+  } else if (!mini.fading) {
+    mini.fading = true;
+    mini.rate = 0;
+    release(mini);
+    deliver(mini, { active: false });
+    mini.fadeTimer = setTimeout(() => close(W, false), FADE);
+  }
+}
+
+function refreshPlayback() {
+  for (const s of states.values()) refresh(s);
+  for (const W of automatic.keys()) sync(W);
+}
+
+function bind(W) {
+  const s = { W, automatic: true, rate: 0 };
+  automatic.set(W, s);
+  const win = W.win;
+  const stop = settingsStore.of(W.profile).onChange(key => {
+    if (key !== 'visualizer') return;
+    sync(W);
+    const screen = states.get(W);
+    if (screen) configure(screen);
+  });
+  for (const event of ['show', 'restore', 'focus']) win.on(event, () => {
+    W.vizHidden = false;
+    sync(W);
+    const screen = states.get(W);
+    if (screen) configure(screen);
+  });
+  for (const event of ['hide', 'minimize']) win.on(event, () => {
+    W.vizHidden = true;
+    depart(W);
+  });
+  win.on('blur', () => depart(W));
+  win.once('closed', () => {
+    stop();
+    automatic.delete(W);
+    removeHome(s);
+    release(s);
+    close(W, false);
+  });
+}
+
+function depart(W) {
+  const s = states.get(W);
+  if (s && !s.panel) {
+    if (!s.view || s.mic || !enabled(W, 'mini')) close(W, false);
+    else {
+      const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
+        frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
+        acceptFirstMouse: true, skipTaskbar: true });
+      s.panel = panel;
+      W.win.contentView.removeChildView(s.view);
+      panel.contentView.addChildView(s.view);
+      s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
+      panel.on('closed', () => { if (s.panel === panel) close(W, false); });
+      configure(s);
+      if (!context.isTest) {
+        panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        panel.showInactive();
+      }
+    }
+  }
+  sync(W);
+}
+
+function restore(s) {
+  const { W, panel } = s;
+  if (!panel || W.win.isDestroyed() || !W.tabs.has(s.tabId)) return;
+  W.tabs.activate(s.tabId);
+  panel.contentView.removeChildView(s.view);
+  s.panel = null;
+  panel.destroy();
+  clearTimeout(s.fadeTimer);
+  s.fading = false;
+  if (!context.isTest) {
+    if (W.win.isMinimized()) W.win.restore();
+    W.win.show();
+    W.win.focus();
+  }
+  raise(W);
+  configure(s);
+  s.rate = 60;
+  start(s);
+  updateAnalysis(s.source);
+  sync(W);
+  s.screen.focus();
+}
+
 function register(ctx) {
   context = ctx;
+  ipcMain.on('viz:visibility', (event, hidden) => {
+    if (ctx.isTest || typeof hidden !== 'boolean' || senderPage(event) !== 'shell/index.html') return;
+    const W = ctx.windows().find(W => W.shellView.webContents === event.sender);
+    if (!W) return;
+    W.vizOccluded = hidden;
+    sync(W);
+  });
   ctx.handle('visualizer:open', ({ command }, { W }) => {
     const match = typeof command === 'string' && /^\/visualize(?: (mic))?(?: ([a-z-]+))?$/.exec(command);
     if (!match || (match[2] && !designs.includes(match[2]))) return { ok: false, error: 'bad-input' };
@@ -234,18 +500,24 @@ function register(ctx) {
       if (trusted) fn(s, value);
     });
   }
+  for (const event of ['on-ac', 'on-battery']) powerMonitor.on(event, () => {
+    for (const W of automatic.keys()) sync(W);
+    for (const s of states.values()) configure(s);
+  });
   channel('subscribe', screens, 'visualizer', (s, rate) => {
     if (![0, 20, 30, 60].includes(rate)) return;
-    s.rate = rate;
-    if (!rate) {
+    s.rate = s.panel && s.fading ? 0 : rate;
+    if (!s.rate) {
       if (s.mic) close(s.W);
       else release(s);
     } else start(s);
+    updateAnalysis(s.source);
   });
   channel('close', screens, 'visualizer', s => close(s.W));
+  channel('restore', screens, 'visualizer', restore);
   ipcMain.handle('viz:capture-id', event => {
     const wc = event.sender, s = helpers.get(wc);
-    if (!s || states.get(s.W) !== s || !isListener(wc) || event.senderFrame !== wc.mainFrame ||
+    if (!s || !currentState(s) || !isListener(wc) || event.senderFrame !== wc.mainFrame ||
         s.mic || s.fallback || s.requested === wc || !s.source || s.source.isDestroyed() ||
         (context.isTest && context.visualizerFixture !== 'native')) return;
     s.requested = wc;
@@ -266,17 +538,29 @@ function register(ctx) {
       s.screen.send('viz:screen-frame', { mic: true });
     }
     if (status !== 'failed') return;
+    if (s.automatic && s.fallback) s.failed = true;
     release(s, !s.fallback && !s.mic);
   });
   channel('frame', helpers, 'visualizer/listener', (s, audio) => {
     if (context.isTest) s.testAudio = audio;
-    if (!audio?.events || audio.waveform?.length !== 2048 || audio.spectrum?.length !== 128) return;
+    const cheap = typeof audio?.beat === 'boolean' && Number.isFinite(audio.level) && !audio.events;
+    if (!cheap && (!audio?.events || audio.waveform?.length !== 2048 || audio.spectrum?.length !== 128)) return;
     const now = performance.now();
-    for (const subscriber of states.values()) {
+    for (const subscriber of subscribers()) {
       if (subscriber !== s && (!s.source || subscriber.source !== s.source || subscriber.helper)) continue;
-      if (!subscriber.rate || now + 1 < subscriber.lastFrame + 1000 / subscriber.rate) continue;
-      subscriber.lastFrame = now;
-      subscriber.screen.send('viz:screen-frame', { audio, mic: s.mic });
+      if (subscriber.automatic) {
+        if (subscriber.bar != null) {
+          subscriber.beat ||= cheap ? audio.beat : subscriber.beatCount !== audio.events.beat;
+          if (!cheap) subscriber.beatCount = audio.events.beat;
+          if (due(subscriber, 'barFrame', 20, now)) {
+            pulse(subscriber.W, { id: subscriber.bar, level: audio.level, beat: subscriber.beat });
+            subscriber.beat = false;
+          }
+        }
+        if (!cheap && subscriber.rate === 30 && subscriber.home && due(subscriber, 'homeFrame', 30, now)) homeFrame(subscriber, { audio });
+      } else if (!cheap && subscriber.rate && due(subscriber, 'lastFrame', subscriber.rate, now)) {
+        deliver(subscriber, { audio, mic: s.mic });
+      }
     }
   });
 }
@@ -298,10 +582,12 @@ function input(W, event, key) {
   }
   return false;
 }
-function testFixture(enabled, permissionProbe) {
+function testFixture(enabled, permissionProbe, reduceMotion) {
   if (!context?.isTest) return;
   context.visualizerFixture = enabled;
   context.visualizerPermissionProbe = permissionProbe;
-  return W => states.get(W);
+  context.visualizerReduceMotion = reduceMotion;
+  for (const W of automatic.keys()) sync(W);
+  return (W, placements = false) => (placements ? automatic : states).get(W);
 }
-module.exports = { input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+module.exports = { allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

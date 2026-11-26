@@ -5,6 +5,7 @@ const page = ipcRenderer.sendSync('dot:internal-page');
 if (page === 'pages/visualizer/listener.html') {
   contextBridge.exposeInMainWorld('dotViz', {
     captureId: () => ipcRenderer.invoke('viz:capture-id'),
+    onAnalysis: fn => receive('analysis', fn),
     onConfig: fn => receive('config', fn),
     onMute: fn => receive('mute', fn),
     onPCM: fn => receive('pcm', fn),
@@ -13,6 +14,8 @@ if (page === 'pages/visualizer/listener.html') {
   });
 } else if (page === 'pages/visualizer.html') {
   contextBridge.exposeInMainWorld('dotViz', {
+    onPolicy: fn => receive('policy', fn),
+    restore: () => ipcRenderer.send('viz:restore'),
     onFrame: fn => receive('screen-frame', fn),
     subscribe: rate => ipcRenderer.send('viz:subscribe', rate),
     close: () => ipcRenderer.send('viz:close')

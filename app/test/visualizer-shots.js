@@ -46,8 +46,19 @@ app.whenReady().then(async () => {
         writeFileSync(join(output, design + '-' + section + '.png'), image.toPNG());
       }
     }
+    for (const [mode, width, height] of [['home', 960, 540], ['mini', 320, 180]]) {
+      win.setContentSize(width, height);
+      await win.loadFile(file, { query: { shots: '1', mode }, hash: 't=6&section=build' });
+      await contents.executeJavaScript(`(async () => {
+        while (document.title !== 'ready') await new Promise(requestAnimationFrame);
+        if (view.mode !== ${JSON.stringify(mode)} || !view.w || view.needsFallback) throw Error('Placement did not initialize');
+      })()`);
+      const image = await contents.capturePage();
+      if (image.isEmpty()) throw Error('Empty placement capture: ' + mode);
+      writeFileSync(join(output, mode + '.png'), image.toPNG());
+    }
     if (pageErrors.length) throw Error(pageErrors.join('\n'));
-    console.log('27 visualizer screenshots passed');
+    console.log('29 visualizer screenshots passed');
   } finally {
     win.destroy();
   }

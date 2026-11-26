@@ -989,3 +989,11 @@ button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 #agentOut .storyboard li { padding: 3px 4px; border-radius: 4px; outline: none; }
 #agentOut .storyboard li:focus { background: var(--hover); }
 #agentOut .storyboard-actions { display: flex; gap: 8px; }
+
+.tab .ico { position: relative; }
+.tab .ico::after {
+  content: ''; position: absolute; width: 6px; height: 6px; border-radius: 50%;
+  box-shadow: 0 0 9px 3px var(--accent); pointer-events: none;
+  opacity: var(--viz-glow, 0); transition: opacity 90ms ease-out;
+}
+.tab.viz-fade .ico::after { transition-duration: 5s; }

@@ -3,6 +3,10 @@
 module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep }) => {
   const W = mainExports.windowOf(P0);
   const viz = require('../visualizer'), state = viz.testFixture(true);
+  const preferences = require('../settings-store').of(P0);
+  const saved = preferences.get('visualizer');
+  const placements = value => preferences.set('visualizer', { bar: false, home: false, mini: false, ...value });
+  placements();
   const media = require('../media-state');
   const { Menu } = require('electron');
   const { createServer } = require('node:http');
@@ -11,7 +15,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
   const base = 'http://127.0.0.1:' + server.address().port;
   const original = tabs.activeId();
   const ids = [];
-  let privateWindow, secondWindow;
+  let privateWindow, secondWindow, restoreTheme;
   const required = async (label, predicate) => {
     const pass = await until(predicate);
     check(label, !!pass);
@@ -144,6 +148,78 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
       shared.isDestroyed() && state(secondWindow)?.helper && state(secondWindow).lastFrame);
     secondWindow.win.close();
 
+    // The native panel is constructed hidden. Emit the same blur the OS would send.
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Playback is ready for placement tests', () => media.current(second)?.playing);
+    tabs.activate(b);
+    viz.testFixture(true, undefined, true);
+    placements({ bar: null, home: null, mini: null });
+    const glow = id => S(`document.querySelector('.tab[data-id="${id}"]')?.style.getPropertyValue('--viz-glow') || ''`);
+    await required('Reduce motion defaults keep the bar off', async () => !await glow(b));
+    placements({ bar: true });
+    await required('Bar pulses only on the followed playing tab', async () => !!await glow(b) && !await glow(a));
+    check('The standalone bar uses level and beat only', Object.keys(state(W, true).testAudio).sort().join(',') === 'beat,level');
+    await S("window.vizBarCount = 0; dot.on('viz:bar', value => { if (value.id != null) window.vizBarCount++; }); true");
+    await sleep(1000);
+    const barCount = await S('window.vizBarCount');
+    check('Bar receives about 20 frames per second (' + barCount + ')', barCount >= 16 && barCount <= 23);
+    placements({ home: true, mini: true });
+    viz.testFixture(true, undefined, false);
+    const themes = require('../home-themes');
+    const originalTheme = themes.of(P0).state;
+    themes.configure(P0, { theme: 'dotted' });
+    restoreTheme = () => themes.configure(P0, originalTheme);
+    const home = tabs.homeTab({ create: true, startPage: true });
+    await loaded(home);
+    const homeWC = tabs.wcOf(home);
+    const homeChild = () => homeWC.mainFrame.frames.find(frame => frame.url.includes('visualizer.html?mode=home'));
+    await required('Home loads the visualizer while playing', () => homeChild());
+    await required('Home receives drawable frames', () => homeChild()?.executeJavaScript('view.w > 0 && view.mode === "home" && frame?.waveform.length === 2048'));
+    placements({ bar: true, mini: true });
+    await required('Home switch removes the placement live', () => !homeChild());
+    placements({ bar: true, home: true, mini: true, design: 'tunnel' });
+    await required('Home uses the design from settings', () => homeChild()?.executeJavaScript('view.w > 0 && view.design.id === "tunnel"'));
+
+    await homeChild().executeJavaScript('window.frameCount = 0; const receiveHome = window.dotVizHome; window.dotVizHome = value => { if (value.audio) window.frameCount++; return receiveHome(value); }; true');
+    await sleep(1000);
+    const homeCount = await homeChild().executeJavaScript('window.frameCount');
+    check('Home receives about 30 frames per second (' + homeCount + ')', homeCount >= 25 && homeCount <= 34);
+    const autoCapture = state(W, true).helper;
+    await second.executeJavaScript('fixture.player.pause()');
+    await first.executeJavaScript('fixture.player.pause()');
+    await required('Home fades on playback stop', () => homeChild()?.executeJavaScript('document.body.classList.contains("fading")'));
+    await required('The Home fade disposes its page', () => !homeChild());
+    await required('No automatic capture remains after playback stops', () => !state(W, true).helper && autoCapture.isDestroyed());
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Home restarts after playback resumes', () => homeChild());
+    tabs.activate(b);
+    await required('Home is disposed when another tab appears', () => !homeChild());
+
+    await viz.open(W, { tabId: b });
+    await required('Full screen is ready before switching tabs', ready);
+    const mini = state(W);
+    tabs.activate(a);
+    await required('Tab switch creates a hidden non-focusable panel', () => mini.panel && !mini.panel.isVisible() && !mini.panel.isFocusable());
+    await required('The panel uses mini mode', () => mini.screen.executeJavaScript('view.mode === "mini"'));
+    await mini.screen.executeJavaScript('window.frameCount = 0; dotViz.onFrame(value => { if (value?.audio) window.frameCount++; }); true');
+    await sleep(1000);
+    const miniCount = await mini.screen.executeJavaScript('window.frameCount');
+    check('Mini receives about 60 frames per second (' + miniCount + ')', miniCount >= 50 && miniCount <= 66);
+    await mini.screen.executeJavaScript('document.querySelector("canvas").click()');
+    await required('Mini click restores the same window and tab', () => !mini.panel && tabs.activeId() === b && ready());
+    W.win.emit('blur');
+    await required('Blur creates a non-focusable mini panel', () => mini.panel && !mini.panel.isFocusable());
+    await mini.screen.executeJavaScript('document.querySelector("#close").click()');
+    await required('Mini close disposes the visualizer page and capture', () => mini.screen.isDestroyed() && !state(W));
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    await required('Full screen can reopen explicitly', ready);
+    W.win.emit('blur');
+    await required('Mini appears before the switch is turned off', () => state(W)?.panel);
+    const switched = state(W);
+    placements();
+    await required('Mini switch closes its page live', () => !state(W) && switched.screen.isDestroyed());
+
     const incognito = require('../incognito');
     await incognito.open(P0);
     privateWindow = mainExports.windowOf(incognito.childOf(P0));
@@ -178,6 +254,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     if (secondWindow && !secondWindow.win.isDestroyed()) secondWindow.win.close();
     if (privateWindow && !privateWindow.win.isDestroyed()) privateWindow.win.close();
     viz.testFixture(false);
+    restoreTheme?.();
+    if (saved) preferences.set('visualizer', saved);
     tabs.activate(original);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

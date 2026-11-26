@@ -16,6 +16,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
+§259 can move playing full-screen visualizers to mini on active-tab changes. Bundled Home admits a single fixed visualizer subframe while the placement is active. The tab pulse follows the latest playback start within the existing profile or private-window scope.
+
 §257 consumes media playback starts and closes the visualizer on active tab changes or source navigation. It follows live tab mute changes.
 
 §245 extends the existing tab-key and navigation modal guards to feedback sheets. Feedback does not move owner tabs or grant welcome setup authority; [shell](shell-ipc.md) owns its lifetime and IPC.
