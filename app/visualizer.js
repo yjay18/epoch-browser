@@ -541,9 +541,11 @@ function floatPicture(s, id) {
 function moveToPanel(s) {
   const { W } = s;
   for (const other of states.values()) if (other.panel) close(other.W, false);
+  // Not fullscreenable: when Dot's window is in macOS full screen, a fullscreenable window opens full screen too.
   const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
     frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
-    acceptFirstMouse: true, skipTaskbar: true });
+    fullscreenable: false, maximizable: false, minimizable: false, backgroundColor: '#0b0b0c',
+    acceptFirstMouse: true, skipTaskbar: true, hiddenInMissionControl: true });
   s.panel = panel;
   s.testPanelVisible = context.isTest;
   placeMini(W, panel);

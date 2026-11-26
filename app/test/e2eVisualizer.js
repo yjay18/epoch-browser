@@ -387,6 +387,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       picture.panel.isVisibleOnAllWorkspaces() &&
       workspaceCalls.some(([all, opts]) => all === true && opts?.visibleOnFullScreen === true && opts?.skipTransformProcessType === true),
       JSON.stringify(workspaceCalls));
+    check('Panel never opens full screen and stays mini sized',
+      !picture.panel.isFullScreenable() && !picture.panel.isFullScreen() && !picture.panel.isMaximizable() &&
+      picture.panel.getBounds().width === 320 && picture.panel.getBounds().height === 180,
+      JSON.stringify(picture.panel.getBounds()));
     tabs.activate(a);
     W.win.emit('blur');
     secondWindow.win.emit('focus');
