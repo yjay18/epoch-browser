@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§266 extends hidden visualizer coverage with loopback lyrics, synthetic recorder and playback signals, and HTML full-screen layout. Negative upload assertions await main-process clip handling.
+
 §259 extends the hidden visualizer suite with placement, rate, capture lifetime and trusted input checks and the standalone fixed-clock pass with Home and mini captures.
 
 §§247–252 expand Node `test/release.js`, `test/updatefeed.js`, `test/quiet-launch.js`, `keys.js`, `build/after-pack.js` and hidden `updatefeed` to cover app-wide update state, one download and one prompt across two profiles, the `Already installing` lock, legacy `github-updates` token retirement/purge, Ed25519 manifest signing/tampering/key/channel checks, Move to Applications fakes and writable-parent gating, Early builds channel selection, release notes, 10-entry sanitized history, and injected-runner one-command releases (`keygen`, `promote`, site vault sealing and secret redaction). `passF` is selectable via `DOT_SHOT_PASSES=passF` without changing `EXPECTED_PNGS`.

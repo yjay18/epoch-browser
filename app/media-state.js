@@ -15,8 +15,8 @@ function probe(sessionMetadata = false, previouslyPlayed = false) {
   }
   return { playing, paused, elements: media.length > 0 };
 }
-function decide(previous, page, audible, audibleAt, now) {
-  const playing = page.playing === true || (!page.elements && audible && now - audibleAt >= AUDIBLE_MS);
+function decide(previous, page, audible, audibleAt, now, wasPlaying = false) {
+  const playing = page.playing === true || (!page.elements && audible && (wasPlaying || now - audibleAt >= AUDIBLE_MS));
   const lastPlay = playing || (page.paused === true && previous.lastPlay == null) ? now : previous.lastPlay;
   const paused = !playing && page.paused === true && lastPlay != null && now - lastPlay < PAUSED_MS;
   return { playing, paused, eligible: playing || paused, lastPlay };
@@ -27,7 +27,7 @@ function observe(wc, changed) {
     r = { state: { playing: false, paused: false, eligible: false, lastPlay: null }, listeners: new Set(), audible: !!wc.isCurrentlyAudible?.(), audibleAt: Date.now(), epoch: 0 };
     records.set(wc, r);
     const publish = state => { const old = r.state; r.state = state; if (old.playing !== state.playing || old.paused !== state.paused || old.eligible !== state.eligible) for (const cb of r.listeners) cb(state); };
-    r.read = async () => {
+    r.read = async (restore) => {
       if (r.pending) return r.pending;
       if (records.get(wc) !== r || wc.isDestroyed()) return r.state;
       const epoch = r.epoch;
@@ -40,7 +40,10 @@ function observe(wc, changed) {
           if (session?.metadata && !page.elements) page = { ...page, playing: page.playing || session.playing, paused: page.paused || session.paused };
         } catch {}
         if (records.get(wc) !== r || wc.isDestroyed() || epoch !== r.epoch) return r.state;
-        publish(decide(r.state, page, r.audible, r.audibleAt, Date.now()));
+        if (restore && !restore.current()) return;
+        if (restore) r.audible = !!wc.isCurrentlyAudible();
+        if (restore?.wasPlaying && r.audible && !page.elements) r.audibleAt = Date.now() - AUDIBLE_MS;
+        publish(decide(r.state, page, r.audible, r.audibleAt, Date.now(), restore?.wasPlaying));
         clearTimeout(r.poll);
         if (r.state.eligible || r.audible) r.poll = setTimeout(r.read, POLL_MS);
         r.poll?.unref?.();
@@ -59,5 +62,19 @@ function observe(wc, changed) {
   r.listeners.add(changed); changed(r.state);
   return () => { r.listeners.delete(changed); if (!r.listeners.size) r.stop(); };
 }
-async function reconcile(wc) { return records.get(wc)?.read(); }
+async function reconcile(wc, restore) {
+  const r = records.get(wc);
+  if (!r || !restore) return r?.read();
+  let timer, expired = false;
+  const current = () => !expired && restore.current();
+  try {
+    return await Promise.race([
+      new Promise(resolve => { timer = setTimeout(() => { expired = true; resolve(); }, 1000); }),
+      (async () => {
+        if (r.pending) await r.pending;
+        if (current()) return r.read({ ...restore, current });
+      })()
+    ]);
+  } finally { clearTimeout(timer); }
+}
 module.exports = { WORLD, PAUSED_MS, AUDIBLE_MS, probe, decide, observe, reconcile, current: wc => records.get(wc)?.state };

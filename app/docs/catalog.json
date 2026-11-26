@@ -4667,6 +4667,10 @@
       "summary": "Dotted Home visualizer background and ElevenLabs key import",
       "areas": ["voice-media", "dashboards-widgets", "providers-spend", "shell-ipc", "tests"]
     },
+    "266": {
+      "summary": "Visualizer clip privacy and capture restoration",
+      "areas": ["voice-media", "privacy-blocking", "shell-ipc", "tabs-navigation", "tests"]
+    },
     "264": {
       "summary": "Visualizer music sync overhaul and removal of per-design Settings controls",
       "areas": ["voice-media", "shell-ipc", "tests"],

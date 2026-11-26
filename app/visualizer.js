@@ -9,7 +9,8 @@ const playback = require('./media-state');
 const preferences = require('./visualizer-settings');
 const lyrics = require('./visualizer-lyrics');
 const states = new Map(), helpers = new Map(), screens = new Map(), grants = new WeakMap();
-const captures = new WeakMap(), automatic = new Map();
+const captures = new WeakMap(), restoring = new WeakMap(), automatic = new Map();
+const playbackHelpers = new Set();
 const { DEFAULTS, placementOn } = require('./visualizer-settings');
 const settingsStore = require('./settings-store');
 const FADE = 5000;
@@ -79,20 +80,24 @@ function release(s, retry = false) {
     helpers.delete(wc);
     media.disarmMic(wc);
     if (grants.get(source)?.helper === wc) grants.delete(source);
-    const diverted = source && !s.fallback;
-    const destroyed = async () => {
-      if (!source) return;
-      if (diverted && !source.isDestroyed()) {
-        // Let the source's audio-state notification settle after Chromium removes diversion.
-        await new Promise(resolve => setTimeout(resolve, 150));
-        const record = playing.get(source);
-        const state = await playback.reconcile(source);
-        if (record && playing.get(source) === record && !state?.playing) {
-          playing.delete(source);
-          refreshPlayback();
-        }
-      }
+    const reservation = captures.get(source);
+    const record = playing.get(source);
+    const destroyed = () => {
+      if (playbackHelpers.delete(wc)) mediaPolicyChanged();
+      if (!source || captures.get(source) !== reservation) return;
       captures.delete(source);
+      if (reservation?.diverted && record && !source.isDestroyed()) {
+        restoring.set(source, reservation);
+        setTimeout(async () => {
+          const current = () => restoring.get(source) === reservation && !captures.has(source) &&
+            playing.get(source) === record && !source.isDestroyed();
+          const state = current() && await playback.reconcile(source, { wasPlaying: true, current });
+          if (restoring.get(source) !== reservation) return;
+          if (current() && state && !state.playing) playing.delete(source);
+          restoring.delete(source);
+          refreshPlayback();
+        }, 150).unref();
+      }
       if (retry && currentState(s) && s.source === source) start(s, true);
       for (const subscriber of subscribers()) {
         if (subscriber.source !== source || subscriber === s || subscriber.helper || !subscriber.rate) continue;
@@ -157,28 +162,34 @@ function refresh(s) {
   release(s);
   s.source = source;
   if (s.rate && source) start(s);
+  configure(s);
 }
 function watch(W, id, wc) {
   const stop = playback.observe(wc, ({ playing: active, paused }) => {
     if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, id, order: ++order });
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
-    if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
+    if (!active && (paused || !(captures.get(wc)?.diverted || restoring.has(wc)))) playing.delete(wc);
     refreshPlayback();
     mediaPolicyChanged();
   });
   const changed = (event, _url, inPage, mainFrame) => {
     if (event?.isSameDocument ?? inPage) return;
-    if ((event?.isMainFrame ?? mainFrame) === false) return;
+    const top = (event?.isMainFrame ?? mainFrame) !== false;
+    lyrics.documentChanged(wc, top);
+    for (const s of presentations()) if (s.mic || s.pin === wc) lyrics.invalidate(s);
+    mediaPolicyChanged();
+    if (!top) return;
+    restoring.delete(wc);
     playing.delete(wc);
-    lyrics.documentChanged(wc);
     for (const s of presentations()) {
       if (s.pin === wc || s.source === wc || (!s.panel && s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) disposePresentation(s, true);
     }
     refreshPlayback();
   };
   const dispose = () => {
-    const mini = states.get(W);
-    if (mini?.panel && mini.tabId === id && !W.tabs.has(id)) close(W, false);
+    for (const mini of states.values()) {
+      if (mini.panel && (mini.returnWindow || mini.W) === W && mini.tabId === id && !W.tabs.has(id)) close(mini.W, false);
+    }
     stop();
     changed();
     wc.removeListener('did-start-navigation', changed);
@@ -199,6 +210,8 @@ function muteChanged(W) {
 }
 async function start(s, fallback = false) {
   if (!currentState(s) || s.helper || !s.rate || (!s.mic && !s.source) || s.source?.isDestroyed()) return;
+  // Give playback a chance to recover before automatically diverting it again.
+  if (!fallback && !s.pin && restoring.has(s.source)) return;
   // A page must never be diverted to two independent playback elements.
   const owner = captures.get(s.source)?.owner;
   if (owner) {
@@ -212,8 +225,22 @@ async function start(s, fallback = false) {
   const wc = s.helper = s.helperView.webContents;
   const current = () => currentState(s) && s.helper === wc && !wc.isDestroyed();
   helpers.set(wc, s);
-  if (s.source) captures.set(s.source, { diverted: !fallback, owner: s });
+  if (s.source) {
+    restoring.delete(s.source);
+    captures.set(s.source, { diverted: !fallback, owner: s });
+    if (!fallback) {
+      let audible = false;
+      playbackHelpers.add(wc);
+      wc.on('audio-state-changed', event => {
+        if (audible === event.audible) return;
+        audible = event.audible;
+        for (const mic of presentations()) if (mic.mic) lyrics.invalidate(mic);
+        mediaPolicyChanged();
+      });
+    }
+  }
   s.fallback = fallback;
+  wc.once('destroyed', () => { if (s.helper === wc) release(s, !fallback && !s.mic); });
   wc.once('render-process-gone', () => { if (current()) s.automatic || s.explicit ? release(s) : close(s.W); });
   try {
     await wc.loadURL(url('visualizer/listener'));
@@ -251,7 +278,7 @@ async function open(W, { mic = false, design, tabId, pip = false } = {}) {
   const pin = tabId == null ? null : W.tabs.wcOf(tabId);
   if ((pip || tabId != null) && (!pin || !/^https?:/.test(pin.getURL()))) return;
   close(W, false);
-  const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : settings(W).design, rate: 0, requestedRate: 0, tabId: pip ? tabId : W.tabs.activeId() };
+  const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : settings(W).design, rate: 0, requestedRate: 0, tabId };
   s.savedDesign = settings(W).design;
   lyrics.bind(s);
   states.set(W, s);
@@ -278,7 +305,7 @@ async function open(W, { mic = false, design, tabId, pip = false } = {}) {
     sync(W);
     wc.on('before-input-event', (event, key) => input(W, event, key));
     wc.once('render-process-gone', () => { if (currentState(s)) disposePresentation(s, true); });
-    await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(s.design) + (context.visualizerFixture ? '&fixture=1' : ''));
+    await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(s.design) + (pip ? '&mode=mini' : '') + (context.visualizerFixture ? '&fixture=1' : ''));
     if (currentState(s)) {
       configure(s);
       if (!W.profile.incognito) void require('./keys').readyFor(W.profile).then(() => {
@@ -302,7 +329,7 @@ function due(s, key, rate, now) {
 function configure(s) {
   if (!s.screen || s.screen.isDestroyed()) return;
   const value = policy(s.W, s.panel ? 'mini' : 'full');
-  value.settings = { ...value.settings, design: s.design };
+  value.settings = { ...value.settings, design: s.design, lyrics: s.mic ? !!s.micLyrics : value.settings.lyrics };
   value.lyricsAvailable = !s.panel && lyrics.controlsAvailable(s);
   value.pipAvailable = pictureTab(s) != null;
   s.screen.send('viz:policy', value);
@@ -322,8 +349,8 @@ function homeFrame(s, value) {
   const initial = frame !== s.lastHomeFrame;
   if (initial && !value.policy) value = { ...value, policy: policy(s.W, 'home') };
   if (value.audio) {
-    const { waveform, spectrum } = value.audio;
-    value = { ...value, audio: { ...value.audio, waveform: Array.from(waveform), spectrum: Array.from(spectrum) } };
+    const { waveform, spectrum, mode, beat, drop, ...audio } = value.audio;
+    value = { ...value, audio: { ...audio, spectrum: Array.from(spectrum) } };
   }
   frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')').then(ready => {
     if (!initial || !ready || !value.audio || frame.detached || s.home !== frame.parent || s.homeFade) return;
@@ -426,7 +453,7 @@ function sync(W, snapshot) {
   const sScreen = states.get(W);
   if (!sScreen) return;
   if (sScreen.panel) {
-    if (!W.tabs.has(sScreen.tabId) || !enabled(W, 'mini')) { close(W, false); return; }
+    if (!(sScreen.returnWindow || W).tabs.has(sScreen.tabId) || !enabled(W, 'mini')) { close(W, false); return; }
     const source = choose(sScreen);
     if (playing.has(source)) {
       if (source !== sScreen.source || sScreen.fading) {
@@ -435,6 +462,7 @@ function sync(W, snapshot) {
         deliver(sScreen, { active: true });
         release(sScreen);
         sScreen.source = source;
+        setReturnTab(sScreen);
       }
     } else if (!sScreen.fading) {
       sScreen.fading = true;
@@ -449,7 +477,7 @@ function syncRate(s) {
   if (!currentState(s)) return;
   const { W, panel, view } = s;
   const showing = panel ? !panel.isDestroyed() && (panel.isVisible() || s.testPanelVisible)
-    : visible(W) && !W.vizOccluded && !W.welcomeModal && !W.feedbackModal &&
+    : visible(W) && (!W.vizOccluded || W.tabs.fullscreenId() != null) && !W.welcomeModal && !W.feedbackModal &&
       view?.getVisible() && W.win.contentView.children.includes(view);
   const previousRate = s.rate;
   s.rate = captureAllowed() && showing && !s.fading && (!s.explicit || playing.has(s.pin)) ? s.requestedRate : 0;
@@ -516,20 +544,39 @@ function placeMini(W, panel) {
     y: Math.max(area.y, area.y + area.height - height - margin), width, height });
 }
 
-function pictureTab(s) {
-  if (s.mic || s.panel) return null;
-  const id = s.pin ? s.W.tabs.idOf(s.pin) : s.W.tabs.activeId();
-  const wc = s.W.tabs.wcOf(id);
-  return wc && /^https?:/.test(wc.getURL()) ? id : null;
+function sourceTab(s) {
+  const source = s.pin || s.source;
+  const W = playing.get(source)?.W || s.W;
+  return { W, id: source ? W.tabs.idOf(source) : null };
 }
 
-function floatPicture(s, id) {
+function setReturnTab(s) {
+  const { W, id } = sourceTab(s);
+  s.returnWindow = W;
+  s.tabId = id;
+}
+
+function pictureTab(s) {
+  if (s.mic || s.panel) return null;
+  const { W, id } = sourceTab(s);
+  const tabId = id ?? s.W.tabs.activeId();
+  const window = id == null ? s.W : W;
+  const wc = window.tabs.wcOf(tabId);
+  return wc && /^https?:/.test(wc.getURL()) ? { W: window, id: tabId } : null;
+}
+
+function floatPicture(s, id, W = s.W) {
   disposePresentation(picture);
-  const { W } = s;
-  states.delete(W);
+  const origin = s.W;
+  states.delete(origin);
+  if (W !== origin) {
+    origin.win.contentView.removeChildView(s.view);
+    s.W = W;
+  }
   picture = s;
   s.explicit = true;
   s.tabId = id;
+  s.returnWindow = W;
   s.pin = W.tabs.wcOf(id);
   s.unwatch?.();
   s.unwatch = require('./tab-audio').watchDocument(s.pin, () => disposePresentation(s));
@@ -539,6 +586,7 @@ function floatPicture(s, id) {
   }
   if (!s.lyricBinding) lyrics.bind(s);
   moveToPanel(s);
+  if (W !== origin) sync(origin);
   sync(W);
 }
 
@@ -567,20 +615,30 @@ function depart(W) {
   const s = states.get(W);
   if (s && !s.panel) {
     if (!s.view || s.mic || picture || !enabled(W, 'mini')) close(W, false);
-    else moveToPanel(s);
+    else {
+      setReturnTab(s);
+      if (s.tabId == null) close(W, false);
+      else moveToPanel(s);
+    }
   }
   sync(W);
 }
 
 function restore(s) {
-  const { W, panel } = s;
+  const { panel } = s, origin = s.W, W = s.returnWindow || origin;
   if (!panel) return;
   if (W.win.isDestroyed() || !W.tabs.has(s.tabId)) { disposePresentation(s); return; }
   W.tabs.activate(s.tabId);
-  if (s.explicit) {
+  if (s.explicit || W !== origin) {
     close(W, false);
-    picture = null;
+    if (s.explicit) picture = null;
+    else {
+      states.delete(origin);
+      s.unwatch?.();
+      s.unwatch = null;
+    }
     s.explicit = false;
+    s.W = W;
     states.set(W, s);
   }
   panel.contentView.removeChildView(s.view);
@@ -597,6 +655,7 @@ function restore(s) {
   }
   raise(W);
   configure(s);
+  if (origin !== W) sync(origin);
   sync(W);
   s.screen.focus();
 }
@@ -608,6 +667,7 @@ function refreshPolicy() {
 
 function register(ctx) {
   context = ctx;
+  ctx.visualizerPlaybackAudible = () => [...playbackHelpers].some(wc => !wc.isDestroyed() && wc.isCurrentlyAudible());
   lyrics.register(ctx, presentations, configure);
   ipcMain.on('viz:visibility', (event, hidden) => {
     if (ctx.isTest || typeof hidden !== 'boolean' || senderPage(event) !== 'shell/index.html') return;
@@ -641,7 +701,8 @@ function register(ctx) {
     if (typeof value?.lyrics === 'boolean' && !s.panel && lyrics.controlsAvailable(s)) patch.lyrics = value.lyrics;
     if (Object.keys(patch).length !== 1) return;
     if (patch.design) s.design = patch.design;
-    preferences.patch(settingsStore.of(s.W.profile), patch);
+    if (s.mic && typeof patch.lyrics === 'boolean') s.micLyrics = patch.lyrics;
+    else preferences.patch(settingsStore.of(s.W.profile), patch);
     syncRate(s);
     configure(s);
   });
@@ -670,8 +731,8 @@ function register(ctx) {
   });
   channel('close', screens, 'visualizer', s => disposePresentation(s, true));
   channel('pip', screens, 'visualizer', s => {
-    const id = pictureTab(s);
-    if (id != null) floatPicture(s, id);
+    const target = pictureTab(s);
+    if (target) floatPicture(s, target.id, target.W);
   });
   channel('restore', screens, 'visualizer', restore);
   ipcMain.handle('viz:capture-id', event => {

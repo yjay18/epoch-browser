@@ -9,7 +9,7 @@ const MAX_BYTES = 1024 * 1024;
 const MIME = new Map([['audio/webm;codecs=opus', 'webm'], ['audio/webm', 'webm'],
   ['audio/ogg;codecs=opus', 'ogg'], ['audio/mp4', 'm4a']]);
 const requests = [];
-const documents = new WeakMap();
+const documents = new WeakMap(), frameEpochs = new WeakMap();
 // ElevenLabs Scribe batch, $0.20/hour, checked 2026-11-26
 const USD_PER_SECOND = 0.20 / 3600;
 const EBML = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
@@ -18,7 +18,6 @@ const realtimeMedia = `(function playing(root) {
   return Array.from(root.querySelectorAll('*')).some(el => {
     if (el.matches('audio, video') && !el.paused && !el.ended && el.srcObject instanceof MediaStream) return true;
     if (el.shadowRoot && playing(el.shadowRoot)) return true;
-    if (el.localName === 'iframe' && el.contentDocument) return playing(el.contentDocument);
     return false;
   });
 })(document)`;
@@ -77,20 +76,54 @@ function controlsAvailable(s) {
 function eligible(s, ctx) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
   if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
-      s.design !== 'glyph-rain' || !settings.of(profile).get('visualizer').lyrics ||
+      s.design !== 'glyph-rain' || !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
   if (!s.mic && (!s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
+  if (s.mic && ctx.visualizerPlaybackAudible()) return false;
   return !candidates(s, ctx).some(wc => inCall(wc) || (s.mic && wc.isCurrentlyAudible()));
+}
+
+async function probeChildren(wc, count) {
+  // Electron exposes isolated execution on WebContents and Chromium's local frame tree.
+  const debuggerClient = wc.debugger;
+  if (!debuggerClient.isAttached()) debuggerClient.attach();
+  const { frameTree } = await debuggerClient.sendCommand('Page.getFrameTree');
+  const children = tree => (tree.childFrames || []).flatMap(child => [child.frame.id, ...children(child)]);
+  const ids = children(frameTree);
+  if (ids.length !== count) return true;
+  const results = await Promise.all(ids.map(async frameId => {
+    const { executionContextId } = await debuggerClient.sendCommand('Page.createIsolatedWorld', {
+      frameId, worldName: 'dot-visualizer-lyrics'
+    });
+    const { result, exceptionDetails } = await debuggerClient.sendCommand('Runtime.evaluate', {
+      expression: realtimeMedia, contextId: executionContextId, returnByValue: true
+    });
+    return !!exceptionDetails || result?.value !== false;
+  }));
+  return results.some(Boolean);
 }
 
 async function hasRealtimeMedia(s, ctx) {
   const webTabs = () => candidates(s, ctx).filter(wc => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL()));
-  const tabs = new Map(webTabs().map(wc => [wc, documents.get(wc)]));
-  const playing = await Promise.all([...tabs.keys()].map(async wc => {
-    try { return await wc.executeJavaScriptInIsolatedWorld(CALL_WORLD, [{ code: realtimeMedia }]); }
-    catch { return true; }
-  }));
-  return playing.some(Boolean) || webTabs().some(wc => !tabs.has(wc) || tabs.get(wc) !== documents.get(wc));
+  const tabs = new Map(webTabs().map(wc => [wc, frameEpochs.get(wc)]));
+  let deadline;
+  try {
+    return await Promise.race([
+      new Promise(resolve => { deadline = setTimeout(() => resolve(true), 1000); }),
+      Promise.all([...tabs].map(async ([wc, epoch]) => {
+        const frames = wc.mainFrame.framesInSubtree;
+        const playing = await Promise.all([
+          wc.executeJavaScriptInIsolatedWorld(CALL_WORLD, [{ code: realtimeMedia }]),
+          frames.length > 1 ? probeChildren(wc, frames.length - 1) : false
+        ]);
+        const current = wc.mainFrame.framesInSubtree;
+        return playing.some(result => result !== false) || frameEpochs.get(wc) !== epoch ||
+          current.length !== frames.length || current.some(frame => !frames.includes(frame));
+      })).then(results => results.some(Boolean) ||
+        webTabs().some(wc => !tabs.has(wc) || tabs.get(wc) !== frameEpochs.get(wc)))
+    ]);
+  } catch { return true; }
+  finally { clearTimeout(deadline); }
 }
 
 function invalidate(s) {
@@ -106,10 +139,13 @@ function sync(s, ctx) {
   if (!eligible(s, ctx)) return applyPolicy(s, ctx, false);
   if (s.lyricProbe === s.helper) return;
   const helper = s.lyricProbe = s.helper;
+  const generation = s.lyricGeneration;
   void hasRealtimeMedia(s, ctx).then(realtime => {
     if (s.lyricProbe !== helper) return;
     s.lyricProbe = null;
-    if (s.helper === helper && !helper.isDestroyed()) applyPolicy(s, ctx, !realtime && eligible(s, ctx));
+    if (s.helper === helper && !helper.isDestroyed() && generation === s.lyricGeneration) {
+      applyPolicy(s, ctx, !realtime && eligible(s, ctx));
+    }
   });
 }
 
@@ -229,7 +265,10 @@ async function clip(s, value, ctx) {
 
 function resetFixture() { requests.length = 0; }
 
-function documentChanged(wc) { documents.set(wc, (documents.get(wc) || 0) + 1); }
+function documentChanged(wc, mainFrame) {
+  frameEpochs.set(wc, (frameEpochs.get(wc) || 0) + 1);
+  if (mainFrame) documents.set(wc, (documents.get(wc) || 0) + 1);
+}
 
 function register(ctx, presentations, configure) {
   ctx.handle('visualizer:placements', ({ reduceMotion }, { profile }) => {
