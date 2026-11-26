@@ -335,6 +335,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
 - [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Hidden Electron permission and playback probe through Dot&#39;s real tab-capture path.
 - [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all nine visualizer designs.
+- [test/visualizer-sync.js](../../test/visualizer-sync.js) — Exercise the live analyser contract with synthetic drum spectra and PCM.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.
 - [test/w10-notes-preload.js](../../test/w10-notes-preload.js) — The bridge never exposes folder approval; only the isolated preload&#39;s trusted click sends it.

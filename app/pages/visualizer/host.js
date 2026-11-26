@@ -585,9 +585,9 @@
       this.lt = t;
 
       // Per-view beat delivery (so 30fps tiles don't miss beats occurring on skipped frames)
-      const beatChanged = this.lb >= 0 && audio.beatCount !== this.lb;
+      const beatChanged = this.lb >= 0 && audio.beatCount > this.lb;
       this.lb = audio.beatCount;
-      const frameAudio = beatChanged && !audio.beat
+      const frameAudio = beatChanged && !audio.beat && !audio.suppressSyntheticBeat
         ? Object.assign({}, audio, { beat: true, kick: { hit: true, strength: Math.max(audio.kick.strength, 0.85) } })
         : audio;
 

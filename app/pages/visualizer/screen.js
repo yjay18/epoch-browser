@@ -105,7 +105,7 @@ function draw(now) {
   let audio = DotVizAudio.idle();
   if (frame) {
     const { events } = frame;
-    const changed = name => !calm && (seen ? seen[name] !== events[name] : !!events[name]);
+    const changed = name => !calm && (seen ? seen[name] !== events[name] : (frame[name]?.hit ?? frame[name] === true));
     const lag = Math.min(0.1, Math.max(0, (now - frameAt) / 1000));
     const bps = (frame.bpm || 0) / 60;
     audio = {
@@ -124,7 +124,7 @@ function draw(now) {
         strength: calm ? 0 : frame[name].strength * Math.exp(-lag * decay[name])
       };
     }
-    if (calm) audio.beatCount = 0;
+    if (calm || !seen) audio.suppressSyntheticBeat = true;
     seen = events;
   }
   view.render(audio, time);

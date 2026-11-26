@@ -531,8 +531,8 @@ void main() {
           perfT += dt; perfSum += dt; perfN++;
           if (perfT > 2) {
             const avg = perfSum / perfN;
-            const tile = ctx.quality === 'tile';
-            const slow = tile ? 1 / 24 : 1 / 45, fast = tile ? 1 / 29 : 1 / 57;
+            const lowRate = ctx.quality === 'tile' || ctx.quality === 'home';
+            const slow = lowRate ? 1 / 24 : 1 / 45, fast = lowRate ? 1 / 29 : 1 / 57;
             const next = avg > slow ? Math.max(0.55, resMul * 0.88) : avg < fast ? Math.min(1, resMul * 1.06) : resMul;
             if (Math.abs(next - resMul) > 0.01) { resMul = next; sizeTargets(); }
             perfT = 0; perfSum = 0; perfN = 0;

@@ -1,0 +1,95 @@
+// Exercise the live analyser contract with synthetic drum spectra and PCM.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const window = { DotViz: { util: {
+  clamp: (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)),
+  fract: x => x - Math.floor(x)
+} } };
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio.js'), 'utf8'), { window });
+const audio = window.DotVizAudio;
+const sampleRate = 48000;
+
+for (const bpm of [95, 120, 126, 132]) {
+  for (const gain of [0.1, 0.2, 0.5, 1]) {
+    const beat = 60 / bpm;
+    let t = 0, muted = false, random = 91;
+    const tones = [[3, 0.44, 28, 0, 1], [4, 0.19, 40, 0, 1],
+      [12, 0.11, 58, 1, 2], [165, 0.12, 85, 1, 2], [420, 0.07, 120, 0.5, 1]];
+    const amplitude = (time, peak, decay, offset, period) => {
+      const position = time / beat - offset;
+      return muted || position < 0 ? 0 : gain * peak * Math.exp(-(position % period) * beat * decay);
+    };
+    audio.attach({ sampleRate }, {
+      getFloatFrequencyData(out) {
+        out.fill(-Infinity);
+        for (const [bin, ...shape] of tones) {
+          out[bin] = 20 * Math.log10(amplitude(t - 0.008, ...shape) / 2);
+        }
+      },
+      getFloatTimeDomainData(out) {
+        out.fill(0);
+        if (muted) return;
+        for (const [bin, ...shape] of tones) {
+          for (let i = 1408; i < out.length; i++) {
+            const time = t + (i - out.length + 1) / sampleRate;
+            out[i] += amplitude(time, ...shape) * Math.sin(2 * Math.PI * bin * sampleRate / 2048 * time);
+          }
+        }
+      }
+    });
+
+    const kicks = new Set();
+    const wraps = [];
+    let previous = 0, maxError = 0;
+    const start = 16, end = 48;
+    while (t < (end - 0.1) * beat) {
+      random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+      const dt = (1 + 0.26 * (random / 2 ** 32 - 0.5)) / 60;
+      t += dt;
+      const frame = audio.update(t, dt);
+      const index = Math.floor(t / beat);
+      if (index >= start && frame.kick.hit && t - index * beat < 0.08) kicks.add(index);
+      if (index >= start) {
+        maxError = Math.max(maxError, Math.abs(frame.bpm - bpm));
+        if (frame.barPhase < previous - 0.5) wraps.push(t);
+      }
+      previous = frame.barPhase;
+    }
+
+    const label = `${bpm} BPM at gain ${gain}`;
+    console.log(`${label} | max BPM error ${maxError.toFixed(2)} | kicks ${kicks.size}/32 | bar wraps ${wraps.length}`);
+    assert.ok(maxError <= 2, label);
+    assert.ok(kicks.size >= 29, label);
+    assert.equal(wraps.length, 8, label);
+    for (let i = 1; i < wraps.length; i++) {
+      assert.ok(Math.abs((wraps[i] - wraps[i - 1]) / beat - 4) < 0.25, label);
+    }
+    muted = true;
+    for (let i = 0; i < 180; i++) {
+      t += 1 / 60;
+      const frame = audio.update(t, 1 / 60);
+      assert.ok(!frame.beat && !frame.drop && !frame.kick.hit && !frame.snare.hit && !frame.hat.hit, label);
+    }
+  }
+}
+console.log('Silence produced zero onsets at every tempo and gain.');
+
+audio.attach({ sampleRate }, {
+  getFloatFrequencyData(out) {
+    out.fill(-Infinity);
+    out[3] = -20; // 70 Hz, inside Vinyl's low grooves
+    out[32] = -20; // 750 Hz
+  },
+  getFloatTimeDomainData(out) {
+    for (let i = 0; i < out.length; i++) {
+      out[i] = 0.2 * (Math.sin(2 * Math.PI * 3 * i / 2048) + Math.sin(2 * Math.PI * 32 * i / 2048));
+    }
+  }
+});
+const { spectrum } = audio.update(1, 1 / 60);
+assert.ok(spectrum[17] > 0.1 && spectrum[66] > 0.1);
+assert.equal(spectrum[35], 0);
+console.log('visualizer sync and spectrum checks ok');

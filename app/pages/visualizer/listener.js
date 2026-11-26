@@ -154,7 +154,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       if (disposed) return;
       const step = 1000 / (full ? 60 : 20);
       const now = performance.now();
-      nextTick = nextTick ? Math.max(now, nextTick + step) : now + step;
+      nextTick = Math.max(now + step, nextTick + step);
       timer = setTimeout(() => {
         if (disposed) return;
         tick();

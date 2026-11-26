@@ -1066,7 +1066,8 @@
         "test/shotFeedback.js",
         "test/e2eVisualizer.js",
         "test/visualizer-native-probe.js",
-        "test/visualizer-shots.js"
+        "test/visualizer-shots.js",
+        "test/visualizer-sync.js"
       ]
     }
   },
@@ -4691,6 +4692,11 @@
           "scope": "Settings Visualizer retains global look, placements and ElevenLabs key without per-design controls"
         }
       ]
+    },
+    "265": {
+      "summary": "Visualizer beat detection, bar tracking and presentation sync fixes",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     }
   },
   "fileSummaries": {
