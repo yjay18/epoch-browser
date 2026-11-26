@@ -4661,6 +4661,32 @@
     "263": {
       "summary": "Dotted Home visualizer background and ElevenLabs key import",
       "areas": ["voice-media", "dashboards-widgets", "providers-spend", "shell-ipc", "tests"]
+    },
+    "264": {
+      "summary": "Visualizer music sync overhaul and removal of per-design Settings controls",
+      "areas": ["voice-media", "shell-ipc", "tests"],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "257",
+          "scope": "zero-smoothing analyser, unclipped float-spectrum DSP, onset/BPM/PLL sync and drift-free 60 Hz pacing"
+        },
+        {
+          "kind": "amends",
+          "target": "259",
+          "scope": "jitter-tolerant 60 Hz delivery and inter-frame phase/envelope extrapolation"
+        },
+        {
+          "kind": "amends",
+          "target": "260",
+          "scope": "remove per-design controls from Settings Visualizer and apply built-in design defaults while keeping legacy options validation"
+        },
+        {
+          "kind": "amends",
+          "target": "262",
+          "scope": "Settings Visualizer retains global look, placements and ElevenLabs key without per-design controls"
+        }
+      ]
     }
   },
   "fileSummaries": {

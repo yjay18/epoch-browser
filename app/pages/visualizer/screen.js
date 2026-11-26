@@ -35,8 +35,7 @@ function configure(policy) {
   pip.hidden = !policy.pipAvailable;
   for (const item of DotViz.designs) {
     for (const option of item.settings) {
-      const value = saved.options?.[item.id]?.[option.key];
-      DotViz.setSetting(item, option.key, DotViz.validSetting(option, value) ? value : option.default, false);
+      DotViz.setSetting(item, option.key, option.default, false);
     }
   }
   const nextDesign = design.value !== saved.design;
@@ -67,7 +66,7 @@ window.addEventListener('keydown', event => {
   select.onchange();
   showControls();
 });
-let frame = null, seen = null, lyrics;
+let frame = null, frameAt = 0, seen = null, lyrics;
 const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
 window.DotVizLyrics = { getState: () => lyrics || emptyLyrics };
 function receive(value) {
@@ -81,8 +80,9 @@ function receive(value) {
   mic.classList.toggle('lyrics', !!lyrics?.enabled);
   mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
   frame = value?.audio || null;
+  frameAt = performance.now();
   if (!frame) seen = null;
-  if (mode === 'mini' && active && visible()) draw(performance.now());
+  if (mode === 'mini' && active && visible()) draw(frameAt);
 }
 window.dotViz?.onFrame(receive);
 window.dotVizHome = value => {
@@ -106,14 +106,25 @@ function draw(now) {
   if (frame) {
     const { events } = frame;
     const changed = name => !calm && (seen ? seen[name] !== events[name] : !!events[name]);
-    audio = { ...frame, beat: changed('beat'), drop: changed('drop') };
+    const lag = Math.min(0.1, Math.max(0, (now - frameAt) / 1000));
+    const bps = (frame.bpm || 0) / 60;
+    audio = {
+      ...frame,
+      beat: changed('beat'),
+      drop: changed('drop'),
+      beatPhase: bps > 0 ? (frame.beatPhase + lag * bps) % 1 : frame.beatPhase,
+      barPhase: bps > 0 ? (frame.barPhase + lag * bps * 0.25) % 1 : frame.barPhase,
+      pulse: calm ? 0 : frame.pulse * Math.exp(-lag * 7.5)
+    };
+    const decay = { kick: 8.5, snare: 10, hat: 14 };
     for (const name of ['kick', 'snare', 'hat']) {
-      audio[name] = { ...frame[name], hit: changed(name), strength: calm ? 0 : frame[name].strength };
+      audio[name] = {
+        ...frame[name],
+        hit: changed(name),
+        strength: calm ? 0 : frame[name].strength * Math.exp(-lag * decay[name])
+      };
     }
-    if (calm) {
-      audio.beatCount = 0;
-      audio.pulse = 0;
-    }
+    if (calm) audio.beatCount = 0;
     seen = events;
   }
   view.render(audio, time);

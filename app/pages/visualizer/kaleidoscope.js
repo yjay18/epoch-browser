@@ -153,8 +153,8 @@ void main() {
   col = mix(col, s.rgb, s.a);
 
   // central jewel and drop shock ring (fed back into the tunnel)
-  float core = exp(-r * r * (700.0 - 300.0 * u_bass)) * (0.15 + 0.3 * u_bass + 0.18 * u_kick);
-  col += core * mix(u_pal[0], u_pal[1], 0.4) * u_bright;
+  float core = exp(-r * r * (640.0 - 340.0 * u_bass - 160.0 * u_kick)) * (0.14 + 0.65 * u_bass + 0.62 * u_kick);
+  col += core * mix(u_pal[0], u_pal[1], 0.45) * u_bright;
   float ringD = abs(r - u_dropR);
   col += u_dropA * u_dropA * exp(-ringD * ringD * 2500.0) * mix(u_pal[1], u_pal[2], 0.35) * 0.55;
   o = vec4(min(col, vec3(4.0)), 1.0);
@@ -312,32 +312,34 @@ void main() {
             offTX += 0.5; // re-seat the shards as the symmetry changes
           }
 
-          // kick: spin by a fraction of the wedge, eased (beat-locked feel)
+          // kick: crisp rotational snap + radial pulse (beat-locked feel)
           const seg2 = TAU / N;
           if (audio.kick.hit) {
-            rotT += seg2 * (0.12 + 0.18 * audio.kick.strength) * K * calmK * (s === 'break' ? 0.3 : 1);
-            kickE = 1;
+            rotT += seg2 * (0.18 + 0.24 * audio.kick.strength) * K * calmK * (s === 'break' ? 0.35 : 1);
+            kickE = Math.max(kickE, 0.55 + 0.45 * audio.kick.strength);
           }
-          kickE = Math.max(0, kickE - dt * 4);
-          rotT += dt * 0.05 * calmK;
-          rot += (rotT - rot) * Math.min(1, sdt * 9);
+          kickE *= Math.exp(-dt * 8.5);
+          rotT += dt * (0.02 + 0.08 * audio.level) * calmK;
+          rot += (rotT - rot) * Math.min(1, sdt * 18);
 
-          // snare: re-tile (slide the shard lattice), rate-limited
-          if (audio.snare.hit && t - lastRetile > 0.24) {
+          // snare: crisp lattice re-tile + flash
+          if (audio.snare.hit && t - lastRetile > 0.14) {
             lastRetile = t;
             const r1 = ctx.rand(), r2 = ctx.rand();
-            offTX += (0.35 + r1 * 0.5) * (r1 > 0.5 ? 1 : -1) * calmK;
-            offTY += (0.2 + r2 * 0.4) * calmK;
+            offTX += (0.45 + r1 * 0.55) * (r1 > 0.5 ? 1 : -1) * calmK;
+            offTY += (0.28 + r2 * 0.45) * calmK;
+            glint = Math.max(glint, 0.75 * audio.snare.strength);
+            gseed = Math.floor(ctx.rand() * 997);
           }
-          offX += (offTX - offX) * Math.min(1, sdt * 7);
-          offY += (offTY - offY) * Math.min(1, sdt * 7);
+          offX += (offTX - offX) * Math.min(1, sdt * 16);
+          offY += (offTY - offY) * Math.min(1, sdt * 16);
 
           // hat: glint a fresh random set of shards
           if (audio.hat.hit) {
-            glint = Math.min(1, 0.55 + 0.6 * audio.hat.strength);
+            glint = Math.max(glint, Math.min(1.2, 0.65 + 0.7 * audio.hat.strength));
             gseed = Math.floor(ctx.rand() * 997);
           }
-          glint = Math.max(0, glint - dt * 6);
+          glint *= Math.exp(-dt * 10);
 
           // drop: zoom burst + shock ring
           if (audio.drop) {
@@ -349,23 +351,23 @@ void main() {
           dropA = Math.max(0, dropA - dt * 0.55);
           dropR += dt * (0.5 + burst * 0.9);
 
-          // flow (fly-in speed) and twist
-          const base = s === 'break' ? 0.05 : s === 'calm' || s === 'intro' ? 0.12 : s === 'build' ? 0.16 + tension * 0.35 : 0.42;
-          const speed = (base + audio.bass * 0.08 * K + burst * burst * 2.6) * calmK;
+          // flow (fly-in speed) and twist driven dynamically by bass, kicks, and mids
+          const base = s === 'break' ? 0.03 : s === 'calm' || s === 'intro' ? 0.08 : s === 'build' ? 0.14 + tension * 0.38 : 0.34;
+          const speed = (base + audio.bass * 0.48 * K + kickE * 0.65 * K + burst * burst * 2.6) * calmK;
           flow += dt * speed;
-          twist = dt * (0.04 + audio.mid * 0.12 * K + tension * 0.1) * calmK * (s === 'break' ? 0.3 : 1);
+          twist = dt * (0.02 + audio.mid * 0.24 * K + kickE * 0.16 * K + tension * 0.12) * calmK * (s === 'break' ? 0.3 : 1);
 
           const leadT = s === 'break' ? 1 : 0;
           lead += (leadT - lead) * Math.min(1, sdt * 1.2);
-          const brightT = (s === 'drop' ? 0.95 : s === 'build' ? 0.72 + tension * 0.22 : s === 'break' ? 0.68 : 0.66) * (home ? 0.55 : 1);
-          bright += (brightT - bright) * Math.min(1, sdt * 2);
-          const densT = s === 'drop' ? 0.55 : s === 'build' ? 0.42 + tension * 0.25 : 0.36;
-          density += (densT + 0.12 * audio.level - density) * Math.min(1, sdt * 2);
+          const brightT = (s === 'drop' ? 0.96 : s === 'build' ? 0.72 + tension * 0.24 : s === 'break' ? 0.60 : 0.64) * (home ? 0.75 : 1);
+          bright += (brightT - bright) * Math.min(1, sdt * 3);
+          const densT = s === 'drop' ? 0.56 : s === 'build' ? 0.42 + tension * 0.25 : 0.34;
+          density += (densT + 0.22 * audio.level - density) * Math.min(1, sdt * 5);
 
           const fbAmt = S.feedback !== undefined ? +S.feedback : 0.7;
           const decayBase = 0.86 + 0.12 * fbAmt; // per 60 Hz frame
           const decay = Math.pow(decayBase, dt * 60) * (s === 'break' ? 0.97 : 1);
-          const zoom = Math.exp(-speed * dt * (1.0 + fbAmt * 0.25));
+          const zoom = Math.exp(-speed * dt * (1.05 + fbAmt * 0.30)) * (1 - 0.018 * kickE * calmK);
           const style = S.style === 'petals' ? 1 : S.style === 'crystal' ? 2 : 0;
           const C = (small_ ? 3.2 : 4.2) + N * 0.18;
 
@@ -400,7 +402,7 @@ void main() {
           gl.uniform1f(UF.u_dropR, dropR);
           gl.uniform1f(UF.u_dropA, dropA * (home ? 0.4 : 1));
           gl.uniform1f(UF.u_bass, clamp(audio.bass * K));
-          gl.uniform1f(UF.u_bright, bright);
+          gl.uniform1f(UF.u_bright, bright * (0.78 + 0.38 * kickE * K + 0.28 * audio.level));
           gl.uniform1f(UF.u_fb, fbAmt > 0.01 ? 1 : 0);
           gl.uniform1f(UF.u_kick, kickE * calmK);
           gl.uniform2f(UF.u_off, offX, offY);
@@ -434,7 +436,7 @@ void main() {
           gl.uniform2f(UP.u_res, W, H);
           gl.uniform3fv(UP.u_bg, bgArr);
           gl.uniform1f(UP.u_glowAmt, glow ? (home ? 0.35 : 0.6 + 0.3 * burst) : 0);
-          gl.uniform1f(UP.u_expo, 1.25 + 0.25 * burst);
+          gl.uniform1f(UP.u_expo, 1.15 + 0.28 * burst + 0.24 * kickE * calmK);
           G.drawFullscreen();
           first = false;
         },

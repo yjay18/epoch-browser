@@ -294,8 +294,8 @@ function toggle(W) {
 function due(s, key, rate, now) {
   const step = 1000 / rate;
   const next = s[key] || now;
-  if (now + 1 < next) return false;
-  s[key] = Math.max(next + step, now + 1);
+  if (now + 2 < next) return false;
+  s[key] = Math.max(next + step, now + step - 2);
   return true;
 }
 

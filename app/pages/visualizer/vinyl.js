@@ -138,7 +138,7 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
   float arcs = 0.5 + 0.5 * sin(lth * (2.0 + mod(lane, 3.0)) + h11(lane) * TAU);
   arcs = smoothstep(0.75 - e * 0.95, 1.0, arcs);
   float em = pow(e, 1.35) * (0.15 + 0.85 * arcs) * mix(1.0, laneMask, fineAmt * 0.7);
-  em *= grooveZone * (1.0 - gaps) * u_glow * (1.0 + u_kick * 0.35);
+  em *= grooveZone * (1.0 - gaps) * u_glow * (1.0 + u_kick * 0.95);
   col += ramp(e) * em * 1.25;
 
   // the groove under the stylus glows
@@ -600,28 +600,40 @@ void main() {
             ringA[0] = ringA[1] = ringA[2] = 0;
           }
 
-          // light: warm key, breathes on the kick, dims in the break
-          const lightT = (s === 'break' ? 0.42 : s === 'drop' ? 1.08 : s === 'build' ? 0.92 + tension * 0.18 : 0.88) * (home ? 0.7 : 1);
-          light += (lightT - light) * Math.min(1, sdt * 1.2);
+          // light: warm key, breathes crisply on the kick & snare, dims in the break
+          const lightT = (s === 'break' ? 0.48 : s === 'drop' ? 1.12 : s === 'build' ? 0.92 + tension * 0.2 : 0.88) * (home ? 0.8 : 1);
+          light += (lightT - light) * Math.min(1, sdt * 2.0);
           const warmT = s === 'break' ? 1 : 0;
-          warm += (warmT - warm) * Math.min(1, sdt * 0.8);
-          if (audio.kick.hit) kickE = audio.kick.strength;
-          kickE = Math.max(0, kickE - dt * 5);
-          if (audio.hat.hit) hatE = audio.hat.strength;
-          hatE = Math.max(0, hatE - dt * 9);
+          warm += (warmT - warm) * Math.min(1, sdt * 1.2);
+          if (audio.kick.hit) kickE = Math.max(kickE, 0.55 + 0.55 * audio.kick.strength);
+          kickE *= Math.exp(-dt * 8.5);
+          if (audio.hat.hit) hatE = Math.max(hatE, 0.55 + 0.65 * audio.hat.strength);
+          hatE *= Math.exp(-dt * 12);
+          // Snare sends a crisp subtle pulse ring out from the stylus groove
+          if (audio.snare.hit && ringT < 0) {
+            ringR[2] = rs;
+            ringA[2] = (0.45 + 0.35 * audio.snare.strength) * (home ? 0.45 : 1);
+          }
+          if (ringT < 0 && ringA[2] > 0.005) {
+            ringR[2] += dt * 1.3;
+            ringA[2] *= Math.exp(-dt * 4.5);
+          }
           const glowSet = S.glow !== undefined ? +S.glow : 1;
-          const glowT = (s === 'break' ? 0.35 : s === 'drop' ? 1.15 : s === 'build' ? 0.75 + tension * 0.55 : 0.7) * glowSet * K * (home ? 0.6 : 1);
-          glowLvl += (glowT - glowLvl) * Math.min(1, sdt * 2);
-          wob = audio.bass * 0.035 * K * (home ? 0.5 : 1);
+          const glowT = (s === 'break' ? 0.45 : s === 'drop' ? 1.35 : s === 'build' ? 0.85 + tension * 0.55 : 0.88) * glowSet * K * (home ? 0.78 : 1);
+          glowLvl += (glowT - glowLvl) * Math.min(1, sdt * 4);
+          wob = (audio.bass * 0.06 + kickE * 0.045) * K * (home ? 0.6 : 1);
 
-          const li = light * (1 + kickE * 0.06);
+          const li = light * (1 + kickE * 0.24 + audio.bass * 0.12);
           lc[0] = li * (1.0);
           lc[1] = li * (0.93 - warm * 0.2);
           lc[2] = li * (0.84 - warm * 0.42);
 
-          // spectrum smoothing into the groove texture
+          // snappy spectrum smoothing into the groove texture (fast attack, crisp rhythmic decay)
           const spec = audio.spectrum;
-          for (let i = 0; i < 128; i++) specArr[i] += (spec[i] - specArr[i]) * Math.min(1, sdt * 14);
+          for (let i = 0; i < 128; i++) {
+            const v = spec[i];
+            specArr[i] += (v - specArr[i]) * Math.min(1, sdt * (v > specArr[i] ? 36 : 11));
+          }
           gl.bindTexture(gl.TEXTURE_2D, specTex);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, 1, gl.RED, gl.FLOAT, specArr);
 
@@ -663,7 +675,7 @@ void main() {
           gl.uniform1f(U.u_dim, home ? 0.62 : 1);
           gl.uniform1f(U.u_beam, small ? 0 : (0.7 + warm * 0.8));
           gl.uniform1f(U.u_rs, rs);
-          gl.uniform1f(U.u_lamp, 0.75 + 0.25 * Math.sin(t * 0.5));
+          gl.uniform1f(U.u_lamp, 0.30 + 0.95 * Math.max(kickE, audio.pulse * 0.75));
           gl.uniform3fv(U.u_ringR, ringR);
           gl.uniform3fv(U.u_ringA, ringA);
           gl.uniform3fv(U.u_c0, c0);

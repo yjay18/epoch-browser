@@ -81,8 +81,8 @@ void main(){
   float tw = 1.0 + u_tw * a1.z * sin(u_time * (1.5 + 3.0 * h1(sd)) + sd * 40.0);
   float sp = step(h1(sd * 1.71 + u_hatN * 7.31), u_hatD) * u_hatE;
   vec3 col = a1.y < 0.72 ? u_c2 : (a1.y < 0.88 ? u_c1 : (a1.y < 0.96 ? u_c0 : u_c4));
-  float bri = a1.w * tw * (1.0 + sp * 4.0) * (1.0 + u_kick * 0.25);
-  gl_PointSize = min(ps * (1.0 + sp * 0.6), 80.0);
+  float bri = a1.w * tw * (1.0 + sp * 4.5) * (1.0 + u_kick * 0.85);
+  gl_PointSize = min(ps * (1.0 + sp * 0.65 + u_kick * 0.28), 80.0);
   v_soft = clamp(coc / ps * 1.4, 0.0, 1.0);
   v_col = col * bri * a * fade * u_bright;
 }`;
@@ -311,9 +311,9 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             if (d2 < bd) { bd = d2; best = j; }
           }
           if (best < 0) break;
-          addLink(i, best, delay, life, 0, str, 0.28 + 0.1 * rand());
+          addLink(i, best, delay, life, 0, str, 0.11 + 0.05 * rand());
           used[best] = 1; glow[best] = Math.max(glow[best], str);
-          delay += 0.07 + 0.05 * rand();
+          delay += 0.03 + 0.025 * rand();
           if (rand() < 0.22 && s < len - 1) continue; // branch from same star
           i = best;
         }
@@ -409,20 +409,21 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           wDrop += ((sec === 'drop' ? 1 : 0) - wDrop) * k;
           wBreak += ((sec === 'break' ? 1 : 0) - wBreak) * (snap ? 1 : Math.min(1, dt * 0.6));
 
-          // camera dolly (slow, continuous) + drift
-          camZ += dt * ts * (0.35 + 1.6 * wBuild * wBuild + 0.5 * wDrop - 0.2 * wBreak);
+          // onsets (snappy attack, crisp rhythmic decay)
+          if (audio.hat.hit) { hatN = (hatN + 1) % 997; hatE = (0.65 + 0.85 * audio.hat.strength) * K; }
+          hatE *= Math.exp(-dt * 11);
+          if (audio.kick.hit) kickE = Math.max(kickE, (0.55 + 0.65 * audio.kick.strength) * K);
+          else if (audio.beat) kickE = Math.max(kickE, 0.45 * K);
+          kickE *= Math.exp(-dt * 8.5);
+
+          // camera dolly surges with bass and beats, drifts softly in quiet breaks
+          camZ += dt * ts * (0.14 + 0.85 * audio.level * K + 1.15 * kickE + 1.6 * wBuild * wBuild + 0.6 * wDrop - 0.12 * wBreak);
           const cx = 0.7 * Math.sin(t * 0.031) + 0.25 * Math.sin(t * 0.083), cy = 0.4 * Math.sin(t * 0.023);
           const asp = W / H;
           persp(P, FOV, asp, 0.1, 80);
           lookAt(V, cx, cy, camZ, cx * 0.4 + 0.4 * Math.sin(t * 0.017), cy * 0.4, camZ + 10);
           mul(VP, P, V);
           const pxs = H / (2 * Math.tan(FOV / 2));
-
-          // onsets
-          if (audio.hat.hit) { hatN = (hatN + 1) % 997; hatE = (0.5 + audio.hat.strength) * K; }
-          hatE *= Math.exp(-dt * 8);
-          if (audio.kick.hit) kickE = audio.kick.strength * K;
-          kickE *= Math.exp(-dt * 6);
 
           // drop -> figure
           if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && figT > 3) startFigure(camZ, audio.bpm, snap && !audio.drop);
@@ -471,11 +472,13 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           const reach = 3.6 + 2.8 * wBuild + 1.2 * wDrop - 0.8 * wBreak;
           const lstr = (0.55 + 0.5 * wBuild + 0.25 * wDrop) * (home ? 0.6 : 1);
           if (audio.beat && !figActive) {
-            const n = Math.round((1 + 3.5 * wBuild + 1.5 * wDrop - 0.8 * wBreak) * (home ? 0.6 : 1) * clamp(ctx.intensity, 0.5, 1.5));
-            for (let j = 0; j < Math.max(sec === 'break' ? 0 : 1, n); j++) chain(2 + ((rand() * (3 + 3 * wBuild)) | 0), reach, 2.4 + rand() * 1.2 - wBuild, lstr, j * 0.05);
+            const n = Math.round((1 + 3.5 * wBuild + 1.8 * wDrop - 0.5 * wBreak) * (home ? 0.7 : 1) * clamp(ctx.intensity, 0.5, 1.5));
+            for (let j = 0; j < Math.max(sec === 'break' ? 0 : 1, n); j++) chain(2 + ((rand() * (3 + 3 * wBuild)) | 0), reach, 2.2 + rand() * 1.1 - 0.8 * wBuild, lstr, j * 0.02);
           }
-          if (audio.snare.hit && wBuild > 0.35 && !figActive) chain(2, reach, 1.4, lstr * 0.8, 0);
-          if (audio.snare.hit && t - lastMeteor > (sec === 'drop' ? 0.6 : 1.6) && rand() < (sec === 'drop' ? 0.55 : sec === 'break' ? 0.12 : 0.3) * (home ? 0.5 : 1)) meteor(camZ, t);
+          if (audio.snare.hit && !figActive) {
+            chain(2 + (wBuild > 0.3 ? 1 : 0), reach, 1.4, lstr * 0.9, 0);
+            if (t - lastMeteor > (sec === 'drop' ? 0.25 : 0.55) && rand() < (home ? 0.55 : 0.85)) meteor(camZ, t);
+          }
 
           // ----- nebula -----
           const nebOn = S.nebula !== false;
@@ -487,8 +490,8 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             gl.uniform1f(uN.u_asp, asp);
             gl.uniform1f(uN.u_time, t);
             const breathe = 1 + 0.25 * wBreak * Math.sin(t * 0.8);
-            gl.uniform1f(uN.u_amt, (0.11 + 0.07 * wBuild + 0.04 * wDrop + 0.07 * wBreak + 0.03 * audio.lowMid * K) * breathe * (home ? 0.7 : 1));
-            gl.uniform1f(uN.u_warm, wBuild + 0.5 * wDrop);
+            gl.uniform1f(uN.u_amt, (0.08 + 0.14 * audio.bass * K + 0.08 * kickE + 0.07 * wBuild + 0.05 * wDrop + 0.06 * wBreak + 0.06 * audio.lowMid * K) * breathe * (home ? 0.8 : 1));
+            gl.uniform1f(uN.u_warm, wBuild + 0.5 * wDrop + 0.6 * kickE);
             gl.uniform3fv(uN.u_c0, CV[0]); gl.uniform3fv(uN.u_c1, CV[1]);
             gl.uniform3fv(uN.u_c3, CV[3]); gl.uniform3fv(uN.u_c4, CV[4]);
             G.drawFullscreen();

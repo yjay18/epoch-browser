@@ -76,10 +76,10 @@ void main(){
     bri = u_shockA * (cs < 0.3 ? 0.8 : 2.6) * (0.6 + 0.8 * h1(sd * 77.0));
     sz *= (cs < 0.3 ? 1.0 : 0.7) * (1.0 + 0.4 * u_shockR);
   } else {
-    float Rb = R * (1.0 + u_breath * (0.25 + 0.75 * (1.0 - t01)));
+    float Rb = R * (1.0 + u_breath * (0.28 + 0.72 * (1.0 - t01)));
     Rb *= 1.0 - u_tight * (0.12 + 0.26 * t01);
     float rip = R - u_kickR;
-    Rb += u_kickA * 0.045 * exp(-rip * rip * 60.0);
+    Rb += u_kickA * 0.13 * exp(-rip * rip * 42.0);
     float om = 0.36 * pow(max(R, 0.08), -1.5);
     if (kind > 0.5 && kind < 1.5) om *= 0.93;
     float ang = ph + om * u_orbT;
@@ -105,7 +105,7 @@ void main(){
       if (cs > 0.92) col = mix(col, u_c2, 0.7);
       col = mix(col, u_c2, u_tight * 0.12);
       bri = 0.55 + 0.45 * h1(sd * 5.1);
-      if (abs(t01 * (u_nr - 1.0) - u_snRing) < 0.5) bri *= 1.0 + u_snE * 1.6;
+      if (abs(t01 * (u_nr - 1.0) - u_snRing) < 0.5) bri *= 1.0 + u_snE * 2.8;
     } else if (kind < 1.5) {
       col = cs < 0.55 ? u_c0 * 0.8 : (cs < 0.78 ? u_c3 : u_c4);
       bri = 0.28 + 0.25 * u_neb;
@@ -130,7 +130,8 @@ void main(){
     float heat = u_novaA * exp(-fr * fr) * exp(-u_novaT * 0.3);
     col = mix(col, u_c2, clamp(heat, 0.0, 0.7));
     bri *= 1.0 + 2.5 * heat;
-    bri *= 1.0 + 0.18 * u_beat * (1.0 - t01);
+    bri *= 1.0 + 0.62 * u_beat * (0.35 + 0.65 * (1.0 - t01));
+    sz *= 1.0 + 0.24 * u_beat * (0.4 + 0.6 * (1.0 - t01));
   }
   vec4 cp = u_vp * vec4(p, 1.0);
   gl_Position = cp;
@@ -359,24 +360,27 @@ void main(){
           shockA = novaT < 6 ? Math.exp(-novaT * 0.5) * clamp((6 - novaT) / 2) * (home ? 0.5 : 1.3) * clamp(novaT * 12) : 0;
           const shockR = 0.1 + 1.25 * (1 - Math.exp(-novaT * 1.7)) + novaT * 0.32;
 
-          // audio-driven envelopes
-          breath += ((audio.bass * 0.16 + audio.sub * 0.06) * K - breath) * Math.min(1, dt * 9);
+          // audio-driven envelopes (snappy attack, crisp decay so every kick/snare/hat pops visibly)
+          const breathTgt = (audio.bass * 0.34 + audio.sub * 0.14 + audio.kick.strength * 0.16) * K;
+          breath += (breathTgt - breath) * Math.min(1, dt * (breathTgt > breath ? 26 : 10));
           tight = wBuild;
           neb = wBreak;
           if (audio.kick.hit) {
-            kickR = 0.05; kickA = (0.6 + audio.kick.strength) * K;
+            kickR = 0.08; kickA = (0.75 + 0.85 * audio.kick.strength) * K;
             const n = sec === 'drop' ? 2 : 1;
-            if (!(home && rand() < 0.5)) for (let i = 0; i < n; i++) launch(audio.kick.strength, sec === 'drop' ? 1.2 : 1);
+            if (!(home && rand() < 0.5)) for (let i = 0; i < n; i++) launch(audio.kick.strength, sec === 'drop' ? 1.25 : 1.05);
           }
-          kickR += dt * 1.6; kickA *= Math.exp(-dt * 2.2);
-          if (audio.hat.hit) { hatN = (hatN + 1) % 997; hatE = (0.6 + audio.hat.strength) * K; }
-          hatE *= Math.exp(-dt * 9);
-          if (audio.snare.hit) { snRing = (rand() * NR) | 0; snE = (0.5 + audio.snare.strength) * K; }
-          snE *= Math.exp(-dt * 5);
+          kickR += dt * 2.3; kickA *= Math.exp(-dt * 4.2);
+          if (audio.hat.hit) { hatN = (hatN + 1) % 997; hatE = (0.75 + 0.9 * audio.hat.strength) * K; }
+          hatE *= Math.exp(-dt * 11);
+          if (audio.snare.hit) { snRing = (rand() * NR) | 0; snE = (0.75 + 0.95 * audio.snare.strength) * K; }
+          snE *= Math.exp(-dt * 7.5);
 
-          const spd = (0.55 + 0.25 * audio.mid * K + 2.4 * wBuild * wBuild + 0.8 * wDrop - 0.4 * wBreak) * ts;
+          const beatPop = clamp(Math.max(audio.kick.strength * 1.15, audio.pulse * 0.85) * K, 0, 1.4);
+          const spd = (0.16 + 0.85 * audio.level * K + 0.55 * audio.mid * K + 0.95 * beatPop + 2.4 * wBuild * wBuild + 0.7 * wDrop - 0.25 * wBreak) * ts;
           orbT += dt * spd;
-          coreI += ((0.45 + 0.35 * audio.bass * K + 0.15 * wDrop + 0.5 * wBuild + 1.2 * novaA * Math.exp(-novaT * 2.2)) * (home ? 0.6 : 1) - coreI) * Math.min(1, dt * 10);
+          const coreTgt = (0.28 + 0.72 * audio.bass * K + 0.65 * beatPop + 0.2 * wDrop + 0.5 * wBuild + 1.2 * novaA * Math.exp(-novaT * 2.2)) * (home ? 0.78 : 1);
+          coreI += (coreTgt - coreI) * Math.min(1, dt * (coreTgt > coreI ? 28 : 11));
 
           // camera: slow mouse-free orbit
           camAz += dt * (0.045 + 0.05 * wBuild) * ts;
@@ -436,7 +440,7 @@ void main(){
           gl.uniform1f(uS.u_shockR, shockR);
           gl.uniform1f(uS.u_shockA, shockA * nScale * 0.6);
           gl.uniform1f(uS.u_nr, NR);
-          gl.uniform1f(uS.u_beat, Math.exp(-audio.beatPhase * 5) * K * (sec === 'break' ? 0.3 : 1));
+          gl.uniform1f(uS.u_beat, beatPop * (sec === 'break' ? 0.45 : 1));
           gl.uniform1f(uS.u_minPx, QUAL[q].minPx);
           gl.uniform3fv(uS.u_c0, CV[0]); gl.uniform3fv(uS.u_c1, CV[1]);
           gl.uniform3fv(uS.u_c2, CV[2]); gl.uniform3fv(uS.u_c3, CV[3]);

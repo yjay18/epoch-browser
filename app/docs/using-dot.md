@@ -371,8 +371,8 @@ To import an ElevenLabs key, use Settings › AI › **Import keys from a file�
 with either `ELEVENLABS_API_KEY` or `XI_API_KEY` in the .env file. Settings ›
 Visualizer shows when the key is saved.
 
-Open Settings › **Visualizer** to change the look, intensity, placements and
-options for the selected design, or save an ElevenLabs key. With a saved key
+Open Settings › **Visualizer** to change the design, palette, intensity and
+placements, or save an ElevenLabs key. With a saved key
 and AI enabled, turn on **Lyrics** in the Glyph rain quick controls. Lyrics use
 short clips from a pinned tab or an explicitly opened mic. Close and reopen the
 visualizer to bind a new source. Dot pauses clips during calls on the pinned

@@ -560,8 +560,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         design: 'glyph-rain', palette: 'ice', intensity: 1.4, home: false,
         options: { 'glyph-rain': { word: 'night' } }, lyrics: true
       })).ok);
-      await required('Settings renders the saved design and text option', () => ISettings(
-        "document.querySelector('#visualizer-design')?.value === 'glyph-rain' && document.querySelector('#visualizer-word')?.value === 'night'"
+      await required('Settings renders the saved design without per-design controls', () => ISettings(
+        "document.querySelector('#visualizer-design')?.value === 'glyph-rain' && document.querySelector('#visualizer-palette')?.value === 'ice' && !document.querySelector('#visualizer-word') && !document.querySelector('#visualizer-swirl') && !document.querySelector('#visualizer-linger') && !document.querySelector('#visualizer-detail')"
       ));
       check('Settings has no lyrics switch', await ISettings("!document.querySelector('#visualizer-lyrics') && !document.querySelector('.visualizer-ai').textContent.includes('Lyrics from the song')"));
       await viz.open(W);
@@ -683,25 +683,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         settings.get('visualizer').design === 'orbit' && settings.get('visualizer').palette === 'ember');
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
       await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);
-      await set({ options: { 'glyph-rain': { word: 'over twelve characters', speed: 99 },
-        constellation: { links: 'invalid', nebula: 0 } } });
+      await set({ options: { 'glyph-rain': { word: 'night', speed: 1.5 },
+        constellation: { links: 'none', nebula: false } } });
       await lane.screen.executeJavaScript('dotViz.subscribe(60)');
-      await required('Overlay falls back for invalid saved options', () => lane.screen.executeJavaScript(`(() => {
+      await required('Overlay uses built-in design defaults regardless of saved per-design options', () => lane.screen.executeJavaScript(`(() => {
         const glyph = DotViz.getSettings(DotViz.getDesign('glyph-rain'));
         const stars = DotViz.getSettings(DotViz.getDesign('constellation'));
         return glyph.word === 'dot' && glyph.speed === 1 && stars.links === 'glow' && stars.nebula === true;
       })()`));
-      await required('Settings shows the default for an invalid saved text option', () => ISettings(
-        "document.querySelector('#visualizer-word')?.value === 'dot'"
+      check('Settings stays free of per-design controls after option patch', await ISettings(
+        "!document.querySelector('#visualizer-word') && !document.querySelector('#visualizer-speed') && !document.querySelector('#visualizer-swirl')"
       ));
-      await ISettings(`(() => {
-        const word = document.querySelector('#visualizer-word');
-        word.value = 'another overlong word';
-        word.onchange();
-      })()`);
-      await sleep(100);
-      check('Settings discards edits outside the design schema',
-        settings.get('visualizer').options['glyph-rain'].word === 'over twelve characters');
       const usage = require('../usage'), previousCaps = usage.caps();
       usage.record({ profile: P0, provider: 'elevenlabs', feature: 'captions', usd: 0.0098 });
       await invoke('usage:caps', settingsWC, { caps: { month: 0.01, browser: 0 } });

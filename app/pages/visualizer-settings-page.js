@@ -59,13 +59,6 @@
     for (const [key, label] of [['bar', 'Bar pulse'], ['home', 'Home background'], ['mini', 'Mini window']]) {
       field(key, label, 'toggle', {}, result.placements[key]);
     }
-    const design = DotViz.getDesign(saved.design);
-    for (const spec of design.settings) {
-      const value = saved.options[design.id]?.[spec.key];
-      control(spec, DotViz.validSetting(spec, value) ? value : spec.default, next => {
-        if (DotViz.validSetting(spec, next)) write({ options: { [design.id]: { [spec.key]: next } } });
-      });
-    }
     if (result.private || document.documentElement.dataset.dotAi === 'off') return;
     const ai = document.createElement('div');
     ai.className = 'visualizer-ai';

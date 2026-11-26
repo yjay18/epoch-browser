@@ -2,7 +2,7 @@
 'use strict';
 dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
-  let stream, playback, timer, active, lastClip = 0;
+  let stream, playback, timer, active, lastClip = 0, disposed = false;
   let policy = { enabled: false };
   const started = performance.now();
   const attempts = [];
@@ -59,7 +59,8 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   dotViz.onAnalysis(value => { full = value; resetRate?.(); });
   dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
-    clearInterval(timer);
+    disposed = true;
+    clearTimeout(timer);
     policy = { enabled: false };
     cancelClip();
     if (playback) { playback.pause(); playback.srcObject = null; }
@@ -70,6 +71,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   try {
     const analyser = context.createAnalyser();
     analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0;
     analyser.connect(context.destination);
     if (fixture) {
       const tone = context.createOscillator();
@@ -128,12 +130,13 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       if (!full) {
         analyser.getFloatTimeDomainData(wave);
         let sum = 0;
-        for (let i = 0; i < wave.length; i += 4) sum += wave[i] ** 2;
-        const level = Math.min(1, Math.sqrt(sum / (wave.length / 4)) * 3);
+        const start = Math.max(0, wave.length - 512);
+        for (let i = start; i < wave.length; i += 2) sum += wave[i] ** 2;
+        const level = Math.min(1, Math.sqrt(sum / ((wave.length - start) / 2)) * 3.2);
         const now = performance.now();
-        const beat = now - lastBeat > 230 && level > average * 1.5 + 0.035;
+        const beat = now - lastBeat > 220 && level > average * 1.42 + 0.03;
         if (beat) lastBeat = now;
-        average += (level - average) * 0.12;
+        average += (level - average) * 0.14;
         dotViz.frame({ level, beat });
         return;
       }
@@ -146,9 +149,22 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       record(audio, stream || output?.stream);
       dotViz.frame({ ...audio, events });
     };
+    let nextTick = 0;
+    const schedule = () => {
+      if (disposed) return;
+      const step = 1000 / (full ? 60 : 20);
+      const now = performance.now();
+      nextTick = nextTick ? Math.max(now, nextTick + step) : now + step;
+      timer = setTimeout(() => {
+        if (disposed) return;
+        tick();
+        schedule();
+      }, Math.max(1, nextTick - now));
+    };
     resetRate = () => {
-      clearInterval(timer);
-      timer = setInterval(tick, 1000 / (full ? 60 : 20));
+      clearTimeout(timer);
+      nextTick = 0;
+      schedule();
     };
     resetRate();
   } catch {

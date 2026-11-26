@@ -355,6 +355,7 @@ void main() {
 
       let secName = '', secAge = 0;
       let wBuild = 0, wDrop = 0, wBreak = 0, tension = 0, dropHit = 0, swirlA = 0;
+      let kickFlash = 0, snareFlash = 0, hatFlash = 0, bassEnv = 0;
       let lastPhase = 0, beats = 0;
 
       function seed() {
@@ -548,73 +549,82 @@ void main() {
           if (audio.beatPhase < lastPhase - 0.5) beats++;
           lastPhase = audio.beatPhase;
 
-          // --- the accent thread: a dedicated dye channel drawn by one emitter on a
-          //     slow Lissajous path; it swells on each beat ---
-          thA += dt * (0.32 + 0.7 * tension + 0.45 * wDrop - 0.12 * wBreak) * calmK;
+          // --- crisp beat/band envelopes for immediate visual sync ---
+          if (audio.kick.hit) kickFlash = Math.max(kickFlash, 0.55 + 0.45 * audio.kick.strength);
+          kickFlash *= Math.exp(-dtIn * 9.5);
+          if (audio.snare.hit) snareFlash = Math.max(snareFlash, 0.5 + 0.5 * audio.snare.strength);
+          snareFlash *= Math.exp(-dtIn * 12);
+          if (audio.hat.hit) hatFlash = Math.max(hatFlash, 0.4 + 0.6 * audio.hat.strength);
+          hatFlash *= Math.exp(-dtIn * 15);
+          bassEnv += (audio.bass - bassEnv) * Math.min(1, dtIn * (audio.bass > bassEnv ? 28 : 9));
+          const energy = clamp(audio.level * 1.35 + bassEnv * 0.4 + kickFlash * 0.45);
+          const quietScale = audio.playing === false ? 0.08 : clamp(0.10 + energy * 1.15, 0.10, 1.35);
+
+          // --- the accent thread: moves and breathes WITH the music (rests in silence, surges on beats) ---
+          thA += dt * (0.06 + 0.52 * energy * K + 0.75 * kickFlash * K + 0.85 * tension + 0.45 * wDrop - 0.10 * wBreak) * calmK;
           // in the build the thread is drawn into a tightening spiral around the centre
-          const spR = 0.34 - 0.2 * tension;
+          const spR = 0.34 - 0.2 * tension + 0.04 * kickFlash;
           const spA = thA * 2.6;
-          const tx = lerp(0.5 + 0.34 * Math.sin(thA * 0.83) + 0.03 * Math.sin(t * 0.37), 0.5 + Math.cos(spA) * spR / aspect, wBuild);
-          const ty = lerp(0.46 + 0.26 * Math.sin(thA * 1.31 + 0.6), 0.5 + Math.sin(spA) * spR, wBuild);
+          const tx = lerp(0.5 + (0.28 + 0.12 * bassEnv) * Math.sin(thA * 0.83) + 0.04 * Math.sin(t * 0.37), 0.5 + Math.cos(spA) * spR / aspect, wBuild);
+          const ty = lerp(0.46 + (0.22 + 0.10 * audio.mid) * Math.sin(thA * 1.31 + 0.6), 0.5 + Math.sin(spA) * spR, wBuild);
           const idt = 1 / Math.max(dt, 1e-3);
           const tvx = (tx - thx) * idt, tvy = (ty - thy) * idt;
           const px0 = thx, py0 = thy;
           thx = tx; thy = ty;
-          const beatPush = Math.pow(1 - audio.beatPhase, 3) * (audio.kick.strength > 0.1 ? 1 : 0.4);
-          const thr = (0.0055 + 0.003 * beatPush + 0.002 * wDrop) * (mode === 'mini' ? 1.8 : 1);
+          const beatPush = Math.max(kickFlash, Math.pow(1 - audio.beatPhase, 3.5) * clamp(audio.kick.strength + audio.pulse * 0.5));
+          const thr = (0.0045 + 0.0055 * beatPush + 0.0025 * bassEnv + 0.002 * wDrop) * (mode === 'mini' ? 1.8 : 1);
           // sub-step along the segment so a fast thread stays a continuous filament
           const segL = Math.hypot((tx - px0) * aspect, ty - py0);
           const nSub = Math.max(1, Math.min(4, Math.ceil(segL / (thr * 0.9))));
-          const dyeAmt = (1 + 1.6 * beatPush * K) * dt * 26 * (home ? 0.6 : 1) / nSub;
+          const dyeAmt = (0.15 + 0.95 * quietScale + 2.4 * beatPush * K) * dt * 26 * (home ? 0.72 : 1) / nSub;
           for (let k = 1; k <= nSub; k++) {
             const f = k / nSub;
-            splat(px0 + (tx - px0) * f, py0 + (ty - py0) * f, -tvy * 0.06 / nSub, (tvx * 0.06 + 0.02) / nSub, thr * 1.6, thr, 0, dyeAmt, 0, 0);
+            splat(px0 + (tx - px0) * f, py0 + (ty - py0) * f, -tvy * (0.07 + 0.08 * beatPush) / nSub, (tvx * (0.07 + 0.08 * beatPush) + 0.02 * quietScale) / nSub, thr * 1.7, thr, 0, dyeAmt, 0, 0);
           }
 
-          // --- kicks: dye bursts from drifting emitters, alternating smoke and secondary ink ---
+          // --- kicks: punchy radial fluid bursts from drifting emitters + unmistakable shock motion ---
           if (audio.kick.hit && nS < MAXS - 5) {
             emit = (emit + 1 + (beats % 2)) % 5;
-            const ex = EX[emit] + 0.06 * Math.sin(t * 0.13 + emit);
-            const ey = EY[emit] + 0.05 * Math.cos(t * 0.11 + emit * 2);
-            const st = (0.5 + 0.6 * audio.kick.strength) * K * calmK * (1 + 0.8 * wDrop - 0.4 * wBreak);
+            const ex = EX[emit] + 0.08 * Math.sin(t * 0.21 + emit);
+            const ey = EY[emit] + 0.06 * Math.cos(t * 0.17 + emit * 2);
+            const st = (0.85 + 0.95 * audio.kick.strength) * K * calmK * (1 + 0.65 * wDrop - 0.25 * wBreak);
             const alt = emit % 2;
             const base = rand() * 6.283;
-            const nArm = 2 + (emit % 3);
+            const nArm = 3 + (emit % 2);
             for (let k = 0; k < nArm; k++) {
-              const a = base + (k * 6.283) / nArm + 0.4 * rand();
-              const v = (0.7 + 0.5 * rand()) * st;
-              splat(ex + Math.cos(a) * 0.02, ey + Math.sin(a) * 0.02, Math.cos(a) * v, Math.sin(a) * v,
-                0.034, 0.048, (alt ? 0.3 : 1.3) * st, 0.15 * wDrop * st, 0, (alt ? 1.3 : 0.1) * st);
+              const a = base + (k * 6.283) / nArm + 0.35 * rand();
+              const v = (1.35 + 0.75 * rand()) * st;
+              splat(ex + Math.cos(a) * 0.025, ey + Math.sin(a) * 0.025, Math.cos(a) * v, Math.sin(a) * v,
+                0.044, 0.056, (alt ? 0.35 : 1.55) * st, (0.35 + 0.35 * wDrop) * st, 0, (alt ? 1.55 : 0.25) * st);
             }
           }
 
-          // --- snares: a shearing vortex pair in the contrast ink (build: spiral arms) ---
+          // --- snares: crisp luminous shearing vortex pair ---
           if (audio.snare.hit && !home && nS < MAXS - 2) {
             let cx, cy, a;
             if (s === 'build') {
-              // two arms orbiting the centre, tightening and accelerating with tension
               const arm = (beats + nS) % 2;
               const ang = thA * 2.2 + arm * 3.1416;
               const rr = 0.3 - 0.16 * tension;
               cx = 0.5 + Math.cos(ang) * rr / aspect; cy = 0.5 + Math.sin(ang) * rr;
               a = ang + 1.5708;
             } else {
-              a = rand() * 6.283; cx = 0.2 + 0.6 * rand(); cy = 0.2 + 0.6 * rand();
+              a = rand() * 6.283; cx = 0.22 + 0.56 * rand(); cy = 0.22 + 0.56 * rand();
             }
             const nx = Math.cos(a), ny = Math.sin(a);
-            const v = (0.45 + 0.5 * audio.snare.strength) * K * (1 + tension);
-            const dc = (s === 'build' ? 0.3 : 0.12) * (0.4 + audio.snare.strength);
-            splat(cx + ny * 0.02, cy - nx * 0.02, nx * v, ny * v, 0.022, 0.016, dc * (s === 'build' ? 0.9 : 0.4), 0, dc, 0);
-            splat(cx - ny * 0.02, cy + nx * 0.02, -nx * v * 0.6, -ny * v * 0.6, 0.022, 0.012, 0, 0, dc * 0.5, 0);
+            const v = (0.95 + 0.85 * audio.snare.strength) * K * (1 + 0.8 * tension);
+            const dc = (s === 'build' ? 0.55 : 0.42) * (0.5 + audio.snare.strength) * K;
+            splat(cx + ny * 0.022, cy - nx * 0.022, nx * v, ny * v, 0.028, 0.024, dc * 0.85, dc * 0.45, dc * 1.15, 0);
+            splat(cx - ny * 0.022, cy + nx * 0.022, -nx * v * 0.8, -ny * v * 0.8, 0.028, 0.020, 0, dc * 0.2, dc * 0.85, dc * 0.35);
           }
 
-          // --- hats: fine turbulence ---
+          // --- hats: crisp micro-vortices & shimmer puffs ---
           if (audio.hat.hit && nS < MAXS - 3) {
             const nh = q === 'tile' ? 1 : 3;
             for (let k = 0; k < nh; k++) {
               const a = rand() * 6.283;
-              const v = 0.3 * audio.hat.strength * K * calmK;
-              splat(rand(), rand(), Math.cos(a) * v, Math.sin(a) * v, 0.01, 0.006, 0.05 * audio.hat.strength, 0, 0, 0);
+              const v = (0.45 + 0.45 * audio.hat.strength) * K * calmK;
+              splat(0.1 + 0.8 * rand(), 0.1 + 0.8 * rand(), Math.cos(a) * v, Math.sin(a) * v, 0.014, 0.010, 0.12 * audio.hat.strength, 0.06 * audio.hat.strength, 0, 0.05 * audio.hat.strength);
             }
           }
 
@@ -622,28 +632,26 @@ void main() {
           if (audio.drop) {
             dropHit = 1;
             nS = Math.min(nS, MAXS - 12);
-            const v = (home ? 1.2 : 3.8) * K;
+            const v = (home ? 1.6 : 4.2) * K;
             for (let k = 0; k < 12; k++) {
               const a = (k / 12) * 6.283 + 0.2;
               const c = k % 3;
               splat(0.5 + Math.cos(a) * 0.1 / aspect, 0.5 + Math.sin(a) * 0.1, Math.cos(a) * v, Math.sin(a) * v,
-                0.04, 0.034, c === 0 ? 1.4 : 0.1, c === 1 ? 1.6 : 0, 0, c === 2 ? 1.4 : 0);
+                0.044, 0.038, c === 0 ? 1.5 : 0.15, c === 1 ? 1.8 : 0.1, 0, c === 2 ? 1.5 : 0.1);
             }
           }
 
           // --- simulation ---
           const swirlAmt = (S.swirl == null ? 1 : S.swirl);
-          swirlA = (0.6 * tension * tension * 9 + 0.8 * wDrop) * swirlAmt * K * calmK;
+          swirlA = (0.45 * bassEnv + 1.8 * kickFlash + 0.6 * tension * tension * 9 + 0.9 * wDrop) * swirlAmt * K * calmK;
           const linger = S.linger == null ? 1 : S.linger;
           simulate(dt,
-            swirlA * (s === 'build' ? 1 : 0.4),
-            // confinement above ~1.6 amplifies grid-scale noise into combing; the build
-            // gets its extra spin from the swirl force instead
-            (0.8 + 0.6 * tension) * (0.3 + 0.7 * swirlAmt) * calmK,
-            (0.025 + 0.02 * audio.mid * K) * calmK,
+            swirlA * (s === 'build' ? 1 : 0.55),
+            (0.75 + 0.55 * bassEnv + 0.6 * tension) * (0.3 + 0.7 * swirlAmt) * calmK,
+            (0.018 + 0.065 * (audio.mid + audio.lowMid * 0.5) * K + 0.05 * snareFlash) * calmK,
             0.0 * calmK,
-            0.35 + 0.6 * wBreak,
-            (0.2 + 0.22 * wDrop - 0.08 * wBreak + 0.2 * dropHit) / linger,
+            0.38 + 0.55 * wBreak + (audio.level < 0.04 ? 0.6 : 0),
+            (0.24 + 0.22 * wDrop - 0.06 * wBreak + 0.2 * dropHit + (audio.level < 0.04 ? 0.35 : 0)) / linger,
             ITERS[q] || 16,
             t);
 
@@ -669,10 +677,11 @@ void main() {
           gl.uniform3fv(D.u.uCon, con);
           gl.uniform3fv(D.u.uGlowC, glowC);
           gl.uniform3fv(D.u.uSecC, secC);
-          // drop lift is capped (+25%) and decays over ~1.5 s
-          gl.uniform1f(D.u.uGain, (home ? 0.5 : 1) * (1 + 0.25 * dropHit));
+          // Immediate rhythmic exposure & thread-glow pulse so every beat registers on the exact frame
+          const musicGain = 0.78 + 0.28 * bassEnv * K + 0.36 * kickFlash * K + 0.16 * snareFlash * K + 0.25 * dropHit;
+          gl.uniform1f(D.u.uGain, (home ? 0.85 : 1) * musicGain);
           gl.uniform1f(D.u.uLit, S.lighting === false || q === 'tile' ? 0 : 1);
-          gl.uniform1f(D.u.uGlow, q === 'tile' ? 0 : (0.55 + 0.3 * wDrop) * (home ? 0.5 : 1));
+          gl.uniform1f(D.u.uGlow, q === 'tile' ? 0 : (0.45 + 0.55 * bassEnv + 0.65 * kickFlash + 0.3 * hatFlash + 0.3 * wDrop) * (home ? 0.75 : 1));
           gl.uniform1f(D.u.uAspect, vw / Math.max(1, vh));
           gl.uniform1f(D.u.uTime, t % 100);
           G.drawFullscreen();

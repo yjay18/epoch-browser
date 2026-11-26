@@ -11,8 +11,8 @@
 
   // 7 frequency band edges (Hz)
   const BAND_RANGES = [
-    [20, 60],      // sub
-    [45, 150],     // bass (includes kick fundamental for punchy response)
+    [20, 62],      // sub
+    [45, 150],     // bass (kick fundamental + bassline)
     [150, 450],    // lowMid
     [450, 1800],   // mid
     [1800, 4500],  // highMid
@@ -54,9 +54,20 @@
   let mode = 'idle';
   let forcedSection = null;
 
+  const rawDb = new Float32Array(1024);
   const rawFreq = new Uint8Array(1024);
   const rawWave = new Float32Array(2048);
+  const mag = new Float32Array(1024);
+  const logMag = new Float32Array(1024);
+  const prevLogMag = new Float32Array(1024);
   const specEdges = new Uint16Array(129);
+  const bandBins = new Uint16Array(14);
+  let kickI0 = 1, kickI1 = 6, snareB0 = 8, snareB1 = 19, snareS0 = 52, snareS1 = 300, hatI0 = 280, hatI1 = 680;
+  let lpAlpha = 0.02;
+
+  function hzBin(hz) {
+    return Math.max(1, Math.min(1023, Math.round(hz / (SR / 2048))));
+  }
 
   function computeSpecEdges() {
     const binHz = SR / 2048;
@@ -69,6 +80,18 @@
         specEdges[i] = Math.min(1023, specEdges[i - 1] + 1);
       }
     }
+    for (let k = 0; k < 7; k++) {
+      const i0 = hzBin(BAND_RANGES[k][0]);
+      const i1 = Math.max(i0 + 1, Math.min(1024, Math.round(BAND_RANGES[k][1] / binHz)));
+      bandBins[k * 2] = i0;
+      bandBins[k * 2 + 1] = i1;
+    }
+    kickI0 = hzBin(35); kickI1 = Math.max(kickI0 + 2, hzBin(115));
+    snareB0 = hzBin(170); snareB1 = Math.max(snareB0 + 2, hzBin(420));
+    snareS0 = hzBin(2100); snareS1 = Math.max(snareS0 + 4, hzBin(5800));
+    hatI0 = hzBin(7000); hatI1 = Math.max(hatI0 + 4, hzBin(15500));
+    const rc = 1 / (2 * Math.PI * 110);
+    lpAlpha = (1 / SR) / (rc + 1 / SR);
   }
   computeSpecEdges();
 
@@ -87,24 +110,39 @@
     }
   })();
 
-  // Adaptive normalization & onset tracking state (live Web Audio)
-  const peak = new Float32Array(7).fill(0.3);
-  const floor = new Float32Array(7).fill(0);
+  // Adaptive AGC & onset tracking state (live Web Audio)
+  let globalPeak = 0.08;
+  let lpPeak = 0.08, hpPeak = 0.04;
+  const bandPeak = new Float32Array(7).fill(0.03);
   const sm = new Float32Array(7).fill(0);
+  const bandE = new Float32Array(7).fill(0);
 
-  let prevKickE = 0, kickAvg = 0, kickFluxAvg = 0, lastKickT = -1;
-  let prevSnareE = 0, snareAvg = 0, snareFluxAvg = 0, lastSnareT = -1;
-  let prevHatE = 0, hatAvg = 0, hatFluxAvg = 0, lastHatT = -1;
+  const HIST_N = 48; // ~0.8s sliding history for local adaptive onset thresholds
+  const kHist = new Float32Array(HIST_N);
+  const sHist = new Float32Array(HIST_N);
+  const hHist = new Float32Array(HIST_N);
+  const sortTmp = new Float32Array(HIST_N);
+  let histPos = 0, histFill = 0;
 
-  // BPM estimation from inter-onset intervals
-  const onsetTimes = [];
-  let estBpm = 120;
+  let prevLpTail = 0, prevHpTail = 0;
+  let prevKSig = 0, prevSSig = 0, prevHSig = 0;
+  let lastKickT = -10, lastSnareT = -10, lastHatT = -10, lastBeatT = -10, lastDropT = -10;
+  let hasPrevSpec = false;
+
+  // Autocorrelation tempo tracker (6s ring buffer at ~60 Hz)
+  const OSF_N = 360;
+  const osfRing = new Float32Array(OSF_N);
+  let osfPos = 0, osfFill = 0, osfTick = 0;
+  let estBpm = 120, bpmLocked = false;
   let liveBeatPhase = 0;
   let liveBeatIdx = 0;
 
   // Section tracking (live & simulated)
   let avgInit = false;
-  let shortE = 0, medE = 0, shortBass = 0, medBass = 0, hiDensity = 0;
+  let shortE = 0, medE = 0, shortBass = 0, medBass = 0, hiDensity = 0, snareDensity = 0;
+  const BASS_WIN = 72; // ~1.2s recent minimum bass tracker (catches pre-drop breaths)
+  const bassWin = new Float32Array(BASS_WIN).fill(0.5);
+  let bassWinPos = 0;
   let liveElapsed = 0;
   let sectionAge = 0;
   let prevSection = 'calm';
@@ -113,34 +151,127 @@
   let simLastHat = -1;
   let forcedEntered = false;
 
-  function bandRaw(lo, hi) {
-    const binHz = SR / 2048;
-    const i0 = Math.max(1, Math.round(lo / binHz));
-    const i1 = Math.max(i0 + 1, Math.min(1024, Math.round(hi / binHz)));
-    let s = 0;
-    for (let i = i0; i < i1; i++) s += rawFreq[i];
-    return s / (i1 - i0) / 255;
+  function resetLiveState() {
+    globalPeak = 0.08; lpPeak = 0.08; hpPeak = 0.04;
+    bandPeak.fill(0.03);
+    sm.fill(0);
+    kHist.fill(0); sHist.fill(0); hHist.fill(0);
+    histPos = 0; histFill = 0;
+    prevLogMag.fill(0);
+    prevLpTail = 0; prevHpTail = 0;
+    prevKSig = 0; prevSSig = 0; prevHSig = 0;
+    lastKickT = -10; lastSnareT = -10; lastHatT = -10; lastBeatT = -10; lastDropT = -10;
+    hasPrevSpec = false;
+    osfRing.fill(0); osfPos = 0; osfFill = 0; osfTick = 0;
+    estBpm = 120; bpmLocked = false;
+    liveBeatPhase = 0; liveBeatIdx = 0;
+    avgInit = false;
+    shortE = 0; medE = 0; shortBass = 0; medBass = 0; hiDensity = 0; snareDensity = 0;
+    bassWin.fill(0.5); bassWinPos = 0;
+    liveElapsed = 0; sectionAge = 0; prevSection = 'calm';
+    A.section = 'calm'; A.beatCount = 0; A.pulse = 0;
+    A.kick.strength = 0; A.snare.strength = 0; A.hat.strength = 0;
   }
 
-  function updateBpmFromOnset(t) {
-    onsetTimes.push(t);
-    if (onsetTimes.length > 16) onsetTimes.shift();
-    if (onsetTimes.length < 4) return;
-
-    const iois = [];
-    for (let i = 1; i < onsetTimes.length; i++) {
-      let d = onsetTimes[i] - onsetTimes[i - 1];
-      if (d < 0.15 || d > 2.5) continue;
-      // Fold into [70, 180] BPM -> [0.333, 0.857] s
-      while (d < 0.333) d *= 2;
-      while (d > 0.857) d *= 0.5;
-      iois.push(d);
+  // Parseval-correct band energy: sqrt(sum(mag[i]^2)), invariant to bin count
+  function bandEnergy(i0, i1) {
+    let s = 0;
+    for (let i = i0; i < i1; i++) {
+      const m = mag[i];
+      s += m * m;
     }
-    if (iois.length < 3) return;
-    iois.sort((a, b) => a - b);
-    const median = iois[(iois.length / 2) | 0];
-    const targetBpm = clamp(60 / median, 70, 180);
-    estBpm += (targetBpm - estBpm) * 0.15;
+    return Math.sqrt(s);
+  }
+
+  // Positive log-spectral flux normalized by sqrt(binCount) so wide & narrow bands stay balanced
+  function bandPosFlux(i0, i1) {
+    let s = 0;
+    for (let i = i0; i < i1; i++) {
+      const d = logMag[i] - prevLogMag[i];
+      if (d > 0) s += d;
+    }
+    return s / Math.sqrt(Math.max(1, i1 - i0));
+  }
+
+  function histStats(buf, len) {
+    if (len <= 0) return { mean: 0, med: 0 };
+    let sum = 0;
+    for (let i = 0; i < len; i++) {
+      const v = buf[i];
+      sum += v;
+      sortTmp[i] = v;
+    }
+    for (let i = 1; i < len; i++) {
+      const v = sortTmp[i];
+      let j = i - 1;
+      while (j >= 0 && sortTmp[j] > v) { sortTmp[j + 1] = sortTmp[j]; j--; }
+      sortTmp[j + 1] = v;
+    }
+    return { mean: sum / len, med: sortTmp[len >> 1] };
+  }
+
+  function estimateBpm(fps) {
+    const N = osfFill;
+    if (N < 90) return;
+    const minLag = Math.max(12, Math.floor((60 * fps) / 172));
+    const maxLag = Math.min(Math.floor(N * 0.48), Math.ceil((60 * fps) / 72));
+    if (maxLag <= minLag + 2) return;
+
+    let mu = 0;
+    for (let i = 0; i < N; i++) mu += osfRing[(osfPos - 1 - i + OSF_N) % OSF_N];
+    mu /= N;
+    let norm = 0;
+    for (let i = 0; i < N; i++) {
+      const d = osfRing[(osfPos - 1 - i + OSF_N) % OSF_N] - mu;
+      norm += d * d;
+    }
+    if (norm < 1e-6) return;
+
+    const maxCalc = Math.min(N - 10, maxLag * 4);
+    const acf = new Float32Array(maxCalc + 2);
+    for (let lag = Math.max(8, minLag >> 1); lag <= maxCalc; lag++) {
+      let s = 0;
+      const cnt = N - lag;
+      for (let i = 0; i < cnt; i++) {
+        const a = osfRing[(osfPos - 1 - i + OSF_N) % OSF_N] - mu;
+        const b = osfRing[(osfPos - 1 - i - lag + OSF_N * 2) % OSF_N] - mu;
+        s += a * b;
+      }
+      acf[lag] = Math.max(0, s / (norm * (cnt / N)));
+    }
+
+    let bestLag = -1, bestScore = 0, scoreSum = 0, scoreCnt = 0;
+    const scores = new Float32Array(maxLag + 2);
+    for (let lag = minLag; lag <= maxLag; lag++) {
+      const bpm = (60 * fps) / lag;
+      const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 110) / 0.85, 2));
+      let num = acf[lag], den = 1.0;
+      if (lag * 2 <= maxCalc) { num += 0.70 * acf[lag * 2]; den += 0.70; }
+      if (lag * 4 <= maxCalc) { num += 0.65 * acf[lag * 4]; den += 0.65; }
+      const sc = (num / den) * prior;
+      scores[lag] = sc;
+      scoreSum += sc;
+      scoreCnt++;
+      if (sc > bestScore) { bestScore = sc; bestLag = lag; }
+    }
+    if (bestLag < 0 || !scoreCnt) return;
+    const avgScore = scoreSum / scoreCnt;
+    if (bestScore < 0.08 || bestScore < avgScore * 1.32) return;
+
+    let exactLag = bestLag;
+    if (bestLag > minLag && bestLag < maxLag) {
+      const y0 = scores[bestLag - 1], y1 = scores[bestLag], y2 = scores[bestLag + 1];
+      const den = y0 - 2 * y1 + y2;
+      if (Math.abs(den) > 1e-6) exactLag = bestLag + clamp(0.5 * (y0 - y2) / den, -0.5, 0.5);
+    }
+    const targetBpm = clamp((60 * fps) / exactLag, 72, 172);
+    if (!bpmLocked) {
+      estBpm = targetBpm;
+      bpmLocked = true;
+    } else {
+      const rate = Math.abs(targetBpm - estBpm) / Math.max(60, estBpm) > 0.16 ? 0.10 : 0.22;
+      estBpm += (targetBpm - estBpm) * rate;
+    }
   }
 
   function updateLiveSection(t, dt, kickHit) {
@@ -148,42 +279,63 @@
     sectionAge += dt;
 
     shortE += (A.level - shortE) * Math.min(1, dt * 2.0);
-    medE += (A.level - medE) * Math.min(1, dt * 0.35);
-    shortBass += (A.bass - shortBass) * Math.min(1, dt * 2.5);
-    medBass += (A.bass - medBass) * Math.min(1, dt * 0.4);
-    hiDensity = Math.max(0, hiDensity - dt * 1.4) + (A.snare.hit ? 1.2 : 0) + (A.hat.hit ? 0.5 : 0);
+    medE += (A.level - medE) * Math.min(1, dt * 0.28);
+    shortBass += (A.bass - shortBass) * Math.min(1, dt * 1.8);
+    medBass += (A.bass - medBass) * Math.min(1, dt * 0.30);
+    hiDensity = Math.max(0, hiDensity - dt * 1.5) + (A.snare.hit ? 1.15 : 0) + (A.hat.hit ? 0.30 : 0);
+    snareDensity = Math.max(0, snareDensity - dt * 1.45) + (A.snare.hit ? 1.0 : 0);
+
+    bassWin[bassWinPos] = shortBass;
+    bassWinPos = (bassWinPos + 1) % BASS_WIN;
+    let minBassRecent = 1;
+    for (let i = 0; i < BASS_WIN; i++) if (bassWin[i] < minBassRecent) minBassRecent = bassWin[i];
 
     let next = A.section;
-    if (liveElapsed < 6 && shortE < 0.48 && shortBass < 0.42) {
-      next = 'intro';
-    } else if (
-      A.section !== 'drop' &&
-      sectionAge > 1.5 &&
-      shortBass > 0.5 &&
-      shortE > Math.max(medE * 1.16, A.avgLevel * 1.1) &&
-      (kickHit || shortBass - medBass > 0.14)
+    const quiet = A.level < 0.05;
+    const sinceKick = t - lastKickT;
+    const canDrop = A.section !== 'drop' && liveElapsed > 3.5 && t - lastDropT > 5.0;
+
+    if (
+      canDrop &&
+      kickHit &&
+      A.bass > 0.58 &&
+      A.level > 0.28 &&
+      (
+        (minBassRecent < 0.16 && (A.section === 'build' || A.section === 'break' || sinceKick > 0.7)) ||
+        (A.section === 'build' && sectionAge > 2.2 && A.bass > medBass * 1.45 && A.level > medE * 1.12)
+      )
     ) {
       next = 'drop';
+      lastDropT = t;
+    } else if (quiet && sectionAge > 0.65 && A.section !== 'build') {
+      next = 'break';
+    } else if (liveElapsed < 2.8) {
+      next = shortE < 0.30 && shortBass < 0.25 ? 'intro' : 'calm';
     } else if (A.section === 'drop') {
-      if (sectionAge > 4.0 && (shortE < medE * 0.76 || shortBass < 0.24)) {
+      if (sectionAge > 2.2 && ((sinceKick > 1.15 && shortBass < 0.34) || shortE < medE * 0.60)) {
         next = 'break';
+      } else if (sectionAge > 2.4 && shortBass < medBass * 0.62 && hiDensity > 2.8) {
+        next = 'build';
       }
     } else if (
       A.section !== 'build' &&
-      sectionAge > 2.0 &&
-      (shortE > medE + 0.045 || (hiDensity > 3.5 && shortE > A.avgLevel * 0.85))
+      sectionAge > 1.2 &&
+      (
+        (snareDensity > 2.2 && (A.mid + A.highMid + A.high) / 3 > 0.28) ||
+        (shortBass < medBass * 0.72 && (A.mid + A.highMid) * 0.5 > 0.38 && hiDensity > 1.5)
+      )
     ) {
       next = 'build';
     } else if (A.section === 'build') {
-      if (sectionAge > 3.0 && shortE < medE - 0.05) {
-        next = 'calm';
+      if (sectionAge > 2.5 && !quiet && hiDensity < 0.9 && shortE < medE * 0.85) {
+        next = sinceKick > 1.4 ? 'break' : 'calm';
       }
     } else if (A.section === 'break') {
-      if (sectionAge > 6.0 && Math.abs(shortE - medE) < 0.05) {
+      if (sectionAge > 3.0 && shortE > 0.35 && sinceKick < 0.9) {
         next = 'calm';
       }
     } else if (A.section === 'intro') {
-      if (liveElapsed >= 6 || shortE >= 0.48) {
+      if (liveElapsed >= 2.8 || shortE >= 0.40) {
         next = 'calm';
       }
     }
@@ -195,15 +347,83 @@
   }
 
   function updateLive(t, dt) {
-    analyser.getByteFrequencyData(rawFreq);
+    if (typeof analyser.getFloatFrequencyData === 'function') {
+      analyser.getFloatFrequencyData(rawDb);
+      for (let i = 0; i < 1024; i++) {
+        const db = rawDb[i];
+        const m = db > -110 && Number.isFinite(db) ? Math.pow(10, db / 20) : 0;
+        mag[i] = m;
+        logMag[i] = Math.log1p(35 * m);
+      }
+    } else {
+      analyser.getByteFrequencyData(rawFreq);
+      for (let i = 0; i < 1024; i++) {
+        const v = rawFreq[i] / 255;
+        const m = v > 0 ? Math.pow(10, (-100 + v * 70) / 20) : 0;
+        mag[i] = m;
+        logMag[i] = Math.log1p(35 * m);
+      }
+    }
     analyser.getFloatTimeDomainData(rawWave);
 
+    // Zero-FFT-lag trailing 512-sample time-domain sub-bands (~10.6ms at 48kHz)
+    let lpState = 0;
+    const warmStart = 1408, tailStart = 1536;
+    for (let i = warmStart; i < tailStart; i++) lpState += (rawWave[i] - lpState) * lpAlpha;
+    let tailSum = 0, lpSum = 0, hpSum = 0;
+    let prevW = rawWave[tailStart - 1];
+    for (let i = tailStart; i < 2048; i++) {
+      const w = rawWave[i];
+      tailSum += w * w;
+      lpState += (w - lpState) * lpAlpha;
+      lpSum += lpState * lpState;
+      const d = w - prevW;
+      prevW = w;
+      hpSum += d * d;
+    }
+    const tailRms = Math.sqrt(tailSum / 512);
+    const lpTailRms = Math.sqrt(lpSum / 512);
+    const hpTailRms = Math.sqrt(hpSum / 512);
+
+    if (lpTailRms > 0.002) lpPeak = clamp(lpPeak + (lpTailRms - lpPeak) * Math.min(1, dt * (lpTailRms > lpPeak ? 2.5 : 0.16)), 0.015, 1.0);
+    if (hpTailRms > 0.001) hpPeak = clamp(hpPeak + (hpTailRms - hpPeak) * Math.min(1, dt * (hpTailRms > hpPeak ? 2.5 : 0.18)), 0.008, 1.0);
+
+    // Parseval-correct band energies + balanced per-band & global slow AGC
+    let totalSq = 0;
     for (let k = 0; k < 7; k++) {
-      const r = bandRaw(BAND_RANGES[k][0], BAND_RANGES[k][1]);
-      peak[k] = Math.max(r, peak[k] - dt * 0.04, floor[k] + 0.08);
-      floor[k] = Math.min(r, floor[k] + dt * 0.03);
-      const v = Math.pow(clamp((r - floor[k]) / (peak[k] - floor[k] + 0.02)), 1.35);
-      sm[k] += (v - sm[k]) * (v > sm[k] ? 0.5 : 0.14);
+      const e = bandEnergy(bandBins[k * 2], bandBins[k * 2 + 1]);
+      bandE[k] = e;
+      totalSq += e * e;
+    }
+    const frameTotal = Math.sqrt(totalSq);
+    if (frameTotal > 0.004) {
+      const gRate = frameTotal > globalPeak ? 1.8 : 0.14;
+      globalPeak = clamp(globalPeak + (frameTotal - globalPeak) * Math.min(1, dt * gRate), 0.02, 4.0);
+    }
+
+    const atkAlpha = 1 - Math.exp(-dt * 45);
+    const kTailDelta = Math.max(0, (lpTailRms - prevLpTail) / Math.max(0.04, lpPeak));
+    const hTailDelta = Math.max(0, (hpTailRms - prevHpTail) / Math.max(0.02, hpPeak));
+
+    for (let k = 0; k < 7; k++) {
+      const e = bandE[k];
+      if (e > 0.002) {
+        const pRate = e > bandPeak[k] ? 2.6 : 0.18;
+        bandPeak[k] = clamp(bandPeak[k] + (e - bandPeak[k]) * Math.min(1, dt * pRate), 0.01, 3.0);
+      }
+      // Preserve macro-dynamics (global floor) while keeping mid/high lively (per-band peak)
+      const ref = Math.max(0.008, bandPeak[k] * 0.88 + globalPeak * 0.10);
+      let x = e / ref;
+      // Add crisp transient lift without letting sustained sub pin the band at 1.0
+      if (k === 1) x = x * 0.72 + kTailDelta * 1.15;
+      else if (k === 0) x = x * 0.78 + kTailDelta * 0.75;
+      else if (k === 5 || k === 6) x = x * 0.78 + hTailDelta * 0.85;
+      else x = x * 0.88;
+      // Dynamic power curve: steady sustain sits ~0.45..0.62, transients punch cleanly to 0.95..1.0
+      const v = tailRms < 0.0005 ? 0 : clamp(Math.pow(clamp(x, 0, 1.35) / 1.12, 1.45));
+      const relRate = k <= 1 ? 12.5 : k >= 5 ? 16 : 10;
+      const alpha = v > sm[k] ? atkAlpha : 1 - Math.exp(-dt * relRate);
+      sm[k] += (v - sm[k]) * alpha;
     }
 
     A.sub = sm[0];
@@ -214,92 +434,186 @@
     A.high = sm[5];
     A.air = sm[6];
 
-    // Kick onset (35-130 Hz)
-    const ke = bandRaw(35, 130);
-    const kFlux = Math.max(0, ke - prevKickE);
-    prevKickE = ke;
-    if (ke > kickAvg * 1.12 + 0.02 && kFlux > kickFluxAvg * 1.45 + 0.004 && t - lastKickT > 0.25) {
+    // Multi-band onset signals (per-bin positive log-spectral flux + normalized low/high trailing edge)
+    const kSpec = hasPrevSpec ? bandPosFlux(kickI0, kickI1) : 0;
+    const kSig = kSpec * 1.0 + kTailDelta * 0.55;
+
+    const sBody = hasPrevSpec ? bandPosFlux(snareB0, snareB1) : 0;
+    const sSnap = hasPrevSpec ? bandPosFlux(snareS0, snareS1) : 0;
+    const sSig = sBody * 0.22 + sSnap * 0.78;
+
+    const hSpec = hasPrevSpec ? bandPosFlux(hatI0, hatI1) : 0;
+    const hSig = hSpec * 1.0 + hTailDelta * 0.45;
+
+    prevLpTail = lpTailRms;
+    prevHpTail = hpTailRms;
+
+    // Local adaptive thresholds from 0.8s sliding history
+    const kSt = histStats(kHist, histFill);
+    const sSt = histStats(sHist, histFill);
+    const hSt = histStats(hHist, histFill);
+    const kThr = Math.max(0.085, kSt.mean * 1.85 + kSt.med * 0.80 + 0.040);
+    const sThr = Math.max(0.055, sSt.mean * 1.85 + sSt.med * 0.65 + 0.028);
+    const hThr = Math.max(0.036, hSt.mean * 1.65 + hSt.med * 0.60 + 0.018);
+
+    const activeAudio = tailRms > 0.002;
+    const beatDur = 60 / clamp(estBpm, 72, 172);
+
+    // Kick detection: strong 35-115 Hz spectral flux + sharp low transient (blocks snare bleed & limiter-release swells)
+    const kickPresent = bandE[1] > globalPeak * 0.28 && kSpec > 0.058 && (kTailDelta > 0.085 || kSpec > 0.145) && (kSpec > sSnap * 0.65 || kTailDelta > 0.16);
+    if (
+      activeAudio &&
+      kickPresent &&
+      kSig > kThr &&
+      kSig >= prevKSig * 0.86 &&
+      t - lastKickT > 0.21
+    ) {
       A.kick.hit = true;
-      A.kick.strength = clamp(0.45 + kFlux * 4.5);
-      A.beat = true;
+      A.kick.strength = clamp(0.48 + (kSig / Math.max(kThr, 0.04) - 1) * 0.52);
       lastKickT = t;
-      updateBpmFromOnset(t);
-      if (liveBeatPhase > 0.65 || liveBeatPhase < 0.35) {
+    } else {
+      A.kick.strength = Math.max(0, A.kick.strength * Math.exp(-dt * 8.5));
+      if (A.kick.strength < 0.01) A.kick.strength = 0;
+    }
+
+    // Snare detection: broadband 2.1-5.8 kHz crack + 170-420 Hz body, rejects pure hi-hat & pure kick clicks
+    const recentKick = A.kick.hit || (t - lastKickT < 0.055);
+    const notPureHat = sSnap > hSpec * 0.68 || sBody > 0.040;
+    const notPureKick = !recentKick || (sSnap > 0.16 && sSnap > kSpec * 0.72);
+    const snarePresent = sSnap > 0.042 && notPureHat && notPureKick && (bandE[4] + bandE[5]) > globalPeak * 0.055;
+    if (
+      activeAudio &&
+      snarePresent &&
+      sSig > sThr &&
+      sSig >= prevSSig * 0.85 &&
+      t - lastSnareT > 0.10
+    ) {
+      A.snare.hit = true;
+      A.snare.strength = clamp(0.45 + (sSig / Math.max(sThr, 0.03) - 1) * 0.55);
+      lastSnareT = t;
+    } else {
+      A.snare.strength = Math.max(0, A.snare.strength * Math.exp(-dt * 10.0));
+      if (A.snare.strength < 0.01) A.snare.strength = 0;
+    }
+
+    // Hi-hat detection: crisp 7-15.5 kHz transient, rejects snare broadband burst bleed
+    const snareBleed = (A.snare.hit || t - lastSnareT < 0.045) && hSpec < sSnap * 1.25;
+    if (
+      activeAudio &&
+      !snareBleed &&
+      hSpec > 0.022 &&
+      hSig > hThr &&
+      hSig >= prevHSig * 0.85 &&
+      t - lastHatT > 0.075
+    ) {
+      A.hat.hit = true;
+      A.hat.strength = clamp(0.38 + (hSig / Math.max(hThr, 0.02) - 1) * 0.55);
+      lastHatT = t;
+    } else {
+      A.hat.strength = Math.max(0, A.hat.strength * Math.exp(-dt * 14.0));
+      if (A.hat.strength < 0.01) A.hat.strength = 0;
+    }
+
+    // Update sliding onset histories & previous spectrum
+    kHist[histPos] = kSig;
+    sHist[histPos] = sSig;
+    hHist[histPos] = hSig;
+    histPos = (histPos + 1) % HIST_N;
+    if (histFill < HIST_N) histFill++;
+    prevKSig = kSig; prevSSig = sSig; prevHSig = hSig;
+    prevLogMag.set(logMag);
+    hasPrevSpec = true;
+
+    // Composite onset strength -> autocorrelation BPM estimator (sharp kick + snare impulses)
+    const osfVal = activeAudio
+      ? (A.kick.hit ? 1.8 : 0) + (A.snare.hit ? 1.4 : 0) + Math.max(0, kSig - kSt.med) * 1.2 + Math.max(0, sSig - sSt.med) * 1.0
+      : 0;
+    osfRing[osfPos] = osfVal;
+    osfPos = (osfPos + 1) % OSF_N;
+    if (osfFill < OSF_N) osfFill++;
+    osfTick++;
+    if (osfTick >= 15) {
+      osfTick = 0;
+      const fps = dt > 0.002 ? clamp(1 / dt, 20, 120) : 60;
+      estimateBpm(fps);
+    }
+
+    // Phase-locked beat & bar tracking (locks to BOTH kicks and backbeat snares!)
+    A.bpm = estBpm;
+    liveBeatPhase = liveBeatPhase + dt * (estBpm / 60);
+    const wrapped = liveBeatPhase >= 1;
+    if (wrapped) {
+      liveBeatPhase = fract(liveBeatPhase);
+      liveBeatIdx++;
+    }
+
+    const signedErr = liveBeatPhase > 0.5 ? liveBeatPhase - 1 : liveBeatPhase;
+    if (A.kick.hit) {
+      if (Math.abs(signedErr) < 0.34) {
+        if (liveBeatPhase > 0.5) liveBeatIdx++;
+        liveBeatPhase = fract(liveBeatPhase - signedErr * 0.7);
+      } else if (t - lastBeatT > beatDur * 0.85) {
         liveBeatPhase = 0;
         liveBeatIdx++;
       }
-    } else {
-      A.kick.strength = Math.max(0, A.kick.strength - dt * 5.2);
+      if (t - lastBeatT > beatDur * 0.42) {
+        A.beat = true;
+        lastBeatT = t;
+      }
+    } else if (A.snare.hit && t - lastBeatT > beatDur * 0.55) {
+      if (Math.abs(signedErr) < 0.30) {
+        if (liveBeatPhase > 0.5) liveBeatIdx++;
+        liveBeatPhase = fract(liveBeatPhase - signedErr * 0.45);
+        A.beat = true;
+        lastBeatT = t;
+      } else if (t - lastKickT > beatDur * 1.1) {
+        liveBeatPhase = 0;
+        liveBeatIdx++;
+        A.beat = true;
+        lastBeatT = t;
+      }
+    } else if (wrapped && activeAudio && A.level > 0.16 && t - lastBeatT > beatDur * 0.72) {
+      A.beat = true;
+      lastBeatT = t;
     }
-    kickAvg += (ke - kickAvg) * 0.04;
-    kickFluxAvg += (kFlux - kickFluxAvg) * 0.08;
 
-    // Snare onset (180-350 Hz + 1500-4500 Hz)
-    const se = bandRaw(180, 350) * 0.45 + bandRaw(1500, 4500) * 0.55;
-    const sFlux = Math.max(0, se - prevSnareE);
-    prevSnareE = se;
-    if (se > snareAvg * 1.18 + 0.015 && sFlux > snareFluxAvg * 1.55 + 0.004 && t - lastSnareT > 0.2) {
-      A.snare.hit = true;
-      A.snare.strength = clamp(0.4 + sFlux * 5.0);
-      lastSnareT = t;
-    } else {
-      A.snare.strength = Math.max(0, A.snare.strength - dt * 6.5);
-    }
-    snareAvg += (se - snareAvg) * 0.05;
-    snareFluxAvg += (sFlux - snareFluxAvg) * 0.08;
-
-    // Hat onset (6000-14000 Hz)
-    const he = bandRaw(6000, 14000);
-    const hFlux = Math.max(0, he - prevHatE);
-    prevHatE = he;
-    if (he > hatAvg * 1.15 + 0.01 && hFlux > hatFluxAvg * 1.5 + 0.003 && t - lastHatT > 0.09) {
-      A.hat.hit = true;
-      A.hat.strength = clamp(0.35 + hFlux * 6.0);
-      lastHatT = t;
-    } else {
-      A.hat.strength = Math.max(0, A.hat.strength - dt * 10.0);
-    }
-    hatAvg += (he - hatAvg) * 0.06;
-    hatFluxAvg += (hFlux - hatFluxAvg) * 0.1;
-
-    // Beat/bar phase tracking
-    A.bpm = estBpm;
-    const prevPhase = liveBeatPhase;
-    liveBeatPhase = fract(liveBeatPhase + dt * (estBpm / 60));
-    if (liveBeatPhase < prevPhase && !A.beat) liveBeatIdx++;
     A.beatPhase = liveBeatPhase;
     A.barPhase = fract(((liveBeatIdx & 3) + liveBeatPhase) / 4);
 
-    // Log-binned 128-bin spectrum (0..1) and normalized waveform (-1..1)
+    // Log-binned 128-bin spectrum (0..1, unclipped + frequency-tilt balanced) and waveform (-1..1)
+    const specRef = Math.max(0.015, globalPeak * 0.42);
     for (let i = 0; i < 128; i++) {
       let s = 0;
       const a = specEdges[i], b = specEdges[i + 1];
-      for (let j = a; j < b; j++) s += rawFreq[j];
-      A.spectrum[i] = s / (b - a) / 255;
+      for (let j = a; j < b; j++) {
+        const m = mag[j];
+        s += m * m;
+      }
+      const e = Math.sqrt(s);
+      const tilt = 1 + (i / 128) * 1.4;
+      A.spectrum[i] = tailRms < 0.0005 ? 0 : clamp(Math.log1p(3.2 * (e / specRef) * tilt) / Math.log1p(5.2));
     }
     for (let i = 0; i < 2048; i++) {
       A.waveform[i] = rawWave[i];
     }
 
-    A.level = clamp(A.bass * 0.34 + A.lowMid * 0.22 + A.mid * 0.22 + A.high * 0.12 + A.sub * 0.06 + A.highMid * 0.04);
+    A.level = clamp(A.bass * 0.32 + A.lowMid * 0.18 + A.mid * 0.22 + A.highMid * 0.12 + A.high * 0.10 + A.sub * 0.06);
     if (!avgInit) {
       A.avgLevel = A.level;
       shortE = medE = A.level;
       shortBass = medBass = A.bass;
       avgInit = true;
     } else {
-      A.avgLevel += (A.level - A.avgLevel) * Math.min(1, dt * 0.12);
+      A.avgLevel += (A.level - A.avgLevel) * Math.min(1, dt * 0.14);
     }
 
     updateLiveSection(t, dt, A.kick.hit);
-
-
   }
 
   // Procedural simulated signal: cycles 16 bars calm, 8 bars build, 16 bars drop, 8 bars break (48 bars @ 120 bpm = 96s)
   function updateSimulated(t, dt) {
     const bpm = 120;
-    const beatF = t * (bpm / 60); // 2 beats/sec
+    const beatF = t * (bpm / 60);
     const bi = Math.floor(beatF);
     const ph = fract(beatF);
     const barF = beatF / 4;
@@ -331,7 +645,6 @@
     A.barPhase = barPhase;
     A.progress = fract(t / SIM_CYCLE_S);
 
-    // Onset scheduling per section
     const hasKick = sec === 'calm' || sec === 'drop' || (sec === 'build' && buildP < 0.78) || (sec === 'intro' && (bi & 1) === 0);
     const snareStep = sec === 'build'
       ? (buildP > 0.72 ? 4 : buildP > 0.4 ? 2 : 1)
@@ -345,7 +658,6 @@
         A.beat = true;
         A.kick.hit = true;
       } else if (sec === 'build' || sec === 'break') {
-        // Keep gentle visual beat pulse during non-kick bars
         A.beat = (bi & 1) === 0;
       }
     }
@@ -371,7 +683,6 @@
     const bar4 = barIdx % 4;
 
     if (sec === 'calm') {
-      // Exact v1 baseline energy profile so initial / calm views match v1 closely
       A.sub = clamp(0.18 + 0.58 * kickEnv + 0.06 * n3(t * 0.22, 0.7, 0));
       A.bass = clamp(0.22 + 0.62 * kickEnv + 0.08 * n3(t * 0.3, 1.5, 0));
       A.lowMid = clamp(0.38 + 0.18 * Math.sin(t * 0.6 + bar4) + 0.14 * kickEnv + 0.1 * n3(t * 0.4, 3, 0));
@@ -405,7 +716,6 @@
       A.high = clamp(0.38 + 0.44 * hatEnv + 0.3 * snEnv + 0.12 * n3(t * 0.8, 7, 2));
       A.air = clamp(0.28 + 0.42 * hatEnv + 0.12 * n3(t * 1.1, 9, 2));
     } else {
-      // break
       A.sub = clamp(0.08 + 0.08 * Math.sin(t * 0.5));
       A.bass = clamp(0.12 + 0.1 * Math.sin(t * 0.45) + 0.05 * n3(t * 0.2, 1.5, 0));
       A.lowMid = clamp(0.32 + 0.2 * Math.sin(t * 0.35 + bar4) + 0.1 * n3(t * 0.25, 3, 0));
@@ -427,7 +737,6 @@
       A.avgLevel += (A.level - A.avgLevel) * Math.min(1, dt * 0.12);
     }
 
-    // 128-bin log spectrum
     const bands = [A.sub, A.bass, A.lowMid, A.mid, A.highMid, A.high, A.air];
     const gains = [0.95, 1.0, 0.85, 0.78, 0.72, 0.64, 0.55];
     for (let i = 0; i < 128; i++) {
@@ -436,7 +745,6 @@
       A.spectrum[i] = clamp(v * (0.82 + 0.25 * n3(i * 0.18, t * 3, 0)));
     }
 
-    // 2048-sample normalized waveform (-1..1)
     const amp = 0.32 + 0.56 * A.level;
     for (let i = 0; i < 2048; i++) {
       A.waveform[i] = clamp(
@@ -465,13 +773,10 @@
       updateLive(t, dt);
       if (rawWave.some(sample => Math.abs(sample) > 0.00001)) lastSound = t;
       if (t - lastSound > 2) return idle();
-
     } else {
       return idle();
     }
 
-    // Fire `drop` event on the exact transition frame into 'drop'
-    // (Also fires once on initial entry when `&section=drop` is forced.)
     if (A.section === 'drop' && (prevSection !== 'drop' || (forcedSection === 'drop' && !forcedEntered))) {
       A.drop = true;
       forcedEntered = true;
@@ -482,7 +787,8 @@
       A.beatCount++;
       A.pulse = 1;
     } else {
-      A.pulse = Math.max(0, A.pulse - dt * 3.2);
+      A.pulse = Math.max(0, A.pulse * Math.exp(-dt * 7.5));
+      if (A.pulse < 0.01) A.pulse = 0;
     }
 
     if (root.DotVizLyrics) root.DotVizLyrics.onFrame(A);
@@ -517,6 +823,7 @@
       analyser = node;
       mode = 'live';
       liveSignal = true;
+      resetLiveState();
     },
     fixture(t, section) {
       if (section !== forcedSection) setForcedSection(section);

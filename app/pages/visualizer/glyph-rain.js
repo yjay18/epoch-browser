@@ -403,7 +403,7 @@ void main(){
           const s = takeFree();
           if (s < 0) return;
           const along = centerOff + (i - (glyphs.length - 1) * 0.5) * step;
-          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.035 : 0; flife[s] = strong ? 1.25 : 0.95; fdel[s] = i * 0.035;
+          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.015 : 0; flife[s] = strong ? 1.15 : 0.85; fdel[s] = i * 0.015;
           fx[s] = camX + along * RIGHT[0]; fy[s] = y0 + along * RIGHT[1]; fz[s] = z + along * RIGHT[2];
           fsize[s] = size; fg[s] = glyphs[i]; fvy[s] = 0; fvx[s] = 0;
         }
@@ -503,7 +503,7 @@ void main(){
         wordN = n;
       }
 
-      let W = 1, H = 1, gt = 0, prevSec = '', wBuild = 0, wDrop = 0, wBreak = 0, buildT = 0, hatE = 0, kickE = 0, lastPal = '', beatN = 0;
+      let W = 1, H = 1, gt = 0, prevSec = '', wBuild = 0, wDrop = 0, wBreak = 0, buildT = 0, hatE = 0, kickE = 0, snareE = 0, lastPal = '', beatN = 0;
       const cols = new Float32Array(15);
       const CV = [0, 1, 2, 3, 4].map((i) => cols.subarray(i * 3, i * 3 + 3));
       const PO = { trails: 0, th: 0, k1: 0, k2: 0, exp: 1, time: 0, bg: null };
@@ -564,32 +564,36 @@ void main(){
           const wordOn = wordT < tRel + 2.5;
           const holdDim = wordT < tRel ? 1 : wordT < tRel + 1 ? 1 - (wordT - tRel) : 0;
 
-          // audio envelopes
-          if (audio.hat.hit) hatE = (0.4 + audio.hat.strength) * K;
-          hatE *= Math.exp(-dt * 10);
-          if (audio.kick.hit) kickE = audio.kick.strength * K;
-          kickE *= Math.exp(-dt * 6);
+          // audio envelopes (kicks surge rain & heads, snares flash tails, hats spark flips)
+          if (audio.hat.hit) hatE = Math.max(hatE, (0.55 + 0.85 * audio.hat.strength) * K);
+          hatE *= Math.exp(-dt * 12);
+          if (audio.kick.hit) kickE = Math.max(kickE, (0.55 + 0.65 * audio.kick.strength) * K);
+          kickE *= Math.exp(-dt * 8.5);
+          if (audio.snare.hit) snareE = Math.max(snareE, (0.5 + 0.7 * audio.snare.strength) * K);
+          snareE *= Math.exp(-dt * 11);
 
-          const speedK = freeze ? 0 : ts * (5 + 9 * level + 28 * wBuild * wBuild + 7 * wDrop - 2.5 * wBreak) * (wordT < tRel && wordT >= wordBeat ? 0.15 : 1);
-          if (!freeze) gt += dt * ts;
+          const speedK = freeze ? 0 : ts * (1.8 + 14 * level + 19 * kickE + 9 * audio.bass * K + 28 * wBuild * wBuild + 8 * wDrop - 1.2 * wBreak) * (wordT < tRel && wordT >= wordBeat ? 0.15 : 1);
+          if (!freeze) gt += dt * ts * (0.45 + 1.2 * level + 1.5 * snareE + 0.8 * hatE);
           let nc = 0;
           for (let i = 0; i < NC; i++) {
             cy[i] -= csp[i] * speedK * CELL * dt;
             if (cy[i] + clen[i] * CELL < yBot(cz[i])) spawn(i, false);
             if (!con[i]) continue;
             const o = nc * 8;
-            cData[o] = cx[i]; cData[o + 1] = cz[i]; cData[o + 2] = cy[i]; cData[o + 3] = Math.min(ROWS, clen[i] * (1 + 0.6 * wBuild));
+            cData[o] = cx[i]; cData[o + 1] = cz[i]; cData[o + 2] = cy[i]; cData[o + 3] = Math.min(ROWS, clen[i] * (1 + 0.35 * audio.bass + 0.6 * wBuild));
             cData[o + 4] = cseed[i]; cData[o + 5] = cbr[i]; cData[o + 6] = crate[i]; cData[o + 7] = 1;
             nc++;
           }
 
           // beat words (runes by default, readable chorus words when lyrics are active)
-          if (audio.beat && !wordOn) {
+          if ((audio.beat || audio.snare.hit) && !wordOn) {
             beatN++;
-            const every = sec === 'calm' ? 2 : sec === 'break' ? 4 : 1;
-            if (beatN % every === 0 && !(home && rand() < 0.5)) {
-              beatWord(t, sec === 'drop');
-              if (wDrop > 0.5 || wBuild > 0.6) beatWord(t, false);
+            const every = sec === 'calm' ? 2 : sec === 'break' ? 3 : 1;
+            if ((audio.beat && beatN % every === 0) || (audio.snare.hit && sec !== 'calm')) {
+              if (!(home && rand() < 0.45)) {
+                beatWord(t, sec === 'drop' || audio.kick.hit);
+                if (wDrop > 0.5 || wBuild > 0.6) beatWord(t, false);
+              }
             }
           }
           if (snap && sec !== 'drop') { beatWord(t, false, true); if (sec === 'build') beatWord(t, false, true); }
@@ -606,7 +610,7 @@ void main(){
               if (a > flife[s]) { falive[s] = 0; continue; }
               if (a < 0) continue;
               x = fx[s]; y = fy[s]; z = fz[s];
-              const flash = a < 0.08 ? a / 0.08 : Math.exp(-(a - 0.08) * 2.4);
+              const flash = a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0);
               br = flash * 2.6 * (home ? 0.5 : 1);
               g = a < 0.16 ? ((rand() * RUNE_COUNT) | 0) : fg[s];
             } else {
@@ -654,7 +658,7 @@ void main(){
           gl.disable(gl.BLEND);
           gl.useProgram(pBg);
           gl.uniform3fv(uB.u_c0, CV[0]); gl.uniform3fv(uB.u_c4, CV[4]);
-          gl.uniform1f(uB.u_glow, (1 + 1.5 * wBuild + 1 * wDrop + 0.6 * kickE) * (home ? 0.5 : 1));
+          gl.uniform1f(uB.u_glow, (0.7 + 1.4 * audio.bass * K + 1.8 * kickE + 1.2 * snareE + 1.5 * wBuild + 1 * wDrop) * (home ? 0.65 : 1));
           gl.uniform1f(uB.u_asp, ASP);
           gl.uniform1f(uB.u_hy, 0.5 + pitch * 0.6);
           G.drawFullscreen();
@@ -669,8 +673,8 @@ void main(){
           gl.uniform1f(uR.u_gt, gt);
           gl.uniform1f(uR.u_hat, hatE);
           gl.uniform1f(uR.u_base, 0); gl.uniform1f(uR.u_count, RUNE_COUNT);
-          gl.uniform1f(uR.u_headK, (2.2 + 0.8 * wBuild + 0.6 * wDrop + (freeze ? 1.2 : 0)) * (1 + 0.3 * kickE));
-          gl.uniform1f(uR.u_dim, (wordOn ? lerp(1, 0.2, holdDim) : 1) * (home ? 0.6 : q === 'mini' || q === 'tile' ? 1.25 : 1) * (0.72 + 0.15 * wBuild + 0.1 * wDrop));
+          gl.uniform1f(uR.u_headK, (1.8 + 0.9 * wBuild + 0.6 * wDrop + (freeze ? 1.2 : 0)) * (1 + 0.95 * kickE + 0.45 * snareE));
+          gl.uniform1f(uR.u_dim, (wordOn ? lerp(1, 0.2, holdDim) : 1) * (home ? 0.72 : q === 'mini' || q === 'tile' ? 1.25 : 1) * (0.58 + 0.35 * level + 0.32 * kickE + 0.22 * snareE + 0.15 * wBuild + 0.1 * wDrop));
           gl.uniform1f(uR.u_fog, 0.05);
           gl.uniform3f(uR.u_cHead, cols[6] * 1.0, cols[7] * 1.0, cols[8] * 1.0);
           gl.uniform3fv(uR.u_cTail, CV[0]);

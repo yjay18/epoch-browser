@@ -13767,3 +13767,36 @@ as aliases for the existing ElevenLabs slot. The last valid entry wins under
 the existing parser rules. Import uses the existing encrypted key store and
 status refresh. Settings Visualizer shows saved status without displaying the
 value.
+
+## 264. Visualizer music sync and simplified settings
+
+### 264.1 Live audio analysis and frame pacing
+
+Amends §257 and §259. The visualizer listener disables `AnalyserNode`
+temporal smoothing (`smoothingTimeConstant = 0`) and reads the trailing 512
+samples in bar mode so transients arrive without built-in FFT smearing.
+`DotVizAudio` reads `getFloatFrequencyData` (avoiding `-30 dB` byte-spectrum
+clipping on mastered music), computes Parseval-correct band energy with slow
+global/per-band AGC to preserve macro-dynamics and headroom, combines trailing
+512-sample LP/HP time-domain transient flux with per-bin positive log-spectral
+flux for kick, snare (100 ms refractory for rapid snare rolls) and hi-hat
+detection, locks tempo over a 6 s onset autocorrelation ring with bar
+harmonics, phase-locks beats to both kicks and backbeat snares, and derives
+section/drop transitions from bass dynamics and snare density.
+
+The listener uses drift-free monotonic timeout scheduling (preventing 16 ms
+truncation drift and catch-up bursts) while main's `due()` pacer allows 2 ms
+arrival jitter without dropping 60 Hz frames. `screen.js` extrapolates beat and
+bar phase and decays impulse envelopes between IPC frames so 120 Hz displays
+animate smoothly without stair-stepping. All nine visualizer designs map kicks,
+snares, hats, bass dynamics and silence directly onto immediate visual impulses
+and calm stillness.
+
+### 264.2 Simplified Settings and built-in design defaults
+
+Amends §260 and §262. Settings › Visualizer removes per-design option controls
+(such as Swirl, Linger, Volumetric light and Detail) and keeps Design,
+Palette, Intensity, Bar pulse, Home background, Mini window and the ElevenLabs
+key. `screen.js` applies each design's built-in defaults regardless of stale
+saved per-design options, while `visualizer-settings.js` preserves `options`
+schema validation for legacy profiles.

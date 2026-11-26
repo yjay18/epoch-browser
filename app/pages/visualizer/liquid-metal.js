@@ -545,9 +545,9 @@ void main() {
           const calmK = home ? 0.45 : 1;
           const pal = ctx.palette;
 
-          // --- low-pass audio bands (attack ~80ms, release ~300ms) ---
-          const aAtk = 1 - Math.exp(-dt / 0.08);
-          const aRel = 1 - Math.exp(-dt / 0.30);
+          // --- snappy audio bands (attack ~18ms, release ~130ms so chrome reacts right on the beat) ---
+          const aAtk = 1 - Math.exp(-dt / 0.018);
+          const aRel = 1 - Math.exp(-dt / 0.13);
           if (first) {
             lpBand[0] = audio.sub; lpBand[1] = audio.bass; lpBand[2] = audio.lowMid;
             lpBand[3] = audio.mid; lpBand[4] = audio.highMid; lpBand[5] = audio.high; lpBand[6] = audio.air;
@@ -585,47 +585,47 @@ void main() {
           }
           if (audio.kick.hit) {
             const ks = audio.kick.strength;
-            spV[0] = Math.min(6.0, spV[0] + (3.6 + 2.8 * ks) * calmK);
-            spV[3] = Math.min(2.6, spV[3] + (1.2 + 1.4 * ks) * calmK);
-            kickTgt = Math.max(kickTgt, 0.7 + 0.3 * ks);
+            spV[0] = Math.min(8.5, spV[0] + (5.2 + 4.0 * ks) * calmK);
+            spV[3] = Math.min(4.2, spV[3] + (2.2 + 2.4 * ks) * calmK);
+            kickTgt = Math.max(kickTgt, 0.85 + 0.45 * ks);
           }
           if (audio.beat || audio.kick.hit) {
-            const nudg = (1.1 + 1.3 * wBuild + 2.1 * wDrop) * calmK;
-            spV[4] = Math.min(3.4, spV[4] + nudg);
+            const nudg = (1.8 + 1.5 * wBuild + 2.4 * wDrop) * calmK;
+            spV[4] = Math.min(4.6, spV[4] + nudg);
           }
           if (audio.snare.hit) {
             const ss = audio.snare.strength;
-            spV[1] = Math.min(5.2, spV[1] + (3.2 + 2.4 * ss) * calmK);
-            snareTgt = Math.max(snareTgt, 0.7 + 0.3 * ss);
+            spV[1] = Math.min(7.5, spV[1] + (4.6 + 3.4 * ss) * calmK);
+            snareTgt = Math.max(snareTgt, 0.85 + 0.45 * ss);
           }
-          if (audio.hat.hit) hatE = Math.max(hatE, audio.hat.strength);
+          if (audio.hat.hit) hatE = Math.max(hatE, 0.55 + 0.65 * audio.hat.strength);
 
-          // Step critically damped impulse springs (capped peak velocity)
-          springScalar(spX, spV, 0, 0, 8.8, dt, 6.0);  // squeeze
-          springScalar(spX, spV, 1, 0, 7.8, dt, 5.2);  // split
-          springScalar(spX, spV, 2, 0, 3.0, dt, 4.2);  // drop burst
-          springScalar(spX, spV, 3, 0, 9.2, dt, 2.6);  // kick breathe
-          springScalar(spX, spV, 4, 0, 6.8, dt, 3.4);  // rotation beat nudge
+          // Step critically damped impulse springs (tight & punchy)
+          springScalar(spX, spV, 0, 0, 13.5, dt, 8.5);  // squeeze
+          springScalar(spX, spV, 1, 0, 12.0, dt, 7.5);  // split
+          springScalar(spX, spV, 2, 0, 3.6, dt, 4.8);   // drop burst
+          springScalar(spX, spV, 3, 0, 14.0, dt, 4.2);  // kick breathe
+          springScalar(spX, spV, 4, 0, 10.5, dt, 4.6);  // rotation beat nudge
 
-          const merge = clamp(spX[0], 0, 0.55);
-          const split = clamp(spX[1], 0, 0.55);
-          const burst = clamp(spX[2], 0, 0.75);
-          const breathe = 1 + 0.08 * clamp(spX[3], 0, 0.3) * K * (1 - wBreak);
+          const merge = clamp(spX[0], 0, 0.68);
+          const split = clamp(spX[1], 0, 0.68);
+          const burst = clamp(spX[2], 0, 0.8);
+          const breathe = 1 + 0.16 * clamp(spX[3], 0, 0.48) * K * (1 - 0.5 * wBreak);
 
-          // Smooth studio lighting & ripple envelopes
-          kickTgt *= Math.exp(-dt * 5.0);
-          snareTgt *= Math.exp(-dt * 5.5);
-          ripTgt *= Math.exp(-dt * 0.65);
-          kickL += (kickTgt - kickL) * (1 - Math.exp(-dt * 18));
-          snareL += (snareTgt - snareL) * (1 - Math.exp(-dt * 18));
-          ripA += (ripTgt - ripA) * (1 - Math.exp(-dt * 10));
-          hatE *= Math.exp(-dt * 7.0);
-          ripR += dt * 1.5;
+          // Snappy studio lighting & ripple envelopes (direct attack on hit!)
+          kickTgt *= Math.exp(-dt * 8.0);
+          snareTgt *= Math.exp(-dt * 9.0);
+          ripTgt *= Math.exp(-dt * 0.75);
+          kickL += (kickTgt - kickL) * (kickTgt > kickL ? 1 : 1 - Math.exp(-dt * 24));
+          snareL += (snareTgt - snareL) * (snareTgt > snareL ? 1 : 1 - Math.exp(-dt * 24));
+          ripA += (ripTgt - ripA) * (1 - Math.exp(-dt * 14));
+          hatE *= Math.exp(-dt * 11.0);
+          ripR += dt * 1.6;
 
           // --- continuous rotation with eased beat impulses ---
-          const baseOmega = (0.24 + 0.28 * tension + 0.32 * wDrop - 0.08 * wBreak) * calmK;
-          spin += dt * (baseOmega + clamp(spX[4], 0, 0.55));
-          tm += dt * (0.52 + 0.35 * lpLevel * K + 0.55 * tension) * calmK;
+          const baseOmega = (0.10 + 0.42 * lpLevel * K + 0.28 * tension + 0.32 * wDrop - 0.06 * wBreak) * calmK;
+          spin += dt * (baseOmega + clamp(spX[4], 0, 0.85));
+          tm += dt * (0.22 + 0.85 * lpLevel * K + 0.55 * tension) * calmK;
 
           // --- body blobs (critically damped springs on position and radius) ---
           const n = Math.round(clamp(S.blobs == null ? 6 : S.blobs, 3, 8));
@@ -654,8 +654,8 @@ void main() {
               bv[i * 3] = 0; bv[i * 3 + 1] = 0; bv[i * 3 + 2] = 0;
               br[i] = rTgt; brv[i] = 0;
             } else {
-              springVec3(bp, bv, i * 3, tx, ty, tz, 8.2, dt, 1.9);
-              springScalar(br, brv, i, rTgt, 8.8, dt, 0.42);
+              springVec3(bp, bv, i * 3, tx, ty, tz, 13.5, dt, 3.4);
+              springScalar(br, brv, i, rTgt, 14.5, dt, 0.85);
             }
             const ri = br[i] < 0 ? 0 : br[i];
             B[i * 4] = bp[i * 3]; B[i * 4 + 1] = bp[i * 3 + 1]; B[i * 4 + 2] = bp[i * 3 + 2]; B[i * 4 + 3] = ri;
@@ -839,10 +839,10 @@ void main() {
           gl.uniform1i(u.uRefl, q === 'full' ? 2 : q === 'home' ? 1 : 0);
           gl.uniform1i(u.uFinish, S.finish === 'tinted' ? 1 : S.finish === 'black chrome' ? 2 : 0);
           gl.uniform4f(u.uLights,
-            (kickL * 0.8 + wDrop * 0.3) * calmK,
-            (snareL * 0.8 + tension * 0.6) * calmK,
+            (kickL * 1.35 + lpBand[1] * 0.45 + wDrop * 0.25) * calmK,
+            (snareL * 1.35 + tension * 0.6) * calmK,
             hatE,
-            (0.5 + 0.5 * lpAvg + 0.9 * tension + 0.6 * wDrop + 0.9 * burst - 0.3 * wBreak) * (home ? 0.55 : 1));
+            (0.35 + 0.95 * lpBand[1] * K + 0.85 * kickL + 0.9 * tension + 0.5 * wDrop + 0.9 * burst - 0.25 * wBreak) * (home ? 0.7 : 1));
           gl.uniform1f(u.uEnvRot, envRot);
           gl.uniform1f(u.uFilm, t * 0.05 + tension * 0.5);
           G.drawFullscreen();
@@ -863,7 +863,7 @@ void main() {
           gl.uniform1i(comp.u.uBloom, 1);
           gl.uniform1f(comp.u.uBloomAmt, bloomOn ? 0.3 + 0.2 * wDrop : 0);
           // drop flash: one capped smooth exposure lift (< +25%)
-          const expo = (home ? 0.5 : 1.0) * (1 + 0.24 * burst + 0.05 * kickL * wDrop);
+          const expo = (home ? 0.72 : 1.0) * (1 + 0.24 * burst + 0.14 * kickL + 0.08 * snareL);
           gl.uniform1f(comp.u.uExpo, expo * 1.15);
           gl.uniform1f(comp.u.uVig, home ? 0.9 : 0.6);
           gl.uniform2f(comp.u.uRes, W, H);

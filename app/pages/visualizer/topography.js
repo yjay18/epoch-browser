@@ -509,45 +509,46 @@ void main() {
           const sweepTgt = (s === 'break' ? 0.35 : 1) * (home ? 0.5 : small ? 0.72 : 1);
           sweepA += (sweepTgt - sweepA) * Math.min(1, sdt * 2);
 
-          // terrain dynamics
-          const driftSpd = (s === 'break' ? 0.012 : 0.02 + tension * 0.03) * slow;
+          // terrain dynamics driven directly by kicks, bass, snares, and level
+          const driftSpd = (0.008 + 0.045 * audio.level * K + tension * 0.03) * slow;
           driftX += dt * driftSpd;
           driftY += dt * driftSpd * 0.6;
-          const scaleT = (s === 'break' ? 0.78 : s === 'build' ? 1 + tension * 0.45 : s === 'drop' ? 1.25 : 1) * (home ? 0.85 : 1);
-          scale += (scaleT - scale) * Math.min(1, sdt * 1.5);
-          const ridgeT = 0.12 + audio.mid * 0.5 * K + (audio.snare.hit ? 0.25 * K : 0);
-          ridge += (ridgeT - ridge) * Math.min(1, sdt * (audio.snare.hit ? 30 : 3));
-          if (audio.hat.hit) fine = Math.min(1.6, fine + 0.35 * audio.hat.strength * K);
-          fine += (audio.high * 0.9 * K - fine) * Math.min(1, sdt * 4);
-          const lvlT = (small ? 6.5 : 11) * (+S.density || 1) * (1 + tension * 0.55) * (s === 'break' ? 0.85 : 1);
-          lvl += (lvlT - lvl) * Math.min(1, sdt * 1.5);
-          lvOff -= dt * 0.08 * slow * (s === 'break' ? 0.5 : 1);
-          idxBoost = Math.max(0, idxBoost - dt * 3);
-          if (audio.kick.hit) idxBoost = 0.25 * audio.kick.strength * (home ? 0.4 : 1);
+          idxBoost *= Math.exp(-dt * 9);
+          if (audio.kick.hit) idxBoost = Math.max(idxBoost, (0.55 + 0.55 * audio.kick.strength) * (home ? 0.6 : 1));
+          const scaleT = (s === 'break' ? 0.76 : s === 'build' ? 1 + tension * 0.45 : s === 'drop' ? 1.24 : 0.96) * (1 + 0.22 * idxBoost * K + 0.14 * audio.bass * K) * (home ? 0.9 : 1);
+          scale += (scaleT - scale) * Math.min(1, sdt * (scaleT > scale ? 22 : 7));
+          const ridgeT = 0.10 + audio.mid * 0.7 * K + (audio.snare.hit ? 0.45 * K : 0);
+          ridge += (ridgeT - ridge) * Math.min(1, sdt * (audio.snare.hit ? 34 : 6));
+          if (audio.hat.hit) fine = Math.min(1.8, fine + 0.55 * audio.hat.strength * K);
+          fine += (audio.high * 1.15 * K - fine) * Math.min(1, sdt * 7);
+          const lvlT = (small ? 6.5 : 11) * (+S.density || 1) * (1 + tension * 0.55 + 0.12 * audio.bass) * (s === 'break' ? 0.85 : 1);
+          lvl += (lvlT - lvl) * Math.min(1, sdt * 4);
+          lvOff -= dt * (0.04 + 0.26 * audio.level * K + 0.45 * idxBoost) * slow * (s === 'break' ? 0.5 : 1);
 
-          // peaks: two bass mountains, low-mid hill, mid ridge, high-mid knoll, sub swell
+          // peaks: fast attack on kicks/bands, musical decay so mountains physically breathe with the beat
           const bands = [audio.bass, audio.bass, audio.lowMid, audio.mid, audio.highMid, audio.sub];
-          const gain = [1.35, 1.0, 0.7, 0.5, 0.4, 0.45];
-          const rad = [0.3, 0.26, 0.28, 0.2, 0.15, 0.5];
+          const gain = [1.45, 1.15, 0.85, 0.75, 0.6, 0.55];
+          const rad = [0.32, 0.28, 0.28, 0.22, 0.16, 0.52];
           const wx = asp * 0.62;
           for (let i = 0; i < PK; i++) {
             const ph = pkPh[i];
             pk[i * 4] = wx * Math.sin(t * 0.031 * slow * (1 + i * 0.17) + ph);
             pk[i * 4 + 1] = 0.6 * Math.cos(t * 0.027 * slow * (1 + i * 0.23) + ph * 1.3);
             let a = bands[i] * gain[i] * K;
-            if (i < 2) a += audio.kick.strength * 0.12 * K;
-            pkAmp[i] += (a - pkAmp[i]) * Math.min(1, sdt * (i < 2 ? 8 : 3));
-            pk[i * 4 + 2] = pkAmp[i] * (s === 'break' ? 0.6 : 1);
-            pk[i * 4 + 3] = rad[i] * (1 - tension * 0.2);
+            if (i < 2) a += (audio.kick.strength * 0.48 + idxBoost * 0.25) * K;
+            const rate = a > pkAmp[i] ? (i < 2 ? 28 : 20) : (i < 2 ? 7.5 : 5.5);
+            pkAmp[i] += (a - pkAmp[i]) * Math.min(1, sdt * rate);
+            pk[i * 4 + 2] = pkAmp[i] * (s === 'break' ? 0.65 : 1);
+            pk[i * 4 + 3] = rad[i] * (1 - tension * 0.2 + (i < 2 ? 0.12 * idxBoost : 0));
           }
 
           // snare survey ping from the main peak
-          if (audio.snare.hit && ping < 0.4 && !small) {
-            ping = 0.9 * (home ? 0.5 : 1);
+          if (audio.snare.hit && ping < 0.72 && !small) {
+            ping = (0.75 + 0.35 * audio.snare.strength) * (home ? 0.65 : 1);
             pingX = pk[0]; pingY = pk[1]; pingR = 0.02;
           }
-          ping = Math.max(0, ping - dt * 1.6);
-          pingR += dt * 0.45;
+          ping = Math.max(0, ping - dt * 2.2);
+          pingR += dt * 0.68;
 
           // drop: earthquake ripple from the centre re-forms the land
           if (audio.drop) {

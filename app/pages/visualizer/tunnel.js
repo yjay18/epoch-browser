@@ -315,32 +315,34 @@ void main() {
           if (audio.drop) warp = 1;
           warp *= Math.exp(-dt * 0.75);
 
-          // speed locked to tempo: rings per beat by section, eased between sections
+          // speed locked to tempo + kicks & bass surge (slows naturally in quiet breaks)
           const bps = (audio.bpm || 120) / 60;
-          const rpb = (0.5 + 0.0 * wBuild) * (1 - wBreak) + 0.12 * wBreak + 1.6 * tension * tension + 0.8 * wDrop;
-          const tgtSpeed = rpb * bps * SPACING * (S.speed || 1) * calmK * (1 + 6 * warp * warp * (home ? 0.2 : 1));
-          speed += (tgtSpeed - speed) * (1 - Math.exp(-dt * 3));
+          const rpb = (0.35 + 0.65 * audio.level * K) * (1 - wBreak) + 0.12 * wBreak + 1.6 * tension * tension + 0.8 * wDrop;
+          const tgtSpeed = (rpb + 1.15 * kickE * K + 0.45 * audio.bass * K) * bps * SPACING * (S.speed || 1) * calmK * (1 + 5.5 * warp * warp * (home ? 0.25 : 1));
+          speed += (tgtSpeed - speed) * (1 - Math.exp(-dt * 12));
           travel += speed * dt;
 
-          // roll and twist from the mids
-          roll += dt * (0.08 + (audio.mid - 0.35) * 0.9 * K) * calmK * (1 - 0.6 * wBreak);
+          // roll and twist from mids & snares
+          roll += dt * (0.04 + (audio.mid - 0.22) * 1.3 * K + rail * 0.85 * K) * calmK * (1 - 0.5 * wBreak);
           const shape = SHAPES[S.shape] || SHAPES.hexagon;
-          twist += ((shape[1] + (audio.lowMid - 0.4) * 0.05 * K) - twist) * (1 - Math.exp(-dt * 2));
+          twist += ((shape[1] + (audio.lowMid - 0.35) * 0.08 * K + 0.04 * kickE) - twist) * (1 - Math.exp(-dt * 5));
 
-          // beat flashes: mark the ring that will reach the camera on the next beat
-          if (audio.beatPhase < lastPhase - 0.5 || audio.kick.hit) {
-            const ahead = speed / bps + 0.6;
-            const id = Math.round((travel + ahead) / SPACING);
-            flash[((id % 16) + 16) % 16] = Math.min(1.2, 0.6 + 0.6 * audio.kick.strength) * (home ? 0.5 : 1);
-            kickE = 1;
+          // beat flashes: light both the near ring right at the camera AND the ahead ring for immediate punch + traveling wave
+          if (audio.kick.hit || audio.beat || audio.beatPhase < lastPhase - 0.5) {
+            const nearId = Math.round((travel + 1.1) / SPACING);
+            const farId = Math.round((travel + 2.8) / SPACING);
+            const fAmt = Math.min(1.5, 0.75 + 0.75 * Math.max(audio.kick.strength, audio.pulse * 0.7)) * (home ? 0.75 : 1);
+            flash[((nearId % 16) + 16) % 16] = Math.max(flash[((nearId % 16) + 16) % 16], fAmt);
+            flash[((farId % 16) + 16) % 16] = Math.max(flash[((farId % 16) + 16) % 16], fAmt * 0.85);
+            kickE = Math.max(kickE, audio.kick.hit ? 0.65 + 0.55 * audio.kick.strength : 0.45);
           }
           lastPhase = audio.beatPhase;
-          for (let i = 0; i < 16; i++) flash[i] *= Math.exp(-dt * 0.9);
-          if (audio.snare.hit) rail = Math.max(rail, 0.6 * audio.snare.strength + 0.2);
-          rail *= Math.exp(-dt * 6);
-          if (audio.hat.hit) hatE = Math.max(hatE, audio.hat.strength);
-          hatE *= Math.exp(-dt * 10);
-          kickE *= Math.exp(-dt * 5);
+          for (let i = 0; i < 16; i++) flash[i] *= Math.exp(-dt * 2.2);
+          if (audio.snare.hit) rail = Math.max(rail, 0.75 + 0.75 * audio.snare.strength);
+          rail *= Math.exp(-dt * 9);
+          if (audio.hat.hit) hatE = Math.max(hatE, 0.55 + 0.65 * audio.hat.strength);
+          hatE *= Math.exp(-dt * 12);
+          kickE *= Math.exp(-dt * 8.5);
 
           lin(pal.rgb[0], acc, 1);
           lin(pal.rgb[1], sec, 1);
@@ -348,8 +350,8 @@ void main() {
           lin(pal.rgb[3], con, 1);
           lin(pal.bgRgb, bgc, 1);
 
-          const glow = (S.glow || 1) * (home ? 0.55 : 1) * (1 + 0.15 * kickE * wDrop);
-          const streak = home ? 0 : clamp(tension * 1.1 + warp * 1.4 + 0.25 * wDrop);
+          const glow = (S.glow || 1) * (home ? 0.75 : 1) * (0.82 + 0.55 * kickE * K + 0.35 * audio.bass * K);
+          const streak = home ? 0 : clamp(tension * 1.1 + warp * 1.4 + 0.25 * wDrop + 0.28 * kickE);
           const wire = clamp(wBreak * 1.2);
 
           // ---- scene ----
@@ -368,7 +370,7 @@ void main() {
           gl.uniform1f(u.uRail, rail * calmK);
           gl.uniform1f(u.uWire, wire);
           gl.uniform1f(u.uStreak, streak);
-          gl.uniform1f(u.uFov, (mode === 'mini' ? 0.95 : 1.05) - 0.35 * warp - 0.1 * tension);
+          gl.uniform1f(u.uFov, (mode === 'mini' ? 0.95 : 1.05) - 0.35 * warp - 0.1 * tension - 0.08 * kickE * K);
           gl.uniform1f(u.uFog, 0.11 - 0.05 * wBreak + 0.03 * (home ? 1 : 0));
           gl.uniform1f(u.uGlow, glow);
           gl.uniform1f(u.uHat, hatE * calmK * (q === 'tile' ? 0.5 : 1));
@@ -395,12 +397,12 @@ void main() {
           gl.bindTexture(gl.TEXTURE_2D, bA.texture);
           gl.uniform1i(post.u.uBloom, 1);
           gl.uniform1f(post.u.uBloomAmt, bloomOn ? 0.7 + 0.4 * wDrop : 0);
-          const zoom = home ? 0 : 0.32 * warp + 0.06 * tension + 0.02 * wDrop * kickE;
+          const zoom = home ? 0 : 0.32 * warp + 0.06 * tension + 0.065 * kickE * K;
           gl.uniform1f(post.u.uZoom, zoom);
-          gl.uniform1f(post.u.uChroma, home ? 0 : 0.05 * warp + 0.008 * tension);
+          gl.uniform1f(post.u.uChroma, home ? 0 : 0.05 * warp + 0.008 * tension + 0.01 * kickE * K);
           gl.uniform1i(post.u.uTaps, TAPS[q] || 8);
-          // drop lift capped (+25%), decays over ~1.3 s; kicks add a small local pulse only
-          gl.uniform1f(post.u.uExpo, (home ? 0.5 : 1.1) * (1 + 0.25 * warp * warp));
+          // drop lift capped (+25%); kicks add crisp localized pulse
+          gl.uniform1f(post.u.uExpo, (home ? 0.72 : 1.1) * (1 + 0.25 * warp * warp + 0.18 * kickE * K));
           gl.uniform1f(post.u.uTime, t % 100);
           gl.uniform1f(post.u.uVig, home ? 1.0 : 0.7);
           G.drawFullscreen();
