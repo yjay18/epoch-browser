@@ -8,7 +8,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const placements = value => preferences.set('visualizer', { bar: false, home: false, mini: false, ...value });
   placements();
   const media = require('../media-state');
-  const { Menu, app, ipcMain, webContents, powerMonitor, screen: displays } = require('electron');
+  const { BaseWindow, Menu, app, ipcMain, webContents, powerMonitor, screen: displays } = require('electron');
   const { createServer } = require('node:http');
   const requests = [];
   let response = 'words';
@@ -369,10 +369,24 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
 
     placements();
     tabs.activate(b);
-    await command('/visualize pip');
-    await required('Picture command pins the active web tab with automatic mini off', () =>
-      state(W)?.explicit && state(W).panel && state(W).pin === second && ready());
+    const workspaceCalls = [];
+    const realWorkspaces = BaseWindow.prototype.setVisibleOnAllWorkspaces;
+    BaseWindow.prototype.setVisibleOnAllWorkspaces = function (...args) {
+      workspaceCalls.push(args);
+      return realWorkspaces.apply(this, args);
+    };
+    try {
+      await command('/visualize pip');
+      await required('Picture command pins the active web tab with automatic mini off', () =>
+        state(W)?.explicit && state(W).panel && state(W).pin === second && ready());
+    } finally {
+      BaseWindow.prototype.setVisibleOnAllWorkspaces = realWorkspaces;
+    }
     const picture = state(W);
+    check('Panel joins all workspaces without transforming the macOS process type',
+      picture.panel.isVisibleOnAllWorkspaces() &&
+      workspaceCalls.some(([all, opts]) => all === true && opts?.visibleOnFullScreen === true && opts?.skipTransformProcessType === true),
+      JSON.stringify(workspaceCalls));
     tabs.activate(a);
     W.win.emit('blur');
     secondWindow.win.emit('focus');

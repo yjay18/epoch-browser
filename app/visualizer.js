@@ -553,10 +553,8 @@ function moveToPanel(s) {
   s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
   panel.on('closed', () => { if (s.panel === panel) disposePresentation(s); });
   configure(s);
-  if (!context.isTest) {
-    panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    panel.showInactive();
-  }
+  panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  if (!context.isTest) panel.showInactive();
 }
 
 function depart(W) {
