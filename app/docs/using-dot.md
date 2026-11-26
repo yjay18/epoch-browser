@@ -339,3 +339,11 @@ your history, cannot type into password or card fields, and cannot press pay or 
 Select text on a web page and choose **Add to note** to keep it with its source. In Notes, paste or drop an image to add it to the document. **More** offers PDF and Markdown export; **Markdown with images** saves a folder containing the document and its images.
 
 Settings › AI › AI features hides and disables model features across profiles. Turn it on to show them again. Saved chats, keys and settings remain.
+
+## Music visualizer
+
+Choose **View › Visualizer** or press **⌥⌘V** to follow the latest playing tab.
+Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
+Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
+arrow keys to switch designs or move the pointer to show the palette and close
+controls. Press **Esc** to close.

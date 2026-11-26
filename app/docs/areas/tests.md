@@ -174,6 +174,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/e2eTourTargets.js](../../test/e2eTourTargets.js) — Every tour target must resolve in fresh and crowded Home states. Hidden disposable windows only.
 - [test/e2eTrail.js](../../test/e2eTrail.js) — Hidden trail map &#40;§182&#41;: a tab goes a → b → c, back to b, then on to x; holding Back shows a, b, c and the x branch.
 - [test/e2eUpdatefeed.js](../../test/e2eUpdatefeed.js) — Hidden signed feed acceptance &#40;§247, §249–§252&#41;: two profiles give one download, one prompt and one install lock; no real move or quit.
+- [test/e2eVisualizer.js](../../test/e2eVisualizer.js) — Hidden owner interactions with loopback media and device-free listener streams.
 - [test/e2eW10Notes.js](../../test/e2eW10Notes.js) — Hidden throwaway-profile UI and a scripted loopback chat model; no owner files or live provider.
 - [test/e2eW10NotesPanel.js](../../test/e2eW10NotesPanel.js) — The owner adds/removes the native Notes panel from quick settings; all content is local.
 - [test/e2eW10Passkey.js](../../test/e2eW10Passkey.js) — No leading header comment &#40;js&#41;.
@@ -330,6 +331,9 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
+- [test/visualizer-native-page.js](../../test/visualizer-native-page.js) — No leading header comment &#40;js&#41;.
+- [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Does tab capture divert the source&#39;s local playback? Helper renders to a &#39;none&#39; sink, so only the source can hold the speaker.
+- [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all nine visualizer designs.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.
 - [test/w10-notes-preload.js](../../test/w10-notes-preload.js) — The bridge never exposes folder approval; only the isolated preload&#39;s trusted click sends it.

@@ -1128,7 +1128,9 @@ const commandHandlers = {
 };
 let feedbackAvailable = false;
 dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
-const BROWSER = DotCommands.map(command => ({ ...command, run: commandHandlers[command.c] }));
+const BROWSER = DotCommands.map(command => ({
+  ...command, run: command.visualizer ? () => dot.visualize(command.c) : commandHandlers[command.c]
+}));
 
 const WITH_ARGS = /^\/(space|history|model|bookmarks|split|tabs|group|ungroup|translate|run|settings|recall|restyle)\s+(\S[\s\S]*)$/i;
 // "/mode" was the bar's switch: now one line that opens Settings › AI, where Free and Paid live

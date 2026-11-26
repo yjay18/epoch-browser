@@ -537,7 +537,27 @@
         "transcription-socket.js",
         "transcription.js",
         "voice-command.js",
-        "voice-realtime.js"
+        "voice-realtime.js",
+        "pages/preload-visualizer.js",
+        "pages/visualizer/listener.html",
+        "pages/visualizer.html",
+        "pages/visualizer/audio.js",
+        "pages/visualizer/bloom.js",
+        "pages/visualizer/constellation.js",
+        "pages/visualizer/gl.js",
+        "pages/visualizer/glyph-rain.js",
+        "pages/visualizer/host.js",
+        "pages/visualizer/ink.js",
+        "pages/visualizer/kaleidoscope.js",
+        "pages/visualizer/liquid-metal.js",
+        "pages/visualizer/listener.js",
+        "pages/visualizer/orbit.js",
+        "pages/visualizer.css",
+        "pages/visualizer/screen.js",
+        "pages/visualizer/topography.js",
+        "pages/visualizer/tunnel.js",
+        "pages/visualizer/vinyl.js",
+        "visualizer.js"
       ]
     },
     "extensions-plugins": {
@@ -1040,7 +1060,11 @@
         "test/feedback.js",
         "test/e2eFeedback.js",
         "test/e2eUpdatefeed.js",
-        "test/shotFeedback.js"
+        "test/shotFeedback.js",
+        "test/e2eVisualizer.js",
+        "test/visualizer-native-page.js",
+        "test/visualizer-native-probe.js",
+        "test/visualizer-shots.js"
       ]
     }
   },
@@ -4595,6 +4619,16 @@
           "target": "254",
           "scope": "tag error-ring lines by profile/incognito, reject separator/control chars in replyTo and log unhandledRejection via console.error"
         }
+      ]
+    },
+    "257": {
+      "summary": "Music visualizer capture, microphone lifetime and full-screen presentation",
+      "areas": [
+        "voice-media",
+        "shell-ipc",
+        "tabs-navigation",
+        "privacy-blocking",
+        "tests"
       ]
     }
   },

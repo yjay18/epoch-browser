@@ -202,6 +202,7 @@ function register(ctx) {
     const mine = () => st(P);
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
       if (permission === 'media' && media.isInternal(wc)) return callback(media.allowed(wc, details));
+      if (permission === 'display-capture' && !ctx.isTest && require('./visualizer').allowCapture(wc, details)) return callback(true);
       if(permission==='notifications'&&require('./focus').muted(P))return callback(false);
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
       if (SILENT.has(permission)) return callback(true);

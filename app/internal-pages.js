@@ -9,6 +9,7 @@ function pageOf(url) {
     const u = new URL(url);
     if (u.protocol !== 'file:') return null;
     const file = fileURLToPath(u), dir = path.dirname(file), name = path.basename(file);
+    if (file === path.join(PAGES_DIR, 'visualizer', 'listener.html')) return 'pages/visualizer/listener.html';
     if (!name.endsWith('.html')) return null;
     return dir === PAGES_DIR ? 'pages/' + name : dir === SHELL_DIR ? 'shell/' + name : null;
   } catch { return null; }

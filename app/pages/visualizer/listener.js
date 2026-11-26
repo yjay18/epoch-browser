@@ -1,0 +1,77 @@
+// Analyse on the silent sink. Only captured tab audio gets a playback element.
+'use strict';
+dotViz.onConfig(async ({ id, mic, muted, fixture, fallback }) => {
+  const context = new AudioContext({ sinkId: { type: 'none' } });
+  let stream, playback, timer;
+  function dispose() {
+    clearInterval(timer);
+    if (playback) { playback.pause(); playback.srcObject = null; }
+    stream?.getTracks().forEach(track => track.stop());
+    context.close().catch(() => {});
+  }
+  window.addEventListener('pagehide', dispose, { once: true });
+  try {
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.connect(context.destination);
+    if (fixture) {
+      const tone = context.createOscillator();
+      const output = context.createMediaStreamDestination();
+      tone.frequency.value = 440;
+      tone.connect(output);
+      tone.start();
+      stream = output.stream;
+    } else if (!fallback) {
+      stream = await navigator.mediaDevices.getUserMedia(mic ? { audio: true } : {
+        audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: id } },
+        video: false
+      });
+    }
+    if (stream) {
+      context.createMediaStreamSource(stream).connect(analyser);
+      stream.getAudioTracks()[0].addEventListener('ended', () => {
+        dispose();
+        dotViz.status('failed');
+      }, { once: true });
+    }
+    if (id && !fixture) {
+      playback = new Audio();
+      playback.muted = muted;
+      playback.srcObject = stream;
+      dotViz.onMute(value => { playback.muted = value; });
+      await playback.play();
+    }
+    if (fallback) {
+      let next = 0;
+      dotViz.onPCM(bytes => {
+        const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
+        const buffer = context.createBuffer(1, pcm.length, 24000);
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
+        const input = context.createBufferSource();
+        input.buffer = buffer;
+        input.connect(analyser);
+        next = Math.max(context.currentTime, next);
+        input.start(next);
+        next += buffer.duration;
+      });
+    }
+    await context.resume();
+    DotVizAudio.attach(context, analyser);
+    dotViz.status('live');
+    const events = { beat: 0, drop: 0, kick: 0, snare: 0, hat: 0 };
+    let last = performance.now() / 1000;
+    timer = setInterval(() => {
+      const now = performance.now() / 1000;
+      const audio = DotVizAudio.update(now, Math.min(0.1, now - last));
+      last = now;
+      for (const key of Object.keys(events)) {
+        if (audio[key]?.hit || audio[key] === true) events[key]++;
+      }
+      dotViz.frame({ ...audio, events });
+    }, 1000 / 60);
+  } catch {
+    dispose();
+    dotViz.status('failed');
+  }
+});

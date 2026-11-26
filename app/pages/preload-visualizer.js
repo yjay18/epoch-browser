@@ -1,0 +1,19 @@
+// Each visualizer document receives only its own fixed channels.
+const { contextBridge, ipcRenderer } = require('electron');
+const receive = (name, fn) => ipcRenderer.on('viz:' + name, (_event, value) => fn(value));
+const page = ipcRenderer.sendSync('dot:internal-page');
+if (page === 'pages/visualizer/listener.html') {
+  contextBridge.exposeInMainWorld('dotViz', {
+    onConfig: fn => receive('config', fn),
+    onMute: fn => receive('mute', fn),
+    onPCM: fn => receive('pcm', fn),
+    frame: value => ipcRenderer.send('viz:frame', value),
+    status: value => ipcRenderer.send('viz:status', value)
+  });
+} else if (page === 'pages/visualizer.html') {
+  contextBridge.exposeInMainWorld('dotViz', {
+    onFrame: fn => receive('screen-frame', fn),
+    subscribe: rate => ipcRenderer.send('viz:subscribe', rate),
+    close: () => ipcRenderer.send('viz:close')
+  });
+}

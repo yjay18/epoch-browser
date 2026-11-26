@@ -279,8 +279,9 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
+    onChange: s => { visualizer.muteChanged(W); W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
+      visualizer.close(W, false);
       W.chatViewerLayout?.();
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
@@ -302,7 +303,7 @@ function createWindow(P, { fill, body } = {}) {
     titleOf: (space, url) => (P.incognito ? '' : history.of(P).titleOf(space, url)), // a restored tab's title before it loads
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
-    onWebContents: (id, wc, { tour = false } = {}) => { if (tour) return blocker.watch(P, id, wc); if (require('./local-file-session').isSession(wc.session)) return; const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
+    onWebContents: (id, wc, { tour = false } = {}) => { if (tour) return blocker.watch(P, id, wc); if (require('./local-file-session').isSession(wc.session)) return; const stopVisualizer = visualizer.watch(W, id, wc); const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { stopVisualizer(); readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
     onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
@@ -329,7 +330,10 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
+  win.on('hide', () => visualizer.close(W, false));
+  win.on('minimize', () => visualizer.close(W, false));
   win.on('close', e => {
+    visualizer.close(W, false);
     const editors = [...m.internalContents('docs'), ...m.internalContents('draw'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed() && !wc.isCrashed())];
     if (!W.docsSaved && editors.length) {
       e.preventDefault();
@@ -410,6 +414,7 @@ function restore(m, body = {}) {
 
 /** P's window is gone: its runs, cards, ghosts and tasks end, its pages close, and a locked profile locks again. */
 function closeWindow(W) {
+  visualizer.close(W, false);
   require('./welcome-example').end(W, false);
   require('./feedback').closeWindow(W);
   const P = W.profile;
@@ -477,6 +482,8 @@ function saveSoon(W) {
   if (W.saveTimer || !alive(W) || W.profile.incognito) return; // pass D1: an incognito window saves nothing
   W.saveTimer = setTimeout(() => { W.saveTimer = null; if (alive(W) && !quitting) saveSession(W.profile); }, SAVE_MS);
 }
+
+const visualizer = require('./visualizer');
 
 function layout(W) {
   if (!alive(W)) return;
@@ -670,7 +677,8 @@ function raiseShell(W) {
   }
   navigation.raise(W);
   if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); return; }
-  const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays on top
+  const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays above the regular chrome
+  visualizer.raise(W);
 }
 async function focusShell(W, target, text) {
   if (W && target === 'find') {
@@ -1173,6 +1181,7 @@ function buildMenu(target = focusedW()) {
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
       ...binding('/fullscreen'), click: on(W => toggleFullScreen(W)) },
+      { label: 'Visualizer', ...binding('/visualize'), click: on(W => Promise.resolve(visualizer.toggle(W)).catch(() => visualizer.close(W))) },
       { label: 'Reader mode', ...binding('/reader'), click: on(W => reading.reader(W.profile, {}, W.tabs).catch(() => {})) },
       { label: 'Sidebar', ...binding('/sidebar'), click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
     {
@@ -1433,6 +1442,7 @@ app.whenReady().then(async () => {
     incognito, pip, split, print, tabGroups, tabActions, streaming, extensions, wallet, ownerFill, require('./site-shield'), require('./site-styles'), require('./site-apps'), require('./phone'), require('./media-player'), sidebar, limiter, reading, require('./reading-list'), require('./task-manager'), require('./memories'), require('./resume'), require('./backup'), require('./updates'), require('./routines'), require('./teach'), require('./privacy-guard'), require('./secure-dns'), require('./password-health'), require('./recall'), require('./write-ai'), require('./accounts'), require('./lab-cleanup'), require('./google-signin')]) m.register(ctx); // pass D1 then the tab pass last: their session hooks see every space session
   require('./dictation').register(ctx);
   require('./media-ipc').register(ctx);
+  visualizer.register(ctx);
   require('./captions').register(ctx); require('./meeting-notes').register(ctx); require('./docs').register(ctx); require('./trail').register(ctx); require('./sketch-page').register(ctx); require('./snooze').register(ctx); require('./page-outline').register(ctx); require('./listen-queue').register(ctx); require('./live-tile').register(ctx); require('./presentation').register(ctx); require('./inspector').register(ctx); require('./tab-collect').register(ctx); require('./source-jump').register(ctx); require('./storage-use').register(ctx);
   require('./art').register(ctx); require('./image-actions').register(ctx);
   require('./voice-command').register(ctx); require('./read-aloud').register(ctx); require('./voice-realtime').register(ctx);
@@ -1539,6 +1549,7 @@ app.on('web-contents-created', (_e, wc) => {
       wc.setIgnoreMenuShortcuts(!((i.meta || i.control) && ['a', 'c', 'v', 'x', 'z'].includes(String(i.key).toLowerCase())));
       return;
     }
+    if (owner && visualizer.input(owner, e, i)) return;
     if (owner && require('./tab-keys').input(owner, wc, e, i)) return;
     if (owner) { require('./voice-command').input(owner, e, i); sidebar.input(owner, wc, e, i); }
     const W = P && windowsOf(P).find(w => w.ghostsOpen && [w.shellView, w.tabRail, w.ghostView].some(v => v?.webContents === wc));

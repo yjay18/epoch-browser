@@ -1,0 +1,7 @@
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0b0c; color-scheme: dark; }
+canvas { display: block; width: 100%; height: 100%; }
+#controls { position: fixed; z-index: 1; top: 14px; right: 14px; display: flex; gap: 6px; align-items: center; transition: opacity .2s; }
+#controls.dormant { opacity: 0; pointer-events: none; }
+#controls:focus-within { opacity: 1; pointer-events: auto; }
+select, button { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 4px 8px; font: 13px system-ui; }
+#mic { position: fixed; z-index: 1; top: 20px; left: 20px; width: 8px; height: 8px; border-radius: 50%; background: #ff8248; }

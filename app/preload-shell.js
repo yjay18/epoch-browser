@@ -27,6 +27,7 @@ const box = r => (r && typeof r === 'object' ? { x: +r.x, y: +r.y, width: +r.wid
 const pathOf = f => { try { return webUtils && f ? webUtils.getPathForFile(f) : ''; } catch { return ''; } };
 
 if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.html') contextBridge.exposeInMainWorld('dot', {
+  visualize: command => call('visualizer:open', { command }),
   docs: { workspace: () => ipcRenderer.invoke('docs:workspace-open', {}), new: () => ipcRenderer.invoke('docs:new', {}), draw: () => ipcRenderer.invoke('draw:new', {}), boards: () => ipcRenderer.invoke('draw:boards', {}), open: id => ipcRenderer.invoke('docs:open', id === undefined ? {} : { id }) },
   platform: process.platform,
   feedback: { status: () => call('feedback:status', {}), prepare: () => call('feedback:prepare', {}), visible: open => call('feedback:visible', { open }), send: (input = {}) => { const p = { note: input.note, screenshot: input.screenshot, address: input.address }; if (input.replyTo !== undefined) p.replyTo = input.replyTo; if (input.errors !== undefined) p.errors = input.errors; if (input.boxes !== undefined) p.boxes = input.boxes; return call('feedback:send', p); } },

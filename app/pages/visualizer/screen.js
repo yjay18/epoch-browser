@@ -1,0 +1,78 @@
+// Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
+'use strict';
+const params = new URLSearchParams(location.search);
+const clock = new URLSearchParams(location.hash.slice(1));
+const fixed = params.get('shots') === '1' && clock.has('t');
+const canvas = document.querySelector('canvas');
+const design = document.querySelector('#design'), palette = document.querySelector('#palette');
+const controls = document.querySelector('#controls'), mic = document.querySelector('#mic');
+const view = new DotViz.View(canvas, null, { mode: 'full', directGL: !fixed });
+for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
+for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
+design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
+palette.value = DotViz.getPalette().id;
+view.set(DotViz.getDesign(design.value));
+design.onchange = () => view.set(DotViz.getDesign(design.value));
+palette.onchange = () => DotViz.setPalette(palette.value);
+document.querySelector('#close').onclick = () => dotViz.close();
+let timer;
+function showControls() {
+  controls.classList.remove('dormant');
+  clearTimeout(timer);
+  timer = setTimeout(() => controls.classList.add('dormant'), 2000);
+}
+window.addEventListener('mousemove', showControls);
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    dotViz.close();
+  }
+  if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || event.target.tagName === 'SELECT') return;
+  event.preventDefault();
+  const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+  design.selectedIndex = (design.selectedIndex + direction + design.length) % design.length;
+  design.onchange();
+  showControls();
+});
+let frame = null, seen = null;
+dotViz.onFrame(value => {
+  mic.hidden = !value?.mic;
+  frame = value?.audio || null;
+  if (!frame) seen = null;
+});
+function subscribe() {
+  dotViz.subscribe(document.hidden && params.get('fixture') !== '1' ? 0 : 60);
+}
+if (!fixed) {
+  document.addEventListener('visibilitychange', subscribe);
+  subscribe();
+}
+function draw(now) {
+  const time = now / 1000;
+  let audio = DotVizAudio.idle();
+  if (frame) {
+    const { events } = frame;
+    const changed = name => seen ? seen[name] !== events[name] : !!events[name];
+    audio = { ...frame, beat: changed('beat'), drop: changed('drop') };
+    for (const name of ['kick', 'snare', 'hat']) audio[name] = { ...frame[name], hit: changed(name) };
+    seen = events;
+  }
+  if (!document.hidden || params.get('fixture') === '1') view.render(audio, time);
+  requestAnimationFrame(draw);
+}
+if (fixed) {
+  requestAnimationFrame(() => {
+    const end = Math.max(0, Math.min(1200, Math.round(Number(clock.get('t')) * 60)));
+    const section = clock.get('section');
+    for (let i = 0; i <= end; i++) {
+      const time = i / 60;
+      const audio = DotVizAudio.fixture(time, section);
+      if (i % 3 === 0 || i === end || audio.drop) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
+    }
+    controls.style.visibility = 'hidden';
+    document.title = 'ready';
+  });
+} else {
+  showControls();
+  requestAnimationFrame(draw);
+}

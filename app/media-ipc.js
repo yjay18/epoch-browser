@@ -14,7 +14,7 @@ function register(ctx) {
     const event = { sender: wc, senderFrame: wc?.mainFrame };
     return !!wc && !wc.isDestroyed() && ctx.windows().some(W => [W.shellView, W.navigationView, W.tabRail, W.sidebarView, W.panelBar, W.panelDivider, W.performanceView, W.panelFrame, W.readAloudView].some(v => v?.webContents === wc) || SENDERS.slice(1).some(k => W.tabs?.isInternalSender(event, k)));
   };
-  require('./permissions').media.configure({ isTest: ctx.isTest, isInternal: own });
+  require('./permissions').media.configure({ isTest: ctx.isTest, isInternal: wc => own(wc) || require('./visualizer').isListener(wc) });
   require('./settings-store').onAnyChange?.((_P, key) => {
     if (key !== 'aiFeatures' || require('./settings-store').aiOn()) return;
     for (const W of ctx.windows()) {
