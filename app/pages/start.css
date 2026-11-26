@@ -1,3 +1,17 @@
 html,body{margin:0;width:100%;height:100%;background:#09090a;color:#ecebe6;font:13px ui-monospace,monospace}main{position:absolute;left:0;right:0;top:40%;text-align:center}span{font-size:24px}p{color:#8b8982}
 
 html,body { background:var(--bg,#09090a); color:var(--fg,#ecebe6); } span { transition:color var(--t-quick); }
+
+/* Restore the stage underneath the fading canvas for a single crossfade. */
+#dot-viz-home:not(.ready) { opacity: 0; }
+body:has(#dot-viz-home.playing) .dotted-stage { visibility: hidden; }
+html body:has(#dot-viz-home.ready) .dotted-home :is(.dotted-clock-block, .dotted-weather) {
+  background: #09090a66;
+  border-radius: 8px;
+  box-shadow: 0 0 0 6px #09090a66;
+  text-shadow: 0 1px 4px #000;
+}
+html body:has(#dot-viz-home.ready) .dotted-home :is(.dotted-clock, .dotted-date, .dotted-weather, .dotted-weather strong) {
+  color: #f4f2ee;
+  opacity: 1;
+}

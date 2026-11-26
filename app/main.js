@@ -709,14 +709,15 @@ async function importKeysFrom(W, file) {
   try {
     r = keys.readEnvFile(file);
     if (!r.ok) return r;
-    const label = id => (providers.preset(id) || {}).label || id, skipped = r.skipped.map(label);
+    const label = id => id === 'elevenlabs' ? 'ElevenLabs' : (providers.preset(id) || {}).label || id;
+    const skipped = r.skipped.map(label);
     if (!r.found.length) return { ok: false, error: 'bad-input', message: skipped.length ? `no usable key in that file · ${andList(skipped)} did not look like a key` : 'no known API keys in that file' };
     await W.shellReady;
     const choice = await prompt(W, { kind: 'key', origin: path.basename(file), text: `import keys for ${andList(r.found.map(x => label(x.preset)))}? They are encrypted with your Mac's keychain`,
       choices: [{ id: 'import', label: 'Import' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
     if (choice !== 'import') return { ok: false, error: 'cancelled', message: 'nothing was imported' };
     let saved;
-    try { saved = await keys.importKeys(r.found, W.profile, slotFor); }
+    try { saved = await keys.importKeys(r.found, W.profile, (id, P) => id === 'elevenlabs' ? id : slotFor(id, P)); }
     catch (e) { return { ok: false, error: e && (e.code === 'no-keychain' || e.code === 'locked') ? 'no-keychain' : 'internal', message: e && /Keychain/.test(e.message) ? e.message : 'the keys could not be saved' }; }
     for (const X of allW) { sendTo(X, 'settings', 'keys:update', {}); sendTo(X, 'chat', 'chat:update', { kind: 'models' }); } // keys are shared
     return { ok: true, imported: saved.map(label), skipped };

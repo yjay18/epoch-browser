@@ -13748,3 +13748,22 @@ priority over that placement. A trusted artwork click restores the pin in its
 own window. The close button, source document changes and source tab or
 window closure dispose the panel. Starting another explicit PiP replaces it.
 Tab deactivation checks the pin before automatic video PiP enters.
+
+## 263. Dotted Home visualizer and ElevenLabs key import
+
+### 263.1 Dotted Home background
+
+Amends §259.1. The bundled Dotted Home hides its art after the first audio
+frame reaches the visualizer. The full-opacity canvas sits below Home content
+and the inert iframe ignores pointer input. The clock and weather use local
+scrims. On playback stop the Dotted stage returns beneath the canvas while its
+existing five-second fade runs. Home retains its quality and 30 Hz delivery.
+City and plugin Home pages are outside the placement.
+
+### 263.2 ElevenLabs key import
+
+The Settings AI file import recognizes `ELEVENLABS_API_KEY` and `XI_API_KEY`
+as aliases for the existing ElevenLabs slot. The last valid entry wins under
+the existing parser rules. Import uses the existing encrypted key store and
+status refresh. Settings Visualizer shows saved status without displaying the
+value.

@@ -252,7 +252,8 @@ function info(slot, P) { return { ...storeFor(slot, P).info(slot), scope: scopeO
 // Names -> provider presets. Unknown names are ignored; a value is never logged, echoed, returned or written anywhere else.
 const ENV_NAMES = Object.freeze({ ANTHROPIC_API_KEY: 'anthropic', OPENCODE_API_KEY: 'opencode', COMMANDCODE_API_KEY: 'commandcode',
   COMMAND_CODE_API_KEY: 'commandcode', OPENAI_API_KEY: 'openai', OPENROUTER_API_KEY: 'openrouter', DEEPSEEK_API_KEY: 'deepseek',
-  MISTRAL_API_KEY: 'mistral', GROQ_API_KEY: 'groq', GEMINI_API_KEY: 'gemini', GOOGLE_API_KEY: 'gemini', CEREBRAS_API_KEY: 'cerebras' });
+  MISTRAL_API_KEY: 'mistral', GROQ_API_KEY: 'groq', GEMINI_API_KEY: 'gemini', GOOGLE_API_KEY: 'gemini', CEREBRAS_API_KEY: 'cerebras',
+  ELEVENLABS_API_KEY: 'elevenlabs', XI_API_KEY: 'elevenlabs' });
 const ENV_MAX = 64 * 1024;
 const keyLooksOk = k => k.length >= 20 && k.length <= 512 && /^[\x21-\x7e]+$/.test(k); // the same rule as keys:set
 const envFail = message => ({ ok: false, error: 'bad-input', message });
@@ -527,6 +528,10 @@ if (require.main === module) {
       assert.deepEqual(pr.found.map(x => x.key), [KA, KO, KC, KG], 'quotes, export and inline comments are stripped');
       assert.deepEqual(pr.skipped, ['mistral'], 'a value that is not a key is skipped and named; an empty one is ignored');
       assert.deepEqual(parseEnv(`GOOGLE_API_KEY=${KG}\nGEMINI_API_KEY=${'AIza' + 'h'.repeat(35)}`).found, [{ preset: 'gemini', key: 'AIza' + 'h'.repeat(35) }], 'the last line wins');
+      for (const name of ['ELEVENLABS_API_KEY', 'XI_API_KEY']) {
+        assert.deepEqual(parseEnv(`${name}=${KG}`).found, [{ preset: 'elevenlabs', key: KG }]);
+      }
+      assert.deepEqual(parseEnv(`ELEVENLABS_API_KEY=${KA}\nXI_API_KEY=${KG}`).found, [{ preset: 'elevenlabs', key: KG }]);
       for (const junk of ['{"ANTHROPIC_API_KEY":"' + KA + '"}', '-----BEGIN PRIVATE KEY-----\nMIIE', `ANTHROPIC_API_KEY=${KA}\u0000`, 'x'.repeat(ENV_MAX + 1)]) {
         const j = parseEnv(junk);
         assert.equal(j.ok, false); assert.ok(!JSON.stringify(j).includes(KA), 'a refusal never repeats the file');

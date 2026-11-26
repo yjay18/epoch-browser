@@ -326,7 +326,9 @@ function homeFrame(s, value) {
     value = { ...value, audio: { ...value.audio, waveform: Array.from(waveform), spectrum: Array.from(spectrum) } };
   }
   frame.executeJavaScript('window.dotVizHome?.(' + JSON.stringify(value) + ')').then(ready => {
-    if (initial && ready && !frame.detached && s.home === frame.parent) s.lastHomeFrame = frame;
+    if (!initial || !ready || !value.audio || frame.detached || s.home !== frame.parent || s.homeFade) return;
+    s.lastHomeFrame = frame;
+    s.home.executeJavaScript("document.getElementById('dot-viz-home')?.classList.add('ready', 'playing')").catch(() => {});
   }).catch(() => {});
 }
 function homeDocument(wc) {
@@ -334,7 +336,7 @@ function homeDocument(wc) {
   let frame, base;
   // A render frame mid-swap or already disposed throws on access; it is no Home document.
   try { frame = wc.mainFrame; base = frame.url.split(/[?#]/)[0]; } catch { return null; }
-  return base === url('start') || base === pathToFileURL(require('./paths').HOME_FILE).href ? frame : null;
+  return base === url('start') ? frame : null;
 }
 function allowsHomeFrame(wc, event, target) {
   if (!context || event.isMainFrame !== false || target !== homeURL()) return false;
@@ -399,12 +401,14 @@ function sync(W, snapshot) {
           frame.tabIndex = -1;
           frame.inert = true;
           Object.assign(frame.style, { position: 'fixed', inset: '0', width: '100%', height: '100%',
-            border: '0', pointerEvents: 'none', zIndex: location.pathname.endsWith('/start.html') ? '40' : '1' });
+            border: '0', pointerEvents: 'none', zIndex: '40' });
           document.body.append(frame);
         })()`).catch(() => {});
       }
       homeFrame(s, { policy: policy(W, 'home'), active: true });
     } else if (s.home && !s.homeFade) {
+      s.lastHomeFrame = null;
+      s.home.executeJavaScript("document.getElementById('dot-viz-home')?.classList.remove('playing')").catch(() => {});
       homeFrame(s, { active: false });
       s.homeFade = setTimeout(() => removeHome(s), FADE);
     }

@@ -352,8 +352,9 @@ Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
 left and right arrows to switch designs and up and down arrows to change palette.
 Move the pointer to show the overlay controls. Press **Esc** to close the full-screen overlay.
 
-While music plays, the playing tab's dot pulses and built-in Home can show the
-chosen design behind its content. Leave the full-screen visualizer to move it
+While music plays, the playing tab’s dot pulses. With Home background enabled,
+the visualizer replaces Dotted Home’s artwork while keeping its content usable.
+The artwork returns as the visualizer fades over five seconds. Leave the full-screen visualizer to move it
 into a mini window. Click the artwork to return to the original tab and window,
 or close it with **×** or the visualizer shortcut. The newest mini replaces
 the previous one. Automatic artwork fades when playback stops.
@@ -365,6 +366,10 @@ across tabs, windows, apps and Spaces, and shows idle artwork during a pause.
 It works with automatic **Mini window** off. Click the artwork to return to
 the source tab, or click **×** to close it. Closing the source tab or window,
 or navigating the source to another document, also closes it.
+
+To import an ElevenLabs key, use Settings › AI › **Import keys from a file…**
+with either `ELEVENLABS_API_KEY` or `XI_API_KEY` in the .env file. Settings ›
+Visualizer shows when the key is saved.
 
 Open Settings › **Visualizer** to change the look, intensity, placements and
 options for the selected design, or save an ElevenLabs key. With a saved key

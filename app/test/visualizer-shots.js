@@ -60,7 +60,23 @@ app.whenReady().then(async () => {
         let lo = 255, hi = 0;
         for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; lo = Math.min(lo, l); hi = Math.max(hi, l); }
         if (hi - lo < 8) throw Error('Blank placement capture: ' + ${JSON.stringify(mode)});
-        return canvas.toDataURL();
+        if (view.mode !== 'home') return canvas.toDataURL();
+        const home = document.createElement('canvas');
+        home.width = canvas.width;
+        home.height = canvas.height;
+        const ctx = home.getContext('2d');
+        ctx.drawImage(canvas, 0, 0);
+        ctx.scale(home.width / 960, home.height / 540);
+        ctx.fillStyle = '#09090a66';
+        ctx.beginPath();
+        ctx.roundRect(58, 60, 186, 104, 8);
+        ctx.fill();
+        ctx.fillStyle = '#f4f2ee';
+        ctx.font = '500 62px system-ui';
+        ctx.fillText('09:41', 68, 123);
+        ctx.font = '13px system-ui';
+        ctx.fillText('Thursday, November 26', 70, 147);
+        return home.toDataURL();
       })()`);
       const image = nativeImage.createFromDataURL(png);
       if (image.isEmpty()) throw Error('Empty placement capture: ' + mode);

@@ -22,6 +22,7 @@ module.exports = async h => {
   const urlOf = id => (tabs.list().tabs.find(t => t.id === id) || {}).url;
   let web = null, set = null, chatTab = null, dir = null, emulating = false;
   const slots = ['anthropic', 'opencode', 'commandcode', 'groq', 'openrouter'].map(id => providers.slotOf(id));
+  slots.push('elevenlabs');
   const savedKeys = slots.map(s => keys.get(s));
   try {
     await S('closePanel(); closeList(); setAskMode(false); document.activeElement.blur(); true');
@@ -209,9 +210,10 @@ module.exports = async h => {
     // ============ one-time key import ============
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-keys-'));
     const KA = 'sk-ant-e2e-' + 'a'.repeat(32), KO = 'oc-e2e-' + 'o'.repeat(32), KC = 'cc-e2e-' + 'c'.repeat(32), KG = 'gsk_e2e' + 'g'.repeat(32);
-    const values = [KA, KO, KC, KG];
+    const KE = 'synthetic-elevenlabs-import-fixture';
+    const values = [KA, KO, KC, KG, KE];
     const good = path.join(dir, 'fixture.env'), groq = path.join(dir, 'groq.env'), big = path.join(dir, 'big.env'), junk = path.join(dir, 'junk.env'), none = path.join(dir, 'none.env');
-    fs.writeFileSync(good, `# fixture\nANTHROPIC_API_KEY=${KA}\nexport OPENCODE_API_KEY="${KO}"\nCOMMANDCODE_API_KEY='${KC}'\nNOT_OURS=${'z'.repeat(40)}\n`);
+    fs.writeFileSync(good, `# fixture\nANTHROPIC_API_KEY=${KA}\nexport OPENCODE_API_KEY="${KO}"\nCOMMANDCODE_API_KEY='${KC}'\nXI_API_KEY=${KE}\nNOT_OURS=${'z'.repeat(40)}\n`);
     fs.writeFileSync(groq, `GROQ_API_KEY=${KG}\n`);
     fs.writeFileSync(big, `ANTHROPIC_API_KEY=${KA}\n` + '#'.repeat(70 * 1024));
     fs.writeFileSync(junk, JSON.stringify({ ANTHROPIC_API_KEY: KA }));
@@ -236,7 +238,7 @@ module.exports = async h => {
     let pending = SW.executeJavaScript(`dotInternal.keys.importFile()`);
     let c = await until(() => card());
     tap(false);
-    check('5d the import card names only the providers, never a value', !!c && /Import keys for Anthropic, OpenCode and Command Code\? They are encrypted with your Mac's keychain/.test(c.text)
+    check('5d the import card names only the providers, never a value', !!c && /Import keys for Anthropic, OpenCode, Command Code and ElevenLabs\? They are encrypted with your Mac's keychain/.test(c.text)
       && c.origin === 'fixture.env' && c.choices.some(x => x.startsWith('import:Import')) && c.choices.some(x => x.startsWith('cancel:Cancel')) && !values.some(v => c.text.includes(v)), c);
     check('5d the native picker chose the file (the page sends no path)', picked.length === 1 && Array.isArray(picked[0]) && picked[0].includes('openFile'));
     const before1 = slots.map(s => keys.get(s));
@@ -253,10 +255,17 @@ module.exports = async h => {
     tap(false); offChange();
     check('5d Import saves the keys for those providers', keys.get(providers.slotOf('anthropic')) === KA && keys.get(providers.slotOf('opencode')) === KO
       && keys.get(providers.slotOf('commandcode')) === KC && /confirm in the bar/.test(waiting), { waiting });
-    check('5d …the same way as typing them (shared by every profile, the change hook fires per slot)', changed.length === 3 && changed.every(x => x[1] === true && x[2] === null)
+    check('5d …the same way as typing them (shared by every profile, the change hook fires per slot)', changed.length === 4 && changed.every(x => x[1] === true && x[2] === null)
       && ['anthropic', 'opencode', 'commandcode'].every(id => keys.scopeOf(providers.slotOf(id), P0) === 'shared'), changed);
-    check('5d the settings page confirms it in its own words', !!await until(() => SW.executeJavaScript(`/^✓ Keys saved for Anthropic, OpenCode and Command Code/.test(document.getElementById('st-prov').textContent)`)),
+    check('5d the settings page confirms it in its own words', !!await until(() => SW.executeJavaScript(`/^✓ Keys saved for Anthropic, OpenCode, Command Code and ElevenLabs/.test(document.getElementById('st-prov').textContent)`)),
       await SW.executeJavaScript(`document.getElementById('st-prov').textContent`));
+    check('5d ElevenLabs uses its existing slot', keys.get('elevenlabs', P0) === KE);
+    await SW.executeJavaScript("openSettingsSection('visualizer'); true");
+    check('5d Visualizer shows the imported key status with an empty field', !!await until(() => SW.executeJavaScript(`(() => {
+      const field = document.querySelector('#visualizer-elevenlabs-key');
+      return field?.placeholder === 'Key saved' && field.value === '';
+    })()`)));
+    await SW.executeJavaScript("openSettingsSection('ai'); true");
     check('5d the chat picker sees the new keys', !!await until(() => D(`S.cat.providers.some(p => p.id === 'commandcode' && p.keySet)`)));
     check('5d the keys file is left untouched', fs.readFileSync(good).equals(goodBytes));
     // 3. refusals: too big, not a keys file, nothing we know; none of them shows a card or a value

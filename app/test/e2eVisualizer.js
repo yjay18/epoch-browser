@@ -263,6 +263,24 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const homeChild = () => homeWC.mainFrame.frames.find(frame => frame.url.includes('visualizer.html?mode=home'));
     await required('Home loads the visualizer while playing', () => homeChild());
     await required('Home receives drawable frames', () => homeChild()?.executeJavaScript('view.w > 0 && view.mode === "home" && frame?.waveform.length === 2048'));
+    await required('The Home visualizer hides Dotted art and renders at full opacity', async () =>
+      await homeWC.executeJavaScript("getComputedStyle(document.querySelector('.dotted-stage')).visibility === 'hidden'") &&
+      await homeChild()?.executeJavaScript("getComputedStyle(canvas).opacity === '1'"));
+    check('Home content is above the visualizer and receives clicks', await homeWC.executeJavaScript(`(() => {
+      const clock = document.querySelector('.dotted-clock-block');
+      const iframe = document.querySelector('#dot-viz-home');
+      const button = document.createElement('button');
+      button.style.pointerEvents = 'auto';
+      clock.append(button);
+      let clicked = false;
+      button.onclick = () => { clicked = true; };
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      hit?.click();
+      button.remove();
+      return clicked && Number(getComputedStyle(clock.closest('main')).zIndex) > Number(getComputedStyle(iframe).zIndex)
+        && getComputedStyle(iframe).pointerEvents === 'none' && iframe.inert;
+    })()`));
     placements({ bar: true, mini: true });
     await required('Home switch removes the placement live', () => !homeChild());
     placements({ bar: true, home: true, mini: true, design: 'tunnel' });
@@ -276,7 +294,12 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await second.executeJavaScript('fixture.player.pause()');
     await first.executeJavaScript('fixture.player.pause()');
     await required('Home fades on playback stop', () => homeChild()?.executeJavaScript('document.body.classList.contains("fading")'));
+    await required('Home artwork is revealed as the canvas fades', async () =>
+      await homeWC.executeJavaScript("getComputedStyle(document.querySelector('.dotted-stage')).visibility === 'visible'") &&
+      await homeChild()?.executeJavaScript("getComputedStyle(canvas).transitionProperty === 'opacity' && getComputedStyle(canvas).transitionDuration === '5s'"));
     await required('The Home fade disposes its page', () => !homeChild());
+    check('Dotted art remains visible after the Home fade', await homeWC.executeJavaScript(
+      "getComputedStyle(document.querySelector('.dotted-stage')).visibility === 'visible'"));
     await required('No automatic capture remains after playback stops', () => !state(W, true).helper && autoCapture.isDestroyed());
     await second.executeJavaScript('fixture.player.play()');
     await required('Home restarts after playback resumes', () => homeChild());
