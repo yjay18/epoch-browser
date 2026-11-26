@@ -1,6 +1,6 @@
 // Hidden owner interactions with loopback media and device-free listener streams.
 'use strict';
-module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep }) => {
+module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep, invoke }) => {
   const W = mainExports.windowOf(P0);
   const viz = require('../visualizer'), state = viz.testFixture(true);
   const media = require('../media-state');
@@ -11,6 +11,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
   const base = 'http://127.0.0.1:' + server.address().port;
   const original = tabs.activeId();
   const ids = [];
+  const store = require('../settings-store').of(P0), sidebar = store.get('sidebar');
+  const player = require('../media-player');
   let privateWindow, secondWindow;
   const required = async (label, predicate) => {
     const pass = await until(predicate);
@@ -77,6 +79,54 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     key(state(W).screen, 'V', ['alt', 'meta']);
     await required('Shortcut stops capture', () => stopped(shortcutCapture));
 
+    const split = require('../split');
+    const speaker = `document.querySelector('.tab[data-id="${a}"] .aud')`;
+    tabs.setMuted(a, true);
+    await required('Muted speaker is visible in the tab strip', () => S(`${speaker}?.getAttribute('aria-pressed') === 'true'`));
+    const audioMenu = async label => {
+      const previous = split._lastMenu();
+      await S(`${speaker}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2 }))`);
+      await required('Speaker menu offers ' + label + ' and Visualize', () => {
+        const items = split._lastMenu();
+        return items && items !== previous && items.map(item => item.label).join(',') === label + ',Visualize';
+      });
+      return split._lastMenu();
+    };
+    (await audioMenu('Unmute'))[0].click();
+    await required('Speaker menu unmutes', () => !first.isAudioMuted());
+    (await audioMenu('Mute'))[1].click();
+    await required('Speaker menu pins its tab while another tab plays', () =>
+      ready() && state(W)?.pin === first && state(W)?.source === first && media.current(second)?.playing);
+    viz.close(W);
+    await required('Unmuted speaker is updated', () => S(`${speaker}?.getAttribute('aria-pressed') === 'false'`));
+    await S(`${speaker}.click()`);
+    await required('Left-click still mutes without opening the visualizer', () => first.isAudioMuted() && !state(W));
+    tabs.setMuted(a, false);
+
+    store.set('sidebar', { ...sidebar, enabled: true });
+    require('../sidebar').sync(W);
+    const mini = W.sidebarView.webContents;
+    const visualizeButton = "document.querySelector('#mediaSidebar button[aria-label=Visualize]')";
+    await required('Background media player offers Visualize', async () => {
+      await player.refresh(W);
+      return mini.executeJavaScript(`!!${visualizeButton}`);
+    });
+    await mini.executeJavaScript(`${visualizeButton}.click()`);
+    await required('Media player pins its background tab', () =>
+      ready() && state(W)?.pin === second && state(W)?.source === second && tabs.activeId() === a);
+    viz.close(W);
+    const shell = W.shellView.webContents;
+    const action = { tabId: b, op: 'visualize' };
+    check('Forged requests from a web page are refused',
+      (await invoke('tabs:menu', first, { id: a, audio: true })).error === 'forbidden' &&
+      (await invoke('media:action', first, action)).error === 'forbidden');
+    const subframe = require('electron').ipcMain._invokeHandlers.get('tabs:menu');
+    check('Forged requests from a shell subframe are refused',
+      (await subframe({ sender: shell, senderFrame: {} }, { id: a, audio: true })).error === 'forbidden');
+    check('Non-web and mismatched player targets are refused',
+      !(await invoke('tabs:menu', shell, { id: tabs.homeTab(), audio: true })).ok &&
+      !(await invoke('media:action', mini, { ...action, tabId: a })).ok && !state(W));
+
     check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===20"));
     for (const text of ['/visualize', '/visualize tunnel', '/visualize mic', '/visualize mic vinyl']) {
       await command(text);
@@ -129,6 +179,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     check('A second same-profile window opens', mainExports.newWindow(P0, () => {}).ok);
     secondWindow = mainExports.windowOf(P0);
     await secondWindow.shellReady;
+    const otherShell = secondWindow.shellView.webContents;
+    check('A shell cannot target another window’s tab',
+      !(await invoke('tabs:menu', otherShell, { id: b, audio: true })).ok &&
+      !(await invoke('media:action', otherShell, { tabId: b, op: 'visualize' })).ok);
+    await invoke('media:state', W.shellView.webContents);
     await viz.open(secondWindow);
     try {
       await required('Same-profile overlays share a single capture', () => state(secondWindow)?.lastFrame &&
@@ -177,6 +232,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     viz.close(W);
     if (secondWindow && !secondWindow.win.isDestroyed()) secondWindow.win.close();
     if (privateWindow && !privateWindow.win.isDestroyed()) privateWindow.win.close();
+    store.set('sidebar', sidebar);
     viz.testFixture(false);
     tabs.activate(original);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });

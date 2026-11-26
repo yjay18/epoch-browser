@@ -412,6 +412,7 @@ tabsEl.addEventListener('contextmenu', e => {
   const l = e.target.closest('.glabel'), n = !l && e.target.closest('.tab:not(.leaving)'); if (!l && !n) return;
   e.preventDefault();
   if (drag) return;
+  if (n && e.target.closest('.aud')) { call(dot.tabs.audioMenu(+n.dataset.id)); return; }
   call(l ? dot.groups.menu(+l.dataset.group) : dot.tabs.menu(+n.dataset.id, picked.has(+n.dataset.id) ? [...picked] : undefined)).then(r => { if (!r.ok) echo(errText(r)); });
 });
 tabsEl.addEventListener('keydown', e => {
