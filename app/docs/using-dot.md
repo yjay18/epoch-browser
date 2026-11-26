@@ -343,6 +343,9 @@ Settings › AI › AI features hides and disables model features across profile
 ## Music visualizer
 
 Choose **View › Visualizer** or press **⌥⌘V** to follow the latest playing tab.
+Right-click a web tab’s speaker icon and choose **Visualize**, or use **Visualize**
+in the sidebar media player. Both open full screen pinned to that tab. Click
+the speaker icon to toggle mute.
 Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
 Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
 arrow keys to switch designs or move the pointer to show the palette and close

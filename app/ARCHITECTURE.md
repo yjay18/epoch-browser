@@ -13591,3 +13591,19 @@ palette, intensity (0.3 to 1.7), the bar, Home and mini placements, per-design
 options and the lyrics switch. A placement left `null` follows the system: on,
 or off under Reduce motion. An explicit true or false is the owner's choice.
 Options are kept per design as bounded numbers, switches and short text.
+
+## 258. Tab and media player visualizer controls
+
+### 258.1 Speaker menu
+
+Right-clicking a tab's speaker opens a native Mute or Unmute and Visualize
+menu. A left click still toggles mute. The shell-only tab menu IPC checks the
+tab in the sender's window and its HTTP(S) URL. Menu callbacks recheck the
+live tab before acting. Visualize pins that tab regardless of other playback.
+
+### 258.2 Sidebar media player
+
+The sidebar media player offers Visualize for an HTTP(S) tab. The shell-only
+media action checks that the requested source is still the player's current
+candidate and belongs to that window before pinning it in the full-screen
+visualizer.

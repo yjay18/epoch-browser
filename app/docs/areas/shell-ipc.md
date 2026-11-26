@@ -18,6 +18,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §257 routes View › Visualizer, ⌥⌘V and the selectable `/visualize` rows to the owner window. The native overlay stacks above HTML full-screen video and restores page focus on close.
 
+§258 uses shell-only `tabs:menu` and `media:action` requests for pinned Visualize controls. Main checks the target HTTP(S) tab in the sender’s window.
+
 §249 calls `updates.onLaunch(first)` after startup window creation on packaged macOS builds so first launch outside `/Applications` shows one Dot prompt card (`Move Dot to Applications?`, `Not now` / `Move`).
 
 §256 amends §254: each error-ring line is tagged with its `profileId` (`null` for app-wide exceptions/rejections/child exits) and `incognito` flag (mapping `render-process-gone` `webContents` via `session` / `spaces.onSession`, falling back to `profiles.ofWebContents`), reports include only app-wide and sending-profile lines and never private-window lines, `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters in both main and shell, and `installErrorRing`'s `unhandledRejection` listener also writes the sanitized line to `console.error`.

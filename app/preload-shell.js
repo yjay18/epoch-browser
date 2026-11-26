@@ -91,6 +91,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     volume: (id, value) => call('tabs:volume', { id, value }), // §195
     close: id => call('tabs:close', { id }),
     activate: id => call('tabs:activate', { id }),
+    audioMenu: id => call('tabs:menu', { id, audio: true }),
     menu: (id, ids) => call('tabs:menu', { id, ...(Array.isArray(ids) ? { ids } : {}) }), // §190: ids: the picked tabs  // pass D1: the tab's native context menu (the tab pass: 27.7's whole menu)
     // the tab pass (27.11): a drag's drop (group: a number joins, null leaves, omitted keeps), a group label's drop,
     // every tab of this window for tab search, and one tab action (id omitted = the active tab)

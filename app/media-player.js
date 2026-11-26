@@ -29,13 +29,16 @@ function candidate(W) {
     (r.source.tabId ? !W.tabs.resourceTabs().some(t => t.id === r.source.tabId && t.visible) : !(W.panelId === r.source.panelId && W.panelShowing)))
     .sort((a, b) => Number(!!b.playing) - Number(!!a.playing) || b.at - a.at)[0];
 }
+function canVisualize(W, { wc, source }) {
+  return W.tabs.wcOf(source.tabId) === wc && /^https?:/.test(wc.getURL());
+}
 async function state(W) {
   let r = candidate(W); if (!r) return null;
   await mediaState.reconcile(r.wc); r = candidate(W); if (!r) return null;
   const [previous, next] = await Promise.all(['previoustrack', 'nexttrack'].map(a => session(r.wc, 'has:' + a)));
   if (candidate(W) !== r) return null;
   const tab = r.source.tabId && W.tabs.resourceTabs().find(t => t.id === r.source.tabId), panel = !tab && require('./sidebar').state(W).panels.find(p => p.id === r.source.panelId);
-  return { ...r.source, title: (r.wc.getTitle() || panel?.name || 'Media').slice(0, 200), favicon: tab?.favicon || (panel?.icon?.kind === 'favicon' ? panel.icon.value : ''), paused: r.paused, previous, next };
+  return { ...r.source, title: (r.wc.getTitle() || panel?.name || 'Media').slice(0, 200), favicon: tab?.favicon || (panel?.icon?.kind === 'favicon' ? panel.icon.value : ''), paused: r.paused, previous, next, visualize: canVisualize(W, r) };
 }
 async function refresh(W) {
   if (W.mediaDisposed || W.win?.isDestroyed?.()) return;
@@ -46,7 +49,12 @@ async function refresh(W) {
 }
 async function action(W, p) {
   const r = candidate(W);
-  if (!r || p.tabId !== r.source.tabId || p.panelId !== r.source.panelId || !['toggle', 'previous', 'next', 'go'].includes(p.op)) return { ok: false, error: 'bad-input' };
+  if (!r || p.tabId !== r.source.tabId || p.panelId !== r.source.panelId || !['toggle', 'previous', 'next', 'go', 'visualize'].includes(p.op)) return { ok: false, error: 'bad-input' };
+  if (p.op === 'visualize') {
+    if (!canVisualize(W, r)) return { ok: false, error: 'bad-input' };
+    await require('./visualizer').open(W, { tabId: r.source.tabId });
+    return { ok: true };
+  }
   if (p.op === 'go') {
     if (r.source.tabId) { W.tabs.setSpace(W.tabs.spaceOf(r.source.tabId)); W.tabs.activate(r.source.tabId); }
     else { const store = require('./settings-store').of(W.profile), sidebar = store.get('sidebar'); if (!sidebar.enabled) { const result = store.set('sidebar', { ...sidebar, enabled: true }); if (!result.ok) return result; } if (W.panelId !== r.source.panelId) require('./sidebar').open(W, r.source.panelId); ctx.layoutWindow(W); }

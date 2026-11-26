@@ -4630,6 +4630,10 @@
         "privacy-blocking",
         "tests"
       ]
+    },
+    "258": {
+      "summary": "Pinned visualizer entry points from the tab speaker and sidebar media player",
+      "areas": ["tabs-navigation", "shell-ipc", "voice-media", "tests"]
     }
   },
   "fileSummaries": {

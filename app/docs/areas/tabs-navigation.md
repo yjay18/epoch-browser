@@ -18,6 +18,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §257 consumes media playback starts and closes the visualizer on active tab changes or source navigation. It follows live tab mute changes.
 
+§258 gives the tab speaker its own right-click menu with Mute or Unmute and Visualize. Left-click still toggles mute.
+
 §245 extends the existing tab-key and navigation modal guards to feedback sheets. Feedback does not move owner tabs or grant welcome setup authority; [shell](shell-ipc.md) owns its lifetime and IPC.
 
 §242 restores the starting tab before closing tour-owned tabs, avoiding native close's automatic neighbour activation. The shell awaits example exit before showing another step. Quick tours expose the plain bundled page only at Shield; only the AI Restyle step inserts its alternate CSS.
