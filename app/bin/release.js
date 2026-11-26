@@ -131,6 +131,21 @@ async function fetchBytesStrict(url, fetchImpl) {
   return Buffer.from(await res.arrayBuffer());
 }
 
+function dmgProofPayload(meta) {
+  return Buffer.from(JSON.stringify(['dot-release-dmg-v1', meta.sig, meta.dmgSha256]));
+}
+
+function verifyDmgProof(meta, dmgBuf, privKey) {
+  if (typeof meta.dmgSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(meta.dmgSha256)
+    || typeof meta.dmgSig !== 'string'
+    || !crypto.verify(null, dmgProofPayload(meta), crypto.createPublicKey(privKey), Buffer.from(meta.dmgSig, 'base64'))) {
+    throw new Error('Missing or invalid signed DMG digest');
+  }
+  if (crypto.createHash('sha256').update(dmgBuf).digest('hex') !== meta.dmgSha256) {
+    throw new Error('DMG checksum does not match signed digest');
+  }
+}
+
 async function updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf }) {
   const siteDir = env.DOT_SITE_DIR;
   const secretDir = env.DOT_SECRET_DIR;
@@ -188,11 +203,12 @@ async function pollLiveManifest(url, expectedSha512, opts = {}) {
   }
 }
 
-function blobPut(run, env, localPath, pathname, cacheMaxAge) {
+function blobPut(run, env, localPath, pathname, cacheMaxAge, replace = true) {
   const bin = env.VERCEL_BIN || 'vercel';
   const token = env.BLOB_READ_WRITE_TOKEN;
   if (!token) throw new Error('BLOB_READ_WRITE_TOKEN is required');
-  const args = ['blob', 'put', localPath, '--access', 'public', '--pathname', pathname, '--force'];
+  const args = ['blob', 'put', localPath, '--access', 'public', '--pathname', pathname];
+  if (replace) args.push('--force');
   if (cacheMaxAge != null) args.push('--cache-control-max-age', String(cacheMaxAge));
   run(bin, args, { env: { ...env, BLOB_READ_WRITE_TOKEN: token } });
 }
@@ -238,6 +254,8 @@ async function promote(argv, opts = {}) {
   const dmgUrl = new URL(dmgFile, cfg.updateFeed).href;
   const dmgBuf = await fetchBytesStrict(dmgUrl, fetchImpl);
   if (!dmgBuf) throw new Error(`DMG ${dmgFile} not found on feed; site was not updated`);
+
+  verifyDmgProof(earlyRaw, dmgBuf, privKey);
 
   const regularMeta = {
     platform: 'darwin', arch, channel: 'regular', version: meta.version,
@@ -308,16 +326,29 @@ async function runRelease(opts = {}) {
   const version = JSON.parse(fsImpl.readFileSync(path.join(appDir, 'package.json'), 'utf8')).version;
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
 
-  // Step 1 (continued): version must be newer than the live feed manifest, and existing zip URL requires --replace.
   const liveUrl = new URL(manifestName, cfg.updateFeed).href;
-  const live = await fetchJsonStrict(liveUrl, fetchImpl);
-  if (live && typeof live.version === 'string' && !updates.newer(version, live.version)) {
-    throw new Error(`Version ${version} is not newer than live ${live.version}`);
-  }
   const zipFile = `Dot-${version}-${arch}.zip`;
-  const zipUrl = new URL(zipFile, cfg.updateFeed).href;
-  if (await urlExists(zipUrl, fetchImpl)) {
-    if (!replace) throw new Error(`Zip ${zipFile} already exists on feed; pass --replace to overwrite`);
+  const dmgFile = `Dot-${version}-${arch}.dmg`;
+  async function checkLiveAssets() {
+    for (const liveChannel of ['regular', 'early']) {
+      const name = liveChannel === 'early' ? `dot-update-early-${arch}.json` : `dot-update-${arch}.json`;
+      const raw = await fetchJsonStrict(new URL(name, cfg.updateFeed).href, fetchImpl);
+      if (!raw) continue;
+      if (liveChannel === channel && typeof raw.version === 'string' && !updates.newer(version, raw.version)) {
+        throw new Error(`Version ${version} is not newer than live ${raw.version}`);
+      }
+      // Older regular manifests may be unsigned. Protect their asset names too.
+      if (raw.sig !== undefined) updates.validateFeedManifest(raw, version, { arch, channel: liveChannel, updateKey: cfg.updateKey });
+      if (raw.version === version || raw.file === zipFile) {
+        throw new Error(`Refusing to replace assets referenced by the live ${liveChannel} manifest`);
+      }
+    }
+  }
+  await checkLiveAssets();
+  for (const file of [zipFile, dmgFile]) {
+    if (await urlExists(new URL(file, cfg.updateFeed).href, fetchImpl) && !replace) {
+      throw new Error(`Asset ${file} already exists on feed; pass --replace to overwrite`);
+    }
   }
   if (replace) log('Using --replace: a CDN may serve the old bytes for up to 60 s.');
 
@@ -325,7 +356,6 @@ async function runRelease(opts = {}) {
   if (!noBuild) run('npm', ['run', 'dist', '--', '--' + arch], { cwd: appDir, env });
   const bundle = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app');
   if (!fsImpl.existsSync(bundle)) throw new Error(`Built app not found: ${bundle}`);
-  const dmgFile = `Dot-${version}-${arch}.dmg`;
   const dmg = path.join(appDir, 'dist', dmgFile);
   if (JSON.parse(fsImpl.readFileSync(path.join(bundle, 'Contents/Resources/dot-vmp.json'), 'utf8')).vmp !== true) {
     throw new Error('VMP marker is missing');
@@ -336,6 +366,12 @@ async function runRelease(opts = {}) {
   try { builtCfg = releaseConfig.validate(JSON.parse(fsImpl.readFileSync(builtConfigPath, 'utf8'))); }
   catch { throw new Error('Built bundle has invalid dot-release.json'); }
   if (!releaseConfig.hasAllFields(builtCfg)) throw new Error('Built bundle dot-release.json is missing required fields');
+
+  const builtVersion = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
+  if (String(builtVersion).trim() !== version) throw new Error('Built bundle version does not match release version');
+  if (builtCfg.updateFeed !== cfg.updateFeed || builtCfg.updateKey !== cfg.updateKey) {
+    throw new Error('Built bundle updateFeed or updateKey does not match owner config');
+  }
 
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { cwd: appDir });
   run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle], { cwd: appDir });
@@ -353,17 +389,22 @@ async function runRelease(opts = {}) {
   const meta = { platform: 'darwin', arch, channel, version, file: zipFile, sha512, vmp: true, notes };
   meta.sig = updates.signManifest(meta, privKey);
   updates.verifyManifestSignature(meta, cfg.updateKey);
+  if (early) {
+    meta.dmgSha256 = crypto.createHash('sha256').update(dmgBuf).digest('hex');
+    meta.dmgSig = crypto.sign(null, dmgProofPayload(meta), privKey).toString('base64');
+  }
   const manifestPath = path.join(appDir, 'dist', manifestName);
   fsImpl.writeFileSync(manifestPath, JSON.stringify(meta, null, 2) + '\n');
 
   // Step 5: upload zip, upload DMG, update/seal/push site vault, then upload manifest last.
   const prefix = feedPrefix(cfg.updateFeed);
+  await checkLiveAssets();
   let zipUploaded = false;
   let manifestUploaded = false;
   try {
-    blobPut(run, env, zip, prefix + zipFile, 60);
+    blobPut(run, env, zip, prefix + zipFile, 60, replace);
     zipUploaded = true;
-    blobPut(run, env, dmg, prefix + dmgFile, 60);
+    blobPut(run, env, dmg, prefix + dmgFile, 60, replace);
     log(`Download size: ${formatMB(zipBuf.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
     if (!early) {
       await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });

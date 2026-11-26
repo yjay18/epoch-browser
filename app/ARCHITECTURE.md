@@ -13800,3 +13800,24 @@ Palette, Intensity, Bar pulse, Home background, Mini window and the ElevenLabs
 key. `screen.js` applies each design's built-in defaults regardless of stale
 saved per-design options, while `visualizer-settings.js` preserves `options`
 schema validation for legacy profiles.
+
+
+## 267. Release artifact checks, early opt-out and feedback diagnostics
+
+Amends §§248, 250, 251 and 256. Early manifests carry a SHA-256 DMG digest
+and a separate Ed25519 signature over the domain tag, existing manifest
+signature and digest. Promote requires the proof and verifies the downloaded
+DMG before writing the site payload or marking it notarised. The existing
+manifest bytes and field names stay compatible with 0.1.1 and 0.1.2 clients.
+Both live channels protect their referenced ZIP and companion DMG from
+replacement. Releases verify the app's exact bundle version and baked update
+feed and key against the release inputs, including with `--no-build`.
+
+Turning off Early builds clears staged early updates. Dot checks the active
+policy before marking a candidate ready and at install entry. A restart prompt
+can install only the candidate for which it was issued.
+
+Unscoped feedback errors retain fixed diagnostic codes. Free-form details are
+retained only for regular-profile entries and shown only to that profile.
+The bundled feedback key is a public client identifier by design. The receiver
+rate-limits submissions.

@@ -47,48 +47,27 @@ Releases are feed-only (§247–§248). Every command stops at the first failure
    ```
    Useful flags:
    - `--no-build`: skip `npm run dist` (and the Apple notarization env check) while still running every bundle check (`dot-vmp.json`, `dot-release.json`, `codesign`, `spctl`, `stapler` on bundle and DMG, and `ditto`) on the existing `app/dist` output. Use this for resuming a failed/aborted release and for dry runs.
-   - `--replace`: allow overwriting an existing zip URL for the same version on the feed (prints that a CDN may serve the old bytes for up to 60 s).
+   - `--replace`: allow overwriting an existing ZIP or DMG only when neither live channel references the release assets (prints that a CDN may serve the old bytes for up to 60 s).
 
    Steps executed in order:
-   1. Verifies a clean git working tree on `main`, a version newer than the live feed manifest, and that no zip already exists at the target version URL unless `--replace` is passed.
+   1. Verifies a clean git working tree on `main`, a version newer than the live feed manifest, and that neither live channel references the target assets. Existing ZIP or DMG URLs also require `--replace`.
    2. Refuses before building if owner config, signing key or required env vars are missing.
-   3. Builds through `npm run dist` (unless `--no-build`), verifies VMP, `codesign`, `spctl`, `stapler` (app and DMG) and all four fields in the built bundle's `dot-release.json`, and archives `Dot-<version>-<arch>.zip`.
-   4. Writes and signs `dot-update-<arch>.json` (or `dot-update-early-<arch>.json`) with `platform: "darwin"`, `channel`, `notes` (≤500, control characters stripped) and Ed25519 `sig`.
+   3. Builds through `npm run dist` (unless `--no-build`), verifies VMP, `codesign`, `spctl`, `stapler` (app and DMG) and all four fields in the built bundle's `dot-release.json`. The bundle version, update feed and update key must match the release inputs. The tool then archives `Dot-<version>-<arch>.zip`.
+   4. Writes and signs `dot-update-<arch>.json` (or `dot-update-early-<arch>.json`) with `platform: "darwin"`, `channel`, `notes` (≤500, control characters stripped) and Ed25519 `sig`. Early builds also include a separately signed DMG digest.
    5. Uploads the zip and then the DMG via `VERCEL_BIN blob put --cache-control-max-age 60` using `BLOB_READ_WRITE_TOKEN` from env only, and prints download sizes plus Vercel Blob's free plan limit (~10 GB/month).
    6. On regular builds, updates `payload.json` `downloads['mac-<arch>']` (keeping legacy `download` equal to `mac-arm64`), seals the site vault in `DOT_SITE_DIR` with `SEAL_STARS` (read from `DOT_SECRET_DIR/constellation.txt`) and `SEAL_PAYLOAD` (absolute path to `payload.json`) in env only, shows `git diff --stat`, and asks `y/N` before committing and pushing the site. Answering `N` or any failure before the manifest aborts without uploading the manifest and prints the exact `--no-build` resume command.
    7. Uploads the manifest last (`--cache-control-max-age 60`).
    8. Polls the live manifest for up to 3 minutes until its `sha512` matches.
 
-## Dry-run recipe
+## Test with fixtures
 
-Exercise the full release verification, vault sealing and upload arguments without rebuilding or touching live Blob storage or the real site clone:
-
-```sh
-# 1. Create a fake VERCEL_BIN script that only records its arguments
-cat <<'EOF' > /tmp/fake-vercel.sh
-#!/bin/sh
-printf 'VERCEL_ARGS: %s\n' "$*" >> /tmp/fake-vercel.log
-EOF
-chmod +x /tmp/fake-vercel.sh
-
-# 2. Clone the site into a temp folder and copy secrets/payload into a temp folder
-git clone /path/to/dot-site /tmp/dot-site-dryrun
-cp -R /path/to/dot-secrets /tmp/dot-secrets-dryrun
-
-# 3. Run --no-build against existing app/dist output (answer N at the push prompt)
-cd app
-VERCEL_BIN=/tmp/fake-vercel.sh \
-BLOB_READ_WRITE_TOKEN=dry-run-placeholder \
-DOT_SITE_DIR=/tmp/dot-site-dryrun \
-DOT_SECRET_DIR=/tmp/dot-secrets-dryrun \
-npm run release -- --feed --no-build --arch arm64 --notes "Dry run"
-```
-
-Inspect `/tmp/fake-vercel.log` and `git -C /tmp/dot-site-dryrun diff --stat`, then remove `/tmp/fake-vercel.sh`, `/tmp/fake-vercel.log`, `/tmp/dot-site-dryrun` and `/tmp/dot-secrets-dryrun`.
+`node test/release.js` exercises release verification, vault sealing and upload
+arguments using generated keys, disposable payloads, a fake Vercel runner and
+fixture feed responses.
 
 ## Promote an early build
 
-Re-sign a live early manifest for the regular channel, verify it is newer than the live regular manifest, run the same site vault/seal/commit/push step using the promoted version's DMG, and then upload and poll the regular manifest:
+Promote verifies the live early manifest, confirms its version is newer than regular, and checks the downloaded DMG against the separately signed digest. Early manifests without a valid DMG proof cannot be promoted. After verification, promote signs the regular manifest, updates and seals the site vault, and uploads and polls the regular manifest.
 
 ```sh
 cd app

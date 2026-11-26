@@ -4615,6 +4615,10 @@
         }
       ]
     },
+    "267": {
+      "summary": "Verify release artifacts, discard disabled early updates and scope feedback details",
+      "areas": ["build-install", "storage-import-recovery"]
+    },
     "256": {
       "summary": "Per-profile/private error-ring tagging, stricter reply-to character checks and unhandledRejection logging",
       "areas": [

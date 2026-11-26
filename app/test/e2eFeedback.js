@@ -100,7 +100,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('recent errors switch starts off with preview hidden', await S("!document.getElementById('feedbackErrorsRow').hidden&&!document.getElementById('feedbackErrors').checked&&document.getElementById('feedbackErrorsText').hidden"));
     await S("document.getElementById('feedbackErrors').checked=true;document.getElementById('feedbackErrors').dispatchEvent(new Event('change'));true");
     const shownErrors = await S("!document.getElementById('feedbackErrorsText').hidden && document.getElementById('feedbackErrorsText').textContent");
-    check('recent errors preview shows sanitized home and origin-only URL', typeof shownErrors === 'string' && shownErrors.includes('~/secret/file.js') && !shownErrors.includes(os.homedir()) && shownErrors.includes('https://example.test') && !shownErrors.includes('user:pw') && !shownErrors.includes('/private'));
+    check('unscoped errors show diagnostic codes only', shownErrors === 'uncaughtException\nchild-process-gone');
     const beforeErrCount = fixture.posts.length;
     await S("document.getElementById('feedbackNote').value='With recent errors';document.getElementById('feedbackNote').dispatchEvent(new Event('input'));document.getElementById('feedbackSend').click();true");
     const errPosted = await until(() => fixture.posts.length === beforeErrCount + 1);
@@ -171,7 +171,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await F.open(owner); if (!await until(ready)) throw Error('Isolation feedback preparation did not finish');
     await S("document.getElementById('feedbackErrors').checked=true;document.getElementById('feedbackErrors').dispatchEvent(new Event('change'));true");
     const scopedErrors = await S("document.getElementById('feedbackErrorsText').textContent");
-    check('normal profile recent errors exclude private-window and other-profile lines', typeof scopedErrors === 'string' && scopedErrors.includes('private-check-error') && scopedErrors.includes('owner-oom (5)') && !scopedErrors.includes('priv-crashed') && !scopedErrors.includes('other-profile-crashed'));
+    check('normal profile recent errors exclude private-window and other-profile lines', typeof scopedErrors === 'string' && scopedErrors.includes('uncaughtException') && !scopedErrors.includes('private-check-error') && scopedErrors.includes('owner-oom (5)') && !scopedErrors.includes('priv-crashed') && !scopedErrors.includes('other-profile-crashed'));
     await S('window.dotFeedback.close();true'); await closed();
     check('feedback checks ran to the end', true);
   } finally {

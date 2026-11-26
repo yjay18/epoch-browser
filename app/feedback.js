@@ -183,10 +183,14 @@ function recordError(kind, detail, opts) {
   const incognito = typeof opts === 'object' && opts && 'incognito' in opts
     ? !!opts.incognito
     : !!profile?.incognito;
-  const raw = detail instanceof Error
-    ? (detail.stack || `${detail.name || 'Error'}: ${detail.message || ''}`)
-    : (typeof detail === 'string' ? detail : String(detail ?? ''));
-  const line = sanitizeErrorLine(`${kind}: ${raw}`, homeDir);
+  if (incognito) return null;
+  const code = ['uncaughtException', 'unhandledRejection', 'render-process-gone', 'child-process-gone'].includes(kind)
+    ? kind : 'main-process-error';
+  let line = code;
+  if (profileId) {
+    const raw = detail instanceof Error ? (detail.stack || detail.message) : String(detail ?? '');
+    line = sanitizeErrorLine(`${code}: ${raw}`, homeDir);
+  }
   if (!line) return null;
   errorRing.push({ line, profileId, incognito });
   if (errorRing.length > MAX_ERROR_LINES) errorRing.splice(0, errorRing.length - MAX_ERROR_LINES);

@@ -429,6 +429,17 @@ function register(ctx) {
     return newer(early.meta.version, reg.meta.version) ? early : reg;
   }
 
+  function channelAllowed(channel) {
+    return channel !== 'early' || persisted.early;
+  }
+
+  function discardDisabledCandidate() {
+    if (channelAllowed(state.channel) || installLocked) return;
+    const candidate = state.candidate;
+    Object.assign(state, { status: 'idle', version: '', notes: '', channel: '', candidate: '', installed: '', prompted: false });
+    if (candidate) fs.rmSync(path.dirname(candidate), { recursive: true, force: true });
+  }
+
   async function runCheck() {
     if (state.status === 'ready' || installLocked || state.status === 'installing') return statusView();
     const o = ops();
@@ -450,6 +461,10 @@ function register(ctx) {
       const currentVersion = require('./package.json').version;
       const arch = o.arch();
       const chosen = await fetchBestManifest(cfg, currentVersion, arch);
+      if (!channelAllowed(chosen.meta.channel)) {
+        state.status = 'idle';
+        return statusView();
+      }
       if (chosen.current) {
         state.status = needsMove() ? 'move-needed' : cantUpdateHere() ? 'not-writable' : 'current';
         state.version = '';
@@ -485,6 +500,11 @@ function register(ctx) {
       await o.extract(path.join(dir, 'update.zip'), dir);
       const candidate = path.join(dir, 'Dot.app'), installed = o.installedPath();
       await o.verify(candidate, installed, chosen.meta.version);
+      if (!channelAllowed(chosen.meta.channel)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+        state.status = 'idle';
+        return statusView();
+      }
       Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, candidate, installed, prompted: false });
       recordHistory(chosen.meta.channel, 'ready ' + chosen.meta.version);
       for (const P of profiles.list()) {
@@ -509,7 +529,8 @@ function register(ctx) {
 
   async function install() {
     if (installLocked || state.status === 'installing') throw new Error('Already installing');
-    if (state.status !== 'ready') throw new Error('Check for updates first');
+    discardDisabledCandidate();
+    if (state.status !== 'ready' || !channelAllowed(state.channel)) throw new Error('Check for updates first');
     if (active()) throw new Error('Finish agent work before restarting');
     installLocked = true;
     state.status = 'installing';
@@ -528,8 +549,17 @@ function register(ctx) {
       await execFile('/usr/bin/ditto', [state.candidate, next]);
       await o.verify(next, state.installed, state.version);
       if (active()) throw new Error('Finish agent work before restarting');
+      if (!channelAllowed(state.channel)) throw new Error('Early builds are disabled');
       const marker = path.join(ctx.root, require('./launch-guard').STARTED), copy = next;
-      const swap = () => require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
+      const swap = () => {
+        if (!channelAllowed(state.channel)) {
+          fs.rmSync(copy, { recursive: true, force: true });
+          installLocked = false;
+          discardDisabledCandidate();
+          return;
+        }
+        require('node:child_process').spawn('/bin/sh', ['-c', SWAP, 'dot-update', String(process.pid), state.installed, copy, old, marker, '120', '/usr/bin/open'], { detached: true, stdio: 'ignore' }).unref();
+      };
       ctx.app.once('will-quit', swap);
       ctx.app.quit();
       // §211: still running a minute later means the quit was cancelled: disarm the swap and offer the update again
@@ -539,12 +569,14 @@ function register(ctx) {
         state.status = 'ready';
         state.prompted = false;
         fs.rmSync(copy, { recursive: true, force: true });
+        discardDisabledCandidate();
       }, 60000).unref?.();
       return { ok: true };
     } catch (e) {
       installLocked = false;
       state.status = 'ready';
       if (next) fs.rmSync(next, { recursive: true, force: true });
+      discardDisabledCandidate();
       throw e;
     }
   }
@@ -554,9 +586,10 @@ function register(ctx) {
     const P = targetProfile();
     if (!P) return;
     state.prompted = true;
+    const candidate = state.candidate;
     const text = state.notes ? `Version ${state.version} is ready · ${state.notes}` : `Version ${state.version} is ready`;
     ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text, choices: [{ id: 'later', label: 'Later' }, { id: 'install', label: 'Install and restart' }], safe: 'later' }).then(choice => {
-      if (choice === 'install') return install();
+      if (choice === 'install' && state.candidate === candidate) return install();
     }).catch(() => ctx.forProfile(P).prompt({ kind: 'update', origin: 'Dot', text: 'Open Settings › About to finish updating', choices: [{ id: 'later', label: 'Later' }], safe: 'later' }));
   }
 
@@ -568,6 +601,7 @@ function register(ctx) {
     if (typeof enabled !== 'boolean') throw new Error('Invalid early builds setting');
     persisted.early = enabled;
     savePersisted();
+    discardDisabledCandidate();
     return { ok: true, early: persisted.early };
   }, 'settings');
 

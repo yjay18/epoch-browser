@@ -53,8 +53,8 @@ const F = require('../feedback');
   for (let i = 1; i <= 25; i++) F.recordError('uncaughtException', 'err-' + i, '/Users/alice');
   const ringLines = F.recentErrorsText().split('\n');
   assert.equal(ringLines.length, 20, 'ring keeps last 20 lines');
-  assert.equal(ringLines[0], 'uncaughtException: err-6');
-  assert.equal(ringLines[19], 'uncaughtException: err-25');
+  assert.equal(ringLines[0], 'uncaughtException');
+  assert.equal(ringLines[19], 'uncaughtException');
   assert(F.recentErrorsText().length <= 8192);
   F._clearErrors();
   const fakeApp = new EventEmitter(), fakeProc = new EventEmitter();
@@ -70,17 +70,17 @@ const F = require('../feedback');
   } finally {
     console.error = origConsoleError;
   }
-  assert.deepEqual(loggedRejections, ['unhandledRejection: rejected https://sub.example.test'], 'unhandledRejection also writes sanitized line to console.error');
+  assert.deepEqual(loggedRejections, ['unhandledRejection'], 'unhandledRejection also writes sanitized line to console.error');
   fakeApp.emit('render-process-gone', {}, null, { reason: 'clean-exit', exitCode: 0 });
   fakeApp.emit('render-process-gone', {}, null, { reason: 'crashed', exitCode: 9 });
   fakeApp.emit('child-process-gone', {}, { type: 'Utility', reason: 'clean-exit', exitCode: 0 });
   fakeApp.emit('child-process-gone', {}, { type: 'GPU', reason: 'killed', exitCode: 15 });
   const hooked = F.recentErrorsText().split('\n');
   assert.equal(hooked.length, 4, 'clean exits ignored, 4 real error events recorded');
-  assert(hooked[0].startsWith('uncaughtException:'));
-  assert.equal(hooked[1], 'unhandledRejection: rejected https://sub.example.test');
-  assert.equal(hooked[2], 'render-process-gone: crashed (9)');
-  assert.equal(hooked[3], 'child-process-gone: GPU killed (15)');
+  assert.equal(hooked[0], 'uncaughtException');
+  assert.equal(hooked[1], 'unhandledRejection');
+  assert.equal(hooked[2], 'render-process-gone');
+  assert.equal(hooked[3], 'child-process-gone');
 
   // §256: per-profile and private-window error-ring isolation via webContents session and profile tag
   F._clearErrors();
@@ -99,12 +99,12 @@ const F = require('../feedback');
   F.recordError('render-process-gone', 'other-origin https://other-profile.test/secret', { profileId: 'prof-b', incognito: false });
   F.recordError('render-process-gone', 'private-origin https://private-site.test/secret', { profileId: 'prof-a', incognito: true });
   const errA = F.recentErrorsText(profA);
-  assert(errA.includes('app-wide-err'), 'profile A sees app-wide errors');
+  assert(errA.includes('uncaughtException') && !errA.includes('app-wide-err'), 'profile A sees app-wide errors');
   assert(errA.includes('crashed-a (1)'), 'profile A sees its own session errors');
   assert(!errA.includes('crashed-b') && !errA.includes('other-profile.test'), 'profile A never sees profile B errors or origins');
   assert(!errA.includes('crashed-priv') && !errA.includes('crashed-unmapped-mem') && !errA.includes('private-site.test'), 'profile A never sees private-window or unmapped in-memory errors');
   const errB = F.recentErrorsText(profB);
-  assert(errB.includes('app-wide-err') && errB.includes('crashed-b (2)') && errB.includes('https://other-profile.test'), 'profile B sees app-wide and its own errors');
+  assert(errB.includes('uncaughtException') && !errB.includes('app-wide-err') && errB.includes('crashed-b (2)') && errB.includes('https://other-profile.test'), 'profile B sees app-wide and its own errors');
   assert(!errB.includes('crashed-a') && !errB.includes('crashed-priv') && !errB.includes('private-site.test'), 'profile B never sees profile A or private errors');
   assert.equal(F.recentErrorsText(profPriv), '', 'private profile never gets any recent errors');
   // Untracked session falls back to profiles.ofWebContents when wc is tagged
@@ -220,7 +220,7 @@ const F = require('../feedback');
   mod.exports.recordError('render-process-gone', 'other-profile-crash https://other.test/p', { profileId: 'work1234', incognito: false });
   mod.exports.recordError('render-process-gone', 'private-crash https://priv.test/p', { profileId: 'incognito-1', incognito: true });
   const withErrPrep = await handlers['feedback:prepare']({}, m);
-  assert(withErrPrep.canErrors && withErrPrep.errors.includes('~/app.js') && withErrPrep.errors.includes('https://a.test'));
+  assert(withErrPrep.canErrors && withErrPrep.errors.includes('uncaughtException') && !withErrPrep.errors.includes('app.js') && !withErrPrep.errors.includes('a.test'));
   assert(withErrPrep.errors.includes('default-own-crash'), 'sending profile sees its own errors');
   assert(!withErrPrep.errors.includes('other-profile-crash') && !withErrPrep.errors.includes('other.test'), 'sending profile excludes other profiles');
   assert(!withErrPrep.errors.includes('private-crash') && !withErrPrep.errors.includes('priv.test'), 'sending profile excludes private-window errors');
