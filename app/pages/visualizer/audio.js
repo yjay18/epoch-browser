@@ -60,7 +60,7 @@
   const mag = new Float32Array(1024);
   const logMag = new Float32Array(1024);
   const prevLogMag = new Float32Array(1024);
-  const specEdges = new Uint16Array(129);
+  const specEdges = new Float32Array(129);
   const bandBins = new Uint16Array(14);
   let kickI0 = 1, kickI1 = 6, snareB0 = 8, snareB1 = 19, snareS0 = 52, snareS1 = 300, hatI0 = 280, hatI1 = 680;
   let lpAlpha = 0.02;
@@ -73,12 +73,7 @@
     const binHz = SR / 2048;
     for (let i = 0; i <= 128; i++) {
       const hz = 30 * Math.pow(14000 / 30, i / 128);
-      specEdges[i] = Math.max(1, Math.min(1023, Math.round(hz / binHz)));
-    }
-    for (let i = 1; i <= 128; i++) {
-      if (specEdges[i] <= specEdges[i - 1]) {
-        specEdges[i] = Math.min(1023, specEdges[i - 1] + 1);
-      }
+      specEdges[i] = clamp(hz / binHz, 1, 1023);
     }
     for (let k = 0; k < 7; k++) {
       const i0 = hzBin(BAND_RANGES[k][0]);
@@ -111,7 +106,7 @@
   })();
 
   // Adaptive AGC & onset tracking state (live Web Audio)
-  let globalPeak = 0.08;
+  let globalPeak = 0.08, onsetPeak = 0;
   let lpPeak = 0.08, hpPeak = 0.04;
   const bandPeak = new Float32Array(7).fill(0.03);
   const sm = new Float32Array(7).fill(0);
@@ -132,6 +127,8 @@
   // Autocorrelation tempo tracker (6s ring buffer at ~60 Hz)
   const OSF_N = 360;
   const osfRing = new Float32Array(OSF_N);
+  const osfTimes = new Float64Array(OSF_N);
+  let prevOsf = 0, olderOsf = 0;
   let osfPos = 0, osfFill = 0, osfTick = 0;
   let estBpm = 120, bpmLocked = false;
   let liveBeatPhase = 0;
@@ -152,7 +149,7 @@
   let forcedEntered = false;
 
   function resetLiveState() {
-    globalPeak = 0.08; lpPeak = 0.08; hpPeak = 0.04;
+    globalPeak = 0.08; onsetPeak = 0; lpPeak = 0.08; hpPeak = 0.04;
     bandPeak.fill(0.03);
     sm.fill(0);
     kHist.fill(0); sHist.fill(0); hHist.fill(0);
@@ -162,7 +159,7 @@
     prevKSig = 0; prevSSig = 0; prevHSig = 0;
     lastKickT = -10; lastSnareT = -10; lastHatT = -10; lastBeatT = -10; lastDropT = -10;
     hasPrevSpec = false;
-    osfRing.fill(0); osfPos = 0; osfFill = 0; osfTick = 0;
+    prevOsf = olderOsf = 0; osfRing.fill(0); osfPos = 0; osfFill = 0; osfTick = 0;
     estBpm = 120; bpmLocked = false;
     liveBeatPhase = 0; liveBeatIdx = 0;
     avgInit = false;
@@ -210,9 +207,11 @@
     return { mean: sum / len, med: sortTmp[len >> 1] };
   }
 
-  function estimateBpm(fps) {
+  function estimateBpm() {
     const N = osfFill;
     if (N < 90) return;
+    const elapsed = osfTimes[(osfPos - 1 + OSF_N) % OSF_N] - osfTimes[(osfPos - N + OSF_N) % OSF_N];
+    const fps = (N - 1) / elapsed;
     const minLag = Math.max(12, Math.floor((60 * fps) / 172));
     const maxLag = Math.min(Math.floor(N * 0.48), Math.ceil((60 * fps) / 72));
     if (maxLag <= minLag + 2) return;
@@ -241,15 +240,14 @@
     }
 
     let bestLag = -1, bestScore = 0, scoreSum = 0, scoreCnt = 0;
-    const scores = new Float32Array(maxLag + 2);
     for (let lag = minLag; lag <= maxLag; lag++) {
+      if (acf[lag] <= 0.05) continue;
       const bpm = (60 * fps) / lag;
       const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 110) / 0.85, 2));
       let num = acf[lag], den = 1.0;
       if (lag * 2 <= maxCalc) { num += 0.70 * acf[lag * 2]; den += 0.70; }
       if (lag * 4 <= maxCalc) { num += 0.65 * acf[lag * 4]; den += 0.65; }
       const sc = (num / den) * prior;
-      scores[lag] = sc;
       scoreSum += sc;
       scoreCnt++;
       if (sc > bestScore) { bestScore = sc; bestLag = lag; }
@@ -260,7 +258,7 @@
 
     let exactLag = bestLag;
     if (bestLag > minLag && bestLag < maxLag) {
-      const y0 = scores[bestLag - 1], y1 = scores[bestLag], y2 = scores[bestLag + 1];
+      const y0 = acf[bestLag - 1], y1 = acf[bestLag], y2 = acf[bestLag + 1];
       const den = y0 - 2 * y1 + y2;
       if (Math.abs(den) > 1e-6) exactLag = bestLag + clamp(0.5 * (y0 - y2) / den, -0.5, 0.5);
     }
@@ -353,7 +351,6 @@
         const db = rawDb[i];
         const m = db > -110 && Number.isFinite(db) ? Math.pow(10, db / 20) : 0;
         mag[i] = m;
-        logMag[i] = Math.log1p(35 * m);
       }
     } else {
       analyser.getByteFrequencyData(rawFreq);
@@ -361,7 +358,6 @@
         const v = rawFreq[i] / 255;
         const m = v > 0 ? Math.pow(10, (-100 + v * 70) / 20) : 0;
         mag[i] = m;
-        logMag[i] = Math.log1p(35 * m);
       }
     }
     analyser.getFloatTimeDomainData(rawWave);
@@ -400,6 +396,10 @@
       const gRate = frameTotal > globalPeak ? 1.8 : 0.14;
       globalPeak = clamp(globalPeak + (frameTotal - globalPeak) * Math.min(1, dt * gRate), 0.02, 4.0);
     }
+
+    onsetPeak = Math.max(frameTotal, onsetPeak * Math.exp(-dt * 0.65));
+    const onsetScale = 8 / Math.max(0.002, onsetPeak);
+    for (let i = 0; i < mag.length; i++) logMag[i] = Math.log1p(mag[i] * onsetScale);
 
     const atkAlpha = 1 - Math.exp(-dt * 45);
     const kTailDelta = Math.max(0, (lpTailRms - prevLpTail) / Math.max(0.04, lpPeak));
@@ -460,7 +460,7 @@
     const beatDur = 60 / clamp(estBpm, 72, 172);
 
     // Kick detection: strong 35-115 Hz spectral flux + sharp low transient (blocks snare bleed & limiter-release swells)
-    const kickPresent = bandE[1] > globalPeak * 0.28 && kSpec > 0.058 && (kTailDelta > 0.085 || kSpec > 0.145) && (kSpec > sSnap * 0.65 || kTailDelta > 0.16);
+    const kickPresent = bandE[1] > onsetPeak * 0.28 && kSpec > 0.058 && (kTailDelta > 0.085 || kSpec > 0.145) && (kSpec > sSnap * 0.65 || kTailDelta > 0.16);
     if (
       activeAudio &&
       kickPresent &&
@@ -480,7 +480,7 @@
     const recentKick = A.kick.hit || (t - lastKickT < 0.055);
     const notPureHat = sSnap > hSpec * 0.68 || sBody > 0.040;
     const notPureKick = !recentKick || (sSnap > 0.16 && sSnap > kSpec * 0.72);
-    const snarePresent = sSnap > 0.042 && notPureHat && notPureKick && (bandE[4] + bandE[5]) > globalPeak * 0.055;
+    const snarePresent = sSnap > 0.042 && notPureHat && notPureKick && (bandE[4] + bandE[5]) > onsetPeak * 0.055;
     if (
       activeAudio &&
       snarePresent &&
@@ -528,14 +528,16 @@
     const osfVal = activeAudio
       ? (A.kick.hit ? 1.8 : 0) + (A.snare.hit ? 1.4 : 0) + Math.max(0, kSig - kSt.med) * 1.2 + Math.max(0, sSig - sSt.med) * 1.0
       : 0;
-    osfRing[osfPos] = osfVal;
+    osfRing[osfPos] = (osfVal + 2 * prevOsf + olderOsf) / 4;
+    osfTimes[osfPos] = t;
+    olderOsf = prevOsf;
+    prevOsf = osfVal;
     osfPos = (osfPos + 1) % OSF_N;
     if (osfFill < OSF_N) osfFill++;
     osfTick++;
     if (osfTick >= 15) {
       osfTick = 0;
-      const fps = dt > 0.002 ? clamp(1 / dt, 20, 120) : 60;
-      estimateBpm(fps);
+      estimateBpm();
     }
 
     // Phase-locked beat & bar tracking (locks to BOTH kicks and backbeat snares!)
@@ -550,11 +552,10 @@
     const signedErr = liveBeatPhase > 0.5 ? liveBeatPhase - 1 : liveBeatPhase;
     if (A.kick.hit) {
       if (Math.abs(signedErr) < 0.34) {
-        if (liveBeatPhase > 0.5) liveBeatIdx++;
         liveBeatPhase = fract(liveBeatPhase - signedErr * 0.7);
       } else if (t - lastBeatT > beatDur * 0.85) {
         liveBeatPhase = 0;
-        liveBeatIdx++;
+        if (!wrapped) liveBeatIdx++;
       }
       if (t - lastBeatT > beatDur * 0.42) {
         A.beat = true;
@@ -562,13 +563,12 @@
       }
     } else if (A.snare.hit && t - lastBeatT > beatDur * 0.55) {
       if (Math.abs(signedErr) < 0.30) {
-        if (liveBeatPhase > 0.5) liveBeatIdx++;
         liveBeatPhase = fract(liveBeatPhase - signedErr * 0.45);
         A.beat = true;
         lastBeatT = t;
       } else if (t - lastKickT > beatDur * 1.1) {
         liveBeatPhase = 0;
-        liveBeatIdx++;
+        if (!wrapped) liveBeatIdx++;
         A.beat = true;
         lastBeatT = t;
       }
@@ -585,9 +585,16 @@
     for (let i = 0; i < 128; i++) {
       let s = 0;
       const a = specEdges[i], b = specEdges[i + 1];
-      for (let j = a; j < b; j++) {
-        const m = mag[j];
-        s += m * m;
+      if (b - a < 1) {
+        const center = (a + b) / 2;
+        const j = Math.floor(center);
+        const m = mag[j] + (mag[Math.min(j + 1, 1023)] - mag[j]) * (center - j);
+        s = m * m;
+      } else {
+        for (let j = Math.floor(a + 0.5); j - 0.5 < b; j++) {
+          const width = Math.min(b, j + 0.5) - Math.max(a, j - 0.5);
+          s += mag[j] ** 2 * width;
+        }
       }
       const e = Math.sqrt(s);
       const tilt = 1 + (i / 128) * 1.4;

@@ -12,6 +12,7 @@
   "node agent-confirm.js",
   "node settings-store.js",
   "node visualizer-settings.js",
+  "node test/visualizer-sync.js",
   "node history.js",
   "node blocker.js",
   "node scriptlets.js",

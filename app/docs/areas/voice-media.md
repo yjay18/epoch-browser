@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§265 measures the tempo ring against elapsed time, smooths onset impulses before autocorrelation, and advances the bar clock on wraps or hard snaps. Onset gain normalization uses a separate decaying peak. Fractional FFT edges keep the rendered bass spectrum in its intended range. First frames use instantaneous hits, Reduce motion suppresses synthetic beats, and Liquid metal uses the 30 Hz thresholds for Home. The Node sync check exercises all four tempos and gains with jitter and silence.
+
 §264 removes per-design tuning controls from Settings › Visualizer (keeping Design, Palette, Intensity, placements and the ElevenLabs key), applies built-in design defaults in `screen.js`, and overhauls live music sync: `listener.js` sets `smoothingTimeConstant = 0` with drift-free 60 Hz scheduling, `audio.js` uses unclipped float spectra with Parseval band energy, time-domain + log-spectral flux onsets, autocorrelation BPM and kick/snare PLL phase locking, main's `due()` tolerates 2 ms timer jitter, `screen.js` extrapolates beat phase and envelope decay between IPC frames, and all nine designs map kick/snare/hat/bass/silence impulses directly.
 
 §259 shares source capture across visible placements. The standalone bar listener computes only level and beat; Home and the mini use the design engine at 30 and 60 Hz. Capture stops when visible demand ends. Main gates capture on presentation visibility and system sleep or lock. macOS accessibility notifications update Reduce motion live.

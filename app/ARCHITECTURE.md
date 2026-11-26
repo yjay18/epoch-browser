@@ -13800,3 +13800,18 @@ Palette, Intensity, Bar pulse, Home background, Mini window and the ElevenLabs
 key. `screen.js` applies each design's built-in defaults regardless of stale
 saved per-design options, while `visualizer-settings.js` preserves `options`
 schema validation for legacy profiles.
+
+## 265. Visualizer beat detection and presentation sync
+
+Amends §264. Smooth the onset ring with a three-tap kernel and reject weak
+fundamental lags before scoring harmonics. Derive the frame rate from the
+ring timestamps. After a late tick, give the listener a full interval.
+Only a wrap or a hard snap advances the beat index.
+
+Normalize onset spectra and band gates against a decaying energy peak.
+Retain the trailing audio gate for silence. Use fractional FFT band edges
+and interpolate narrow display bands so the Vinyl grooves map to bass.
+
+Seed event history from the first frame and render only its instantaneous
+hits. Suppress synthetic beats on that frame and while Reduce motion is
+active. Liquid metal uses the tile timing thresholds at 30 Hz on Home.
