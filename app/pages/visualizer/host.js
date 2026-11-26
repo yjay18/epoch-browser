@@ -269,6 +269,16 @@
     }
   }
 
+  function validSetting(spec, value) {
+    switch (spec.type) {
+      case 'toggle': return typeof value === 'boolean';
+      case 'range': return Number.isFinite(value) && value >= spec.min && value <= spec.max;
+      case 'select': return spec.options.some(option => value === (Array.isArray(option) ? option[0] : option));
+      case 'text': return typeof value === 'string' && value.length <= (spec.maxLength || 40);
+      default: return false;
+    }
+  }
+
   function normalizeSetting(schema, key, value) {
     const item = (schema || []).find((s) => s.key === key);
     if (item && item.type === 'text') {
@@ -296,10 +306,10 @@
     return vals;
   }
 
-  function setSetting(design, key, value) {
+  function setSetting(design, key, value, persist = true) {
     const vals = getSettings(design);
     vals[key] = normalizeSetting(design.settings, key, value);
-    persistSaved(design.id, vals);
+    if (persist) persistSaved(design.id, vals);
     return vals;
   }
 
@@ -620,6 +630,7 @@
     getIntensity,
     setIntensity,
     getSettings,
+    validSetting,
     setSetting,
     resetSettings,
     View,

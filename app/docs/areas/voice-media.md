@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation, container signature, size and duration before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
+
 §257 adds the local music visualizer listener, primary tab diversion with mute-aware restoration, isolated tab audio fallback and per-window mic lifetime. The engine sends full frames and event counters. Same-document navigation preserves the pin. Tab grants are minted at capture time and a busy fallback stays idle. Hidden suite `visualizer` uses native tab capture with a quiet fixture and device-free microphone input. See [Testing](../testing.md) for the native probe and fixed-clock image pass.
 
 §258 adds Visualize to the sidebar player for the current HTTP(S) tab source. The action pins that source in the full-screen overlay.
@@ -93,6 +95,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/realtime-client.js](../../pages/realtime-client.js) — Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
 - [pages/transport/transcription-socket.html](../../pages/transport/transcription-socket.html) — No leading header comment &#40;html&#41;.
 - [pages/transport/transcription-socket.js](../../pages/transport/transcription-socket.js) — No app bridge, preload, microphone or storage in this transport document.
+- [pages/visualizer-settings-page.js](../../pages/visualizer-settings-page.js) — No leading header comment &#40;js&#41;.
 - [pages/visualizer.css](../../pages/visualizer.css) — No leading header comment &#40;css&#41;.
 - [pages/visualizer.html](../../pages/visualizer.html) — No leading header comment &#40;html&#41;.
 - [pages/visualizer/audio.js](../../pages/visualizer/audio.js) — Live visualization analysis and deterministic screenshot input.
@@ -132,6 +135,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
+- [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
 - [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.

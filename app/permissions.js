@@ -119,6 +119,7 @@ async function request(ctx, st, { origin, names, wc, sources }) {
     if (!used.has(wc)) wc.once('did-navigate', () => used.delete(wc));
     if (used.get(wc)?.origin !== origin) used.set(wc, { origin, names: new Set() });
     for (const name of names) used.get(wc).names.add(name);
+    if (names.includes('camera') || names.includes('microphone')) require('./visualizer').mediaPolicyChanged();
   }
   const verdict = decide(st.origins.get(origin), names);
   if (verdict !== 'ask') return verdict === 'allow';

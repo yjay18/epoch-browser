@@ -6,6 +6,9 @@ const { pathToFileURL } = require('node:url');
 const { media } = require('./permissions');
 const { senderPage } = require('./internal-pages');
 const playback = require('./media-state');
+const preferences = require('./visualizer-settings');
+const settings = require('./settings-store');
+const lyrics = require('./visualizer-lyrics');
 const states = new Map(), helpers = new Map(), screens = new Map(), grants = new WeakMap();
 const captures = new WeakMap();
 const playing = new Map(), privateConsent = new WeakSet();
@@ -36,6 +39,9 @@ function allowCapture(wc, details) {
 }
 function release(s, retry = false) {
   const wc = s.helper, source = s.source;
+  clearInterval(s.lyricTimer);
+  lyrics.invalidate(s);
+  s.lyricReady = false;
   s.helper = null;
   s.helperView = null;
   s.tap?.stop();
@@ -80,6 +86,7 @@ function close(W, focus = true) {
   s.prompt?.abort();
   s.unwatch?.();
   release(s);
+  delete s.lyricBinding;
   if (s.screen) {
     screens.delete(s.screen);
     if (!W.win.isDestroyed()) W.win.contentView.removeChildView(s.view);
@@ -119,11 +126,13 @@ function watch(W, _id, wc) {
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
     if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
     refreshAll();
+    mediaPolicyChanged();
   });
   const changed = (event, _url, inPage, mainFrame) => {
     if (event?.isSameDocument ?? inPage) return;
     if ((event?.isMainFrame ?? mainFrame) === false) return;
     playing.delete(wc);
+    lyrics.documentChanged(wc);
     for (const s of states.values()) {
       if (s.source === wc || (s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) close(s.W);
     }
@@ -132,8 +141,10 @@ function watch(W, _id, wc) {
     stop();
     changed();
     wc.removeListener('did-start-navigation', changed);
+    wc.removeListener('audio-state-changed', mediaPolicyChanged);
   };
   wc.on('did-start-navigation', changed);
+  wc.on('audio-state-changed', mediaPolicyChanged);
   return dispose;
 }
 function muteChanged(W) {
@@ -169,6 +180,9 @@ async function start(s, fallback = false) {
     if (context.isTest && !context.visualizerFixture) return release(s);
     const fixture = context.isTest && (s.mic || context.visualizerFixture === true);
     wc.send('viz:config', { mic: s.mic, muted: s.muted, fixture, fallback });
+    s.lyricReady = true;
+    lyrics.sync(s, context);
+    s.lyricTimer = setInterval(() => lyrics.sync(s, context), 500).unref();
     if (fallback) {
       const tap = s.tap = require('./tab-audio').create({
         wc: s.source, streaming: true, onChunk() {},
@@ -182,11 +196,13 @@ async function start(s, fallback = false) {
     release(s, !fallback && !s.mic);
   }
 }
-async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
+async function open(W, { mic = false, design, tabId } = {}) {
   close(W, false);
   const pin = tabId == null ? null : W.tabs.wcOf(tabId);
   if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
-  const s = { W, mic, pin, rate: 0 };
+  const saved = settings.of(W.profile).get('visualizer');
+  const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : saved.design, rate: 0 };
+  lyrics.bind(s);
   states.set(W, s);
   try {
     const page = W.tabs.wcOf(W.tabs.activeId());
@@ -209,7 +225,7 @@ async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
     raise(W);
     wc.on('before-input-event', (event, key) => input(W, event, key));
     wc.once('render-process-gone', () => { if (states.get(W) === s) close(W); });
-    await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(design) + (context.visualizerFixture ? '&fixture=1' : ''));
+    await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(s.design) + (context.visualizerFixture ? '&fixture=1' : ''));
     if (states.get(W) === s) wc.focus();
   } catch { if (states.get(W) === s) close(W); }
 }
@@ -218,6 +234,7 @@ function toggle(W) {
 }
 function register(ctx) {
   context = ctx;
+  lyrics.register(ctx, states);
   ctx.handle('visualizer:open', ({ command }, { W }) => {
     const match = typeof command === 'string' && /^\/visualize(?: (mic))?(?: ([a-z-]+))?$/.exec(command);
     if (!match || (match[2] && !designs.includes(match[2]))) return { ok: false, error: 'bad-input' };
@@ -234,9 +251,22 @@ function register(ctx) {
       if (trusted) fn(s, value);
     });
   }
+  channel('look', screens, 'visualizer', (s, value) => {
+    const patch = {};
+    if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
+    if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
+    if (Object.keys(patch).length !== 1) return;
+    preferences.patch(settings.of(s.W.profile), patch);
+    if (patch.design) s.design = patch.design;
+    lyrics.sync(s, ctx);
+  });
+  channel('lyrics-clip', helpers, 'visualizer/listener', (s, value) => {
+    if (states.get(s.W) === s) void lyrics.clip(s, value, ctx);
+  });
   channel('subscribe', screens, 'visualizer', (s, rate) => {
     if (![0, 20, 30, 60].includes(rate)) return;
     s.rate = rate;
+    if (rate) s.screen.send('viz:preferences', { ...settings.of(s.W.profile).get('visualizer'), design: s.design });
     if (!rate) {
       if (s.mic) close(s.W);
       else release(s);
@@ -276,7 +306,7 @@ function register(ctx) {
       if (subscriber !== s && (!s.source || subscriber.source !== s.source || subscriber.helper)) continue;
       if (!subscriber.rate || now + 1 < subscriber.lastFrame + 1000 / subscriber.rate) continue;
       subscriber.lastFrame = now;
-      subscriber.screen.send('viz:screen-frame', { audio, mic: s.mic });
+      subscriber.screen.send('viz:screen-frame', { audio, mic: subscriber.mic, lyrics: lyrics.snapshot(subscriber) });
     }
   });
 }
@@ -298,10 +328,15 @@ function input(W, event, key) {
   }
   return false;
 }
-function testFixture(enabled, permissionProbe) {
+function testFixture(enabled, permissionProbe, lyricsBaseURL) {
   if (!context?.isTest) return;
   context.visualizerFixture = enabled;
   context.visualizerPermissionProbe = permissionProbe;
+  context.visualizerLyricsBaseURL = lyricsBaseURL;
+  lyrics.resetFixture();
   return W => states.get(W);
 }
-module.exports = { input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+function mediaPolicyChanged() {
+  for (const s of states.values()) lyrics.sync(s, context);
+}
+module.exports = { mediaPolicyChanged, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

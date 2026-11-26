@@ -423,6 +423,7 @@ function register(ctx) {
       node: process.versions.node, platform: process.platform, arch: process.arch }
   }), 'settings');
   ctx.handle('settings:set', ({ key, value }, { profile, W } = {}) => {
+    if (key === 'visualizer') return require('./visualizer-settings').patch(of(profile), value);
     if (key === 'siteAppAction') return require('./site-apps').manage(W, value);
     if (key === 'siteApps' || (typeof key === 'string' && key.startsWith('siteApps.'))) return { ok: false, error: 'forbidden' };
     if (typeof key === 'string' && key.split('.')[0] === 'passwordHealth') return { ok: false, error: 'forbidden' }; // 69: passwords:weekly asks Touch ID first

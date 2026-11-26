@@ -16,7 +16,7 @@ const FILE = 'usage.json'; // { v:1, month:'YYYY-MM', spend:[Spend], lifetime:{p
 // The owner's own numbers again, apart from the spend log: a damaged usage.json never silently turns the caps off.
 const OWN_FILE = 'usage-caps.json'; // { v:1, caps, plans, rate }
 const transient = new WeakSet(); // Incognito translation costs live in the session counters only.
-const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach', 'rewrite', 'space', 'video', 'voice', 'captions', 'notes', 'image']; // 70: AI where you type
+const FEATURES = ['chat', 'agent', 'price-lookup', 'look', 'widget', 'dashboard', 'watch-refind', 'translate', 'teach', 'rewrite', 'space', 'video', 'voice', 'captions', 'notes', 'image', 'lyrics']; // 70: AI where you type
 const DAY = 86400000;
 const KEEP_MS = 100 * DAY;  // rows kept for today / week / month views; lifetime totals are kept separately
 const MAX_ROWS = 20000;
@@ -84,6 +84,7 @@ function toRow(s, fallbackProfile = LEGACY_PROFILE) {
   if (label(s.chatId)) r.chatId = label(s.chatId);
   for (const k of ['charged', 'list', 'allowance']) if (nonNeg(s[k], 1e6) != null) r[k] = round(s[k], 9);
   if (typeof s.billing === 'string' && /^[\w.-]{1,32}$/.test(s.billing)) r.billing = s.billing;
+  if (nonNeg(s.audioSeconds, 60) > 0) r.audioSeconds = s.audioSeconds;
   if (s.plan === true) r.plan = true;
   if (s.free === true && r.usd === 0) r.free = true;
   if (s.est === true && r.usd > 0) r.est = true;
@@ -165,6 +166,8 @@ const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = set
 const sum = rows => {
   const t = { cacheSavings: 0, usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
   for (const r of rows) { t.cacheSavings += r.cacheSavings || 0; t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
+  const audioSeconds = rows.reduce((total, row) => total + (row.audioSeconds || 0), 0);
+  if (audioSeconds) t.audioSeconds = audioSeconds;
   t.cacheSavings = round(t.cacheSavings, 9);
   t.usd = round(t.usd, 9); t.planUsd = round(t.planUsd, 9);
   return t;

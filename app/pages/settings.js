@@ -912,7 +912,7 @@ function wireCaps() {
 // ---------- 9. plans & usage ----------
 const RESETS = [['monthly', 'Resets monthly'], ['weekly', 'Resets weekly'], ['none', 'No reset']];
 const CURRENCIES = [['EUR', 'EUR'], ['USD', 'USD']];
-const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries', voice: 'Voice', captions: 'Captions', notes: 'Notes', image: 'Images' };
+const FEATURES = { chat: 'Chat', agent: 'Agents', 'price-lookup': 'Price lookups', look: 'Look edits', widget: 'Widgets', dashboard: 'Dashboards', 'watch-refind': 'Watches', translate: 'Translation', teach: 'Teach Dot · Record reusable tasks', rewrite: 'Rewrite', space: 'Ask about this space', video: 'Video summaries', voice: 'Voice', captions: 'Captions', notes: 'Notes', lyrics: 'Visualizer lyrics', image: 'Images' };
 const usdOf = v => (typeof v === 'number' ? v : v && typeof v.usd === 'number' ? v.usd : 0);
 /** A spend as every counter says it: "free", "· plan", "+ $x plan", "≈" for an estimate (pages/spend-words.js, shared). */
 const spendText = v => window.spendWords.spendTag(typeof v === 'number' ? { usd: v } : v || {});
@@ -968,6 +968,9 @@ async function loadUsage() {
   if (!r.ok) { fail('usage', r); return; }
   // the bar's own money words: a cheap model's savings are fractions of a cent, which toFixed(2) showed as $0.00
   $('cacheSavings').textContent = `Saved by caching: ${window.spendWords.money(Math.max(0, r.month?.cacheSavings || 0))} this month`;
+  const lyricSeconds = r.byFeature?.lyrics?.audioSeconds || 0;
+  $('visualizerSpending').hidden = !lyricSeconds;
+  $('visualizerMinutes').textContent = lyricSeconds ? (lyricSeconds / 60).toFixed(2) + ' min transcribed' : '';
   const mine = r.profile && typeof r.profile === 'object' ? r.profile.month : null; // pass 4.5: this profile's share
   const top = [['today', r.today], ['This month', r.month], ['This session', r.session],
     [S.profiles.length > 1 && S.me ? `${S.me.name} · this month` : null, mine]].filter(([k, v]) => k && v != null);
@@ -980,7 +983,7 @@ async function loadUsage() {
     ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'A deleted profile' : k; }]];
   for (const [id, data, name] of groups) {
     const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, id === 'byFeature' ? Object.keys(data).length : 12);
-    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, spendText(v))])
+    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, v?.audioSeconds ? `${(v.audioSeconds / 60).toFixed(2)} min transcribed` : spendText(v))])
       : [el('dt', null, 'Nothing yet')]));
   }
 }

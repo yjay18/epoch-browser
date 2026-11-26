@@ -558,6 +558,8 @@
         "pages/visualizer/tunnel.js",
         "pages/visualizer/vinyl.js",
         "visualizer.js",
+        "visualizer-lyrics.js",
+        "pages/visualizer-settings-page.js",
         "visualizer-settings.js"
       ]
     },
@@ -4634,6 +4636,10 @@
     "258": {
       "summary": "Pinned visualizer entry points from the tab speaker and sidebar media player",
       "areas": ["tabs-navigation", "shell-ipc", "voice-media", "tests"]
+    },
+    "260": {
+      "summary": "Visualizer settings and source-bound ElevenLabs lyrics",
+      "areas": ["voice-media", "providers-spend", "privacy-blocking"]
     }
   },
   "fileSummaries": {

@@ -2,10 +2,64 @@
 'use strict';
 dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
-  let stream, playback, timer;
+  let stream, playback, timer, active, lastClip = 0;
+  let policy = { enabled: false };
+  const started = performance.now();
+  const attempts = [];
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  const mime = typeof MediaRecorder !== 'undefined' && types.find(type => MediaRecorder.isTypeSupported(type));
+  function cancelClip() {
+    const clip = active;
+    active = null;
+    if (!clip) return;
+    clearTimeout(clip.timer);
+    if (clip.rec.state !== 'inactive') clip.rec.stop();
+  }
+  dotViz.onLyricsPolicy(value => {
+    cancelClip();
+    policy = value;
+    lastClip = 0;
+  });
+  function record(audio, input) {
+    if (!policy.enabled || !input || !mime) return;
+    if (active) {
+      active.drop ||= audio.section === 'drop';
+      return;
+    }
+    if (!mic && !audio.playing) return;
+    const now = performance.now();
+    while (attempts.length && now - attempts[0] >= 60000) attempts.shift();
+    if (attempts.length >= 2 || (!audio.drop && (lastClip ? now - lastClip < 30000 : now - started < 1500))) return;
+    try {
+      const rec = new MediaRecorder(input, { mimeType: mime, audioBitsPerSecond: 48000 });
+      const clip = { rec, drop: audio.drop || audio.section === 'drop', generation: policy.generation };
+      const chunks = [];
+      rec.ondataavailable = event => { if (active === clip && event.data.size) chunks.push(event.data); };
+      rec.onerror = cancelClip;
+      rec.onstop = async () => {
+        if (active !== clip) return;
+        active = null;
+        clearTimeout(clip.timer);
+        const seconds = Math.min(12, (performance.now() - now) / 1000);
+        const blob = new Blob(chunks);
+        if (!blob.size || blob.size > 1024 * 1024) return;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (policy.enabled && clip.generation === policy.generation) {
+          dotViz.clip({ bytes, mime, generation: clip.generation, drop: clip.drop, seconds });
+        }
+      };
+      rec.start();
+      active = clip;
+      attempts.push(now);
+      lastClip = now;
+      clip.timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 10000);
+    } catch {}
+  }
   dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
     clearInterval(timer);
+    policy = { enabled: false };
+    cancelClip();
     if (playback) { playback.pause(); playback.srcObject = null; }
     stream?.getTracks().forEach(track => track.stop());
     context.close().catch(() => {});
@@ -44,6 +98,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
       playback.srcObject = stream;
       await playback.play();
     }
+    const output = fallback ? context.createMediaStreamDestination() : null;
     if (fallback) {
       let next = 0;
       dotViz.onPCM(({ bytes, rate }) => {
@@ -54,6 +109,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
         const input = context.createBufferSource();
         input.buffer = buffer;
         input.connect(analyser);
+        input.connect(output);
         next = Math.max(context.currentTime, next);
         input.start(next);
         next += buffer.duration;
@@ -71,6 +127,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
       for (const key of Object.keys(events)) {
         if (audio[key]?.hit || audio[key] === true) events[key]++;
       }
+      record(audio, stream || output?.stream);
       dotViz.frame({ ...audio, events });
     }, 1000 / 60);
   } catch {
