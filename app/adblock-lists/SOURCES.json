@@ -46,5 +46,37 @@
     "fetchedAt": "2026-10-25T18:31:27.673Z",
     "sha256": "94e6b0e85ea56221591d0943b6c494cdb32ea9338399fee7b99cb3f6f0fed59c",
     "bytes": 90410
+  },
+  {
+    "id": "easylist-social",
+    "name": "EasyList – Social Widgets",
+    "url": "https://ublockorigin.github.io/uAssets/thirdparties/easylist-social.txt",
+    "fetchedAt": "2026-11-26T11:51:01.016Z",
+    "sha256": "c12aa9cdf3d8d83629eaf810d4b3ece53c5d985095aae885f5fed96380fb86df",
+    "bytes": 408713
+  },
+  {
+    "id": "easylist-chat",
+    "name": "EasyList – Chat Widgets",
+    "url": "https://ublockorigin.github.io/uAssets/thirdparties/easylist-chat.txt",
+    "fetchedAt": "2026-11-26T11:51:01.016Z",
+    "sha256": "7a7edfe85e871bef9abfb8405103c095ed93f5d8f48a7214ad411186766af0e3",
+    "bytes": 10242
+  },
+  {
+    "id": "easylist-newsletters",
+    "name": "EasyList – Newsletter Notices",
+    "url": "https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt",
+    "fetchedAt": "2026-11-26T11:51:01.016Z",
+    "sha256": "673a968330f28eb465c3141bb400b667d6c411df721412d5a1fe9c58f03c9440",
+    "bytes": 304200
+  },
+  {
+    "id": "easylist-notifications",
+    "name": "EasyList – Notifications",
+    "url": "https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt",
+    "fetchedAt": "2026-11-26T11:51:01.016Z",
+    "sha256": "4240d95fa2f3ae008eea5424cbf4e3b6338f94ab3c372b835cda53a2755b2bd5",
+    "bytes": 77199
   }
 ]

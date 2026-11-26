@@ -44,6 +44,7 @@ function shouldBlock(reqUrl, topUrl, { list, enabled, exceptions = [] } = {}) {
 
 // ---- lists ----
 const UBO = 'https://ublockorigin.github.io/uAssets/filters/';
+const ANNOYANCE_LISTS = new Set(["easylist-social", "easylist-chat", "easylist-newsletters", "easylist-notifications"]);
 const LISTS = Object.freeze([
   { id: 'easylist', name: 'EasyList', url: 'https://easylist.to/easylist/easylist.txt' },
   { id: 'easyprivacy', name: 'EasyPrivacy', url: 'https://easylist.to/easylist/easyprivacy.txt' },
@@ -51,6 +52,10 @@ const LISTS = Object.freeze([
   { id: 'ublock-privacy', name: 'uBlock privacy', url: UBO + 'privacy.txt' },
   { id: 'ublock-unbreak', name: 'uBlock unbreak', url: UBO + 'unbreak.txt' },
   { id: 'ublock-quick-fixes', name: 'uBlock quick fixes', url: UBO + 'quick-fixes.txt' },
+  { id: 'easylist-social', name: 'EasyList – Social Widgets', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-social.txt' },
+  { id: 'easylist-chat', name: 'EasyList – Chat Widgets', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-chat.txt' },
+  { id: 'easylist-newsletters', name: 'EasyList – Newsletter Notices', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-newsletters.txt' },
+  { id: 'easylist-notifications', name: 'EasyList – Notifications', url: 'https://ublockorigin.github.io/uAssets/thirdparties/easylist-notifications.txt' },
 ]);
 const DOMAINS = Object.freeze({ id: 'dot-domains', name: 'Dot tracker list' }); // data/blocklist.txt, folded in
 const nameOf = id => ([...LISTS, DOMAINS].find(l => l.id === id) || { name: id }).name;
@@ -91,16 +96,17 @@ const cacheDir = () => path.join(S.root, P.SHARED_DIRNAME, 'adblock');
  * A list's page-wide allow rule (`@@||site^$document`, as on the industry opt-out pages): nothing on that page is blocked
  * or hidden. One engine lookup per page URL, cached until the engine changes.
  */
-const allowed = { engine: null, pages: new Map() };
+const allowed = new WeakMap();
 function pageAllowed(topUrl, engine = S.engine) {
   if (!engine || !/^https?:/i.test(topUrl)) return false;
-  if (allowed.engine !== engine) { allowed.engine = engine; allowed.pages.clear(); }
-  let v = allowed.pages.get(topUrl);
+  let pages = allowed.get(engine);
+  if (!pages) allowed.set(engine, pages = new Map());
+  let v = pages.get(topUrl);
   if (v === undefined) {
     try { v = [...engine.matchAll(W.lib().Request.fromRawDetails({ url: topUrl, type: 'mainFrame' }))].some(f => f.isException() && f.fromDocument() && !f.fromScript()); }
     catch { v = false; } // fromScript: a plain @@ rule covers every type, $document only the page
-    if (allowed.pages.size >= 200) allowed.pages.delete(allowed.pages.keys().next().value);
-    allowed.pages.set(topUrl, v);
+    if (pages.size >= 200) pages.delete(pages.keys().next().value);
+    pages.set(topUrl, v);
   }
   return v;
 }
@@ -164,6 +170,7 @@ function cleanUrl(url, cfg, engine = S.engine) {
 }
 const removeparams = new WeakMap(); // engine -> its $removeparam filters
 
+const siteSwitches = new Map(); // profile id -> cached per-site switches
 const cfgs = new Map(); // profile id -> its 'blocker' setting (read once, refreshed on change: requests are many)
 const cfgOf = Pr => {
   const settings = require('./settings-store'), k = Pr ? Pr.id : '';
@@ -174,6 +181,15 @@ const cfgOf = Pr => {
 function blockingFor(Pr, url) {
   const site = siteOf(url), c = cfgOf(Pr);
   return !!c.enabled && !(site && c.exceptions.includes(site));
+}
+
+function annoyanceFor(Pr, url, cfg = cfgOf(Pr)) {
+  if (!S.annoyanceEngine || !cfg.enabled || !cfg.annoyances || !/^https?:/i.test(url)) return null;
+  const site = siteOf(url);
+  if (site && cfg.exceptions.includes(site)) return null;
+  if (Pr && !siteSwitches.has(Pr.id)) siteSwitches.set(Pr.id, require('./settings-store').of(Pr).get('siteSwitches').sites);
+  if (Pr && siteSwitches.get(Pr.id)[site]?.annoyances === false) return null;
+  return S.annoyanceEngine;
 }
 
 // ---- cosmetic filtering: hiding rules through insertCSS, the page's names read in isolated world 1006 ----
@@ -228,23 +244,24 @@ function scriptletsFor(url, engine = S.engine, trusted = S.trusted) {
       if (p && SL.canonical(p.name) && (!SL.trusted(p.name) || trusted.has(filter.getId()))) list.push({ name: p.name, args: p.args });
     }
     // 167: YouTube's player gets Dot's own ad skipper as well, so stale lists do not mean ads play
-    if (YT_HOSTS.has(hostname)) list.push({ name: 'media-ad-skip', args: [] });
+    if (engine !== S.annoyanceEngine && YT_HOSTS.has(hostname)) list.push({ name: 'media-ad-skip', args: [] });
     const calls = SL.calls(list);
     return calls.length ? { host: hostname, calls } : null;
   } catch { return null; }
 }
 
 // a frame's answer by host, filled when a navigation starts so the preload's sync IPC is a lookup; reset with the engine
-const byHost = { engine: null, map: new Map() };
-function cachedFor(url) {
+const byHost = new WeakMap();
+function cachedFor(url, engine = S.engine) {
   let host;
   try { host = new URL(url).hostname; } catch { return null; }
-  if (byHost.engine !== S.engine) { byHost.engine = S.engine; byHost.map.clear(); }
-  if (!byHost.map.has(host)) {
-    if (byHost.map.size >= 500) byHost.map.delete(byHost.map.keys().next().value);
-    byHost.map.set(host, scriptletsFor(url));
+  let hosts = byHost.get(engine);
+  if (!hosts) byHost.set(engine, hosts = new Map());
+  if (!hosts.has(host)) {
+    if (hosts.size >= 500) hosts.delete(hosts.keys().next().value);
+    hosts.set(host, scriptletsFor(url, engine, engine === S.engine ? S.trusted : new Set()));
   }
-  return byHost.map.get(host);
+  return hosts.get(host);
 }
 
 const watched = new WeakMap(); // tab webContents -> {Pr, dispose}; a ghost working for the agent is never in it
@@ -266,7 +283,10 @@ function scriptletsForFrame(wc, frame) {
     const url = String(frame.url || ''), top = String((frame.top || frame).url || '');
     if (!/^https?:/i.test(url) || !/^https?:/i.test(top)) return null;
     if (!blockingFor(w.Pr, top) || isAuth(top, AUTH_FROM) || isAuth(url, AUTH_TO) || pageAllowed(top)) return null;
-    return cachedFor(url);
+    const base = cachedFor(url), engine = annoyanceFor(w.Pr, top);
+    const extra = engine && !pageAllowed(top, engine) && cachedFor(url, engine);
+    if (!base || !extra) return base || extra || null;
+    return { host: base.host, calls: SL.calls([...base.calls, ...extra.calls].map(([name, args]) => ({ name, args }))) };
   } catch { return null; }
 }
 
@@ -291,13 +311,19 @@ function watch(Pr, _tabId, wc) {
       if (wc.isDestroyed() || !S.engine) return;
       const url = wc.getURL();
       if (!/^https?:/i.test(url) || require('./cloudflare').forFrame(wc, wc.mainFrame) || !blockingFor(Pr, url) || isAuth(url, AUTH_FROM) || pageAllowed(url)) return;
-      const d = doc || (doc = { done: new Set(), base: false }), eng = S.engine;
+      const d = doc || (doc = { done: new Set(), base: new WeakSet() });
+      const extra = annoyanceFor(Pr, url);
+      const engines = extra && !pageAllowed(url, extra) ? [S.engine, extra] : [S.engine];
       const { hostname, domain } = W.lib().Request.fromRawDetails({ url });
       const q = { url, hostname, domain, getInjectionRules: false, getExtendedRules: false };
-      if (!d.base) { d.base = true; await insert(d, eng.getCosmeticsFilters({ ...q, getBaseRules: true, getRulesFromHostname: true, getRulesFromDOM: false }).styles); }
+      for (const eng of engines) if (!d.base.has(eng)) {
+        d.base.add(eng);
+        await insert(d, eng.getCosmeticsFilters({ ...q, getBaseRules: true, getRulesFromHostname: true, getRulesFromDOM: false }).styles);
+      }
       const f = await wc.executeJavaScriptInIsolatedWorld(COSMETIC_WORLD, [{ code: COLLECT }]);
       if (wc.isDestroyed() || doc !== d || wc.getURL() !== url) return;
-      await insert(d, eng.getCosmeticsFilters({ ...q, ...features(f), getBaseRules: false, getRulesFromHostname: false, getRulesFromDOM: true }).styles);
+      const dom = { ...q, ...features(f), getBaseRules: false, getRulesFromHostname: false, getRulesFromDOM: true };
+      for (const eng of engines) await insert(d, eng.getCosmeticsFilters(dom).styles);
     } catch {} // the page went away mid-way: nothing to hide
   };
   on('did-navigate', () => { doc = null; }); // main frame, new document: none of the earlier styles are in it
@@ -331,10 +357,10 @@ function shipped() {
   return { src, fetchedAt: Math.min(...src.map(s => Date.parse(s.fetchedAt))), lists };
 }
 
-function buildInWorker(lists) {
+function buildInWorker(lists, annoyances) {
   const { Worker } = require('node:worker_threads');
   return new Promise((resolve, reject) => {
-    const w = new Worker(path.join(__dirname, 'adblock-lists', 'worker.js'), { workerData: { lists } });
+    const w = new Worker(path.join(__dirname, 'adblock-lists', 'worker.js'), { workerData: { lists, annoyances } });
     const t = setTimeout(() => { w.terminate(); reject(new Error('build timed out')); }, 120e3);
     w.once('message', m => { clearTimeout(t); if (m && m.ok) resolve(m); else reject(new Error((m && m.error) || 'build failed')); });
     w.once('error', e => { clearTimeout(t); reject(e); });
@@ -344,14 +370,20 @@ function buildInWorker(lists) {
 
 /** Build an engine from lists in the worker, swap it in in one step, then cache it (engine.bin, then lists.json). */
 async function rebuild(lists, meta, source) {
-  const { bytes, rules, trusted } = await buildInWorker(lists);
+  const { bytes, rules, trusted, extra } = await buildInWorker(
+    lists.filter(l => !ANNOYANCE_LISTS.has(l.id)), lists.filter(l => ANNOYANCE_LISTS.has(l.id)));
+  const annoyanceEngine = extra ? W.lib().FiltersEngine.deserialize(extra.bytes) : null;
+  Object.assign(rules, extra?.rules);
+  meta.annoyanceHash = extra ? sha256(extra.bytes) : null;
   const engine = W.lib().FiltersEngine.deserialize(bytes);
   for (const id of Object.keys(rules)) meta.lists[id] = { ...meta.lists[id], rules: rules[id] };
   meta.trusted = trusted;
-  Object.assign(S, { engine, trusted: new Set(trusted), meta, source });
+  meta.engineHash = sha256(bytes);
+  Object.assign(S, { engine, annoyanceEngine, trusted: new Set(trusted), meta, source });
   try {
     fs.mkdirSync(cacheDir(), { recursive: true });
     writePrivate(path.join(cacheDir(), 'engine.bin'), Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    if (extra) writePrivate(path.join(cacheDir(), 'annoyances.bin'), Buffer.from(extra.bytes));
     writePrivate(path.join(cacheDir(), 'lists.json'), JSON.stringify(meta));
   } catch (e) { process.stderr.write(`filter lists not cached: ${e.code || 'error'}\n`); }
 }
@@ -364,7 +396,14 @@ async function load() {
     const meta = JSON.parse(await fs.promises.readFile(path.join(cacheDir(), 'lists.json'), 'utf8'));
     if (meta && meta.v === 1 && meta.engineVersion === W.engineKey() && meta.fetchedAt >= sh.fetchedAt && meta.lists) {
       const buf = await fs.promises.readFile(path.join(cacheDir(), 'engine.bin'));
-      return Object.assign(S, { engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), trusted: new Set(meta.trusted || []), meta, source: 'cache' });
+      if (sha256(buf) !== meta.engineHash) throw new Error('filter cache mismatch');
+      let annoyanceEngine = null;
+      if (Object.keys(meta.lists).some(id => ANNOYANCE_LISTS.has(id))) {
+        const extra = await fs.promises.readFile(path.join(cacheDir(), 'annoyances.bin'));
+        if (sha256(extra) !== meta.annoyanceHash) throw new Error('annoyance cache mismatch');
+        annoyanceEngine = W.lib().FiltersEngine.deserialize(extra);
+      }
+      return Object.assign(S, { annoyanceEngine, engine: W.lib().FiltersEngine.deserialize(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)), trusted: new Set(meta.trusted || []), meta, source: 'cache' });
     }
   } catch {} // no cache or a damaged one: the shipped lists
   try {
@@ -477,7 +516,17 @@ function attachSession(ses, Pr) {
     const ads = () => {
       let top = '';
       try { top = d.webContents && !d.webContents.isDestroyed() ? d.webContents.getURL() : ''; } catch {}
-      const v = require('./cloudflare').forRequest(d) ? null : verdict(d.url, top || d.referrer || '', d.resourceType, cfgOf(Pr));
+      top ||= d.referrer || '';
+      const cfg = cfgOf(Pr);
+      const requestVerdict = engine => verdict(d.url, top, d.resourceType, cfg, S.list, engine);
+      let v = null;
+      if (!require('./cloudflare').forRequest(d)) {
+        v = requestVerdict(S.engine);
+        if (!v && d.resourceType !== 'mainFrame' && !pageAllowed(top)) {
+          const extra = annoyanceFor(Pr, top, cfg);
+          if (extra) v = requestVerdict(extra);
+        }
+      }
       if (v && d.webContentsId != null) require('./tabs').noteBlocked(d.webContentsId);
       cb(v || {});
     };
@@ -495,7 +544,10 @@ function register(ctx) {
   try { S.list = parseList(fs.readFileSync(P.BLOCKLIST_FILE, 'utf8')); }
   catch (e) { process.stderr.write(`blocklist not loaded: ${e.code || 'error'}\n`); }
   S.root = ctx.root || null; S.isTest = !!ctx.isTest;
-  if (settings.onAnyChange) settings.onAnyChange((Pr, key) => { if (key === 'blocker') { cfgs.delete(Pr.id); const m = tabs.of(Pr); if (m) m.refresh(); } });
+  if (settings.onAnyChange) settings.onAnyChange((Pr, key) => {
+    if (key === 'siteSwitches') siteSwitches.delete(Pr.id);
+    if (key === 'blocker') { cfgs.delete(Pr.id); const m = tabs.of(Pr); if (m) m.refresh(); }
+  });
 
   spaces.onSession((ses, _space, Pr) => attachSession(ses, Pr));
 
@@ -784,6 +836,14 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
     assert.ok(hidingSelectors(cos(S.engine, 'fixture.test', names).styles).includes('.from-include'), 'sub-lists are inlined');
     assert.deepStrictEqual(verdict('https://include-tracker.test/x.js', top, 'script', CFG), CANCEL);
     assert.strictEqual(nextCheck(), now + DAY);
+    module.exports._setListUrls({ easylist: `${base}/easylist.txt`, 'easylist-chat': `${base}/easyprivacy.txt` });
+    assert.strictEqual((await update()).ok, true, 'daily refresh accepts an annoyance component from the fixture server');
+    assert.ok(S.annoyanceEngine && S.meta.lists['easylist-chat'].rules > 0);
+    S.annoyanceEngine = null;
+    await load();
+    assert.ok(S.source === 'cache' && S.annoyanceEngine, 'cached annoyance rules reload with the base rules');
+    module.exports._setListUrls({ easylist: `${base}/easylist.txt`, easyprivacy: `${base}/easyprivacy.txt` });
+    assert.strictEqual((await update()).ok, true);
     // a week on: easyprivacy answers 304, easylist changed, so easyprivacy is fetched again in full for the rebuild
     hits.length = 0; now += 8 * 24 * HOUR;
     assert.strictEqual((await check()).ok, true);
@@ -857,7 +917,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.strictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), null, 'not a watched tab (a ghost): none');
   watch(null, 4, sTab);
   sTab.emit('did-start-navigation', { url: 'https://fixture.test/a', isMainFrame: true, isSameDocument: false });
-  assert.ok(byHost.map.has('fixture.test') && byHost.engine === S.engine, 'the answer is ready as the navigation starts');
+  assert.ok(byHost.get(S.engine)?.has('fixture.test'), 'the answer is ready as the navigation starts');
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want, 'the top document');
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/player', 'https://news.example.org/')), want, 'a frame on a listed host, inside any page');
   assert.strictEqual(scriptletsForFrame(sTab, frame('https://news.example.org/', 'https://fixture.test/a')), null, 'a frame gets its own host\'s, not the page\'s');
@@ -885,7 +945,7 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want);
   S.engine = W.lib().FiltersEngine.deserialize(built.bytes);
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want, 'a new engine empties the cache and answers again');
-  assert.ok(byHost.engine === S.engine && byHost.map.size === 1);
+  assert.ok(byHost.get(S.engine)?.size === 1);
   S.engine = eng;
   assert.deepStrictEqual(features({ classes: ['a', 'b'.repeat(201), null, {}], ids: 'x', hrefs: Array(2000).fill('h') }),
     { classes: ['a'], ids: [], hrefs: Array(1000).fill('h') }, 'page names are checked and bounded');

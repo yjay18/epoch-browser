@@ -25,7 +25,7 @@ const DEFAULTS = Object.freeze({
   search: { engine: 'duckduckgo', custom: '' },                 // engine: duckduckgo|google|brave|kagi|custom; custom = https URL with one %s
   downloads: { dir: '' },                                       // '' = app.getPath('downloads')
   safeBrowsing: { enabled: true },
-  blocker: { enabled: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
+  blocker: { enabled: true, annoyances: true, exceptions: [] },                   // exceptions: sites (siteOf) where nothing is blocked
   ai: { provider: 'anthropic', model: 'claude-haiku-5-5', baseUrl: '', mode: 'free', defaultsVersion: 1 }, // pass 4: mode free|paid (16.2)
   translation: { model: 'claude-haiku-5-5' },
   agentModel: { preset: '', model: '' }, // §219: /do's own model; empty is the chat model
@@ -162,7 +162,7 @@ const VALIDATE = {
       if (!/^[a-z0-9.-]+$/.test(s) || s.length > 253 || siteOf('http://' + s + '/') !== s) bad(`not a site: ${String(raw).slice(0, 80)}`);
       if (!out.includes(s)) out.push(s);
     }
-    return { enabled: v.enabled, exceptions: out };
+    return { enabled: v.enabled, annoyances: v.annoyances === undefined ? true : bool(v.annoyances, 'annoyances'), exceptions: out };
   },
   ai(v, { prev }) {
     obj(v);
@@ -515,7 +515,8 @@ if (require.main === module) {
 
     // blocker: sites only, each its own siteOf, de-duplicated, at most 500
     assert.deepStrictEqual(set('blocker', { enabled: false, exceptions: ['Example.com', 'example.com', 'bbc.co.uk', 'localhost', '127.0.0.1'] }).value,
-      { enabled: false, exceptions: ['example.com', 'bbc.co.uk', 'localhost', '127.0.0.1'] });
+      { enabled: false, annoyances: true, exceptions: ['example.com', 'bbc.co.uk', 'localhost', '127.0.0.1'] });
+    bad('blocker', { enabled: true, annoyances: 'no', exceptions: [] });
     bad('blocker', { enabled: 'yes', exceptions: [] });
     bad('blocker', { enabled: true });
     bad('blocker', { enabled: true, exceptions: ['www.example.com'] });   // not its own site

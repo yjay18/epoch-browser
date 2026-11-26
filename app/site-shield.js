@@ -26,14 +26,15 @@ function register(ctx) {
     const { t, wc, origin } = x, saved = permissions.of(P).origins.get(origin) || {};
     const data = await privacy.siteData(wc, origin);
     if (!target(P, p)) return BAD;
-    return { ok: true, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
+    const switches = require('./site-switches').of(P, t.url);
+    return { ok: true, annoyancesAvailable: t.blocking && settings.of(P).get('blocker').annoyances, tabId: t.id, url: t.url, origin, blocking: t.blocking, blocked: t.blocked, zoom: t.zoom,
       permissions: Object.fromEntries(permissions.NAMES.map(n => [n, saved[n] || (permissions.hasOnce(wc, origin, [n]) ? 'once' : permissions.askableOrigin(origin) ? 'ask' : 'deny')])),
       usedPermissions: permissions.usedFor(wc, origin),
       permissionsEditable: !!permissions.askableOrigin(origin), data,
       agent: ruleFor(settings.of(P).get('agentSites'), new URL(origin).hostname),
       safeBrowsing: { enabled: settings.of(P).get('safeBrowsing').enabled, warning: !!require('./safe-browsing').warningOf(wc) },
       guard: require('./privacy-guard').siteView(P, wc, t.url), // 69: fingerprint protection and cookie banners here
-      switches: require('./site-switches').of(P, t.url) }; // §186
+      switches }; // §186
   });
   ctx.handle('site:set', async (p, { profile: P }) => {
     const x = target(P, p);
@@ -55,7 +56,7 @@ function register(ctx) {
       return r.ok ? { ok: true } : r;
     }
     const sw = require('./site-switches'); // §186: JavaScript, autoplay and mobile reload the page; dark and Show do not
-    if (['js', 'autoplay', 'mobile'].includes(p.op) && typeof p.value === 'boolean') {
+    if (['js', 'autoplay', 'mobile', 'annoyances'].includes(p.op) && typeof p.value === 'boolean') {
       const r = sw.set(P, t.url, p.op, p.value);
       if (r.ok && target(P, p)) m.reload(t.id);
       return r.ok ? { ok: true } : r;

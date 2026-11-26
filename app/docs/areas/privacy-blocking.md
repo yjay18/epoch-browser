@@ -16,6 +16,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 ## Current rules
 
+§261 adds default-on Hide annoyances in Settings → Privacy → Blocking and in the shield. Ad blocking and its site exceptions govern both filter engines. The shield saves a per-site override and reloads. Site broken? clears the override and turns both engines off for the site. Reload open pages after changing the profile-wide setting. Incognito follows its parent. Four EasyList components refresh with the existing daily filter update. Hidden suite `sitesw` exercises the switches on a loopback page.
+
 §256 amends §254: error-ring lines carry `profileId` and `incognito` tags (mapped from `webContents.session` via `spaces.onSession` with `profiles.ofWebContents` fallback and fail-closed non-persistent handling) so reports include only app-wide and sending-profile lines and never private-window or other-profile lines; `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters.
 
 §254 adds an off-by-default Recent errors switch backed by a memory-only 20-line main-process ring (≤300 chars/line, `~` for home, origin-only URLs, never written to disk) whose exact snapshot is shown in the sheet before sending as `errors` (≤8,192 chars); optional `replyTo` is sent only when typed. Private windows strip `errors` along with screenshot and page address.

@@ -8,7 +8,7 @@
 const settings = require('./settings-store'), profiles = require('./profiles');
 const { siteOf } = require('./agent'); // pure
 
-const ON = Object.freeze({ js: true, autoplay: true, mobile: false, dark: false });
+const ON = Object.freeze({ js: true, autoplay: true, mobile: false, dark: false, annoyances: true });
 const MAX_SITES = 500, MAX_HIDDEN = 50, MAX_SEL = 300, MAX_LABEL = 60, WORLD = 1023;
 const DARK = 'html { filter: invert(1) hue-rotate(180deg) !important; background-color: #fff; } ' +
   'img, video, picture, canvas, iframe, embed, object, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }';
