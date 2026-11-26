@@ -9,7 +9,19 @@ const MAX_BYTES = 1024 * 1024;
 const MIME = new Map([['audio/webm;codecs=opus', 'webm'], ['audio/webm', 'webm'],
   ['audio/ogg;codecs=opus', 'ogg'], ['audio/mp4', 'm4a']]);
 const requests = [];
-const bindings = new WeakMap(), documents = new WeakMap();
+const documents = new WeakMap();
+// ElevenLabs Scribe batch, $0.20/hour, checked 2026-11-26
+const USD_PER_SECOND = 0.20 / 3600;
+const EBML = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+const CALL_WORLD = 1015;
+const realtimeMedia = `(function playing(root) {
+  return Array.from(root.querySelectorAll('*')).some(el => {
+    if (el.matches('audio, video') && !el.paused && !el.ended && el.srcObject instanceof MediaStream) return true;
+    if (el.shadowRoot && playing(el.shadowRoot)) return true;
+    if (el.localName === 'iframe' && el.contentDocument) return playing(el.contentDocument);
+    return false;
+  });
+})(document)`;
 const sourceOf = s => s.mic ? s.W : s.pin;
 let inFlight;
   const STOPWORDS = new Set([
@@ -45,14 +57,35 @@ function inCall(wc) {
   } catch { return false; }
 }
 
+function bind(s) {
+  const source = sourceOf(s);
+  if (source) s.lyricBinding = { source, document: documents.get(source) };
+}
+
+function candidates(s, ctx) {
+  if (!s.mic) return [s.pin];
+  return ctx.windows().flatMap(W => W.tabs ? Object.values(W.tabs.listAll().spaces).flatMap(
+    space => space.tabs.map(tab => W.tabs.wcOf(tab.id))
+  ) : []).filter(wc => wc && !wc.isDestroyed());
+}
+
 function eligible(s, ctx) {
-  const profile = s.W.profile;
+  const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
   if (profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
-      s.design !== 'glyph-rain' || !settings.of(profile).get('visualizer').lyrics) return false;
-  if (!s.mic) return s.pin && s.source === s.pin && !s.pin.isDestroyed() && !inCall(s.pin);
-  return !ctx.windows().some(W => W.tabs && Object.values(W.tabs.listAll().spaces).some(
-    space => space.tabs.some(tab => inCall(W.tabs.wcOf(tab.id)))
-  ));
+      s.design !== 'glyph-rain' || !settings.of(profile).get('visualizer').lyrics ||
+      !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
+  if (!s.mic && (!s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
+  return !candidates(s, ctx).some(wc => inCall(wc) || (s.mic && wc.isCurrentlyAudible()));
+}
+
+async function hasRealtimeMedia(s, ctx) {
+  const webTabs = () => candidates(s, ctx).filter(wc => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL()));
+  const tabs = new Map(webTabs().map(wc => [wc, documents.get(wc)]));
+  const playing = await Promise.all([...tabs.keys()].map(async wc => {
+    try { return await wc.executeJavaScriptInIsolatedWorld(CALL_WORLD, [{ code: realtimeMedia }]); }
+    catch { return true; }
+  }));
+  return playing.some(Boolean) || webTabs().some(wc => !tabs.has(wc) || tabs.get(wc) !== documents.get(wc));
 }
 
 function invalidate(s) {
@@ -64,15 +97,19 @@ function invalidate(s) {
 }
 
 function sync(s, ctx) {
-  if (!s.helper || s.helper.isDestroyed()) return;
+  if (!s.lyricReady || !s.helper || s.helper.isDestroyed()) return;
+  if (!eligible(s, ctx)) return applyPolicy(s, ctx, false);
+  if (s.lyricProbe === s.helper) return;
+  const helper = s.lyricProbe = s.helper;
+  void hasRealtimeMedia(s, ctx).then(realtime => {
+    if (s.lyricProbe !== helper) return;
+    s.lyricProbe = null;
+    if (s.helper === helper && !helper.isDestroyed()) applyPolicy(s, ctx, !realtime && eligible(s, ctx));
+  });
+}
+
+function applyPolicy(s, ctx, allowed) {
   const profile = s.W.profile;
-  const candidate = sourceOf(s);
-  if (!profile.incognito && candidate && s.design === 'glyph-rain' && settings.aiOn() &&
-      settings.of(profile).get('visualizer').lyrics && !bindings.has(profile)) {
-    bindings.set(profile, { source: new WeakRef(candidate), document: documents.get(candidate) });
-  }
-  const binding = bindings.get(profile);
-  const allowed = !!eligible(s, ctx) && binding?.source.deref() === candidate && binding.document === documents.get(candidate);
   const status = !allowed ? '' : keys.info(SLOT, profile).rejected ? REJECTED
     : !keys.keyFor(SLOT, profile) ? 'ElevenLabs key required'
     : s.lyricRetry > Date.now() ? 'Could not reach ElevenLabs' : 'Listening for lyrics';
@@ -126,11 +163,21 @@ async function clip(s, value, ctx) {
   const { bytes, generation, mime, drop, seconds } = value || {};
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BYTES ||
       !MIME.has(mime) || !Number.isFinite(seconds) || seconds <= 0 || seconds > 12) return;
-  sync(s, ctx);
+  const header = Buffer.from(bytes.subarray(0, 8));
+  const format = MIME.get(mime);
+  if (format === 'webm' ? !header.subarray(0, 4).equals(EBML)
+    : format === 'ogg' ? header.toString('latin1', 0, 4) !== 'OggS'
+    : header.toString('latin1', 4, 8) !== 'ftyp') return;
+  if (generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx)) return;
+  if (await hasRealtimeMedia(s, ctx)) {
+    if (generation === s.lyricGeneration && s.helper && !s.helper.isDestroyed()) applyPolicy(s, ctx, false);
+    return;
+  }
+  const usd = seconds * USD_PER_SECOND;
   const now = Date.now(), profile = s.W.profile, target = endpoint(ctx);
   while (requests.length && now - requests[0] >= 60000) requests.shift();
   if (!target || generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx) ||
-      inFlight || requests.length >= 2 || usage.checkCap({ provider: SLOT })) return;
+      inFlight || requests.length >= 2 || usage.checkCap({ provider: SLOT, usd })) return;
   const key = keys.keyFor(SLOT, profile);
   if (!key) return;
   const body = new FormData();
@@ -145,7 +192,7 @@ async function clip(s, value, ctx) {
   let retry = 0;
   try {
     const res = await fetch(target, { method: 'POST', redirect: 'error', signal: ctrl.signal, headers: { 'xi-api-key': key }, body });
-    if (res.ok) usage.record({ profile, provider: SLOT, model: MODEL, feature: 'lyrics', audioSeconds: seconds });
+    if (res.ok) usage.record({ profile, provider: SLOT, model: MODEL, feature: 'lyrics', audioSeconds: seconds, usd, est: true });
     if (!current() || ctrl.signal.aborted) { void res.body?.cancel().catch(() => {}); return; }
     if (!res.ok) void res.body?.cancel().catch(() => {});
     if (res.status === 401 || res.status === 403) {
@@ -204,8 +251,7 @@ function register(ctx, states) {
       return { ok: true, saved: !!key };
     } catch { return { ok: false, error: 'no-keychain' }; }
   }, 'settings');
-  settings.onAnyChange((profile, name, value) => {
-    if (name === 'visualizer' && !value.lyrics) bindings.delete(profile);
+  settings.onAnyChange((_profile, name) => {
     if (name === 'visualizer' || name === 'aiFeatures') for (const s of states.values()) sync(s, ctx);
   });
   keys.onChange(slot => {
@@ -220,4 +266,4 @@ function register(ctx, states) {
   });
 }
 
-module.exports = { clip, invalidate, snapshot, sync, register, documentChanged, resetFixture };
+module.exports = { bind, clip, invalidate, snapshot, sync, register, documentChanged, resetFixture };

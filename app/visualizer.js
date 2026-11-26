@@ -41,6 +41,7 @@ function release(s, retry = false) {
   const wc = s.helper, source = s.source;
   clearInterval(s.lyricTimer);
   lyrics.invalidate(s);
+  s.lyricReady = false;
   s.helper = null;
   s.helperView = null;
   s.tap?.stop();
@@ -85,6 +86,7 @@ function close(W, focus = true) {
   s.prompt?.abort();
   s.unwatch?.();
   release(s);
+  delete s.lyricBinding;
   if (s.screen) {
     screens.delete(s.screen);
     if (!W.win.isDestroyed()) W.win.contentView.removeChildView(s.view);
@@ -124,6 +126,7 @@ function watch(W, _id, wc) {
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
     if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
     refreshAll();
+    mediaPolicyChanged();
   });
   const changed = (event, _url, inPage, mainFrame) => {
     if (event?.isSameDocument ?? inPage) return;
@@ -138,8 +141,10 @@ function watch(W, _id, wc) {
     stop();
     changed();
     wc.removeListener('did-start-navigation', changed);
+    wc.removeListener('audio-state-changed', mediaPolicyChanged);
   };
   wc.on('did-start-navigation', changed);
+  wc.on('audio-state-changed', mediaPolicyChanged);
   return dispose;
 }
 function muteChanged(W) {
@@ -175,6 +180,7 @@ async function start(s, fallback = false) {
     if (context.isTest && !context.visualizerFixture) return release(s);
     const fixture = context.isTest && (s.mic || context.visualizerFixture === true);
     wc.send('viz:config', { mic: s.mic, muted: s.muted, fixture, fallback });
+    s.lyricReady = true;
     lyrics.sync(s, context);
     s.lyricTimer = setInterval(() => lyrics.sync(s, context), 500).unref();
     if (fallback) {
@@ -196,6 +202,7 @@ async function open(W, { mic = false, design, tabId } = {}) {
   if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
   const saved = settings.of(W.profile).get('visualizer');
   const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : saved.design, rate: 0 };
+  lyrics.bind(s);
   states.set(W, s);
   try {
     const page = W.tabs.wcOf(W.tabs.activeId());
@@ -245,11 +252,12 @@ function register(ctx) {
     });
   }
   channel('look', screens, 'visualizer', (s, value) => {
-    if (!preferences.DESIGNS.includes(value?.design) || !preferences.PALETTES.includes(value?.palette)) return;
-    const store = settings.of(s.W.profile);
-    const saved = store.get('visualizer');
-    s.design = value.design;
-    store.set('visualizer', { ...saved, design: s.design, palette: value.palette });
+    const patch = {};
+    if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
+    if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
+    if (Object.keys(patch).length !== 1) return;
+    preferences.patch(settings.of(s.W.profile), patch);
+    if (patch.design) s.design = patch.design;
     lyrics.sync(s, ctx);
   });
   channel('lyrics-clip', helpers, 'visualizer/listener', (s, value) => {
@@ -328,7 +336,7 @@ function testFixture(enabled, permissionProbe, lyricsBaseURL) {
   lyrics.resetFixture();
   return W => states.get(W);
 }
-function mediaGranted() {
+function mediaPolicyChanged() {
   for (const s of states.values()) lyrics.sync(s, context);
 }
-module.exports = { mediaGranted, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+module.exports = { mediaPolicyChanged, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

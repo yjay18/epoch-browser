@@ -45,13 +45,27 @@ function validate(value) {
   return out;
 }
 
+function patch(store, value) {
+  if (!obj(value)) return { ok: false, error: 'bad-input' };
+  const saved = store.get('visualizer');
+  if (value.options === undefined || !obj(value.options)) {
+    return store.set('visualizer', { ...saved, ...value });
+  }
+  const options = { ...saved.options };
+  for (const [design, fields] of Object.entries(value.options)) {
+    if (!obj(fields)) return { ok: false, error: 'bad-input' };
+    options[design] = { ...options[design], ...fields };
+  }
+  return store.set('visualizer', { ...saved, ...value, options });
+}
+
 /** Effective on/off for an automatic placement: the owner's choice, else on unless Reduce motion is on. */
 function placementOn(settings, which, reduceMotion) {
   const v = settings && settings[which];
   return typeof v === 'boolean' ? v : !reduceMotion;
 }
 
-module.exports = { DESIGNS, PALETTES, DEFAULTS, validate, placementOn };
+module.exports = { DESIGNS, PALETTES, DEFAULTS, validate, patch, placementOn };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');

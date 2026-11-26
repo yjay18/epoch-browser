@@ -158,8 +158,9 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
 Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,
 checks restored playback and mute, and records the permission details.
-Microphone exercises use device-free fixtures. §260 adds synthetic clip IPC and
-a loopback ElevenLabs endpoint for lyric policy, cancellation and accounting. From `app/`:
+Microphone exercises use device-free fixtures. §260 exercises the registered
+permission handler, the listener’s MediaRecorder on a synthetic stream, and a
+loopback ElevenLabs endpoint for lyric policy, cancellation and accounting. From `app/`:
 
 ```sh
 env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,stt --no-shots

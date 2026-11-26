@@ -16,7 +16,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
-§260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation and clip size before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
+§260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation, container signature, size and duration before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
 
 §257 adds the local music visualizer listener, primary tab diversion with mute-aware restoration, isolated tab audio fallback and per-window mic lifetime. The engine sends full frames and event counters. Same-document navigation preserves the pin. Tab grants are minted at capture time and a busy fallback stays idle. Hidden suite `visualizer` uses native tab capture with a quiet fixture and device-free microphone input. See [Testing](../testing.md) for the native probe and fixed-clock image pass.
 

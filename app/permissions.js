@@ -119,6 +119,7 @@ async function request(ctx, st, { origin, names, wc, sources }) {
     if (!used.has(wc)) wc.once('did-navigate', () => used.delete(wc));
     if (used.get(wc)?.origin !== origin) used.set(wc, { origin, names: new Set() });
     for (const name of names) used.get(wc).names.add(name);
+    if (names.includes('camera') || names.includes('microphone')) require('./visualizer').mediaPolicyChanged();
   }
   const verdict = decide(st.origins.get(origin), names);
   if (verdict !== 'ask') return verdict === 'allow';
@@ -217,7 +218,6 @@ function register(ctx) {
       if (details.isMainFrame === false && origin !== topOrigin(wc)) return callback(false); // cross-origin iframe
       request(pc(P), mine(), { origin, names, wc }).then(ok => {
         if (ok && names.includes('display-capture') && wc && !wc.isDestroyed()) displayOk.set(wc.id, { origin, until: Date.now() + 10000 });
-        if (ok && permission === 'media') require('./visualizer').mediaGranted();
         callback(ok);
       }, () => callback(false));
     });

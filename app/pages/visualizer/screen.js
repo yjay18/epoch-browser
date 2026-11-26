@@ -12,14 +12,14 @@ for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
 design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
 palette.value = DotViz.getPalette().id;
 view.set(DotViz.getDesign(design.value));
-function saveLook() {
-  dotViz.look({ design: design.value, palette: palette.value });
-}
-design.onchange = () => { view.set(DotViz.getDesign(design.value)); saveLook(); };
-palette.onchange = () => { DotViz.setPalette(palette.value); saveLook(); };
+design.onchange = () => { view.set(DotViz.getDesign(design.value)); dotViz.look({ design: design.value }); };
+palette.onchange = () => { DotViz.setPalette(palette.value); dotViz.look({ palette: palette.value }); };
 dotViz.onPreferences(saved => {
   for (const item of DotViz.designs) {
-    for (const option of item.settings) DotViz.setSetting(item, option.key, saved.options[item.id]?.[option.key] ?? option.default, false);
+    for (const option of item.settings) {
+      const value = saved.options[item.id]?.[option.key];
+      DotViz.setSetting(item, option.key, DotViz.validSetting(option, value) ? value : option.default, false);
+    }
   }
   design.value = saved.design;
   palette.value = saved.palette;

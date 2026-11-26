@@ -8,7 +8,7 @@
   let updates = Promise.resolve();
   function write(patch) {
     updates = updates.then(async () => {
-      const result = await api.settings.set('visualizer', { ...saved, ...patch(saved) });
+      const result = await api.settings.set('visualizer', patch);
       if (result.ok) saved = result.value;
       await render();
     });
@@ -44,7 +44,7 @@
     parent.append(label);
   }
   function field(key, label, type, extra = {}, value = saved[key]) {
-    control({ key, label, type, ...extra }, value, next => write(() => ({ [key]: next })));
+    control({ key, label, type, ...extra }, value, next => write({ [key]: next }));
   }
   async function render() {
     if (!saved) return;
@@ -61,15 +61,16 @@
     }
     const design = DotViz.getDesign(saved.design);
     for (const spec of design.settings) {
-      control(spec, saved.options[design.id]?.[spec.key] ?? spec.default, value => write(current => ({
-        options: { ...current.options, [design.id]: { ...current.options[design.id], [spec.key]: value } }
-      })));
+      const value = saved.options[design.id]?.[spec.key];
+      control(spec, DotViz.validSetting(spec, value) ? value : spec.default, next => {
+        if (DotViz.validSetting(spec, next)) write({ options: { [design.id]: { [spec.key]: next } } });
+      });
     }
     if (design.id !== 'glyph-rain' || result.private || document.documentElement.dataset.dotAi === 'off') return;
     const ai = document.createElement('div');
     ai.className = 'visualizer-ai';
     pane.append(ai);
-    control({ key: 'lyrics', label: 'Lyrics from the song', type: 'toggle' }, saved.lyrics, value => write(() => ({ lyrics: value })), ai);
+    control({ key: 'lyrics', label: 'Lyrics from the song', type: 'toggle' }, saved.lyrics, value => write({ lyrics: value }), ai);
     const form = document.createElement('form');
     const label = document.createElement('label');
     label.textContent = 'ElevenLabs key';
@@ -93,13 +94,12 @@
     }
     async function saveKey(value) {
       const state = await api.visualizer.saveKey(value);
-      if (state.ok) await refreshKey();
+      if (state.ok) { key.value = ''; await refreshKey(); }
       else status.textContent = 'Key could not be saved';
     }
     form.onsubmit = event => {
       event.preventDefault();
       const value = key.value.trim();
-      key.value = '';
       if (value) void saveKey(value);
     };
     clear.onclick = () => { key.value = ''; void saveKey(''); };

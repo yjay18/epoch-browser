@@ -351,8 +351,8 @@ Move the pointer to show the overlay controls. Press **Esc** to close.
 Open Settings › **Visualizer** to change the look, intensity, placements and
 options for the selected design. Choose Glyph rain and turn on **Lyrics from
 the song** after saving an ElevenLabs key to see repeated words. Lyrics use
-short clips from a pinned tab or an explicitly opened mic. Turn lyrics off and
-back on to authorize a different source. Dot pauses clips
-after a camera or microphone request on the pinned tab, or on any tab when
-using the mic. Lyrics are unavailable in private windows and while AI features
-are off. Transcribed minutes appear in Settings › **Spending**.
+short clips from a pinned tab or an explicitly opened mic. Close and reopen the
+visualizer to bind a new source. Dot pauses clips during calls on the pinned
+tab, or during calls or audible playback on any Dot tab when using the mic.
+Lyrics are unavailable in private windows and while AI features are off.
+Transcribed minutes and estimated charges appear in Settings › **Spending**.

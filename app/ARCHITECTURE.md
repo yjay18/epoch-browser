@@ -13596,24 +13596,36 @@ Options are kept per design as bounded numbers, switches and short text.
 
 ### 260.1 Settings and overlay
 
-Settings uses the profile visualizer contract and the shipped design schemas.
-Unset placements follow Reduce motion. The full-screen overlay reads the profile
-look on subscription. Its checked screen channel can change design and palette.
+Settings and the full-screen overlay send only changed fields. Main merges
+patches into the current profile look and validates their shape. Settings and
+the screen validate design options against the shipped schema. Invalid saved
+values use the design defaults. Unset placements follow Reduce motion.
 
 ### 260.2 Clip authorization and accounting
 
-Glyph rain lyrics default off. Only a pinned tab or explicitly opened mic can
-record. Dot pauses a tab source after it requests a camera or microphone, and
-pauses a mic source when any tab requests either device. The permission marker
-lasts through the document lifetime. Cross-document navigation and source
-replacement dispose the listener and invalidate its generation. A new source
-needs a fresh lyrics switch cycle. AI off, private
-windows and turning lyrics off prevent uploads. Policy invalidation aborts
-requests and discards clips in progress.
+Glyph rain lyrics default off. Explicitly opening a pinned tab or mic creates
+a binding for that visualizer session. Cross-document navigation and source
+replacement invalidate capture, and closing the visualizer drops the binding.
+AI off, private windows and turning lyrics off prevent uploads.
 
-Only main sends capped clips to ElevenLabs Scribe. The ElevenLabs slot uses
-Dot's Keychain-backed key store. Settings receives saved and rejected flags.
-The listener probes recorder formats and waits for stop before issuing a clip.
-Main enforces one concurrent request and a rolling two-per-minute limit.
-Successful requests add audio duration to Spending. Transcripts stay in memory
-and the visualizer receives ranked words, weighted toward drops.
+Dot pauses a pinned source after a camera or microphone request, or while an
+isolated-world probe sees playing media backed by a MediaStream. Mic mode
+checks every Dot window and profile for those conditions and for audible tabs.
+Device permission markers last for the requesting document. Audio-state and
+permission changes recheck policy. Policy invalidation discards clips in
+progress and aborts requests. Dot cannot see calls in other apps. The DOM
+probe covers the top document, same-origin frames and open shadow roots.
+
+The trusted Settings page accepts the key and sends it once to main for saving,
+as with other provider keys. It clears the input on success. The ElevenLabs
+slot uses Dot's Keychain-backed store. Main returns saved and rejected flags and
+never sends the key back to a renderer.
+
+Dot's own sandboxed listener probes recorder formats and waits for stop before
+issuing a clip. Main checks the sender, generation, eligibility, size (1 MB),
+claimed duration (at most 12 seconds) and the claimed container's WebM, Ogg or
+MP4 signature. Only main uploads to ElevenLabs Scribe. The spending cap,
+one concurrent request and rolling two-per-minute limit bound spending.
+Successful requests record audio duration and estimated cost in Spending at
+the Scribe batch rate of $0.20/hour, billed by the second. Transcripts stay in
+memory and the visualizer receives ranked words, weighted toward drops.

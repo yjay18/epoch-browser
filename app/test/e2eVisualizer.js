@@ -4,7 +4,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const W = mainExports.windowOf(P0);
   const viz = require('../visualizer'), state = viz.testFixture(true);
   const media = require('../media-state');
-  const { Menu, app, webContents } = require('electron');
+  const { Menu, app, ipcMain, webContents } = require('electron');
   const { createServer } = require('node:http');
   const requests = [];
   let response = 'words';
@@ -162,7 +162,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     check('Replacement waits for the outgoing helper to be destroyed', shared.isDestroyed() || !state(secondWindow)?.helper);
     await required('Remaining overlay keeps following after the first closes', () =>
       shared.isDestroyed() && state(secondWindow)?.helper && state(secondWindow).lastFrame);
-    secondWindow.win.close();
+    viz.close(secondWindow);
 
     const incognito = require('../incognito');
     await incognito.open(P0);
@@ -205,10 +205,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const settingsWC = tabs.wcOf(sid);
     const ISettings = code => settingsWC.executeJavaScript(code);
     const set = value => invoke('settings:set', settingsWC, { key: 'visualizer', value });
-    const submitClip = (s, size = 16, generation = s.lyricGeneration) => s.helper.executeJavaScript(
-      `dotViz.clip({ bytes: new Uint8Array(${size}), mime: 'audio/webm', seconds: 10, generation: ${generation} }); true`
+    const submitClip = (s, size = 16, generation = s.lyricGeneration, valid = true) => s.helper.executeJavaScript(
+      `(() => {
+        const bytes = new Uint8Array(${size});
+        if (${valid}) bytes.set([26, 69, 223, 163]);
+        dotViz.clip({ bytes, mime: 'audio/webm', seconds: 10, generation: ${generation} });
+      })()`
     );
-    const permissions = require('../permissions'), usedFor = permissions.usedFor;
+    const permissions = require('../permissions');
     const watched = new Map(), delivered = [];
     let leaked = false;
     function watchIPC(_event, wc) {
@@ -243,30 +247,130 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       ));
       const saveKey = await invoke('visualizer:lyrics-key', settingsWC, { key: fixtureKey });
       check('Key save reply contains only status', saveKey.ok && saveKey.saved && !JSON.stringify(saveKey).includes(fixtureKey));
+      await ISettings(`(() => {
+        const key = document.querySelector('#visualizer-elevenlabs-key');
+        key.value = ${JSON.stringify(fixtureKey)};
+        key.form.requestSubmit();
+      })()`);
+      await required('Successful Settings save clears the input', () => ISettings(
+        "document.querySelector('#visualizer-elevenlabs-key')?.value === ''"
+      ));
       tabs.activate(a);
       viz.testFixture(true, null, base);
       await viz.open(W);
       await required('Follow never enables lyrics', () => ready() && !state(W)?.lyricEnabled);
       await submitClip(state(W));
       check('Follow made no request', requests.length === 0);
-      permissions.usedFor = (wc, origin) => wc === second ? ['microphone'] : usedFor(wc, origin);
-      await viz.open(W, { mic: true });
-      await required('Mic visualizer renders while a tab is in a call', ready);
-      await submitClip(state(W));
-      check('Mic lyrics stay paused during another tab call', !state(W).lyricEnabled && requests.length === 0);
-      viz.close(W);
-      settings.set('visualizer.lyrics', false);
-      settings.set('visualizer.lyrics', true);
-      permissions.usedFor = (wc, origin) => wc === first ? ['camera'] : usedFor(wc, origin);
       await viz.open(W, { tabId: a });
-      await required('Pinned tab visualizer renders during a call', ready);
+      await required('Pinned tab renders during listen-only real-time playback', ready);
       await submitClip(state(W));
-      check('Pinned tab in a call cannot submit lyrics', !state(W).lyricEnabled && requests.length === 0);
-      permissions.usedFor = usedFor;
-      viz.mediaGranted();
+      check('Pinned real-time playback blocks lyrics', !state(W).lyricEnabled && requests.length === 0);
+      viz.close(W);
+      await first.executeJavaScript('fixture.player.pause()');
+      await second.executeJavaScript('fixture.player.pause()');
+
+      const callId = secondWindow.tabs.create({ url: base + '/call' });
+      const caller = secondWindow.tabs.wcOf(callId);
+      await required('Second-window call tab loads', () => caller.getURL() === base + '/call' && !caller.isLoading());
+      // Capture the registered permission callback on an in-memory session so no device is opened.
+      const ses = require('electron').session.fromPartition('visualizer-permission-fixture');
+      const setHandler = ses.setPermissionRequestHandler;
+      let requestPermission;
+      ses.setPermissionRequestHandler = function (handler) {
+        requestPermission = handler;
+        return setHandler.call(this, handler);
+      };
+      try { require('../spaces').prepare(ses, 'home', P0); }
+      finally { ses.setPermissionRequestHandler = setHandler; }
+      await viz.open(W, { mic: true });
+      await required('Mic lyrics start with quiet tabs', () => ready() && state(W)?.lyricEnabled);
+      const mic = state(W);
+      await mic.helper.executeJavaScript(`(() => {
+        const start = MediaRecorder.prototype.start, stop = MediaRecorder.prototype.stop;
+        window.recorderFixture = { started: 0, stopped: 0 };
+        MediaRecorder.prototype.start = function (...args) {
+          const result = start.apply(this, args);
+          window.recorderFixture.started++;
+          return result;
+        };
+        MediaRecorder.prototype.stop = function (...args) {
+          const result = stop.apply(this, args);
+          window.recorderFixture.stopped++;
+          return result;
+        };
+      })()`);
+      await required('Listener starts a real MediaRecorder on synthetic audio',
+        () => mic.helper.executeJavaScript('recorderFixture.started === 1'));
+      const generation = mic.lyricGeneration;
+      let listenerClips = 0;
+      const observeClip = event => { if (event.sender === mic.helper) listenerClips++; };
+      ipcMain.on('viz:lyrics-clip', observeClip);
+      try {
+        permissions.setForSite(P0, caller, base, 'microphone', 'allow');
+        const granted = await new Promise(resolve => requestPermission(caller, 'media', resolve, {
+          requestingUrl: caller.getURL(), isMainFrame: true, mediaTypes: ['audio']
+        }));
+        check('Real permission handler grants the second window microphone request', granted &&
+          permissions.usedFor(caller, base).includes('microphone'));
+        await required('Permission policy stops the real recorder', () => mic.helper.executeJavaScript('recorderFixture.stopped === 1'));
+        await sleep(100);
+        check('Cancelled recorder sends no clip IPC', listenerClips === 0 && requests.length === 0);
+        await submitClip(mic, 16, generation);
+        await sleep(100);
+        check('Second-window call invalidates the clip and sends nothing', !mic.lyricEnabled &&
+          mic.lyricGeneration !== generation && requests.length === 0);
+      } finally {
+        ipcMain.removeListener('viz:lyrics-clip', observeClip);
+        permissions.setForSite(P0, caller, base, 'microphone', 'ask');
+      }
+      secondWindow.win.close();
+
+      await viz.open(W, { tabId: a });
       await required('Pinned Glyph rain enables lyrics', () => ready() && state(W)?.lyricEnabled);
       let lane = state(W);
       check('Overlay reads the saved palette', await lane.screen.executeJavaScript("document.querySelector('#palette').value === 'ice'"));
+      await ISettings(`(() => {
+        const palette = document.querySelector('#visualizer-palette');
+        palette.value = 'ember';
+        palette.onchange();
+      })()`);
+      await required('Settings saves the palette while the overlay is open', () => settings.get('visualizer').palette === 'ember');
+      await lane.screen.executeJavaScript("document.querySelector('#design').value = 'orbit'; document.querySelector('#design').onchange()");
+      await required('Overlay design patch preserves the Settings palette', () =>
+        settings.get('visualizer').design === 'orbit' && settings.get('visualizer').palette === 'ember');
+      await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
+      await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);
+      await set({ options: { 'glyph-rain': { word: 'over twelve characters', speed: 99 },
+        constellation: { links: 'invalid', nebula: 0 } } });
+      await lane.screen.executeJavaScript('dotViz.subscribe(60)');
+      await required('Overlay falls back for invalid saved options', () => lane.screen.executeJavaScript(`(() => {
+        const glyph = DotViz.getSettings(DotViz.getDesign('glyph-rain'));
+        const stars = DotViz.getSettings(DotViz.getDesign('constellation'));
+        return glyph.word === 'dot' && glyph.speed === 1 && stars.links === 'glow' && stars.nebula === true;
+      })()`));
+      await required('Settings shows the default for an invalid saved text option', () => ISettings(
+        "document.querySelector('#visualizer-word')?.value === 'dot'"
+      ));
+      await ISettings(`(() => {
+        const word = document.querySelector('#visualizer-word');
+        word.value = 'another overlong word';
+        word.onchange();
+      })()`);
+      await sleep(100);
+      check('Settings discards edits outside the design schema',
+        settings.get('visualizer').options['glyph-rain'].word === 'over twelve characters');
+      const usage = require('../usage'), previousCaps = usage.caps();
+      usage.record({ profile: P0, provider: 'elevenlabs', feature: 'captions', usd: 0.0098 });
+      await invoke('usage:caps', settingsWC, { caps: { month: 0.01, browser: 0 } });
+      try {
+        check('Ledger remains below the provider cap before adding a clip', !usage.checkCap({ provider: 'elevenlabs' }));
+        await submitClip(lane);
+        await sleep(100);
+        check('Projected clip charge prevents crossing the provider cap', requests.length === 0);
+      } finally {
+        await invoke('usage:caps', settingsWC, { caps: previousCaps });
+      }
+      await submitClip(lane, 16, lane.lyricGeneration, false);
       await submitClip(lane, 1024 * 1024 + 1);
       await submitClip(lane, 16, lane.lyricGeneration - 1);
       await submitClip(lane);
@@ -274,7 +378,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('Only one well-formed request reached the fake service', requests.length === 1 &&
         requests[0].authenticated && ['scribe_v3', 'tag_audio_events', 'timestamps_granularity'].every(field => requests[0].multipart.includes(field)));
       check('No outgoing page IPC payload contains the key', !leaked);
-      check('Transcribed seconds reach the ledger', require('../usage').report(P0).byFeature.lyrics?.audioSeconds >= 10);
+      const charged = require('../usage').report(P0).byFeature.lyrics;
+      check('Clip seconds and estimated dollars reach the ledger', charged?.audioSeconds === 10 && charged.estCalls === 1 &&
+        Math.abs(charged.usd - 10 * 0.20 / 3600) < 1e-8);
       await required('Spending shows the transcribed minutes', () => ISettings("document.querySelector('#visualizerMinutes')?.textContent === '0.17 min transcribed'"));
       response = 'hold';
       await submitClip(lane);
@@ -288,8 +394,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await sleep(100);
       check('Rolling rate limit holds across AI off and on', requests.length === 2);
       await viz.open(W, { tabId: b });
-      await required('Lyrics stay paused on the new pin', () => ready() && !state(W)?.lyricEnabled);
-      await submitClip(state(W));
+      await required('New pin gets a fresh lyrics binding', () => ready() && state(W)?.lyricEnabled);
       viz.testFixture(true, null, base);
       response = 'reject';
       await viz.open(W, { tabId: a });
@@ -306,7 +411,6 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     } finally {
       app.removeListener('web-contents-created', watchIPC);
       for (const [wc, send] of watched) if (!wc.isDestroyed()) wc.send = send;
-      permissions.usedFor = usedFor;
       viz.close(W);
       await require('../keys').clear('elevenlabs');
       settings.set('visualizer', previous);
