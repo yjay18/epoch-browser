@@ -13591,3 +13591,29 @@ palette, intensity (0.3 to 1.7), the bar, Home and mini placements, per-design
 options and the lyrics switch. A placement left `null` follows the system: on,
 or off under Reduce motion. An explicit true or false is the owner's choice.
 Options are kept per design as bounded numbers, switches and short text.
+
+## 260. Visualizer preferences and optional lyrics
+
+### 260.1 Settings and overlay
+
+Settings uses the profile visualizer contract and the shipped design schemas.
+Unset placements follow Reduce motion. The full-screen overlay reads the profile
+look on subscription. Its checked screen channel can change design and palette.
+
+### 260.2 Clip authorization and accounting
+
+Glyph rain lyrics default off. Only a pinned tab or explicitly opened mic can
+record. Dot pauses a tab source after it requests a camera or microphone, and
+pauses a mic source when any tab requests either device. The permission marker
+lasts through the document lifetime. Cross-document navigation and source
+replacement dispose the listener and invalidate its generation. A new source
+needs a fresh lyrics switch cycle. AI off, private
+windows and turning lyrics off prevent uploads. Policy invalidation aborts
+requests and discards clips in progress.
+
+Only main sends capped clips to ElevenLabs Scribe. The ElevenLabs slot uses
+Dot's Keychain-backed key store. Settings receives saved and rejected flags.
+The listener probes recorder formats and waits for stop before issuing a clip.
+Main enforces one concurrent request and a rolling two-per-minute limit.
+Successful requests add audio duration to Spending. Transcripts stay in memory
+and the visualizer receives ranked words, weighted toward drops.

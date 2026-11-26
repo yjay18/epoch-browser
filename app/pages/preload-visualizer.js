@@ -6,6 +6,8 @@ if (page === 'pages/visualizer/listener.html') {
   contextBridge.exposeInMainWorld('dotViz', {
     captureId: () => ipcRenderer.invoke('viz:capture-id'),
     onConfig: fn => receive('config', fn),
+    onLyricsPolicy: fn => receive('lyrics-policy', fn),
+    clip: value => ipcRenderer.send('viz:lyrics-clip', value),
     onMute: fn => receive('mute', fn),
     onPCM: fn => receive('pcm', fn),
     frame: value => ipcRenderer.send('viz:frame', value),
@@ -13,6 +15,8 @@ if (page === 'pages/visualizer/listener.html') {
   });
 } else if (page === 'pages/visualizer.html') {
   contextBridge.exposeInMainWorld('dotViz', {
+    onPreferences: fn => receive('preferences', fn),
+    look: value => ipcRenderer.send('viz:look', value),
     onFrame: fn => receive('screen-frame', fn),
     subscribe: rate => ipcRenderer.send('viz:subscribe', rate),
     close: () => ipcRenderer.send('viz:close')

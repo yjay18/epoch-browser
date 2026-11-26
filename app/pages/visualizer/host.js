@@ -296,10 +296,10 @@
     return vals;
   }
 
-  function setSetting(design, key, value) {
+  function setSetting(design, key, value, persist = true) {
     const vals = getSettings(design);
     vals[key] = normalizeSetting(design.settings, key, value);
-    persistSaved(design.id, vals);
+    if (persist) persistSaved(design.id, vals);
     return vals;
   }
 

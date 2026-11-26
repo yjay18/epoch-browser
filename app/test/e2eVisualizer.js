@@ -1,15 +1,33 @@
 // Hidden owner interactions with loopback media and device-free listener streams.
 'use strict';
-module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep }) => {
+module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep, invoke }) => {
   const W = mainExports.windowOf(P0);
   const viz = require('../visualizer'), state = viz.testFixture(true);
   const media = require('../media-state');
-  const { Menu } = require('electron');
+  const { Menu, app, webContents } = require('electron');
   const { createServer } = require('node:http');
-  const server = createServer((_req, res) => res.end('<!doctype html><title>Visualizer fixture</title>'));
+  const requests = [];
+  let response = 'words';
+  const fixtureKey = 'synthetic-visualizer-fixture-value';
+  const server = createServer((req, res) => {
+    if (req.url !== '/v1/speech-to-text') return res.end('<!doctype html><title>Visualizer fixture</title>');
+    let multipart = '';
+    req.on('data', bytes => { multipart += bytes.toString(); });
+    req.on('end', () => {
+      const call = { multipart, authenticated: req.headers['xi-api-key'] === fixtureKey, cancelled: false };
+      requests.push(call);
+      res.once('close', () => { call.cancelled = !res.writableEnded; });
+      if (response === 'hold') return;
+      if (response === 'reject') { res.writeHead(401); res.end(); return; }
+      res.end(JSON.stringify({ words: ['night', 'sky', 'night', fixtureKey].map(text => ({ type: 'word', text })) }));
+    });
+  });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + server.address().port;
   const original = tabs.activeId();
+  const prefs = require('../settings-store').of(P0);
+  const originalViz = prefs.get('visualizer');
+  prefs.set('visualizer', {});
   const ids = [];
   let privateWindow, secondWindow;
   const required = async (label, predicate) => {
@@ -67,6 +85,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     tabs.setFullscreen(null);
     key(screen, 'Right');
     await required('Arrow selects the next design', () => screen.executeJavaScript("document.querySelector('#design').value !== 'orbit'"));
+    await required('Arrow selection persists to Settings', () => prefs.get('visualizer').design !== 'orbit');
+    prefs.set('visualizer', {});
     key(screen, 'Escape');
     await required('Escape disposes the overlay and its capture', () => stopped(menuCapture));
     first.setBackgroundThrottling(false);
@@ -167,17 +187,138 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     const privateMic = state(privateWindow).helper;
     key(state(privateWindow).screen, 'Escape');
     await required('Escape stops private mic', () => !state(privateWindow) && privateMic.isDestroyed());
+    require('../settings-store').of(privateWindow.profile).set('visualizer', { design: 'glyph-rain', lyrics: true });
+    viz.testFixture(true, null, base);
     await viz.open(privateWindow, { mic: true });
     await required('Private microphone remembers consent in this window', () => state(privateWindow)?.lastFrame);
-    const closing = state(privateWindow).helper;
+    const privateState = state(privateWindow);
+    const closing = privateState.helper;
+    await closing.executeJavaScript(`dotViz.clip({ bytes: new Uint8Array(16), mime: 'audio/webm', seconds: 10, generation: ${privateState.lyricGeneration} }); true`);
+    check('Private microphone cannot enable lyrics', !privateState.lyricEnabled && requests.length === 0);
     privateWindow.win.close();
     await required('Window close stops mic capture', () => privateWindow.win.isDestroyed() && closing.isDestroyed());
+    const settings = require('../settings-store').of(P0);
+    const previous = settings.get('visualizer'), ai = settings.get('aiFeatures');
+    const sid = tabs.openSettings();
+    ids.push(sid);
+    await loaded(sid);
+    const settingsWC = tabs.wcOf(sid);
+    const ISettings = code => settingsWC.executeJavaScript(code);
+    const set = value => invoke('settings:set', settingsWC, { key: 'visualizer', value });
+    const submitClip = (s, size = 16, generation = s.lyricGeneration) => s.helper.executeJavaScript(
+      `dotViz.clip({ bytes: new Uint8Array(${size}), mime: 'audio/webm', seconds: 10, generation: ${generation} }); true`
+    );
+    const permissions = require('../permissions'), usedFor = permissions.usedFor;
+    const watched = new Map(), delivered = [];
+    let leaked = false;
+    function watchIPC(_event, wc) {
+      const originalSend = wc.send;
+      watched.set(wc, originalSend);
+      wc.send = function (name, ...payload) {
+        const seen = new WeakSet();
+        const serialized = JSON.stringify(payload, (_key, value) => {
+          if (typeof value === 'bigint') return String(value);
+          if (value && typeof value === 'object') {
+            if (ArrayBuffer.isView(value) || seen.has(value)) return null;
+            seen.add(value);
+          }
+          return value;
+        });
+        if (serialized.includes(fixtureKey)) leaked = true;
+        if (name === 'viz:screen-frame' && payload[0]?.lyrics?.words.length) delivered.push(payload[0].lyrics);
+        return originalSend.call(this, name, ...payload);
+      };
+    }
+    for (const wc of webContents.getAllWebContents()) watchIPC(null, wc);
+    app.on('web-contents-created', watchIPC);
+    try {
+      settings.set('aiFeatures', { enabled: true });
+      check('Visualizer settings reject an invalid palette', !(await set({ palette: 'invalid' })).ok);
+      check('Visualizer preferences save through Settings IPC', (await set({
+        design: 'glyph-rain', palette: 'ice', intensity: 1.4, home: false,
+        options: { 'glyph-rain': { word: 'night' } }, lyrics: true
+      })).ok);
+      await required('Settings renders the saved design and text option', () => ISettings(
+        "document.querySelector('#visualizer-design')?.value === 'glyph-rain' && document.querySelector('#visualizer-word')?.value === 'night'"
+      ));
+      const saveKey = await invoke('visualizer:lyrics-key', settingsWC, { key: fixtureKey });
+      check('Key save reply contains only status', saveKey.ok && saveKey.saved && !JSON.stringify(saveKey).includes(fixtureKey));
+      tabs.activate(a);
+      viz.testFixture(true, null, base);
+      await viz.open(W);
+      await required('Follow never enables lyrics', () => ready() && !state(W)?.lyricEnabled);
+      await submitClip(state(W));
+      check('Follow made no request', requests.length === 0);
+      permissions.usedFor = (wc, origin) => wc === second ? ['microphone'] : usedFor(wc, origin);
+      await viz.open(W, { mic: true });
+      await required('Mic visualizer renders while a tab is in a call', ready);
+      await submitClip(state(W));
+      check('Mic lyrics stay paused during another tab call', !state(W).lyricEnabled && requests.length === 0);
+      viz.close(W);
+      settings.set('visualizer.lyrics', false);
+      settings.set('visualizer.lyrics', true);
+      permissions.usedFor = (wc, origin) => wc === first ? ['camera'] : usedFor(wc, origin);
+      await viz.open(W, { tabId: a });
+      await required('Pinned tab visualizer renders during a call', ready);
+      await submitClip(state(W));
+      check('Pinned tab in a call cannot submit lyrics', !state(W).lyricEnabled && requests.length === 0);
+      permissions.usedFor = usedFor;
+      viz.mediaGranted();
+      await required('Pinned Glyph rain enables lyrics', () => ready() && state(W)?.lyricEnabled);
+      let lane = state(W);
+      check('Overlay reads the saved palette', await lane.screen.executeJavaScript("document.querySelector('#palette').value === 'ice'"));
+      await submitClip(lane, 1024 * 1024 + 1);
+      await submitClip(lane, 16, lane.lyricGeneration - 1);
+      await submitClip(lane);
+      await required('Repeated words rank first', () => delivered.some(value => value.words[0] === 'night'));
+      check('Only one well-formed request reached the fake service', requests.length === 1 &&
+        requests[0].authenticated && ['scribe_v3', 'tag_audio_events', 'timestamps_granularity'].every(field => requests[0].multipart.includes(field)));
+      check('No outgoing page IPC payload contains the key', !leaked);
+      check('Transcribed seconds reach the ledger', require('../usage').report(P0).byFeature.lyrics?.audioSeconds >= 10);
+      await required('Spending shows the transcribed minutes', () => ISettings("document.querySelector('#visualizerMinutes')?.textContent === '0.17 min transcribed'"));
+      response = 'hold';
+      await submitClip(lane);
+      await required('Second request is in flight', () => requests.length === 2);
+      settings.set('aiFeatures', { enabled: false });
+      await required('Turning AI off aborts the active upload', () => requests[1].cancelled);
+      await submitClip(lane);
+      settings.set('aiFeatures', { enabled: true });
+      await required('Lyrics can resume after AI is re-enabled', () => lane.lyricEnabled);
+      await submitClip(lane);
+      await sleep(100);
+      check('Rolling rate limit holds across AI off and on', requests.length === 2);
+      await viz.open(W, { tabId: b });
+      await required('Lyrics stay paused on the new pin', () => ready() && !state(W)?.lyricEnabled);
+      await submitClip(state(W));
+      viz.testFixture(true, null, base);
+      response = 'reject';
+      await viz.open(W, { tabId: a });
+      await required('Original source remains authorized', () => ready() && state(W)?.lyricEnabled);
+      lane = state(W);
+      await submitClip(lane);
+      await required('Rejected key stops lyrics', () => lane.lyricStatus === 'Key not accepted');
+      const keyState = await invoke('visualizer:lyrics-status', settingsWC, {});
+      check('Settings sees rejection and only saved status', keyState.rejected && keyState.saved && !JSON.stringify(keyState).includes(fixtureKey));
+      await submitClip(lane);
+      await sleep(100);
+      check('A rejected key makes no repeat request', requests.length === 3);
+      check('Rejection sends no key to any page', !leaked);
+    } finally {
+      app.removeListener('web-contents-created', watchIPC);
+      for (const [wc, send] of watched) if (!wc.isDestroyed()) wc.send = send;
+      permissions.usedFor = usedFor;
+      viz.close(W);
+      await require('../keys').clear('elevenlabs');
+      settings.set('visualizer', previous);
+      settings.set('aiFeatures', ai);
+    }
     check('visualizer checks ran to the end', true);
   } finally {
     viz.close(W);
     if (secondWindow && !secondWindow.win.isDestroyed()) secondWindow.win.close();
     if (privateWindow && !privateWindow.win.isDestroyed()) privateWindow.win.close();
     viz.testFixture(false);
+    prefs.set('visualizer', originalViz);
     tabs.activate(original);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

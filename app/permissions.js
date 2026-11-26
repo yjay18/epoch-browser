@@ -217,6 +217,7 @@ function register(ctx) {
       if (details.isMainFrame === false && origin !== topOrigin(wc)) return callback(false); // cross-origin iframe
       request(pc(P), mine(), { origin, names, wc }).then(ok => {
         if (ok && names.includes('display-capture') && wc && !wc.isDestroyed()) displayOk.set(wc.id, { origin, until: Date.now() + 10000 });
+        if (ok && permission === 'media') require('./visualizer').mediaGranted();
         callback(ok);
       }, () => callback(false));
     });

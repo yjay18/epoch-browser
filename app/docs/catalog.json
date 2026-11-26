@@ -558,6 +558,8 @@
         "pages/visualizer/tunnel.js",
         "pages/visualizer/vinyl.js",
         "visualizer.js",
+        "visualizer-lyrics.js",
+        "pages/visualizer-settings-page.js",
         "visualizer-settings.js"
       ]
     },
@@ -4630,6 +4632,10 @@
         "privacy-blocking",
         "tests"
       ]
+    },
+    "260": {
+      "summary": "Visualizer settings and source-bound ElevenLabs lyrics",
+      "areas": ["voice-media", "providers-spend", "privacy-blocking"]
     }
   },
   "fileSummaries": {

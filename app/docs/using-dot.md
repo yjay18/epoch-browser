@@ -345,5 +345,14 @@ Settings › AI › AI features hides and disables model features across profile
 Choose **View › Visualizer** or press **⌥⌘V** to follow the latest playing tab.
 Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
 Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
-arrow keys to switch designs or move the pointer to show the palette and close
-controls. Press **Esc** to close.
+left and right arrows to switch designs and up and down arrows to change palette.
+Move the pointer to show the overlay controls. Press **Esc** to close.
+
+Open Settings › **Visualizer** to change the look, intensity, placements and
+options for the selected design. Choose Glyph rain and turn on **Lyrics from
+the song** after saving an ElevenLabs key to see repeated words. Lyrics use
+short clips from a pinned tab or an explicitly opened mic. Turn lyrics off and
+back on to authorize a different source. Dot pauses clips
+after a camera or microphone request on the pinned tab, or on any tab when
+using the mic. Lyrics are unavailable in private windows and while AI features
+are off. Transcribed minutes appear in Settings › **Spending**.

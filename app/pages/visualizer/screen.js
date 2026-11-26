@@ -12,8 +12,21 @@ for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
 design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
 palette.value = DotViz.getPalette().id;
 view.set(DotViz.getDesign(design.value));
-design.onchange = () => view.set(DotViz.getDesign(design.value));
-palette.onchange = () => DotViz.setPalette(palette.value);
+function saveLook() {
+  dotViz.look({ design: design.value, palette: palette.value });
+}
+design.onchange = () => { view.set(DotViz.getDesign(design.value)); saveLook(); };
+palette.onchange = () => { DotViz.setPalette(palette.value); saveLook(); };
+dotViz.onPreferences(saved => {
+  for (const item of DotViz.designs) {
+    for (const option of item.settings) DotViz.setSetting(item, option.key, saved.options[item.id]?.[option.key] ?? option.default, false);
+  }
+  design.value = saved.design;
+  palette.value = saved.palette;
+  DotViz.setPalette(saved.palette);
+  DotViz.setIntensity(saved.intensity);
+  view.set(DotViz.getDesign(saved.design));
+});
 document.querySelector('#close').onclick = () => dotViz.close();
 let timer;
 function showControls() {
@@ -30,13 +43,19 @@ window.addEventListener('keydown', event => {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || event.target.tagName === 'SELECT') return;
   event.preventDefault();
   const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
-  design.selectedIndex = (design.selectedIndex + direction + design.length) % design.length;
-  design.onchange();
+  const select = event.key === 'ArrowUp' || event.key === 'ArrowDown' ? palette : design;
+  select.selectedIndex = (select.selectedIndex + direction + select.length) % select.length;
+  select.onchange();
   showControls();
 });
-let frame = null, seen = null;
+let frame = null, seen = null, lyrics;
+const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
+window.DotVizLyrics = { getState: () => lyrics || emptyLyrics };
 dotViz.onFrame(value => {
+  lyrics = value?.lyrics;
   mic.hidden = !value?.mic;
+  mic.classList.toggle('lyrics', !!lyrics?.enabled);
+  mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
   frame = value?.audio || null;
   if (!frame) seen = null;
 });

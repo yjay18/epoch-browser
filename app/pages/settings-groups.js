@@ -20,7 +20,7 @@
     backup: 'Export or restore this profile.', about: 'Check the version and updates.'
   };
   const NAV = [['General', ['profiles', 'browsing', 'search', 'links', 'startpage', 'downloads', 'import', 'shortcuts']],
-    ['Appearance', ['looks', 'sidebar', 'plugins', 'extensions', 'apps']],
+    ['Appearance', ['looks', 'visualizer', 'sidebar', 'plugins', 'extensions', 'apps']],
     ['AI', ['ai', 'media', 'chat', 'memory', 'recall', 'skills', 'routines', 'ghost', 'agents', 'widgets', 'accounts']],
     ['Usage', ['spending', 'usage']], ['Privacy', ['privacy', 'blocking', 'permissions', 'vault', 'wallet', 'clear']], ['System', ['backup', 'lab', 'about']]];
   const key = g => g.id.slice(2), links = new Map(), headings = [];

@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§260 adds the ElevenLabs Scribe slot and records successful clip duration in Spending. The Visualizer settings field receives saved and rejected flags.
+
 §242 orders welcome setup Paid first: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode and Command Code; then Free: Google Gemini, Groq, Cerebras, Mistral and Ollama. Names and order within each group come from PRESETS. No provider mode, model, connection or key-storage rule changes.
 
 §241 tags welcome saves on keys:set and checks exact main-shell/modal identity and AI state before and after key-store readiness. Its inline change marker skips the automatic duplicate check. The explicit model-list request uses the same welcome sender guard and keeps rejection marks without shell echo events or system notifications. Ordinary Settings saves/checks retain their behavior.

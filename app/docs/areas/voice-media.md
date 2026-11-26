@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation and clip size before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
+
 §257 adds the local music visualizer listener, primary tab diversion with mute-aware restoration, isolated tab audio fallback and per-window mic lifetime. The engine sends full frames and event counters. Same-document navigation preserves the pin. Tab grants are minted at capture time and a busy fallback stays idle. Hidden suite `visualizer` uses native tab capture with a quiet fixture and device-free microphone input. See [Testing](../testing.md) for the native probe and fixed-clock image pass.
 
 §239 keeps castLabs components.whenReady() at launch in every mode, including smoke/shot status/error logging. The first window never waits for it. Dot never writes updatesEnabled and has no component-hold probe. The measured updater contacts Google's update service at about 0.7 seconds even without whenReady. A false flag still allowed pings every roughly 30–60 seconds, and enabling it plus whenReady after navigation left Widevine not-installed 60 seconds later without a download. Holding it breaks installation; castLabs manages Widevine independently of Dot's first-web-page gate. Dot's own background jobs remain gated. First-page DRM can still race installation; no automatic reload is added.
@@ -91,6 +93,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/realtime-client.js](../../pages/realtime-client.js) — Pure Realtime event reducer. Transport, tools, history, metering and clocks are injected; no WebRTC or microphone here.
 - [pages/transport/transcription-socket.html](../../pages/transport/transcription-socket.html) — No leading header comment &#40;html&#41;.
 - [pages/transport/transcription-socket.js](../../pages/transport/transcription-socket.js) — No app bridge, preload, microphone or storage in this transport document.
+- [pages/visualizer-settings-page.js](../../pages/visualizer-settings-page.js) — No leading header comment &#40;js&#41;.
 - [pages/visualizer.css](../../pages/visualizer.css) — No leading header comment &#40;css&#41;.
 - [pages/visualizer.html](../../pages/visualizer.html) — No leading header comment &#40;html&#41;.
 - [pages/visualizer/audio.js](../../pages/visualizer/audio.js) — Live visualization analysis and deterministic screenshot input.
@@ -130,6 +133,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
+- [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
 - [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
