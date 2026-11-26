@@ -7,3 +7,10 @@ select, button { color: #f2efe9; background: #171719; border: 1px solid #ffffff3
 #mic { position: fixed; z-index: 1; top: 20px; left: 20px; width: 8px; height: 8px; border-radius: 50%; background: #ff8248; }
 
 #mic.lyrics { background: #ffc56e; }
+
+html:has(body[data-mode="home"]), body[data-mode="home"] { background: transparent; }
+body[data-mode="home"] canvas { opacity: .32; }
+body[data-mode="home"] #controls, body[data-mode="mini"] select { display: none; }
+body[data-mode="mini"] { cursor: pointer; }
+body[data-mode="mini"] #controls { top: 6px; right: 6px; opacity: 1; pointer-events: auto; }
+body.fading canvas { opacity: 0; transition: opacity 5s linear; }

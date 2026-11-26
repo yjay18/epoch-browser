@@ -1,6 +1,6 @@
 // Analyse on the silent sink. Only captured tab audio gets a playback element.
 'use strict';
-dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
+dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
   let stream, playback, timer, active, lastClip = 0;
   let policy = { enabled: false };
@@ -55,6 +55,8 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
       clip.timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 10000);
     } catch {}
   }
+  let resetRate;
+  dotViz.onAnalysis(value => { full = value; resetRate?.(); });
   dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
     clearInterval(timer);
@@ -120,7 +122,21 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
     dotViz.status('live');
     const events = { beat: 0, drop: 0, kick: 0, snare: 0, hat: 0 };
     let last = performance.now() / 1000;
-    timer = setInterval(() => {
+    const wave = new Float32Array(analyser.fftSize);
+    let average = 0, lastBeat = -1;
+    const tick = () => {
+      if (!full) {
+        analyser.getFloatTimeDomainData(wave);
+        let sum = 0;
+        for (let i = 0; i < wave.length; i += 4) sum += wave[i] ** 2;
+        const level = Math.min(1, Math.sqrt(sum / (wave.length / 4)) * 3);
+        const now = performance.now();
+        const beat = now - lastBeat > 230 && level > average * 1.5 + 0.035;
+        if (beat) lastBeat = now;
+        average += (level - average) * 0.12;
+        dotViz.frame({ level, beat });
+        return;
+      }
       const now = performance.now() / 1000;
       const audio = DotVizAudio.update(now, Math.min(0.1, now - last));
       last = now;
@@ -129,7 +145,12 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
       }
       record(audio, stream || output?.stream);
       dotViz.frame({ ...audio, events });
-    }, 1000 / 60);
+    };
+    resetRate = () => {
+      clearInterval(timer);
+      timer = setInterval(tick, 1000 / (full ? 60 : 20));
+    };
+    resetRate();
   } catch {
     dispose();
     dotViz.status('failed');

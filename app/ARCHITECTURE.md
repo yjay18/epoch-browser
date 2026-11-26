@@ -13608,19 +13608,56 @@ media action checks that the requested source is still the player's current
 candidate and belongs to that window before pinning it in the full-screen
 visualizer.
 
+## 259. Automatic music visualizer placements
+
+### 259.1 Visible subscriptions
+
+The tab strip pulses the followed playing tab at about 20 Hz using level and
+beat alone. With only a bar subscriber, the listener samples time-domain
+amplitude and skips the design analyser. The built-in Home hosts a dim,
+non-interactive iframe below its tiles at 30 Hz. Main admits only the fixed
+visualizer subframe URL for the active bundled Home and delivers audio to the
+matching child. Plugin Home keeps its own CSP and isolation. Playback stop ends
+capture demand and fades the remaining automatic artwork over five seconds.
+
+### 259.2 Mini panel and power
+
+Leaving a playing tab visualizer can move its view into a non-activating
+panel across Spaces and above full-screen apps. The newest mini replaces the
+previous one across windows. It anchors to the bottom right of the owner's
+display work area and is repositioned on display changes. A trusted artwork
+click restores the originating window and tab. Removing the return tab,
+clicking × or using the visualizer shortcut disposes the panel's WebContents.
+Escape reaches the active tab while a mini is open. Microphone sessions close
+on departure. The mini requests 60 Hz and retains its last frame during the
+five-second playback fade. A new source clears that frame. A visible full
+presentation retains its idle state after playback.
+
+Main gates the renderer's requested rate on native presentation visibility
+and releases capture on suspend and screen lock. Resume and unlock re-evaluate
+demand. Home requests frames only while on screen. The settings store updates
+placement switches live. Unset switches follow Reduce motion, which also caps
+intensity and suppresses flash events. macOS accessibility notifications
+refresh these policies in open presentations. Electron 45 has no Low Power
+Mode signal, so battery state remains the signal for the Home and mini tile
+tier. Consumers of the same source share the existing listener and capture grant.
+
 ## 260. Visualizer preferences and optional lyrics
 
 ### 260.1 Settings and overlay
 
 Settings and the full-screen overlay send only changed fields. Main merges
 patches into the current profile look and validates their shape. Settings and
-the screen validate design options against the shipped schema. Invalid saved
-values use the design defaults. Unset placements follow Reduce motion.
+the full, mini and Home renderers validate design options against the shipped
+schema. Invalid saved values use the design defaults. Unset placements follow
+Reduce motion.
 
 ### 260.2 Clip authorization and accounting
 
 Glyph rain lyrics default off. Explicitly opening a pinned tab or mic creates
-a binding for that visualizer session. Cross-document navigation and source
+a binding for that visualizer session. Only a visible full or mini presentation
+with effective capture demand can record. Hiding or suspending it invalidates
+clips in flight. Cross-document navigation and source
 replacement invalidate capture, and closing the visualizer drops the binding.
 AI off, private windows and turning lyrics off prevent uploads.
 

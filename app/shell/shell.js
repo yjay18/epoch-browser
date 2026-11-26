@@ -2290,6 +2290,28 @@ function onTabs() {
   if (tabs.some(t => t.isHome)) loadHomeCmds();
   if (!menu.hidden) renderMenu();
 }
+const syncVisualizerVisibility = () => dot.visualizerVisibility?.(document.hidden);
+document.addEventListener('visibilitychange', syncVisualizerVisibility);
+syncVisualizerVisibility();
+let pulseTab, fadingPulseTab;
+dot.on('viz:bar', value => {
+  const next = tabNodes.get(value.id);
+  if (fadingPulseTab && !value.fade) {
+    fadingPulseTab.classList.remove('viz-fade');
+    fadingPulseTab = null;
+  }
+  if (pulseTab && pulseTab !== next) {
+    pulseTab.classList.toggle('viz-fade', value.fade === true);
+    if (value.fade) fadingPulseTab = pulseTab;
+    pulseTab.style.removeProperty('--viz-glow');
+  }
+  pulseTab = next;
+  if (next) {
+    next.classList.remove('viz-fade');
+    const level = Math.min(1, Math.max(0, value.level));
+    next.style.setProperty('--viz-glow', String(Math.min(1, 0.15 + level * 0.6 + (value.beat ? 0.4 : 0))));
+  }
+});
 dot.on('tabs:update', d => {
   document.documentElement.classList.toggle('fade-sleeping-tabs', d?.fadeSleepingTabs === true);
   tabs = Array.isArray(d?.tabs) ? d.tabs : []; activeId = d?.activeId ?? activeId;

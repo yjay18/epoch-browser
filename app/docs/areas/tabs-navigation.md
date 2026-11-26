@@ -16,7 +16,9 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 ## Current rules
 
-§257 consumes media playback starts and closes the visualizer on active tab changes or source navigation. It follows live tab mute changes.
+§259 can move playing full-screen visualizers to mini on active-tab changes. Bundled Home admits a single fixed visualizer subframe while the placement is active. The tab pulse follows the latest playback start within the existing profile or private-window scope.
+
+§257 consumes media playback starts and closes the visualizer on source navigation. Removing the return tab closes its mini. It follows live tab mute changes.
 
 §258 gives the tab speaker its own right-click menu with Mute or Unmute and Visualize. Left-click still toggles mute.
 

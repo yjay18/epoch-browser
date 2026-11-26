@@ -4637,6 +4637,11 @@
       "summary": "Pinned visualizer entry points from the tab speaker and sidebar media player",
       "areas": ["tabs-navigation", "shell-ipc", "voice-media", "tests"]
     },
+    "259": {
+      "summary": "Automatic visualizer placements, visibility and power policy",
+      "areas": ["voice-media", "tabs-navigation", "shell-ipc", "tests"]
+
+    },
     "260": {
       "summary": "Visualizer settings and source-bound ElevenLabs lyrics",
       "areas": ["voice-media", "providers-spend", "privacy-blocking"]

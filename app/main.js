@@ -279,9 +279,9 @@ function createWindow(P, { fill, body } = {}) {
   W.phasePrefs = OFFSCREEN;
   const m = W.tabs = tabs.createManager({
     win, barHeight: W.barH, viewPrefs: OFFSCREEN, profile: P, spaces: spaces.of(P),
-    onChange: s => { visualizer.muteChanged(W); W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
+    onChange: s => { visualizer.muteChanged(W); visualizer.sync(W, s); W.readAloudLayout?.(); send(W, 'tabs:update', s); require('./home-themes').soundChanged(W); require('./phone').update(W); require('./media-player').refresh(W); saveSoon(W); if (!P.incognito && W.tabs) require('./resume').of(P).schedule(() => resumeSnapshot(P)); setImmediate(() => { if (alive(W)) dashboards.syncBackground(P); }); require('./recall').seen(W); require('./captions').layout(W); },
     onActive: id => {
-      visualizer.close(W, false);
+      visualizer.depart(W);
       W.chatViewerLayout?.();
       navigation.changed(W);
       if (W.ghostsOpen) setGhosts(W, false);
@@ -316,7 +316,7 @@ function createWindow(P, { fill, body } = {}) {
     onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); require('./highlights').onNavigated(id, url, P, m); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
     onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
-    onHomeReady: id => startPage.apply(P, id),
+    onHomeReady: id => { startPage.apply(P, id); visualizer.sync(W); },
     onSpaceChange: (from, to) => { if (!require('./home-themes').usesHost(P)) pluginHost.startTransition(P, from, to); },
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load
     onContextMenu: (id, params) => { navExtras.onContextMenu(id, params, P).catch(() => {}); },
@@ -330,8 +330,7 @@ function createWindow(P, { fill, body } = {}) {
   swc.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && pluginHost.transitions.has(P.id)) { e.preventDefault(); pluginHost.endTransition(P); } });
   win.on('resize', () => layout(W));
   // 'close' fires for the red button and for Cmd+Q while the tabs are still alive
-  win.on('hide', () => visualizer.close(W, false));
-  win.on('minimize', () => visualizer.close(W, false));
+  visualizer.bind(W);
   win.on('close', e => {
     visualizer.close(W, false);
     const editors = [...m.internalContents('docs'), ...m.internalContents('draw'), ...m.internalContents('chat'), ...[W.notesView?.webContents].filter(wc => wc && !wc.isDestroyed() && !wc.isCrashed())];
@@ -676,9 +675,10 @@ function raiseShell(W) {
     sidebar.raise(W);
   }
   navigation.raise(W);
-  if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); return; }
+  if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); visualizer.sync(W); return; }
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays above the regular chrome
   visualizer.raise(W);
+  visualizer.sync(W);
 }
 async function focusShell(W, target, text) {
   if (W && target === 'find') {

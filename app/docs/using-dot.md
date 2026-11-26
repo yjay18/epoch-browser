@@ -349,7 +349,13 @@ the speaker icon to toggle mute.
 Run `/visualize` on a web tab to pin it, or `/visualize mic` to listen to the room.
 Add a design name, as in `/visualize tunnel` or `/visualize mic vinyl`. Use the
 left and right arrows to switch designs and up and down arrows to change palette.
-Move the pointer to show the overlay controls. Press **Esc** to close.
+Move the pointer to show the overlay controls. Press **Esc** to close the full-screen overlay.
+
+While music plays, the playing tab's dot pulses and built-in Home can show the
+chosen design behind its content. Leave the full-screen visualizer to move it
+into a mini window. Click the artwork to return to the original tab and window,
+or close it with **×** or the visualizer shortcut. The newest mini replaces
+the previous one. Automatic artwork fades when playback stops.
 
 Open Settings › **Visualizer** to change the look, intensity, placements and
 options for the selected design. Choose Glyph rain and turn on **Lyrics from
@@ -359,3 +365,6 @@ visualizer to bind a new source. Dot pauses clips during calls on the pinned
 tab, or during calls or audible playback on any Dot tab when using the mic.
 Lyrics are unavailable in private windows and while AI features are off.
 Transcribed minutes and estimated charges appear in Settings › **Spending**.
+
+Unset placements follow macOS Reduce motion, which also softens the
+full-screen effects.

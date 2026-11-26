@@ -71,7 +71,7 @@ function candidates(s, ctx) {
 
 function eligible(s, ctx) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
-  if (profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
+  if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
       s.design !== 'glyph-rain' || !settings.of(profile).get('visualizer').lyrics ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
   if (!s.mic && (!s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;

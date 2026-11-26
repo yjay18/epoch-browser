@@ -3,8 +3,12 @@
 module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep, invoke }) => {
   const W = mainExports.windowOf(P0);
   const viz = require('../visualizer'), state = viz.testFixture(true);
+  const preferences = require('../settings-store').of(P0);
+  const saved = preferences.get('visualizer');
+  const placements = value => preferences.set('visualizer', { bar: false, home: false, mini: false, ...value });
+  placements();
   const media = require('../media-state');
-  const { Menu, app, ipcMain, webContents } = require('electron');
+  const { Menu, app, ipcMain, webContents, powerMonitor, screen: displays } = require('electron');
   const { createServer } = require('node:http');
   const requests = [];
   let response = 'words';
@@ -26,12 +30,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const base = 'http://127.0.0.1:' + server.address().port;
   const original = tabs.activeId();
   const prefs = require('../settings-store').of(P0);
-  const originalViz = prefs.get('visualizer');
-  prefs.set('visualizer', {});
   const ids = [];
   const store = require('../settings-store').of(P0), sidebar = store.get('sidebar');
   const player = require('../media-player');
-  let privateWindow, secondWindow;
+  let privateWindow, secondWindow, restoreTheme;
   const required = async (label, predicate) => {
     const pass = await until(predicate);
     check(label, !!pass);
@@ -69,7 +71,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     tabs.activate(native);
     await require('./visualizer-native-probe')({ W, wc: tabs.wcOf(native), native, check, required });
     viz.testFixture(true);
-    const a = await tab('/a'), b = await tab('/b'), first = tabs.wcOf(a), second = tabs.wcOf(b);
+    const a = await tab('/a'), first = tabs.wcOf(a);
+    let b = await tab('/b'), second = tabs.wcOf(b);
     tabs.activate(a);
     await play(first);
     const menu = Menu.getApplicationMenu().items.find(item => item.label === 'View').submenu.items.find(item => item.label === 'Visualizer');
@@ -88,7 +91,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     key(screen, 'Right');
     await required('Arrow selects the next design', () => screen.executeJavaScript("document.querySelector('#design').value !== 'orbit'"));
     await required('Arrow selection persists to Settings', () => prefs.get('visualizer').design !== 'orbit');
-    prefs.set('visualizer', {});
+    placements();
     key(screen, 'Escape');
     await required('Escape disposes the overlay and its capture', () => stopped(menuCapture));
     first.setBackgroundThrottling(false);
@@ -125,13 +128,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
 
     store.set('sidebar', { ...sidebar, enabled: true });
     require('../sidebar').sync(W);
-    const mini = W.sidebarView.webContents;
+    const mediaPlayerView = W.sidebarView.webContents;
     const visualizeButton = "document.querySelector('#mediaSidebar button[aria-label=Visualize]')";
     await required('Background media player offers Visualize', async () => {
       await player.refresh(W);
-      return mini.executeJavaScript(`!!${visualizeButton}`);
+      return mediaPlayerView.executeJavaScript(`!!${visualizeButton}`);
     });
-    await mini.executeJavaScript(`${visualizeButton}.click()`);
+    await mediaPlayerView.executeJavaScript(`${visualizeButton}.click()`);
     await required('Media player pins its background tab', () =>
       ready() && state(W)?.pin === second && state(W)?.source === second && tabs.activeId() === a);
     viz.close(W);
@@ -145,7 +148,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       (await subframe({ sender: shell, senderFrame: {} }, { id: a, audio: true })).error === 'forbidden');
     check('Non-web and mismatched player targets are refused',
       !(await invoke('tabs:menu', shell, { id: tabs.homeTab(), audio: true })).ok &&
-      !(await invoke('media:action', mini, { ...action, tabId: a })).ok && !state(W));
+      !(await invoke('media:action', mediaPlayerView, { ...action, tabId: a })).ok && !state(W));
 
     check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===20"));
     for (const text of ['/visualize', '/visualize tunnel', '/visualize mic', '/visualize mic vinyl']) {
@@ -217,7 +220,145 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     check('Replacement waits for the outgoing helper to be destroyed', shared.isDestroyed() || !state(secondWindow)?.helper);
     await required('Remaining overlay keeps following after the first closes', () =>
       shared.isDestroyed() && state(secondWindow)?.helper && state(secondWindow).lastFrame);
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    W.win.emit('blur');
+    const superseded = state(W);
+    secondWindow.win.emit('blur');
+    await required('The newest mini replaces the older panel across windows', () =>
+      !!state(secondWindow)?.panel && superseded.screen.isDestroyed());
     viz.close(secondWindow);
+
+    // The native panel is constructed hidden. Emit the same blur the OS would send.
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Playback is ready for placement tests', () => media.current(second)?.playing);
+    tabs.activate(b);
+    viz.testFixture(true, undefined, true);
+    placements({ bar: null, home: null, mini: null });
+    const glow = id => S(`document.querySelector('.tab[data-id="${id}"]')?.style.getPropertyValue('--viz-glow') || ''`);
+    await required('Reduce motion defaults keep the bar off', async () => !await glow(b));
+    placements({ bar: true });
+    await required('Bar pulses only on the followed playing tab', async () => !!await glow(b) && !await glow(a));
+    check('The standalone bar uses level and beat only', Object.keys(state(W, true).testAudio).sort().join(',') === 'beat,level');
+    await S("window.vizBarCount = 0; dot.on('viz:bar', value => { if (value.id != null) window.vizBarCount++; }); true");
+    await sleep(1000);
+    const barCount = await S('window.vizBarCount');
+    check('Bar receives about 20 frames per second (' + barCount + ')', barCount >= 16 && barCount <= 23);
+    placements({ home: true, mini: true });
+    viz.testFixture(true, undefined, false);
+    const themes = require('../home-themes');
+    const originalTheme = themes.of(P0).state;
+    themes.configure(P0, { theme: 'dotted' });
+    restoreTheme = () => themes.configure(P0, originalTheme);
+    const home = tabs.homeTab({ create: true, startPage: true });
+    await loaded(home);
+    const homeWC = tabs.wcOf(home);
+    const homeChild = () => homeWC.mainFrame.frames.find(frame => frame.url.includes('visualizer.html?mode=home'));
+    await required('Home loads the visualizer while playing', () => homeChild());
+    await required('Home receives drawable frames', () => homeChild()?.executeJavaScript('view.w > 0 && view.mode === "home" && frame?.waveform.length === 2048'));
+    placements({ bar: true, mini: true });
+    await required('Home switch removes the placement live', () => !homeChild());
+    placements({ bar: true, home: true, mini: true, design: 'tunnel' });
+    await required('Home uses the design from settings', () => homeChild()?.executeJavaScript('view.w > 0 && view.design.id === "tunnel"'));
+
+    await homeChild().executeJavaScript('window.frameCount = 0; const receiveHome = window.dotVizHome; window.dotVizHome = value => { if (value.audio) window.frameCount++; return receiveHome(value); }; true');
+    await sleep(1000);
+    const homeCount = await homeChild().executeJavaScript('window.frameCount');
+    check('Home receives about 30 frames per second (' + homeCount + ')', homeCount >= 25 && homeCount <= 34);
+    const autoCapture = state(W, true).helper;
+    await second.executeJavaScript('fixture.player.pause()');
+    await first.executeJavaScript('fixture.player.pause()');
+    await required('Home fades on playback stop', () => homeChild()?.executeJavaScript('document.body.classList.contains("fading")'));
+    await required('The Home fade disposes its page', () => !homeChild());
+    await required('No automatic capture remains after playback stops', () => !state(W, true).helper && autoCapture.isDestroyed());
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Home restarts after playback resumes', () => homeChild());
+    tabs.activate(b);
+    await required('Home is disposed when another tab appears', () => !homeChild());
+    placements({ mini: true });
+
+    await viz.open(W, { tabId: b });
+    await required('Full screen is ready before switching tabs', ready);
+    const mini = state(W);
+    tabs.activate(a);
+    await required('Tab switch creates a hidden non-focusable panel', () => mini.panel && !mini.panel.isVisible() && !mini.panel.isFocusable());
+    await required('The panel uses mini mode', () => mini.screen.executeJavaScript('view.mode === "mini"'));
+    await mini.screen.executeJavaScript('window.frameCount = 0; dotViz.onFrame(value => { if (value?.audio) window.frameCount++; }); true');
+    await sleep(1000);
+    const miniCount = await mini.screen.executeJavaScript('window.frameCount');
+    check('Mini receives about 60 frames per second (' + miniCount + ')', miniCount >= 50 && miniCount <= 66);
+    const area = displays.getDisplayMatching(W.win.getBounds()).workArea;
+    const bounds = mini.panel.getBounds();
+    check('Mini is anchored to the owner work area', bounds.x === area.x + area.width - 336 &&
+      bounds.y === area.y + area.height - 196);
+    displays.emit('display-metrics-changed');
+    check('Display changes preserve the corner', mini.panel.getBounds().x === bounds.x);
+    await first.executeJavaScript("window.sawEscape = false; addEventListener('keydown', e => { if (e.key === 'Escape') window.sawEscape = true; })");
+    key(first, 'Escape');
+    await required('Escape reaches the tab and leaves the mini open', async () =>
+      state(W) === mini && await first.executeJavaScript('window.sawEscape'));
+    for (const [stop, resume] of [['suspend', 'resume'], ['lock-screen', 'unlock-screen']]) {
+      const helper = mini.helper;
+      powerMonitor.emit(stop);
+      await required(stop + ' releases capture', () => mini.rate === 0 && !mini.helper && helper.isDestroyed());
+      powerMonitor.emit(resume);
+      await required(resume + ' reevaluates capture', ready);
+    }
+    await second.executeJavaScript('fixture.player.pause()');
+    await required('Mini retains its last frame during the fade', () =>
+      mini.fading && !mini.helper && mini.screen.executeJavaScript('frame !== null'));
+    await mini.screen.executeJavaScript('dotViz.subscribe(0)');
+    await required('Renderer withdrew demand during fade', () => mini.requestedRate === 0);
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Playback resumes without restoring withdrawn demand', () => !mini.fading && mini.rate === 0 && !mini.helper);
+    await required('Resuming playback clears the retained frame', () => mini.screen.executeJavaScript('frame === null'));
+    await mini.screen.executeJavaScript('dotViz.subscribe(60)');
+    await required('New demand resumes frames', ready);
+    if (process.env.DOT_VIZ_PANEL_NATIVE === '1') {
+      await require('./visualizer-native-probe').panel({ mini, viz, W, check, required });
+    }
+    await mini.screen.executeJavaScript('document.querySelector("canvas").click()');
+    check('Programmatic clicks leave the mini open', state(W) === mini && !!mini.panel);
+    for (const type of ['mouseDown', 'mouseUp']) {
+      mini.screen.sendInputEvent({ type, x: 140, y: 90, button: 'left', clickCount: 1 });
+    }
+    await required('Mini click restores the same window and tab', () => !mini.panel && tabs.activeId() === b && ready());
+    viz.testFixture(true, undefined, true);
+    await required('Reduce motion refreshes the open full overlay', () => mini.screen.executeJavaScript('calm'));
+    viz.testFixture(true, undefined, false);
+    await required('Turning off Reduce motion refreshes the open full overlay', () => mini.screen.executeJavaScript('!calm'));
+    W.win.emit('blur');
+    await required('Blur creates a non-focusable mini panel', () => mini.panel && !mini.panel.isFocusable());
+    await mini.screen.executeJavaScript('document.querySelector("#close").click()');
+    await required('Mini close disposes the visualizer page and capture', () => mini.screen.isDestroyed() && !state(W));
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    await required('Full screen can reopen explicitly', ready);
+    W.win.emit('blur');
+    await required('Mini appears before the switch is turned off', () => state(W)?.panel);
+    const switched = state(W);
+    placements();
+    await required('Mini switch closes its page live', () => !state(W) && switched.screen.isDestroyed());
+
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    await required('Return tab visualizer starts with capture', ready);
+    const full = state(W), fullHelper = full.helper;
+    full.view.setVisible(false);
+    viz.sync(W);
+    await required('Native overlay visibility gates a positive renderer request', () =>
+      full.requestedRate === 60 && full.rate === 0 && fullHelper.isDestroyed());
+    full.view.setVisible(true);
+    viz.sync(W);
+    await required('Showing the overlay restores capture demand', ready);
+    tabs.activate(a);
+    const orphan = state(W);
+    check('Return tab close setup has a mini', !!orphan?.panel);
+    tabs.close(b, { quiet: true });
+    await required('Removing the return tab closes its mini', () => !state(W) && orphan.screen.isDestroyed());
+    b = await tab('/b-lyrics');
+    second = tabs.wcOf(b);
+    await play(second);
 
     const incognito = require('../incognito');
     await incognito.open(P0);
@@ -243,7 +384,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     key(state(privateWindow).screen, 'Escape');
     await required('Escape stops private mic', () => !state(privateWindow) && privateMic.isDestroyed());
     require('../settings-store').of(privateWindow.profile).set('visualizer', { design: 'glyph-rain', lyrics: true });
-    viz.testFixture(true, null, base);
+    viz.testFixture(true, null, undefined, base);
     await viz.open(privateWindow, { mic: true });
     await required('Private microphone remembers consent in this window', () => state(privateWindow)?.lastFrame);
     const privateState = state(privateWindow);
@@ -311,11 +452,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "document.querySelector('#visualizer-elevenlabs-key')?.value === ''"
       ));
       tabs.activate(a);
-      viz.testFixture(true, null, base);
+      viz.testFixture(true, null, undefined, base);
       await viz.open(W);
       await required('Follow never enables lyrics', () => ready() && !state(W)?.lyricEnabled);
       await submitClip(state(W));
       check('Follow made no request', requests.length === 0);
+      await first.executeJavaScript('fixture.player.play()');
+      await required('Real-time source is playing before opening the pinned overlay', () => media.current(first)?.playing);
       await viz.open(W, { tabId: a });
       await required('Pinned tab renders during listen-only real-time playback', ready);
       await submitClip(state(W));
@@ -450,7 +593,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('Rolling rate limit holds across AI off and on', requests.length === 2);
       await viz.open(W, { tabId: b });
       await required('New pin gets a fresh lyrics binding', () => ready() && state(W)?.lyricEnabled);
-      viz.testFixture(true, null, base);
+      viz.testFixture(true, null, undefined, base);
+      response = 'hold';
+      await submitClip(state(W));
+      await required('Clip is in flight before suspend', () => requests.length === 3);
+      const suspendedHelper = state(W).helper;
+      powerMonitor.emit('suspend');
+      try {
+        await required('Suspend destroys the listener and aborts the active upload', () =>
+          state(W).rate === 0 && suspendedHelper.isDestroyed() && requests[2].cancelled);
+      } finally {
+        powerMonitor.emit('resume');
+      }
+      await required('Resume creates a fresh listener and lyrics policy', () =>
+        state(W)?.helper && state(W).helper !== suspendedHelper && state(W).lyricEnabled);
       response = 'reject';
       await viz.open(W, { tabId: a });
       await required('Original source remains authorized', () => ready() && state(W)?.lyricEnabled);
@@ -461,7 +617,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('Settings sees rejection and only saved status', keyState.rejected && keyState.saved && !JSON.stringify(keyState).includes(fixtureKey));
       await submitClip(lane);
       await sleep(100);
-      check('A rejected key makes no repeat request', requests.length === 3);
+      check('A rejected key makes no repeat request', requests.length === 4);
       check('Rejection sends no key to any page', !leaked);
     } finally {
       app.removeListener('web-contents-created', watchIPC);
@@ -478,7 +634,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (privateWindow && !privateWindow.win.isDestroyed()) privateWindow.win.close();
     store.set('sidebar', sidebar);
     viz.testFixture(false);
-    prefs.set('visualizer', originalViz);
+    restoreTheme?.();
+    preferences.set('visualizer', saved);
     tabs.activate(original);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
