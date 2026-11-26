@@ -120,3 +120,40 @@ module.exports = async ({ W, wc, native, check, required }) => {
     wc.setAudioMuted(false);
   }
 };
+
+// Opt-in in a macOS main session. Preflight native bounds before showing anything.
+module.exports.panel = async ({ mini, viz, W, check, required }) => {
+  const { BaseWindow, screen, webContents } = require('electron');
+  const panel = mini.panel;
+  const displays = screen.getAllDisplays().map(display => display.bounds);
+  const right = Math.max(...displays.map(area => area.x + area.width));
+  const original = panel.getBounds();
+  const offscreen = ({ x, y, width, height }) => displays.every(area =>
+    x >= area.x + area.width || x + width <= area.x || y >= area.y + area.height || y + height <= area.y);
+  panel.setBounds({ ...original, x: right + 2000 });
+  if (!offscreen(panel.getBounds())) {
+    panel.setBounds(original);
+    console.log('Mini native panel probe skipped: macOS clamped its hidden bounds onto a display');
+    return;
+  }
+  const focusedWindow = BaseWindow.getFocusedWindow();
+  const focusedContents = webContents.getFocusedWebContents();
+  mini.testPanelVisible = false;
+  try {
+    viz.sync(W);
+    await required('Hidden native mini starts without capture', () => !mini.rate && !mini.helper);
+    panel.showInactive();
+    await required('Native mini shows offscreen and acquires capture', () =>
+      panel.isVisible() && offscreen(panel.getBounds()) && !!mini.helper && !!mini.lastFrame);
+    check('Native mini preserves focused window and webContents',
+      BaseWindow.getFocusedWindow() === focusedWindow && webContents.getFocusedWebContents() === focusedContents);
+    const helper = mini.helper;
+    panel.hide();
+    await required('Hiding the native mini releases capture', () => !mini.rate && !mini.helper && helper.isDestroyed());
+  } finally {
+    panel.hide();
+    panel.setBounds(original);
+    mini.testPanelVisible = true;
+    viz.sync(W);
+  }
+};

@@ -8,7 +8,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
   const placements = value => preferences.set('visualizer', { bar: false, home: false, mini: false, ...value });
   placements();
   const media = require('../media-state');
-  const { Menu } = require('electron');
+  const { Menu, powerMonitor, screen: displays } = require('electron');
   const { createServer } = require('node:http');
   const server = createServer((_req, res) => res.end('<!doctype html><title>Visualizer fixture</title>'));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -146,6 +146,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     check('Replacement waits for the outgoing helper to be destroyed', shared.isDestroyed() || !state(secondWindow)?.helper);
     await required('Remaining overlay keeps following after the first closes', () =>
       shared.isDestroyed() && state(secondWindow)?.helper && state(secondWindow).lastFrame);
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    W.win.emit('blur');
+    const superseded = state(W);
+    secondWindow.win.emit('blur');
+    await required('The newest mini replaces the older panel across windows', () =>
+      !!state(secondWindow)?.panel && superseded.screen.isDestroyed());
     secondWindow.win.close();
 
     // The native panel is constructed hidden. Emit the same blur the OS would send.
@@ -194,6 +201,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     await required('Home restarts after playback resumes', () => homeChild());
     tabs.activate(b);
     await required('Home is disposed when another tab appears', () => !homeChild());
+    placements({ mini: true });
 
     await viz.open(W, { tabId: b });
     await required('Full screen is ready before switching tabs', ready);
@@ -205,8 +213,46 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     await sleep(1000);
     const miniCount = await mini.screen.executeJavaScript('window.frameCount');
     check('Mini receives about 60 frames per second (' + miniCount + ')', miniCount >= 50 && miniCount <= 66);
+    const area = displays.getDisplayMatching(W.win.getBounds()).workArea;
+    const bounds = mini.panel.getBounds();
+    check('Mini is anchored to the owner work area', bounds.x === area.x + area.width - 336 &&
+      bounds.y === area.y + area.height - 196);
+    displays.emit('display-metrics-changed');
+    check('Display changes preserve the corner', mini.panel.getBounds().x === bounds.x);
+    await first.executeJavaScript("window.sawEscape = false; addEventListener('keydown', e => { if (e.key === 'Escape') window.sawEscape = true; })");
+    key(first, 'Escape');
+    await required('Escape reaches the tab and leaves the mini open', async () =>
+      state(W) === mini && await first.executeJavaScript('window.sawEscape'));
+    for (const [stop, resume] of [['suspend', 'resume'], ['lock-screen', 'unlock-screen']]) {
+      const helper = mini.helper;
+      powerMonitor.emit(stop);
+      await required(stop + ' releases capture', () => mini.rate === 0 && !mini.helper && helper.isDestroyed());
+      powerMonitor.emit(resume);
+      await required(resume + ' reevaluates capture', ready);
+    }
+    await second.executeJavaScript('fixture.player.pause()');
+    await required('Mini retains its last frame during the fade', () =>
+      mini.fading && !mini.helper && mini.screen.executeJavaScript('frame !== null'));
+    await mini.screen.executeJavaScript('dotViz.subscribe(0)');
+    await required('Renderer withdrew demand during fade', () => mini.requestedRate === 0);
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Playback resumes without restoring withdrawn demand', () => !mini.fading && mini.rate === 0 && !mini.helper);
+    await required('Resuming playback clears the retained frame', () => mini.screen.executeJavaScript('frame === null'));
+    await mini.screen.executeJavaScript('dotViz.subscribe(60)');
+    await required('New demand resumes frames', ready);
+    if (process.env.DOT_VIZ_PANEL_NATIVE === '1') {
+      await require('./visualizer-native-probe').panel({ mini, viz, W, check, required });
+    }
     await mini.screen.executeJavaScript('document.querySelector("canvas").click()');
+    check('Programmatic clicks leave the mini open', state(W) === mini && !!mini.panel);
+    for (const type of ['mouseDown', 'mouseUp']) {
+      mini.screen.sendInputEvent({ type, x: 140, y: 90, button: 'left', clickCount: 1 });
+    }
     await required('Mini click restores the same window and tab', () => !mini.panel && tabs.activeId() === b && ready());
+    viz.testFixture(true, undefined, true);
+    await required('Reduce motion refreshes the open full overlay', () => mini.screen.executeJavaScript('calm'));
+    viz.testFixture(true, undefined, false);
+    await required('Turning off Reduce motion refreshes the open full overlay', () => mini.screen.executeJavaScript('!calm'));
     W.win.emit('blur');
     await required('Blur creates a non-focusable mini panel', () => mini.panel && !mini.panel.isFocusable());
     await mini.screen.executeJavaScript('document.querySelector("#close").click()');
@@ -219,6 +265,23 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     const switched = state(W);
     placements();
     await required('Mini switch closes its page live', () => !state(W) && switched.screen.isDestroyed());
+
+    placements({ mini: true });
+    await viz.open(W, { tabId: b });
+    await required('Return tab visualizer starts with capture', ready);
+    const full = state(W), fullHelper = full.helper;
+    full.view.setVisible(false);
+    viz.sync(W);
+    await required('Native overlay visibility gates a positive renderer request', () =>
+      full.requestedRate === 60 && full.rate === 0 && fullHelper.isDestroyed());
+    full.view.setVisible(true);
+    viz.sync(W);
+    await required('Showing the overlay restores capture demand', ready);
+    tabs.activate(a);
+    const orphan = state(W);
+    check('Return tab close setup has a mini', !!orphan?.panel);
+    tabs.close(b, { quiet: true });
+    await required('Removing the return tab closes its mini', () => !state(W) && orphan.screen.isDestroyed());
 
     const incognito = require('../incognito');
     await incognito.open(P0);

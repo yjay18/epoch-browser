@@ -1,6 +1,6 @@
 // The window owns its presentation. Capture belongs to the current source and subscription.
 'use strict';
-const { BaseWindow, WebContentsView, ipcMain, powerMonitor, systemPreferences } = require('electron');
+const { app, BaseWindow, WebContentsView, ipcMain, powerMonitor, screen, systemPreferences } = require('electron');
 const { join } = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { media } = require('./permissions');
@@ -35,7 +35,8 @@ function updateAnalysis(source) {
 }
 
 const playing = new Map(), privateConsent = new WeakSet();
-let order = 0, context;
+let order = 0, context, suspended = false, locked = false;
+const captureAllowed = () => !suspended && !locked;
 const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
 const url = name => pathToFileURL(join(__dirname, 'pages', name + '.html')).href;
 
@@ -137,17 +138,16 @@ function choose(s) {
   return best?.wc;
 }
 function refresh(s) {
-  if (s.mic) return;
+  if (s.mic || s.panel) return;
   const source = choose(s);
   if (source === s.source) return;
   release(s);
   s.source = source;
   if (s.rate && source) start(s);
 }
-function watch(W, _id, wc) {
-
+function watch(W, id, wc) {
   const stop = playback.observe(wc, ({ playing: active, paused }) => {
-    if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, id: _id, order: ++order });
+    if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, id, order: ++order });
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
     if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
     refreshPlayback();
@@ -162,6 +162,8 @@ function watch(W, _id, wc) {
     refreshPlayback();
   };
   const dispose = () => {
+    const mini = states.get(W);
+    if (mini?.panel && mini.tabId === id && !W.tabs.has(id)) close(W, false);
     stop();
     changed();
     wc.removeListener('did-start-navigation', changed);
@@ -221,7 +223,7 @@ async function open(W, { mic = false, design = settings(W).design, tabId } = {})
   close(W, false);
   const pin = tabId == null ? null : W.tabs.wcOf(tabId);
   if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
-  const s = { W, mic, pin, rate: 0, tabId: W.tabs.activeId() };
+  const s = { W, mic, pin, rate: 0, requestedRate: 0, tabId: W.tabs.activeId() };
   states.set(W, s);
   try {
     const page = W.tabs.wcOf(W.tabs.activeId());
@@ -312,7 +314,7 @@ function sync(W, snapshot) {
   if (s) {
     const full = states.get(W);
     const showing = visible(W) && !W.vizOccluded && (!full?.view || full.panel) && !W.welcomeModal && !W.feedbackModal;
-    const source = showing && (!context.isTest || context.visualizerFixture === true) ? choose(s) : null;
+    const source = showing && captureAllowed() && (!context.isTest || context.visualizerFixture === true) ? choose(s) : null;
     const record = playing.get(source);
     const stripState = record?.W === W && W.vizTabs;
     const tab = stripState?.tabs?.find(t => t.id === record.id && !t.homeItem &&
@@ -374,24 +376,38 @@ function sync(W, snapshot) {
     if (s.rate && !s.failed) start(s);
     updateAnalysis(source);
   }
-  const mini = states.get(W);
-  if (!mini?.panel) return;
-  if (!enabled(W, 'mini')) { close(W, false); return; }
-  if (playing.has(mini.source)) {
-    if (mini.fading) {
-      mini.fading = false;
-      clearTimeout(mini.fadeTimer);
-      mini.rate = 60;
-      deliver(mini, { active: true });
-      start(mini);
+  const sScreen = states.get(W);
+  if (!sScreen) return;
+  if (sScreen.panel) {
+    if (!W.tabs.has(sScreen.tabId) || !enabled(W, 'mini')) { close(W, false); return; }
+    const source = choose(sScreen);
+    if (playing.has(source)) {
+      if (source !== sScreen.source || sScreen.fading) {
+        sScreen.fading = false;
+        clearTimeout(sScreen.fadeTimer);
+        deliver(sScreen, { active: true });
+        release(sScreen);
+        sScreen.source = source;
+      }
+    } else if (!sScreen.fading) {
+      sScreen.fading = true;
+      deliver(sScreen, { active: false });
+      sScreen.fadeTimer = setTimeout(() => close(W, false), FADE);
     }
-  } else if (!mini.fading) {
-    mini.fading = true;
-    mini.rate = 0;
-    release(mini);
-    deliver(mini, { active: false });
-    mini.fadeTimer = setTimeout(() => close(W, false), FADE);
   }
+  syncRate(sScreen);
+}
+
+function syncRate(s) {
+  if (!currentState(s)) return;
+  const { W, panel, view } = s;
+  const showing = panel ? !panel.isDestroyed() && (panel.isVisible() || s.testPanelVisible)
+    : visible(W) && !W.vizOccluded && !W.welcomeModal && !W.feedbackModal &&
+      view?.getVisible() && W.win.contentView.children.includes(view);
+  s.rate = captureAllowed() && showing && !s.fading ? s.requestedRate : 0;
+  if (s.rate) start(s);
+  else if (s.helper) release(s);
+  updateAnalysis(s.source);
 }
 
 function refreshPlayback() {
@@ -429,15 +445,28 @@ function bind(W) {
   });
 }
 
+function placeMini(W, panel) {
+  if (panel.isDestroyed() || W.win.isDestroyed()) return;
+  const area = screen.getDisplayMatching(W.win.getBounds()).workArea;
+  const { width, height } = panel.getBounds();
+  const margin = 16;
+  panel.setBounds({ x: Math.max(area.x, area.x + area.width - width - margin),
+    y: Math.max(area.y, area.y + area.height - height - margin), width, height });
+}
+
 function depart(W) {
   const s = states.get(W);
   if (s && !s.panel) {
     if (!s.view || s.mic || !enabled(W, 'mini')) close(W, false);
     else {
+      for (const other of states.values()) if (other.panel) close(other.W, false);
       const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
         frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
         acceptFirstMouse: true, skipTaskbar: true });
       s.panel = panel;
+      s.testPanelVisible = context.isTest;
+      placeMini(W, panel);
+      for (const event of ['show', 'hide']) panel.on(event, () => syncRate(s));
       W.win.contentView.removeChildView(s.view);
       panel.contentView.addChildView(s.view);
       s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
@@ -454,13 +483,16 @@ function depart(W) {
 
 function restore(s) {
   const { W, panel } = s;
-  if (!panel || W.win.isDestroyed() || !W.tabs.has(s.tabId)) return;
+  if (!panel) return;
+  if (W.win.isDestroyed() || !W.tabs.has(s.tabId)) { close(W, false); return; }
   W.tabs.activate(s.tabId);
   panel.contentView.removeChildView(s.view);
   s.panel = null;
   panel.destroy();
   clearTimeout(s.fadeTimer);
   s.fading = false;
+  deliver(s, null);
+  refresh(s);
   if (!context.isTest) {
     if (W.win.isMinimized()) W.win.restore();
     W.win.show();
@@ -468,11 +500,13 @@ function restore(s) {
   }
   raise(W);
   configure(s);
-  s.rate = 60;
-  start(s);
-  updateAnalysis(s.source);
   sync(W);
   s.screen.focus();
+}
+
+function refreshPolicy() {
+  for (const W of automatic.keys()) sync(W);
+  for (const s of states.values()) configure(s);
 }
 
 function register(ctx) {
@@ -500,18 +534,25 @@ function register(ctx) {
       if (trusted) fn(s, value);
     });
   }
-  for (const event of ['on-ac', 'on-battery']) powerMonitor.on(event, () => {
-    for (const W of automatic.keys()) sync(W);
-    for (const s of states.values()) configure(s);
-  });
+  for (const event of ['on-ac', 'on-battery']) powerMonitor.on(event, refreshPolicy);
+  powerMonitor.on('suspend', () => { suspended = true; refreshPolicy(); });
+  powerMonitor.on('resume', () => { suspended = false; refreshPolicy(); });
+  powerMonitor.on('lock-screen', () => { locked = true; refreshPolicy(); });
+  powerMonitor.on('unlock-screen', () => { locked = false; refreshPolicy(); });
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {
+    screen.on(event, () => {
+      for (const s of states.values()) if (s.panel) placeMini(s.W, s.panel);
+    });
+  }
+  if (process.platform === 'darwin') {
+    const notification = systemPreferences.subscribeWorkspaceNotification(
+      'NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification', refreshPolicy);
+    app.once('will-quit', () => systemPreferences.unsubscribeWorkspaceNotification(notification));
+  }
   channel('subscribe', screens, 'visualizer', (s, rate) => {
     if (![0, 20, 30, 60].includes(rate)) return;
-    s.rate = s.panel && s.fading ? 0 : rate;
-    if (!s.rate) {
-      if (s.mic) close(s.W);
-      else release(s);
-    } else start(s);
-    updateAnalysis(s.source);
+    s.requestedRate = rate;
+    syncRate(s);
   });
   channel('close', screens, 'visualizer', s => close(s.W));
   channel('restore', screens, 'visualizer', restore);
@@ -575,7 +616,8 @@ function input(W, event, key) {
     if (!key.isAutoRepeat) toggle(W);
     return true;
   }
-  if (key.key === 'Escape' && states.has(W)) {
+  const s = states.get(W);
+  if (key.key === 'Escape' && !s?.panel && (s?.view || s?.prompt)) {
     event.preventDefault();
     close(W);
     return true;
@@ -587,7 +629,7 @@ function testFixture(enabled, permissionProbe, reduceMotion) {
   context.visualizerFixture = enabled;
   context.visualizerPermissionProbe = permissionProbe;
   context.visualizerReduceMotion = reduceMotion;
-  for (const W of automatic.keys()) sync(W);
+  refreshPolicy();
   return (W, placements = false) => (placements ? automatic : states).get(W);
 }
 module.exports = { allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

@@ -158,7 +158,14 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 §257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
 Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,
 checks restored playback and mute, and records the permission details.
-Microphone exercises use device-free fixtures. From `app/`:
+Microphone exercises use device-free fixtures. The §259 native panel
+probe is a separate opt-in for a macOS main session. It checks the hidden
+panel's native bounds against every display before calling `showInactive()`
+and skips the show if macOS clamps those bounds onto any display. It compares
+focused window and WebContents and checks that hiding the panel releases
+capture. The regular gate keeps all panels hidden. To run the offscreen probe
+in a main session, add `DOT_VIZ_PANEL_NATIVE=1` to a visualizer-only run.
+From `app/`:
 
 ```sh
 env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,stt --no-shots

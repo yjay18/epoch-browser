@@ -18,7 +18,7 @@ design.onchange = () => view.set(DotViz.getDesign(design.value));
 palette.onchange = () => DotViz.setPalette(palette.value);
 document.querySelector('#close').onclick = () => window.dotViz?.close();
 document.body.onclick = event => {
-  if (mode === 'mini' && !event.target.closest('button, select')) window.dotViz?.restore();
+  if (mode === 'mini' && event.isTrusted && !event.target.closest('button, select')) window.dotViz?.restore();
 };
 function configure(policy) {
   if (!policy) return;
@@ -43,7 +43,7 @@ function showControls() {
 }
 window.addEventListener('mousemove', showControls);
 window.addEventListener('keydown', event => {
-  if (event.key === 'Escape') {
+  if (mode === 'full' && event.key === 'Escape') {
     event.preventDefault();
     dotViz.close();
   }
@@ -64,7 +64,7 @@ function receive(value) {
   mic.hidden = !value?.mic;
   frame = value?.audio || null;
   if (!frame) seen = null;
-  if (mode === 'mini' && active && frame && visible()) draw(performance.now());
+  if (mode === 'mini' && active && visible()) draw(performance.now());
 }
 window.dotViz?.onFrame(receive);
 window.dotVizHome = value => {

@@ -675,7 +675,7 @@ function raiseShell(W) {
     sidebar.raise(W);
   }
   navigation.raise(W);
-  if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); return; }
+  if (W.welcomeModal || W.feedbackModal) { W.win.contentView.addChildView(W.shellView); visualizer.sync(W); return; }
   const f = W.tabs && W.tabs.fullscreenId(); if (f != null) W.win.contentView.addChildView(W.tabs.viewOf(f)); // a page in full screen stays above the regular chrome
   visualizer.raise(W);
   visualizer.sync(W);

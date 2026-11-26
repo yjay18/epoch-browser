@@ -16,7 +16,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
-§259 adds the outgoing visualizer bar pulse event for the horizontal strip and tab rail and reads visibility from the owning main shell frame. The mini uses a non-activating panel and disposes its page on close. Restore messages use the existing exact full visualizer sender checks.
+§259 adds the outgoing visualizer bar pulse event for the horizontal strip and tab rail and reads visibility from the owning main shell frame. The mini uses a non-activating panel and disposes its page on close. Trusted artwork clicks send restore messages through the existing exact visualizer sender checks. Escape closes the full overlay or pending mic prompt.
 
 §257 routes View › Visualizer, ⌥⌘V and the selectable `/visualize` rows to the owner window. The native overlay stacks above HTML full-screen video and restores page focus on close.
 

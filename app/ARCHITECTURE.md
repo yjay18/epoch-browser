@@ -13606,14 +13606,22 @@ capture demand and fades the remaining automatic artwork over five seconds.
 
 ### 259.2 Mini panel and power
 
-Leaving an explicitly opened playing tab visualizer can move its view into a
-non-activating panel across Spaces and above full-screen apps. Clicking it
-restores the originating window and tab. Closing the panel disposes its
-WebContents. Microphone sessions close on departure. The mini subscribes at
-60 Hz, and a visible full presentation retains its idle state after playback.
+Leaving a playing tab visualizer can move its view into a non-activating
+panel across Spaces and above full-screen apps. The newest mini replaces the
+previous one across windows. It anchors to the bottom right of the owner's
+display work area and is repositioned on display changes. A trusted artwork
+click restores the originating window and tab. Removing the return tab,
+clicking × or using the visualizer shortcut disposes the panel's WebContents.
+Escape reaches the active tab while a mini is open. Microphone sessions close
+on departure. The mini requests 60 Hz and retains its last frame during the
+five-second playback fade. A new source clears that frame. A visible full
+presentation retains its idle state after playback.
 
-The settings store updates placement switches live. Unset switches follow
-Reduce motion, which also caps intensity and suppresses flash events. Electron
-45 exposes battery state, so battery power selects the tile tier for Home and
-mini. Hidden surfaces release demand. Consumers of the same source share the
-existing listener and its capture grant.
+Main gates the renderer's requested rate on native presentation visibility
+and releases capture on suspend and screen lock. Resume and unlock re-evaluate
+demand. Home requests frames only while on screen. The settings store updates
+placement switches live. Unset switches follow Reduce motion, which also caps
+intensity and suppresses flash events. macOS accessibility notifications
+refresh these policies in open presentations. Electron 45 has no Low Power
+Mode signal, so battery state remains the signal for the Home and mini tile
+tier. Consumers of the same source share the existing listener and capture grant.
