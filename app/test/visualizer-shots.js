@@ -49,11 +49,20 @@ app.whenReady().then(async () => {
     for (const [mode, width, height] of [['home', 960, 540], ['mini', 320, 180]]) {
       win.setContentSize(width, height);
       await win.loadFile(file, { query: { shots: '1', mode }, hash: 't=6&section=build' });
-      await contents.executeJavaScript(`(async () => {
+      // The canvas itself, as for designs: a hidden window's compositor capture can come back blank.
+      const png = await contents.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
         if (view.mode !== ${JSON.stringify(mode)} || !view.w || view.needsFallback) throw Error('Placement did not initialize');
+        const probe = document.createElement('canvas'), g = probe.getContext('2d');
+        probe.width = 64; probe.height = 36; g.drawImage(canvas, 0, 0, 64, 36);
+        const d = g.getImageData(0, 0, 64, 36).data;
+        let lo = 255, hi = 0;
+        for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; lo = Math.min(lo, l); hi = Math.max(hi, l); }
+        if (hi - lo < 8) throw Error('Blank placement capture: ' + ${JSON.stringify(mode)});
+        return canvas.toDataURL();
       })()`);
-      const image = await contents.capturePage();
+      const image = nativeImage.createFromDataURL(png);
       if (image.isEmpty()) throw Error('Empty placement capture: ' + mode);
       writeFileSync(join(output, mode + '.png'), image.toPNG());
     }
