@@ -13683,6 +13683,50 @@ Successful requests record audio duration and estimated cost in Spending at
 the Scribe batch rate of $0.20/hour, billed by the second. Transcripts stay in
 memory and the visualizer receives ranked words, weighted toward drops.
 
+## 261. Hide annoyances
+
+### 261.1 Lists
+
+Ship the EasyList Newsletter Notices, Social Widgets, Chat Widgets and Notifications
+components from uAssets' published third-party feeds. The Notifications component
+covers open-in-app banners and push notices. These components avoid the overlapping
+umbrella list and the separate cookie list. Credit the EasyList authors
+(https://easylist.to/). The lists are dual licensed under GPL-3.0-or-later and
+CC-BY-SA-3.0-or-later (https://easylist.to/pages/licence.html). The upstream headers
+and URLs, byte counts and digests are recorded with the bundled lists. They add
+800,354 bytes before packaging and follow the existing daily refresh.
+
+### 261.2 Profile and site controls
+
+`blocker.annoyances` defaults to true, including legacy settings. Incognito
+inherits the profile setting and site switches. Ad blocking is the master switch:
+turning it off, or excepting a site, bypasses both engines. This keeps the shield's
+Blocking switch and Site broken? effective across all filter lists. The shield's
+Hide annoyances switch saves a site override and reloads. Site broken? clears
+that override as it resets the site's switches and turns off blocking for the site.
+Profile-wide Settings changes apply on the next page load for existing cosmetics
+and scriptlets.
+
+### 261.3 Engine and verification
+
+One startup worker builds the base engine and the smaller annoyance engine in
+sequence on a cache miss. The two engines and their digests are cached together
+with the list metadata and shared across profiles. Disabling annoyances bypasses
+its matching paths. Each list group resolves its own rule exceptions, and the
+base engine's document-level allow rules apply to both. Dot's existing request,
+cosmetic and scriptlet safety restrictions continue to apply.
+
+Five fresh Node subprocesses per configuration on the development Mac measured
+the existing worker build function with the bundled inputs and Dot tracker
+domains. Median build time and peak process RSS were 491 ms and 284 MiB for
+the base engine, and 527 ms and 297 MiB for both engines, with RSS sampled after
+deserializing. This adds 1,042,497 bytes to the serialized cache. The worker
+measurement excludes Electron startup and cache-hit timings.
+
+The blocker self-check exercises refresh and reload against a loopback list source.
+Hidden `sitesw` loads a newsletter modal, a social bar and a chat bubble that
+match the bundled selectors.
+
 ## 262. Visualizer quick lyrics and pinned picture in picture
 
 ### 262.1 Quick lyrics

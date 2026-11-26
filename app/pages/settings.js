@@ -499,6 +499,8 @@ async function setBlocker(next, okText) {
 function renderBlocker() {
   const b = S.settings.blocker;
   $('blockOn').checked = b.enabled;
+  $('annoyancesOn').checked = b.enabled && b.annoyances;
+  $('annoyancesOn').disabled = !b.enabled;
   $('exceptions').replaceChildren(...b.exceptions.map(site => el('li', null, null, el('span', 'site mono', site),
     button('Remove', 'btn quiet small', 'Block on ' + site + ' again',
       () => setBlocker({ exceptions: S.settings.blocker.exceptions.filter(x => x !== site) }, `✓ blocking on ${site} again`)))));
@@ -1370,6 +1372,7 @@ async function start() {
     RENDER.googleSignIn();
   });
   wireClear(); fillClearSpaces();
+  $('annoyancesOn').addEventListener('change', e => setBlocker({ annoyances: e.target.checked }, ''));
   $('blockOn').addEventListener('change', e => setBlocker({ enabled: e.target.checked }, e.target.checked ? '✓ blocking ads and trackers' : '✓ blocking is off'));
   $('listsUpdate').addEventListener('click', updateLists);
   renderAbout(r.about || {});

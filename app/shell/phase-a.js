@@ -25,7 +25,7 @@ async function loadSite() {
   $('#siteSafe').textContent = '';
   $('#siteAgent').disabled = true;
   $('#siteClear').disabled = true;
-  $('#shieldPrint').hidden = $('#shieldBanners').hidden = true;
+  $('#shieldAnnoyances').hidden = $('#shieldPrint').hidden = $('#shieldBanners').hidden = true;
   for (const b of document.querySelectorAll('#shieldMenu .site-switch, #siteBroken')) b.disabled = true;
   $('#siteHidden').replaceChildren();
   if (!target) return;
@@ -60,6 +60,9 @@ async function loadSite() {
   $('#shieldBanners').onclick = () => siteEdit({ op: 'cookies', value: !g.banners.on });
   // §186: the site's own switches; Site broken? puts them back and turns its protections off
   const sw = r.switches;
+  $('#shieldAnnoyances').hidden = !r.annoyancesAvailable;
+  $('#shieldAnnoyances').setAttribute('aria-checked', String(r.annoyancesAvailable && sw.annoyances));
+  $('#shieldAnnoyances').onclick = () => siteEdit({ op: 'annoyances', value: !sw.annoyances });
   for (const [id, op] of [['#siteJs', 'js'], ['#siteAutoplay', 'autoplay'], ['#siteMobile', 'mobile'], ['#siteDark', 'dark']]) {
     $(id).setAttribute('aria-checked', String(sw[op])); $(id).disabled = false;
     $(id).onclick = () => siteEdit({ op, value: !sw[op] });

@@ -41,7 +41,7 @@
     },
     {
       "pattern": "adblock-lists/**",
-      "reason": "Vendored filter lists and upstream fixtures.",
+      "reason": "Vendored filter lists (including the EasyList annoyance components in §261) and upstream fixtures.",
       "scan": false
     },
     {
@@ -4247,6 +4247,14 @@
           "target": "17",
           "scope": "shared legacy detection excludes upgrades from the first-launch card"
         }
+      ]
+    },
+    "261": {
+      "summary": "Hide annoyances with optional EasyList filters",
+      "areas": ["privacy-blocking", "tests"],
+      "edges": [
+        { "kind": "amends", "target": "186", "scope": "Per-site annoyance switch and reset" },
+        { "kind": "amends", "target": "239", "scope": "Bundled and refreshed annoyance filters" }
       ]
     },
     "239": {
