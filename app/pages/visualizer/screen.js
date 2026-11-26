@@ -16,6 +16,10 @@ palette.value = DotViz.getPalette().id;
 view.set(DotViz.getDesign(design.value));
 design.onchange = () => { view.set(DotViz.getDesign(design.value)); window.dotViz?.look({ design: design.value }); };
 palette.onchange = () => { DotViz.setPalette(palette.value); window.dotViz?.look({ palette: palette.value }); };
+const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
+const pip = document.querySelector('#pip');
+lyricsSwitch.onchange = () => window.dotViz?.look({ lyrics: lyricsSwitch.checked });
+pip.onclick = () => window.dotViz?.pip();
 document.querySelector('#close').onclick = () => window.dotViz?.close();
 document.body.onclick = event => {
   if (mode === 'mini' && event.isTrusted && !event.target.closest('button, select')) window.dotViz?.restore();
@@ -26,6 +30,9 @@ function configure(policy) {
   document.body.dataset.mode = mode = policy.mode;
   if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
   const saved = policy.settings;
+  lyricsControl.hidden = !policy.lyricsAvailable;
+  lyricsSwitch.checked = saved.lyrics;
+  pip.hidden = !policy.pipAvailable;
   for (const item of DotViz.designs) {
     for (const option of item.settings) {
       const value = saved.options?.[item.id]?.[option.key];

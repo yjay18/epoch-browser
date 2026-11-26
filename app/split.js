@@ -96,7 +96,10 @@ function register(ctx) {
       if (!web()) return NO_TAB;
       const template = [
         { label: wc.isAudioMuted() ? 'Unmute' : 'Mute', click: () => { if (web()) W.tabs.setMuted(p.id, !wc.isAudioMuted()); } },
-        { label: 'Visualize', click: () => { if (web()) require('./visualizer').open(W, { tabId: p.id }); } }
+        { label: 'Visualize', click: () => { if (web()) require('./visualizer').open(W, { tabId: p.id }); } },
+        ...(meta.sender === W.shellView.webContents || meta.sender === W.tabRail?.webContents ? [{
+          label: 'Picture in picture', click: () => { if (web()) require('./visualizer').open(W, { tabId: p.id, pip: true }); }
+        }] : [])
       ];
       if (popup) popup(template, W.win);
       else require('electron').Menu.buildFromTemplate(template).popup({ window: W.win });

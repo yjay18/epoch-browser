@@ -69,6 +69,11 @@ function candidates(s, ctx) {
   ) : []).filter(wc => wc && !wc.isDestroyed());
 }
 
+function controlsAvailable(s) {
+  const { profile } = s.W;
+  return s.design === 'glyph-rain' && !profile.incognito && settings.aiOn() && !!keys.keyFor(SLOT, profile);
+}
+
 function eligible(s, ctx) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
   if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
@@ -226,7 +231,7 @@ function resetFixture() { requests.length = 0; }
 
 function documentChanged(wc) { documents.set(wc, (documents.get(wc) || 0) + 1); }
 
-function register(ctx, states) {
+function register(ctx, presentations, configure) {
   ctx.handle('visualizer:placements', ({ reduceMotion }, { profile }) => {
     const { placementOn } = require('./visualizer-settings');
     const saved = settings.of(profile).get('visualizer');
@@ -252,12 +257,16 @@ function register(ctx, states) {
     } catch { return { ok: false, error: 'no-keychain' }; }
   }, 'settings');
   settings.onAnyChange((_profile, name) => {
-    if (name === 'visualizer' || name === 'aiFeatures') for (const s of states.values()) sync(s, ctx);
+    if (name === 'visualizer' || name === 'aiFeatures') for (const s of presentations()) {
+      sync(s, ctx);
+      if (name === 'aiFeatures') configure(s);
+    }
   });
   keys.onChange(slot => {
     if (slot !== SLOT) return;
     for (const W of ctx.windows()) if (!W.profile.incognito) ctx.forProfile(W.profile).sendInternal('keys:update', {});
-    for (const s of states.values()) {
+    for (const s of presentations()) {
+      configure(s);
       invalidate(s);
       s.lyricRetry = 0;
       s.lyricErrors = 0;
@@ -266,4 +275,4 @@ function register(ctx, states) {
   });
 }
 
-module.exports = { bind, clip, invalidate, snapshot, sync, register, documentChanged, resetFixture };
+module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, register, documentChanged, resetFixture };

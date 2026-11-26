@@ -18,6 +18,7 @@ if (page === 'pages/visualizer/listener.html') {
   contextBridge.exposeInMainWorld('dotViz', {
     look: value => ipcRenderer.send('viz:look', value),
     onPolicy: fn => receive('policy', fn),
+    pip: () => ipcRenderer.send('viz:pip'),
     restore: () => ipcRenderer.send('viz:restore'),
     onFrame: fn => receive('screen-frame', fn),
     subscribe: rate => ipcRenderer.send('viz:subscribe', rate),

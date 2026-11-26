@@ -304,7 +304,7 @@ function createWindow(P, { fill, body } = {}) {
     // pass D1 (25.2): picture in picture and cosmetic filtering watch each tab; auto PiP when one stops showing; the shield's state
     // the disposers run in tabs.detach (a surfaced ghost going back to being a ghost): no scriptlets (33), no chrome.tabs (31)
     onWebContents: (id, wc, { tour = false } = {}) => { if (tour) return blocker.watch(P, id, wc); if (require('./local-file-session').isSession(wc.session)) return; const stopVisualizer = visualizer.watch(W, id, wc); const readVoice = require('./read-aloud').watch(W, id, wc); const media = require('./media-player').watch(W, wc, { tabId: id }); const n = navigation.watch(W, id, wc), r = reading.watch(P, id, wc, (ch, data) => send(W, ch, data)), styles = require('./site-styles').watch(P, id, wc, (ch, data) => send(W, ch, data), W.tabs); pip.watch(P, id, wc); safeBrowsing.watch(P, wc); const x = extensions.watch(P, id, wc, win), b = blocker.watch(P, id, wc), sw = require('./site-switches').watch(P, wc), pr = require('./presentation').watch(W, wc); return () => { stopVisualizer(); readVoice(); media(); n.dispose(); r(); styles(); x(); sw(); pr(); if (typeof b === 'function') b(); }; },
-    onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id); },
+    onDeactivate: id => { navigation.capture(W, id); pip.leave(P, id, visualizer.pictureFor); },
     onOpenLink: (id, url, disposition) => navigation.popup(W, id, url, disposition),
     onExternalApp: (t, url) => require('./external-apps').request(W, t, url).catch(() => {}),
     onVisibility: () => limiter.throttle(),

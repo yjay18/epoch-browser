@@ -4645,6 +4645,10 @@
     "260": {
       "summary": "Visualizer settings and source-bound ElevenLabs lyrics",
       "areas": ["voice-media", "providers-spend", "privacy-blocking"]
+    },
+    "262": {
+      "summary": "Visualizer quick lyrics and explicit pinned picture in picture",
+      "areas": ["voice-media", "tabs-navigation", "shell-ipc", "tests"]
     }
   },
   "fileSummaries": {

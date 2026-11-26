@@ -279,9 +279,9 @@ const DotCommands = [
   { c: '/captions', d: 'Live captions', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+C', group: 'Voice' },
   { c: '/meeting notes', d: 'Take meeting notes', secret: true, shortcut: 'CmdOrCtrl+Alt+Shift+N', group: 'Voice' },
   { c: '/notes', d: 'Notes', secret: true },
-  ...['', ' mic'].flatMap(mode => ['', 'constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl'].map(design => ({
+  ...['', ' mic', ' pip'].flatMap(mode => ['', 'constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl'].map(design => ({
     c: '/visualize' + mode + (design ? ' ' + design : ''),
-    d: mode ? 'Visualize microphone audio' : 'Visualize tab audio', visualizer: true,
+    d: mode === ' mic' ? 'Visualize microphone audio' : mode === ' pip' ? 'Visualize tab audio in picture in picture' : 'Visualize tab audio', visualizer: true,
     secret: true, group: 'Voice',
     ...(!mode && !design ? { shortcut: 'CmdOrCtrl+Alt+V', shortcutFallback: true } : {})
   }))),

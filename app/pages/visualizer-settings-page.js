@@ -66,11 +66,10 @@
         if (DotViz.validSetting(spec, next)) write({ options: { [design.id]: { [spec.key]: next } } });
       });
     }
-    if (design.id !== 'glyph-rain' || result.private || document.documentElement.dataset.dotAi === 'off') return;
+    if (result.private || document.documentElement.dataset.dotAi === 'off') return;
     const ai = document.createElement('div');
     ai.className = 'visualizer-ai';
     pane.append(ai);
-    control({ key: 'lyrics', label: 'Lyrics from the song', type: 'toggle' }, saved.lyrics, value => write({ lyrics: value }), ai);
     const form = document.createElement('form');
     const label = document.createElement('label');
     label.textContent = 'ElevenLabs key';

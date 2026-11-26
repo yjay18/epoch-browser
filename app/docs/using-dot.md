@@ -357,9 +357,17 @@ into a mini window. Click the artwork to return to the original tab and window,
 or close it with **×** or the visualizer shortcut. The newest mini replaces
 the previous one. Automatic artwork fades when playback stops.
 
+Run `/visualize pip` or `/visualize pip tunnel` to pin the current web tab in
+picture in picture. Choose **Picture in picture** from a tab’s speaker menu
+or use the **PiP** button in the full-screen visualizer. The panel stays open
+across tabs, windows, apps and Spaces, and shows idle artwork during a pause.
+It works with automatic **Mini window** off. Click the artwork to return to
+the source tab, or click **×** to close it. Closing the source tab or window,
+or navigating the source to another document, also closes it.
+
 Open Settings › **Visualizer** to change the look, intensity, placements and
-options for the selected design. Choose Glyph rain and turn on **Lyrics from
-the song** after saving an ElevenLabs key to see repeated words. Lyrics use
+options for the selected design, or save an ElevenLabs key. With a saved key
+and AI enabled, turn on **Lyrics** in the Glyph rain quick controls. Lyrics use
 short clips from a pinned tab or an explicitly opened mic. Close and reopen the
 visualizer to bind a new source. Dot pauses clips during calls on the pinned
 tab, or during calls or audible playback on any Dot tab when using the mic.

@@ -13682,3 +13682,25 @@ one concurrent request and rolling two-per-minute limit bound spending.
 Successful requests record audio duration and estimated cost in Spending at
 the Scribe batch rate of $0.20/hour, billed by the second. Transcripts stay in
 memory and the visualizer receives ranked words, weighted toward drops.
+
+## 262. Visualizer quick lyrics and pinned picture in picture
+
+### 262.1 Quick lyrics
+
+Glyph rain shows its Lyrics switch in the full-screen controls when the
+profile has a saved ElevenLabs key, AI is enabled and the window is public.
+The trusted visualizer document sends a boolean field patch. Main repeats
+the availability check and applies the existing profile validation. Settings
+retains the key and design options. Clip eligibility and accounting retain
+the source-bound policy in §260.
+
+### 262.2 Explicit picture in picture
+
+The shell command, tab speaker menu and full-screen PiP button pin an HTTP(S)
+tab in the existing non-activating panel. The panel survives tab and window
+focus changes, remains across Spaces and displays idle artwork on pause.
+Explicit PiP works with the automatic mini placement disabled and takes
+priority over that placement. A trusted artwork click restores the pin in its
+own window. The close button, source document changes and source tab or
+window closure dispose the panel. Starting another explicit PiP replaces it.
+Tab deactivation checks the pin before automatic video PiP enters.

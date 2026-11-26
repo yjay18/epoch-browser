@@ -18,6 +18,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §259 shares source capture across visible placements. The standalone bar listener computes only level and beat; Home and the mini use the design engine at 30 and 60 Hz. Capture stops when visible demand ends. Main gates capture on presentation visibility and system sleep or lock. macOS accessibility notifications update Reduce motion live.
 
+§262 moves Lyrics to the Glyph rain quick controls and adds explicit source-pinned visualizer PiP. The panel stays idle when playback pauses, works with automatic Mini window off and suppresses automatic video PiP for its source.
+
 §260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation, container signature, size and duration before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
 
 §257 adds the local music visualizer listener, primary tab diversion with mute-aware restoration, isolated tab audio fallback and per-window mic lifetime. The engine sends full frames and event counters. Same-document navigation preserves the pin. Tab grants are minted at capture time and a busy fallback stays idle. Hidden suite `visualizer` uses native tab capture with a quiet fixture and device-free microphone input. See [Testing](../testing.md) for the native probe and fixed-clock image pass.

@@ -177,7 +177,7 @@ function probeSoon(e) { // media events come in bursts: one queued probe at a ti
  * top document or the frame the owner right-clicked only: with one, another site's frame could move the whole tab.
  * Auto: the top document and its same-origin frames, once the owner has used the page. @returns true | false | 'frame'
  */
-async function enter(e, op, at = null) {
+async function enter(e, op, at = null, blocked) {
   if (!webPage(e.wc)) { settle(e, NONE); return false; }
   let target = at && at.runner;
   if (!target) {
@@ -187,6 +187,7 @@ async function enter(e, op, at = null) {
     if (op === 'auto') { if (!target || !ps[0].active) return false; } // the top probe alone says nothing about the frames' videos
     else if (!target) { settle(e, merge(ps)); return false; }
   }
+  if (blocked?.(e.wc)) return false;
   e.state = 'entering';
   await call(target, snippet(at ? at.op : op, at ? at.x : 0, at ? at.y : 0), !!at || target.top === true);
   const r = await probeAll(e);
@@ -241,10 +242,10 @@ function watch(P, tabId, wc) {
 const entryFor = (P, id, wc) => { const e = entries.get(id); return e && e.wc === wc ? e : watch(P, id, wc); };
 
 /** tabs onDeactivate: the tab stops being visible; pops a playing video out when the profile's pip.auto is on. */
-function leave(P, tabId) {
+function leave(P, tabId, blocked) {
   const e = entries.get(tabId);
   if (!e || !e.owned || (e.state !== 'ready' && !e.pending) || otherPip(e) || !autoOn(P)) return;
-  enqueue(e, async () => { if (e.state !== 'pip' && !otherPip(e) && !shown(e)) await enter(e, 'auto'); }).catch(() => {});
+  enqueue(e, async () => { if (e.state !== 'pip' && !otherPip(e) && !shown(e)) await enter(e, 'auto', null, blocked); }).catch(() => {});
 }
 /** tabs onActive: the tab (and its split partner) is shown again; ends an automatic PiP it started. A manual one stays. */
 function arrive(_P, tabId) {

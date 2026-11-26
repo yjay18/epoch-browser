@@ -16,8 +16,11 @@ const FADE = 5000;
 const settings = W => settingsStore.of(W.profile).get('visualizer') || DEFAULTS;
 const reduced = () => context.visualizerReduceMotion ?? systemPreferences.getAnimationSettings().prefersReducedMotion;
 const enabled = (W, mode) => placementOn(settings(W), mode, reduced());
-const subscribers = function* () { yield* states.values(); yield* automatic.values(); };
-const currentState = s => (s.automatic ? automatic : states).get(s.W) === s;
+let picture;
+const presentations = function* () { yield* states.values(); if (picture) yield picture; };
+const pictureFor = wc => !!picture?.panel && picture.pin === wc;
+const subscribers = function* () { yield* presentations(); yield* automatic.values(); };
+const currentState = s => s.explicit ? picture === s : (s.automatic ? automatic : states).get(s.W) === s;
 const visible = W => !W.win.isDestroyed() && !W.vizHidden && (context.isTest || W.win.isVisible()) && !W.win.isMinimized();
 const policy = (W, mode) => ({
   mode, quality: mode !== 'full' && powerMonitor.isOnBatteryPower() ? 'tile' : mode,
@@ -106,16 +109,20 @@ function release(s, retry = false) {
   if (!s.fading) deliver(s, null);
 }
 function close(W, focus = true) {
-  const s = states.get(W);
-  if (!s) return false;
-  states.delete(W);
+  return disposePresentation(states.get(W), focus);
+}
+function disposePresentation(s, focus = false) {
+  if (!s || !currentState(s)) return false;
+  const { W } = s;
+  if (s.explicit) picture = null;
+  else states.delete(W);
   s.prompt?.abort();
   s.unwatch?.();
   release(s);
   delete s.lyricBinding;
   if (s.screen) {
     screens.delete(s.screen);
-    if (!W.win.isDestroyed()) W.win.contentView.removeChildView(s.view);
+    if (!W.win.isDestroyed() && !s.panel) W.win.contentView.removeChildView(s.view);
     if (!s.screen.isDestroyed()) s.screen.close();
     if (s.panel && !s.panel.isDestroyed()) {
       s.panel.contentView.removeChildView(s.view);
@@ -164,8 +171,8 @@ function watch(W, id, wc) {
     if ((event?.isMainFrame ?? mainFrame) === false) return;
     playing.delete(wc);
     lyrics.documentChanged(wc);
-    for (const s of states.values()) {
-      if (s.source === wc || (!s.panel && s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) close(s.W);
+    for (const s of presentations()) {
+      if (s.pin === wc || s.source === wc || (!s.panel && s.W === W && W.tabs.wcOf(W.tabs.activeId()) === wc)) disposePresentation(s, true);
     }
     refreshPlayback();
   };
@@ -207,7 +214,7 @@ async function start(s, fallback = false) {
   helpers.set(wc, s);
   if (s.source) captures.set(s.source, { diverted: !fallback, owner: s });
   s.fallback = fallback;
-  wc.once('render-process-gone', () => { if (current()) s.automatic ? release(s) : close(s.W); });
+  wc.once('render-process-gone', () => { if (current()) s.automatic || s.explicit ? release(s) : close(s.W); });
   try {
     await wc.loadURL(url('visualizer/listener'));
     if (!current()) return;
@@ -240,17 +247,17 @@ async function start(s, fallback = false) {
     release(s, !fallback && !s.mic);
   }
 }
-async function open(W, { mic = false, design, tabId } = {}) {
-  close(W, false);
+async function open(W, { mic = false, design, tabId, pip = false } = {}) {
   const pin = tabId == null ? null : W.tabs.wcOf(tabId);
-  if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
-  const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : settings(W).design, rate: 0, requestedRate: 0, tabId: W.tabs.activeId() };
+  if ((pip || tabId != null) && (!pin || !/^https?:/.test(pin.getURL()))) return;
+  close(W, false);
+  const s = { W, mic, pin, design: preferences.DESIGNS.includes(design) ? design : settings(W).design, rate: 0, requestedRate: 0, tabId: pip ? tabId : W.tabs.activeId() };
   s.savedDesign = settings(W).design;
   lyrics.bind(s);
   states.set(W, s);
   try {
-    const page = W.tabs.wcOf(W.tabs.activeId());
-    if (page) s.unwatch = require('./tab-audio').watchDocument(page, () => { if (states.get(W) === s) close(W); });
+    const page = !pip && W.tabs.wcOf(W.tabs.activeId());
+    if (page) s.unwatch = require('./tab-audio').watchDocument(page, () => { if (currentState(s)) disposePresentation(s, true); });
     if (mic && W.profile.incognito && !privateConsent.has(W)) {
       s.prompt = new AbortController();
       const choice = await context.promptInWindow(W, {
@@ -266,16 +273,20 @@ async function open(W, { mic = false, design, tabId } = {}) {
     const wc = s.screen = v.webContents;
     screens.set(wc, s);
     refresh(s);
-    raise(W);
+    if (pip) floatPicture(s, tabId);
+    else raise(W);
     sync(W);
     wc.on('before-input-event', (event, key) => input(W, event, key));
-    wc.once('render-process-gone', () => { if (states.get(W) === s) close(W); });
+    wc.once('render-process-gone', () => { if (currentState(s)) disposePresentation(s, true); });
     await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(s.design) + (context.visualizerFixture ? '&fixture=1' : ''));
-    if (states.get(W) === s) {
+    if (currentState(s)) {
       configure(s);
+      if (!W.profile.incognito) void require('./keys').readyFor(W.profile).then(() => {
+        if (currentState(s)) configure(s);
+      });
       if (!s.panel) wc.focus();
     }
-  } catch { if (states.get(W) === s) close(W); }
+  } catch { if (currentState(s)) disposePresentation(s, true); }
 }
 function toggle(W) {
   if (!close(W)) return open(W);
@@ -292,7 +303,10 @@ function configure(s) {
   if (!s.screen || s.screen.isDestroyed()) return;
   const value = policy(s.W, s.panel ? 'mini' : 'full');
   value.settings = { ...value.settings, design: s.design };
+  value.lyricsAvailable = !s.panel && lyrics.controlsAvailable(s);
+  value.pipAvailable = pictureTab(s) != null;
   s.screen.send('viz:policy', value);
+  if (s.explicit && !playing.has(s.pin)) deliver(s, null);
 }
 
 function pulse(W, value) {
@@ -404,6 +418,7 @@ function sync(W, snapshot) {
     if (s.rate && !s.failed) start(s);
     updateAnalysis(source);
   }
+  if (picture?.W === W) syncRate(picture);
   const sScreen = states.get(W);
   if (!sScreen) return;
   if (sScreen.panel) {
@@ -432,15 +447,16 @@ function syncRate(s) {
   const showing = panel ? !panel.isDestroyed() && (panel.isVisible() || s.testPanelVisible)
     : visible(W) && !W.vizOccluded && !W.welcomeModal && !W.feedbackModal &&
       view?.getVisible() && W.win.contentView.children.includes(view);
-  s.rate = captureAllowed() && showing && !s.fading ? s.requestedRate : 0;
+  const previousRate = s.rate;
+  s.rate = captureAllowed() && showing && !s.fading && (!s.explicit || playing.has(s.pin)) ? s.requestedRate : 0;
   if (s.rate) start(s);
-  else if (s.helper) release(s);
+  else if (s.helper || (s.explicit && previousRate)) release(s);
   lyrics.sync(s, context);
   updateAnalysis(s.source);
 }
 
 function refreshPlayback() {
-  for (const s of states.values()) refresh(s);
+  for (const s of presentations()) refresh(s);
   for (const W of automatic.keys()) sync(W);
 }
 
@@ -450,8 +466,8 @@ function bind(W) {
   const win = W.win;
   const stop = settingsStore.of(W.profile).onChange(key => {
     if (key !== 'visualizer') return;
-    const presentation = states.get(W);
-    if (presentation) {
+    for (const presentation of presentations()) {
+      if (presentation.W !== W) continue;
       const previous = presentation.savedDesign;
       presentation.savedDesign = settings(W).design;
       if (previous !== presentation.savedDesign) presentation.design = presentation.savedDesign;
@@ -462,8 +478,8 @@ function bind(W) {
   });
   for (const event of ['show', 'restore', 'focus']) win.on(event, () => {
     W.vizHidden = false;
-    const presentation = states.get(W);
-    if (presentation) {
+    for (const presentation of presentations()) {
+      if (presentation.W !== W) continue;
       const previous = presentation.savedDesign;
       presentation.savedDesign = settings(W).design;
       if (previous !== presentation.savedDesign) presentation.design = presentation.savedDesign;
@@ -482,6 +498,7 @@ function bind(W) {
     automatic.delete(W);
     removeHome(s);
     release(s);
+    if (picture?.W === W) disposePresentation(picture);
     close(W, false);
   });
 }
@@ -495,29 +512,58 @@ function placeMini(W, panel) {
     y: Math.max(area.y, area.y + area.height - height - margin), width, height });
 }
 
+function pictureTab(s) {
+  if (s.mic || s.panel) return null;
+  const id = s.pin ? s.W.tabs.idOf(s.pin) : s.W.tabs.activeId();
+  const wc = s.W.tabs.wcOf(id);
+  return wc && /^https?:/.test(wc.getURL()) ? id : null;
+}
+
+function floatPicture(s, id) {
+  disposePresentation(picture);
+  const { W } = s;
+  states.delete(W);
+  picture = s;
+  s.explicit = true;
+  s.tabId = id;
+  s.pin = W.tabs.wcOf(id);
+  s.unwatch?.();
+  s.unwatch = require('./tab-audio').watchDocument(s.pin, () => disposePresentation(s));
+  if (s.source !== s.pin) {
+    release(s);
+    s.source = s.pin;
+  }
+  if (!s.lyricBinding) lyrics.bind(s);
+  moveToPanel(s);
+  sync(W);
+}
+
+function moveToPanel(s) {
+  const { W } = s;
+  for (const other of states.values()) if (other.panel) close(other.W, false);
+  const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
+    frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
+    acceptFirstMouse: true, skipTaskbar: true });
+  s.panel = panel;
+  s.testPanelVisible = context.isTest;
+  placeMini(W, panel);
+  for (const event of ['show', 'hide']) panel.on(event, () => syncRate(s));
+  if (W.win.contentView.children.includes(s.view)) W.win.contentView.removeChildView(s.view);
+  panel.contentView.addChildView(s.view);
+  s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
+  panel.on('closed', () => { if (s.panel === panel) disposePresentation(s); });
+  configure(s);
+  if (!context.isTest) {
+    panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    panel.showInactive();
+  }
+}
+
 function depart(W) {
   const s = states.get(W);
   if (s && !s.panel) {
-    if (!s.view || s.mic || !enabled(W, 'mini')) close(W, false);
-    else {
-      for (const other of states.values()) if (other.panel) close(other.W, false);
-      const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
-        frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
-        acceptFirstMouse: true, skipTaskbar: true });
-      s.panel = panel;
-      s.testPanelVisible = context.isTest;
-      placeMini(W, panel);
-      for (const event of ['show', 'hide']) panel.on(event, () => syncRate(s));
-      W.win.contentView.removeChildView(s.view);
-      panel.contentView.addChildView(s.view);
-      s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
-      panel.on('closed', () => { if (s.panel === panel) close(W, false); });
-      configure(s);
-      if (!context.isTest) {
-        panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        panel.showInactive();
-      }
-    }
+    if (!s.view || s.mic || picture || !enabled(W, 'mini')) close(W, false);
+    else moveToPanel(s);
   }
   sync(W);
 }
@@ -525,8 +571,14 @@ function depart(W) {
 function restore(s) {
   const { W, panel } = s;
   if (!panel) return;
-  if (W.win.isDestroyed() || !W.tabs.has(s.tabId)) { close(W, false); return; }
+  if (W.win.isDestroyed() || !W.tabs.has(s.tabId)) { disposePresentation(s); return; }
   W.tabs.activate(s.tabId);
+  if (s.explicit) {
+    close(W, false);
+    picture = null;
+    s.explicit = false;
+    states.set(W, s);
+  }
   panel.contentView.removeChildView(s.view);
   s.panel = null;
   panel.destroy();
@@ -547,12 +599,12 @@ function restore(s) {
 
 function refreshPolicy() {
   for (const W of automatic.keys()) sync(W);
-  for (const s of states.values()) configure(s);
+  for (const s of presentations()) configure(s);
 }
 
 function register(ctx) {
   context = ctx;
-  lyrics.register(ctx, states);
+  lyrics.register(ctx, presentations, configure);
   ipcMain.on('viz:visibility', (event, hidden) => {
     if (ctx.isTest || typeof hidden !== 'boolean' || senderPage(event) !== 'shell/index.html') return;
     const W = ctx.windows().find(W => W.shellView.webContents === event.sender);
@@ -560,12 +612,14 @@ function register(ctx) {
     W.vizOccluded = hidden;
     sync(W);
   });
-  ctx.handle('visualizer:open', ({ command }, { W }) => {
-    const match = typeof command === 'string' && /^\/visualize(?: (mic))?(?: ([a-z-]+))?$/.exec(command);
+  ctx.handle('visualizer:open', ({ command }, { W, sender }) => {
+    const match = typeof command === 'string' && /^\/visualize(?: (mic|pip))?(?: ([a-z-]+))?$/.exec(command);
     if (!match || (match[2] && !designs.includes(match[2]))) return { ok: false, error: 'bad-input' };
-    const mic = !!match[1], id = W.tabs.activeId();
+    const mic = match[1] === 'mic', pip = match[1] === 'pip', id = W.tabs.activeId();
+    if (pip && sender !== W.shellView.webContents) return { ok: false, error: 'forbidden' };
     const tabId = !mic && /^https?:/.test(W.tabs.wcOf(id)?.getURL()) ? id : undefined;
-    open(W, { mic, design: match[2], tabId });
+    if (pip && tabId == null) return { ok: false, error: 'no-tab' };
+    open(W, { mic, pip, design: match[2], tabId });
     return { ok: true };
   });
   function channel(name, registry, page, fn) {
@@ -580,6 +634,7 @@ function register(ctx) {
     const patch = {};
     if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
     if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
+    if (typeof value?.lyrics === 'boolean' && !s.panel && lyrics.controlsAvailable(s)) patch.lyrics = value.lyrics;
     if (Object.keys(patch).length !== 1) return;
     if (patch.design) s.design = patch.design;
     preferences.patch(settingsStore.of(s.W.profile), patch);
@@ -587,7 +642,7 @@ function register(ctx) {
     configure(s);
   });
   channel('lyrics-clip', helpers, 'visualizer/listener', (s, value) => {
-    if (states.get(s.W) === s) void lyrics.clip(s, value, ctx);
+    if (currentState(s) && !s.automatic) void lyrics.clip(s, value, ctx);
   });
   for (const event of ['on-ac', 'on-battery']) powerMonitor.on(event, refreshPolicy);
   powerMonitor.on('suspend', () => { suspended = true; refreshPolicy(); });
@@ -596,7 +651,7 @@ function register(ctx) {
   powerMonitor.on('unlock-screen', () => { locked = false; refreshPolicy(); });
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {
     screen.on(event, () => {
-      for (const s of states.values()) if (s.panel) placeMini(s.W, s.panel);
+      for (const s of presentations()) if (s.panel) placeMini(s.W, s.panel);
     });
   }
   if (process.platform === 'darwin') {
@@ -609,7 +664,11 @@ function register(ctx) {
     s.requestedRate = rate;
     syncRate(s);
   });
-  channel('close', screens, 'visualizer', s => close(s.W));
+  channel('close', screens, 'visualizer', s => disposePresentation(s, true));
+  channel('pip', screens, 'visualizer', s => {
+    const id = pictureTab(s);
+    if (id != null) floatPicture(s, id);
+  });
   channel('restore', screens, 'visualizer', restore);
   ipcMain.handle('viz:capture-id', event => {
     const wc = event.sender, s = helpers.get(wc);
@@ -687,9 +746,9 @@ function testFixture(enabled, permissionProbe, reduceMotion, lyricsBaseURL) {
   lyrics.resetFixture();
   context.visualizerReduceMotion = reduceMotion;
   refreshPolicy();
-  return (W, placements = false) => (placements ? automatic : states).get(W);
+  return (W, placements = false) => placements ? automatic.get(W) : states.get(W) || (picture?.W === W ? picture : undefined);
 }
 function mediaPolicyChanged() {
-  for (const s of states.values()) lyrics.sync(s, context);
+  for (const s of presentations()) lyrics.sync(s, context);
 }
-module.exports = { mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
+module.exports = { pictureFor, mediaPolicyChanged, allowsHomeFrame, bind, sync, depart, input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };
