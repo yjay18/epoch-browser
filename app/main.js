@@ -1181,7 +1181,7 @@ function buildMenu(target = focusedW()) {
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
     { label: 'View', submenu: [{ label: (menuFs = !!fsW && !!(fsW.fsTarget ?? fsW.winFs)) ? 'Exit full screen' : 'Enter full screen',
       ...binding('/fullscreen'), click: on(W => toggleFullScreen(W)) },
-      { label: 'Visualizer', ...binding('/visualize'), click: on(W => Promise.resolve(visualizer.toggle(W)).catch(() => visualizer.close(W))) },
+      { label: 'Visualizer', ...binding('/visualize'), click: on(W => visualizer.toggle(W)) },
       { label: 'Reader mode', ...binding('/reader'), click: on(W => reading.reader(W.profile, {}, W.tabs).catch(() => {})) },
       { label: 'Sidebar', ...binding('/sidebar'), click: on(W => { if (!W.profile.incognito) settings.of(W.profile).set('sidebar', { ...settings.of(W.profile).get('sidebar'), enabled: !settings.of(W.profile).get('sidebar').enabled }); }) }] },
     {

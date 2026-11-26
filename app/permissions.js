@@ -202,9 +202,13 @@ function register(ctx) {
     const mine = () => st(P);
     ses.setPermissionRequestHandler((wc, permission, callback, details = {}) => {
       if (permission === 'media' && media.isInternal(wc)) return callback(media.allowed(wc, details));
-      if (permission === 'display-capture' && !ctx.isTest && require('./visualizer').allowCapture(wc, details)) return callback(true);
       if(permission==='notifications'&&require('./focus').muted(P))return callback(false);
       if (isGhost(wc)) return callback(false); // an AI's hidden ghost tab never gets a permission, not even an "always" one
+      if (permission === 'display-capture' && details.securityOrigin === 'file:///' &&
+          details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio') {
+        // Electron attributes tab capture to the source WebContents and the listener's file origin.
+        return callback(require('./visualizer').allowCapture(wc, details));
+      }
       if (SILENT.has(permission)) return callback(true);
       const names = namesFor(permission, details.mediaTypes);
       let origin = null;

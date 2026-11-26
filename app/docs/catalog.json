@@ -1062,7 +1062,6 @@
         "test/e2eUpdatefeed.js",
         "test/shotFeedback.js",
         "test/e2eVisualizer.js",
-        "test/visualizer-native-page.js",
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js"
       ]

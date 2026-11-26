@@ -7,6 +7,7 @@ const { media } = require('./permissions');
 const { senderPage } = require('./internal-pages');
 const playback = require('./media-state');
 const states = new Map(), helpers = new Map(), screens = new Map(), grants = new WeakMap();
+const captures = new WeakMap();
 const playing = new Map(), privateConsent = new WeakSet();
 let order = 0, context;
 const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
@@ -26,13 +27,15 @@ function isListener(wc) {
   return helpers.has(wc) && wc.getURL() === url('visualizer/listener');
 }
 function allowCapture(wc, details) {
+  if (context?.isTest) context.visualizerPermissionProbe?.(wc, details);
   const grant = grants.get(wc);
-  if (!grant || grant.until < Date.now() || wc.getURL() !== grant.url || details.isMainFrame === false) return false;
+  if (!grant || grant.until < Date.now() || wc.getURL() !== grant.url || details.isMainFrame === false ||
+      (details.requestingUrl != null && details.requestingUrl !== grant.url) || !isListener(grant.helper)) return false;
   grants.delete(wc);
-  return isListener(grant.helper);
+  return true;
 }
-function release(s) {
-  const wc = s.helper;
+function release(s, retry = false) {
+  const wc = s.helper, source = s.source;
   s.helper = null;
   s.helperView = null;
   s.tap?.stop();
@@ -40,17 +43,32 @@ function release(s) {
   if (wc) {
     helpers.delete(wc);
     media.disarmMic(wc);
-    if (grants.get(s.source)?.helper === wc) grants.delete(s.source);
-    if (!wc.isDestroyed()) wc.close();
-    const source = s.source;
-    if (source) queueMicrotask(() => {
+    if (grants.get(source)?.helper === wc) grants.delete(source);
+    const diverted = source && !s.fallback;
+    const destroyed = async () => {
+      if (!source) return;
+      if (diverted && !source.isDestroyed()) {
+        // Let the source's audio-state notification settle after Chromium removes diversion.
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const record = playing.get(source);
+        const state = await playback.reconcile(source);
+        if (record && playing.get(source) === record && !state?.playing) {
+          playing.delete(source);
+          for (const subscriber of states.values()) refresh(subscriber);
+        }
+      }
+      captures.delete(source);
+      if (retry && states.get(s.W) === s && s.source === source) start(s, true);
       for (const subscriber of states.values()) {
-        if (subscriber.source !== source || !subscriber.rate || subscriber === s || subscriber.helper) continue;
+        if (subscriber.source !== source || subscriber === s || subscriber.helper || !subscriber.rate) continue;
         subscriber.lastFrame = 0;
         subscriber.screen.send('viz:screen-frame', null);
         start(subscriber);
       }
-    });
+      if (!retry && s.waitingSource === source && s.source === source) start(s);
+    };
+    if (wc.isDestroyed()) queueMicrotask(destroyed);
+    else { wc.once('destroyed', destroyed); wc.close(); }
   }
   s.lastFrame = 0;
   if (s.screen && !s.screen.isDestroyed()) s.screen.send('viz:screen-frame', null);
@@ -99,10 +117,11 @@ function watch(W, _id, wc) {
   const stop = playback.observe(wc, ({ playing: active, paused }) => {
     if (active && /^https?:/.test(wc.getURL()) && !playing.has(wc)) playing.set(wc, { W, wc, order: ++order });
     // Diversion makes Web Audio-only pages appear inaudible to Chromium.
-    if (!active && (paused || ![...helpers.values()].some(s => s.source === wc && !s.fallback))) playing.delete(wc);
+    if (!active && (paused || !captures.get(wc)?.diverted)) playing.delete(wc);
     refreshAll();
   });
-  const changed = (event, _url, _inPage, mainFrame) => {
+  const changed = (event, _url, inPage, mainFrame) => {
+    if (event?.isSameDocument ?? inPage) return;
     if ((event?.isMainFrame ?? mainFrame) === false) return;
     playing.delete(wc);
     for (const s of states.values()) {
@@ -127,42 +146,40 @@ function muteChanged(W) {
   }
 }
 async function start(s, fallback = false) {
-  if (s.helper || !s.rate || (!s.mic && !s.source) || s.source?.isDestroyed()) return;
+  if (states.get(s.W) !== s || s.helper || !s.rate || (!s.mic && !s.source) || s.source?.isDestroyed()) return;
   // A page must never be diverted to two independent playback elements.
-  if (s.source && [...helpers.values()].some(other => other.source === s.source)) return;
+  if (s.source && captures.has(s.source)) { s.waitingSource = s.source; return; }
+  s.waitingSource = null;
   s.helperView = view(s.source?.session || s.screen.session);
   const wc = s.helper = s.helperView.webContents;
   const current = () => states.get(s.W) === s && s.helper === wc && !wc.isDestroyed();
   helpers.set(wc, s);
+  if (s.source) captures.set(s.source, { diverted: !fallback });
   s.fallback = fallback;
   wc.once('render-process-gone', () => { if (current()) close(s.W); });
   try {
     await wc.loadURL(url('visualizer/listener'));
     if (!current()) return;
-    let id;
     if (s.mic) {
       const arm = await media.armMic(wc);
       if (!current()) return;
       if (!arm.ok) return release(s);
-    } else if (!fallback && !context.isTest) {
-      id = s.source.getMediaSourceId(wc);
-      grants.set(s.source, { helper: wc, url: s.source.getURL(), until: Date.now() + 10000 });
     }
     s.muted = s.source?.isAudioMuted() ?? true;
     if (context.isTest && !context.visualizerFixture) return release(s);
-    wc.send('viz:config', { id, mic: s.mic, muted: s.muted, fixture: context.isTest, fallback });
-    if (fallback && !context.isTest) {
-      s.tap = require('./tab-audio').create({
+    const fixture = context.isTest && (s.mic || context.visualizerFixture === true);
+    wc.send('viz:config', { mic: s.mic, muted: s.muted, fixture, fallback });
+    if (fallback) {
+      const tap = s.tap = require('./tab-audio').create({
         wc: s.source, streaming: true, onChunk() {},
-        onPCM: bytes => { if (current()) wc.send('viz:pcm', Uint8Array.from(bytes)); },
-        onStop: () => { if (current()) release(s); }
+        onPCM: (bytes, rate) => { if (current()) wc.send('viz:pcm', { bytes: Uint8Array.from(bytes), rate }); },
+        onStop: () => { if (current()) s.tap = null; }
       });
-      await s.tap.start();
+      if (await tap.start() === false) tap.stop();
     }
   } catch {
     if (!current()) return;
-    release(s);
-    if (!fallback && !s.mic) start(s, true);
+    release(s, !fallback && !s.mic);
   }
 }
 async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
@@ -171,27 +188,27 @@ async function open(W, { mic = false, design = 'orbit', tabId } = {}) {
   if (tabId != null && (!pin || !/^https?:/.test(pin.getURL()))) return;
   const s = { W, mic, pin, rate: 0 };
   states.set(W, s);
-  const page = W.tabs.wcOf(W.tabs.activeId());
-  if (page) s.unwatch = require('./tab-audio').watchDocument(page, () => close(W));
-  if (mic && W.profile.incognito && !privateConsent.has(W)) {
-    s.prompt = new AbortController();
-    const choice = await context.promptInWindow(W, {
-      kind: 'action', origin: 'Visualizer', text: 'Use the microphone in this private window?',
-      choices: [{ id: 'yes', label: 'Allow' }, { id: 'no', label: 'Cancel' }], safe: 'no'
-    }, { signal: s.prompt.signal });
-    s.prompt = null;
-    if (states.get(W) !== s) return;
-    if (choice !== 'yes') return close(W);
-    privateConsent.add(W);
-  }
-  const v = s.view = view(W.shellView.webContents.session, !context.isTest);
-  const wc = s.screen = v.webContents;
-  screens.set(wc, s);
-  refresh(s);
-  raise(W);
-  wc.on('before-input-event', (event, key) => input(W, event, key));
-  wc.once('render-process-gone', () => close(W));
   try {
+    const page = W.tabs.wcOf(W.tabs.activeId());
+    if (page) s.unwatch = require('./tab-audio').watchDocument(page, () => { if (states.get(W) === s) close(W); });
+    if (mic && W.profile.incognito && !privateConsent.has(W)) {
+      s.prompt = new AbortController();
+      const choice = await context.promptInWindow(W, {
+        kind: 'action', origin: 'Visualizer', text: 'Use the microphone in this private window?',
+        choices: [{ id: 'yes', label: 'Allow' }, { id: 'no', label: 'Cancel' }], safe: 'no'
+      }, { signal: s.prompt.signal });
+      s.prompt = null;
+      if (states.get(W) !== s) return;
+      if (choice !== 'yes') return close(W);
+      privateConsent.add(W);
+    }
+    const v = s.view = view(W.shellView.webContents.session, !context.isTest);
+    const wc = s.screen = v.webContents;
+    screens.set(wc, s);
+    refresh(s);
+    raise(W);
+    wc.on('before-input-event', (event, key) => input(W, event, key));
+    wc.once('render-process-gone', () => { if (states.get(W) === s) close(W); });
     await wc.loadURL(url('visualizer') + '?design=' + encodeURIComponent(design) + (context.visualizerFixture ? '&fixture=1' : ''));
     if (states.get(W) === s) wc.focus();
   } catch { if (states.get(W) === s) close(W); }
@@ -206,7 +223,7 @@ function register(ctx) {
     if (!match || (match[2] && !designs.includes(match[2]))) return { ok: false, error: 'bad-input' };
     const mic = !!match[1], id = W.tabs.activeId();
     const tabId = !mic && /^https?:/.test(W.tabs.wcOf(id)?.getURL()) ? id : undefined;
-    open(W, { mic, design: match[2], tabId }).catch(() => close(W));
+    open(W, { mic, design: match[2], tabId });
     return { ok: true };
   });
   function channel(name, registry, page, fn) {
@@ -226,16 +243,33 @@ function register(ctx) {
     } else start(s);
   });
   channel('close', screens, 'visualizer', s => close(s.W));
+  ipcMain.handle('viz:capture-id', event => {
+    const wc = event.sender, s = helpers.get(wc);
+    if (!s || states.get(s.W) !== s || !isListener(wc) || event.senderFrame !== wc.mainFrame ||
+        s.mic || s.fallback || s.requested === wc || !s.source || s.source.isDestroyed() ||
+        (context.isTest && context.visualizerFixture !== 'native')) return;
+    s.requested = wc;
+    const id = s.source.getMediaSourceId(wc);
+    if (!id) return;
+    const source = s.source, grant = { helper: wc, url: source.getURL(), until: Date.now() + 2000 };
+    grants.set(source, grant);
+    setTimeout(() => { if (grants.get(source) === grant) grants.delete(source); }, 2000).unref();
+    return id;
+  });
   channel('status', helpers, 'visualizer/listener', (s, status) => {
+    if (status === 'live' && s.source) {
+      s.muted = s.source.isAudioMuted();
+      s.helper.send('viz:mute', s.muted);
+    }
     if (status === 'live' && s.mic) {
       media.disarmMic(s.helper);
       s.screen.send('viz:screen-frame', { mic: true });
     }
     if (status !== 'failed') return;
-    release(s);
-    if (!s.fallback && !s.mic) start(s, true);
+    release(s, !s.fallback && !s.mic);
   });
   channel('frame', helpers, 'visualizer/listener', (s, audio) => {
+    if (context.isTest) s.testAudio = audio;
     if (!audio?.events || audio.waveform?.length !== 2048 || audio.spectrum?.length !== 128) return;
     const now = performance.now();
     for (const subscriber of states.values()) {
@@ -254,7 +288,7 @@ function input(W, event, key) {
   }, saved, process.platform);
   if (id === '/visualize') {
     event.preventDefault();
-    if (!key.isAutoRepeat) Promise.resolve(toggle(W)).catch(() => close(W));
+    if (!key.isAutoRepeat) toggle(W);
     return true;
   }
   if (key.key === 'Escape' && states.has(W)) {
@@ -264,9 +298,10 @@ function input(W, event, key) {
   }
   return false;
 }
-function testFixture(enabled) {
+function testFixture(enabled, permissionProbe) {
   if (!context?.isTest) return;
   context.visualizerFixture = enabled;
+  context.visualizerPermissionProbe = permissionProbe;
   return W => states.get(W);
 }
 module.exports = { input, testFixture, register, watch, close, raise, toggle, open, muteChanged, isListener, allowCapture };

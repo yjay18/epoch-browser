@@ -13559,15 +13559,20 @@ The native overlay sits above tab views, including HTML full-screen video. The
 owner can open it from View, Option–Command–V, or a selectable visualizer
 command; explicit opens from a web tab pin that tab. Unpinned opens follow
 playback starts within the profile, or within the originating private window.
-Navigation, tab switching, hiding and window close dispose capture. Closing the
+Cross-document navigation, tab switching, hiding and window close dispose capture. Closing the
 overlay returns focus to the active tab.
 
 The hidden listener is a sandboxed local document. Main checks the actual
 WebContents and installed main frame for each listener or screen message.
-Each tab capture attempt receives a fresh helper-bound ID and a short-lived,
-single-use source grant in the existing permission handler. A silent-sink
+Immediately before getUserMedia, the listener requests a fresh helper-bound ID
+and a two-second single-use source grant. The permission handler checks the
+source URL, frame, listener origin and audio-only request. Electron 45 reports
+the source requesting URL with the listener security origin `file:///`. A silent-sink
 analyser feeds the visualizer while one audio element restores diverted sound
-and tracks tab mute. Failed capture uses the isolated element tap. Microphone
+and tracks tab mute through startup. Failed capture uses the isolated element
+tap at the producer PCM rate. A busy tap leaves the visualizer idle. Capture
+remains reserved through helper destruction and follow state is reconciled
+after diversion clears. Microphone
 capture needs Dot's internal mic arm and system permission. Private consent is
 per window. Close aborts pending consent and revokes the mic arm.
 

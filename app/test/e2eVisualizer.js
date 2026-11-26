@@ -45,6 +45,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
     await required('Dot confirms playback', () => media.current(wc)?.playing);
   }
   try {
+    const native = await tab('/native');
+    tabs.activate(native);
+    await require('./visualizer-native-probe')({ W, wc: tabs.wcOf(native), native, check, required });
+    viz.testFixture(true);
     const a = await tab('/a'), b = await tab('/b'), first = tabs.wcOf(a), second = tabs.wcOf(b);
     tabs.activate(a);
     await play(first);
@@ -135,6 +139,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep 
       throw Error(JSON.stringify({ first: inspect(W), second: inspect(secondWindow), expected: second.id, sameWindow: W === secondWindow }), { cause: error });
     }
     viz.close(W);
+    check('Replacement waits for the outgoing helper to be destroyed', shared.isDestroyed() || !state(secondWindow)?.helper);
     await required('Remaining overlay keeps following after the first closes', () =>
       shared.isDestroyed() && state(secondWindow)?.helper && state(secondWindow).lastFrame);
     secondWindow.win.close();

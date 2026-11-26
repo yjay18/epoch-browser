@@ -4,6 +4,7 @@ const receive = (name, fn) => ipcRenderer.on('viz:' + name, (_event, value) => f
 const page = ipcRenderer.sendSync('dot:internal-page');
 if (page === 'pages/visualizer/listener.html') {
   contextBridge.exposeInMainWorld('dotViz', {
+    captureId: () => ipcRenderer.invoke('viz:capture-id'),
     onConfig: fn => receive('config', fn),
     onMute: fn => receive('mute', fn),
     onPCM: fn => receive('pcm', fn),

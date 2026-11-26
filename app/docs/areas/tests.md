@@ -331,8 +331,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/similarity.js](../../test/similarity.js) — Clean-room check &#40;ARCHITECTURE.md 33.4&#41;: how much of Dot&#39;s scriptlet code also appears in a reference JS file, by token n-gram overlap, per…
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
-- [test/visualizer-native-page.js](../../test/visualizer-native-page.js) — No leading header comment &#40;js&#41;.
-- [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Does tab capture divert the source&#39;s local playback? Helper renders to a &#39;none&#39; sink, so only the source can hold the speaker.
+- [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Hidden Electron permission and playback probe through Dot&#39;s real tab-capture path.
 - [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all nine visualizer designs.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.

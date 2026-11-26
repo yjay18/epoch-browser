@@ -155,16 +155,14 @@ regression coverage for shared modal guards: `welcome,tourtargets,w2keys`.
 
 §§247–252 expand `node test/release.js`, `node test/updatefeed.js`, `node test/quiet-launch.js`, `node keys.js`, `node build/after-pack.js` (all in `npm run check`) and hidden `updatefeed` (including two-profile single-download/single-prompt and install-lock checks using injected fakes, never real moves or quits). Capture Settings › About and update cards with `DOT_SHOT_PASSES=passF test/electron-lock.sh npm run shot -- /tmp/dot-w37-about-shots`.
 
-§257 hidden suite `visualizer` exercises owner entry points and source
-lifetime with disposable fixture streams. Run it with the shared runner.
-From `app/`, the fixed-clock image pass and the separate main-process speaker
-probe use the shared lock directly.
+§257 hidden suite `visualizer` exercises owner entry points and capture lifetime.
+Its native probe plays a −80 dBFS fixture through Dot's tab capture handler,
+checks restored playback and mute, and records the permission details.
+Microphone exercises use device-free fixtures. From `app/`:
 
 ```sh
+env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,stt --no-shots
 test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/dot-visualizer-shots
-test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-native-probe.js --native
 ```
 
-The probe uses a quiet synthetic tone and the speaker assertion is an
-AudioService device observation. Listening checks still cover audible
-restoration, mute and real media services.
+Physical output and playback on real media services remain manual checks.

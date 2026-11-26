@@ -1,8 +1,9 @@
 // Analyse on the silent sink. Only captured tab audio gets a playback element.
 'use strict';
-dotViz.onConfig(async ({ id, mic, muted, fixture, fallback }) => {
+dotViz.onConfig(async ({ mic, muted, fixture, fallback }) => {
   const context = new AudioContext({ sinkId: { type: 'none' } });
   let stream, playback, timer;
+  dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
     clearInterval(timer);
     if (playback) { playback.pause(); playback.srcObject = null; }
@@ -22,6 +23,8 @@ dotViz.onConfig(async ({ id, mic, muted, fixture, fallback }) => {
       tone.start();
       stream = output.stream;
     } else if (!fallback) {
+      const id = mic ? null : await dotViz.captureId();
+      if (!mic && !id) throw Error('Tab capture unavailable');
       stream = await navigator.mediaDevices.getUserMedia(mic ? { audio: true } : {
         audio: { mandatory: { chromeMediaSource: 'tab', chromeMediaSourceId: id } },
         video: false
@@ -34,18 +37,18 @@ dotViz.onConfig(async ({ id, mic, muted, fixture, fallback }) => {
         dotViz.status('failed');
       }, { once: true });
     }
-    if (id && !fixture) {
+    if (stream && !mic && !fixture) {
       playback = new Audio();
+      document.body.append(playback);
       playback.muted = muted;
       playback.srcObject = stream;
-      dotViz.onMute(value => { playback.muted = value; });
       await playback.play();
     }
     if (fallback) {
       let next = 0;
-      dotViz.onPCM(bytes => {
+      dotViz.onPCM(({ bytes, rate }) => {
         const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2);
-        const buffer = context.createBuffer(1, pcm.length, 24000);
+        const buffer = context.createBuffer(1, pcm.length, rate);
         const channel = buffer.getChannelData(0);
         for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 32768;
         const input = context.createBufferSource();

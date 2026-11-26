@@ -50,7 +50,7 @@ function observe(wc, changed) {
     };
     const schedule = () => { clearTimeout(r.debounce); r.debounce = setTimeout(r.read, 120); r.debounce.unref?.(); };
     const audio = e => { const audible = !!e?.audible; if (audible && !r.audible) r.audibleAt = Date.now(); r.audible = audible; schedule(); };
-    const reset = (_e, _url, inPlace, mainFrame) => { if (mainFrame === false || inPlace) return; r.epoch++; r.audible = false; clearTimeout(r.poll); publish({ playing: false, paused: false, eligible: false, lastPlay: null }); schedule(); };
+    const reset = (e, _url, inPlace, mainFrame) => { if ((e?.isMainFrame ?? mainFrame) === false || (e?.isSameDocument ?? inPlace)) return; r.epoch++; r.audible = false; clearTimeout(r.poll); publish({ playing: false, paused: false, eligible: false, lastPlay: null }); schedule(); };
     r.events = [['media-started-playing', schedule], ['media-paused', schedule], ['audio-state-changed', audio], ['did-start-navigation', reset], ['did-finish-load', schedule]];
     for (const [event, fn] of r.events) wc.on(event, fn);
     r.stop = () => { records.delete(wc); r.epoch++; clearTimeout(r.debounce); clearTimeout(r.poll); for (const [event, fn] of r.events) wc.removeListener(event, fn); wc.removeListener('destroyed', r.stop); r.listeners.clear(); };
