@@ -557,7 +557,8 @@
         "pages/visualizer/topography.js",
         "pages/visualizer/tunnel.js",
         "pages/visualizer/vinyl.js",
-        "visualizer.js"
+        "visualizer.js",
+        "visualizer-settings.js"
       ]
     },
     "extensions-plugins": {

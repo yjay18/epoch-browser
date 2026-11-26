@@ -130,6 +130,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
+- [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
 - [voice-realtime.js](../../voice-realtime.js) — Chat-only Realtime authority. Call ids, tools, transcript ids and budgets are bound to one main-frame renderer.

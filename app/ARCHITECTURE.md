@@ -13583,3 +13583,11 @@ the full engine contract and monotonic event counters for each capture.
 Silent input returns idle fields. The nine gallery designs keep their
 individual rendering and use shared bloom passes. Only the local screenshot
 fixture supplies the fixed clock and simulated signal. Lyrics are disabled.
+
+### 257.3 Settings
+
+The profile setting `visualizer` (`visualizer-settings.js`) holds the design,
+palette, intensity (0.3 to 1.7), the bar, Home and mini placements, per-design
+options and the lyrics switch. A placement left `null` follows the system: on,
+or off under Reduce motion. An explicit true or false is the owner's choice.
+Options are kept per design as bounded numbers, switches and short text.
