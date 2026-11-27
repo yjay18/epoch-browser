@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "274": {
+      "summary": "Automatic lyric sync, runes again and steadier song identity",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "270", "scope": "lyric offset and trusted timing"},
+        {"kind": "amends", "target": "272", "scope": "rune glyphs restored"}
+      ]
+    },
     "273": {
       "summary": "Revert kick-band suppression of vocal onsets",
       "areas": ["voice-media", "tests"],

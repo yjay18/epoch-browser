@@ -229,7 +229,8 @@ function syncSong(s, ctx) {
     if (!current()) return;
     const string = key => String(raw?.[key] ?? '').slice(0, 300);
     const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
-    const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration };
+    // Rounded: pages refine the media length while loading, which must not restart the song.
+    const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration: Math.round(duration) };
     const meta = lrc.clean(metadata);
     const choice = songId.choice(profile);
     const key = JSON.stringify([metadata, choice]);
@@ -266,8 +267,44 @@ function syncSong(s, ctx) {
   }).finally(() => { if (s.songRead === read) s.songRead = null; });
 }
 
+// Vocal onsets arrive as a counter in analysis frames; keep their media positions for automatic sync.
+const ANALYSIS_LAG = 0.025, MAX_ONSETS = 600;
+function noteFrame(s, events) {
+  const song = s.song, count = events?.vocal;
+  if (!song || !Number.isFinite(count)) return;
+  const previous = song.vocalCount;
+  song.vocalCount = count;
+  if (previous === undefined || count <= previous || !song.clock?.initialized || song.clock.paused) return;
+  const at = song.clock.position(hrNow()) - (s.compensation?.capture ?? 0.045) - ANALYSIS_LAG;
+  (song.onsets ||= []).push(at);
+  if (song.onsets.length > MAX_ONSETS) song.onsets.splice(0, song.onsets.length - MAX_ONSETS);
+}
+
+// Line starts that have certainly been sung by now, under any shift being considered.
+function calibrate(s) {
+  const song = s.song, result = song?.result, clock = song?.clock;
+  if (result?.status !== 'synced' || !clock?.initialized || !(result.duration > 0) || !(clock.duration > 0)) return;
+  const lengthGap = clock.duration - result.duration;
+  if (Math.abs(lengthGap) > 30 || (song.onsets?.length || 0) < 8) return;
+  const lo = Math.min(0, lengthGap) - 1.5, hi = Math.max(0, lengthGap) + 1.5;
+  const position = clock.position(hrNow());
+  const anchors = result.lines.filter(line => line.text.trim() && line.t + hi <= position - 0.5).map(line => line.t).slice(-40);
+  const found = lrc.estimateOffset(anchors, lrc.phraseOnsets(song.onsets), { lo, hi });
+  if (!found?.confident) return;
+  const auto = song.auto;
+  // First lock takes the estimate; afterwards small refinements are smoothed and a jump needs more evidence.
+  if (!auto) song.auto = { offset: found.offset, anchors: found.anchors };
+  else if (Math.abs(found.offset - auto.offset) <= 0.15) auto.offset = Math.round((auto.offset * 0.7 + found.offset * 0.3) * 1000) / 1000;
+  else if (found.anchors >= auto.anchors + 4 && found.ratio >= 2) song.auto = { offset: found.offset, anchors: found.anchors };
+}
+
 function poll(s, ctx) {
   syncSong(s, ctx);
+  const now = hrNow();
+  if (s.song && now - (s.song.calibratedAt || 0) >= 2000) {
+    s.song.calibratedAt = now;
+    calibrate(s);
+  }
   s.lyricPollTick = (s.lyricPollTick || 0) + 1;
   if (s.lyricPollTick % 2 === 0 || s.lyricPolicy === undefined) sync(s, ctx);
 }
@@ -308,13 +345,15 @@ function snapshot(s) {
   const song = s.song, result = song?.result;
   if (result && result.status !== 'none') {
     const clock = song.clock;
+    const lengthGap = Math.abs(clock.duration - result.duration);
     const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 &&
-      Math.abs(clock.duration - result.duration) <= 3;
+      (lengthGap <= 3 || (!!song.auto && lengthGap <= 30));
     const offset = synced ? offsetFor(s.W.profile, song.hash) : 0;
+    const auto = synced ? song.auto?.offset || 0 : 0;
     let line = null;
     if (synced) {
       const comp = s.compensation?.lyric || 0;
-      const position = Math.max(-0.5, Math.min(clock.duration, clock.position(hrNow()) - comp - offset));
+      const position = Math.max(-0.5, Math.min(clock.duration, clock.position(hrNow()) - comp - offset - auto));
       const lines = result.lines;
       let lo = 0, hi = lines.length;
       while (lo < hi) {
@@ -345,11 +384,11 @@ function snapshot(s) {
     }
     return { enabled: true, status: '', words: song.words,
       latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook,
-      offset, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
+      offset, auto, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
   }
   return {
     mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
-    offset: 0, rate: 0, paused: false,
+    offset: 0, auto: 0, rate: 0, paused: false,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
   };
@@ -502,4 +541,4 @@ function register(ctx, presentations, configure) {
   });
 }
 
-module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, offsetFor, setOffsetFor, register, documentChanged, resetFixture };
+module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, offsetFor, setOffsetFor, noteFrame, calibrate, register, documentChanged, resetFixture };

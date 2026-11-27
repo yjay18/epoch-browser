@@ -328,15 +328,19 @@ function lookupRaw(meta, options) {
         const synced = (record.hasWordSync === true && sized(record.lyricsfile) && parseLyricsfile(record.lyricsfile)) ||
           (sized(record.syncedLyrics) ? parseLrc(record.syncedLyrics) : []);
         const duration = Number.isFinite(record.duration) ? record.duration : 0;
-        if (synced.some(line => line.text.trim())) return [{ status: 'synced', duration, lines: synced }];
+        if (synced.some(line => line.text.trim())) return [{ status: 'synced', duration, lines: synced,
+          words: synced.some(line => line.words?.length) }];
         if (sized(record.plainLyrics) && record.plainLyrics.trim()) return [{ status: 'plain', duration,
           lines: record.plainLyrics.split(/\r?\n/).slice(0, 2000).map((text, t) => ({ text, t })) }];
         return [];
       });
+      // Synced first; among lengths within 2 s, word-timed records first; then the closest length.
+      const gap = match => Math.abs(match.duration - duration), close = match => gap(match) <= 2;
       matches.sort((a, b) => Number(b.status === 'synced') - Number(a.status === 'synced') ||
-        Math.abs(a.duration - duration) - Math.abs(b.duration - duration));
+        Number(close(b)) - Number(close(a)) || (close(a) && Number(!!b.words) - Number(!!a.words)) || gap(a) - gap(b));
       if (matches.length) {
-        result = { ...matches[0], ...analyse(matches[0].lines) };
+        const { words, ...match } = matches[0];
+        result = { ...match, ...analyse(match.lines) };
         break;
       }
     }
@@ -350,7 +354,45 @@ function lookupRaw(meta, options) {
   return pending;
 }
 
-module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock };
+// Onsets that start a sung phrase: no other vocal onset in the preceding `gap` seconds.
+function phraseOnsets(onsets, gap = 0.35) {
+  const sorted = [...onsets].sort((a, b) => a - b);
+  return sorted.filter((time, i) => i === 0 || time - sorted[i - 1] >= gap);
+}
+
+/**
+ * The shift that best lines up lyric anchors (line starts) with sung phrase onsets, both in media seconds.
+ * Coarse-to-fine search over [lo, hi]; confident only with enough anchors, most of them matched, and a clear
+ * winner over any other shift more than 0.25 s away. -> {offset, score, ratio, anchors, confident} | null
+ */
+function estimateOffset(anchors, onsets, { lo = -1.5, hi = 1.5, sigma = 0.06 } = {}) {
+  const sorted = Float64Array.from(onsets).sort();
+  if (anchors.length < 6 || sorted.length < 4 || !(hi >= lo)) return null;
+  const nearest = x => {
+    let a = 0, b = sorted.length;
+    while (a < b) { const m = (a + b) >>> 1; if (sorted[m] < x) a = m + 1; else b = m; }
+    return Math.min(a < sorted.length ? sorted[a] - x : Infinity, a > 0 ? x - sorted[a - 1] : Infinity);
+  };
+  const score = shift => {
+    let sum = 0;
+    for (const anchor of anchors) { const e = nearest(anchor + shift); sum += Math.exp(-(e * e) / (2 * sigma * sigma)); }
+    return sum;
+  };
+  const coarse = [];
+  for (let shift = lo; shift <= hi + 1e-9; shift += 0.04) coarse.push([shift, score(shift)]);
+  let [best, top] = coarse.reduce((m, c) => c[1] > m[1] ? c : m);
+  for (let shift = best - 0.04; shift <= best + 0.04 + 1e-9; shift += 0.005) {
+    const value = score(shift);
+    if (value > top) { top = value; best = shift; }
+  }
+  let second = 0;
+  for (const [shift, value] of coarse) if (Math.abs(shift - best) > 0.25 && value > second) second = value;
+  const mean = top / anchors.length, ratio = second > 0 ? top / second : Infinity;
+  return { offset: Math.round(best * 1000) / 1000, score: mean, ratio, anchors: anchors.length,
+    confident: mean >= 0.45 && ratio >= 1.6 };
+}
+
+module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, phraseOnsets, estimateOffset };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -405,6 +447,20 @@ if (require.main === module) {
     assert.equal(clk.paused, true);
     assert.equal(clk.position(3010), 46.5);
     assert.equal(clk.position(5010), 46.5);
+    // Automatic offset: phrase onsets = line starts + 5.2 s intro, with jitter, misses and instrumental noise.
+    let seed = 7;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const anchors = Array.from({ length: 12 }, (_, i) => 2 + i * 3.4 + random() * 0.8);
+    const sung = anchors.filter(() => random() > 0.2).map(a => a + 5.2 + (random() - 0.5) * 0.08);
+    const syllables = sung.flatMap(start => [start, start + 0.22, start + 0.47, start + 0.71, start + 1.05]);
+    const noise = Array.from({ length: 14 }, () => random() * 50);
+    const phrases = phraseOnsets([...syllables, ...noise]);
+    assert.ok(phrases.length < syllables.length / 2, 'phrase onsets drop syllables inside a phrase');
+    const found = estimateOffset(anchors, phrases, { lo: -1.5, hi: 6.7 });
+    assert.ok(found.confident && Math.abs(found.offset - 5.2) < 0.05, JSON.stringify(found));
+    const unrelated = Array.from({ length: 12 }, () => random() * 50);
+    assert.ok(!estimateOffset(anchors, phraseOnsets(unrelated), { lo: -1.5, hi: 6.7 })?.confident, 'no lock on unrelated singing');
+    assert.equal(estimateOffset(anchors.slice(0, 5), phrases), null, 'needs six anchors');
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });
@@ -432,6 +488,13 @@ if (require.main === module) {
     await run('Offline', [json(record)], ['/api/get'], 'synced');
     await run('Not found', [missing(), json([]), json([])], ['/api/get', '/api/search', '/api/search?q'], 'none');
     await run('Not found', [], [], 'none');
+    // Among records within 2 s of the media length, the word-timed one wins over a closer line-only one.
+    const lineOnly = { duration: 180, syncedLyrics: '[00:02]Line only' };
+    const wordTimed = { duration: 181, hasWordSync: true, syncedLyrics: '[00:02]Word timed', lyricsfile: yaml };
+    const preferred = await lookup({ track: 'Prefer', artist: 'Fixture', album: '', duration: 180 }, {
+      base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => url.pathname === '/api/get' ? missing() : json([lineOnly, wordTimed])
+    });
+    assert.equal(preferred.lines[0].wordSync, true, 'word-timed record preferred');
     await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'none');
     await run('Blocked', [], [], 'none');
     assert.ok(retryAt > Date.now() + 9000);
