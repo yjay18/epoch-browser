@@ -32,6 +32,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 ## Built-in home themes (§143)
 
+§268 pauses `pages/themes/host.js`'s Dotted `requestAnimationFrame` and WebGL loop while `#dot-viz-home.playing` covers the stage (keeping clock/weather DOM updates running), then resizes and resumes when `.playing` clears or the iframe is removed.
+
 §263 hides the Dotted stage during Home visualizer playback. Home content stays above the inert iframe, with local scrims for the clock and weather. The Dotted stage returns underneath the visualizer fade.
 
 §232 applies current look tokens when the installed start page loads and refreshes every loaded Home in the profile through the existing host registry, including hidden tabs and retained views in other windows. The host stylesheet sets body text from `data-dotted-look`, preserving Weather and Murmuration clock overrides. Light weather temperatures and Murmuration dates meet the text contrast floor against the Home paper background; source arithmetic does not establish contrast over animated artwork. No design selection or shuffle semantics change.

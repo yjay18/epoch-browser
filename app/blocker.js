@@ -332,7 +332,11 @@ function watch(Pr, _tabId, wc) {
   const nav = (d, u, inPlace, isMain) => { // Electron 45: a details object; older: positional args
     const main = d && d.isMainFrame !== undefined ? d.isMainFrame : isMain, same = d && d.isSameDocument !== undefined ? d.isSameDocument : inPlace;
     const url = d && typeof d.url === 'string' ? d.url : u;
-    if (main && !same && S.engine && /^https?:/i.test(url || '')) cachedFor(url);
+    if (main && !same && S.engine && /^https?:/i.test(url || '')) {
+      cachedFor(url);
+      const extra = annoyanceFor(Pr, url);
+      if (extra) cachedFor(url, extra);
+    }
   };
   on('did-start-navigation', nav);
   on('did-redirect-navigation', nav);
@@ -918,6 +922,17 @@ if (require.main === module && !process.argv.includes('--refresh-shipped')) (asy
   watch(null, 4, sTab);
   sTab.emit('did-start-navigation', { url: 'https://fixture.test/a', isMainFrame: true, isSameDocument: false });
   assert.ok(byHost.get(S.engine)?.has('fixture.test'), 'the answer is ready as the navigation starts');
+  // §268: navigation also warms the annoyance engine cache when annoyances apply, and skips it when off
+  const annEng = W.lib().FiltersEngine.deserialize(W.build([{ id: 'easylist-newsletters', text: 'warm.test##+js(set-cookie, seen, 1)' }]).bytes);
+  S.annoyanceEngine = annEng;
+  stored = { enabled: true, annoyances: false, exceptions: [] }; cfgs.clear();
+  sTab.emit('did-start-navigation', { url: 'https://warm.test/a', isMainFrame: true, isSameDocument: false });
+  assert.ok(!byHost.get(annEng)?.has('warm.test'), 'annoyances off does not warm the clutter cache');
+  stored = { enabled: true, annoyances: true, exceptions: [] }; cfgs.clear();
+  sTab.emit('did-start-navigation', { url: 'https://warm.test/a', isMainFrame: true, isSameDocument: false });
+  assert.ok(byHost.get(annEng)?.has('warm.test'), 'annoyances on warms the clutter cache at navigation start');
+  S.annoyanceEngine = null;
+  stored = { enabled: true, exceptions: [] }; cfgs.clear();
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/a')), want, 'the top document');
   assert.deepStrictEqual(scriptletsForFrame(sTab, frame('https://fixture.test/player', 'https://news.example.org/')), want, 'a frame on a listed host, inside any page');
   assert.strictEqual(scriptletsForFrame(sTab, frame('https://news.example.org/', 'https://fixture.test/a')), null, 'a frame gets its own host\'s, not the page\'s');

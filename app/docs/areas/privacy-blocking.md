@@ -20,6 +20,8 @@ A page cannot grant itself a permission or edit another origin. Keep threat chec
 
 §257 adds a short-lived, source-bound display-capture grant and registers the exact hidden listener with the internal microphone arm.
 
+§268 warms the annoyance engine's host scriptlet cache (`cachedFor(url, annoyanceFor(Pr, url))`) on main-frame navigation starts when annoyances apply, and extends `sitesw` to verify annoyance network rules, real `easylist-newsletters` scriptlets, `#annoyancesOn`, `#shieldAnnoyances`, and `Site broken?` clearing an active per-site `annoyances: false` override.
+
 §261 adds default-on Hide annoyances in Settings → Privacy → Blocking and in the shield. Ad blocking and its site exceptions govern both filter engines. The shield saves a per-site override and reloads. Site broken? clears the override and turns both engines off for the site. Reload open pages after changing the profile-wide setting. Incognito follows its parent. Four EasyList components refresh with the existing daily filter update. Hidden suite `sitesw` exercises the switches on a loopback page.
 
 §256 amends §254: error-ring lines carry `profileId` and `incognito` tags (mapped from `webContents.session` via `spaces.onSession` with `profiles.ofWebContents` fallback and fail-closed non-persistent handling) so reports include only app-wide and sending-profile lines and never private-window or other-profile lines; `replyTo` rejects `,`, `;`, `<`, `>`, `"`, whitespace and control characters.

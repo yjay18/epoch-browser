@@ -165,9 +165,9 @@ const saveSoon = () => { dirty = true; if (file && !saveTimer) { saveTimer = set
 // estCalls: calls priced at Dot's estimate (shown "≈")
 const sum = rows => {
   const t = { cacheSavings: 0, usd: 0, inTokens: 0, outTokens: 0, calls: rows.length, planUsd: 0, freeCalls: 0, estCalls: 0 };
-  for (const r of rows) { t.cacheSavings += r.cacheSavings || 0; t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
-  const audioSeconds = rows.reduce((total, row) => total + (row.audioSeconds || 0), 0);
-  if (audioSeconds) t.audioSeconds = audioSeconds;
+  let audioSeconds = 0;
+  for (const r of rows) { t.cacheSavings += r.cacheSavings || 0; t.usd += r.usd; t.inTokens += r.inTokens; t.outTokens += r.outTokens; audioSeconds += r.audioSeconds || 0; if (r.plan) t.planUsd += r.usd; if (r.free) t.freeCalls++; if (r.est) t.estCalls++; }
+  if (audioSeconds) t.audioSeconds = round(audioSeconds, 6);
   t.cacheSavings = round(t.cacheSavings, 9);
   t.usd = round(t.usd, 9); t.planUsd = round(t.planUsd, 9);
   return t;
@@ -550,6 +550,13 @@ if (require.main === module) {
       const estRow = record({ provider: 'x', model: 'm', feature: 'agent', inTokens: 1, outTokens: 1, usd: 0.4, est: true, taskId: 'est1' });
       assert.equal(estRow.est, true);
       assert.equal(spendTag(totals({ by: 'task', id: 'est1' })), '≈$0.40');
+      // §268: mixed lyrics + chat spend keeps accurate dollar totals across profile, provider, model and feature
+      record({ provider: 'anthropic', model: 'claude-sonnet-5-5', feature: 'chat', usd: 0.75, profile: 'work1234' });
+      record({ provider: 'elevenlabs', model: 'scribe_v3', feature: 'lyrics', audioSeconds: 10, usd: 10 * 0.20 / 3600, est: true, profile: 'work1234' });
+      record({ provider: 'elevenlabs', model: 'scribe_v3', feature: 'captions', usd: 0.5, profile: 'work1234' });
+      const mix = report({ id: 'work1234' });
+      assert.equal(mix.byFeature.lyrics.audioSeconds, 10);
+      assert.ok(mix.byProfile.work1234.usd > 1.25 && mix.byProvider.elevenlabs.usd > 0.5 && mix.byModel.scribe_v3.usd > 0.5);
       console.log('usage self-check ok');
     } finally { file = null; fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

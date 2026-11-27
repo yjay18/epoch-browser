@@ -394,6 +394,34 @@
     ctx2d.fillText('Needs WebGL2', w / 2, h / 2);
   }
 
+  function drawIdleFallback(ctx2d, w, h, pal) {
+    ctx2d.setTransform(1, 0, 0, 1, 0, 0);
+    ctx2d.globalAlpha = 1;
+    ctx2d.globalCompositeOperation = 'source-over';
+    ctx2d.fillStyle = pal.bg;
+    ctx2d.fillRect(0, 0, w, h);
+    const cx = w * 0.5, cy = h * 0.5, r = Math.max(w, h) * 0.45;
+    const g = ctx2d.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, rgba(pal.rgb[0], 0.28));
+    g.addColorStop(0.55, rgba(pal.rgb[1], 0.1));
+    g.addColorStop(1, rgba(pal.bgRgb, 0));
+    ctx2d.fillStyle = g;
+    ctx2d.fillRect(0, 0, w, h);
+  }
+
+  const views = new Set();
+  let glContextHooked = false;
+  function hookGLContext() {
+    if (glContextHooked || !root.DotVizGL || typeof root.DotVizGL.onContextLost !== 'function') return;
+    glContextHooked = true;
+    root.DotVizGL.onContextLost(() => {
+      for (const view of [...views]) view.onContextLost();
+    });
+    root.DotVizGL.onContextRestored(() => {
+      for (const view of [...views]) view.onContextRestored();
+    });
+  }
+
   class View {
     constructor(canvas, design, opts) {
       opts = opts || {};
@@ -415,7 +443,12 @@
       this.glScope = null;
       this.glMounted = false;
       this.needsFallback = false;
+      this.contextLost = false;
+      this.lastAudio = null;
+      this.lastT = 0;
+      this.lastOpts = null;
       canvas._dotView = this;
+      views.add(this);
       ro.observe(canvas);
       if (design) this.set(design);
     }
@@ -454,6 +487,47 @@
         this.glScope = null;
       }
       this.needsFallback = false;
+      this.contextLost = false;
+    }
+
+    paintFallback(W, H) {
+      if (W !== this.w || H !== this.h) {
+        this.cv.width = W;
+        this.cv.height = H;
+        this.w = W;
+        this.h = H;
+      }
+      if (this.contextLost) drawIdleFallback(this.ctx2d, W, H, activePalette);
+      else drawWebGL2Fallback(this.ctx2d, W, H, activePalette);
+    }
+
+    enterContextLost() {
+      if (!this.design || this.design.kind !== 'gl') return;
+      const prevW = this.w, prevH = this.h;
+      this.disposeCurrent();
+      this.needsFallback = true;
+      this.contextLost = true;
+      this.w = 0;
+      this.h = 0;
+      const cw = this.cw >= 4 ? this.cw : (this.cv.parentNode ? this.cv.parentNode.clientWidth : this.cv.clientWidth);
+      const ch = this.ch >= 4 ? this.ch : (this.cv.parentNode ? this.cv.parentNode.clientHeight : this.cv.clientHeight);
+      const scale = getScaleForQuality(this.quality);
+      const W = Math.round(cw * scale) || prevW;
+      const H = Math.round(ch * scale) || prevH;
+      if (W >= 4 && H >= 4) this.paintFallback(W, H);
+    }
+
+    onContextLost() {
+      this.enterContextLost();
+    }
+
+    onContextRestored() {
+      if (!this.design || this.design.kind !== 'gl') return;
+      this.set(this.design);
+      if (!this.needsFallback && this.lastAudio) {
+        const opts = this.lastOpts ? Object.assign({}, this.lastOpts, { skipBlit: false }) : undefined;
+        this.render(this.lastAudio, this.lastT, opts);
+      }
     }
 
     set(design) {
@@ -468,44 +542,54 @@
       if (!design) return;
 
       const isGL = design.kind === 'gl';
+      if (isGL) hookGLContext();
       if (isGL && (!root.DotVizGL || !root.DotVizGL.isSupported())) {
         this.needsFallback = true;
+        this.contextLost = !!(root.DotVizGL && root.DotVizGL.gl && root.DotVizGL.isLost());
         return;
       }
 
-      if (isGL) {
-        this.glScope = root.DotVizGL.createScope();
+      try {
+        if (isGL) {
+          this.glScope = root.DotVizGL.createScope();
+        }
+
+        const self = this;
+        const rand = createRng(design.id + ':' + (this.directGL ? 'fs' : 'tile'));
+        const settings = getSettings(design);
+
+        const EMPTY_LYRICS = Object.freeze({
+          enabled: false,
+          status: '',
+          words: Object.freeze([]),
+          latest: Object.freeze([]),
+        });
+
+        const ctx = {
+          canvas: isGL ? this.glScope.canvas : this.cv,
+          c: isGL ? null : this.ctx2d,
+          ctx2d: isGL ? null : this.ctx2d,
+          gl: isGL ? this.glScope : null,
+          get mode() { return self.mode; },
+          get quality() { return self.quality; },
+          get palette() { return activePalette; },
+          get intensity() { return intensityMultiplier; },
+          get frameMs() { return self.frameMs; },
+          get sprites() { return getSpritesForPalette(activePalette); },
+          get lyrics() { return root.DotVizLyrics ? root.DotVizLyrics.getState() : EMPTY_LYRICS; },
+          settings,
+          rand,
+          createCanvas,
+        };
+
+        this.inst = design.create(ctx);
+      } catch (err) {
+        if (isGL && (!root.DotVizGL || !root.DotVizGL.isSupported())) {
+          this.enterContextLost();
+          return;
+        }
+        throw err;
       }
-
-      const self = this;
-      const rand = createRng(design.id + ':' + (this.directGL ? 'fs' : 'tile'));
-      const settings = getSettings(design);
-
-      const EMPTY_LYRICS = Object.freeze({
-        enabled: false,
-        status: '',
-        words: Object.freeze([]),
-        latest: Object.freeze([]),
-      });
-
-      const ctx = {
-        canvas: isGL ? this.glScope.canvas : this.cv,
-        c: isGL ? null : this.ctx2d,
-        ctx2d: isGL ? null : this.ctx2d,
-        gl: isGL ? this.glScope : null,
-        get mode() { return self.mode; },
-        get quality() { return self.quality; },
-        get palette() { return activePalette; },
-        get intensity() { return intensityMultiplier; },
-        get frameMs() { return self.frameMs; },
-        get sprites() { return getSpritesForPalette(activePalette); },
-        get lyrics() { return root.DotVizLyrics ? root.DotVizLyrics.getState() : EMPTY_LYRICS; },
-        settings,
-        rand,
-        createCanvas,
-      };
-
-      this.inst = design.create(ctx);
     }
 
     syncDirectGLMount() {
@@ -526,9 +610,12 @@
 
     render(audio, t, opts) {
       if (!this.design) return;
+      this.lastAudio = audio;
+      this.lastT = t;
+      this.lastOpts = opts || null;
       // Measure container if canvas is hidden (directGL) or size not yet reported
-      let cw = this.cw;
-      let ch = this.ch;
+      let cw = this.glMounted && this.cv.parentNode ? this.cv.parentNode.clientWidth : this.cw;
+      let ch = this.glMounted && this.cv.parentNode ? this.cv.parentNode.clientHeight : this.ch;
       if (cw < 4 || ch < 4) {
         const el = this.glMounted && this.cv.parentNode ? this.cv.parentNode : this.cv;
         cw = el.clientWidth;
@@ -539,18 +626,18 @@
       const H = Math.round(ch * scale);
       if (W < 4 || H < 4) return;
 
-      if (this.needsFallback) {
-        if (W !== this.w || H !== this.h) {
-          this.cv.width = W;
-          this.cv.height = H;
-          this.w = W;
-          this.h = H;
-        }
-        drawWebGL2Fallback(this.ctx2d, W, H, activePalette);
+      const isGL = this.design.kind === 'gl';
+      if (isGL && (!root.DotVizGL || !root.DotVizGL.isSupported())) {
+        if (!this.needsFallback || (root.DotVizGL?.gl && !this.contextLost)) this.enterContextLost();
+        this.paintFallback(W, H);
         return;
       }
 
-      const isGL = this.design.kind === 'gl';
+      if (this.needsFallback) {
+        this.paintFallback(W, H);
+        return;
+      }
+
       if (isGL && this.directGL) this.syncDirectGLMount();
 
       if (W !== this.w || H !== this.h) {
@@ -592,8 +679,27 @@
         : audio;
 
       if (isGL) {
+        if (!root.DotVizGL || !root.DotVizGL.isSupported()) {
+          this.enterContextLost();
+          this.paintFallback(W, H);
+          return;
+        }
         root.DotVizGL.resetState();
-        this.inst.frame(frameAudio, t, dt);
+        try {
+          this.inst.frame(frameAudio, t, dt);
+        } catch (err) {
+          if (!root.DotVizGL || !root.DotVizGL.isSupported()) {
+            this.enterContextLost();
+            this.paintFallback(W, H);
+            return;
+          }
+          throw err;
+        }
+        if (!root.DotVizGL || !root.DotVizGL.isSupported()) {
+          this.enterContextLost();
+          this.paintFallback(W, H);
+          return;
+        }
         root.DotVizGL.resetState();
         if (!this.glMounted && !(opts && opts.skipBlit)) {
           const c = this.ctx2d;
@@ -612,6 +718,9 @@
     }
 
     destroy() {
+      views.delete(this);
+      this.lastAudio = null;
+      this.lastOpts = null;
       this.disposeCurrent();
       ro.unobserve(this.cv);
       delete this.cv._dotView;
