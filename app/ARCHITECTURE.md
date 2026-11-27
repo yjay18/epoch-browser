@@ -13960,7 +13960,8 @@ expected times when vocals are buried. Lyricsfile word timings stay exact.
 Glyph rain shows every word of the line dim 0.35 s before it is sung, lights
 each word white-hot when the timer fires and fades the line as the next one
 appears; content words are larger, chorus lines glow more, and beats show runes
-only between lines. The quick controls add a Lyrics timing nudge (±0.05 s,
+only between lines. Unsung words sit at about a tenth of sung brightness. While
+the chorus word builds in the centre, the line is laid out in the lower third. The quick controls add a Lyrics timing nudge (±0.05 s,
 also `[` and `]`), stored per song under a SHA-256 hash of track and artist in
 a 200-entry LRU; titles are never stored. Private windows never reach synced
 lyrics, so they never store a nudge.

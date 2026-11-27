@@ -693,12 +693,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.pause(); true');
       await required('270 Pause reaches the lyric clock', () => delivered.at(-1)?.paused === true);
       const pauseMs = Date.now() - mark;
+      // Seek while paused, so the time measured is Dot's reaction rather than the player restarting.
       mark = Date.now();
-      await song.executeJavaScript('song.currentTime = 13.2; song.play().then(() => true)', true);
-      await required('270 Seek reaches the lyric line', () => delivered.at(-1)?.paused === false &&
-        delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
+      await song.executeJavaScript('song.currentTime = 13.2; true');
+      await required('270 Seek reaches the lyric line', () => delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
       const seekMs = Date.now() - mark;
       check('270 Pause and seek show within 0.5 s', pauseMs < 500 && seekMs < 500, { pauseMs, seekMs });
+      await song.executeJavaScript('song.play().then(() => true)', true);
+      await required('270 Playing again reaches the lyric clock', () => delivered.at(-1)?.paused === false);
       // Back to the middle of the 15 s fixture so the song cannot end during the nudge checks.
       await song.executeJavaScript('song.currentTime = 6; true');
       await required('270 Seek back reaches the earlier line', () => delivered.at(-1)?.line?.words?.[0]?.text === 'shining');

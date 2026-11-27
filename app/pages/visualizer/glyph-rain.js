@@ -426,6 +426,9 @@ void main(){
           if (words) {
             const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
             const base = Math.min(CELL * 1.35, half / 7);
+            // While the chorus word builds in the centre, the line sits in the lower third so both stay readable.
+            const hookNow = line.start && wordT > 6 && ctx.lyrics.hook?.length;
+            const top = hookNow || wordT < wordBeat + 0.75 + wordBar + 1 ? -0.62 * 10 * Math.tan(FOV / 2) : 1;
             // Centred rows so the line reads left to right; content words are larger.
             const rows = [[]];
             let x = 0;
@@ -439,11 +442,11 @@ void main(){
             rows.forEach((row, r) => {
               const span = row.at(-1).x + row.at(-1).width;
               for (const { word, index, size, width, x } of row) beatWord(t, false, false, {
-                text: word.text, index, size, center: x + width / 2 - span / 2, y: 1 - r * base * 1.6,
+                text: word.text, index, size, center: x + width / 2 - span / 2, y: top - r * base * 1.6,
                 glow: (word.content ? 1.2 : 1) * (line.chorus ? 1.25 : 1)
               });
             });
-            if (line.start && wordT > 6 && ctx.lyrics.hook?.length) startWord('dot', bpm, false);
+            if (hookNow) startWord('dot', bpm, false);
           }
         }
         if (!timer) return;
@@ -664,8 +667,8 @@ void main(){
               if (flyric[s]) {
                 // Karaoke word: dim until sung, a white-hot flash when sung, then steady; fades with its line.
                 const since = flit[s] < 0 ? -1 : Math.max(0, t - flit[s]);
-                br = (since < 0 ? 0.32 : 1.15 + 1.6 * Math.exp(-since * 5)) * fglow[s] * clamp(a / 0.15) * clamp((flife[s] - a) / 0.3);
-                if (since >= 0 && since < 0.3) ci = 2;
+                br = (since < 0 ? 0.14 : 1.35 + 1.5 * Math.exp(-since * 5)) * fglow[s] * clamp(a / 0.15) * clamp((flife[s] - a) / 0.3);
+                if (since >= 0 && since < 0.45) ci = 2;
               } else br = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0)) * 2.6;
               br *= home ? 0.5 : 1;
               g = a < 0.16 ? ((rand() * RUNE_COUNT) | 0) : fg[s];
