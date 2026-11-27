@@ -13945,9 +13945,12 @@ After an LRCLIB miss in an explicit full or PiP tab lyrics presentation,
 Dot can ask a keyed model to identify the song. The user message contains
 only the raw media-session title, artist, album and duration as untrusted
 data. A strict track and artist response supplies LRCLIB query parameters.
-Unknown and invalid answers end the fallback. Identifications, including
-misses, are cached in memory per profile session and raw song. The call
-times out after 15 seconds and follows the lookup's cancellation signal.
+Unknown and invalid answers end the fallback; a JSON object in a code fence
+is accepted and extra fields are ignored. Answers, including unknown ones, are
+cached in memory per profile session and raw song; failed or timed-out calls
+are not, so a later play can retry. No call is made while LRCLIB is rate
+limiting. The call times out after 15 seconds and follows the lookup's
+cancellation signal.
 
 Settings › Visualizer offers Off, Cheapest (default) and keyed provider
 models. AI off hides the setting and blocks requests. Private windows and

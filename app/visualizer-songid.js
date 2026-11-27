@@ -8,10 +8,12 @@ const field = value => typeof value === 'string' && value.length > 0 && value.le
 function parse(text) {
   if (typeof text !== 'string' || text.length > 2500) return null;
   try {
-    const value = JSON.parse(text);
-    if (value && Object.keys(value).length === 2 && field(value.track) && field(value.artist)) {
-      return { track: value.track, artist: value.artist };
-    }
+    // Many models wrap JSON in a code fence even when asked not to.
+    const value = JSON.parse(text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1'));
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.unknown === true) return null;
+    const track = typeof value.track === 'string' ? value.track.trim() : '';
+    const artist = typeof value.artist === 'string' ? value.artist.trim() : '';
+    if (field(track) && field(artist)) return { track, artist };
   } catch {}
   return null;
 }
@@ -36,7 +38,11 @@ function identify(profile, { title, artist, album, duration }, selected, signal,
     cheapest: selected === 'cheapest', selection: at < 0 ? undefined :
       { id: selected.slice(0, at), model: selected.slice(at + 1) },
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout, loopbackOnly: isTest
-  }).then(result => result.ok ? parse(result.text) : null, () => null);
+  }).then(result => {
+    // Only a real answer is remembered; a failed or timed-out call may be retried on a later play.
+    if (!result.ok) cache.delete(text);
+    return result.ok ? parse(result.text) : null;
+  }, () => { cache.delete(text); return null; });
   cache.set(text, pending);
   return pending;
 }
@@ -47,9 +53,11 @@ if (require.main === module) {
   const assert = require('node:assert/strict');
   const valid = { track: 'Mr. Brightside', artist: 'The Killers' };
   assert.deepEqual(parse(JSON.stringify(valid)), valid);
+  assert.deepEqual(parse('```json\n' + JSON.stringify({ ...valid, album: 'Hot Fuss' }) + '\n```'), valid);
+  assert.deepEqual(parse(JSON.stringify({ track: ' Mr. Brightside ', artist: 'The Killers' })), valid);
   for (const answer of [
-    '{"unknown":true}', '[]', 'null', 'malformed', JSON.stringify({ ...valid, extra: true }),
-    ...['', ' padded ', 'line\nbreak', 'a\u007fb', 'a\u200bb', 'x'.repeat(201), 12].map(track =>
+    '{"unknown":true}', '[]', 'null', 'malformed', JSON.stringify({ ...valid, unknown: true }),
+    ...['', '   ', 'line\nbreak', 'a\u007fb', 'a\u200bb', 'x'.repeat(201), 12].map(track =>
       JSON.stringify({ ...valid, track })), ' '.repeat(2501) + JSON.stringify(valid)
   ]) assert.equal(parse(answer), null);
   console.log('visualizer-songid self-check ok');

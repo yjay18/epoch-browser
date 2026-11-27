@@ -196,7 +196,8 @@ async function request(path, params, { base, fetch, userAgent, signal }) {
 
 async function lookup(meta, options) {
   const result = await lookupRaw(meta, options);
-  if (result.status !== 'none' || !meta.track || !options.base || !options.identify || options.signal?.aborted) return result;
+  if (result.status !== 'none' || !meta.track || !options.base || !options.identify || options.signal?.aborted ||
+      Date.now() < retryAt) return result;
   let match;
   try { match = await options.identify(meta, options.signal); } catch { return result; }
   if (!match || options.signal?.aborted) return result;
