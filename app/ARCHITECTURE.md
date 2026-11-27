@@ -14032,3 +14032,22 @@ song. Glyph rain's rain, flickers, beat words and big-word particles use the
 runic script again, as before §272. A per-line timing shift learnt from each
 line's first word was tried and dropped: it spread one word's jitter to the line.
 
+## 275. Real-song measurement: word timing from Lyricsfiles, no onset snapping, no automatic sync
+
+The owner's own recording of a dense pop song, played through the real
+tab-capture path in a hidden test and scored against the LRCLIB Lyricsfile word
+times, showed that the vocal onset signal is unreliable on full mixes: it caught
+33% of word starts and 74% of its onsets were instruments. Snapping line-only
+words to it moved them further from the sung times than the syllable estimate
+(median 122 ms against 83–93 ms), so Glyph rain now times line-only words by
+their expected times (`createTimer({ onsets: false })`). The onset-matching
+score was flat across shifts, so the §274 automatic offset could never lock on
+real music; it is removed, and length gaps over 3 s fall back to untimed words
+as before §274.
+
+Real Lyricsfiles can give words a start without an end and can follow the lines
+with a `plain:` block; both are now accepted, which gives that song exact word
+timing on all 51 lines. Runes, word-timed preference and the rounded song key
+from §274 stay. The measurement used the owner's file locally and is not part of
+the repository.
+

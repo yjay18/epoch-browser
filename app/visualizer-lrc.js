@@ -60,7 +60,8 @@ function parseLrc(text) {
 function parseLyricsfile(yaml) {
   const lines = [];
   let active = false, line, word, indent;
-  const done = item => !item || (Number.isFinite(item.t) && Number.isFinite(item.end) && item.end >= item.t);
+  // Some Lyricsfiles give words a start but no end; a start is enough to time a word.
+  const done = item => !item || (Number.isFinite(item.t) && (item.end === undefined || (Number.isFinite(item.end) && item.end >= item.t)));
   for (const row of yaml.split(/\r?\n/)) {
     if (!row.trim() || row.trimStart().startsWith('#')) continue;
     if (!active) {
@@ -68,6 +69,8 @@ function parseLyricsfile(yaml) {
       else if (!/^(?:version:|metadata:| +[\w-]+:)/.test(row)) return null;
       continue;
     }
+    // Another top-level key (e.g. a `plain:` block after the timed lines) ends the lines section.
+    if (/^[A-Za-z_][\w-]*:/.test(row)) break;
     const item = /^( *)- text: *(.*)$/.exec(row);
     if (item) {
       if (!done(word || line)) return null;
@@ -354,45 +357,7 @@ function lookupRaw(meta, options) {
   return pending;
 }
 
-// Onsets that start a sung phrase: no other vocal onset in the preceding `gap` seconds.
-function phraseOnsets(onsets, gap = 0.35) {
-  const sorted = [...onsets].sort((a, b) => a - b);
-  return sorted.filter((time, i) => i === 0 || time - sorted[i - 1] >= gap);
-}
-
-/**
- * The shift that best lines up lyric anchors (line starts) with sung phrase onsets, both in media seconds.
- * Coarse-to-fine search over [lo, hi]; confident only with enough anchors, most of them matched, and a clear
- * winner over any other shift more than 0.25 s away. -> {offset, score, ratio, anchors, confident} | null
- */
-function estimateOffset(anchors, onsets, { lo = -1.5, hi = 1.5, sigma = 0.06 } = {}) {
-  const sorted = Float64Array.from(onsets).sort();
-  if (anchors.length < 6 || sorted.length < 4 || !(hi >= lo)) return null;
-  const nearest = x => {
-    let a = 0, b = sorted.length;
-    while (a < b) { const m = (a + b) >>> 1; if (sorted[m] < x) a = m + 1; else b = m; }
-    return Math.min(a < sorted.length ? sorted[a] - x : Infinity, a > 0 ? x - sorted[a - 1] : Infinity);
-  };
-  const score = shift => {
-    let sum = 0;
-    for (const anchor of anchors) { const e = nearest(anchor + shift); sum += Math.exp(-(e * e) / (2 * sigma * sigma)); }
-    return sum;
-  };
-  const coarse = [];
-  for (let shift = lo; shift <= hi + 1e-9; shift += 0.04) coarse.push([shift, score(shift)]);
-  let [best, top] = coarse.reduce((m, c) => c[1] > m[1] ? c : m);
-  for (let shift = best - 0.04; shift <= best + 0.04 + 1e-9; shift += 0.005) {
-    const value = score(shift);
-    if (value > top) { top = value; best = shift; }
-  }
-  let second = 0;
-  for (const [shift, value] of coarse) if (Math.abs(shift - best) > 0.25 && value > second) second = value;
-  const mean = top / anchors.length, ratio = second > 0 ? top / second : Infinity;
-  return { offset: Math.round(best * 1000) / 1000, score: mean, ratio, anchors: anchors.length,
-    confident: mean >= 0.45 && ratio >= 1.6 };
-}
-
-module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, phraseOnsets, estimateOffset };
+module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -413,6 +378,9 @@ if (require.main === module) {
     assert.deepEqual(analyse(parseLyricsfile(yaml)).lines[0].words, [{ text: 'shining', at: 0.25, content: true }]);
     assert.equal(analyse(parseLyricsfile(yaml)).lines[0].wordSync, true);
     assert.equal(parseLyricsfile(yaml + '\n    other: 3'), null);
+    const startsOnly = parseLyricsfile("version: '1.0'\nmetadata:\n  language: en\nlines:\n- text: Stuck in my head\n  start_ms: 16820\n  end_ms: 18000\n  words:\n  - text: 'Stuck '\n    start_ms: 16820\n  - text: 'in '\n    start_ms: 17120\n  - text: 'my '\n    start_ms: 17235\n  - text: 'head'\n    start_ms: 17451");
+    assert.deepEqual(analyse(startsOnly).lines[0].words.map(word => [word.text, word.at]), [['stuck', 0], ['in', 0.3], ['my', 0.415], ['head', 0.631]]);
+    assert.equal(parseLyricsfile(yaml + '\nplain: |-\n  Shining lights').length, 1, 'a plain block after the lines ends them');
     const split = { t: 1, text: "I can't see clearly", words: [['I ', 1], ["can't ", 1.2], ['see ', 1.5], ['clear', 2], ['ly', 2.3]]
       .map(([text, t]) => ({ text, t })) };
     assert.deepEqual(analyse([split]).lines[0].words, [
@@ -447,20 +415,6 @@ if (require.main === module) {
     assert.equal(clk.paused, true);
     assert.equal(clk.position(3010), 46.5);
     assert.equal(clk.position(5010), 46.5);
-    // Automatic offset: phrase onsets = line starts + 5.2 s intro, with jitter, misses and instrumental noise.
-    let seed = 7;
-    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    const anchors = Array.from({ length: 12 }, (_, i) => 2 + i * 3.4 + random() * 0.8);
-    const sung = anchors.filter(() => random() > 0.2).map(a => a + 5.2 + (random() - 0.5) * 0.08);
-    const syllables = sung.flatMap(start => [start, start + 0.22, start + 0.47, start + 0.71, start + 1.05]);
-    const noise = Array.from({ length: 14 }, () => random() * 50);
-    const phrases = phraseOnsets([...syllables, ...noise]);
-    assert.ok(phrases.length < syllables.length / 2, 'phrase onsets drop syllables inside a phrase');
-    const found = estimateOffset(anchors, phrases, { lo: -1.5, hi: 6.7 });
-    assert.ok(found.confident && Math.abs(found.offset - 5.2) < 0.05, JSON.stringify(found));
-    const unrelated = Array.from({ length: 12 }, () => random() * 50);
-    assert.ok(!estimateOffset(anchors, phraseOnsets(unrelated), { lo: -1.5, hi: 6.7 })?.confident, 'no lock on unrelated singing');
-    assert.equal(estimateOffset(anchors.slice(0, 5), phrases), null, 'needs six anchors');
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });

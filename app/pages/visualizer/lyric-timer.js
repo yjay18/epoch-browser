@@ -55,6 +55,9 @@
   function createTimer(opts) {
     const windowS = opts?.windowS ?? WINDOW_S;
     const minSpacingS = opts?.minSpacingS ?? MIN_SPACING_S;
+    // Measured on a real pop mix, onset snapping moved words further from the sung times than the estimate
+    // (median 122 ms vs 83 ms), so callers can time line-only words by their expected times alone.
+    const useOnsets = opts?.onsets !== false;
     let lineId = null;
     let prevAt = -Infinity;
     let nextIdx = 0;
@@ -115,13 +118,13 @@
         return { lineId, changed, fired, litAt };
       }
 
-      const onset = isVocalSignal(signal);
+      const onset = useOnsets ? isVocalSignal(signal) : { hit: false, strength: 0 };
 
       // 1. Force-fire any word whose acceptance deadline has passed (or buried-vocal fallback).
       while (nextIdx < words.length) {
         const expected = words[nextIdx].at;
         const buried = vocalHitsInLine === 0 && (missedInLine >= 1 || buriedLines >= 1);
-        const deadline = buried
+        const deadline = !useOnsets ? expected : buried
           ? (missedInLine >= 1 ? expected : expected + 0.06)
           : expected + windowS;
         if (t >= deadline && (lastFireAt === -Infinity || t >= lastFireAt + minSpacingS * 0.5)) {
@@ -285,6 +288,16 @@
     }
     assert.deepEqual(burstFired.map(x => x.idx), [0, 1, 2]);
     assert.ok(burstFired[1].at - burstFired[0].at >= MIN_SPACING_S * 0.5 - 1e-6);
+
+    // 6. Expected-only mode ignores onsets and fires each word on its expected time.
+    const plainTimer = createTimer({ onsets: false });
+    const plainFired = [];
+    for (let frame = 0; frame <= 260; frame++) {
+      const at = -0.35 + frame * dt;
+      const res = plainTimer.step({ id: 'plain:1', at, wordSync: false, words: lineWords }, { vocal: { hit: true, strength: 1 } });
+      for (const idx of res.fired) plainFired[idx] = at;
+    }
+    exp.forEach((e, i) => assert.ok(Math.abs(plainFired[i] - e) < dt + 1e-6, `expected-only word ${i} at ${plainFired[i]} vs ${e}`));
 
     console.log(`lyric-timer self-check ok (max onset err ${(maxErr * 1000).toFixed(1)} ms, buried fallback err ${(maxBuriedErr * 1000).toFixed(1)} ms)`);
   }

@@ -25,8 +25,7 @@ document.querySelector('#later').onclick = () => nudge(0.05);
 let shownOffset = null;
 function showTiming(value) {
   timing.hidden = mode !== 'full' || value?.mode !== 'synced';
-  // The total shift: automatic sync plus the owner's nudge.
-  const offset = Math.round(((Number(value?.offset) || 0) + (Number(value?.auto) || 0)) * 100) / 100;
+  const offset = Number(value?.offset) || 0;
   if (offset === shownOffset) return;
   shownOffset = offset;
   offsetOut.value = (offset > 0 ? '+' : offset < 0 ? '−' : '') + Math.abs(offset).toFixed(2) + ' s';

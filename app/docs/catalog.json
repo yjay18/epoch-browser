@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "275": {
+      "summary": "Real-song measurement: word timing from Lyricsfiles, no onset snapping, no automatic sync",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "274", "scope": "automatic offset removed"},
+        {"kind": "amends", "target": "270", "scope": "line-only words use expected times"}
+      ]
+    },
     "274": {
       "summary": "Automatic lyric sync, runes again and steadier song identity",
       "areas": ["voice-media", "tests"],
