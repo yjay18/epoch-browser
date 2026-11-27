@@ -14051,3 +14051,28 @@ timing on all 51 lines. Runes, word-timed preference and the rounded song key
 from §274 stay. The measurement used the owner's file locally and is not part of
 the repository.
 
+## 276. One-clip ElevenLabs alignment for lyric records of a different length
+
+With the owner's consent, when LRCLIB's synced record and the media differ in
+length by more than 3 s and up to 30 s (music videos, radio edits), Dot may send
+one ~10 s clip per song to ElevenLabs Scribe and use the word timestamps to find
+where the clip sits in the lyrics. The clip policy arms only where every shift
+within the length gap ±2 s puts at least two line starts inside the clip, stays
+armed for one recording, and is spent once a clip is sent; a new song resets it.
+All existing Scribe conditions apply: Lyrics on, AI on, a saved key, a pinned
+explicit presentation, no private window, no detected call, spend caps and rate
+limits. The listener reports each clip's start time; main steps back from the
+live playback clock by the clip's age to find its media position, and sets aside
+(without spending the song's clip) any clip that spans a seek, a pause or a
+playback speed other than 1×.
+
+Alignment (`alignTranscript`): with word-timed lyrics, transcribed content words
+vote for shifts that put them on the same lyric word, clustered within 0.8 s and
+read from exact words. With line-only lyrics, the opening words of each line
+(three in a row, near-spellings allowed) pin the line's timestamp and two or more
+different lines must agree with no rival (more lines need a 2:1 lead). Simulated
+on a real song's word timings, word-timed lyrics aligned 75–90% of clips within
+about 20 ms and line-only lyrics about 35–45% within about 0.1 s, with 1 wrong
+shift in 680 clips. An aligned song shows timed karaoke and the timing control
+shows the shift plus any nudge.
+

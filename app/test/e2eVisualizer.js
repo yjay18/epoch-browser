@@ -52,12 +52,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
-      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song'].includes(track)) {
+      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
       const record = { duration: track === 'Long Song' ? 30 : 15,
         syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
+      if (track === 'Video Song') Object.assign(record, { duration: 30, syncedLyrics: ['[00:10.00]Golden river running wild',
+        '[00:14.00]Burning bright across the sky', '[00:18.00]Silver morning calling home', '[00:22.00]Golden river running wild'].join('\n') });
       if (track === 'Timed Song') Object.assign(record, { hasWordSync: true,
         lyricsfile: 'version: "1.0"\nlines:\n- text: Silver skyline\n  start_ms: 5000\n  end_ms: 12000\n  words:\n  - text: Silver\n    start_ms: 5250\n    end_ms: 5550\n  - text: skyline\n    start_ms: 5800\nplain: |-\n  Silver skyline' });
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -72,6 +74,12 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       res.once('close', () => { call.cancelled = !res.writableEnded; });
       if (response === 'hold') return;
       if (response === 'reject') { res.writeHead(401); res.end(); return; }
+      if (response === 'aligned') {
+        const heard = [['burning', 2.0], ['bright', 2.4], ['across', 2.8], ['the', 3.1], ['sky', 3.4],
+          ['silver', 6.0], ['morning', 6.4], ['calling', 6.9], ['home', 7.3]];
+        res.end(JSON.stringify({ words: heard.map(([text, start]) => ({ type: 'word', text, start, end: start + 0.3 })) }));
+        return;
+      }
       res.end(JSON.stringify({ words: ['night', 'sky', 'night', fixtureKey].map(text => ({ type: 'word', text })) }));
     });
   });
@@ -97,7 +105,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
     wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
   }
-  async function submitClip(s, size = 16, generation = s.lyricGeneration, valid = true) {
+  async function submitClip(s, size = 16, generation = s.lyricGeneration, valid = true, seconds = 10) {
     const lyrics = require('../visualizer-lyrics'), clip = lyrics.clip;
     let complete, received;
     const arrived = new Promise(resolve => { received = resolve; });
@@ -112,7 +120,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await s.helper.executeJavaScript(`(() => {
         const bytes = new Uint8Array(${size});
         if (${valid}) bytes.set([26, 69, 223, 163]);
-        dotViz.clip({ bytes, mime: 'audio/webm', seconds: 10, generation: ${generation} });
+        dotViz.clip({ bytes, mime: 'audio/webm', seconds: ${seconds}, generation: ${generation}, startedAt: performance.timeOrigin + performance.now() - ${seconds * 1000} });
       })()`);
       // Held requests cannot settle until the test cancels them.
       {
@@ -846,6 +854,43 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await title('Unknown Song');
       await required('LRCLIB misses enable the pinned Scribe policy', () =>
         state(W)?.lyricEnabled && lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Unknown Song'));
+      // §276: a copy 15 s shorter than the lyric record; one transcribed clip finds where it sits.
+      await song.executeJavaScript(`song.currentTime = 4; navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'Video Song', artist: 'Fixture Artist' }); song.play().then(() => true)`, true);
+      await required('276 A length gap starts as untimed lyrics', () => state(W)?.song?.result?.duration === 30 &&
+        delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
+      const videoSong = state(W).song, hrNow = () => performance.timeOrigin + performance.now();
+      videoSong.alignArmedUntil = Infinity;   // the fixture is too short for a naturally dense stretch
+      await required('276 The alignment clip policy turns on', () => state(W)?.lyricEnabled);
+      const sentBefore = requests.length, seekAt = hrNow();
+      await song.executeJavaScript('song.currentTime = 2.5; true');   // well behind the playhead, so the clock must snap
+      await required('276 The clock sees the seek', () => videoSong.clockJump > seekAt);
+      await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+      check('276 A clip that spans a seek is set aside', requests.length === sentBefore && !videoSong.alignTried);
+      await required('276 The playing clock settles', () => hrNow() - videoSong.clockJump > 2500);
+      const playing = await song.executeJavaScript('song.currentTime');
+      response = 'aligned';
+      await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+      // The clip began 2 s ago; the fake transcript hears line 14 s at 2.0 s and line 18 s at 6.0 s into it.
+      const expected = playing - 2 - (state(W).compensation?.capture ?? 0.045) + 2 - 14;
+      check('276 One clip is sent and finds the shift from where the clip began', requests.length === sentBefore + 1 &&
+        Math.abs((videoSong.align?.offset ?? 0) - expected) < 0.2 && videoSong.alignTried === true, { align: videoSong.align, expected });
+      await song.executeJavaScript(`song.pause(); song.currentTime = ${(videoSong.align?.offset ?? 0) + 12}; true`);
+      await required('276 The aligned copy shows timed karaoke', () => {
+        const last = delivered.at(-1);
+        return last?.mode === 'synced' && Math.abs(last.align - videoSong.align.offset) < 1e-9 && last.line?.words?.[0]?.text === 'golden';
+      });
+      const alignedShown = await state(W).screen.executeJavaScript("document.querySelector('#offset').value");
+      const shift = Math.round(videoSong.align.offset * 100) / 100;
+      check('276 The timing control shows the alignment shift', alignedShown === (shift < 0 ? '−' : '+') + Math.abs(shift).toFixed(2) + ' s', alignedShown);
+      await required('276 The clip policy switches off after the one clip', () => !state(W)?.lyricEnabled);
+      await submitClip(state(W));
+      check('276 No second clip for the same song', requests.length === sentBefore + 1);
+      response = 'words';
+      // Later checks count requests from zero and need a fresh two-per-minute window.
+      requests.splice(sentBefore);
+      viz.testFixture(true, null, undefined, base);
+      await song.executeJavaScript('song.play().then(() => true)', true);
       await song.executeJavaScript('song.pause()');
       viz.close(W);
 
@@ -1153,7 +1198,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "!document.querySelector('#visualizer-word') && !document.querySelector('#visualizer-speed') && !document.querySelector('#visualizer-swirl')"
       ));
       const usage = require('../usage'), previousCaps = usage.caps();
-      usage.record({ profile: P0, provider: 'elevenlabs', feature: 'captions', usd: 0.0098 });
+      // Earlier clips (the §276 alignment) already spent a little: top this month's ElevenLabs spend up to $0.0098.
+      const spentBefore = usage.totals({ by: 'provider', id: 'elevenlabs' }).usd;
+      const lyricsBefore = usage.report(P0).byFeature.lyrics || { audioSeconds: 0, estCalls: 0, usd: 0 };
+      usage.record({ profile: P0, provider: 'elevenlabs', feature: 'captions', usd: 0.0098 - spentBefore });
       await invoke('usage:caps', settingsWC, { caps: { month: 0.01, browser: 0 } });
       try {
         check('Ledger remains below the provider cap before adding a clip', !usage.checkCap({ provider: 'elevenlabs' }));
@@ -1171,9 +1219,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         requests[0].authenticated && ['scribe_v3', 'tag_audio_events', 'timestamps_granularity'].every(field => requests[0].multipart.includes(field)));
       check('No outgoing page IPC payload contains the key', !leaked);
       const charged = require('../usage').report(P0).byFeature.lyrics;
-      check('Clip seconds and estimated dollars reach the ledger', charged?.audioSeconds === 10 && charged.estCalls === 1 &&
-        Math.abs(charged.usd - 10 * 0.20 / 3600) < 1e-8);
-      await required('Spending shows the transcribed minutes', () => ISettings("document.querySelector('#visualizerMinutes')?.textContent === '0.17 min transcribed'"));
+      check('Clip seconds and estimated dollars reach the ledger', charged?.audioSeconds - lyricsBefore.audioSeconds === 10 &&
+        charged.estCalls - lyricsBefore.estCalls === 1 && Math.abs(charged.usd - lyricsBefore.usd - 10 * 0.20 / 3600) < 1e-8);
+      const minutes = (charged.audioSeconds / 60).toFixed(2) + ' min transcribed';
+      await required('Spending shows the transcribed minutes', () => ISettings(`document.querySelector('#visualizerMinutes')?.textContent === '${minutes}'`));
       response = 'hold';
       await submitClip(lane);
       await required('Second request is in flight', () => requests.length === 2);

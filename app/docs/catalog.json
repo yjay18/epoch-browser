@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "276": {
+      "summary": "One-clip ElevenLabs alignment for lyric records of a different length",
+      "areas": ["voice-media", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "269", "scope": "Scribe also aligns mismatched synced records"},
+        {"kind": "amends", "target": "275", "scope": "length gaps up to 30 s can be timed again"}
+      ]
+    },
     "275": {
       "summary": "Real-song measurement: word timing from Lyricsfiles, no onset snapping, no automatic sync",
       "areas": ["voice-media", "tests"],

@@ -33,7 +33,8 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     if (attempts.length >= 2 || (!audio.drop && (lastClip ? now - lastClip < 30000 : now - started < 1500))) return;
     try {
       const rec = new MediaRecorder(input, { mimeType: mime, audioBitsPerSecond: 48000 });
-      const clip = { rec, drop: audio.drop || audio.section === 'drop', generation: policy.generation };
+      const clip = { rec, drop: audio.drop || audio.section === 'drop', generation: policy.generation,
+        startedAt: performance.timeOrigin + performance.now() };
       const chunks = [];
       rec.ondataavailable = event => { if (active === clip && event.data.size) chunks.push(event.data); };
       rec.onerror = cancelClip;
@@ -46,7 +47,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
         if (!blob.size || blob.size > 1024 * 1024) return;
         const bytes = new Uint8Array(await blob.arrayBuffer());
         if (policy.enabled && clip.generation === policy.generation) {
-          dotViz.clip({ bytes, mime, generation: clip.generation, drop: clip.drop, seconds });
+          dotViz.clip({ bytes, mime, generation: clip.generation, drop: clip.drop, seconds, startedAt: clip.startedAt });
         }
       };
       rec.start();
