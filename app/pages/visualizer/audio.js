@@ -539,8 +539,7 @@
     const vSig = (vFlux / Math.sqrt(vCount)) * (0.35 + 0.65 * vTonality);
     const vSt = histStats(vHist, histFill);
     const vThr = Math.max(0.055, vSt.mean * 1.65 + vSt.med * 0.70 + 0.030);
-    // A strong low-band transient is a kick even when the kick detector misses it (e.g. under a fading vowel).
-    const drumKick = (A.kick.hit || t - lastKickT < 0.045 || kSpec > 0.3) && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
+    const drumKick = (A.kick.hit || t - lastKickT < 0.045) && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
     const drumSnare = (A.snare.hit || t - lastSnareT < 0.055) && !(vTonality > 0.65 && vSig > Math.max(0.22, sSnap * 1.35));
     const drumHat = (A.hat.hit || t - lastHatT < 0.035) && vSig < hSpec * 0.9;
     const voiceBand = (bandE[2] + bandE[3] + bandE[4]) > onsetPeak * 0.06;

@@ -14003,3 +14003,12 @@ The vocal onset signal now also treats a strong low-band transient (kick-band
 positive flux above 0.3) as a drum hit even when the kick detector misses it,
 which removed the false onsets seen when a kick landed under a fading vowel.
 
+## 273. Revert kick-band suppression of vocal onsets
+
+§272 treated any kick-band transient above 0.3 as a drum hit when looking for
+vocal onsets. On real songs, bass and kick energy keeps that band busy, so true
+sung onsets were discarded and karaoke words fell back to their expected times,
+landing late. Vocal onsets again defer only to the kick detector. One stray
+onset from a kick under a fading vowel is tolerated: the lyric timer only
+accepts onsets inside a word's window and never fires out of order.
+
