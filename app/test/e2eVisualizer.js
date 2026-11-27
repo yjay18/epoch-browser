@@ -25,7 +25,15 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
     if (url.pathname === '/song.wav') {
-      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+      // Byte ranges let the player seek while paused, as real media servers allow.
+      const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+      if (range) {
+        const start = Math.min(Number(range[1]), wav.length - 1), end = Math.min(range[2] ? Number(range[2]) : wav.length - 1, wav.length - 1);
+        res.writeHead(206, { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${start}-${end}/${wav.length}`,
+          'Content-Length': end - start + 1 });
+        return res.end(wav.subarray(start, end + 1));
+      }
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes', 'Content-Length': wav.length });
       return res.end(wav);
     }
     if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
@@ -720,7 +728,15 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       // Seek while paused, so the time measured is Dot's reaction rather than the player restarting.
       mark = Date.now();
       await song.executeJavaScript('song.currentTime = 13.2; true');
-      await required('270 Seek reaches the lyric line', () => delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
+      const seeked = await until(() => delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
+      const lastLyrics = delivered.at(-1), seekSong = state(W)?.song;
+      check('270 Seek reaches the lyric line', !!seeked, {
+        mode: lastLyrics?.mode, paused: lastLyrics?.paused, line: lastLyrics?.line?.words?.map(word => word.text).join(' '),
+        clock: seekSong?.clock && { duration: seekSong.clock.duration, paused: seekSong.clock.paused, position: seekSong.clock.position(performance.timeOrigin + performance.now()) },
+        element: await song.executeJavaScript('({ t: song.currentTime, paused: song.paused, ended: song.ended, d: song.duration })'),
+        frames: delivered.length
+      });
+      if (!seeked) throw Error('270 Seek reaches the lyric line');
       const seekMs = Date.now() - mark;
       check('270 Pause and seek show within 0.5 s', pauseMs < 500 && seekMs < 500, { pauseMs, seekMs });
       await song.executeJavaScript('song.play().then(() => true)', true);
