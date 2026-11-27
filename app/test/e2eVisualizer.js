@@ -688,6 +688,37 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         url.searchParams.get('duration') === '15' && agent === 'Dot/' + app.getVersion()));
       await submitClip(state(W));
       check('Synced lyrics withhold Scribe clips', requests.length === 0);
+      // §270: pause and seek reach the lyric clock quickly, the nudge is stored per song as a hash, delay is measured.
+      let mark = Date.now();
+      await song.executeJavaScript('song.pause(); true');
+      await required('270 Pause reaches the lyric clock', () => delivered.at(-1)?.paused === true);
+      const pauseMs = Date.now() - mark;
+      mark = Date.now();
+      await song.executeJavaScript('song.currentTime = 13.2; song.play().then(() => true)', true);
+      await required('270 Seek reaches the lyric line', () => delivered.at(-1)?.paused === false &&
+        delivered.at(-1)?.line?.words?.[0]?.text === 'silver');
+      const seekMs = Date.now() - mark;
+      check('270 Pause and seek show within 0.5 s', pauseMs < 500 && seekMs < 500, { pauseMs, seekMs });
+      // Back to the middle of the 15 s fixture so the song cannot end during the nudge checks.
+      await song.executeJavaScript('song.currentTime = 6; true');
+      await required('270 Seek back reaches the earlier line', () => delivered.at(-1)?.line?.words?.[0]?.text === 'shining');
+      const lyricScreen = state(W).screen;
+      await lyricScreen.executeJavaScript('dotViz.look({ lyricNudge: 0.05 }); true');
+      await required('270 Timing nudge applies to the lyric clock', () => delivered.at(-1)?.offset === 0.05);
+      const offsets = require('../settings-store').of(P0).get('visualizer').lyricOffsets;
+      check('270 Timing nudge persists per song as a hash, never the title', Object.keys(offsets).length === 1 &&
+        /^[0-9a-f]{64}$/.test(Object.keys(offsets)[0]) && Object.values(offsets)[0] === 0.05 &&
+        !JSON.stringify(offsets).toLowerCase().includes('shining'), offsets);
+      const timingShown = await lyricScreen.executeJavaScript("({ hidden: document.querySelector('#timing').hidden, text: document.querySelector('#offset').value })");
+      check('270 Timing control shows the nudge for synced lyrics', !timingShown.hidden && timingShown.text === '+0.05 s', timingShown);
+      await lyricScreen.executeJavaScript('dotViz.look({ lyricNudge: -0.05 }); true');
+      await required('270 Nudging back to zero forgets the song', () => delivered.at(-1)?.offset === 0 &&
+        !Object.keys(require('../settings-store').of(P0).get('visualizer').lyricOffsets).length);
+      const comp = state(W).compensation, frameDelay = await lyricScreen.executeJavaScript('visualDelay');
+      check('270 Delay compensation is measured, applied and clamped', !!comp &&
+        ['capture', 'output', 'base', 'display', 'lyric', 'visual'].every(name => Number.isFinite(comp[name])) &&
+        comp.visual >= 0 && comp.visual <= 0.4 && comp.lyric >= -0.05 && comp.lyric <= 0.45 &&
+        Math.abs(frameDelay - comp.visual) < 1e-9, { comp, frameDelay });
       async function title(track) {
         await song.executeJavaScript(`song.currentTime = 6; navigator.mediaSession.metadata = new MediaMetadata({
           title: ${JSON.stringify(track)}, artist: 'Fixture Artist' }); true`);
@@ -1269,6 +1300,58 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
             Object.keys(rendered).length >= 9 && Object.values(rendered).every(value => typeof value === 'number' && value >= 12), rendered);
         } finally {
           renderWin.destroy();
+        }
+
+        // §270: vocal onsets in synthetic singing are found within 50 ms while kick drums are ignored.
+        const vocalWin = new GLWindow({ show: false, width: 320, height: 180,
+          webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+        try {
+          await vocalWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'orbit', fixture: '1' } });
+          const vocal = await vocalWin.webContents.executeJavaScript(`(async () => {
+            const ctx = new AudioContext({ sinkId: { type: 'none' } });
+            const sr = ctx.sampleRate, dur = 8, buf = ctx.createBuffer(1, sr * dur, sr), d = buf.getChannelData(0);
+            const words = [1.0, 1.6, 2.3, 2.9, 3.7, 4.2, 5.0, 5.8, 6.5];
+            const kicks = [0.5, 1.3, 2.0, 2.65, 3.3, 4.0, 4.65, 5.3, 6.0, 6.8];
+            words.forEach((w, n) => {
+              const f0 = 200 + 25 * (n % 5);
+              for (let i = 0; i < sr * 0.3; i++) {
+                const t = i / sr, env = Math.min(1, t / 0.012) * Math.exp(-t * 3.5);
+                d[Math.floor(w * sr) + i] += 0.22 * env * (Math.sin(2 * Math.PI * f0 * t) + 0.7 * Math.sin(4 * Math.PI * f0 * t) +
+                  0.5 * Math.sin(6 * Math.PI * f0 * t) + 0.3 * Math.sin(8 * Math.PI * f0 * t));
+              }
+            });
+            for (const k of kicks) for (let i = 0; i < sr * 0.12; i++) {
+              const t = i / sr, f = 110 * Math.exp(-t * 25) + 45;
+              d[Math.floor(k * sr) + i] += 0.6 * Math.exp(-t * 30) * Math.sin(2 * Math.PI * f * t);
+            }
+            const src = ctx.createBufferSource(), an = ctx.createAnalyser();
+            src.buffer = buf; an.fftSize = 2048; an.smoothingTimeConstant = 0;
+            src.connect(an); an.connect(ctx.destination);
+            DotVizAudio.attach(ctx, an);
+            await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 2000))]);
+            const t0 = ctx.currentTime + 0.05, wall = performance.now(), hits = [];
+            src.start(t0);
+            let last = performance.now() / 1000, error = '';
+            await new Promise(done => {
+              const tick = () => {
+                try {
+                  const now = performance.now() / 1000, at = ctx.currentTime - t0;
+                  if (DotVizAudio.update(now, Math.min(0.1, now - last)).vocal?.hit) hits.push(at);
+                  last = now;
+                  if (at < dur && performance.now() - wall < 15000) setTimeout(tick, 1000 / 60); else done();
+                } catch (e) { error = String(e); done(); }
+              };
+              tick();
+            });
+            ctx.close();
+            const errors = words.map(w => hits.find(x => x >= w - 0.03 && x <= w + 0.12) - w);
+            return { error, errors: errors.map(e => Number.isFinite(e) ? +e.toFixed(3) : null),
+              extra: hits.filter(x => !words.some(w => x >= w - 0.03 && x <= w + 0.3)).length };
+          })()`, true);
+          check('270 Vocal onsets land within 50 ms and kicks are ignored', !vocal.error &&
+            vocal.errors.every(e => e !== null && e >= -0.03 && e <= 0.05) && vocal.extra === 0, vocal);
+        } finally {
+          vocalWin.destroy();
         }
 
         // 4. Home performance: directGL enabled on Home, Dotted rAF paused during takeover and resumed on stop, mini/PiP does not spin idle rAF.

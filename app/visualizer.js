@@ -27,6 +27,43 @@ const policy = (W, mode) => ({
   mode, quality: mode !== 'full' && powerMonitor.isOnBatteryPower() ? 'tile' : mode,
   calm: reduced(), settings: settings(W)
 });
+const clampNum = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo;
+function displayLatencyOf(W) {
+  try {
+    const bounds = W?.win && !W.win.isDestroyed() ? W.win.getBounds() : null;
+    const d = bounds ? screen.getDisplayMatching(bounds) : screen.getPrimaryDisplay();
+    const hz = Number.isFinite(d?.displayFrequency) && d.displayFrequency > 0 ? clampNum(d.displayFrequency, 24, 240) : 60;
+    return clampNum(1.5 / hz, 0.006, 0.05);
+  } catch { return 0.025; }
+}
+function computeCompensation(s) {
+  const raw = s.rawLatency || { capture: 0, output: 0, base: 0 };
+  const capture = clampNum(raw.capture, 0, 0.25);
+  const output = clampNum(raw.output, 0, 0.5);
+  const base = clampNum(raw.base, 0, 0.2);
+  const display = displayLatencyOf(s.W);
+  const playback = output + base;
+  // Screens hold frames back by `visual`; the lyric clock only shifts by the delay those frames don't cover.
+  const visual = clampNum(playback - display, 0, 0.4);
+  return {
+    capture, output, base, display, visual,
+    lyric: clampNum(capture + playback - display - visual, -0.05, 0.45)
+  };
+}
+function applyLatency(owner, raw) {
+  const clean = {
+    capture: clampNum(raw?.capture, 0, 0.25),
+    output: clampNum(raw?.output, 0, 0.5),
+    base: clampNum(raw?.base, 0, 0.2)
+  };
+  for (const subscriber of subscribers()) {
+    if (subscriber !== owner && (!owner.source || subscriber.source !== owner.source || subscriber.helper)) continue;
+    subscriber.rawLatency = clean;
+    const prevVisual = subscriber.compensation?.visual ?? 0;
+    subscriber.compensation = computeCompensation(subscriber);
+    if (!subscriber.automatic && Math.abs(subscriber.compensation.visual - prevVisual) > 0.002) configure(subscriber);
+  }
+}
 
 function deliver(s, packet) {
   if (s.screen && !s.screen.isDestroyed()) s.screen.send('viz:screen-frame', packet);
@@ -72,6 +109,8 @@ function release(s, retry = false) {
   clearInterval(s.lyricTimer);
   lyrics.invalidate(s);
   s.lyricReady = false;
+  s.rawLatency = null;
+  s.compensation = null;
   s.helper = null;
   s.helperView = null;
   s.tap?.stop();
@@ -260,7 +299,7 @@ async function start(s, fallback = false) {
     if (!s.automatic) {
       s.lyricReady = true;
       lyrics.sync(s, context);
-      s.lyricTimer = setInterval(() => lyrics.sync(s, context), 500).unref();
+      s.lyricTimer = setInterval(() => lyrics.poll(s, context), 250).unref();
     }
     if (fallback) {
       const tap = s.tap = require('./tab-audio').create({
@@ -333,6 +372,8 @@ function configure(s) {
   value.settings = { ...value.settings, design: s.design, lyrics: s.mic ? !!s.micLyrics : value.settings.lyrics };
   value.lyricsAvailable = !s.panel && lyrics.controlsAvailable(s);
   value.pipAvailable = pictureTab(s) != null;
+  if (!s.compensation && s.rawLatency) s.compensation = computeCompensation(s);
+  value.visualDelay = s.compensation?.visual ?? 0;
   s.screen.send('viz:policy', value);
   if (s.explicit && !playing.has(s.pin)) deliver(s, null);
 }
@@ -722,6 +763,10 @@ function register(ctx) {
     });
   }
   channel('look', screens, 'visualizer', (s, value) => {
+    if (typeof value?.lyricNudge === 'number' && Number.isFinite(value.lyricNudge) && Object.keys(value).length === 1) {
+      if (Math.abs(value.lyricNudge) <= 0.5 && !s.panel) lyrics.nudge(s, value.lyricNudge);
+      return;
+    }
     const patch = {};
     if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
     if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;
@@ -733,6 +778,9 @@ function register(ctx) {
     syncRate(s);
     configure(s);
   });
+  channel('latency', helpers, 'visualizer/listener', (s, value) => {
+    if (currentState(s)) applyLatency(s, value);
+  });
   channel('lyrics-clip', helpers, 'visualizer/listener', (s, value) => {
     if (currentState(s) && !s.automatic) void lyrics.clip(s, value, ctx);
   });
@@ -743,7 +791,13 @@ function register(ctx) {
   powerMonitor.on('unlock-screen', () => { locked = false; refreshPolicy(); });
   for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) {
     screen.on(event, () => {
-      for (const s of presentations()) if (s.panel) placeMini(s.W, s.panel);
+      for (const s of presentations()) {
+        if (s.panel) placeMini(s.W, s.panel);
+        if (s.rawLatency) {
+          s.compensation = computeCompensation(s);
+          configure(s);
+        }
+      }
     });
   }
   if (process.platform === 'darwin') {

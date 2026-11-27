@@ -28,6 +28,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
+§270 reads the lyric clock four times a second with smoothing and compensates the measured playback delay, holding visualizer frames back on Bluetooth. Line-only lyrics fire each word on detected vocal onsets (`pages/visualizer/lyric-timer.js`), falling back to syllable spacing. Glyph rain shows karaoke lines and the quick controls add a per-song Lyrics timing nudge stored only as a hash.
+
 §269 uses LRCLIB for opt-in tab lyrics in Glyph rain. Only track metadata and duration are sent. Explicit tab presentations can use it with AI off. Timings require a matching media duration. Pinned tabs can use Scribe when LRCLIB has no usable lyrics, subject to the existing clip checks. Mic lyrics retain fresh consent and Scribe. The call probe includes cross-site iframe sessions and fails closed.
 
 §262 moves Lyrics to the Glyph rain quick controls and adds explicit source-pinned visualizer PiP. The panel stays idle when playback pauses, works with automatic Mini window off and suppresses automatic video PiP for its source.
@@ -125,6 +127,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/visualizer/liquid-metal.js](../../pages/visualizer/liquid-metal.js) — Liquid metal — raymarched chrome metaballs in a procedural studio. Smooth-min SDF spheres, studio-environment reflections &#40;softbox, strips,…
 - [pages/visualizer/listener.html](../../pages/visualizer/listener.html) — No leading header comment &#40;html&#41;.
 - [pages/visualizer/listener.js](../../pages/visualizer/listener.js) — Analyse on the silent sink. Only captured tab audio gets a playback element.
+- [pages/visualizer/lyric-timer.js](../../pages/visualizer/lyric-timer.js) — Pure word-timing alignment for line-only synced lyrics &#40;classic script + Node module&#41;.
 - [pages/visualizer/orbit.js](../../pages/visualizer/orbit.js) — Orbit — a 3D Keplerian particle galaxy &#40;WebGL2&#41;. Rings orbit at differential &#40;Kepler&#41; speeds under a slowly orbiting tilted camera. Bass breathes…
 - [pages/visualizer/screen.js](../../pages/visualizer/screen.js) — Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
 - [pages/visualizer/topography.js](../../pages/visualizer/topography.js) — No leading header comment &#40;js&#41;.
@@ -151,7 +154,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
-- [visualizer-lrc.js](../../visualizer-lrc.js) — Parse and rank lyrics and query LRCLIB from the main process.
+- [visualizer-lrc.js](../../visualizer-lrc.js) — Parse and rank lyrics, track playback clock and query LRCLIB from the main process.
 - [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
 - [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.

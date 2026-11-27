@@ -13938,3 +13938,30 @@ Glyph rain for the new session.
 The clip call probe uses flattened CDP auto-attach to inspect cross-site iframe
 sessions recursively. It serializes probes per source, detaches child sessions
 after inspection and withholds clips if inspection is incomplete or times out.
+
+## 270. Lyric clock, delay compensation, vocal alignment and karaoke
+
+Main reads the source tab's media clock four times a second with a page-side
+high-resolution timestamp and keeps a smoothed clock: small errors slew without
+visible jumps, seeks over 0.25 s snap, pauses freeze and playbackRate is
+honoured. The listener reports capture delay and the default output device's
+output and base latency (again on `devicechange`). Screens hold frames back by
+the playback latency less display latency (0–0.4 s) so beats and lyrics land
+with the sound on Bluetooth; the lyric clock shifts only by the remainder, so
+the two are never added twice.
+
+`DotVizAudio` adds a voice-range (250–3500 Hz) tonal onset signal that ignores
+kick, snare and hat hits, carried as the `vocal` event counter. Lines without
+word timings get syllable-weighted expected word times; `lyric-timer.js` fires
+each word on the nearest vocal onset within ±150 ms, never out of order or
+closer than 90 ms, force-fires once a window passes and falls back to the
+expected times when vocals are buried. Lyricsfile word timings stay exact.
+
+Glyph rain shows every word of the line dim 0.35 s before it is sung, lights
+each word white-hot when the timer fires and fades the line as the next one
+appears; content words are larger, chorus lines glow more, and beats show runes
+only between lines. The quick controls add a Lyrics timing nudge (±0.05 s,
+also `[` and `]`), stored per song under a SHA-256 hash of track and artist in
+a 200-entry LRU; titles are never stored. Private windows never reach synced
+lyrics, so they never store a nudge.
+

@@ -10,6 +10,7 @@
   <select id="design" aria-label="Design"></select>
   <select id="palette" aria-label="Palette"></select>
   <label id="lyrics-control" hidden><input id="lyrics" type="checkbox" role="switch"> Lyrics</label>
+  <span id="timing" role="group" aria-label="Lyrics timing" hidden><button id="earlier" aria-label="Lyrics earlier">−</button><output id="offset">0.00 s</output><button id="later" aria-label="Lyrics later">+</button></span>
   <button id="pip" aria-label="Picture in picture" title="Picture in picture" hidden>PiP</button>
   <button id="close" aria-label="Close">×</button>
 </div>
@@ -18,6 +19,7 @@
 <script defer src="visualizer/audio.js"></script>
 <script defer src="visualizer/bloom.js"></script>
 <script defer src="visualizer/constellation.js"></script>
+<script defer src="visualizer/lyric-timer.js"></script>
 <script defer src="visualizer/glyph-rain.js"></script>
 <script defer src="visualizer/ink.js"></script>
 <script defer src="visualizer/kaleidoscope.js"></script>

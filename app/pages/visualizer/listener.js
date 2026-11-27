@@ -56,12 +56,45 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       clip.timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 10000);
     } catch {}
   }
-  let resetRate;
+  let resetRate, probing = false;
+  async function reportLatency() {
+    if (disposed || probing) return;
+    const trackLatency = Number(stream?.getAudioTracks?.()[0]?.getSettings?.()?.latency);
+    const capture = (stream && !mic && !fallback)
+      ? (Number.isFinite(trackLatency) && trackLatency > 0 ? Math.min(0.25, Math.max(0.01, trackLatency)) : 0.045)
+      : 0;
+    if (!stream || mic || fixture || fallback) {
+      dotViz.latency?.({ capture, output: 0, base: 0 });
+      return;
+    }
+    probing = true;
+    let probe;
+    try {
+      probe = new AudioContext();
+      const silence = probe.createGain();
+      silence.gain.value = 0;
+      silence.connect(probe.destination);
+      await probe.resume();
+      for (let i = 0; i < 4 && !disposed && !(probe.outputLatency > 0); i++) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+      const base = Number.isFinite(probe.baseLatency) && probe.baseLatency >= 0 ? Math.min(0.2, probe.baseLatency) : 0;
+      const output = Number.isFinite(probe.outputLatency) && probe.outputLatency >= 0 ? Math.min(0.5, probe.outputLatency) : 0;
+      if (!disposed) dotViz.latency?.({ capture, output, base });
+    } catch {
+      if (!disposed) dotViz.latency?.({ capture, output: 0, base: 0 });
+    } finally {
+      probing = false;
+      probe?.close().catch(() => {});
+    }
+  }
+  const onDeviceChange = () => { void reportLatency(); };
   dotViz.onAnalysis(value => { full = value; resetRate?.(); });
   dotViz.onMute(value => { muted = value; if (playback) playback.muted = value; });
   function dispose() {
     disposed = true;
     clearTimeout(timer);
+    navigator.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
     policy = { enabled: false };
     cancelClip();
     if (playback) { playback.pause(); playback.srcObject = null; }
@@ -123,7 +156,9 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     await context.resume();
     DotVizAudio.attach(context, analyser);
     dotViz.status('live');
-    const events = { beat: 0, drop: 0, kick: 0, snare: 0, hat: 0 };
+    navigator.mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
+    void reportLatency();
+    const events = { beat: 0, drop: 0, kick: 0, snare: 0, hat: 0, vocal: 0 };
     let last = performance.now() / 1000;
     const wave = new Float32Array(analyser.fftSize);
     let average = 0, lastBeat = -1;
