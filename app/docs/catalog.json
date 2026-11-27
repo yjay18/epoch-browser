@@ -561,6 +561,7 @@
         "visualizer.js",
         "visualizer-lyrics.js",
         "visualizer-lrc.js",
+        "visualizer-songid.js",
         "pages/visualizer-settings-page.js",
         "visualizer-settings.js"
       ]
@@ -4711,6 +4712,11 @@
         {"kind": "amends", "target": "269", "scope": "lyric clock, word timing and Glyph rain lyric display"},
         {"kind": "amends", "target": "265", "scope": "vocal onset event and frame delay"}
       ]
+    },
+    "271": {
+      "summary": "AI song lookup fallback for lyrics",
+      "areas": ["voice-media", "providers-spend", "tests"],
+      "edges": [{"kind": "amends", "target": "269", "scope": "song identification after an LRCLIB miss"}]
     },
     "269": {
       "summary": "Synced lyrics, Home lyrics offer and cross-site call probe",

@@ -286,7 +286,17 @@ async function request(path, params, { base, fetch, userAgent, signal }) {
   finally { clearTimeout(timeout); }
 }
 
-function lookup(meta, options) {
+async function lookup(meta, options) {
+  const result = await lookupRaw(meta, options);
+  if (result.status !== 'none' || !meta.track || !options.base || !options.identify || options.signal?.aborted ||
+      Date.now() < retryAt) return result;
+  let match;
+  try { match = await options.identify(meta, options.signal); } catch { return result; }
+  if (!match || options.signal?.aborted) return result;
+  return lookupRaw({ ...match, duration: meta.duration }, options);
+}
+
+function lookupRaw(meta, options) {
   const { track, artist, album, duration } = meta;
   const signal = options.signal || new AbortController().signal;
   // Music videos and album cuts of one song differ in length, and so do their timings.

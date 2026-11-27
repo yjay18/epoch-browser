@@ -14,6 +14,7 @@
   "node visualizer-settings.js",
   "node pages/visualizer/lyric-timer.js",
   "node visualizer-lrc.js",
+  "node visualizer-songid.js",
   "node test/visualizer-sync.js",
   "node history.js",
   "node blocker.js",

@@ -3,7 +3,7 @@
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}) });
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), songLookup: 'cheapest' });
 const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2;
 const roundOffset = value => Math.round(Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, value)) * 20) / 20;
 
@@ -36,6 +36,10 @@ function validate(value) {
       const clamped = roundOffset(x);
       if (clamped !== 0) out.lyricOffsets[k] = clamped;
     }
+  }
+  if (v.songLookup !== undefined) {
+    if (typeof v.songLookup !== 'string' || !/^(?:off|cheapest|[a-z0-9-]+:[\w.:/@-]{1,200})$/u.test(v.songLookup)) fail('Choose a song lookup model');
+    out.songLookup = v.songLookup;
   }
   if (v.options !== undefined) {
     const all = obj(v.options);
