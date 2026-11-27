@@ -16,6 +16,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 ## Current rules
 
+§269 adds Node checks for lyrics parsing and LRCLIB response handling, plus hidden loopback coverage for timed lyrics and iframe clip policy.
+
 §266 extends hidden visualizer coverage with loopback lyrics, synthetic recorder and playback signals, and HTML full-screen layout. Negative upload assertions await main-process clip handling.
 
 §268 strengthens `test/e2eSiteSwitches.js` (annoyance network rules, real `easylist-newsletters` scriptlet on `clutter.test`, `#annoyancesOn`, `#shieldAnnoyances`, and `Site broken?` clearing an active `annoyances: false` override), updates `test/visualizer-shots.js` to capture real `pages/start.html` + `pages/start.css` over `#dot-viz-home` instead of a painted clock, adds Node checks in `usage.js`, `blocker.js` and `test/dotted.js`, and adds a separate regression block to `test/e2eVisualizer.js` covering spending rows, Settings focus/draft preservation, `WEBGL_lose_context` recovery, Home `directGL`/Dotted pause, and mini rAF idleness.

@@ -13,7 +13,34 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const requests = [];
   let response = 'words';
   const fixtureKey = 'synthetic-visualizer-fixture-value';
+  const lookups = [];
+  const wav = Buffer.alloc(44 + 8000 * 2 * 15);
+  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
   const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/song.wav') {
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
+      return res.end(wav);
+    }
+    if (url.pathname.startsWith('/api/')) {
+      const track = url.searchParams.get('track_name');
+      lookups.push({ url, agent: req.headers['user-agent'] });
+      if (!['Shining Lights', 'Timed Song', 'Long Song'].includes(track)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ name: 'TrackNotFound' }));
+      }
+      const record = { duration: track === 'Long Song' ? 30 : 15,
+        syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
+      if (track === 'Timed Song') Object.assign(record, { hasWordSync: true,
+        lyricsfile: 'version: "1.0"\nlines:\n- text: Silver skyline\n  start_ms: 5000\n  end_ms: 12000\n  words:\n  - text: Silver\n    start_ms: 5250\n    end_ms: 5550\n  - text: skyline\n    start_ms: 5800\n    end_ms: 6200' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(url.pathname === '/api/search' ? [record] : record));
+    }
     if (req.url !== '/v1/speech-to-text') return res.end('<!doctype html><title>Visualizer fixture</title>');
     let multipart = '';
     req.on('data', bytes => { multipart += bytes.toString(); });
@@ -554,11 +581,19 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await required('Private Glyph rain hides the Lyrics switch with a saved key', () =>
       privateState.screen.executeJavaScript("document.querySelector('#lyrics-control').hidden"));
     await keys.clear('elevenlabs');
-    const closing = privateState.helper;
     await submitClip(privateState);
     check('Private microphone cannot enable lyrics', !privateState.lyricEnabled && requests.length === 0);
+    const privateTab = privateWindow.tabs.create({ url: base + '/private-lyrics' });
+    const privateWC = privateWindow.tabs.wcOf(privateTab);
+    await required('Private test tab loads', () => privateWC.getURL() === base + '/private-lyrics' && !privateWC.isLoading());
+    await privateWC.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Private song', artist: 'Private artist'}); true");
+    const privateLookupCount = lookups.length;
+    await viz.open(privateWindow, { tabId: privateTab });
+    await required('Private tab visualizer is ready', () => state(privateWindow)?.lastFrame);
+    check('Private tab sends no LRCLIB request', lookups.length === privateLookupCount && !state(privateWindow).song);
+    const closing = state(privateWindow).helper;
     privateWindow.win.close();
-    await required('Window close stops mic capture', () => privateWindow.win.isDestroyed() && closing.isDestroyed());
+    await required('Window close stops private capture', () => privateWindow.win.isDestroyed() && closing.isDestroyed());
     const settings = require('../settings-store').of(P0);
     const previous = settings.get('visualizer'), ai = settings.get('aiFeatures');
     const sid = tabs.openSettings();
@@ -604,7 +639,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await viz.open(W);
       const quick = state(W).screen;
       const lyricsHidden = () => quick.executeJavaScript("document.querySelector('#lyrics-control').hidden");
-      await required('Without a saved key the Lyrics switch is hidden', lyricsHidden);
+      await required('Tab Lyrics switch is available without a saved key', async () => !await lyricsHidden());
       const saveKey = await invoke('visualizer:lyrics-key', settingsWC, { key: fixtureKey });
       check('Key save reply contains only status', saveKey.ok && saveKey.saved && !JSON.stringify(saveKey).includes(fixtureKey));
       await ISettings(`(() => {
@@ -621,7 +656,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await quick.executeJavaScript("document.querySelector('#lyrics').click()");
       await required('Quick Lyrics switch can re-enable lyrics', () => settings.get('visualizer').lyrics);
       settings.set('aiFeatures', { enabled: false });
-      await required('Turning AI off hides the Lyrics switch', lyricsHidden);
+      await required('Tab Lyrics switch stays available with AI off', async () => !await lyricsHidden());
       settings.set('aiFeatures', { enabled: true });
       await required('Turning AI on reveals the Lyrics switch', async () => !await lyricsHidden());
       await quick.executeJavaScript("dotViz.look({design: 'orbit'})");
@@ -630,6 +665,115 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       viz.close(W);
       tabs.activate(a);
       viz.testFixture(true, null, undefined, base);
+      const songTab = await tab('/song'), song = tabs.wcOf(songTab);
+      await song.executeJavaScript(`(async () => {
+        const audio = document.createElement('audio');
+        audio.src = '/song.wav';
+        document.body.append(audio);
+        window.song = audio;
+        navigator.mediaSession.metadata = new MediaMetadata({ title: 'Fixture Artist - Shining Lights (Official Video)', artist: 'FixtureArtistVEVO' });
+        await audio.play();
+        audio.currentTime = 6;
+      })()`, true);
+      const pendingLookups = lookups.length;
+      await set({ lyrics: false });
+      await viz.open(W, { tabId: songTab });
+      await required('Disabled Lyrics presentation is ready', ready);
+      check('Switch off sends no LRCLIB request', lookups.length === pendingLookups);
+      await set({ lyrics: true });
+      await required('Seek delivers the current synced line', () => delivered.at(-1)?.mode === 'synced' &&
+        delivered.at(-1)?.line?.words[0]?.text === 'shining');
+      check('LRCLIB receives cleaned metadata and the exact Dot user agent', lookups.some(({ url, agent }) =>
+        url.searchParams.get('track_name') === 'Shining Lights' && url.searchParams.get('artist_name') === 'Fixture Artist' &&
+        url.searchParams.get('duration') === '15' && agent === 'Dot/' + app.getVersion()));
+      await submitClip(state(W));
+      check('Synced lyrics withhold Scribe clips', requests.length === 0);
+      async function title(track) {
+        await song.executeJavaScript(`song.currentTime = 6; navigator.mediaSession.metadata = new MediaMetadata({
+          title: ${JSON.stringify(track)}, artist: 'Fixture Artist' }); true`);
+      }
+      await title('Timed Song');
+      await required('Lyricsfile provides exact word timing', () => {
+        const line = delivered.at(-1)?.line;
+        return line?.words[0]?.text === 'silver' && line.words[0].at === 0.25;
+      });
+      await title('Long Song');
+      await required('Duration mismatch supplies plain lyrics', () => delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
+      await title('Unknown Song');
+      await required('LRCLIB misses enable the pinned Scribe policy', () =>
+        state(W)?.lyricEnabled && lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Unknown Song'));
+      await song.executeJavaScript('song.pause()');
+      viz.close(W);
+
+      await first.executeJavaScript('fixture.player.pause()');
+      await second.executeJavaScript('fixture.player.pause()');
+      const offerTab = await tab('/offer-lyrics'), offerWC = tabs.wcOf(offerTab);
+      const shell = W.shellView.webContents;
+      const findOffer = () => [...W.prompts.values()].find(prompt => prompt.ask.kind === 'visualizer')?.ask;
+      const reply = choice => invoke('prompt:reply', shell, { id: findOffer().id, choice });
+      const beforeHome = lookups.length;
+      const savedFocus = shell.isFocused;
+      shell.isFocused = () => true;
+      try {
+        await play(offerWC);
+        await offerWC.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Home song', artist: 'Fixture artist'}); true");
+        tabs.activate(home);
+        await set({ home: true, design: 'orbit', lyrics: false });
+        await required('Home draws with the shell focused', () => homeChild());
+        check('Home skips the offer while the shell is focused', !findOffer());
+        // The fixture also has a second window for this profile. Route the competing card to Home.
+        W.win.emit('focus');
+        const blocker = new AbortController();
+        const decision = mainExports.promptIn(P0, {
+          kind: 'permission', origin: 'Fixture', text: 'Fixture card', choices: [{ id: 'no', label: 'No' }], safe: 'no'
+        }, { signal: blocker.signal });
+        try {
+          shell.isFocused = () => false;
+          viz.sync(W);
+          check('Home skips the offer while another card is active', !findOffer() &&
+            [...W.prompts.values()].some(prompt => prompt.ask.text === 'Fixture card'));
+        } finally {
+          blocker.abort();
+          await decision;
+        }
+        viz.sync(W);
+        await required('Home asks once for lyrics with fixed copy', () => {
+          const ask = findOffer();
+          return ask?.text === 'Show lyrics for this song?' && ask.origin === 'Visualizer' &&
+            JSON.stringify(ask.choices) === JSON.stringify([{ id: 'yes', label: 'Show lyrics' }, { id: 'no', label: 'Not now' }]);
+        });
+        check('Home card accepts Not now', (await reply('no')).ok);
+        viz.sync(W);
+        check('Home does not re-ask on the same document', !findOffer());
+        check('Automatic Home sends no LRCLIB request', lookups.length === beforeHome);
+
+        async function nextOffer(path) {
+          await offerWC.loadURL(base + path);
+          await play(offerWC);
+          await required('Navigation allows a new Home lyrics offer', findOffer);
+        }
+        await nextOffer('/offer-lyrics-stop');
+        await offerWC.executeJavaScript('fixture.player.pause()');
+        await required('Home cancels the offer when playback stops', () => !findOffer());
+        await nextOffer('/offer-lyrics-yield');
+        const nextCard = new AbortController();
+        const nextDecision = mainExports.promptIn(P0, {
+          kind: 'permission', origin: 'Fixture', text: 'Second card', choices: [{ id: 'no', label: 'No' }], safe: 'no'
+        }, { signal: nextCard.signal });
+        try { check('Home lyrics card yields to a new permission card', !findOffer() && W.prompts.size === 1); }
+        finally { nextCard.abort(); await nextDecision; }
+        await nextOffer('/offer-lyrics-yes');
+        check('Home card accepts Show lyrics', (await reply('yes')).ok);
+        await required('Home opens pinned Glyph rain and saves only the Lyrics switch', () =>
+          state(W)?.pin === offerWC && state(W).design === 'glyph-rain' &&
+          settings.get('visualizer').lyrics && settings.get('visualizer').design === 'orbit');
+      } finally {
+        shell.isFocused = savedFocus;
+        viz.close(W);
+        await offerWC.executeJavaScript('fixture.player.pause()');
+        await set({ home: false, design: 'glyph-rain', lyrics: true });
+      }
+      tabs.activate(a);
       await viz.open(W);
       await second.executeJavaScript('fixture.player.play()');
       await required('Follow never enables lyrics', () => ready() && !state(W)?.lyricEnabled);
@@ -655,6 +799,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         document.body.append(frame);
       })`);
       const child = first.mainFrame.frames.find(frame => frame.url === iframe);
+      await viz.open(W, { tabId: a });
+      await required('An ordinary cross-site iframe allows Scribe clips', () => ready() && state(W).lyricEnabled);
+      viz.close(W);
       await child.executeJavaScript(`(async () => {
         const context = new AudioContext({ sinkId: { type: 'none' } });
         const output = context.createMediaStreamDestination();
@@ -669,7 +816,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await player.play();
       })()`, true);
       await viz.open(W, { tabId: a });
-      await required('Cross-origin receive-only playback blocks policy', () => ready() && state(W).lyricPolicy === 'false:');
+      await required('Cross-origin receive-only playback blocks policy', () => ready() && state(W).song?.state === 'none' && !state(W).lyricProbe && state(W).lyricPolicy === 'false:');
       await submitClip(state(W));
       check('Cross-origin call sends no clip', requests.length === 0);
       await first.executeJavaScript("document.getElementById('receive-only').remove()");
@@ -1094,6 +1241,35 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           lost.restored.glMounted && lost.restored.hasInst && lost.restored.designId === 'tunnel' &&
           lost.restored.glHi > 20 && lost.restored.glError === 0 && lost.restored.errors.length === 0, lost.restored);
         glWin.destroy();
+
+        // §269: every design keeps rendering, and Glyph rain renders a timed chorus line, without throwing.
+        const renderWin = new GLWindow({ show: false, width: 640, height: 360,
+          webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+        try {
+          await renderWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'glyph-rain', fixture: '1' } });
+          const rendered = await renderWin.webContents.executeJavaScript(`(async () => {
+            const line = { id: 'fixture:1', at: 0, chorus: true, start: true, words: [{ text: 'silver', at: 0 }, { text: 'skyline', at: 0.05 }] };
+            window.DotVizLyrics = { getState: () => ({ enabled: true, status: '', mode: 'synced', words: ['silver'], latest: [], hook: ['silver'], line }) };
+            const render = view.render.bind(view), results = {};
+            let count = 0, failure = '';
+            view.render = (...args) => {
+              try { render(...args); count++; } catch (error) { failure ||= String(error?.stack || error); throw error; }
+            };
+            for (const item of DotViz.designs) {
+              count = 0; failure = '';
+              design.value = item.id;
+              design.onchange();
+              syncLoop();
+              for (let i = 0; i < 40 && count < 12 && !failure; i++) await new Promise(r => setTimeout(r, 25));
+              results[item.id] = failure || count;
+            }
+            return results;
+          })()`);
+          check('269 Every design renders without throwing, Glyph rain with a timed chorus line',
+            Object.keys(rendered).length >= 9 && Object.values(rendered).every(value => typeof value === 'number' && value >= 12), rendered);
+        } finally {
+          renderWin.destroy();
+        }
 
         // 4. Home performance: directGL enabled on Home, Dotted rAF paused during takeover and resumed on stop, mini/PiP does not spin idle rAF.
         placements({ bar: false, home: true, mini: false, design: 'orbit' });

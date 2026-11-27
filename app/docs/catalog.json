@@ -559,6 +559,7 @@
         "pages/visualizer/vinyl.js",
         "visualizer.js",
         "visualizer-lyrics.js",
+        "visualizer-lrc.js",
         "pages/visualizer-settings-page.js",
         "visualizer-settings.js"
       ]
@@ -4701,6 +4702,15 @@
       "summary": "Visualizer beat detection, bar tracking and presentation sync fixes",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
+    },
+    "269": {
+      "summary": "Synced lyrics, Home lyrics offer and cross-site call probe",
+      "areas": ["voice-media", "shell-ipc", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "260", "scope": "LRCLIB primary, Scribe fallback and disclosure"},
+        {"kind": "amends", "target": "262", "scope": "tab Lyrics control availability"},
+        {"kind": "amends", "target": "266", "scope": "cross-site iframe inspection"}
+      ]
     },
     "268": {
       "summary": "Visualizer WebGL recovery, Home performance, spending rows and clutter checks",

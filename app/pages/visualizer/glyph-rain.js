@@ -354,7 +354,7 @@ void main(){
       const fsx = new Float32Array(MAXF), fsy = new Float32Array(MAXF), fsz = new Float32Array(MAXF);
       const ftx = new Float32Array(MAXF), fty = new Float32Array(MAXF), ftz = new Float32Array(MAXF);
       const fvy = new Float32Array(MAXF), fvx = new Float32Array(MAXF), fg = new Float32Array(MAXF), fage = new Float32Array(MAXF), flife = new Float32Array(MAXF);
-      const fkind = new Uint8Array(MAXF), fdel = new Float32Array(MAXF), fsize = new Float32Array(MAXF), falive = new Uint8Array(MAXF);
+      const flyric = new Uint8Array(MAXF), fkind = new Uint8Array(MAXF), fdel = new Float32Array(MAXF), fsize = new Float32Array(MAXF), falive = new Uint8Array(MAXF);
       let fCursor = 0;
       function takeFree() {
         for (let k = 0; k < MAXF; k++) { const s = (fCursor + k) % MAXF; if (!falive[s]) { fCursor = (s + 1) % MAXF; return s; } }
@@ -372,8 +372,11 @@ void main(){
         return lyr.words;
       }
 
-      function beatWord(t, strong, aged) {
-        const lyricWords = getLyricsWords();
+      function beatWord(t, strong, aged, placement) {
+        const synced = ctx.lyrics?.mode === 'synced';
+        // Between timed lines, and for lyrics outside a-z, beats fall back to runes.
+        const lineWords = synced ? ctx.lyrics.line?.words.map(word => word.text) : null;
+        const lyricWords = placement ? [placement.text] : synced ? (lineWords?.length ? lineWords : null) : getLyricsWords();
         let glyphs;
         if (lyricWords) {
           const poolN = Math.min(lyricWords.length, 8);
@@ -390,23 +393,57 @@ void main(){
           glyphs = new Array(len);
           for (let i = 0; i < len; i++) glyphs[i] = (rand() * RUNE_COUNT) | 0;
         }
-        const z = 5 + rand() * 8;
-        const size = CELL * (1.2 + 0.5 * rand());
+        const z = placement ? 10 : 5 + rand() * 8;
+        const size = placement?.size ?? CELL * (1.2 + 0.5 * rand());
         const step = size * (lyricWords ? 0.74 : 0.95);
         const span = glyphs.length * step;
         const maxHalf = z * Math.tan(FOV / 2) * ASP * 0.76;
         const slack = Math.max(0, maxHalf - span * 0.5);
-        const centerOff = (rand() * 2 - 1) * slack;
+        const centerOff = placement?.center ?? (rand() * 2 - 1) * slack;
         const cyw = camY + z * Math.tan(pitch);
-        const y0 = cyw + (rand() * 2 - 1) * z * Math.tan(FOV / 2) * 0.62;
+        const y0 = cyw + (placement?.y ?? (rand() * 2 - 1) * z * Math.tan(FOV / 2) * 0.62);
         for (let i = 0; i < glyphs.length; i++) {
           const s = takeFree();
           if (s < 0) return;
           const along = centerOff + (i - (glyphs.length - 1) * 0.5) * step;
-          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.015 : 0; flife[s] = strong ? 1.15 : 0.85; fdel[s] = i * 0.015;
+          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.015 : 0; flife[s] = placement ? 2.4 : strong ? 1.15 : 0.85; fdel[s] = i * 0.015; flyric[s] = placement ? 1 : 0;
           fx[s] = camX + along * RIGHT[0]; fy[s] = y0 + along * RIGHT[1]; fz[s] = z + along * RIGHT[2];
           fsize[s] = size; fg[s] = glyphs[i]; fvy[s] = 0; fvx[s] = 0;
         }
+      }
+
+      let lineId, lineAt = 0, queued = [];
+      function updateLine(t, bpm, home) {
+        const line = home ? null : ctx.lyrics?.line;
+        if (line?.id !== lineId || (line && line.at < lineAt - 0.15)) {
+          queued = [];
+          lineId = line?.id;
+          // The previous line fades out as the next one starts.
+          for (let k = 0; k < MAXF; k++) if (falive[k] && flyric[k]) flife[k] = Math.min(flife[k], fage[k] - fdel[k] + 0.3);
+          if (line) {
+            const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
+            const size = Math.min(CELL * 1.5, half / 6);
+            // Lay the line out in centred rows so it reads left to right as it is sung.
+            const rows = [[]];
+            let x = 0;
+            for (const word of line.words) {
+              const width = word.text.length * size * 0.74;
+              if (x && x + width > 2 * half) { rows.push([]); x = 0; }
+              rows.at(-1).push({ word, width, x });
+              x += width + size;
+            }
+            rows.forEach((row, r) => {
+              const span = row.at(-1).x + row.at(-1).width;
+              for (const { word, width, x } of row) if (word.at >= line.at - 0.15) queued.push({
+                text: word.text, at: word.at, center: x + width / 2 - span / 2, y: 1 - r * size * 1.5, size
+              });
+            });
+            queued.sort((a, b) => a.at - b.at);
+            if (line.start && wordT > 6 && ctx.lyrics.hook?.length) startWord('dot', bpm, false);
+          }
+        }
+        lineAt = line?.at ?? 0;
+        while (queued.length && queued[0].at <= lineAt + 0.016) beatWord(t, line.chorus, false, queued.shift());
       }
 
       // drop word: readable chorus word when lyrics are active, else fixed cipher in runes
@@ -465,7 +502,7 @@ void main(){
       }
 
       function startWord(settingText, bpm, instant) {
-        const lyricWords = getLyricsWords();
+        const lyricWords = ctx.lyrics?.hook?.length ? ctx.lyrics.hook : getLyricsWords();
         let text, useReadable;
         if (lyricWords) {
           const topN = Math.min(lyricWords.length, 3);
@@ -556,6 +593,7 @@ void main(){
           if (q !== builtQ) { builtQ = q; NC = QUAL[q].cols; zFar = q === 'tile' || q === 'mini' ? ZF * 0.5 : ZF; for (let i = 0; i < NC; i++) spawn(i, true); }
 
           // drop word sequence
+          updateLine(t, audio.bpm, home);
           if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && wordT > 6) startWord(S.word || 'dot', audio.bpm, snap && !audio.drop);
           wordT += dt;
           const flyT = 0.75;
@@ -590,13 +628,14 @@ void main(){
             beatN++;
             const every = sec === 'calm' ? 2 : sec === 'break' ? 3 : 1;
             if ((audio.beat && beatN % every === 0) || (audio.snare.hit && sec !== 'calm')) {
-              if (!(home && rand() < 0.45)) {
+              const synced = ctx.lyrics?.mode === 'synced';
+              if (!(home && rand() < 0.45) && (!synced || (audio.beat && beatN % 2 === 0))) {
                 beatWord(t, sec === 'drop' || audio.kick.hit);
-                if (wDrop > 0.5 || wBuild > 0.6) beatWord(t, false);
+                if (!synced && (wDrop > 0.5 || wBuild > 0.6)) beatWord(t, false);
               }
             }
           }
-          if (snap && sec !== 'drop') { beatWord(t, false, true); if (sec === 'build') beatWord(t, false, true); }
+          if (snap && sec !== 'drop' && ctx.lyrics?.mode !== 'synced') { beatWord(t, false, true); if (sec === 'build') beatWord(t, false, true); }
 
           // free glyph update (word targets live in camera space so the word stays framed)
           const FX = -V[2], FY = -V[6], FZ = -V[10];
@@ -610,7 +649,9 @@ void main(){
               if (a > flife[s]) { falive[s] = 0; continue; }
               if (a < 0) continue;
               x = fx[s]; y = fy[s]; z = fz[s];
-              const flash = a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0);
+              // Timed lyric words fade slowly enough to read, then over their last 0.3 s.
+              const flash = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * (flyric[s] ? 1.1 : 3.0))) *
+                (flyric[s] ? clamp((flife[s] - a) / 0.3) : 1);
               br = flash * 2.6 * (home ? 0.5 : 1);
               g = a < 0.16 ? ((rand() * RUNE_COUNT) | 0) : fg[s];
             } else {
