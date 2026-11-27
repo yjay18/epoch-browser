@@ -23,29 +23,8 @@ const realtimeMedia = `(function playing(root) {
 })(document)`;
 const sourceOf = s => s.mic ? s.W : s.pin;
 let inFlight;
-  const STOPWORDS = new Set([
-    'the', 'and', 'for', 'that', 'this', 'with', 'you', 'your', 'youre', 'yours',
-    'are', 'was', 'were', 'have', 'has', 'had', 'not', 'but', 'all', 'can', 'cant',
-    'out', 'one', 'two', 'our', 'ours', 'who', 'whom', 'get', 'got', 'let', 'lets',
-    'say', 'said', 'she', 'her', 'hers', 'him', 'his', 'its', 'they', 'them',
-    'their', 'theirs', 'there', 'then', 'than', 'what', 'when', 'where', 'why',
-    'how', 'will', 'would', 'could', 'should', 'just', 'like', 'from', 'into',
-    'onto', 'over', 'under', 'been', 'being', 'very', 'some', 'more', 'most',
-    'only', 'also', 'back', 'down', 'here', 'come', 'came', 'know', 'knew',
-    'make', 'made', 'take', 'took', 'want', 'yeah', 'yea', 'yep', 'nah', 'ooh',
-    'ooo', 'ahh', 'aah', 'hey', 'whoa', 'woah', 'uhh', 'hmm', 'mmm', 'lalala',
-    'gonna', 'wanna', 'gotta', 'dont', 'doesnt', 'didnt', 'wont', 'isnt', 'arent',
-    'wasnt', 'werent', 'ive', 'thats', 'theres', 'theyre', 'couldnt', 'wouldnt',
-    'shouldnt', 'aint', 'cause', 'cuz', 'bout', 'right', 'well', 'now', 'too',
-    'off', 'way', 'see', 'saw', 'look', 'keep', 'kept', 'tell', 'told', 'give',
-    'gave', 'still', 'even', 'much', 'many', 'such', 'each', 'both', 'few',
-    'own', 'same', 'other', 'through', 'about', 'after', 'before', 'between',
-    'while', 'because', 'until', 'since', 'every', 'never', 'really', 'think',
-    'thought', 'doing', 'done', 'does', 'did', 'going', 'goes', 'went', 'put',
-    'she', 'hes', 'shes', 'weve', 'youve', 'youd', 'hed', 'shed', 'theyd',
-    'ill', 'youll', 'hell', 'shell', 'theyll',
-    'yes', 'nope', 'okay', 'alright', 'ohhh', 'yeahh', 'uhuh',
-  ]);
+const lrc = require('./visualizer-lrc');
+const { STOPWORDS } = lrc;
 
 
 function inCall(wc) {
@@ -70,7 +49,7 @@ function candidates(s, ctx) {
 
 function controlsAvailable(s) {
   const { profile } = s.W;
-  return s.design === 'glyph-rain' && !profile.incognito && settings.aiOn() && !!keys.keyFor(SLOT, profile);
+  return s.design === 'glyph-rain' && !profile.incognito && (!s.mic || (settings.aiOn() && !!keys.keyFor(SLOT, profile)));
 }
 
 function eligible(s, ctx) {
@@ -78,35 +57,70 @@ function eligible(s, ctx) {
   if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
       s.design !== 'glyph-rain' || !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
-  if (!s.mic && (!s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
+  if (!s.mic && (s.song?.state !== 'none' || !s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
   if (s.mic && ctx.visualizerPlaybackAudible()) return false;
   return !candidates(s, ctx).some(wc => inCall(wc) || (s.mic && wc.isCurrentlyAudible()));
 }
 
-async function probeChildren(wc, count) {
-  // Electron exposes isolated execution on WebContents and Chromium's local frame tree.
-  const debuggerClient = wc.debugger;
-  if (!debuggerClient.isAttached()) debuggerClient.attach();
-  const { frameTree } = await debuggerClient.sendCommand('Page.getFrameTree');
-  const children = tree => (tree.childFrames || []).flatMap(child => [child.frame.id, ...children(child)]);
-  const ids = children(frameTree);
-  if (ids.length !== count) return true;
-  const results = await Promise.all(ids.map(async frameId => {
-    const { executionContextId } = await debuggerClient.sendCommand('Page.createIsolatedWorld', {
-      frameId, worldName: 'dot-visualizer-lyrics'
-    });
-    const { result, exceptionDetails } = await debuggerClient.sendCommand('Runtime.evaluate', {
-      expression: realtimeMedia, contextId: executionContextId, returnByValue: true
-    });
-    return !!exceptionDetails || result?.value !== false;
-  }));
-  return results.some(Boolean);
+const probes = new WeakMap();
+function probeChildren(wc, count, until) {
+  const pending = (probes.get(wc) || Promise.resolve()).catch(() => {}).then(async () => {
+    if (Date.now() >= until || wc.isDestroyed()) return true;
+    const client = wc.debugger, sessions = new Map(), seen = new Set();
+    const command = (name, args, session) => client.sendCommand(name, args, session);
+    const auto = (autoAttach, session) => command('Target.setAutoAttach', {
+      autoAttach, waitForDebuggerOnStart: false, flatten: true
+    }, session);
+    const attached = (_event, method, params, parent) => {
+      if (method === 'Target.attachedToTarget') sessions.set(params.sessionId, { parent, type: params.targetInfo.type });
+    };
+    const ids = tree => [tree.frame.id, ...(tree.childFrames || []).flatMap(ids)];
+    async function inspect(session) {
+      const { frameTree } = await command('Page.getFrameTree', {}, session);
+      const frames = ids(frameTree);
+      if (!session) frames.shift();
+      for (const frameId of frames) {
+        if (Date.now() >= until || seen.has(frameId)) return true;
+        seen.add(frameId);
+        const { executionContextId } = await command('Page.createIsolatedWorld', {
+          frameId, worldName: 'dot-visualizer-lyrics'
+        }, session);
+        const { result, exceptionDetails } = await command('Runtime.evaluate', {
+          expression: realtimeMedia, contextId: executionContextId, returnByValue: true
+        }, session);
+        if (exceptionDetails || result?.value !== false) return true;
+      }
+      return false;
+    }
+    if (!client.isAttached()) client.attach();
+    client.on('message', attached);
+    try {
+      if (await inspect()) return true;
+      await auto(true);
+      for (const [session, { type }] of sessions) {
+        if (Date.now() >= until) return true;
+        if (type !== 'iframe') continue;
+        if (await inspect(session)) return true;
+        await auto(true, session);
+      }
+      return seen.size !== count;
+    } finally {
+      for (const [sessionId, { parent }] of [...sessions].reverse()) {
+        await command('Target.detachFromTarget', { sessionId }, parent).catch(() => {});
+      }
+      await auto(false).catch(() => {});
+      client.removeListener('message', attached);
+    }
+  });
+  probes.set(wc, pending);
+  return pending;
 }
 
 async function hasRealtimeMedia(s, ctx) {
   const webTabs = () => candidates(s, ctx).filter(wc => wc && !wc.isDestroyed() && /^https?:/.test(wc.getURL()));
   const tabs = new Map(webTabs().map(wc => [wc, frameEpochs.get(wc)]));
   let deadline;
+  const until = Date.now() + 1000;
   try {
     return await Promise.race([
       new Promise(resolve => { deadline = setTimeout(() => resolve(true), 1000); }),
@@ -114,7 +128,7 @@ async function hasRealtimeMedia(s, ctx) {
         const frames = wc.mainFrame.framesInSubtree;
         const playing = await Promise.all([
           wc.executeJavaScriptInIsolatedWorld(CALL_WORLD, [{ code: realtimeMedia }]),
-          frames.length > 1 ? probeChildren(wc, frames.length - 1) : false
+          frames.length > 1 ? probeChildren(wc, frames.length - 1, until) : false
         ]);
         const current = wc.mainFrame.framesInSubtree;
         return playing.some(result => result !== false) || frameEpochs.get(wc) !== epoch ||
@@ -126,15 +140,87 @@ async function hasRealtimeMedia(s, ctx) {
   finally { clearTimeout(deadline); }
 }
 
+function clearSong(s) {
+  s.song?.lookup?.abort();
+  s.song = null;
+}
+
 function invalidate(s) {
+  clearSong(s);
+  invalidateClips(s);
+}
+
+function invalidateClips(s) {
   s.lyricRequest?.abort();
   s.lyricGeneration = (s.lyricGeneration || 0) + 1;
   s.lyricPolicy = undefined;
+  s.lyricEnabled = false;
+  s.lyricStatus = '';
   s.lyricWords = new Map();
   s.lyricResult = undefined;
 }
 
+const NOW_PLAYING_WORLD = 1016;
+let songRevision = 0;
+const nowPlaying = `(() => {
+  const metadata = navigator.mediaSession?.metadata;
+  const media = [...document.querySelectorAll('audio, video')]
+    .filter(el => Number.isFinite(el.duration) && el.duration > 0 && !el.ended)
+    .sort((a, b) => Number(a.paused) - Number(b.paused) || b.duration - a.duration)[0];
+  return { title: metadata?.title, artist: metadata?.artist, album: metadata?.album,
+    duration: media?.duration, currentTime: media?.currentTime, paused: media?.paused, rate: media?.playbackRate };
+})()`;
+const number = (value, min, max) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
+
+function syncSong(s, ctx) {
+  const wc = s.source, profile = s.W.profile;
+  if (s.automatic || s.mic || s.design !== 'glyph-rain' || profile.incognito || !s.rate ||
+      !settings.of(profile).get('visualizer').lyrics || !wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) {
+    clearSong(s);
+    return;
+  }
+  const base = providerBase(ctx, 'https://lrclib.net');
+  const document = documents.get(wc);
+  if (s.song?.wc !== wc || s.song.document !== document) {
+    clearSong(s);
+    s.song = { wc, document, state: base ? 'pending' : 'none', lastRead: 0, revision: 0 };
+  }
+  const song = s.song;
+  const now = Date.now();
+  if (!base || s.songRead || now - song.lastRead < 1000) return;
+  song.lastRead = now;
+  const read = s.songRead = wc.executeJavaScriptInIsolatedWorld(NOW_PLAYING_WORLD, [{ code: nowPlaying }]);
+  const current = () => s.song === song && documents.get(wc) === document;
+  void read.catch(() => null).then(raw => {
+    if (!current()) return;
+    const string = key => String(raw?.[key] ?? '').trim().slice(0, 300);
+    const meta = lrc.clean({ title: string('title'), artist: string('artist'), album: string('album') });
+    const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
+    song.clock = { duration, time: number(raw?.currentTime, 0, duration), at: Date.now(),
+      rate: raw?.paused === false ? number(raw.rate, 0, 16) : 0 };
+    const key = JSON.stringify([meta.track.toLowerCase(), meta.artist.toLowerCase()]);
+    if (key === song.key) return;
+    song.key = key;
+    song.revision = ++songRevision;
+    song.lookup?.abort();
+    song.result = null;
+    song.state = meta.track ? 'pending' : 'none';
+    sync(s, ctx);
+    if (!meta.track) return;
+    const lookup = song.lookup = new AbortController();
+    void lrc.lookup({ ...meta, duration }, { base, fetch, userAgent: 'Dot/' + ctx.app.getVersion(),
+      signal: lookup.signal }).then(result => {
+      if (!current() || lookup.signal.aborted) return;
+      song.result = result;
+      song.words = [...new Set([...result.hook, ...result.words])];
+      song.state = result.status;
+      sync(s, ctx);
+    });
+  }).finally(() => { if (s.songRead === read) s.songRead = null; });
+}
+
 function sync(s, ctx) {
+  syncSong(s, ctx);
   if (!s.lyricReady || !s.helper || s.helper.isDestroyed()) return;
   if (!eligible(s, ctx)) return applyPolicy(s, ctx, false);
   if (s.lyricProbe === s.helper) return;
@@ -157,7 +243,7 @@ function applyPolicy(s, ctx, allowed) {
   const enabled = allowed && status === 'Listening for lyrics' && (!ctx.isTest || !!ctx.visualizerLyricsBaseURL);
   const policy = enabled + ':' + status;
   if (s.lyricPolicy === policy) return;
-  if (!allowed || s.lyricPolicy === undefined) invalidate(s);
+  if (!allowed || s.lyricPolicy === undefined) invalidateClips(s);
   else if (!enabled) s.lyricGeneration++;
   s.lyricPolicy = policy;
   s.lyricEnabled = enabled;
@@ -166,7 +252,31 @@ function applyPolicy(s, ctx, allowed) {
 }
 
 function snapshot(s) {
+  const song = s.song, result = song?.result;
+  if (result && result.status !== 'none') {
+    const clock = song.clock;
+    const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 &&
+      Math.abs(clock.duration - result.duration) <= 3;
+    let line = null;
+    if (synced) {
+      const position = Math.min(clock.duration, clock.time + Math.max(0, Date.now() - clock.at) / 1000 * clock.rate);
+      const lines = result.lines;
+      let lo = 0, hi = lines.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (lines[mid].t <= position) lo = mid + 1;
+        else hi = mid;
+      }
+      const entry = lines[lo - 1];
+      if (entry?.text && (entry.end === undefined || position < entry.end)) line = {
+        id: song.revision + ':' + lo, at: position - entry.t, chorus: entry.chorus, start: entry.start, words: entry.words
+      };
+    }
+    return { enabled: true, status: '', words: song.words,
+      latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook, line };
+  }
   return {
+    mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
   };
@@ -190,12 +300,12 @@ function ingest(s, data, drop, key) {
   s.lyricResult = { words, latest: [...latest].slice(0, 100) };
 }
 
-function endpoint(ctx) {
-  if (!ctx.isTest) return 'https://api.elevenlabs.io/v1/speech-to-text';
+function providerBase(ctx, production) {
+  if (!ctx.isTest) return production;
   try {
     const base = new URL(ctx.visualizerLyricsBaseURL);
     if (base.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(base.hostname) && !base.username && !base.password) {
-      return new URL('/v1/speech-to-text', base).href;
+      return base.origin;
     }
   } catch {}
 }
@@ -215,7 +325,8 @@ async function clip(s, value, ctx) {
     return;
   }
   const usd = seconds * USD_PER_SECOND;
-  const now = Date.now(), profile = s.W.profile, target = endpoint(ctx);
+  const now = Date.now(), profile = s.W.profile, base = providerBase(ctx, 'https://api.elevenlabs.io');
+  const target = base && new URL('/v1/speech-to-text', base).href;
   while (requests.length && now - requests[0] >= 60000) requests.shift();
   if (!target || generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx) ||
       inFlight || requests.length >= 2 || usage.checkCap({ provider: SLOT, usd })) return;

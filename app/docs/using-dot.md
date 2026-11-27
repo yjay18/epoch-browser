@@ -372,14 +372,19 @@ with either `ELEVENLABS_API_KEY` or `XI_API_KEY` in the .env file. Settings ›
 Visualizer shows when the key is saved.
 
 Open Settings › **Visualizer** to change the design, palette, intensity and
-placements, or save an ElevenLabs key. With a saved key
-and AI enabled, turn on **Lyrics** in the Glyph rain quick controls. Lyrics use
-short clips from a pinned tab or an explicitly opened mic. Close and reopen the
-visualizer to bind a new source. Turn on **Lyrics** again for each mic session.
-Dot pauses clips during calls on the pinned tab. Mic lyrics pause during
-silence, calls or audible Dot playback, including visualizer PiP.
-Lyrics are unavailable in private windows and while AI features are off.
-Transcribed minutes and estimated charges appear in Settings › **Spending**.
+placements, or save an ElevenLabs key. Turn on **Lyrics** in the Glyph rain
+quick controls to see words timed to a song. Home can offer **Show lyrics**
+while a tab in the same window is playing. Accepting opens Glyph rain pinned
+to that tab.
+
+Dot sends the song title, artist, album and duration to LRCLIB. Tab lookup
+works with AI features off. When LRCLIB has no lyrics, Dot can send short
+clips from a pinned tab to ElevenLabs if AI is on and a key is saved.
+Microphone lyrics use ElevenLabs and require turning on **Lyrics** for each
+mic session. Dot pauses clips during calls on the pinned tab. Mic lyrics pause
+during silence, calls or audible Dot playback, including visualizer PiP.
+Lyrics are unavailable in private windows. Transcribed minutes and estimated
+charges appear in Settings › **Spending**.
 
 Unset placements follow macOS Reduce motion, which also softens the
 full-screen effects.

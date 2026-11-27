@@ -40,7 +40,7 @@ function updateAnalysis(source) {
   owner.helper.send('viz:analysis', full);
 }
 
-const playing = new Map(), privateConsent = new WeakSet();
+const playing = new Map(), privateConsent = new WeakSet(), offered = new WeakSet();
 let order = 0, context, suspended = false, locked = false;
 const captureAllowed = () => !suspended && !locked;
 const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
@@ -179,6 +179,7 @@ function watch(W, id, wc) {
     for (const s of presentations()) if (s.mic || s.pin === wc) lyrics.invalidate(s);
     mediaPolicyChanged();
     if (!top) return;
+    offered.delete(wc);
     restoring.delete(wc);
     playing.delete(wc);
     for (const s of presentations()) {
@@ -379,6 +380,30 @@ function removeHome(s) {
   s.homeFade = null;
 }
 
+function offerLyrics(s, record) {
+  if (s.offer && s.offer.record !== record) {
+    s.offer.controller.abort();
+    s.offer = null;
+  }
+  const { W } = s;
+  if (!record || record.W !== W || W.profile.incognito || offered.has(record.wc) ||
+      W.prompts.size || W.shellView.webContents.isFocused()) return;
+  offered.add(record.wc);
+  const controller = new AbortController();
+  const offer = s.offer = { record, controller };
+  void context.promptInWindow(W, {
+    kind: 'visualizer', origin: 'Visualizer', text: 'Show lyrics for this song?',
+    choices: [{ id: 'yes', label: 'Show lyrics' }, { id: 'no', label: 'Not now' }], safe: 'no'
+  }, { signal: controller.signal, timeoutMs: 15000 }).then(choice => {
+    if (s.offer !== offer) return;
+    s.offer = null;
+    if (choice !== 'yes' || W.win.isDestroyed() || W.tabs.wcOf(record.id) !== record.wc ||
+        record.wc.isDestroyed() || !/^https?:/.test(record.wc.getURL())) return;
+    preferences.patch(settingsStore.of(W.profile), { lyrics: true });
+    return open(W, { design: 'glyph-rain', tabId: record.id });
+  });
+}
+
 function sync(W, snapshot) {
   if (snapshot) W.vizTabs = snapshot;
   const s = automatic.get(W);
@@ -439,6 +464,7 @@ function sync(W, snapshot) {
       homeFrame(s, { active: false });
       s.homeFade = setTimeout(() => removeHome(s), FADE);
     }
+    offerLyrics(s, home && source ? record : null);
     if (source !== s.source) {
       release(s);
       s.source = source;
@@ -528,6 +554,7 @@ function bind(W) {
   win.once('closed', () => {
     stop();
     automatic.delete(W);
+    offerLyrics(s, null);
     removeHome(s);
     release(s);
     if (picture?.W === W) disposePresentation(picture);

@@ -28,6 +28,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
+§269 uses LRCLIB for opt-in tab lyrics in Glyph rain. Only track metadata and duration are sent. Explicit tab presentations can use it with AI off. Timings require a matching media duration. Pinned tabs can use Scribe when LRCLIB has no usable lyrics, subject to the existing clip checks. Mic lyrics retain fresh consent and Scribe. The call probe includes cross-site iframe sessions and fails closed.
+
 §262 moves Lyrics to the Glyph rain quick controls and adds explicit source-pinned visualizer PiP. The panel stays idle when playback pauses, works with automatic Mini window off and suppresses automatic video PiP for its source.
 
 §260 adds profile visualizer options and opt-in Glyph rain lyrics. Main validates the listener, source generation, container signature, size and duration before uploading. Disabling lyrics or losing the source invalidates the recording and aborts the request.
@@ -149,6 +151,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [tab-audio.js](../../tab-audio.js) — Chosen-tab audio lifetime and isolated-world polling. No preload, page messages, disk or model calls.
 - [transcription-socket.js](../../transcription-socket.js) — Chromium WebSocket transport: follows macOS proxy/VPN settings like §55 HTTP and Realtime WebRTC. A disposable, sandboxed transport document…
 - [transcription.js](../../transcription.js) — Transcription-only Realtime protocol. No capture, credentials, files or automatic reconnect.
+- [visualizer-lrc.js](../../visualizer-lrc.js) — Parse and rank lyrics and query LRCLIB from the main process.
 - [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
 - [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.

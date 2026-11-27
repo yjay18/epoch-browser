@@ -372,8 +372,10 @@ void main(){
         return lyr.words;
       }
 
-      function beatWord(t, strong, aged) {
-        const lyricWords = getLyricsWords();
+      function beatWord(t, strong, aged, placement) {
+        const synced = ctx.lyrics?.mode === 'synced';
+        const lyricWords = placement ? [placement.text] : synced ? ctx.lyrics.line?.words.map(word => word.text) : getLyricsWords();
+        if (synced && !lyricWords?.length) return;
         let glyphs;
         if (lyricWords) {
           const poolN = Math.min(lyricWords.length, 8);
@@ -390,15 +392,15 @@ void main(){
           glyphs = new Array(len);
           for (let i = 0; i < len; i++) glyphs[i] = (rand() * RUNE_COUNT) | 0;
         }
-        const z = 5 + rand() * 8;
-        const size = CELL * (1.2 + 0.5 * rand());
+        const z = placement ? 10 : 5 + rand() * 8;
+        const size = placement?.size ?? CELL * (1.2 + 0.5 * rand());
         const step = size * (lyricWords ? 0.74 : 0.95);
         const span = glyphs.length * step;
         const maxHalf = z * Math.tan(FOV / 2) * ASP * 0.76;
         const slack = Math.max(0, maxHalf - span * 0.5);
-        const centerOff = (rand() * 2 - 1) * slack;
+        const centerOff = placement?.center ?? (rand() * 2 - 1) * slack;
         const cyw = camY + z * Math.tan(pitch);
-        const y0 = cyw + (rand() * 2 - 1) * z * Math.tan(FOV / 2) * 0.62;
+        const y0 = cyw + (placement?.y ?? (rand() * 2 - 1) * z * Math.tan(FOV / 2) * 0.62);
         for (let i = 0; i < glyphs.length; i++) {
           const s = takeFree();
           if (s < 0) return;
@@ -407,6 +409,32 @@ void main(){
           fx[s] = camX + along * RIGHT[0]; fy[s] = y0 + along * RIGHT[1]; fz[s] = z + along * RIGHT[2];
           fsize[s] = size; fg[s] = glyphs[i]; fvy[s] = 0; fvx[s] = 0;
         }
+      }
+
+      let lineId, lineAt = 0, queued = [];
+      function updateLine(t, bpm) {
+        const line = home ? null : ctx.lyrics?.line;
+        if (line?.id !== lineId || (line && line.at < lineAt - 0.15)) {
+          queued = [];
+          lineId = line?.id;
+          if (line) {
+            const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
+            const size = Math.min(CELL * 1.5, half / 6);
+            let x = -half, y = 1;
+            for (const word of line.words) {
+              const width = word.text.length * size * 0.74;
+              if (x + width > half) { x = -half; y -= size * 1.5; }
+              if (word.at >= line.at - 0.15) queued.push({
+                text: word.text, at: word.at, center: x + width / 2, y, size
+              });
+              x += width + size;
+            }
+            queued.sort((a, b) => a.at - b.at);
+            if (line.start && wordT > 6 && ctx.lyrics.hook?.length) startWord('dot', bpm, false);
+          }
+        }
+        lineAt = line?.at ?? 0;
+        while (queued.length && queued[0].at <= lineAt + 0.016) beatWord(t, line.chorus, false, queued.shift());
       }
 
       // drop word: readable chorus word when lyrics are active, else fixed cipher in runes
@@ -465,7 +493,7 @@ void main(){
       }
 
       function startWord(settingText, bpm, instant) {
-        const lyricWords = getLyricsWords();
+        const lyricWords = ctx.lyrics?.hook?.length ? ctx.lyrics.hook : getLyricsWords();
         let text, useReadable;
         if (lyricWords) {
           const topN = Math.min(lyricWords.length, 3);
@@ -556,6 +584,7 @@ void main(){
           if (q !== builtQ) { builtQ = q; NC = QUAL[q].cols; zFar = q === 'tile' || q === 'mini' ? ZF * 0.5 : ZF; for (let i = 0; i < NC; i++) spawn(i, true); }
 
           // drop word sequence
+          updateLine(t, audio.bpm);
           if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && wordT > 6) startWord(S.word || 'dot', audio.bpm, snap && !audio.drop);
           wordT += dt;
           const flyT = 0.75;
@@ -590,13 +619,14 @@ void main(){
             beatN++;
             const every = sec === 'calm' ? 2 : sec === 'break' ? 3 : 1;
             if ((audio.beat && beatN % every === 0) || (audio.snare.hit && sec !== 'calm')) {
-              if (!(home && rand() < 0.45)) {
+              const synced = ctx.lyrics?.mode === 'synced';
+              if (!(home && rand() < 0.45) && (!synced || (audio.beat && beatN % 2 === 0))) {
                 beatWord(t, sec === 'drop' || audio.kick.hit);
-                if (wDrop > 0.5 || wBuild > 0.6) beatWord(t, false);
+                if (!synced && (wDrop > 0.5 || wBuild > 0.6)) beatWord(t, false);
               }
             }
           }
-          if (snap && sec !== 'drop') { beatWord(t, false, true); if (sec === 'build') beatWord(t, false, true); }
+          if (snap && sec !== 'drop' && ctx.lyrics?.mode !== 'synced') { beatWord(t, false, true); if (sec === 'build') beatWord(t, false, true); }
 
           // free glyph update (word targets live in camera space so the word stays framed)
           const FX = -V[2], FY = -V[6], FZ = -V[10];

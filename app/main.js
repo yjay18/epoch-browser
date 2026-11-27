@@ -797,7 +797,8 @@ let promptSeq = 0;
  * @returns {Promise<string>}
  */
 function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow, onValues } = {}) {
-  if (!alive(W)) return Promise.resolve(req.safe);
+  const yielding = kind => kind === 'checkin' || kind === 'visualizer';
+  if (!alive(W) || (req.kind === 'visualizer' && W.prompts.size)) return Promise.resolve(req.safe);
   return new Promise(resolve => {
     const id = 'p' + (++promptSeq);
     const onAbort = () => finish(req.safe);
@@ -830,7 +831,7 @@ function prompt(W, req, { signal, timeoutMs = PROMPT_TIMEOUT_MS, onShow, onValue
     } });
     if (signal) { if (signal.aborted) return onAbort(); signal.addEventListener('abort', onAbort, { once: true }); }
     // a check-in never pauses anything, so it never sits in front of a card that asks something (18.3): it goes
-    if (req.kind !== 'checkin') for (const p of [...W.prompts.values()]) if (p.ask.kind === 'checkin') p.finish(p.ask.safe);
+    if (!yielding(req.kind)) for (const p of [...W.prompts.values()]) if (yielding(p.ask.kind)) p.finish(p.ask.safe);
     if (URGENT.has(req.kind)) endPageFs(W); // pass FS: an agent's question, a cap or a takeover request ends a page's full screen first
     send(W, 'prompt:ask', ask); if(MIRRORED(req.kind)){sendTo(W,'chat','prompt:ask',ask);sendTo(W,'lab','prompt:ask',ask);}
     startPromptClock(W);

@@ -13916,3 +13916,21 @@ rather than painting a synthetic clock. `test/e2eVisualizer.js` adds a separate
 regression block for spending rows, Settings focus/draft preservation,
 `WEBGL_lose_context` recovery, Home `directGL` + Dotted pause/resume, and mini
 rAF idleness.
+
+## 269. Synced lyrics, Home lyrics offer and cross-site call probe
+
+Explicit Glyph rain tab presentations use LRCLIB first when lyrics are enabled.
+The only disclosure is track title, artist, album and media duration. AI off does
+not block LRCLIB. Main keeps the lookup and playback clock in memory and trusts
+line timing only when the record and media durations agree within three seconds.
+Scribe is a fallback under its existing authorization policy and receives no
+clips while LRCLIB lyrics are in use. Mic lyrics keep their existing consent.
+
+Home can offer to open the pinned lyrics visualizer once per source document.
+The bar card uses fixed copy, yields to other requests and expires when Home
+stops using that source. Accepting sets the profile Lyrics switch and chooses
+Glyph rain for the new session.
+
+The clip call probe uses flattened CDP auto-attach to inspect cross-site iframe
+sessions recursively. It serializes probes per source, detaches child sessions
+after inspection and withholds clips if inspection is incomplete or times out.
