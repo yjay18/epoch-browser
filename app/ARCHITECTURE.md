@@ -14012,3 +14012,23 @@ landing late. Vocal onsets again defer only to the kick detector. One stray
 onset from a kick under a fading vowel is tolerated: the lyric timer only
 accepts onsets inside a word's window and never fires out of order.
 
+## 274. Automatic lyric sync, runes again and steadier song identity
+
+Main keeps the media position of every vocal onset seen by an explicit Glyph
+rain presentation (each analysis frame, less capture and analysis delay). Every
+2 s it compares the line starts already sung with phrase onsets (onsets after
+0.35 s without singing) and searches shifts over the length gap between the
+media and the lyric record, plus 1.5 s either side. A shift is applied only when
+at least six line starts mostly match and it beats any shift more than 0.25 s
+away by 1.6 times; later estimates within 0.15 s are smoothed and a jump needs
+four more line starts and a twofold margin. Once locked, timed karaoke also runs
+when the lengths differ by up to 30 s (music-video intros and outros), instead
+of falling back to loose words. The timing control shows the total shift,
+automatic plus nudge.
+
+LRCLIB records within 2 s of the media length prefer word timing. The song key
+rounds the media length, so pages refining it while loading do not restart the
+song. Glyph rain's rain, flickers, beat words and big-word particles use the
+runic script again, as before §272. A per-line timing shift learnt from each
+line's first word was tried and dropped: it spread one word's jitter to the line.
+

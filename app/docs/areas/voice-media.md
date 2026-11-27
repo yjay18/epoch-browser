@@ -30,6 +30,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
+§274 adds automatic lyric sync: sung phrase onsets are matched against line starts to find each song's shift, which also unlocks timed karaoke for music videos whose length differs by up to 30 s. Rune glyphs return, word-timed records are preferred and the song key rounds the media length.
+
 §273 reverts the kick-band suppression of vocal onsets, which discarded real sung onsets on songs with busy bass and made karaoke words late.
 
 §272 switches Glyph rain to English letters while lyrics are on, lands the big chorus word on the moment its word is sung instead of on music drops, and fades the quick controls and cursor after 2.5 s unless a control has keyboard focus.

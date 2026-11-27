@@ -415,8 +415,8 @@ void main(){
 
       // Karaoke: the whole line appears dim just before it is sung; the lyric timer lights each word.
       const timer = globalThis.DotVizLyricTimer?.createTimer();
-      // With lyrics on, the rain, flickers and beat words use English letters instead of runes.
-      let glyphBase = 0, glyphCount = RUNE_COUNT;
+      // The rain, flickers, beat words and big-word particles stay in the runic script (lyric words are letters).
+      const glyphBase = 0, glyphCount = RUNE_COUNT;
       const randomGlyph = () => glyphBase + ((rand() * glyphCount) | 0);
       // The chorus word lands on the moment its word is sung, once per chorus block.
       let lineId, hookPlan = null, chorusDone = false, bigWord = '', hookFlash = -9;
@@ -629,9 +629,6 @@ void main(){
           const level = clamp(audio.level * K * 1.2);
           density = clamp((0.2 + 0.45 * level + 0.3 * wBuild + 0.15 * wDrop - 0.12 * wBreak) * (home ? 0.75 : q === 'mini' || q === 'tile' ? 1.35 : 1), 0.1, 0.9);
           if (q !== builtQ) { builtQ = q; NC = QUAL[q].cols; zFar = q === 'tile' || q === 'mini' ? ZF * 0.5 : ZF; for (let i = 0; i < NC; i++) spawn(i, true); }
-
-          const english = !home && !!ctx.lyrics?.enabled;
-          glyphBase = english ? RUNE_COUNT : 0; glyphCount = english ? LETTERS.length : RUNE_COUNT;
 
           // drop word sequence (with synced lyrics the big word only comes from the sung chorus word)
           updateLine(t, audio.bpm, home, audio);
