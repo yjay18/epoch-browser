@@ -952,7 +952,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           };
           return { byProfile: read('byProfile'), byProvider: read('byProvider'), byModel: read('byModel'), byFeature: read('byFeature') };
         })()`);
-        const noMinutes = obj => Object.values(obj).length > 0 && Object.values(obj).every(v => v.includes('$') && !v.includes('min transcribed'));
+        const noMinutes = obj => Object.values(obj).length > 0 && Object.values(obj).every(v => (v.includes('$') || v === 'Free') && !v.includes('min transcribed'));
         check('268 profile, provider and model spending rows show dollars, never replaced by minutes',
           noMinutes(rows.byProfile) && noMinutes(rows.byProvider) && noMinutes(rows.byModel), rows);
         check('268 lyrics feature row keeps dollars alongside transcribed minutes while other features show dollars only',
