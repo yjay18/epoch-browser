@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§271 records visualizer song identification under Song lookup. It uses the shared text spend gate with the cheapest keyed model or the keyed model selected in Settings › Visualizer.
+
 §268 keeps rounded `audioSeconds` in `usage.js`'s `sum()` without replacing any profile, provider, model or non-lyrics feature dollar total in Settings Spending; transcribed minutes appear only beside dollars on the `byFeature.lyrics` row and in `#visualizerMinutes`.
 
 §260 adds the ElevenLabs Scribe slot and records successful clip duration and estimated Scribe charges in Spending. Projected charges count toward the spending caps. The Visualizer settings field receives saved and rejected flags.

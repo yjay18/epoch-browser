@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§271 adds a Song lookup select for explicit tab lyrics. After an LRCLIB miss, AI can identify the song from the raw media-session title, artist, album and duration. Dot retries LRCLIB with validated track and artist fields and caches the identification in memory for the profile session. Song lookup defaults to Cheapest. AI off, private windows, Lyrics off and Song lookup Off block model calls.
+
 §265 measures the tempo ring against elapsed time, smooths onset impulses before autocorrelation, and advances the bar clock on wraps or hard snaps. Onset gain normalization uses a separate decaying peak. Fractional FFT edges keep the rendered bass spectrum in its intended range. First frames use instantaneous hits, Reduce motion suppresses synthetic beats, and Liquid metal uses the 30 Hz thresholds for Home. The Node sync check exercises all four tempos and gains with jitter and silence.
 
 §266 releases capture reservations on helper destruction and reconciles restored playback with a deadline. Known Web Audio playback can resume immediately once audible. Mini restores the pinned or followed source, direct PiP starts in mini mode, and Home audio frames omit the raw waveform.
@@ -154,6 +156,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [visualizer-lrc.js](../../visualizer-lrc.js) — Parse and rank lyrics and query LRCLIB from the main process.
 - [visualizer-lyrics.js](../../visualizer-lyrics.js) — Main owns clip authorization, the credential, network and accounting.
 - [visualizer-settings.js](../../visualizer-settings.js) — The profile&#39;s visualizer choices &#40;settings key &#96;visualizer&#96;&#41;: look, automatic placements and per-design options. bar/home/mini: null follows the…
+- [visualizer-songid.js](../../visualizer-songid.js) — Identify a song using only its transient media-session metadata.
 - [visualizer.js](../../visualizer.js) — The window owns its presentation. Capture belongs to the current source and subscription.
 - [voice-command.js](../../voice-command.js) — Speech routing is deterministic. Only owner surfaces can prepare/execute a plan; models cannot confirm one.
 - [voice-realtime.js](../../voice-realtime.js) — Chat-only Realtime authority. Call ids, tools, transcript ids and budgets are bound to one main-frame renderer.

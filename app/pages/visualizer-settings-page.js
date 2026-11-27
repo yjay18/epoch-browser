@@ -71,6 +71,21 @@
     if (ai) return;
     const section = document.createElement('div');
     section.className = 'visualizer-ai';
+    const lookup = control({ key: 'songLookup', label: 'Song lookup', type: 'select',
+      options: ['off', 'cheapest'] }, next => write({ songLookup: next }), section);
+    const refreshModels = async () => {
+      const result = await api.ai.providers();
+      if (!result.ok || ai !== section) return;
+      lookup.length = 2;
+      for (const provider of result.presets.filter(p => p.keySet)) {
+        for (const { id } of provider.models) lookup.add(new Option(provider.label + ' · ' + id, provider.id + ':' + id));
+      }
+      section.updateLookup();
+    };
+    section.updateLookup = () => {
+      lookup.value = saved.songLookup;
+      if (lookup.selectedIndex < 0) lookup.selectedIndex = 0;
+    };
     const form = document.createElement('form');
     const label = document.createElement('label');
     label.textContent = 'ElevenLabs key';
@@ -104,8 +119,10 @@
     };
     clear.onclick = () => { key.value = ''; void saveKey(''); };
     section.refreshKey = refreshKey;
+    section.refreshModels = refreshModels;
     pane.append(section);
     ai = section;
+    void refreshModels();
     void refreshKey();
   }
   async function render() {
@@ -124,11 +141,13 @@
       if (controls[key].checked !== next) controls[key].checked = next;
     }
     ensureAi(!result.private && document.documentElement.dataset.dotAi !== 'off');
+    ai?.updateLookup();
   }
   api.on('settings:changed', ({ key, value }) => {
     if (key === 'visualizer') { saved = value; void render(); }
+    if (key === 'ai') void ai?.refreshModels();
   });
-  api.on('keys:update', () => ai?.refreshKey());
+  api.on('keys:update', () => { void ai?.refreshKey(); void ai?.refreshModels(); });
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
   motion.addEventListener('change', render);
   api.settings.get().then(result => {

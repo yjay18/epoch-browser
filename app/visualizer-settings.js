@@ -3,7 +3,7 @@
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false });
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, songLookup: 'cheapest' });
 const MAX_OPTIONS = 16, MAX_TEXT = 40;
 
 function fail(message) { throw Object.assign(new Error(message), { code: 'bad-input' }); }
@@ -25,6 +25,10 @@ function validate(value) {
     out[k] = v[k];
   }
   if (v.lyrics !== undefined) { if (typeof v.lyrics !== 'boolean') fail('Choose on or off'); out.lyrics = v.lyrics; }
+  if (v.songLookup !== undefined) {
+    if (typeof v.songLookup !== 'string' || !/^(?:off|cheapest|[a-z0-9-]+:[\w.:/@-]{1,200})$/u.test(v.songLookup)) fail('Choose a song lookup model');
+    out.songLookup = v.songLookup;
+  }
   if (v.options !== undefined) {
     const all = obj(v.options);
     if (!all) fail('Choose valid design options');

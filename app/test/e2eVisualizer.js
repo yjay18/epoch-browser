@@ -13,7 +13,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const requests = [];
   let response = 'words';
   const fixtureKey = 'synthetic-visualizer-fixture-value';
-  const lookups = [];
+  const lookups = [], modelRequests = [];
+  let answer = JSON.stringify({ track: 'Identified Song', artist: 'Identified Artist' });
   const wav = Buffer.alloc(44 + 8000 * 2 * 15);
   wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
   wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
@@ -27,10 +28,23 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length });
       return res.end(wav);
     }
+    if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
+      let raw = '';
+      req.on('data', bytes => { raw += bytes.toString(); });
+      req.on('end', () => {
+        modelRequests.push(JSON.parse(raw));
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: ' + JSON.stringify({
+          choices: [{ delta: { content: answer }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 40, completion_tokens: 20 }
+        }) + '\n\ndata: [DONE]\n\n');
+      });
+      return;
+    }
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
-      if (!['Shining Lights', 'Timed Song', 'Long Song'].includes(track)) {
+      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
@@ -60,6 +74,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const ids = [];
   const store = require('../settings-store').of(P0), sidebar = store.get('sidebar');
   const player = require('../media-player');
+  const providers = require('../providers'), keys = require('../keys');
+  const savedAI = store.get('ai');
+  let modelSlot;
   let privateWindow, secondWindow, restoreTheme;
   const required = async (label, predicate) => {
     const pass = await until(predicate);
@@ -571,7 +588,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     const privateMic = state(privateWindow).helper;
     key(state(privateWindow).screen, 'Escape');
     await required('Escape stops private mic', () => !state(privateWindow) && privateMic.isDestroyed());
-    const keys = require('../keys');
+    providers._setBase('openai', { baseUrl: base + '/v1' });
+    modelSlot = providers.slotOf('openai');
+    await keys.set(fixtureKey, modelSlot);
+    store.set('ai', { ...savedAI, mode: 'paid', provider: 'openai', model: 'gpt-5-mini' });
     await keys.set(fixtureKey, 'elevenlabs');
     require('../settings-store').of(privateWindow.profile).set('visualizer', { design: 'glyph-rain', lyrics: true });
     viz.testFixture(true, null, undefined, base);
@@ -591,6 +611,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     await viz.open(privateWindow, { tabId: privateTab });
     await required('Private tab visualizer is ready', () => state(privateWindow)?.lastFrame);
     check('Private tab sends no LRCLIB request', lookups.length === privateLookupCount && !state(privateWindow).song);
+    check('Private tab sends no song identification request', modelRequests.length === 0);
     const closing = state(privateWindow).helper;
     privateWindow.win.close();
     await required('Window close stops private capture', () => privateWindow.win.isDestroyed() && closing.isDestroyed());
@@ -675,11 +696,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await audio.play();
         audio.currentTime = 6;
       })()`, true);
+      await song.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Lyrics disabled fixture', artist: 'Fixture channel'}); true");
       const pendingLookups = lookups.length;
       await set({ lyrics: false });
       await viz.open(W, { tabId: songTab });
       await required('Disabled Lyrics presentation is ready', ready);
       check('Switch off sends no LRCLIB request', lookups.length === pendingLookups);
+      check('Lyrics off sends no song identification request', modelRequests.length === 0);
+      await song.executeJavaScript("navigator.mediaSession.metadata = new MediaMetadata({title: 'Fixture Artist - Shining Lights (Official Video)', artist: 'FixtureArtistVEVO'}); true");
       await set({ lyrics: true });
       await required('Seek delivers the current synced line', () => delivered.at(-1)?.mode === 'synced' &&
         delivered.at(-1)?.line?.words[0]?.text === 'shining');
@@ -699,6 +723,52 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       });
       await title('Long Song');
       await required('Duration mismatch supplies plain lyrics', () => delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
+      settings.set('aiFeatures', { enabled: false });
+      await required('AI off hides Song lookup in Settings', () =>
+        ISettings("!document.querySelector('#visualizer-songLookup')"));
+      await title('AI off fixture');
+      await required('AI off still completes the LRCLIB miss', () =>
+        state(W)?.song?.state === 'none' &&
+        lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist AI off fixture'));
+      check('AI off sends no song identification request', modelRequests.length === 0);
+      await set({ songLookup: 'off' });
+      settings.set('aiFeatures', { enabled: true });
+      await title('Song lookup off fixture');
+      await required('Song lookup Off still completes the LRCLIB miss', () =>
+        state(W)?.song?.state === 'none' &&
+        lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Song lookup off fixture'));
+      check('Song lookup Off sends no song identification request', modelRequests.length === 0);
+      await required('Settings offers the keyed provider model', () => ISettings(
+        "Array.from(document.querySelector('#visualizer-songLookup').options).some(o => o.value === 'openai:gpt-5-mini')"));
+      await title('Fan upload: the song with the lights');
+      await set({ songLookup: 'openai:gpt-5-mini' });
+      await required('Model identification retries LRCLIB and supplies synced lyrics', () =>
+        modelRequests.length === 1 && state(W)?.song?.state === 'synced');
+      check('The retry queries LRCLIB with the identified track and artist', lookups.some(({ url }) =>
+        url.searchParams.get('track_name') === 'Identified Song' &&
+        url.searchParams.get('artist_name') === 'Identified Artist'));
+      const userMessages = modelRequests[0].messages.filter(message => message.role === 'user');
+      const payload = userMessages[0].content;
+      const input = JSON.parse(typeof payload === 'string' ? payload : payload[0].text);
+      check('Model sees only raw media-session metadata', userMessages.length === 1 &&
+        JSON.stringify(JSON.parse(input.untrusted_page_data)) === JSON.stringify({
+          title: 'Fan upload: the song with the lights', artist: 'Fixture Artist', album: '', duration: 15
+        }));
+      check('Song identification records usage', !!require('../usage').breakdown('feature')['song-lookup']);
+      await title('Long Song');
+      await required('Another play changes the current song', () => state(W)?.song?.result?.duration === 30);
+      await title('Fan upload: the song with the lights');
+      await required('A second play uses the cached identification', () => state(W)?.song?.result?.duration === 15);
+      check('A second play sends no new model request', modelRequests.length === 1);
+      await set({ songLookup: 'cheapest' });
+      for (const [track, invalid] of [['Malformed identification', 'not JSON'],
+        ['Oversized identification', JSON.stringify({ track: 'x'.repeat(201), artist: 'Fixture Artist' })]]) {
+        answer = invalid;
+        const count = modelRequests.length;
+        await title(track);
+        await required(track + ' is ignored', () => modelRequests.length === count + 1 && state(W)?.song?.state === 'none');
+      }
+      await set({ songLookup: 'off' });
       await title('Unknown Song');
       await required('LRCLIB misses enable the pinned Scribe policy', () =>
         state(W)?.lyricEnabled && lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Unknown Song'));
@@ -1328,6 +1398,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     store.set('sidebar', sidebar);
     viz.testFixture(false);
     restoreTheme?.();
+    if (modelSlot) {
+      await keys.clear(modelSlot);
+      providers._setBase('openai', null);
+      store.set('ai', savedAI);
+    }
     preferences.set('visualizer', saved);
     tabs.activate(original);
     for (const id of ids) if (tabs.has(id)) tabs.close(id, { quiet: true });

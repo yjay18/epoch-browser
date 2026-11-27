@@ -24,6 +24,7 @@ const realtimeMedia = `(function playing(root) {
 const sourceOf = s => s.mic ? s.W : s.pin;
 let inFlight;
 const lrc = require('./visualizer-lrc');
+const songId = require('./visualizer-songid');
 const { STOPWORDS } = lrc;
 
 
@@ -193,14 +194,17 @@ function syncSong(s, ctx) {
   const current = () => s.song === song && documents.get(wc) === document;
   void read.catch(() => null).then(raw => {
     if (!current()) return;
-    const string = key => String(raw?.[key] ?? '').trim().slice(0, 300);
-    const meta = lrc.clean({ title: string('title'), artist: string('artist'), album: string('album') });
+    const string = key => String(raw?.[key] ?? '').slice(0, 300);
     const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
+    const metadata = { title: string('title'), artist: string('artist'), album: string('album'), duration };
+    const meta = lrc.clean(metadata);
+    const choice = songId.choice(profile);
     song.clock = { duration, time: number(raw?.currentTime, 0, duration), at: Date.now(),
       rate: raw?.paused === false ? number(raw.rate, 0, 16) : 0 };
-    const key = JSON.stringify([meta.track.toLowerCase(), meta.artist.toLowerCase()]);
+    const key = JSON.stringify([metadata, choice]);
     if (key === song.key) return;
     song.key = key;
+    song.choice = choice;
     song.revision = ++songRevision;
     song.lookup?.abort();
     song.result = null;
@@ -209,7 +213,8 @@ function syncSong(s, ctx) {
     if (!meta.track) return;
     const lookup = song.lookup = new AbortController();
     void lrc.lookup({ ...meta, duration }, { base, fetch, userAgent: 'Dot/' + ctx.app.getVersion(),
-      signal: lookup.signal }).then(result => {
+      signal: lookup.signal, identify: choice ? (_meta, signal) =>
+        songId.identify(profile, metadata, choice, signal, ctx.isTest) : undefined }).then(result => {
       if (!current() || lookup.signal.aborted) return;
       song.result = result;
       song.words = [...new Set([...result.hook, ...result.words])];
@@ -408,6 +413,10 @@ function register(ctx, presentations, configure) {
   }, 'settings');
   settings.onAnyChange((_profile, name) => {
     if (name === 'visualizer' || name === 'aiFeatures') for (const s of presentations()) {
+      if (s.song?.choice && s.song.choice !== songId.choice(s.W.profile) && s.song.state === 'pending') {
+        s.song.lookup?.abort();
+        s.song.key = null;
+      }
       sync(s, ctx);
       if (name === 'aiFeatures') configure(s);
     }

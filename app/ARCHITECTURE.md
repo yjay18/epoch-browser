@@ -13938,3 +13938,18 @@ Glyph rain for the new session.
 The clip call probe uses flattened CDP auto-attach to inspect cross-site iframe
 sessions recursively. It serializes probes per source, detaches child sessions
 after inspection and withholds clips if inspection is incomplete or times out.
+
+## 271. AI song lookup fallback for lyrics
+
+After an LRCLIB miss in an explicit full or PiP tab lyrics presentation,
+Dot can ask a keyed model to identify the song. The user message contains
+only the raw media-session title, artist, album and duration as untrusted
+data. A strict track and artist response supplies LRCLIB query parameters.
+Unknown and invalid answers end the fallback. Identifications, including
+misses, are cached in memory per profile session and raw song. The call
+times out after 15 seconds and follows the lookup's cancellation signal.
+
+Settings › Visualizer offers Off, Cheapest (default) and keyed provider
+models. AI off hides the setting and blocks requests. Private windows and
+presentations with Lyrics off never use the fallback. Calls use the shared
+text transport and spend gate, with usage recorded under Song lookup.

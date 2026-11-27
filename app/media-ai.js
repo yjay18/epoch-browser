@@ -86,7 +86,7 @@ async function gate(P, opts, signal, job, provider, usd) {
   require('./settings-store').requireAI();
   reservations.set(job, usd);
   const pending = pendingSpend();
-  const verdict = await deps().usage.capGate({ kind: 'chat', provider, origin: 'Voice and images', usd: pending, profile: P, signal, stopOnCap: true });
+  const verdict = await deps().usage.capGate({ kind: 'chat', provider, origin: opts.feature === 'song-lookup' ? 'Song lookup' : 'Voice and images', usd: pending, profile: P, signal, stopOnCap: true });
   if (signal.aborted) throw Object.assign(Error(), { mediaError: 'aborted' });
   if (!['ok', 'continue'].includes(verdict)) throw Object.assign(Error(), { mediaError: 'cap' });
 }
@@ -212,9 +212,9 @@ function see(P, opts = {}) {
   });
 }
 // Tool-free transcript work: selected model for notes, cheapest keyed chat model for translation.
-function textChoice(P, cheapest) {
+function textChoice(P, cheapest, selection) {
   const p = deps().providers, ai = deps().settings.of(P).get('ai');
-  const pick = cheapest ? (p.cheapPick(P) || p.freePick(P)) : null;
+  const pick = cheapest ? (p.cheapPick(P) || p.freePick(P)) : selection;
   if (cheapest && !pick) return null;
   const id = pick?.id || (ai.provider === 'openai-compatible' ? p.resolve(ai.baseUrl)?.id || 'custom' : ai.provider), model = pick?.model || ai.model;
   const e = id === 'custom' ? p.resolve(ai.baseUrl) : p.endpoints(id), key = e && keyFor(e.slot, P);
@@ -225,8 +225,9 @@ function textChoice(P, cheapest) {
 function text(P, opts = {}) {
   return run(P, opts, async (signal, job) => {
     const maxTokens = opts.maxTokens ?? 4096;
-    if (!textOk(opts.text, 200000) || !textOk(opts.system, 4000) || !['captions', 'notes'].includes(opts.feature) || opts.untrusted !== true || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8192) return failure('bad-input');
-    const sel = textChoice(P, opts.cheapest === true); if (!sel) return failure('no-key');
+    if (!textOk(opts.text, 200000) || !textOk(opts.system, 4000) || !['captions', 'notes', 'song-lookup'].includes(opts.feature) || opts.untrusted !== true || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8192) return failure('bad-input');
+    const sel = textChoice(P, opts.cheapest === true, opts.selection);
+    if (!sel || (opts.loopbackOnly && !sel.e.loopback)) return failure('no-key');
     const p = deps().providers, input = Math.ceil((opts.text.length + opts.system.length) / 4);
     const estimate = p.costOf({ provider: sel.id, model: sel.model, inTokens: input, outTokens: maxTokens, mode: 'paid' });
     await gate(P, opts, signal, job, sel.id, estimate);
