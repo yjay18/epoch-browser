@@ -103,7 +103,8 @@ function parseLyricsfile(yaml) {
 }
 
 const fold = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
-const tokens = value => fold(value).match(/[a-z]+/g) || [];
+// Apostrophes join contractions ("can't" → "cant"), matching the stopword list.
+const tokens = value => fold(value).replace(/['\u2019]/g, '').match(/[a-z]+/g) || [];
 const content = word => word.length >= 3 && !STOPWORDS.has(word);
 function rank(words, count) {
   const scores = new Map();
@@ -126,8 +127,17 @@ function analyse(lines) {
       all.push(word);
       if (chorus) repeated.push(word);
     }
-    const timed = line.words?.length;
-    const entries = timed ? line.words.flatMap(word => tokens(word.text).map(text => ({ text, at: Math.max(0, word.t - line.t) })))
+    // Lyricsfile splits some words into syllables ("clear", "ly "): join pieces that touch in the line text.
+    const joined = [];
+    let cursor = 0;
+    for (const word of line.words || []) {
+      const piece = word.text.trim(), at = piece ? line.text.indexOf(piece, cursor) : -1;
+      const last = joined.at(-1);
+      if (last && at > 0 && at === cursor && !/\s/.test(line.text[at - 1])) last.text += piece;
+      else joined.push({ text: piece, t: word.t });
+      if (at >= 0) cursor = at + piece.length;
+    }
+    const entries = joined.length ? joined.flatMap(word => tokens(word.text).map(text => ({ text, at: Math.max(0, word.t - line.t) })))
       : raw.map(text => ({ text }));
     let words = entries.filter(word => content(word.text));
     if (!words.length) words = entries.filter(word => word.text.length >= 2).sort((a, b) => b.text.length - a.text.length).slice(0, 1);
@@ -156,34 +166,39 @@ async function request(path, params, { base, fetch, userAgent, signal }) {
       headers: { 'User-Agent': userAgent, Accept: 'application/json' }
     });
     if (response.status === 429 || response.status === 503) {
-      const delay = Math.max(0, Number(response.headers.get('retry-after')) || 0) * 1000;
+      // Edge rejections may omit Retry-After; never retry straight away.
+      const seconds = Number(response.headers.get('retry-after'));
+      const delay = (seconds > 0 ? seconds : response.status === 429 ? 60 : 5) * 1000;
       retryAt = Date.now() + delay * (1 + Math.random() * 0.3);
     }
+    // null is a definite miss; undefined is a failure that must not be cached.
+    if (response.status === 404) { await response.body?.cancel(); return null; }
     if (!response.ok || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') || '') ||
         Number(response.headers.get('content-length')) > BODY_LIMIT) {
       await response.body?.cancel();
-      return null;
+      return undefined;
     }
     const reader = response.body?.getReader();
-    if (!reader) return null;
+    if (!reader) return undefined;
     let bytes = 0;
     const chunks = [];
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > BODY_LIMIT) { await reader.cancel(); return null; }
+      if (bytes > BODY_LIMIT) { await reader.cancel(); return undefined; }
       chunks.push(value);
     }
     return JSON.parse(Buffer.concat(chunks).toString());
-  } catch { return null; }
+  } catch { return undefined; }
   finally { clearTimeout(timeout); }
 }
 
 function lookup(meta, options) {
   const { track, artist, album, duration } = meta;
   const signal = options.signal || new AbortController().signal;
-  const key = JSON.stringify([options.base, track.toLowerCase(), artist.toLowerCase()]);
+  // Music videos and album cuts of one song differ in length, and so do their timings.
+  const key = JSON.stringify([options.base, track.toLowerCase(), artist.toLowerCase(), Math.round(duration) || 0]);
   const none = { status: 'none', duration: 0, lines: [], hook: [], words: [] };
   async function run() {
     if (!track || !options.base || signal.aborted) return none;
@@ -200,11 +215,12 @@ function lookup(meta, options) {
     }]);
     plans.push(['search', params]);
     if (artist) plans.push(['search', { q: artist + ' ' + track }]);
-    let result = none;
+    let result = none, failed = false;
     for (const [path, query] of plans) {
       if (signal.aborted || Date.now() < retryAt) return none;
       const data = await request(path, query, { ...options, signal });
       if (signal.aborted || Date.now() < retryAt) return none;
+      if (data === undefined) failed = true;
       const matches = (path === 'get' ? [data] : Array.isArray(data) ? data.slice(0, 20) : []).flatMap(record => {
         if (!record || typeof record !== 'object' || record.instrumental === true) return [];
         const synced = (record.hasWordSync === true && sized(record.lyricsfile) && parseLyricsfile(record.lyricsfile)) ||
@@ -222,6 +238,7 @@ function lookup(meta, options) {
         break;
       }
     }
+    if (failed && result.status === 'none') return result;
     cache.set(key, result);
     if (cache.size > 64) cache.delete(cache.keys().next().value);
     return result;
@@ -249,6 +266,9 @@ if (require.main === module) {
     const yaml = 'version: "1.0"\nmetadata:\n  title: Track\nlines:\n- text: "Shining lights "\n  start_ms: 1000\n  end_ms: 2000\n  words:\n  - text: "Shining "\n    start_ms: 1250\n    end_ms: 1900';
     assert.deepEqual(analyse(parseLyricsfile(yaml)).lines[0].words, [{ text: 'shining', at: 0.25 }]);
     assert.equal(parseLyricsfile(yaml + '\n    other: 3'), null);
+    const split = { t: 1, text: "I can't see clearly", words: [['I ', 1], ["can't ", 1.2], ['see ', 1.5], ['clear', 2], ['ly', 2.3]]
+      .map(([text, t]) => ({ text, t })) };
+    assert.deepEqual(analyse([split]).lines[0].words, [{ text: 'clearly', at: 1 }]);
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });
@@ -258,7 +278,8 @@ if (require.main === module) {
         base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async (url, options) => {
           assert.equal(options.headers['User-Agent'], 'Dot/test');
           paths.push(url.pathname + (url.searchParams.has('q') ? '?q' : ''));
-          return replies.shift();
+          const reply = replies.shift();
+          return typeof reply === 'function' ? reply() : reply;
         }
       });
       assert.deepEqual(paths, expected);
@@ -270,6 +291,11 @@ if (require.main === module) {
     await run('Bad body', [new Response('html'), new Response('x'.repeat(BODY_LIMIT + 1), {
       headers: { 'Content-Type': 'application/json' }
     }), json([])], ['/api/get', '/api/search', '/api/search?q'], 'none');
+    const down = () => { throw new TypeError('fetch failed'); };
+    await run('Offline', [down, down, down], ['/api/get', '/api/search', '/api/search?q'], 'none');
+    await run('Offline', [json(record)], ['/api/get'], 'synced');
+    await run('Not found', [missing(), json([]), json([])], ['/api/get', '/api/search', '/api/search?q'], 'none');
+    await run('Not found', [], [], 'none');
     await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'none');
     await run('Blocked', [], [], 'none');
     assert.ok(retryAt > Date.now() + 9000);

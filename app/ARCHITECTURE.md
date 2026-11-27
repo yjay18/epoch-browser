@@ -13925,6 +13925,10 @@ not block LRCLIB. Main keeps the lookup and playback clock in memory and trusts
 line timing only when the record and media durations agree within three seconds.
 Scribe is a fallback under its existing authorization policy and receives no
 clips while LRCLIB lyrics are in use. Mic lyrics keep their existing consent.
+The in-memory cache is keyed by track, artist and rounded media length; lookups
+that fail on the network are not cached, and a 429 without Retry-After waits
+60 seconds. Word timings join syllable pieces that touch in the line text.
+Glyph rain lays each timed line out in centred rows and fades it as the next starts.
 
 Home can offer to open the pinned lyrics visualizer once per source document.
 The bar card uses fixed copy, yields to other requests and expires when Home

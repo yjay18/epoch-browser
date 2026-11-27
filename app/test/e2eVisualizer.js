@@ -1242,6 +1242,35 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           lost.restored.glHi > 20 && lost.restored.glError === 0 && lost.restored.errors.length === 0, lost.restored);
         glWin.destroy();
 
+        // §269: every design keeps rendering, and Glyph rain renders a timed chorus line, without throwing.
+        const renderWin = new GLWindow({ show: false, width: 640, height: 360,
+          webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+        try {
+          await renderWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'glyph-rain', fixture: '1' } });
+          const rendered = await renderWin.webContents.executeJavaScript(`(async () => {
+            const line = { id: 'fixture:1', at: 0, chorus: true, start: true, words: [{ text: 'silver', at: 0 }, { text: 'skyline', at: 0.05 }] };
+            window.DotVizLyrics = { getState: () => ({ enabled: true, status: '', mode: 'synced', words: ['silver'], latest: [], hook: ['silver'], line }) };
+            const render = view.render.bind(view), results = {};
+            let count = 0, failure = '';
+            view.render = (...args) => {
+              try { render(...args); count++; } catch (error) { failure ||= String(error?.stack || error); throw error; }
+            };
+            for (const item of DotViz.designs) {
+              count = 0; failure = '';
+              design.value = item.id;
+              design.onchange();
+              syncLoop();
+              for (let i = 0; i < 40 && count < 12 && !failure; i++) await new Promise(r => setTimeout(r, 25));
+              results[item.id] = failure || count;
+            }
+            return results;
+          })()`);
+          check('269 Every design renders without throwing, Glyph rain with a timed chorus line',
+            Object.keys(rendered).length >= 9 && Object.values(rendered).every(value => typeof value === 'number' && value >= 12), rendered);
+        } finally {
+          renderWin.destroy();
+        }
+
         // 4. Home performance: directGL enabled on Home, Dotted rAF paused during takeover and resumed on stop, mini/PiP does not spin idle rAF.
         placements({ bar: false, home: true, mini: false, design: 'orbit' });
         tabs.activate(home);
