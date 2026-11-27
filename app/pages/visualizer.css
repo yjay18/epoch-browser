@@ -2,7 +2,9 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 canvas { display: block; width: 100%; height: 100%; }
 #controls { position: fixed; z-index: 1; top: 14px; right: 14px; display: flex; gap: 6px; align-items: center; transition: opacity .2s; }
 #controls.dormant { opacity: 0; pointer-events: none; }
-#controls:focus-within { opacity: 1; pointer-events: auto; }
+/* Only keyboard focus keeps the controls up; a clicked control lets them fade so the visuals run undisturbed. */
+#controls:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+body[data-mode="full"].idle { cursor: none; }
 select, button { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 4px 8px; font: 13px system-ui; }
 #lyrics-control { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 2px 8px; font: 13px system-ui; }
 #timing { display: flex; align-items: center; gap: 2px; }

@@ -391,7 +391,7 @@ void main(){
           // Short indecipherable rune "word" (3-7 runes)
           const len = 3 + ((rand() * 5) | 0);
           glyphs = new Array(len);
-          for (let i = 0; i < len; i++) glyphs[i] = (rand() * RUNE_COUNT) | 0;
+          for (let i = 0; i < len; i++) glyphs[i] = randomGlyph();
         }
         const z = placement ? 10 : 5 + rand() * 8;
         const size = placement?.size ?? CELL * (1.2 + 0.5 * rand());
@@ -415,7 +415,12 @@ void main(){
 
       // Karaoke: the whole line appears dim just before it is sung; the lyric timer lights each word.
       const timer = globalThis.DotVizLyricTimer?.createTimer();
-      let lineId;
+      // With lyrics on, the rain, flickers and beat words use English letters instead of runes.
+      let glyphBase = 0, glyphCount = RUNE_COUNT;
+      const randomGlyph = () => glyphBase + ((rand() * glyphCount) | 0);
+      // The chorus word lands on the moment its word is sung, once per chorus block.
+      let lineId, hookPlan = null, chorusDone = false, bigWord = '', hookFlash = -9;
+      const bare = text => text.replace(/'/g, '');
       function updateLine(t, bpm, home, audio) {
         const line = home || !timer ? null : ctx.lyrics?.line;
         const words = line?.words?.length ? line : null;
@@ -423,12 +428,18 @@ void main(){
           lineId = line?.id;
           // The previous line fades out as the next one appears.
           for (let k = 0; k < MAXF; k++) if (falive[k] && flyric[k]) { flife[k] = Math.min(flife[k], fage[k] - fdel[k] + 0.3); fword[k] = -1; }
+          hookPlan = null;
+          if (words && !line.chorus) chorusDone = false;
+          if (words && line.chorus && !chorusDone && wordT > 6) {
+            const hooks = new Set((ctx.lyrics.hook || []).map(bare));
+            const index = line.words.findIndex(word => hooks.has(bare(word.text)));
+            if (index >= 0) { hookPlan = { at: line.words[index].at, text: bare(line.words[index].text) }; chorusDone = true; }
+          }
           if (words) {
             const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
             const base = Math.min(CELL * 1.35, half / 7);
             // While the chorus word builds in the centre, the line sits in the lower third so both stay readable.
-            const hookNow = line.start && wordT > 6 && ctx.lyrics.hook?.length;
-            const top = hookNow || wordT < wordBeat + 0.75 + wordBar + 1 ? -0.62 * 10 * Math.tan(FOV / 2) : 1;
+            const top = hookPlan || wordT < wordBeat + wordFly + wordBar + 1 ? -0.62 * 10 * Math.tan(FOV / 2) : 1;
             // Centred rows so the line reads left to right; content words are larger.
             const rows = [[]];
             let x = 0;
@@ -446,12 +457,17 @@ void main(){
                 glow: (word.content ? 1.2 : 1) * (line.chorus ? 1.25 : 1)
               });
             });
-            if (hookNow) startWord('dot', bpm, false);
           }
+        }
+        if (hookPlan && words) {
+          // Fly in over up to 0.6 s so the word lands as it is sung.
+          const until = hookPlan.at - line.at;
+          if (until <= 0.6) { startWord(hookPlan.text, bpm, false, Math.max(0.12, until)); hookPlan = null; }
         }
         if (!timer) return;
         const result = timer.step(words, audio);
         if (!words) return;
+        for (const index of result.fired) if (bigWord && bare(line.words[index].text) === bigWord) hookFlash = t;
         for (let k = 0; k < MAXF; k++) {
           if (!falive[k] || !flyric[k] || fword[k] < 0) continue;
           if (result.changed) flit[k] = -1;
@@ -462,7 +478,7 @@ void main(){
       }
 
       // drop word: readable chorus word when lyrics are active, else fixed cipher in runes
-      let wordT = 99, wordN = 0, wordBeat = 0.5, wordBar = 2, wordInstant = false;
+      let wordT = 99, wordN = 0, wordBeat = 0.5, wordBar = 2, wordFly = 0.75, wordInstant = false;
       const wcv = ctx.createCanvas(256, 64);
       const wx = wcv.getContext('2d', { willReadFrequently: true });
 
@@ -516,10 +532,15 @@ void main(){
         return { img: wx.getImageData(0, 0, wcv.width, wcv.height).data, tw: wcv.width, th: wcv.height };
       }
 
-      function startWord(settingText, bpm, instant) {
+      function startWord(settingText, bpm, instant, land) {
         const lyricWords = ctx.lyrics?.hook?.length ? ctx.lyrics.hook : getLyricsWords();
         let text, useReadable;
-        if (lyricWords) {
+        bigWord = '';
+        if (land !== undefined) {
+          text = String(settingText).slice(0, 12);
+          useReadable = true;
+          bigWord = text;
+        } else if (lyricWords) {
           const topN = Math.min(lyricWords.length, 3);
           text = lyricWords[dropWordIdx % topN].slice(0, 12);
           dropWordIdx++;
@@ -528,8 +549,10 @@ void main(){
           text = String(settingText || 'dot').trim().slice(0, 12) || 'dot';
           useReadable = false;
         }
-        wordBeat = 60 / clamp(bpm || 120, 70, 180); wordBar = wordBeat * 4;
-        wordT = instant ? wordBeat + 0.75 + 0.5 : 0; wordInstant = instant;
+        wordBeat = 60 / clamp(bpm || 120, 70, 180); wordBar = wordBeat * 4; wordFly = 0.75;
+        // A sung chorus word skips the freeze and flies in exactly as long as it takes to land on the word.
+        if (land !== undefined) { wordBeat = 0; wordFly = clamp(land - 0.06, 0.12, 0.75); }
+        wordT = instant ? wordBeat + wordFly + 0.5 : 0; wordInstant = instant;
 
         const { img, tw, th } = rasterizeDropMask(text, useReadable);
         const D = 11;
@@ -547,7 +570,7 @@ void main(){
           for (let tries = 0; tries < 8 && !con[j]; tries++) j = (rand() * NC) | 0;
           const row = Math.floor(cy[j] / CELL) + ((rand() * clen[j]) | 0);
           fsx[s] = cx[j]; fsy[s] = row * CELL; fsz[s] = cz[j];
-          fdel[s] = rand() * 0.25 + (Math.abs(x - tw / 2) / tw) * 0.15;
+          fdel[s] = (rand() * 0.25 + (Math.abs(x - tw / 2) / tw) * 0.15) * (land !== undefined ? 0.15 : 1);
           fvy[s] = 0; fvx[s] = (rand() - 0.5) * 0.6; flife[s] = 0.9 + rand() * 0.9;
           fg[s] = rand() * 1000;
           n++;
@@ -607,11 +630,14 @@ void main(){
           density = clamp((0.2 + 0.45 * level + 0.3 * wBuild + 0.15 * wDrop - 0.12 * wBreak) * (home ? 0.75 : q === 'mini' || q === 'tile' ? 1.35 : 1), 0.1, 0.9);
           if (q !== builtQ) { builtQ = q; NC = QUAL[q].cols; zFar = q === 'tile' || q === 'mini' ? ZF * 0.5 : ZF; for (let i = 0; i < NC; i++) spawn(i, true); }
 
-          // drop word sequence
+          const english = !home && !!ctx.lyrics?.enabled;
+          glyphBase = english ? RUNE_COUNT : 0; glyphCount = english ? LETTERS.length : RUNE_COUNT;
+
+          // drop word sequence (with synced lyrics the big word only comes from the sung chorus word)
           updateLine(t, audio.bpm, home, audio);
-          if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && wordT > 6) startWord(S.word || 'dot', audio.bpm, snap && !audio.drop);
+          if (ctx.lyrics?.mode !== 'synced' && (audio.drop || (sec === 'drop' && prevSec !== 'drop')) && wordT > 6) startWord(S.word || 'dot', audio.bpm, snap && !audio.drop);
           wordT += dt;
-          const flyT = 0.75;
+          const flyT = wordFly;
           const tFly0 = wordBeat, tHold0 = wordBeat + flyT, tRel = tHold0 + wordBar;
           const freeze = wordT < wordBeat ? 1 : 0;
           const wordOn = wordT < tRel + 2.5;
@@ -671,11 +697,11 @@ void main(){
                 if (since >= 0 && since < 0.45) ci = 2;
               } else br = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0)) * 2.6;
               br *= home ? 0.5 : 1;
-              g = a < 0.16 ? ((rand() * RUNE_COUNT) | 0) : fg[s];
+              g = a < 0.16 ? randomGlyph() : fg[s];
             } else {
               const T = wordT;
               const d = fdel[s];
-              g = Math.floor(fract(Math.sin(fg[s] + Math.floor(T * (T < tHold0 ? 12 : 2.5) + fg[s])) * 43758.5) * RUNE_COUNT);
+              g = glyphBase + Math.floor(fract(Math.sin(fg[s] + Math.floor(T * (T < tHold0 ? 12 : 2.5) + fg[s])) * 43758.5) * glyphCount);
               if (T < tFly0 + d) {
                 x = fsx[s]; y = fsy[s]; z = fsz[s];
                 br = T < tFly0 ? 0.6 + 1.4 * (T / tFly0) : 2;
@@ -695,7 +721,7 @@ void main(){
                 y = camY + FY * ftz[s] + (RIGHT[1] * ftx[s] + UP[1] * fty[s]) * pulse;
                 z = FZ * ftz[s] + (RIGHT[2] * ftx[s] + UP[2] * fty[s]) * pulse;
                 fx[s] = x; fy[s] = y; fz[s] = z;
-                br = 1.9 + 0.8 * kickE;
+                br = 1.9 + 0.8 * kickE + 1.3 * Math.exp(-Math.max(0, t - hookFlash) * 5);
               } else {
                 const a = T - tRel - d * 2;
                 if (a > flife[s] + 0.6) { falive[s] = 0; continue; }
@@ -731,7 +757,7 @@ void main(){
           gl.uniform1f(uR.u_cell, CELL);
           gl.uniform1f(uR.u_gt, gt);
           gl.uniform1f(uR.u_hat, hatE);
-          gl.uniform1f(uR.u_base, 0); gl.uniform1f(uR.u_count, RUNE_COUNT);
+          gl.uniform1f(uR.u_base, glyphBase); gl.uniform1f(uR.u_count, glyphCount);
           gl.uniform1f(uR.u_headK, (1.8 + 0.9 * wBuild + 0.6 * wDrop + (freeze ? 1.2 : 0)) * (1 + 0.95 * kickE + 0.45 * snareE));
           gl.uniform1f(uR.u_dim, (wordOn ? lerp(1, 0.2, holdDim) : 1) * (home ? 0.72 : q === 'mini' || q === 'tile' ? 1.25 : 1) * (0.58 + 0.35 * level + 0.32 * kickE + 0.22 * snareE + 0.15 * wBuild + 0.1 * wDrop));
           gl.uniform1f(uR.u_fog, 0.05);

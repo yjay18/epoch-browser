@@ -756,6 +756,30 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await lyricScreen.executeJavaScript('dotViz.look({ lyricNudge: -0.05 }); true');
       await required('270 Nudging back to zero forgets the song', () => delivered.at(-1)?.offset === 0 &&
         !Object.keys(require('../settings-store').of(P0).get('visualizer').lyricOffsets).length);
+      // §272: a control clicked with the mouse does not pin the menu; menu and cursor fade so the visuals run undisturbed.
+      async function clickControl(selector) {
+        const box = await lyricScreen.executeJavaScript(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect();
+          return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; })()`);
+        lyricScreen.sendInputEvent({ type: 'mouseMove', x: box.x, y: box.y });
+        await sleep(100);
+        lyricScreen.sendInputEvent({ type: 'mouseDown', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+        lyricScreen.sendInputEvent({ type: 'mouseUp', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+      }
+      await clickControl('#later');
+      await required('272 Clicking a control wakes the menu', () => lyricScreen.executeJavaScript(
+        "!document.querySelector('#controls').classList.contains('dormant')"));
+      await clickControl('#earlier');
+      await required('272 Mouse clicks still nudge, back to zero', () => delivered.at(-1)?.offset === 0);
+      // Hidden test views do not advance CSS transitions; check the settled state the rules produce.
+      await lyricScreen.executeJavaScript("document.querySelector('#controls').style.transition = 'none'; true");
+      await sleep(3000);
+      const faded = await lyricScreen.executeJavaScript(`(() => { const c = document.querySelector('#controls');
+        return { dormant: c.classList.contains('dormant'), opacity: getComputedStyle(c).opacity,
+          idle: document.body.classList.contains('idle'), focusInside: c.contains(document.activeElement),
+          mode: document.body.dataset.mode, panel: ${!!state(W)?.panel}, rules: [...document.styleSheets].flatMap(sheet => [...sheet.cssRules])
+            .filter(rule => rule.selectorText && c.matches(rule.selectorText) && rule.style.opacity).map(rule => rule.selectorText) }; })()`);
+      check('272 Menu and cursor fade after a mouse click on a control', faded.dormant && faded.opacity === '0' &&
+        faded.idle && !faded.focusInside, faded);
       const comp = state(W).compensation, frameDelay = await lyricScreen.executeJavaScript('visualDelay');
       check('270 Delay compensation is measured, applied and clamped', !!comp &&
         ['capture', 'output', 'base', 'display', 'lyric', 'visual'].every(name => Number.isFinite(comp[name])) &&

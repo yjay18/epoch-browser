@@ -66,8 +66,14 @@ window.dotViz?.onPolicy(configure);
 let timer;
 function showControls() {
   controls.classList.remove('dormant');
+  document.body.classList.remove('idle');
   clearTimeout(timer);
-  timer = setTimeout(() => controls.classList.add('dormant'), 2000);
+  timer = setTimeout(() => {
+    // A control clicked with the mouse keeps focus; let it go so the menu and cursor fade.
+    if (controls.contains(document.activeElement) && !document.activeElement.matches(':focus-visible')) document.activeElement.blur();
+    controls.classList.add('dormant');
+    document.body.classList.add('idle');
+  }, 2500);
 }
 window.addEventListener('mousemove', showControls);
 window.addEventListener('keydown', event => {

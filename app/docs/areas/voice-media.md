@@ -30,6 +30,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
+§272 switches Glyph rain to English letters while lyrics are on, lands the big chorus word on the moment its word is sung instead of on music drops, and fades the quick controls and cursor after 2.5 s unless a control has keyboard focus.
+
 §270 reads the lyric clock four times a second with smoothing and compensates the measured playback delay, holding visualizer frames back on Bluetooth. Line-only lyrics fire each word on detected vocal onsets (`pages/visualizer/lyric-timer.js`), falling back to syllable spacing. Glyph rain shows karaoke lines and the quick controls add a per-song Lyrics timing nudge stored only as a hash.
 
 §269 uses LRCLIB for opt-in tab lyrics in Glyph rain. Only track metadata and duration are sent. Explicit tab presentations can use it with AI off. Timings require a matching media duration. Pinned tabs can use Scribe when LRCLIB has no usable lyrics, subject to the existing clip checks. Mic lyrics retain fresh consent and Scribe. The call probe includes cross-site iframe sessions and fails closed.

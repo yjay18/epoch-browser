@@ -13983,3 +13983,23 @@ Settings › Visualizer offers Off, Cheapest (default) and keyed provider
 models. AI off hides the setting and blocks requests. Private windows and
 presentations with Lyrics off never use the fallback. Calls use the shared
 text transport and spend gate, with usage recorded under Song lookup.
+
+## 272. Lyric glyphs, sung chorus word and fading visualizer controls
+
+With lyrics on, Glyph rain's rain columns, glyph flickers, beat words and the
+particles of the big word use English letters instead of the runic script.
+With timed lyrics, the big word no longer fires on detected music drops: it is
+planned from the first chorus line in each chorus block that contains a hook
+word, flies in for up to 0.6 s with no freeze, and lands as that word is sung
+(particle delays are compressed so the whole word forms on time); the held word
+flashes when the lyric timer fires the word. Untimed and transcribed lyrics keep
+the drop-triggered word.
+
+The quick controls fade after 2.5 s without pointer movement and the cursor
+hides in full mode. Only keyboard focus (`:focus-visible`) keeps the controls up;
+a control clicked with the mouse is blurred when they fade.
+
+The vocal onset signal now also treats a strong low-band transient (kick-band
+positive flux above 0.3) as a drum hit even when the kick detector misses it,
+which removed the false onsets seen when a kick landed under a fading vowel.
+

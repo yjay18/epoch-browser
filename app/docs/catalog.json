@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "272": {
+      "summary": "Lyric glyphs, sung chorus word and fading visualizer controls",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "270", "scope": "chorus word timing and lyric-mode glyphs"},
+        {"kind": "amends", "target": "262", "scope": "quick controls fade and cursor"}
+      ]
+    },
     "270": {
       "summary": "Lyric clock, delay compensation, vocal alignment and karaoke",
       "areas": ["voice-media", "tests"],
