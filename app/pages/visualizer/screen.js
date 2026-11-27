@@ -18,6 +18,20 @@ design.onchange = () => { view.set(DotViz.getDesign(design.value)); window.dotVi
 palette.onchange = () => { DotViz.setPalette(palette.value); window.dotViz?.look({ palette: palette.value }); };
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
+const timing = document.querySelector('#timing'), offsetOut = document.querySelector('#offset');
+const nudge = delta => window.dotViz?.look({ lyricNudge: delta });
+document.querySelector('#earlier').onclick = () => nudge(-0.05);
+document.querySelector('#later').onclick = () => nudge(0.05);
+let shownOffset = null;
+function showTiming(value) {
+  timing.hidden = mode !== 'full' || value?.mode !== 'synced';
+  const offset = Number(value?.offset) || 0;
+  if (offset === shownOffset) return;
+  shownOffset = offset;
+  offsetOut.value = (offset > 0 ? '+' : offset < 0 ? '−' : '') + Math.abs(offset).toFixed(2) + ' s';
+}
+// Frames wait out the measured playback delay so the picture lands with the sound (Bluetooth).
+let visualDelay = 0;
 lyricsSwitch.onchange = () => window.dotViz?.look({ lyrics: lyricsSwitch.checked });
 pip.onclick = () => window.dotViz?.pip();
 document.querySelector('#close').onclick = () => window.dotViz?.close();
@@ -27,6 +41,7 @@ document.body.onclick = event => {
 function configure(policy) {
   if (!policy) return;
   calm = policy.calm;
+  visualDelay = Math.max(0, Math.min(0.4, Number(policy.visualDelay) || 0));
   document.body.dataset.mode = mode = policy.mode;
   if (view.mode !== mode || view.quality !== policy.quality) view.setMode(mode, policy.quality);
   const saved = policy.settings;
@@ -60,6 +75,12 @@ window.addEventListener('keydown', event => {
     event.preventDefault();
     dotViz.close();
   }
+  if (mode === 'full' && (event.key === '[' || event.key === ']') && lyrics?.mode === 'synced') {
+    event.preventDefault();
+    nudge(event.key === '[' ? -0.05 : 0.05);
+    showControls();
+    return;
+  }
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key) || event.target.tagName === 'SELECT') return;
   event.preventDefault();
   const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
@@ -78,6 +99,7 @@ function receive(value) {
   }
   if (!value?.audio && value?.active != null) return;
   lyrics = value?.lyrics;
+  showTiming(lyrics);
   mic.hidden = !value?.mic;
   mic.classList.toggle('lyrics', !!lyrics?.enabled);
   mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');
@@ -86,7 +108,10 @@ function receive(value) {
   if (!frame) seen = null;
   if (mode === 'mini' && active && visible()) draw(frameAt);
 }
-window.dotViz?.onFrame(receive);
+window.dotViz?.onFrame(value => {
+  if (visualDelay > 0.005) setTimeout(receive, visualDelay * 1000, value);
+  else receive(value);
+});
 window.dotVizHome = value => {
   if (mode !== 'home') return;
   configure(value.policy);
@@ -139,8 +164,9 @@ function draw(now) {
       barPhase: bps > 0 ? (frame.barPhase + lag * bps * 0.25) % 1 : frame.barPhase,
       pulse: calm ? 0 : frame.pulse * Math.exp(-lag * 7.5)
     };
-    const decay = { kick: 8.5, snare: 10, hat: 14 };
-    for (const name of ['kick', 'snare', 'hat']) {
+    const decay = { kick: 8.5, snare: 10, hat: 14, vocal: 10 };
+    for (const name of ['kick', 'snare', 'hat', 'vocal']) {
+      if (!frame[name]) continue;
       audio[name] = {
         ...frame[name],
         hit: changed(name),

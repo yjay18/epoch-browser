@@ -12,6 +12,7 @@
   "node agent-confirm.js",
   "node settings-store.js",
   "node visualizer-settings.js",
+  "node pages/visualizer/lyric-timer.js",
   "node visualizer-lrc.js",
   "node test/visualizer-sync.js",
   "node history.js",

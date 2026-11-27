@@ -36,6 +36,7 @@
     kick: { hit: false, strength: 0 },
     snare: { hit: false, strength: 0 },
     hat: { hit: false, strength: 0 },
+    vocal: { hit: false, strength: 0 },
     bpm: 120,
     beatPhase: 0,
     barPhase: 0,
@@ -63,6 +64,7 @@
   const specEdges = new Float32Array(129);
   const bandBins = new Uint16Array(14);
   let kickI0 = 1, kickI1 = 6, snareB0 = 8, snareB1 = 19, snareS0 = 52, snareS1 = 300, hatI0 = 280, hatI1 = 680;
+  let vocalI0 = 11, vocalI1 = 150;
   let lpAlpha = 0.02;
 
   function hzBin(hz) {
@@ -85,6 +87,7 @@
     snareB0 = hzBin(170); snareB1 = Math.max(snareB0 + 2, hzBin(420));
     snareS0 = hzBin(2100); snareS1 = Math.max(snareS0 + 4, hzBin(5800));
     hatI0 = hzBin(7000); hatI1 = Math.max(hatI0 + 4, hzBin(15500));
+    vocalI0 = Math.max(2, hzBin(250)); vocalI1 = Math.min(1022, Math.max(vocalI0 + 6, hzBin(3500)));
     const rc = 1 / (2 * Math.PI * 110);
     lpAlpha = (1 / SR) / (rc + 1 / SR);
   }
@@ -116,12 +119,13 @@
   const kHist = new Float32Array(HIST_N);
   const sHist = new Float32Array(HIST_N);
   const hHist = new Float32Array(HIST_N);
+  const vHist = new Float32Array(HIST_N);
   const sortTmp = new Float32Array(HIST_N);
   let histPos = 0, histFill = 0;
 
   let prevLpTail = 0, prevHpTail = 0;
-  let prevKSig = 0, prevSSig = 0, prevHSig = 0;
-  let lastKickT = -10, lastSnareT = -10, lastHatT = -10, lastBeatT = -10, lastDropT = -10;
+  let prevKSig = 0, prevSSig = 0, prevHSig = 0, prevVSig = 0;
+  let lastKickT = -10, lastSnareT = -10, lastHatT = -10, lastVocalT = -10, lastBeatT = -10, lastDropT = -10;
   let hasPrevSpec = false;
 
   // Autocorrelation tempo tracker (6s ring buffer at ~60 Hz)
@@ -152,12 +156,12 @@
     globalPeak = 0.08; onsetPeak = 0; lpPeak = 0.08; hpPeak = 0.04;
     bandPeak.fill(0.03);
     sm.fill(0);
-    kHist.fill(0); sHist.fill(0); hHist.fill(0);
+    kHist.fill(0); sHist.fill(0); hHist.fill(0); vHist.fill(0);
     histPos = 0; histFill = 0;
     prevLogMag.fill(0);
     prevLpTail = 0; prevHpTail = 0;
-    prevKSig = 0; prevSSig = 0; prevHSig = 0;
-    lastKickT = -10; lastSnareT = -10; lastHatT = -10; lastBeatT = -10; lastDropT = -10;
+    prevKSig = 0; prevSSig = 0; prevHSig = 0; prevVSig = 0;
+    lastKickT = -10; lastSnareT = -10; lastHatT = -10; lastVocalT = -10; lastBeatT = -10; lastDropT = -10;
     hasPrevSpec = false;
     prevOsf = olderOsf = 0; osfRing.fill(0); osfPos = 0; osfFill = 0; osfTick = 0;
     estBpm = 120; bpmLocked = false;
@@ -167,7 +171,7 @@
     bassWin.fill(0.5); bassWinPos = 0;
     liveElapsed = 0; sectionAge = 0; prevSection = 'calm';
     A.section = 'calm'; A.beatCount = 0; A.pulse = 0;
-    A.kick.strength = 0; A.snare.strength = 0; A.hat.strength = 0;
+    A.kick.strength = 0; A.snare.strength = 0; A.hat.strength = 0; A.vocal.strength = 0;
   }
 
   // Parseval-correct band energy: sqrt(sum(mag[i]^2)), invariant to bin count
@@ -514,13 +518,57 @@
       if (A.hat.strength < 0.01) A.hat.strength = 0;
     }
 
+    // Vocal onset detection: 250-3500 Hz tonal positive log-spectral flux, suppressing drums.
+    let vFlux = 0, vSum = 0, vPeak = 0;
+    if (hasPrevSpec) {
+      for (let i = vocalI0; i < vocalI1; i++) {
+        const cur = logMag[i];
+        vSum += cur;
+        if (cur > vPeak) vPeak = cur;
+        const d = cur - prevLogMag[i];
+        if (d > 0) {
+          const nb = 0.5 * (logMag[i - 2] + logMag[i + 2]);
+          const tonal = cur > nb ? 1 + Math.min(2.0, (cur - nb) * 2.5) : 0.35;
+          vFlux += d * tonal;
+        }
+      }
+    }
+    const vCount = Math.max(1, vocalI1 - vocalI0);
+    const vMean = vSum / vCount;
+    const vTonality = vMean > 1e-4 ? clamp((vPeak / vMean - 1.3) / 2.2, 0.15, 1.0) : 0;
+    const vSig = (vFlux / Math.sqrt(vCount)) * (0.35 + 0.65 * vTonality);
+    const vSt = histStats(vHist, histFill);
+    const vThr = Math.max(0.055, vSt.mean * 1.65 + vSt.med * 0.70 + 0.030);
+    const drumKick = (A.kick.hit || t - lastKickT < 0.045) && !(vTonality > 0.48 && vSig > Math.max(0.14, kSpec * 0.60));
+    const drumSnare = (A.snare.hit || t - lastSnareT < 0.055) && !(vTonality > 0.65 && vSig > Math.max(0.22, sSnap * 1.35));
+    const drumHat = (A.hat.hit || t - lastHatT < 0.035) && vSig < hSpec * 0.9;
+    const voiceBand = (bandE[2] + bandE[3] + bandE[4]) > onsetPeak * 0.06;
+    if (
+      activeAudio &&
+      voiceBand &&
+      !drumKick &&
+      !drumSnare &&
+      !drumHat &&
+      vSig > vThr &&
+      vSig >= prevVSig * 0.85 &&
+      t - lastVocalT > 0.095
+    ) {
+      A.vocal.hit = true;
+      A.vocal.strength = clamp(0.45 + (vSig / Math.max(vThr, 0.03) - 1) * 0.50);
+      lastVocalT = t;
+    } else {
+      A.vocal.strength = Math.max(0, A.vocal.strength * Math.exp(-dt * 10.0));
+      if (A.vocal.strength < 0.01) A.vocal.strength = 0;
+    }
+
     // Update sliding onset histories & previous spectrum
     kHist[histPos] = kSig;
     sHist[histPos] = sSig;
     hHist[histPos] = hSig;
+    vHist[histPos] = vSig;
     histPos = (histPos + 1) % HIST_N;
     if (histFill < HIST_N) histFill++;
-    prevKSig = kSig; prevSSig = sSig; prevHSig = hSig;
+    prevKSig = kSig; prevSSig = sSig; prevHSig = hSig; prevVSig = vSig;
     prevLogMag.set(logMag);
     hasPrevSpec = true;
 
@@ -772,6 +820,7 @@
     A.kick.hit = false;
     A.snare.hit = false;
     A.hat.hit = false;
+    A.vocal.hit = false;
     A.mode = mode;
     A.playing = liveSignal;
 
@@ -798,7 +847,7 @@
       if (A.pulse < 0.01) A.pulse = 0;
     }
 
-    if (root.DotVizLyrics) root.DotVizLyrics.onFrame(A);
+    if (typeof root.DotVizLyrics?.onFrame === 'function') root.DotVizLyrics.onFrame(A);
 
     return A;
   }
@@ -818,6 +867,7 @@
       sub: 0, bass: 0, lowMid: 0, mid: 0, highMid: 0, high: 0, air: 0,
       level: 0, avgLevel: 0, pulse: 0, beat: false, drop: false, beatPhase: 0, barPhase: 0,
       kick: { hit: false, strength: 0 }, snare: { hit: false, strength: 0 }, hat: { hit: false, strength: 0 },
+      vocal: { hit: false, strength: 0 },
       spectrum: emptySpectrum, waveform: emptyWaveform };
   }
   const emptySpectrum = new Float32Array(128);

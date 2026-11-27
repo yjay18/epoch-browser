@@ -12,6 +12,7 @@ if (page === 'pages/visualizer/listener.html') {
     onMute: fn => receive('mute', fn),
     onPCM: fn => receive('pcm', fn),
     frame: value => ipcRenderer.send('viz:frame', value),
+    latency: value => ipcRenderer.send('viz:latency', value),
     status: value => ipcRenderer.send('viz:status', value)
   });
 } else if (page === 'pages/visualizer.html') {

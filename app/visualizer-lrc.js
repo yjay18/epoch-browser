@@ -1,5 +1,7 @@
-// Parse and rank lyrics and query LRCLIB from the main process.
+// Parse and rank lyrics, track playback clock and query LRCLIB from the main process.
 'use strict';
+const { createHash } = require('node:crypto');
+const { expectedTimes } = require('./pages/visualizer/lyric-timer');
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'that', 'this', 'with', 'you', 'your', 'youre', 'yours',
   'are', 'was', 'were', 'have', 'has', 'had', 'not', 'but', 'all', 'can', 'cant',
@@ -105,7 +107,89 @@ function parseLyricsfile(yaml) {
 const fold = value => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
 // Apostrophes join contractions ("can't" → "cant"), matching the stopword list.
 const tokens = value => fold(value).replace(/['\u2019]/g, '').match(/[a-z]+/g) || [];
-const content = word => word.length >= 3 && !STOPWORDS.has(word);
+const displayTokens = value => fold(value).replace(/\u2019/g, "'").match(/[a-z]+(?:'[a-z]+)*/g) || [];
+const bare = word => word.replace(/'/g, '');
+const ms = seconds => Math.round(seconds * 1000) / 1000;
+const content = word => { const w = bare(word); return w.length >= 3 && !STOPWORDS.has(w); };
+function songHash(track, artist = '') {
+  return createHash('sha256').update(JSON.stringify([String(track || '').toLowerCase(), String(artist || '').toLowerCase()])).digest('hex');
+}
+
+// Smoothed media playback clock: slews small errors without jumps, snaps on seeks (>0.25 s), freezes on pause.
+function createClock() {
+  const SNAP_S = 0.25;
+  let initialized = false, duration = 0, time = 0, at = 0, rate = 0, paused = true, err = 0, tau = 0.35;
+  const clampPos = v => duration > 0 ? Math.max(0, Math.min(duration, v)) : Math.max(0, v);
+
+  function position(now) {
+    if (!initialized) return 0;
+    const dt = Math.max(0, (now - at) / 1000);
+    if (paused || rate <= 0) return clampPos(time);
+    const slew = err ? err * (1 - Math.exp(-dt / tau)) : 0;
+    return clampPos(time + dt * rate + slew);
+  }
+
+  function update({ duration: dur, currentTime, paused: isPaused, rate: sampleRate, sampleAt, now }) {
+    const cleanDur = Number.isFinite(dur) && dur > 0 ? dur : 0;
+    const cleanRate = isPaused ? 0 : (Number.isFinite(sampleRate) ? Math.max(0, Math.min(16, sampleRate)) : 1);
+    const cleanTime = Number.isFinite(currentTime) ? Math.max(0, cleanDur > 0 ? Math.min(cleanDur, currentTime) : currentTime) : 0;
+    const cleanNow = Number.isFinite(now) ? now : Date.now();
+    const validSampleAt = Number.isFinite(sampleAt) && Math.abs(cleanNow - sampleAt) < 5000 ? sampleAt : cleanNow;
+    const age = Math.max(0, (cleanNow - validSampleAt) / 1000);
+    const measured = cleanDur > 0 ? Math.max(0, Math.min(cleanDur, cleanTime + age * cleanRate)) : Math.max(0, cleanTime + age * cleanRate);
+
+    let snapped = false;
+    if (!initialized || Math.abs(cleanDur - duration) > 1) {
+      duration = cleanDur;
+      time = measured;
+      at = cleanNow;
+      rate = cleanRate;
+      paused = cleanRate === 0;
+      err = 0;
+      initialized = true;
+      snapped = true;
+    } else if (cleanRate === 0) {
+      // Freeze immediately on pause (and reflect any seek made while paused).
+      duration = cleanDur;
+      time = measured;
+      at = cleanNow;
+      rate = 0;
+      paused = true;
+      err = 0;
+    } else {
+      const pred = position(cleanNow);
+      const delta = measured - pred;
+      duration = cleanDur;
+      if (paused || Math.abs(delta) > SNAP_S) {
+        time = measured;
+        at = cleanNow;
+        rate = cleanRate;
+        paused = false;
+        err = 0;
+        snapped = true;
+      } else {
+        time = pred;
+        at = cleanNow;
+        rate = cleanRate;
+        paused = false;
+        err = delta;
+        // Keep effective speed >= 0.25 * rate so negative slews never step backwards.
+        tau = Math.max(0.35, Math.abs(delta) / (0.75 * Math.max(0.2, cleanRate)));
+      }
+    }
+    return { snapped, position: position(cleanNow) };
+  }
+
+  return {
+    update,
+    position,
+    get duration() { return duration; },
+    get rate() { return rate; },
+    get paused() { return paused; },
+    get initialized() { return initialized; }
+  };
+}
+
 function rank(words, count) {
   const scores = new Map();
   for (const word of words) if (content(word)) scores.set(word, (scores.get(word) || 0) + 1);
@@ -137,14 +221,22 @@ function analyse(lines) {
       else joined.push({ text: piece, t: word.t });
       if (at >= 0) cursor = at + piece.length;
     }
-    const entries = joined.length ? joined.flatMap(word => tokens(word.text).map(text => ({ text, at: Math.max(0, word.t - line.t) })))
-      : raw.map(text => ({ text }));
-    let words = entries.filter(word => content(word.text));
-    if (!words.length) words = entries.filter(word => word.text.length >= 2).sort((a, b) => b.text.length - a.text.length).slice(0, 1);
-    const span = 0.85 * Math.min((lines[i + 1]?.t ?? line.t + 6) - line.t, 6);
-    return { ...line, key, chorus, start, words: words.map((word, j) => ({
-      text: word.text.slice(0, 12), at: word.at ?? j * span / words.length
-    })) };
+    const wordSync = joined.length > 0;
+    const nextGap = (lines[i + 1]?.t ?? line.t + 6) - line.t;
+    const lineDur = line.end !== undefined ? Math.max(0.2, line.end - line.t) : Math.max(0.3, Math.min(nextGap, 8));
+    let words;
+    if (wordSync) {
+      words = joined.flatMap(word => displayTokens(word.text).map(text => ({
+        text: text.slice(0, 14), at: ms(Math.max(0, word.t - line.t)), content: content(text)
+      })));
+    } else {
+      const texts = displayTokens(line.text);
+      const times = expectedTimes(texts, lineDur);
+      words = texts.map((text, j) => ({
+        text: text.slice(0, 14), at: ms(times[j]), content: content(text)
+      }));
+    }
+    return { ...line, key, chorus, start, wordSync, duration: lineDur, words };
   });
   const words = rank(all, 24), hook = rank(repeated, 3);
   return { lines: analysed, hook: hook.length ? hook : words.slice(0, 3), words };
@@ -248,7 +340,7 @@ function lookup(meta, options) {
   return pending;
 }
 
-module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup };
+module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -259,16 +351,50 @@ if (require.main === module) {
     assert.equal(clean({ title: 'Levitating (feat. DaBaby)', artist: 'Dua Lipa' }).track, 'Levitating');
     assert.equal(clean({ title: 'Levitating', artist: 'Dua Lipa' }).track, 'Levitating');
     assert.equal(clean({ title: 'Song (Live Remix)', artist: 'Artist' }).track, 'Song (Live Remix)');
+    assert.match(songHash('Blinding Lights', 'The Weeknd'), /^[0-9a-f]{64}$/);
+    assert.equal(songHash('Blinding Lights', 'The Weeknd'), songHash('blinding lights', 'the weeknd'));
     const lines = parseLrc('[ar:Artist]\n[offset:+500]\n[01:20.00][00:12.34]Shíning lights\n[00:22]\n[00:99]bad');
     assert.deepEqual(lines, [{ t: 11.84, text: 'Shíning lights' }, { t: 21.5, text: '' }, { t: 79.5, text: 'Shíning lights' }]);
     assert.deepEqual(analyse(lines).hook, ['shining', 'lights']);
     assert.deepEqual(analyse(lines).lines.map(line => line.start), [true, false, false]);
     const yaml = 'version: "1.0"\nmetadata:\n  title: Track\nlines:\n- text: "Shining lights "\n  start_ms: 1000\n  end_ms: 2000\n  words:\n  - text: "Shining "\n    start_ms: 1250\n    end_ms: 1900';
-    assert.deepEqual(analyse(parseLyricsfile(yaml)).lines[0].words, [{ text: 'shining', at: 0.25 }]);
+    assert.deepEqual(analyse(parseLyricsfile(yaml)).lines[0].words, [{ text: 'shining', at: 0.25, content: true }]);
+    assert.equal(analyse(parseLyricsfile(yaml)).lines[0].wordSync, true);
     assert.equal(parseLyricsfile(yaml + '\n    other: 3'), null);
     const split = { t: 1, text: "I can't see clearly", words: [['I ', 1], ["can't ", 1.2], ['see ', 1.5], ['clear', 2], ['ly', 2.3]]
       .map(([text, t]) => ({ text, t })) };
-    assert.deepEqual(analyse([split]).lines[0].words, [{ text: 'clearly', at: 1 }]);
+    assert.deepEqual(analyse([split]).lines[0].words, [
+      { text: 'i', at: 0, content: false },
+      { text: "can't", at: 0.2, content: false },
+      { text: 'see', at: 0.5, content: false },
+      { text: 'clearly', at: 1, content: true }
+    ]);
+    assert.deepEqual(analyse([split]).words, ['clearly']);
+    // Smoothed clock model unit checks: slew without jump, snap on seek, freeze on pause, honour playbackRate.
+    const clk = createClock();
+    assert.equal(clk.update({ duration: 120, currentTime: 10, paused: false, rate: 1, sampleAt: 1000, now: 1020 }).snapped, true);
+    assert.ok(Math.abs(clk.position(1020) - 10.02) < 1e-6);
+    assert.ok(Math.abs(clk.position(1270) - 10.27) < 1e-6);
+    // Small +80 ms error slews smoothly with zero discontinuity at update instant
+    const beforeSlew = clk.position(1270);
+    const slewRes = clk.update({ duration: 120, currentTime: 10.34, paused: false, rate: 1, sampleAt: 1260, now: 1270 });
+    assert.equal(slewRes.snapped, false);
+    assert.ok(Math.abs(slewRes.position - beforeSlew) < 1e-6, 'no jump on small error');
+    assert.ok(clk.position(1620) > beforeSlew + 0.35 + 0.04, 'slews toward measured time');
+    // Negative small error never moves backwards
+    const beforeNeg = clk.position(1620);
+    clk.update({ duration: 120, currentTime: beforeNeg - 0.12, paused: false, rate: 0.5, sampleAt: 1620, now: 1620 });
+    assert.ok(clk.position(1650) >= beforeNeg, 'negative slew stays monotonic');
+    // Seek (>0.25 s) snaps immediately
+    const seekRes = clk.update({ duration: 120, currentTime: 45, paused: false, rate: 1.5, sampleAt: 2000, now: 2010 });
+    assert.equal(seekRes.snapped, true);
+    assert.ok(Math.abs(seekRes.position - 45.015) < 1e-6);
+    assert.ok(Math.abs(clk.position(3010) - 46.515) < 1e-6, 'honours 1.5x playbackRate');
+    // Pause freezes immediately
+    clk.update({ duration: 120, currentTime: 46.5, paused: true, rate: 1.5, sampleAt: 3010, now: 3010 });
+    assert.equal(clk.paused, true);
+    assert.equal(clk.position(3010), 46.5);
+    assert.equal(clk.position(5010), 46.5);
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });

@@ -3,8 +3,9 @@
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false });
-const MAX_OPTIONS = 16, MAX_TEXT = 40;
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}) });
+const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2;
+const roundOffset = value => Math.round(Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, value)) * 20) / 20;
 
 function fail(message) { throw Object.assign(new Error(message), { code: 'bad-input' }); }
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -12,7 +13,7 @@ const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 /** -> the normalised value; throws on a malformed one. Missing fields take their defaults. */
 function validate(value) {
   const v = obj(value) || {};
-  const out = { ...DEFAULTS, options: {} };
+  const out = { ...DEFAULTS, options: {}, lyricOffsets: {} };
   if (v.design !== undefined) { if (!DESIGNS.includes(v.design)) fail('Choose a visualizer design'); out.design = v.design; }
   if (v.palette !== undefined) { if (!PALETTES.includes(v.palette)) fail('Choose a visualizer palette'); out.palette = v.palette; }
   if (v.intensity !== undefined) {
@@ -25,6 +26,17 @@ function validate(value) {
     out[k] = v[k];
   }
   if (v.lyrics !== undefined) { if (typeof v.lyrics !== 'boolean') fail('Choose on or off'); out.lyrics = v.lyrics; }
+  if (v.lyricOffsets !== undefined) {
+    const offsets = obj(v.lyricOffsets);
+    if (!offsets) fail('Choose valid lyric timing offsets');
+    const entries = Object.entries(offsets);
+    const keep = entries.length > MAX_OFFSETS ? entries.slice(entries.length - MAX_OFFSETS) : entries;
+    for (const [k, x] of keep) {
+      if (!/^[0-9a-f]{64}$/.test(k) || typeof x !== 'number' || !Number.isFinite(x)) fail('Choose valid lyric timing offsets');
+      const clamped = roundOffset(x);
+      if (clamped !== 0) out.lyricOffsets[k] = clamped;
+    }
+  }
   if (v.options !== undefined) {
     const all = obj(v.options);
     if (!all) fail('Choose valid design options');
@@ -59,17 +71,30 @@ function patch(store, value) {
   return store.set('visualizer', { ...saved, ...value, options });
 }
 
+/** Update one per-song lyric offset (keyed by SHA-256 hex hash) with a 200-entry LRU bound. */
+function setLyricOffset(store, hash, offset) {
+  if (!/^[0-9a-f]{64}$/.test(hash) || typeof offset !== 'number' || !Number.isFinite(offset)) return { ok: false, error: 'bad-input' };
+  const saved = store.get('visualizer');
+  const next = { ...(saved.lyricOffsets || {}) };
+  delete next[hash];
+  const clamped = roundOffset(offset);
+  if (clamped !== 0) next[hash] = clamped;
+  const keys = Object.keys(next);
+  while (keys.length > MAX_OFFSETS) delete next[keys.shift()];
+  return store.set('visualizer', { ...saved, lyricOffsets: next });
+}
+
 /** Effective on/off for an automatic placement: the owner's choice, else on unless Reduce motion is on. */
 function placementOn(settings, which, reduceMotion) {
   const v = settings && settings[which];
   return typeof v === 'boolean' ? v : !reduceMotion;
 }
 
-module.exports = { DESIGNS, PALETTES, DEFAULTS, validate, patch, placementOn };
+module.exports = { DESIGNS, PALETTES, DEFAULTS, MAX_OFFSETS, MAX_OFFSET, roundOffset, validate, patch, setLyricOffset, placementOn };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  assert.deepEqual(validate(undefined), { ...DEFAULTS, options: {} });
+  assert.deepEqual(validate(undefined), { ...DEFAULTS, options: {}, lyricOffsets: {} });
   assert.deepEqual(validate({ design: 'ink', palette: 'ice', intensity: 9, bar: false, lyrics: true }).intensity, 1.7);
   assert.equal(validate({ intensity: 0 }).intensity, 0.3);
   assert.throws(() => validate({ design: 'aurora' }), /design/);
@@ -81,6 +106,21 @@ if (require.main === module) {
   assert.throws(() => validate({ options: { orbit: { word: 'x'.repeat(41) } } }), /options/);
   assert.throws(() => validate({ options: { orbit: { __proto__x: 1 } } }), /options/);
   assert.throws(() => validate({ options: { orbit: Object.fromEntries(Array.from({ length: 17 }, (_, i) => ['k' + i, i])) } }), /options/);
+  const h = i => i.toString(16).padStart(64, '0');
+  assert.deepEqual(validate({ lyricOffsets: { [h(1)]: 0.14, [h(2)]: 9, [h(3)]: 0 } }).lyricOffsets, { [h(1)]: 0.15, [h(2)]: 2 });
+  assert.throws(() => validate({ lyricOffsets: { 'Artist - Song': 0.1 } }), /timing offsets/);
+  assert.throws(() => validate({ lyricOffsets: { [h(1)]: Infinity } }), /timing offsets/);
+  const overflow = Object.fromEntries(Array.from({ length: 205 }, (_, i) => [h(i + 1), 0.1]));
+  const bounded = validate({ lyricOffsets: overflow }).lyricOffsets;
+  assert.equal(Object.keys(bounded).length, 200);
+  assert.ok(!(h(1) in bounded) && !(h(5) in bounded) && (h(6) in bounded) && (h(205) in bounded));
+  let mem = validate({});
+  const fakeStore = { get: () => mem, set: (_k, v) => { mem = validate(v); return { ok: true }; } };
+  for (let i = 1; i <= 200; i++) setLyricOffset(fakeStore, h(i), 0.1);
+  setLyricOffset(fakeStore, h(1), -0.15); // touch h(1) as MRU
+  setLyricOffset(fakeStore, h(201), 0.05); // evicts h(2), not h(1)
+  assert.equal(mem.lyricOffsets[h(1)], -0.15);
+  assert.ok(!(h(2) in mem.lyricOffsets) && mem.lyricOffsets[h(201)] === 0.05);
   assert.equal(placementOn(validate({}), 'home', false), true);
   assert.equal(placementOn(validate({}), 'home', true), false);
   assert.equal(placementOn(validate({ home: true }), 'home', true), true);

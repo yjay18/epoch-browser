@@ -24,7 +24,37 @@ const realtimeMedia = `(function playing(root) {
 const sourceOf = s => s.mic ? s.W : s.pin;
 let inFlight;
 const lrc = require('./visualizer-lrc');
+const preferences = require('./visualizer-settings');
 const { STOPWORDS } = lrc;
+const privateOffsets = new WeakMap();
+const hrNow = () => performance.timeOrigin + performance.now();
+
+function offsetFor(profile, hash) {
+  if (!hash || !profile) return 0;
+  if (profile.incognito) return privateOffsets.get(profile)?.get(hash) || 0;
+  return settings.of(profile).get('visualizer')?.lyricOffsets?.[hash] || 0;
+}
+
+function setOffsetFor(profile, hash, value) {
+  if (!profile || !/^[0-9a-f]{64}$/.test(hash) || typeof value !== 'number' || !Number.isFinite(value)) return null;
+  const clamped = preferences.roundOffset(value);
+  if (profile.incognito) {
+    let map = privateOffsets.get(profile);
+    if (!map) privateOffsets.set(profile, map = new Map());
+    map.delete(hash);
+    if (clamped !== 0) map.set(hash, clamped);
+    while (map.size > preferences.MAX_OFFSETS) map.delete(map.keys().next().value);
+    return clamped;
+  }
+  preferences.setLyricOffset(settings.of(profile), hash, clamped);
+  return clamped;
+}
+
+function nudge(s, delta, hashOverride) {
+  const hash = hashOverride || s?.song?.hash;
+  if (!s?.W?.profile || !hash || typeof delta !== 'number' || !Number.isFinite(delta)) return null;
+  return setOffsetFor(s.W.profile, hash, offsetFor(s.W.profile, hash) + delta);
+}
 
 
 function inCall(wc) {
@@ -161,14 +191,17 @@ function invalidateClips(s) {
 }
 
 const NOW_PLAYING_WORLD = 1016;
+const PREVIEW_LEAD = 0.35;
 let songRevision = 0;
 const nowPlaying = `(() => {
   const metadata = navigator.mediaSession?.metadata;
   const media = [...document.querySelectorAll('audio, video')]
     .filter(el => Number.isFinite(el.duration) && el.duration > 0 && !el.ended)
     .sort((a, b) => Number(a.paused) - Number(b.paused) || b.duration - a.duration)[0];
+  const currentTime = media?.currentTime;
+  const at = performance.timeOrigin + performance.now();
   return { title: metadata?.title, artist: metadata?.artist, album: metadata?.album,
-    duration: media?.duration, currentTime: media?.currentTime, paused: media?.paused, rate: media?.playbackRate };
+    duration: media?.duration, currentTime, paused: media?.paused, rate: media?.playbackRate, at };
 })()`;
 const number = (value, min, max) => Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : min;
 
@@ -183,11 +216,11 @@ function syncSong(s, ctx) {
   const document = documents.get(wc);
   if (s.song?.wc !== wc || s.song.document !== document) {
     clearSong(s);
-    s.song = { wc, document, state: base ? 'pending' : 'none', lastRead: 0, revision: 0 };
+    s.song = { wc, document, state: base ? 'pending' : 'none', lastRead: 0, revision: 0, clock: lrc.createClock(), hash: '' };
   }
   const song = s.song;
-  const now = Date.now();
-  if (!base || s.songRead || now - song.lastRead < 1000) return;
+  const now = hrNow();
+  if (!base || s.songRead || now - song.lastRead < 220) return;
   song.lastRead = now;
   const read = s.songRead = wc.executeJavaScriptInIsolatedWorld(NOW_PLAYING_WORLD, [{ code: nowPlaying }]);
   const current = () => s.song === song && documents.get(wc) === document;
@@ -196,11 +229,20 @@ function syncSong(s, ctx) {
     const string = key => String(raw?.[key] ?? '').trim().slice(0, 300);
     const meta = lrc.clean({ title: string('title'), artist: string('artist'), album: string('album') });
     const duration = number(raw?.duration, 0, Number.MAX_SAFE_INTEGER);
-    song.clock = { duration, time: number(raw?.currentTime, 0, duration), at: Date.now(),
-      rate: raw?.paused === false ? number(raw.rate, 0, 16) : 0 };
     const key = JSON.stringify([meta.track.toLowerCase(), meta.artist.toLowerCase()]);
-    if (key === song.key) return;
+    const changed = key !== song.key;
+    if (changed) song.clock = lrc.createClock();
+    song.clock.update({
+      duration,
+      currentTime: raw?.currentTime,
+      paused: raw?.paused !== false,
+      rate: raw?.rate,
+      sampleAt: raw?.at,
+      now: hrNow()
+    });
+    if (!changed) return;
     song.key = key;
+    song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
     song.revision = ++songRevision;
     song.lookup?.abort();
     song.result = null;
@@ -217,6 +259,12 @@ function syncSong(s, ctx) {
       sync(s, ctx);
     });
   }).finally(() => { if (s.songRead === read) s.songRead = null; });
+}
+
+function poll(s, ctx) {
+  syncSong(s, ctx);
+  s.lyricPollTick = (s.lyricPollTick || 0) + 1;
+  if (s.lyricPollTick % 2 === 0 || s.lyricPolicy === undefined) sync(s, ctx);
 }
 
 function sync(s, ctx) {
@@ -257,9 +305,11 @@ function snapshot(s) {
     const clock = song.clock;
     const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 &&
       Math.abs(clock.duration - result.duration) <= 3;
+    const offset = synced ? offsetFor(s.W.profile, song.hash) : 0;
     let line = null;
     if (synced) {
-      const position = Math.min(clock.duration, clock.time + Math.max(0, Date.now() - clock.at) / 1000 * clock.rate);
+      const comp = s.compensation?.lyric || 0;
+      const position = Math.max(-0.5, Math.min(clock.duration, clock.position(hrNow()) - comp - offset));
       const lines = result.lines;
       let lo = 0, hi = lines.length;
       while (lo < hi) {
@@ -267,16 +317,34 @@ function snapshot(s) {
         if (lines[mid].t <= position) lo = mid + 1;
         else hi = mid;
       }
-      const entry = lines[lo - 1];
+      let idx = lo - 1;
+      let entry = idx >= 0 ? lines[idx] : null;
+      const next = lo < lines.length ? lines[lo] : null;
+      const entryActive = !!(entry?.text && (entry.end === undefined || position < entry.end));
+      if (next?.text) {
+        const nextFirst = next.t + (next.words?.[0]?.at ?? 0);
+        if (nextFirst <= position + PREVIEW_LEAD) {
+          const lastWordEnd = entryActive && entry.words?.length
+            ? entry.t + entry.words[entry.words.length - 1].at + 0.05
+            : -Infinity;
+          if (!entryActive || position >= lastWordEnd) {
+            idx = lo;
+            entry = next;
+          }
+        }
+      }
       if (entry?.text && (entry.end === undefined || position < entry.end)) line = {
-        id: song.revision + ':' + lo, at: position - entry.t, chorus: entry.chorus, start: entry.start, words: entry.words
+        id: song.revision + ':' + (idx + 1), at: position - entry.t, chorus: entry.chorus,
+        start: entry.start, wordSync: !!entry.wordSync, words: entry.words
       };
     }
     return { enabled: true, status: '', words: song.words,
-      latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook, line };
+      latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook,
+      offset, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
   }
   return {
     mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
+    offset: 0, rate: 0, paused: false,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
   };
@@ -425,4 +493,4 @@ function register(ctx, presentations, configure) {
   });
 }
 
-module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, register, documentChanged, resetFixture };
+module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, offsetFor, setOffsetFor, register, documentChanged, resetFixture };

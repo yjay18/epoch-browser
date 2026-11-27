@@ -354,7 +354,7 @@ void main(){
       const fsx = new Float32Array(MAXF), fsy = new Float32Array(MAXF), fsz = new Float32Array(MAXF);
       const ftx = new Float32Array(MAXF), fty = new Float32Array(MAXF), ftz = new Float32Array(MAXF);
       const fvy = new Float32Array(MAXF), fvx = new Float32Array(MAXF), fg = new Float32Array(MAXF), fage = new Float32Array(MAXF), flife = new Float32Array(MAXF);
-      const flyric = new Uint8Array(MAXF), fkind = new Uint8Array(MAXF), fdel = new Float32Array(MAXF), fsize = new Float32Array(MAXF), falive = new Uint8Array(MAXF);
+      const flyric = new Uint8Array(MAXF), fword = new Int16Array(MAXF), flit = new Float32Array(MAXF), fglow = new Float32Array(MAXF), fkind = new Uint8Array(MAXF), fdel = new Float32Array(MAXF), fsize = new Float32Array(MAXF), falive = new Uint8Array(MAXF);
       let fCursor = 0;
       function takeFree() {
         for (let k = 0; k < MAXF; k++) { const s = (fCursor + k) % MAXF; if (!falive[s]) { fCursor = (s + 1) % MAXF; return s; } }
@@ -374,9 +374,9 @@ void main(){
 
       function beatWord(t, strong, aged, placement) {
         const synced = ctx.lyrics?.mode === 'synced';
-        // Between timed lines, and for lyrics outside a-z, beats fall back to runes.
-        const lineWords = synced ? ctx.lyrics.line?.words.map(word => word.text) : null;
-        const lyricWords = placement ? [placement.text] : synced ? (lineWords?.length ? lineWords : null) : getLyricsWords();
+        // The karaoke line is the focus; between timed lines, and for lyrics outside a-z, beats show runes.
+        if (!placement && synced && ctx.lyrics.line?.words?.length) return;
+        const lyricWords = placement ? [placement.text] : synced ? null : getLyricsWords();
         let glyphs;
         if (lyricWords) {
           const poolN = Math.min(lyricWords.length, 8);
@@ -406,44 +406,59 @@ void main(){
           const s = takeFree();
           if (s < 0) return;
           const along = centerOff + (i - (glyphs.length - 1) * 0.5) * step;
-          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.015 : 0; flife[s] = placement ? 2.4 : strong ? 1.15 : 0.85; fdel[s] = i * 0.015; flyric[s] = placement ? 1 : 0;
+          falive[s] = 1; fkind[s] = 0; fage[s] = aged ? 0.3 + i * 0.015 : 0; flife[s] = placement ? 600 : strong ? 1.15 : 0.85; fdel[s] = i * 0.015; flyric[s] = placement ? 1 : 0;
+          fword[s] = placement ? placement.index : -1; flit[s] = -1; fglow[s] = placement?.glow ?? 1;
           fx[s] = camX + along * RIGHT[0]; fy[s] = y0 + along * RIGHT[1]; fz[s] = z + along * RIGHT[2];
           fsize[s] = size; fg[s] = glyphs[i]; fvy[s] = 0; fvx[s] = 0;
         }
       }
 
-      let lineId, lineAt = 0, queued = [];
-      function updateLine(t, bpm, home) {
-        const line = home ? null : ctx.lyrics?.line;
-        if (line?.id !== lineId || (line && line.at < lineAt - 0.15)) {
-          queued = [];
+      // Karaoke: the whole line appears dim just before it is sung; the lyric timer lights each word.
+      const timer = globalThis.DotVizLyricTimer?.createTimer();
+      let lineId;
+      function updateLine(t, bpm, home, audio) {
+        const line = home || !timer ? null : ctx.lyrics?.line;
+        const words = line?.words?.length ? line : null;
+        if (line?.id !== lineId) {
           lineId = line?.id;
-          // The previous line fades out as the next one starts.
-          for (let k = 0; k < MAXF; k++) if (falive[k] && flyric[k]) flife[k] = Math.min(flife[k], fage[k] - fdel[k] + 0.3);
-          if (line) {
+          // The previous line fades out as the next one appears.
+          for (let k = 0; k < MAXF; k++) if (falive[k] && flyric[k]) { flife[k] = Math.min(flife[k], fage[k] - fdel[k] + 0.3); fword[k] = -1; }
+          if (words) {
             const half = 10 * Math.tan(FOV / 2) * ASP * 0.76;
-            const size = Math.min(CELL * 1.5, half / 6);
-            // Lay the line out in centred rows so it reads left to right as it is sung.
+            const base = Math.min(CELL * 1.35, half / 7);
+            // While the chorus word builds in the centre, the line sits in the lower third so both stay readable.
+            const hookNow = line.start && wordT > 6 && ctx.lyrics.hook?.length;
+            const top = hookNow || wordT < wordBeat + 0.75 + wordBar + 1 ? -0.62 * 10 * Math.tan(FOV / 2) : 1;
+            // Centred rows so the line reads left to right; content words are larger.
             const rows = [[]];
             let x = 0;
-            for (const word of line.words) {
-              const width = word.text.length * size * 0.74;
+            line.words.forEach((word, index) => {
+              const size = word.content ? base * 1.2 : base;
+              const width = word.text.replace(/'/g, '').length * size * 0.74;
               if (x && x + width > 2 * half) { rows.push([]); x = 0; }
-              rows.at(-1).push({ word, width, x });
-              x += width + size;
-            }
+              rows.at(-1).push({ word, index, size, width, x });
+              x += width + base * 0.9;
+            });
             rows.forEach((row, r) => {
               const span = row.at(-1).x + row.at(-1).width;
-              for (const { word, width, x } of row) if (word.at >= line.at - 0.15) queued.push({
-                text: word.text, at: word.at, center: x + width / 2 - span / 2, y: 1 - r * size * 1.5, size
+              for (const { word, index, size, width, x } of row) beatWord(t, false, false, {
+                text: word.text, index, size, center: x + width / 2 - span / 2, y: top - r * base * 1.6,
+                glow: (word.content ? 1.2 : 1) * (line.chorus ? 1.25 : 1)
               });
             });
-            queued.sort((a, b) => a.at - b.at);
-            if (line.start && wordT > 6 && ctx.lyrics.hook?.length) startWord('dot', bpm, false);
+            if (hookNow) startWord('dot', bpm, false);
           }
         }
-        lineAt = line?.at ?? 0;
-        while (queued.length && queued[0].at <= lineAt + 0.016) beatWord(t, line.chorus, false, queued.shift());
+        if (!timer) return;
+        const result = timer.step(words, audio);
+        if (!words) return;
+        for (let k = 0; k < MAXF; k++) {
+          if (!falive[k] || !flyric[k] || fword[k] < 0) continue;
+          if (result.changed) flit[k] = -1;
+          const at = result.litAt[fword[k]];
+          // A word sung now flashes; one already sung when the line appeared (a seek) is simply lit.
+          if (flit[k] < 0 && Number.isFinite(at)) flit[k] = result.fired.includes(fword[k]) ? t : t - 1;
+        }
       }
 
       // drop word: readable chorus word when lyrics are active, else fixed cipher in runes
@@ -593,7 +608,7 @@ void main(){
           if (q !== builtQ) { builtQ = q; NC = QUAL[q].cols; zFar = q === 'tile' || q === 'mini' ? ZF * 0.5 : ZF; for (let i = 0; i < NC; i++) spawn(i, true); }
 
           // drop word sequence
-          updateLine(t, audio.bpm, home);
+          updateLine(t, audio.bpm, home, audio);
           if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && wordT > 6) startWord(S.word || 'dot', audio.bpm, snap && !audio.drop);
           wordT += dt;
           const flyT = 0.75;
@@ -649,10 +664,13 @@ void main(){
               if (a > flife[s]) { falive[s] = 0; continue; }
               if (a < 0) continue;
               x = fx[s]; y = fy[s]; z = fz[s];
-              // Timed lyric words fade slowly enough to read, then over their last 0.3 s.
-              const flash = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * (flyric[s] ? 1.1 : 3.0))) *
-                (flyric[s] ? clamp((flife[s] - a) / 0.3) : 1);
-              br = flash * 2.6 * (home ? 0.5 : 1);
+              if (flyric[s]) {
+                // Karaoke word: dim until sung, a white-hot flash when sung, then steady; fades with its line.
+                const since = flit[s] < 0 ? -1 : Math.max(0, t - flit[s]);
+                br = (since < 0 ? 0.14 : 1.35 + 1.5 * Math.exp(-since * 5)) * fglow[s] * clamp(a / 0.15) * clamp((flife[s] - a) / 0.3);
+                if (since >= 0 && since < 0.45) ci = 2;
+              } else br = (a < 0.025 ? a / 0.025 : Math.exp(-(a - 0.025) * 3.0)) * 2.6;
+              br *= home ? 0.5 : 1;
               g = a < 0.16 ? ((rand() * RUNE_COUNT) | 0) : fg[s];
             } else {
               const T = wordT;
