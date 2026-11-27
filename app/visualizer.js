@@ -859,12 +859,8 @@ function register(ctx) {
           }
         }
         if (!cheap && subscriber.rate === 30 && subscriber.home && due(subscriber, 'homeFrame', 30, now)) homeFrame(subscriber, { audio });
-      } else {
-        // Every analysis frame, not just delivered ones: automatic lyric sync needs each sung onset.
-        if (!cheap) lyrics.noteFrame(subscriber, audio.events);
-        if (!cheap && subscriber.rate && due(subscriber, 'lastFrame', subscriber.rate, now)) {
-          deliver(subscriber, { audio, mic: subscriber.mic, lyrics: lyrics.snapshot(subscriber) });
-        }
+      } else if (!cheap && subscriber.rate && due(subscriber, 'lastFrame', subscriber.rate, now)) {
+        deliver(subscriber, { audio, mic: subscriber.mic, lyrics: lyrics.snapshot(subscriber) });
       }
     }
   });

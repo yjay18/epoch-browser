@@ -414,7 +414,8 @@ void main(){
       }
 
       // Karaoke: the whole line appears dim just before it is sung; the lyric timer lights each word.
-      const timer = globalThis.DotVizLyricTimer?.createTimer();
+      // Line-only words fire on their expected times: on real mixes the vocal onset signal mistimed them (§275).
+      const timer = globalThis.DotVizLyricTimer?.createTimer({ onsets: false });
       // The rain, flickers, beat words and big-word particles stay in the runic script (lyric words are letters).
       const glyphBase = 0, glyphCount = RUNE_COUNT;
       const randomGlyph = () => glyphBase + ((rand() * glyphCount) | 0);

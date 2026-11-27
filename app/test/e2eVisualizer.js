@@ -52,16 +52,14 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
-      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Intro Song'].includes(track)) {
+      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
       const record = { duration: track === 'Long Song' ? 30 : 15,
         syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
-      if (track === 'Intro Song') Object.assign(record, { duration: 10, syncedLyrics: ['00.30', '01.40', '02.60', '03.50', '04.80', '05.70', '06.90', '07.80', '09.10']
-        .map((time, i) => `[00:${time}]${['silver', 'shining', 'golden', 'falling', 'endless', 'burning', 'quiet', 'velvet', 'hollow'][i]} skyline`).join('\n') });
       if (track === 'Timed Song') Object.assign(record, { hasWordSync: true,
-        lyricsfile: 'version: "1.0"\nlines:\n- text: Silver skyline\n  start_ms: 5000\n  end_ms: 12000\n  words:\n  - text: Silver\n    start_ms: 5250\n    end_ms: 5550\n  - text: skyline\n    start_ms: 5800\n    end_ms: 6200' });
+        lyricsfile: 'version: "1.0"\nlines:\n- text: Silver skyline\n  start_ms: 5000\n  end_ms: 12000\n  words:\n  - text: Silver\n    start_ms: 5250\n    end_ms: 5550\n  - text: skyline\n    start_ms: 5800\nplain: |-\n  Silver skyline' });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify(url.pathname === '/api/search' ? [record] : record));
     }
@@ -794,30 +792,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await title('Timed Song');
       await required('Lyricsfile provides exact word timing', () => {
         const line = delivered.at(-1)?.line;
-        return line?.words[0]?.text === 'silver' && line.words[0].at === 0.25;
+        // The second word has a start but no end, and a plain block follows the lines, as in real LRCLIB files (§275).
+        return line?.words[0]?.text === 'silver' && line.words[0].at === 0.25 && line.words[1]?.at === 0.8 && line.wordSync === true;
       });
       await title('Long Song');
       await required('Duration mismatch supplies plain lyrics', () => delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
-      // §274: a copy with a 5 s intro the lyrics do not know about; sung phrase onsets let automatic sync find the shift.
-      await song.executeJavaScript(`song.pause(); song.currentTime = 12.9; navigator.mediaSession.metadata = new MediaMetadata({
-        title: 'Intro Song', artist: 'Fixture Artist' }); true`);
-      await required('274 A 5 s length gap starts as plain lyrics', () => state(W)?.song?.result?.duration === 10 &&
-        delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
-      const introSong = state(W).song;
-      const vocalBefore = introSong.vocalCount ?? 0;
-      require('../visualizer-lyrics').noteFrame(state(W), { vocal: vocalBefore + 1 });
-      check('274 A paused song records no onsets', !(introSong.onsets || []).length);
-      // Phrases start 5 s after each (irregularly spaced) line, each followed by two syllables; two onsets are noise.
-      introSong.onsets = [...[0.3, 1.4, 2.6, 3.5, 4.8, 5.7, 6.9, 7.8, 9.1].map(t => t + 5).flatMap(t => [t, t + 0.2, t + 0.4]), 3.1, 9.95];
-      require('../visualizer-lyrics').calibrate(state(W));
-      check('274 Automatic sync finds the 5 s intro', Math.abs((introSong.auto?.offset ?? 0) - 5) < 0.05, introSong.auto);
-      await required('274 Automatic sync turns the length gap into timed karaoke', () => {
-        const last = delivered.at(-1);
-        return last?.mode === 'synced' && Math.abs(last.auto - introSong.auto.offset) < 1e-9 && last.line?.words?.[0]?.text === 'velvet';
-      });
-      const autoShown = await state(W).screen.executeJavaScript("document.querySelector('#offset').value");
-      check('274 The timing control shows the automatic shift', /^\+5\.0\d s$/.test(autoShown), autoShown);
-      await song.executeJavaScript('song.play().then(() => true)', true);
       settings.set('aiFeatures', { enabled: false });
       await required('AI off hides Song lookup in Settings', () =>
         ISettings("!document.querySelector('#visualizer-songLookup')"));
