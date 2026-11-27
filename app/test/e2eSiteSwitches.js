@@ -8,24 +8,30 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke, s
   const sw = require('../site-switches'), settings = require('../settings-store').of(P0), nav = require('../nav-extras');
   const saved = Object.fromEntries(['siteSwitches', 'blocker', 'fingerprint', 'cookieBanners'].map(k => [k, settings.get(k)]));
   const blocker = require('../blocker');
+  const nlText = fs.readFileSync(path.join(__dirname, '../adblock-lists/easylist-newsletters.txt'), 'utf8');
+  const slMatch = /^([a-z0-9.-]+)##\+js\(set-cookie,\s*([a-zA-Z0-9_-]+),\s*([a-zA-Z0-9_-]+)\)$/m.exec(nlText);
+  const slCookie = slMatch ? `${slMatch[2]}=${slMatch[3]}` : '';
   const files = new Map(blocker.LISTS.map(({ id }) => ['/lists/' + id, path.join(__dirname, '../adblock-lists', id + '.txt')]));
   const seen = [];
   const wav = (() => { const n = 8000 * 2, b = Buffer.alloc(44 + n); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); b.fill(128, 44); return b; })();
-  const page = '<!doctype html><title>Plain</title><script>document.title = "ran"</script><body style="font:16px sans-serif">' +
+  const page = '<!doctype html><title>Plain</title><script>document.title = "ran"</script><script src="/ame-newsletter-public.js"></script><body style="font:16px sans-serif">' +
     '<audio id="a" src="/tone.wav" autoplay loop></audio><div id="ad" style="position:fixed;bottom:0;left:0;width:300px;height:80px;background:#c33;color:#fff">Buy now</div><p>Body text</p><div role="dialog" id="block-newsletterpopup">Sign up</div>' +
     '<aside id="share-bar">Share</aside><button id="WACLauncher__Button">Chat</button></body>';
   const server = http.createServer((req, res) => {
     if (files.has(req.url)) {
       res.writeHead(200, { 'content-type': 'text/plain' });
-      return res.end(fs.readFileSync(files.get(req.url)));
+      let text = fs.readFileSync(files.get(req.url), 'utf8');
+      if (req.url === '/lists/easylist-newsletters' && slMatch) text += '\n' + slMatch[0].replace(slMatch[1], 'clutter.test') + '\n';
+      return res.end(text);
     }
     seen.push({ path: req.url, ua: req.headers['user-agent'] || '', gpc: req.headers['sec-gpc'] || '' });
+    if (req.url === '/ame-newsletter-public.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); return res.end('window.annoyanceNetLoaded = true;'); }
     if (req.url === '/tone.wav') { res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length }); return res.end(wav); }
     res.writeHead(200, { 'content-type': 'text/html' }); res.end(page);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
-  const url = 'http://127.0.0.1:' + server.address().port + '/page', previous = tabs.activeId();
-  let tab;
+  const port = server.address().port, url = 'http://127.0.0.1:' + port + '/page', clutterUrl = 'http://clutter.test:' + port + '/page', previous = tabs.activeId();
+  let tab, setTab;
   try {
     tab = tabs.create({ url }); await loaded(tab);
     const wc = tabs.wcOf(tab); wc.setBackgroundThrottling(false);
@@ -70,46 +76,103 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke, s
       '["block-newsletterpopup", "share-bar", "WACLauncher__Button"].map(id => getComputedStyle(document.getElementById(id)).display !== "none")');
     const clutter = (contents, visible) => until(async () => !contents.isLoading() &&
       (await visibleClutter(contents).catch(() => [])).filter(v => v === visible).length === 3, 5000);
+    const clearSlCookie = contents => slMatch
+      ? contents.executeJavaScript(`document.cookie = ${JSON.stringify(slMatch[2] + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/')}; true`)
+      : Promise.resolve();
+    const netLoaded = contents => contents.executeJavaScript('!!window.annoyanceNetLoaded');
+    const hasSlCookie = contents => contents.executeJavaScript(`document.cookie.includes(${JSON.stringify(slCookie)})`);
+    const reloadClean = async (contents = wc) => {
+      await clearSlCookie(contents);
+      const n = seen.length;
+      contents.reload();
+      await until(() => seen.length > n && !contents.isLoading(), 8000);
+      await until(() => contents.executeJavaScript('document.readyState').then(s => s === 'complete'), 5000);
+    };
     await until(() => blocker.status().source !== 'domains', 15000);
-    // Earlier suites may have replaced the shared engine with their own loopback lists.
-    if (!blocker.status().lists.some(l => l.id === 'easylist-chat')) {
+    // Load the bundled lists with one real easylist-newsletters scriptlet rule mapped to clutter.test.
+    check('261 bundled easylist-newsletters contains a set-cookie scriptlet rule', !!slMatch);
+    {
       const origin = new URL(url).origin;
       blocker._setListUrls(Object.fromEntries(blocker.LISTS.map(({ id }) => [id, origin + '/lists/' + id])));
       try {
-        const next = blocker.status().nextCheck || Date.now();
-        blocker._setNow(() => next + 1);
+        const next = Math.max(Date.now(), blocker.status().nextCheck || 0) + 864e5;
+        blocker._setNow(() => next);
         const refreshed = await blocker._check();
-        check('261 loopback refresh restores the bundled lists', refreshed?.ok, refreshed);
+        check('261 loopback refresh loads the bundled lists and clutter scriptlet', refreshed?.ok, refreshed);
       } finally { blocker._setListUrls(null); blocker._setNow(null); }
     }
-    await again();
+    await wc.loadURL(clutterUrl);
+    await until(() => !wc.isLoading() && wc.getURL() === clutterUrl, 8000);
     check('261 default hides newsletter, social and chat clutter', !!await clutter(wc, false), await visibleClutter(wc));
+    check('261 default applies annoyance network rules and scriptlets', !await netLoaded(wc) && await hasSlCookie(wc),
+      { netLoaded: await netLoaded(wc), cookie: await js('document.cookie') });
+
+    // Settings › Blocking control #annoyancesOn (and its master switch #blockOn).
+    setTab = tabs.openSettings(); await loaded(setTab);
+    const setWC = tabs.wcOf(setTab), I = code => setWC.executeJavaScript(code);
+    await until(() => I("!!document.getElementById('annoyancesOn') && document.getElementById('annoyancesOn').checked && !document.getElementById('annoyancesOn').disabled"), 5000);
+    await I("document.getElementById('annoyancesOn').click(); true");
+    check('261 Settings #annoyancesOn turns Hide annoyances off', !!await until(() => !settings.get('blocker').annoyances && I("!document.getElementById('annoyancesOn').checked"), 5000));
+    tabs.activate(tab);
+    await reloadClean();
+    check('261 profile switch off shows widgets and skips annoyance network rules and scriptlets',
+      !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc),
+      { visible: await visibleClutter(wc), netLoaded: await netLoaded(wc), cookie: await js('document.cookie') });
+
     const setBlocker = next => settings.set('blocker', { ...settings.get('blocker'), ...next });
-    setBlocker({ annoyances: false }); await again();
-    check('261 profile switch off shows all three widgets', !!await clutter(wc, true));
     const incognito = require('../incognito');
     await incognito.open(P0);
     try {
       const iw = mainExports.windowOf(incognito.childOf(P0));
       await iw.shellReady;
-      const privateTab = iw.tabs.create({ url }), privateWC = iw.tabs.wcOf(privateTab);
-      check('261 incognito starts with the parent switch off', !!await clutter(privateWC, true));
-      setBlocker({ annoyances: true });
-      await privateWC.loadURL(url);
-      check('261 an open incognito follows the parent switch on', !!await clutter(privateWC, false));
+      const privateTab = iw.tabs.create({ url: clutterUrl }), privateWC = iw.tabs.wcOf(privateTab);
+      await until(() => !privateWC.isLoading() && privateWC.getURL() === clutterUrl, 8000);
+      check('261 incognito starts with the parent switch off', !!await clutter(privateWC, true) && await netLoaded(privateWC));
+      await I("document.getElementById('annoyancesOn').click(); true");
+      await until(() => settings.get('blocker').annoyances, 5000);
+      await privateWC.loadURL(clutterUrl);
+      await until(() => !privateWC.isLoading() && privateWC.getURL() === clutterUrl, 8000);
+      check('261 an open incognito follows Settings #annoyancesOn back on', !!await clutter(privateWC, false) && !await netLoaded(privateWC) && await hasSlCookie(privateWC));
     } finally { await incognito.closeFor(P0); }
-    const siteTarget = { tabId: tab, url };
-    const beforeToggle = seen.length;
-    const siteToggle = await invoke('site:set', shell, { ...siteTarget, op: 'annoyances', value: false });
-    await until(() => seen.length > beforeToggle);
-    check('261 the shield switch shows clutter while ad blocking stays on', siteToggle.ok && !!await clutter(wc, true) && blocker.blockingFor(P0, url));
-    sw.set(P0, url, 'annoyances', true);
-    setBlocker({ enabled: false }); await again();
-    check('261 turning off ad blocking also shows the widgets', !!await clutter(wc, true));
-    setBlocker({ enabled: true, exceptions: [sw.of(P0, url).site] }); await again();
-    check('261 a site with blocking off shows all three widgets', !!await clutter(wc, true));
-    setBlocker({ exceptions: saved.blocker.exceptions }); await again();
-    check('261 restoring site blocking hides the widgets again', !!await clutter(wc, false));
+
+    // #blockOn master switch disables and unchecks #annoyancesOn in Settings.
+    await I("document.getElementById('blockOn').click(); true");
+    check('261 Settings #blockOn off disables and unchecks #annoyancesOn',
+      !!await until(() => !settings.get('blocker').enabled && I("document.getElementById('annoyancesOn').disabled && !document.getElementById('annoyancesOn').checked"), 5000));
+    await I("document.getElementById('blockOn').click(); true");
+    check('261 Settings #blockOn on re-enables and checks #annoyancesOn',
+      !!await until(() => settings.get('blocker').enabled && I("!document.getElementById('annoyancesOn').disabled && document.getElementById('annoyancesOn').checked"), 5000));
+    tabs.close(setTab, { quiet: true }); setTab = null;
+
+    // Shield control #shieldAnnoyances: real UI toggle sets per-site override and reloads.
+    tabs.activate(tab);
+    await reloadClean();
+    check('261 clutter rules are active before clicking #shieldAnnoyances', !!await clutter(wc, false) && !await netLoaded(wc) && await hasSlCookie(wc));
+    await until(() => shell.executeJavaScript(`activeId === ${tab} && active()?.url === ${JSON.stringify(clutterUrl)}`), 5000);
+    await shell.executeJavaScript('openShield(); true');
+    check('261 shield shows #shieldAnnoyances checked by default', !!await until(() => shell.executeJavaScript(
+      "(() => { const b = document.getElementById('shieldAnnoyances'); return !!b && !b.hidden && b.getAttribute('aria-checked') === 'true'; })()"
+    ), 5000));
+    await clearSlCookie(wc);
+    const beforeShieldClick = seen.length;
+    await shell.executeJavaScript("document.getElementById('shieldAnnoyances').click(); true");
+    await until(() => seen.length > beforeShieldClick && !wc.isLoading(), 8000);
+    await until(() => js('document.readyState').then(s => s === 'complete'), 5000);
+    check('261 clicking #shieldAnnoyances shows clutter, allows annoyance network/scriptlets, and keeps ad blocking on',
+      sw.of(P0, clutterUrl).annoyances === false &&
+      !!await until(() => shell.executeJavaScript("document.getElementById('shieldAnnoyances').getAttribute('aria-checked') === 'false'"), 5000) &&
+      !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc) && blocker.blockingFor(P0, clutterUrl),
+      { sw: sw.of(P0, clutterUrl), netLoaded: await netLoaded(wc), cookie: await js('document.cookie') });
+    await shell.executeJavaScript('closeShield(); true');
+
+    // Verify master ad-blocking off and per-site exception still bypass annoyance filters (using a fresh override on).
+    sw.set(P0, clutterUrl, 'annoyances', true);
+    setBlocker({ enabled: false }); await reloadClean();
+    check('261 turning off ad blocking also shows the widgets and allows annoyance requests', !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc));
+    setBlocker({ enabled: true, exceptions: [sw.of(P0, clutterUrl).site] }); await reloadClean();
+    check('261 a site with blocking off shows all three widgets', !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc));
+    setBlocker({ exceptions: saved.blocker.exceptions }); await reloadClean();
+    check('261 restoring site blocking hides the widgets and blocks annoyances again', !!await clutter(wc, false) && !await netLoaded(wc) && await hasSlCookie(wc));
 
     // §188: a page load loses the tracking parameters the filter lists name (once the lists' engine is ready)
     if (await until(() => blocker.status().source !== 'domains', 15000)) {
@@ -126,17 +189,25 @@ module.exports = async ({ check, until, tabs, loaded, P0, mainExports, invoke, s
       wc.loadURL(dead).catch(() => {});
       check('188 a Wi-Fi sign-in page in the way opens in the tab', !!await until(() => wc.getURL().endsWith('/portal') && H.inPortal(wc), 8000), wc.getURL());
     } finally { H.setPortal(null); }
-    await wc.loadURL(url).catch(() => {});
+    await wc.loadURL(clutterUrl).catch(() => {});
+    await until(() => !wc.isLoading() && wc.getURL() === clutterUrl, 8000);
 
-    sw.set(P0, url, 'js', false); sw.setDark(P0, wc, url, true); await sw.hide(P0, wc, box.x, box.y);
-    const r = sw.siteBroken(P0, url), now = sw.of(P0, url), site = now.site;
-    check('186 Site broken? puts the switches back and turns the site\'s protections off', r.ok && now.js && now.autoplay && !now.mobile && !now.dark && !now.hidden.length &&
+    // Set an active per-site annoyances: false override BEFORE calling Site broken?, and verify Site broken? clears it.
+    sw.set(P0, clutterUrl, 'js', false); sw.setDark(P0, wc, clutterUrl, true); await sw.hide(P0, wc, box.x, box.y);
+    sw.set(P0, clutterUrl, 'annoyances', false);
+    const beforeBroken = sw.of(P0, clutterUrl);
+    check('261 per-site annoyances: false override is stored before Site broken?',
+      beforeBroken.annoyances === false && settings.get('siteSwitches').sites[beforeBroken.site]?.annoyances === false, beforeBroken);
+    const r = sw.siteBroken(P0, clutterUrl), now = sw.of(P0, clutterUrl), site = now.site;
+    check('186 Site broken? puts the switches back (including annoyances) and turns the site\'s protections off', r.ok && now.js && now.autoplay && now.annoyances && !now.mobile && !now.dark && !now.hidden.length &&
       settings.get('blocker').exceptions.includes(site) && settings.get('fingerprint').off.includes(site) && settings.get('cookieBanners').off.includes(site), { now, site });
-    await again();
-    check('261 Site broken? shows all three widgets', !!await clutter(wc, true));
+    await reloadClean();
+    check('261 Site broken? shows all three widgets and skips annoyance rules', !!await clutter(wc, true) && await netLoaded(wc) && !await hasSlCookie(wc));
     check('186 settings keep nothing for a site at its defaults', !Object.hasOwn(settings.get('siteSwitches').sites, site));
   } finally {
+    await shell.executeJavaScript('closeShield(); true').catch(() => {});
     for (const [k, v] of Object.entries(saved)) settings.set(k, v);
+    if (setTab && tabs.has(setTab)) tabs.close(setTab, { quiet: true });
     if (tab && tabs.has(tab)) tabs.close(tab, { quiet: true });
     if (tabs.has(previous)) tabs.activate(previous);
     server.closeAllConnections(); await new Promise(r => server.close(r));

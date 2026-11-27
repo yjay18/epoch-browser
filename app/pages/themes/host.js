@@ -21,6 +21,7 @@
   function timing() { return metadata()?.durations || durations; }
   function hosted() { return registry.bundles.some(b => b.id === config.theme && b.designs?.length); }
   function available() { return hosted() && (frozen || config.visible && !document.hidden); }
+  function paused() { return !frozen && !!document.getElementById('dot-viz-home')?.classList?.contains('playing'); }
   function release() { cancelAnimationFrame(raf); raf = 0; previous = 0; design?.dispose(); design = null; mountedKey = ''; canvas?.remove(); canvas = null; }
   function resize() {
     if (!canvas) return;
@@ -51,6 +52,7 @@
   function render(now) {
     raf = 0;
     if (!available()) { release(); return; }
+    if (paused()) { previous = 0; return; }
     if (!animation && state !== 'home') { release(); stage.hidden = true; if (content) content.style.opacity = ''; return; }
     if (!mount()) return;
     const dt = previous ? Math.min(.1, (now - previous) / 1000) : 0; previous = now;
@@ -77,7 +79,7 @@
     if (animation && !active) { state = to; animation = null; if (state !== 'home') { release(); stage.hidden = true; return; } }
     if (!reduced || active) raf = requestAnimationFrame(render);
   }
-  function wake() { if (!raf && available() && (state === 'home' || animation)) { previous = 0; raf = requestAnimationFrame(render); } }
+  function wake() { if (!raf && available() && !paused() && (state === 'home' || animation)) { previous = 0; raf = requestAnimationFrame(render); } }
   function clock() {
     const now = new Date(frozen?.time ?? Date.now()), key = now.toDateString() + ':' + now.getHours() + ':' + now.getMinutes();
     if (key === minute) return; minute = key; tickAt = idle;
@@ -126,9 +128,29 @@
       const to = ['launch', 'home'].includes(value.moment) ? 'home' : value.moment === 'topage' ? 'page' : value.moment === 'frompage' ? state : 'dashboard';
       play(value.moment, { state: from, rects: rects() }, { state: to, rects: rects() }); render(performance.now()); return true;
     },
-    status: () => ({ design: frozen?.design || config.current, shape: frozen?.shape || config.shape, active: animation?.name || null, reduced, mounted: !!design, quality, frozen: !!frozen, state, fallback: !!config.fallback }),
-    dispose() { release(); clearInterval(ticker); }
+    status: () => ({ design: frozen?.design || config.current, shape: frozen?.shape || config.shape, active: animation?.name || null, reduced, mounted: !!design, quality, frozen: !!frozen, state, fallback: !!config.fallback, paused: paused() }),
+    dispose() { bodyObserver?.disconnect(); vizObserver?.disconnect(); release(); clearInterval(ticker); }
   };
+  let takeover = false, watchedViz = null, vizObserver = null, bodyObserver = null;
+  function syncTakeover() {
+    const frame = document.getElementById('dot-viz-home');
+    if (frame !== watchedViz) {
+      vizObserver?.disconnect();
+      watchedViz = frame;
+      if (frame && vizObserver) vizObserver.observe(frame, { attributes: true, attributeFilter: ['class'] });
+    }
+    const nowPaused = paused();
+    if (nowPaused === takeover) return;
+    takeover = nowPaused;
+    if (takeover) { cancelAnimationFrame(raf); raf = 0; previous = 0; }
+    else { resize(); wake(); }
+  }
+  if (typeof MutationObserver === 'function' && document.body) {
+    vizObserver = new MutationObserver(syncTakeover);
+    bodyObserver = new MutationObserver(syncTakeover);
+    bodyObserver.observe(document.body, { childList: true });
+    syncTakeover();
+  }
   const ticker = setInterval(clock, 1000);
   media.addEventListener('change', () => { reduced = media.matches || config.fallback; design?.reducedMotion(reduced); pointer.strength = 0; wake(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !frozen) { if (animation) state = animation.to.state; animation = null; release(); if (content) content.style.opacity = ''; } else { placeClock(); minute = ''; clock(); wake(); } });

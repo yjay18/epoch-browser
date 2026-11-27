@@ -4,16 +4,22 @@
   if (!api) return;
   const pane = document.getElementById('visualizerControls');
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let saved, renders = 0;
+  let saved, renders = 0, pending = 0;
+  let controls = null, ai = null;
   let updates = Promise.resolve();
   function write(patch) {
+    pending++;
     updates = updates.then(async () => {
-      const result = await api.settings.set('visualizer', patch);
-      if (result.ok) saved = result.value;
-      await render();
+      try {
+        const result = await api.settings.set('visualizer', patch);
+        if (result.ok) saved = result.value;
+        else await render();
+      } finally {
+        pending--;
+      }
     });
   }
-  function control(spec, value, change, parent = pane) {
+  function control(spec, change, parent = pane) {
     const label = document.createElement('label');
     label.className = 'switch-row';
     const name = document.createElement('span');
@@ -31,38 +37,40 @@
       input.type = 'checkbox';
       input.className = 'switch';
       input.setAttribute('role', 'switch');
-      input.checked = value;
     } else {
       input.type = spec.type;
       if (spec.type === 'range') Object.assign(input, { min: spec.min, max: spec.max, step: spec.step });
       if (spec.type === 'text') input.maxLength = spec.maxLength || 40;
     }
-    if (spec.type !== 'toggle') input.value = value;
     input.onchange = () => change(spec.type === 'toggle' ? input.checked
       : spec.type === 'range' ? input.valueAsNumber : input.value);
     label.append(name, input);
     parent.append(label);
+    return input;
   }
-  function field(key, label, type, extra = {}, value = saved[key]) {
-    control({ key, label, type, ...extra }, value, next => write({ [key]: next }));
+  function field(key, label, type, extra = {}) {
+    return control({ key, label, type, ...extra }, next => write({ [key]: next }));
   }
-  async function render() {
-    if (!saved) return;
-    const id = ++renders;
-    const result = await api.visualizer.placements(motion.matches);
-    if (!result.ok || id !== renders) return;
+  function buildControls() {
     pane.replaceChildren();
     const choices = items => items.map(item => [item.id, item.name[0].toUpperCase() + item.name.slice(1).toLowerCase()]);
-    field('design', 'Design', 'select', { options: choices(DotViz.designs) });
-    field('palette', 'Palette', 'select', { options: choices(DotViz.PALETTES) });
-    field('intensity', 'Intensity (Calm to Wild)', 'range', { min: 0.3, max: 1.7, step: 0.05 });
-    for (const [key, label] of [['bar', 'Bar pulse'], ['home', 'Home background'], ['mini', 'Mini window']]) {
-      field(key, label, 'toggle', {}, result.placements[key]);
+    controls = {
+      design: field('design', 'Design', 'select', { options: choices(DotViz.designs) }),
+      palette: field('palette', 'Palette', 'select', { options: choices(DotViz.PALETTES) }),
+      intensity: field('intensity', 'Intensity (Calm to Wild)', 'range', { min: 0.3, max: 1.7, step: 0.05 }),
+      bar: field('bar', 'Bar pulse', 'toggle'),
+      home: field('home', 'Home background', 'toggle'),
+      mini: field('mini', 'Mini window', 'toggle')
+    };
+  }
+  function ensureAi(show) {
+    if (!show) {
+      if (ai) { ai.remove(); ai = null; }
+      return;
     }
-    if (result.private || document.documentElement.dataset.dotAi === 'off') return;
-    const ai = document.createElement('div');
-    ai.className = 'visualizer-ai';
-    pane.append(ai);
+    if (ai) return;
+    const section = document.createElement('div');
+    section.className = 'visualizer-ai';
     const form = document.createElement('form');
     const label = document.createElement('label');
     label.textContent = 'ElevenLabs key';
@@ -76,7 +84,7 @@
     const status = document.createElement('output');
     status.setAttribute('role', 'status');
     form.append(label, save, clear, status);
-    ai.append(form);
+    section.append(form);
     async function refreshKey() {
       const state = await api.visualizer.lyricsStatus();
       if (!state.ok) return;
@@ -95,13 +103,32 @@
       if (value) void saveKey(value);
     };
     clear.onclick = () => { key.value = ''; void saveKey(''); };
-    ai.refreshKey = refreshKey;
+    section.refreshKey = refreshKey;
+    pane.append(section);
+    ai = section;
     void refreshKey();
+  }
+  async function render() {
+    if (!saved) return;
+    const id = ++renders;
+    const result = await api.visualizer.placements(motion.matches);
+    if (!result.ok || id !== renders) return;
+    if (!controls) buildControls();
+    if (controls.design.value !== saved.design) controls.design.value = saved.design;
+    if (controls.palette.value !== saved.palette) controls.palette.value = saved.palette;
+    if (Number(controls.intensity.value) !== saved.intensity && (document.activeElement !== controls.intensity || !pending)) {
+      controls.intensity.value = String(saved.intensity);
+    }
+    for (const key of ['bar', 'home', 'mini']) {
+      const next = !!result.placements[key];
+      if (controls[key].checked !== next) controls[key].checked = next;
+    }
+    ensureAi(!result.private && document.documentElement.dataset.dotAi !== 'off');
   }
   api.on('settings:changed', ({ key, value }) => {
     if (key === 'visualizer') { saved = value; void render(); }
   });
-  api.on('keys:update', () => pane.querySelector('.visualizer-ai')?.refreshKey());
+  api.on('keys:update', () => ai?.refreshKey());
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
   motion.addEventListener('change', render);
   api.settings.get().then(result => {

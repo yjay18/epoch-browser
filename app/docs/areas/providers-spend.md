@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§268 keeps rounded `audioSeconds` in `usage.js`'s `sum()` without replacing any profile, provider, model or non-lyrics feature dollar total in Settings Spending; transcribed minutes appear only beside dollars on the `byFeature.lyrics` row and in `#visualizerMinutes`.
+
 §260 adds the ElevenLabs Scribe slot and records successful clip duration and estimated Scribe charges in Spending. Projected charges count toward the spending caps. The Visualizer settings field receives saved and rejected flags.
 
 §242 orders welcome setup Paid first: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode and Command Code; then Free: Google Gemini, Groq, Cerebras, Mistral and Ollama. Names and order within each group come from PRESETS. No provider mode, model, connection or key-storage rule changes.

@@ -24,12 +24,27 @@ void main() {
   let glCanvas = null;
   let gl = null;
   let emptyVao = null;
+  let contextLost = false;
+  const lostListeners = new Set();
+  const restoredListeners = new Set();
   let ext = {
     floatRT: false,
     halfFloatRT: false,
     floatLinear: false,
     halfFloatLinear: false,
   };
+
+  function setupContext() {
+    ext.floatRT = !!gl.getExtension('EXT_color_buffer_float');
+    ext.halfFloatRT = !!(gl.getExtension('EXT_color_buffer_half_float') || ext.floatRT);
+    ext.floatLinear = !!gl.getExtension('OES_texture_float_linear');
+    ext.halfFloatLinear = !!gl.getExtension('OES_texture_half_float_linear');
+    emptyVao = gl.createVertexArray();
+  }
+
+  function isLost() {
+    return contextLost || !gl || gl.isContextLost();
+  }
 
   function init() {
     if (initialized) return !!gl;
@@ -50,11 +65,23 @@ void main() {
         glCanvas = null;
         return false;
       }
-      ext.floatRT = !!gl.getExtension('EXT_color_buffer_float');
-      ext.halfFloatRT = !!(gl.getExtension('EXT_color_buffer_half_float') || ext.floatRT);
-      ext.floatLinear = !!gl.getExtension('OES_texture_float_linear');
-      ext.halfFloatLinear = !!gl.getExtension('OES_texture_half_float_linear');
-      emptyVao = gl.createVertexArray();
+      contextLost = gl.isContextLost();
+      if (!contextLost) setupContext();
+      glCanvas.addEventListener('webglcontextlost', (event) => {
+        event.preventDefault();
+        contextLost = true;
+        emptyVao = null;
+        for (const fn of [...lostListeners]) {
+          try { fn(); } catch (err) { console.error('[DotVizGL] context lost listener error:', err); }
+        }
+      });
+      glCanvas.addEventListener('webglcontextrestored', () => {
+        contextLost = false;
+        setupContext();
+        for (const fn of [...restoredListeners]) {
+          try { fn(); } catch (err) { console.error('[DotVizGL] context restored listener error:', err); }
+        }
+      });
       return true;
     } catch (_) {
       gl = null;
@@ -64,11 +91,21 @@ void main() {
   }
 
   function isSupported() {
-    return init();
+    return init() && !isLost();
+  }
+
+  function onContextLost(fn) {
+    lostListeners.add(fn);
+    return () => lostListeners.delete(fn);
+  }
+
+  function onContextRestored(fn) {
+    restoredListeners.add(fn);
+    return () => restoredListeners.delete(fn);
   }
 
   function ensureSize(w, h) {
-    if (!init()) return;
+    if (!isSupported()) return;
     w = Math.max(1, w | 0);
     h = Math.max(1, h | 0);
     if (glCanvas.width !== w || glCanvas.height !== h) {
@@ -79,7 +116,7 @@ void main() {
   }
 
   function resetState() {
-    if (!gl) return;
+    if (!gl || isLost()) return;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -151,8 +188,8 @@ void main() {
   }
 
   function createScope() {
-    if (!init()) {
-      throw new Error('[DotVizGL] WebGL2 is not supported in this browser.');
+    if (!isSupported()) {
+      throw new Error('[DotVizGL] WebGL2 is not supported or context is lost.');
     }
 
     const resources = {
@@ -171,12 +208,15 @@ void main() {
     }
 
     function compileShader(type, source) {
+      if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
       const sh = gl.createShader(type);
+      if (!sh) throw new Error('[DotVizGL] WebGL2 context lost.');
       gl.shaderSource(sh, source);
       gl.compileShader(sh);
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
         const log = gl.getShaderInfoLog(sh) || 'Unknown shader compile error';
         gl.deleteShader(sh);
+        if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
         const label = type === gl.VERTEX_SHADER ? 'VERTEX' : 'FRAGMENT';
         throw new Error(formatShaderError(label, log, source));
       }
@@ -186,7 +226,21 @@ void main() {
     function createProgram(vertSrc, fragSrc) {
       const vs = compileShader(gl.VERTEX_SHADER, vertSrc);
       const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+      if (isLost()) {
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        resources.shaders.delete(vs);
+        resources.shaders.delete(fs);
+        throw new Error('[DotVizGL] WebGL2 context lost.');
+      }
       const prog = gl.createProgram();
+      if (!prog) {
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+        resources.shaders.delete(vs);
+        resources.shaders.delete(fs);
+        throw new Error('[DotVizGL] WebGL2 context lost.');
+      }
       gl.attachShader(prog, vs);
       gl.attachShader(prog, fs);
       gl.linkProgram(prog);
@@ -198,6 +252,7 @@ void main() {
       if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
         const log = gl.getProgramInfoLog(prog) || 'Unknown program link error';
         gl.deleteProgram(prog);
+        if (isLost()) throw new Error('[DotVizGL] WebGL2 context lost.');
         throw new Error(`[DotVizGL] Program link failed:\n${log.trim()}`);
       }
       return track('programs', prog);
@@ -349,7 +404,10 @@ void main() {
     }
 
     function dispose() {
-      if (!gl) return;
+      if (!gl || isLost()) {
+        for (const k of Object.keys(resources)) resources[k].clear();
+        return;
+      }
       for (const p of resources.programs) gl.deleteProgram(p);
       for (const s of resources.shaders) gl.deleteShader(s);
       for (const b of resources.buffers) gl.deleteBuffer(b);
@@ -384,6 +442,9 @@ void main() {
 
   root.DotVizGL = {
     isSupported,
+    isLost,
+    onContextLost,
+    onContextRestored,
     get canvas() { init(); return glCanvas; },
     get gl() { init(); return gl; },
     FULLSCREEN_VERT,

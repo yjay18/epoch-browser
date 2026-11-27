@@ -983,9 +983,15 @@ async function loadUsage() {
     ['byModel', obj(r.byModel), k => k],
     ['byFeature', { chat: 0, agent: 0, 'price-lookup': 0, voice: 0, captions: 0, notes: 0, image: 0, ...obj(r.byFeature) }, k => FEATURES[k] || k],
     ['byProfile', obj(r.byProfile), k => { const p = S.profiles.find(x => x.id === k); return p ? p.name : S.profiles.length ? 'A deleted profile' : k; }]];
+  const rowValue = (id, k, v) => {
+    const dollars = spendText(v);
+    return id === 'byFeature' && k === 'lyrics' && v?.audioSeconds
+      ? `${dollars} · ${(v.audioSeconds / 60).toFixed(2)} min transcribed`
+      : dollars;
+  };
   for (const [id, data, name] of groups) {
     const rows = Object.entries(data).map(([k, v]) => [k, usdOf(v), v]).sort((a, b) => b[1] - a[1]).slice(0, id === 'byFeature' ? Object.keys(data).length : 12);
-    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, v?.audioSeconds ? `${(v.audioSeconds / 60).toFixed(2)} min transcribed` : spendText(v))])
+    $(id).replaceChildren(...(rows.length ? rows.flatMap(([k, , v]) => [el('dt', null, name(k)), el('dd', null, rowValue(id, k, v))])
       : [el('dt', null, 'Nothing yet')]));
   }
 }

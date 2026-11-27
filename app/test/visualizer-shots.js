@@ -46,41 +46,116 @@ app.whenReady().then(async () => {
         writeFileSync(join(output, design + '-' + section + '.png'), image.toPNG());
       }
     }
-    for (const [mode, width, height] of [['home', 960, 540], ['mini', 320, 180]]) {
-      win.setContentSize(width, height);
-      await win.loadFile(file, { query: { shots: '1', mode }, hash: 't=6&section=build' });
-      // The canvas itself, as for designs: a hidden window's compositor capture can come back blank.
-      const png = await contents.executeJavaScript(`(async () => {
+    win.setContentSize(320, 180);
+    await win.loadFile(file, { query: { shots: '1', mode: 'mini' }, hash: 't=6&section=build' });
+    // The canvas itself, as for designs: a hidden window's compositor capture can come back blank.
+    const miniPng = await contents.executeJavaScript(`(async () => {
+      while (document.title !== 'ready') await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      if (view.mode !== 'mini' || !view.w || view.needsFallback) throw Error('Placement did not initialize');
+      const probe = document.createElement('canvas'), g = probe.getContext('2d');
+      probe.width = 64; probe.height = 36; g.drawImage(canvas, 0, 0, 64, 36);
+      const d = g.getImageData(0, 0, 64, 36).data;
+      let lo = 255, hi = 0;
+      for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; lo = Math.min(lo, l); hi = Math.max(hi, l); }
+      if (hi - lo < 8) throw Error('Blank placement capture: mini');
+      return canvas.toDataURL();
+    })()`);
+    const miniImage = nativeImage.createFromDataURL(miniPng);
+    if (miniImage.isEmpty()) throw Error('Empty placement capture: mini');
+    writeFileSync(join(output, 'mini.png'), miniImage.toPNG());
+
+    // Capture the real Home page (start.html with start.css and themes/theme.css) over the live visualizer iframe.
+    const homeWin = new BrowserWindow({
+      show: false, width: 960, height: 540, webPreferences: {
+        sandbox: true, contextIsolation: true, backgroundThrottling: false
+      }
+    });
+    try {
+      const homeWC = homeWin.webContents;
+      homeWC.on('console-message', e => { if (e.level === 'error') pageErrors.push(e.message); });
+      await homeWin.loadFile(resolve(__dirname, '../pages/start.html'));
+      homeWC.debugger.attach();
+      await homeWC.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+        width: 960, height: 540, deviceScaleFactor: 1, mobile: false
+      });
+      await homeWC.executeJavaScript(`(async () => {
+        while (!window.DotThemeHost || !document.querySelector('.dotted-clock')) await new Promise(requestAnimationFrame);
+        await document.fonts.ready;
+        DotThemeHost.configure({ theme: 'dotted', current: 'weather', look: 'dark', visible: true, testing: true });
+        if (!DotThemeHost.freeze({ design: 'weather', look: 'dark', moment: 'launch', t: 1, shape: 1, state: 'start',
+          time: ${Date.UTC(2026, 10, 5, 14, 22)}, weather: { temp: 12, condition: 'Light rain', icon: 'rain' } })) {
+          throw Error('Dotted Home freeze failed');
+        }
+        const frame = document.createElement('iframe');
+        frame.id = 'dot-viz-home';
+        frame.src = 'visualizer.html?shots=1&mode=home#t=6&section=build';
+        frame.setAttribute('aria-hidden', 'true');
+        frame.tabIndex = -1;
+        frame.inert = true;
+        Object.assign(frame.style, {
+          position: 'fixed', inset: '0', width: '100%', height: '100%',
+          border: '0', pointerEvents: 'none', zIndex: '40'
+        });
+        document.body.append(frame);
+        await new Promise((resolve, reject) => {
+          frame.onload = resolve;
+          frame.onerror = () => reject(Error('Home visualizer iframe failed to load'));
+        });
+      })()`);
+      const child = homeWC.mainFrame.frames.find(f => f.url.includes('visualizer.html?shots=1&mode=home'));
+      if (!child) throw Error('Home visualizer subframe missing');
+      await child.executeJavaScript(`(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
-        if (view.mode !== ${JSON.stringify(mode)} || !view.w || view.needsFallback) throw Error('Placement did not initialize');
-        const probe = document.createElement('canvas'), g = probe.getContext('2d');
-        probe.width = 64; probe.height = 36; g.drawImage(canvas, 0, 0, 64, 36);
-        const d = g.getImageData(0, 0, 64, 36).data;
-        let lo = 255, hi = 0;
-        for (let i = 0; i < d.length; i += 4) { const l = (d[i] + d[i + 1] + d[i + 2]) / 3; lo = Math.min(lo, l); hi = Math.max(hi, l); }
-        if (hi - lo < 8) throw Error('Blank placement capture: ' + ${JSON.stringify(mode)});
-        if (view.mode !== 'home') return canvas.toDataURL();
-        const home = document.createElement('canvas');
-        home.width = canvas.width;
-        home.height = canvas.height;
-        const ctx = home.getContext('2d');
-        ctx.drawImage(canvas, 0, 0);
-        ctx.scale(home.width / 960, home.height / 540);
-        ctx.fillStyle = '#09090a66';
-        ctx.beginPath();
-        ctx.roundRect(58, 60, 186, 104, 8);
-        ctx.fill();
-        ctx.fillStyle = '#f4f2ee';
-        ctx.font = '500 62px system-ui';
-        ctx.fillText('09:41', 68, 123);
-        ctx.font = '13px system-ui';
-        ctx.fillText('Thursday, November 26', 70, 147);
-        return home.toDataURL();
+        if (view.mode !== 'home' || !view.w || view.needsFallback) throw Error('Home visualizer did not initialize');
       })()`);
-      const image = nativeImage.createFromDataURL(png);
-      if (image.isEmpty()) throw Error('Empty placement capture: ' + mode);
-      writeFileSync(join(output, mode + '.png'), image.toPNG());
+      const homeCheck = await homeWC.executeJavaScript(`(async () => {
+        const frame = document.getElementById('dot-viz-home');
+        frame.classList.add('ready', 'playing');
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        const stage = document.querySelector('.dotted-stage');
+        const main = document.querySelector('.dotted-home');
+        const clockBlock = document.querySelector('.dotted-clock-block');
+        const clock = document.querySelector('.dotted-clock');
+        const weather = document.querySelector('.dotted-weather');
+        return {
+          stageVis: getComputedStyle(stage).visibility,
+          frameOpacity: getComputedStyle(frame).opacity,
+          mainZ: Number(getComputedStyle(main).zIndex),
+          frameZ: Number(getComputedStyle(frame).zIndex),
+          scrimBg: getComputedStyle(clockBlock).backgroundColor,
+          clockColor: getComputedStyle(clock).color,
+          clockText: clock.textContent.trim(),
+          weatherHidden: weather.hidden
+        };
+      })()`);
+      if (homeCheck.stageVis !== 'hidden' || homeCheck.frameOpacity !== '1' || !(homeCheck.mainZ > homeCheck.frameZ) ||
+          homeCheck.scrimBg === 'rgba(0, 0, 0, 0)' || homeCheck.clockColor !== 'rgb(244, 242, 238)' || !homeCheck.clockText || homeCheck.weatherHidden) {
+        throw Error('Real Home layout/start.css did not apply: ' + JSON.stringify(homeCheck));
+      }
+      const shot = await homeWC.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true });
+      const homeBuf = Buffer.from(shot.data, 'base64');
+      const homeImage = nativeImage.createFromBuffer(homeBuf);
+      if (homeImage.isEmpty()) throw Error('Empty placement capture: home');
+      const { width, height } = homeImage.getSize();
+      const bmp = homeImage.toBitmap();
+      let lo = 255, hi = 0;
+      for (let i = 0; i < bmp.length; i += 4) {
+        const l = (bmp[i] + bmp[i + 1] + bmp[i + 2]) / 3;
+        if (l < lo) lo = l;
+        if (l > hi) hi = l;
+      }
+      if (hi - lo < 24 || width !== 960 || height !== 540) {
+        throw Error('Blank or mis-sized Home capture: ' + JSON.stringify({ width, height, lo, hi }));
+      }
+      writeFileSync(join(output, 'home.png'), homeBuf);
+    } finally {
+      if (!homeWin.isDestroyed()) {
+        try { if (homeWin.webContents.debugger.isAttached()) homeWin.webContents.debugger.detach(); } catch {}
+        homeWin.destroy();
+      }
     }
     if (pageErrors.length) throw Error(pageErrors.join('\n'));
     console.log('29 visualizer screenshots passed');

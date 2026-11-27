@@ -18,6 +18,8 @@ Use the safety contract and commands in [testing.md](../testing.md). Keep whole 
 
 §266 extends hidden visualizer coverage with loopback lyrics, synthetic recorder and playback signals, and HTML full-screen layout. Negative upload assertions await main-process clip handling.
 
+§268 strengthens `test/e2eSiteSwitches.js` (annoyance network rules, real `easylist-newsletters` scriptlet on `clutter.test`, `#annoyancesOn`, `#shieldAnnoyances`, and `Site broken?` clearing an active `annoyances: false` override), updates `test/visualizer-shots.js` to capture real `pages/start.html` + `pages/start.css` over `#dot-viz-home` instead of a painted clock, adds Node checks in `usage.js`, `blocker.js` and `test/dotted.js`, and adds a separate regression block to `test/e2eVisualizer.js` covering spending rows, Settings focus/draft preservation, `WEBGL_lose_context` recovery, Home `directGL`/Dotted pause, and mini rAF idleness.
+
 §259 extends the hidden visualizer suite with placement, rate, capture lifetime and trusted input checks and the standalone fixed-clock pass with Home and mini captures.
 
 §§247–252 expand Node `test/release.js`, `test/updatefeed.js`, `test/quiet-launch.js`, `keys.js`, `build/after-pack.js` and hidden `updatefeed` to cover app-wide update state, one download and one prompt across two profiles, the `Already installing` lock, legacy `github-updates` token retirement/purge, Ed25519 manifest signing/tampering/key/channel checks, Move to Applications fakes and writable-parent gating, Early builds channel selection, release notes, 10-entry sanitized history, and injected-runner one-command releases (`keygen`, `promote`, site vault sealing and secret redaction). `passF` is selectable via `DOT_SHOT_PASSES=passF` without changing `EXPECTED_PNGS`.

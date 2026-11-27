@@ -8,7 +8,7 @@ const design = document.querySelector('#design'), palette = document.querySelect
 const controls = document.querySelector('#controls'), mic = document.querySelector('#mic');
 let mode = params.get('mode') || 'full', calm = false, active = true;
 document.body.dataset.mode = mode;
-const view = new DotViz.View(canvas, null, { mode, quality: mode, directGL: !fixed && mode !== 'home' });
+const view = new DotViz.View(canvas, null, { mode, quality: mode, directGL: !fixed });
 for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
 for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
 design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
@@ -44,6 +44,8 @@ function configure(policy) {
   DotViz.setPalette(saved.palette);
   DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
   if (nextDesign) view.set(DotViz.getDesign(saved.design));
+  syncLoop();
+  if (!fixed && mode === 'mini' && active && visible()) draw(performance.now());
 }
 window.dotViz?.onPolicy(configure);
 let timer;
@@ -93,8 +95,29 @@ window.dotVizHome = value => {
   return true;
 };
 const visible = () => !document.hidden || params.get('fixture') === '1';
+let raf = 0;
+function needsLoop() {
+  return !fixed && mode === 'full' && visible();
+}
+function animate(now) {
+  raf = 0;
+  if (!needsLoop()) return;
+  active = true;
+  document.body.classList.remove('fading');
+  draw(now);
+  raf = requestAnimationFrame(animate);
+}
+function syncLoop() {
+  if (needsLoop()) {
+    if (!raf) raf = requestAnimationFrame(animate);
+  } else if (raf) {
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+}
 function subscribe() {
   dotViz.subscribe(visible() ? 60 : 0);
+  syncLoop();
 }
 if (!fixed && mode !== 'home' && window.dotViz) {
   document.addEventListener('visibilitychange', subscribe);
@@ -143,13 +166,5 @@ if (fixed) {
   });
 } else if (mode !== 'home') {
   showControls();
-  function animate(now) {
-    if (mode === 'full' && visible()) {
-      active = true;
-      document.body.classList.remove('fading');
-      draw(now);
-    }
-    requestAnimationFrame(animate);
-  }
-  requestAnimationFrame(animate);
+  syncLoop();
 }

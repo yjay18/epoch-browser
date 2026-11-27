@@ -13859,3 +13859,60 @@ Unscoped feedback errors retain fixed diagnostic codes. Free-form details are
 retained only for regular-profile entries and shown only to that profile.
 The bundled feedback key is a public client identifier by design. The receiver
 rate-limits submissions.
+
+## 268. Visualizer resilience, Home performance, spending rows and clutter checks
+
+### 268.1 Spending breakdown rows
+
+Amends §260. `usage.js` keeps `audioSeconds` rounded in `sum(rows)` alongside
+accurate `usd` totals. `pages/settings.js` never replaces a profile's,
+provider's, model's or non-lyrics feature's dollar total with transcribed
+minutes; it appends `· X.XX min transcribed` beside the dollar total on the
+`byFeature.lyrics` row only, while `#visualizerMinutes` in Spending keeps the
+monthly lyrics minutes line.
+
+### 268.2 Settings Visualizer in-place updates
+
+Amends §260 and §264. `pages/visualizer-settings-page.js` builds its six
+visualizer controls once and updates their values in place on
+`settings:changed`, removing the duplicate `render()` call from `write()`. The
+ElevenLabs key block mounts once while public AI is enabled and stays in place
+across setting updates, preserving slider keyboard focus and half-typed key
+input.
+
+### 268.3 WebGL2 context loss and recovery
+
+Amends §257. `pages/visualizer/gl.js` listens to `webglcontextlost`
+(`preventDefault()`, marks context lost, clears `emptyVao`) and
+`webglcontextrestored` (re-queries float/half-float extensions and recreates
+`emptyVao`), and checks `gl.isContextLost()` in `isSupported()`, `ensureSize()`,
+`resetState()`, `createScope()`, `compileShader()`, `createProgram()` and
+`dispose()`. `pages/visualizer/host.js` tracks active `View` instances, detaches
+`directGL` and draws a calm palette idle fallback on context loss, avoids
+throwing on design switches while lost, checks `DotVizGL.isSupported()` in
+`render()`, and re-initializes and redraws each active GL view on restore.
+
+### 268.4 Home takeover pause, directGL and idle mini rAF
+
+Amends §259 and §263. `pages/themes/host.js` observes `#dot-viz-home` and pauses
+its Dotted `requestAnimationFrame` and WebGL loop while `.playing` is active
+(continuing to update clock/weather DOM text), then resizes and resumes when
+`.playing` is removed or the iframe disappears. `pages/visualizer/screen.js`
+enables `directGL` for Home mode (`!fixed`) and runs its `requestAnimationFrame`
+loop only while `!fixed && mode === 'full' && visible()`, stopping idle rAF
+spinning in mini/PiP and hidden windows.
+
+### 268.5 Annoyance cache warm-up and stronger checks
+
+Amends §261. `blocker.js` warms `cachedFor(url, annoyanceFor(Pr, url))` on
+main-frame navigation starts alongside the base engine so the first visit to a
+host avoids synchronous clutter scriptlet matching. `test/e2eSiteSwitches.js`
+verifies annoyance network blocking, a real `easylist-newsletters` scriptlet on
+a loopback `.test` host, Settings `#annoyancesOn` and `#blockOn`, the shell
+shield control `#shieldAnnoyances`, and `Site broken?` clearing an active
+per-site `annoyances: false` override. `test/visualizer-shots.js` captures the
+real `pages/start.html` + `pages/start.css` Home page over `#dot-viz-home`
+rather than painting a synthetic clock. `test/e2eVisualizer.js` adds a separate
+regression block for spending rows, Settings focus/draft preservation,
+`WEBGL_lose_context` recovery, Home `directGL` + Dotted pause/resume, and mini
+rAF idleness.

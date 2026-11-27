@@ -146,15 +146,22 @@ console.log('Dotted selection, persistence and design contract checks ok');
 // Run the actual host with fake rendering: visibility, freeze, reduced motion and tab-switch cleanup.
 {
   const events = new Map(), mediaEvents = new Map(), callbacks = new Map(), frames = [], themes = [];
-  let serial = 0, mounted = 0, disposed = 0, now = 1;
+  let serial = 0, mounted = 0, disposed = 0, now = 1, vizFrame = null;
+  const observers = [];
+  class FakeMutationObserver {
+    constructor(fn) { this.fn = fn; this.active = false; observers.push(this); }
+    observe() { this.active = true; }
+    disconnect() { this.active = false; }
+    trigger() { if (this.active) this.fn(); }
+  }
   const main = { style: { setProperty(key, value) { this[key] = value; } } }, clock = {}, date = {}, caption = {}, temperature = {}, condition = {};
   const element = () => ({ style: {}, dataset: {}, children: [], setAttribute() {}, append(n) { this.children.push(n); }, remove() {} });
-  const doc = { hidden: false, body: { prepend() {} }, documentElement: { dataset: {} }, createElement: element, getElementById: () => null,
+  const doc = { hidden: false, body: { prepend() {} }, documentElement: { dataset: {} }, createElement: element, getElementById: id => id === 'dot-viz-home' ? vizFrame : null,
     querySelector: selector => ({ '[data-dotted-weather]': caption, '[data-dotted-temperature]': temperature, '[data-dotted-condition]': condition }[selector] || main), querySelectorAll: selector => selector === '[data-dotted-clock]' ? [clock] : selector === '[data-dotted-date]' ? [date] : [],
     addEventListener: (name, fn) => events.set(name, fn) };
   const media = { matches: false, addEventListener: (name, fn) => mediaEvents.set(name, fn) };
   const make = () => ({ mount() { mounted++; }, resize() {}, theme(value) { themes.push(value); }, moment() {}, frame(frame) { frames.push(frame); }, pointer() {}, reducedMotion() {}, dispose() { disposed++; } });
-  const runtime = { window: { DotThemeRegistry: R, DotDesigns: Object.fromEntries(R.designs.map(d => [d.id, make])) }, document: doc, matchMedia: () => media,
+  const runtime = { window: { DotThemeRegistry: R, DotDesigns: Object.fromEntries(R.designs.map(d => [d.id, make])) }, document: doc, matchMedia: () => media, MutationObserver: FakeMutationObserver,
     innerWidth: 2560, innerHeight: 1600, devicePixelRatio: 2, console, performance: { now: () => now },
     setInterval: () => 1, clearInterval() {}, addEventListener() {},
     requestAnimationFrame(fn) { callbacks.set(++serial, fn); return serial; }, cancelAnimationFrame(id) { callbacks.delete(id); } };
@@ -181,6 +188,29 @@ console.log('Dotted selection, persistence and design contract checks ok');
   doc.hidden = false;
   host.configure({ look: 'light' }); step(); a.equal(themes.at(-1), 'light');
   host.configure({ look: 'dark' }); step(); a.equal(themes.at(-1), 'dark');
+  // §268: visualizer Home takeover (#dot-viz-home.playing) pauses the Dotted rAF loop and resumes it afterwards.
+  const classes = new Set();
+  vizFrame = { classList: { contains: name => classes.has(name) } };
+  for (const ob of observers) ob.trigger();
+  a.equal(host.status().paused, false, 'unready visualizer iframe leaves Dotted running');
+  a.ok(callbacks.size > 0, 'rAF still scheduled before .playing');
+  classes.add('ready'); classes.add('playing');
+  for (const ob of observers) ob.trigger();
+  a.equal(host.status().paused, true, '.playing pauses Dotted');
+  a.equal(callbacks.size, 0, 'paused Dotted cancels its rAF loop');
+  const beforePauseFrames = frames.length;
+  host.configure({ look: 'light' }); step();
+  a.equal(frames.length, beforePauseFrames, 'no Dotted frames draw while visualizer takeover is active');
+  a.equal(callbacks.size, 0, 'rAF stays stopped during takeover');
+  classes.delete('playing');
+  for (const ob of observers) ob.trigger();
+  a.equal(host.status().paused, false, 'removing .playing resumes Dotted');
+  a.ok(callbacks.size > 0, 'resumed Dotted schedules rAF again');
+  step();
+  a.ok(frames.length > beforePauseFrames, 'Dotted draws again after takeover ends');
+  vizFrame = null;
+  for (const ob of observers) ob.trigger();
+  host.configure({ look: 'dark' }); step();
   host.play('open', { state: 'home' }, { state: 'dashboard' }); step();
   host.configure({ visible: false }); a.equal(host.status().active, null); a.equal(host.status().mounted, false);
   a.equal(callbacks.size, 0, 'hidden tabs release GPU resources and stop frames');

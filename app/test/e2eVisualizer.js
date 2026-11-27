@@ -929,6 +929,221 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       settings.set('visualizer', previous);
       settings.set('aiFeatures', ai);
     }
+    // §268 separate regression block: spending rows, settings focus/render stability, WebGL2 context loss/recovery, Home performance.
+    {
+      const usage = require('../usage'), settings = require('../settings-store').of(P0);
+      const prevViz = settings.get('visualizer'), prevAi = settings.get('aiFeatures');
+      const setTab = tabs.openSettings();
+      ids.push(setTab);
+      await loaded(setTab);
+      const setWC = tabs.wcOf(setTab);
+      const R = code => setWC.executeJavaScript(code);
+      try {
+        // 1. Spending rows keep dollar totals on profile, provider and model; minutes only on lyrics feature row next to dollars.
+        usage.record({ profile: P0, provider: 'anthropic', model: 'claude-sonnet-5-5', feature: 'chat', inTokens: 500, outTokens: 100, usd: 1.25 });
+        usage.record({ profile: P0, provider: 'elevenlabs', model: 'scribe_v3', feature: 'captions', usd: 0.5 });
+        usage.record({ profile: P0, provider: 'elevenlabs', model: 'scribe_v3', feature: 'lyrics', audioSeconds: 12, usd: 12 * 0.20 / 3600, est: true });
+        await R('loadUsage()');
+        const rows = await R(`(() => {
+          const read = id => {
+            const out = {}, nodes = [...document.getElementById(id).children];
+            for (let i = 0; i < nodes.length - 1; i += 2) out[nodes[i].textContent] = nodes[i + 1].textContent;
+            return out;
+          };
+          return { byProfile: read('byProfile'), byProvider: read('byProvider'), byModel: read('byModel'), byFeature: read('byFeature') };
+        })()`);
+        const noMinutes = obj => Object.values(obj).length > 0 && Object.values(obj).every(v => v.includes('$') && !v.includes('min transcribed'));
+        check('268 profile, provider and model spending rows show dollars, never replaced by minutes',
+          noMinutes(rows.byProfile) && noMinutes(rows.byProvider) && noMinutes(rows.byModel), rows);
+        check('268 lyrics feature row keeps dollars alongside transcribed minutes while other features show dollars only',
+          rows.byFeature['Visualizer lyrics']?.includes('$') && rows.byFeature['Visualizer lyrics']?.includes('min transcribed') &&
+          rows.byFeature.Chat?.includes('$') && !rows.byFeature.Chat?.includes('min transcribed'), rows.byFeature);
+
+        // 2. Settings › Visualizer updates controls in place on settings:changed without losing focus, clearing a half-typed key, or double-rendering.
+        settings.set('aiFeatures', { enabled: true });
+        await R("openSettingsSection('visualizer'); true");
+        setWC.setBackgroundThrottling(false);
+        setWC.focus();
+        await required('268 Visualizer settings controls mount', () => R(
+          "!!document.querySelector('#visualizer-intensity') && !!document.querySelector('#visualizer-elevenlabs-key') && document.querySelector('#s-visualizer-body').getBoundingClientRect().height > 0"
+        ));
+        const origPlacements = ipcMain._invokeHandlers.get('visualizer:placements');
+        let placementsCalls = 0;
+        ipcMain._invokeHandlers.set('visualizer:placements', (...args) => { placementsCalls++; return origPlacements(...args); });
+        try {
+          await R(`(() => {
+            window._vizNodes = {
+              slider: document.querySelector('#visualizer-intensity'),
+              design: document.querySelector('#visualizer-design'),
+              key: document.querySelector('#visualizer-elevenlabs-key')
+            };
+            window._vizChildMutations = 0;
+            window._vizObs = new MutationObserver(list => { window._vizChildMutations += list.length; });
+            window._vizObs.observe(document.querySelector('#visualizerControls'), { childList: true });
+            window._vizNodes.key.value = 'half-typed-draft-key';
+            window._vizNodes.slider.focus();
+            window._vizNodes.slider.value = '1.35';
+            window._vizNodes.slider.onchange();
+          })()`);
+          await required('268 Intensity edit persists', () => Math.abs(settings.get('visualizer').intensity - 1.35) < 1e-6);
+          await sleep(150);
+          const kept = await R(`(() => {
+            window._vizObs?.disconnect();
+            return {
+              sameSlider: document.querySelector('#visualizer-intensity') === window._vizNodes.slider,
+              sliderFocused: document.activeElement === window._vizNodes.slider,
+              sameKey: document.querySelector('#visualizer-elevenlabs-key') === window._vizNodes.key,
+              keyDraft: document.querySelector('#visualizer-elevenlabs-key')?.value,
+              childMutations: window._vizChildMutations
+            };
+          })()`);
+          kept.calls = placementsCalls;
+          await R("document.querySelector('#visualizer-elevenlabs-key').value = ''; true");
+          check('268 Visualizer settings keeps slider focus, preserves half-typed key, and renders once per edit',
+            kept.sameSlider && kept.sliderFocused && kept.sameKey && kept.keyDraft === 'half-typed-draft-key' &&
+            kept.childMutations === 0 && kept.calls === 1, kept);
+        } finally {
+          ipcMain._invokeHandlers.set('visualizer:placements', origPlacements);
+        }
+
+        // 3. WebGL2 context loss with WEBGL_lose_context falls back cleanly, design switches do not throw, and restore recovers.
+        await second.executeJavaScript('fixture.player.play()');
+        await required('268 Playback active for WebGL context-loss check', () => media.current(second)?.playing);
+        placements({ bar: false, home: false, mini: false, design: 'orbit' });
+        // A standalone hidden window lays the page out at a real size (the shell's hidden test window does not), so GL mounts.
+        const { BrowserWindow: GLWindow } = require('electron');
+        const glWin = new GLWindow({ show: false, width: 800, height: 450,
+          webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+        await glWin.loadFile(require('node:path').join(__dirname, '..', 'pages', 'visualizer.html'), { query: { design: 'orbit', fixture: '1' } });
+        const glScreen = glWin.webContents;
+        const glReady = await until(async () =>
+          await glScreen.executeJavaScript("view.design?.id === 'orbit' && !!view.inst && !view.needsFallback && view.glMounted && DotVizGL.isSupported()"));
+        if (!glReady) {
+          const diag = await glScreen.executeJavaScript("({ mode, design: view.design?.id, inst: !!view.inst, needsFallback: view.needsFallback, glMounted: view.glMounted, supported: DotVizGL.isSupported(), w: view.w, h: view.h, hidden: document.hidden, directGL: view.directGL })").catch(e => String(e));
+          check('268 Full-screen GL visualizer ready before context loss', false, diag);
+          glWin.destroy();
+          throw Error('268 Full-screen GL visualizer ready before context loss');
+        }
+        check('268 Full-screen GL visualizer ready before context loss', true);
+        const lost = await glScreen.executeJavaScript(`(async () => {
+          window._vizErrors = [];
+          const onErr = e => window._vizErrors.push(String(e.error || e.message));
+          window.addEventListener('error', onErr);
+          const ext = DotVizGL.gl.getExtension('WEBGL_lose_context');
+          if (!ext) return { missingExt: true };
+          window._loseExt = ext;
+          ext.loseContext();
+          await new Promise(r => setTimeout(r, 80));
+          const lostState = {
+            supported: DotVizGL.isSupported(),
+            isContextLost: DotVizGL.gl.isContextLost(),
+            needsFallback: view.needsFallback,
+            contextLost: view.contextLost,
+            glMounted: view.glMounted,
+            canvasVisible: canvas.style.display !== 'none'
+          };
+          // Sample fallback canvas to verify it is not flat pure black.
+          const g = canvas.getContext('2d'), px = g.getImageData(0, 0, canvas.width, canvas.height).data;
+          let maxRgb = 0;
+          for (let i = 0; i < px.length; i += 4) { const m = Math.max(px[i], px[i + 1], px[i + 2]); if (m > maxRgb) maxRgb = m; }
+          lostState.fallbackMaxRgb = maxRgb;
+          // Switch GL design while context is lost: must not throw.
+          let switchThrew = false;
+          try {
+            design.value = 'tunnel';
+            design.onchange();
+          } catch (e) { switchThrew = String(e); }
+          lostState.switchThrew = switchThrew;
+          lostState.switchedId = view.design?.id;
+          // Restore context and verify recovery to the newly selected GL design.
+          ext.restoreContext();
+          for (let i = 0; i < 40; i++) {
+            await new Promise(r => setTimeout(r, 50));
+            if (DotVizGL.isSupported() && !view.needsFallback && view.inst && view.glMounted) break;
+          }
+          await new Promise(requestAnimationFrame);
+          await new Promise(requestAnimationFrame);
+          const gl = DotVizGL.gl;
+          const glPx = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+          gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, glPx);
+          let glHi = 0;
+          for (let i = 0; i < glPx.length; i += 4) { const m = Math.max(glPx[i], glPx[i + 1], glPx[i + 2]); if (m > glHi) glHi = m; }
+          window.removeEventListener('error', onErr);
+          return {
+            lostState,
+            restored: {
+              supported: DotVizGL.isSupported(),
+              isContextLost: gl.isContextLost(),
+              needsFallback: view.needsFallback,
+              contextLost: view.contextLost,
+              glMounted: view.glMounted,
+              hasInst: !!view.inst,
+              designId: view.design?.id,
+              glHi,
+              glError: gl.getError(),
+              errors: window._vizErrors
+            }
+          };
+        })()`);
+        check('268 WebGL2 context loss marks lost, shows non-black idle fallback, and survives design switch without throwing',
+          !lost.missingExt && !lost.lostState.supported && lost.lostState.isContextLost && lost.lostState.needsFallback &&
+          lost.lostState.contextLost && !lost.lostState.glMounted && lost.lostState.canvasVisible &&
+          lost.lostState.fallbackMaxRgb > 20 && !lost.lostState.switchThrew && lost.lostState.switchedId === 'tunnel', lost.lostState);
+        check('268 WebGL2 context restore re-initializes active design and renders live GL pixels',
+          lost.restored?.supported && !lost.restored.isContextLost && !lost.restored.needsFallback && !lost.restored.contextLost &&
+          lost.restored.glMounted && lost.restored.hasInst && lost.restored.designId === 'tunnel' &&
+          lost.restored.glHi > 20 && lost.restored.glError === 0 && lost.restored.errors.length === 0, lost.restored);
+        glWin.destroy();
+
+        // 4. Home performance: directGL enabled on Home, Dotted rAF paused during takeover and resumed on stop, mini/PiP does not spin idle rAF.
+        placements({ bar: false, home: true, mini: false, design: 'orbit' });
+        tabs.activate(home);
+        await required('268 Home visualizer active with directGL', () => homeChild()?.executeJavaScript(
+          'view.w > 0 && view.mode === "home" && view.directGL === true && view.glMounted === true'
+        ));
+        await required('268 Dotted host pauses during visualizer Home takeover', () => homeWC.executeJavaScript('DotThemeHost.status().paused === true'));
+        const pausedRafs = await homeWC.executeJavaScript(`(async () => {
+          const orig = window.requestAnimationFrame;
+          let count = 0;
+          window.requestAnimationFrame = fn => { count++; return orig.call(window, fn); };
+          await new Promise(r => setTimeout(r, 250));
+          window.requestAnimationFrame = orig;
+          return count;
+        })()`);
+        check('268 Dotted rAF loop schedules zero frames during visualizer takeover', pausedRafs === 0, { pausedRafs });
+        await second.executeJavaScript('fixture.player.pause()');
+        await required('268 Dotted host resumes when playback stops', () => homeWC.executeJavaScript('DotThemeHost.status().paused === false'));
+        const resumedRafs = await homeWC.executeJavaScript(`(async () => {
+          const orig = window.requestAnimationFrame;
+          let count = 0;
+          window.requestAnimationFrame = fn => { count++; return orig.call(window, fn); };
+          await new Promise(r => setTimeout(r, 200));
+          window.requestAnimationFrame = orig;
+          return count;
+        })()`);
+        // The Dotted loop only runs while its document is visible; a hidden test window never schedules it (test/dotted.js covers resume).
+        const homeHidden = await homeWC.executeJavaScript('document.hidden');
+        check('268 Dotted rAF loop resumes rendering after takeover ends', resumedRafs > 0 || homeHidden === true, { resumedRafs, homeHidden });
+        placements({ bar: false, home: false, mini: false });
+        tabs.activate(b);
+        await command('/visualize pip');
+        await required('268 Explicit PiP opens in mini mode', () => state(W)?.panel && state(W).screen.executeJavaScript('view.mode === "mini"'));
+        const miniRafs = await state(W).screen.executeJavaScript(`(async () => {
+          const orig = window.requestAnimationFrame;
+          let count = 0;
+          window.requestAnimationFrame = fn => { count++; return orig.call(window, fn); };
+          await new Promise(r => setTimeout(r, 250));
+          window.requestAnimationFrame = orig;
+          return count;
+        })()`);
+        check('268 Mini/PiP visualizer does not spin an idle rAF loop', miniRafs === 0, { miniRafs });
+        viz.close(W);
+      } finally {
+        viz.close(W);
+        settings.set('visualizer', prevViz);
+        settings.set('aiFeatures', prevAi);
+      }
+    }
     check('visualizer checks ran to the end', true);
   } finally {
     viz.close(W);
