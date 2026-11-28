@@ -1205,6 +1205,9 @@ function closeMenu() {
   syncOverlay();
 }
 function focusCmd(text) {
+  // The visualizer's lyrics offer never holds the bar: reaching for the bar answers it "Not now" (§277).
+  const offer = shownPrompt?.kind === 'visualizer' ? shownPrompt : null;
+  if (offer) { replyPrompt(offer, offer.safe); dropPrompt(offer.id); }
   leaveKeyMode(); leaveFind();
   cmd.focus();
   if (typeof text === 'string') { cmd.value = text; cmd.setSelectionRange(text.length, text.length); }

@@ -14076,3 +14076,15 @@ about 20 ms and line-only lyrics about 35–45% within about 0.1 s, with 1 wrong
 shift in 680 clips. An aligned song shows timed karaoke and the timing control
 shows the shift plus any nudge.
 
+## 277. The Home lyrics offer never holds the bar
+
+Owner report: with music playing on Home, typing a command showed no list at all.
+The §269 offer is an ordinary bar card, and a card takes over the bar's input row
+(the box is hidden) until it is answered or its 15 s run out, so "/" on Home, ⌘L
+and typed commands went nowhere. Reaching for the bar (every path goes through the
+shell's `focusCmd`) now answers the offer "Not now" and opens the box at once; the
+offer is still made at most once per document. Other cards keep the row: they ask
+for decisions the owner must make. The hidden visualizer suite now types into the
+bar on a web tab, on Home with the visualizer drawing, while the offer shows and
+after a pinned Glyph rain closes, and checks the list is on top.
+

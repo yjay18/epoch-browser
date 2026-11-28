@@ -100,6 +100,24 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (!pass) throw Error(label);
   };
   const ready = () => !!state(W)?.lastFrame;
+  // Typing a command opens the bar's list on top of everything (owner report 2026-11-28: no list at all). slashTo is
+  // the owner's path on Home: "/" on the page focuses the bar; otherwise the bar is focused the way ⌘L does it.
+  async function barLists(label, text, slashTo = null) {
+    const bar = W.shellView.webContents;
+    if (slashTo) {
+      slashTo.sendInputEvent({ type: 'keyDown', keyCode: '/' });
+      slashTo.sendInputEvent({ type: 'char', keyCode: '/' });
+      await until(() => bar.executeJavaScript("document.activeElement?.id === 'cmd' && document.querySelector('#cmd').value === '/'", true));
+    } else await bar.executeJavaScript("focusCmd(''); true", true);
+    for (const ch of slashTo ? text.slice(1) : text) bar.sendInputEvent({ type: 'char', keyCode: ch });
+    const rows = await until(() => bar.executeJavaScript("!document.querySelector('#menu').hidden && [...document.querySelectorAll('#menu li .c')].map(n => n.textContent)", true));
+    const [, height] = W.win.getContentSize(), top = W.win.contentView.children.at(-1);
+    const shown = !!rows?.some(row => row.startsWith(text)) && W.overlayOpen && W.shellView.getBounds().height === height && top === W.shellView;
+    check('Bar lists ' + text + ' ' + label, shown, shown ? rows.length : {
+      rows, overlay: W.overlayOpen, bounds: W.shellView.getBounds(), height, topIsShell: top === W.shellView,
+      state: await bar.executeJavaScript("({ value: document.querySelector('#cmd').value, active: document.activeElement?.id, menuHidden: document.querySelector('#menu').hidden })", true) });
+    await bar.executeJavaScript("(() => { const c = document.querySelector('#cmd'); c.value = ''; c.dispatchEvent(new Event('input')); c.blur(); return true; })()", true);
+  }
   const stopped = helper => !state(W) && helper.isDestroyed();
   function key(wc, keyCode, modifiers = []) {
     wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
@@ -254,6 +272,10 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       !(await invoke('media:action', mediaPlayerView, { ...action, tabId: a })).ok && !state(W));
 
     check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===30"));
+    await barLists('on a web tab', '/vis');
+    tabs.activate(tabs.homeTab());
+    await barLists('on Home', '/vis', tabs.wcOf(tabs.homeTab()));
+    tabs.activate(a);
     for (const text of ['/visualize', '/visualize tunnel', '/visualize mic', '/visualize mic vinyl']) {
       await command(text);
       await required(text + ' opens with fixture input', ready);
@@ -893,6 +915,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.play().then(() => true)', true);
       await song.executeJavaScript('song.pause()');
       viz.close(W);
+      await barLists('after a pinned Glyph rain closes', '/set');
 
       await first.executeJavaScript('fixture.player.pause()');
       await second.executeJavaScript('fixture.player.pause()');
@@ -909,6 +932,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         tabs.activate(home);
         await set({ home: true, design: 'orbit', lyrics: false });
         await required('Home draws with the shell focused', () => homeChild());
+        await barLists('on Home with the visualizer drawing', '/set', tabs.wcOf(home));
         check('Home skips the offer while the shell is focused', !findOffer());
         // The fixture also has a second window for this profile. Route the competing card to Home.
         W.win.emit('focus');
@@ -931,7 +955,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
           return ask?.text === 'Show lyrics for this song?' && ask.origin === 'Visualizer' &&
             JSON.stringify(ask.choices) === JSON.stringify([{ id: 'yes', label: 'Show lyrics' }, { id: 'no', label: 'Not now' }]);
         });
-        check('Home card accepts Not now', (await reply('no')).ok);
+        // The owner reaches for the bar while the card shows: the card answers Not now and the list opens.
+        await barLists('while the Home lyrics card shows', '/set', tabs.wcOf(home));
+        check('Reaching for the bar answers the lyrics card Not now', !findOffer());
         viz.sync(W);
         check('Home does not re-ask on the same document', !findOffer());
         check('Automatic Home sends no LRCLIB request', lookups.length === beforeHome);
