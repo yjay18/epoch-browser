@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "279": {
+      "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
+      "areas": ["voice-media", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "276", "scope": "any length gap within a factor of three, up to three pooled clips, Resync"},
+        {"kind": "amends", "target": "278", "scope": "half the likely shifts arm a clip"}
+      ]
+    },
     "278": {
       "summary": "Lyric sync that works on real music videos, a sync status and steadier controls",
       "areas": ["voice-media", "providers-spend", "tests"],

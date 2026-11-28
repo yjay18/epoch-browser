@@ -27,7 +27,7 @@ const STOPWORDS = new Set([
 ]);
 
 function clean({ title = '', artist = '', album = '' }) {
-  let track = title.trim();
+  let track = title.trim().replace(/\s+[|\uff5c]\s+.*$/, '');
   const split = /^(.+?)\s+[-–—]\s+(.+)$/.exec(track);
   const compact = value => value.toLowerCase().replace(/\s/g, '');
   if (split && (!artist.trim() || /(?:VEVO| - Topic)\s*$/i.test(artist) || compact(artist) === compact(split[1]))) {
@@ -320,14 +320,25 @@ function lookupRaw(meta, options) {
     }]);
     plans.push(['search', params]);
     if (artist) plans.push(['search', { q: artist + ' ' + track }]);
-    let result = none, failed = false;
+    let best = null, failed = false;
+    // Synced first; among lengths within 2 s, word-timed records first; then the closest length.
+    const gap = match => Math.abs(match.duration - duration), close = match => gap(match) <= 2;
+    const before = (a, b) => Number(b.status === 'synced') - Number(a.status === 'synced') ||
+      Number(close(b)) - Number(close(a)) || (close(a) && Number(!!b.words) - Number(!!a.words)) || gap(a) - gap(b);
+    // Free-text results can be any song of the artist: once a named search found this one, only its own cuts count.
+    const name = value => fold(String(value || '')).replace(/[^a-z0-9]+/g, '');
+    const sameSong = record => name(record.trackName).startsWith(name(track)) &&
+      (name(record.artistName).includes(name(artist)) || name(artist).includes(name(record.artistName) || '-'));
     for (const [path, query] of plans) {
-      if (signal.aborted || Date.now() < retryAt) return none;
+      if (signal.aborted) return none;
+      if (Date.now() < retryAt) { if (best) break; return none; }
       const data = await request(path, query, { ...options, signal });
-      if (signal.aborted || Date.now() < retryAt) return none;
+      if (signal.aborted) return none;
+      if (Date.now() < retryAt && !best) return none;
       if (data === undefined) failed = true;
       const matches = (path === 'get' ? [data] : Array.isArray(data) ? data.slice(0, 20) : []).flatMap(record => {
         if (!record || typeof record !== 'object' || record.instrumental === true) return [];
+        if (best && query.q && !sameSong(record)) return [];
         const synced = (record.hasWordSync === true && sized(record.lyricsfile) && parseLyricsfile(record.lyricsfile)) ||
           (sized(record.syncedLyrics) ? parseLrc(record.syncedLyrics) : []);
         const duration = Number.isFinite(record.duration) ? record.duration : 0;
@@ -337,15 +348,14 @@ function lookupRaw(meta, options) {
           lines: record.plainLyrics.split(/\r?\n/).slice(0, 2000).map((text, t) => ({ text, t })) }];
         return [];
       });
-      // Synced first; among lengths within 2 s, word-timed records first; then the closest length.
-      const gap = match => Math.abs(match.duration - duration), close = match => gap(match) <= 2;
-      matches.sort((a, b) => Number(b.status === 'synced') - Number(a.status === 'synced') ||
-        Number(close(b)) - Number(close(a)) || (close(a) && Number(!!b.words) - Number(!!a.words)) || gap(a) - gap(b));
-      if (matches.length) {
-        const { words, ...match } = matches[0];
-        result = { ...match, ...analyse(match.lines) };
-        break;
-      }
+      for (const match of matches) if (!best || before(match, best) < 0) best = match;
+      // A timed record of this length ends the search; otherwise a later search may hold the video's cut (§279).
+      if (best?.status === 'synced' && close(best)) break;
+    }
+    let result = none;
+    if (best) {
+      const { words, ...match } = best;
+      result = { ...match, ...analyse(match.lines) };
     }
     if (failed && result.status === 'none') return result;
     cache.set(key, result);
@@ -358,17 +368,42 @@ function lookupRaw(meta, options) {
 }
 
 /**
- * Where a transcribed clip sits in the lyrics. Each transcribed content word votes for every shift (media time
- * minus lyric time) that puts it on the same lyric word. Word times inside line-only lines are estimates, so
- * votes cluster within 0.8 s; the cluster backed by the most different transcribed words wins when at least
- * three agree and no cluster more than 1.6 s away comes close. The shift is then read from words that start a
- * line (exact in LRC files) or that carry their own timing, falling back to the cluster's median.
- * transcript: [{text, start}] seconds into the clip; clipStart: the clip's first sample in media seconds.
+ * Where transcribed words sit in the lyrics. Each transcribed content word votes for every shift (media time minus
+ * lyric time) that puts it on the same lyric word. A lyric word the song holds k times votes 1/k for each place, so a
+ * repeated chorus cannot outvote the verse that tells its places apart (§279). The window of shifts (0.8 s with
+ * word-timed lyrics, 1.2 s where word times are estimates) with the most weight wins when it holds three or more
+ * words, weighs 2 or more and weighs RIVAL times any window more than 1.6 s away. The exact shift then comes from
+ * word-timed words near it, or from line openings, whose timestamps are exact even in line-only lyrics.
+ * transcript: [{text, start}] seconds after clipStart; several clips pool with clipStart 0 and media-time starts.
+ * clipStart: the clip's first sample in media seconds.
  * -> {offset, words} | null
  */
 // Scribe marks sung words earlier than lyric records do (measured on a real song, §278: 0.20 s against Lyricsfile
 // word times, 0.12 s against LRC line starts); adding it back keeps an aligned video on the record's own timing.
 const SCRIBE_LEAD = { word: 0.2, line: 0.12 };
+// On a real song, every lead from 1.5 to 2 placed no clip wrongly over shifts of up to 200 s; 1.75 is the middle.
+const RIVAL = 1.75;
+
+// votes: [{shift, unit, weight}]; a unit (one heard word, or one lyric line) counts once per window.
+function weigh(votes, width, apart) {
+  const sorted = [...votes].sort((a, b) => a.shift - b.shift), found = [];
+  for (let i = 0, j = 0; i < sorted.length; i++) {
+    while (sorted[i].shift - sorted[j].shift > width) j++;
+    const window = sorted.slice(j, i + 1), units = new Map();
+    for (const vote of window) units.set(vote.unit, Math.max(units.get(vote.unit) || 0, vote.weight));
+    let score = 0;
+    for (const weight of units.values()) score += weight;
+    found.push({ score, count: units.size, window, middle: window[window.length >> 1].shift });
+  }
+  if (!found.length) return null;
+  const best = found.reduce((a, b) => b.score > a.score ? b : a);
+  const rival = found.filter(c => Math.abs(c.middle - best.middle) > apart).reduce((m, c) => Math.max(m, c.score), 0);
+  return { ...best, rival };
+}
+const median = window => {
+  const shifts = window.map(vote => vote.shift).sort((a, b) => a - b);
+  return Math.round(shifts[shifts.length >> 1] * 1000) / 1000;
+};
 
 function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {}) {
   const lyric = new Map();
@@ -384,46 +419,34 @@ function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {
     }
   }
   const votes = [];
-  transcript.forEach((word, index) => {
+  transcript.forEach((word, unit) => {
     if (!Number.isFinite(word?.start)) return;
     for (const token of tokens(String(word.text || ''))) {
       if (!content(token)) continue;
-      for (const { at, exact } of lyric.get(token) || []) {
+      const places = lyric.get(token) || [];
+      for (const { at, exact } of places) {
         const shift = clipStart + word.start + SCRIBE_LEAD.word - at;
-        if (shift >= lo && shift <= hi) votes.push({ shift, index, exact });
+        if (shift >= lo && shift <= hi) votes.push({ shift, unit, exact, weight: 1 / places.length });
       }
     }
   });
-  const cluster = (list, width, apart) => {
-    const sorted = [...list].sort((a, b) => a.shift - b.shift), found = [];
-    for (let i = 0, j = 0; i < sorted.length; i++) {
-      while (sorted[i].shift - sorted[j].shift > width) j++;
-      const window = sorted.slice(j, i + 1);
-      found.push({ count: new Set(window.map(vote => vote.index)).size, window, middle: window[window.length >> 1].shift });
-    }
-    if (!found.length) return null;
-    const best = found.reduce((a, b) => b.count > a.count ? b : a);
-    const rival = found.filter(c => Math.abs(c.middle - best.middle) > apart).reduce((m, c) => Math.max(m, c.count), 0);
-    return { ...best, rival };
-  };
-  const median = window => {
-    const shifts = window.map(vote => vote.shift).sort((a, b) => a - b);
-    return Math.round(shifts[shifts.length >> 1] * 1000) / 1000;
-  };
-  const all = lines.some(line => line.wordSync) ? cluster(votes, 0.8, 1.6) : null;
-  if (all && all.count >= 3 && all.count >= all.rival * 2) {
-    // Line starts (and word-timed words) locate the shift precisely when two or more agree near the cluster.
-    const exact = cluster(votes.filter(vote => vote.exact && Math.abs(vote.shift - all.middle) <= 1.2), 0.5, 1);
-    if (exact && exact.count >= 2 && exact.count > exact.rival) return { offset: median(exact.window), words: all.count };
-    // Without agreeing line starts, only word-timed lyrics are precise enough to trust the cluster.
+  const wordSync = lines.some(line => line.wordSync);
+  const all = weigh(votes, wordSync ? 0.8 : 1.2, 1.6);
+  const dominant = !!all && all.count >= 3 && all.score >= 2 && all.score >= all.rival * RIVAL;
+  if (dominant && wordSync) {
+    // Word-timed words locate the shift precisely when two or more agree near the winning window.
+    const exact = weigh(votes.filter(vote => vote.exact && Math.abs(vote.shift - all.middle) <= 1.2), 0.5, 1);
+    if (exact && exact.count >= 2 && exact.score > exact.rival) return { offset: median(exact.window), words: all.count };
     if (all.window.every(vote => vote.exact)) return { offset: median(all.window), words: all.count };
   }
-  return alignLines(transcript, lines, clipStart, { lo, hi });
+  // Estimated word times only say where to look; line openings give the shift.
+  return alignLines(transcript, lines, clipStart, dominant
+    ? { lo: Math.max(lo, all.middle - 1.5), hi: Math.min(hi, all.middle + 1.5), settled: true } : { lo, hi });
 }
 
-// Line-only lyrics: a line's timestamp is exact for its first word, so match the opening words of each line
-// (three or more in a row, near-spellings allowed) and take the shift two or more different lines agree on.
-function alignLines(transcript, lines, clipStart, { lo, hi }) {
+// A line's timestamp is exact for its first word, so match the opening words of each line (three or more in a row,
+// near-spellings allowed) and take the shift that two or more different lines agree on.
+function alignLines(transcript, lines, clipStart, { lo, hi, settled = false }) {
   const heard = transcript.flatMap(word => Number.isFinite(word?.start) ? tokens(String(word.text || '')).map(token => ({ token, start: word.start })) : []);
   // Near-spellings count: a shared prefix ("drivin"/"driving") or one letter off ("runing"/"running").
   const oneOff = (a, b) => {
@@ -437,31 +460,30 @@ function alignLines(transcript, lines, clipStart, { lo, hi }) {
     return edits + (a.length - i) + (b.length - j) <= 1;
   };
   const same = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a) || oneOff(a, b)));
+  const openings = lines.map(line => tokens(line.text).slice(0, 6));
+  // An opening the song repeats k times (a chorus line) votes 1/k for each of its places.
+  const repeats = new Map();
+  for (const opening of openings) if (opening.length >= 3) {
+    const key = opening.slice(0, 3).join(' ');
+    repeats.set(key, (repeats.get(key) || 0) + 1);
+  }
   const votes = [];
-  for (const line of lines) {
-    const opening = tokens(line.text).slice(0, 6);
-    if (opening.length < 3) continue;
+  lines.forEach((line, unit) => {
+    const opening = openings[unit];
+    if (opening.length < 3) return;
+    const weight = 1 / repeats.get(opening.slice(0, 3).join(' '));
     for (let p = 0; p < heard.length; p++) {
       let run = 0;
       while (run < opening.length && p + run < heard.length && same(heard[p + run].token, opening[run])) run++;
       const shift = clipStart + heard[p].start + SCRIBE_LEAD.line - line.t;
-      if (run >= Math.min(3, opening.length) && shift >= lo && shift <= hi) votes.push({ shift, line: line.t });
+      if (run >= 3 && shift >= lo && shift <= hi) votes.push({ shift, unit, weight });
     }
-  }
-  votes.sort((a, b) => a.shift - b.shift);
-  let best = null;
-  for (let i = 0, j = 0; i < votes.length; i++) {
-    while (votes[i].shift - votes[j].shift > 0.4) j++;
-    const window = votes.slice(j, i + 1), count = new Set(window.map(vote => vote.line)).size;
-    if (!best || count > best.count) best = { count, window };
-  }
-  if (!best || best.count < 2) return null;
-  const middle = best.window[best.window.length >> 1].shift;
-  // One clip per song, so a wrong shift costs more than none: two lines must be unopposed, more need a clear lead.
-  const rival = votes.filter(vote => Math.abs(vote.shift - middle) > 1).length;
-  if (best.count === 2 ? rival > 0 : rival * 2 > best.count) return null;
-  const shifts = best.window.map(vote => vote.shift).sort((a, b) => a - b);
-  return { offset: Math.round(shifts[shifts.length >> 1] * 1000) / 1000, words: best.count };
+  });
+  const best = weigh(votes, 0.4, 1);
+  // A wrong shift costs more than none: two lines must agree and clearly outweigh any other place. Once the words
+  // settled where the clip sits, repeated (chorus) lines may give the exact shift.
+  if (!best || best.count < 2 || (!settled && best.score < 1) || best.score < best.rival * RIVAL) return null;
+  return { offset: median(best.window), words: best.count };
 }
 
 module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript };
@@ -475,6 +497,8 @@ if (require.main === module) {
     assert.equal(clean({ title: 'Levitating (feat. DaBaby)', artist: 'Dua Lipa' }).track, 'Levitating');
     assert.equal(clean({ title: 'Levitating', artist: 'Dua Lipa' }).track, 'Levitating');
     assert.equal(clean({ title: 'Song (Live Remix)', artist: 'Artist' }).track, 'Song (Live Remix)');
+    assert.deepEqual(clean({ title: 'The Weeknd - Blinding Lights | Official Video', artist: 'The Weeknd' }),
+      { track: 'Blinding Lights', artist: 'The Weeknd', album: '' });
     assert.match(songHash('Blinding Lights', 'The Weeknd'), /^[0-9a-f]{64}$/);
     assert.equal(songHash('Blinding Lights', 'The Weeknd'), songHash('blinding lights', 'the weeknd'));
     const lines = parseLrc('[ar:Artist]\n[offset:+500]\n[01:20.00][00:12.34]Shíning lights\n[00:22]\n[00:99]bad');
@@ -532,6 +556,21 @@ if (require.main === module) {
     assert.ok(aligned && Math.abs(aligned.offset - 6.2) < 0.02 && aligned.words >= 2, JSON.stringify(aligned));
     assert.equal(alignTranscript([{ text: 'nothing', start: 1 }, { text: 'matches', start: 2 }], song.lines, 30), null);
     assert.equal(alignTranscript(heard.slice(0, 2), song.lines, 30), null, 'two words are not enough');
+    // Over a whole video's range a repeated line fits both its places, so one such clip stays unplaced (§279)...
+    const chorus = heard.slice(0, 3), wide = { lo: -40, hi: 60 };
+    assert.equal(alignTranscript(chorus, song.lines, 30, wide), null, 'a repeated line alone is ambiguous');
+    // ...until a later clip, pooled in media time, hears a line that occurs once.
+    const pooled = [...chorus, ...heard.slice(3)].map(word => ({ text: word.text, start: word.start + 30 }));
+    const placed = alignTranscript(pooled, song.lines, 0, wide);
+    assert.ok(placed && Math.abs(placed.offset - 6.2) < 0.02, JSON.stringify(placed));
+    // Words that occur once settle where a clip sits; repeated chorus openings then give the exact shift.
+    const stamp = t => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}]`;
+    const hook = analyse(parseLrc([stamp(10) + 'Velvet morning', ...[20, 50, 80].flatMap(t =>
+      [stamp(t) + 'Burning bright tonight', stamp(t + 4) + 'Shining stars above'])].join('\n')));
+    const sung = [['velvet', 9.88], ['morning', 10.4], ['burning', 19.88], ['bright', 20.3], ['tonight', 20.7],
+      ['shining', 23.88], ['stars', 24.3], ['above', 24.7]].map(([text, at]) => ({ text, start: at + 6.2 }));
+    const settled = alignTranscript(sung, hook.lines, 0, wide);
+    assert.ok(settled && Math.abs(settled.offset - 6.2) < 0.02, JSON.stringify(settled));
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };
     const json = value => Response.json(value);
     const missing = () => new Response('missing', { status: 404 });
@@ -566,6 +605,19 @@ if (require.main === module) {
       base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => url.pathname === '/api/get' ? missing() : json([lineOnly, wordTimed])
     });
     assert.equal(preferred.lines[0].wordSync, true, 'word-timed record preferred');
+    // A far record does not end the search: a later search may hold the cut that matches the video (§279).
+    // Free-text results may be other songs of the artist; only this song's own cuts can replace a found record.
+    const cutOf = (trackName, duration, text) => ({ trackName, artistName: 'Fixture', duration, syncedLyrics: '[00:02]' + text });
+    const album = cutOf('Cut', 150, 'Album cut'), video = cutOf('Cut (Music Video)', 181, 'Video cut');
+    const paths = [];
+    const cut = await lookup({ track: 'Cut', artist: 'Fixture', album: '', duration: 180 }, {
+      base: 'http://127.0.0.1', userAgent: 'Dot/test', fetch: async url => {
+        paths.push(url.pathname + (url.searchParams.has('q') ? '?q' : ''));
+        return url.pathname === '/api/get' ? missing()
+          : json(url.searchParams.has('q') ? [album, cutOf('Another song', 180, 'Other'), video] : [album]);
+      }
+    });
+    assert.deepEqual([cut.duration, paths], [181, ['/api/get', '/api/search', '/api/search?q']]);
     await run('Throttled', [new Response(null, { status: 429, headers: { 'Retry-After': '10' } })], ['/api/get'], 'none');
     await run('Blocked', [], [], 'none');
     assert.ok(retryAt > Date.now() + 9000);

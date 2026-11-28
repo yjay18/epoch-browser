@@ -769,6 +769,10 @@ function register(ctx) {
       if (Math.abs(value.lyricNudge) <= 0.5 && !s.panel) lyrics.nudge(s, value.lyricNudge);
       return;
     }
+    if (value?.lyricResync === true && Object.keys(value).length === 1) {
+      if (!s.panel) lyrics.resync(s, ctx);
+      return;
+    }
     const patch = {};
     if (preferences.DESIGNS.includes(value?.design)) patch.design = value.design;
     if (preferences.PALETTES.includes(value?.palette)) patch.palette = value.palette;

@@ -52,11 +52,11 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
-      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song'].includes(track)) {
+      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song', 'Concert Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
-      const record = { duration: track === 'Long Song' ? 30 : 15,
+      const record = { duration: ({ 'Long Song': 30, 'Concert Song': 60 })[track] || 15,
         syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
       if (track === 'Video Song') Object.assign(record, { duration: 30, syncedLyrics: ['[00:10.00]Golden river running wild',
         '[00:14.00]Burning bright across the sky', '[00:18.00]Silver morning calling home', '[00:22.00]Golden river running wild'].join('\n') });
@@ -74,6 +74,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       res.once('close', () => { call.cancelled = !res.writableEnded; });
       if (response === 'hold') return;
       if (response === 'reject') { res.writeHead(401); res.end(); return; }
+      if (response === 'fail') { res.writeHead(500); res.end(); return; }
       if (response === 'aligned') {
         const heard = [['burning', 2.0], ['bright', 2.4], ['across', 2.8], ['the', 3.1], ['sky', 3.4],
           ['silver', 6.0], ['morning', 6.4], ['calling', 6.9], ['home', 7.3]];
@@ -911,16 +912,19 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await title('Unknown Song');
       await required('LRCLIB misses enable the pinned Scribe policy', () =>
         state(W)?.lyricEnabled && lookups.some(({ url }) => url.searchParams.get('q') === 'Fixture Artist Unknown Song'));
-      // §276: a copy 15 s shorter than the lyric record; one transcribed clip finds where it sits.
-      await song.executeJavaScript(`song.currentTime = 4; navigator.mediaSession.metadata = new MediaMetadata({
-        title: 'Video Song', artist: 'Fixture Artist' }); song.play().then(() => true)`, true);
+      // §276: a copy 15 s shorter than the lyric record; a transcribed clip finds where it sits.
+      await song.executeJavaScript(`song.pause(); song.currentTime = 4; navigator.mediaSession.metadata = new MediaMetadata({
+        title: 'Video Song', artist: 'Fixture Artist' }); true`);
       await required('276 A length gap starts as untimed lyrics', () => state(W)?.song?.result?.duration === 30 &&
         delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
       const syncText = () => state(W).screen.executeJavaScript("document.querySelector('#sync').hidden ? '' : document.querySelector('#sync-text').textContent");
+      const resyncShown = () => state(W).screen.executeJavaScript("!document.querySelector('#sync').hidden && !document.querySelector('#resync').hidden");
       await required('278 The status waits for vocals', async () => delivered.at(-1)?.sync === 'waiting' && await syncText() === 'Waiting for vocals');
       const videoSong = state(W).song, hrNow = () => performance.timeOrigin + performance.now();
-      videoSong.alignArmedUntil = Infinity;   // the fixture is too short for a naturally dense stretch
+      await song.executeJavaScript('song.play().then(() => true)', true);
+      // §279: half the likely places holding two line openings is enough to record.
       await required('276 The alignment clip policy turns on', () => state(W)?.lyricEnabled);
+      check('279 Recording stays armed until the clip is transcribed', videoSong.alignArmed === true);
       check('278 The alignment clip is 20 s', state(W).lyricPolicy?.endsWith(':20'), state(W).lyricPolicy);
       await required('278 The status shows syncing with progress', async () => delivered.at(-1)?.sync === 'syncing' &&
         delivered.at(-1).progress >= 0 && await syncText() === 'Syncing lyrics' &&
@@ -929,7 +933,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await song.executeJavaScript('song.currentTime = 2.5; true');   // well behind the playhead, so the clock must snap
       await required('276 The clock sees the seek', () => videoSong.clockJump > seekAt);
       await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
-      check('276 A clip that spans a seek is set aside', requests.length === sentBefore && !videoSong.alignTried);
+      check('276 A clip that spans a seek is set aside', requests.length === sentBefore && videoSong.alignClips === 0);
       await required('276 The playing clock settles', () => hrNow() - videoSong.clockJump > 2500);
       const playing = await song.executeJavaScript('song.currentTime');
       response = 'aligned';
@@ -938,7 +942,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       // which Dot reads as SCRIBE_LEAD.line late on the lyric record's own timing.
       const expected = playing - 2 - (state(W).compensation?.capture ?? 0.045) + 2 + require('../visualizer-lrc').SCRIBE_LEAD.line - 14;
       check('276 One clip is sent and finds the shift from where the clip began', requests.length === sentBefore + 1 &&
-        Math.abs((videoSong.align?.offset ?? 0) - expected) < 0.2 && videoSong.alignTried === true, { align: videoSong.align, expected });
+        Math.abs((videoSong.align?.offset ?? 0) - expected) < 0.2 && videoSong.alignClips === 1, { align: videoSong.align, expected });
       await song.executeJavaScript(`song.pause(); song.currentTime = ${(videoSong.align?.offset ?? 0) + 12}; true`);
       await required('276 The aligned copy shows timed karaoke', () => {
         const last = delivered.at(-1);
@@ -947,21 +951,74 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const alignedShown = await state(W).screen.executeJavaScript("document.querySelector('#offset').value");
       const shift = Math.round(videoSong.align.offset * 100) / 100;
       check('276 The timing control shows the alignment shift', alignedShown === (shift < 0 ? '−' : '+') + Math.abs(shift).toFixed(2) + ' s', alignedShown);
-      await required('276 The clip policy switches off after the one clip', () => !state(W)?.lyricEnabled);
+      await required('276 The clip policy switches off once the lyrics are placed', () => !state(W)?.lyricEnabled);
       await required('278 The status reports the sync', async () => delivered.at(-1)?.sync === 'synced' && await syncText() === 'Lyrics synced');
+      check('279 Synced lyrics offer Resync', await resyncShown());
       await submitClip(state(W));
       check('276 No second clip for the same song', requests.length === sentBefore + 1);
-      // Another copy whose clip hears nothing that matches: one try, then the status says so.
-      response = 'words';
-      await song.executeJavaScript(`navigator.mediaSession.metadata = new MediaMetadata({ title: 'Video Song', artist: 'Fixture Artist Live' });
+      // §279: the video remembers where its lyrics sit, so playing it again syncs at once, with no clip.
+      const remembered = () => require('../settings-store').of(P0).get('visualizer').lyricAligns;
+      const placedAt = videoSong.align.offset;
+      check('279 The placement is remembered per video', Object.values(remembered()).includes(placedAt), remembered());
+      await title('Long Song');
+      await required('279 Another song plays', () => state(W)?.song?.key?.includes('Long Song') && state(W).song.state === 'synced' &&
+        !state(W).song.align);
+      await song.executeJavaScript(`navigator.mediaSession.metadata = new MediaMetadata({ title: 'Video Song', artist: 'Fixture Artist' }); true`);
+      await required('279 A replay syncs at once from memory', async () => state(W)?.song?.align?.offset === placedAt &&
+        delivered.at(-1)?.sync === 'synced' && await syncText() === 'Lyrics synced');
+      check('279 A replay sends no clip', requests.length === sentBefore + 1 && state(W).song.alignClips === 0);
+      // A record more than three times the video's length is another version: no clip, unless the owner asks.
+      await title('Concert Song');
+      await required('279 A far longer record reports another version', async () => delivered.at(-1)?.sync === 'mismatch' &&
+        await syncText() === 'Lyrics are for another version' && await resyncShown() && !state(W).lyricEnabled);
+      settings.set('aiFeatures', { enabled: false });
+      await required('279 Resync is not offered while clips cannot be sent', async () => delivered.at(-1)?.resync === false &&
+        !await resyncShown());
+      settings.set('aiFeatures', { enabled: true });
+      await required('279 Resync returns with AI', () => resyncShown());
+      // Another copy whose clips hear nothing that matches: three tries, then the status says so (§279).
+      response = 'fail';
+      await song.executeJavaScript(`song.currentTime = 4; navigator.mediaSession.metadata = new MediaMetadata({ title: 'Video Song', artist: 'Fixture Artist Live' });
         song.play().then(() => true)`, true);
       await required('278 A second copy starts again', () => state(W)?.song?.key?.includes('Fixture Artist Live') && delivered.at(-1)?.mode === 'plain');
-      state(W).song.alignArmedUntil = Infinity;
+      const liveSong = state(W).song, sentLive = requests.length;
+      liveSong.alignArmed = true;   // the 15 s fixture soon runs out of lyrics to record
       await required('278 Its clip policy turns on', () => state(W)?.lyricEnabled);
-      await required('278 Its playing clock settles', () => hrNow() - state(W).song.clockJump > 2500);
+      await required('278 Its playing clock settles', () => hrNow() - liveSong.clockJump > 2500);
       await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
-      await required('278 An unmatched clip reports it could not sync', async () => requests.length === sentBefore + 2 &&
-        !state(W).song.align && state(W).song.alignTried && delivered.at(-1)?.sync === 'failed' && await syncText() === 'Couldn’t sync lyrics');
+      check('279 A clip that gets no transcript is not counted', requests.length === sentLive + 1 && liveSong.alignClips === 0, liveSong.alignClips);
+      const lyricsMain = require('../visualizer-lyrics');
+      // Each unplaced clip waits for another dense stretch; the short fixture has none, so the test re-arms.
+      const rearm = () => { lyricsMain.resetFixture(); state(W).lyricRetry = 0; state(W).lyricErrors = 0; liveSong.alignArmed = true; };
+      response = 'words';
+      for (let n = 1; n <= 3; n++) {
+        rearm();
+        await required('279 Clip ' + n + ' may record', () => state(W)?.lyricEnabled && delivered.at(-1)?.sync === 'syncing');
+        await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+        check('279 Clip ' + n + ' is sent and counted', requests.length === sentLive + 1 + n && liveSong.alignClips === n);
+      }
+      await required('278 Unmatched clips report it could not sync', async () => !liveSong.align &&
+        delivered.at(-1)?.sync === 'failed' && await syncText() === 'Couldn’t sync lyrics' && !state(W).lyricEnabled);
+      // Resync (§279): the button tries again with fresh clips and records now; R does the same once synced.
+      check('279 A failed sync offers Resync', await resyncShown());
+      rearm();
+      await state(W).screen.executeJavaScript("document.querySelector('#resync').click(); true");
+      await required('279 Resync records again', () => liveSong.resync && liveSong.alignClips === 0 && state(W)?.lyricEnabled &&
+        delivered.at(-1)?.sync === 'syncing');
+      response = 'aligned';
+      await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+      await required('279 Resync places the lyrics', async () => !!liveSong.align && delivered.at(-1)?.sync === 'synced' &&
+        await syncText() === 'Lyrics synced' && requests.length === sentLive + 5);
+      const livePlaced = liveSong.align.offset;
+      check('279 The new placement is remembered', Object.values(remembered()).includes(livePlaced));
+      rearm();
+      key(state(W).screen, 'R');
+      await required('279 R starts a Resync and forgets the placement', () => !liveSong.align && liveSong.alignClips === 0 &&
+        state(W)?.lyricEnabled && Object.keys(remembered()).length === 1);
+      await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+      await required('279 The Resync clip places the lyrics again', () => liveSong.align?.offset !== undefined &&
+        Object.keys(remembered()).length === 2);
+      response = 'words';   // later checks transcribe plain words
       // Later checks count requests from zero and need a fresh two-per-minute window.
       requests.splice(sentBefore);
       viz.testFixture(true, null, undefined, base);

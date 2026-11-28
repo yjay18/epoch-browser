@@ -3,8 +3,8 @@
 'use strict';
 const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
-const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), songLookup: 'cheapest' });
-const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2;
+const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), songLookup: 'cheapest' });
+const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2, MAX_ALIGN = 3600;
 const roundOffset = value => Math.round(Math.min(MAX_OFFSET, Math.max(-MAX_OFFSET, value)) * 20) / 20;
 
 function fail(message) { throw Object.assign(new Error(message), { code: 'bad-input' }); }
@@ -13,7 +13,7 @@ const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 /** -> the normalised value; throws on a malformed one. Missing fields take their defaults. */
 function validate(value) {
   const v = obj(value) || {};
-  const out = { ...DEFAULTS, options: {}, lyricOffsets: {} };
+  const out = { ...DEFAULTS, options: {}, lyricOffsets: {}, lyricAligns: {} };
   if (v.design !== undefined) { if (!DESIGNS.includes(v.design)) fail('Choose a visualizer design'); out.design = v.design; }
   if (v.palette !== undefined) { if (!PALETTES.includes(v.palette)) fail('Choose a visualizer palette'); out.palette = v.palette; }
   if (v.intensity !== undefined) {
@@ -35,6 +35,15 @@ function validate(value) {
       if (!/^[0-9a-f]{64}$/.test(k) || typeof x !== 'number' || !Number.isFinite(x)) fail('Choose valid lyric timing offsets');
       const clamped = roundOffset(x);
       if (clamped !== 0) out.lyricOffsets[k] = clamped;
+    }
+  }
+  // Where each music video's lyrics sit (§279): SHA-256 hex keys, seconds of shift, at most MAX_OFFSETS kept.
+  if (v.lyricAligns !== undefined) {
+    const aligns = obj(v.lyricAligns);
+    if (!aligns) fail('Choose valid lyric alignments');
+    for (const [k, x] of Object.entries(aligns).slice(-MAX_OFFSETS)) {
+      if (!/^[0-9a-f]{64}$/.test(k) || typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > MAX_ALIGN) fail('Choose valid lyric alignments');
+      out.lyricAligns[k] = Math.round(x * 1000) / 1000;
     }
   }
   if (v.songLookup !== undefined) {
@@ -88,17 +97,30 @@ function setLyricOffset(store, hash, offset) {
   return store.set('visualizer', { ...saved, lyricOffsets: next });
 }
 
+/** Remember (a number) or forget (null) where one video's lyrics sit, with the same 200-entry LRU bound. */
+function setLyricAlign(store, hash, offset) {
+  if (!/^[0-9a-f]{64}$/.test(hash) || (offset !== null && (typeof offset !== 'number' || !Number.isFinite(offset) ||
+      Math.abs(offset) > MAX_ALIGN))) return { ok: false, error: 'bad-input' };
+  const saved = store.get('visualizer');
+  const next = { ...(saved.lyricAligns || {}) };
+  delete next[hash];
+  if (offset !== null) next[hash] = Math.round(offset * 1000) / 1000;
+  const keys = Object.keys(next);
+  while (keys.length > MAX_OFFSETS) delete next[keys.shift()];
+  return store.set('visualizer', { ...saved, lyricAligns: next });
+}
+
 /** Effective on/off for an automatic placement: the owner's choice, else on unless Reduce motion is on. */
 function placementOn(settings, which, reduceMotion) {
   const v = settings && settings[which];
   return typeof v === 'boolean' ? v : !reduceMotion;
 }
 
-module.exports = { DESIGNS, PALETTES, DEFAULTS, MAX_OFFSETS, MAX_OFFSET, roundOffset, validate, patch, setLyricOffset, placementOn };
+module.exports = { DESIGNS, PALETTES, DEFAULTS, MAX_OFFSETS, MAX_OFFSET, roundOffset, validate, patch, setLyricOffset, setLyricAlign, placementOn };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
-  assert.deepEqual(validate(undefined), { ...DEFAULTS, options: {}, lyricOffsets: {} });
+  assert.deepEqual(validate(undefined), { ...DEFAULTS, options: {}, lyricOffsets: {}, lyricAligns: {} });
   assert.deepEqual(validate({ design: 'ink', palette: 'ice', intensity: 9, bar: false, lyrics: true }).intensity, 1.7);
   assert.equal(validate({ intensity: 0 }).intensity, 0.3);
   assert.throws(() => validate({ design: 'aurora' }), /design/);
@@ -125,6 +147,14 @@ if (require.main === module) {
   setLyricOffset(fakeStore, h(201), 0.05); // evicts h(2), not h(1)
   assert.equal(mem.lyricOffsets[h(1)], -0.15);
   assert.ok(!(h(2) in mem.lyricOffsets) && mem.lyricOffsets[h(201)] === 0.05);
+  assert.deepEqual(validate({ lyricAligns: { [h(1)]: 41.23456, [h(2)]: -12 } }).lyricAligns, { [h(1)]: 41.235, [h(2)]: -12 });
+  assert.throws(() => validate({ lyricAligns: { [h(1)]: 3601 } }), /alignments/);
+  assert.throws(() => validate({ lyricAligns: { 'Artist - Song': 1 } }), /alignments/);
+  setLyricAlign(fakeStore, h(7), 41.5);
+  assert.equal(mem.lyricAligns[h(7)], 41.5);
+  setLyricAlign(fakeStore, h(7), null);
+  assert.ok(!(h(7) in mem.lyricAligns));
+  assert.equal(setLyricAlign(fakeStore, h(7), NaN).ok, false);
   assert.equal(placementOn(validate({}), 'home', false), true);
   assert.equal(placementOn(validate({}), 'home', true), false);
   assert.equal(placementOn(validate({ home: true }), 'home', true), true);
