@@ -288,6 +288,23 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await s.screen.executeJavaScript("document.querySelector('#close').click()");
       await required(text + ' closes and stops its fixture', () => stopped(helper));
     }
+    // §278: from Home, /visualize pins the one tab playing, so lyrics can sync; with two playing it follows.
+    tabs.activate(tabs.homeTab());
+    await second.executeJavaScript('fixture.player.pause()');
+    await required('Only the first tab plays', () => media.current(first)?.playing && !media.current(second)?.playing);
+    await command('/visualize');
+    await required('278 /visualize from Home pins the one playing tab', () => ready() && state(W)?.pin === first && state(W).source === first);
+    let homeHelper = state(W).helper;
+    await state(W).screen.executeJavaScript("document.querySelector('#close').click()");
+    await required('278 The pinned Home overlay closes', () => stopped(homeHelper));
+    await second.executeJavaScript('fixture.player.play()');
+    await required('Both tabs play again', () => media.current(second)?.playing);
+    await command('/visualize');
+    await required('278 /visualize from Home follows while two tabs play', () => ready() && state(W)?.pin === null);
+    homeHelper = state(W).helper;
+    await state(W).screen.executeJavaScript("document.querySelector('#close').click()");
+    await required('278 The following Home overlay closes', () => stopped(homeHelper));
+    tabs.activate(a);
     await command('/visualize mic');
     await required('Mic runs before navigation', ready);
     const mic = state(W).helper;
@@ -810,6 +827,24 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
             .filter(rule => rule.selectorText && c.matches(rule.selectorText) && rule.style.opacity).map(rule => rule.selectorText) }; })()`);
       check('272 Menu and cursor fade after a mouse click on a control', faded.dormant && faded.opacity === '0' &&
         faded.idle && !faded.focusInside, faded);
+      // §278: an open menu sends the page no mouse moves. The controls hold (no blur, no fade) until a choice is made.
+      await lyricScreen.executeJavaScript(`(() => { const p = document.querySelector('#palette');
+        p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); p.focus();
+        window.dispatchEvent(new MouseEvent('mousemove')); return true; })()`);
+      await sleep(3000);
+      check('278 An open menu keeps its controls', await lyricScreen.executeJavaScript(
+        "document.activeElement === document.querySelector('#palette') && !document.querySelector('#controls').classList.contains('dormant')"));
+      await lyricScreen.executeJavaScript("document.querySelector('#palette').dispatchEvent(new Event('change')); true");
+      await sleep(3000);
+      check('278 A choice lets the controls fade', await lyricScreen.executeJavaScript(
+        "document.activeElement !== document.querySelector('#palette') && document.querySelector('#controls').classList.contains('dormant')"));
+      const moved = await lyricScreen.executeJavaScript(`(() => { const d = document.querySelector('#design'), x = d.getBoundingClientRect().right;
+        const t = document.querySelector('#timing'), l = document.querySelector('#lyrics-control'), was = [t.hidden, l.hidden];
+        t.hidden = !t.hidden; l.hidden = !l.hidden;
+        const y = d.getBoundingClientRect().right;
+        [t.hidden, l.hidden] = was;
+        return Math.abs(x - y); })()`);
+      check('278 The design menu stays put when lyric controls come and go', moved < 0.5, moved);
       const comp = state(W).compensation, frameDelay = await lyricScreen.executeJavaScript('visualDelay');
       check('270 Delay compensation is measured, applied and clamped', !!comp &&
         ['capture', 'output', 'base', 'display', 'lyric', 'visual'].every(name => Number.isFinite(comp[name])) &&
@@ -881,9 +916,15 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         title: 'Video Song', artist: 'Fixture Artist' }); song.play().then(() => true)`, true);
       await required('276 A length gap starts as untimed lyrics', () => state(W)?.song?.result?.duration === 30 &&
         delivered.at(-1)?.mode === 'plain' && !delivered.at(-1).line);
+      const syncText = () => state(W).screen.executeJavaScript("document.querySelector('#sync').hidden ? '' : document.querySelector('#sync-text').textContent");
+      await required('278 The status waits for vocals', async () => delivered.at(-1)?.sync === 'waiting' && await syncText() === 'Waiting for vocals');
       const videoSong = state(W).song, hrNow = () => performance.timeOrigin + performance.now();
       videoSong.alignArmedUntil = Infinity;   // the fixture is too short for a naturally dense stretch
       await required('276 The alignment clip policy turns on', () => state(W)?.lyricEnabled);
+      check('278 The alignment clip is 20 s', state(W).lyricPolicy?.endsWith(':20'), state(W).lyricPolicy);
+      await required('278 The status shows syncing with progress', async () => delivered.at(-1)?.sync === 'syncing' &&
+        delivered.at(-1).progress >= 0 && await syncText() === 'Syncing lyrics' &&
+        await state(W).screen.executeJavaScript("document.querySelector('#sync').classList.contains('progress')"));
       const sentBefore = requests.length, seekAt = hrNow();
       await song.executeJavaScript('song.currentTime = 2.5; true');   // well behind the playhead, so the clock must snap
       await required('276 The clock sees the seek', () => videoSong.clockJump > seekAt);
@@ -893,8 +934,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const playing = await song.executeJavaScript('song.currentTime');
       response = 'aligned';
       await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
-      // The clip began 2 s ago; the fake transcript hears line 14 s at 2.0 s and line 18 s at 6.0 s into it.
-      const expected = playing - 2 - (state(W).compensation?.capture ?? 0.045) + 2 - 14;
+      // The clip began 2 s ago; the fake transcript hears line 14 s at 2.0 s and line 18 s at 6.0 s into it,
+      // which Dot reads as SCRIBE_LEAD.line late on the lyric record's own timing.
+      const expected = playing - 2 - (state(W).compensation?.capture ?? 0.045) + 2 + require('../visualizer-lrc').SCRIBE_LEAD.line - 14;
       check('276 One clip is sent and finds the shift from where the clip began', requests.length === sentBefore + 1 &&
         Math.abs((videoSong.align?.offset ?? 0) - expected) < 0.2 && videoSong.alignTried === true, { align: videoSong.align, expected });
       await song.executeJavaScript(`song.pause(); song.currentTime = ${(videoSong.align?.offset ?? 0) + 12}; true`);
@@ -906,9 +948,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       const shift = Math.round(videoSong.align.offset * 100) / 100;
       check('276 The timing control shows the alignment shift', alignedShown === (shift < 0 ? '−' : '+') + Math.abs(shift).toFixed(2) + ' s', alignedShown);
       await required('276 The clip policy switches off after the one clip', () => !state(W)?.lyricEnabled);
+      await required('278 The status reports the sync', async () => delivered.at(-1)?.sync === 'synced' && await syncText() === 'Lyrics synced');
       await submitClip(state(W));
       check('276 No second clip for the same song', requests.length === sentBefore + 1);
+      // Another copy whose clip hears nothing that matches: one try, then the status says so.
       response = 'words';
+      await song.executeJavaScript(`navigator.mediaSession.metadata = new MediaMetadata({ title: 'Video Song', artist: 'Fixture Artist Live' });
+        song.play().then(() => true)`, true);
+      await required('278 A second copy starts again', () => state(W)?.song?.key?.includes('Fixture Artist Live') && delivered.at(-1)?.mode === 'plain');
+      state(W).song.alignArmedUntil = Infinity;
+      await required('278 Its clip policy turns on', () => state(W)?.lyricEnabled);
+      await required('278 Its playing clock settles', () => hrNow() - state(W).song.clockJump > 2500);
+      await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
+      await required('278 An unmatched clip reports it could not sync', async () => requests.length === sentBefore + 2 &&
+        !state(W).song.align && state(W).song.alignTried && delivered.at(-1)?.sync === 'failed' && await syncText() === 'Couldn’t sync lyrics');
       // Later checks count requests from zero and need a fresh two-per-minute window.
       requests.splice(sentBefore);
       viz.testFixture(true, null, undefined, base);
@@ -1031,7 +1084,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         await player.play();
       })()`, true);
       await viz.open(W, { tabId: a });
-      await required('Cross-origin receive-only playback blocks policy', () => ready() && state(W).song?.state === 'none' && !state(W).lyricProbe && state(W).lyricPolicy === 'false:');
+      await required('Cross-origin receive-only playback blocks policy', () => ready() && state(W).song?.state === 'none' && !state(W).lyricProbe && state(W).lyricPolicy === 'false::10');
       await submitClip(state(W));
       check('Cross-origin call sends no clip', requests.length === 0);
       await first.executeJavaScript("document.getElementById('receive-only').remove()");

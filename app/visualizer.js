@@ -749,7 +749,9 @@ function register(ctx) {
     if (!match || (match[2] && !designs.includes(match[2]))) return { ok: false, error: 'bad-input' };
     const mic = match[1] === 'mic', pip = match[1] === 'pip', id = W.tabs.activeId();
     if (pip && sender !== W.shellView.webContents) return { ok: false, error: 'forbidden' };
-    const tabId = !mic && /^https?:/.test(W.tabs.wcOf(id)?.getURL()) ? id : undefined;
+    // From a page, the visualizer pins that page; from Home it pins the one tab playing, so lyrics can sync (§278).
+    const audible = [...playing.values()].filter(record => record.W === W && W.tabs.wcOf(record.id) === record.wc);
+    const tabId = mic ? undefined : /^https?:/.test(W.tabs.wcOf(id)?.getURL()) ? id : audible.length === 1 ? audible[0].id : undefined;
     if (pip && tabId == null) return { ok: false, error: 'no-tab' };
     open(W, { mic, pip, design: match[2], tabId });
     return { ok: true };

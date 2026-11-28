@@ -64,17 +64,52 @@ function configure(policy) {
   if (!fixed && mode === 'mini' && active && visible()) draw(performance.now());
 }
 window.dotViz?.onPolicy(configure);
-let timer;
+let timer, holdUntil = 0;
+for (const select of [design, palette]) {
+  // An open menu sends the page no mouse moves: hold the controls while it may be open; a choice lets them go.
+  select.addEventListener('mousedown', () => { holdUntil = performance.now() + 15000; });
+  select.addEventListener('change', () => { holdUntil = 0; select.blur(); showControls(); });
+}
 function showControls() {
   controls.classList.remove('dormant');
   document.body.classList.remove('idle');
+  revealSync();
   clearTimeout(timer);
-  timer = setTimeout(() => {
+  timer = setTimeout(function fade() {
+    const focused = document.activeElement;
+    if (focused?.tagName === 'SELECT' && controls.contains(focused) && performance.now() < holdUntil) {
+      timer = setTimeout(fade, 500);
+      return;
+    }
     // A control clicked with the mouse keeps focus; let it go so the menu and cursor fade.
-    if (controls.contains(document.activeElement) && !document.activeElement.matches(':focus-visible')) document.activeElement.blur();
+    if (controls.contains(focused) && !focused.matches(':focus-visible')) focused.blur();
     controls.classList.add('dormant');
     document.body.classList.add('idle');
   }, 2500);
+}
+// Where lyric syncing stands (§278): shown when it changes or the mouse moves, and throughout a sync.
+const syncChip = document.querySelector('#sync'), syncText = document.querySelector('#sync-text');
+const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics', none: 'No lyrics found',
+  untimed: 'Lyrics without timing', waiting: 'Waiting for vocals', syncing: 'Syncing lyrics', synced: 'Lyrics synced',
+  failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version' };
+let shownSync = '', syncTimer;
+function showSync(value) {
+  const state = value?.sync || '';
+  const blocked = state === 'waiting' && value.status && value.status !== 'Listening for lyrics';
+  const text = blocked ? value.status : SYNC_TEXT[state] || '';
+  syncChip.classList.toggle('progress', state === 'syncing');
+  if (state === 'syncing') syncChip.style.setProperty('--progress', Math.round((value.progress || 0) * 100) + '%');
+  if (text === shownSync) return;
+  shownSync = text;
+  syncText.textContent = text;
+  syncChip.hidden = !text;
+  revealSync();
+}
+function revealSync() {
+  if (!shownSync) return;
+  syncChip.classList.remove('dormant');
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncChip.classList.contains('progress') ? revealSync() : syncChip.classList.add('dormant'), 4000);
 }
 window.addEventListener('mousemove', showControls);
 window.addEventListener('keydown', event => {
@@ -107,6 +142,7 @@ function receive(value) {
   if (!value?.audio && value?.active != null) return;
   lyrics = value?.lyrics;
   showTiming(lyrics);
+  showSync(lyrics);
   mic.hidden = !value?.mic;
   mic.classList.toggle('lyrics', !!lyrics?.enabled);
   mic.setAttribute('aria-label', lyrics?.enabled ? 'Microphone live with lyrics' : 'Microphone live');

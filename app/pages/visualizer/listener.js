@@ -34,7 +34,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     try {
       const rec = new MediaRecorder(input, { mimeType: mime, audioBitsPerSecond: 48000 });
       const clip = { rec, drop: audio.drop || audio.section === 'drop', generation: policy.generation,
-        startedAt: performance.timeOrigin + performance.now() };
+        seconds: policy.seconds || 10, startedAt: performance.timeOrigin + performance.now() };
       const chunks = [];
       rec.ondataavailable = event => { if (active === clip && event.data.size) chunks.push(event.data); };
       rec.onerror = cancelClip;
@@ -42,7 +42,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
         if (active !== clip) return;
         active = null;
         clearTimeout(clip.timer);
-        const seconds = Math.min(12, (performance.now() - now) / 1000);
+        const seconds = Math.min(clip.seconds + 2, (performance.now() - now) / 1000);
         const blob = new Blob(chunks);
         if (!blob.size || blob.size > 1024 * 1024) return;
         const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -54,7 +54,7 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
       active = clip;
       attempts.push(now);
       lastClip = now;
-      clip.timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, 10000);
+      clip.timer = setTimeout(() => { if (rec.state !== 'inactive') rec.stop(); }, clip.seconds * 1000);
     } catch {}
   }
   let resetRate, probing = false;
