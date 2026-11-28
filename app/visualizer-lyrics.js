@@ -83,12 +83,12 @@ function controlsAvailable(s) {
   return s.design === 'glyph-rain' && !profile.incognito && (!s.mic || (settings.aiOn() && !!keys.keyFor(SLOT, profile)));
 }
 
-function eligible(s, ctx) {
+function eligible(s, ctx, incoming = false) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
   if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
       s.design !== 'glyph-rain' || !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
-  if (!s.mic && (s.song?.state !== 'none' || !s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
+  if (!s.mic && (!(s.song?.state === 'none' || (incoming ? alignNeeded(s) : alignArmed(s))) || !s.pin || s.source !== s.pin || s.pin.isDestroyed())) return false;
   if (s.mic && ctx.visualizerPlaybackAudible()) return false;
   return !candidates(s, ctx).some(wc => inCall(wc) || (s.mic && wc.isCurrentlyAudible()));
 }
@@ -171,7 +171,38 @@ async function hasRealtimeMedia(s, ctx) {
   finally { clearTimeout(deadline); }
 }
 
+// One ElevenLabs clip per song may align lyrics whose length differs from the media (music videos, §276).
+function alignRange(song) {
+  const gap = song.clock.duration - song.result.duration;
+  return { lo: Math.min(0, gap) - 2, hi: Math.max(0, gap) + 2 };
+}
+function alignNeeded(s) {
+  const song = s.song, result = song?.result, clock = song?.clock;
+  if (result?.status !== 'synced' || !clock?.initialized || !(clock.duration > 0) || !(result.duration > 0)) return false;
+  const gap = Math.abs(clock.duration - result.duration);
+  return gap > 3 && gap <= 30 && !song.align && !song.alignTried;
+}
+// Record only where any plausible shift puts two or more line starts inside a 10 s clip.
+function alignReady(s) {
+  if (!alignNeeded(s) || s.song.clock.paused || Math.abs(s.song.clock.rate - 1) > 0.01) return false;
+  const { lo, hi } = alignRange(s.song), position = s.song.clock.position(hrNow());
+  const starts = s.song.result.lines.filter(line => line.text.trim()).map(line => line.t);
+  for (let shift = lo; shift <= hi + 1e-9; shift += 0.5) {
+    const from = position - shift, to = from + 9;
+    if (starts.filter(t => t >= from && t <= to).length < 2) return false;
+  }
+  return true;
+}
+
+// Once a dense stretch is found, keep the clip policy up long enough for one whole recording.
+function alignArmed(s) {
+  if (!alignNeeded(s)) return false;
+  if (alignReady(s)) s.song.alignArmedUntil = hrNow() + 15000;
+  return hrNow() < (s.song.alignArmedUntil || 0);
+}
+
 function clearSong(s) {
+  s.alignRequest?.abort();
   s.song?.lookup?.abort();
   s.song = null;
 }
@@ -236,7 +267,7 @@ function syncSong(s, ctx) {
     const key = JSON.stringify([metadata, choice]);
     const changed = key !== song.key;
     if (changed) song.clock = lrc.createClock();
-    song.clock.update({
+    const { snapped } = song.clock.update({
       duration,
       currentTime: raw?.currentTime,
       paused: raw?.paused !== false,
@@ -244,10 +275,14 @@ function syncSong(s, ctx) {
       sampleAt: raw?.at,
       now: hrNow()
     });
+    // An alignment clip maps to media time only if it never spans a seek, a pause or another speed (§276).
+    if (snapped || song.clock.paused || Math.abs(song.clock.rate - 1) > 0.01) song.clockJump = hrNow();
     if (!changed) return;
     song.key = key;
     song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
     song.choice = choice;
+    song.align = null;
+    song.alignTried = false;
     song.revision = ++songRevision;
     song.lookup?.abort();
     song.result = null;
@@ -309,13 +344,14 @@ function snapshot(s) {
   const song = s.song, result = song?.result;
   if (result && result.status !== 'none') {
     const clock = song.clock;
-    const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 &&
-      Math.abs(clock.duration - result.duration) <= 3;
+    const gap = Math.abs(clock.duration - result.duration);
+    const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 && (gap <= 3 || (!!song.align && gap <= 30));
     const offset = synced ? offsetFor(s.W.profile, song.hash) : 0;
+    const align = synced && song.align ? song.align.offset : 0;
     let line = null;
     if (synced) {
       const comp = s.compensation?.lyric || 0;
-      const position = Math.max(-0.5, Math.min(clock.duration, clock.position(hrNow()) - comp - offset));
+      const position = Math.max(-0.5, Math.min(clock.duration, clock.position(hrNow()) - comp - offset - align));
       const lines = result.lines;
       let lo = 0, hi = lines.length;
       while (lo < hi) {
@@ -346,11 +382,11 @@ function snapshot(s) {
     }
     return { enabled: true, status: '', words: song.words,
       latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook,
-      offset, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
+      offset, align, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
   }
   return {
     mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
-    offset: 0, rate: 0, paused: false,
+    offset: 0, align: 0, rate: 0, paused: false,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
   };
@@ -385,7 +421,7 @@ function providerBase(ctx, production) {
 }
 
 async function clip(s, value, ctx) {
-  const { bytes, generation, mime, drop, seconds } = value || {};
+  const { bytes, generation, mime, drop, seconds, startedAt } = value || {};
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BYTES ||
       !MIME.has(mime) || !Number.isFinite(seconds) || seconds <= 0 || seconds > 12) return;
   const header = Buffer.from(bytes.subarray(0, 8));
@@ -393,7 +429,7 @@ async function clip(s, value, ctx) {
   if (format === 'webm' ? !header.subarray(0, 4).equals(EBML)
     : format === 'ogg' ? header.toString('latin1', 0, 4) !== 'OggS'
     : header.toString('latin1', 4, 8) !== 'ftyp') return;
-  if (generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx)) return;
+  if (generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx, true)) return;
   if (await hasRealtimeMedia(s, ctx)) {
     if (generation === s.lyricGeneration && s.helper && !s.helper.isDestroyed()) applyPolicy(s, ctx, false);
     return;
@@ -402,18 +438,33 @@ async function clip(s, value, ctx) {
   const now = Date.now(), profile = s.W.profile, base = providerBase(ctx, 'https://api.elevenlabs.io');
   const target = base && new URL('/v1/speech-to-text', base).href;
   while (requests.length && now - requests[0] >= 60000) requests.shift();
-  if (!target || generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx) ||
+  if (!target || generation !== s.lyricGeneration || !s.lyricEnabled || !eligible(s, ctx, true) ||
       inFlight || requests.length >= 2 || usage.checkCap({ provider: SLOT, usd })) return;
   const key = keys.keyFor(SLOT, profile);
   if (!key) return;
+  // An alignment clip needs to know where it sits in the media; it is the song's only one.
+  const song = s.song, aligning = alignNeeded(s), songKey = song?.key;
+  let clipStart;
+  if (aligning) {
+    const at = hrNow(), age = (at - startedAt) / 1000;
+    if (!Number.isFinite(startedAt) || age < seconds - 1 || age > seconds + 30) return;
+    // The clock only runs forward from its last sample, so step back from now. A clip that spans a seek or
+    // pause cannot be placed; it is set aside and the song keeps its one clip.
+    if (!(song.clockJump < startedAt)) return;
+    clipStart = song.clock.position(at) - age - (s.compensation?.capture ?? 0.045);
+    song.alignTried = true;
+  }
   const body = new FormData();
   body.append('file', new Blob([bytes], { type: mime }), 'clip.' + MIME.get(mime));
   body.append('model_id', MODEL);
   body.append('tag_audio_events', 'false');
   body.append('timestamps_granularity', 'word');
-  const ctrl = inFlight = s.lyricRequest = new AbortController();
+  const ctrl = inFlight = new AbortController();
+  if (aligning) s.alignRequest = ctrl; else s.lyricRequest = ctrl;
   const timer = setTimeout(() => ctrl.abort(), 30000);
-  const current = () => generation === s.lyricGeneration && eligible(s, ctx) && keys.keyFor(SLOT, profile) === key;
+  // Alignment answers stay wanted while the same song plays, even after the clip policy switches off.
+  const current = () => keys.keyFor(SLOT, profile) === key && (aligning ? s.song === song && song.key === songKey
+    : generation === s.lyricGeneration && eligible(s, ctx, true));
   requests.push(now);
   let retry = 0;
   try {
@@ -434,7 +485,11 @@ async function clip(s, value, ctx) {
     const data = await res.json();
     if (!current() || ctrl.signal.aborted) return;
     s.lyricErrors = 0;
-    ingest(s, data, drop === true, key);
+    if (aligning) {
+      const heard = (Array.isArray(data?.words) ? data.words.slice(0, 1000) : [])
+        .filter(word => word?.type === 'word' && typeof word.text === 'string' && Number.isFinite(word.start));
+      song.align = lrc.alignTranscript(heard, song.result.lines, clipStart, alignRange(song));
+    } else ingest(s, data, drop === true, key);
   } catch {
     if (current()) {
       s.lyricErrors = (s.lyricErrors || 0) + 1;
@@ -443,6 +498,7 @@ async function clip(s, value, ctx) {
   } finally {
     clearTimeout(timer);
     if (s.lyricRequest === ctrl) s.lyricRequest = null;
+    if (s.alignRequest === ctrl) s.alignRequest = null;
     inFlight = null;
     sync(s, ctx);
   }

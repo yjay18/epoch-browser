@@ -30,6 +30,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
+§276 sends one ~10 s clip per song to ElevenLabs (owner consent, existing Scribe conditions) when the lyric record's length differs by 3–30 s, aligns the transcript with the lyrics and shows timed karaoke for music videos.
+
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.
 
 §274 adds automatic lyric sync: sung phrase onsets are matched against line starts to find each song's shift, which also unlocks timed karaoke for music videos whose length differs by up to 30 s. Rune glyphs return, word-timed records are preferred and the song key rounds the media length.
