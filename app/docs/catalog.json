@@ -4705,6 +4705,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "277": {
+      "summary": "The Home lyrics offer never holds the bar",
+      "areas": ["shell-ipc", "voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "269", "scope": "reaching for the bar answers the offer Not now"}]
+    },
     "276": {
       "summary": "One-clip ElevenLabs alignment for lyric records of a different length",
       "areas": ["voice-media", "providers-spend", "tests"],

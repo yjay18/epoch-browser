@@ -20,6 +20,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §269 adds a fixed-copy Home lyrics offer. It yields to non-yielding bar cards, requires an idle and unfocused shell, and is offered at most once per source document.
 
+§277: reaching for the bar (any `focusCmd` path: "/" on Home, ⌘L, typed commands) answers the Home lyrics offer "Not now" so the box opens at once; other cards keep the bar's row.
+
 §268 keeps dollar totals on every Settings › Plans & usage group row (`byProfile`, `byProvider`, `byModel`, `byFeature`), showing transcribed minutes only beside dollars on `byFeature.lyrics` so logging a lyrics clip never hides dollar spend.
 
 §259 adds the outgoing visualizer bar pulse event for the horizontal strip and tab rail and reads visibility from the owning main shell frame. The mini uses a non-activating panel and disposes its page on close. Trusted artwork clicks send restore messages through the existing exact visualizer sender checks. Escape closes the full overlay or pending mic prompt.
