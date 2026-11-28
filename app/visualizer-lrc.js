@@ -366,6 +366,10 @@ function lookupRaw(meta, options) {
  * transcript: [{text, start}] seconds into the clip; clipStart: the clip's first sample in media seconds.
  * -> {offset, words} | null
  */
+// Scribe marks sung words earlier than lyric records do (measured on a real song, §278: 0.20 s against Lyricsfile
+// word times, 0.12 s against LRC line starts); adding it back keeps an aligned video on the record's own timing.
+const SCRIBE_LEAD = { word: 0.2, line: 0.12 };
+
 function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {}) {
   const lyric = new Map();
   for (const line of lines) {
@@ -385,7 +389,7 @@ function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {
     for (const token of tokens(String(word.text || ''))) {
       if (!content(token)) continue;
       for (const { at, exact } of lyric.get(token) || []) {
-        const shift = clipStart + word.start - at;
+        const shift = clipStart + word.start + SCRIBE_LEAD.word - at;
         if (shift >= lo && shift <= hi) votes.push({ shift, index, exact });
       }
     }
@@ -440,7 +444,7 @@ function alignLines(transcript, lines, clipStart, { lo, hi }) {
     for (let p = 0; p < heard.length; p++) {
       let run = 0;
       while (run < opening.length && p + run < heard.length && same(heard[p + run].token, opening[run])) run++;
-      const shift = clipStart + heard[p].start - line.t;
+      const shift = clipStart + heard[p].start + SCRIBE_LEAD.line - line.t;
       if (run >= Math.min(3, opening.length) && shift >= lo && shift <= hi) votes.push({ shift, line: line.t });
     }
   }
@@ -460,7 +464,7 @@ function alignLines(transcript, lines, clipStart, { lo, hi }) {
   return { offset: Math.round(shifts[shifts.length >> 1] * 1000) / 1000, words: best.count };
 }
 
-module.exports = { STOPWORDS, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript };
+module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
@@ -520,11 +524,12 @@ if (require.main === module) {
     assert.equal(clk.position(5010), 46.5);
     // Clip alignment: a 10 s clip that starts 30 s into a music video whose song starts 6.2 s late.
     const song = analyse(parseLrc('[00:20.00]Burning bright tonight\n[00:24.00]Golden river running\n[00:28.50]Burning bright tonight\n[00:33.00]Silver morning'));
-    // Each line is sung just after its timestamp; inner words land wherever the singer puts them; one word is misheard.
-    const heard = [['burning', 20.1], ['bright', 20.5], ['tonight', 20.9], ['golden', 24.12], ['river', 24.6], ['runing', 25.1]]
+    // Scribe marks each line's first word SCRIBE_LEAD.line early; inner words land wherever the singer puts them;
+    // one word is misheard.
+    const heard = [['burning', 19.88], ['bright', 20.3], ['tonight', 20.7], ['golden', 23.88], ['river', 24.4], ['runing', 24.9]]
       .map(([text, at]) => ({ text, start: at + 6.2 - 30 }));
     const aligned = alignTranscript(heard, song.lines, 30, { lo: -2, hi: 9 });
-    assert.ok(aligned && Math.abs(aligned.offset - 6.31) < 0.1 && aligned.words >= 2, JSON.stringify(aligned));
+    assert.ok(aligned && Math.abs(aligned.offset - 6.2) < 0.02 && aligned.words >= 2, JSON.stringify(aligned));
     assert.equal(alignTranscript([{ text: 'nothing', start: 1 }, { text: 'matches', start: 2 }], song.lines, 30), null);
     assert.equal(alignTranscript(heard.slice(0, 2), song.lines, 30), null, 'two words are not enough');
     const record = { duration: 180, syncedLyrics: '[00:02]Shining lights' };

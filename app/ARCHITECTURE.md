@@ -14088,3 +14088,35 @@ for decisions the owner must make. The hidden visualizer suite now types into th
 bar on a web tab, on Home with the visualizer drawing, while the offer shows and
 after a pinned Glyph rain closes, and checks the list is on top.
 
+## 278. Lyric sync that works on real music videos, a sync status and steadier controls
+
+Owner report: two music videos never switched to karaoke ("only random words"), and
+the design-switching controls misbehaved. A real Scribe transcript of the owner's
+test song (150 s, through the owner's ElevenLabs connector, kept local) showed the
+transcription is nearly perfect and found four problems:
+
+- `/visualize` typed on Home opened an unpinned overlay that follows playback, and
+  Scribe clips (§276 alignment included) only run for a pinned presentation. From a
+  non-web tab the command now pins the one tab playing in that window; with several
+  playing it still follows.
+- 10 s clips aligned only ~50–70% of the time; 20 s clips aligned ~97% (line-only
+  LRC) and ~100% (word-timed Lyricsfile) with no wrong shift. Alignment clips are
+  now 20 s (the policy carries the length; transcription clips stay 10 s).
+- The arming rule (every shift needs two line starts in 9 s) armed for only 12–40%
+  of the song. It now needs two line openings of three or more words inside the
+  20 s clip for 90% of plausible shifts, and holds the policy for the whole clip.
+- Scribe marks sung words earlier than lyric records do (median 0.20 s against
+  Lyricsfile words, 0.12 s against LRC line starts). `SCRIBE_LEAD` adds it back so
+  an aligned video keeps the record's timing, which the owner already judged right.
+
+The overlay shows where syncing stands in a small bottom-left label (finding,
+waiting for vocals, syncing with progress, synced, couldn't sync, another version,
+no lyrics, untimed, or the ElevenLabs key status), when it changes, on mouse
+movement and throughout a sync. Arming state resets with each song.
+
+Controls: an open select gets no mouse moves, so the §272 fade blurred it after
+2.5 s and closed the menu mid-choice. A mouse-opened select now holds the controls
+for up to 15 s until a choice is made, which then blurs it and lets them fade. The
+lyric timing, Lyrics switch and PiP sit left of the design and palette menus so
+those menus no longer jump when lyric controls come and go.
+

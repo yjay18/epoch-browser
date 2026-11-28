@@ -6,6 +6,8 @@ const usage = require('./usage');
 const permissions = require('./permissions');
 const SLOT = 'elevenlabs', MODEL = 'scribe_v3', REJECTED = 'Key not accepted';
 const MAX_BYTES = 1024 * 1024;
+// An alignment clip is longer than a transcription clip: on a real song 20 s aligned ~97% of clips, 10 s ~60% (§278).
+const CLIP_SECONDS = 10, ALIGN_SECONDS = 20;
 const MIME = new Map([['audio/webm;codecs=opus', 'webm'], ['audio/webm', 'webm'],
   ['audio/ogg;codecs=opus', 'ogg'], ['audio/mp4', 'm4a']]);
 const requests = [];
@@ -182,22 +184,23 @@ function alignNeeded(s) {
   const gap = Math.abs(clock.duration - result.duration);
   return gap > 3 && gap <= 30 && !song.align && !song.alignTried;
 }
-// Record only where any plausible shift puts two or more line starts inside a 10 s clip.
+// Record where nearly every plausible shift puts two or more line openings (three or more words) inside the clip.
 function alignReady(s) {
   if (!alignNeeded(s) || s.song.clock.paused || Math.abs(s.song.clock.rate - 1) > 0.01) return false;
   const { lo, hi } = alignRange(s.song), position = s.song.clock.position(hrNow());
-  const starts = s.song.result.lines.filter(line => line.text.trim()).map(line => line.t);
-  for (let shift = lo; shift <= hi + 1e-9; shift += 0.5) {
-    const from = position - shift, to = from + 9;
-    if (starts.filter(t => t >= from && t <= to).length < 2) return false;
+  const starts = s.song.result.lines.filter(line => (line.words || []).length >= 3).map(line => line.t);
+  let good = 0, all = 0;
+  for (let shift = lo; shift <= hi + 1e-9; shift += 0.5, all++) {
+    const from = position - shift + 1, to = from + ALIGN_SECONDS - 2;
+    if (starts.filter(t => t >= from && t <= to).length >= 2) good++;
   }
-  return true;
+  return good >= all * 0.9;
 }
 
 // Once a dense stretch is found, keep the clip policy up long enough for one whole recording.
 function alignArmed(s) {
   if (!alignNeeded(s)) return false;
-  if (alignReady(s)) s.song.alignArmedUntil = hrNow() + 15000;
+  if (alignReady(s)) s.song.alignArmedUntil = hrNow() + (ALIGN_SECONDS + 5) * 1000;
   return hrNow() < (s.song.alignArmedUntil || 0);
 }
 
@@ -283,6 +286,7 @@ function syncSong(s, ctx) {
     song.choice = choice;
     song.align = null;
     song.alignTried = false;
+    song.alignArmedUntil = song.alignPolicyAt = 0;
     song.revision = ++songRevision;
     song.lookup?.abort();
     song.result = null;
@@ -330,14 +334,16 @@ function applyPolicy(s, ctx, allowed) {
     : !keys.keyFor(SLOT, profile) ? 'ElevenLabs key required'
     : s.lyricRetry > Date.now() ? 'Could not reach ElevenLabs' : 'Listening for lyrics';
   const enabled = allowed && status === 'Listening for lyrics' && (!ctx.isTest || !!ctx.visualizerLyricsBaseURL);
-  const policy = enabled + ':' + status;
+  const seconds = enabled && alignNeeded(s) ? ALIGN_SECONDS : CLIP_SECONDS;
+  const policy = enabled + ':' + status + ':' + seconds;
   if (s.lyricPolicy === policy) return;
   if (!allowed || s.lyricPolicy === undefined) invalidateClips(s);
   else if (!enabled) s.lyricGeneration++;
   s.lyricPolicy = policy;
   s.lyricEnabled = enabled;
   s.lyricStatus = status;
-  s.helper.send('viz:lyrics-policy', { enabled, generation: s.lyricGeneration });
+  if (s.song) s.song.alignPolicyAt = enabled && seconds === ALIGN_SECONDS ? hrNow() : 0;
+  s.helper.send('viz:lyrics-policy', { enabled, generation: s.lyricGeneration, seconds });
 }
 
 function snapshot(s) {
@@ -380,13 +386,19 @@ function snapshot(s) {
         start: entry.start, wordSync: !!entry.wordSync, words: entry.words
       };
     }
-    return { enabled: true, status: '', words: song.words,
-      latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook,
+    // Where syncing stands, for the owner (§278). An alignment is under way from the moment its clip policy is on.
+    const sync = result.status !== 'synced' ? 'untimed' : synced ? 'synced' : gap > 30 ? 'mismatch'
+      : song.alignTried ? (s.alignRequest ? 'syncing' : 'failed') : s.lyricEnabled ? 'syncing' : 'waiting';
+    const progress = sync !== 'syncing' ? 0 : song.alignTried ? 1
+      : Math.max(0, Math.min(1, (hrNow() - (song.alignPolicyAt || hrNow())) / (ALIGN_SECONDS * 1000)));
+    return { enabled: true, status: s.lyricStatus || '', words: song.words,
+      latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook, sync, progress,
       offset, align, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
   }
   return {
     mode: s.lyricEnabled ? 'transcribed' : '', hook: [], line: null,
-    offset: 0, align: 0, rate: 0, paused: false,
+    sync: song?.state === 'pending' ? 'finding' : s.lyricEnabled ? 'listening' : song?.state === 'none' && song.key ? 'none' : '',
+    progress: 0, offset: 0, align: 0, rate: 0, paused: false,
     enabled: !!s.lyricEnabled, status: s.lyricStatus || '',
     words: s.lyricResult?.words || [], latest: s.lyricResult?.latest || []
   };
@@ -423,7 +435,7 @@ function providerBase(ctx, production) {
 async function clip(s, value, ctx) {
   const { bytes, generation, mime, drop, seconds, startedAt } = value || {};
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > MAX_BYTES ||
-      !MIME.has(mime) || !Number.isFinite(seconds) || seconds <= 0 || seconds > 12) return;
+      !MIME.has(mime) || !Number.isFinite(seconds) || seconds <= 0 || seconds > ALIGN_SECONDS + 2) return;
   const header = Buffer.from(bytes.subarray(0, 8));
   const format = MIME.get(mime);
   if (format === 'webm' ? !header.subarray(0, 4).equals(EBML)
