@@ -14120,3 +14120,43 @@ for up to 15 s until a choice is made, which then blurs it and lets them fade. T
 lyric timing, Lyrics switch and PiP sit left of the design and palette menus so
 those menus no longer jump when lyric controls come and go.
 
+
+## 279. Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements
+
+Owner report: many music videos showed "Lyrics are for another version" (record and
+video lengths more than 30 s apart, so §276 never tried), and the owner asked to be
+able to resync and for sync to work better. An outside review proposed
+the changes below; each was checked against the real Scribe transcript of the owner's
+test song (§278, kept local) with simulated intros, outros and cuts.
+
+- Rarity weighting: a lyric word the song holds k times votes 1/k for each of its
+  places, line openings likewise, and the winning window must outweigh any other place
+  1.75 times. Before, every vote counted once and line-only alignment counted every
+  vote elsewhere as a rival, so repeated choruses refused most clips once the shifts
+  spanned more than one chorus. Line-only lyrics take the exact shift from line
+  openings inside the winning word window (estimated word times put clips 0.4 s off).
+- No 30 s cap: a record within a factor of three of the media length is aligned. The
+  likely shifts (the whole record inside the video) are searched first, then any place
+  the record could sit, for cuts and edits. On the real song one clip placed 69–98% of
+  simulated videos (16–92% before) and three pooled clips placed all of them; over
+  3,818 placements the worst error was 0.27 s, and 2,193 pooled clips matched against
+  other songs' lyrics placed none.
+- Up to three clips per song until one places the lyrics, pooled in media time so a
+  later clip settles a chorus tie. A clip counts when sent and is handed back when no
+  transcript returns.
+- Recording arms when half the likely shifts put two line openings in the clip (90%
+  before, which in simulation never recorded behind a two-minute outro).
+- Resync, a button in the sync label and the R key, forgets the video's placement and
+  records again with fresh clips. It also works for records whose length already
+  matches (they fall back to no shift if every clip fails) and for records outside the
+  length limit.
+- Placements are remembered per video and record (SHA-256 of track, artist, rounded
+  media length, record length and line count; 200 kept in `visualizer.lyricAligns`),
+  so a replay syncs without a clip.
+- LRCLIB: a record far from the media length no longer ends the search, since a later
+  search may hold the video's own cut. Titles lose a trailing " | …" such as
+  "| Official Video".
+
+Left for later: per-segment shifts for breaks inside a video (Resync covers the rest of
+a play), Scribe keyterms, ElevenLabs forced alignment, YouTube captions, SponsorBlock
+segments and non-Latin lyrics.

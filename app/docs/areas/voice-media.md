@@ -30,9 +30,11 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §263 replaces Dotted Home art with a full-opacity visualizer during playback. The existing five-second fade reveals the Dotted stage again. The Home placement continues at 30 Hz.
 
-§276 sends one clip per song to ElevenLabs (owner consent, existing Scribe conditions) when the lyric record's length differs by 3–30 s, aligns the transcript with the lyrics and shows timed karaoke for music videos.
+§276 sends clips to ElevenLabs (owner consent, existing Scribe conditions) when the lyric record's length differs from the media, aligns the transcript with the lyrics and shows timed karaoke for music videos.
 
-§278: alignment clips are 20 s and arm when 90% of plausible shifts put two line openings in the clip; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
+§279: any record within a factor of three of the media length is aligned, likely shifts first, then anywhere; up to three clips per song pool in media time until one places the lyrics (a clip with no transcript is handed back); a lyric word or line opening the song repeats k times votes 1/k and must outweigh any other place 1.75 times; recording arms when half the likely shifts put two line openings in the clip; Resync (button in the sync label, or R) forgets the placement and records again; placements are remembered per video in `visualizer.lyricAligns`; LRCLIB keeps searching past a far record.
+
+§278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.
 

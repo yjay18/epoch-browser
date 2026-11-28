@@ -29,7 +29,8 @@ dotViz.onConfig(async ({ mic, muted, fixture, fallback, full = true }) => {
     }
     if (!audio.playing) return;
     const now = performance.now();
-    while (attempts.length && now - attempts[0] >= 60000) attempts.shift();
+    // Main allows two clips a minute by arrival; starting them 62 s apart keeps a third from arriving a moment early.
+    while (attempts.length && now - attempts[0] >= 62000) attempts.shift();
     if (attempts.length >= 2 || (!audio.drop && (lastClip ? now - lastClip < 30000 : now - started < 1500))) return;
     try {
       const rec = new MediaRecorder(input, { mimeType: mime, audioBitsPerSecond: 48000 });

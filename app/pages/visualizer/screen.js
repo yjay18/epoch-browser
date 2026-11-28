@@ -93,10 +93,14 @@ const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics'
   untimed: 'Lyrics without timing', waiting: 'Waiting for vocals', syncing: 'Syncing lyrics', synced: 'Lyrics synced',
   failed: 'Couldn’t sync lyrics', mismatch: 'Lyrics are for another version' };
 let shownSync = '', syncTimer;
+// Resync (§279): look for where this video's lyrics sit again, with fresh clips.
+const resyncButton = document.querySelector('#resync'), resync = () => window.dotViz?.look({ lyricResync: true });
+resyncButton.onclick = resync;
 function showSync(value) {
   const state = value?.sync || '';
   const blocked = state === 'waiting' && value.status && value.status !== 'Listening for lyrics';
   const text = blocked ? value.status : SYNC_TEXT[state] || '';
+  resyncButton.hidden = !value?.resync;
   syncChip.classList.toggle('progress', state === 'syncing');
   if (state === 'syncing') syncChip.style.setProperty('--progress', Math.round((value.progress || 0) * 100) + '%');
   if (text === shownSync) return;
@@ -116,6 +120,11 @@ window.addEventListener('keydown', event => {
   if (mode === 'full' && event.key === 'Escape') {
     event.preventDefault();
     dotViz.close();
+  }
+  if (mode === 'full' && event.key.toLowerCase() === 'r' && !event.metaKey && !event.ctrlKey && !event.altKey &&
+      !resyncButton.hidden && event.target.tagName !== 'SELECT') {
+    event.preventDefault();
+    resync();
   }
   if (mode === 'full' && (event.key === '[' || event.key === ']') && lyrics?.mode === 'synced') {
     event.preventDefault();
