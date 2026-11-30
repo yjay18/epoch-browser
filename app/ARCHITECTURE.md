@@ -14184,18 +14184,22 @@ The owner asked for a new design: "a trippy journey of 2D to 3D shapes … that 
 reacts", with transitions that never get boring.
 
 - `pages/visualizer/paradox.js` (WebGL2) is an original design in the impossible-geometry
-  genre (Penrose stairs, impossible triangles, isometric towers, paper cut-outs, op-art).
-  Seeded chapters are built from flat shapes that fold, extrude or grow into solids and
-  react to the bands, onsets, bar clock, sections and drops.
+  genre (Penrose stairs, impossible triangles, isometric towers, paper cut-outs, op-art,
+  arch spirals, plus three nocturne chapters under a total solar eclipse: a split obsidian
+  monolith, a cutaway sunken Escher stairwell abyss, and a midnight colonnade over black
+  mirror water). Seeded chapters are built from flat shapes that fold, extrude or grow into
+  solids and react to the bands, onsets, bar clock, sections and drops.
 - Chapters change on bars (small transitions) and on drops and section changes (big
-  ones). A transition never follows itself, the least-used types are picked first and a
-  chapter pairing is not repeated until all have been used. World transitions move the
+  ones). A transition never follows itself, the least-used types are picked first, a
+  chapter pairing is not repeated until all have been used, and day-to-night mood shifts
+  favor the eclipse shadow wipe and diagonal rift tear. World transitions move the
   instances of both chapters in one scene; composite transitions blend two rendered
   scenes in screen space.
-- One instanced pass with a sun shadow map, MSAA, fog and soft contact shading; the
-  camera morphs between isometric and perspective. Resolution follows a pixel budget per
-  quality tier and `ctx.frameMs`.
-- Lyrics are flat painted letters that extrude into 3D type as each word is sung; the
-  chorus hook word rises as a monument. Text is rasterised only when a line changes.
-- `test/paradox-shots.js` renders posed chapters and mid-transition frames hidden on the
-  fixed clock and measures frame times.
+- One instanced pass with a sun shadow map, MSAA, fog, dark-chapter rim glow and soft
+  contact shading; the camera morphs between isometric and perspective. Resolution follows
+  a pixel budget per quality tier and `ctx.frameMs`.
+- Paradox runs completely standalone without lyrics; when lyrics are enabled, flat painted
+  letters extrude into 3D type as each word is sung and the chorus hook word rises as a
+  monument. Text is rasterised only when a line changes.
+- `test/paradox-shots.js` renders posed chapters (sunlit and nocturne) and mid-transition
+  frames hidden on the fixed clock and measures frame times.

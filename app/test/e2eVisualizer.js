@@ -272,7 +272,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       !(await invoke('tabs:menu', shell, { id: tabs.homeTab(), audio: true })).ok &&
       !(await invoke('media:action', mediaPlayerView, { ...action, tabId: a })).ok && !state(W));
 
-    check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===30"));
+    check('All visualizer variants are selectable command rows', await S("DotCommands.filter(x=>x.c.startsWith('/visualize')).every(x=>commands().some(row=>row.c===x.c&&typeof row.run==='function')) && DotCommands.filter(x=>x.c.startsWith('/visualize')).length===33"));
     await barLists('on a web tab', '/vis');
     tabs.activate(tabs.homeTab());
     await barLists('on Home', '/vis', tabs.wcOf(tabs.homeTab()));
@@ -1089,8 +1089,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         finally { nextCard.abort(); await nextDecision; }
         await nextOffer('/offer-lyrics-yes');
         check('Home card accepts Show lyrics', (await reply('yes')).ok);
-        await required('Home opens pinned Glyph rain and saves only the Lyrics switch', () =>
-          state(W)?.pin === offerWC && state(W).design === 'glyph-rain' &&
+        // §285: every design shows lyrics, so the offer opens the saved design instead of switching to Glyph rain.
+        await required('285 Home opens the saved design pinned and saves only the Lyrics switch', () =>
+          state(W)?.pin === offerWC && state(W).design === 'orbit' &&
           settings.get('visualizer').lyrics && settings.get('visualizer').design === 'orbit');
       } finally {
         shell.isFocused = savedFocus;

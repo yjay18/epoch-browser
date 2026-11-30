@@ -2,15 +2,18 @@
  * Paradox — a journey through impossible architecture. Flat tiles fold into stairs that loop back on
  * themselves, cubes line up into a triangle that cannot exist, towers grow storey by storey on the kick,
  * paper cut-outs extrude with the bass, a cube turns inside out, islands float over water that reflects
- * other buildings, an op-art pillar field plays the spectrum, an endless lattice flies past and arches
- * spiral into themselves. Chapters are seeded and change on bars (small transitions) and on drops and
- * section changes (big ones), through 13 transitions that never follow themselves.
+ * other buildings, an op-art pillar field plays the spectrum, an endless lattice flies past, arches
+ * spiral into themselves, and nocturne worlds emerge under a total eclipse: a split obsidian monolith,
+ * a sunken Escher stairwell abyss, and a midnight colonnade over black mirror water. Chapters are seeded
+ * and change on bars (small transitions) and on drops and section changes (big ones), through 16
+ * transitions that never follow themselves — including eclipse nightfall and dimensional rift tears.
  *
  * Rendering: instanced boxes, prisms, cylinders, arches and spheres in one WebGL2 pass with a sun shadow
- * map, 4x MSAA, fog and soft contact shading over a painted sky; a camera that morphs between isometric
- * (orthographic) and perspective; a composite pass for screen-space transitions (portal, Droste window,
- * tile flip, paper fold, inversion wipe, mirror). Lyrics are flat painted letters that extrude into 3D
- * type as each word is sung; the chorus hook word rises as a monument.
+ * map, 4x MSAA, fog, rim glow and soft contact shading over a painted or eclipsed sky; a camera that
+ * morphs between isometric (orthographic) and perspective; a composite pass for screen-space transitions
+ * (portal, Droste window, tile flip, paper fold, inversion wipe, mirror, eclipse nightfall, rift tear).
+ * Works completely standalone without lyrics; when lyrics are enabled, painted letters extrude into 3D
+ * type as each word is sung and the chorus hook word rises as a monument.
  *
  * `pose()` on the instance is a screenshot hook (hidden shots harness only): it fixes the journey on a
  * chapter or a transition at a given progress.
@@ -183,7 +186,7 @@ uniform int uPcf;
 uniform vec3 uMat[16];
 uniform vec3 uSun, uSunCol, uSkyCol, uGndCol, uFogCol, uGlowCol;
 uniform vec3 uTarget, uFwd;
-uniform float uFogNear, uFogFar, uHFog, uEdge, uRefl, uWater, uTime, uExpo, uRipple;
+uniform float uFogNear, uFogFar, uHFog, uEdge, uRefl, uWater, uTime, uExpo, uRipple, uDark;
 ${DITHER}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
@@ -214,21 +217,27 @@ void main() {
   if (an.z < 0.5) ed = min(ed, e3.z);
   float line = (1.0 - smoothstep(0.0, 0.04, ed)) * uEdge;
   vec3 col = base * (amb * ao * 0.8 + uSunCol * ndl * sh * 1.05);
-  col += base * line * 0.25;
-  col += base * vM.y * 2.4 + uGlowCol * vM.w;
+  col += mix(base * 0.25, base * 0.65 + uGlowCol * 0.16, uDark) * line;
+  if (uDark > 0.01) {
+    float rim = pow(1.0 - max(dot(n, -uFwd), 0.0), 2.6) * uDark;
+    col += (uSkyCol * 0.9 + uGlowCol * 0.24) * rim * (0.45 + 0.55 * sh);
+  }
+  col += base * vM.y * (2.4 + 0.95 * uDark) + uGlowCol * vM.w;
   float alpha = 1.0;
   if (uWater > 0.5) {
     float d = length(vW.xz);
     float rip = sin(d * 4.0 - uTime * 1.8) * 0.5 + 0.5;
     float ring = exp(-abs(d - uRipple * 9.0) * 3.0) * (1.0 - clamp(uRipple, 0.0, 1.0));
-    col = uFogCol * 0.42 + uSunCol * (rip * 0.015 + ring * 0.25) + base * 0.1;
-    alpha = 0.5;
+    vec3 wCol = mix(uFogCol * 0.42 + uSunCol * (rip * 0.015 + ring * 0.25) + base * 0.1,
+                    uFogCol * 0.22 + uGlowCol * (rip * 0.014 + ring * 0.62) + base * 0.08, uDark);
+    col = wCol;
+    alpha = mix(0.5, 0.34, uDark);
   }
   float fz = dot(vW - uTarget, uFwd);
   float fog = smoothstep(uFogNear, uFogFar, fz);
   float hf = uRefl > 0.5 ? 0.0 : smoothstep(uHFog, uHFog - 5.0, vW.y);
   col = mix(col, uFogCol, clamp(max(fog, hf), 0.0, 1.0) * 0.94);
-  if (uRefl > 0.5) col = mix(col, uFogCol * 0.55, 0.35);
+  if (uRefl > 0.5) col = mix(col, uFogCol * mix(0.55, 0.3, uDark), mix(0.35, 0.22, uDark));
   col = aces(col * uExpo);
   o = vec4(pow(col, vec3(1.0 / 2.2)), alpha);
 }`;
@@ -249,11 +258,21 @@ vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, float sr, int
   vec3 c = mix(hor, top, smoothstep(0.0, 0.8, y));
   c = mix(c, low, smoothstep(0.0, -0.7, y));
   if (sr > 0.0) {
-    // A paper sun: a soft halo, a disc lighter at the top and a thin ring that breathes with the beat.
     float d = length(q - sp.xy);
-    c += sunc * exp(-d * 3.4) * 0.2;
-    c = mix(c, sunc * (1.0 + 0.3 * (q.y - sp.y) / sr), smoothstep(sr + 0.0025, sr - 0.0025, d));
-    c += sunc * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat)));
+    if (st == 4) {
+      // Total solar eclipse: blazing corona, diamond-ring crescent and pitch-black occulting disc.
+      vec2 dir = normalize(q - sp.xy + vec2(1e-4));
+      float diam = pow(max(0.0, dot(dir, normalize(vec2(0.62, 0.78)))), 5.0);
+      c += sunc * (exp(-max(0.0, d - sr) * 15.0) * (0.85 + 0.45 * uBeat) + exp(-d * 3.6) * 0.28);
+      c += sunc * (1.2 + 1.4 * diam) * smoothstep(0.011, 0.0, abs(d - sr * 1.02));
+      c += sunc * 0.22 * smoothstep(0.0035, 0.0, abs(d - sr * (1.42 + 0.08 * uBeat)));
+      c = mix(c, top * 0.14, smoothstep(sr + 0.004, sr - 0.003, d));
+    } else {
+      // A paper sun: a soft halo, a disc lighter at the top and a thin ring that breathes with the beat.
+      c += sunc * exp(-d * 3.4) * 0.2;
+      c = mix(c, sunc * (1.0 + 0.3 * (q.y - sp.y) / sr), smoothstep(sr + 0.0025, sr - 0.0025, d));
+      c += sunc * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat)));
+    }
   }
   if (st == 1) {
     float m = sin(length(q - vec2(-0.35, 0.12)) * 56.0 + uTime * 0.7) * sin(length(q - vec2(0.38, -0.06)) * 56.0 - uTime * 0.5);
@@ -266,6 +285,27 @@ vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, float sr, int
       float fi = float(i);
       float h = sp.z - 0.12 - fi * 0.1 + 0.05 * sin(q.x * (2.2 + fi) + fi * 1.7 + uTime * 0.04 * (fi + 1.0));
       c = mix(c, mix(hor, low, 0.3 + fi * 0.2), (1.0 - smoothstep(h - 0.002, h + 0.002, q.y)) * 0.85);
+    }
+  } else if (st == 4) {
+    // Nocturne starfield + vertical aurora veil + distant eclipse horizon silhouette.
+    vec2 sc = q * 34.0;
+    vec2 id = floor(sc);
+    vec2 gv = fract(sc) - 0.5;
+    float h1 = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+    float h2 = fract(sin(dot(id, vec2(269.5, 183.3))) * 43758.5453);
+    if (h1 > 0.84) {
+      vec2 off = (vec2(h1, h2) - 0.5) * 0.62;
+      float tw = 0.55 + 0.45 * sin(uTime * (1.8 + h2 * 3.5) + h1 * 40.0);
+      float stVis = smoothstep(-0.05, 0.35, y) * (sr > 0.0 ? smoothstep(sr * 1.08, sr * 1.35, length(q - sp.xy)) : 1.0);
+      c += sunc * smoothstep(0.085, 0.015, length(gv - off)) * tw * stVis * (0.38 + 0.35 * uBeat);
+    }
+    float veil = sin(q.x * 6.5 + uTime * 0.14) * sin(q.x * 11.0 - uTime * 0.09);
+    c += hor * max(0.0, veil) * exp(-abs(y - 0.18) * 5.0) * (0.28 + 0.35 * uBass);
+    for (int i = 0; i < 2; i++) {
+      float fi = float(i);
+      float r = 0.24 + fi * 0.17 + uBeat * 0.012;
+      float dd = abs(length(q - sp.xy) - r);
+      c += sunc * 0.12 * smoothstep(0.0025, 0.0, dd);
     }
   } else {
     for (int i = 0; i < 4; i++) {
@@ -387,6 +427,50 @@ void main() {
     vec2 kuv = vec2(cos(m), sin(m)) * r * (1.0 - 0.18 * k) / vec2(asp, 1.0) + 0.5;
     vec2 suv = mix(uv, kuv, smoothstep(0.0, 0.35, k));
     col = mix(SA(suv), SB(suv), smoothstep(0.42, 0.58, p));
+  } else if (uType == 7) {
+    // Eclipse shadow wipe: totality sweeps outward with a blazing corona & diamond-ring flare.
+    vec2 orig = vec2(0.0, 0.04);
+    vec2 q = c - orig;
+    float r = length(q);
+    float rad = mix(0.02, length(vec2(asp, 1.0)) * 0.78, pow(e, 1.35));
+    float d = r - rad;
+    vec2 dir = q / max(r, 1e-4);
+    float fade = sin(p * PI);
+    float warp = exp(-abs(d) * 14.0) * 0.018 * fade;
+    vec2 uvA = uv + dir * warp;
+    vec2 uvB = 0.5 + (uv - 0.5) * mix(1.12, 1.0, e) - dir * warp * 0.6;
+    vec3 a = SA(uvA);
+    a *= 1.0 - 0.58 * exp(-max(0.0, d) * 6.5) * fade;
+    vec3 b = SB(uvB);
+    float inside = smoothstep(0.014, -0.014, d);
+    col = mix(a, b, inside);
+    float diam = pow(max(0.0, dot(dir, normalize(vec2(0.64, 0.76)))), 7.0);
+    float ring = exp(-abs(d) * 58.0) * (1.35 + 1.55 * diam) + exp(-abs(d) * 12.0) * 0.36;
+    float innerHalo = exp(-max(0.0, -d) * 18.0) * 0.25;
+    col += uRim * (ring + innerHalo) * (1.0 - 0.85 * pow(e, 2.2));
+  } else if (uType == 8) {
+    // Dimensional architectural rift: Scene A cleaves diagonally & shears apart, exposing Scene B inside.
+    float ang = -0.46 + sin(uSeed * 1.7) * 0.24;
+    vec2 n = vec2(cos(ang), sin(ang));
+    vec2 t = vec2(-n.y, n.x);
+    float dist = dot(c, n);
+    float halfW = mix(0.0, length(vec2(asp, 1.0)) * 0.68, pow(e, 1.25));
+    float sgn = dist >= 0.0 ? 1.0 : -1.0;
+    float fade = 1.0 - pow(e, 2.5);
+    if (abs(dist) < halfW) {
+      vec2 uvB = 0.5 + (uv - 0.5) * mix(1.18, 1.0, e);
+      col = SB(uvB);
+      float wall = halfW - abs(dist);
+      col *= 1.0 - 0.55 * exp(-wall * 14.0) * fade;
+      col += uRim * (exp(-wall * 70.0) * 1.65 + exp(-wall * 15.0) * 0.34) * fade;
+    } else {
+      vec2 shift = (n * halfW + t * halfW * 0.34) * sgn;
+      vec2 uvA = (c - shift) / vec2(asp, 1.0) + 0.5;
+      col = SA(uvA);
+      float edge = abs(dist) - halfW;
+      col *= 0.82 + 0.18 * (1.0 - e);
+      col += uRim * (exp(-edge * 80.0) * 1.45 + exp(-edge * 20.0) * 0.26) * fade;
+    }
   } else {
     col = SA(uv);
   }
@@ -495,12 +579,12 @@ void main() {
   }
 
   // ---------------------------------------------------------------- journey vocabulary
-  const CHAPTERS = ['stairs', 'triangle', 'towers', 'cutouts', 'cube', 'islands', 'moire', 'lattice', 'spiral'];
+  const CHAPTERS = ['stairs', 'triangle', 'towers', 'cutouts', 'cube', 'islands', 'moire', 'lattice', 'spiral', 'eclipse', 'abyss', 'cathedral'];
   // Composite transitions blend two separately rendered scenes; the rest happen inside one world.
-  const COMPOSITE = { portal: 1, droste: 2, tiles: 3, paperfold: 4, invert: 5, mirror: 6 };
-  const BIG = ['shatter', 'gravity', 'droste', 'portal', 'invert', 'morph', 'extrude', 'paper'];
-  const SMALL = ['fold', 'twist', 'reveal', 'tiles', 'paperfold', 'mirror', 'extrude', 'portal', 'morph', 'paper'];
-  const CALM = ['fold', 'reveal', 'tiles', 'extrude', 'twist', 'paper'];
+  const COMPOSITE = { portal: 1, droste: 2, tiles: 3, paperfold: 4, invert: 5, mirror: 6, eclipse: 7, rift: 8 };
+  const BIG = ['shatter', 'gravity', 'droste', 'portal', 'invert', 'morph', 'extrude', 'paper', 'eclipse', 'rift'];
+  const SMALL = ['fold', 'twist', 'reveal', 'tiles', 'paperfold', 'mirror', 'extrude', 'portal', 'morph', 'paper', 'eclipse', 'rift'];
+  const CALM = ['fold', 'reveal', 'tiles', 'extrude', 'twist', 'paper', 'eclipse'];
   const DOT_LITE = [255, 236, 218];
 
   DotViz.register({
@@ -623,10 +707,31 @@ void main() {
         toLin(p.id === 'dot' ? DOT_LITE : p.rgb[2], pal.lite);
       }
       const mix3 = (o, k, a, b, t, s = 1) => { for (let i = 0; i < 3; i++) o[k + i] = (a[i] + (b[i] - a[i]) * t) * s; };
-      // mats: 0 stone, 1-3,5 pastel accents, 4 deep, 6 glow, 7 water
+      // mats: 0 stone, 1-3,5 pastel (or obsidian in dark chapters) accents, 4 deep, 6 glow, 7 water
       function chapterLook(c) {
         const s = c.slots.map((i) => pal.slot[i]);
-        const m = c.mats, L = pal.lite;
+        const m = c.mats, L = pal.lite, k = c.sky;
+        if (c.def.dark) {
+          mix3(m, 0, pal.bg, s[3], 0.14, 0.44);
+          for (let i = 0; i < 3; i++) m[i] += 0.01;
+          mix3(m, 3, pal.bg, s[0], 0.30, 0.56);
+          mix3(m, 6, pal.bg, s[1], 0.28, 0.54);
+          mix3(m, 9, pal.bg, s[2], 0.22, 0.48);
+          mix3(m, 12, pal.bg, s[3], 0.06, 0.24);
+          for (let i = 12; i < 15; i++) m[i] += 0.004;
+          mix3(m, 15, pal.bg, s[3], 0.32, 0.64);
+          mix3(m, 18, s[0], L, 0.56, 1.25);
+          mix3(m, 21, pal.bg, s[1], 0.12, 0.30);
+          mix3(k.top, 0, pal.bg, s[3], 0.03, 0.14);
+          mix3(k.hor, 0, pal.bg, s[1], 0.16, 0.34);
+          mix3(k.low, 0, pal.bg, s[0], 0.04, 0.15);
+          mix3(k.sun, 0, L, s[0], 0.46, 1.65);
+          mix3(k.fog, 0, k.hor, k.top, 0.55, 0.88);
+          mix3(k.amb, 0, k.hor, L, 0.14, 0.38);
+          mix3(k.gnd, 0, pal.bg, s[0], 0.10, 0.26);
+          for (let i = 0; i < 3; i++) k.gnd[i] += 0.008;
+          return;
+        }
         mix3(m, 0, L, s[0], 0.06, 0.92);
         mix3(m, 3, s[0], L, 0.38);
         mix3(m, 6, s[1], L, 0.3);
@@ -636,7 +741,6 @@ void main() {
         mix3(m, 15, s[3], L, 0.25);
         mix3(m, 18, s[0], L, 0.1);
         mix3(m, 21, pal.bg, s[1], 0.45);
-        const k = c.sky;
         mix3(k.top, 0, pal.bg, s[3], 0.07);
         mix3(k.hor, 0, pal.bg, s[1], 0.4);
         mix3(k.low, 0, pal.bg, s[0], 0.14);
@@ -709,10 +813,19 @@ void main() {
             break;
           }
           case 'extrude': {
-            const k = out ? ease(clamp(p * 2.2)) : 1 - ease(clamp((p - 0.5) * 2.2 - dn * 0.25));
-            I.y = GY + (I.y - GY) * (1 - 0.97 * k);
-            I.sy *= 1 - 0.97 * k;
-            I.vis = out ? 1 - clamp((p - 0.42) * 12) : clamp((p - 0.42) * 12);
+            const k = out ? ease5(clamp(p * 2.15)) : 1 - ease5(clamp((p - 0.44) * 2.15 - dn * 0.18));
+            const flat = 1 - 0.94 * k;
+            I.y = GY + (I.y - GY) * flat;
+            I.sy = Math.max(0.05, I.sy * flat);
+            if (out) {
+              const s = 1 - ease(clamp((p - 0.42) / 0.14));
+              I.sx *= s; I.sz *= s;
+              if (s < 0.02) I.vis = 0;
+            } else {
+              const s = ease(clamp((p - 0.36) / 0.16));
+              I.sx *= s; I.sz *= s;
+              if (s < 0.02) I.vis = 0;
+            }
             break;
           }
           case 'reveal': {
@@ -1234,26 +1347,328 @@ void main() {
 
         spiral: {
           style: 3,
-          init(r) { return { n: 26, k: 0.86, th: 0.32 + r() * 0.2, dir: r() < 0.5 ? 1 : -1 }; },
+          init(r) { return { n: 24, k: 0.885, th: 0.24 + r() * 0.12, dir: r() < 0.5 ? 1 : -1 }; },
           build(e, P) {
-            center(0, 0, -6, 6, -4);
+            center(0, 0, -9, 7, -4);
             const step = e.lb * 0.25, ph = step % 1, base = Math.floor(step);
             for (let i = 0; i < P.n; i++) {
               const f = i - ph;
-              const s = 3.4 * Math.pow(P.k, f) * clamp((P.n - 2 - f) / 3);
-              const a = f * P.th * P.dir + e.lt * 0.05;
+              if (f < -0.25) continue;
+              const fadeOut = clamp((P.n - 2 - f) / 3);
+              const s = 6.2 * Math.pow(P.k, f) * fadeOut;
+              const z = 0.35 - f * 1.35;
+              const a = f * P.th * P.dir + e.lt * 0.08 * P.dir;
               const gi = i + base;
+              const cs = Math.cos(a), sn = Math.sin(a);
+              // Shift arch slightly along its local up vector so the hollow opening sits dead-center on the tunnel axis.
+              const ox = -sn * 0.08 * s, oy = cs * 0.08 * s;
               rot(0, 0, 1, a);
-              // The nearest arch swings open like a door as you pass through it.
-              if (f < 0) rotThen(1, 0, 0, -f * PI * 0.5);
-              const em = (gi % 4 === 0) ? 0.2 + e.kick * 0.6 : 0;
-              E(ARCH, 0, 0, -f * 0.9, s, s * 1.2, 0.3 * s * (1 + e.bass * 0.8 * e.K), 1 + (gi % 4), em);
+              const pulse = (gi % 4 === 0) ? 0.22 + e.kick * 0.65 : 0;
+              E(ARCH, ox, oy, z, s, s * 1.15, 0.22 * s * (1 + e.bass * 0.55 * e.K), 1 + (gi % 4), pulse);
+              // Inner luminous keystone orb gliding along the spiral wall
+              if (gi % 2 === 0 && f > 0.4) {
+                const rr = 0.21 * s, ba = a + PI * 0.5;
+                E(BALL, Math.cos(ba) * rr, Math.sin(ba) * rr, z, 0.065 * s, 0.065 * s, 0.065 * s, 6, 0.55 + e.hat * 0.7 + e.kick * 0.5);
+              }
+            }
+            // Distant vanishing beacon at the heart of the spiral
+            const beaconS = 0.55 + 0.3 * e.bass * e.K + 0.25 * e.kick;
+            E(BALL, 0, 0, -24, beaconS, beaconS, beaconS, 6, 1.0 + e.drop * 0.6);
+          },
+          cam(e, P, c) {
+            c.tx = 0; c.ty = 0; c.tz = -2.2;
+            c.yaw = Math.sin(e.lt * 0.18) * 0.05; c.elev = 0.015; c.size = 1.95; c.persp = 0.82;
+            c.roll = Math.sin(e.lt * 0.15) * 0.09 * e.K;
+            c.sunAz = 0.55; c.sunEl = 0.55; c.lr = 14; c.fogN = 5; c.fogF = 27;
+          },
+        },
+
+        eclipse: {
+          style: 4,
+          dark: true,
+          // Obsidian monolith sanctuary split down the center, ringed by impossible tilted stone orbits under a total eclipse.
+          init(r) {
+            const pillars = [];
+            for (let i = 0; i < 10; i++) {
+              const a = (i / 10) * TAU + r() * 0.18, rad = 5.4 + r() * 2.2;
+              pillars.push({ x: Math.cos(a) * rad, z: Math.sin(a) * rad, h: 1.6 + r() * 3.6, w: 0.42 + r() * 0.35, ph: r() * 6, band: 6 + ((r() * 64) | 0) });
+            }
+            const shards = [];
+            for (let i = 0; i < 16; i++) shards.push([r() * TAU, 3.0 + r() * 3.8, -1.2 + r() * 5.8, 0.28 + r() * 0.4, r()]);
+            return { pillars, shards, dir: r() < 0.5 ? 1 : -1 };
+          },
+          build(e, P) {
+            center(0, 1.8, 0, 7.5, -2.6);
+            const yb = -2.6;
+            // Stepped obsidian altar plinth with glowing inlaid channel rings
+            E(BOX, 0, yb - 0.25, 0, 8.6, 0.5, 8.6, 4, 0);
+            E(BOX, 0, yb + 0.12, 0, 6.2, 0.28, 6.2, 0, 0);
+            E(BOX, 0, yb + 0.28, 0, 5.4, 0.05, 5.4, 6, 0.32 + e.kick * 0.55);
+            E(BOX, 0, yb + 0.42, 0, 4.9, 0.24, 4.9, 4, 0);
+
+            // Split brutalist monolith halves breathing open on kicks and widening dramatically on drops
+            const split = 0.82 + 0.52 * e.drop + 0.18 * e.kick * e.K + 0.14 * e.bass * e.K;
+            const mh = 6.2 + 0.65 * e.bass * e.K;
+            for (const sgn of [-1, 1]) {
+              E(BOX, sgn * split, yb + 0.54 + mh * 0.5, 0, 1.35, mh, 2.0, 0, 0);
+              // Crown bevel & recessed obsidian collar bands
+              E(BOX, sgn * split, yb + 0.54 + mh + 0.18, 0, 1.5, 0.32, 2.15, 5, 0);
+              for (let k = 0; k < 3; k++) {
+                const cy = yb + 1.6 + k * 1.7;
+                E(BOX, sgn * split, cy, 0, 1.42, 0.14, 2.08, 4, 0);
+              }
+              // Vertical glowing spectrum light-slits carved into each monolith face
+              for (let k = 0; k < 5; k++) {
+                const b = e.spec ? e.spec[8 + k * 12] : e.bass;
+                const sh = 0.55 + b * 1.15 * e.K;
+                const sy = yb + 1.4 + k * 1.08;
+                const em = 0.4 + b * 0.9 + e.kick * 0.5;
+                E(BOX, sgn * (split - 0.69), sy, 0, 0.08, sh, 0.42, 6, em);
+                E(BOX, sgn * split, sy, 1.02, 0.14, sh * 0.85, 0.06, 6, em * 0.9);
+              }
+            }
+            // Twin obsidian lintel bridge suspended impossibly above the split
+            E(ARCH, 0, yb + 0.54 + mh + 0.9, 0, split * 2 + 1.7, 1.5, 1.4, 1, 0);
+
+            // Radiant eclipse core hovering inside the split: dark obsidian orb ringed by glowing segmented arcs
+            const coreY = yb + 3.45 + Math.sin(e.lt * 1.1) * 0.22;
+            const coreR = 0.68 + 0.16 * e.kick * e.K + 0.12 * e.bass * e.K;
+            E(BALL, 0, coreY, 0, coreR, coreR, coreR, 4, 0);
+            for (let k = 0; k < 12; k++) {
+              const a = (k / 12) * TAU + e.lt * 0.8 * P.dir;
+              const rR = coreR * 1.12;
+              rot(0, 1, 0, -a);
+              E(BOX, Math.cos(a) * rR, coreY + Math.sin(a * 2) * 0.08, Math.sin(a) * rR, 0.07, 0.07, 0.34, 6, 0.95 + e.kick * 0.9);
+            }
+
+            // Three concentric impossible stone orbital rings tilted on intersecting planes
+            for (let ring = 0; ring < 3; ring++) {
+              const segs = 16 + ring * 4, rad = 2.85 + ring * 1.05;
+              const tiltX = (ring === 0 ? 0.42 : ring === 1 ? -0.55 : 0.18) + Math.sin(e.lt * 0.22 + ring) * 0.12;
+              const tiltZ = (ring === 0 ? -0.32 : ring === 1 ? 0.48 : -0.62);
+              const spin = e.lt * (0.28 - ring * 0.06) * (ring % 2 ? -1 : 1) * P.dir;
+              const cx0 = Math.cos(tiltX), sx0 = Math.sin(tiltX), cz0 = Math.cos(tiltZ), sz0 = Math.sin(tiltZ);
+              const beatIdx = Math.floor(e.lb * 2 + ring * 5) % segs;
+              for (let i = 0; i < segs; i++) {
+                const a = (i / segs) * TAU + spin;
+                let px = Math.cos(a) * rad, py = 0, pz = Math.sin(a) * rad;
+                // Tilt about X then Z
+                const y1 = py * cx0 - pz * sx0, z1 = py * sx0 + pz * cx0;
+                const x2 = px * cz0 - y1 * sz0, y2 = px * sz0 + y1 * cz0;
+                const lit = i === beatIdx || (ring === 0 && i % 4 === 0);
+                rot(0, 1, 0, -a);
+                rotThen(1, 0, 0, tiltX);
+                rotThen(0, 0, 1, tiltZ);
+                const w = (TAU * rad / segs) * 0.68;
+                const th = (ring === 0 ? 0.24 : 0.18) + (lit ? 0.08 * e.kick : 0);
+                E(BOX, x2, coreY + y2, z1, th, th, w, lit ? 6 : (ring === 1 ? 2 : 0), lit ? 0.65 + e.kick * 0.8 : 0);
+              }
+            }
+
+            // Outer ring of slender basalt obelisks responding to the spectrum
+            for (const p of P.pillars) {
+              const b = e.spec ? e.spec[p.band] : e.bass;
+              const h = p.h + b * 2.1 * e.K;
+              E(BOX, p.x, yb + h * 0.5, p.z, p.w, h, p.w, 4, 0);
+              E(BOX, p.x, yb + h + 0.09, p.z, p.w * 0.85, 0.14, p.w * 0.85, 6, 0.35 + b * 0.8 + e.hat * 0.5);
+            }
+            // Drifting obsidian steps & ember motes
+            for (let i = 0; i < P.shards.length; i++) {
+              const [ang, rad, y0, sc, fr] = P.shards[i];
+              const a = ang + e.lt * 0.08 * P.dir;
+              const y = y0 + Math.sin(e.lt * 0.7 + fr * 8) * 0.35;
+              rot(fr, 1, 0.2, e.lt * 0.5 + fr * 6);
+              const spark = fr > 0.72;
+              E(BOX, Math.cos(a) * rad, y, Math.sin(a) * rad, sc, spark ? sc * 0.25 : sc * 0.45, sc, spark ? 6 : 3, spark ? 0.5 + e.hat * 0.9 : 0);
             }
           },
           cam(e, P, c) {
-            c.tx = 0; c.ty = 0.3; c.tz = -4;
-            c.yaw = Math.sin(e.lt * 0.2) * 0.12; c.elev = 0.06; c.size = 3.3; c.persp = 0.5;
-            c.sunAz = 0.6; c.sunEl = 0.6; c.lr = 9; c.fogN = 3; c.fogF = 16;
+            c.tx = 0; c.ty = 1.1; c.tz = 0;
+            c.yaw = PI / 4 + Math.sin(e.lt * 0.07) * 0.28; c.elev = 0.26; c.size = 6.6; c.persp = 0.42;
+            c.sunAz = -0.35; c.sunEl = 0.42; c.lr = 16; c.fogN = 8; c.fogF = 28;
+          },
+        },
+
+        abyss: {
+          style: 4,
+          dark: true,
+          // Open cutaway sunken Escher stairwell plunging into a glowing dark abyss, bridged by cantilevered obsidian spans.
+          init(r) {
+            const towers = [];
+            for (let i = 0; i < 4; i++) towers.push({ h: 2.2 + r() * 2.2, ph: r() * 6 });
+            return { tiers: 7, span: 6.2, towers, dir: r() < 0.5 ? 1 : -1 };
+          },
+          build(e, P) {
+            center(0, -3.2, 0, 8.5, -14);
+            const T = P.tiers, stepH = 2.1, span = P.span;
+            const scroll = (e.lb * 0.16) % 1;
+            const totalS = 16;
+            const walker = Math.floor(e.lb) % totalS, wf = e.lb - Math.floor(e.lb);
+
+            // Outer stepped cutaway rim parapet framing the abyss opening on the far sides (-X, -Z)
+            const topHalf = span * 0.5;
+            E(BOX, -0.4, 3.85, -topHalf - 1.15, span + 2.4, 0.55, 1.5, 0, 0);
+            E(BOX, -topHalf - 1.15, 3.85, 0.35, 1.5, 0.55, span + 1.0, 1, 0);
+            for (let k = 0; k < 4; k++) {
+              const px = k < 2 ? -topHalf - 1.2 : topHalf + 0.2;
+              const pz = k % 2 ? -topHalf - 1.2 : topHalf + 0.2;
+              if (px > 0 && pz > 0) continue; // Keep camera corner wide open!
+              const th = P.towers[k].h;
+              E(BOX, px, 4.1 + th * 0.5, pz, 0.9, th, 0.9, 4, 0);
+              E(BOX, px, 4.1 + th + 0.12, pz, 0.72, 0.18, 0.72, 6, 0.55 + e.kick * 0.8);
+            }
+
+            for (let ti = 0; ti < T; ti++) {
+              const fy = ti - scroll;
+              const y = 2.6 - fy * stepH;
+              const breathe = 1 + 0.06 * e.drop + 0.03 * e.bass * e.K * Math.sin(fy * 1.2 - e.lb);
+              const half = span * 0.5 * breathe;
+              const wallTh = 0.62;
+              const wave = Math.exp(-Math.abs(fy - (e.lb * 0.65 % T)) * 1.35) * (0.4 + e.kick * 0.8);
+
+              // Two far obsidian shaft walls (-Z and -X): cutaway on +X and +Z lets the camera gaze straight into the chasm!
+              E(BOX, 0, y, -half - wallTh * 0.5, half * 2 + wallTh * 2, stepH * 0.92, wallTh, 0, 0);
+              E(BOX, -half - wallTh * 0.5, y, 0, wallTh, stepH * 0.92, half * 2, 1, 0);
+              // Low cutaway side sills on the near walls so the 3D shaft volume reads unmistakably without blocking the interior
+              E(BOX, half + wallTh * 0.5, y - stepH * 0.32, -half * 0.35, wallTh, 0.35, half * 1.3, 4, 0);
+              E(BOX, -half * 0.35, y - stepH * 0.32, half + wallTh * 0.5, half * 1.3, 0.35, wallTh, 4, 0);
+
+              // Luminous architectural ledge rails ringing the inside of every tier
+              const em = 0.25 + wave * 0.9 + (ti === 0 ? 0.2 : 0);
+              E(BOX, 0, y + stepH * 0.44, -half + 0.05, half * 2, 0.08, 0.09, 6, em);
+              E(BOX, -half + 0.05, y + stepH * 0.44, 0, 0.09, 0.08, half * 2, 6, em);
+
+              // Continuous descending Escher staircases lining both inner canyon walls
+              const stairsPerWall = 5;
+              for (let s = 0; s < stairsPerWall; s++) {
+                const u = -half + 0.6 + (s / stairsPerWall) * (half * 2 - 1.1);
+                const sy = y + stepH * 0.36 - (s / stairsPerWall) * (stepH * 0.48);
+                const lit1 = (ti * 5 + s) % totalS === walker;
+                E(BOX, u, sy, -half + 0.48, 0.96, 0.16, 0.84, lit1 ? 6 : 5, lit1 ? 0.9 + e.kick * 0.8 : 0);
+                const sy2 = y - stepH * 0.12 - (s / stairsPerWall) * (stepH * 0.48);
+                const lit2 = (ti * 5 + s + 2) % totalS === walker;
+                E(BOX, -half + 0.48, sy2, u, 0.84, 0.16, 0.96, lit2 ? 6 : 3, lit2 ? 0.9 + e.kick * 0.8 : 0);
+              }
+
+              // Warm recessed lantern windows & arched alcoves carved into the dark canyon walls
+              for (let a = 0; a < 3; a++) {
+                const off = (a - 1) * half * 0.56;
+                const lit = hash(ti * 9.3 + a * 3.1 + Math.floor(e.lt * 1.4)) > 0.38 - e.hat * 0.35;
+                E(BOX, off, y + 0.08, -half + 0.04, 0.42, 0.72, 0.08, lit ? 6 : 4, lit ? 0.85 + e.hat * 0.6 : 0);
+                E(BOX, -half + 0.04, y + 0.08, off, 0.08, 0.72, 0.42, lit ? 6 : 4, lit ? 0.85 + e.hat * 0.6 : 0);
+              }
+
+              // Impossible cantilevered obsidian arch bridges spanning across the void on alternating tiers
+              if (ti % 2 === 1) {
+                const rotB = (ti % 4 === 1 ? 0 : PI / 2) + e.drop * 0.14 * Math.sin(e.lt + ti);
+                rot(0, 1, 0, rotB);
+                E(BOX, 0, y + 0.12, 0, half * 2.02, 0.24, 0.78, 0, 0);
+                rot(0, 1, 0, rotB);
+                E(ARCH, 0, y - 0.55, 0, half * 1.2, 1.15, 0.56, 2, 0);
+                E(BOX, 0, y + 0.3, 0, 0.52, 0.14, 0.52, 6, 0.75 + e.kick * 0.9);
+              }
+            }
+
+            // Glowing beacon sphere hopping step-by-step down the top tier stairs
+            const hopT = ease(wf);
+            const hopX = lerp(-span * 0.38, span * 0.38, ((walker % 5) + hopT) / 5);
+            E(BALL, hopX, 3.05 + Math.sin(PI * wf) * 0.55, -span * 0.5 + 0.48, 0.44, 0.44, 0.44, 6, 1.0 + e.kick * 0.8);
+
+            // Blazing abyss core mandala glowing far below at the bottom of the well
+            const coreY = 2.6 - T * stepH + 1.4;
+            const cs = 1.9 + 0.55 * e.bass * e.K + 0.45 * e.kick;
+            E(BALL, 0, coreY + 0.4, 0, cs * 0.58, cs * 0.58, cs * 0.58, 6, 1.2 + e.drop * 0.6);
+            for (let k = 0; k < 2; k++) {
+              const r = cs * (1.05 + k * 0.42);
+              for (let s = 0; s < 4; s++) {
+                const ang = e.lt * (0.45 - k * 0.75) + (s * PI) / 2 + k * PI * 0.25;
+                rot(0, 1, 0, ang);
+                E(BOX, Math.cos(ang) * r, coreY + 0.35 + k * 0.35, Math.sin(ang) * r, 0.14, 0.12, r * 1.4, 6, 0.75 + e.kick * 0.8);
+              }
+            }
+          },
+          cam(e, P, c) {
+            c.tx = 0.3; c.ty = -2.2; c.tz = 0.3;
+            c.yaw = PI / 4 + Math.sin(e.lt * 0.08) * 0.12; c.elev = 0.62; c.size = 6.2; c.persp = 0.46;
+            c.sunAz = -0.5; c.sunEl = 0.75; c.lr = 16; c.fogN = 6; c.fogF = 27;
+          },
+        },
+
+        cathedral: {
+          style: 4,
+          dark: true,
+          // Midnight colonnade of tall slender obsidian arches over black mirror water reflecting an inverted ghost-cathedral.
+          init(r) {
+            const bays = [];
+            for (let i = -2; i <= 2; i++) {
+              for (let j = -1; j <= 1; j++) {
+                if (i === 0 && j === 0) continue;
+                bays.push({ x: i * 2.55, z: j * 3.1, h: 3.4 + r() * 2.0, ph: r() * 6, band: 8 + ((r() * 72) | 0), side: j === 0 ? 1 : 0 });
+              }
+            }
+            const motes = [];
+            for (let i = 0; i < 20; i++) motes.push([(r() - 0.5) * 12, -1.2 + r() * 6.5, (r() - 0.5) * 8, r()]);
+            return { bays, motes };
+          },
+          build(e, P) {
+            center(0, 1.2, 0, 8.5, -2.2);
+            const WY = -2.2;
+            const drawHall = (ghost) => {
+              // Central dark sanctuary altar with glowing floating prism
+              const ay = WY + 0.45;
+              E(BOX, 0, ay, 0, 2.4, 0.5, 2.4, 0, 0);
+              E(BOX, 0, ay + 0.3, 0, 1.8, 0.12, 1.8, 6, 0.45 + e.kick * 0.75);
+              if (ghost) {
+                // Ghost reflection shows a tall glowing inverted spire under the altar!
+                E(BOX, 0, ay + 2.6, 0, 0.7, 4.4, 0.7, 1, 0);
+                E(PRISM, 0, ay + 5.2, 0, 1.2, 1.3, 1.2, 6, 0.95 + e.kick * 0.6);
+              } else {
+                const py = ay + 1.85 + Math.sin(e.lt * 1.3) * 0.28 + e.bass * 0.4 * e.K;
+                rot(0, 1, 0, e.lt * 0.55);
+                E(PRISM, 0, py, 0, 1.15, 1.45, 1.15, 6, 0.75 + e.kick * 0.9);
+                E(ARCH, 0, ay + 2.4, 0, 2.5, 4.2, 0.42, 5, 0);
+              }
+              // Slender nocturnal arches and luminous suspended lanterns
+              for (const b of P.bays) {
+                const sp = e.spec ? e.spec[b.band] : e.bass;
+                const h = (ghost ? b.h * 1.18 : b.h) + sp * 1.05 * e.K;
+                // Stepped plinth rising out of the black water
+                E(BOX, b.x, WY + 0.25, b.z, 1.45, 0.5, 1.15, 4, 0);
+                if (b.side) rot(0, 1, 0, PI / 2);
+                E(ARCH, b.x, WY + 0.5 + h * 0.5, b.z, 1.35, h, 0.45, ghost ? 2 : 0, 0);
+                // Crown cornice
+                E(BOX, b.x, WY + 0.5 + h + 0.1, b.z, 1.5, 0.16, 0.62, 5, 0);
+                // Floating glowing lantern orb suspended inside every arch
+                const ly = WY + 1.35 + h * 0.42 + Math.sin(e.lt * 0.9 + b.ph) * 0.22;
+                const ls = 0.28 + 0.14 * sp * e.K + 0.1 * e.kick;
+                E(BALL, b.x, ly, b.z, ls, ls, ls, 6, (ghost ? 0.85 : 0.65) + sp * 0.6 + e.kick * 0.6);
+              }
+              // Overhead luminous architectural tie-beams spanning the colonnade
+              for (const z of [-3.1, 3.1]) {
+                E(BOX, 0, WY + 4.9, z, 11.2, 0.12, 0.16, 1, 0);
+                E(BOX, 0, WY + 5.04, z, 11.0, 0.05, 0.08, 6, 0.28 + e.mid * 0.6 + e.kick * 0.45);
+              }
+            };
+            drawHall(false);
+            // Firefly ember motes drifting among the arches on hi-hats
+            for (let i = 0; i < P.motes.length; i++) {
+              const [mx, my, mz, fr] = P.motes[i];
+              const y = my + Math.sin(e.lt * (0.7 + fr) + fr * 9) * 0.4;
+              const s = 0.07 + 0.08 * e.hat * fr;
+              E(BALL, mx, y, mz, s, s, s, 6, 0.55 + e.hat * 1.1);
+            }
+            // Inverted ghost-cathedral reflected in the black mirror water
+            LISTS = REF;
+            drawHall(true);
+            LISTS = OPA;
+            LISTS = [GLS];
+            E(0, 0, WY, 0, 240, 0.04, 240, 7, 0);
+            LISTS = OPA;
+          },
+          cam(e, P, c) {
+            c.tx = 0; c.ty = 0.7; c.tz = 0;
+            c.yaw = PI / 4 + Math.sin(e.lt * 0.055) * 0.22; c.elev = 0.22; c.size = 7.4; c.persp = 0.34;
+            c.sunAz = -0.4; c.sunEl = 0.38; c.lr = 16; c.fogN = 7; c.fogF = 24; c.water = -2.2;
           },
         },
       };
@@ -1262,11 +1677,17 @@ void main() {
       const SLOT_ORDERS = [[0, 1, 3, 4], [1, 0, 4, 3], [3, 1, 0, 4], [4, 0, 1, 3], [0, 4, 3, 1], [1, 3, 0, 4]];
       function makeChapter(id, seedRand) {
         const r = seedRand || createRng(Math.floor(rand() * 4294967295));
+        const dark = !!CH[id].dark;
         return {
           id, def: CH[id], P: CH[id].init(r), lt: 0, lb: 0, kicks: 0, snares: 0, snAt: -9,
           len: 6 + ((r() * 5) | 0), slots: SLOT_ORDERS[(r() * SLOT_ORDERS.length) | 0],
           mats: new Float32Array(24),
-          sky: { top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0], sx: (r() - 0.5) * 1.1, sy: 0.12 + r() * 0.2, sr: r() < 0.2 ? 0 : 0.06 + r() * 0.07 },
+          sky: {
+            top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0],
+            sx: dark ? (r() - 0.5) * 0.52 : (r() - 0.5) * 1.1,
+            sy: dark ? 0.08 + r() * 0.07 : 0.12 + r() * 0.2,
+            sr: dark ? 0.082 + r() * 0.022 : (r() < 0.2 ? 0 : 0.06 + r() * 0.07),
+          },
           look: '',
         };
       }
@@ -1276,13 +1697,28 @@ void main() {
       function pickNext() {
         let pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id) && !J.pairs.has(J.a.id + '>' + id));
         if (!pool.length) { J.pairs.clear(); pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id)); }
+        // Encourage natural day <-> night rhythm so darker scenes contrast regularly with bright ones.
+        const darkNow = !!J.a.def.dark;
+        const darkPool = pool.filter((id) => !!CH[id].dark);
+        const lightPool = pool.filter((id) => !CH[id].dark);
+        if (!darkNow && darkPool.length && rand() < 0.42) pool = darkPool;
+        else if (darkNow && lightPool.length && rand() < 0.72) pool = lightPool;
         const id = pool[(rand() * pool.length) | 0];
         J.pairs.add(J.a.id + '>' + id);
         J.recent.push(J.a.id);
         if (J.recent.length > 3) J.recent.shift();
         return id;
       }
-      function pickTransition(big, home) {
+      function pickTransition(big, home, moodShift) {
+        if (moodShift && !home) {
+          const shiftPool = ['eclipse', 'rift', 'portal', 'invert'].filter((k) => k !== J.lastT);
+          if (shiftPool.length && rand() < 0.78) {
+            const k = shiftPool[(rand() * Math.min(2, shiftPool.length)) | 0];
+            J.used[k] = (J.used[k] || 0) + 1;
+            J.lastT = k;
+            return k;
+          }
+        }
         const src = home ? CALM : big ? BIG : SMALL;
         const pool = src.filter((k) => k !== J.lastT);
         let best = Infinity;
@@ -1293,8 +1729,11 @@ void main() {
         J.lastT = k;
         return k;
       }
-      function startTransition(type, bps, big, home) {
-        J.b = makeChapter(pickNext());
+      function startTransition(bps, big, home) {
+        const nextId = pickNext();
+        const moodShift = !!J.a.def.dark !== !!CH[nextId].dark;
+        const type = pickTransition(big, home, moodShift);
+        J.b = makeChapter(nextId);
         const beats = big ? 4 : 6;
         const dur = clamp(beats / bps, 1.5, 5) * (home ? 1.6 : 1) / (ctx.settings.pace || 1);
         J.tr = { type, p: 0, dur, sweep: rand() * TAU, seed: rand() * 100 };
@@ -1389,7 +1828,7 @@ void main() {
         gl.uniform1f(u.uTime, t % 1000);
       }
       // Draw one world (already emitted) into a resolved target.
-      function renderWorld(target, c, skyA, skyB, skyMix, styleA, styleB, twist, t, q) {
+      function renderWorld(target, c, skyA, skyB, skyMix, styleA, styleB, twist, t, q, darkMix = 0) {
         const roll = matrices(c);
         upload();
         const shadows = ctx.settings.shadows !== false && q !== 'tile';
@@ -1443,7 +1882,10 @@ void main() {
         gl.uniform3fv(u.uSun, sunV);
         const sk = skyMix > 0.5 && skyB ? skyB : skyA;
         const lite = pal.lite;
-        gl.uniform3f(u.uSunCol, lite[0] * 1.05, lite[1] * 1.0, lite[2] * 0.95);
+        gl.uniform3f(u.uSunCol,
+          lite[0] * lerp(1.05, 0.84, darkMix),
+          lite[1] * lerp(1.0, 0.9, darkMix),
+          lite[2] * lerp(0.95, 1.12, darkMix));
         gl.uniform3fv(u.uSkyCol, sk.amb);
         gl.uniform3fv(u.uGndCol, sk.gnd);
         gl.uniform3fv(u.uFogCol, sk.fog);
@@ -1455,6 +1897,7 @@ void main() {
         gl.uniform1f(u.uHFog, (c.water != null ? c.water : GY) - 1.5);
         gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K));
         gl.uniform1f(u.uRipple, rippleAge);
+        gl.uniform1f(u.uDark, darkMix);
         gl.uniform2f(u.uShTexel, 1 / shadowSize, 1 / shadowSize);
         gl.uniform1i(u.uPcf, q === 'full' || q === 'home' ? 9 : 1);
         gl.activeTexture(gl.TEXTURE0);
@@ -1794,8 +2237,8 @@ void main() {
           lastPhase = audio.barPhase;
           if (!J.tr && !J.hold) {
             const bigCue = (audio.drop || (secAge < dt * 1.5 && (secName === 'drop' || secName === 'break'))) && !home;
-            if (bigCue && J.a.lb > 8) startTransition(pickTransition(true, home), bps, true, home);
-            else if (barEdge && J.a.lb / 4 >= J.a.len * (home ? 2 : 1)) startTransition(pickTransition(false, home), bps, false, home);
+            if (bigCue && J.a.lb > 8) startTransition(bps, true, home);
+            else if (barEdge && J.a.lb / 4 >= J.a.len * (home ? 2 : 1)) startTransition(bps, false, home);
           }
           if (J.tr && !J.hold) {
             J.tr.p += dt / J.tr.dur;
@@ -1811,11 +2254,12 @@ void main() {
 
           // ---- scenes
           let compType = 0, compP = 0;
+          const darkA = J.a.def.dark ? 1 : 0, darkB = J.b && J.b.def.dark ? 1 : 0;
           if (!tr) {
             clearLists();
             emitChapter(J.a, 0, 0, t);
             camOf(J.a, cam);
-            renderWorld(tA, cam, J.a.sky, null, 0, J.a.def.style, 0, cam.twist, t, q);
+            renderWorld(tA, cam, J.a.sky, null, 0, J.a.def.style, 0, cam.twist, t, q, darkA);
           } else if (COMPOSITE[tr.type]) {
             compType = COMPOSITE[tr.type]; compP = tr.p;
             const ep = ease(tr.p);
@@ -1823,12 +2267,12 @@ void main() {
             emitChapter(J.a, 0, 0, t);
             camOf(J.a, camA);
             if (tr.type === 'portal') camA.size *= 1 - 0.3 * ep;
-            renderWorld(tA, camA, J.a.sky, null, 0, J.a.def.style, 0, camA.twist, t, q);
+            renderWorld(tA, camA, J.a.sky, null, 0, J.a.def.style, 0, camA.twist, t, q, darkA);
             clearLists();
             emitChapter(J.b, 0, 8, t);
             camOf(J.b, camB);
             if (tr.type === 'portal') camB.size *= 1.25 - 0.25 * ep;
-            renderWorld(tB, camB, J.b.sky, null, 0, J.b.def.style, 0, camB.twist, t, q);
+            renderWorld(tB, camB, J.b.sky, null, 0, J.b.def.style, 0, camB.twist, t, q, darkB);
           } else {
             const p = tr.p, ep = ease5(p), sn = Math.sin(PI * p);
             clearLists();
@@ -1853,11 +2297,12 @@ void main() {
             const bt = tr.type === 'extrude' || tr.type === 'twist' || paper ? ease(clamp((p - 0.3) / 0.4)) : ep;
             blendCam(camA, camB, bt, cam);
             if (paper) { cam.persp *= 1 - Math.min(1, sn * 2); cam.size *= 1 + 0.3 * sn; cam.elev = lerp(cam.elev, 0.3, sn * 0.6); }
-            if (tr.type === 'extrude') { cam.elev = lerp(cam.elev, 1.5, Math.pow(sn, 0.7)); cam.persp *= 1 - sn; cam.size *= 1 + 0.15 * sn; }
+            if (tr.type === 'extrude') { cam.elev = lerp(cam.elev, 0.86, Math.pow(sn, 0.75)); cam.persp *= 1 - sn * 0.85; cam.size *= 1 + 0.14 * sn; }
             if (tr.type === 'morph') { cam.persp = lerp(cam.persp, 0.92, sn); cam.size *= 1 - 0.5 * sn; }
             if (tr.type === 'shatter' || tr.type === 'twist' || tr.type === 'gravity') cam.size *= 1 + 0.12 * sn;
             const twist = (tr.type === 'twist' ? sn * 0.9 : 0) + (cam.twist || 0);
-            renderWorld(tA, cam, J.a.sky, J.b.sky, ease(clamp((p - 0.25) / 0.5)), J.a.def.style, J.b.def.style, twist, t, q);
+            const smix = ease(clamp((p - 0.25) / 0.5));
+            renderWorld(tA, cam, J.a.sky, J.b.sky, smix, J.a.def.style, J.b.def.style, twist, t, q, lerp(darkA, darkB, smix));
           }
           TK = ''; ROLE = 0;
 
