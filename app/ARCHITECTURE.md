@@ -14160,3 +14160,26 @@ test song (§278, kept local) with simulated intros, outros and cuts.
 Left for later: per-segment shifts for breaks inside a video (Resync covers the rest of
 a play), Scribe keyterms, ElevenLabs forced alignment, YouTube captions, SponsorBlock
 segments and non-Latin lyrics.
+
+## 282. An Intel Mac build
+
+Testers on Intel Macs need their own copy of Dot. `package.json` points electron-builder at
+the installed castLabs Electron, which is the Apple-chip build, so an `--x64` build would
+have packaged the wrong binary.
+
+- `build/electron-dist.js` returns the castLabs Electron for a CPU. The Apple-chip copy is
+  the installed one; the Intel copy of the same version is fetched once from castLabs'
+  releases, checked against the electron package's own `checksums.json` (through
+  `@electron/get`, already installed), unpacked with `ditto` (which keeps the framework's
+  symlinks and signatures) into `~/Library/Caches/dot-electron`, and verified with `lipo`.
+  Dependencies and the lockfile do not change.
+- `npm run dist` runs electron-builder once per CPU flag, passing
+  `-c.electronDist=<that CPU's copy>` when it is not the installed one, and notarises the
+  DMGs each run made. With no flag it builds for this Mac's CPU.
+- The release tool already names files, manifests and vault downloads per CPU
+  (`dot-update-x64.json`, `Dot-<version>-x64.zip`, `downloads['mac-x64']`), and the
+  updater asks for `process.arch`'s manifest, so an Intel copy only ever updates to Intel
+  builds.
+- Hidden checks run on the Intel copy under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`,
+  one chunk at a time: four parallel chunks of translated renderers drove the machine's
+  load past 200.

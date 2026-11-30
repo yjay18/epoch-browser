@@ -14,7 +14,7 @@ Agents never run this file's commands (`AGENTS.md`). The owner runs them on the 
    ```
    Set `export APPLE_KEYCHAIN_PROFILE=dot-notary`.
 
-   `npm run dist` (`build/dist.js`) checks for `dot-notary` (or `APPLE_KEYCHAIN_PROFILE` / `DOT_NOTARY_PROFILE`), forwards target flags (`-- --arm64`, `-- --x64`) to `electron-builder`, notarises `Dot.app`, and notarises/staples/validates every current-version DMG in `app/dist`.
+   `npm run dist` (`build/dist.js`) checks for `dot-notary` (or `APPLE_KEYCHAIN_PROFILE` / `DOT_NOTARY_PROFILE`), runs `electron-builder` once per CPU flag (`-- --arm64`, `-- --x64`, or both; this Mac's CPU when none), notarises `Dot.app`, and notarises/staples/validates every current-version DMG in `app/dist`. An Intel (`--x64`) run packages castLabs' Intel Electron of the same version: `build/electron-dist.js` fetches it once from castLabs' releases, checks it against the electron package's checksums and unpacks it into `~/Library/Caches/dot-electron` (§282). Release each CPU separately: `npm run release -- --feed --arch arm64 …`, then `--arch x64` with the same notes.
 3. **castLabs EVS** for Widevine VMP (`pip3 install --user castlabs-evs && python3 -m castlabs_evs.account reauth`).
 4. **Update manifest signing key** (§248, §251): generate an Ed25519 key pair once and store the private key outside the repo (`0600`, refuses overwrite; prints only the public key):
    ```sh

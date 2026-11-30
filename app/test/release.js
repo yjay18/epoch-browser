@@ -66,11 +66,18 @@ async function runFixtures(root) {
   for (let fail = 0; fail < 3; fail++) { let n = 0; assert.throws(() => D.notariseDmgs(dmgs, 'fixture', () => ({ status: n++ === fail ? 1 : 0 })), /dist:.*failed/); assert.equal(n, fail + 1); }
   fs.writeFileSync(dmgs[1], 'old'); fs.writeFileSync(path.join(root, 'Dot-0.1.0-arm64.dmg'), 'stale');
   let builderArgs, steps = [];
-  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--arm64'], checkProfile: () => true, log: () => {}, spawnBuilder: (_bin, args) => { builderArgs = args; fs.writeFileSync(dmgs[0], 'new'); return { status: 0 }; }, execStep: (_cmd, args) => { steps.push(args); } }), 0);
+  // §282: each CPU's run gets its own castLabs Electron; the installed Apple-chip copy needs no override.
+  const electronDist = arch => arch === 'arm64' ? path.join(root, 'node_modules/electron/dist') : path.join(root, 'cache', arch);
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--arm64'], electronDist, checkProfile: () => true, log: () => {}, spawnBuilder: (_bin, args) => { builderArgs = args; fs.writeFileSync(dmgs[0], 'new'); return { status: 0 }; }, execStep: (_cmd, args) => { steps.push(args); } }), 0);
   assert.deepEqual(builderArgs, ['--mac', '--publish', 'never', '--arm64']); assert.equal(steps.length, 3); assert.equal(steps[0][2], dmgs[0]);
-  steps = []; assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--x64'], checkProfile: () => false, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('must not run'); } }), 0);
-  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 7 }) }), 7);
-  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--dir'], checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('unchanged DMGs must not be notarised'); } }), 0);
+  steps = []; assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--x64'], electronDist, checkProfile: () => false, log: () => {}, spawnBuilder: (_bin, args) => { builderArgs = args; return { status: 0 }; }, execStep: () => { throw Error('must not run'); } }), 0);
+  assert.deepEqual(builderArgs, ['--mac', '--publish', 'never', '--x64', '-c.electronDist=' + path.join(root, 'cache', 'x64')]);
+  const both = [];
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--x64', '--dir', '--arm64'], electronDist, checkProfile: () => false, log: () => {}, spawnBuilder: (_bin, args) => { both.push(args); return { status: 0 }; } }), 0);
+  assert.deepEqual(both, [['--mac', '--publish', 'never', '--dir', '--arm64'], ['--mac', '--publish', 'never', '--dir', '--x64', '-c.electronDist=' + path.join(root, 'cache', 'x64')]]);
+  assert.deepEqual(D.archRuns(['--dir'], 'arm64'), [{ arch: 'arm64', argv: ['--dir', '--arm64'] }]);
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, electronDist, hostArch: 'arm64', checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 7 }) }), 7);
+  assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--dir'], electronDist, hostArch: 'arm64', checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('unchanged DMGs must not be notarised'); } }), 0);
 
   // §248 keygen: 0600, refuse overwrite, prints ONLY public key
   const keyFile = path.join(root, 'keys/update.pem');

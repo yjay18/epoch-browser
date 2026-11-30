@@ -13,6 +13,19 @@ function buildArgs(extra = process.argv.slice(2)) {
   return ['--mac', '--publish', 'never', ...extra];
 }
 
+const ARCHS = ['arm64', 'x64'];
+/** One electron-builder run per CPU asked for (default: this Mac's), so each gets its own castLabs Electron (§282). */
+function archRuns(argv, host = process.arch) {
+  const wanted = ARCHS.filter(arch => argv.includes('--' + arch));
+  const rest = argv.filter(a => !ARCHS.some(arch => a === '--' + arch));
+  return (wanted.length ? wanted : [host]).map(arch => ({ arch, argv: [...rest, '--' + arch] }));
+}
+
+function defaultElectronDist(arch) {
+  return execFileSync(process.execPath, [path.join(__dirname, 'electron-dist.js'), arch],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+}
+
 function snapshotDmgs(distDir, version) {
   const map = new Map();
   if (!fs.existsSync(distDir)) return map;
@@ -85,21 +98,24 @@ function runDist(opts = {}) {
   const profile = profileName(env);
   const ready = opts.checkProfile ? opts.checkProfile(profile) : hasNotaryProfile(profile);
   (opts.log || (s => process.stdout.write(s + '\n')))(ready ? `dist: notarising with the "${profile}" Keychain profile` : `dist: not notarised (no "${profile}" Keychain profile; see build/RELEASING.md)`);
-  const before = snapshotDmgs(distDir, version);
   const bin = path.join(root, 'node_modules/.bin/electron-builder');
   const spawnBuilder = opts.spawnBuilder || ((b, args, spawnOpts) => spawnSync(b, args, spawnOpts));
-  const r = spawnBuilder(bin, buildArgs(argv), { stdio: 'inherit', env: ready ? { ...env, APPLE_KEYCHAIN_PROFILE: profile } : env });
-  if (r.error) throw r.error;
-  if (r.status !== 0) return r.status ?? 1;
-  if (!ready) {
-    return 0;
+  const resolveDist = opts.electronDist || defaultElectronDist;
+  const installed = path.resolve(root, 'node_modules/electron/dist');
+  for (const run of archRuns(argv, opts.hostArch)) {
+    // package.json's electronDist is the installed Apple-chip copy; any other CPU's copy is passed in for this run.
+    const dir = path.resolve(resolveDist(run.arch));
+    const before = snapshotDmgs(distDir, version);
+    const r = spawnBuilder(bin, buildArgs(dir === installed ? run.argv : [...run.argv, '-c.electronDist=' + dir]),
+      { stdio: 'inherit', env: ready ? { ...env, APPLE_KEYCHAIN_PROFILE: profile } : env });
+    if (r.error) throw r.error;
+    if (r.status !== 0) return r.status ?? 1;
+    if (ready) notariseDmgs(findDmgs(distDir, version, before), profile, opts.execStep || defaultExec);
   }
-  const dmgs = findDmgs(distDir, version, before);
-  notariseDmgs(dmgs, profile, opts.execStep || defaultExec);
   return 0;
 }
 
-module.exports = { profileName, buildArgs, snapshotDmgs, findDmgs, notariseDmgs, runDist };
+module.exports = { profileName, buildArgs, archRuns, snapshotDmgs, findDmgs, notariseDmgs, runDist };
 
 if (require.main === module) {
   try { process.exit(runDist()); }

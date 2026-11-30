@@ -34,6 +34,7 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 §208: an update keeps the previous app and swaps back if the new one has not started within 120 seconds (`updates.SWAP`).
 §210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); the owner stores it once with `xcrun notarytool store-credentials`.
+§282: Intel Macs get their own build. `npm run dist -- --x64` packages castLabs' Intel Electron (`build/electron-dist.js`, fetched once into `~/Library/Caches/dot-electron`, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
 
 ## Verification
 
@@ -50,6 +51,7 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 - [bin/release.js](../../bin/release.js) — Feed-only Mac release tool &#40;§248, §251&#41;: keygen, build/verify/sign/upload/site-vault/poll, and early-to-regular promote.
 - [build/after-pack.js](../../build/after-pack.js) — electron-builder afterPack &#40;ARCHITECTURE.md 30&#41;: the Electron fuses &#40;every platform&#41;, then on macOS castLabs EVS&#39;s production VMP signature, both…
 - [build/dist.js](../../build/dist.js) — Build Dot.app and the DMG. Notarises when a Keychain profile exists &#40;APPLE&#95;KEYCHAIN&#95;PROFILE or &#34;dot-notary&#34;&#41;; otherwise leaves a signed…
+- [build/electron-dist.js](../../build/electron-dist.js) — The castLabs Electron a build or a hidden test run uses for one CPU &#40;ARCHITECTURE.md 282&#41;. The Apple-chip copy is the installed…
 - [build/entitlements.mac.plist](../../build/entitlements.mac.plist) — Hardened-runtime entitlements used for application signing.
 - [build/make-icon.js](../../build/make-icon.js) — Makes the app icon: &#96;electron build/make-icon.js&#96; -&#62; build/icon.iconset/&#42;.png -&#62; build/icon.icns &#40;macOS iconutil&#41;. A hidden offscreen page draws…
 - [build/release.local.example.json](../../build/release.local.example.json) — No leading header comment &#40;json&#41;.
