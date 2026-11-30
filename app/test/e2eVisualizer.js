@@ -1089,8 +1089,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         finally { nextCard.abort(); await nextDecision; }
         await nextOffer('/offer-lyrics-yes');
         check('Home card accepts Show lyrics', (await reply('yes')).ok);
-        await required('Home opens pinned Glyph rain and saves only the Lyrics switch', () =>
-          state(W)?.pin === offerWC && state(W).design === 'glyph-rain' &&
+        // §285: every design shows lyrics, so the offer opens the saved design instead of switching to Glyph rain.
+        await required('285 Home opens the saved design pinned and saves only the Lyrics switch', () =>
+          state(W)?.pin === offerWC && state(W).design === 'orbit' &&
           settings.get('visualizer').lyrics && settings.get('visualizer').design === 'orbit');
       } finally {
         shell.isFocused = savedFocus;
