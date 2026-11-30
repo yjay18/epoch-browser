@@ -4705,6 +4705,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
+    "280": {
+      "summary": "Visualizer glass toolbar, hover hold and mini close control",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "272", "scope": "pointer hover and view exit timing"},
+        {"kind": "amends", "target": "278", "scope": "toolbar styling and palette swatch"}
+      ]
+    },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
       "areas": ["voice-media", "providers-spend", "tests"],

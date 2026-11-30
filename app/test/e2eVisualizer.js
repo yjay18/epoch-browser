@@ -818,9 +818,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "!document.querySelector('#controls').classList.contains('dormant')"));
       await clickControl('#earlier');
       await required('272 Mouse clicks still nudge, back to zero', () => delivered.at(-1)?.offset === 0);
+      const toolbarDormant = () => lyricScreen.executeJavaScript(
+        "document.querySelector('#controls').classList.contains('dormant')");
+      await sleep(3500);
+      check('280 The toolbar stays while the pointer rests on it', !(await toolbarDormant()));
+      const centre = await lyricScreen.executeJavaScript('({ x: Math.floor(innerWidth / 2), y: Math.floor(innerHeight / 2) })');
+      await lyricScreen.executeJavaScript(`window.addEventListener('mousemove', event => {
+        window.testVizPointer = [event.clientX, event.clientY];
+      }, { once: true }); true`);
+      lyricScreen.sendInputEvent({ type: 'mouseMove', ...centre });
+      await required('280 The pointer reaches the canvas centre', () => lyricScreen.executeJavaScript(
+        `window.testVizPointer?.[0] === ${centre.x} && window.testVizPointer?.[1] === ${centre.y}`));
       // Hidden test views do not advance CSS transitions; check the settled state the rules produce.
       await lyricScreen.executeJavaScript("document.querySelector('#controls').style.transition = 'none'; true");
-      await sleep(3000);
+      await required('280 The toolbar fades once the pointer leaves it', toolbarDormant);
       const faded = await lyricScreen.executeJavaScript(`(() => { const c = document.querySelector('#controls');
         return { dormant: c.classList.contains('dormant'), opacity: getComputedStyle(c).opacity,
           idle: document.body.classList.contains('idle'), focusInside: c.contains(document.activeElement),
@@ -828,6 +839,22 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
             .filter(rule => rule.selectorText && c.matches(rule.selectorText) && rule.style.opacity).map(rule => rule.selectorText) }; })()`);
       check('272 Menu and cursor fade after a mouse click on a control', faded.dormant && faded.opacity === '0' &&
         faded.idle && !faded.focusInside, faded);
+      check('280 Leaving the view fades the toolbar', await lyricScreen.executeJavaScript(`(async () => {
+        window.dispatchEvent(new MouseEvent('mousemove'));
+        document.dispatchEvent(new MouseEvent('mouseleave'));
+        await new Promise(resolve => setTimeout(resolve, 1400));
+        return document.querySelector('#controls').classList.contains('dormant');
+      })()`));
+      check('280 The palette swatch follows the palette', await lyricScreen.executeJavaScript(`(() => {
+        const swatch = document.querySelector('.swatch'), select = document.querySelector('#palette');
+        const before = swatch.style.background, saved = select.value;
+        select.selectedIndex = (select.selectedIndex + 1) % select.length;
+        select.dispatchEvent(new Event('change'));
+        const after = swatch.style.background;
+        select.value = saved;
+        select.dispatchEvent(new Event('change'));
+        return !!before && !!after && before !== after;
+      })()`));
       // §278: an open menu sends the page no mouse moves. The controls hold (no blur, no fade) until a choice is made.
       await lyricScreen.executeJavaScript(`(() => { const p = document.querySelector('#palette');
         p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); p.focus();
