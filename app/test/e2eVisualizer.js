@@ -737,7 +737,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       settings.set('aiFeatures', { enabled: true });
       await required('Turning AI on reveals the Lyrics switch', async () => !await lyricsHidden());
       await quick.executeJavaScript("dotViz.look({design: 'orbit'})");
-      await required('Other designs hide the Lyrics switch', lyricsHidden);
+      await required('285 Every design offers the Lyrics switch', async () => !await lyricsHidden());
       await set({ design: 'glyph-rain' });
       viz.close(W);
       tabs.activate(a);

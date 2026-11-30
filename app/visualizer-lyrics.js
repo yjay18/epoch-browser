@@ -94,7 +94,7 @@ function candidates(s, ctx) {
 
 function controlsAvailable(s) {
   const { profile } = s.W;
-  return s.design === 'glyph-rain' && !profile.incognito && (!s.mic || (settings.aiOn() && !!keys.keyFor(SLOT, profile)));
+  return !profile.incognito && (!s.mic || (settings.aiOn() && !!keys.keyFor(SLOT, profile)));
 }
 
 // Whether clips could reach ElevenLabs for this presentation at all: AI on, a working key and a pinned tab.
@@ -107,7 +107,7 @@ function canClip(s) {
 function eligible(s, ctx, incoming = false) {
   const profile = s.W.profile, source = sourceOf(s), binding = s.lyricBinding;
   if (!s.rate || profile.incognito || !settings.aiOn() || !s.helper || s.helper.isDestroyed() ||
-      s.design !== 'glyph-rain' || !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
+      !(s.mic ? s.micLyrics : settings.of(profile).get('visualizer').lyrics) ||
       !binding || binding.source !== source || binding.document !== documents.get(source)) return false;
   // While an alignment clip is transcribed the policy rests, so the next clip starts on a fresh one (§279).
   if (!s.mic && (s.alignRequest || !(s.song?.state === 'none' || (incoming ? alignNeeded(s) : alignArmed(s))) || !s.pin ||
@@ -280,7 +280,7 @@ const number = (value, min, max) => Number.isFinite(value) ? Math.max(min, Math.
 
 function syncSong(s, ctx) {
   const wc = s.source, profile = s.W.profile;
-  if (s.automatic || s.mic || s.design !== 'glyph-rain' || profile.incognito || !s.rate ||
+  if (s.automatic || s.mic || profile.incognito || !s.rate ||
       !settings.of(profile).get('visualizer').lyrics || !wc || wc.isDestroyed() || !/^https?:/.test(wc.getURL())) {
     clearSong(s);
     return;

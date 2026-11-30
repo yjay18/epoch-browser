@@ -547,6 +547,7 @@
         "pages/visualizer/gl.js",
         "pages/visualizer/glyph-rain.js",
         "pages/visualizer/lyric-timer.js",
+        "pages/visualizer/lyric-fixture.js",
         "pages/visualizer/host.js",
         "pages/visualizer/ink.js",
         "pages/visualizer/kaleidoscope.js",
@@ -4704,6 +4705,14 @@
       "summary": "Visualizer beat detection, bar tracking and presentation sync fixes",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
+    },
+    "285": {
+      "summary": "Lyrics in every visualizer design, each drawn in that design's own style",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "262", "scope": "the Lyrics switch shows for every design"},
+        {"kind": "amends", "target": "269", "scope": "song lookup and clips run for every design"}
+      ]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",

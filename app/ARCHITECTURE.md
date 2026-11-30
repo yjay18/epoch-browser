@@ -14160,3 +14160,20 @@ test song (§278, kept local) with simulated intros, outros and cuts.
 Left for later: per-segment shifts for breaks inside a video (Resync covers the rest of
 a play), Scribe keyterms, ElevenLabs forced alignment, YouTube captions, SponsorBlock
 segments and non-Latin lyrics.
+
+## 285. Lyrics in every visualizer design
+
+The owner asked for lyrics in every design, toggled the same way, each drawn to fit the
+design rather than one shared overlay ("make them visually impressive and follow the
+design they're on").
+
+- The lyric pipeline no longer depends on the design: the quick Lyrics switch, the
+  LRCLIB lookup, alignment and transcription clips, the capture hand-over between two
+  presentations and the Home "Show lyrics" offer (which now opens the saved design
+  instead of switching to Glyph rain).
+- Each design reads the same `ctx.lyrics` snapshot (synced `line` with word times, `hook`
+  words, ranked `words` for untimed lyrics) and `DotVizLyricTimer`, and draws the line,
+  the word being sung and the chorus hook in its own material.
+- `pages/visualizer/lyric-fixture.js` is an invented synced song (no real lyrics) that the
+  fixed-clock screenshot mode plays with `?shots=1&lyrics=fixture`;
+  `test/visualizer-shots.js` captures every design mid-verse and on the chorus hook word.

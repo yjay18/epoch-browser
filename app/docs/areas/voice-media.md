@@ -34,6 +34,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §279: any record within a factor of three of the media length is aligned, likely shifts first, then anywhere; up to three clips per song pool in media time until one places the lyrics (a clip with no transcript is handed back); a lyric word or line opening the song repeats k times votes 1/k and must outweigh any other place 1.75 times; recording arms when half the likely shifts put two line openings in the clip; Resync (button in the sync label, or R) forgets the placement and records again; placements are remembered per video in `visualizer.lyricAligns`; LRCLIB keeps searching past a far record.
 
+§285: lyrics work in every visualizer design, not only Glyph rain. The Lyrics switch, the song lookup, alignment clips and the Home offer no longer check the design; the offer opens the saved design. Each design draws the synced line, the sung word and the chorus hook word in its own style. Screenshots use `pages/visualizer/lyric-fixture.js` (`?shots=1&lyrics=fixture`), an invented synced song on the fixed clock.
+
 §278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.
@@ -143,6 +145,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/visualizer/liquid-metal.js](../../pages/visualizer/liquid-metal.js) — Liquid metal — raymarched chrome metaballs in a procedural studio. Smooth-min SDF spheres, studio-environment reflections &#40;softbox, strips,…
 - [pages/visualizer/listener.html](../../pages/visualizer/listener.html) — No leading header comment &#40;html&#41;.
 - [pages/visualizer/listener.js](../../pages/visualizer/listener.js) — Analyse on the silent sink. Only captured tab audio gets a playback element.
+- [pages/visualizer/lyric-fixture.js](../../pages/visualizer/lyric-fixture.js) — Invented synced lyrics for fixed-clock screenshots &#40;&#96;?shots=1&#38;lyrics=fixture&#96;&#41;: the state a design reads from ctx.lyrics at a given second, shaped…
 - [pages/visualizer/lyric-timer.js](../../pages/visualizer/lyric-timer.js) — Pure word-timing alignment for line-only synced lyrics &#40;classic script + Node module&#41;.
 - [pages/visualizer/orbit.js](../../pages/visualizer/orbit.js) — Orbit — a 3D Keplerian particle galaxy &#40;WebGL2&#41;. Rings orbit at differential &#40;Kepler&#41; speeds under a slowly orbiting tilted camera. Bass breathes…
 - [pages/visualizer/screen.js](../../pages/visualizer/screen.js) — Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
