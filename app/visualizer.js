@@ -80,7 +80,7 @@ function updateAnalysis(source) {
 const playing = new Map(), privateConsent = new WeakSet(), offered = new WeakSet();
 let order = 0, context, suspended = false, locked = false;
 const captureAllowed = () => !suspended && !locked;
-const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
+const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit paradox topography tunnel vinyl'.split(' ');
 const url = name => pathToFileURL(join(__dirname, 'pages', name + '.html')).href;
 
 function view(session, backgroundThrottling = false) {

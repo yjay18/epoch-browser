@@ -1,7 +1,7 @@
 // The profile's visualizer choices (settings key `visualizer`): look, automatic placements and per-design options.
 // bar/home/mini: null follows the system (on, off under Reduce motion); true/false is the owner's own choice.
 'use strict';
-const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'topography', 'tunnel', 'vinyl']);
+const DESIGNS = Object.freeze(['constellation', 'glyph-rain', 'ink', 'kaleidoscope', 'liquid-metal', 'orbit', 'paradox', 'topography', 'tunnel', 'vinyl']);
 const PALETTES = Object.freeze(['dot', 'mono', 'ember', 'ice', 'neon']);
 const DEFAULTS = Object.freeze({ design: 'orbit', palette: 'dot', intensity: 1, bar: null, home: null, mini: null, options: Object.freeze({}), lyrics: false, lyricOffsets: Object.freeze({}), lyricAligns: Object.freeze({}), songLookup: 'cheapest' });
 const MAX_OPTIONS = 16, MAX_TEXT = 40, MAX_OFFSETS = 200, MAX_OFFSET = 2, MAX_ALIGN = 3600;

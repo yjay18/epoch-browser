@@ -1,4 +1,4 @@
-// Hidden fixed-clock calm, build and drop captures for all nine visualizer designs.
+// Hidden fixed-clock calm, build and drop captures for all ten visualizer designs.
 'use strict';
 const { app, BrowserWindow, nativeImage, ipcMain } = require('electron');
 const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = require('node:fs');
@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
     contents.on('console-message', e => { if (e.level === 'error') pageErrors.push(e.message); });
     await win.loadFile(file, { query: { shots: '1' }, hash: 't=12&section=calm' });
     const designs = await contents.executeJavaScript('DotViz.designs.map(item => item.id)');
-    if (designs.length !== 9) throw Error('Expected nine designs');
+    if (designs.length !== 10) throw Error('Expected ten designs');
     for (const design of designs) {
       const seen = new Set();
       // Each design's own lyrics (§285): a verse word mid-line and the chorus hook word, on the invented fixture song.

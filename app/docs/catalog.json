@@ -554,6 +554,7 @@
         "pages/visualizer/liquid-metal.js",
         "pages/visualizer/listener.js",
         "pages/visualizer/orbit.js",
+        "pages/visualizer/paradox.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
         "pages/visualizer/topography.js",
@@ -1071,6 +1072,7 @@
         "test/e2eVisualizer.js",
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js",
+        "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
     }
@@ -4713,6 +4715,11 @@
         {"kind": "amends", "target": "262", "scope": "the Lyrics switch shows for every design"},
         {"kind": "amends", "target": "269", "scope": "song lookup and clips run for every design"}
       ]
+    },
+    "286": {
+      "summary": "Paradox, a visualizer journey through impossible architecture with many transitions",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "285", "scope": "Paradox draws lyrics as painted letters that extrude as they are sung"}]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
