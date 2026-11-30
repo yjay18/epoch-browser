@@ -743,6 +743,7 @@
         "bin/release.js",
         "build/after-pack.js",
         "build/dist.js",
+        "build/electron-dist.js",
         "build/entitlements.mac.plist",
         "build/make-icon.js",
         "mcp-server.js",
@@ -4718,6 +4719,13 @@
       "areas": ["voice-media", "providers-spend", "tests"],
       "edges": [
         {"kind": "amends", "target": "279", "scope": "piecewise alignment, check clips and forward-only Resync"}
+      ]
+    },
+    "282": {
+      "summary": "An Intel Mac build from castLabs' Intel Electron, one builder run per CPU and Rosetta checks",
+      "areas": ["build-install", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "243", "scope": "one electron-builder run per CPU flag with that CPU's Electron"}
       ]
     },
     "279": {
