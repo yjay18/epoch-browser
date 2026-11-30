@@ -1,22 +1,30 @@
 /*
- * Paradox — a journey through impossible architecture. Flat tiles fold into stairs that loop back on
- * themselves, cubes line up into a triangle that cannot exist, towers grow storey by storey on the kick,
+ * Paradox — one continuous shot through impossible architecture. Flat tiles fold into stairs that loop back
+ * on themselves, cubes line up into a triangle that cannot exist, towers grow storey by storey on the kick,
  * paper cut-outs extrude with the bass, a cube turns inside out, islands float over water that reflects
- * other buildings, an op-art pillar field plays the spectrum, an endless lattice flies past, arches
- * spiral into themselves, and nocturne worlds emerge under a total eclipse: a split obsidian monolith,
- * a sunken Escher stairwell abyss, and a midnight colonnade over black mirror water. Chapters are seeded
- * and change on bars (small transitions) and on drops and section changes (big ones), through 16
- * transitions that never follow themselves — including eclipse nightfall and dimensional rift tears.
+ * other buildings, an op-art pillar field plays the spectrum, an endless lattice flies past, arches spiral
+ * into themselves, and three nocturne worlds stand under a total eclipse.
  *
- * Rendering: instanced boxes, prisms, cylinders, arches and spheres in one WebGL2 pass with a sun shadow
- * map, 4x MSAA, fog, rim glow and soft contact shading over a painted or eclipsed sky; a camera that
- * morphs between isometric (orthographic) and perspective; a composite pass for screen-space transitions
- * (portal, Droste window, tile flip, paper fold, inversion wipe, mirror, eclipse nightfall, rift tear).
- * Works completely standalone without lyrics; when lyrics are enabled, painted letters extrude into 3D
- * type as each word is sung and the chorus hook word rises as a monument.
+ * There are no cuts and no screen-space transitions: one camera travels through one world. Every chapter
+ * change is a morph played by one engine. Both chapters emit their pieces into scratch buffers, the pieces
+ * are paired once (by size class, then by angle around the centre and height, so travel is short and paths do
+ * not cross), and ONE set of pieces is drawn, each interpolated from its old pose to its new one: position
+ * along a path, rotation by slerp, scale, material, emissive and shape (a shared morphable mesh blends box,
+ * prism, cylinder, arch and ball in the vertex shader). Surplus pieces split out of, or fuse into, a sibling.
+ * Twelve choreographies run on that engine (flatten to a 2D drawing and back, impossible alignment, fold,
+ * fly-through, scale dive, ribbon, gravity turn, quarter-turn build, growth, ripple, lathe, sliding tiles).
+ * Sky, sun, eclipse, fog and water change by interpolating their uniforms inside the world.
  *
- * `pose()` on the instance is a screenshot hook (hidden shots harness only): it fixes the journey on a
- * chapter or a transition at a given progress.
+ * Time is musical: morphs start on a bar line, last whole bars and land pieces on 8th and 16th notes; a
+ * build holds the next morph in a tense in-between state that slams home when the drop fires. Kicks send a
+ * wave through the pieces, snares snap a few of them a quarter turn, hats flick the small ones, and the
+ * camera never stops travelling.
+ *
+ * Rendering: instanced pieces in one WebGL2 pass with a sun shadow map, 4x MSAA, fog, rim glow and soft
+ * contact shading over a painted sky. Works completely standalone without lyrics; when lyrics are enabled,
+ * painted letters extrude into 3D type as each word is sung and the chorus hook word rises as a monument.
+ *
+ * `pose()` and `trace()` on the instance are hooks for the hidden shots and recording harnesses only.
  */
 (function () {
   'use strict';
@@ -25,6 +33,14 @@
   const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
   const ease5 = (x) => { x = clamp(x); return x * x * x * (x * (x * 6 - 15) + 10); };
   const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+  const bump = (x) => { const s = Math.sin(PI * clamp(x)); return s * s; };
+  const glerp = (a, b, t) => a * Math.pow(b / a, t);
+  const wrapPi = (d) => { d %= TAU; if (d > PI) d -= TAU; if (d < -PI) d += TAU; return d; };
+  const mixA = (a, b, t) => a + wrapPi(b - a) * t;
+  // A flight with weight: a small wind-up, arrival at x = 0.75, then a small overshoot that settles.
+  const fly = (x) => { x = clamp(x); if (x < 0.5) return 2 * x * x * (4 * x - 1); const y = 2 * x - 2; return (y * y * (2 * y + 1) + 2) / 2; };
+  // A crisp snap for quarter turns: wind-up, turn, overshoot, settle.
+  const snap = (x) => { x = clamp(x); const k = 2.4; if (x < 0.5) return 2 * x * x * ((k + 1) * 2 * x - k); const y = 2 * x - 2; return (y * y * ((k + 1) * y + k) + 2) / 2; };
 
   // ---------------------------------------------------------------- meshes (unit size, centred)
   function pv(o, p, n) { o.push(p[0], p[1], p[2], n[0], n[1], n[2]); }
@@ -40,102 +56,98 @@
     quad(o, [s, -s, -s], [-s, -s, -s], [-s, s, -s], [s, s, -s], [0, 0, -1]);
     return o;
   }
-  // A closed 2D outline (star-shaped around the origin) extruded along z from -0.5 to 0.5.
-  function extrudeMesh(pts, smooth) {
-    const o = [], n = pts.length;
-    for (let i = 0; i < n; i++) {
-      const a = pts[i], b = pts[(i + 1) % n];
-      tri(o, [0, 0, 0.5], [a[0], a[1], 0.5], [b[0], b[1], 0.5], [0, 0, 1]);
-      tri(o, [0, 0, -0.5], [b[0], b[1], -0.5], [a[0], a[1], -0.5], [0, 0, -1]);
-      const ex = b[0] - a[0], ey = b[1] - a[1], l = Math.hypot(ex, ey) || 1;
-      const fn = [ey / l, -ex / l, 0];
-      const na = smooth ? [a[0] * 2, a[1] * 2, 0] : fn, nb = smooth ? [b[0] * 2, b[1] * 2, 0] : fn;
-      pv(o, [a[0], a[1], -0.5], na); pv(o, [b[0], b[1], -0.5], nb); pv(o, [b[0], b[1], 0.5], nb);
-      pv(o, [a[0], a[1], -0.5], na); pv(o, [b[0], b[1], 0.5], nb); pv(o, [a[0], a[1], 0.5], na);
+  // One morphable mesh. Every vertex carries its position and normal for five target shapes (box,
+  // triangular prism, cylinder, arch, ball), so a piece changes shape in the vertex shader. The topology is a
+  // row of columns between a lower curve and an upper curve, swept through slices along z: that describes a
+  // square, a triangle, a disc and an arch as outlines, and a ball when the slices shrink to rings.
+  function uniMesh() {
+    const K = 36, Z = 8, R = 0.25, S5 = Math.sqrt(5), o = [], st = [], zs = [], rs = [];
+    for (let i = 0; i <= K; i++) {
+      const x = -0.5 * Math.cos((PI * i) / K), sn = Math.sin((PI * i) / K);
+      // The arch has a wall at each side of its opening, so those two columns exist twice.
+      if (i === K / 3) st.push({ x, sn, i, inn: 0 }, { x, sn, i, inn: 1 });
+      else if (i === (2 * K) / 3) st.push({ x, sn, i, inn: 1 }, { x, sn, i, inn: 0 });
+      else st.push({ x, sn, i, inn: Math.abs(x) < R ? 1 : 0 });
     }
-    return o;
-  }
-  function archMesh() {
-    const o = [], S = 12, R = 0.25;
-    const cols = [[-0.5, -0.5], [-0.25, -0.5]];
-    const mid = [];
-    for (let k = 0; k <= S; k++) {
-      const x = -R + (2 * R * k) / S;
-      mid.push([x, Math.sqrt(Math.max(0, R * R - x * x))]);
-    }
-    const caps = (z, nz) => {
-      const strip = (x0, b0, x1, b1) => (nz > 0
-        ? quad(o, [x0, b0, z], [x1, b1, z], [x1, 0.5, z], [x0, 0.5, z], [0, 0, 1])
-        : quad(o, [x1, b1, z], [x0, b0, z], [x0, 0.5, z], [x1, 0.5, z], [0, 0, -1]));
-      strip(-0.5, -0.5, -0.25, -0.5);
-      strip(0.25, -0.5, 0.5, -0.5);
-      for (let k = 0; k < S; k++) strip(mid[k][0], mid[k][1], mid[k + 1][0], mid[k + 1][1]);
+    for (let k = 0; k <= Z; k++) { zs.push(-0.5 * Math.cos((PI * k) / Z)); rs.push(0.5 * Math.sin((PI * k) / Z)); }
+    const P = (sh, s, k, top) => {
+      const z = zs[k];
+      if (sh === 0) return [s.x, top ? 0.5 : -0.5, z];
+      if (sh === 1) return [s.x, top ? 0.5 - 2 * Math.abs(s.x) : -0.5, z];
+      if (sh === 2) return [s.x, (top ? 0.5 : -0.5) * s.sn, z];
+      if (sh === 3) return [s.x, top ? 0.5 : s.inn ? Math.sqrt(Math.max(0, R * R - s.x * s.x)) : -0.5, z];
+      return [2 * rs[k] * s.x, (top ? 1 : -1) * rs[k] * s.sn, z];
     };
-    caps(0.5, 1); caps(-0.5, -1);
-    const h = 0.5;
-    quad(o, [-h, -h, h], [-h, h, h], [-h, h, -h], [-h, -h, -h], [-1, 0, 0]);
-    quad(o, [h, -h, -h], [h, h, -h], [h, h, h], [h, -h, h], [1, 0, 0]);
-    quad(o, [-h, h, -h], [-h, h, h], [h, h, h], [h, h, -h], [0, 1, 0]);
-    quad(o, [-h, -h, h], [-h, -h, -h], [-R, -h, -h], [-R, -h, h], [0, -1, 0]);
-    quad(o, [R, -h, h], [R, -h, -h], [h, -h, -h], [h, -h, h], [0, -1, 0]);
-    quad(o, [-R, -h, -h], [-R, 0, -h], [-R, 0, h], [-R, -h, h], [1, 0, 0]);
-    quad(o, [R, -h, h], [R, 0, h], [R, 0, -h], [R, -h, -h], [-1, 0, 0]);
-    for (let k = 0; k < S; k++) {
-      const a = mid[k], b = mid[k + 1];
-      const na = [-a[0] / R, -a[1] / R, 0], nb = [-b[0] / R, -b[1] / R, 0];
-      pv(o, [a[0], a[1], -h], na); pv(o, [a[0], a[1], h], na); pv(o, [b[0], b[1], h], nb);
-      pv(o, [a[0], a[1], -h], na); pv(o, [b[0], b[1], h], nb); pv(o, [b[0], b[1], -h], nb);
-    }
-    return o;
-  }
-  function sphereMesh() {
-    const o = [], A = 10, B = 16;
-    const p = (i, j) => {
-      const th = (i / A) * PI, ph = (j / B) * TAU;
-      return [0.5 * Math.sin(th) * Math.cos(ph), 0.5 * Math.cos(th), 0.5 * Math.sin(th) * Math.sin(ph)];
+    const N = (sh, s, s2, k, top, p) => {
+      if (sh === 4) { const l = Math.hypot(p[0], p[1], p[2]); return l > 1e-6 ? [p[0] / l, p[1] / l, p[2] / l] : [0, 0, zs[k] < 0 ? -1 : 1]; }
+      if (sh === 2) return [2 * p[0], 2 * p[1], 0];
+      if (!top) {
+        if (sh === 3) {
+          if (s.i === s2.i) return [s.x < 0 ? 1 : -1, 0, 0];
+          if (s.inn && s2.inn) return [-p[0] / R, -p[1] / R, 0];
+        }
+        return [0, -1, 0];
+      }
+      if (sh === 1) return [(s.x + s2.x < 0 ? -2 : 2) / S5, 1 / S5, 0];
+      return [0, 1, 0];
     };
-    for (let i = 0; i < A; i++) {
-      for (let j = 0; j < B; j++) {
-        const a = p(i, j), b = p(i + 1, j), c = p(i + 1, j + 1), d = p(i, j + 1);
-        for (const v of [a, b, c, a, c, d]) pv(o, v, [v[0] * 2, v[1] * 2, v[2] * 2]);
+    const V = (fp, fn) => { for (let sh = 0; sh < 5; sh++) { const p = fp(sh), n = fn(sh, p); o.push(p[0], p[1], p[2], n[0], n[1], n[2]); } };
+    const Q = (a, b, c, d) => { a(); b(); c(); a(); c(); d(); };
+    for (let j = 0; j + 1 < st.length; j++) {
+      const s = st[j], s2 = st[j + 1];
+      for (const top of [1, 0]) {
+        const v = (a, b, k) => () => V((sh) => P(sh, a, k, top), (sh, p) => N(sh, a, b, k, top, p));
+        for (let k = 0; k < Z; k++) Q(v(s, s2, k), v(s2, s, k), v(s2, s, k + 1), v(s, s2, k + 1));
+      }
+      for (const k of [0, Z]) {
+        const c = (a, top) => () => V((sh) => P(sh, a, k, top), () => [0, 0, k ? 1 : -1]);
+        Q(c(s, 0), c(s2, 0), c(s2, 1), c(s, 1));
       }
     }
+    for (const j of [0, st.length - 1]) {
+      const c = (k, top) => () => V((sh) => P(sh, st[j], k, top), () => [j ? 1 : -1, 0, 0]);
+      for (let k = 0; k < Z; k++) Q(c(k, 0), c(k + 1, 0), c(k + 1, 1), c(k, 1));
+    }
     return o;
   }
-  const circle = [];
-  for (let i = 0; i < 28; i++) circle.push([0.5 * Math.cos((i / 28) * TAU), 0.5 * Math.sin((i / 28) * TAU)]);
-  const MESH_SRC = [boxMesh, () => extrudeMesh([[0, 0.5], [-0.5, -0.5], [0.5, -0.5]], false),
-    () => extrudeMesh(circle, true), archMesh, sphereMesh];
   const BOX = 0, PRISM = 1, CYL = 2, ARCH = 3, BALL = 4;
-  const CAP = [3200, 700, 700, 500, 300];
 
   // ---------------------------------------------------------------- shaders
-  const VS = `#version 300 es
-layout(location=0) in vec3 aP;
-layout(location=1) in vec3 aN;
-layout(location=2) in vec4 iA;
-layout(location=3) in vec4 iB;
-layout(location=4) in vec4 iQ;
-layout(location=5) in vec4 iC;
+  // Instance: iA position + material A, iB scale + emissive, iQ rotation, iC visibility, tint, flatten, depth
+  // bias, iD material B, material mix, shape pair (A + 8 B), shape mix.
+  const vsSrc = (uni) => `#version 300 es
+${uni ? `layout(location=0) in vec3 aP0; layout(location=1) in vec3 aN0;
+layout(location=2) in vec3 aP1; layout(location=3) in vec3 aN1;
+layout(location=4) in vec3 aP2; layout(location=5) in vec3 aN2;
+layout(location=6) in vec3 aP3; layout(location=7) in vec3 aN3;
+layout(location=8) in vec3 aP4; layout(location=9) in vec3 aN4;
+layout(location=10) in vec4 iA; layout(location=11) in vec4 iB; layout(location=12) in vec4 iQ;
+layout(location=13) in vec4 iC; layout(location=14) in vec4 iD;` : `layout(location=0) in vec3 aP; layout(location=1) in vec3 aN;
+layout(location=2) in vec4 iA; layout(location=3) in vec4 iB; layout(location=4) in vec4 iQ;
+layout(location=5) in vec4 iC; layout(location=6) in vec4 iD;`}
 uniform mat4 uVP;
 uniform mat4 uLVP;
-uniform float uTwist;
-uniform vec3 uCen;
-uniform float uRefl;
-uniform float uMirror;
-uniform float uTime;
-uniform vec3 uFlatA, uFlatB, uFlatOA, uFlatOB;
+uniform float uTwist, uRefl, uMirror, uTime;
+uniform vec3 uCen, uFlatN, uFlatO;
+uniform vec4 uFrame;
 out vec3 vW; out vec3 vN; out vec3 vL; out vec3 vS; out vec3 vLN; out vec4 vLS;
-flat out vec4 vM;
+flat out vec4 vM; flat out vec4 vX;
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() {
+${uni ? `  int code = int(iD.z + 0.5), sa = code & 7, sb = code >> 3;
+  vec3 pa = sa == 0 ? aP0 : sa == 1 ? aP1 : sa == 2 ? aP2 : sa == 3 ? aP3 : aP4;
+  vec3 na = sa == 0 ? aN0 : sa == 1 ? aN1 : sa == 2 ? aN2 : sa == 3 ? aN3 : aN4;
+  vec3 pb = sb == 0 ? aP0 : sb == 1 ? aP1 : sb == 2 ? aP2 : sb == 3 ? aP3 : aP4;
+  vec3 nb = sb == 0 ? aN0 : sb == 1 ? aN1 : sb == 2 ? aN2 : sb == 3 ? aN3 : aN4;
+  vec3 aP = mix(pa, pb, iD.w), aN = mix(na, nb, iD.w);
+  float edge = (sa == 0 ? 1.0 - iD.w : 0.0) + (sb == 0 ? iD.w : 0.0);` : `  float edge = 1.0;`}
   vec3 w = iA.xyz + qrot(iQ, aP * iB.xyz);
-  vec3 n = qrot(iQ, aN / max(iB.xyz, vec3(1e-3)));
-  // Paper transition: squash the world onto a card along a view axis (sign picks the chapter).
-  if (iC.z != 0.0) {
-    vec3 fn = iC.z > 0.0 ? uFlatA : uFlatB;
-    vec3 fo = iC.z > 0.0 ? uFlatOA : uFlatOB;
-    w -= fn * dot(w - fo, fn) * abs(iC.z) * 0.97;
+  vec3 n = qrot(iQ, aN / max(iB.xyz, vec3(1e-6)));
+  // Flatten: squash the piece onto the drawing plane, keeping a sliver of depth so the stacking order holds.
+  float fl = iC.z;
+  if (fl > 0.0) {
+    w -= uFlatN * dot(w - uFlatO, uFlatN) * fl * 0.97;
+    n = mix(n, uFlatN * (dot(n, uFlatN) < 0.0 ? -1.0 : 1.0) * length(n), fl * 0.9);
   }
   if (uTwist != 0.0) {
     float a = uTwist * (w.y - uCen.y);
@@ -147,10 +159,11 @@ void main() {
   if (uRefl > 0.5) {
     w.y = 2.0 * uMirror - w.y;
     n.y = -n.y;
-    w.x += sin(w.y * 2.3 + uTime * 1.6) * 0.07;
+    w.x += sin((w.y - uFrame.y) / uFrame.w * 2.3 + uTime * 1.6) * 0.07 * uFrame.w;
   }
   vW = w; vN = n; vL = aP; vS = iB.xyz; vLN = aN;
   vM = vec4(iA.w, iB.w, iC.x, iC.y);
+  vX = vec4(iD.x, iD.y, edge, fl);
   vLS = uLVP * vec4(w, 1.0);
   gl_Position = uVP * vec4(w, 1.0);
   gl_Position.z += iC.w * gl_Position.w;
@@ -178,22 +191,23 @@ void main() {
 precision highp float;
 precision highp sampler2DShadow;
 in vec3 vW; in vec3 vN; in vec3 vL; in vec3 vS; in vec3 vLN; in vec4 vLS;
-flat in vec4 vM;
+flat in vec4 vM; flat in vec4 vX;
 out vec4 o;
 uniform sampler2DShadow uShadow;
 uniform vec2 uShTexel;
 uniform int uPcf;
 uniform vec3 uMat[16];
 uniform vec3 uSun, uSunCol, uSkyCol, uGndCol, uFogCol, uGlowCol;
-uniform vec3 uTarget, uFwd;
-uniform float uFogNear, uFogFar, uHFog, uEdge, uRefl, uWater, uTime, uExpo, uRipple, uDark;
+uniform vec3 uTarget, uFwd, uRip;
+uniform vec4 uFrame;
+uniform float uFogNear, uFogFar, uHFog, uRefl, uWater, uTime, uExpo, uRipple, uRipAmp, uDark, uWaterAmt;
 ${DITHER}
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 void main() {
   if (vM.z < 0.999 && vM.z < bayer(gl_FragCoord.xy)) discard;
-  int mi = int(vM.x + 0.5);
-  vec3 base = uMat[mi];
+  vec3 base = mix(uMat[int(vM.x + 0.5)], uMat[int(vX.x + 0.5)], vX.y);
   vec3 n = normalize(vN);
+  float un = uFrame.w, fl = vX.w;
   float sh = 1.0;
   vec3 sc = vLS.xyz / vLS.w * 0.5 + 0.5;
   if (uRefl < 0.5 && sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
@@ -207,88 +221,114 @@ void main() {
   }
   float ndl = max(dot(n, uSun), 0.0);
   vec3 amb = mix(uGndCol, uSkyCol, 0.5 + 0.5 * n.y);
-  float hb = (vL.y + 0.5) * vS.y;
+  float hb = (vL.y + 0.5) * vS.y / un;
   float ao = 1.0 - 0.42 * exp(-hb * 1.8) * (1.0 - abs(n.y));
+  // A flat drawing is lit evenly, like paint on paper.
+  ndl = mix(ndl, 0.5, fl); sh = mix(sh, 1.0, fl); ao = mix(ao, 1.0, fl);
   vec3 an = abs(vLN);
-  vec3 e3 = (0.5 - abs(vL)) * vS;
+  vec3 e3 = (0.5 - abs(vL)) * vS / un;
   float ed = 9.0;
   if (an.x < 0.5) ed = min(ed, e3.x);
   if (an.y < 0.5) ed = min(ed, e3.y);
   if (an.z < 0.5) ed = min(ed, e3.z);
-  float line = (1.0 - smoothstep(0.0, 0.04, ed)) * uEdge;
+  float line = (1.0 - smoothstep(0.0, 0.04, ed)) * vX.z;
   vec3 col = base * (amb * ao * 0.8 + uSunCol * ndl * sh * 1.05);
   col += mix(base * 0.25, base * 0.65 + uGlowCol * 0.16, uDark) * line;
   if (uDark > 0.01) {
-    float rim = pow(1.0 - max(dot(n, -uFwd), 0.0), 2.6) * uDark;
+    float rim = pow(1.0 - max(dot(n, -uFwd), 0.0), 2.6) * uDark * (1.0 - fl);
     col += (uSkyCol * 0.9 + uGlowCol * 0.24) * rim * (0.45 + 0.55 * sh);
   }
   col += base * vM.y * (2.4 + 0.95 * uDark) + uGlowCol * vM.w;
+  // A ring of light runs outward over the ground from each kick; the drop sends a big one.
+  float dr = length(vW.xz - uRip.xy) / uRip.z;
+  float ring = exp(-abs(dr - uRipple * 1.7) * 9.0) * clamp(1.15 - uRipple, 0.0, 1.0);
+  col += uGlowCol * ring * uRipAmp * max(n.y, 0.0) * 0.4;
   float alpha = 1.0;
   if (uWater > 0.5) {
-    float d = length(vW.xz);
+    float d = dr * uRip.z / un;
     float rip = sin(d * 4.0 - uTime * 1.8) * 0.5 + 0.5;
-    float ring = exp(-abs(d - uRipple * 9.0) * 3.0) * (1.0 - clamp(uRipple, 0.0, 1.0));
-    vec3 wCol = mix(uFogCol * 0.42 + uSunCol * (rip * 0.015 + ring * 0.25) + base * 0.1,
-                    uFogCol * 0.22 + uGlowCol * (rip * 0.014 + ring * 0.62) + base * 0.08, uDark);
+    float wr = exp(-abs(d - uRipple * 9.0) * 3.0) * (1.0 - clamp(uRipple, 0.0, 1.0));
+    vec3 wCol = mix(uFogCol * 0.42 + uSunCol * (rip * 0.015 + wr * 0.25) + base * 0.1,
+                    uFogCol * 0.22 + uGlowCol * (rip * 0.014 + wr * 0.62) + base * 0.08, uDark);
     col = wCol;
-    alpha = mix(0.5, 0.34, uDark);
+    alpha = mix(0.5, 0.34, uDark) * uWaterAmt;
   }
   float fz = dot(vW - uTarget, uFwd);
   float fog = smoothstep(uFogNear, uFogFar, fz);
-  float hf = uRefl > 0.5 ? 0.0 : smoothstep(uHFog, uHFog - 5.0, vW.y);
+  float hf = uRefl > 0.5 ? 0.0 : smoothstep(uHFog, uHFog - 5.0 * un, vW.y);
   col = mix(col, uFogCol, clamp(max(fog, hf), 0.0, 1.0) * 0.94);
   if (uRefl > 0.5) col = mix(col, uFogCol * mix(0.55, 0.3, uDark), mix(0.35, 0.22, uDark));
   col = aces(col * uExpo);
   o = vec4(pow(col, vec3(1.0 / 2.2)), alpha);
 }`;
 
+  // One sky whose every feature has a continuous amount, so a chapter change is an interpolation inside the
+  // world: the sun travels, the moon slides across it into totality, stars come out, hills rise.
   const SKY_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 o;
 uniform vec2 uRes;
-uniform float uRoll, uTime, uMix, uBass, uBeat;
-uniform vec3 uTopA, uHorA, uLowA, uSunA; uniform vec3 uSkyA; // sun x, sun y, horizon
-uniform vec3 uTopB, uHorB, uLowB, uSunB; uniform vec3 uSkyB;
-uniform float uSunRA, uSunRB;
-uniform int uStyleA, uStyleB;
+uniform float uRoll, uTime, uBass, uBeat, uPan, uSunR, uNight, uEcl;
+uniform vec3 uTop, uHor, uLow, uSunC, uSky; // uSky: sun x, sun y, horizon
+uniform vec4 uStyle;                        // rings, moire, dots, hills
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, float sr, int st) {
-  float y = q.y - sp.z;
-  vec3 c = mix(hor, top, smoothstep(0.0, 0.8, y));
-  c = mix(c, low, smoothstep(0.0, -0.7, y));
-  if (sr > 0.0) {
-    float d = length(q - sp.xy);
-    if (st == 4) {
-      // Total solar eclipse: blazing corona, diamond-ring crescent and pitch-black occulting disc.
-      vec2 dir = normalize(q - sp.xy + vec2(1e-4));
-      float diam = pow(max(0.0, dot(dir, normalize(vec2(0.62, 0.78)))), 5.0);
-      c += sunc * (exp(-max(0.0, d - sr) * 15.0) * (0.85 + 0.45 * uBeat) + exp(-d * 3.6) * 0.28);
-      c += sunc * (1.2 + 1.4 * diam) * smoothstep(0.011, 0.0, abs(d - sr * 1.02));
-      c += sunc * 0.22 * smoothstep(0.0035, 0.0, abs(d - sr * (1.42 + 0.08 * uBeat)));
-      c = mix(c, top * 0.14, smoothstep(sr + 0.004, sr - 0.003, d));
-    } else {
-      // A paper sun: a soft halo, a disc lighter at the top and a thin ring that breathes with the beat.
-      c += sunc * exp(-d * 3.4) * 0.2;
-      c = mix(c, sunc * (1.0 + 0.3 * (q.y - sp.y) / sr), smoothstep(sr + 0.0025, sr - 0.0025, d));
-      c += sunc * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat)));
-    }
+void main() {
+  vec2 q = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  float cr = cos(uRoll), sr0 = sin(uRoll);
+  q = vec2(cr * q.x + sr0 * q.y, -sr0 * q.x + cr * q.y);
+  // The backdrop is a panorama: it slides sideways as the camera turns.
+  vec2 qp = vec2(q.x + uPan, q.y);
+  const float per = 3.77;
+  float y = q.y - uSky.z;
+  vec3 c = mix(uHor, uTop, smoothstep(0.0, 0.8, y));
+  c = mix(c, uLow, smoothstep(0.0, -0.7, y));
+  vec3 c0 = c;
+  float sr = uSunR;
+  vec2 ds = vec2(mod(qp.x - uSky.x + per * 0.5, per) - per * 0.5, q.y - uSky.y);
+  float d = length(ds);
+  vec2 dir = ds / max(d, 1e-4);
+  float tot = smoothstep(0.72, 1.0, uEcl);
+  float disc = smoothstep(sr + 0.0025, sr - 0.0025, d);
+  float moon = smoothstep(sr + 0.004, sr - 0.003, length(ds - vec2(0.62, 0.78) * (1.0 - uEcl) * sr * 2.5));
+  // A paper sun: a soft halo, a disc lighter at the top and a thin ring that breathes with the beat.
+  c += uSunC * exp(-d * 3.4) * 0.2 * (1.0 - 0.6 * uEcl);
+  c = mix(c, uSunC * (1.0 + 0.3 * ds.y / sr), disc);
+  c += uSunC * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat))) * (1.0 - tot);
+  // Totality: blazing corona, diamond ring and a second thin ring.
+  float diam = pow(max(0.0, dot(dir, normalize(vec2(0.62, 0.78)))), 5.0);
+  c += tot * uSunC * (exp(-max(0.0, d - sr) * 15.0) * (0.85 + 0.45 * uBeat) + exp(-d * 3.6) * 0.28
+    + (1.2 + 1.4 * diam) * smoothstep(0.011, 0.0, abs(d - sr * 1.02))
+    + 0.22 * smoothstep(0.0035, 0.0, abs(d - sr * (1.42 + 0.08 * uBeat))));
+  // The moon is only seen where it covers the sun.
+  c = mix(c, mix(c0, uTop * 0.14, max(uEcl, tot)), moon * max(disc, tot));
+  if (uStyle.y > 0.001) {
+    float m = sin(length(qp - vec2(-0.35, 0.12)) * 56.0 + uTime * 0.7) * sin(length(qp - vec2(0.38, -0.06)) * 56.0 - uTime * 0.5);
+    c = mix(c, c * 0.74, smoothstep(-0.05, 0.05, m) * (0.3 + 0.3 * uBass) * uStyle.y);
   }
-  if (st == 1) {
-    float m = sin(length(q - vec2(-0.35, 0.12)) * 56.0 + uTime * 0.7) * sin(length(q - vec2(0.38, -0.06)) * 56.0 - uTime * 0.5);
-    c = mix(c, c * 0.74, smoothstep(-0.05, 0.05, m) * (0.3 + 0.3 * uBass));
-  } else if (st == 2) {
-    vec2 g = fract(q * 20.0) - 0.5;
-    c += hor * smoothstep(0.11, 0.04, length(g)) * (0.18 + 0.3 * uBass);
-  } else if (st == 3) {
+  if (uStyle.z > 0.001) {
+    vec2 g = fract(qp * 20.0) - 0.5;
+    c += uHor * smoothstep(0.11, 0.04, length(g)) * (0.18 + 0.3 * uBass) * uStyle.z;
+  }
+  if (uStyle.w > 0.001) {
     for (int i = 0; i < 4; i++) {
       float fi = float(i);
-      float h = sp.z - 0.12 - fi * 0.1 + 0.05 * sin(q.x * (2.2 + fi) + fi * 1.7 + uTime * 0.04 * (fi + 1.0));
-      c = mix(c, mix(hor, low, 0.3 + fi * 0.2), (1.0 - smoothstep(h - 0.002, h + 0.002, q.y)) * 0.85);
+      float h = uSky.z - 0.12 - fi * 0.1 + 0.05 * sin(qp.x * (2.2 + fi) + fi * 1.7 + uTime * 0.04 * (fi + 1.0)) - (1.0 - uStyle.w) * 0.6;
+      c = mix(c, mix(uHor, uLow, 0.3 + fi * 0.2), (1.0 - smoothstep(h - 0.002, h + 0.002, q.y)) * 0.85 * smoothstep(0.0, 0.3, uStyle.w));
     }
-  } else if (st == 4) {
-    // Nocturne starfield + vertical aurora veil + distant eclipse horizon silhouette.
-    vec2 sc = q * 34.0;
+  }
+  if (uStyle.x > 0.001) {
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      vec2 cen = vec2(sin(uTime * 0.025 + fi * 2.1) * 0.7, uSky.z + 0.22 + 0.12 * cos(uTime * 0.03 + fi * 1.3));
+      float r = 0.06 + fi * 0.045 + uBeat * 0.008;
+      float dd = abs(length(vec2(mod(qp.x - cen.x + per * 0.5, per) - per * 0.5, q.y - cen.y)) - r);
+      c += uHor * 0.35 * smoothstep(0.003, 0.0, dd) * uStyle.x;
+    }
+  }
+  if (uNight > 0.001) {
+    // Starfield, a vertical aurora veil and two faint rings around the eclipse.
+    vec2 sc = qp * 34.0;
     vec2 id = floor(sc);
     vec2 gv = fract(sc) - 0.5;
     float h1 = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
@@ -296,185 +336,30 @@ vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, float sr, int
     if (h1 > 0.84) {
       vec2 off = (vec2(h1, h2) - 0.5) * 0.62;
       float tw = 0.55 + 0.45 * sin(uTime * (1.8 + h2 * 3.5) + h1 * 40.0);
-      float stVis = smoothstep(-0.05, 0.35, y) * (sr > 0.0 ? smoothstep(sr * 1.08, sr * 1.35, length(q - sp.xy)) : 1.0);
-      c += sunc * smoothstep(0.085, 0.015, length(gv - off)) * tw * stVis * (0.38 + 0.35 * uBeat);
+      float stVis = smoothstep(-0.05, 0.35, y) * smoothstep(sr * 1.08, sr * 1.35, d);
+      c += uSunC * smoothstep(0.085, 0.015, length(gv - off)) * tw * stVis * (0.38 + 0.35 * uBeat) * uNight;
     }
-    float veil = sin(q.x * 6.5 + uTime * 0.14) * sin(q.x * 11.0 - uTime * 0.09);
-    c += hor * max(0.0, veil) * exp(-abs(y - 0.18) * 5.0) * (0.28 + 0.35 * uBass);
+    float veil = sin(qp.x * 6.5 + uTime * 0.14) * sin(qp.x * 11.0 - uTime * 0.09);
+    c += uHor * max(0.0, veil) * exp(-abs(y - 0.18) * 5.0) * (0.28 + 0.35 * uBass) * uNight;
     for (int i = 0; i < 2; i++) {
-      float fi = float(i);
-      float r = 0.24 + fi * 0.17 + uBeat * 0.012;
-      float dd = abs(length(q - sp.xy) - r);
-      c += sunc * 0.12 * smoothstep(0.0025, 0.0, dd);
-    }
-  } else {
-    for (int i = 0; i < 4; i++) {
-      float fi = float(i);
-      vec2 cen = vec2(sin(uTime * 0.025 + fi * 2.1) * 0.7, sp.z + 0.22 + 0.12 * cos(uTime * 0.03 + fi * 1.3));
-      float r = 0.06 + fi * 0.045 + uBeat * 0.008;
-      float dd = abs(length(q - cen) - r);
-      c += hor * 0.35 * smoothstep(0.003, 0.0, dd);
+      float r = 0.24 + float(i) * 0.17 + uBeat * 0.012;
+      c += uSunC * 0.12 * smoothstep(0.0025, 0.0, abs(d - r)) * uNight;
     }
   }
-  return c;
-}
-void main() {
-  vec2 q = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
-  float c = cos(uRoll), s = sin(uRoll);
-  q = vec2(c * q.x + s * q.y, -s * q.x + c * q.y);
-  vec3 col = sky(q, uTopA, uHorA, uLowA, uSunA, uSkyA, uSunRA, uStyleA);
-  if (uMix > 0.001) col = mix(col, sky(q, uTopB, uHorB, uLowB, uSunB, uSkyB, uSunRB, uStyleB), uMix);
-  o = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
+  o = vec4(pow(aces(c), vec3(1.0 / 2.2)), 1.0);
 }`;
 
-  const COMP_FS = `#version 300 es
+  // Post: the resolved scene with a vignette, the capped drop lift and a little grain. Nothing else.
+  const POST_FS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
 out vec4 o;
 uniform sampler2D uA;
-uniform sampler2D uB;
-uniform int uType;
-uniform float uP, uTime, uVig, uLift, uSeed;
-uniform vec2 uRes;
-uniform vec3 uRim;
-const float PI = 3.14159265;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1)) + uSeed) * 43758.5453); }
-vec3 SA(vec2 uv) { return texture(uA, clamp(uv, 0.0, 1.0)).rgb; }
-vec3 SB(vec2 uv) { return texture(uB, clamp(uv, 0.0, 1.0)).rgb; }
-float archSD(vec2 q) {
-  vec2 d = abs(q - vec2(0.0, -0.5)) - vec2(0.5, 0.5);
-  float box = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-  return min(box, length(q) - 0.5);
-}
+uniform float uTime, uVig, uLift;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 void main() {
-  vec2 uv = v_uv;
-  float asp = uRes.x / uRes.y;
-  vec2 c = (uv - 0.5) * vec2(asp, 1.0);
-  float p = clamp(uP, 0.0, 1.0);
-  float e = p * p * (3.0 - 2.0 * p);
-  vec3 col;
-  if (uType == 1) {
-    float s = mix(0.015, 3.4, pow(e, 1.6));
-    vec2 q = (c - vec2(0.0, -0.22)) / s;
-    float d = archSD(q) * s;
-    vec3 a = SA(0.5 + (uv - 0.5) * (1.0 - 0.4 * e));
-    vec3 b = SB(0.5 + (uv - 0.5) * mix(0.5, 1.0, e));
-    col = d < 0.0 ? b : a;
-    col += uRim * (exp(-abs(d) * 70.0) * 1.3 + exp(-abs(d) * 10.0) * 0.3) * (1.0 - e);
-    col *= d > 0.0 ? 1.0 - 0.35 * exp(-d * 18.0) * (1.0 - e) : 1.0;
-  } else if (uType == 2) {
-    float w = 0.3;
-    vec2 q = c / pow(1.0 / w, e);
-    vec2 win = vec2(0.5 * asp, 0.5) * w;
-    int lvl = 0;
-    for (int i = 0; i < 5; i++) {
-      if (abs(q.x) < win.x && abs(q.y) < win.y) { q /= w; lvl++; } else break;
-    }
-    vec2 suv = q / vec2(asp, 1.0) + 0.5;
-    col = (lvl % 2 == 0) ? SA(suv) : SB(suv);
-    vec2 dd = abs(q) - win;
-    float fr = abs(max(dd.x, dd.y));
-    col = mix(col, uRim, smoothstep(0.016, 0.004, fr) * 0.85);
-    if (lvl >= 1) col = mix(SA(uv), col, smoothstep(0.0, 0.12, p));
-    if (lvl >= 2) col = mix(col, SB(uv), smoothstep(0.72, 1.0, p));
-  } else if (uType == 3) {
-    float k = 4.5, a = 0.57735;
-    vec2 g = vec2(a * c.x + c.y, -a * c.x + c.y) * k;
-    vec2 id = floor(g);
-    vec2 gc = id + 0.5;
-    vec2 cs = vec2((gc.x - gc.y) / (2.0 * a * k), (gc.x + gc.y) / (2.0 * k));
-    float delay = clamp(0.5 + cs.x * 0.28 + cs.y * 0.3, 0.0, 1.0) * 0.5 + hash(id) * 0.1;
-    float lp = clamp((p - delay) / 0.4, 0.0, 1.0);
-    float fx = cos(lp * PI);
-    float sx = max(abs(fx), 1e-3);
-    vec2 src = cs + vec2((c.x - cs.x) / sx, c.y - cs.y);
-    vec2 gs = vec2(a * src.x + src.y, -a * src.x + src.y) * k;
-    bool inside = floor(gs) == id;
-    vec2 suv = src / vec2(asp, 1.0) + 0.5;
-    vec3 face = fx > 0.0 ? SA(suv) : SB(suv);
-    face *= 0.5 + 0.5 * sx;
-    vec2 f = fract(gs) - 0.5;
-    face = mix(face, uRim, smoothstep(0.44, 0.5, max(abs(f.x), abs(f.y))) * 0.5 * (1.0 - sx));
-    col = inside ? face : mix(SA(uv), SB(uv), lp) * 0.3;
-  } else if (uType == 4) {
-    vec2 n = normalize(vec2(1.0, 0.3));
-    float x = dot(c, n);
-    float th = e * PI, ct = cos(th), st = sin(th);
-    col = x < 0.0 ? SA(uv) : SB(uv);
-    if (abs(ct) > 1e-3) {
-      float s = x / ct;
-      if (s > 0.0 && s < 1.6) {
-        if (ct > 0.0) col = SA((c + n * (s - x)) / vec2(asp, 1.0) + 0.5) * (0.55 + 0.45 * ct);
-        else col = SB(uv) * (0.65 + 0.35 * -ct);
-      }
-    }
-    col *= 1.0 - 0.4 * exp(-abs(x) * 12.0) * st;
-  } else if (uType == 5) {
-    float r = length(c);
-    float front = e * 1.7;
-    float inside = smoothstep(front, front - 0.02, r);
-    vec3 b = SB(uv);
-    b = mix(1.0 - b, b, clamp((front - r) * 4.0, 0.0, 1.0));
-    col = mix(SA(uv), b, inside);
-    col = mix(col, 1.0 - col, exp(-abs(r - front) * 28.0) * 0.75 * (1.0 - e * 0.5));
-  } else if (uType == 6) {
-    float k = sin(p * PI);
-    float N = floor(mix(1.0, 7.0, k)) * 2.0;
-    float a = atan(c.y, c.x), r = length(c);
-    float seg = 2.0 * PI / N;
-    float m = mod(a + uTime * 0.2, seg);
-    m = min(m, seg - m);
-    vec2 kuv = vec2(cos(m), sin(m)) * r * (1.0 - 0.18 * k) / vec2(asp, 1.0) + 0.5;
-    vec2 suv = mix(uv, kuv, smoothstep(0.0, 0.35, k));
-    col = mix(SA(suv), SB(suv), smoothstep(0.42, 0.58, p));
-  } else if (uType == 7) {
-    // Eclipse shadow wipe: totality sweeps outward with a blazing corona & diamond-ring flare.
-    vec2 orig = vec2(0.0, 0.04);
-    vec2 q = c - orig;
-    float r = length(q);
-    float rad = mix(0.02, length(vec2(asp, 1.0)) * 0.78, pow(e, 1.35));
-    float d = r - rad;
-    vec2 dir = q / max(r, 1e-4);
-    float fade = sin(p * PI);
-    float warp = exp(-abs(d) * 14.0) * 0.018 * fade;
-    vec2 uvA = uv + dir * warp;
-    vec2 uvB = 0.5 + (uv - 0.5) * mix(1.12, 1.0, e) - dir * warp * 0.6;
-    vec3 a = SA(uvA);
-    a *= 1.0 - 0.58 * exp(-max(0.0, d) * 6.5) * fade;
-    vec3 b = SB(uvB);
-    float inside = smoothstep(0.014, -0.014, d);
-    col = mix(a, b, inside);
-    float diam = pow(max(0.0, dot(dir, normalize(vec2(0.64, 0.76)))), 7.0);
-    float ring = exp(-abs(d) * 58.0) * (1.35 + 1.55 * diam) + exp(-abs(d) * 12.0) * 0.36;
-    float innerHalo = exp(-max(0.0, -d) * 18.0) * 0.25;
-    col += uRim * (ring + innerHalo) * (1.0 - 0.85 * pow(e, 2.2));
-  } else if (uType == 8) {
-    // Dimensional architectural rift: Scene A cleaves diagonally & shears apart, exposing Scene B inside.
-    float ang = -0.46 + sin(uSeed * 1.7) * 0.24;
-    vec2 n = vec2(cos(ang), sin(ang));
-    vec2 t = vec2(-n.y, n.x);
-    float dist = dot(c, n);
-    float halfW = mix(0.0, length(vec2(asp, 1.0)) * 0.68, pow(e, 1.25));
-    float sgn = dist >= 0.0 ? 1.0 : -1.0;
-    float fade = 1.0 - pow(e, 2.5);
-    if (abs(dist) < halfW) {
-      vec2 uvB = 0.5 + (uv - 0.5) * mix(1.18, 1.0, e);
-      col = SB(uvB);
-      float wall = halfW - abs(dist);
-      col *= 1.0 - 0.55 * exp(-wall * 14.0) * fade;
-      col += uRim * (exp(-wall * 70.0) * 1.65 + exp(-wall * 15.0) * 0.34) * fade;
-    } else {
-      vec2 shift = (n * halfW + t * halfW * 0.34) * sgn;
-      vec2 uvA = (c - shift) / vec2(asp, 1.0) + 0.5;
-      col = SA(uvA);
-      float edge = abs(dist) - halfW;
-      col *= 0.82 + 0.18 * (1.0 - e);
-      col += uRim * (exp(-edge * 80.0) * 1.45 + exp(-edge * 20.0) * 0.26) * fade;
-    }
-  } else {
-    col = SA(uv);
-  }
-  vec2 d = uv - 0.5;
+  vec3 col = texture(uA, v_uv).rgb;
+  vec2 d = v_uv - 0.5;
   col *= 1.0 - uVig * dot(d, d) * 1.6;
   col += uLift;
   float g = hash(gl_FragCoord.xy + fract(uTime) * 91.0);
@@ -580,17 +465,60 @@ void main() {
 
   // ---------------------------------------------------------------- journey vocabulary
   const CHAPTERS = ['stairs', 'triangle', 'towers', 'cutouts', 'cube', 'islands', 'moire', 'lattice', 'spiral', 'eclipse', 'abyss', 'cathedral'];
-  // Composite transitions blend two separately rendered scenes; the rest happen inside one world.
-  const COMPOSITE = { portal: 1, droste: 2, tiles: 3, paperfold: 4, invert: 5, mirror: 6, eclipse: 7, rift: 8 };
-  const BIG = ['shatter', 'gravity', 'droste', 'portal', 'invert', 'morph', 'extrude', 'paper', 'eclipse', 'rift'];
-  const SMALL = ['fold', 'twist', 'reveal', 'tiles', 'paperfold', 'mirror', 'extrude', 'portal', 'morph', 'paper', 'eclipse', 'rift'];
-  const CALM = ['fold', 'reveal', 'tiles', 'extrude', 'twist', 'paper', 'eclipse'];
+  // Morph choreographies. L: length in beats. dep: when pieces leave, as a share of the morph. F: flight, as a
+  // share of the morph. Every one is played by the same engine (see `resolveMorph`).
+  const MORPH = {
+    flatten: { L: 16, dep: [0.27, 0.5], F: 0.22 },
+    align: { L: 32, dep: [0.06, 0.2], F: 0.65 },
+    fold: { L: 16, dep: [0.28, 0.5], F: 0.22 },
+    flythrough: { L: 16, dep: [0.05, 0.5], F: 0.4 },
+    dive: { L: 16, dep: [0.05, 0.5], F: 0.4 },
+    ribbon: { L: 16, dep: [0.05, 0.45], F: 0.5 },
+    gravity: { L: 8, dep: [0.1, 0.5], F: 0.4 },
+    quarter: { L: 8, dep: [0, 1], F: 0.125 },
+    growth: { L: 16, dep: [0, 1], F: 0.125 },
+    ripple: { L: 8, dep: [0.06, 0.6], F: 0.25 },
+    lathe: { L: 16, dep: [0.08, 0.5], F: 0.45 },
+    tiles: { L: 16, dep: [0.06, 0.55], F: 0.375 },
+  };
+  const MORPHS = Object.keys(MORPH);
+  // A build holds one of these in a tense in-between state until the drop.
+  const HOLDS = ['ribbon', 'gravity', 'flatten', 'lathe'];
+  const POOL = {
+    calm: ['tiles', 'fold', 'flatten', 'lathe', 'growth', 'dive', 'ripple', 'flythrough', 'ribbon'],
+    drop: ['quarter', 'ripple', 'gravity', 'flythrough', 'growth', 'dive', 'tiles', 'ribbon'],
+    break: ['align', 'dive', 'ribbon', 'lathe', 'fold'],
+    home: ['ripple', 'tiles', 'fold', 'flatten', 'lathe', 'align'],
+  };
+  const IN = (list) => (id) => list.includes(id);
+  const OPEN = IN(['spiral', 'cathedral', 'abyss', 'towers', 'islands', 'lattice', 'eclipse']);
+  const ROUND = IN(['eclipse', 'moire', 'spiral', 'cube', 'abyss', 'islands', 'triangle']);
+  const TALL = IN(['towers', 'stairs', 'eclipse', 'cathedral', 'abyss', 'islands']);
+  const BOXY = IN(['stairs', 'triangle', 'cube', 'towers', 'moire', 'lattice', 'abyss']);
+  const GROUNDED = IN(['stairs', 'towers', 'cutouts', 'islands', 'moire', 'eclipse', 'abyss', 'cathedral']);
+  // Which chapter pairs a choreography suits.
+  const SUITS = {
+    flythrough: (a) => OPEN(a),
+    lathe: (a, b) => ROUND(a) || ROUND(b),
+    growth: (a, b) => TALL(b),
+    quarter: (a, b) => BOXY(a) && BOXY(b),
+    fold: (a, b) => GROUNDED(a) && GROUNDED(b),
+    tiles: (a, b) => BOXY(a) || BOXY(b),
+  };
+  // Per chapter: t0, the local beat it is first seen at (already rich, still building); free, how far the
+  // travelling camera may orbit (0 keeps the one angle an impossible figure needs); view, flatten onto an
+  // elevation (the chapter faces the camera) instead of a plan.
+  const CHX = {
+    stairs: { t0: 2.5, free: 0 }, triangle: { t0: 16, free: 0 }, towers: { t0: 3, free: 1 }, cutouts: { t0: 16, free: 0.35, view: 1 },
+    cube: { t0: 16, free: 0.5 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.5 },
+    spiral: { t0: 16, free: 0.12, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.45 }, cathedral: { t0: 16, free: 0.7, view: 1 },
+  };
   const DOT_LITE = [255, 236, 218];
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'A journey through impossible architecture: tiles fold into endless stairs, towers grow on the kick, the world turns on the drop.',
+    description: 'One continuous shot through impossible architecture: every world morphs into the next, piece by piece, in time with the music.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -611,46 +539,49 @@ void main() {
         return u;
       };
       const prog = (vs, fs) => { const p = G.createProgram(vs, fs); return { p, u: uniformsOf(p) }; };
-      const scene = prog(VS, SCENE_FS);
-      const shadowP = prog(VS, SHADOW_FS);
+      // Plain boxes use a 36-vertex mesh; every other shape, and any piece changing shape, uses the morphable one.
+      const SCENE = [prog(vsSrc(false), SCENE_FS), prog(vsSrc(true), SCENE_FS)];
+      const SHADOW = [prog(vsSrc(false), SHADOW_FS), prog(vsSrc(true), SHADOW_FS)];
       const sky = prog(G.FULLSCREEN_VERT, SKY_FS);
-      const comp = prog(G.FULLSCREEN_VERT, COMP_FS);
+      const post = prog(G.FULLSCREEN_VERT, POST_FS);
       const typeP = prog(QUAD_VS, TYPE_FS);
       const emptyVao = G.createVertexArray();
 
       // ---- meshes and instance lists
-      const meshes = MESH_SRC.map((make) => {
-        const data = new Float32Array(make());
+      const mkVbo = (arr) => {
         const vbo = G.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-        return { vbo, count: data.length / 6 };
-      });
-      function makeList(m, cap) {
-        const data = new Float32Array(cap * 16), buf = G.createBuffer(), vao = G.createVertexArray();
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+        return vbo;
+      };
+      const boxV = boxMesh(), uniV = uniMesh();
+      const VBO = [mkVbo(boxV), mkVbo(uniV)], VERTS = [boxV.length / 6, uniV.length / 30];
+      const IST = 20;
+      function makeList(uni, cap) {
+        const data = new Float32Array(cap * IST), buf = G.createBuffer(), vao = G.createVertexArray();
+        const nv = uni ? 10 : 2;
         gl.bindVertexArray(vao);
-        gl.bindBuffer(gl.ARRAY_BUFFER, meshes[m].vbo);
-        gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
-        gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+        gl.bindBuffer(gl.ARRAY_BUFFER, VBO[uni]);
+        for (let k = 0; k < nv; k++) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 3, gl.FLOAT, false, nv * 12, k * 12); }
         gl.bindBuffer(gl.ARRAY_BUFFER, buf);
         gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
-        for (let k = 0; k < 4; k++) {
-          gl.enableVertexAttribArray(2 + k);
-          gl.vertexAttribPointer(2 + k, 4, gl.FLOAT, false, 64, k * 16);
-          gl.vertexAttribDivisor(2 + k, 1);
+        for (let k = 0; k < 5; k++) {
+          gl.enableVertexAttribArray(nv + k);
+          gl.vertexAttribPointer(nv + k, 4, gl.FLOAT, false, IST * 4, k * 16);
+          gl.vertexAttribDivisor(nv + k, 1);
         }
         gl.bindVertexArray(null);
-        return { m, cap, data, buf, vao, n: 0 };
+        return { uni, cap, data, buf, vao, n: 0 };
       }
-      const OPA = CAP.map((c, m) => makeList(m, c));
-      const REF = CAP.map((c, m) => makeList(m, c >> 1));
-      const GLS = makeList(BOX, 8);
-      const ALL = [...OPA, ...REF, GLS];
+      // Families: 0 the world, 1 its reflection under water, 2 the water sheet.
+      const LB = [makeList(0, 3000), makeList(0, 1500), makeList(0, 4)];
+      const LU = [makeList(1, 900), makeList(1, 500)];
+      const ALL = [...LB, ...LU];
 
-      // ---- render targets: MSAA scene, resolved A/B, shadow map
+      // ---- render targets: MSAA scene, its resolve, shadow map
       const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
       const msaaFbo = G.createFramebuffer(), msaaColor = G.createRenderbuffer(), msaaDepth = G.createRenderbuffer();
-      const tA = G.createTarget(4, 4, { type: 'byte' }), tB = G.createTarget(4, 4, { type: 'byte' });
+      const tA = G.createTarget(4, 4, { type: 'byte' });
       const shadowTex = G.createTexture(), shadowFbo = G.createFramebuffer();
       let shadowSize = 0;
       function sizeShadow(n) {
@@ -690,7 +621,6 @@ void main() {
         gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         tA.resize(rw, rh);
-        tB.resize(rw, rh);
         sizeShadow(q === 'full' ? 2048 : q === 'home' ? 1024 : 512);
         lastQ = q;
       }
@@ -751,14 +681,14 @@ void main() {
         for (let i = 0; i < 3; i++) k.gnd[i] += 0.02;
       }
 
-      // ---- emit: one instance into the current list, through the active transition modifier
+      // ---- emit: a chapter writes its pieces into a scratch set; the engine draws them (or a morph of two sets)
+      // piece: 0-2 position, 3-5 scale, 6-9 rotation, 10 shape, 11 material, 12 emissive, 13 visibility, 14 tint, 15 bias
+      const STR = 16;
+      const mkSet = (cap) => ({ d: new Float32Array(cap * STR), n: 0, cap });
+      const SA = [mkSet(3000), mkSet(1500), mkSet(4)], SB = [mkSet(3000), mkSet(1500), mkSet(4)];
+      let SINK = SA, FAM = 0;
       let QX = 0, QY = 0, QZ = 0, QW = 1, TINT = 0, VIS = 1, BIAS = 0;
-      let LISTS = OPA, ROLE = 0, TK = '', TP = 0, MATOFF = 0, WYAW = 0, NEXTI = 0, SWEEP = 0;
       let CX = 0, CY = 0, CZ = 0, CR = 1, GY = 0;
-      const I = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, qx: 0, qy: 0, qz: 0, qw: 1, vis: 1, flat: 0 };
-      // Paper transition: how flat each chapter is, its card normals (A, B) and card centres.
-      let PFA = 0, PFB = 0;
-      const FLAT = new Float32Array(12);
       function rot(ax, ay, az, a) {
         const s = Math.sin(a / 2);
         QX = ax * s; QY = ay * s; QZ = az * s; QW = Math.cos(a / 2);
@@ -770,123 +700,32 @@ void main() {
         const z = bw * QZ + bx * QY - by * QX + bz * QW, w = bw * QW - bx * QX - by * QY - bz * QZ;
         QX = x; QY = y; QZ = z; QW = w;
       }
-      // Rotate the current instance about a pivot (world space).
-      function turn(ax, ay, az, a, px, py, pz) {
-        const s = Math.sin(a / 2), bx = ax * s, by = ay * s, bz = az * s, bw = Math.cos(a / 2);
-        const vx = I.x - px, vy = I.y - py, vz = I.z - pz;
-        const cx = by * vz - bz * vy + bw * vx, cy = bz * vx - bx * vz + bw * vy, cz = bx * vy - by * vx + bw * vz;
-        I.x = px + vx + 2 * (by * cz - bz * cy); I.y = py + vy + 2 * (bz * cx - bx * cz); I.z = pz + vz + 2 * (bx * cy - by * cx);
-        const x = bw * I.qx + bx * I.qw + by * I.qz - bz * I.qy, y = bw * I.qy - bx * I.qz + by * I.qw + bz * I.qx;
-        const z = bw * I.qz + bx * I.qy - by * I.qx + bz * I.qw, w = bw * I.qw - bx * I.qx - by * I.qy - bz * I.qz;
-        I.qx = x; I.qy = y; I.qz = z; I.qw = w;
-      }
       let PVON = false, PAX = 0, PAY = 0, PAZ = 0, PANG = 0, PPX = 0, PPY = 0, PPZ = 0;
+      // Turn the next piece about a pivot (world space).
       function pivotNext(ax, ay, az, a, px, py, pz) { PVON = true; PAX = ax; PAY = ay; PAZ = az; PANG = a; PPX = px; PPY = py; PPZ = pz; }
       function center(x, y, z, r, ground) { CX = x; CY = y; CZ = z; CR = Math.max(1, r); GY = ground === undefined ? y : ground; }
-      function modify(idx) {
-        const h = hash(idx * 1.37 + 0.3), out = ROLE === 1, p = TP;
-        const dx = I.x - CX, dz = I.z - CZ, dl = Math.hypot(dx, dz), dn = clamp(dl / CR);
-        switch (TK) {
-          case 'fold': {
-            const k = out ? ease(clamp(clamp(p * 1.6) * 1.5 - dn * 0.5)) : 1 - ease(clamp(clamp((p - 0.35) * 1.6) * 1.5 - dn * 0.5));
-            if (out && k > 0.97) { I.vis = 0; return; }
-            if (!out && k > 0.995) { I.vis = 0; return; }
-            const ax = dl > 0.01 ? -dz / dl : 1, az = dl > 0.01 ? dx / dl : 0;
-            turn(ax, 0, az, k * PI * 0.5 * (out ? 1 : -1), I.x, I.y - I.sy * 0.5, I.z);
-            break;
-          }
-          case 'shatter': {
-            if (out) {
-              const k = clamp(p * 1.5 - h * 0.5);
-              if (k <= 0) break;
-              const ux = dx + (h - 0.5) * 2, uy = 2 + h * 4, uz = dz + (hash(idx + 9) - 0.5) * 2, ul = Math.hypot(ux, uy, uz) || 1;
-              const m = k * k * 16;
-              I.x += (ux / ul) * m; I.y += (uy / ul) * m; I.z += (uz / ul) * m;
-              turn(0.6, 0.48, 0.64, k * 6 * (h - 0.4), I.x, I.y, I.z);
-              const s = 1 - k; I.sx *= s; I.sy *= s; I.sz *= s;
-            } else {
-              const k = 1 - ease(clamp((p - 0.3) * 1.8 - h * 0.4));
-              if (k > 0.999) { I.vis = 0; return; }
-              I.y += k * k * 14;
-              turn(0.48, 0.6, 0.64, k * 4, I.x, I.y, I.z);
-            }
-            break;
-          }
-          case 'extrude': {
-            const k = out ? ease5(clamp(p * 2.15)) : 1 - ease5(clamp((p - 0.44) * 2.15 - dn * 0.18));
-            const flat = 1 - 0.94 * k;
-            I.y = GY + (I.y - GY) * flat;
-            I.sy = Math.max(0.05, I.sy * flat);
-            if (out) {
-              const s = 1 - ease(clamp((p - 0.42) / 0.14));
-              I.sx *= s; I.sz *= s;
-              if (s < 0.02) I.vis = 0;
-            } else {
-              const s = ease(clamp((p - 0.36) / 0.16));
-              I.sx *= s; I.sz *= s;
-              if (s < 0.02) I.vis = 0;
-            }
-            break;
-          }
-          case 'reveal': {
-            const u = (dx * Math.cos(SWEEP) + dz * Math.sin(SWEEP)) / CR, f = p * 2.8 - 1.4;
-            const v = out ? clamp((u - f + 0.25) / 0.3) : 1 - clamp((u - f + 0.05) / 0.3);
-            const crest = Math.max(0, 1 - Math.abs(u - f) * 3);
-            I.y += crest * crest * 0.8;
-            const s = Math.sqrt(v); I.sx *= s; I.sy *= s; I.sz *= s;
-            if (v < 0.02) I.vis = 0;
-            break;
-          }
-          case 'twist': {
-            const swap = 0.5 + (h - 0.5) * 0.14;
-            if (out ? p > swap : p < swap) { I.vis = 0; return; }
-            break;
-          }
-          case 'gravity': {
-            if (out) {
-              const k = clamp(p * 1.7 - h * 0.7);
-              I.y -= k * k * 18;
-              const s = 1 - k * k * k; I.sx *= s; I.sy *= s; I.sz *= s;
-            } else {
-              const k = 1 - ease(clamp((p - 0.35) * 1.7 - h * 0.5));
-              if (k > 0.999) { I.vis = 0; return; }
-              I.y -= k * k * 18;
-            }
-            break;
-          }
-          case 'paper': {
-            // A squashes onto a card along its view axis and turns away; B turns in as a card and inflates.
-            I.flat = out ? PFA : -PFB;
-            const v = out ? 1 - ease(clamp((p - 0.7 - (1 - dn) * 0.12) / 0.18)) : ease(clamp((p - 0.1 - dn * 0.18) / 0.22));
-            if (v < 0.02) { I.vis = 0; return; }
-            I.sx *= v; I.sy *= v; I.sz *= v;
-            break;
-          }
-          case 'morph': {
-            const v = out ? 1 - clamp((p - 0.18 - (1 - dn) * 0.3) * 5) : clamp((p - 0.42 - dn * 0.25) * 4);
-            if (v < 0.02) { I.vis = 0; return; }
-            const s = ease(v); I.sx *= s; I.sy *= s; I.sz *= s;
-            break;
-          }
-        }
-      }
       function E(m, x, y, z, sx, sy, sz, mat, em) {
-        I.x = x; I.y = y; I.z = z; I.sx = sx; I.sy = sy; I.sz = sz;
-        I.qx = QX; I.qy = QY; I.qz = QZ; I.qw = QW; I.vis = VIS; I.flat = 0;
-        const tint = TINT, bias = BIAS;
+        let qx = QX, qy = QY, qz = QZ, qw = QW;
+        const tint = TINT, bias = BIAS, vis = VIS;
         QX = QY = QZ = 0; QW = 1; TINT = 0; VIS = 1; BIAS = 0;
-        const idx = NEXTI++;
-        if (PVON) { PVON = false; turn(PAX, PAY, PAZ, PANG, PPX, PPY, PPZ); }
-        if (WYAW) turn(0, 1, 0, WYAW, CX, 0, CZ);
-        if (ROLE) modify(idx);
-        if (I.vis < 0.01) return;
-        const L = LISTS[m];
-        if (L.n >= L.cap) return;
-        const d = L.data, o = L.n++ * 16;
-        d[o] = I.x; d[o + 1] = I.y; d[o + 2] = I.z; d[o + 3] = mat + MATOFF;
-        d[o + 4] = I.sx; d[o + 5] = I.sy; d[o + 6] = I.sz; d[o + 7] = em || 0;
-        d[o + 8] = I.qx; d[o + 9] = I.qy; d[o + 10] = I.qz; d[o + 11] = I.qw;
-        d[o + 12] = Math.min(1, I.vis); d[o + 13] = tint; d[o + 14] = I.flat; d[o + 15] = bias;
+        if (PVON) {
+          PVON = false;
+          const s = Math.sin(PANG / 2), bx = PAX * s, by = PAY * s, bz = PAZ * s, bw = Math.cos(PANG / 2);
+          const vx = x - PPX, vy = y - PPY, vz = z - PPZ;
+          const cx = by * vz - bz * vy + bw * vx, cy = bz * vx - bx * vz + bw * vy, cz = bx * vy - by * vx + bw * vz;
+          x = PPX + vx + 2 * (by * cz - bz * cy); y = PPY + vy + 2 * (bz * cx - bx * cz); z = PPZ + vz + 2 * (bx * cy - by * cx);
+          const ax = bw * qx + bx * qw + by * qz - bz * qy, ay = bw * qy - bx * qz + by * qw + bz * qx;
+          const az = bw * qz + bx * qy - by * qx + bz * qw, aw = bw * qw - bx * qx - by * qy - bz * qz;
+          qx = ax; qy = ay; qz = az; qw = aw;
+        }
+        const S = SINK[FAM];
+        if (S.n >= S.cap) return;
+        const d = S.d, o = S.n++ * STR;
+        // sizes stay positive so they can be blended geometrically
+        d[o] = x; d[o + 1] = y; d[o + 2] = z;
+        d[o + 3] = Math.max(1e-4, Math.abs(sx)); d[o + 4] = Math.max(1e-4, Math.abs(sy)); d[o + 5] = Math.max(1e-4, Math.abs(sz));
+        d[o + 6] = qx; d[o + 7] = qy; d[o + 8] = qz; d[o + 9] = qw;
+        d[o + 10] = m; d[o + 11] = mat; d[o + 12] = em || 0; d[o + 13] = vis; d[o + 14] = tint; d[o + 15] = bias;
       }
 
       // ---------------------------------------------------------------- chapters
@@ -1062,7 +901,8 @@ void main() {
           build(e, P) {
             center(0, 0, 0, P.G * 1.4, 0);
             E(BOX, 0, -0.2, 0, P.G * 2.3 + 0.8, 0.4, P.G * 2.3 + 0.8, 4, 0);
-            const grow = (e.kicks * 0.5 + e.lb * 0.2) % 16;
+            // storeys rise on the kick, then come down again: the skyline never resets
+            const g0 = (e.kicks * 0.5 + e.lb * 0.2) % 22, grow = 5 + (g0 < 11 ? g0 : 22 - g0);
             const SH = 0.8;
             const top = new Map();
             for (const t of P.list) {
@@ -1269,12 +1109,12 @@ void main() {
               }
             }
             // The water reflects other buildings than the ones above it.
-            LISTS = REF;
+            FAM = 1;
             for (const t of P.list) isl(t, (t.type + 2) % 4, 0.6);
-            LISTS = OPA;
-            LISTS = [GLS];
+            FAM = 0;
+            FAM = 2;
             E(0, 0, WY, 0, 60, 0.04, 60, 7, 0);
-            LISTS = OPA;
+            FAM = 0;
           },
           cam(e, P, c) {
             c.tx = 0; c.ty = 0; c.tz = 0;
@@ -1318,16 +1158,17 @@ void main() {
           build(e, P) {
             const S = P.S, N = P.N, span = N * S, h = (N - 1) / 2 * S;
             center(0, 0, 0, span * 0.6, -h);
-            const sh = (e.lb * 0.5) % S;
-            const th = 0.17;
+            const sh = (e.lb * 0.3) % S;
+            // the outermost planes thin to nothing, so the endless scroll has no seam
+            const tp = (u) => clamp((h + S / 2 - Math.abs(u + S / 2)) / S);
             for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
-              const u = a * S - h - sh, v = b * S - h - sh;
+              const u = a * S - h - sh, v = b * S - h - sh, th = 0.17 * Math.min(tp(u), tp(v));
               E(BOX, 0, u, v, span, th, th, 0, 0);
               E(BOX, u, 0, v, th, span, th, 1, 0);
               E(BOX, u, v, 0, th, th, span, 2, 0);
             }
             for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) {
-              const s = 0.42 + 0.18 * e.kick * e.K;
+              const s = (0.42 + 0.18 * e.kick * e.K) * Math.min(tp(i * S - h - sh), tp(j * S - h - sh), tp(k * S - h - sh));
               const lit = hash(i * 7 + j * 13 + k * 29 + Math.floor(e.lt * 3)) > 0.85;
               E(BOX, i * S - h - sh, j * S - h - sh, k * S - h - sh, s, s, s, lit ? 6 : 3, lit ? 0.5 + e.hat : 0);
             }
@@ -1339,9 +1180,9 @@ void main() {
           },
           cam(e, P, c) {
             c.tx = 0; c.ty = 0; c.tz = 0;
-            c.yaw = PI / 4 + e.lt * 0.07; c.elev = 0.5 + Math.sin(e.lt * 0.11) * 0.25; c.size = 2.4; c.persp = 0.95;
+            c.yaw = PI / 4 + e.lt * 0.07; c.elev = 0.5 + Math.sin(e.lt * 0.11) * 0.25; c.size = 3; c.persp = 0.85;
             c.roll = Math.sin(e.lt * 0.13) * 0.25 * e.K;
-            c.sunAz = -0.5; c.sunEl = 0.7; c.lr = 9; c.fogN = 1.5; c.fogF = 7.5;
+            c.sunAz = -0.5; c.sunEl = 0.7; c.lr = 9; c.fogN = 1.5; c.fogF = 8.5;
           },
         },
 
@@ -1351,14 +1192,13 @@ void main() {
           build(e, P) {
             center(0, 0, -9, 7, -4);
             const step = e.lb * 0.25, ph = step % 1, base = Math.floor(step);
-            for (let i = 0; i < P.n; i++) {
+            for (let i = -2; i < P.n; i++) {
               const f = i - ph;
-              if (f < -0.25) continue;
               const fadeOut = clamp((P.n - 2 - f) / 3);
               const s = 6.2 * Math.pow(P.k, f) * fadeOut;
               const z = 0.35 - f * 1.35;
               const a = f * P.th * P.dir + e.lt * 0.08 * P.dir;
-              const gi = i + base;
+              const gi = i + base + 400;
               const cs = Math.cos(a), sn = Math.sin(a);
               // Shift arch slightly along its local up vector so the hollow opening sits dead-center on the tunnel axis.
               const ox = -sn * 0.08 * s, oy = cs * 0.08 * s;
@@ -1658,12 +1498,12 @@ void main() {
               E(BALL, mx, y, mz, s, s, s, 6, 0.55 + e.hat * 1.1);
             }
             // Inverted ghost-cathedral reflected in the black mirror water
-            LISTS = REF;
+            FAM = 1;
             drawHall(true);
-            LISTS = OPA;
-            LISTS = [GLS];
+            FAM = 0;
+            FAM = 2;
             E(0, 0, WY, 0, 240, 0.04, 240, 7, 0);
-            LISTS = OPA;
+            FAM = 0;
           },
           cam(e, P, c) {
             c.tx = 0; c.ty = 0.7; c.tz = 0;
@@ -1673,31 +1513,34 @@ void main() {
         },
       };
 
+      Object.keys(CHX).forEach((id) => Object.assign(CH[id], CHX[id]));
+
       // ---------------------------------------------------------------- journey state
       const SLOT_ORDERS = [[0, 1, 3, 4], [1, 0, 4, 3], [3, 1, 0, 4], [4, 0, 1, 3], [0, 4, 3, 1], [1, 3, 0, 4]];
-      function makeChapter(id, seedRand) {
+      function makeChapter(id, seedRand, at) {
         const r = seedRand || createRng(Math.floor(rand() * 4294967295));
-        const dark = !!CH[id].dark;
+        const def = CH[id], dark = def.dark ? 1 : 0, t0 = at == null ? def.t0 : at, st = def.style;
         return {
-          id, def: CH[id], P: CH[id].init(r), lt: 0, lb: 0, kicks: 0, snares: 0, snAt: -9,
-          len: 6 + ((r() * 5) | 0), slots: SLOT_ORDERS[(r() * SLOT_ORDERS.length) | 0],
-          mats: new Float32Array(24),
+          id, def, P: def.init(r), lt: t0 / 2, lb: t0, kicks: Math.floor(t0), snares: Math.floor(t0 / 2), snAt: -9,
+          rate: 1, bars: 0, age: 0, slots: SLOT_ORDERS[(r() * SLOT_ORDERS.length) | 0],
+          mats: new Float32Array(24), C: [0, 0, 0, 1, 0],
           sky: {
             top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0],
             sx: dark ? (r() - 0.5) * 0.52 : (r() - 0.5) * 1.1,
             sy: dark ? 0.08 + r() * 0.07 : 0.12 + r() * 0.2,
-            sr: dark ? 0.082 + r() * 0.022 : (r() < 0.2 ? 0 : 0.06 + r() * 0.07),
+            sr: dark ? 0.082 + r() * 0.022 : 0.06 + r() * 0.07,
+            dark, st: [st === 0 ? 1 : 0, st === 1 ? 1 : 0, st === 2 ? 1 : 0, st === 3 ? 1 : 0],
           },
           look: '',
         };
       }
-      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, lastT: '', roll: 0, rollFrom: 0, rollTo: 0 };
+      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, lastM: '', spin: 0, log: [] };
       J.a = makeChapter(CHAPTERS[(rand() * CHAPTERS.length) | 0]);
 
       function pickNext() {
         let pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id) && !J.pairs.has(J.a.id + '>' + id));
         if (!pool.length) { J.pairs.clear(); pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id)); }
-        // Encourage natural day <-> night rhythm so darker scenes contrast regularly with bright ones.
+        // Encourage a day <-> night rhythm so the dark worlds contrast regularly with the bright ones.
         const darkNow = !!J.a.def.dark;
         const darkPool = pool.filter((id) => !!CH[id].dark);
         const lightPool = pool.filter((id) => !CH[id].dark);
@@ -1709,69 +1552,170 @@ void main() {
         if (J.recent.length > 3) J.recent.shift();
         return id;
       }
-      function pickTransition(big, home, moodShift) {
-        if (moodShift && !home) {
-          const shiftPool = ['eclipse', 'rift', 'portal', 'invert'].filter((k) => k !== J.lastT);
-          if (shiftPool.length && rand() < 0.78) {
-            const k = shiftPool[(rand() * Math.min(2, shiftPool.length)) | 0];
-            J.used[k] = (J.used[k] || 0) + 1;
-            J.lastT = k;
-            return k;
-          }
-        }
-        const src = home ? CALM : big ? BIG : SMALL;
-        const pool = src.filter((k) => k !== J.lastT);
+      // The least used choreography that suits the pair; never the one that just played.
+      function pickMorph(pool, aId, bId) {
+        let c = pool.filter((k) => k !== J.lastM);
         let best = Infinity;
-        for (const k of pool) best = Math.min(best, J.used[k] || 0);
-        const fresh = pool.filter((k) => (J.used[k] || 0) <= best + 0.5);
-        const k = fresh[(rand() * fresh.length) | 0];
+        for (const k of c) best = Math.min(best, J.used[k] || 0);
+        c = c.filter((k) => (J.used[k] || 0) === best);
+        const fit = c.filter((k) => !SUITS[k] || SUITS[k](aId, bId));
+        if (fit.length) c = fit;
+        const k = c[(rand() * c.length) | 0];
         J.used[k] = (J.used[k] || 0) + 1;
-        J.lastT = k;
+        J.lastM = k;
         return k;
       }
-      function startTransition(bps, big, home) {
+      function newMorph(kind, held, slow) {
+        const M = MORPH[kind];
+        return {
+          kind, M, L: M.L * (slow && M.L < 32 ? 2 : 1), mb: 0, held, rel: -1, relMb: 0, relDur: 0.22, tail: 0.9, relSlow: false,
+          pg0: 0, wl0: 0, P: 0, Pc: 0, wl: 0, dir: rand() < 0.5 ? 1 : -1, r1: rand(), spin: 0, ten: 0,
+          N: [0, 0], nA: -1, nB: -1, fo: [0, 0, 0], fs: 1, steps: [], seed: 0, anchor: -1,
+          n: [0, 1, 0], plan: 1, v: [0, 0, 1], p0: [0, 0, 0], dv: [0, 0, -1], tube: 1, yawN: 0, th0: 0, rho: 0, skyRoll: 0, yaw0: 0,
+        };
+      }
+      function startMorph(sec, home, t) {
+        const held = sec === 'build';
         const nextId = pickNext();
-        const moodShift = !!J.a.def.dark !== !!CH[nextId].dark;
-        const type = pickTransition(big, home, moodShift);
+        const kind = pickMorph(held ? HOLDS : home ? POOL.home : POOL[sec] || POOL.calm, J.a.id, nextId);
         J.b = makeChapter(nextId);
-        const beats = big ? 4 : 6;
-        const dur = clamp(beats / bps, 1.5, 5) * (home ? 1.6 : 1) / (ctx.settings.pace || 1);
-        J.tr = { type, p: 0, dur, sweep: rand() * TAU, seed: rand() * 100 };
-        J.rollFrom = J.roll;
-        J.rollTo = type === 'gravity' ? J.roll + (rand() < 0.5 ? 1 : -1) * PI * (rand() < 0.3 ? 1 : 0.5) : 0;
+        J.b.rate = 0;
+        const tr = J.tr = newMorph(kind, held, sec === 'break' || home);
+        const pace = ctx.settings.pace || 1;
+        if (pace >= 1.5 && tr.L > 8) tr.L /= 2;
+        else if (pace <= 0.7 && tr.L < 32) tr.L *= 2;
+        J.log.push({ t, kind, a: J.a.id, b: nextId, held, beats: tr.L, end: -1 });
       }
 
       // ---------------------------------------------------------------- audio envelopes
       const e = { lt: 0, lb: 0, kicks: 0, snares: 0, snPh: 1, bp: 0, K: 1, bass: 0, mid: 0, high: 0, kick: 0, hat: 0, drop: 0, brk: 0, bld: 0, spec: null };
-      let kickE = 0, snareE = 0, hatE = 0, wDrop = 0, wBreak = 0, wBuild = 0, warp = 0, secName = '', secAge = 0, lastBar = 0, rippleAge = 9;
+      let kickE = 0, hatE = 0, wDrop = 0, wBreak = 0, wBuild = 0, warp = 0, secName = '', secAge = 0, lastBar = 0, rippleAge = 9, rippleAmp = 0;
+      let MB = 0, NOW = 0, lvlS = 0.8, bassS = 0, midS = 0, nKick = 0, nSnare = 0, nHat = 0, lastSnare = -9;
+      const specS = new Float32Array(128);
+      // Recent onsets, for the per-piece impulse responses: [time, strength, count].
+      const EV = { k: [], s: [], h: [] };
+      const onset = (list, t, a, n, max) => { list.push([t, a, n]); if (list.length > max) list.shift(); };
+      // Springs: the kick pulse pieces follow, the camera dolly and the drop hit. Each follows a target, so
+      // position and velocity stay continuous.
+      const kickS = { x: 0, v: 0 }, dolly = { x: 0, v: 0 }, hitS = { x: 0, v: 0 };
+      let dollyT = 0, hitT = 0;
+      function spring(s, target, w, z, dt) {
+        let n = Math.max(1, Math.ceil(dt * 240));
+        const h = dt / n;
+        while (n--) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+      }
       function env(c, t) {
         e.lt = c.lt; e.lb = c.lb; e.kicks = c.kicks; e.snares = c.snares; e.snPh = clamp((t - c.snAt) * 2);
       }
+      function emitChapter(c, sink, t) {
+        env(c, t);
+        SINK = sink; FAM = 0;
+        for (const S of sink) S.n = 0;
+        c.def.build(e, c.P);
+        c.C[0] = CX; c.C[1] = CY; c.C[2] = CZ; c.C[3] = CR; c.C[4] = GY;
+      }
 
       // ---------------------------------------------------------------- camera
+      // One camera for the whole journey: target, yaw, elevation, size, the ortho <-> perspective blend, plus
+      // the light, fog and water that travel with it. A chapter proposes a camera; a morph blends two of them;
+      // the travel layer and the springs ride on top. Every term is continuous in value and in velocity.
       const camA = {}, camB = {}, cam = {};
       const VP = new Float32Array(16), LVP = new Float32Array(16), Vm = new Float32Array(16), Pm = new Float32Array(16);
       const fwd = new Float32Array(3), tgt = new Float32Array(3), sunV = new Float32Array(3);
       function camOf(c, out) {
         out.roll = 0; out.water = null; out.twist = 0;
         c.def.cam(e, c.P, out);
+        out.roll = 0;
+        out.free = c.def.free; out.unit = 1;
+        out.sunW = out.sunAz + out.yaw;
+        out.wat = out.water != null ? 1 : 0;
+        out.wy = out.water != null ? out.water : 0;
+        out.hf = (out.water != null ? out.water : c.C[4]) - 1.5;
+        out.cx = c.C[0]; out.cy = c.C[1]; out.cz = c.C[2]; out.cr = c.C[3]; out.gy = c.C[4];
       }
-      // The view axis of a chapter camera, turned with its world by `yaw`, into FLAT at offset o.
-      function flatAxis(c, yaw, o) {
-        const el = clamp(c.elev, -1.5, 1.52), y = c.yaw + yaw;
-        FLAT[o] = Math.cos(el) * Math.sin(y); FLAT[o + 1] = Math.sin(el); FLAT[o + 2] = Math.cos(el) * Math.cos(y);
+      // Put chapter B's camera into the world: B may stand somewhere else, at another scale.
+      function frameCam(c, tr) {
+        const s = tr.fs, o = tr.fo;
+        c.tx = o[0] + s * c.tx; c.ty = o[1] + s * c.ty; c.tz = o[2] + s * c.tz;
+        c.cx = o[0] + s * c.cx; c.cy = o[1] + s * c.cy; c.cz = o[2] + s * c.cz; c.gy = o[1] + s * c.gy;
+        c.wy = o[1] + s * c.wy; c.hf = o[1] + s * c.hf;
+        c.size *= s; c.lr *= s; c.fogN *= s; c.fogF *= s; c.cr *= s; c.unit = s;
       }
-      function blendCam(a, b, t, out) {
-        for (const k of ['tx', 'ty', 'tz', 'elev', 'size', 'persp', 'sunEl', 'lr', 'fogN', 'fogF', 'roll', 'twist']) out[k] = lerp(a[k] || 0, b[k] || 0, t);
-        let dy = (b.yaw - a.yaw) % TAU; if (dy > PI) dy -= TAU; if (dy < -PI) dy += TAU;
-        out.yaw = a.yaw + dy * t;
-        let ds = (b.sunAz - a.sunAz) % TAU; if (ds > PI) ds -= TAU; if (ds < -PI) ds += TAU;
-        out.sunAz = a.sunAz + ds * t;
-        out.water = t < 0.5 ? a.water : b.water;
+      const CAM_LIN = ['tx', 'ty', 'tz', 'elev', 'persp', 'twist', 'sunEl', 'hf', 'free', 'cx', 'cy', 'cz', 'gy'];
+      const CAM_GEO = ['size', 'lr', 'fogN', 'fogF', 'unit', 'cr'];
+      function mixCam(a, b, w, out) {
+        for (const k of CAM_LIN) out[k] = lerp(a[k], b[k], w);
+        for (const k of CAM_GEO) out[k] = glerp(a[k], b[k], w);
+        out.yaw = mixA(a.yaw, b.yaw, w);
+        out.sunW = mixA(a.sunW, b.sunW, w);
+        out.roll = 0;
+        // Water drains into the fog below, or rises out of it.
+        if (a.wat && b.wat) { out.wy = lerp(a.wy, b.wy, w); out.wat = 1; }
+        else if (a.wat) { out.wy = a.wy - 9 * a.unit * w * w; out.wat = 1 - w; }
+        else if (b.wat) { out.wy = b.wy - 9 * b.unit * (1 - w) * (1 - w); out.wat = w; }
+        else { out.wy = 0; out.wat = 0; }
+      }
+      // The travel layer: an eight-bar orbit (yaw and elevation in quadrature, so it never stops), a four-bar
+      // dolly breath, and a pan instead of an orbit where a chapter needs its one impossible angle.
+      function travel(c, K) {
+        const th = (MB / 32) * TAU, amp = (lvlS + 0.7 * wBreak) * Math.min(1.2, K), fr = c.free;
+        c.yawPre = c.yaw;
+        c.yaw += fr * 0.55 * amp * Math.sin(th);
+        c.elev = clamp(c.elev + fr * 0.11 * amp * Math.cos(th), 0.015, 1.52);
+        const pan = (1 - fr) * 0.09 * amp * c.size;
+        c.tx += Math.cos(c.yaw) * pan * Math.sin(th);
+        c.tz -= Math.sin(c.yaw) * pan * Math.sin(th);
+        c.ty += pan * 0.6 * Math.cos(th) - hitS.x * c.size * 0.035;
+        // a break is wide and slow; every kick pushes in a little
+        c.size *= (1 + 0.07 * amp * Math.sin(2 * th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
+        // where the lens is, so that nothing passes through it (see `clearLens`)
+        const fov = lerp(0.012, 1.0, clamp(c.persp)), D = (c.size * Math.max(1, 1.6 / (rw / rh))) / Math.tan(fov / 2);
+        const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
+        EYE[0] = c.tx + dx * D; EYE[1] = c.ty + dy * D; EYE[2] = c.tz + dz * D; EYE[3] = -dx; EYE[4] = -dy; EYE[5] = -dz; EYE[6] = D;
+        EYE[7] = c.persp > 0.25 ? 1 : 0;
+      }
+      const EYE = new Float32Array(8), E3 = [0, 0, 0];
+      // Pieces part around the lens: one that would come too close is slid sideways, off the view axis, by
+      // exactly the shortfall, so the camera can fly through a structure without anything filling the frame.
+      // eye (in a box's frame) to the nearest point of a box centred at (cx, cy, 0): the gap in V1, its length returned
+      function boxGap(cx, cy, hx, hy, hz) {
+        V1[0] = E3[0] - cx - clamp(E3[0] - cx, -hx, hx); V1[1] = E3[1] - cy - clamp(E3[1] - cy, -hy, hy); V1[2] = E3[2] - clamp(E3[2], -hz, hz);
+        return Math.hypot(V1[0], V1[1], V1[2]);
+      }
+      function clearLens(idx) {
+        if (!EYE[7]) return;
+        const D = EYE[6], q = o.q, hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
+        E3[0] = EYE[0] - o.x; E3[1] = EYE[1] - o.y; E3[2] = EYE[2] - o.z;
+        Q3[0] = -q[0]; Q3[1] = -q[1]; Q3[2] = -q[2]; Q3[3] = q[3];
+        qVec(Q3, E3);
+        let dist, clear = 0.16 * D;
+        if (o.sf < 0.5 ? o.sa === ARCH : o.sb === ARCH) {
+          // an arch is a gateway: only its legs and its lintel can block the lens
+          let bx = 0, by = 0, bz = 0;
+          dist = 1e9;
+          for (let i = 0; i < 3; i++) {
+            const d = i < 2 ? boxGap((i ? 0.75 : -0.75) * hx, 0, 0.25 * hx, hy, hz) : boxGap(0, 0.75 * hy, 0.5 * hx, 0.25 * hy, hz);
+            if (d < dist) { dist = d; bx = V1[0]; by = V1[1]; bz = V1[2]; }
+          }
+          V1[0] = bx; V1[1] = by; V1[2] = bz;
+        } else {
+          dist = boxGap(0, 0, hx, hy, hz);
+          const big = Math.max(o.sx, o.sy, o.sz);
+          // a wide face needs more room than a thin beam; the ground only has to stay under the lens
+          if (big <= 1.3 * WR) clear += 1.2 * Math.min(o.sx + o.sy + o.sz - big - Math.min(o.sx, o.sy, o.sz), D * 0.5);
+        }
+        if (dist >= clear) return;
+        qVec(q, V1);                                   // box -> eye, in the world
+        const fx = EYE[3], fy = EYE[4], fz = EYE[5], al = V1[0] * fx + V1[1] * fy + V1[2] * fz;
+        // sideways, with a steady per-piece direction for a head-on approach
+        const an = hash(idx * 0.917) * TAU, ul = Math.hypot(fx, fz) || 1, k = 0.06 * clear;
+        const lx = fx * al - V1[0] - (k * Math.cos(an) * fz) / ul, ly = fy * al - V1[1] + k * Math.sin(an), lz = fz * al - V1[2] + (k * Math.cos(an) * fx) / ul;
+        const m = (clear - dist) / (Math.hypot(lx, ly, lz) || 1);
+        o.x += lx * m; o.y += ly * m; o.z += lz * m;
       }
       function matrices(c) {
-        const asp = rw / rh;
-        const size = c.size * Math.max(1, 1.6 / asp) * (1 - 0.012 * kickE * e.K);
+        const asp = rw / rh, un = c.unit;
+        const size = c.size * Math.max(1, 1.6 / asp);
         const fov = lerp(0.012, 1.0, clamp(c.persp));
         const D = size / Math.tan(fov / 2);
         const el = clamp(c.elev, -1.5, 1.52);
@@ -1779,71 +1723,635 @@ void main() {
         const ex = c.tx + dx * D, ey = c.ty + dy * D, ez = c.tz + dz * D;
         fwd[0] = -dx; fwd[1] = -dy; fwd[2] = -dz;
         tgt[0] = c.tx; tgt[1] = c.ty; tgt[2] = c.tz;
-        // roll the up vector about the view axis
-        let ux = -dy * Math.sin(c.yaw), uy = Math.cos(el), uz = -dy * Math.cos(c.yaw);
-        const roll = (c.roll || 0) + J.roll;
-        if (roll) {
-          const cr = Math.cos(roll), sr = Math.sin(roll);
-          const cx = fwd[1] * uz - fwd[2] * uy, cy = fwd[2] * ux - fwd[0] * uz, cz = fwd[0] * uy - fwd[1] * ux;
-          ux = ux * cr + cx * sr; uy = uy * cr + cy * sr; uz = uz * cr + cz * sr;
-        }
-        lookAt(Vm, ex, ey, ez, c.tx, c.ty, c.tz, ux, uy, uz);
-        const reach = 40 + size * 4;
-        perspective(Pm, fov, asp, Math.max(0.05, D - reach), D + reach);
+        lookAt(Vm, ex, ey, ez, c.tx, c.ty, c.tz, -dy * Math.sin(c.yaw), Math.cos(el), -dy * Math.cos(c.yaw));
+        const reach = 40 * un + size * 4;
+        perspective(Pm, fov, asp, Math.max(0.05 * un, D - reach), D + reach);
         mul(VP, Pm, Vm);
-        // sun
-        sunV[0] = Math.cos(c.sunEl) * Math.sin(c.sunAz + c.yaw); sunV[1] = Math.sin(c.sunEl); sunV[2] = Math.cos(c.sunEl) * Math.cos(c.sunAz + c.yaw);
-        lookAt(Vm, c.tx + sunV[0] * 60, c.ty + sunV[1] * 60, c.tz + sunV[2] * 60, c.tx, c.ty, c.tz, 0, 1, 0.001);
-        ortho(Pm, c.lr, c.lr, 1, 140);
+        // The sun stands still in the world while the camera travels.
+        sunV[0] = Math.cos(c.sunEl) * Math.sin(c.sunW); sunV[1] = Math.sin(c.sunEl); sunV[2] = Math.cos(c.sunEl) * Math.cos(c.sunW);
+        lookAt(Vm, c.tx + sunV[0] * 60 * un, c.ty + sunV[1] * 60 * un, c.tz + sunV[2] * 60 * un, c.tx, c.ty, c.tz, 0, 1, 0.001);
+        ortho(Pm, c.lr, c.lr, un, 140 * un);
         mul(LVP, Pm, Vm);
-        return roll;
+      }
+
+      // ---------------------------------------------------------------- the morph engine
+      // Small quaternion kit (x, y, z, w).
+      const Q1 = new Float32Array(4), Q2 = new Float32Array(4), Q3 = new Float32Array(4), V1 = [0, 0, 0], a3 = [0, 0, 0], b3 = [0, 0, 0];
+      function qAxis(o, ax, ay, az, a) { const s = Math.sin(a / 2); o[0] = ax * s; o[1] = ay * s; o[2] = az * s; o[3] = Math.cos(a / 2); return o; }
+      function qMul(o, a, b) {
+        const ax = a[0], ay = a[1], az = a[2], aw = a[3], bx = b[0], by = b[1], bz = b[2], bw = b[3];
+        o[0] = aw * bx + ax * bw + ay * bz - az * by; o[1] = aw * by - ax * bz + ay * bw + az * bx;
+        o[2] = aw * bz + ax * by - ay * bx + az * bw; o[3] = aw * bw - ax * bx - ay * by - az * bz;
+        return o;
+      }
+      function qVec(q, v) {
+        const x = v[0], y = v[1], z = v[2], qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+        const cx = qy * z - qz * y + qw * x, cy = qz * x - qx * z + qw * y, cz = qx * y - qy * x + qw * z;
+        v[0] = x + 2 * (qy * cz - qz * cy); v[1] = y + 2 * (qz * cx - qx * cz); v[2] = z + 2 * (qx * cy - qy * cx);
+      }
+      function qSlerp(o, a, b, t) {
+        let bx = b[0], by = b[1], bz = b[2], bw = b[3], c = a[0] * bx + a[1] * by + a[2] * bz + a[3] * bw;
+        if (c < 0) { c = -c; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+        let k0 = 1 - t, k1 = t;
+        if (c < 0.9995) { const th = Math.acos(c), s = Math.sin(th); k0 = Math.sin((1 - t) * th) / s; k1 = Math.sin(t * th) / s; }
+        const x = a[0] * k0 + bx * k1, y = a[1] * k0 + by * k1, z = a[2] * k0 + bz * k1, w = a[3] * k0 + bw * k1, l = Math.hypot(x, y, z, w) || 1;
+        o[0] = x / l; o[1] = y / l; o[2] = z / l; o[3] = w / l;
+      }
+      // Turn a point and its rotation about an axis through a pivot.
+      function turnAbout(p, q, ax, ay, az, ang, px, py, pz) {
+        qAxis(Q3, ax, ay, az, ang);
+        V1[0] = p[0] - px; V1[1] = p[1] - py; V1[2] = p[2] - pz;
+        qVec(Q3, V1);
+        p[0] = px + V1[0]; p[1] = py + V1[1]; p[2] = pz + V1[2];
+        qMul(q, Q3, q);
+      }
+      // Lay a piece flat outward from the centre axis, as a wall of a net hinges down about its base.
+      function hinge(p, q, cx, cz, gy, ang, fx, fz) {
+        if (ang < 1e-4) return;
+        let rx = p[0] - cx, rz = p[2] - cz;
+        const r = Math.hypot(rx, rz);
+        if (r < 1e-3) { rx = fx; rz = fz; } else { rx /= r; rz /= r; }
+        turnAbout(p, q, rz, 0, -rx, ang, p[0], gy, p[2]);
+      }
+
+      const pa = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, sh: 0, mat: 0, em: 0, vis: 1, tint: 0, bias: 0 }, pb = Object.assign({}, pa);
+      const o = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, q: new Float32Array(4), sa: 0, sb: 0, sf: 0, ma: 0, mb: 0, mf: 0, em: 0, vis: 1, tint: 0, bias: 0, flat: 0 };
+      function load(S, i, p, q) {
+        const d = S.d, k = i * STR;
+        p.x = d[k]; p.y = d[k + 1]; p.z = d[k + 2]; p.sx = d[k + 3]; p.sy = d[k + 4]; p.sz = d[k + 5];
+        q[0] = d[k + 6]; q[1] = d[k + 7]; q[2] = d[k + 8]; q[3] = d[k + 9];
+        p.sh = d[k + 10]; p.mat = d[k + 11]; p.em = d[k + 12]; p.vis = d[k + 13]; p.tint = d[k + 14]; p.bias = d[k + 15];
+      }
+      function push(f) {
+        const L = f < 2 && (o.sa !== 0 || o.sb !== 0) ? LU[f] : LB[f];
+        if (L.n >= L.cap || o.vis < 0.01) return;
+        const d = L.data, k = L.n++ * IST;
+        d[k] = o.x; d[k + 1] = o.y; d[k + 2] = o.z; d[k + 3] = o.ma;
+        d[k + 4] = o.sx; d[k + 5] = o.sy; d[k + 6] = o.sz; d[k + 7] = o.em;
+        d[k + 8] = o.q[0]; d[k + 9] = o.q[1]; d[k + 10] = o.q[2]; d[k + 11] = o.q[3];
+        d[k + 12] = Math.min(1, o.vis); d[k + 13] = o.tint; d[k + 14] = o.flat; d[k + 15] = o.bias;
+        d[k + 16] = o.mb; d[k + 17] = o.mf; d[k + 18] = o.sa + 8 * o.sb; d[k + 19] = o.sf;
+      }
+
+      // The play layer: what the drums do to every piece, whichever chapter or morph it belongs to. Each
+      // onset is answered with a spring's impulse response, so pieces have weight: a kick is a wave that runs
+      // outward from the centre (columns jump together, squash and settle; big pieces move most), a snare
+      // snaps a few pieces a quarter turn or slides them out and back, a hat flicks the small ones and lights.
+      let WCX = 0, WCZ = 0, WGY = 0, WR = 1, PLAYK = 1;
+      function play(idx, flying) {
+        const R = WR, big = Math.max(o.sx, o.sy, o.sz) / R;
+        if (big > 1.3) return;
+        const vol = Math.cbrt(o.sx * o.sy * o.sz) / R, mass = clamp(vol * 6), K = PLAYK;
+        const dn = Math.hypot(o.x - WCX, o.z - WCZ) / R;
+        if (wBreak > 0.01) {
+          // a break: weightless, the pieces drift a little apart
+          const w = wBreak * (1 - mass * 0.5);
+          o.x += (o.x - WCX) * 0.07 * w; o.z += (o.z - WCZ) * 0.07 * w;
+          o.y += R * 0.03 * w * (1 + Math.sin(NOW * 0.7 + idx * 1.7));
+        }
+        let jump = 0;
+        for (const ev of EV.k) {
+          const tau = NOW - ev[0] - Math.min(1.6, dn) * 0.06;
+          if (tau > 0 && tau < 0.8) jump += ev[1] * Math.exp(-tau * 7) * Math.sin(tau * 19);
+        }
+        if (jump) {
+          const amp = K * (0.3 + 0.7 * mass) / (1 + dn * 0.5);
+          if (jump > 0) o.y += jump * amp * 0.075 * R;
+          const st = clamp(jump * amp * 0.22, -0.2, 0.2);
+          o.sy *= 1 + st; o.sx *= 1 - st * 0.4; o.sz *= 1 - st * 0.4;
+        }
+        if (!flying && mass > 0.12) {
+          for (const ev of EV.s) {
+            const tau = NOW - ev[0];
+            if (tau <= 0 || tau > 0.42) continue;
+            const hh = hash(idx * 0.731 + ev[2] * 3.17);
+            if (hh > 0.17 * Math.min(1.4, K)) continue;
+            if (hh < 0.11 * Math.min(1.4, K)) {
+              // a quarter turn (a half turn where the footprint is not square): it lands looking the same
+              const sq = Math.abs(o.sx - o.sz) < 0.06 * Math.max(o.sx, o.sz) && o.sa === 0 && o.sb === 0;
+              qAxis(Q3, 0, 1, 0, (sq ? PI / 2 : PI) * snap(tau / 0.4) * (hh < 0.055 ? 1 : -1));
+              qMul(o.q, o.q, Q3);
+            } else {
+              // a storey slides out along its own axis and springs back
+              V1[0] = 1; V1[1] = 0; V1[2] = 0; qVec(o.q, V1);
+              const k = 0.42 * o.sx * ev[1] * Math.exp(-tau * 8) * Math.sin(tau * 15);
+              o.x += V1[0] * k; o.y += V1[1] * k; o.z += V1[2] * k;
+            }
+          }
+        }
+        if (mass < 0.3 || o.em > 0.3) {
+          for (const ev of EV.h) {
+            const tau = NOW - ev[0];
+            if (tau <= 0 || tau > 0.22 || hash(idx * 1.37 + ev[2] * 5.3) > 0.45) continue;
+            const k = 1 + 0.32 * K * ev[1] * Math.exp(-tau * 16) * Math.sin(tau * 38);
+            o.sx *= k; o.sy *= k; o.sz *= k;
+            if (o.em > 0.05) o.em += 0.25 * Math.exp(-tau * 12);
+          }
+        }
+      }
+      function resolvePlain() {
+        WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
+        for (let f = 0; f < 3; f++) {
+          const S = SA[f];
+          for (let i = 0; i < S.n; i++) {
+            load(S, i, pa, o.q);
+            o.x = pa.x; o.y = pa.y; o.z = pa.z; o.sx = pa.sx; o.sy = pa.sy; o.sz = pa.sz;
+            o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = 0;
+            if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(i); }
+            push(f);
+          }
+        }
+      }
+
+      // Pairing: once per morph. Pieces are sorted by size class (ground, structure, detail, lights), then by
+      // the sector they stand in around the centre as the camera sees it, then by distance and height; the
+      // two sorted lists are matched rank for rank. Matching ranks is the shortest-travel assignment along
+      // that order, so neighbours stay neighbours and paths do not cross. Where the counts differ, several
+      // pieces share one partner: they split out of it, or fuse into it.
+      const MAXP = 4600;
+      const PIA = new Int32Array(MAXP), PJB = new Int32Array(MAXP), PQ = new Uint8Array(MAXP);
+      const PD = new Float32Array(MAXP), PH = new Float32Array(MAXP), PDN = new Float32Array(MAXP), dk = new Float32Array(MAXP);
+      const keyA = new Float32Array(3000), keyB = new Float32Array(3000), clsA = new Uint8Array(3000), clsB = new Uint8Array(3000);
+      const ordA = [], ordB = [], dord = [];
+      function classify(S, C, cls, key, yaw, mode) {
+        const d = S.d, cx = C[0], cz = C[2], cr = C[3], gy = C[4];
+        for (let i = 0; i < S.n; i++) {
+          const k = i * STR, sx = d[k + 3], sy = d[k + 4], sz = d[k + 5];
+          const giant = Math.max(sx, sy, sz) / cr > 1.3;
+          const dx = d[k] - cx, dz = d[k + 2] - cz, r = Math.hypot(dx, dz) / cr, hgt = (d[k + 1] - gy) / cr;
+          if (mode) {
+            // growth: the old world is taken from the outside in, the new one is built from the ground up
+            cls[i] = 1;
+            key[i] = mode === 1 ? (giant ? 9 : -r) : (giant ? -9 : hgt);
+            continue;
+          }
+          cls[i] = giant ? 0 : (d[k + 12] > 0.25 || d[k + 11] === 6) ? 3 : Math.cbrt(sx * sy * sz) / cr > 0.1 ? 1 : 2;
+          const sec = Math.min(11, Math.floor(((wrapPi(Math.atan2(dx, dz) - yaw) + PI) / TAU) * 12));
+          key[i] = sec * 1000 + Math.min(2, Math.floor(r * 2.2)) * 300 + clamp(hgt / 2.5 + 0.2) * 299;
+        }
+      }
+      function pairSets(tr, f, base) {
+        const A = SA[f], B = SB[f], nA = A.n, nB = B.n;
+        if (!nA || !nB) return 0;
+        const g = tr.kind === 'growth';
+        classify(A, J.a.C, clsA, keyA, camA.yaw, g ? 1 : 0);
+        classify(B, J.b.C, clsB, keyB, tr.yawB, g ? 2 : 0);
+        const cA = [0, 0, 0, 0], cB = [0, 0, 0, 0], to = [1, 2, 1, 2];
+        for (let i = 0; i < nA; i++) cA[clsA[i]]++;
+        for (let i = 0; i < nB; i++) cB[clsB[i]]++;
+        // A class one side lacks joins its neighbour.
+        for (let pass = 0; pass < 4; pass++) {
+          for (const c of [0, 3, 2, 1]) {
+            if (!cA[c] === !cB[c]) continue;
+            const cls = cA[c] ? clsA : clsB, n = cA[c] ? nA : nB, cnt = cA[c] ? cA : cB;
+            for (let i = 0; i < n; i++) if (cls[i] === c) cls[i] = to[c];
+            cnt[to[c]] += cnt[c]; cnt[c] = 0;
+          }
+        }
+        let k = base;
+        for (let c = 0; c < 4; c++) {
+          ordA.length = 0; ordB.length = 0;
+          for (let i = 0; i < nA; i++) if (clsA[i] === c) ordA.push(i);
+          for (let i = 0; i < nB; i++) if (clsB[i] === c) ordB.push(i);
+          if (!ordA.length || !ordB.length) continue;
+          ordA.sort((p, q) => keyA[p] - keyA[q] || p - q);
+          ordB.sort((p, q) => keyB[p] - keyB[q] || p - q);
+          const N = Math.max(ordA.length, ordB.length);
+          for (let j = 0; j < N && k < MAXP; j++, k++) {
+            PIA[k] = ordA[Math.floor((j * ordA.length) / N)];
+            PJB[k] = ordB[Math.floor((j * ordB.length) / N)];
+            PQ[k] = c;
+          }
+        }
+        return k - base;
+      }
+      // Choose what a morph needs from the two worlds, pair them, and order the departures.
+      function prepare(tr) {
+        const A = SA[0], B = SB[0], ca = J.a.C, cb = J.b.C, kind = tr.kind;
+        tr.nA = A.n; tr.nB = B.n; tr.yawB = camB.yaw; tr.yaw0 = camA.yaw;
+        tr.N[0] = pairSets(tr, 0, 0);
+        tr.N[1] = pairSets(tr, 1, tr.N[0]);
+        const n = tr.N[0] + tr.N[1], sy = Math.sin(camA.yaw), cy = Math.cos(camA.yaw);
+        tr.fo[0] = tr.fo[1] = tr.fo[2] = 0; tr.fs = 1;
+        if (kind === 'flatten') {
+          tr.plan = J.a.def.view || J.b.def.view ? 0 : 1;
+          tr.n[0] = tr.plan ? 0 : sy; tr.n[1] = tr.plan ? 1 : 0; tr.n[2] = tr.plan ? 0 : cy;
+        } else if (kind === 'align') {
+          const ya = camA.yaw + 0.4 * tr.dir;
+          tr.yawN = ya;
+          tr.v[0] = Math.cos(ISO) * Math.sin(ya); tr.v[1] = Math.sin(ISO); tr.v[2] = Math.cos(ISO) * Math.cos(ya);
+        } else if (kind === 'flythrough') {
+          // The next world stands ahead, beyond this one; the camera flies there through the structure.
+          const dist = (ca[3] + cb[3]) * 1.5 + 4;
+          tr.dv[0] = -sy; tr.dv[1] = 0; tr.dv[2] = -cy;
+          tr.p0[0] = camA.tx; tr.p0[1] = camA.ty; tr.p0[2] = camA.tz;
+          tr.fo[0] = camA.tx - sy * dist - cb[0]; tr.fo[2] = camA.tz - cy * dist - cb[2];
+          tr.tube = Math.min(camA.size, camB.size) * 0.55;
+        } else if (kind === 'dive' || kind === 'growth') {
+          // dive: a small lit piece becomes the ground of the next world. growth: the next world sprouts from the top.
+          let best = -1e9;
+          tr.seed = 0; tr.anchor = -1;
+          for (let i = 0; i < A.n; i++) {
+            const k = i * STR, d = A.d, big = Math.max(d[k + 3], d[k + 4], d[k + 5]) / ca[3];
+            if (big > 0.6) continue;
+            const r = Math.hypot(d[k] - ca[0], d[k + 2] - ca[2]) / ca[3];
+            const sc = kind === 'dive'
+              ? (d[k + 12] > 0.25 || d[k + 11] === 6 ? 2 : 0) - Math.abs(big - 0.12) * 4 - Math.abs(r - 0.35)
+              : (d[k + 1] - ca[4]) / ca[3] - r * 2 + big;
+            if (sc > best) { best = sc; tr.seed = i; }
+          }
+          if (kind === 'dive') {
+            let gb = 0;
+            for (let i = 0; i < B.n; i++) {
+              const k = i * STR, d = B.d, big = Math.max(d[k + 3], d[k + 4], d[k + 5]);
+              if (big / cb[3] > 1.3 && big > gb) { gb = big; tr.anchor = i; }
+            }
+            // The seed becomes that ground.
+            if (tr.anchor >= 0) {
+              let k1 = -1, k2 = -1;
+              for (let k = 0; k < tr.N[0]; k++) { if (k1 < 0 && PIA[k] === tr.seed) k1 = k; if (k2 < 0 && PJB[k] === tr.anchor) k2 = k; }
+              if (k1 >= 0 && k2 >= 0) { const s = PJB[k1]; PJB[k1] = PJB[k2]; PJB[k2] = s; const c = PQ[k1]; PQ[k1] = PQ[k2]; PQ[k2] = c; }
+            }
+          }
+        } else if (kind === 'gravity') tr.rho = tr.dir * PI / 2;
+        else if (kind === 'lathe') tr.th0 = -camA.yaw;
+        frameOf(tr);
+        // The order pieces leave in, as a rank from 0 to 1.
+        const fs = tr.fs, fo = tr.fo, bcx = fo[0] + fs * cb[0], bcz = fo[2] + fs * cb[2], bgy = fo[1] + fs * cb[4];
+        const fx = ca[0] + sy * ca[3] * 0.8, fz = ca[2] + cy * ca[3] * 0.8;
+        let sx0 = 0, sy0 = 0, sz0 = 0;
+        if (kind === 'dive') { const k = tr.seed * STR; sx0 = A.d[k]; sy0 = A.d[k + 1]; sz0 = A.d[k + 2]; }
+        for (let k = 0; k < n; k++) {
+          const f = k < tr.N[0] ? 0 : 1, da = SA[f].d, db = SB[f].d, i = PIA[k] * STR, j = PJB[k] * STR;
+          const ax = da[i], ay = da[i + 1], az = da[i + 2];
+          const bx = fo[0] + fs * db[j], by = fo[1] + fs * db[j + 1], bz = fo[2] + fs * db[j + 2];
+          PH[k] = hash(k * 1.37 + tr.r1 * 9.1);
+          PDN[k] = Math.hypot(ax - ca[0], az - ca[2]) / ca[3];
+          let v = k + 40 * PH[k];
+          if (kind === 'ripple') v = Math.hypot(ax - fx, az - fz);
+          else if (kind === 'fold' || kind === 'flatten') v = PDN[k] + 0.25 * PH[k];
+          else if (kind === 'flythrough') v = (ax - camA.tx) * tr.dv[0] + (az - camA.tz) * tr.dv[2] - Math.hypot(ax - camA.tx, az - camA.tz) * 0.3;
+          else if (kind === 'dive') v = Math.hypot(ax - sx0, ay - sy0, az - sz0);
+          else if (kind === 'gravity') v = -ay + ca[3] * 0.5 * PH[k];
+          else if (kind === 'quarter') v = by - bgy;
+          else if (kind === 'growth' || kind === 'ribbon') v = k;
+          else if (kind === 'lathe') v = ((Math.atan2(bz - bcz, bx - bcx) - tr.th0) * tr.dir % TAU + TAU) % TAU;
+          dk[k] = v;
+        }
+        dord.length = 0;
+        for (let k = 0; k < n; k++) dord.push(k);
+        dord.sort((p, q) => dk[p] - dk[q] || p - q);
+        for (let r = 0; r < n; r++) PD[dord[r]] = r / n;
+      }
+      // Where chapter B stands in the world this frame.
+      function frameOf(tr) {
+        const A = SA[0], cb = J.b.C, k = Math.min(tr.seed, Math.max(0, A.n - 1)) * STR, d = A.d;
+        if (tr.kind === 'dive') {
+          const big = Math.max(d[k + 3], d[k + 4], d[k + 5]);
+          if (tr.anchor >= 0 && tr.anchor < SB[0].n) {
+            const j = tr.anchor * STR, db = SB[0].d;
+            tr.fs = big / Math.max(db[j + 3], db[j + 4], db[j + 5]);
+            tr.fo[0] = d[k] - tr.fs * db[j]; tr.fo[1] = d[k + 1] - tr.fs * db[j + 1]; tr.fo[2] = d[k + 2] - tr.fs * db[j + 2];
+          } else {
+            tr.fs = big / (2.2 * cb[3]);
+            tr.fo[0] = d[k] - tr.fs * cb[0]; tr.fo[1] = d[k + 1] - tr.fs * cb[1]; tr.fo[2] = d[k + 2] - tr.fs * cb[2];
+          }
+        } else if (tr.kind === 'growth') {
+          const w = 1 - ease5(tr.P);
+          tr.fs = lerp(1, 0.3, w);
+          tr.fo[0] = (d[k] - tr.fs * cb[0]) * w; tr.fo[1] = (d[k + 1] + d[k + 4] * 0.5 - tr.fs * cb[4]) * w; tr.fo[2] = (d[k + 2] - tr.fs * cb[2]) * w;
+        }
+      }
+      // How far along its flight piece k is. Unheld: pieces leave on 16th notes in their order and fly for a
+      // fixed share of the morph. Held (a build): they join on bar lines, rise to a waiting point, and on the
+      // drop every one of them completes at once, the centre first.
+      function sOf(tr, k, giant) {
+        const d = PD[k], L = tr.L, M = tr.M;
+        if (tr.kind === 'quarter') {
+          if (giant) return ease(clamp((tr.P - 0.08) / 0.84));
+          const st = tr.steps[Math.min(3, Math.floor(d * 4))];
+          return st == null ? 0 : clamp(tr.mb - st);
+        }
+        if (tr.kind === 'growth') return clamp((tr.mb - (0.5 + Math.floor(d * (L - 3)))) / 2);   // a storey lands on every beat
+        if (!tr.held) {
+          if (giant) return ease(clamp((tr.P - 0.08) / 0.84));
+          const D = Math.round((M.dep[0] + d * (M.dep[1] - M.dep[0])) * L * 4) / 4;
+          return clamp((tr.mb - D) / (M.F * L));
+        }
+        const sH = giant ? 0.5 : 0.5 + (tr.kind === 'ribbon' ? 0.4 : 0.16) * (PH[k] - 0.5);
+        const mb = tr.rel < 0 ? tr.mb : tr.relMb;
+        const s0 = sH * ease(clamp((mb - (giant ? 0 : Math.floor(d * 6) * 4)) / (giant ? 12 : 3)));
+        if (tr.rel < 0) return s0;
+        const x = clamp(((NOW - tr.rel) / tr.relDur - 0.3 * Math.min(1, PDN[k])) / 0.7);
+        return s0 + (1 - s0) * (tr.relSlow ? ease(x) : x * x);
+      }
+      // The camera of a morph: a blend of the two chapter cameras, shaped by the choreography.
+      function morphCam(tr, a, b, out) {
+        const P = tr.Pc, bp = bump(P), dir = tr.dir, kind = tr.kind;
+        let w = ease5(P), m = 0;
+        if (kind === 'fold') w = ease5((P - 0.2) / 0.6);
+        else if (kind === 'flatten') w = ease5((P - 0.3) / 0.4);
+        else if (kind === 'align') w = ease5((P - 0.4) / 0.6);
+        else if (kind === 'lathe') w = ease5((P - 0.25) / 0.6);
+        mixCam(a, b, w, out);
+        tr.skyRoll = 0;
+        switch (kind) {
+          case 'ripple': out.size *= 1 + 0.06 * bp; out.yaw += 0.22 * bp * dir; break;
+          case 'tiles': out.persp *= 1 - 0.7 * bp; out.elev = lerp(out.elev, ISO, bp * 0.6); break;
+          case 'fold': out.elev = lerp(out.elev, 0.95, bp * 0.7); out.size *= 1 + 0.4 * bp; out.persp *= 1 - 0.4 * bp; break;
+          case 'flatten':
+            // glide square-on to the drawing in orthographic, hold, then tip back
+            m = ease5(P / 0.25) * (1 - ease5((P - 0.72) / 0.28));
+            out.elev = lerp(out.elev, tr.plan ? 1.5 : 0.03, m);
+            out.persp *= 1 - m;
+            out.yaw = mixA(out.yaw, tr.yaw0, m);
+            out.size *= 1 + 0.12 * m;
+            break;
+          case 'align':
+            // to the one orthographic angle; later a full orbit shows what the pieces did in depth
+            m = ease5(P / 0.2) * (1 - ease5((P - 0.4) / 0.35));
+            out.persp *= 1 - m;
+            out.elev = lerp(out.elev, ISO, m);
+            out.yaw = mixA(out.yaw, tr.yawN, m) + TAU * dir * ease5((P - 0.4) / 0.6);
+            out.size *= 1 - 0.14 * ease(P / 0.45) * (1 - ease5((P - 0.4) / 0.5));       // a slow push while nothing seems to move
+            break;
+          case 'flythrough':
+            out.persp = lerp(out.persp, 0.9, bp);
+            out.size *= 1 - 0.55 * bp;
+            out.elev = lerp(out.elev, 0.12, bp * 0.8);
+            out.yaw = mixA(out.yaw, tr.yaw0, bp);
+            break;
+          case 'dive': {
+            // zoom about the seed: the target closes in as fast as the frame shrinks
+            const wt = Math.abs(a.size - b.size) > 1e-6 ? (a.size - out.size) / (a.size - b.size) : w;
+            out.tx = lerp(a.tx, b.tx, wt); out.ty = lerp(a.ty, b.ty, wt); out.tz = lerp(a.tz, b.tz, wt);
+            out.persp = Math.min(1, out.persp + 0.25 * bp);
+            break;
+          }
+          case 'ribbon': out.yaw += 0.5 * bp * dir; out.size *= 1 + 0.16 * bp; out.elev += 0.1 * bp; break;
+          case 'gravity': out.size *= 1 + 0.12 * bp; tr.skyRoll = tr.rho * 0.42 * bump(P / 0.92); break;
+          case 'quarter': out.yaw += 0.35 * bp * dir; out.size *= 1 + 0.08 * bp; break;
+          case 'growth': out.elev -= 0.08 * bp; out.size *= 1 + 0.1 * bp; break;
+          case 'lathe':
+            m = ease5(P / 0.3) * (1 - ease5((P - 0.5) / 0.4));
+            out.persp *= 1 - 0.8 * m;
+            out.elev = lerp(out.elev, 0.14, m);
+            out.yaw = mixA(out.yaw, tr.yaw0, m);
+            break;
+        }
+        // A build pushes in; the drop lets go.
+        if (tr.held) out.size *= 1 - 0.2 * tr.ten * (tr.rel < 0 ? 1 : 1 - ease(clamp((NOW - tr.rel) / tr.tail)));
+      }
+      // Draw one set of pieces, each interpolated from its place in A to its place in B.
+      function resolveMorph(tr) {
+        const kind = tr.kind, Pg = tr.P, dir = tr.dir, fs = tr.fs, fo = tr.fo, ca = J.a.C, cb = J.b.C;
+        const bcx = fo[0] + fs * cb[0], bcz = fo[2] + fs * cb[2], bcr = fs * cb[3], bgy = fo[1] + fs * cb[4];
+        const sy = Math.sin(tr.yaw0), cy = Math.cos(tr.yaw0);
+        const el = clamp(cam.elev, -1.5, 1.52), vx = Math.cos(el) * Math.sin(cam.yaw), vy = Math.sin(el), vz = Math.cos(el) * Math.cos(cam.yaw);
+        const relW = tr.held ? (tr.rel < 0 ? 1 : 1 - ease(clamp((NOW - tr.rel) / tr.relDur))) : 0, T = tr.ten * relW;
+        WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
+        const wcy = cam.cy;
+        let k = 0;
+        for (let f = 0; f < 2; f++) {
+          const n = tr.N[f];
+          if (!n) {
+            // Only one world has reflections: they drain away, or rise, with its water.
+            for (let side = 0; side < 2; side++) {
+              const S = side ? SB[f] : SA[f];
+              if (f === 0 && !side === !(tr.P < 0.5)) continue;       // (an empty world never happens; draw one side as a guard)
+              for (let i = 0; i < S.n; i++) {
+                load(S, i, pa, o.q);
+                const u = side ? fs : 1;
+                o.x = (side ? fo[0] : 0) + u * pa.x; o.y = (side ? fo[1] : 0) + u * pa.y; o.z = (side ? fo[2] : 0) + u * pa.z;
+                o.sx = pa.sx * u; o.sy = pa.sy * u; o.sz = pa.sz * u;
+                o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat + side * 8; o.mf = 0; o.em = pa.em; o.vis = pa.vis * (f ? cam.wat : 1); o.tint = pa.tint; o.bias = pa.bias; o.flat = 0;
+                push(f);
+              }
+            }
+            continue;
+          }
+          for (let j = 0; j < n; j++, k++) {
+            load(SA[f], PIA[k], pa, Q1);
+            load(SB[f], PJB[k], pb, Q2);
+            const giant = PQ[k] === 0, h = PH[k], dn = PDN[k], s = sOf(tr, k, giant);
+            a3[0] = pa.x; a3[1] = pa.y; a3[2] = pa.z;
+            b3[0] = fo[0] + fs * pb.x; b3[1] = fo[1] + fs * pb.y; b3[2] = fo[2] + fs * pb.z;
+            pb.sx *= fs; pb.sy *= fs; pb.sz *= fs;
+            let e = fly(s), er = -9, sc = -9, lift = 0, px = 0, py = 0, pz = 0, done = false, tum = 0, tx = 0, ty = 1, tz = 0;
+            o.flat = 0;
+            switch (kind) {
+              case 'ripple': {
+                // a wave crosses from the near edge; pieces hop across as the crest passes
+                if (!giant) lift = (0.07 * WR + 0.22 * Math.hypot(b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2])) * 4 * s * (1 - s)
+                  + 0.07 * WR * Math.exp(-(((PD[k] - (Pg * 1.5 - 0.25)) / 0.13) ** 2)) * bump(Pg);
+                break;
+              }
+              case 'tiles': {
+                // a sliding puzzle: one axis at a time, each slide a beat long
+                if (giant) break;
+                const pm = Math.floor(h * 6) % 6, ox = pm >> 1, oy = [1, 2, 0, 2, 0, 1][pm], oz = 3 - ox - oy;
+                px = lerp(a3[0], b3[0], fly(s * 3 - ox)); py = lerp(a3[1], b3[1], fly(s * 3 - oy)); pz = lerp(a3[2], b3[2], fly(s * 3 - oz));
+                e = ease(s); er = fly(s * 3 - 2); done = true;
+                break;
+              }
+              case 'fold': {
+                // the world opens flat like the net of a solid, the net rearranges, and closes as the next solid
+                if (giant) break;
+                hinge(a3, Q1, ca[0], ca[2], ca[4], (PI / 2) * ease((Pg / 0.3) * 1.5 - (1 - Math.min(1, dn)) * 0.5), sy, cy);
+                const dnB = Math.min(1, Math.hypot(b3[0] - bcx, b3[2] - bcz) / bcr);
+                hinge(b3, Q2, bcx, bcz, bgy, (PI / 2) * (1 - ease(((Pg - 0.7) / 0.3) * 1.5 - dnB * 0.5)), sy, cy);
+                lift = 0.04 * WR * 4 * s * (1 - s);
+                break;
+              }
+              case 'flatten': {
+                // 3D -> 2D -> 3D: squash onto a plane, rearrange as a flat drawing, extrude into the next world
+                const dnB = Math.min(1, Math.hypot(b3[0] - bcx, b3[2] - bcz) / bcr);
+                const fA = ease((Pg / 0.25) * 1.3 - Math.min(1, dn) * 0.3), fB = 1 - ease(((Pg - 0.72) / 0.28) * 1.3 - dnB * 0.3);
+                o.flat = lerp(fA, fB, clamp(e));
+                if (!giant && tr.spin) { tum = tr.spin * 4 * s * (1 - s) * relW; tx = tr.n[0]; ty = tr.n[1]; tz = tr.n[2]; }
+                break;
+              }
+              case 'align': {
+                // first along the view axis, where an orthographic camera cannot see it; then across, once it orbits
+                const v = tr.v, dp = (b3[0] - a3[0]) * v[0] + (b3[1] - a3[1]) * v[1] + (b3[2] - a3[2]) * v[2];
+                const e1 = ease(s / 0.42);
+                e = fly((s - 0.5) / 0.5);
+                px = a3[0] + v[0] * dp * e1 + (b3[0] - a3[0] - v[0] * dp) * e;
+                py = a3[1] + v[1] * dp * e1 + (b3[1] - a3[1] - v[1] * dp) * e;
+                pz = a3[2] + v[2] * dp * e1 + (b3[2] - a3[2] - v[2] * dp) * e;
+                done = true;
+                break;
+              }
+              case 'flythrough': {
+                // pieces peel off as the camera reaches them, overtake it around the lens and assemble ahead
+                e = ease5(s);
+                if (giant) break;
+                const d = tr.dv, p0 = tr.p0;
+                let rx = a3[0] - p0[0], ry = a3[1] - p0[1], rz = a3[2] - p0[2];
+                const al = rx * d[0] + rz * d[2];
+                rx -= d[0] * al; rz -= d[2] * al;
+                let rl = Math.hypot(rx, ry, rz);
+                if (rl < 0.15 * ca[3]) { const an = h * TAU; rx = Math.cos(an) * d[2]; ry = Math.sin(an); rz = -Math.cos(an) * d[0]; rl = 1; }
+                const out = tr.tube * (0.6 + 0.8 * h) * bump(s);
+                px = lerp(a3[0], b3[0], e) + (rx / rl) * out; py = lerp(a3[1], b3[1], e) + (ry / rl) * out; pz = lerp(a3[2], b3[2], e) + (rz / rl) * out;
+                tum = TAU * e * (h < 0.5 ? 1 : -1); tx = d[0]; ty = 0; tz = d[2];
+                done = true;
+                break;
+              }
+              case 'dive': {
+                // the whole world spirals down into one small piece, shrinking as the camera dives after it
+                e = ease5(s);
+                if (giant) break;
+                const an = dir * 2.2 * e * (1 - e), c = Math.cos(an), sn = Math.sin(an);
+                const qx = lerp(a3[0], b3[0], e) - b3[0], qz = lerp(a3[2], b3[2], e) - b3[2];
+                px = b3[0] + c * qx - sn * qz; pz = b3[2] + sn * qx + c * qz; py = lerp(a3[1], b3[1], e);
+                done = true;
+                break;
+              }
+              case 'ribbon': {
+                // pieces queue into one stream that winds up and around the centre, then re-stack
+                if (giant) break;
+                const w1 = ease(s / 0.28), w2 = ease((s - 0.72) / 0.28);
+                const ph = tr.r1 * TAU + dir * TAU * 1.25 * s + tr.spin;
+                const rho = WR * (0.95 - 0.25 * Math.sin(PI * s));
+                px = lerp(lerp(a3[0], WCX + rho * Math.cos(ph), w1), b3[0], w2);
+                py = lerp(lerp(a3[1], WGY + WR * (0.25 + 1.1 * Math.sin(PI * s)), w1), b3[1], w2);
+                pz = lerp(lerp(a3[2], WCZ + rho * Math.sin(ph), w1), b3[2], w2);
+                // in the stream every piece is a bead of about the same size
+                const bd = 0.085 * WR, ma = bd / Math.cbrt(pa.sx * pa.sy * pa.sz), mb = bd / Math.cbrt(pb.sx * pb.sy * pb.sz);
+                const lo = 0.35 * bd, hi = 2.2 * bd;
+                o.sx = glerp(glerp(pa.sx, glerp(clamp(pa.sx * ma, lo, hi), clamp(pb.sx * mb, lo, hi), s), w1), pb.sx, w2);
+                o.sy = glerp(glerp(pa.sy, glerp(clamp(pa.sy * ma, lo, hi), clamp(pb.sy * mb, lo, hi), s), w1), pb.sy, w2);
+                o.sz = glerp(glerp(pa.sz, glerp(clamp(pa.sz * ma, lo, hi), clamp(pb.sz * mb, lo, hi), s), w1), pb.sz, w2);
+                qAxis(Q3, 0, 1, 0, -ph);
+                qSlerp(o.q, Q1, Q3, w1);
+                qSlerp(o.q, o.q, Q2, w2);
+                e = ease(s); er = sc = 9; done = true;
+                break;
+              }
+              case 'gravity': {
+                // the world turns about the view axis; pieces lift off, tumble and fall along the new down
+                turnAbout(a3, Q1, vx, vy, vz, -tr.rho * (1 - ease5(Pg / 0.85)) + tr.rho, cam.tx, cam.ty, cam.tz);
+                if (giant) break;
+                px = lerp(a3[0], b3[0], s); pz = lerp(a3[2], b3[2], s);
+                py = lerp(a3[1], b3[1], s) + (0.3 * WR + 0.25 * Math.abs(b3[1] - a3[1])) * 4 * s * (1 - s);
+                e = ease(s);
+                tum = TAU * s * (h < 0.5 ? 1 : -1) + tr.spin * 4 * s * (1 - s) * relW; tx = vx; ty = vy; tz = vz;
+                done = true;
+                break;
+              }
+              case 'quarter': {
+                // a layer at a time, on the snare, swings a quarter turn about the axis and clicks home
+                if (giant) break;
+                turnAbout(b3, Q2, 0, 1, 0, -(1 - e) * (PI / 2) * dir, bcx, 0, bcz);
+                break;
+              }
+              case 'growth': if (!giant) lift = 0.3 * WR * 4 * s * (1 - s); break;
+              case 'lathe': {
+                // every piece swings into one profile plane, the flat profile rearranges, and as the plane
+                // revolves it leaves each piece at its place around the axis
+                if (giant) break;
+                const w1 = ease(s / 0.3), wm = ease((s - 0.25) / 0.4), w2 = ease((s - 0.7) / 0.3);
+                const TH = tr.th0 + dir * TAU * ease((Pg - 0.35) / 0.6) + tr.spin;
+                const tA = Math.atan2(a3[2] - WCZ, a3[0] - WCX), tB = Math.atan2(b3[2] - WCZ, b3[0] - WCX);
+                const th = mixA(mixA(tA, TH, w1), tB, w2);
+                const r = lerp(Math.hypot(a3[0] - WCX, a3[2] - WCZ), Math.hypot(b3[0] - WCX, b3[2] - WCZ), wm);
+                px = WCX + r * Math.cos(th); pz = WCZ + r * Math.sin(th); py = lerp(a3[1], b3[1], wm);
+                qAxis(Q3, 0, 1, 0, tA - th); qMul(Q1, Q3, Q1);
+                qAxis(Q3, 0, 1, 0, tB - th); qMul(Q2, Q3, Q2);
+                e = wm; done = true;
+                break;
+              }
+            }
+            if (er < -1) er = e;
+            if (sc < -1) sc = e;
+            if (!done) { px = lerp(a3[0], b3[0], e); py = lerp(a3[1], b3[1], e) + lift; pz = lerp(a3[2], b3[2], e); }
+            if (er < 5) qSlerp(o.q, Q1, Q2, er);
+            if (sc < 5) { o.sx = glerp(pa.sx, pb.sx, sc); o.sy = glerp(pa.sy, pb.sy, sc); o.sz = glerp(pa.sz, pb.sz, sc); }
+            if (tum) {
+              qAxis(Q3, tx, ty, tz, tum); qMul(o.q, Q3, o.q);
+              if (kind === 'flatten') { V1[0] = px - WCX; V1[1] = py - wcy; V1[2] = pz - WCZ; qVec(Q3, V1); px = WCX + V1[0]; py = wcy + V1[1]; pz = WCZ + V1[2]; }
+            }
+            const m = clamp(e);
+            o.sa = pa.sh; o.sb = pb.sh; o.sf = pa.sh === pb.sh ? 0 : ease(m);
+            o.ma = pa.mat; o.mb = pb.mat + 8; o.mf = m;
+            o.em = lerp(pa.em, pb.em, m); o.vis = lerp(pa.vis, pb.vis, m); o.tint = lerp(pa.tint, pb.tint, m); o.bias = lerp(pa.bias, pb.bias, m);
+            if (T > 0 && !giant) {
+              // tension: pieces stretch, lift and hover while the build holds them
+              const st = T * (1 - 0.6 * s), hov = T * 4 * s * (1 - s);
+              o.sy *= 1 + 0.2 * st; o.sx *= 1 - 0.07 * st; o.sz *= 1 - 0.07 * st;
+              py += WR * (0.035 * st + hov * 0.035 * Math.sin(NOW * 2.3 + h * 40));
+            }
+            o.x = px; o.y = py; o.z = pz;
+            if (f === 1 && !(cam.wat > 0.999)) o.vis *= cam.wat;
+            play(k, s > 0.02 && s < 0.98);
+            if (!f) clearLens(k);
+            push(f);
+          }
+        }
+        // The water sheet follows the water level.
+        const S = SA[2].n ? SA[2] : SB[2];
+        if (S.n) {
+          load(S, 0, pa, o.q);
+          const u = SA[2].n ? 1 : fs;
+          o.x = cam.cx; o.y = cam.wy; o.z = cam.cz; o.sx = pa.sx * u; o.sy = pa.sy * u; o.sz = pa.sz * u;
+          o.sa = o.sb = 0; o.sf = 0; o.ma = pa.mat; o.mb = pa.mat + 8; o.mf = SA[2].n && SB[2].n ? clamp(tr.wl) : SA[2].n ? 0 : 1;
+          o.em = 0; o.vis = 1; o.tint = 0; o.bias = 0; o.flat = 0;
+          push(2);
+        }
       }
 
       // ---------------------------------------------------------------- scene rendering
-      function clearLists() { for (const L of ALL) L.n = 0; }
       function upload() {
         for (const L of ALL) {
           if (!L.n) continue;
           gl.bindBuffer(gl.ARRAY_BUFFER, L.buf);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, L.data, 0, L.n * 16);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, L.data, 0, L.n * IST);
         }
       }
-      function drawLists(lists, u) {
-        for (const L of lists) {
-          if (!L.n) continue;
-          gl.uniform1f(u.uEdge, L.m === BOX ? 1 : 0);
-          gl.bindVertexArray(L.vao);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, meshes[L.m].count, L.n);
-        }
-        gl.bindVertexArray(null);
+      function drawList(L) {
+        if (!L.n) return;
+        gl.bindVertexArray(L.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, VERTS[L.uni], L.n);
       }
+      // The look of the moment: one chapter's, or two blended.
+      const LK = { top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0], sx: 0, sy: 0, sr: 0.1, dark: 0, st: [0, 0, 0, 0] };
       const MATS = new Float32Array(48);
-      function setCommon(u, twist, t) {
-        gl.uniform3fv(u.uFlatA, FLAT.subarray(0, 3));
-        gl.uniform3fv(u.uFlatB, FLAT.subarray(3, 6));
-        gl.uniform3fv(u.uFlatOA, FLAT.subarray(6, 9));
-        gl.uniform3fv(u.uFlatOB, FLAT.subarray(9, 12));
-        gl.uniform1f(u.uTwist, twist);
-        gl.uniform3f(u.uCen, CX, CY, CZ);
-        gl.uniform1f(u.uTime, t % 1000);
+      function lookMix(a, b, w) {
+        for (const k of ['top', 'hor', 'low', 'sun', 'fog', 'amb', 'gnd']) for (let i = 0; i < 3; i++) LK[k][i] = lerp(a[k][i], b[k][i], w);
+        for (let i = 0; i < 4; i++) LK.st[i] = lerp(a.st[i], b.st[i], w);
+        LK.sx = lerp(a.sx, b.sx, w); LK.sy = lerp(a.sy, b.sy, w); LK.sr = lerp(a.sr, b.sr, w); LK.dark = lerp(a.dark, b.dark, w);
       }
-      // Draw one world (already emitted) into a resolved target.
-      function renderWorld(target, c, skyA, skyB, skyMix, styleA, styleB, twist, t, q, darkMix = 0) {
-        const roll = matrices(c);
+      function look(c) {
+        const key = pal.id;
+        if (c.look !== key) { chapterLook(c); c.look = key; }
+      }
+      function renderWorld(c, t, q, skyRoll, flatN) {
+        matrices(c);
         upload();
-        const shadows = ctx.settings.shadows !== false && q !== 'tile';
+        const shadows = ctx.settings.shadows !== false && q !== 'tile', dark = LK.dark, un = c.unit;
+        const common = (u) => {
+          gl.uniform3f(u.uFlatN, flatN[0], flatN[1], flatN[2]);
+          gl.uniform3f(u.uFlatO, c.cx, c.cy, c.cz);
+          gl.uniform1f(u.uTwist, c.twist / un);
+          gl.uniform3f(u.uCen, c.cx, c.cy, c.cz);
+          gl.uniform4f(u.uFrame, c.cx, c.gy, c.cz, un);
+          gl.uniform1f(u.uTime, t % 1000);
+        };
+        gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+        gl.viewport(0, 0, shadowSize, shadowSize);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
         if (shadows) {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-          gl.viewport(0, 0, shadowSize, shadowSize);
-          gl.clear(gl.DEPTH_BUFFER_BIT);
           gl.enable(gl.DEPTH_TEST);
-          gl.useProgram(shadowP.p);
-          const u = shadowP.u;
-          gl.uniformMatrix4fv(u.uVP, false, LVP);
-          gl.uniformMatrix4fv(u.uLVP, false, LVP);
-          gl.uniform1f(u.uRefl, 0);
-          setCommon(u, twist, t);
-          drawLists(OPA, u);
+          for (let v = 0; v < 2; v++) {
+            const u = SHADOW[v].u;
+            gl.useProgram(SHADOW[v].p);
+            gl.uniformMatrix4fv(u.uVP, false, LVP);
+            gl.uniformMatrix4fv(u.uLVP, false, LVP);
+            gl.uniform1f(u.uRefl, 0);
+            common(u);
+            drawList(v ? LU[0] : LB[0]);
+          }
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
         gl.viewport(0, 0, rw, rh);
@@ -1852,106 +2360,79 @@ void main() {
         // sky
         gl.disable(gl.DEPTH_TEST);
         gl.useProgram(sky.p);
-        const s = sky.u;
+        const s = sky.u, horizon = 0.12 - (c.elev - 0.5) * 0.45;
         gl.uniform2f(s.uRes, rw, rh);
-        gl.uniform1f(s.uRoll, roll);
+        gl.uniform1f(s.uRoll, skyRoll);
         gl.uniform1f(s.uTime, t % 1000);
-        gl.uniform1f(s.uMix, skyMix);
         gl.uniform1f(s.uBass, e.bass);
         gl.uniform1f(s.uBeat, kickE);
-        const horizon = 0.12 - (c.elev - 0.5) * 0.45;
-        for (const [k, sk, st] of [['A', skyA, styleA], ['B', skyB || skyA, styleB]]) {
-          gl.uniform3fv(s['uTop' + k], sk.top);
-          gl.uniform3fv(s['uHor' + k], sk.hor);
-          gl.uniform3fv(s['uLow' + k], sk.low);
-          gl.uniform3fv(s['uSun' + k], sk.sun);
-          gl.uniform3f(s['uSky' + k], sk.sx, horizon + sk.sy, horizon);
-          gl.uniform1f(s['uSunR' + k], sk.sr);
-          gl.uniform1i(s['uStyle' + k], st);
-        }
+        gl.uniform1f(s.uPan, (c.yaw + J.spin) * 0.6);
+        gl.uniform3fv(s.uTop, LK.top);
+        gl.uniform3fv(s.uHor, LK.hor);
+        gl.uniform3fv(s.uLow, LK.low);
+        gl.uniform3fv(s.uSunC, LK.sun);
+        gl.uniform3f(s.uSky, LK.sx, horizon + LK.sy, horizon);
+        gl.uniform1f(s.uSunR, LK.sr);
+        gl.uniform1f(s.uNight, dark);
+        gl.uniform1f(s.uEcl, dark);
+        gl.uniform4f(s.uStyle, LK.st[0], LK.st[1], LK.st[2], LK.st[3]);
         G.drawFullscreen();
         // world
         gl.enable(gl.DEPTH_TEST);
         gl.depthFunc(gl.LEQUAL);
-        gl.useProgram(scene.p);
-        const u = scene.u;
-        gl.uniformMatrix4fv(u.uVP, false, VP);
-        gl.uniformMatrix4fv(u.uLVP, false, LVP);
-        setCommon(u, twist, t);
-        gl.uniform3fv(u.uMat, MATS);
-        gl.uniform3fv(u.uSun, sunV);
-        const sk = skyMix > 0.5 && skyB ? skyB : skyA;
         const lite = pal.lite;
-        gl.uniform3f(u.uSunCol,
-          lite[0] * lerp(1.05, 0.84, darkMix),
-          lite[1] * lerp(1.0, 0.9, darkMix),
-          lite[2] * lerp(0.95, 1.12, darkMix));
-        gl.uniform3fv(u.uSkyCol, sk.amb);
-        gl.uniform3fv(u.uGndCol, sk.gnd);
-        gl.uniform3fv(u.uFogCol, sk.fog);
-        gl.uniform3f(u.uGlowCol, lite[0], lite[1], lite[2]);
-        gl.uniform3fv(u.uTarget, tgt);
-        gl.uniform3fv(u.uFwd, fwd);
-        gl.uniform1f(u.uFogNear, c.fogN * (1 - 0.3 * e.brk));
-        gl.uniform1f(u.uFogFar, c.fogF * (1 - 0.3 * e.brk));
-        gl.uniform1f(u.uHFog, (c.water != null ? c.water : GY) - 1.5);
-        gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K));
-        gl.uniform1f(u.uRipple, rippleAge);
-        gl.uniform1f(u.uDark, darkMix);
-        gl.uniform2f(u.uShTexel, 1 / shadowSize, 1 / shadowSize);
-        gl.uniform1i(u.uPcf, q === 'full' || q === 'home' ? 9 : 1);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-        gl.uniform1i(u.uShadow, 0);
-        if (!shadows) {
-          // an empty shadow map: clear it to far so everything is lit
-          gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-          gl.viewport(0, 0, shadowSize, shadowSize);
-          gl.clear(gl.DEPTH_BUFFER_BIT);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
-          gl.viewport(0, 0, rw, rh);
+        for (let v = 0; v < 2; v++) {
+          const u = SCENE[v].u;
+          gl.useProgram(SCENE[v].p);
+          gl.uniformMatrix4fv(u.uVP, false, VP);
+          gl.uniformMatrix4fv(u.uLVP, false, LVP);
+          common(u);
+          gl.uniform3fv(u.uMat, MATS);
+          gl.uniform3fv(u.uSun, sunV);
+          gl.uniform3f(u.uSunCol, lite[0] * lerp(1.05, 0.84, dark), lite[1] * lerp(1.0, 0.9, dark), lite[2] * lerp(0.95, 1.12, dark));
+          gl.uniform3fv(u.uSkyCol, LK.amb);
+          gl.uniform3fv(u.uGndCol, LK.gnd);
+          gl.uniform3fv(u.uFogCol, LK.fog);
+          gl.uniform3f(u.uGlowCol, lite[0], lite[1], lite[2]);
+          gl.uniform3fv(u.uTarget, tgt);
+          gl.uniform3fv(u.uFwd, fwd);
+          gl.uniform3f(u.uRip, c.cx, c.cz, c.cr);
+          gl.uniform1f(u.uFogNear, c.fogN * (1 - 0.3 * e.brk));
+          gl.uniform1f(u.uFogFar, c.fogF * (1 - 0.3 * e.brk));
+          gl.uniform1f(u.uHFog, c.hf);
+          gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K));
+          gl.uniform1f(u.uRipple, rippleAge);
+          gl.uniform1f(u.uRipAmp, rippleAmp);
+          gl.uniform1f(u.uDark, dark);
+          gl.uniform1f(u.uWaterAmt, c.wat);
+          gl.uniform2f(u.uShTexel, 1 / shadowSize, 1 / shadowSize);
+          gl.uniform1i(u.uPcf, q === 'full' || q === 'home' ? 9 : 1);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, shadowTex);
+          gl.uniform1i(u.uShadow, 0);
+          gl.uniform1f(u.uWater, 0);
+          gl.uniform1f(u.uMirror, c.wy);
+          if (c.wat > 0) { gl.uniform1f(u.uRefl, 1); drawList(v ? LU[1] : LB[1]); }
+          gl.uniform1f(u.uRefl, 0);
+          drawList(v ? LU[0] : LB[0]);
         }
-        gl.uniform1f(u.uWater, 0);
-        if (c.water != null) {
-          gl.uniform1f(u.uRefl, 1);
-          gl.uniform1f(u.uMirror, c.water);
-          drawLists(REF, u);
-        }
-        gl.uniform1f(u.uRefl, 0);
-        drawLists(OPA, u);
-        if (GLS.n) {
+        if (LB[2].n) {
+          const u = SCENE[0].u;
+          gl.useProgram(SCENE[0].p);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
           gl.depthMask(false);
           gl.uniform1f(u.uWater, 1);
-          drawLists([GLS], u);
+          drawList(LB[2]);
           gl.depthMask(true);
           gl.disable(gl.BLEND);
         }
+        gl.bindVertexArray(null);
         gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target.fbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, tA.fbo);
         gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      }
-      function look(c) {
-        const key = pal.id;
-        if (c.look !== key) { chapterLook(c); c.look = key; }
-      }
-      // The card a flattened chapter is printed on: behind its picture, facing its camera, turned with it.
-      function paperCard(c, yaw, role, matOff) {
-        const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
-        const k = (c.tx - CX) * dx + (c.ty - CY) * dy + (c.tz - CZ) * dz + 0.08 * CR + 0.12, h = c.size * 0.85;
-        ROLE = role; MATOFF = matOff; WYAW = yaw;
-        rot(1, 0, 0, -el); rotThen(0, 1, 0, c.yaw);
-        E(BOX, c.tx - dx * k, c.ty - dy * k, c.tz - dz * k, h * 3, h * 2, 0.05, 0, 0.04);
-        ROLE = 0; MATOFF = 0; WYAW = 0;
-      }
-      function emitChapter(c, role, matOff, t) {
-        env(c, t);
-        ROLE = role; MATOFF = matOff; NEXTI = 0; LISTS = OPA;
-        c.def.build(e, c.P);
-        ROLE = 0; MATOFF = 0; WYAW = 0;
       }
 
       // ---------------------------------------------------------------- lyrics: painted letters that extrude as they are sung
@@ -2174,28 +2655,44 @@ void main() {
 
       // ---------------------------------------------------------------- frame
       let lastPhase = 0;
+      const UP = [0, 1, 0];
+      function finish(t) {
+        // The pieces are all in their new places: chapter B simply carries on as the world.
+        J.spin += Math.round((cam.yawPre - camB.yaw) / TAU) * TAU;      // keeps the sky panorama continuous
+        J.a = J.b; J.b = null; J.tr = null;
+        J.a.bars = 0; J.a.age = 0; J.a.up = 0; J.a.ramp = true;
+        if (J.log.length) J.log[J.log.length - 1].end = t;
+      }
+      function release(tr, t, slow, bps) {
+        tr.rel = t; tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
+        tr.relDur = slow ? 4 / bps : 0.22;
+        tr.tail = slow ? 4 / bps : 0.9;
+      }
       return {
         resize(w, h) { W = w; H = h; sizeTargets(); },
 
-        // Screenshot hook: hold the journey on chapter `a` (local time `at` beats in), optionally mid-transition to `b`.
+        // Screenshot hook: hold the journey on chapter `a` (local beat `at`), optionally part-way through morph
+        // `tr` to chapter `b` at progress `p` (`held`: p is how far through a build the held morph is).
         pose(spec) {
-          J.a = makeChapter(spec.a, createRng('paradox:' + spec.a + ':' + (spec.seed || 1)));
-          J.a.lb = spec.at || 0; J.a.lt = (spec.at || 0) / 2; J.a.kicks = Math.floor((spec.at || 0));
-          J.b = null; J.tr = null; J.hold = true; J.roll = spec.roll || 0;
+          const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
+          J.a = makeChapter(spec.a, rng(spec.a), spec.at);
+          J.b = null; J.tr = null; J.hold = true; J.spin = 0;
           if (spec.b) {
-            J.b = makeChapter(spec.b, createRng('paradox:' + spec.b + ':' + (spec.seed || 1)));
-            J.b.lb = spec.bAt || 0; J.b.lt = (spec.bAt || 0) / 2; J.b.kicks = Math.floor(spec.bAt || 0);
-            J.tr = { type: spec.tr, p: spec.p || 0.5, dur: 1e9, sweep: 0.6, seed: 3 };
-            J.rollFrom = J.roll; J.rollTo = spec.tr === 'gravity' ? J.roll + PI / 2 : 0;
+            J.b = makeChapter(spec.b, rng(spec.b), spec.bAt);
+            const tr = J.tr = newMorph(spec.tr, !!spec.held, false);
+            tr.dir = 1; tr.r1 = 0.37;
+            tr.poseP = spec.p == null ? 0.5 : spec.p;
           }
         },
+        // Recording hook: the morphs played so far ({ t, end, kind, a, b, held, beats }).
+        trace() { return J.log; },
 
         frame(audio, t, dt) {
           if (ctx.quality !== lastQ) sizeTargets();
           syncPalette();
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);
-          e.K = K;
+          e.K = K; NOW = t;
 
           // adaptive resolution
           if (t - dynAt > 1.2) {
@@ -2205,123 +2702,150 @@ void main() {
             if (nd !== dyn) { dyn = nd; sizeTargets(); }
           }
 
-          // envelopes
+          // ---- envelopes: sections, onsets, low-passed bands. Nothing geometric reads a raw band value.
           if (audio.section !== secName) { secName = audio.section; secAge = 0; }
           secAge += dt;
           const ez = 1 - Math.exp(-dt * 2);
           wDrop += ((secName === 'drop' ? 1 : 0) - wDrop) * ez;
           wBreak += ((secName === 'break' ? 1 : 0) - wBreak) * ez;
           wBuild += ((secName === 'build' ? 1 : 0) - wBuild) * ez;
-          if (audio.drop) warp = 1;
+          const hard = 0.6 + 0.7 * wDrop;                    // the drums hit harder in a drop
+          if (audio.kick.hit || audio.drop) {
+            const a = audio.drop ? 1 : 0.6 + 0.4 * audio.kick.strength;
+            kickE = Math.max(kickE, a);
+            rippleAge = 0; rippleAmp = audio.drop ? 1 : 0.16 * hard;
+            onset(EV.k, t, a * (audio.drop ? 2.2 : hard), nKick++, 5);
+            dollyT = Math.max(dollyT, a * (audio.drop ? 2.2 : hard));
+          }
+          if (audio.drop) { warp = 1; hitT = 1; }
+          if (audio.snare.hit && t - lastSnare > 0.2) { lastSnare = t; onset(EV.s, t, 0.6 + 0.4 * audio.snare.strength, nSnare++, 3); }
+          if (audio.hat.hit) { hatE = Math.max(hatE, 0.5 + 0.5 * audio.hat.strength); onset(EV.h, t, 0.5 + 0.5 * audio.hat.strength, nHat++, 4); }
           warp *= Math.exp(-dt * 1.2);
-          if (audio.kick.hit) { kickE = Math.max(kickE, 0.6 + 0.4 * audio.kick.strength); rippleAge = 0; }
-          if (audio.snare.hit) snareE = Math.max(snareE, 0.6 + 0.4 * audio.snare.strength);
-          if (audio.hat.hit) hatE = Math.max(hatE, 0.5 + 0.5 * audio.hat.strength);
-          kickE *= Math.exp(-dt * 7); snareE *= Math.exp(-dt * 8); hatE *= Math.exp(-dt * 12);
-          rippleAge += dt * 0.6;
-          e.bass = audio.bass; e.mid = audio.mid; e.high = audio.high; e.kick = kickE; e.hat = hatE;
-          e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum;
+          kickE *= Math.exp(-dt * 7); hatE *= Math.exp(-dt * 12);
+          dollyT *= Math.exp(-dt * 9); hitT *= Math.exp(-dt * 5);
+          spring(kickS, kickE, 30, 0.8, dt);
+          spring(dolly, dollyT, 30, 0.55, dt);
+          spring(hitS, hitT, 14, 0.5, dt);
+          rippleAge += dt * 1.1;
+          bassS += (audio.bass - bassS) * (1 - Math.exp(-dt * (audio.bass > bassS ? 14 : 5)));
+          midS += (audio.mid - midS) * (1 - Math.exp(-dt * (audio.mid > midS ? 14 : 5)));
+          if (audio.spectrum) {
+            for (let i = 0; i < 128; i++) { const v = audio.spectrum[i]; specS[i] += (v - specS[i]) * (1 - Math.exp(-dt * (v > specS[i] ? 12 : 4))); }
+          }
+          lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
+          e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
+          e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
+          PLAYK = Math.min(1.5, K) * (0.75 + 0.5 * wDrop) * (1 - 0.5 * wBreak);
 
-          // chapter clocks
-          const pace = (ctx.settings.pace || 1) * (home ? 0.6 : 1);
-          const bps = (audio.bpm > 0 ? audio.bpm / 60 : 0.5) * pace * (1 - 0.4 * wBreak);
+          // ---- the musical clock
+          const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
+          MB += dt * bps;
+          const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
+          lastPhase = audio.barPhase;
+
+          // ---- journey: a morph starts on a bar line, lasts whole bars and lands on a downbeat; a build
+          // holds one in tension until the drop.
+          let tr = J.tr;
+          if (J.hold) {
+            if (tr) {
+              const p = tr.poseP;
+              if (tr.held) {
+                tr.mb = p * 32; tr.ten = 1 - Math.exp(-tr.mb / 14); tr.spin = p * 6 * tr.dir;
+                tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8)); tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
+              } else {
+                tr.mb = p * tr.L; tr.P = tr.Pc = p; tr.wl = ease((p - 0.15) / 0.7);
+                if (tr.kind === 'quarter') tr.steps = [1, 3, 5, 7].map((x) => (x * tr.L) / 8);
+              }
+              J.a.rate = J.b.rate = 0;
+            }
+          } else {
+            if (tr) {
+              tr.mb += dt * bps;
+              if (tr.kind === 'quarter' && tr.steps.length < 4) {
+                // a layer turns on each snare (or on the off-beat if the snare does not come)
+                const i = tr.steps.length, due = ((1 + 2 * i) * tr.L) / 8;
+                if ((audio.snare.hit && tr.mb > due - 0.6 && (!i || tr.mb - tr.steps[i - 1] > 1.4)) || tr.mb >= due + 0.2) tr.steps.push(tr.mb);
+              }
+              if (tr.held) {
+                tr.ten = 1 - Math.exp(-tr.mb / 14);
+                tr.spin += dt * (0.25 + 2.6 * tr.ten * tr.ten) * tr.dir;      // rotation accelerates through the build
+                if (tr.rel < 0) {
+                  tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8));
+                  tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
+                  if (audio.drop || secName === 'drop') release(tr, t, false, bps);        // slam home
+                  else if (secName !== 'build') release(tr, t, true, bps);                 // no drop came: settle
+                } else {
+                  const rr = clamp((t - tr.rel) / tr.relDur), rc = clamp((t - tr.rel) / tr.tail);
+                  tr.P = lerp(tr.pg0, 1, ease(rr));
+                  tr.Pc = lerp(tr.pg0, 1, ease5(rc));
+                  tr.wl = lerp(tr.wl0, 1, ease(rc));
+                  if (rc >= 1) { finish(t); tr = null; }
+                }
+              } else {
+                tr.P = tr.Pc = clamp(tr.mb / tr.L);
+                tr.wl = ease((tr.P - 0.15) / 0.7);
+                if (tr.mb >= tr.L) { finish(t); tr = null; }
+              }
+            }
+            if (tr) { J.a.rate = 1 - ease(tr.mb / 0.5); J.b.rate = 0; }
+            else {
+              const a = J.a, pace = ctx.settings.pace || 1;
+              if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
+              if (barEdge) a.bars++;
+              a.age += dt;
+              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 4) * (home ? 2 : 1)) / pace));
+              if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
+              else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
+              else if (barEdge && a.bars >= need) startMorph(secName, home, t);
+              tr = J.tr;
+              if (tr) J.b.rate = 0;
+            }
+          }
           for (const c of [J.a, J.b]) {
             if (!c) continue;
-            c.lt += dt; c.lb += dt * bps;
-            if (audio.kick.hit) c.kicks++;
-            if (audio.snare.hit && t - c.snAt > 0.5) { c.snares++; c.snAt = t; }
+            c.lt += dt * c.rate * (1 - 0.45 * wBreak); c.lb += dt * bps * c.rate;
+            if (audio.kick.hit && c.rate > 0.5) c.kicks++;
+            if (audio.snare.hit && c.rate > 0.5 && t - c.snAt > 0.5) { c.snares++; c.snAt = t; }
           }
 
-          // journey: bars and drops move it on
-          const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(J.a.lb / 4) !== Math.floor((J.a.lb - dt * bps) / 4);
-          lastPhase = audio.barPhase;
-          if (!J.tr && !J.hold) {
-            const bigCue = (audio.drop || (secAge < dt * 1.5 && (secName === 'drop' || secName === 'break'))) && !home;
-            if (bigCue && J.a.lb > 8) startTransition(bps, true, home);
-            else if (barEdge && J.a.lb / 4 >= J.a.len * (home ? 2 : 1)) startTransition(bps, false, home);
-          }
-          if (J.tr && !J.hold) {
-            J.tr.p += dt / J.tr.dur;
-            if (J.tr.p >= 1) { J.a = J.b; J.b = null; J.tr = null; J.roll = J.rollTo; }
-          }
-          const tr = J.tr;
-          if (tr) J.roll = lerp(J.rollFrom, J.rollTo, ease5(tr.p));
-
+          // ---- one world, one camera
+          for (const L of ALL) L.n = 0;
           look(J.a);
-          if (J.b) look(J.b);
           MATS.set(J.a.mats, 0);
-          if (J.b) MATS.set(J.b.mats, 24);
-
-          // ---- scenes
-          let compType = 0, compP = 0;
-          const darkA = J.a.def.dark ? 1 : 0, darkB = J.b && J.b.def.dark ? 1 : 0;
+          let flatN = UP, skyRoll = 0;
           if (!tr) {
-            clearLists();
-            emitChapter(J.a, 0, 0, t);
+            emitChapter(J.a, SA, t);
             camOf(J.a, cam);
-            renderWorld(tA, cam, J.a.sky, null, 0, J.a.def.style, 0, cam.twist, t, q, darkA);
-          } else if (COMPOSITE[tr.type]) {
-            compType = COMPOSITE[tr.type]; compP = tr.p;
-            const ep = ease(tr.p);
-            clearLists();
-            emitChapter(J.a, 0, 0, t);
-            camOf(J.a, camA);
-            if (tr.type === 'portal') camA.size *= 1 - 0.3 * ep;
-            renderWorld(tA, camA, J.a.sky, null, 0, J.a.def.style, 0, camA.twist, t, q, darkA);
-            clearLists();
-            emitChapter(J.b, 0, 8, t);
-            camOf(J.b, camB);
-            if (tr.type === 'portal') camB.size *= 1.25 - 0.25 * ep;
-            renderWorld(tB, camB, J.b.sky, null, 0, J.b.def.style, 0, camB.twist, t, q, darkB);
+            travel(cam, K);
+            lookMix(J.a.sky, J.a.sky, 0);
+            resolvePlain();
           } else {
-            const p = tr.p, ep = ease5(p), sn = Math.sin(PI * p);
-            clearLists();
-            TK = tr.type; TP = p; SWEEP = tr.sweep;
-            const paper = tr.type === 'paper', sw = ease5(clamp((p - 0.12) / 0.76)), sd = tr.sweep > PI ? 1 : -1;
-            camOf(J.a, camA); camOf(J.b, camB);
-            if (paper) {
-              PFA = ease(clamp(p / 0.22)); PFB = 1 - ease(clamp((p - 0.74) / 0.24));
-              flatAxis(camA, -sw * PI * 0.5 * sd, 0);
-              flatAxis(camB, (1 - sw) * PI * 0.5 * sd, 3);
-            }
-            if (tr.type === 'reveal') WYAW = -ep * PI * 0.5;
-            if (paper) WYAW = -sw * PI * 0.5 * sd;
-            emitChapter(J.a, 1, 0, t);
-            FLAT[6] = CX; FLAT[7] = CY; FLAT[8] = CZ;
-            if (paper) paperCard(camA, -sw * PI * 0.5 * sd, 1, 0);
-            if (tr.type === 'reveal') WYAW = (1 - ep) * PI * 0.5;
-            if (paper) WYAW = (1 - sw) * PI * 0.5 * sd;
-            emitChapter(J.b, 2, 8, t);
-            FLAT[9] = CX; FLAT[10] = CY; FLAT[11] = CZ;
-            if (paper) paperCard(camB, (1 - sw) * PI * 0.5 * sd, 2, 8);
-            const bt = tr.type === 'extrude' || tr.type === 'twist' || paper ? ease(clamp((p - 0.3) / 0.4)) : ep;
-            blendCam(camA, camB, bt, cam);
-            if (paper) { cam.persp *= 1 - Math.min(1, sn * 2); cam.size *= 1 + 0.3 * sn; cam.elev = lerp(cam.elev, 0.3, sn * 0.6); }
-            if (tr.type === 'extrude') { cam.elev = lerp(cam.elev, 0.86, Math.pow(sn, 0.75)); cam.persp *= 1 - sn * 0.85; cam.size *= 1 + 0.14 * sn; }
-            if (tr.type === 'morph') { cam.persp = lerp(cam.persp, 0.92, sn); cam.size *= 1 - 0.5 * sn; }
-            if (tr.type === 'shatter' || tr.type === 'twist' || tr.type === 'gravity') cam.size *= 1 + 0.12 * sn;
-            const twist = (tr.type === 'twist' ? sn * 0.9 : 0) + (cam.twist || 0);
-            const smix = ease(clamp((p - 0.25) / 0.5));
-            renderWorld(tA, cam, J.a.sky, J.b.sky, smix, J.a.def.style, J.b.def.style, twist, t, q, lerp(darkA, darkB, smix));
+            look(J.b);
+            MATS.set(J.b.mats, 24);
+            emitChapter(J.a, SA, t);
+            camOf(J.a, camA);
+            emitChapter(J.b, SB, t);
+            camOf(J.b, camB);
+            if (tr.nA < 0 || (J.a.rate > 0 && (SA[0].n !== tr.nA || SB[0].n !== tr.nB))) prepare(tr);
+            else frameOf(tr);
+            frameCam(camB, tr);
+            morphCam(tr, camA, camB, cam);
+            travel(cam, K);
+            lookMix(J.a.sky, J.b.sky, tr.wl);
+            flatN = tr.n; skyRoll = tr.skyRoll;
+            resolveMorph(tr);
           }
-          TK = ''; ROLE = 0;
+          renderWorld(cam, t, q, skyRoll, flatN);
 
-          // ---- composite to screen
+          // ---- post to screen
           gl.bindFramebuffer(gl.FRAMEBUFFER, null);
           gl.viewport(0, 0, W, H);
-          gl.useProgram(comp.p);
-          const u = comp.u;
+          gl.useProgram(post.p);
+          const u = post.u;
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tA.texture); gl.uniform1i(u.uA, 0);
-          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tB.texture); gl.uniform1i(u.uB, 1);
-          gl.uniform1i(u.uType, compType);
-          gl.uniform1f(u.uP, compP);
           gl.uniform1f(u.uTime, t % 100);
-          gl.uniform2f(u.uRes, W, H);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
           gl.uniform1f(u.uLift, home ? 0 : Math.min(0.07, 0.07 * warp * warp * K));
-          gl.uniform1f(u.uSeed, tr ? tr.seed : 0);
-          const lite = ctx.palette.id === 'dot' ? DOT_LITE : ctx.palette.rgb[2];
-          gl.uniform3f(u.uRim, lite[0] / 255, lite[1] / 255, lite[2] / 255);
           G.drawFullscreen();
 
           // ---- lyrics (full screen only)

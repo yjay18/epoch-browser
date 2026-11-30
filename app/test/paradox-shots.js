@@ -19,34 +19,27 @@ const SHOTS = [
   ['01-stairs', { a: 'stairs', at: 14 }, 'calm', 4],
   ['02-triangle', { a: 'triangle', at: 2 }, 'calm', 3],
   ['03-towers-drop', { a: 'towers', at: 30 }, 'drop', 4],
-  ['04-cutouts-to-portal', { a: 'cutouts', at: 8, b: 'islands', tr: 'portal', p: 0.42 }, 'build', 3],
-  ['05-cube-droste', { a: 'cube', at: 6, b: 'stairs', bAt: 14, tr: 'droste', p: 0.55 }, 'calm', 3],
+  ['04-cutouts', { a: 'cutouts', at: 8 }, 'build', 3],
+  ['05-cube', { a: 'cube', at: 6 }, 'calm', 3],
   ['06-islands', { a: 'islands', at: 10 }, 'calm', 4, { palette: 'ice' }],
-  ['07-towers-fold-into-moire', { a: 'towers', at: 30, b: 'moire', tr: 'fold', p: 0.5 }, 'build', 3],
-  ['08-lattice-gravity-flip', { a: 'lattice', at: 4, b: 'triangle', tr: 'gravity', p: 0.55 }, 'drop', 3],
-  ['09-stairs-flatten-to-2d', { a: 'stairs', at: 14, b: 'towers', bAt: 24, tr: 'extrude', p: 0.58 }, 'build', 3],
+  ['07-moire', { a: 'moire', at: 4 }, 'drop', 3],
+  ['08-lattice', { a: 'lattice', at: 4 }, 'drop', 3],
   ['10-spiral', { a: 'spiral', at: 6 }, 'drop', 4, { palette: 'neon' }],
-  ['11-moire-tiles-to-cube', { a: 'moire', at: 4, b: 'cube', tr: 'tiles', p: 0.5 }, 'drop', 3],
   ['12-lyrics-line', { a: 'triangle', at: 2 }, 'build', 2.6, { lyrics: true }],
   ['13-lyrics-hook-monument', { a: 'islands', at: 10 }, 'drop', 11.0, { lyrics: true }],
-  ['14-shatter-into-lattice', { a: 'cube', at: 6, b: 'lattice', tr: 'shatter', p: 0.45 }, 'drop', 3, { palette: 'ember' }],
   ['15-mini', { a: 'stairs', at: 14 }, 'build', 3, { mode: 'mini' }],
   ['16-eclipse-monolith', { a: 'eclipse', at: 12 }, 'drop', 4],
   ['17-abyss-well', { a: 'abyss', at: 10 }, 'build', 4],
   ['18-midnight-cathedral', { a: 'cathedral', at: 8 }, 'calm', 4],
   ['19-cathedral-ice', { a: 'cathedral', at: 8 }, 'drop', 4, { palette: 'ice' }],
-  ['20-day-to-night-eclipse', { a: 'towers', at: 30, b: 'eclipse', bAt: 12, tr: 'eclipse', p: 0.44 }, 'drop', 3],
-  ['21-islands-rift-to-abyss', { a: 'islands', at: 10, b: 'abyss', bAt: 10, tr: 'rift', p: 0.46 }, 'drop', 3],
-  ['22-stairs-eclipse-to-cathedral', { a: 'stairs', at: 14, b: 'cathedral', bAt: 8, tr: 'eclipse', p: 0.46 }, 'build', 3, { palette: 'ember' }],
-  ['x-reveal', { a: 'islands', at: 10, b: 'towers', bAt: 30, tr: 'reveal', p: 0.5 }, 'calm', 3],
-  ['x-twist', { a: 'stairs', at: 14, b: 'triangle', tr: 'twist', p: 0.4 }, 'calm', 3],
-  ['x-morph', { a: 'towers', at: 30, b: 'spiral', tr: 'morph', p: 0.5 }, 'build', 3],
-  ['x-paperfold', { a: 'islands', at: 10, b: 'cube', tr: 'paperfold', p: 0.4 }, 'calm', 3],
-  ['x-invert', { a: 'spiral', at: 6, b: 'moire', tr: 'invert', p: 0.5 }, 'drop', 3],
-  ['x-mirror', { a: 'cutouts', at: 8, b: 'towers', bAt: 30, tr: 'mirror', p: 0.45 }, 'build', 3],
-  ['x-paper-30', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.3 }, 'calm', 3],
-  ['x-paper-50', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.5 }, 'calm', 3],
-  ['x-paper-70', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.7 }, 'calm', 3],
+  // morphs: one engine, twelve choreographies (m-<kind>-<progress>)
+  ...[['flatten', 'stairs', 'towers'], ['align', 'triangle', 'cube'], ['fold', 'towers', 'moire'], ['flythrough', 'cathedral', 'islands'],
+    ['dive', 'islands', 'abyss'], ['ribbon', 'cube', 'lattice'], ['gravity', 'lattice', 'triangle'], ['quarter', 'moire', 'stairs'],
+    ['growth', 'cutouts', 'eclipse'], ['ripple', 'towers', 'eclipse'], ['lathe', 'eclipse', 'spiral'], ['tiles', 'abyss', 'towers']]
+    .flatMap(([tr, a, b]) => [0.3, 0.5, 0.7].map((p) => ['m-' + tr + '-' + p * 100, { a, b, tr, p }, 'calm', 2])),
+  // a build holding a morph in tension (h-<kind>-<how far through the build>)
+  ...[['ribbon', 'towers', 'cathedral'], ['gravity', 'islands', 'moire'], ['flatten', 'spiral', 'cutouts'], ['lathe', 'stairs', 'eclipse']]
+    .flatMap(([tr, a, b]) => [0.4, 0.9].map((p) => ['h-' + tr + '-' + p * 100, { a, b, tr, p, held: true }, 'build', 2])),
 ];
 
 app.whenReady().then(async () => {
@@ -93,7 +86,7 @@ app.whenReady().then(async () => {
         while (document.title !== 'ready') await new Promise(requestAnimationFrame);
         const gl = DotVizGL.gl, out = {}, px = new Uint8Array(4);
         const fx = globalThis.DotVizLyricFixture;
-        for (const pose of [{ a: 'towers', at: 30 }, { a: 'eclipse', at: 12 }, { a: 'abyss', at: 10 }, { a: 'cathedral', at: 8 }, { a: 'towers', at: 30, b: 'eclipse', bAt: 12, tr: 'eclipse', p: 0.48 }, { a: 'islands', at: 10, b: 'abyss', bAt: 10, tr: 'rift', p: 0.46 }]) {
+        for (const pose of [{ a: 'towers', at: 30 }, { a: 'eclipse', at: 12 }, { a: 'abyss', at: 10 }, { a: 'cathedral', at: 8 }, { a: 'towers', at: 30, b: 'eclipse', tr: 'ribbon', p: 0.5 }, { a: 'islands', at: 10, b: 'abyss', tr: 'dive', p: 0.5 }, { a: 'cathedral', at: 8, b: 'towers', tr: 'flatten', p: 0.5 }]) {
           view.inst.pose(pose);
           const times = [];
           for (let i = 1; i <= 150; i++) {
