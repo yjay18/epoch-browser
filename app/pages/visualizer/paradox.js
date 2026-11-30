@@ -1663,22 +1663,22 @@ void main() {
         else if (b.wat) { out.wy = b.wy - 9 * b.unit * (1 - w) * (1 - w); out.wat = w; }
         else { out.wy = 0; out.wat = 0; }
       }
-      // The travel layer: an eight-bar orbit (yaw and elevation in quadrature, so it never stops), a four-bar
-      // dolly breath, and a pan instead of an orbit where a chapter needs its one impossible angle.
+      // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
+      // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
         const th = TRAV, amp = (lvlS + 0.7 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
         // An impossible figure only exists from one angle: there the orbit rests on that angle, swings away to
         // show what the figure really is, and comes back (sin cubed is flat where it crosses zero).
-        const sn = Math.sin(th), cs = Math.cos(th), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
-        c.yaw += fr * 0.85 * amp * wave;
+        const sn = Math.sin(2 * th), cs = Math.cos(2 * th), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
+        c.yaw += fr * 0.6 * amp * wave;
         c.elev = clamp(c.elev + fr * 0.16 * amp * lerp(cs, sn * sn * sn * 0.6, ill), 0.015, 1.52);
         const pan = (1 - fr + ill) * 0.07 * amp * c.size;
         c.tx += Math.cos(c.yaw) * pan * cs;
         c.tz -= Math.sin(c.yaw) * pan * cs;
-        c.ty += pan * 0.5 * Math.sin(2 * th) - hitS.x * c.size * 0.035;
+        c.ty += pan * 0.5 * Math.sin(th) - hitS.x * c.size * 0.035;
         // a break is wide and slow; every kick pushes in a little
-        c.size *= (1 + 0.1 * amp * Math.sin(2 * th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
+        c.size *= (1 + 0.1 * amp * Math.sin(th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
         // where the lens is, so that nothing passes through it (see `clearLens`)
         const fov = lerp(0.012, 1.0, clamp(c.persp)), D = (c.size * Math.max(1, 1.6 / (rw / rh))) / Math.tan(fov / 2);
         const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
@@ -1693,7 +1693,7 @@ void main() {
         V1[0] = E3[0] - cx - clamp(E3[0] - cx, -hx, hx); V1[1] = E3[1] - cy - clamp(E3[1] - cy, -hy, hy); V1[2] = E3[2] - clamp(E3[2], -hz, hz);
         return Math.hypot(V1[0], V1[1], V1[2]);
       }
-      function clearLens(idx) {
+      function clearLens() {
         if (!EYE[7]) return;
         const D = EYE[6], q = o.q, hx = o.sx / 2, hy = o.sy / 2, hz = o.sz / 2;
         E3[0] = EYE[0] - o.x; E3[1] = EYE[1] - o.y; E3[2] = EYE[2] - o.z;
@@ -1720,9 +1720,8 @@ void main() {
         if (dist >= clear) return;
         qVec(q, V1);                                   // box -> eye, in the world
         const fx = EYE[3], fy = EYE[4], fz = EYE[5], al = V1[0] * fx + V1[1] * fy + V1[2] * fz;
-        // sideways, with a steady per-piece direction for a head-on approach
-        const an = hash(idx * 0.917) * TAU, ul = Math.hypot(fx, fz) || 1, k = 0.06 * clear;
-        const lx = fx * al - V1[0] - (k * Math.cos(an) * fz) / ul, ly = fy * al - V1[1] + k * Math.sin(an), lz = fz * al - V1[2] + (k * Math.cos(an) * fx) / ul;
+        // sideways; a piece coming straight at the lens goes over it
+        const lx = fx * al - V1[0], ly = fy * al - V1[1] + 0.06 * clear, lz = fz * al - V1[2];
         const m = (clear - dist) / (Math.hypot(lx, ly, lz) || 1);
         o.x += lx * m; o.y += ly * m; o.z += lz * m;
       }
@@ -1828,7 +1827,7 @@ void main() {
           if (tau > 0 && tau < 0.8) jump += ev[1] * Math.exp(-tau * 7) * Math.sin(tau * 19);
         }
         if (jump) {
-          const amp = K * (0.3 + 0.7 * mass) / (1 + dn * 0.5);
+          const amp = (K * (0.3 + 0.7 * mass) * (1 - 0.55 * clamp((big - 0.4) / 0.5))) / (1 + dn * 0.5);     // the very largest pieces only nod
           if (jump > 0) o.y += jump * amp * 0.075 * R;
           const st = clamp(jump * amp * 0.22, -0.2, 0.2);
           o.sy *= 1 + st; o.sx *= 1 - st * 0.4; o.sz *= 1 - st * 0.4;
@@ -1870,7 +1869,7 @@ void main() {
             load(S, i, pa, o.q);
             o.x = pa.x; o.y = pa.y; o.z = pa.z; o.sx = pa.sx; o.sy = pa.sy; o.sz = pa.sz;
             o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = 0;
-            if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(i); }
+            if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(); }
             push(f);
           }
         }
@@ -2299,8 +2298,8 @@ void main() {
             }
             o.x = px; o.y = py; o.z = pz;
             if (f === 1 && !(cam.wat > 0.999)) o.vis *= cam.wat;
-            play(k, s > 0.02 && s < 0.98);
-            if (!f) clearLens(k);
+            play((s < 0.5 ? PIA[k] : PJB[k]) + f * 4000, s > 0.02 && s < 0.98);       // a piece keeps the identity it had, then takes its new one
+            if (!f) clearLens();
             push(f);
           }
         }
@@ -2755,7 +2754,7 @@ void main() {
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
-          TRAV += ((dt * bps) / 32) * TAU * (1 + 0.8 * wDrop - 0.35 * wBreak);      // the travelling camera: eight bars a loop, quicker in a drop
+          TRAV += ((dt * bps) / 32) * TAU * (1 + 0.8 * wDrop - 0.35 * wBreak);      // the travelling camera's phrase clock: eight bars a turn, quicker in a drop
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 

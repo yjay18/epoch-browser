@@ -14203,3 +14203,40 @@ reacts", with transitions that never get boring.
   monument. Text is rasterised only when a line changes.
 - `test/paradox-shots.js` renders posed chapters (sunlit and nocturne) and mid-transition
   frames hidden on the fixed clock and measures frame times.
+
+Pass 2 (one continuous shot). The owner judged the 16 transitions to be slideshow
+transitions, so they are gone: there is no composite pass, no second rendered scene and no
+paper card. One camera travels through one world, and every chapter change is a morph
+played by one engine.
+
+- Chapters emit pieces into scratch sets instead of instance lists. During a morph both
+  chapters emit (their clocks eased to a stop, so the sets are stable), the pieces are
+  paired once, and one set is drawn, each piece interpolated from its old pose to its new
+  one: position along the choreography's path, rotation by slerp, scale geometrically,
+  material, emissive and shape. Pairing sorts each side by size class (ground, structure,
+  detail, lights), then by sector around the centre as the camera sees it, then distance
+  and height, and matches rank for rank; where counts differ several pieces share a
+  partner, so they split out of it or fuse into it. Nothing fades or pops.
+- Shape changes happen in the vertex shader: plain boxes keep a 36-vertex mesh, and every
+  other shape uses one morphable mesh whose vertices carry five targets (box, prism,
+  cylinder, arch, ball).
+- Twelve choreographies run on that engine: flatten (3D to a flat drawing and back),
+  align (depth moves hidden by an orthographic angle, then an orbit), fold, flythrough,
+  dive (the next world stands at another place and scale, and the world is renormalised
+  when the morph ends), ribbon, gravity, quarter, growth, ripple, lathe and tiles. The
+  least used one that suits the pair plays next, never the one that just played.
+- Time is musical. A morph starts on a bar line, lasts 2, 4 or 8 bars and lands pieces on
+  16th notes. A build holds a morph in a tense in-between state (pieces join on bar lines,
+  rotation accelerates, the camera pushes in) that releases when `audio.drop` fires; with
+  no drop it settles over a bar. The release takes about a third of a second, because the
+  drop cannot be known in advance.
+- The play layer answers every onset with a spring's impulse response on each piece: a
+  kick is a wave from the centre, a snare snaps some pieces a quarter turn, a hat flicks
+  small pieces and lights. Bands are low-passed before anything geometric reads them.
+- The camera is a chapter camera (or a blend of two) plus a travel layer and springs, all
+  continuous in value and velocity. Sky, sun, the eclipse moon, fog and water are
+  interpolated uniforms; the moon slides across the sun as a dark chapter arrives.
+- Pieces part around the lens: one that would come too close slides sideways off the view
+  axis, so flying through a structure never fills the frame with one face.
+- `pose()` takes the new morph names (and `held`), and `trace()` lists the morphs played,
+  for the hidden shots and recording harnesses.
