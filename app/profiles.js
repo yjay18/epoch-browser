@@ -614,7 +614,7 @@ if (require.main === module) {
       // pass D1 (25.4): an incognito pseudo-profile resolves by tag, is never listed, and scoped stores follow their mode
       const Y = get(yid), Pi = ephemeral(Y);
       assert.ok(Pi.incognito && Pi.parent === Y && !ID_RE.test(Pi.id) && !list().includes(Pi) && get(Pi.id) === null);
-      assert.ok(base(Pi) === Y && base(Y) === Y && Pi.dir.startsWith(EPHEMERAL_ROOT + '/') && !Pi.partition.startsWith('persist:'));
+      assert.ok(base(Pi) === Y && base(Y) === Y && Pi.dir.startsWith(EPHEMERAL_ROOT + path.sep) && !Pi.partition.startsWith('persist:'));
       assert.throws(() => ephemeral(Pi), /saved profile/);
       const wcI = { id: 990001, once() {} };
       tag(wcI, Pi);

@@ -14209,3 +14209,10 @@ timestamps and packaged source coordinates.
 | `visualizer.js`, `permissions.js`, `motion.js` | Panel/Mission Control, all workspaces, media prompts and accessibility callbacks | Standard mini window, existing platform media guards and optional accessibility APIs. |
 | `navigation.js`, `scene-info.js`, `google-signin.js` | macOS user defaults and MacIntel identity | Apple preference reads stay platform-guarded, with Windows Chromium identity for sign-in. |
 | `downloads.js`, `feedback.js` | xattr quarantine, system version plist, Intel label | No xattr. Feedback uses the Windows build number and machine architecture. |
+
+Private windows on Windows: their memory-only root was `/dev/null/dot-incognito`, which on
+Windows joins to an ordinary `C:\dev\null\…` folder that `store.js` no longer recognised,
+so private history could have been written to disk. On Windows the root now sits under the
+running `Dot.exe` (a file, so nothing can be created below it, as with `/dev/null` on macOS),
+and `store.js` normalises a path before comparing it with the root. The store self-check
+runs the comparison under Windows path rules.

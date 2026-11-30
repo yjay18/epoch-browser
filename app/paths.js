@@ -31,5 +31,7 @@ module.exports = {
   PROFILES_DIRNAME: 'Profiles', SHARED_DIRNAME: 'Shared', PLUGINS_DIRNAME: 'plugins',
   // pass D1 (ARCHITECTURE.md 25.4): an incognito window's folder. Under /dev/null nothing can ever be created, and
   // store.js treats every path below it as memory only, so an incognito store reads nothing and writes nothing.
-  EPHEMERAL_ROOT: '/dev/null/dot-incognito'
+  // Windows (§283) has no /dev/null: \\dev\\null would be an ordinary C:\\dev\\null folder, so the root sits under the
+  // running executable, a file, where nothing can be created either.
+  EPHEMERAL_ROOT: process.platform === 'win32' ? path.join(process.execPath, 'dot-incognito') : '/dev/null/dot-incognito'
 };

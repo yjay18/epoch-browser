@@ -4,7 +4,13 @@ const path = require('node:path');
 const { EPHEMERAL_ROOT } = require('./paths');
 
 /** An incognito window's file (ARCHITECTURE.md 25.4): memory only, so it is never read, written or set aside. */
-const isEphemeral = f => typeof f === 'string' && (f === EPHEMERAL_ROOT || f.startsWith(EPHEMERAL_ROOT + path.sep));
+// Normalised first, so a Windows path joined with either separator still counts (§283).
+const ephemeralIn = (p, root) => f => {
+  if (typeof f !== 'string') return false;
+  const n = p.normalize(f);
+  return n === root || n.startsWith(root + p.sep);
+};
+const isEphemeral = ephemeralIn(path, EPHEMERAL_ROOT);
 
 /** Owner-only file, swapped in whole so a crash never leaves half a file. */
 function writePrivate(file, data) {
@@ -118,6 +124,12 @@ if (require.main === module) {
   try {
     const f = path.join(EPHEMERAL_ROOT, 'incognito-abcdefgh', 'history.json');
     assert.ok(isEphemeral(f) && isEphemeral(EPHEMERAL_ROOT) && !isEphemeral(EPHEMERAL_ROOT + 'x/a') && !isEphemeral(path.join(tmp, 'a')));
+    // Windows rules (§283): the root under Dot.exe matches joined paths with either separator and nothing beside it.
+    const w = path.win32, winRoot = w.join('C:\\Users\\o\\AppData\\Local\\Programs\\Dot\\Dot.exe', 'dot-incognito');
+    const winEphemeral = ephemeralIn(w, winRoot);
+    assert.ok(winEphemeral(w.join(winRoot, 'incognito-abcdefgh', 'history.json')) && winEphemeral(winRoot + '/incognito-abcdefgh/a.json') &&
+      !winEphemeral(winRoot + 'x\\a') && !winEphemeral('C:\\dev\\null\\dot-incognito\\a') && !winEphemeral(w.join('C:\\Users\\o', 'a')));
+    assert.ok(!ephemeralIn(w, winRoot)('\\dev\\null\\dot-incognito\\incognito-x\\history.json'), 'the old POSIX root is no longer special on Windows');
     writePrivate(f, '{"v":1}'); // no throw, nothing written
     assert.equal(readJson(f), undefined);
     assert.equal(readJson.damaged.size, 0, 'an incognito path is never reported as damaged');
