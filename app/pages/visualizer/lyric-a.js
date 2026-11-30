@@ -1,8 +1,8 @@
 // Lyric material for Orbit, Constellation and Tunnel (§285): each line is rasterised once into a texture
-// (R crisp letters, G word id, B soft glow) and sampled into points; the designs build their own lyrics from it.
+// (R crisp letters, G word id, B soft glow) that the designs sample into their own particles, stars or rings.
 (function (root) {
   'use strict';
-  const MAXW = 16, TW = 2048, TH = 512, SW = 512, SH = 128;
+  const MAXW = 16, TW = 2048, TH = 512, SW = 1024, SH = 256;
   const FONTS = {
     sans: '-apple-system, "SF Pro Display", system-ui, "Segoe UI", sans-serif',
     serif: '"New York", "Iowan Old Style", Georgia, serif'
@@ -40,7 +40,7 @@ void main(){
     const timer = root.DotVizLyricTimer?.createTimer({ onsets: false });
     let prog = null, uni = null, vao = null, sample = null, sg = null;
     const pool = [];
-    let cur = null, prev = null, chorusDone = false, lastUntimed = -9, untimedN = 0;
+    let cur = null, prev = null, chorusDone = false, lastUntimed = -9, untimedN = 0, wasOn = false;
     const fired = [];
     const show = new Float32Array(MAXW), lit = new Float32Array(MAXW), flash = new Float32Array(MAXW);
 
@@ -52,14 +52,15 @@ void main(){
         slot = { canvas, g: canvas.getContext('2d'), tex, words: [], lit: new Float32Array(MAXW) };
         pool.push(slot);
       }
-      slot.id = id; slot.pts = null; slot.edges = null; slot.gone = Infinity; slot.hook = -1; slot.lit.fill(-1);
+      // `cache` holds what a design derives from the raster (points, stars); it dies with the line.
+      slot.id = id; slot.bits = null; slot.cache = {}; slot.gone = Infinity; slot.hook = -1; slot.lit.fill(-1);
       return slot;
     }
 
     // Layout: centred rows that fit the texture; content words are bolder.
     function raster(slot, words, opts) {
       const g = slot.g;
-      let size = opts.size || style.size || 120;
+      let size = opts.size || style.size || 100;
       const weight = style.weight || 500, bold = style.bold || 700, italic = style.italic ? 'italic ' : '';
       const maxRows = opts.rows || style.rows || 3, pad = 30;
       let rows;
@@ -125,30 +126,40 @@ void main(){
       return slot;
     }
 
-    // Letter points in row-height units, centred, y up: [x, y, word, coverage] per point.
-    function points(slot, step, max) {
-      const key = step + ':' + max;
-      if (slot.pts && slot.ptsKey === key) return slot.pts;
+    // The raster read back at half size (RGBA bytes, SW x SH), once per line.
+    function bitmap(slot) {
+      if (slot.bits) return slot.bits;
       if (!sample) { sample = ctx.createCanvas(SW, SH); sg = sample.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingEnabled = false; }
       sg.drawImage(slot.canvas, 0, 0, SW, SH);
-      const d = sg.getImageData(0, 0, SW, SH).data, k = TW / SW, out = [];
-      const rand = ctx.rand;
-      for (let y = 0; y < SH; y += step) for (let x = 0; x < SW; x += step) {
+      slot.bits = sg.getImageData(0, 0, SW, SH).data;
+      return slot.bits;
+    }
+    // Sample units -> row heights, centred, y up.
+    const ux = (slot, x) => (x * (TW / SW) - TW / 2) / slot.rowH;
+    const uy = (slot, y) => (slot.usedH / 2 - y * (TH / SH)) / slot.rowH;
+
+    // Letter points, jittered off the pixel grid and thinned at random: [x, y, word, coverage] per point.
+    function points(slot, step, max) {
+      const key = 'pts' + step + ':' + max;
+      if (slot.cache[key]) return slot.cache[key];
+      const d = bitmap(slot), rand = ctx.rand, out = [];
+      const yEnd = Math.min(SH, Math.ceil(slot.usedH * SH / TH));
+      for (let y = 0; y < yEnd; y += step) for (let x = 0; x < SW; x += step) {
         const jx = Math.min(SW - 1, x + ((rand() * step) | 0)), jy = Math.min(SH - 1, y + ((rand() * step) | 0));
         const o = (jy * SW + jx) * 4;
         if (d[o] < 120) continue;
         const id = Math.round(d[o + 1] / 8) - 1;
         if (id < 0) continue;
-        out.push(((jx + 0.5) * k - TW / 2) / slot.rowH, (slot.usedH / 2 - (jy + 0.5) * k) / slot.rowH, id, d[o] / 255);
+        out.push(ux(slot, jx + rand()), uy(slot, jy + rand()), id, d[o] / 255);
       }
-      let pts = new Float32Array(out);
-      if (pts.length / 4 > max) {
-        const keep = new Float32Array(max * 4), n = pts.length / 4;
-        for (let i = 0; i < max; i++) keep.set(pts.subarray(((i * n / max) | 0) * 4, ((i * n / max) | 0) * 4 + 4), i * 4);
-        pts = keep;
+      let n = out.length / 4;
+      // a random subset reads as particles; an even stride would leave the grid visible
+      for (let i = n - 1; i > 0 && n > max; i--) {
+        const j = (rand() * (i + 1)) | 0;
+        for (let c = 0; c < 4; c++) { const v = out[i * 4 + c]; out[i * 4 + c] = out[j * 4 + c]; out[j * 4 + c] = v; }
       }
-      slot.pts = pts; slot.ptsKey = key;
-      return pts;
+      n = Math.min(n, max);
+      return (slot.cache[key] = new Float32Array(out.slice(0, n * 4)));
     }
 
     function retire(t) {
@@ -162,7 +173,7 @@ void main(){
       get prev() { return prev; },
       get fired() { return fired; },
       active: false,
-      raster, points, slotFor,
+      raster, points, bitmap, ux, uy, SW, SH,
       // One word on its own slot (a hook figure); kept until replaced.
       word(text) {
         if (api.keep && api.keep.text === text) return api.keep;
@@ -178,10 +189,17 @@ void main(){
         const L = ctx.lyrics;
         const on = !!(L?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
         api.active = on;
-        const synced = on && L.mode === 'synced';
-        const line = synced && L.line?.words?.length ? L.line : null;
         if (prev && t - prev.gone > 3) prev = null;
-        if (!on) { if (cur) retire(t); timer?.step(null, audio); return api; }
+        if (!on) {
+          // off costs nothing per frame: the timer only hears about it once
+          if (cur) retire(t);
+          if (wasOn) timer?.step(null, audio);
+          wasOn = false;
+          return api;
+        }
+        wasOn = true;
+        const synced = L.mode === 'synced';
+        const line = synced && L.line?.words?.length ? L.line : null;
         if (synced) {
           if (line?.id !== cur?.id) {
             retire(t);
@@ -203,7 +221,9 @@ void main(){
           if (timer) {
             const res = timer.step(line, audio);
             if (cur) for (let i = 0; i < cur.n && i < MAXW; i++) {
-              if (cur.lit[i] >= 0 || !Number.isFinite(res.litAt[i])) continue;
+              // a seek back within the line un-sings the words after it
+              if (!Number.isFinite(res.litAt[i])) { if (res.changed) cur.lit[i] = -1; continue; }
+              if (cur.lit[i] >= 0) continue;
               const now = res.fired.includes(i);
               cur.lit[i] = now ? t : t - 1;
               if (now) fired.push(i);
@@ -215,8 +235,8 @@ void main(){
           if (cur && t - cur.born > 2.6) retire(t);
           const strong = audio.kick?.hit && audio.kick.strength > 0.5 || audio.drop;
           if (!cur && strong && t - lastUntimed > 3.4 && L.words?.length) {
-            const pool = Math.min(L.words.length, 8);
-            const text = String(L.words[Math.floor(Math.pow(ctx.rand(), 1.4) * pool)]).slice(0, 14);
+            const n = Math.min(L.words.length, 8);
+            const text = String(L.words[Math.floor(Math.pow(ctx.rand(), 1.4) * n)]).slice(0, 14);
             lastUntimed = t;
             cur = raster(slotFor('untimed:' + untimedN++), [{ text, content: true }], { rows: 1 });
             cur.born = t; cur.chorus = false; cur.untimed = true; cur.at = [0.35];

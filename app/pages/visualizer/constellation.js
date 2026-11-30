@@ -188,6 +188,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
   };
   const FORM_T = 0.5;
   const MAXL = 420, MAXB = 240, WRAP = 44, BZ0 = 3, BZ1 = 27, MAXM = 4;
+  const DOT_CREAM = [255, 240, 228];
 
   DotViz.register({
     id: 'constellation',
@@ -244,8 +245,8 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
 
       // ----- lyrics (§285): every word is a constellation; its lines draw in the instant it is sung -----
-      const lyr = DotVizLyricA.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 112 });
-      const MAXLS = 2600, MAXLL = 3600;
+      const lyr = DotVizLyricA.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 });
+      const MAXLS = 2400, MAXLL = 3200;
       const lsData = new Float32Array(MAXLS * 8), llData = new Float32Array(MAXLL * 12);
       const lsbo = G.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, lsbo); gl.bufferData(gl.ARRAY_BUFFER, lsData.byteLength, gl.DYNAMIC_DRAW);
@@ -255,28 +256,114 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
       const llvao = mkVao(llbo, 48, [0, 1, 2], true);
       const wx = new Float32Array(MAXLS), wy = new Float32Array(MAXLS), wz = new Float32Array(MAXLS);
       const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3);
-      let hookFig = null;
-      // Stars at the letter strokes, linked to their nearest neighbours in the same word, swept left to right.
-      function skyOf(slot, step, max) {
-        if (slot.sky && slot.skyKey === step) return slot.sky;
-        const pts = lyr.points(slot, step, max), n = pts.length / 4;
-        const reach = (step * 4 * 1.55) / slot.rowH, edges = [], seed = new Float32Array(n);
-        const x0 = new Float32Array(16).fill(1e9), x1 = new Float32Array(16).fill(-1e9);
-        for (let i = 0; i < n; i++) { const w = pts[i * 4 + 2]; x0[w] = Math.min(x0[w], pts[i * 4]); x1[w] = Math.max(x1[w], pts[i * 4]); seed[i] = rand(); }
-        for (let i = 0; i < n; i++) {
-          let a = -1, ad = reach * reach, b = -1, bd = reach * reach;
-          for (let j = 0; j < n; j++) {
-            if (j === i || pts[j * 4 + 2] !== pts[i * 4 + 2]) continue;
-            const dx = pts[j * 4] - pts[i * 4], dy = pts[j * 4 + 1] - pts[i * 4 + 1], d2 = dx * dx + dy * dy;
-            if (d2 < ad) { b = a; bd = ad; a = j; ad = d2; } else if (d2 < bd) { b = j; bd = d2; }
-          }
-          for (const j of [a, b]) if (j > i || (j >= 0 && !edges.some(e => e[0] === j && e[1] === i))) if (j >= 0) {
-            const w = pts[i * 4 + 2], mid = (pts[i * 4] + pts[j * 4]) / 2;
-            edges.push([i, j, ((mid - x0[w]) / Math.max(0.01, x1[w] - x0[w])) * 0.32]);
-          }
+      let hookFig = null, ns = 0, nll = 0;
+      // Stars along the letter strokes: a spaced pick that favours stroke centres, each linked to its neighbours
+      // along the stroke (relative-neighbourhood edges that stay on the ink), so a word reads as a drawn figure.
+      function skyOf(slot) {
+        if (slot.cache.sky) return slot.cache.sky;
+        const d = lyr.bitmap(slot), SW = lyr.SW, SH = lyr.SH;
+        const yEnd = Math.min(SH, Math.ceil((slot.usedH * SH) / DotVizLyricA.TH));
+        const ink = (x, y) => x >= 0 && y >= 0 && x < SW && y < yEnd && d[(y * SW + x) * 4] > 90;
+        const near = (x, y) => ink(x, y) || ink(x + 1, y) || ink(x - 1, y) || ink(x, y + 1) || ink(x, y - 1);
+        const cand = [];
+        for (let y = 2; y < yEnd - 2; y++) for (let x = 2; x < SW - 2; x++) {
+          if (!ink(x, y) || d[(y * SW + x) * 4 + 1] < 4) continue;
+          let c = 0;
+          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) c += ink(x + i, y + j) ? 1 : 0;
+          cand.push(c + rand() * 0.9, x, y);
         }
-        slot.sky = { pts, n, edges, seed }; slot.skyKey = step;
-        return slot.sky;
+        const order = Array.from({ length: cand.length / 3 }, (_, i) => i).sort((a, b) => cand[b * 3] - cand[a * 3]);
+        const sp = Math.max(4, ((slot.size * SW) / DotVizLyricA.TW) * 0.19), cell = Math.ceil(sp);
+        const gw = Math.ceil(SW / cell) + 1, grid = new Map();
+        const sx = [], sy = [], sw = [];
+        for (const o of order) {
+          const x = cand[o * 3 + 1], y = cand[o * 3 + 2], gx = (x / cell) | 0, gy = (y / cell) | 0;
+          let ok = true;
+          for (let j = -1; j <= 1 && ok; j++) for (let i = -1; i <= 1 && ok; i++) {
+            for (const k of grid.get((gy + j) * gw + gx + i) || []) if ((sx[k] - x) ** 2 + (sy[k] - y) ** 2 < sp * sp) { ok = false; break; }
+          }
+          if (!ok) continue;
+          const key = gy * gw + gx;
+          if (!grid.has(key)) grid.set(key, []);
+          grid.get(key).push(sx.length);
+          sx.push(x); sy.push(y); sw.push(Math.round(d[(y * SW + x) * 4 + 1] / 8) - 1);
+        }
+        const n = Math.min(sx.length, 900), reach = sp * 2.3, r = Math.ceil(reach / cell);
+        const edges = [], deg = new Uint8Array(n);
+        const around = (x, y, fn) => {
+          const gx = (x / cell) | 0, gy = (y / cell) | 0;
+          for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) for (const k of grid.get((gy + j) * gw + gx + i) || []) if (k < n) fn(k);
+        };
+        for (let a = 0; a < n; a++) around(sx[a], sy[a], b => {
+          if (b <= a || sw[b] !== sw[a]) return;
+          const dab = (sx[a] - sx[b]) ** 2 + (sy[a] - sy[b]) ** 2;
+          if (dab > reach * reach) return;
+          for (let s = 1; s < 6; s++) if (!near(Math.round(sx[a] + ((sx[b] - sx[a]) * s) / 6), Math.round(sy[a] + ((sy[b] - sy[a]) * s) / 6))) return;
+          let lune = false;
+          around(sx[a], sy[a], k => {
+            if (lune || k === a || k === b || sw[k] !== sw[a]) return;
+            if (Math.max((sx[a] - sx[k]) ** 2 + (sy[a] - sy[k]) ** 2, (sx[b] - sx[k]) ** 2 + (sy[b] - sy[k]) ** 2) < dab) lune = true;
+          });
+          if (lune) return;
+          edges.push(a, b); deg[a]++; deg[b]++;
+        });
+        // lines draw left to right through each word
+        const lo = new Float32Array(16).fill(1e9), hi = new Float32Array(16).fill(-1e9);
+        for (let i = 0; i < n; i++) { lo[sw[i]] = Math.min(lo[sw[i]], sx[i]); hi[sw[i]] = Math.max(hi[sw[i]], sx[i]); }
+        const ux = new Float32Array(n), uy = new Float32Array(n), seed = new Float32Array(n), major = new Uint8Array(n);
+        for (let i = 0; i < n; i++) { ux[i] = lyr.ux(slot, sx[i] + 0.5); uy[i] = lyr.uy(slot, sy[i] + 0.5); seed[i] = rand(); major[i] = deg[i] !== 2 ? 1 : 0; }
+        const ne = edges.length / 2, delay = new Float32Array(ne);
+        for (let e = 0; e < ne; e++) {
+          const a = edges[e * 2], b = edges[e * 2 + 1], w = sw[a];
+          delay[e] = ((Math.min(sx[a], sx[b]) - lo[w]) / Math.max(1, hi[w] - lo[w]));
+        }
+        return (slot.cache.sky = { n, ux, uy, w: Int8Array.from(sw.slice(0, n)), seed, major, edges: Int32Array.from(edges), delay });
+      }
+      const capOpts = { W: 1, H: 1, x: 0, y: -0.76, rowPx: 1, dim: dimC, on: onC, glow: glowC, flash: 1 };
+      function drawCaption(slot, t) {
+        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.085 : 0.072);
+        lyr.drawText(slot, t, capOpts);
+      }
+      // One line (or the hook figure) as stars and drawn lines, centred at (ox, oy) on the plane D ahead.
+      function skyLine(slot, src, t, sc, ox, oy, zc, alpha, hook, only, flashK, kick) {
+        const S2 = skyOf(slot), base = ns;
+        const born = hook ? hookFig.t0 : slot.born, gone = hook ? Infinity : slot.gone;
+        const bigK = hook ? 1.7 : slot.chorus ? 1.2 : 1;
+        for (let i = 0; i < S2.n && ns < MAXLS; i++) {
+          const w = only >= 0 ? only : S2.w[i], sd = S2.seed[i], u = S2.ux[i];
+          const a = clamp((t - born - sd * 0.3 - (u + 8) * 0.012) / 0.55);
+          const g = gone < Infinity ? clamp((t - gone - sd * 0.3) / 1.3) : 0;
+          const lit = lyr.litAmount(src, w, t), fl = lyr.flashAmount(src, w, t) * flashK;
+          const ea = a * a * (3 - 2 * a);
+          // world +x is screen left here, so the row runs towards -x
+          const x = ox - u * sc, y = oy + S2.uy[i] * sc, z = zc + (1 - ea) * 7 + g * g * 9;
+          wx[ns] = x; wy[ns] = y; wz[ns] = z;
+          const o = ns * 8;
+          lsData[o] = x; lsData[o + 1] = y; lsData[o + 2] = z; lsData[o + 3] = sd * 1000;
+          lsData[o + 4] = 0.028 * bigK * (S2.major[i] ? 1.45 : 1) * (1 + 1.1 * fl + 0.3 * kick * lit) * (0.8 + 0.4 * sd);
+          lsData[o + 5] = S2.major[i] && sd > 0.55 ? 0.9 : 0.3; lsData[o + 6] = 0.25 + 0.5 * (1 - lit);
+          lsData[o + 7] = ea * (1 - g) * alpha * (0.42 + 0.9 * lit + 2.6 * fl) * (S2.major[i] ? 1.25 : 0.9) * (hook ? 0.85 : 1);
+          ns++;
+        }
+        const E = S2.edges, ne = E.length / 2;
+        for (let e = 0; e < ne && nll < MAXLL; e++) {
+          const A = E[e * 2], B = E[e * 2 + 1];
+          if (base + A >= ns || base + B >= ns) continue;
+          const w = only >= 0 ? only : S2.w[A], at = src.lit[w];
+          if (at < 0) continue;
+          const prog = clamp((t - at - S2.delay[e] * (hook ? 0.55 : 0.3)) / (hook ? 0.3 : 0.18));
+          if (prog <= 0) continue;
+          const g = gone < Infinity ? clamp((t - gone) / 0.7) : 0;
+          const fl = lyr.flashAmount(src, w, t) * flashK;
+          const o = nll * 12, i0 = base + A, i1 = base + B;
+          llData[o] = wx[i0]; llData[o + 1] = wy[i0]; llData[o + 2] = wz[i0]; llData[o + 3] = prog;
+          llData[o + 4] = wx[i1]; llData[o + 5] = wy[i1]; llData[o + 6] = wz[i1];
+          llData[o + 7] = alpha * (1 - g) * (hook ? 1.25 : 0.95) * (1 + 1.1 * fl + 0.35 * kick);
+          const m = clamp(fl * 1.4);
+          llData[o + 8] = lerp(cols[0], cols[6], m) * 1.25; llData[o + 9] = lerp(cols[1], cols[7], m) * 1.25; llData[o + 10] = lerp(cols[2], cols[8], m) * 1.25;
+          llData[o + 11] = Math.max(1, H / 900) * (hook ? 2.6 : 1.7);
+          nll++;
+        }
       }
 
       // ----- field stars (static) -----
@@ -414,7 +501,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
         if (pal.id === lastPal) return;
         lastPal = pal.id;
         for (let i = 0; i < 5; i++) {
-          const c = pal.id === 'dot' && i === 2 ? [255, 240, 228] : pal.rgb[i];
+          const c = pal.id === 'dot' && i === 2 ? DOT_CREAM : pal.rgb[i];
           for (let j = 0; j < 3; j++) cols[i * 3 + j] = Math.pow(c[j] / 255, 2.2);
         }
       }
@@ -587,6 +674,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
           // ----- lyric constellations -----
           lyr.frame(t, audio);
+          const bar = (60 / clamp(audio.bpm || 120, 70, 180)) * 4;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hookFig || hookFig.line !== cur)) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
@@ -594,66 +682,29 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           }
           let hookW = 0;
           if (hookFig) {
+            // the hook word holds for a bar after it is sung, then fades back into the sky
             const sung = hookFig.line.lit[hookFig.index];
-            const end = sung >= 0 ? sung + barDur * 1.2 : Infinity;
+            const end = sung >= 0 ? sung + bar * 1.2 : Infinity;
             hookW = clamp((t - hookFig.t0) / 0.5) * (1 - clamp((t - end) / 1.8));
             if (t - end > 1.8) hookFig = null;
           }
-          let ns = 0, nll = 0;
-          const flashK = Math.min(1, ctx.intensity);
-          const sky = (slot, step, sc, yc, alpha, hook, only) => {
-            const S2 = skyOf(slot, step, hook ? 1100 : 900);
-            const base = ns;
-            const born = hook ? hookFig.t0 : slot.born, gone = hook ? Infinity : slot.gone;
-            for (let i = 0; i < S2.n && ns < MAXLS; i++) {
-              const p = i * 4, w = only >= 0 ? only : S2.pts[p + 2];
-              const ux = S2.pts[p], sd = S2.seed[i];
-              const a = clamp((t - born - sd * 0.35 - (ux * sc + 10) * 0.012) / 0.55);
-              const g = gone < Infinity ? clamp((t - gone - sd * 0.3) / 1.4) : 0;
-              const lit = lyr.litAmount(slot === hookFig?.slot ? hookFig.line : slot, w, t);
-              const fl = lyr.flashAmount(slot === hookFig?.slot ? hookFig.line : slot, w, t) * flashK;
-              const ea = a * a * (3 - 2 * a);
-              // world x runs right to left and y down on screen here, so the word is turned to read upright
-              const x = cx - ux * sc * (1 + 0.04 * g), y = cy - yc - S2.pts[p + 1] * sc, z = camZ + D + (1 - ea) * 7 + g * g * 9;
-              wx[ns] = x; wy[ns] = y; wz[ns] = z;
-              const o = ns * 8;
-              lsData[o] = x; lsData[o + 1] = y; lsData[o + 2] = z; lsData[o + 3] = sd * 1000;
-              lsData[o + 4] = (hook ? 0.034 : 0.03) * (1 + 1.2 * fl + 0.35 * kickE * lit) * (0.75 + 0.5 * sd);
-              lsData[o + 5] = lit > 0.5 && sd > 0.8 ? 0.9 : 0.3; lsData[o + 6] = 0.3;
-              lsData[o + 7] = ea * (1 - g) * alpha * (0.5 + 1.1 * lit + 3 * fl) * (hook ? 0.8 : 1) * (0.7 + 0.5 * S2.pts[p + 3]);
-              ns++;
-            }
-            for (const [i, j, delay] of S2.edges) {
-              if (nll >= MAXLL || base + i >= ns || base + j >= ns) continue;
-              const w = only >= 0 ? only : S2.pts[i * 4 + 2], src = slot === hookFig?.slot ? hookFig.line : slot;
-              const at = src.lit[w];
-              if (at < 0) continue;
-              const prog = clamp((t - at - delay * (hook ? 2.2 : 1)) / (hook ? 0.35 : 0.22));
-              if (prog <= 0) continue;
-              const g = gone < Infinity ? clamp((t - gone) / 0.8) : 0;
-              const fl = lyr.flashAmount(src, w, t) * flashK;
-              const o = nll * 12, A = base + i, B = base + j;
-              llData[o] = wx[A]; llData[o + 1] = wy[A]; llData[o + 2] = wz[A]; llData[o + 3] = prog;
-              llData[o + 4] = wx[B]; llData[o + 5] = wy[B]; llData[o + 6] = wz[B];
-              llData[o + 7] = alpha * (1 - g) * (hook ? 1.5 : 1.05) * (1 + 1.2 * fl + 0.4 * kickE);
-              const m = clamp(fl * 1.3);
-              llData[o + 8] = lerp(cols[0], cols[6], m) * 1.3; llData[o + 9] = lerp(cols[1], cols[7], m) * 1.3; llData[o + 10] = lerp(cols[2], cols[8], m) * 1.3;
-              llData[o + 11] = baseWL * (hook ? 1.6 : 1);
-              nll++;
-            }
-          };
-          const dprL = Math.max(1, H / 900), baseWL = 2 * dprL;
+          ns = 0; nll = 0;
           if (lyr.cur || lyr.prev || hookFig) {
-            const halfW = Math.tan(FOV / 2) * D * asp;
-            for (const slot of [lyr.prev, lyr.cur]) {
+            // the words hang where the camera looks, D ahead
+            const vx = cx * 0.4 + 0.4 * Math.sin(t * 0.017), vy = cy * 0.4;
+            const halfH = Math.tan(FOV / 2) * D, halfW = halfH * asp, flashK = Math.min(1, ctx.intensity);
+            const lineY = vy - halfH * (hookFig ? 0.36 : 0.2);
+            for (let k = 0; k < 2; k++) {
+              const slot = k ? lyr.cur : lyr.prev;
               if (!slot) continue;
               const units = slot.usedW / slot.rowH;
-              const sc = Math.min(slot.chorus ? 2.3 : 2, (halfW * 1.8) / units);
-              sky(slot, 3, sc, hookFig ? 3.3 : 1.5, 1 - 0.6 * hookW, false, -1);
+              const sc = Math.min(slot.chorus ? 1.45 : 1.3, (halfW * 1.72) / units, (halfH * (hookFig ? 0.62 : 0.9)) / slot.rows);
+              skyLine(slot, slot, t, sc, vx, lineY, camZ + D, 1 - 0.45 * hookW, false, -1, flashK, kickE);
             }
             if (hookFig) {
               const units = hookFig.slot.usedW / hookFig.slot.rowH;
-              sky(hookFig.slot, 3, Math.min(3.6, (halfW * 1.8) / units), -0.6, hookW, true, hookFig.index);
+              const sc = Math.min(3.6, (halfW * 1.8) / units);
+              skyLine(hookFig.slot, hookFig.line, t, sc, vx, vy + halfH * 0.22, camZ + D, hookW, true, hookFig.index, flashK, kickE);
             }
           }
           if (ns) {
@@ -723,7 +774,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             gl.uniformMatrix4fv(uL.u_vp, false, VP);
             gl.uniform2f(uL.u_res, W, H);
             gl.uniform1f(uL.u_style, 1);
-            gl.uniform1f(uL.u_dpr, dprL);
+            gl.uniform1f(uL.u_dpr, Math.max(1, H / 900));
             gl.bindBuffer(gl.ARRAY_BUFFER, llbo);
             gl.bufferSubData(gl.ARRAY_BUFFER, 0, llData, 0, nll * 12);
             gl.bindVertexArray(llvao);
@@ -743,11 +794,11 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           // the readable line: a star-chart caption under the sky
           if (lyr.cur || lyr.prev) {
             const pal = ctx.palette;
-            const light = pal.id === 'dot' ? [255, 240, 228] : pal.rgb[2];
+            const light = pal.id === 'dot' ? DOT_CREAM : pal.rgb[2];
             for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.38; glowC[j] = pal.rgb[1][j] / 255 * 0.8; }
-            for (const slot of [lyr.prev, lyr.cur]) if (slot) lyr.drawText(slot, t, {
-              W, H, x: 0, y: -0.76, rowPx: H * (slot.chorus ? 0.085 : 0.072), dim: dimC, on: onC, glow: glowC, flash: Math.min(1, ctx.intensity)
-            });
+            capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, ctx.intensity);
+            if (lyr.prev) drawCaption(lyr.prev, t);
+            if (lyr.cur) drawCaption(lyr.cur, t);
           }
         },
 
