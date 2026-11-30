@@ -41,35 +41,39 @@ uniform int uFinish;    // 0 chrome, 1 tinted, 2 black chrome
 uniform vec4 uLights;   // kick strip, snare strip, hat shimmer, floor glow
 uniform float uEnvRot;
 uniform float uFilm;
-// lyrics (§285): two chrome text slots (0 the line, 1 the hook sculpture) raymarched from distance-field textures
+// lyrics (§285): two chrome text slots raymarched from distance-field textures (0 the line, 1 the hook sculpture)
 uniform float uTOn;
-uniform vec3 uTB[8];      // per slot: origin, right, up, normal
-uniform vec4 uTP[2];      // per slot: width, height, relief depth, presence (0 sunk/molten .. 1 formed)
-uniform float uWR[16];    // line slot: how formed each word is (molten while waiting, crisp once sung)
+uniform vec3 uTB[8];      // per slot: origin (bottom centre), right, up, normal
+uniform vec4 uTP[2];      // per slot: width, height, half thickness, presence (0 sunk .. 1 risen)
+uniform float uWR[16];    // line slot: how formed each word is (soft while waiting, crisp once sung)
 uniform float uWG[16];    // line slot: sung flare
-uniform float uTK, uTKick, uHF;
+uniform float uTK, uTKick, uHF, uHForm;
 uniform sampler2D uTx0, uTx1;
+bool gText = true;        // bounces off the body skip the letters (thin chrome aliases in a 28-step march)
 
+// Rounded extrusion of the letters' 2D distance field (texels, negative inside) into puffy chrome.
 float slotD(vec3 p, int i, sampler2D tx, out float wid) {
   vec3 q = p - uTB[i * 4];
   vec4 P = uTP[i];
   vec3 l = vec3(dot(q, uTB[i * 4 + 1]), dot(q, uTB[i * 4 + 2]), dot(q, uTB[i * 4 + 3]));
-  l.y += (1.0 - P.w) * P.y * 0.85;    // rises out of / melts down into the floor
-  vec3 bq = abs(l - vec3(0.0, P.y * 0.5, 0.0)) - vec3(P.x * 0.5, P.y * 0.5, P.z + 0.03);
+  l.y += (1.0 - P.w) * P.y * 0.9;    // rises out of / melts down into the floor
+  vec3 bq = abs(l - vec3(0.0, P.y * 0.5, 0.0)) - vec3(P.x * 0.5, P.y * 0.5, P.z);
   float box = length(max(bq, 0.0)) + min(max(bq.x, max(bq.y, bq.z)), 0.0);
   wid = -1.0;
-  if (box > 0.05) return box;
+  if (box > 0.04) return box;
   vec2 sd = texture(tx, vec2(l.x / P.x + 0.5, 1.0 - l.y / P.y)).rg;
+  float s2 = sd.r * P.x / float(textureSize(tx, 0).x);
   float form = P.w;
   if (i == 0) {
     int k = int(clamp(sd.g + 0.5, 0.0, 15.0));
     form *= uWR[k];
     wid = float(k);
-    sd.r -= uWG[k] * 0.012 + uTKick * 0.006 * uWR[k];
-  }
-  float rad = 0.014 + (1.0 - form) * 0.03;
-  float e = sd.r + (1.0 - form) * 0.018 + rad;
-  vec2 w = vec2(e, abs(l.z) - P.z * (0.3 + 0.7 * form) + rad);
+    s2 -= (uWG[k] * 0.45 + uTKick * 0.15 * uWR[k]) * P.z;   // a sung word swells on its flare and the kick
+  } else form *= uHForm;
+  float h = P.z * (0.5 + 0.5 * form);
+  float rad = h * 0.8;
+  s2 += (1.0 - form) * P.z * 0.35;   // molten letters are thinner and rounder
+  vec2 w = vec2(s2 + rad, abs(l.z) - h + rad);
   return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - rad;
 }
 
@@ -86,7 +90,7 @@ float map(vec3 p) {
     if (b.w < 0.004) continue;
     d = smin(d, length(p - b.xyz) - b.w, uK);
   }
-  if (uTOn > 0.5) {
+  if (uTOn > 0.5 && gText) {
     float wid;
     if (uTP[0].w > 0.0) d = smin(d, slotD(p, 0, uTx0, wid), uTK);
     if (uTP[1].w > 0.0) d = smin(d, slotD(p, 1, uTx1, wid), uTK * 2.0);
@@ -280,7 +284,10 @@ void main() {
       // one inter-reflection bounce: chrome seeing chrome
       vec3 r = reflect(rd, n);
       float t2;
-      if (march(p + n * 0.02, r, 28, t2) > 0.5) {
+      gText = false;
+      float hit2 = march(p + n * 0.02, r, 28, t2);
+      gText = true;
+      if (hit2 > 0.5) {
         vec3 p2 = p + n * 0.02 + r * t2;
         vec3 n2 = calcNormal(p2, t2);
         vec3 c2 = shadeMetal(p2, n2, r, 1.0, true);
@@ -289,17 +296,16 @@ void main() {
       }
     }
     if (uTOn > 0.5) {
-      // the sung word glows from within, the hook sculpture flares as it condenses
-      float wid;
+      // waiting words are darker molten chrome; a sung word is lit from within, the struck hook flares
+      float wid, edge = 1.0 - clamp(dot(n, -rd), 0.0, 1.0);
       float t0 = uTP[0].w > 0.0 ? slotD(p, 0, uTx0, wid) : 1e5;
-      if (t0 < 0.02 && wid >= 0.0) {
+      if (t0 < 0.01 && wid >= 0.0) {
         int k = int(wid);
-        float edge = 1.0 - clamp(dot(n, -rd), 0.0, 1.0);
-        mc *= 0.7 + 0.3 * smoothstep(0.75, 1.0, uWR[k]);
-        mc += mix(uAcc, uLite, 0.35) * (uWG[k] * (1.2 + 2.0 * edge) + smoothstep(0.8, 1.0, uWR[k]) * edge * 0.35);
+        mc *= 0.5 + 0.5 * smoothstep(0.7, 1.0, uWR[k]);
+        mc += mix(uAcc, uLite, 0.45) * uWG[k] * (0.7 + 2.4 * edge);
       }
       float wid1;
-      if (uTP[1].w > 0.0 && slotD(p, 1, uTx1, wid1) < 0.02) mc += mix(uAcc, uLite, 0.4) * uHF * 1.4;
+      if (uTP[1].w > 0.0 && slotD(p, 1, uTx1, wid1) < 0.01) mc += mix(uAcc, uLite, 0.45) * uHF * (0.6 + 2.6 * edge);
     }
     if (uFloorOn > 0.5) {
       vec3 r = reflect(rd, n);
@@ -586,6 +592,7 @@ void main() {
       const track = globalThis.DotVizLyricC?.createTrack(ctx);
       const EDT = { f: new Float64Array(641), d: new Float64Array(641), v: new Int32Array(641), z: new Float64Array(642) };
       const gOut = new Float64Array(640 * 200), gIn = new Float64Array(640 * 200);
+      const col = new Int8Array(640);
       function makeSlot(w, h) {
         const tex = G.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -596,17 +603,18 @@ void main() {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.bindTexture(gl.TEXTURE_2D, null);
         const cv = ctx.createCanvas(w, h);
+        // tw/th: inked extent in texels, fpx: font size, font: share of screen height a font pixel may take
         return { w, h, cv, x: cv.getContext('2d', { willReadFrequently: true }), tex, data: new Float32Array(w * h * 2),
-          W: 1, H: 1, D: 0.1, pres: 0, target: 0, pending: null, hold: -1 };
+          tw: 1, th: 1, fpx: 1, font: 0.1, pres: 0, target: 0, pending: null, hold: -1 };
       }
-      const LS = makeSlot(640, 200), HS = makeSlot(384, 128);
+      const LS = makeSlot(640, 200), HS = makeSlot(512, 160);
       const TB = new Float32Array(24), TP = new Float32Array(8);
       const wr = new Float32Array(16), wg = new Float32Array(16);
-      let lyP = 0, hookT = -1, hookWord = '', burstNow = false, hookFlare = 0;
+      let lyP = 0, hookT = -1, hookWord = '', hookStruck = false, hookForm = 0, burstNow = false, hookFlare = 0;
 
-      // Draws rows of words (bottom-aligned), then turns the coverage into a signed distance field in world units
-      // with each pixel's nearest word index alongside.
-      function raster(S, rows, font, fpx, scale) {
+      // Draws rows of words (bottom-aligned), then turns the coverage into a signed distance field in texels (sub-texel
+      // edges from the anti-aliased coverage) with each texel's nearest word index alongside.
+      function raster(S, rows, font) {
         const { w, h, x, data } = S;
         x.clearRect(0, 0, w, h);
         x.fillStyle = '#fff';
@@ -616,14 +624,19 @@ void main() {
         for (const row of rows) for (const word of row.words) x.fillText(word.text, word.x0, row.y);
         const img = x.getImageData(0, 0, w, h).data;
         const n = w * h;
-        for (let i = 0; i < n; i++) { const a = img[i * 4 + 3] > 127; gOut[i] = a ? 0 : BIG; gIn[i] = a ? BIG : 0; }
+        for (let i = 0; i < n; i++) {
+          const a = img[i * 4 + 3] / 255;
+          if (a > 0.996) { gOut[i] = 0; gIn[i] = BIG; }
+          else if (a < 0.004) { gOut[i] = BIG; gIn[i] = 0; }
+          else { const e = 0.5 - a; gOut[i] = e > 0 ? e * e : 0; gIn[i] = e < 0 ? e * e : 0; }
+        }
         edt2d(gOut, w, h, EDT);
         edt2d(gIn, w, h, EDT);
-        const col = new Int8Array(w);
         let r = 0, colRow = -1;
+        const lift = S.fpx * 0.35;
         for (let y = 0; y < h; y++) {
           // nearest row by its letters' middle, then the nearest word along the row
-          while (r < rows.length - 1 && Math.abs(rows[r + 1].y - fpx * 0.35 - y) < Math.abs(rows[r].y - fpx * 0.35 - y)) r++;
+          while (r < rows.length - 1 && Math.abs(rows[r + 1].y - lift - y) < Math.abs(rows[r].y - lift - y)) r++;
           if (colRow !== r) {
             colRow = r;
             const ws = rows[r].words;
@@ -635,25 +648,23 @@ void main() {
           }
           for (let xx = 0; xx < w; xx++) {
             const i = y * w + xx;
-            const sd = gOut[i] > 0 ? Math.sqrt(gOut[i]) - 0.5 : 0.5 - Math.sqrt(gIn[i]);
-            data[i * 2] = clamp(sd * scale, -0.3, 0.3);
+            data[i * 2] = clamp(Math.sqrt(gOut[i]) - Math.sqrt(gIn[i]), -24, 24);
             data[i * 2 + 1] = col[xx];
           }
         }
         gl.bindTexture(gl.TEXTURE_2D, S.tex);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, data);
         gl.bindTexture(gl.TEXTURE_2D, null);
-        S.W = w * scale; S.H = h * scale;
       }
 
-      // Fits the line into up to three centred rows of heavy rounded letters.
+      // Fits the line into up to three centred rows of heavy letters.
       function rasterLine(words, chorus, single) {
         const S = LS, x = S.x;
         const texts = words.map(word => word.text);
-        for (let fpx = single ? 120 : chorus ? 92 : 80; fpx >= 22; fpx -= 2) {
+        for (let fpx = single ? 112 : 88; fpx >= 20; fpx -= 2) {
           const font = `800 ${fpx}px ${LYFONT}`;
           x.font = font;
-          const gap = fpx * 0.3, maxW = S.w - 24, maxRows = Math.min(3, Math.floor((S.h - 10) / (fpx * 1.02)));
+          const gap = fpx * 0.3, maxW = S.w - 40, maxRows = Math.min(3, Math.floor((S.h - 24) / (fpx * 1.02)));
           const ws = texts.map(text => x.measureText(text).width);
           if (Math.max(...ws) > maxW) continue;
           const total = ws.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
@@ -664,40 +675,41 @@ void main() {
           ws.forEach((wd, k) => {
             let row = rows.at(-1);
             const add = (row.words.length ? gap : 0) + wd;
-            if (row.words.length && (row.w + add > maxW || (rows.length < nRows && row.w + add / 2 > target))) { rows.push(row = { words: [], w: 0 }); }
+            if (row.words.length && (row.w + add > maxW || (rows.length < nRows && row.w + add / 2 > target))) rows.push(row = { words: [], w: 0 });
             row.words.push({ text: texts[k], k: Math.min(k, 15), wd });
             row.w += (row.words.length > 1 ? gap : 0) + wd;
           });
           if (rows.length > maxRows || rows.some(row => row.w > maxW)) continue;
-          const lead = fpx * 1.0;
           rows.forEach((row, i) => {
-            row.y = S.h - 8 - fpx * 0.2 - (rows.length - 1 - i) * lead;
+            row.y = S.h - 12 - fpx * 0.22 - (rows.length - 1 - i) * fpx * 1.0;
             let cx = (S.w - row.w) / 2;
             for (const word of row.words) { word.x0 = cx; word.x1 = cx + word.wd; cx += word.wd + gap; }
           });
-          const scale = Math.min(0.32 / fpx, 2.9 / S.w);
-          raster(S, rows, font, fpx, scale);
-          S.D = 0.05 + fpx * scale * 0.1;
+          S.fpx = fpx;
+          S.tw = Math.max(...rows.map(row => row.w)) + fpx * 0.3;
+          S.th = rows.length * fpx + 12;
+          S.font = single ? 0.15 : chorus ? 0.12 : 0.1;
+          raster(S, rows, font);
           return;
         }
       }
       function rasterHook(word) {
         const S = HS, x = S.x;
-        let fpx = 116;
+        let fpx = 120;
         x.font = `900 ${fpx}px ${LYFONT}`;
-        fpx = Math.floor(fpx * Math.min(1, (S.w - 28) / Math.max(1, x.measureText(word).width)));
+        fpx = Math.floor(fpx * Math.min(1, (S.w - 48) / Math.max(1, x.measureText(word).width)));
         const font = `900 ${fpx}px ${LYFONT}`;
         x.font = font;
         const wd = x.measureText(word).width;
-        raster(S, [{ y: S.h - 10 - fpx * 0.18, words: [{ text: word, k: 0, wd, x0: (S.w - wd) / 2, x1: (S.w + wd) / 2 }] }], font, fpx, 3.1 / S.w);
-        S.D = 0.16;
+        S.fpx = fpx; S.tw = wd + fpx * 0.3; S.th = fpx + 12; S.font = 0.24;
+        raster(S, [{ y: S.h - 14 - fpx * 0.22, words: [{ text: word, k: 0, wd, x0: (S.w - wd) / 2, x1: (S.w + wd) / 2 }] }], font);
       }
       function showLine(words, chorus, single) {
         LS.pending = null;
         rasterLine(words, chorus, single);
         LS.target = 1;
         LS.hold = -1;
-        wr.fill(0.78); wg.fill(0);
+        wr.fill(0.62); wg.fill(0);
       }
       function lyrics(audio, t, dt, K) {
         burstNow = false;
@@ -706,10 +718,12 @@ void main() {
         if (st.changed) {
           LS.target = 0;
           LS.pending = st.line ? { words: st.line.words, chorus: !!st.line.chorus, single: false } : null;
-          if (st.hook >= 0) {
-            const word = track.bare(st.line.words[st.hook].text);
-            if (word !== hookWord && HS.pres <= 0) { hookWord = word; rasterHook(word); }
-          }
+          if (st.hook >= 0 && HS.pres <= 0) {
+            // a chorus line that sings the hook: the body starts gathering into the word before it is struck
+            hookWord = track.bare(st.line.words[st.hook].text);
+            rasterHook(hookWord);
+            HS.target = 1; hookStruck = false; hookForm = 0; hookT = -1;
+          } else if (!hookStruck) HS.target = 0;
           if (!st.on) HS.target = 0;
         }
         if (st.word) { LS.target = 0; LS.pending = { words: [{ text: st.word, content: true }], chorus: false, single: true }; }
@@ -722,40 +736,71 @@ void main() {
         if (LS.hold > 0 && t > LS.hold) { LS.target = 0; LS.hold = -1; }
         const flare = clamp((0.8 + 0.4 * kickL) * K, 0, 1.2);
         for (const k of st.fired) if (k < 16) wg[k] = flare;
-        if (st.line) for (let k = 0; k < 16; k++) if (Number.isFinite(st.litAt[k])) wr[k] += (1 - wr[k]) * Math.min(1, dt * 12);
+        if (st.line) for (let k = 0; k < 16; k++) if (Number.isFinite(st.litAt[k])) wr[k] += (1 - wr[k]) * Math.min(1, dt * 14);
         for (let k = 0; k < 16; k++) wg[k] *= Math.exp(-dt * 3.2);
-        // the hook word condenses out of the body as it is sung and bursts back into droplets on a later kick
-        if (st.hookFired && hookWord) { HS.target = 1; hookT = t; hookFlare = clamp(K, 0, 1.2); }
-        if (HS.target > 0 && hookT >= 0 && ((t - hookT > 1.5 && audio.kick.hit) || t - hookT > 3.2)) {
-          HS.target = 0; hookT = -1; burstNow = ctx.mode !== 'home';
+        // struck the instant it is sung; bursts back into droplets on a later kick
+        if (st.hookFired && HS.target > 0) { hookStruck = true; hookT = t; hookFlare = clamp(K, 0, 1.2); spV[0] = Math.min(8.5, spV[0] + 6 * K); }
+        hookForm = hookStruck ? Math.min(1, hookForm + dt / 0.05) : Math.min(0.22, hookForm + dt * 0.3);
+        if (hookStruck && HS.target > 0 && ((t - hookT > 1.5 && audio.kick.hit) || t - hookT > 3.2)) {
+          HS.target = 0; hookStruck = false; burstNow = ctx.mode !== 'home';
         }
-        hookFlare *= Math.exp(-dt * 3.5);
-        LS.pres = LS.target > LS.pres ? Math.min(1, LS.pres + dt / 0.28) : Math.max(0, LS.pres - dt / 0.24);
-        HS.pres = HS.target > HS.pres ? Math.min(1, HS.pres + dt / 0.3) : Math.max(0, HS.pres - dt / 0.18);
+        hookFlare *= Math.exp(-dt * 3);
+        LS.pres = LS.target > LS.pres ? Math.min(1, LS.pres + dt / 0.22) : Math.max(0, LS.pres - dt / 0.14);
+        HS.pres = HS.target > HS.pres ? Math.min(1, HS.pres + dt / (hookStruck ? 0.06 : 0.7)) : Math.max(0, HS.pres - dt / 0.16);
         const want = LS.pres > 0 || LS.pending || HS.pres > 0 ? 1 : 0;
         lyP += (want - lyP) * Math.min(1, dt * 2.5);
       }
-      function placeSlot(o, ox, oy, oz, nx, nz, tilt, S) {
-        const ct = Math.cos(tilt), st = Math.sin(tilt);
+
+      // Camera basis as the shader builds it, so text can be anchored at fixed screen positions.
+      const cw = new Float32Array(3), cu = new Float32Array(3), cvv = new Float32Array(3), aim = new Float32Array(3);
+      function cameraBasis() {
+        let x = camTgt[0] - camPos[0], y = camTgt[1] - camPos[1], z = camTgt[2] - camPos[2];
+        let l = Math.hypot(x, y, z) || 1;
+        cw[0] = x / l; cw[1] = y / l; cw[2] = z / l;
+        // cross(ww, up)
+        x = -cw[2]; z = cw[0]; l = Math.hypot(x, z) || 1;
+        cu[0] = x / l; cu[1] = 0; cu[2] = z / l;
+        cvv[0] = cu[1] * cw[2] - cu[2] * cw[1];
+        cvv[1] = cu[2] * cw[0] - cu[0] * cw[2];
+        cvv[2] = cu[0] * cw[1] - cu[1] * cw[0];
+      }
+      // unit view ray through screen point (0, sy) (screen units of height)
+      function ray(sy, fov) {
+        const x = sy * cvv[0] + fov * cw[0], y = sy * cvv[1] + fov * cw[1], z = sy * cvv[2] + fov * cw[2];
+        const l = Math.hypot(x, y, z);
+        aim[0] = x / l; aim[1] = y / l; aim[2] = z / l;
+      }
+      // Places a slot facing the camera at depth z0, leaning back so its faces mirror the overhead softbox, sized to
+      // the screen: at most `fit` of the visible width, a font pixel at most S.font of the visible height.
+      function placeSlot(o, ox, oy, oz, fov, asp, fit, S) {
+        const dx = camPos[0] - ox, dz = camPos[2] - oz;
+        const hl = Math.hypot(dx, dz) || 1, nx = dx / hl, nz = dz / hl;
+        const el = Math.atan2(camPos[1] - oy, hl) + 0.38;
+        const ce = Math.cos(el), se = Math.sin(el);
         TB[o] = ox; TB[o + 1] = oy; TB[o + 2] = oz;
         TB[o + 3] = nz; TB[o + 4] = 0; TB[o + 5] = -nx;
-        TB[o + 6] = -nx * st; TB[o + 7] = ct; TB[o + 8] = -nz * st;
-        TB[o + 9] = nx * ct; TB[o + 10] = st; TB[o + 11] = nz * ct;
+        TB[o + 6] = -nx * se; TB[o + 7] = ce; TB[o + 8] = -nz * se;
+        TB[o + 9] = nx * ce; TB[o + 10] = se; TB[o + 11] = nz * ce;
+        const z0 = (ox - camPos[0]) * cw[0] + (oy - camPos[1]) * cw[1] + (oz - camPos[2]) * cw[2];
+        const s = Math.min(fit * asp * z0 / fov / S.tw, S.font * z0 / fov / S.fpx);
         const p = (o / 12) * 4;
-        TP[p] = S.W; TP[p + 1] = S.H; TP[p + 2] = S.D; TP[p + 3] = S.pres;
+        TP[p] = S.w * s; TP[p + 1] = S.h * s; TP[p + 2] = S.fpx * s * 0.075; TP[p + 3] = S.pres;
+        return s;
       }
-      // farthest text corner from the body centre, so the march's bounding sphere covers the letters
-      function slotReach(o, S, bx, by, bz) {
-        if (S.pres <= 0) return 0;
-        let m = 0;
-        for (let i = 0; i < 4; i++) {
-          const sx = (i & 1 ? 0.5 : -0.5) * S.W, sy = i & 2 ? S.H : -S.H * 0.85;
-          const px = TB[o] + TB[o + 3] * sx + TB[o + 6] * sy - bx;
-          const py = TB[o + 1] + TB[o + 7] * sy - by;
-          const pz = TB[o + 2] + TB[o + 5] * sx + TB[o + 8] * sy - bz;
-          m = Math.max(m, Math.hypot(px, py, pz));
-        }
-        return m + S.D + 0.12;
+      // bounding sphere of a slot's box: centre in sc, returns radius
+      const sc = new Float32Array(3);
+      function slotSphere(o) {
+        const p = (o / 12) * 4, up = TP[p + 1] * (0.5 - 0.9 * (1 - TP[p + 3]));
+        sc[0] = TB[o] + TB[o + 6] * up; sc[1] = TB[o + 1] + TB[o + 7] * up; sc[2] = TB[o + 2] + TB[o + 8] * up;
+        return Math.hypot(TP[p] * 0.5, TP[p + 1] * 0.5, TP[p + 2]) + 0.05;
+      }
+      // grows the march's bounding sphere (bound) to enclose another sphere
+      function enclose(x, y, z, r) {
+        const dx = x - bound[0], dy = y - bound[1], dz = z - bound[2], d = Math.hypot(dx, dy, dz);
+        if (d + r <= bound[3]) return;
+        if (d + bound[3] <= r) { bound[0] = x; bound[1] = y; bound[2] = z; bound[3] = r; return; }
+        const R = (d + bound[3] + r) / 2, k = (R - bound[3]) / d;
+        bound[0] += dx * k; bound[1] += dy * k; bound[2] += dz * k; bound[3] = R;
       }
 
       function launchDroplet(i, cx, cy, cz, ang, swirl, reach, lift, maxR, dur, fromOrbit) {
@@ -907,7 +952,7 @@ void main() {
               const band = lpBand[BODY_BAND_IDX[i]];
               rTgt = o.base * (0.72 + 0.55 * band * K) * breathe * (1 - 0.14 * burst);
               if (mode === 'mini') rTgt *= 1.1;
-              rTgt *= 1 - 0.62 * HS.pres;
+              rTgt *= 1 - (hookStruck ? 0.8 : 0.45) * HS.pres;
             }
             const a = o.ph + tm * o.sx + spin;
             const tx = Math.cos(a) * o.r * spread;
@@ -1042,19 +1087,11 @@ void main() {
             const dx = B[i * 4] - cx, dy = B[i * 4 + 1] - cy, dz = B[i * 4 + 2] - cz;
             brMax = Math.max(brMax, Math.sqrt(dx * dx + dy * dy + dz * dz) + rr);
           }
-          // lyric letters stand in front of the body facing the camera; the hook sculpture fills the body's place
-          let lyReach = 0;
-          if (lyP > 0.001) {
-            const hl = Math.hypot(camPos[0], camPos[2]) || 1, nx = camPos[0] / hl, nz = camPos[2] / hl;
-            placeSlot(0, nx * 1.05, -0.93, nz * 1.05, nx, nz, 0.8, LS);
-            placeSlot(12, cx * 0.5 - nx * 0.25, cy * 0.5 - 0.2, cz * 0.5 - nz * 0.25, nx, nz, 0.3, HS);
-            lyReach = Math.max(slotReach(0, LS, cx, cy, cz), slotReach(12, HS, cx, cy, cz));
-          }
           const kSmTgt = clamp((0.46 - 0.42 * split - 0.2 * wBreak + 0.25 * merge) * (mode === 'mini' ? 1.1 : 1), 0.14, 0.68);
           if (first) { spX[5] = kSmTgt; spV[5] = 0; }
           else springScalar(spX, spV, 5, kSmTgt, 9.0, dt, 1.2);
           const kSm = spX[5];
-          bound[0] = cx; bound[1] = cy; bound[2] = cz; bound[3] = Math.max(brMax + kSm * 0.3 + 0.14, lyReach);
+          bound[0] = cx; bound[1] = cy; bound[2] = cz; bound[3] = brMax + kSm * 0.3 + 0.14;
 
           // --- camera (always eases via critically damped springs) ---
           camYaw += dt * 0.06 * calmK;
@@ -1077,6 +1114,30 @@ void main() {
           }
 
           envRot += dt * (0.05 + 0.25 * tension + 0.15 * wDrop) * calmK;
+          // lyric letters stand on the floor in the lower third; the hook sculpture takes the body's place
+          const fov = small ? 1.7 : 1.85;
+          if (lyP > 0.001 && (LS.pres > 0 || HS.pres > 0)) {
+            cameraBasis();
+            const asp = rw / Math.max(1, rh);
+            if (LS.pres > 0) {
+              ray(-0.4, fov);
+              const tf = aim[1] < -0.05 ? (-0.95 - camPos[1]) / aim[1] : 4;
+              placeSlot(0, camPos[0] + aim[0] * tf, camPos[1] + aim[1] * tf, camPos[2] + aim[2] * tf, fov, asp, 0.86, LS);
+              const r0 = slotSphere(0);
+              enclose(sc[0], sc[1], sc[2], r0);
+            }
+            if (HS.pres > 0) {
+              ray(0.02, fov);
+              const td = Math.max(1.5, Math.hypot(cx - camPos[0], cy - camPos[1], cz - camPos[2]) - 0.5);
+              const ox = camPos[0] + aim[0] * td, oy = camPos[1] + aim[1] * td, oz = camPos[2] + aim[2] * td;
+              const s1 = placeSlot(12, ox, oy, oz, fov, asp, 0.8, HS);
+              // centre the word on the anchor
+              const up = HS.h * s1 * 0.5;
+              TB[12] -= TB[18] * up; TB[13] -= TB[19] * up; TB[14] -= TB[20] * up;
+              const r1 = slotSphere(12);
+              enclose(sc[0], sc[1], sc[2], r1);
+            }
+          }
 
           // --- palette ---
           linRgb(pal.rgb[0], acc);
@@ -1100,7 +1161,7 @@ void main() {
           gl.uniform4fv(u.uBound, bound);
           gl.uniform3f(u.uCam, camPos[0], camPos[1], camPos[2]);
           gl.uniform3f(u.uTgt, camTgt[0], camTgt[1], camTgt[2]);
-          gl.uniform1f(u.uFov, small ? 1.7 : 1.85);
+          gl.uniform1f(u.uFov, fov);
           gl.uniform3fv(u.uAcc, acc);
           gl.uniform3fv(u.uSec, sec);
           gl.uniform3fv(u.uLite, lite);
@@ -1136,6 +1197,7 @@ void main() {
             gl.uniform1f(u.uTK, 0.07);
             gl.uniform1f(u.uTKick, kickL * K * calmK);
             gl.uniform1f(u.uHF, hookFlare);
+            gl.uniform1f(u.uHForm, hookForm);
           }
           G.drawFullscreen();
 
