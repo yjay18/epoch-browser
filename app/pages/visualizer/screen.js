@@ -13,9 +13,15 @@ for (const item of DotViz.designs) design.add(new Option(item.name, item.id));
 for (const item of DotViz.PALETTES) palette.add(new Option(item.name, item.id));
 design.value = DotViz.getDesign(params.get('design'))?.id || 'orbit';
 palette.value = DotViz.getPalette().id;
+const swatch = document.querySelector('.swatch');
+function updateSwatch() {
+  const colors = DotViz.getPalette().colors;
+  swatch.style.background = `conic-gradient(${colors.join(', ')}, ${colors[0]})`;
+}
+updateSwatch();
 view.set(DotViz.getDesign(design.value));
 design.onchange = () => { view.set(DotViz.getDesign(design.value)); window.dotViz?.look({ design: design.value }); };
-palette.onchange = () => { DotViz.setPalette(palette.value); window.dotViz?.look({ palette: palette.value }); };
+palette.onchange = () => { DotViz.setPalette(palette.value); updateSwatch(); window.dotViz?.look({ palette: palette.value }); };
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
 const timing = document.querySelector('#timing'), offsetOut = document.querySelector('#offset');
@@ -58,6 +64,7 @@ function configure(policy) {
   design.value = saved.design;
   palette.value = saved.palette;
   DotViz.setPalette(saved.palette);
+  updateSwatch();
   DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
   if (nextDesign) view.set(DotViz.getDesign(saved.design));
   syncLoop();
@@ -71,22 +78,32 @@ for (const select of [design, palette]) {
   select.addEventListener('change', () => { holdUntil = 0; select.blur(); showControls(); });
 }
 function showControls() {
+  if (mode !== 'full') return;
   controls.classList.remove('dormant');
   document.body.classList.remove('idle');
   revealSync();
   clearTimeout(timer);
-  timer = setTimeout(function fade() {
-    const focused = document.activeElement;
-    if (focused?.tagName === 'SELECT' && controls.contains(focused) && performance.now() < holdUntil) {
-      timer = setTimeout(fade, 500);
-      return;
-    }
-    // A control clicked with the mouse keeps focus; let it go so the menu and cursor fade.
-    if (controls.contains(focused) && !focused.matches(':focus-visible')) focused.blur();
-    controls.classList.add('dormant');
-    document.body.classList.add('idle');
-  }, 2500);
+  timer = setTimeout(fadeControls, 2500);
 }
+function fadeControls() {
+  const focused = document.activeElement;
+  const openMenu = focused?.tagName === 'SELECT' && controls.contains(focused) && performance.now() < holdUntil;
+  if (controls.matches(':hover, :has(:focus-visible)') || openMenu) {
+    timer = setTimeout(fadeControls, 500);
+    return;
+  }
+  // A mouse click leaves focus behind even after the pointer leaves.
+  if (controls.contains(focused)) focused.blur();
+  controls.classList.add('dormant');
+  document.body.classList.add('idle');
+}
+function leaveView(event) {
+  if (mode !== 'full' || event.relatedTarget) return;
+  clearTimeout(timer);
+  timer = setTimeout(fadeControls, 800);
+}
+document.addEventListener('mouseleave', leaveView);
+document.addEventListener('mouseout', leaveView);
 // Where lyric syncing stands (§278): shown when it changes or the mouse moves, and throughout a sync.
 const syncChip = document.querySelector('#sync'), syncText = document.querySelector('#sync-text');
 const SYNC_TEXT = { finding: 'Finding lyrics', listening: 'Listening for lyrics', none: 'No lyrics found',

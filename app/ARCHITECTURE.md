@@ -14160,3 +14160,12 @@ test song (§278, kept local) with simulated intros, outros and cuts.
 Left for later: per-segment shifts for breaks inside a video (Resync covers the rest of
 a play), Scribe keyterms, ElevenLabs forced alignment, YouTube captions, SponsorBlock
 segments and non-Latin lyrics.
+
+## 280. Visualizer glass toolbar and stable hover controls
+
+The full-screen visualizer groups lyric timing, lyrics, native look menus and
+window actions in one glass toolbar. The palette pill previews the active
+colors. The toolbar stays visible while hovered, keyboard-focused or held by
+a native menu. Leaving the view starts a shorter fade so the canvas clears
+promptly. Mini mode keeps a dimmed close button visible, and lyric sync uses
+the same glass material.

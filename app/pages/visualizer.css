@@ -1,31 +1,88 @@
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0b0c; color-scheme: dark; }
 canvas { display: block; width: 100%; height: 100%; }
-#controls { position: fixed; z-index: 1; top: 14px; right: 14px; display: flex; gap: 6px; align-items: center; transition: opacity .2s; }
-#controls.dormant { opacity: 0; pointer-events: none; }
-/* Only keyboard focus keeps the controls up; a clicked control lets them fade so the visuals run undisturbed. */
-#controls:has(:focus-visible) { opacity: 1; pointer-events: auto; }
-body[data-mode="full"].idle { cursor: none; }
-select, button { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 4px 8px; font: 13px system-ui; }
-#lyrics-control { color: #f2efe9; background: #171719; border: 1px solid #ffffff36; border-radius: 6px; padding: 2px 8px; font: 13px system-ui; }
-#timing { display: flex; align-items: center; gap: 2px; }
-#timing[hidden] { display: none; }
-#offset { min-width: 56px; text-align: center; color: #f2efe9; font: 13px system-ui; font-variant-numeric: tabular-nums; }
-#lyrics { vertical-align: middle; }
+body { --hud-font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+body[data-mode="full"] #controls, body[data-mode="mini"] #close, #sync {
+  background: rgb(30 30 32 / .5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.8);
+  backdrop-filter: blur(28px) saturate(1.8);
+  box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .16), inset 0 1px 0 rgb(255 255 255 / .08),
+    0 10px 30px rgb(0 0 0 / .35), 0 1px 3px rgb(0 0 0 / .25);
+}
+#controls {
+  position: fixed; z-index: 1; top: 12px; right: 12px; display: flex; gap: 2px; align-items: center;
+  padding: 4px; border-radius: 999px; color: rgb(255 255 255 / .92); font: 500 13px/1 var(--hud-font);
+  transform-origin: top right;
+  transition: opacity .2s var(--ease-out), transform .3s var(--ease-out);
+}
+body[data-mode="full"] #controls.dormant:not(:has(:focus-visible)) {
+  opacity: 0; pointer-events: none; transform: translateY(-4px) scale(.98); transition: opacity .3s;
+}
+body[data-mode="full"].idle:not(:has(#controls :focus-visible)) { cursor: none; }
+@media (prefers-reduced-motion: reduce) {
+  #controls, body[data-mode="full"] #controls.dormant:not(:has(:focus-visible)) { transform: none; transition: opacity .2s; }
+}
+#controls button, #lyrics-control {
+  position: relative; display: grid; place-items: center; width: 28px; height: 28px;
+  min-height: 0; padding: 0; color: inherit; background: transparent; border: 0; border-radius: 50%;
+}
+#controls svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5;
+  stroke-linecap: round; stroke-linejoin: round; pointer-events: none;
+}
+#controls button:hover, #lyrics-control:hover, .popup:hover { background-color: rgb(255 255 255 / .12); }
+#controls button:active, #lyrics-control:active, .popup:active {
+  background-color: rgb(255 255 255 / .2); transform: scale(.96);
+}
+#controls button:focus-visible, #lyrics-control:has(:focus-visible), .popup:has(:focus-visible), #resync:focus-visible {
+  outline: 2px solid rgb(255 255 255 / .9); outline-offset: 1px;
+}
+#timing {
+  display: flex; align-items: center; height: 28px; padding: 0 2px;
+  background: rgb(255 255 255 / .07); border-radius: 999px;
+}
+#timing button { width: 24px; height: 24px; }
+#offset { min-width: 50px; text-align: center; color: rgb(255 255 255 / .7); font-size: 12px; font-variant-numeric: tabular-nums; }
+#lyrics { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#lyrics-control:has(:checked) { background: rgb(255 255 255 / .92); color: #111; }
+#lyrics-control:has(:checked):active { background: rgb(255 255 255 / .78); }
+.popup { position: relative; border-radius: 999px; }
+.popup select {
+  display: block; appearance: none; height: 28px; border: 0; border-radius: inherit;
+  padding: 0 26px 0 12px; background: transparent; color: inherit; font: inherit; outline: none;
+}
+.popup #palette { padding-left: 30px; }
+#controls .popup svg { position: absolute; width: 8px; height: 11px; right: 11px; top: 8.5px; opacity: .7; }
+.swatch {
+  position: absolute; left: 10px; top: 7px; width: 14px; height: 14px; border-radius: 50%;
+  box-shadow: inset 0 0 0 .5px rgb(255 255 255 / .3); pointer-events: none;
+}
+.divider { width: 1px; height: 16px; background: rgb(255 255 255 / .14); margin: 0 4px; }
+#controls:has(#timing[hidden] + #lyrics-control[hidden]) #lyrics-control + .divider,
+.divider:has(+ #pip[hidden]), #controls [hidden], #sync [hidden] { display: none; }
 #mic { position: fixed; z-index: 1; top: 20px; left: 20px; width: 8px; height: 8px; border-radius: 50%; background: #ff8248; }
-
 #mic.lyrics { background: #ffc56e; }
-#sync { position: fixed; z-index: 1; left: 14px; bottom: 14px; display: flex; flex-flow: row wrap; align-items: center; gap: 4px 10px; padding: 6px 10px;
-  color: #f2efe9; background: #171719cc; border: 1px solid #ffffff24; border-radius: 6px; font: 13px system-ui; transition: opacity .3s; }
+#sync {
+  position: fixed; z-index: 1; left: 14px; bottom: 14px; display: flex; flex-flow: row wrap; align-items: center;
+  gap: 4px 10px; padding: 6px 8px 6px 12px; border-radius: 14px;
+  color: rgb(255 255 255 / .85); font: 500 12px/1 var(--hud-font); transition: opacity .3s;
+}
 #sync[hidden] { display: none; }
 #sync.dormant { opacity: 0; pointer-events: none; }
 #sync:has(:focus-visible) { opacity: 1; pointer-events: auto; }
-#resync { padding: 0; color: #ffc56e; background: none; border: 0; font: inherit; cursor: pointer; }
-#resync[hidden] { display: none; }
+#resync {
+  height: 22px; min-height: 0; padding: 0 9px; color: #ffc56e; background: rgb(255 197 110 / .14);
+  border: 0; border-radius: 999px; font: inherit; cursor: pointer;
+}
+#resync:hover { background: rgb(255 197 110 / .22); }
 #sync-bar { flex-basis: 100%; height: 2px; border-radius: 1px; background: linear-gradient(to right, #ffc56e var(--progress, 0%), #ffffff24 var(--progress, 0%)); }
 #sync:not(.progress) #sync-bar { display: none; }
 
 html:has(body[data-mode="home"]), body[data-mode="home"] { background: transparent; }
-body[data-mode="home"] #controls, body[data-mode="mini"] select, body:not([data-mode="full"]) #sync { display: none; }
+body[data-mode="home"] #controls, body[data-mode="mini"] #controls > :not(#close),
+body:not([data-mode="full"]) #sync { display: none; }
 body[data-mode="mini"] { cursor: pointer; }
-body[data-mode="mini"] #controls { top: 6px; right: 6px; opacity: 1; pointer-events: auto; }
+body[data-mode="mini"] #controls { top: 8px; right: 8px; padding: 0; opacity: 1; pointer-events: auto; transform: none; }
+body[data-mode="mini"] #close { width: 26px; height: 26px; opacity: .6; cursor: pointer; }
+body[data-mode="mini"]:hover #close { opacity: 1; }
+body[data-mode="mini"] #close:hover { background-color: rgb(65 65 67 / .65); }
 body.fading canvas { opacity: 0; transition: opacity 5s linear; }
