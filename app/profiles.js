@@ -252,6 +252,7 @@ function view(P, current) {
 function canTouch() {
   if (touchId) return true;
   if (ctx && ctx.isTest) return false;
+  if (process.platform === 'win32') return false;
   try { return !!require('electron').systemPreferences.canPromptTouchID(); } catch { return false; }
 }
 async function touch(reason) {

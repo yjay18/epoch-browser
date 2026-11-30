@@ -3,6 +3,11 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path'), { EventEmitter } = require('node:events');
 const F = require('../feedback');
 (async () => {
+  const { metaInfo } = require('../feedback');
+  for (const [release, version] of [['10.0.19045', 10], ['10.0.22000', 11]]) {
+    assert.match(metaInfo({ platform: 'win32', release, arch: 'x64' }).metaLine, new RegExp(`Windows ${version} · x64$`));
+  }
+  assert.equal(require('../shortcuts').display('⌘⇧S', 'win32'), 'Ctrl+Shift+S');
   const meta = { version: '1.2.3', os: 'macOS fixture', arch: 'arm64' };
   const prep = { id: '2345-ABCD', url: 'https://user:pass@example.test/path?q=1', image: 'jpeg-base64', errors: 'uncaughtException: boom' };
 

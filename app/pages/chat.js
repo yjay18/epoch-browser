@@ -7,6 +7,12 @@ let selection = null;
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotChat;
+if (api.platform === 'win32') {
+  document.getElementById('labFiles').hidden = true;
+  document.getElementById('lab').closest('label').hidden = true;
+  const hint = document.querySelector('#selectPage .mono');
+  hint.textContent = window.DotShortcuts.display(hint.textContent, api.platform);
+}
 let docIds = new Set(); const docTitles = new Map();
 const refreshDocs = async () => { const r = await window.dotDocs?.list(); if (!r?.ok) return; docIds = new Set(r.docs.map(d => d.id)); for (const d of r.docs) docTitles.set(d.id, d.title); for (const m of S.messages) { const node = replyNode(m.id); if (m.role === 'assistant' && node) fillReply(node, m); } };
 window.dotDocs?.onChange(refreshDocs); refreshDocs();
@@ -73,7 +79,7 @@ function link(text, url) {
 function codeBlock(lang, text) {
   const copy = button('Copy', 'copy mono', 'Copy code', async () => {
     try { await navigator.clipboard.writeText(text); copy.textContent = 'Copied'; copy.dataset.copied='true'; }
-    catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = 'Press ⌘C'; }
+    catch { const r = document.createRange(); r.selectNodeContents(pre); getSelection().removeAllRanges(); getSelection().addRange(r); copy.textContent = window.DotShortcuts.display('Press ⌘C', api.platform); }
     setTimeout(() => { copy.textContent = 'Copy'; delete copy.dataset.copied; }, 1500);
   });
   const pre = el('pre', null, null, el('code', null, text));

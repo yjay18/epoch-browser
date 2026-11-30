@@ -186,7 +186,7 @@ if (typeof process !== 'undefined' && ['renderer', 'service-worker'].includes(pr
   /** One Chrome identity everywhere (the engine really is Chromium); on sign-in hosts compatibility also adopts script-made frames. */
   function identity(url, on = true, ua = chromeUA || `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${parseInt(require('./package.json').chromeStable, 10)}.0.0.0 Safari/537.36`) {
     const value = chromeUserAgent(ua), s = require('./streaming'), version = s.CHROME_FULL || require('./package.json').chromeStable;
-    return { ua: value, appVersion: value.replace(/^Mozilla\//, ''), platform: 'MacIntel', version,
+    return { ua: value, appVersion: value.replace(/^Mozilla\//, ''), platform: process.platform === 'win32' ? 'Win32' : 'MacIntel', version,
       brands: s.brands(version), fullBrands: s.brands(version, true), frames: on && accounts(url), workerBlob: on && accounts(url) };
   }
   // macOS as Chromium reports it (major.minor.bugfix); the page's getHighEntropyValues reads the same native value.

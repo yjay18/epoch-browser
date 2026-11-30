@@ -1,5 +1,6 @@
 // A failed Google sign-in has one owner action, scoped to the active tab.
 (() => {
+  if (dot.platform === 'win32') return;
   const bar = document.createElement('div'); bar.id = 'googleSignInBar'; bar.hidden = true;
   bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Google sign-in');
   const dots = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

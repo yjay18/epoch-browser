@@ -4,7 +4,7 @@ const path = require('node:path');
 const { EPHEMERAL_ROOT } = require('./paths');
 
 /** An incognito window's file (ARCHITECTURE.md 25.4): memory only, so it is never read, written or set aside. */
-const isEphemeral = f => typeof f === 'string' && (f === EPHEMERAL_ROOT || f.startsWith(EPHEMERAL_ROOT + '/'));
+const isEphemeral = f => typeof f === 'string' && (f === EPHEMERAL_ROOT || f.startsWith(EPHEMERAL_ROOT + path.sep));
 
 /** Owner-only file, swapped in whole so a crash never leaves half a file. */
 function writePrivate(file, data) {

@@ -174,7 +174,7 @@
   function paint() {
     revision++; remoteRect = null; lastPoll = 0; ready = false; attempts = 0;
     const step = steps[index]; overlay.dataset.step = String(index); overlay.dataset.total = String(steps.length);
-    overlay.dataset.target = step.target; overlay.dataset.route = step.route; title.textContent = step.title; $('#tourText').textContent = step.text;
+    overlay.dataset.target = step.target; overlay.dataset.route = step.route; title.textContent = step.title; $('#tourText').textContent = window.DotShortcuts.display(step.text, dot.platform);
     $('#tourCount').textContent = `${index + 1} / ${steps.length}`;
     back.disabled = index === 0; next.textContent = index === steps.length - 1 ? 'Finish' : 'Next';
     // AI disabled from another window: never retain steps describing unavailable actions.

@@ -30,6 +30,10 @@ const takeOverBtn = $('#takeOver'), takeOverMenu = $('#takeOverMenu'), watchBtn 
 const tabSearch = $('#tabSearch'), tabQuery = $('#tabQuery'), tabResults = $('#tabResults'), tabSearchBtn = $('#tabSearchBtn'), splitDrop = $('#splitDrop');   // the tab pass
 let ghostPeek = null;   // the ghost shown full size right now (ghosts:update), so Watch can say Stop watching
 document.documentElement.classList.toggle('mac', dot.platform === 'darwin');
+const windows = dot.platform === 'win32';
+document.documentElement.classList.toggle('windows', windows);
+const shortcutText = text => window.DotShortcuts.display(text, dot.platform);
+if (windows) for (const node of document.querySelectorAll('[title]')) node.title = shortcutText(node.title);
 
 let routineCmds = [], pluginCmds = [], dashboardCmds = ['/work','/personal','/studio'].map(c=>({c,d:'Open dashboard',category:'Dashboards',source:'dot',run:()=>dot.dashboards.open(c.slice(1))}));
 let menuCommand = null;
@@ -703,7 +707,7 @@ function renderNav() {
   $('#back').disabled = !t?.canGoBack; $('#forward').disabled = !t?.canGoForward; reloadBtn.disabled = !t;
   const loading = !!t?.loading, say = loading ? 'Stop loading' : 'Reload';
   reloadBtn.querySelector('use').setAttribute('href', loading ? '#g-stop' : '#g-reload');
-  reloadBtn.setAttribute('aria-label', say); reloadBtn.title = say + (loading ? '' : '  ⌘R');
+  reloadBtn.setAttribute('aria-label', say); reloadBtn.title = say + (loading ? '' : shortcutText('  ⌘R'));
   bar.classList.toggle('loading', !!t?.loading);   // the dotted hairline sweeps while the active tab loads
   spaceHome.textContent = spaceLabel || labelOf(space);
   spaceHome.setAttribute('aria-label', (spaceLabel || labelOf(space)) + ' · Home');
@@ -1129,7 +1133,7 @@ const commandHandlers = {
 };
 let feedbackAvailable = false;
 dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
-const BROWSER = DotCommands.map(command => ({
+const BROWSER = DotCommands.filter(row => !windows || !['/lab', '/files'].includes(row.c)).map(command => ({
   ...command, run: command.visualizer ? () => dot.visualize(command.c) : commandHandlers[command.c]
 }));
 
@@ -1172,7 +1176,7 @@ function loadHomeCmds() {
 // Home commands are listed only on the home tab, where its own /home (leave a dashboard) replaces ours.
 function commands() {
   const home = active()?.isHome ? homeCmds.filter(x => shownCmd(x) && !x.unlisted && !CORE_HOME.includes(x.c)) : [];
-  return [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }, ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (!b.feedback || feedbackAvailable) && (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
+  return [...(windows ? [] : [{ c: '/send to phone', d: 'Send to phone', run: commandHandlers['/send to phone'] }]), ...(document.documentElement.dataset.dotAi === 'off' ? [] : routineCmds), ...dashboardCmds, ...home, ...pluginCmds.filter(shownCmd), ...BROWSER.filter(b => (!b.feedback || feedbackAvailable) && (document.documentElement.dataset.dotAi !== 'off' || !b.ai) && !home.some(h => h.c === b.c))];
 }
 
 new MutationObserver(() => { if (document.documentElement.dataset.dotAi === 'off') { setAskMode(false, false); closeMenu(); closeSuggest(); } else loadMode(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-ai'] });
@@ -1546,7 +1550,7 @@ async function loadBookmarks(fromEvent = false) {
   const items = (Array.isArray(r.items) ? r.items : []).filter(b => typeof b?.url === 'string' && /^https?:/i.test(b.url));
   const t = active(), u = t && !t.internal && !t.isHome && t.url ? bmKey(t.url) : '';
   const had = !!u && bms.some(b => bmKey(b.url) === u), has = !!u && items.some(b => bmKey(b.url) === u);
-  if (fromEvent && bmSpace === at && had !== has) echo(has ? '✓ bookmarked · ⌘D again removes it' : 'Bookmark removed', 2600);
+  if (fromEvent && bmSpace === at && had !== has) echo(has ? shortcutText('✓ bookmarked · ⌘D again removes it') : 'Bookmark removed', 2600);
   bms = items; bmSpace = at;
   if (typeof r.bar === 'boolean') bmBar = r.bar;
   renderBookmarks();
@@ -1567,7 +1571,7 @@ function renderBookmarks() {
   bmEl.replaceChildren(...(!bmBar ? [] : bar.length ? bar.slice(0, 60).map(b => {
     const n = el('button', 'bm', b.title || b.url.replace(/^https?:\/\//, '')); n.type = 'button'; n.dataset.url = b.url; n.title = b.url;
     return n;
-  }) : [el('span', 'empty', '⌘D bookmarks this page')]));
+  }) : [el('span', 'empty', shortcutText('⌘D bookmarks this page'))]));
 }
 bmEl.addEventListener('click', e => { const n = e.target.closest('.bm'); if (n) go(n.dataset.url); });
 bmEl.addEventListener('auxclick', e => { const n = e.button === 1 && e.target.closest('.bm'); if (n) call(dot.tabs.new(n.dataset.url)); });
@@ -1590,7 +1594,7 @@ async function showBookmarks(text = '') {
   await loadBookmarks();
   listFilter = text;
   openList('bookmarks', text ? 'Bookmarks · ' + text : 'Bookmarks', bmRows(text), text ? 'Nothing matches' : 'No bookmarks in this space yet',
-    (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + '⌘D bookmarks this page · /import brings them over');
+    (bms.length > BM_ROWS && !text ? `first ${BM_ROWS} of ${bms.length} · /bookmarks <text> narrows · ` : '') + shortcutText('⌘D bookmarks this page · /import brings them over'));
 }
 dot.on('bookmarks:update', () => loadBookmarks(true));
 
@@ -2474,6 +2478,7 @@ if (isSplit) {
   place();
 }
 function setLookLayout(l) {
+  if (windows && l) l = { ...l, autoHide: false, position: 'top' };
   if (!l) return; const root = document.documentElement;
   if (!isRail && !isSplit && !new URLSearchParams(location.search).has('surface')) {
     const row = $('.row1'), field = $('.row2');
@@ -2654,7 +2659,7 @@ document.addEventListener('pointerdown', () => dot.navigation.hideHover());
 
 // Shared shortcut logic loads before the trusted Wave 2 surfaces; no tab gets these scripts.
 (async () => {
-  for (const src of ['../shortcuts.js', '../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js', 'quick-settings.js', 'w6-memory-ui.js']) await new Promise((resolve, reject) => {
+  for (const src of ['../site-keywords.js', 'wave2.js', '../pages/import.js', 'import-view.js', '../pages/audio-capture.js', 'voice-pill.js', '../pages/import-samples.js', 'consent-sheet.js', 'external-apps.js', 'quick-settings.js', 'w6-memory-ui.js']) await new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = src; script.onload = resolve; script.onerror = reject; document.head.append(script);
   });
   window.dotWave3Import?.sync();

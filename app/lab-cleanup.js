@@ -160,6 +160,7 @@ function input(p, keys) {
   if (!plain(p) || Object.keys(p).some(k => !keys.includes(k)) || keys.some(k => !Object.hasOwn(p, k))) bad('invalid workspace input');
 }
 function register(c) {
+  if (process.platform === 'win32') return;
   for (const P of c.profiles.list()) sweep(P);
   const off = require('./settings-store').onAnyChange((P, key) => { if (key === 'lab') sweep(P); });
   c.handle('lab-workspaces:list', (p, { profile: P }) => { input(p, []); return { ok: true, workspaces: list(P) }; }, 'settings');

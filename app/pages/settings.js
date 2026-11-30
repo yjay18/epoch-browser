@@ -5,6 +5,11 @@
 const sentence=window.DotCopy?.sentence||(text=>text);
 
 const api = window.dotInternal;
+const windows = api.platform === 'win32';
+if (windows) {
+  document.documentElement.classList.add('windows');
+  document.querySelector('#lookMode option[value="system"]').textContent = 'Match Windows';
+}
 document.getElementById('takeTour').onclick = () => api.tour();
 const $ = id => document.getElementById(id);
 // last known state from main; the Maps/Sets belong to the providers list (open panels, key chips, expiry fields, rejected slots)
@@ -124,7 +129,7 @@ function profileRow(p) {
       S.editing = p.id; renderProfiles();
       const f = $('profiles').querySelector('.edit input[type=text]'); if (f) { f.focus(); f.select(); }
     }),
-    el('label', 'lockrow', null, el('span', 'sub', 'Lock'), lock), del].filter(Boolean)); // append() would print a null
+    windows ? null : el('label', 'lockrow', null, el('span', 'sub', 'Lock'), lock), del].filter(Boolean)); // append() would print a null
   return li;
 }
 function editProfile(p) {
@@ -169,7 +174,7 @@ async function openProfile(p) {
 function askDelete(p) {
   S.deleting = p.id;
   $('delWhat').textContent = `Move the “${p.name}” profile to the Trash?`;
-  $('delSub').textContent = 'Its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the macOS Trash'
+  $('delSub').textContent = 'Its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the ' + (windows ? 'Recycle Bin' : 'macOS Trash')
     + (p.id === 'default' ? ', with the backup Dot kept of your older data when it updated' : '')
     + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
   $('delConfirm').hidden = false;
@@ -424,7 +429,7 @@ function renderDownloads() {
 function wireDownloads() {
   $('dlPick').addEventListener('click', async () => {
     const r = await call(api.settings.pickDownloadsDir());
-    if (r.ok) say('downloads', '✓ downloads go to ' + r.dir.split('/').filter(Boolean).pop());
+    if (r.ok) say('downloads', '✓ downloads go to ' + r.dir.split(/[/\\]/).filter(Boolean).pop());
     else if (r.error !== 'cancelled') fail('downloads', r);
   });
   $('dlReset').addEventListener('click', async () => {
@@ -1056,7 +1061,7 @@ function loginRow(l) { // the stored host as-is: a punycode lookalike stays visi
   secret.hidden = true;
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
   return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
-    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, show, ...totpControls(l),
+    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, windows ? null : show, ...totpControls(l),
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
 function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'Show'; }

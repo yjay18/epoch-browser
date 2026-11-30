@@ -10,6 +10,7 @@ if (trustedPage === 'pages/chat.html') {
   const call = (channel, payload) => ipcRenderer.invoke(channel, payload);
   const s = v => (typeof v === 'string' ? v : undefined);
   contextBridge.exposeInMainWorld('dotChat', {
+    platform: process.platform,
     // send streams 'chat:delta' events, then resolves with the reply's cost; opts: { chatId?, provider, model, nonce? }
     send: (text, opts = {}) => {
       const o = opts && typeof opts === 'object' ? opts : {};

@@ -997,3 +997,6 @@ button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
   opacity: var(--viz-glow, 0); transition: opacity 90ms ease-out;
 }
 .tab.viz-fade .ico::after { transition-duration: 5s; }
+
+:root.windows:not(.win-fs):not(.rail) .row1 { padding-left: 12px; padding-right: 150px; }
+.windows .lab-toggle, .windows #openLab { display: none; }

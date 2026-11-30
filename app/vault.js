@@ -259,7 +259,7 @@ async function confirmOwner(reason) {
   if (touchId) return !!(await touchId(reason));
   if (isTest) return false;
   const { systemPreferences } = require('electron');
-  if (!systemPreferences.canPromptTouchID()) throw fail('refused', 'Touch ID is not available on this Mac, so passwords cannot be revealed');
+  if (process.platform === 'win32' || !systemPreferences.canPromptTouchID()) throw fail('refused', 'Touch ID is not available on this Mac, so passwords cannot be revealed');
   try { await systemPreferences.promptTouchID(reason); return true; } catch { return false; }
 }
 

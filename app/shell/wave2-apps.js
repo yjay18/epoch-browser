@@ -17,6 +17,7 @@ async function sendPhone() {
 }
 $('#phoneClose').onclick = closePhone;
 phone.addEventListener('keydown', e => { if (e.key === 'Tab') { e.preventDefault(); $('#phoneClose').focus(); } });
+if (dot.platform === 'win32') { $('#siteSendPhone').hidden = true; $('#siteInstallApp').hidden = true; }
 $('#siteSendPhone').onclick = sendPhone;
 $('#siteInstallApp').onclick = () => { const target = pageTarget(); closeShield(); if (target) call(dot.siteApps.edit(target)); };
 dot.on('tabs:update', () => { if (phoneTarget && !sameTarget(phoneTarget)) closePhone(); });

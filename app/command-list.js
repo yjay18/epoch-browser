@@ -301,6 +301,6 @@ const DotCommands = [
 ];
 const AI_COMMANDS = new Set('/model|/key clear|/files|/watch|/dash new|/rewrite|/ask space|/summarise video|/teach|/run|/translate|/ask|/do|/tldr|/chat|/ghosts|/pause|/see|/usage|/key|/captions|/meeting notes|/screenshot ask|/sketch|/art|/describe images|/talk|/schedules|/restyle|/rehearse|/widget|/dash|/look|/lab|/skills|/memory'.split('|'));
 for (const row of DotCommands) if (AI_COMMANDS.has(row.c)) row.ai = true;
-Object.defineProperty(DotCommands, 'available', { value: (on, feedback = false) => DotCommands.filter(row => (on || !row.ai) && (!row.feedback || feedback)) });
+Object.defineProperty(DotCommands, 'available', { value: (on, feedback = false) => DotCommands.filter(row => (!['/lab', '/files'].includes(row.c) || (typeof process !== 'undefined' ? process.platform : (window.dot?.platform || window.dotInternal?.platform)) !== 'win32') && (on || !row.ai) && (!row.feedback || feedback)) });
 Object.freeze(DotCommands);
 if (typeof module !== 'undefined') module.exports = DotCommands;

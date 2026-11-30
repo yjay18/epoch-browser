@@ -116,6 +116,7 @@ function read(P, workspace, n) {
   return { ok: true, text: b.toString('utf8') };
 }
 async function run(P, { workspace = 'main', layer, code }, state = {}) {
+  if (process.platform === 'win32') return { ok: false, error: 'unsupported' };
   ensure(state);
   idle(P);
   if (!deps().isOpen(P)) throw Object.assign(new Error('Open this profile first'), { code: 'no-window' });
@@ -333,6 +334,7 @@ async function skill(P, action, input, state) {
   bad('unknown lab action');
 }
 function register(c) {
+  if (process.platform === 'win32') return;
   ctx = c;
   const senders = ['shell', 'chat', 'lab'];
   c.handle(

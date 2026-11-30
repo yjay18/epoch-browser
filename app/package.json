@@ -11,7 +11,7 @@
     "e2e:serial": "node test/run-parallel.js --serial",
     "shot": "electron . --shot",
     "check": "node test/run-checks.js",
-    "dist": "electron build/make-icon.js && node build/dist.js",
+    "dist": "node build/dist.js",
     "release": "node bin/release.js",
     "docs:generate": "node bin/generate-docs.js",
     "check:docs": "node test/docs-drift.js"
@@ -36,9 +36,9 @@
   "build": {
     "appId": "com.yuuv.dotbrowser",
     "productName": "Dot",
-    "forceCodeSigning": true,
     "electronDist": "node_modules/electron/dist",
     "afterPack": "build/after-pack.js",
+    "afterSign": "build/after-sign.js",
     "extraMetadata": {
       "productName": "Dot"
     },
@@ -84,6 +84,7 @@
     ],
     "protocols": [{ "name": "Web links", "schemes": ["http", "https"], "role": "Viewer" }],
     "mac": {
+      "forceCodeSigning": true,
       "target": [
         "dmg",
         "zip",
@@ -102,6 +103,24 @@
       "notarize": true,
       "entitlements": "build/entitlements.mac.plist",
       "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "win": {
+      "forceCodeSigning": false,
+      "signExecutable": false,
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "files": [
+        { "from": "node_modules/debug", "to": "node_modules/debug" },
+        { "from": "node_modules/ms", "to": "node_modules/ms" }
+      ]
+    },
+    "nsis": {
+      "perMachine": false,
+      "oneClick": true,
+      "artifactName": "${productName}-${version}-${arch}-setup.${ext}",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "include": "build/installer.nsh"
     },
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",

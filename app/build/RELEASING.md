@@ -77,3 +77,12 @@ node bin/release.js promote <version> --arch arm64
 ## Installing updates
 
 Dot keeps one app-wide update state (`update-state.json`) and history (`update-history.json`), requires an Ed25519 signature matching `updateKey`, offers Move only when running outside `/Applications` (refusing to overwrite an equal or newer `/Applications/Dot.app`), and shows `Dot can't update itself here` with no Move button and no download when already in `/Applications` without write access. During install, the previous `Dot.app` is moved aside until the new app completes launch (`launch-guard.js`, §208) and restored automatically if launch fails.
+
+## Windows x64 test installer
+
+On the Mac, set DOT_RELEASE_LOCAL to the local release configuration and run
+`DOT_SKIP_VMP=1 npm run dist -- --win` from `app/`. The unsigned NSIS installer
+is written to `dist/Dot-<version>-x64-setup.exe`. The installer is per-user and
+registers Dot in Windows Default apps. Windows may display SmartScreen. On an
+approved test PC, choose **More info** and **Run anyway** for this build.
+Windows updates and VMP-backed streaming are outside this first build.

@@ -13,6 +13,8 @@ const SERVICES = { helium: ['Helium Storage Key'], comet: ['Comet Safe Storage',
   operagx: ['Opera Safe Storage', 'Opera GX Safe Storage'], arc: ['Arc Safe Storage', 'Chrome Safe Storage'],
   chromium: ['Chromium Safe Storage', 'Chrome Safe Storage'] };
 const PROFILE_RE = /^(?!\.)(?!.*[\\/])[a-zA-Z0-9 _.-]{1,100}$/;
+const WIN_PROFILES = { chrome: 'Google/Chrome/User Data/Default', edge: 'Microsoft/Edge/User Data/Default' };
+const browserProfiles = process.platform === 'win32' ? WIN_PROFILES : MAC_PROFILES;
 const CATEGORIES = ['logins', 'cookies', 'bookmarks', 'history', 'addresses', 'cards', 'searchEngines', 'extensions'];
 const FILES = { logins: 'Login Data', bookmarks: 'Bookmarks', history: 'History', cookies: 'Cookies', addresses: 'Web Data', cards: 'Web Data', searchEngines: 'Web Data', extensions: 'Preferences' };
 const MAX = { logins: 10000, bookmarks: 10000, history: 50000 };
@@ -21,15 +23,15 @@ const isWeb = u => { try { const v = new URL(u); return ['http:', 'https:'].incl
 const originOf = u => { try { return new URL(u).origin; } catch { return null; } };
 function profileDir(browserId, { appSupport, override, profile = 'Default' } = {}) {
   if (override) return override;
-  if (!MAC_PROFILES[browserId] || !appSupport || !PROFILE_RE.test(profile)) return null;
-  const root = path.join(appSupport, path.dirname(MAC_PROFILES[browserId]));
+  if (!browserProfiles[browserId] || !appSupport || !PROFILE_RE.test(profile)) return null;
+  const root = path.join(appSupport, path.dirname(browserProfiles[browserId]));
   // Opera also uses a single-profile layout with the databases directly in its application directory.
   return profile === 'Default' && browserId.startsWith('opera') && !fs.existsSync(path.join(root, 'Default')) ? root : path.join(root, profile);
 }
 function detect(appSupport) {
   if (!appSupport) return [];
   const out = [];
-  for (const id of Object.keys(MAC_PROFILES)) {
+  for (const id of Object.keys(browserProfiles)) {
     const root = path.join(appSupport, path.dirname(MAC_PROFILES[id]));
     try {
       if (!sourcePath(appSupport, path.relative(appSupport, root))) continue;
@@ -235,7 +237,7 @@ function readExtensions(tmp, manifests) {
 const sourceOf = a => profileDir(a.browserId, { appSupport: a.appSupport, override: a.profilePath, profile: a.profile });
 function rootOf(a) {
   if (a.profilePath) return path.dirname(a.profilePath);
-  const root = path.join(a.appSupport, path.dirname(MAC_PROFILES[a.browserId]));
+  const root = path.join(a.appSupport, path.dirname(browserProfiles[a.browserId]));
   sourcePath(a.appSupport, path.relative(a.appSupport, root));
   return root;
 }
@@ -273,7 +275,7 @@ async function read(a = {}) {
 async function preview(a = {}) {
   if (!sourceOf(a) || !fs.existsSync(sourceOf(a))) throw Object.assign(new Error('that browser profile was not found'), { code: 'not-found' });
   const counts = {}, samples = {}, errors = {};
-  for (const cat of CATEGORIES) {
+  for (const cat of process.platform === 'win32' ? ['bookmarks', 'history'] : CATEGORIES) {
     try {
       const r = await read({ ...a, preview: true, want: { [cat]: true, sessionCookies: true } }); counts[cat] = r[cat].length;
       const rows = cat === 'history' ? require('../pages/import-samples').distinct(r[cat]) : r[cat];

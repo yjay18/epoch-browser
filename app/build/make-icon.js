@@ -1,15 +1,11 @@
 // Makes the app icon: `electron build/make-icon.js` -> build/icon.iconset/*.png -> build/icon.icns (macOS iconutil).
 // A hidden offscreen page draws the mark on a canvas: a near-black plate, a field of dots, a dotted sun setting over
 // a dotted road. No image tools, no network. OWNER: PACKAGING builder. Contract: ARCHITECTURE.md 14.9.
-const { app, BrowserWindow } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawn } = require('node:child_process');
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-icon-')); // throwaway profile: never the owner's
-app.setPath('userData', tmp);
-app.setPath('downloads', tmp);
 const SET = path.join(__dirname, 'icon.iconset');
 const ICNS = path.join(__dirname, 'icon.icns');
 
@@ -44,6 +40,45 @@ function draw(px) {
   return c.toDataURL('image/png');
 }
 
+function writeIco() {
+  const sizes = [16, 24, 32, 48, 64, 128, 256];
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+  const pngs = [];
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ico-'));
+  try {
+  let offset = header.length;
+    for (const [i, size] of sizes.entries()) {
+      const name = (size === 64 ? 'icon_32x32@2x' : `icon_${size}x${size}`) + '.png';
+      let file = path.join(SET, name);
+      if (size === 24 || size === 48) {
+        file = path.join(temp, name);
+        execFileSync('/usr/bin/sips', ['-z', String(size), String(size), path.join(SET, 'icon_256x256.png'), '--out', file]);
+      }
+      const png = fs.readFileSync(file);
+      const entry = 6 + i * 16;
+      header[entry] = header[entry + 1] = size % 256;
+      header.writeUInt16LE(1, entry + 4);
+      header.writeUInt16LE(32, entry + 6);
+      header.writeUInt32LE(png.length, entry + 8);
+      header.writeUInt32LE(offset, entry + 12);
+      offset += png.length;
+      pngs.push(png);
+    }
+    fs.writeFileSync(path.join(__dirname, 'icon.ico'), Buffer.concat([header, ...pngs]));
+  } finally { fs.rmSync(temp, { recursive: true, force: true }); }
+}
+
+if (process.argv.includes('--ico-only')) {
+  writeIco();
+  return;
+}
+const { app, BrowserWindow } = require('electron');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-icon-')); // throwaway profile: never the owner's
+app.setPath('userData', tmp);
+app.setPath('downloads', tmp);
+
 function done(code, msg) {
   (code ? process.stderr : process.stdout).write(msg + '\n');
   // Chromium writes profile files while it shuts down, so a detached shell removes the folder once we are gone.
@@ -61,6 +96,7 @@ app.whenReady().then(async () => {
     const url = await win.webContents.executeJavaScript(`(${draw})(${n * k})`);
     fs.writeFileSync(path.join(SET, `icon_${n}x${n}${k === 2 ? '@2x' : ''}.png`), Buffer.from(url.split(',')[1], 'base64'));
   }
+  writeIco();
   execFileSync('iconutil', ['-c', 'icns', SET, '-o', ICNS]);
   done(0, `icon: ${path.relative(process.cwd(), ICNS)} (${fs.statSync(ICNS).size} bytes)`);
 }).catch(e => done(1, `make-icon: ${e.message}`));

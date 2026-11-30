@@ -56,21 +56,27 @@ function failure(out) {
 const status = out => `VMP: ${String(out).replace(/\x1b\[[0-9;]*m/g, '').split('\n').map(l => l.replace(/^\s*-\s*/, '').trim())
   .filter(l => /^(Retain existing signature|Using cached signature|Signature request successful):/.test(l)).pop() || 'signed'}`;
 
-exports.default = async (ctx, configOpts) => {
-  await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
-  writeReleaseConfig(resourcesDir(ctx), { ...configOpts, direct: true });
-  if (ctx.electronPlatformName !== 'darwin') return; // the VMP step for Windows would go after its code signing (castLabs), not here
+function signVmp(ctx, checkOnly = false) {
   const marker = path.join(resourcesDir(ctx), 'dot-vmp.json');
   fs.rmSync(marker, { force: true });
   if (process.env.DOT_SKIP_VMP === '1') {
     console.warn('\n!!! DOT_SKIP_VMP=1: this build has NO production VMP signature. Netflix, Disney+ and other streaming services will refuse it. Do not ship it. !!!\n');
     return;
   }
+  if (checkOnly) return;
   const r = spawnSync('python3', ['-m', 'castlabs_evs.vmp', '--no-ask', 'sign-pkg', ctx.appOutDir], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15 * 60000 });
   const out = `${r.stdout || ''}${r.stderr || ''}${r.error ? r.error.message : ''}`;
   if (r.status !== 0) throw new Error(failure(out)); // stops the build before anything is code-signed
   fs.writeFileSync(marker, JSON.stringify({ vmp: true }));
   console.log(`  • ${status(out)}`);
+}
+exports.signVmp = signVmp;
+
+exports.default = async (ctx, configOpts) => {
+  await ctx.packager.addElectronFuses(ctx, await ctx.packager.generateFuseConfig(FUSES));
+  writeReleaseConfig(resourcesDir(ctx), { ...configOpts, direct: true });
+  if (ctx.electronPlatformName === 'darwin') signVmp(ctx);
+  if (ctx.electronPlatformName === 'win32' && process.env.DOT_SKIP_VMP === '1') signVmp(ctx, true);
 };
 
 // `node build/after-pack.js`: assert-based self-check of the status and failure lines.

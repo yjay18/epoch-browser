@@ -376,7 +376,7 @@ async function runTool(conn, name, a, tk) {
 /** On register (unless ctx.isTest) start the socket; it closes on quit. Tests never listen unless they call start(). */
 function register(c) {
   register.ctx = c;
-  if (c.isTest) return; // tests never open the socket or prompt for approvals
+  if (c.isTest || process.platform === 'win32') return; // tests never open the socket or prompt for approvals
   start(c).catch(e => process.stderr.write(`mcp: socket not started: ${e.code || e.message}\n`));
   c.app.on('will-quit', stop);
 }

@@ -453,3 +453,7 @@ html body #s-media .section-toggle { font: inherit; }
 :root[data-dot-ai="off"] .visualizer-ai { display: none; }
 .visualizer-ai form { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .visualizer-ai form label { display: grid; gap: 4px; }
+
+.windows :is(#s-apps, #s-lab, #s-agents, #updatesBody),
+.windows :is(#lookPosition, #lookAutoHide, label[for="lookPosition"]),
+.windows label:has(#lookAutoHide) { display: none; }

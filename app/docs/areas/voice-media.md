@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§283 uses a standard window for the Windows mini visualizer.
+
 §271 adds a Song lookup select for explicit tab lyrics. After an LRCLIB miss, AI can identify the song from the raw media-session title, artist, album and duration. Dot retries LRCLIB with validated track and artist fields and caches the identification in memory for the profile session. Song lookup defaults to Cheapest. AI off, private windows, Lyrics off and Song lookup Off block model calls.
 
 §265 measures the tempo ring against elapsed time, smooths onset impulses before autocorrelation, and advances the bar clock on wraps or hard snaps. Onset gain normalization uses a separate decaying peak. Fractional FFT edges keep the rendered bass spectrum in its intended range. First frames use instantaneous hits, Reduce motion suppresses synthetic beats, and Liquid metal uses the 30 Hz thresholds for Home. The Node sync check exercises all four tempos and gains with jitter and silence.

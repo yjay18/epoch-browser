@@ -74,7 +74,7 @@ function readProject(app = APP) {
       if (skip(f)) continue;
       if (e.isSymbolicLink()) throw Error('Unsupported source symlink: ' + f + '; only explicit scan exclusions may be links');
       if (e.isDirectory()) walk(f);
-      else files.set(f, /\.(?:js|css|html|sh|plist|json|md)$/.test(f) ? readText(path.join(app, f)) : '');
+      else files.set(f, /\.(?:js|css|html|sh|nsh|plist|json|md)$/.test(f) ? readText(path.join(app, f)) : '');
     }
   }
   walk();

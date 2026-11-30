@@ -79,6 +79,26 @@ async function runFixtures(root) {
   assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, electronDist, hostArch: 'arm64', checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 7 }) }), 7);
   assert.equal(D.runDist({ root, distDir: root, version: '1.2.3', env: {}, argv: ['--dir'], electronDist, hostArch: 'arm64', checkProfile: () => true, log: () => {}, spawnBuilder: () => ({ status: 0 }), execStep: () => { throw Error('unchanged DMGs must not be notarised'); } }), 0);
 
+  const mustNotNotarise = () => { throw Error('Windows must not touch notarization'); };
+  assert.equal(D.runDist({
+    root, version: '1.2.3', env: {}, argv: ['--win'], hostArch: 'arm64',
+    electronDist: (arch, { platform }) => {
+      assert.equal(arch, 'x64');
+      assert.equal(platform, 'win32');
+      return path.join(root, 'win32-x64');
+    },
+    checkProfile: mustNotNotarise, execStep: mustNotNotarise,
+    spawnBuilder: (_bin, args) => {
+      assert.deepEqual(args, ['--win', '--publish', 'never', '--x64', '-c.electronDist=' + path.join(root, 'win32-x64')]);
+      return { status: 0 };
+    }
+  }), 0);
+  assert.throws(() => D.archRuns(['--win', '--arm64'], 'arm64'), /x64 only/);
+  const ico = fs.readFileSync(path.join(__dirname, '../build/icon.ico'));
+  assert.deepEqual([...ico.subarray(0, 6)], [0, 0, 1, 0, 7, 0]);
+  assert.deepEqual(Array.from({ length: 7 }, (_, i) => ico[6 + i * 16] || 256), [16, 24, 32, 48, 64, 128, 256]);
+  assert.match(fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8'), /WriteRegStr HKCU "Software\\RegisteredApplications"/);
+
   // §248 keygen: 0600, refuse overwrite, prints ONLY public key
   const keyFile = path.join(root, 'keys/update.pem');
   let keygenOut = '';

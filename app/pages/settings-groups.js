@@ -1,7 +1,7 @@
 // Section selection stays in the window, never in profile storage. Section descriptions are search words only (163).
 'use strict';
 (() => {
-  const api = window.dotInternal, groups = [...document.querySelectorAll('main > section[id^="s-"]')];
+  const api = window.dotInternal, groups = [...document.querySelectorAll('main > section[id^="s-"]')].filter(group => api.platform !== 'win32' || !['s-apps', 's-lab', 's-agents'].includes(group.id));
   const search = document.getElementById('settingsSearch'), nav = document.getElementById('settingsSections');
   const summaries = {
     links: 'Route links to a space, profile or Peek.', profiles: 'Separate your browsing, accounts and spaces.', search: 'Choose search engines and site keywords.', shortcuts: 'Choose keyboard shortcuts.',

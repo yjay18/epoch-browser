@@ -44,13 +44,13 @@ function archLabel(arch = process.arch) {
 function metaInfo(overrides = {}) {
   const version = overrides.version || require('./package.json').version;
   const platform = overrides.platform || process.platform;
-  const osText = overrides.os || (platform === 'darwin' ? `macOS ${macVersion()}` : platform);
+  const osText = overrides.os || (platform === 'darwin' ? `macOS ${macVersion()}` : platform === 'win32' ? `Windows ${Number((overrides.release || os.release()).split('.')[2]) >= 22000 ? 11 : 10}` : platform);
   const arch = overrides.arch || process.arch;
   return {
     version,
     os: osText,
     arch,
-    metaLine: `Dot ${version} · ${osText} · ${archLabel(arch)}`
+    metaLine: `Dot ${version} · ${osText} · ${platform === 'win32' ? arch : archLabel(arch)}`
   };
 }
 
@@ -222,8 +222,26 @@ function installErrorRing(appObj, proc = process) {
   }
   if (proc && typeof proc.on === 'function' && !installedProcs.has(proc)) {
     installedProcs.add(proc);
-    proc.on('uncaughtExceptionMonitor', err => { recordError('uncaughtException', err); });
+    // Persist only fixed event names and trusted app source coordinates. Error messages may contain secrets.
+    const log = (event, error) => {
+      if (proc.platform !== 'win32' || !appObj?.isPackaged) return;
+      try {
+        const fs = require('node:fs'), path = require('node:path');
+        const dir = path.join(appObj.getPath('userData'), 'logs');
+        const file = path.join(dir, 'main.log');
+        const stack = typeof error?.stack === 'string' ? error.stack : '';
+        const frames = stack.split('\n').slice(1).flatMap(line => {
+          const match = /app\.asar[\\/]([a-z0-9-]+\.js:\d+:\d+)\)?$/i.exec(line);
+          return match ? [match[1]] : [];
+        }).slice(0, 5);
+        fs.mkdirSync(dir, { recursive: true });
+        if ((fs.statSync(file, { throwIfNoEntry: false })?.size || 0) > 128 * 1024) fs.rmSync(file);
+        fs.appendFileSync(file, `${new Date().toISOString()} ${event} ${frames.join(' ')}\n`);
+      } catch {}
+    };
+    proc.on('uncaughtExceptionMonitor', err => { log('uncaughtException', err); recordError('uncaughtException', err); });
     proc.on('unhandledRejection', reason => {
+      log('unhandledRejection', reason);
       const line = recordError('unhandledRejection', reason);
       if (line) console.error(line);
     });

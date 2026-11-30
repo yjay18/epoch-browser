@@ -16,6 +16,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§283 uses a native Windows title bar overlay, auto-hidden app menu, Ctrl shortcuts, argv links and local startup diagnostics.
+
 §266 keeps full visualizer capture active during HTML full-screen layout when the shell is hidden.
 
 §269 adds a fixed-copy Home lyrics offer. It yields to non-yielding bar cards, requires an idle and unfocused shell, and is offered at most once per source document.

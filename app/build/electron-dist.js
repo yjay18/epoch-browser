@@ -16,22 +16,33 @@ function archOf(file) {
   catch { return ''; }
 }
 
-async function electronDist(arch, { cacheRoot = path.join(os.homedir(), 'Library', 'Caches', 'dot-electron') } = {}) {
+async function electronDist(arch, { platform = 'darwin', cacheRoot = path.join(os.homedir(), 'Library', 'Caches', 'dot-electron') } = {}) {
   if (!LIPO[arch]) throw new Error('Use arm64 or x64');
+  if (platform !== 'darwin' && (platform !== 'win32' || arch !== 'x64')) throw new Error('Windows builds require x64');
+  const valid = dir => {
+    if (platform === 'darwin') return archOf(binary(dir)) === LIPO[arch];
+    try {
+      const fd = fs.openSync(path.join(dir, 'electron.exe'), 'r');
+      try {
+        const magic = Buffer.alloc(2);
+        return fs.readSync(fd, magic) === 2 && magic.toString() === 'MZ';
+      } finally { fs.closeSync(fd); }
+    } catch { return false; }
+  };
   const local = path.join(ELECTRON, 'dist');
-  if (archOf(binary(local)) === LIPO[arch]) return local;
+  if (platform === 'darwin' && valid(local)) return local;
   const { version } = require(path.join(ELECTRON, 'package.json'));
-  const dir = path.join(cacheRoot, `${version}-darwin-${arch}`);
-  if (archOf(binary(dir)) === LIPO[arch]) return dir;
+  const dir = path.join(cacheRoot, `${version}-${platform}-${arch}`);
+  if (valid(dir)) return dir;
   const { downloadArtifact } = require('@electron/get');
-  const zip = await downloadArtifact({ version, artifactName: 'electron', platform: 'darwin', arch,
+  const zip = await downloadArtifact({ version, artifactName: 'electron', platform, arch,
     mirrorOptions: { mirror: MIRROR }, checksums: require(path.join(ELECTRON, 'checksums.json')) });
   // ditto keeps the framework symlinks and code signatures that a plain unzip can break.
   const part = dir + '.part';
   fs.rmSync(part, { recursive: true, force: true });
   fs.mkdirSync(part, { recursive: true });
   execFileSync('/usr/bin/ditto', ['-x', '-k', zip, part]);
-  if (archOf(binary(part)) !== LIPO[arch]) throw new Error(`castLabs Electron ${version} for ${arch} did not unpack`);
+  if (!valid(part)) throw new Error(`castLabs Electron ${version} for ${arch} did not unpack`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.renameSync(part, dir);
   return dir;
@@ -40,6 +51,6 @@ async function electronDist(arch, { cacheRoot = path.join(os.homedir(), 'Library
 module.exports = { electronDist, LIPO };
 
 if (require.main === module) {
-  electronDist(process.argv[2] || process.arch).then(dir => { process.stdout.write(dir + '\n'); },
+  electronDist(process.argv[2] || process.arch, { platform: process.argv[3] }).then(dir => { process.stdout.write(dir + '\n'); },
     e => { process.stderr.write(`electron-dist: ${e.message || e}\n`); process.exit(1); });
 }

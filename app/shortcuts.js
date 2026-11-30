@@ -67,6 +67,9 @@
     const value = effective(id, saved, platform);
     return platform === 'darwin' ? value.replace('CmdOrCtrl+', '⌘').replace('Ctrl+', '⌃').replace('Alt+', '⌥').replace('Shift+', '⇧').replace('Plus', '+') : value.replace('CmdOrCtrl', 'Ctrl').replace('Plus', '+');
   }
-  const api = { get rows() { return visibleRows(); }, normalize, validate, effective, fromEvent, match, label };
+  function display(text, platform) {
+    return platform === 'win32' ? text.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+').replace(/⌃/g, 'Ctrl+') : text;
+  }
+  const api = { display, get rows() { return visibleRows(); }, normalize, validate, effective, fromEvent, match, label };
   if (typeof module !== 'undefined') module.exports = api; else root.DotShortcuts = api;
 })(typeof window === 'undefined' ? globalThis : window);

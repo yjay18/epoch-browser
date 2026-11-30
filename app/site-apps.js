@@ -5,7 +5,7 @@ const settings = require('./settings-store'), profiles = require('./profiles'), 
 const plist = () => require(require('./paths').PACKAGED ? path.join(process.resourcesPath, 'site-app-libs/node_modules/plist') : 'plist');
 const BAD = { ok: false, error: 'bad-input' }, live = new Map(), cleaned = new Set();
 const validId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
-const fromArgv = argv => { const id = (Array.isArray(argv) && argv.find(a => typeof a === 'string' && a.startsWith('--site-app=')) || '').slice(11); return validId(id) ? id : null; };
+const fromArgv = argv => { if (process.platform === 'win32') return null; const id = (Array.isArray(argv) && argv.find(a => typeof a === 'string' && a.startsWith('--site-app=')) || '').slice(11); return validId(id) ? id : null; };
 const validName = name => typeof name === 'string' && name === name.trim() && name.length > 0 && name.length <= 40 && !/[\x00-\x1f\x7f/\\:]/.test(name) && name !== '.' && name !== '..';
 function webUrl(raw) {
   if (typeof raw !== 'string' || raw.length > 2048 || /[\x00-\x20\x7f]/.test(raw)) return null;
@@ -73,6 +73,7 @@ async function install(W, p) {
   delete W.siteAppEdit; open(W.profile, a.id); return { ok: true, id: a.id };
 }
 function open(P, id) {
+  if (process.platform === 'win32') return { ok: false, error: 'unsupported' };
   if (!P || P.incognito || !profiles.isUnlocked(P) || !validId(id)) return BAD;
   const a = settings.of(P).get('siteApps').find(a => a.id === id);
   if (!a) return BAD;
@@ -150,6 +151,7 @@ async function manage(W, p) {
   return result;
 }
 function clean(P) {
+  if (process.platform === 'win32') return;
   if (cleaned.has(P.id)) return; cleaned.add(P.id);
   const file = path.join(P.dir, 'site-app-trash.json'), ids = require('./store').readJson(file, 16384);
   if (!Array.isArray(ids)) return;
@@ -167,6 +169,7 @@ function forget(P) {
   return { partitions, sessions: found };
 }
 function register(c) {
+  if (process.platform === 'win32') return;
   ctx = c;
   c.handle('site-apps:edit', (p, { W }) => edit(W, p));
   c.handle('site-apps:install', (p, { W }) => install(W, p));

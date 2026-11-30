@@ -2,6 +2,10 @@
 // Query params are untrusted (the failed URL comes from the web): textContent only; follow only http(s) URLs.
 'use strict';
 (() => {
+  const platform = navigator.userAgentData?.platform === 'Windows' || /^Win/.test(navigator.platform) ? 'win32' : '';
+  const shortcut = text => window.DotShortcuts.display(text, platform);
+  const hint = document.getElementById('hint');
+  hint.textContent = shortcut(hint.textContent);
   const q = new URLSearchParams(location.search);
   const kind = ['offline', 'dns', 'cert', 'crash', 'failed', 'insecure'].includes(q.get('kind')) ? q.get('kind') : 'failed';
   const code = Number(q.get('code')) || 0;
@@ -25,7 +29,7 @@
     offline: ["You're offline", ['Check your connection']],
     dns: [`Cannot find ${host}`, ['Check the address']],
     cert: ["This connection isn't private", [`${host}'s certificate can't be trusted (`, mono(), ')']],
-    crash: ['This tab crashed', ['Reload to try again (⌘R)']],
+    crash: ['This tab crashed', [shortcut('Reload to try again (⌘R)')]],
     failed: [`${host} didn't load`, [mono()]],
     insecure: ["This site doesn't support a secure connection", [host]] // 69: HTTPS-only's upgrade failed
   };

@@ -16,6 +16,8 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 ## Current rules
 
+§283 disables Lab execution and workspace controls on Windows.
+
 §21 establishes JS workers, bundled Python/Wasm and sandbox-exec commands; JS is V8, not a Wasm JS interpreter. §106 owns retention and direct-child removal, with saved computed-widget and routine references protecting workspaces. Sandbox policy is not a kernel process container.
 
 §175: a code job's files apply all or nothing (`lab-workspace.commit`), and a Python job's deletions persist.

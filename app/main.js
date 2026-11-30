@@ -6,11 +6,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { app, BaseWindow, WebContentsView, ipcMain, Menu, session, components } = require('electron');
+if (process.platform === 'win32') require('./feedback').installErrorRing(app);
 const tabs = require('./tabs');
 const internalPages = require('./internal-pages');
 const localFiles = require('./local-files');
 internalPages.register(ipcMain);
-require('./feedback').installErrorRing(app);
+if (process.platform !== 'win32') require('./feedback').installErrorRing(app);
 const navigation = require('./navigation');
 const motion = require('./motion');
 const agent = require('./agent');
@@ -144,6 +145,15 @@ app.on('open-url', (e, url) => {
 });
 // §185: macOS lists Dot as a possible default browser only because it also opens web pages; one opened from Finder lands in a tab
 const pendingFiles = [];
+const WINDOWS = process.platform === 'win32';
+const windowsFiles = (argv, cwd = process.cwd()) => WINDOWS ? argv.slice(1)
+  .filter(arg => !arg.startsWith('-') && !/^[a-z][a-z0-9+.-]*:\/\//i.test(arg) && /\.(?:html?|xhtml)$/i.test(arg))
+  .map(arg => path.resolve(cwd, arg)).slice(0, 32) : [];
+const winOverlay = P => {
+  const { nativeTheme } = require('electron');
+  const { tokens, layout } = plugins.look(P, new Date(), nativeTheme.shouldUseDarkColors);
+  return { color: tokens.bg || '#09090a', symbolColor: tokens.fg || '#ecebe6', height: layout.verticalTabs ? 44 : layout.compact ? 34 : 38 };
+};
 app.on('open-file', (e, file) => {
   e.preventDefault();
   if (typeof file !== 'string' || !/\.(?:html?|xhtml)$/i.test(file)) return;
@@ -228,7 +238,7 @@ function createWindow(P, { fill, body } = {}) {
   const win = W.win = new BaseWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
-    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : {})
+    ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : WINDOWS ? { titleBarStyle: 'hidden', titleBarOverlay: winOverlay(P), autoHideMenuBar: true } : {})
   });
 
   const shellView = W.shellView = new WebContentsView({
@@ -494,14 +504,19 @@ function layout(W) {
   let options; try { options = plugins.of(W.profile).data.layout; } catch { options = { position: 'top' }; }
   W.barH = wantBarH(W.profile);
   // A page's full screen hides Dot; macOS window full screen keeps the bar and tabs in their normal layout.
-  const page = W.tabs.fullscreenId() != null, autoHide = !!options.autoHide && !W.winFs;
+  const page = W.tabs.fullscreenId() != null, autoHide = !WINDOWS && !!options.autoHide && !W.winFs;
   const shown = W.barRevealed || W.overlayOpen || W.ghostsOpen || W.prompts.size > 0 || W.live.size > 0;
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
   // §191: under auto-hide the tab rail is a 4 px edge too; revealed, it lies over the page (the page keeps its width)
   const railShown = !autoHide || W.railRevealed || W.overlayOpen || W.prompts.size > 0;
-  const bottom = W.barBottom = options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : 184) : 0;
+  const bottom = W.barBottom = !WINDOWS && options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : 184) : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
   const bg = motion.color(W.profile);
+  if (WINDOWS) {
+    const overlay = winOverlay(W.profile);
+    const key = JSON.stringify(overlay);
+    if (W.overlayKey !== key) { W.win.setTitleBarOverlay(overlay); W.overlayKey = key; }
+  }
   const { strip } = sidebar.layout(W, { width, height, top, bottom, page, rail, right, bg });
   for (const v of [W.dock, W.ghostView, W.tabRail]) if (v) v.setBackgroundColor(bg);
   const left = rail + strip;
@@ -1460,6 +1475,8 @@ app.whenReady().then(async () => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
     const siteId = require('./site-apps').fromArgv(argv);
     if (P && siteId) { profiles.unlock(P).then(ok => { if (ok) { return require('./space-merge').run(P, { root: userData }).then(() => { require('./site-apps').clean(P); require('./site-apps').open(P, siteId); }); } }).catch(() => {}); return; }
+    const files = windowsFiles(argv, cwd);
+    if (P && files.length) profiles.open(P.id).then(() => { if (Wof(P)) openFiles(Wof(P), files); }).catch(() => {});
     const urls = navigation.externalUrls(argv);
     if (urls.length) { (async () => { for (const url of urls) await navigation.external(P, url); })().catch(() => {}); return; }
     if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
@@ -1481,6 +1498,7 @@ app.whenReady().then(async () => {
   const links = [...pendingLinks.splice(0), ...navigation.externalUrls(process.argv)];
   (async () => { for (const url of links) await navigation.external(P, url); })().catch(() => {});
   if (siteOnly) return;
+  pendingFiles.push(...windowsFiles(process.argv));
   if (pendingFiles.length && first) openFiles(first, pendingFiles.splice(0));
   reportDamaged(first);
   reportMigration(first, mig);

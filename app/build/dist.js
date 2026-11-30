@@ -10,19 +10,24 @@ function profileName(env = process.env) {
 }
 
 function buildArgs(extra = process.argv.slice(2)) {
-  return ['--mac', '--publish', 'never', ...extra];
+  const win = extra.includes('--win');
+  return [win ? '--win' : '--mac', '--publish', 'never', ...extra.filter(a => a !== '--win')];
 }
 
 const ARCHS = ['arm64', 'x64'];
 /** One electron-builder run per CPU asked for (default: this Mac's), so each gets its own castLabs Electron (§282). */
 function archRuns(argv, host = process.arch) {
+  if (argv.includes('--win')) {
+    if (argv.includes('--arm64') || argv.includes('--mac') || argv.includes('--linux') || argv.includes('--ia32') || argv.includes('--universal')) throw new Error('Windows builds require Windows x64 only');
+    host = 'x64';
+  }
   const wanted = ARCHS.filter(arch => argv.includes('--' + arch));
   const rest = argv.filter(a => !ARCHS.some(arch => a === '--' + arch));
   return (wanted.length ? wanted : [host]).map(arch => ({ arch, argv: [...rest, '--' + arch] }));
 }
 
-function defaultElectronDist(arch) {
-  return execFileSync(process.execPath, [path.join(__dirname, 'electron-dist.js'), arch],
+function defaultElectronDist(arch, { platform }) {
+  return execFileSync(process.execPath, [path.join(__dirname, 'electron-dist.js'), arch, platform],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 }
 
@@ -96,16 +101,17 @@ function runDist(opts = {}) {
   const distDir = opts.distDir ?? path.join(root, 'dist');
   const version = opts.version ?? JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
   const profile = profileName(env);
-  const ready = opts.checkProfile ? opts.checkProfile(profile) : hasNotaryProfile(profile);
-  (opts.log || (s => process.stdout.write(s + '\n')))(ready ? `dist: notarising with the "${profile}" Keychain profile` : `dist: not notarised (no "${profile}" Keychain profile; see build/RELEASING.md)`);
+  const win = argv.includes('--win');
+  const ready = !win && (opts.checkProfile ? opts.checkProfile(profile) : hasNotaryProfile(profile));
+  if (!win) (opts.log || (s => process.stdout.write(s + '\n')))(ready ? `dist: notarising with the "${profile}" Keychain profile` : `dist: not notarised (no "${profile}" Keychain profile; see build/RELEASING.md)`);
   const bin = path.join(root, 'node_modules/.bin/electron-builder');
   const spawnBuilder = opts.spawnBuilder || ((b, args, spawnOpts) => spawnSync(b, args, spawnOpts));
   const resolveDist = opts.electronDist || defaultElectronDist;
   const installed = path.resolve(root, 'node_modules/electron/dist');
   for (const run of archRuns(argv, opts.hostArch)) {
     // package.json's electronDist is the installed Apple-chip copy; any other CPU's copy is passed in for this run.
-    const dir = path.resolve(resolveDist(run.arch));
-    const before = snapshotDmgs(distDir, version);
+    const dir = path.resolve(resolveDist(run.arch, { platform: win ? 'win32' : 'darwin' }));
+    const before = ready && snapshotDmgs(distDir, version);
     const r = spawnBuilder(bin, buildArgs(dir === installed ? run.argv : [...run.argv, '-c.electronDist=' + dir]),
       { stdio: 'inherit', env: ready ? { ...env, APPLE_KEYCHAIN_PROFILE: profile } : env });
     if (r.error) throw r.error;
@@ -118,6 +124,13 @@ function runDist(opts = {}) {
 module.exports = { profileName, buildArgs, archRuns, snapshotDmgs, findDmgs, notariseDmgs, runDist };
 
 if (require.main === module) {
-  try { process.exit(runDist()); }
+  try {
+    if (!process.argv.includes('--win')) {
+      const root = path.join(__dirname, '..');
+      defaultExec(path.join(root, 'test', 'electron-lock.sh'), ['env', '-u', 'ELECTRON_RUN_AS_NODE',
+        path.join(root, 'node_modules', '.bin', 'electron'), path.join(__dirname, 'make-icon.js')]);
+    }
+    process.exit(runDist());
+  }
   catch (e) { process.stderr.write((e.message || String(e)) + '\n'); process.exit(1); }
 }

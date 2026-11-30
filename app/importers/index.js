@@ -17,10 +17,10 @@ let ctxRef = null;
 let running = false;
 
 // Real locations only outside tests; under ctx.isTest nothing but an override is ever looked at.
-const appSupport = () => overrides.appSupport || (ctxRef && !ctxRef.isTest && ctxRef.app ? ctxRef.app.getPath('appData') : null);
+const appSupport = () => overrides.appSupport || (ctxRef && !ctxRef.isTest && ctxRef.app ? (process.platform === 'win32' ? process.env.LOCALAPPDATA : ctxRef.app.getPath('appData')) : null);
 const secretProvider = () => overrides.secretProvider || (ctxRef && !ctxRef.isTest ? chromium.keychainSecret : null);
 const typeOf = p => (/\.csv$/i.test(p) ? 'passwords' : /\.html?$/i.test(p) ? 'bookmarks' : null);
-const safariDir = () => overrides.safariDir || (!ctxRef?.isTest && ctxRef?.app ? path.join(os.homedir(), 'Library/Safari') : null);
+const safariDir = () => process.platform === 'win32' ? null : overrides.safariDir || (!ctxRef?.isTest && ctxRef?.app ? path.join(os.homedir(), 'Library/Safari') : null);
 function detect() {
   const found = chromium.detect(appSupport());
   for (const id of Object.keys(overrides.profilePaths || {})) if (!found.some(b => b.id === id)) found.push({ id, name: chromium.NAMES[id] || id, profiles: ['Default'] });
@@ -30,6 +30,7 @@ function detect() {
 }
 const BROWSER_PROFILE = /^(Default|Profile \d+)$/;
 function sourceArgs({ browserId, profile = 'Default' }) {
+  if (process.platform === 'win32' && !['chrome', 'edge'].includes(browserId)) throw err('bad-input', 'unknown browser');
   if (browserId === 'safari') return { safariDir: safariDir() };
   if (typeof browserId !== 'string' || !(browserId in chromium.MAC_PROFILES || browserId in (overrides.profilePaths || {}))) throw err('bad-input', 'unknown browser');
   if (typeof profile !== 'string' || !chromium.PROFILE_RE.test(profile)) throw err('bad-input', 'unknown profile');
@@ -138,6 +139,7 @@ async function writeCategory(cat, rows, space, T, options, sender) {
 async function apply({ browserId, sourceProfile, profile, target: to, fileId, want, extensionIds, googleOnly = false, googleSpace }, { profile: sender } = {}) {
   if (!sender || sender.incognito) return { ok: false, error: 'incognito' };
   const w = Object.fromEntries(CATEGORIES.map(c => [c, want?.[c] === true]));
+  if (process.platform === 'win32' && fileId == null && CATEGORIES.some(c => w[c] && c !== 'bookmarks' && c !== 'history')) return BAD('Only bookmarks and history can be imported from browsers on Windows');
   if (!Object.values(w).some(Boolean)) return BAD('tick something to import');
   const browserProfile = sourceProfile || (profile && BROWSER_PROFILE.test(profile) ? profile : undefined);
   const { T, err: e } = await target(to ?? (sourceProfile ? undefined : profile && !browserProfile ? profile : undefined), sender);
@@ -230,7 +232,7 @@ function register(ctx) {
     if (fileId != null) { const entry = pendingOf(profile).get(fileId); return entry ? { ok: true, source: { name: entry.name }, ...filePreview(entry) } : { ok: false, error: 'not-found' }; }
     const src = sourceArgs({ browserId, profile: sourceProfile || bp });
     const result = await (browserId === 'safari' ? safari : chromium).preview(src);
-    if (includeCardLast4 === true && browserId !== 'safari') {
+    if (process.platform !== 'win32' && includeCardLast4 === true && browserId !== 'safari') {
       let data;
       try { data = await chromium.read({ ...src, want: { cards: true }, secretProvider: secretProvider() }); result.samples.cards = data.cards.map(c => ({ last4: String(c.number).slice(-4), expMonth: c.expMonth, expYear: c.expYear })); }
       catch { result.errors.cards = 'macOS did not unlock the card preview'; }

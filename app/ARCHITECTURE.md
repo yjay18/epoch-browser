@@ -14183,3 +14183,29 @@ have packaged the wrong binary.
 - Hidden checks run on the Intel copy under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`,
   one chunk at a time: four parallel chunks of translated renderers drove the machine's
   load past 200.
+
+## 283. First Windows x64 build
+
+The Windows 11 test installer is unsigned and installs per user. NSIS registers
+Dot as an available default for web URLs and HTML files. Windows owns the system
+buttons in a title bar overlay. The app menu auto-hides and Alt exposes its
+commands. The regular menu accelerators and tab input handler use Ctrl on Windows.
+Dot queues initial file arguments and routes subsequent arguments to the running
+instance. Fatal main-process diagnostics are local and contain only event names,
+timestamps and packaged source coordinates.
+
+| Area and source | macOS assumption | Windows behavior |
+| --- | --- | --- |
+| `build/electron-dist.js`, `build/dist.js`, `bin/release.js` | App bundles, lipo, ditto, codesign and xcrun | Download checksum-verified Windows Electron and check the MZ header. Build NSIS locally with no notarization or feed upload. |
+| `build/after-pack.js`, `build/after-sign.js` | EVS before Apple signing | Apply the same fuses. Windows EVS uses afterSign when signing is enabled. The unsigned build explicitly skips VMP. |
+| `main.js`, `shell/shell.js`, `shortcuts.js` | Dock, traffic lights, open-file/open-url, Cmd and fixed POSIX test cleanup | Dock is guarded. Windows uses a top bar, native overlay, argv associations and Ctrl hints. The detached shell cleanup is test-only. |
+| `store.js`, `profiles.js`, `keys.js` | Case and separator conventions, POSIX modes, Keychain | Private writes use the platform separator guard. Existing path joins and safeStorage remain in use, with DPAPI on Windows. |
+| `profiles.js`, `vault.js`, Settings | Touch ID | Profile lock and credential reveal are hidden. |
+| `site-apps.js` | .app launchers and /usr/bin/open | Install and manage site apps are hidden. |
+| `importers/index.js`, `importers/chromium.js`, `importers/safari.js` | Library profiles, security CLI and plutil | Chrome and Edge bookmark/history import use LocalAppData. Safari, browser password/cookie import, Google cookie handoff and other direct import categories are unavailable. File imports remain. |
+| `lab.js`, `lab-sandbox.js`, `lab-processes.js`, `lab-cleanup.js` | sandbox-exec, sh, ps, lsof, getuid | Lab shell execution and workspace controls are unavailable. |
+| `updates.js`, About | Signed Mac bundles, ditto, POSIX swap script | Automatic and manual update controls and early builds are hidden. |
+| `phone.js`, `dictation.js`, `mcp-server.js` | Handoff, macOS first responder and Unix socket | No Send to phone, native dictation or outside-agent socket/settings. |
+| `visualizer.js`, `permissions.js`, `motion.js` | Panel/Mission Control, all workspaces, media prompts and accessibility callbacks | Standard mini window, existing platform media guards and optional accessibility APIs. |
+| `navigation.js`, `scene-info.js`, `google-signin.js` | macOS user defaults and MacIntel identity | Apple preference reads stay platform-guarded, with Windows Chromium identity for sign-in. |
+| `downloads.js`, `feedback.js` | xattr quarantine, system version plist, Intel label | No xattr. Feedback uses the Windows build number and machine architecture. |

@@ -12,7 +12,10 @@ function reduced() {
       const { systemPreferences, nativeTheme } = electron;
       runtime = typeof systemPreferences?.getAnimationSettings === 'function';
       const refresh = () => { cached = !!systemPreferences.getAnimationSettings().prefersReducedMotion; if (cached) snap(); };
-      refresh(); systemPreferences.on('accessibility-display-options-changed', refresh); nativeTheme.on('updated', refresh);
+      if (!runtime) return cached;
+      refresh();
+      if (process.platform !== 'win32') systemPreferences.on('accessibility-display-options-changed', refresh);
+      nativeTheme.on('updated', refresh);
     } catch {} // Node self-checks have no Electron runtime.
   }
   return cached;
@@ -132,7 +135,7 @@ if (require.main === module) (async () => {
   const opts = { verticalTabs: false }, frames = [], W = { win: hostWin, profile: {}, dock: makeView(), tabRail: makeView(), shellView: makeView(), prompts: new Set(), live: new Set(),
     tabs: { fullscreenId: () => null, setFrame(f) { frames.push(f); }, layout() {} } };
   const code = source.slice(source.indexOf('function layout(W)'), source.indexOf('/** The ghost list')) + source.slice(source.indexOf('function setDock(W, open)'), source.indexOf('function setDock(W, open)') + source.slice(source.indexOf('function setDock(W, open)')).indexOf('\n}\n') + 3);
-  const host = vm.runInNewContext(code + ';({layout,setDock})', { motion: module.exports, alive: () => true, plugins: { of: () => ({ data: { layout: opts } }) }, sidebar: { state: () => ({ enabled: false }), layout: () => ({ strip: 0 }) }, wantBarH: () => 80, DOCK_W: 360,
+  const host = vm.runInNewContext(code + ';({layout,setDock})', { WINDOWS: false, motion: module.exports, alive: () => true, plugins: { of: () => ({ data: { layout: opts } }) }, sidebar: { state: () => ({ enabled: false }), layout: () => ({ strip: 0 }) }, wantBarH: () => 80, DOCK_W: 360,
     navigation: { layout() {} }, raiseShell() {}, send() {}, pluginHost: { layout() {} }, dashboards: { syncBackground() {} }, settings: { aiOn: () => true, of: () => ({ get: () => ({}) }) }, process: { platform: 'linux' }, queueMicrotask });
   host.layout(W); host.setDock(W, true); a.equal(frames.at(-1).right, 0); a.equal(W.dock.b.width, 360); a.ok(W.dock.b.x > 664);
   await settled(); a.equal(frames.at(-1).right, 360); a.equal(W.dock.b.x, 664);
@@ -145,7 +148,7 @@ if (require.main === module) (async () => {
   let prefers = false, reads = 0;
   const systemPreferences = new EventEmitter(), nativeTheme = new EventEmitter(), fresh = { exports: {} };
   systemPreferences.getAnimationSettings = () => { reads++; return { prefersReducedMotion: prefers }; };
-  vm.runInNewContext(fs.readFileSync(__filename, 'utf8'), { module: fresh, require: name => name === 'electron' ? { systemPreferences, nativeTheme } : require(name), performance, setTimeout, clearTimeout, queueMicrotask });
+  vm.runInNewContext(fs.readFileSync(__filename, 'utf8'), { module: fresh, process: { platform: 'darwin' }, require: name => name === 'electron' ? { systemPreferences, nativeTheme } : require(name), performance, setTimeout, clearTimeout, queueMicrotask });
   a.equal(fresh.exports.reduced(), false); a.equal(fresh.exports.reduced(), false); a.equal(reads, 1);
   fresh.exports.slide(view, from, to, 240); prefers = true; nativeTheme.emit('updated'); a.equal(fresh.exports.reduced(), true); a.deepEqual(view.b, to);
   prefers = false; systemPreferences.emit('accessibility-display-options-changed'); a.equal(fresh.exports.reduced(), false); a.equal(reads, 3);

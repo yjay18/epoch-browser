@@ -7,6 +7,7 @@
     ".css",
     ".html",
     ".sh",
+    ".nsh",
     ".plist",
     ".json"
   ],
@@ -742,6 +743,8 @@
         "bin/mcp-tools.js",
         "bin/release.js",
         "build/after-pack.js",
+        "build/after-sign.js",
+        "build/installer.nsh",
         "build/dist.js",
         "build/electron-dist.js",
         "build/entitlements.mac.plist",
@@ -4705,6 +4708,11 @@
       "summary": "Visualizer beat detection, bar tracking and presentation sync fixes",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
+    },
+    "283": {
+      "summary": "Unsigned Windows x64 NSIS build, default associations, native window controls and platform feature gates",
+      "areas": ["build-install", "shell-ipc", "storage-import-recovery", "profiles-spaces", "lab", "voice-media", "identity-autofill"],
+      "edges": [{"kind": "amends", "target": "282", "scope": "platform-aware castLabs distribution cache and Windows installer"}]
     },
     "282": {
       "summary": "An Intel Mac build from castLabs' Intel Electron, one builder run per CPU and Rosetta checks",

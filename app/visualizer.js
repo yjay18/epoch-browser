@@ -662,10 +662,10 @@ function moveToPanel(s) {
   const { W } = s;
   for (const other of states.values()) if (other.panel) close(other.W, false);
   // Not fullscreenable: when Dot's window is in macOS full screen, a fullscreenable window opens full screen too.
-  const panel = new BaseWindow({ type: 'panel', show: false, focusable: false,
+  const panel = new BaseWindow({ ...(process.platform === 'win32' ? {} : { type: 'panel', hiddenInMissionControl: true }), show: false, focusable: false,
     frame: false, width: 320, height: 180, alwaysOnTop: true, resizable: false,
     fullscreenable: false, maximizable: false, minimizable: false, backgroundColor: '#0b0b0c',
-    acceptFirstMouse: true, skipTaskbar: true, hiddenInMissionControl: true });
+    acceptFirstMouse: true, skipTaskbar: true });
   s.panel = panel;
   s.testPanelVisible = context.isTest;
   placeMini(W, panel);
@@ -675,7 +675,7 @@ function moveToPanel(s) {
   s.view.setBounds({ x: 0, y: 0, width: 320, height: 180 });
   panel.on('closed', () => { if (s.panel === panel) disposePresentation(s); });
   configure(s);
-  panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+  if (process.platform !== 'win32') panel.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
   if (!context.isTest) panel.showInactive();
 }
 
