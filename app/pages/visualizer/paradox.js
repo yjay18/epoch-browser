@@ -475,7 +475,7 @@ void main() {
     dive: { L: 16, dep: [0.05, 0.5], F: 0.4 },
     ribbon: { L: 16, dep: [0.05, 0.45], F: 0.5 },
     gravity: { L: 8, dep: [0.1, 0.5], F: 0.4 },
-    quarter: { L: 8, dep: [0, 1], F: 0.125 },
+    quarter: { L: 16, dep: [0, 1], F: 0.125 },
     growth: { L: 16, dep: [0, 1], F: 0.125 },
     ripple: { L: 8, dep: [0.06, 0.6], F: 0.25 },
     lathe: { L: 16, dep: [0.08, 0.5], F: 0.45 },
@@ -484,6 +484,7 @@ void main() {
   const MORPHS = Object.keys(MORPH);
   // A build holds one of these in a tense in-between state until the drop.
   const HOLDS = ['ribbon', 'gravity', 'flatten', 'lathe'];
+  const TUNNEL = ['flythrough', 'dive', 'lathe', 'ribbon', 'flatten', 'align'];
   const POOL = {
     calm: ['tiles', 'fold', 'flatten', 'lathe', 'growth', 'dive', 'ripple', 'flythrough', 'ribbon'],
     drop: ['quarter', 'ripple', 'gravity', 'flythrough', 'growth', 'dive', 'tiles', 'ribbon'],
@@ -506,12 +507,12 @@ void main() {
     tiles: (a, b) => BOXY(a) || BOXY(b),
   };
   // Per chapter: t0, the local beat it is first seen at (already rich, still building); free, how far the
-  // travelling camera may orbit (0 keeps the one angle an impossible figure needs); view, flatten onto an
+  // travelling camera may orbit; ill, the chapter is an impossible figure that needs its one angle; view, flatten onto an
   // elevation (the chapter faces the camera) instead of a plan.
   const CHX = {
-    stairs: { t0: 2.5, free: 0 }, triangle: { t0: 16, free: 0 }, towers: { t0: 3, free: 1 }, cutouts: { t0: 16, free: 0.35, view: 1 },
-    cube: { t0: 16, free: 0.5 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.5 },
-    spiral: { t0: 16, free: 0.12, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.45 }, cathedral: { t0: 16, free: 0.7, view: 1 },
+    stairs: { t0: 2.5, free: 0.6, ill: 1 }, triangle: { t0: 16, free: 0.6, ill: 1 }, towers: { t0: 3, free: 1 }, cutouts: { t0: 16, free: 0.6, view: 1 },
+    cube: { t0: 16, free: 0.7 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.5 },
+    spiral: { t0: 16, free: 0.1, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.5 }, cathedral: { t0: 16, free: 1, view: 1 },
   };
   const DOT_LITE = [255, 236, 218];
 
@@ -687,15 +688,15 @@ void main() {
       const mkSet = (cap) => ({ d: new Float32Array(cap * STR), n: 0, cap });
       const SA = [mkSet(3000), mkSet(1500), mkSet(4)], SB = [mkSet(3000), mkSet(1500), mkSet(4)];
       let SINK = SA, FAM = 0;
-      let QX = 0, QY = 0, QZ = 0, QW = 1, TINT = 0, VIS = 1, BIAS = 0;
+      let QX = 0, QY = 0, QZ = 0, QW = 1, TINT = 0, VIS = 1, BIAS = 0, ESC = 1;
       let CX = 0, CY = 0, CZ = 0, CR = 1, GY = 0;
       function rot(ax, ay, az, a) {
-        const s = Math.sin(a / 2);
+        const s = Math.sin(a / 2) / (Math.hypot(ax, ay, az) || 1);
         QX = ax * s; QY = ay * s; QZ = az * s; QW = Math.cos(a / 2);
       }
       // Pre-multiply the pending rotation by another axis-angle (applied after it).
       function rotThen(ax, ay, az, a) {
-        const s = Math.sin(a / 2), bx = ax * s, by = ay * s, bz = az * s, bw = Math.cos(a / 2);
+        const s = Math.sin(a / 2) / (Math.hypot(ax, ay, az) || 1), bx = ax * s, by = ay * s, bz = az * s, bw = Math.cos(a / 2);
         const x = bw * QX + bx * QW + by * QZ - bz * QY, y = bw * QY - bx * QZ + by * QW + bz * QX;
         const z = bw * QZ + bx * QY - by * QX + bz * QW, w = bw * QW - bx * QX - by * QY - bz * QZ;
         QX = x; QY = y; QZ = z; QW = w;
@@ -723,7 +724,7 @@ void main() {
         const d = S.d, o = S.n++ * STR;
         // sizes stay positive so they can be blended geometrically
         d[o] = x; d[o + 1] = y; d[o + 2] = z;
-        d[o + 3] = Math.max(1e-4, Math.abs(sx)); d[o + 4] = Math.max(1e-4, Math.abs(sy)); d[o + 5] = Math.max(1e-4, Math.abs(sz));
+        d[o + 3] = Math.max(1e-4, Math.abs(sx) * ESC); d[o + 4] = Math.max(1e-4, Math.abs(sy) * ESC); d[o + 5] = Math.max(1e-4, Math.abs(sz) * ESC);
         d[o + 6] = qx; d[o + 7] = qy; d[o + 8] = qz; d[o + 9] = qw;
         d[o + 10] = m; d[o + 11] = mat; d[o + 12] = em || 0; d[o + 13] = vis; d[o + 14] = tint; d[o + 15] = bias;
       }
@@ -1361,6 +1362,8 @@ void main() {
             for (let ti = 0; ti < T; ti++) {
               const fy = ti - scroll;
               const y = 2.6 - fy * stepH;
+              // the tier leaving at the rim and the one arriving in the depths thin out, so the endless descent has no seam
+              ESC = Math.min(clamp(1 + fy), clamp(T - 1 - fy));
               const breathe = 1 + 0.06 * e.drop + 0.03 * e.bass * e.K * Math.sin(fy * 1.2 - e.lb);
               const half = span * 0.5 * breathe;
               const wallTh = 0.62;
@@ -1409,6 +1412,7 @@ void main() {
               }
             }
 
+            ESC = 1;
             // Glowing beacon sphere hopping step-by-step down the top tier stairs
             const hopT = ease(wf);
             const hopX = lerp(-span * 0.38, span * 0.38, ((walker % 5) + hopT) / 5);
@@ -1554,7 +1558,10 @@ void main() {
       }
       // The least used choreography that suits the pair; never the one that just played.
       function pickMorph(pool, aId, bId) {
-        let c = pool.filter((k) => k !== J.lastM);
+        // The spiral is a tunnel the camera stands inside: only the choreographies that travel along it, or flatten it.
+        const inside = aId === 'spiral' || bId === 'spiral';
+        let c = pool.filter((k) => k !== J.lastM && (!inside || TUNNEL.includes(k)));
+        if (!c.length) c = pool.filter((k) => k !== J.lastM);
         let best = Infinity;
         for (const k of c) best = Math.min(best, J.used[k] || 0);
         c = c.filter((k) => (J.used[k] || 0) === best);
@@ -1568,7 +1575,7 @@ void main() {
       function newMorph(kind, held, slow) {
         const M = MORPH[kind];
         return {
-          kind, M, L: M.L * (slow && M.L < 32 ? 2 : 1), mb: 0, held, rel: -1, relMb: 0, relDur: 0.22, tail: 0.9, relSlow: false,
+          kind, M, L: M.L * (slow && M.L < 32 ? 2 : 1), mb: 0, held, rel: -1, relMb: 0, relDur: 0.32, tail: 0.9, relSlow: false,
           pg0: 0, wl0: 0, P: 0, Pc: 0, wl: 0, dir: rand() < 0.5 ? 1 : -1, r1: rand(), spin: 0, ten: 0,
           N: [0, 0], nA: -1, nB: -1, fo: [0, 0, 0], fs: 1, steps: [], seed: 0, anchor: -1,
           n: [0, 1, 0], plan: 1, v: [0, 0, 1], p0: [0, 0, 0], dv: [0, 0, -1], tube: 1, yawN: 0, th0: 0, rho: 0, skyRoll: 0, yaw0: 0,
@@ -1577,7 +1584,8 @@ void main() {
       function startMorph(sec, home, t) {
         const held = sec === 'build';
         const nextId = pickNext();
-        const kind = pickMorph(held ? HOLDS : home ? POOL.home : POOL[sec] || POOL.calm, J.a.id, nextId);
+        const kind = pickMorph(held ? HOLDS.filter((k) => k !== J.lastHeld) : home ? POOL.home : POOL[sec] || POOL.calm, J.a.id, nextId);
+        if (held) J.lastHeld = kind;
         J.b = makeChapter(nextId);
         J.b.rate = 0;
         const tr = J.tr = newMorph(kind, held, sec === 'break' || home);
@@ -1590,7 +1598,7 @@ void main() {
       // ---------------------------------------------------------------- audio envelopes
       const e = { lt: 0, lb: 0, kicks: 0, snares: 0, snPh: 1, bp: 0, K: 1, bass: 0, mid: 0, high: 0, kick: 0, hat: 0, drop: 0, brk: 0, bld: 0, spec: null };
       let kickE = 0, hatE = 0, wDrop = 0, wBreak = 0, wBuild = 0, warp = 0, secName = '', secAge = 0, lastBar = 0, rippleAge = 9, rippleAmp = 0;
-      let MB = 0, NOW = 0, lvlS = 0.8, bassS = 0, midS = 0, nKick = 0, nSnare = 0, nHat = 0, lastSnare = -9;
+      let MB = 0, TRAV = 0, NOW = 0, lvlS = 0.8, bassS = 0, midS = 0, nKick = 0, nSnare = 0, nHat = 0, lastSnare = -9;
       const specS = new Float32Array(128);
       // Recent onsets, for the per-piece impulse responses: [time, strength, count].
       const EV = { k: [], s: [], h: [] };
@@ -1609,7 +1617,7 @@ void main() {
       }
       function emitChapter(c, sink, t) {
         env(c, t);
-        SINK = sink; FAM = 0;
+        SINK = sink; FAM = 0; ESC = 1;
         for (const S of sink) S.n = 0;
         c.def.build(e, c.P);
         c.C[0] = CX; c.C[1] = CY; c.C[2] = CZ; c.C[3] = CR; c.C[4] = GY;
@@ -1626,7 +1634,7 @@ void main() {
         out.roll = 0; out.water = null; out.twist = 0;
         c.def.cam(e, c.P, out);
         out.roll = 0;
-        out.free = c.def.free; out.unit = 1;
+        out.free = c.def.free; out.ill = c.def.ill || 0; out.unit = 1;
         out.sunW = out.sunAz + out.yaw;
         out.wat = out.water != null ? 1 : 0;
         out.wy = out.water != null ? out.water : 0;
@@ -1641,7 +1649,7 @@ void main() {
         c.wy = o[1] + s * c.wy; c.hf = o[1] + s * c.hf;
         c.size *= s; c.lr *= s; c.fogN *= s; c.fogF *= s; c.cr *= s; c.unit = s;
       }
-      const CAM_LIN = ['tx', 'ty', 'tz', 'elev', 'persp', 'twist', 'sunEl', 'hf', 'free', 'cx', 'cy', 'cz', 'gy'];
+      const CAM_LIN = ['tx', 'ty', 'tz', 'elev', 'persp', 'twist', 'sunEl', 'hf', 'free', 'ill', 'cx', 'cy', 'cz', 'gy'];
       const CAM_GEO = ['size', 'lr', 'fogN', 'fogF', 'unit', 'cr'];
       function mixCam(a, b, w, out) {
         for (const k of CAM_LIN) out[k] = lerp(a[k], b[k], w);
@@ -1658,16 +1666,19 @@ void main() {
       // The travel layer: an eight-bar orbit (yaw and elevation in quadrature, so it never stops), a four-bar
       // dolly breath, and a pan instead of an orbit where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = (MB / 32) * TAU, amp = (lvlS + 0.7 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = (lvlS + 0.7 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
-        c.yaw += fr * 0.55 * amp * Math.sin(th);
-        c.elev = clamp(c.elev + fr * 0.11 * amp * Math.cos(th), 0.015, 1.52);
-        const pan = (1 - fr) * 0.09 * amp * c.size;
-        c.tx += Math.cos(c.yaw) * pan * Math.sin(th);
-        c.tz -= Math.sin(c.yaw) * pan * Math.sin(th);
-        c.ty += pan * 0.6 * Math.cos(th) - hitS.x * c.size * 0.035;
+        // An impossible figure only exists from one angle: there the orbit rests on that angle, swings away to
+        // show what the figure really is, and comes back (sin cubed is flat where it crosses zero).
+        const sn = Math.sin(th), cs = Math.cos(th), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
+        c.yaw += fr * 0.85 * amp * wave;
+        c.elev = clamp(c.elev + fr * 0.16 * amp * lerp(cs, sn * sn * sn * 0.6, ill), 0.015, 1.52);
+        const pan = (1 - fr + ill) * 0.07 * amp * c.size;
+        c.tx += Math.cos(c.yaw) * pan * cs;
+        c.tz -= Math.sin(c.yaw) * pan * cs;
+        c.ty += pan * 0.5 * Math.sin(2 * th) - hitS.x * c.size * 0.035;
         // a break is wide and slow; every kick pushes in a little
-        c.size *= (1 + 0.07 * amp * Math.sin(2 * th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
+        c.size *= (1 + 0.1 * amp * Math.sin(2 * th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
         // where the lens is, so that nothing passes through it (see `clearLens`)
         const fov = lerp(0.012, 1.0, clamp(c.persp)), D = (c.size * Math.max(1, 1.6 / (rw / rh))) / Math.tan(fov / 2);
         const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
@@ -1688,21 +1699,23 @@ void main() {
         E3[0] = EYE[0] - o.x; E3[1] = EYE[1] - o.y; E3[2] = EYE[2] - o.z;
         Q3[0] = -q[0]; Q3[1] = -q[1]; Q3[2] = -q[2]; Q3[3] = q[3];
         qVec(Q3, E3);
-        let dist, clear = 0.16 * D;
-        if (o.sf < 0.5 ? o.sa === ARCH : o.sb === ARCH) {
-          // an arch is a gateway: only its legs and its lintel can block the lens
-          let bx = 0, by = 0, bz = 0;
-          dist = 1e9;
+        const big = Math.max(o.sx, o.sy, o.sz);
+        // a wide face needs more room than a thin beam; the ground only has to stay under the lens
+        let dist, clear = 0.16 * D + (big > 1.3 * WR ? 0 : 1.2 * Math.min(o.sx + o.sy + o.sz - big - Math.min(o.sx, o.sy, o.sz), D * 0.5));
+        dist = boxGap(0, 0, hx, hy, hz);
+        const wA = (o.sa === ARCH ? 1 - o.sf : 0) + (o.sb === ARCH ? o.sf : 0);
+        if (wA > 0) {
+          // An arch is a gateway: a lens inside its opening passes straight through, and only its legs and
+          // lintel count. A piece turning into (or out of) an arch is that much of a gateway.
+          const gx = V1[0], gy = V1[1], gz = V1[2], gd = dist;
+          let bx = 0, by = 0, bz = 0, bd = 1e9;
           for (let i = 0; i < 3; i++) {
             const d = i < 2 ? boxGap((i ? 0.75 : -0.75) * hx, 0, 0.25 * hx, hy, hz) : boxGap(0, 0.75 * hy, 0.5 * hx, 0.25 * hy, hz);
-            if (d < dist) { dist = d; bx = V1[0]; by = V1[1]; bz = V1[2]; }
+            if (d < bd) { bd = d; bx = V1[0]; by = V1[1]; bz = V1[2]; }
           }
-          V1[0] = bx; V1[1] = by; V1[2] = bz;
-        } else {
-          dist = boxGap(0, 0, hx, hy, hz);
-          const big = Math.max(o.sx, o.sy, o.sz);
-          // a wide face needs more room than a thin beam; the ground only has to stay under the lens
-          if (big <= 1.3 * WR) clear += 1.2 * Math.min(o.sx + o.sy + o.sz - big - Math.min(o.sx, o.sy, o.sz), D * 0.5);
+          V1[0] = lerp(gx, bx, wA); V1[1] = lerp(gy, by, wA); V1[2] = lerp(gz, bz, wA);
+          dist = lerp(gd, bd, wA);
+          clear *= 1 - wA * clamp(Math.min(0.5 * hx - Math.abs(E3[0]), 0.4 * hy - E3[1]) / (0.3 * hx));
         }
         if (dist >= clear) return;
         qVec(q, V1);                                   // box -> eye, in the world
@@ -1993,7 +2006,7 @@ void main() {
           else if (kind === 'flythrough') v = (ax - camA.tx) * tr.dv[0] + (az - camA.tz) * tr.dv[2] - Math.hypot(ax - camA.tx, az - camA.tz) * 0.3;
           else if (kind === 'dive') v = Math.hypot(ax - sx0, ay - sy0, az - sz0);
           else if (kind === 'gravity') v = -ay + ca[3] * 0.5 * PH[k];
-          else if (kind === 'quarter') v = by - bgy;
+          else if (kind === 'quarter') v = (((Math.atan2(ax - ca[0], az - ca[2]) - camA.yaw) * tr.dir) % TAU + TAU) % TAU;
           else if (kind === 'growth' || kind === 'ribbon') v = k;
           else if (kind === 'lathe') v = ((Math.atan2(bz - bcz, bx - bcx) - tr.th0) * tr.dir % TAU + TAU) % TAU;
           dk[k] = v;
@@ -2030,7 +2043,7 @@ void main() {
         if (tr.kind === 'quarter') {
           if (giant) return ease(clamp((tr.P - 0.08) / 0.84));
           const st = tr.steps[Math.min(3, Math.floor(d * 4))];
-          return st == null ? 0 : clamp(tr.mb - st);
+          return st == null ? 0 : clamp((tr.mb - st) / 2);
         }
         if (tr.kind === 'growth') return clamp((tr.mb - (0.5 + Math.floor(d * (L - 3)))) / 2);   // a storey lands on every beat
         if (!tr.held) {
@@ -2241,7 +2254,7 @@ void main() {
                 break;
               }
               case 'quarter': {
-                // a layer at a time, on the snare, swings a quarter turn about the axis and clicks home
+                // a quarter of the world at a time, on the snare, swings a quarter turn about the axis and clicks home
                 if (giant) break;
                 turnAbout(b3, Q2, 0, 1, 0, -(1 - e) * (PI / 2) * dir, bcx, 0, bcz);
                 break;
@@ -2273,7 +2286,9 @@ void main() {
               if (kind === 'flatten') { V1[0] = px - WCX; V1[1] = py - wcy; V1[2] = pz - WCZ; qVec(Q3, V1); px = WCX + V1[0]; py = wcy + V1[1]; pz = WCZ + V1[2]; }
             }
             const m = clamp(e);
-            o.sa = pa.sh; o.sb = pb.sh; o.sf = pa.sh === pb.sh ? 0 : ease(m);
+            // An arch may stand around the lens: it stays a gateway until it has left, or becomes one before it arrives.
+            o.sa = pa.sh; o.sb = pb.sh;
+            o.sf = pa.sh === pb.sh ? 0 : pa.sh === ARCH ? ease((m - 0.4) / 0.6) : pb.sh === ARCH ? ease(m / 0.6) : ease(m);
             o.ma = pa.mat; o.mb = pb.mat + 8; o.mf = m;
             o.em = lerp(pa.em, pb.em, m); o.vis = lerp(pa.vis, pb.vis, m); o.tint = lerp(pa.tint, pb.tint, m); o.bias = lerp(pa.bias, pb.bias, m);
             if (T > 0 && !giant) {
@@ -2665,7 +2680,7 @@ void main() {
       }
       function release(tr, t, slow, bps) {
         tr.rel = t; tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
-        tr.relDur = slow ? 4 / bps : 0.22;
+        tr.relDur = slow ? 4 / bps : 0.32;
         tr.tail = slow ? 4 / bps : 0.9;
       }
       return {
@@ -2735,11 +2750,12 @@ void main() {
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
-          PLAYK = Math.min(1.5, K) * (0.75 + 0.5 * wDrop) * (1 - 0.5 * wBreak);
+          PLAYK = Math.min(1.5, K) * (1 + 0.55 * wDrop) * (1 - 0.5 * wBreak);
 
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
+          TRAV += ((dt * bps) / 32) * TAU * (1 + 0.8 * wDrop - 0.35 * wBreak);      // the travelling camera: eight bars a loop, quicker in a drop
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 
@@ -2754,7 +2770,7 @@ void main() {
                 tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8)); tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
               } else {
                 tr.mb = p * tr.L; tr.P = tr.Pc = p; tr.wl = ease((p - 0.15) / 0.7);
-                if (tr.kind === 'quarter') tr.steps = [1, 3, 5, 7].map((x) => (x * tr.L) / 8);
+                if (tr.kind === 'quarter') tr.steps = [1, 5, 9, 13].map((x) => (x * tr.L) / 16);
               }
               J.a.rate = J.b.rate = 0;
             }
@@ -2762,8 +2778,8 @@ void main() {
             if (tr) {
               tr.mb += dt * bps;
               if (tr.kind === 'quarter' && tr.steps.length < 4) {
-                // a layer turns on each snare (or on the off-beat if the snare does not come)
-                const i = tr.steps.length, due = ((1 + 2 * i) * tr.L) / 8;
+                // a quarter of the world turns on a snare, once a bar (or on the off-beat if the snare does not come)
+                const i = tr.steps.length, due = ((1 + 4 * i) * tr.L) / 16;
                 if ((audio.snare.hit && tr.mb > due - 0.6 && (!i || tr.mb - tr.steps[i - 1] > 1.4)) || tr.mb >= due + 0.2) tr.steps.push(tr.mb);
               }
               if (tr.held) {
@@ -2793,7 +2809,7 @@ void main() {
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
               if (barEdge) a.bars++;
               a.age += dt;
-              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 4) * (home ? 2 : 1)) / pace));
+              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 3) * (home ? 2 : 1)) / pace));
               if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
               else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
               else if (barEdge && a.bars >= need) startMorph(secName, home, t);
