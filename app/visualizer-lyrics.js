@@ -635,8 +635,9 @@ async function clip(s, value, ctx) {
         .filter(word => word?.type === 'word' && typeof word.text === 'string');
       const heard = words.filter(word => Number.isFinite(word.start))
         .map(word => ({ text: word.text.slice(0, 160), start: clipStart + word.start }));
-      transcribed = words.length > 0;
-      if (transcribed && applyAlignmentClip(song, heard, clipStart)) rememberAlign(profile, song.alignKey, song.align);
+      // Any transcript counts, even an empty one: ElevenLabs bills it, and the clip budget bounds the spend (§279).
+      transcribed = true;
+      if (applyAlignmentClip(song, heard, clipStart)) rememberAlign(profile, song.alignKey, song.align);
     } else ingest(s, data, drop === true, key);
   } catch {
     if (current()) {
