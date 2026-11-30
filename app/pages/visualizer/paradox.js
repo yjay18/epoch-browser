@@ -481,7 +481,6 @@ void main() {
     lathe: { L: 16, dep: [0.08, 0.5], F: 0.45 },
     tiles: { L: 16, dep: [0.06, 0.55], F: 0.375 },
   };
-  const MORPHS = Object.keys(MORPH);
   // A build holds one of these in a tense in-between state until the drop.
   const HOLDS = ['ribbon', 'gravity', 'flatten', 'lathe'];
   const TUNNEL = ['flythrough', 'dive', 'lathe', 'ribbon', 'flatten', 'align'];
@@ -1538,7 +1537,7 @@ void main() {
           look: '',
         };
       }
-      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, lastM: '', spin: 0, log: [] };
+      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, lastM: '', lastHeld: '', spin: 0, log: [] };
       J.a = makeChapter(CHAPTERS[(rand() * CHAPTERS.length) | 0]);
 
       function pickNext() {
@@ -1597,7 +1596,7 @@ void main() {
 
       // ---------------------------------------------------------------- audio envelopes
       const e = { lt: 0, lb: 0, kicks: 0, snares: 0, snPh: 1, bp: 0, K: 1, bass: 0, mid: 0, high: 0, kick: 0, hat: 0, drop: 0, brk: 0, bld: 0, spec: null };
-      let kickE = 0, hatE = 0, wDrop = 0, wBreak = 0, wBuild = 0, warp = 0, secName = '', secAge = 0, lastBar = 0, rippleAge = 9, rippleAmp = 0;
+      let kickE = 0, hatE = 0, wDrop = 0, wBreak = 0, wBuild = 0, warp = 0, secName = '', secAge = 0, rippleAge = 9, rippleAmp = 0;
       let MB = 0, TRAV = 0, NOW = 0, lvlS = 0.8, bassS = 0, midS = 0, nKick = 0, nSnare = 0, nHat = 0, lastSnare = -9;
       const specS = new Float32Array(128);
       // Recent onsets, for the per-piece impulse responses: [time, strength, count].
@@ -2243,7 +2242,7 @@ void main() {
               }
               case 'gravity': {
                 // the world turns about the view axis; pieces lift off, tumble and fall along the new down
-                turnAbout(a3, Q1, vx, vy, vz, -tr.rho * (1 - ease5(Pg / 0.85)) + tr.rho, cam.tx, cam.ty, cam.tz);
+                turnAbout(a3, Q1, vx, vy, vz, tr.rho * ease5(Pg / 0.85), cam.tx, cam.ty, cam.tz);
                 if (giant) break;
                 px = lerp(a3[0], b3[0], s); pz = lerp(a3[2], b3[2], s);
                 py = lerp(a3[1], b3[1], s) + (0.3 * WR + 0.25 * Math.abs(b3[1] - a3[1])) * 4 * s * (1 - s);
