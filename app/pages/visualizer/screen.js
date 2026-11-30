@@ -17,10 +17,20 @@ const swatch = document.querySelector('.swatch');
 function updateSwatch() {
   const colors = DotViz.getPalette().colors;
   swatch.style.background = `conic-gradient(${colors.join(', ')}, ${colors[0]})`;
+  fitPopup(palette);
+}
+// A select is as wide as its longest option; size each pill to its current choice, as macOS pop-up buttons are.
+const measure = document.createElement('canvas').getContext('2d');
+function fitPopup(select) {
+  const style = getComputedStyle(select);
+  measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const text = select.selectedOptions[0]?.text || '';
+  select.style.width = Math.ceil(measure.measureText(text).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)) + 'px';
 }
 updateSwatch();
 view.set(DotViz.getDesign(design.value));
-design.onchange = () => { view.set(DotViz.getDesign(design.value)); window.dotViz?.look({ design: design.value }); };
+fitPopup(design);
+design.onchange = () => { view.set(DotViz.getDesign(design.value)); fitPopup(design); window.dotViz?.look({ design: design.value }); };
 palette.onchange = () => { DotViz.setPalette(palette.value); updateSwatch(); window.dotViz?.look({ palette: palette.value }); };
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
@@ -62,6 +72,7 @@ function configure(policy) {
   }
   const nextDesign = design.value !== saved.design;
   design.value = saved.design;
+  fitPopup(design);
   palette.value = saved.palette;
   DotViz.setPalette(saved.palette);
   updateSwatch();
