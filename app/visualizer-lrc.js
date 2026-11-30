@@ -405,6 +405,31 @@ const median = window => {
   return Math.round(shifts[shifts.length >> 1] * 1000) / 1000;
 };
 
+function segmentOffset(align, position) {
+  return align.segments?.findLast(segment => segment.from <= position)?.offset ?? align.offset;
+}
+
+function breakBoundary(lines, t1, t2, oldOffset, newOffset) {
+  const r1 = t1 - oldOffset, r2 = t2 - newOffset;
+  let from = (t1 + t2) / 2, largest = -Infinity;
+  for (let i = 1; i < lines.length; i++) {
+    const previous = lines[i - 1], next = lines[i];
+    const end = previous.end ?? previous.t + (previous.words?.at(-1)?.at ?? 0);
+    const boundary = end + oldOffset + 0.5;
+    const gap = next.t - end;
+    if (end >= r1 && next.t <= r2 && boundary <= t2 && gap > largest) {
+      largest = gap;
+      from = boundary;
+    }
+  }
+  return from;
+}
+
+function placement(window, count) {
+  return { offset: median(window), words: count,
+    first: Math.min(...window.map(vote => vote.at)), last: Math.max(...window.map(vote => vote.at)) };
+}
+
 function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {}) {
   const lyric = new Map();
   for (const line of lines) {
@@ -426,7 +451,7 @@ function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {
       const places = lyric.get(token) || [];
       for (const { at, exact } of places) {
         const shift = clipStart + word.start + SCRIBE_LEAD.word - at;
-        if (shift >= lo && shift <= hi) votes.push({ shift, unit, exact, weight: 1 / places.length });
+        if (shift >= lo && shift <= hi) votes.push({ shift, unit, exact, at: clipStart + word.start + SCRIBE_LEAD.word, weight: 1 / places.length });
       }
     }
   });
@@ -436,8 +461,8 @@ function alignTranscript(transcript, lines, clipStart, { lo = -32, hi = 32 } = {
   if (dominant && wordSync) {
     // Word-timed words locate the shift precisely when two or more agree near the winning window.
     const exact = weigh(votes.filter(vote => vote.exact && Math.abs(vote.shift - all.middle) <= 1.2), 0.5, 1);
-    if (exact && exact.count >= 2 && exact.score > exact.rival) return { offset: median(exact.window), words: all.count };
-    if (all.window.every(vote => vote.exact)) return { offset: median(all.window), words: all.count };
+    if (exact && exact.count >= 2 && exact.score > exact.rival) return placement(exact.window, all.count);
+    if (all.window.every(vote => vote.exact)) return placement(all.window, all.count);
   }
   // Estimated word times only say where to look; line openings give the shift.
   return alignLines(transcript, lines, clipStart, dominant
@@ -476,21 +501,27 @@ function alignLines(transcript, lines, clipStart, { lo, hi, settled = false }) {
       let run = 0;
       while (run < opening.length && p + run < heard.length && same(heard[p + run].token, opening[run])) run++;
       const shift = clipStart + heard[p].start + SCRIBE_LEAD.line - line.t;
-      if (run >= 3 && shift >= lo && shift <= hi) votes.push({ shift, unit, weight });
+      if (run >= 3 && shift >= lo && shift <= hi) votes.push({ shift, unit, weight, at: clipStart + heard[p].start + SCRIBE_LEAD.line });
     }
   });
   const best = weigh(votes, 0.4, 1);
   // A wrong shift costs more than none: two lines must agree and clearly outweigh any other place. Once the words
   // settled where the clip sits, repeated (chorus) lines may give the exact shift.
   if (!best || best.count < 2 || (!settled && best.score < 1) || best.score < best.rival * RIVAL) return null;
-  return { offset: median(best.window), words: best.count };
+  return placement(best.window, best.count);
 }
 
-module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript };
+module.exports = { STOPWORDS, SCRIBE_LEAD, clean, parseLrc, parseLyricsfile, analyse, lookup, songHash, createClock, alignTranscript, segmentOffset, breakBoundary };
 
 if (require.main === module) {
   const assert = require('node:assert/strict');
   async function test() {
+    const align = { offset: 3, segments: [{ from: 40, offset: 15 }, { from: 80, offset: -2 }] };
+    assert.deepEqual([0, 39.9, 40, 79, 80].map(t => segmentOffset(align, t)), [3, 3, 15, 15, -2]);
+    const gaps = [{ t: 4, end: 5 }, { t: 10, end: 12 }, { t: 25, end: 27 }, { t: 30 }];
+    assert.equal(breakBoundary(gaps, 6, 40, 1, 10), 13.5, 'insert uses the largest gap');
+    assert.equal(breakBoundary(gaps, 9, 22, 4, -8), 16.5, 'cut uses both record-time bounds');
+    assert.equal(breakBoundary(gaps, 31, 35, 0, 10), 33, 'no boundary uses midpoint');
     const cleaned = clean({ title: 'The Weeknd - Blinding Lights (Official Video)', artist: 'TheWeekndVEVO' });
     assert.deepEqual(cleaned, { track: 'Blinding Lights', artist: 'The Weeknd', album: '' });
     assert.equal(clean({ title: 'Blinding Lights', artist: 'The Weeknd - Topic' }).artist, 'The Weeknd');

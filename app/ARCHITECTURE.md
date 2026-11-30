@@ -14169,3 +14169,17 @@ colors. The toolbar stays visible while hovered, keyboard-focused or held by
 a native menu. Leaving the view starts a shorter fade so the canvas clears
 promptly. Mini mode keeps a dimmed close button visible, and lyric sync uses
 the same glass material.
+
+## 281. Lyric timing across breaks in music videos
+
+An alignment keeps the first offset and any later changes in media time. A
+newly placed song can spend its remaining three-clip budget checking dense
+lyric stretches if the video length differs from the placed record by more
+than six seconds. Each check tests the current shift first. A dominant new
+shift that fits the remaining video starts near the largest lyric gap between
+confirmed matches, with a midpoint fallback. Routine checks keep the synced
+status.
+
+Remembered placements accept the legacy number or up to eight pairs, with
+a null time for the first offset. Replays restore timing without sending a
+clip. Resync uses fresh clips and preserves the timing before the new segment.

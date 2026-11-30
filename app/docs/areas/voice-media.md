@@ -32,7 +32,9 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §276 sends clips to ElevenLabs (owner consent, existing Scribe conditions) when the lyric record's length differs from the media, aligns the transcript with the lyrics and shows timed karaoke for music videos.
 
-§279: any record within a factor of three of the media length is aligned, likely shifts first, then anywhere; up to three clips per song pool in media time until one places the lyrics (a clip with no transcript is handed back); a lyric word or line opening the song repeats k times votes 1/k and must outweigh any other place 1.75 times; recording arms when half the likely shifts put two line openings in the clip; Resync (button in the sync label, or R) forgets the placement and records again; placements are remembered per video in `visualizer.lyricAligns`; LRCLIB keeps searching past a far record.
+§281 checks placed lyrics when more than six seconds of the video length remain unexplained and the clip budget allows it. A confirmed shift after a break creates a timing segment. Replays restore the segments without clips and Resync keeps earlier timing.
+
+§279: any record within a factor of three of the media length is aligned, likely shifts first, then anywhere; up to three clips per song pool in media time until one places the lyrics (a clip with no transcript is handed back); a lyric word or line opening the song repeats k times votes 1/k and must outweigh any other place 1.75 times; recording arms when half the likely shifts put two line openings in the clip; Resync (button in the sync label, or R) records again; placements are remembered per video in `visualizer.lyricAligns`; LRCLIB keeps searching past a far record.
 
 §280 groups visualizer controls in a glass toolbar with native design and palette menus and a live palette swatch. Hover, keyboard focus and an open menu hold it visible. Leaving the view shortens the fade delay. Mini uses a dimmed glass close button.
 

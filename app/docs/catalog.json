@@ -4713,6 +4713,13 @@
         {"kind": "amends", "target": "278", "scope": "toolbar styling and palette swatch"}
       ]
     },
+    "281": {
+      "summary": "Lyric timing across breaks in music videos",
+      "areas": ["voice-media", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "279", "scope": "piecewise alignment, check clips and forward-only Resync"}
+      ]
+    },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
       "areas": ["voice-media", "providers-spend", "tests"],
