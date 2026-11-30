@@ -121,12 +121,19 @@ uniform vec3 uCen;
 uniform float uRefl;
 uniform float uMirror;
 uniform float uTime;
+uniform vec3 uFlatA, uFlatB, uFlatOA, uFlatOB;
 out vec3 vW; out vec3 vN; out vec3 vL; out vec3 vS; out vec3 vLN; out vec4 vLS;
 flat out vec4 vM;
 vec3 qrot(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 void main() {
   vec3 w = iA.xyz + qrot(iQ, aP * iB.xyz);
   vec3 n = qrot(iQ, aN / max(iB.xyz, vec3(1e-3)));
+  // Paper transition: squash the world onto a card along a view axis (sign picks the chapter).
+  if (iC.z != 0.0) {
+    vec3 fn = iC.z > 0.0 ? uFlatA : uFlatB;
+    vec3 fo = iC.z > 0.0 ? uFlatOA : uFlatOB;
+    w -= fn * dot(w - fo, fn) * abs(iC.z) * 0.97;
+  }
   if (uTwist != 0.0) {
     float a = uTwist * (w.y - uCen.y);
     float c = cos(a), s = sin(a);
@@ -234,18 +241,23 @@ uniform vec2 uRes;
 uniform float uRoll, uTime, uMix, uBass, uBeat;
 uniform vec3 uTopA, uHorA, uLowA, uSunA; uniform vec3 uSkyA; // sun x, sun y, horizon
 uniform vec3 uTopB, uHorB, uLowB, uSunB; uniform vec3 uSkyB;
+uniform float uSunRA, uSunRB;
 uniform int uStyleA, uStyleB;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, int st) {
+vec3 sky(vec2 q, vec3 top, vec3 hor, vec3 low, vec3 sunc, vec3 sp, float sr, int st) {
   float y = q.y - sp.z;
   vec3 c = mix(hor, top, smoothstep(0.0, 0.8, y));
   c = mix(c, low, smoothstep(0.0, -0.7, y));
-  float d = length(q - sp.xy);
-  c = mix(c, sunc, smoothstep(0.125, 0.118, d) * 0.9);
-  c += sunc * exp(-d * 4.5) * 0.16;
+  if (sr > 0.0) {
+    // A paper sun: a soft halo, a disc lighter at the top and a thin ring that breathes with the beat.
+    float d = length(q - sp.xy);
+    c += sunc * exp(-d * 3.4) * 0.2;
+    c = mix(c, sunc * (1.0 + 0.3 * (q.y - sp.y) / sr), smoothstep(sr + 0.0025, sr - 0.0025, d));
+    c += sunc * 0.22 * smoothstep(0.004, 0.0, abs(d - sr * (1.22 + 0.06 * uBeat)));
+  }
   if (st == 1) {
-    float m = sin(length(q - vec2(-0.35, 0.12)) * 72.0 + uTime * 0.7) * sin(length(q - vec2(0.38, -0.06)) * 72.0 - uTime * 0.5);
-    c = mix(c, c * 0.5, smoothstep(-0.08, 0.08, m) * (0.42 + 0.25 * uBass));
+    float m = sin(length(q - vec2(-0.35, 0.12)) * 56.0 + uTime * 0.7) * sin(length(q - vec2(0.38, -0.06)) * 56.0 - uTime * 0.5);
+    c = mix(c, c * 0.74, smoothstep(-0.05, 0.05, m) * (0.3 + 0.3 * uBass));
   } else if (st == 2) {
     vec2 g = fract(q * 20.0) - 0.5;
     c += hor * smoothstep(0.11, 0.04, length(g)) * (0.18 + 0.3 * uBass);
@@ -270,8 +282,8 @@ void main() {
   vec2 q = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
   float c = cos(uRoll), s = sin(uRoll);
   q = vec2(c * q.x + s * q.y, -s * q.x + c * q.y);
-  vec3 col = sky(q, uTopA, uHorA, uLowA, uSunA, uSkyA, uStyleA);
-  if (uMix > 0.001) col = mix(col, sky(q, uTopB, uHorB, uLowB, uSunB, uSkyB, uStyleB), uMix);
+  vec3 col = sky(q, uTopA, uHorA, uLowA, uSunA, uSkyA, uSunRA, uStyleA);
+  if (uMix > 0.001) col = mix(col, sky(q, uTopB, uHorB, uLowB, uSunB, uSkyB, uSunRB, uStyleB), uMix);
   o = vec4(pow(aces(col), vec3(1.0 / 2.2)), 1.0);
 }`;
 
@@ -425,11 +437,17 @@ void main() {
     float front = cov(i, v_uv);
     float body = 0.0, bt = 0.0;
     if (uDepth[i] > 0.002) {
-      for (int k = 1; k <= 28; k++) {
+      float st = 1.0 / float(uSteps);
+      for (int k = 1; k <= 64; k++) {
         if (k > uSteps) break;
-        float s = float(k) / float(uSteps);
+        float s = float(k) * st;
         float cv = cov(i, v_uv - ext * s);
-        if (cv > 0.35) { body = cv; bt = s; break; }
+        if (cv > 0.35) {
+          // Refine where the extrusion starts so its sides shade smoothly instead of in bands.
+          float lo = s - st, hi = s;
+          for (int j = 0; j < 3; j++) { float m = 0.5 * (lo + hi); if (cov(i, v_uv - ext * m) > 0.35) hi = m; else lo = m; }
+          body = cv; bt = hi; break;
+        }
       }
     }
     float shd = cov(i, v_uv - ext - uShOff) * 0.55;
@@ -480,9 +498,9 @@ void main() {
   const CHAPTERS = ['stairs', 'triangle', 'towers', 'cutouts', 'cube', 'islands', 'moire', 'lattice', 'spiral'];
   // Composite transitions blend two separately rendered scenes; the rest happen inside one world.
   const COMPOSITE = { portal: 1, droste: 2, tiles: 3, paperfold: 4, invert: 5, mirror: 6 };
-  const BIG = ['shatter', 'gravity', 'droste', 'portal', 'invert', 'morph', 'extrude'];
-  const SMALL = ['fold', 'twist', 'reveal', 'tiles', 'paperfold', 'mirror', 'extrude', 'portal', 'morph'];
-  const CALM = ['fold', 'reveal', 'tiles', 'extrude', 'twist'];
+  const BIG = ['shatter', 'gravity', 'droste', 'portal', 'invert', 'morph', 'extrude', 'paper'];
+  const SMALL = ['fold', 'twist', 'reveal', 'tiles', 'paperfold', 'mirror', 'extrude', 'portal', 'morph', 'paper'];
+  const CALM = ['fold', 'reveal', 'tiles', 'extrude', 'twist', 'paper'];
   const DOT_LITE = [255, 236, 218];
 
   DotViz.register({
@@ -613,8 +631,8 @@ void main() {
         mix3(m, 3, s[0], L, 0.38);
         mix3(m, 6, s[1], L, 0.3);
         mix3(m, 9, s[2], L, 0.22);
-        mix3(m, 12, pal.bg, s[0], 0.16);
-        for (let i = 12; i < 15; i++) m[i] += 0.012;
+        mix3(m, 12, pal.bg, s[3], 0.3);
+        for (let i = 12; i < 15; i++) m[i] += 0.015;
         mix3(m, 15, s[3], L, 0.25);
         mix3(m, 18, s[0], L, 0.1);
         mix3(m, 21, pal.bg, s[1], 0.45);
@@ -622,7 +640,7 @@ void main() {
         mix3(k.top, 0, pal.bg, s[3], 0.07);
         mix3(k.hor, 0, pal.bg, s[1], 0.4);
         mix3(k.low, 0, pal.bg, s[0], 0.14);
-        mix3(k.sun, 0, L, s[1], 0.3, 1.05);
+        mix3(k.sun, 0, L, s[1], 0.45, 1.35);
         mix3(k.fog, 0, k.hor, k.low, 0.08, 0.95);
         mix3(k.amb, 0, k.hor, L, 0.12, 0.6);
         mix3(k.gnd, 0, pal.bg, s[0], 0.3, 0.9);
@@ -633,7 +651,10 @@ void main() {
       let QX = 0, QY = 0, QZ = 0, QW = 1, TINT = 0, VIS = 1, BIAS = 0;
       let LISTS = OPA, ROLE = 0, TK = '', TP = 0, MATOFF = 0, WYAW = 0, NEXTI = 0, SWEEP = 0;
       let CX = 0, CY = 0, CZ = 0, CR = 1, GY = 0;
-      const I = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, qx: 0, qy: 0, qz: 0, qw: 1, vis: 1 };
+      const I = { x: 0, y: 0, z: 0, sx: 1, sy: 1, sz: 1, qx: 0, qy: 0, qz: 0, qw: 1, vis: 1, flat: 0 };
+      // Paper transition: how flat each chapter is, its card normals (A, B) and card centres.
+      let PFA = 0, PFB = 0;
+      const FLAT = new Float32Array(12);
       function rot(ax, ay, az, a) {
         const s = Math.sin(a / 2);
         QX = ax * s; QY = ay * s; QZ = az * s; QW = Math.cos(a / 2);
@@ -678,8 +699,7 @@ void main() {
               const m = k * k * 16;
               I.x += (ux / ul) * m; I.y += (uy / ul) * m; I.z += (uz / ul) * m;
               turn(0.6, 0.48, 0.64, k * 6 * (h - 0.4), I.x, I.y, I.z);
-              const s = 1 - 0.6 * k; I.sx *= s; I.sy *= s; I.sz *= s;
-              I.vis = 1 - k * k;
+              const s = 1 - k; I.sx *= s; I.sy *= s; I.sz *= s;
             } else {
               const k = 1 - ease(clamp((p - 0.3) * 1.8 - h * 0.4));
               if (k > 0.999) { I.vis = 0; return; }
@@ -701,7 +721,7 @@ void main() {
             const crest = Math.max(0, 1 - Math.abs(u - f) * 3);
             I.y += crest * crest * 0.8;
             const s = Math.sqrt(v); I.sx *= s; I.sy *= s; I.sz *= s;
-            I.vis = v;
+            if (v < 0.02) I.vis = 0;
             break;
           }
           case 'twist': {
@@ -713,7 +733,7 @@ void main() {
             if (out) {
               const k = clamp(p * 1.7 - h * 0.7);
               I.y -= k * k * 18;
-              I.vis = 1 - k * k * k;
+              const s = 1 - k * k * k; I.sx *= s; I.sy *= s; I.sz *= s;
             } else {
               const k = 1 - ease(clamp((p - 0.35) * 1.7 - h * 0.5));
               if (k > 0.999) { I.vis = 0; return; }
@@ -721,20 +741,25 @@ void main() {
             }
             break;
           }
+          case 'paper': {
+            // A squashes onto a card along its view axis and turns away; B turns in as a card and inflates.
+            I.flat = out ? PFA : -PFB;
+            const v = out ? 1 - ease(clamp((p - 0.7 - (1 - dn) * 0.12) / 0.18)) : ease(clamp((p - 0.1 - dn * 0.18) / 0.22));
+            if (v < 0.02) { I.vis = 0; return; }
+            I.sx *= v; I.sy *= v; I.sz *= v;
+            break;
+          }
           case 'morph': {
-            if (out) I.vis = 1 - clamp((p - 0.18 - (1 - dn) * 0.3) * 5);
-            else {
-              const v = clamp((p - 0.42 - dn * 0.25) * 4);
-              I.vis = v;
-              const s = 0.35 + 0.65 * ease(v); I.sx *= s; I.sy *= s; I.sz *= s;
-            }
+            const v = out ? 1 - clamp((p - 0.18 - (1 - dn) * 0.3) * 5) : clamp((p - 0.42 - dn * 0.25) * 4);
+            if (v < 0.02) { I.vis = 0; return; }
+            const s = ease(v); I.sx *= s; I.sy *= s; I.sz *= s;
             break;
           }
         }
       }
       function E(m, x, y, z, sx, sy, sz, mat, em) {
         I.x = x; I.y = y; I.z = z; I.sx = sx; I.sy = sy; I.sz = sz;
-        I.qx = QX; I.qy = QY; I.qz = QZ; I.qw = QW; I.vis = VIS;
+        I.qx = QX; I.qy = QY; I.qz = QZ; I.qw = QW; I.vis = VIS; I.flat = 0;
         const tint = TINT, bias = BIAS;
         QX = QY = QZ = 0; QW = 1; TINT = 0; VIS = 1; BIAS = 0;
         const idx = NEXTI++;
@@ -748,7 +773,7 @@ void main() {
         d[o] = I.x; d[o + 1] = I.y; d[o + 2] = I.z; d[o + 3] = mat + MATOFF;
         d[o + 4] = I.sx; d[o + 5] = I.sy; d[o + 6] = I.sz; d[o + 7] = em || 0;
         d[o + 8] = I.qx; d[o + 9] = I.qy; d[o + 10] = I.qz; d[o + 11] = I.qw;
-        d[o + 12] = Math.min(1, I.vis); d[o + 13] = tint; d[o + 14] = 0; d[o + 15] = bias;
+        d[o + 12] = Math.min(1, I.vis); d[o + 13] = tint; d[o + 14] = I.flat; d[o + 15] = bias;
       }
 
       // ---------------------------------------------------------------- chapters
@@ -756,60 +781,82 @@ void main() {
       const CH = {
         stairs: {
           style: 0,
+          // Penrose stairs: an open spiral whose end lines up with its start along the view axis, so the
+          // orthographic camera sees a loop that climbs forever. The rise per step follows the elevation.
           init(r) {
-            const a = 4 + ((r() * 2) | 0), c = 2;
+            const a = 4 + ((r() * 2) | 0), c = 2, el = 0.74 + r() * 0.08;
             const path = [];
             let x = 0, z = 0;
-            const dirs = [[1, 0, a], [0, 1, a], [-1, 0, c], [0, -1, c]];
-            for (const [ux, uz, len] of dirs) for (let i = 0; i < len; i++) { path.push([x, z, ux, uz]); x += ux; z += uz; }
+            for (const [ux, uz, len] of [[1, 0, a], [0, 1, a], [-1, 0, c], [0, -1, c]]) for (let i = 0; i < len; i++) { path.push([x, z, ux, uz]); x += ux; z += uz; }
             const n = path.length;
             let mx = 0, mz = 0;
             for (const s of path) { mx += s[0]; mz += s[1]; }
             const fl = [];
-            for (let i = 0; i < 26; i++) fl.push([r() * 2 - 1, r() * 2 - 1, r() * 2 - 1, r(), (r() * 3) | 0]);
-            return { a, c, n, path, rise: (a - c) / n, mx: mx / n, mz: mz / n, fl };
+            for (let i = 0; i < 16; i++) fl.push([r() * 2 - 1, r() * 2 - 1, r() * 2 - 1, r(), (r() * 3) | 0]);
+            const win = [];
+            for (let i = 0; i < n; i++) win.push(r());
+            return { a, c, n, path, el, rise: ((a - c) * Math.SQRT2 * Math.tan(el)) / n, mx: mx / n, mz: mz / n, fl, win };
           },
           build(e, P) {
-            const n = P.n, rise = P.rise;
+            const n = P.n, rise = P.rise, yb = -2.6, A = P.a;
             center(P.mx, 1, P.mz, P.a + 1, -4);
+            // A stepped plinth under the tower, a dark course and a cornice ring it like a building.
+            E(BOX, A / 2, yb - 0.2, A / 2, A + 1.9, 0.4, A + 1.9, 4, 0);
+            E(BOX, A / 2, yb - 0.75, A / 2, A + 3.1, 0.7, A + 3.1, 0, 0);
+            E(BOX, A / 2, yb - 1.4, A / 2, A + 1.2, 0.6, A + 1.2, 5, 0);
             const ballF = e.lb, bi = Math.floor(ballF) % n, bf = ballF - Math.floor(ballF);
             for (let i = 0; i < n; i++) {
               const [x, z, ux, uz] = P.path[i];
+              // The flat plan folds up storey by storey, then the treads breathe with the bass.
               const k = ease(clamp(e.lb * 1.4 - i * 0.3 + 0.6));
-              const wave = e.bass * 0.22 * e.K * Math.sin((i / n) * TAU * 2 - e.lb * PI);
-              const top = i * rise + wave;
-              const yb = -6;
-              const colH = (top - yb) * (0.15 + 0.85 * k);
-              E(BOX, x, yb + colH / 2 - 0.08, z, 0.5, colH, 0.5, i % 2 ? 0 : 5, 0);
+              const wave = e.bass * 0.16 * e.K * Math.sin((i / n) * TAU * 2 - e.lb * PI);
+              const top = (i * rise + wave) * k + yb * 0.04 * (1 - k);
               const side = i < P.a ? 1 : i < 2 * P.a ? 2 : i < 2 * P.a + P.c ? 3 : 5;
+              const body = top - 0.55 - yb;
+              E(BOX, x, yb + body / 2, z, 1, body, 1, 0, 0);
+              E(BOX, x, yb + 0.9, z, 1.03, 0.22, 1.03, 4, 0);
+              E(BOX, x, top - 0.3, z, 1, 0.5, 1, side, 0);
+              // A window or a door on the walls the camera sees.
+              const wv = P.win[i];
+              if (wv > 0.45 && k > 0.9) {
+                const ox = uz, oz = -ux;
+                if (ox > 0 || oz > 0) {
+                  const wy = yb + 1.7 + (top - yb - 2.6) * wv, lit = hash(i * 5.1 + Math.floor(e.lt * 0.7)) > 0.7 - e.hat * 0.4;
+                  if (wv > 0.85) {
+                    E(BOX, x + ox * 0.5, wy - 0.25, z + oz * 0.5, ox ? 0.06 : 0.42, 0.6, oz ? 0.06 : 0.42, 4, 0);
+                    if (ox) rot(0, 1, 0, PI / 2);
+                    E(CYL, x + ox * 0.5, wy + 0.05, z + oz * 0.5, 0.42, 0.42, 0.06, 4, 0);
+                  } else E(BOX, x + ox * 0.5, wy, z + oz * 0.5, ox ? 0.06 : 0.3, 0.42, oz ? 0.06 : 0.3, lit ? 6 : 4, lit ? 0.8 : 0);
+                }
+              }
               // The tread folds over onto its column like a turned page.
               TINT = i === bi ? e.kick * 0.5 : 0;
               if (k < 0.999) pivotNext(-uz, 0, ux, (1 - k) * PI, x - ux * 0.5, top, z - uz * 0.5);
-              E(BOX, x, top, z, 1, 0.16, 1, side, 0);
+              E(BOX, x, top + 0.04, z, 1.04, 0.1, 1.04, 0, 0);
             }
             // A glowing ball hops one step per beat around the loop, forever climbing.
             const p0 = P.path[bi], p1 = bi + 1 < n ? P.path[bi + 1] : [P.path[0][0] + P.a - P.c, P.path[0][1] + P.a - P.c];
-            const y0 = bi * rise, y1 = bi + 1 < n ? (bi + 1) * rise : n * rise;
+            const y0 = bi * rise, y1 = (bi + 1) * rise;
             const f = ease(bf);
-            E(BALL, lerp(p0[0], p1[0], f), lerp(y0, y1, f) + 0.42 + Math.sin(PI * bf) * 0.75, lerp(p0[1], p1[1], f), 0.46, 0.46, 0.46, 6, 0.55 + 0.6 * e.kick);
+            E(BALL, lerp(p0[0], p1[0], f), lerp(y0, y1, f) + 0.36 + Math.sin(PI * bf) * 0.7, lerp(p0[1], p1[1], f), 0.42, 0.42, 0.42, 6, 0.55 + 0.6 * e.kick);
             // Floating paper tiles: flat squares and discs that flip on the snare and thicken into blocks with the bass.
             for (let i = 0; i < P.fl.length; i++) {
               const [fx, fy, fz, fr, kind] = P.fl[i];
-              const R = P.a * 1.7;
-              const x = P.mx + fx * R, y = 1 + fy * 3.2 + Math.sin(e.lt * 0.5 + fr * 9) * 0.3, z = P.mz + fz * R;
-              if (Math.hypot(x - P.mx, z - P.mz) < P.a * 0.75) continue;
+              const R = P.a * 1.9;
+              const x = P.mx + fx * R, y = 1.5 + fy * 3.6 + Math.sin(e.lt * 0.5 + fr * 9) * 0.3, z = P.mz + fz * R;
+              if (Math.hypot(x - P.mx, z - P.mz) < P.a * 0.9) continue;
               const thick = 0.04 + e.bass * e.K * 0.7 * fr + e.drop * 0.3;
               rot(0, 1, 0, e.lt * 0.3 * (fr - 0.5) + fr * 6);
               rotThen(1, 0, 0, PI * ((e.snares + i) % 2) * ease(e.snPh) + (kind === 2 ? PI / 2 : 0));
-              const s = 0.35 + fr * 0.45;
+              const s = 0.3 + fr * 0.35;
               if (kind === 2) E(CYL, x, y, z, s, s, thick, 1 + (i % 3), 0);
               else E(BOX, x, y, z, s, thick, s, 1 + (i % 3), e.hat * (fr > 0.7 ? 0.4 : 0));
             }
           },
           cam(e, P, c) {
-            c.tx = P.mx; c.ty = P.n * P.rise * 0.4; c.tz = P.mz;
-            c.yaw = PI / 4 + 0.025 * Math.sin(e.lt * 0.31) * e.K; c.elev = ISO; c.size = P.a * 0.95 + 1.3; c.persp = 0;
-            c.sunAz = -0.45; c.sunEl = 0.62; c.lr = P.a * 2 + 4; c.fogN = 3; c.fogF = 16;
+            c.tx = P.a / 2; c.ty = P.n * P.rise * 0.3 - 1.2; c.tz = P.a / 2;
+            c.yaw = PI / 4 + 0.012 * Math.sin(e.lt * 0.31) * e.K; c.elev = P.el; c.size = P.a * 0.95 + 2.2; c.persp = 0;
+            c.sunAz = -0.45; c.sunEl = 0.62; c.lr = P.a * 2 + 5; c.fogN = 3; c.fogF = 16;
           },
         },
 
@@ -940,51 +987,67 @@ void main() {
           cam(e, P, c) {
             c.tx = 0; c.ty = 2.4; c.tz = 0;
             c.yaw = PI / 4 + Math.sin(e.lt * 0.05) * 0.35; c.elev = 0.55; c.size = P.G * 1.45 + 1.6; c.persp = 0.12;
+            c.twist = 0.075 * e.drop * (0.5 + e.bass + 0.5 * e.kick) * e.K;
             c.sunAz = -0.6; c.sunEl = 0.55; c.lr = P.G * 2 + 6; c.fogN = 8; c.fogF = 26;
           },
         },
 
         cutouts: {
           style: 3,
+          // A pop-up paper theatre: rows of flat cut-outs facing the camera (hills, a sun, mountains, towers,
+          // arches, trees) that extrude toward you as the bass rises and flatten back to paper in breaks.
           init(r) {
-            const list = [];
-            for (let i = 0; i < 13; i++) {
-              const row = i % 4;
-              list.push({ type: (r() * 4) | 0, x: (r() * 2 - 1) * 7 - row * 1.2, z: (row - 1.5) * 2.6 + (r() - 0.5), s: 1.4 + r() * 2.1, mat: 1 + ((r() * 4) | 0), band: 4 + ((r() * 80) | 0), ph: r() });
-            }
+            const ROWS = [[-7, 3, [4, 4, 0]], [-3.6, 4, [2, 3, 2, 1]], [-0.6, 5, [1, 5, 3, 5, 2]], [2.6, 4, [5, 0, 5, 1]]];
+            const SIZE = [[4.5, 7], [2.6, 4.2], [1.6, 2.6], [0.9, 1.5]];
+            const MATS = [1, 2, 3, 5], list = [];
+            ROWS.forEach(([v, n, kinds], row) => {
+              for (let k = 0; k < n; k++) {
+                const u = ((k + 0.5) / n * 2 - 1) * (9 - row) + (r() - 0.5) * 2.2;
+                const [s0, s1] = SIZE[row];
+                list.push({ type: kinds[(k + ((r() * 2) | 0)) % kinds.length], u, v: v + (r() - 0.5) * 0.8, s: s0 + r() * (s1 - s0), mat: MATS[(row + k + ((r() * 2) | 0)) % 4], band: 4 + ((r() * 80) | 0), ph: r(), row });
+              }
+            });
             const conf = [];
             for (let i = 0; i < 18; i++) conf.push([r() * 2 - 1, r(), r() * 2 - 1, r()]);
             return { list, conf };
           },
           build(e, P) {
             center(0, 1.5, 0, 9, 0);
-            E(BOX, 0, -0.15, 0, 26, 0.3, 26, 0, 0);
-            const flip = e.snares % P.list.length;
+            E(BOX, 0, -0.15, 0, 90, 0.3, 90, 0, 0);
+            const flip = e.snares % P.list.length, Y = PI / 4, rx = Math.cos(Y), rz = -Math.sin(Y), tx = Math.sin(Y), tz = Math.cos(Y);
             for (let i = 0; i < P.list.length; i++) {
               const s = P.list[i];
               const band = e.spec ? e.spec[s.band] : e.bass;
-              const depth = 0.05 + (band * 1.9 * e.K + e.drop * 0.5) * (1 - e.brk * 0.85);
-              const hop = Math.max(0, Math.sin(PI * clamp((e.bp - s.ph * 0.2) * 3))) * 0.3 * e.kick;
-              rot(0, 1, 0, PI / 4 + Math.sin(e.lt * 0.3 + s.ph * 6) * 0.12 + (i === flip ? ease(e.snPh) * TAU : 0));
-              const y = s.s / 2 + hop;
-              // Rotate so the shape stands in the plane facing the camera, extruded toward it.
-              const m = s.mat;
-              if (s.type === 0) E(CYL, s.x, y, s.z, s.s, s.s, depth, m, 0);
-              else if (s.type === 1) E(ARCH, s.x, y, s.z, s.s, s.s * 1.2, depth, m, 0);
-              else if (s.type === 2) E(PRISM, s.x, y, s.z, s.s, s.s, depth, m, 0);
-              else E(BOX, s.x, y, s.z, s.s * 0.8, s.s, depth, m, 0);
+              const depth = (0.04 + (band * 1.5 * e.K + e.drop * 0.45) * (0.5 + s.row * 0.2)) * (1 - e.brk * 0.85);
+              const hop = Math.max(0, Math.sin(PI * clamp((e.bp - s.ph * 0.2) * 3))) * 0.25 * e.kick * (s.row > 1 ? 1 : 0);
+              const x = rx * s.u + tx * s.v, z = rz * s.u + tz * s.v, m = s.mat, sz = s.s;
+              const turn = Y + Math.sin(e.lt * 0.3 + s.ph * 6) * 0.06 + (i === flip ? ease(e.snPh) * TAU : 0);
+              rot(0, 1, 0, turn);
+              if (s.type === 0) E(CYL, x, sz * 0.5 + 0.6 + hop, z, sz, sz, depth, m, s.row ? 0 : 0.25);
+              else if (s.type === 1) E(ARCH, x, sz * 0.6 + hop, z, sz, sz * 1.2, depth, m, 0);
+              else if (s.type === 2) E(PRISM, x, sz * 0.5 + hop, z, sz * 1.2, sz, depth, m, 0);
+              else if (s.type === 3) {
+                E(BOX, x, sz * 0.75 + hop, z, sz * 0.55, sz * 1.5, depth, m, 0);
+                rot(0, 1, 0, turn);
+                E(PRISM, x, sz * 1.5 + sz * 0.2 + hop, z, sz * 0.7, sz * 0.4, depth, 0, 0);
+              } else if (s.type === 4) E(CYL, x, 0, z, sz * 2, sz * 2, depth * 0.7, m, 0);
+              else {
+                E(BOX, x, sz * 0.25 + hop, z, sz * 0.14, sz * 0.5, depth, 4, 0);
+                rot(0, 1, 0, turn);
+                E(PRISM, x, sz * 0.95 + hop, z, sz * 0.8, sz * 1.1, depth, m, 0);
+              }
             }
             for (let i = 0; i < P.conf.length; i++) {
               const [cx, cy, cz, cr] = P.conf[i];
-              const y = 7 - ((e.lt * (0.5 + cr * 0.6) + cy * 8) % 8);
+              const y = 8 - ((e.lt * (0.5 + cr * 0.6) + cy * 8) % 8);
               rot(cr, 1, 0.3, e.lt * (1 + cr * 2));
-              E(BOX, cx * 8, y, cz * 8, 0.35, 0.02 + e.hat * 0.2, 0.35, 1 + (i % 4), e.hat * 0.5);
+              E(BOX, cx * 8, y, cz * 8, 0.3, 0.02 + e.hat * 0.2, 0.3, 1 + (i % 3), e.hat * 0.5);
             }
           },
           cam(e, P, c) {
-            c.tx = 0; c.ty = 1.7; c.tz = 0;
-            c.yaw = PI / 4 + Math.sin(e.lt * 0.1) * 0.15; c.elev = 0.4; c.size = 7.2; c.persp = 0.4;
-            c.sunAz = -0.5; c.sunEl = 0.55; c.lr = 16; c.fogN = 6; c.fogF = 24;
+            c.tx = 0; c.ty = 2.2; c.tz = 0;
+            c.yaw = PI / 4 + Math.sin(e.lt * 0.1) * 0.1; c.elev = 0.3; c.size = 7.4; c.persp = 0.35;
+            c.sunAz = -0.7; c.sunEl = 0.5; c.lr = 17; c.fogN = 8; c.fogF = 30;
           },
         },
 
@@ -1086,10 +1149,10 @@ void main() {
                 E(BOX, a.x + dx * f, lerp(ya, yb, f) - 0.06, a.z + dz * f, 0.7, 0.12, len / steps * 0.8, 0, 0);
               }
               if (a.fall) {
-                for (let s = 0; s < 6; s++) {
-                  const y = ya - 0.6 - ((e.lt * 1.6 + s * 0.9) % 5.4);
-                  E(BOX, a.x + a.w * 0.5 + 0.05, y, a.z, 0.06, 0.8, 0.5, 6, 0.25);
-                }
+                // A thin sheet of light falls from the island into the water.
+                const x = a.x + a.w * 0.5 + 0.03, top = ya - 0.3, len = top - WY;
+                E(BOX, x, (top + WY) / 2, a.z, 0.04, len, 0.42, 2, 0.15);
+                for (let s = 0; s < 3; s++) E(BOX, x + 0.02, top - ((e.lt * 2.2 + (s * len) / 3) % len), a.z, 0.04, 0.5, 0.44, 6, 0.5 + e.hat * 0.5);
               }
             }
             // The water reflects other buildings than the ones above it.
@@ -1177,18 +1240,19 @@ void main() {
             const step = e.lb * 0.25, ph = step % 1, base = Math.floor(step);
             for (let i = 0; i < P.n; i++) {
               const f = i - ph;
-              const s = 3.4 * Math.pow(P.k, f);
+              const s = 3.4 * Math.pow(P.k, f) * clamp((P.n - 2 - f) / 3);
               const a = f * P.th * P.dir + e.lt * 0.05;
               const gi = i + base;
-              VIS = clamp(1 + f) * clamp((P.n - 2 - f) / 3);
               rot(0, 0, 1, a);
+              // The nearest arch swings open like a door as you pass through it.
+              if (f < 0) rotThen(1, 0, 0, -f * PI * 0.5);
               const em = (gi % 4 === 0) ? 0.2 + e.kick * 0.6 : 0;
               E(ARCH, 0, 0, -f * 0.9, s, s * 1.2, 0.3 * s * (1 + e.bass * 0.8 * e.K), 1 + (gi % 4), em);
             }
           },
           cam(e, P, c) {
-            c.tx = 0; c.ty = 0.2; c.tz = -4;
-            c.yaw = Math.sin(e.lt * 0.2) * 0.12; c.elev = 0.06; c.size = 2.3; c.persp = 0.3;
+            c.tx = 0; c.ty = 0.3; c.tz = -4;
+            c.yaw = Math.sin(e.lt * 0.2) * 0.12; c.elev = 0.06; c.size = 3.3; c.persp = 0.5;
             c.sunAz = 0.6; c.sunEl = 0.6; c.lr = 9; c.fogN = 3; c.fogF = 16;
           },
         },
@@ -1202,7 +1266,7 @@ void main() {
           id, def: CH[id], P: CH[id].init(r), lt: 0, lb: 0, kicks: 0, snares: 0, snAt: -9,
           len: 6 + ((r() * 5) | 0), slots: SLOT_ORDERS[(r() * SLOT_ORDERS.length) | 0],
           mats: new Float32Array(24),
-          sky: { top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0], sx: (r() - 0.5) * 1.1, sy: 0.12 + r() * 0.2 },
+          sky: { top: [0, 0, 0], hor: [0, 0, 0], low: [0, 0, 0], sun: [0, 0, 0], fog: [0, 0, 0], amb: [0, 0, 0], gnd: [0, 0, 0], sx: (r() - 0.5) * 1.1, sy: 0.12 + r() * 0.2, sr: r() < 0.2 ? 0 : 0.06 + r() * 0.07 },
           look: '',
         };
       }
@@ -1250,11 +1314,16 @@ void main() {
       const VP = new Float32Array(16), LVP = new Float32Array(16), Vm = new Float32Array(16), Pm = new Float32Array(16);
       const fwd = new Float32Array(3), tgt = new Float32Array(3), sunV = new Float32Array(3);
       function camOf(c, out) {
-        out.roll = 0; out.water = null;
+        out.roll = 0; out.water = null; out.twist = 0;
         c.def.cam(e, c.P, out);
       }
+      // The view axis of a chapter camera, turned with its world by `yaw`, into FLAT at offset o.
+      function flatAxis(c, yaw, o) {
+        const el = clamp(c.elev, -1.5, 1.52), y = c.yaw + yaw;
+        FLAT[o] = Math.cos(el) * Math.sin(y); FLAT[o + 1] = Math.sin(el); FLAT[o + 2] = Math.cos(el) * Math.cos(y);
+      }
       function blendCam(a, b, t, out) {
-        for (const k of ['tx', 'ty', 'tz', 'elev', 'size', 'persp', 'sunEl', 'lr', 'fogN', 'fogF', 'roll']) out[k] = lerp(a[k] || 0, b[k] || 0, t);
+        for (const k of ['tx', 'ty', 'tz', 'elev', 'size', 'persp', 'sunEl', 'lr', 'fogN', 'fogF', 'roll', 'twist']) out[k] = lerp(a[k] || 0, b[k] || 0, t);
         let dy = (b.yaw - a.yaw) % TAU; if (dy > PI) dy -= TAU; if (dy < -PI) dy += TAU;
         out.yaw = a.yaw + dy * t;
         let ds = (b.sunAz - a.sunAz) % TAU; if (ds > PI) ds -= TAU; if (ds < -PI) ds += TAU;
@@ -1311,6 +1380,10 @@ void main() {
       }
       const MATS = new Float32Array(48);
       function setCommon(u, twist, t) {
+        gl.uniform3fv(u.uFlatA, FLAT.subarray(0, 3));
+        gl.uniform3fv(u.uFlatB, FLAT.subarray(3, 6));
+        gl.uniform3fv(u.uFlatOA, FLAT.subarray(6, 9));
+        gl.uniform3fv(u.uFlatOB, FLAT.subarray(9, 12));
         gl.uniform1f(u.uTwist, twist);
         gl.uniform3f(u.uCen, CX, CY, CZ);
         gl.uniform1f(u.uTime, t % 1000);
@@ -1354,6 +1427,7 @@ void main() {
           gl.uniform3fv(s['uLow' + k], sk.low);
           gl.uniform3fv(s['uSun' + k], sk.sun);
           gl.uniform3f(s['uSky' + k], sk.sx, horizon + sk.sy, horizon);
+          gl.uniform1f(s['uSunR' + k], sk.sr);
           gl.uniform1i(s['uStyle' + k], st);
         }
         G.drawFullscreen();
@@ -1420,6 +1494,15 @@ void main() {
       function look(c) {
         const key = pal.id;
         if (c.look !== key) { chapterLook(c); c.look = key; }
+      }
+      // The card a flattened chapter is printed on: behind its picture, facing its camera, turned with it.
+      function paperCard(c, yaw, role, matOff) {
+        const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
+        const k = (c.tx - CX) * dx + (c.ty - CY) * dy + (c.tz - CZ) * dz + 0.08 * CR + 0.12, h = c.size * 0.85;
+        ROLE = role; MATOFF = matOff; WYAW = yaw;
+        rot(1, 0, 0, -el); rotThen(0, 1, 0, c.yaw);
+        E(BOX, c.tx - dx * k, c.ty - dy * k, c.tz - dz * k, h * 3, h * 2, 0.05, 0, 0.04);
+        ROLE = 0; MATOFF = 0; WYAW = 0;
       }
       function emitChapter(c, role, matOff, t) {
         env(c, t);
@@ -1615,7 +1698,8 @@ void main() {
             srgb(p.rgb[0], 1, C.hl, lite, 0.35);
             srgb(p.rgb[3], 0.85, C.hs);
             srgb(p.bgRgb, 1, C.hf, p.rgb[3], 0.35);
-            drawType(mono, quad, H * (big ? 0.065 : 0.035), 28, H * 0.01, [C.paint, C.hl, C.hs, C.hf]);
+            const dp = H * (big ? 0.065 : 0.035);
+            drawType(mono, quad, dp, Math.min(64, Math.max(10, Math.ceil(dp * (1 + 0.25 * e.K) / 1.6))), H * 0.01, [C.paint, C.hl, C.hs, C.hf]);
           }
         }
         for (const s of slots) {
@@ -1639,7 +1723,8 @@ void main() {
           const qh = ((qw / 2) * W * (s.h / s.w) / H) * 2;
           const cy = -0.5;
           const colors = s.chorus ? [C.paint, srgb(p.rgb[1], 1, C.hl, lite, 0.45), C.side, C.far] : [C.paint, C.lit, C.side, C.far];
-          drawType(s, [-qw / 2, cy - qh / 2, qw / 2, cy + qh / 2], H * 0.02 * scale, 20, H * 0.004, colors);
+          const dp = H * 0.02 * scale;
+          drawType(s, [-qw / 2, cy - qh / 2, qw / 2, cy + qh / 2], dp, Math.min(48, Math.max(8, Math.ceil(dp * 1.3 / 1.6))), H * 0.004, colors);
         }
         gl.disable(gl.BLEND);
       }
@@ -1730,7 +1815,7 @@ void main() {
             clearLists();
             emitChapter(J.a, 0, 0, t);
             camOf(J.a, cam);
-            renderWorld(tA, cam, J.a.sky, null, 0, J.a.def.style, 0, 0, t, q);
+            renderWorld(tA, cam, J.a.sky, null, 0, J.a.def.style, 0, cam.twist, t, q);
           } else if (COMPOSITE[tr.type]) {
             compType = COMPOSITE[tr.type]; compP = tr.p;
             const ep = ease(tr.p);
@@ -1738,27 +1823,40 @@ void main() {
             emitChapter(J.a, 0, 0, t);
             camOf(J.a, camA);
             if (tr.type === 'portal') camA.size *= 1 - 0.3 * ep;
-            renderWorld(tA, camA, J.a.sky, null, 0, J.a.def.style, 0, 0, t, q);
+            renderWorld(tA, camA, J.a.sky, null, 0, J.a.def.style, 0, camA.twist, t, q);
             clearLists();
             emitChapter(J.b, 0, 8, t);
             camOf(J.b, camB);
             if (tr.type === 'portal') camB.size *= 1.25 - 0.25 * ep;
-            renderWorld(tB, camB, J.b.sky, null, 0, J.b.def.style, 0, 0, t, q);
+            renderWorld(tB, camB, J.b.sky, null, 0, J.b.def.style, 0, camB.twist, t, q);
           } else {
             const p = tr.p, ep = ease5(p), sn = Math.sin(PI * p);
             clearLists();
             TK = tr.type; TP = p; SWEEP = tr.sweep;
-            if (tr.type === 'reveal') WYAW = -ep * PI * 0.5;
-            emitChapter(J.a, 1, 0, t);
-            if (tr.type === 'reveal') WYAW = (1 - ep) * PI * 0.5;
-            emitChapter(J.b, 2, 8, t);
+            const paper = tr.type === 'paper', sw = ease5(clamp((p - 0.12) / 0.76)), sd = tr.sweep > PI ? 1 : -1;
             camOf(J.a, camA); camOf(J.b, camB);
-            const bt = tr.type === 'extrude' || tr.type === 'twist' ? ease(clamp((p - 0.3) / 0.4)) : ep;
+            if (paper) {
+              PFA = ease(clamp(p / 0.22)); PFB = 1 - ease(clamp((p - 0.74) / 0.24));
+              flatAxis(camA, -sw * PI * 0.5 * sd, 0);
+              flatAxis(camB, (1 - sw) * PI * 0.5 * sd, 3);
+            }
+            if (tr.type === 'reveal') WYAW = -ep * PI * 0.5;
+            if (paper) WYAW = -sw * PI * 0.5 * sd;
+            emitChapter(J.a, 1, 0, t);
+            FLAT[6] = CX; FLAT[7] = CY; FLAT[8] = CZ;
+            if (paper) paperCard(camA, -sw * PI * 0.5 * sd, 1, 0);
+            if (tr.type === 'reveal') WYAW = (1 - ep) * PI * 0.5;
+            if (paper) WYAW = (1 - sw) * PI * 0.5 * sd;
+            emitChapter(J.b, 2, 8, t);
+            FLAT[9] = CX; FLAT[10] = CY; FLAT[11] = CZ;
+            if (paper) paperCard(camB, (1 - sw) * PI * 0.5 * sd, 2, 8);
+            const bt = tr.type === 'extrude' || tr.type === 'twist' || paper ? ease(clamp((p - 0.3) / 0.4)) : ep;
             blendCam(camA, camB, bt, cam);
+            if (paper) { cam.persp *= 1 - Math.min(1, sn * 2); cam.size *= 1 + 0.3 * sn; cam.elev = lerp(cam.elev, 0.3, sn * 0.6); }
             if (tr.type === 'extrude') { cam.elev = lerp(cam.elev, 1.5, Math.pow(sn, 0.7)); cam.persp *= 1 - sn; cam.size *= 1 + 0.15 * sn; }
             if (tr.type === 'morph') { cam.persp = lerp(cam.persp, 0.92, sn); cam.size *= 1 - 0.5 * sn; }
             if (tr.type === 'shatter' || tr.type === 'twist' || tr.type === 'gravity') cam.size *= 1 + 0.12 * sn;
-            const twist = tr.type === 'twist' ? sn * 0.9 : 0;
+            const twist = (tr.type === 'twist' ? sn * 0.9 : 0) + (cam.twist || 0);
             renderWorld(tA, cam, J.a.sky, J.b.sky, ease(clamp((p - 0.25) / 0.5)), J.a.def.style, J.b.def.style, twist, t, q);
           }
           TK = ''; ROLE = 0;

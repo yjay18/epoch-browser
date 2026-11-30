@@ -37,6 +37,9 @@ const SHOTS = [
   ['x-paperfold', { a: 'islands', at: 10, b: 'cube', tr: 'paperfold', p: 0.4 }, 'calm', 3],
   ['x-invert', { a: 'spiral', at: 6, b: 'moire', tr: 'invert', p: 0.5 }, 'drop', 3],
   ['x-mirror', { a: 'cutouts', at: 8, b: 'towers', bAt: 30, tr: 'mirror', p: 0.45 }, 'build', 3],
+  ['x-paper-30', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.3 }, 'calm', 3],
+  ['x-paper-50', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.5 }, 'calm', 3],
+  ['x-paper-70', { a: 'towers', at: 30, b: 'stairs', bAt: 14, tr: 'paper', p: 0.7 }, 'calm', 3],
 ];
 
 app.whenReady().then(async () => {
