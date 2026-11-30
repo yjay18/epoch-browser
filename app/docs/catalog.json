@@ -548,6 +548,7 @@
         "pages/visualizer/glyph-rain.js",
         "pages/visualizer/lyric-timer.js",
         "pages/visualizer/lyric-fixture.js",
+        "pages/visualizer/lyric-c.js",
         "pages/visualizer/host.js",
         "pages/visualizer/ink.js",
         "pages/visualizer/kaleidoscope.js",

@@ -41,6 +41,37 @@ uniform int uFinish;    // 0 chrome, 1 tinted, 2 black chrome
 uniform vec4 uLights;   // kick strip, snare strip, hat shimmer, floor glow
 uniform float uEnvRot;
 uniform float uFilm;
+// lyrics (§285): two chrome text slots (0 the line, 1 the hook sculpture) raymarched from distance-field textures
+uniform float uTOn;
+uniform vec3 uTB[8];      // per slot: origin, right, up, normal
+uniform vec4 uTP[2];      // per slot: width, height, relief depth, presence (0 sunk/molten .. 1 formed)
+uniform float uWR[16];    // line slot: how formed each word is (molten while waiting, crisp once sung)
+uniform float uWG[16];    // line slot: sung flare
+uniform float uTK, uTKick, uHF;
+uniform sampler2D uTx0, uTx1;
+
+float slotD(vec3 p, int i, sampler2D tx, out float wid) {
+  vec3 q = p - uTB[i * 4];
+  vec4 P = uTP[i];
+  vec3 l = vec3(dot(q, uTB[i * 4 + 1]), dot(q, uTB[i * 4 + 2]), dot(q, uTB[i * 4 + 3]));
+  l.y += (1.0 - P.w) * P.y * 0.85;    // rises out of / melts down into the floor
+  vec3 bq = abs(l - vec3(0.0, P.y * 0.5, 0.0)) - vec3(P.x * 0.5, P.y * 0.5, P.z + 0.03);
+  float box = length(max(bq, 0.0)) + min(max(bq.x, max(bq.y, bq.z)), 0.0);
+  wid = -1.0;
+  if (box > 0.05) return box;
+  vec2 sd = texture(tx, vec2(l.x / P.x + 0.5, 1.0 - l.y / P.y)).rg;
+  float form = P.w;
+  if (i == 0) {
+    int k = int(clamp(sd.g + 0.5, 0.0, 15.0));
+    form *= uWR[k];
+    wid = float(k);
+    sd.r -= uWG[k] * 0.012 + uTKick * 0.006 * uWR[k];
+  }
+  float rad = 0.014 + (1.0 - form) * 0.03;
+  float e = sd.r + (1.0 - form) * 0.018 + rad;
+  vec2 w = vec2(e, abs(l.z) - P.z * (0.3 + 0.7 * form) + rad);
+  return min(max(w.x, w.y), 0.0) + length(max(w, 0.0)) - rad;
+}
 
 float smin(float a, float b, float k) {
   float h = max(k - abs(a - b), 0.0) / k;
@@ -54,6 +85,11 @@ float map(vec3 p) {
     vec4 b = uB[i];
     if (b.w < 0.004) continue;
     d = smin(d, length(p - b.xyz) - b.w, uK);
+  }
+  if (uTOn > 0.5) {
+    float wid;
+    if (uTP[0].w > 0.0) d = smin(d, slotD(p, 0, uTx0, wid), uTK);
+    if (uTP[1].w > 0.0) d = smin(d, slotD(p, 1, uTx1, wid), uTK * 2.0);
   }
   vec3 q = p - uBound.xyz;
   float r = length(q);
@@ -252,6 +288,19 @@ void main() {
         mc = mix(mc, c2 * 0.85, 0.82 - 0.2 * ndv);
       }
     }
+    if (uTOn > 0.5) {
+      // the sung word glows from within, the hook sculpture flares as it condenses
+      float wid;
+      float t0 = uTP[0].w > 0.0 ? slotD(p, 0, uTx0, wid) : 1e5;
+      if (t0 < 0.02 && wid >= 0.0) {
+        int k = int(wid);
+        float edge = 1.0 - clamp(dot(n, -rd), 0.0, 1.0);
+        mc *= 0.7 + 0.3 * smoothstep(0.75, 1.0, uWR[k]);
+        mc += mix(uAcc, uLite, 0.35) * (uWG[k] * (1.2 + 2.0 * edge) + smoothstep(0.8, 1.0, uWR[k]) * edge * 0.35);
+      }
+      float wid1;
+      if (uTP[1].w > 0.0 && slotD(p, 1, uTx1, wid1) < 0.02) mc += mix(uAcc, uLite, 0.4) * uHF * 1.4;
+    }
     if (uFloorOn > 0.5) {
       vec3 r = reflect(rd, n);
       if (r.y < 0.0) {
@@ -394,6 +443,42 @@ void main() {
     vel[base] = nvx; vel[base + 1] = nvy; vel[base + 2] = nvz;
   }
 
+  const LYFONT = '-apple-system, "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif';
+  const BIG = 1e20;
+
+  // Felzenszwalb squared distance transform of one row/column (in place through f -> d)
+  function edt1d(f, n, d, v, z) {
+    let k = 0;
+    v[0] = 0; z[0] = -BIG; z[1] = BIG;
+    for (let q = 1; q < n; q++) {
+      let r = v[k];
+      let s = ((f[q] + q * q) - (f[r] + r * r)) / (2 * q - 2 * r);
+      while (s <= z[k]) {
+        k--; r = v[k];
+        s = ((f[q] + q * q) - (f[r] + r * r)) / (2 * q - 2 * r);
+      }
+      k++; v[k] = q; z[k] = s; z[k + 1] = BIG;
+    }
+    k = 0;
+    for (let q = 0; q < n; q++) {
+      while (z[k + 1] < q) k++;
+      const dq = q - v[k];
+      d[q] = dq * dq + f[v[k]];
+    }
+  }
+  function edt2d(grid, w, h, B) {
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) B.f[y] = grid[y * w + x];
+      edt1d(B.f, h, B.d, B.v, B.z);
+      for (let y = 0; y < h; y++) grid[y * w + x] = B.d[y];
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) B.f[x] = grid[y * w + x];
+      edt1d(B.f, w, B.d, B.v, B.z);
+      for (let x = 0; x < w; x++) grid[y * w + x] = B.d[x];
+    }
+  }
+
   DotViz.register({
     id: 'liquid-metal',
     name: 'Liquid metal',
@@ -497,6 +582,182 @@ void main() {
       let spin = 0, envRot = 0, tm = 0;
       let first = true;
 
+      // ---- lyrics: chrome letters from distance fields, rasterised only when a line or hook word changes ----
+      const track = globalThis.DotVizLyricC?.createTrack(ctx);
+      const EDT = { f: new Float64Array(641), d: new Float64Array(641), v: new Int32Array(641), z: new Float64Array(642) };
+      const gOut = new Float64Array(640 * 200), gIn = new Float64Array(640 * 200);
+      function makeSlot(w, h) {
+        const tex = G.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const cv = ctx.createCanvas(w, h);
+        return { w, h, cv, x: cv.getContext('2d', { willReadFrequently: true }), tex, data: new Float32Array(w * h * 2),
+          W: 1, H: 1, D: 0.1, pres: 0, target: 0, pending: null, hold: -1 };
+      }
+      const LS = makeSlot(640, 200), HS = makeSlot(384, 128);
+      const TB = new Float32Array(24), TP = new Float32Array(8);
+      const wr = new Float32Array(16), wg = new Float32Array(16);
+      let lyP = 0, hookT = -1, hookWord = '', burstNow = false, hookFlare = 0;
+
+      // Draws rows of words (bottom-aligned), then turns the coverage into a signed distance field in world units
+      // with each pixel's nearest word index alongside.
+      function raster(S, rows, font, fpx, scale) {
+        const { w, h, x, data } = S;
+        x.clearRect(0, 0, w, h);
+        x.fillStyle = '#fff';
+        x.textBaseline = 'alphabetic';
+        x.textAlign = 'left';
+        x.font = font;
+        for (const row of rows) for (const word of row.words) x.fillText(word.text, word.x0, row.y);
+        const img = x.getImageData(0, 0, w, h).data;
+        const n = w * h;
+        for (let i = 0; i < n; i++) { const a = img[i * 4 + 3] > 127; gOut[i] = a ? 0 : BIG; gIn[i] = a ? BIG : 0; }
+        edt2d(gOut, w, h, EDT);
+        edt2d(gIn, w, h, EDT);
+        const col = new Int8Array(w);
+        let r = 0, colRow = -1;
+        for (let y = 0; y < h; y++) {
+          // nearest row by its letters' middle, then the nearest word along the row
+          while (r < rows.length - 1 && Math.abs(rows[r + 1].y - fpx * 0.35 - y) < Math.abs(rows[r].y - fpx * 0.35 - y)) r++;
+          if (colRow !== r) {
+            colRow = r;
+            const ws = rows[r].words;
+            let j = 0;
+            for (let xx = 0; xx < w; xx++) {
+              while (j < ws.length - 1 && xx > (ws[j].x1 + ws[j + 1].x0) / 2) j++;
+              col[xx] = ws[j].k;
+            }
+          }
+          for (let xx = 0; xx < w; xx++) {
+            const i = y * w + xx;
+            const sd = gOut[i] > 0 ? Math.sqrt(gOut[i]) - 0.5 : 0.5 - Math.sqrt(gIn[i]);
+            data[i * 2] = clamp(sd * scale, -0.3, 0.3);
+            data[i * 2 + 1] = col[xx];
+          }
+        }
+        gl.bindTexture(gl.TEXTURE_2D, S.tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, data);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        S.W = w * scale; S.H = h * scale;
+      }
+
+      // Fits the line into up to three centred rows of heavy rounded letters.
+      function rasterLine(words, chorus, single) {
+        const S = LS, x = S.x;
+        const texts = words.map(word => word.text);
+        for (let fpx = single ? 120 : chorus ? 92 : 80; fpx >= 22; fpx -= 2) {
+          const font = `800 ${fpx}px ${LYFONT}`;
+          x.font = font;
+          const gap = fpx * 0.3, maxW = S.w - 24, maxRows = Math.min(3, Math.floor((S.h - 10) / (fpx * 1.02)));
+          const ws = texts.map(text => x.measureText(text).width);
+          if (Math.max(...ws) > maxW) continue;
+          const total = ws.reduce((a, b) => a + b, 0) + gap * (ws.length - 1);
+          const nRows = Math.ceil(total / maxW);
+          if (nRows > maxRows) continue;
+          const target = total / nRows;
+          const rows = [{ words: [], w: 0 }];
+          ws.forEach((wd, k) => {
+            let row = rows.at(-1);
+            const add = (row.words.length ? gap : 0) + wd;
+            if (row.words.length && (row.w + add > maxW || (rows.length < nRows && row.w + add / 2 > target))) { rows.push(row = { words: [], w: 0 }); }
+            row.words.push({ text: texts[k], k: Math.min(k, 15), wd });
+            row.w += (row.words.length > 1 ? gap : 0) + wd;
+          });
+          if (rows.length > maxRows || rows.some(row => row.w > maxW)) continue;
+          const lead = fpx * 1.0;
+          rows.forEach((row, i) => {
+            row.y = S.h - 8 - fpx * 0.2 - (rows.length - 1 - i) * lead;
+            let cx = (S.w - row.w) / 2;
+            for (const word of row.words) { word.x0 = cx; word.x1 = cx + word.wd; cx += word.wd + gap; }
+          });
+          const scale = Math.min(0.32 / fpx, 2.9 / S.w);
+          raster(S, rows, font, fpx, scale);
+          S.D = 0.05 + fpx * scale * 0.1;
+          return;
+        }
+      }
+      function rasterHook(word) {
+        const S = HS, x = S.x;
+        let fpx = 116;
+        x.font = `900 ${fpx}px ${LYFONT}`;
+        fpx = Math.floor(fpx * Math.min(1, (S.w - 28) / Math.max(1, x.measureText(word).width)));
+        const font = `900 ${fpx}px ${LYFONT}`;
+        x.font = font;
+        const wd = x.measureText(word).width;
+        raster(S, [{ y: S.h - 10 - fpx * 0.18, words: [{ text: word, k: 0, wd, x0: (S.w - wd) / 2, x1: (S.w + wd) / 2 }] }], font, fpx, 3.1 / S.w);
+        S.D = 0.16;
+      }
+      function showLine(words, chorus, single) {
+        LS.pending = null;
+        rasterLine(words, chorus, single);
+        LS.target = 1;
+        LS.hold = -1;
+        wr.fill(0.78); wg.fill(0);
+      }
+      function lyrics(audio, t, dt, K) {
+        burstNow = false;
+        if (!track) return;
+        const st = track.step(audio, t);
+        if (st.changed) {
+          LS.target = 0;
+          LS.pending = st.line ? { words: st.line.words, chorus: !!st.line.chorus, single: false } : null;
+          if (st.hook >= 0) {
+            const word = track.bare(st.line.words[st.hook].text);
+            if (word !== hookWord && HS.pres <= 0) { hookWord = word; rasterHook(word); }
+          }
+          if (!st.on) HS.target = 0;
+        }
+        if (st.word) { LS.target = 0; LS.pending = { words: [{ text: st.word, content: true }], chorus: false, single: true }; }
+        // the old line melts away first, then the next rises
+        if (LS.pending && LS.pres <= 0.02) {
+          const pend = LS.pending;
+          showLine(pend.words, pend.chorus, pend.single);
+          if (pend.single) { wr.fill(1); wg[0] = 0.9 * K; LS.hold = t + 2.3; }
+        }
+        if (LS.hold > 0 && t > LS.hold) { LS.target = 0; LS.hold = -1; }
+        const flare = clamp((0.8 + 0.4 * kickL) * K, 0, 1.2);
+        for (const k of st.fired) if (k < 16) wg[k] = flare;
+        if (st.line) for (let k = 0; k < 16; k++) if (Number.isFinite(st.litAt[k])) wr[k] += (1 - wr[k]) * Math.min(1, dt * 12);
+        for (let k = 0; k < 16; k++) wg[k] *= Math.exp(-dt * 3.2);
+        // the hook word condenses out of the body as it is sung and bursts back into droplets on a later kick
+        if (st.hookFired && hookWord) { HS.target = 1; hookT = t; hookFlare = clamp(K, 0, 1.2); }
+        if (HS.target > 0 && hookT >= 0 && ((t - hookT > 1.5 && audio.kick.hit) || t - hookT > 3.2)) {
+          HS.target = 0; hookT = -1; burstNow = ctx.mode !== 'home';
+        }
+        hookFlare *= Math.exp(-dt * 3.5);
+        LS.pres = LS.target > LS.pres ? Math.min(1, LS.pres + dt / 0.28) : Math.max(0, LS.pres - dt / 0.24);
+        HS.pres = HS.target > HS.pres ? Math.min(1, HS.pres + dt / 0.3) : Math.max(0, HS.pres - dt / 0.18);
+        const want = LS.pres > 0 || LS.pending || HS.pres > 0 ? 1 : 0;
+        lyP += (want - lyP) * Math.min(1, dt * 2.5);
+      }
+      function placeSlot(o, ox, oy, oz, nx, nz, tilt, S) {
+        const ct = Math.cos(tilt), st = Math.sin(tilt);
+        TB[o] = ox; TB[o + 1] = oy; TB[o + 2] = oz;
+        TB[o + 3] = nz; TB[o + 4] = 0; TB[o + 5] = -nx;
+        TB[o + 6] = -nx * st; TB[o + 7] = ct; TB[o + 8] = -nz * st;
+        TB[o + 9] = nx * ct; TB[o + 10] = st; TB[o + 11] = nz * ct;
+        const p = (o / 12) * 4;
+        TP[p] = S.W; TP[p + 1] = S.H; TP[p + 2] = S.D; TP[p + 3] = S.pres;
+      }
+      // farthest text corner from the body centre, so the march's bounding sphere covers the letters
+      function slotReach(o, S, bx, by, bz) {
+        if (S.pres <= 0) return 0;
+        let m = 0;
+        for (let i = 0; i < 4; i++) {
+          const sx = (i & 1 ? 0.5 : -0.5) * S.W, sy = i & 2 ? S.H : -S.H * 0.85;
+          const px = TB[o] + TB[o + 3] * sx + TB[o + 6] * sy - bx;
+          const py = TB[o + 1] + TB[o + 7] * sy - by;
+          const pz = TB[o + 2] + TB[o + 5] * sx + TB[o + 8] * sy - bz;
+          m = Math.max(m, Math.hypot(px, py, pz));
+        }
+        return m + S.D + 0.12;
+      }
+
       function launchDroplet(i, cx, cy, cz, ang, swirl, reach, lift, maxR, dur, fromOrbit) {
         dState[i] = 1;
         dFromOrb[i] = fromOrbit ? 1 : 0;
@@ -577,7 +838,10 @@ void main() {
           const tgtT = s === 'build' ? clamp(Math.max(secAge / 14, (lpBand[6] + lpBand[4]) * 0.8 - 0.25)) : 0;
           tension += (tgtT - tension) * (first ? 1 : (1 - Math.exp(-dt * (s === 'build' ? 1.5 : 3))));
 
+          lyrics(audio, t, dt, K);
+
           // --- spring impulses for kick squeeze, snare split, beat rotation nudge, drop burst ---
+          if (burstNow) spV[2] = Math.min(4.2, spV[2] + 2.6 * calmK);
           if (audio.drop) {
             spV[2] = Math.min(4.2, spV[2] + 4.0 * calmK);
             ripR = 0;
@@ -643,6 +907,7 @@ void main() {
               const band = lpBand[BODY_BAND_IDX[i]];
               rTgt = o.base * (0.72 + 0.55 * band * K) * breathe * (1 - 0.14 * burst);
               if (mode === 'mini') rTgt *= 1.1;
+              rTgt *= 1 - 0.62 * HS.pres;
             }
             const a = o.ph + tm * o.sx + spin;
             const tx = Math.cos(a) * o.r * spread;
@@ -686,7 +951,7 @@ void main() {
           }
 
           // Drop launches all 6 droplets smoothly (orbiters continue from current pos/radius; free slots fade in from 0)
-          if (audio.drop && !home) {
+          if ((audio.drop || burstNow) && !home) {
             for (let i = 0; i < NDROP; i++) {
               const fromOrb = dState[i] !== 0 && dr[i] > 0.01;
               const ang = fromOrb
@@ -777,21 +1042,29 @@ void main() {
             const dx = B[i * 4] - cx, dy = B[i * 4 + 1] - cy, dz = B[i * 4 + 2] - cz;
             brMax = Math.max(brMax, Math.sqrt(dx * dx + dy * dy + dz * dz) + rr);
           }
+          // lyric letters stand in front of the body facing the camera; the hook sculpture fills the body's place
+          let lyReach = 0;
+          if (lyP > 0.001) {
+            const hl = Math.hypot(camPos[0], camPos[2]) || 1, nx = camPos[0] / hl, nz = camPos[2] / hl;
+            placeSlot(0, nx * 1.05, -0.93, nz * 1.05, nx, nz, 0.8, LS);
+            placeSlot(12, cx * 0.5 - nx * 0.25, cy * 0.5 - 0.2, cz * 0.5 - nz * 0.25, nx, nz, 0.3, HS);
+            lyReach = Math.max(slotReach(0, LS, cx, cy, cz), slotReach(12, HS, cx, cy, cz));
+          }
           const kSmTgt = clamp((0.46 - 0.42 * split - 0.2 * wBreak + 0.25 * merge) * (mode === 'mini' ? 1.1 : 1), 0.14, 0.68);
           if (first) { spX[5] = kSmTgt; spV[5] = 0; }
           else springScalar(spX, spV, 5, kSmTgt, 9.0, dt, 1.2);
           const kSm = spX[5];
-          bound[0] = cx; bound[1] = cy; bound[2] = cz; bound[3] = brMax + kSm * 0.3 + 0.14;
+          bound[0] = cx; bound[1] = cy; bound[2] = cz; bound[3] = Math.max(brMax + kSm * 0.3 + 0.14, lyReach);
 
           // --- camera (always eases via critically damped springs) ---
           camYaw += dt * 0.06 * calmK;
           const small = mode === 'mini' || q === 'tile';
           const distTgt = (small ? 3.5 : home ? 5.6 : 4.3) - 0.25 * tension + 0.35 * wBreak + 0.45 * burst;
           const camTx = Math.sin(camYaw) * distTgt;
-          const camTy = (small ? 0.9 : 1.35) + 0.2 * Math.sin(t * 0.11) - 0.25 * tension;
+          const camTy = (small ? 0.9 : 1.35) + 0.2 * Math.sin(t * 0.11) - 0.25 * tension + 0.25 * lyP;
           const camTz = Math.cos(camYaw) * distTgt;
           const tgtTx = cx * 0.5;
-          const tgtTy = cy * 0.5 - (small ? 0.08 : 0.22);
+          const tgtTy = cy * 0.5 - (small ? 0.08 : 0.22) - 0.42 * lyP;
           const tgtTz = cz * 0.5;
           if (first) {
             camPos[0] = camTx; camPos[1] = camTy; camPos[2] = camTz;
@@ -835,7 +1108,7 @@ void main() {
           gl.uniform3fv(u.uBg, bgc);
           gl.uniform1f(u.uFloorY, -0.95);
           gl.uniform1f(u.uFloorOn, S.floor === false || mode === 'mini' ? 0 : 1);
-          gl.uniform1i(u.uSteps, STEPS[q] || 64);
+          gl.uniform1i(u.uSteps, (STEPS[q] || 64) + (lyP > 0.001 ? 28 : 0));
           gl.uniform1i(u.uRefl, q === 'full' ? 2 : q === 'home' ? 1 : 0);
           gl.uniform1i(u.uFinish, S.finish === 'tinted' ? 1 : S.finish === 'black chrome' ? 2 : 0);
           gl.uniform4f(u.uLights,
@@ -845,6 +1118,25 @@ void main() {
             (0.35 + 0.95 * lpBand[1] * K + 0.85 * kickL + 0.9 * tension + 0.5 * wDrop + 0.9 * burst - 0.25 * wBreak) * (home ? 0.7 : 1));
           gl.uniform1f(u.uEnvRot, envRot);
           gl.uniform1f(u.uFilm, t * 0.05 + tension * 0.5);
+          // always bind the letter textures (an unbound sampler would alias the render target)
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, LS.tex);
+          gl.uniform1i(u.uTx0, 2);
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D, HS.tex);
+          gl.uniform1i(u.uTx1, 3);
+          gl.activeTexture(gl.TEXTURE0);
+          const tOn = lyP > 0.001 && (LS.pres > 0 || HS.pres > 0);
+          gl.uniform1f(u.uTOn, tOn ? 1 : 0);
+          if (tOn) {
+            gl.uniform3fv(u.uTB, TB);
+            gl.uniform4fv(u.uTP, TP);
+            gl.uniform1fv(u.uWR, wr);
+            gl.uniform1fv(u.uWG, wg);
+            gl.uniform1f(u.uTK, 0.07);
+            gl.uniform1f(u.uTKick, kickL * K * calmK);
+            gl.uniform1f(u.uHF, hookFlare);
+          }
           G.drawFullscreen();
 
           // ---- bloom ----
