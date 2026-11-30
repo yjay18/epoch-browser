@@ -919,6 +919,7 @@
         "test/run-parallel.js",
         "test/settings-groups.js",
         "test/shotDotted.js",
+        "test/shotLaunch.js",
         "test/shotMaterials.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
