@@ -38,6 +38,61 @@ float terrain(vec2 p, vec2 seed) {
   if (u_fine > 0.02) h += (vn(q * 4.2) * 0.015 + vn(q * 8.0) * 0.005) * u_fine;
   return h;
 }
+// Lyrics (§285): the line is embossed into the land, the hook word rises as a mountain range.
+uniform sampler2D u_lt0, u_lt1, u_lth;
+uniform vec4 u_lr;       // line rect in map units: centre, half size
+uniform vec4 u_la;       // cur amp, prev amp, cur sweep front, lyrics on
+uniform vec4 u_hr;       // hook rect: centre, half size
+uniform vec4 u_hb;       // hook word box in its line texture
+uniform vec2 u_ha;       // hook amp, reveal radius
+uniform float u_lit[16];
+// soft letter field with its far blur tail clipped, so heights never step at word-box or rect edges
+float soft(float b) { return clamp((b - 0.14) / 0.86, 0.0, 1.0); }
+float litOf(float g) {
+  int id = int(g * 17.0 + 0.5) - 1;
+  return (id >= 0 && id < 16) ? u_lit[id] : -1.0;
+}
+// x: relief, y: crisp letters, z: sung glow, w: soft letter halo
+vec4 lyric(vec2 p) {
+  vec4 o = vec4(0.0);
+  vec2 tu = (p - u_lr.xy) / u_lr.zw * 0.5 + 0.5;
+  if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
+    if (u_la.x > 0.0) {
+      vec4 a = texture(u_lt0, tu);
+      float A = u_la.x * smoothstep(u_la.z, u_la.z - 0.12, tu.x);
+      float lit = litOf(a.g);
+      // unsung words are low hills; a sung word rises to full height with a jolt
+      float rise = lit < 0.0 ? 0.42 : 1.0 + 0.7 * exp(-lit * 4.0);
+      float sb = soft(a.b);
+      o.x += A * rise * (sb * 0.85 + a.r * 0.3);
+      o.y = A * a.r;
+      o.z = lit < 0.0 ? 0.0 : A * (0.45 + 0.9 * exp(-lit * 3.0));
+      o.w = A * sb;
+    }
+    if (u_la.y > 0.0) {
+      vec4 b = texture(u_lt1, tu);
+      o.x += u_la.y * (soft(b.b) * 0.85 + b.r * 0.3) * 0.9;
+      // its letters fade fast so the next line reads cleanly; the hills take longer to settle
+      float fy = u_la.y * u_la.y * u_la.y; fy *= fy;
+      o.y = max(o.y, fy * b.r);
+      o.w = max(o.w, fy * soft(b.b));
+    }
+  }
+  if (u_ha.x > 0.0) {
+    vec2 hu = (p - u_hr.xy) / u_hr.zw;
+    vec2 tv = hu * 0.5 + 0.5;
+    if (tv.x > 0.0 && tv.x < 1.0 && tv.y > 0.0 && tv.y < 1.0) {
+      vec4 c = texture(u_lth, u_hb.xy + tv * u_hb.zw);
+      float A = u_ha.x * smoothstep(u_ha.y, u_ha.y - 0.35, length(hu));
+      float sc = soft(c.b);
+      o.x += A * (sc * 1.6 + c.r * 0.35);
+      o.y = max(o.y, A * c.r);
+      o.z = max(o.z, A * sc * 1.2);
+      o.w = max(o.w, A * sc);
+    }
+  }
+  return o;
+}
 float height(vec2 p) {
   float h;
   if (u_front > 0.0) {
@@ -56,6 +111,7 @@ float height(vec2 p) {
     vec2 d = p - u_pk[i].xy;
     h += u_pk[i].z * exp(-dot(d, d) / (u_pk[i].w * u_pk[i].w));
   }
+  if (u_la.w > 0.0) h += lyric(p).x * 0.62;
   return h * u_scale;
 }`;
 
@@ -117,11 +173,25 @@ vec3 surface(vec2 p, float h, vec2 g, float strata) {
 
   // Composite minor lines first, then index lines cleanly on top
   float strataAlpha = mix(1.0, 0.78, strata);
+  vec4 ly = u_la.w > 0.0 && strata < 0.5 ? lyric(p) : vec4(0.0);
+  float glow = clamp(ly.z, 0.0, 1.0);
   vec3 minorCol = mix(u_cMinor * 0.42, u_cSweep * 0.78, contourWake * 0.55) * (1.0 + 0.45 * contourWake);
+  // a sung word's contour rings light up in the survey colour
+  minorCol = mix(minorCol, u_cSweep * 1.5, glow * smoothstep(0.02, 0.25, ly.w + ly.x));
+  minorLine = max(minorLine, minorLine * glow);
   col = mix(col, minorCol, minorLine * 0.76 * strataAlpha);
 
   vec3 indexCol = mix(u_cIndex, u_cSweep, contourWake * 0.22) * (0.82 + u_idxBoost + 0.32 * contourWake);
+  indexCol = mix(indexCol, u_cSweep * 1.8, glow * 0.7);
   col = mix(col, indexCol, indexLine * 0.94 * strataAlpha);
+
+  // the readable copy: raised letter plateaus, hillshaded, inside a shadowed cutting
+  if (ly.y + ly.w > 0.001) {
+    col *= 1.0 - 0.6 * clamp(ly.w * 1.3, 0.0, 1.0);
+    vec3 plate = mix(u_cMinor * 0.86, u_cSweep * 1.25, clamp(glow * 1.4, 0.0, 1.0));
+    plate *= 0.82 + 0.3 * clamp(sh, 0.0, 1.2);
+    col = mix(col, plate, clamp(ly.y, 0.0, 1.0) * 0.95);
+  }
 
   // Delicate hairline + gentle localized sheen (never a solid neon bar)
   float hair = 1.0 - smoothstep(0.0, px * 1.15, abs(dx));
@@ -260,7 +330,8 @@ void main() {
     return L;
   }
 
-  const H_UNIS = ['u_pk', 'u_seedA', 'u_seedB', 'u_drift', 'u_ridge', 'u_fine', 'u_scale', 'u_front', 'u_quake', 'u_oct'];
+  const H_UNIS = ['u_pk', 'u_seedA', 'u_seedB', 'u_drift', 'u_ridge', 'u_fine', 'u_scale', 'u_front', 'u_quake', 'u_oct',
+    'u_lt0', 'u_lt1', 'u_lth', 'u_lr', 'u_la', 'u_hr', 'u_hb', 'u_ha', 'u_lit'];
   const S_UNIS = ['u_lv', 'u_lvOff', 'u_lw', 'u_sweepX', 'u_sweepA', 'u_gridA', 'u_relief', 'u_dim', 'u_idxBoost',
     'u_cMinor', 'u_cIndex', 'u_cSweep', 'u_cLow', 'u_bg', 'u_ping'];
   const P_UNIS = ['u_tilt', 'u_yaw', 'u_zoom', 'u_asp', 'u_yoff', 'u_persp', 'u_hs'];
@@ -429,7 +500,36 @@ void main() {
         setRgb(cBg, pal.bgRgb, 1);
       }
 
+      // Lyrics (§285): a bold survey-label face, rasterised once per line.
+      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"SF Pro Display", "Helvetica Neue", system-ui, "Segoe UI", sans-serif',
+        weight: 800, upper: true, tracking: 0.06, blur: 0.16, maxSize: 0.36 });
+      const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
+      const lr = new Float32Array(4), la = new Float32Array(4), hr = new Float32Array(4), hb = new Float32Array(4);
+      let hookAt = -9, hookSlot = 0, lyrOn = false, hookFlash = 0;
+      function setLyricUnis(U) {
+        gl.uniform4fv(U.u_la, la);
+        if (!lyrOn) return;
+        gl.uniform4fv(U.u_lr, lr);
+        gl.uniform4fv(U.u_hr, hr);
+        gl.uniform4fv(U.u_hb, hb);
+        const ha = t0 - hookAt;
+        // the range rises from the centre, holds about two bars, then erodes back into the land
+        const amp = ha < 0 ? 0 : ha < 0.45 ? ha / 0.45 : ha < 3.0 ? 1 : Math.max(0, 1 - (ha - 3.0) / 1.4);
+        gl.uniform2f(U.u_ha, amp * amp * (3 - 2 * amp) * (0.85 + 0.25 * idxBoost + 0.5 * hookFlash), ha < 0 ? 0 : Math.min(1.6, 0.3 + ha * 2.6));
+        gl.uniform1fv(U.u_lit, LB.lit);
+        const cur = LB.cur, prev = LB.prev;
+        const units = [cur ? cur.slot : prev ? 1 - prev.slot : 0, prev ? prev.slot : cur ? 1 - cur.slot : 1, hookSlot];
+        ['u_lt0', 'u_lt1', 'u_lth'].forEach((name, i) => {
+          gl.activeTexture(gl.TEXTURE1 + i);
+          gl.bindTexture(gl.TEXTURE_2D, lyrTex[units[i]].texture);
+          gl.uniform1i(U[name], 1 + i);
+        });
+        gl.activeTexture(gl.TEXTURE0);
+      }
+      let t0 = 0;
+
       function setHeightUnis(U, oct) {
+        setLyricUnis(U);
         gl.uniform4fv(U.u_pk, pk);
         gl.uniform2f(U.u_seedA, seedAx, seedAy);
         gl.uniform2f(U.u_seedB, seedBx, seedBy);
@@ -549,6 +649,46 @@ void main() {
           }
           ping = Math.max(0, ping - dt * 2.2);
           pingR += dt * 0.68;
+
+          // lyrics: the line sweeps up out of the map; each sung word pings like a survey mark
+          t0 = t;
+          hookFlash *= Math.exp(-dt * 3);
+          lyrOn = LB ? LB.step(audio, t) : false;
+          la.fill(0);
+          if (lyrOn) {
+            const cur = LB.cur, prev = LB.prev;
+            if (cur && LB.changed) {
+              lyrTex[cur.slot].update(LB.canvases[cur.slot]);
+              if (cur.hookIdx >= 0) {
+                // the range starts rising before the hook word so it peaks the moment it is sung
+                const i = cur.hookIdx, b = cur.boxes;
+                hookAt = cur.hookDue - 0.45; hookSlot = cur.slot;
+                hb.set(b.subarray(i * 4, i * 4 + 4));
+                const hw = Math.min(asp * 0.8, 1.3);
+                hr[0] = 0; hr[1] = 0.3; hr[2] = hw; hr[3] = Math.min(0.42, hw / ((hb[2] / hb[3]) * LB.aspect));
+              }
+            }
+            const span = Math.min(asp * 0.84, 1.36) * (cur?.chorus ? 1.06 : 1);
+            lr[0] = 0; lr[1] = -0.56; lr[2] = span; lr[3] = span / LB.aspect;
+            const wait = cur && prev ? Math.max(0, 0.15 - (cur.born - prev.died)) : 0;
+            if (cur) { la[0] = clamp((t - cur.born) / 0.45) * (cur.chorus ? 1.15 : 1); la[2] = clamp((t - cur.born - wait) / 0.5 * 1.2, 0, 1.2); }
+            if (prev) la[1] = Math.max(0, 1 - (t - prev.died) / 0.55);
+            la[3] = cur || la[1] > 0 || t - hookAt < 4.2 ? 1 : 0;
+            for (const i of LB.fired) {
+              const b = cur.boxes;
+              if (!small) {
+                ping = (0.6 + 0.4 * audio.level) * Math.min(1.2, K) * (cur.chorus ? 1.2 : 1);
+                pingX = lr[0] + (b[i * 4] + b[i * 4 + 2] / 2 - 0.5) * 2 * lr[2];
+                pingY = lr[1] + (b[i * 4 + 1] + b[i * 4 + 3] / 2 - 0.5) * 2 * lr[3];
+                pingR = 0.02;
+              }
+              if (i === cur.hookIdx) {
+                hookFlash = 1;
+                // a soft tremor runs out from the new range without re-forming the land
+                if (front < 0) { seedBx = seedAx; seedBy = seedAy; front = 0.14; quake = 0.22 * Math.min(1.3, K); shake = Math.max(shake, 0.55); }
+              }
+            }
+          }
 
           // drop: earthquake ripple from the centre re-forms the land
           if (audio.drop) {
@@ -688,6 +828,7 @@ void main() {
 
         dispose() {
           atlas.dispose();
+          for (const tex of lyrTex) tex.dispose();
         },
       };
     },

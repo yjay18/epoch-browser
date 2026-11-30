@@ -16,6 +16,10 @@ uniform float u_lead, u_glint, u_gseed, u_dropR, u_dropA, u_bass, u_bright, u_fb
 uniform vec2 u_off;
 uniform vec3 u_pal[5];
 uniform vec3 u_L;
+uniform sampler2D u_lyr;
+uniform vec4 u_wBox, u_wGeo, u_wGeo2;   // word box in the line texture; (r0, length, half height, spin) per ring
+uniform vec2 u_wA;                      // mandala word brightness: spoke ring, hook outer ring
+uniform vec3 u_wCol;
 #define TAU 6.28318530718
 
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -152,6 +156,28 @@ void main() {
   s.rgb *= u_bright * (0.55 + 0.45 * smoothstep(0.0, 0.5, r));
   col = mix(col, s.rgb, s.a);
 
+  // the sung word, mirrored into every wedge as a spoke of letters (and a second ring for the hook word)
+  if (u_wA.x > 0.0) {
+    float seg = TAU / u_N;
+    for (int k = 0; k < 2; k++) {
+      vec4 geo = k == 0 ? u_wGeo : u_wGeo2;
+      float A = k == 0 ? u_wA.x : u_wA.y;
+      if (A <= 0.0) continue;
+      float ang = atan(p.y, p.x) - u_rot - geo.w;
+      float wi = floor(ang / seg);
+      float a = ang - wi * seg;
+      if (mod(wi, 2.0) > 0.5) a = seg - a;
+      a -= seg * 0.5;
+      vec2 lp = r * vec2(cos(a), sin(a));
+      vec2 tu = vec2((lp.x - geo.x) / geo.y, lp.y / (2.0 * geo.z) + 0.5);
+      if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
+        vec4 L = texture(u_lyr, u_wBox.xy + tu * u_wBox.zw);
+        float g = L.r + 0.35 * L.b * (1.0 - L.r);
+        col = mix(col, u_wCol * (0.6 + 0.6 * L.r) * A, clamp(g * A, 0.0, 1.0));
+      }
+    }
+  }
+
   // central jewel and drop shock ring (fed back into the tunnel)
   float core = exp(-r * r * (640.0 - 340.0 * u_bass - 160.0 * u_kick)) * (0.14 + 0.65 * u_bass + 0.62 * u_kick);
   col += core * mix(u_pal[0], u_pal[1], 0.45) * u_bright;
@@ -183,6 +209,41 @@ uniform vec2 u_gpx;
 uniform vec2 u_res;
 uniform vec3 u_bg;
 uniform float u_glowAmt, u_expo;
+uniform sampler2D u_l0, u_l1;
+uniform vec4 u_lr;            // line rect: centre (p units), half size
+uniform vec4 u_la;            // cur alpha, prev alpha, cur assemble 0..1, prev shatter 0..1
+uniform float u_lit[16];
+uniform float u_lk;           // kick flourish
+uniform float u_chorus;
+uniform vec3 u_jA, u_jB, u_cream;
+float hh1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+// One copy of a line as leaded glass: dark came around clean letters, smoky until sung, jewel-bright once sung.
+vec3 glassLine(vec3 c, sampler2D tex, vec2 tu, float A, float form, bool cur) {
+  // triangular glass shards
+  vec2 tq = tu * vec2(64.0, 16.0);
+  vec2 sk = vec2(tq.x + tq.y * 0.577, tq.y * 1.155);
+  vec2 cell = floor(sk) * 2.0 + step(1.0, fract(sk.x) + fract(sk.y));
+  float h = hh1(cell);
+  // shards assemble on arrival and slide apart as the line leaves
+  float shown = cur ? smoothstep(h - 0.12, h, form * 1.12) : step(form, h);
+  vec2 shift = cur ? vec2(0.0) : (vec2(hh1(cell + 3.1), hh1(cell + 7.7)) - 0.5) * form * vec2(0.03, 0.12);
+  vec4 L = texture(tex, tu + shift);
+  int id = int(L.g * 17.0 + 0.5) - 1;
+  float lit = (cur && id >= 0 && id < 16) ? u_lit[id] : -1.0;
+  float a = A * shown;
+  float came = smoothstep(0.03, 0.3, L.b) * a;
+  c = mix(c, c * 0.12, came * 0.9);
+  vec3 glass;
+  if (lit >= 0.0) {
+    float fl = exp(-lit * 5.0);
+    float cut = 0.93 + 0.14 * hh1(cell + float(id));
+    glass = mix(mix(u_jA, u_jB, hh1(vec2(float(id), 2.0))), vec3(1.0), 0.42 + 0.4 * fl) * cut * (1.05 + 0.5 * fl + 0.25 * u_lk);
+    c += mix(u_jA, u_jB, 0.5) * L.b * (0.35 * fl + 0.12) * a;
+  } else {
+    glass = u_cream * (0.62 + 0.14 * u_chorus);
+  }
+  return mix(c, glass, L.r * a);
+}
 void main() {
   vec3 c = texture(u_src, v_uv).rgb;
   vec3 g = vec3(0.0);
@@ -197,7 +258,15 @@ void main() {
   vec2 p = (v_uv - 0.5) * vec2(u_res.x / u_res.y, 1.0);
   float vig = 1.0 - smoothstep(0.45, 1.05, length(p));
   c *= 0.35 + 0.65 * vig;
-  o = vec4(u_bg + c * (1.0 - u_bg), 1.0);
+  c = u_bg + c * (1.0 - u_bg);
+  if (u_la.x + u_la.y > 0.0) {
+    vec2 tu = (p - u_lr.xy) / u_lr.zw * 0.5 + 0.5;
+    if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
+      if (u_la.y > 0.0) c = glassLine(c, u_l1, tu, u_la.y, u_la.w, false);
+      if (u_la.x > 0.0) c = glassLine(c, u_l0, tu, u_la.x, u_la.z, true);
+    }
+  }
+  o = vec4(c, 1.0);
 }`;
 
   function locs(gl, prog, names) {
@@ -225,9 +294,31 @@ void main() {
       const dispProg = G.createFullscreenProgram(DISPLAY_FS);
       const UF = locs(gl, fbProg, ['u_prev', 'u_res', 'u_t', 'u_N', 'u_rot', 'u_zoom', 'u_twist', 'u_decay', 'u_C', 'u_flow',
         'u_density', 'u_style', 'u_lead', 'u_glint', 'u_gseed', 'u_dropR', 'u_dropA', 'u_bass', 'u_bright', 'u_fb', 'u_kick',
-        'u_off', 'u_pal', 'u_L']);
+        'u_off', 'u_pal', 'u_L', 'u_lyr', 'u_wBox', 'u_wGeo', 'u_wGeo2', 'u_wA', 'u_wCol']);
       const UD = locs(gl, downProg, ['u_src', 'u_px']);
-      const UP = locs(gl, dispProg, ['u_src', 'u_glow', 'u_gpx', 'u_res', 'u_bg', 'u_glowAmt', 'u_expo']);
+      const UP = locs(gl, dispProg, ['u_src', 'u_glow', 'u_gpx', 'u_res', 'u_bg', 'u_glowAmt', 'u_expo',
+        'u_l0', 'u_l1', 'u_lr', 'u_la', 'u_lit', 'u_lk', 'u_chorus', 'u_jA', 'u_jB', 'u_cream']);
+
+      // Lyrics (§285): the sung word becomes a mandala of mirrored letters that the feedback spirals inward;
+      // a clean leaded-glass copy of the line sits across the centre.
+      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"Avenir Next", Futura, "Century Gothic", system-ui, "Segoe UI", sans-serif',
+        weight: 700, upper: true, tracking: 0.04, blur: 0.1, maxSize: 0.34 });
+      const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
+      const wBox = new Float32Array(4), wGeo = new Float32Array(4), wGeo2 = new Float32Array(4), wCol = new Float32Array(3);
+      let wordAt = -9, wordIdx = -1, wordSlot = 0, wordHook = false, wordSpin = 0;
+      // Fit a word spoke inside one wedge: [r0, length, half height]; the hook ring reaches further out.
+      function fitSpoke(out, box, hook) {
+        const asp = (box[2] / Math.max(1e-4, box[3])) * LB.aspect;
+        const tanHalf = Math.tan(Math.PI / N);
+        let hh = hook ? 0.07 : 0.05, r0 = 0.12, len = 0;
+        const reach = hook ? 0.62 : 0.5;
+        for (let i = 0; i < 4; i++) {
+          r0 = Math.max(hook ? 0.16 : 0.11, (hh * 1.05) / tanHalf);
+          len = 2 * hh * asp;
+          if (r0 + len > reach) hh *= Math.max(0.3, (reach - r0) / len);
+        }
+        out[0] = r0; out[1] = 2 * hh * asp; out[2] = hh;
+      }
 
       let pp = null, small = null;
       let W = 0, H = 0, bw = 0, bh = 0, fresh = true;
@@ -375,6 +466,31 @@ void main() {
           ly = Math.sin(t * 0.17) * 0.55;
           const lz = 0.75, ll = Math.hypot(lx, ly, lz);
 
+          // lyrics: the newest sung word takes over the mandala; the hook word blooms into a double rosette
+          const lyrOn = LB ? LB.step(audio, t) : false;
+          const cur = lyrOn ? LB.cur : null;
+          if (cur && LB.changed) lyrTex[cur.slot].update(LB.canvases[cur.slot]);
+          if (cur && LB.fired.length) {
+            wordIdx = LB.fired[LB.fired.length - 1];
+            wordAt = t; wordSlot = cur.slot;
+            wordHook = wordIdx === cur.hookIdx;
+            wBox.set(cur.boxes.subarray(wordIdx * 4, wordIdx * 4 + 4));
+            fitSpoke(wGeo, wBox, wordHook);
+            fitSpoke(wGeo2, wBox, false);
+            wGeo2[0] = Math.min(0.5, wGeo[0] + wGeo[1] + 0.03);
+            wordSpin += TAU / N / 2;
+            glint = Math.max(glint, 0.9);
+            if (wordHook) { dropA = Math.max(dropA, 1); dropR = 0.04; burst = Math.max(burst, 0.55); gseed = Math.floor(ctx.rand() * 997); }
+          }
+          const wAge = t - wordAt;
+          const wLife = wordHook ? 3.2 : 1.1;
+          const wEnv = lyrOn && wAge < wLife ? Math.min(1, wAge * 14) * (1 - Math.pow(wAge / wLife, 2)) : 0;
+          wGeo[3] = wordSpin + wAge * 0.08 * calmK;
+          wGeo2[3] = wordSpin + TAU / N / 2 - wAge * 0.05 * calmK;
+          const wPulse = 0.85 + 0.45 * kickE * K;
+          const ji = cur?.chorus ? 1 : 0;
+          wCol[0] = palArr[ji * 3] * 0.6 + 0.5; wCol[1] = palArr[ji * 3 + 1] * 0.6 + 0.5; wCol[2] = palArr[ji * 3 + 2] * 0.6 + 0.5;
+
           // pass 1: feedback
           if (fresh) {
             pp.clear(0, 0, 0, 1);
@@ -408,6 +524,17 @@ void main() {
           gl.uniform2f(UF.u_off, offX, offY);
           gl.uniform3fv(UF.u_pal, palArr);
           gl.uniform3f(UF.u_L, lx / ll, ly / ll, lz / ll);
+          gl.uniform2f(UF.u_wA, wEnv * wPulse * (wordHook ? 1.35 : 1), wordHook ? wEnv * wPulse : 0);
+          if (wEnv > 0) {
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, lyrTex[wordSlot].texture);
+            gl.uniform1i(UF.u_lyr, 1);
+            gl.uniform4fv(UF.u_wBox, wBox);
+            gl.uniform4fv(UF.u_wGeo, wGeo);
+            gl.uniform4fv(UF.u_wGeo2, wGeo2);
+            gl.uniform3fv(UF.u_wCol, wCol);
+            gl.activeTexture(gl.TEXTURE0);
+          }
           G.drawFullscreen();
           pp.swap();
 
@@ -437,6 +564,29 @@ void main() {
           gl.uniform3fv(UP.u_bg, bgArr);
           gl.uniform1f(UP.u_glowAmt, glow ? (home ? 0.35 : 0.6 + 0.3 * burst) : 0);
           gl.uniform1f(UP.u_expo, 1.15 + 0.28 * burst + 0.24 * kickE * calmK);
+          const prev = lyrOn ? LB.prev : null;
+          // the old line shatters first, then the new one assembles shard by shard
+          const form = cur ? clamp((t - cur.born - (prev ? Math.max(0, 0.14 - (cur.born - prev.died)) : 0)) / 0.3) : 0;
+          const prevF = prev ? (t - prev.died) / 0.36 : 1;
+          gl.uniform4f(UP.u_la, form > 0 ? 1 : 0, prevF < 1 ? 1 - prevF * prevF : 0, form, Math.min(1, prevF));
+          if (cur || prevF < 1) {
+            // centred, wide enough for three rows; chorus lines sit larger
+            const halfW = (W / H) * 0.44 * (cur?.chorus ? 1.08 : 1);
+            gl.uniform4f(UP.u_lr, 0, 0, Math.min(halfW, 0.86), Math.min(halfW, 0.86) / LB.aspect);
+            gl.uniform1fv(UP.u_lit, LB.lit);
+            gl.uniform1f(UP.u_lk, kickE * Math.min(1.3, K));
+            gl.uniform1f(UP.u_chorus, cur?.chorus ? 1 : 0);
+            gl.uniform3f(UP.u_jA, palArr[0], palArr[1], palArr[2]);
+            gl.uniform3f(UP.u_jB, palArr[3], palArr[4], palArr[5]);
+            gl.uniform3f(UP.u_cream, 0.92, 0.9, 0.86);
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, lyrTex[cur ? cur.slot : 1 - prev.slot].texture);
+            gl.uniform1i(UP.u_l0, 2);
+            gl.activeTexture(gl.TEXTURE3);
+            gl.bindTexture(gl.TEXTURE_2D, lyrTex[prev ? prev.slot : cur.slot].texture);
+            gl.uniform1i(UP.u_l1, 3);
+            gl.activeTexture(gl.TEXTURE0);
+          }
           G.drawFullscreen();
           first = false;
         },
@@ -444,6 +594,7 @@ void main() {
         dispose() {
           if (pp) pp.dispose();
           if (small) small.dispose();
+          for (const tex of lyrTex) tex.dispose();
           pp = null;
           small = null;
         },
