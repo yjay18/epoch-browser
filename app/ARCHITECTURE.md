@@ -14160,3 +14160,17 @@ test song (§278, kept local) with simulated intros, outros and cuts.
 Left for later: per-segment shifts for breaks inside a video (Resync covers the rest of
 a play), Scribe keyterms, ElevenLabs forced alignment, YouTube captions, SponsorBlock
 segments and non-Latin lyrics.
+
+## 281. Lyric timing across breaks in music videos
+
+An alignment keeps the first offset and any later changes in media time. A
+newly placed song can spend its remaining three-clip budget checking dense
+lyric stretches if the video length differs from the placed record by more
+than six seconds. Each check tests the current shift first. A dominant new
+shift that fits the remaining video starts near the largest lyric gap between
+confirmed matches, with a midpoint fallback. Routine checks keep the synced
+status.
+
+Remembered placements accept the legacy number or up to eight pairs, with
+a null time for the first offset. Replays restore timing without sending a
+clip. Resync uses fresh clips and preserves the timing before the new segment.
