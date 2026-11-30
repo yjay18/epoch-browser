@@ -195,6 +195,69 @@ void main(){
   o = vec4(col, 1.0);
 }`;
 
+  // Lyrics (§285): the line is written along an orbit ring in the disc plane, made of particles that peel off the
+  // disc; the hook word condenses in the core from inflowing particles and bursts back into the disc.
+  const VS_LYR = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 a0; // x, y (row-height units), word, coverage
+uniform mat4 u_vp;
+uniform float u_orbT, u_form, u_leave, u_R, u_az, u_sc, u_pxs, u_minPx, u_bright, u_beat, u_hook, u_burst, u_dim;
+uniform float u_lit[16], u_flash[16];
+uniform vec3 u_right, u_up, u_c0, u_c1, u_c2;
+out vec3 v_col;
+float h1(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
+void main(){
+  float sd = float(gl_VertexID) * 1.618 + a0.x * 7.1;
+  int id = int(a0.z + 0.5);
+  float lit = u_lit[id], fl = u_flash[id];
+  // where this particle orbits in the disc before it is called
+  float R0 = 0.32 + 0.75 * h1(sd * 3.7);
+  float ph = h1(sd * 9.1) * 6.2832 + 0.36 * pow(R0, -1.5) * u_orbT;
+  vec3 disc = vec3(cos(ph) * R0, (h1(sd * 5.3) - 0.5) * 0.03, sin(ph) * R0);
+  vec3 tgt;
+  float delay = h1(sd * 2.3) * 0.45 + a0.x * 0.012;
+  float f = clamp((u_form - delay) / 0.6, 0.0, 1.0);
+  f = f * f * (3.0 - 2.0 * f);
+  vec3 p; float bri, sz = 0.0085;
+  if (u_hook > 0.5) {
+    // hook word: a billboard over the core, gathered by a spiral inflow
+    tgt = (u_right * a0.x + u_up * (a0.y + 0.9)) * u_sc;
+    float sw = (1.0 - f) * 2.4;
+    vec3 d = vec3(disc.x * cos(sw) - disc.z * sin(sw), disc.y, disc.x * sin(sw) + disc.z * cos(sw));
+    p = mix(d, tgt, f);
+    if (u_burst > 0.0) {
+      vec3 out_ = normalize(vec3(tgt.x, 0.0, tgt.z) + vec3(h1(sd) - 0.5, (h1(sd * 1.3) - 0.5) * 0.2, h1(sd * 1.7) - 0.5) * 1.4 + 1e-4);
+      p = tgt + out_ * u_burst * (0.9 + 1.4 * h1(sd * 4.1)) + vec3(0.0, -0.05 * u_burst * u_burst, 0.0);
+    }
+    bri = (0.5 + 0.9 * lit + 2.2 * fl) * (0.4 + 0.6 * f) * max(0.0, 1.0 - u_burst * 0.8);
+    sz *= 1.3 + 0.8 * fl + 0.3 * u_beat;
+  } else {
+    // ring text on the far side of the disc, arching over the core: left to right, letter tops point outwards
+    float ang = u_az + 3.1416 + a0.x * u_sc / u_R;
+    float r = u_R + a0.y * u_sc;
+    tgt = vec3(cos(ang) * r, 0.015 * lit + 0.05 * fl, sin(ang) * r);
+    p = mix(disc, tgt, f) + vec3(0.0, sin(3.1416 * f) * 0.12, 0.0);
+    if (u_leave >= 0.0) {
+      float g = clamp((u_leave - delay * 0.6) / 1.4, 0.0, 1.0);
+      float a2 = ang + g * g * (0.9 + 0.8 * h1(sd * 6.1));
+      float r2 = r + g * (h1(sd * 7.7) - 0.3) * 0.5;
+      p = mix(p, vec3(cos(a2) * r2, p.y + (h1(sd * 8.3) - 0.5) * 0.08 * g, sin(a2) * r2), g);
+      bri = 1.0 - g;
+    } else bri = 1.0;
+    bri *= (u_dim + (1.3 - u_dim) * lit + 3.2 * fl) * (0.35 + 0.65 * f);
+    sz *= 1.0 + 0.5 * fl + 0.35 * u_beat * lit;
+  }
+  vec4 cp = u_vp * vec4(p, 1.0);
+  gl_Position = cp;
+  float ps = sz * u_pxs / max(cp.w, 0.05);
+  float a = 1.0;
+  if (ps < u_minPx) { a = ps * ps / (u_minPx * u_minPx); ps = u_minPx; }
+  gl_PointSize = min(ps, 64.0);
+  vec3 col = mix(u_c1, u_c2, clamp(lit * 0.8 + fl, 0.0, 1.0));
+  col = mix(col, u_c0, fl * 0.35);
+  v_col = col * bri * a * u_bright * (0.8 + 0.4 * a0.w);
+}`;
+
   const QUAL = {
     full: { n: 64000, bloom2: true, minPx: 1.4 },
     home: { n: 34000, bloom2: true, minPx: 1.4 },
@@ -229,6 +292,42 @@ void main(){
         'u_c0', 'u_c1', 'u_c2', 'u_c3', 'u_c4', 'u_jet']);
       const uC = uni(pComet, ['u_vp', 'u_pxs', 'u_minPx']);
       const uB = uni(pBg, ['u_res', 'u_core', 'u_asp', 'u_coreI', 'u_coreR', 'u_neb', 'u_time', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
+
+      const lyr = DotVizLyricA.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 110 });
+      const pLyr = G.createProgram(VS_LYR, FS_STARS);
+      const uL = uni(pLyr, ['u_vp', 'u_orbT', 'u_form', 'u_leave', 'u_R', 'u_az', 'u_sc', 'u_pxs', 'u_minPx', 'u_bright', 'u_beat', 'u_hook',
+        'u_burst', 'u_dim', 'u_lit', 'u_flash', 'u_right', 'u_up', 'u_c0', 'u_c1', 'u_c2']);
+      const lyrGeo = new Map();
+      const litU = new Float32Array(16), flashU = new Float32Array(16);
+      const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3);
+      let hook = null, hookDim = 0;
+      function geo(slot, step, max) {
+        let g = lyrGeo.get(slot);
+        if (!g) {
+          g = { buf: G.createBuffer(), vao: G.createVertexArray(), pts: null, n: 0 };
+          gl.bindVertexArray(g.vao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+          gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+          gl.bindVertexArray(null);
+          lyrGeo.set(slot, g);
+        }
+        const pts = lyr.points(slot, step, max);
+        if (g.pts !== pts) {
+          g.pts = pts; g.n = pts.length / 4;
+          gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+          gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        return g;
+      }
+      function lyrUniforms(slot, t, only) {
+        for (let i = 0; i < 16; i++) {
+          const j = only >= 0 ? only : i;
+          litU[i] = slot && j < slot.n ? lyr.litAmount(slot, j, t) : 0;
+          flashU[i] = slot && j < slot.n ? lyr.flashAmount(slot, j, t) : 0;
+        }
+        gl.uniform1fv(uL.u_lit, litU); gl.uniform1fv(uL.u_flash, flashU);
+      }
 
       const vbo = G.createBuffer();
       const vao = G.createVertexArray();
@@ -381,6 +480,11 @@ void main(){
           orbT += dt * spd;
           const coreTgt = (0.28 + 0.72 * audio.bass * K + 0.65 * beatPop + 0.2 * wDrop + 0.5 * wBuild + 1.2 * novaA * Math.exp(-novaT * 2.2)) * (home ? 0.78 : 1);
           coreI += (coreTgt - coreI) * Math.min(1, dt * (coreTgt > coreI ? 28 : 11));
+          // the hook word drains the core's light while it holds, and gives it back in the burst
+          if (hook) {
+            const form = clamp((t - hook.t0) / 0.9), back = hook.burst >= 0 ? clamp((t - hook.burst) / 0.6) : 0;
+            hookDim = form * (1 - back);
+          } else hookDim = 0;
 
           // camera: slow mouse-free orbit
           camAz += dt * (0.045 + 0.05 * wBuild) * ts;
@@ -407,7 +511,7 @@ void main(){
           gl.uniform2f(uB.u_core, cx, cy);
           gl.uniform1f(uB.u_asp, asp);
           gl.uniform1f(uB.u_res, H / 90);
-          gl.uniform1f(uB.u_coreI, coreI);
+          gl.uniform1f(uB.u_coreI, coreI * (1 - 0.7 * hookDim));
           gl.uniform1f(uB.u_coreR, 0.22 * (2.75 / dist));
           gl.uniform1f(uB.u_neb, 0.35 + neb + 0.3 * wDrop);
           gl.uniform1f(uB.u_time, t);
@@ -448,6 +552,63 @@ void main(){
           gl.bindVertexArray(vao);
           gl.drawArrays(gl.POINTS, 0, nMain);
           if (shockA > 0.002) gl.drawArrays(gl.POINTS, nMain, nShock);
+
+          // ----- lyrics: ring text and the hook word -----
+          lyr.frame(t, audio);
+          const cur = lyr.cur;
+          if (cur && cur.hook >= 0 && (!hook || hook.line !== cur) && cur.lit[cur.hook] < 0) {
+            const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
+            if (until <= 1.0) hook = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, 1.0 - until), burst: -1 };
+          }
+          if (hook) {
+            const sungAt = hook.line.lit[hook.index];
+            if (hook.burst < 0 && sungAt >= 0 && ((t - sungAt > 0.9 && (audio.kick.hit || audio.beat)) || t - sungAt > 2.2)) {
+              hook.burst = t;
+              kickR = 0.08; kickA = 1.8 * K;
+              for (let i = 0; i < 4; i++) launch(1, 1.2);
+            }
+            if (hook.burst >= 0 && t - hook.burst > 1.8) hook = null;
+          }
+          if (lyr.cur || lyr.prev || hook) {
+            gl.useProgram(pLyr);
+            gl.uniformMatrix4fv(uL.u_vp, false, VP);
+            gl.uniform1f(uL.u_orbT, orbT);
+            gl.uniform1f(uL.u_pxs, pxs);
+            gl.uniform1f(uL.u_minPx, QUAL[q].minPx);
+            gl.uniform1f(uL.u_bright, 0.3 * Math.min(1.2, ctx.intensity) ** 0.5);
+            gl.uniform1f(uL.u_beat, beatPop);
+            gl.uniform3f(uL.u_right, V[0], V[4], V[8]);
+            gl.uniform3f(uL.u_up, V[1], V[5], V[9]);
+            gl.uniform3fv(uL.u_c0, CV[0]); gl.uniform3fv(uL.u_c1, CV[1]); gl.uniform3fv(uL.u_c2, CV[2]);
+            gl.uniform1f(uL.u_az, az);
+            gl.uniform1f(uL.u_hook, 0);
+            gl.uniform1f(uL.u_burst, 0);
+            const R = 1.16;
+            gl.uniform1f(uL.u_R, R);
+            for (const slot of [lyr.prev, lyr.cur]) {
+              if (!slot) continue;
+              const g = geo(slot, 1, 6000);
+              gl.uniform1f(uL.u_sc, Math.min(0.16, (3.1 * R) / (slot.usedW / slot.rowH)) * (slot.chorus ? 1.1 : 1));
+              gl.uniform1f(uL.u_form, t - slot.born);
+              gl.uniform1f(uL.u_leave, slot.gone < Infinity ? t - slot.gone : -1);
+              gl.uniform1f(uL.u_dim, hook ? 0.2 : 0.38);
+              lyrUniforms(slot, t, -1);
+              gl.bindVertexArray(g.vao);
+              gl.drawArrays(gl.POINTS, 0, g.n);
+            }
+            if (hook) {
+              const g = geo(hook.slot, 1, 5000);
+              gl.uniform1f(uL.u_hook, 1);
+              gl.uniform1f(uL.u_sc, Math.min(0.5, 1.5 / (hook.slot.usedW / hook.slot.rowH)));
+              gl.uniform1f(uL.u_form, t - hook.t0);
+              gl.uniform1f(uL.u_leave, -1);
+              const b = hook.burst >= 0 ? (t - hook.burst) : 0;
+              gl.uniform1f(uL.u_burst, b > 0 ? 1 - Math.exp(-b * 2.2) : 0);
+              lyrUniforms(hook.line, t, hook.index);
+              gl.bindVertexArray(g.vao);
+              gl.drawArrays(gl.POINTS, 0, g.n);
+            }
+          }
 
           // comets
           let nc = 0;
@@ -494,6 +655,15 @@ void main(){
           PO.time = t;
           PO.bg = ctx.palette.bgRgb;
           post.finish(PO);
+          // the readable copy of the line, under the disc
+          if (lyr.cur || lyr.prev) {
+            const pal = ctx.palette;
+            const light = pal.id === 'dot' ? [255, 236, 220] : pal.rgb[2];
+            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.4; glowC[j] = pal.rgb[0][j] / 255 * 0.9; }
+            for (const slot of [lyr.prev, lyr.cur]) if (slot) lyr.drawText(slot, t, {
+              W, H, x: 0, y: -0.74, rowPx: H * (slot.chorus ? 0.088 : 0.074), dim: dimC, on: onC, glow: glowC, flash: Math.min(1, ctx.intensity)
+            });
+          }
         },
 
         dispose() {

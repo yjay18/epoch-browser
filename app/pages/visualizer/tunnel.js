@@ -35,6 +35,13 @@ uniform vec3 uSec;
 uniform vec3 uLite;
 uniform vec3 uCon;
 uniform vec3 uBg;
+// lyrics (§285): each word is an arch sign hanging in a ring ahead; the hook word is a portal written all round
+uniform sampler2D uTxt0, uTxt1;
+uniform int uWN;
+uniform vec4 uWBox[24], uWA[24];
+uniform float uWZ[24], uWSpan[24];
+uniform vec3 uTxtDim, uTxtOn, uTxtGlow;
+uniform float uTxtK;
 
 const float PI = 3.14159265;
 
@@ -144,6 +151,32 @@ void main() {
   float fogK = 1.0 - exp(-t * uFog);
   vec3 fogC = uBg * 0.5 + uAcc * 0.025;
   col = mix(col, fogC, fogK);
+
+  for (int i = 0; i < 24; i++) {
+    if (i >= uWN) break;
+    float tp = (uWZ[i] - ro.z) / rd.z;
+    if (tp < 0.05 || tp > t) continue;
+    vec3 pp = ro + rd * tp;
+    vec2 qq = pp.xy - path(uWZ[i]);
+    float r = length(qq);
+    vec4 A = uWA[i];
+    bool portal = A.w > 1.5;
+    float r0 = (portal ? 0.3 : 0.44) * uTxtK, r1 = (portal ? 0.8 : 0.79) * uTxtK;
+    if (r < r0 || r > r1) continue;
+    float ang = atan(qq.y, qq.x);
+    float s;
+    if (portal) s = 1.0 - fract((ang - uRoll * 0.5 - 1.5708) / uWSpan[i] + 0.5);
+    else {
+      float da = mod(ang - 1.5708 + PI, 2.0 * PI) - PI;
+      s = 0.5 - da / uWSpan[i];
+      if (s < 0.0 || s > 1.0) continue;
+    }
+    vec4 B = uWBox[i];
+    vec2 tuv = vec2(mix(B.x, B.z, s), mix(B.y, B.w, (r - r0) / (r1 - r0)));
+    vec3 tx = mod(A.w, 2.0) < 0.5 ? texture(uTxt0, tuv).rgb : texture(uTxt1, tuv).rgb;
+    float fogp = exp(-tp * uFog * 0.7);
+    col += (mix(uTxtDim, uTxtOn, A.y) * tx.r * (1.0 + 1.6 * A.z) + uTxtGlow * tx.b * (0.1 + 0.5 * A.y + 2.2 * A.z)) * A.x * fogp;
+  }
   float core = exp(-dot(uv, uv) * 9.0);
   col += uAcc * core * (0.05 + 0.06 * uGlow) + uLite * exp(-dot(uv, uv) * 80.0) * 0.04;
   o = vec4(col, 1.0);
@@ -286,6 +319,39 @@ void main() {
       let secName = '', secAge = 0;
       let wBuild = 0, wDrop = 0, wBreak = 0, tension = 0, warp = 0, rail = 0, hatE = 0, kickE = 0;
       let lastPhase = 0;
+      const lyr = DotVizLyricA.create(ctx, G, { font: 'sans', weight: 600, bold: 800, size: 120 });
+      const wBox = new Float32Array(96), wA = new Float32Array(96), wZ = new Float32Array(24), wSpan = new Float32Array(24);
+      const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3), dimD = new Float32Array(3), onD = new Float32Array(3), glowD = new Float32Array(3);
+      const PASS = 1.3, APPROACH = 5.5;
+      let portalHit = null;
+      // Place the words of a line on the rings ahead so each one reaches the camera as it is sung.
+      function placeWords(slot, t, k, n) {
+        const TW = DotVizLyricA.TW, TH = DotVizLyricA.TH;
+        const lineAt = lyr.lineAt(slot, t);
+        const fadeOut = slot.gone < Infinity ? clamp(1 - (t - slot.gone) / 1.2) : 1;
+        const arrive = clamp((t - slot.born) / 0.5);
+        for (let i = 0; i < slot.n && i < 16 && n < 24; i++) {
+          const rel = PASS + (slot.at[i] - lineAt) * APPROACH;
+          if (rel < -0.4 || rel > 30) continue;
+          const wd = slot.words[i], m = slot.size * 0.18;
+          const o = n * 4;
+          wBox[o] = (wd.x0 - m) / TW; wBox[o + 1] = 1 - (wd.cy + slot.size * 0.66) / TH;
+          wBox[o + 2] = (wd.x1 + m) / TW; wBox[o + 3] = 1 - (wd.cy - slot.size * 0.66) / TH;
+          const portal = i === slot.hook;
+          const aspect = (wd.x1 - wd.x0 + 2 * m) / (slot.size * 1.32);
+          if (portal) {
+            const one = (0.5 * aspect) / 0.55;
+            wSpan[n] = (2 * Math.PI) / Math.max(1, Math.floor((2 * Math.PI) / one));
+          } else wSpan[n] = Math.min(2.7, (0.35 * aspect) / 0.62);
+          wZ[n] = travel + rel;
+          wA[o] = arrive * fadeOut * (slot.chorus ? 1.25 : 1) * clamp((rel + 0.4) / 0.5);
+          wA[o + 1] = lyr.litAmount(slot, i, t);
+          wA[o + 2] = lyr.flashAmount(slot, i, t) * Math.min(1, ctx.intensity);
+          wA[o + 3] = (portal ? 2 : 0) + k;
+          n++;
+        }
+        return n;
+      }
 
       return {
         resize(w, h) {
@@ -344,6 +410,13 @@ void main() {
           hatE *= Math.exp(-dt * 12);
           kickE *= Math.exp(-dt * 8.5);
 
+          // lyrics: a sung word flares the ring it passes; the hook portal kicks the warp
+          lyr.frame(t, audio);
+          for (const i of lyr.fired) {
+            const id = Math.round((travel + PASS) / SPACING), slot = ((id % 16) + 16) % 16;
+            flash[slot] = Math.max(flash[slot], 1.1 * Math.min(1, K));
+            if (lyr.cur && i === lyr.cur.hook && !home) { warp = Math.max(warp, 0.5 * Math.min(1, K)); kickE = Math.max(kickE, 1); }
+          }
           lin(pal.rgb[0], acc, 1);
           lin(pal.rgb[1], sec, 1);
           lin(pal.id === 'dot' ? DOT_LITE : pal.rgb[2], lite, 1);
@@ -380,6 +453,23 @@ void main() {
           gl.uniform3fv(u.uLite, lite);
           gl.uniform3fv(u.uCon, con);
           gl.uniform3fv(u.uBg, bgc);
+          let nW = 0;
+          if (lyr.prev) nW = placeWords(lyr.prev, t, 1, nW);
+          if (lyr.cur) nW = placeWords(lyr.cur, t, 0, nW);
+          gl.uniform1i(u.uWN, nW);
+          if (nW) {
+            const light = pal.id === 'dot' ? DOT_LITE : pal.rgb[2];
+            lin(light, onC, 2.2); lin(light, dimC, 0.5); lin(pal.rgb[0], glowC, 1.6);
+            gl.uniform4fv(u.uWBox, wBox); gl.uniform4fv(u.uWA, wA);
+            gl.uniform1fv(u.uWZ, wZ); gl.uniform1fv(u.uWSpan, wSpan);
+            gl.uniform3fv(u.uTxtDim, dimC); gl.uniform3fv(u.uTxtOn, onC); gl.uniform3fv(u.uTxtGlow, glowC);
+            gl.uniform1f(u.uTxtK, shape[0] < 0.5 ? 1.08 : Math.cos(Math.PI / shape[0]) / Math.cos(Math.PI / 6));
+            gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, (lyr.cur || lyr.prev).tex);
+            gl.uniform1i(u.uTxt0, 2);
+            gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, (lyr.prev || lyr.cur).tex);
+            gl.uniform1i(u.uTxt1, 3);
+            gl.activeTexture(gl.TEXTURE0);
+          }
           G.drawFullscreen();
 
           // ---- bloom ----
@@ -406,6 +496,14 @@ void main() {
           gl.uniform1f(post.u.uTime, t % 100);
           gl.uniform1f(post.u.uVig, home ? 1.0 : 0.7);
           G.drawFullscreen();
+          // the readable copy stays sharp below the warp
+          if (lyr.cur || lyr.prev) {
+            const light = pal.id === 'dot' ? DOT_LITE : pal.rgb[2];
+            for (let j = 0; j < 3; j++) { onD[j] = light[j] / 255; dimD[j] = onD[j] * 0.4; glowD[j] = pal.rgb[0][j] / 255; }
+            for (const slot of [lyr.prev, lyr.cur]) if (slot) lyr.drawText(slot, t, {
+              W, H, x: 0, y: -0.76, rowPx: H * (slot.chorus ? 0.088 : 0.074), dim: dimD, on: onD, glow: glowD, flash: Math.min(1, K)
+            });
+          }
         },
 
         dispose() {

@@ -242,6 +242,43 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
       gl.bindBuffer(gl.ARRAY_BUFFER, lbo); gl.bufferData(gl.ARRAY_BUFFER, lData.byteLength, gl.DYNAMIC_DRAW);
       const lvao = mkVao(lbo, 48, [0, 1, 2], true);
 
+
+      // ----- lyrics (§285): every word is a constellation; its lines draw in the instant it is sung -----
+      const lyr = DotVizLyricA.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 112 });
+      const MAXLS = 2600, MAXLL = 3600;
+      const lsData = new Float32Array(MAXLS * 8), llData = new Float32Array(MAXLL * 12);
+      const lsbo = G.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, lsbo); gl.bufferData(gl.ARRAY_BUFFER, lsData.byteLength, gl.DYNAMIC_DRAW);
+      const lsvao = mkVao(lsbo, 32, [0, 1]);
+      const llbo = G.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, llbo); gl.bufferData(gl.ARRAY_BUFFER, llData.byteLength, gl.DYNAMIC_DRAW);
+      const llvao = mkVao(llbo, 48, [0, 1, 2], true);
+      const wx = new Float32Array(MAXLS), wy = new Float32Array(MAXLS), wz = new Float32Array(MAXLS);
+      const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3);
+      let hookFig = null;
+      // Stars at the letter strokes, linked to their nearest neighbours in the same word, swept left to right.
+      function skyOf(slot, step, max) {
+        if (slot.sky && slot.skyKey === step) return slot.sky;
+        const pts = lyr.points(slot, step, max), n = pts.length / 4;
+        const reach = (step * 4 * 1.55) / slot.rowH, edges = [], seed = new Float32Array(n);
+        const x0 = new Float32Array(16).fill(1e9), x1 = new Float32Array(16).fill(-1e9);
+        for (let i = 0; i < n; i++) { const w = pts[i * 4 + 2]; x0[w] = Math.min(x0[w], pts[i * 4]); x1[w] = Math.max(x1[w], pts[i * 4]); seed[i] = rand(); }
+        for (let i = 0; i < n; i++) {
+          let a = -1, ad = reach * reach, b = -1, bd = reach * reach;
+          for (let j = 0; j < n; j++) {
+            if (j === i || pts[j * 4 + 2] !== pts[i * 4 + 2]) continue;
+            const dx = pts[j * 4] - pts[i * 4], dy = pts[j * 4 + 1] - pts[i * 4 + 1], d2 = dx * dx + dy * dy;
+            if (d2 < ad) { b = a; bd = ad; a = j; ad = d2; } else if (d2 < bd) { b = j; bd = d2; }
+          }
+          for (const j of [a, b]) if (j > i || (j >= 0 && !edges.some(e => e[0] === j && e[1] === i))) if (j >= 0) {
+            const w = pts[i * 4 + 2], mid = (pts[i * 4] + pts[j * 4]) / 2;
+            edges.push([i, j, ((mid - x0[w]) / Math.max(0.01, x1[w] - x0[w])) * 0.32]);
+          }
+        }
+        slot.sky = { pts, n, edges, seed }; slot.skyKey = step;
+        return slot.sky;
+      }
+
       // ----- field stars (static) -----
       let fieldN = 0, builtQ = '';
       function buildField(q) {
@@ -426,7 +463,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           const pxs = H / (2 * Math.tan(FOV / 2));
 
           // drop -> figure
-          if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && figT > 3) startFigure(camZ, audio.bpm, snap && !audio.drop);
+          if ((audio.drop || (sec === 'drop' && prevSec !== 'drop')) && figT > 3 && !(lyr.active && ctx.lyrics?.mode === 'synced')) startFigure(camZ, audio.bpm, snap && !audio.drop);
           figT += dt;
           const formT = FORM_T, holdEnd = formT + barDur, relEnd = holdEnd + 1.8;
           let figW = 0;
@@ -470,7 +507,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           }
           // links on beats; build makes them denser and brighter
           const reach = 3.6 + 2.8 * wBuild + 1.2 * wDrop - 0.8 * wBreak;
-          const lstr = (0.55 + 0.5 * wBuild + 0.25 * wDrop) * (home ? 0.6 : 1);
+          const lstr = (0.55 + 0.5 * wBuild + 0.25 * wDrop) * (home ? 0.6 : 1) * (lyr.cur ? 0.5 : 1);
           if (audio.beat && !figActive) {
             const n = Math.round((1 + 3.5 * wBuild + 1.8 * wDrop - 0.5 * wBreak) * (home ? 0.7 : 1) * clamp(ctx.intensity, 0.5, 1.5));
             for (let j = 0; j < Math.max(sec === 'break' ? 0 : 1, n); j++) chain(2 + ((rand() * (3 + 3 * wBuild)) | 0), reach, 2.2 + rand() * 1.1 - 0.8 * wBuild, lstr, j * 0.02);
@@ -547,6 +584,88 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           gl.bindVertexArray(bvao);
           gl.drawArrays(gl.POINTS, 0, nb);
 
+
+          // ----- lyric constellations -----
+          lyr.frame(t, audio);
+          const cur = lyr.cur;
+          if (cur && cur.hook >= 0 && (!hookFig || hookFig.line !== cur)) {
+            const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
+            if (until <= 0.9) hookFig = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t };
+          }
+          let hookW = 0;
+          if (hookFig) {
+            const sung = hookFig.line.lit[hookFig.index];
+            const end = sung >= 0 ? sung + barDur * 1.2 : Infinity;
+            hookW = clamp((t - hookFig.t0) / 0.5) * (1 - clamp((t - end) / 1.8));
+            if (t - end > 1.8) hookFig = null;
+          }
+          let ns = 0, nll = 0;
+          const flashK = Math.min(1, ctx.intensity);
+          const sky = (slot, step, sc, yc, alpha, hook, only) => {
+            const S2 = skyOf(slot, step, hook ? 1100 : 900);
+            const base = ns;
+            const born = hook ? hookFig.t0 : slot.born, gone = hook ? Infinity : slot.gone;
+            for (let i = 0; i < S2.n && ns < MAXLS; i++) {
+              const p = i * 4, w = only >= 0 ? only : S2.pts[p + 2];
+              const ux = S2.pts[p], sd = S2.seed[i];
+              const a = clamp((t - born - sd * 0.35 - (ux * sc + 10) * 0.012) / 0.55);
+              const g = gone < Infinity ? clamp((t - gone - sd * 0.3) / 1.4) : 0;
+              const lit = lyr.litAmount(slot === hookFig?.slot ? hookFig.line : slot, w, t);
+              const fl = lyr.flashAmount(slot === hookFig?.slot ? hookFig.line : slot, w, t) * flashK;
+              const ea = a * a * (3 - 2 * a);
+              // world x runs right to left and y down on screen here, so the word is turned to read upright
+              const x = cx - ux * sc * (1 + 0.04 * g), y = cy - yc - S2.pts[p + 1] * sc, z = camZ + D + (1 - ea) * 7 + g * g * 9;
+              wx[ns] = x; wy[ns] = y; wz[ns] = z;
+              const o = ns * 8;
+              lsData[o] = x; lsData[o + 1] = y; lsData[o + 2] = z; lsData[o + 3] = sd * 1000;
+              lsData[o + 4] = (hook ? 0.034 : 0.03) * (1 + 1.2 * fl + 0.35 * kickE * lit) * (0.75 + 0.5 * sd);
+              lsData[o + 5] = lit > 0.5 && sd > 0.8 ? 0.9 : 0.3; lsData[o + 6] = 0.3;
+              lsData[o + 7] = ea * (1 - g) * alpha * (0.5 + 1.1 * lit + 3 * fl) * (hook ? 0.8 : 1) * (0.7 + 0.5 * S2.pts[p + 3]);
+              ns++;
+            }
+            for (const [i, j, delay] of S2.edges) {
+              if (nll >= MAXLL || base + i >= ns || base + j >= ns) continue;
+              const w = only >= 0 ? only : S2.pts[i * 4 + 2], src = slot === hookFig?.slot ? hookFig.line : slot;
+              const at = src.lit[w];
+              if (at < 0) continue;
+              const prog = clamp((t - at - delay * (hook ? 2.2 : 1)) / (hook ? 0.35 : 0.22));
+              if (prog <= 0) continue;
+              const g = gone < Infinity ? clamp((t - gone) / 0.8) : 0;
+              const fl = lyr.flashAmount(src, w, t) * flashK;
+              const o = nll * 12, A = base + i, B = base + j;
+              llData[o] = wx[A]; llData[o + 1] = wy[A]; llData[o + 2] = wz[A]; llData[o + 3] = prog;
+              llData[o + 4] = wx[B]; llData[o + 5] = wy[B]; llData[o + 6] = wz[B];
+              llData[o + 7] = alpha * (1 - g) * (hook ? 1.5 : 1.05) * (1 + 1.2 * fl + 0.4 * kickE);
+              const m = clamp(fl * 1.3);
+              llData[o + 8] = lerp(cols[0], cols[6], m) * 1.3; llData[o + 9] = lerp(cols[1], cols[7], m) * 1.3; llData[o + 10] = lerp(cols[2], cols[8], m) * 1.3;
+              llData[o + 11] = baseWL * (hook ? 1.6 : 1);
+              nll++;
+            }
+          };
+          const dprL = Math.max(1, H / 900), baseWL = 2 * dprL;
+          if (lyr.cur || lyr.prev || hookFig) {
+            const halfW = Math.tan(FOV / 2) * D * asp;
+            for (const slot of [lyr.prev, lyr.cur]) {
+              if (!slot) continue;
+              const units = slot.usedW / slot.rowH;
+              const sc = Math.min(slot.chorus ? 2.3 : 2, (halfW * 1.8) / units);
+              sky(slot, 3, sc, hookFig ? 3.3 : 1.5, 1 - 0.6 * hookW, false, -1);
+            }
+            if (hookFig) {
+              const units = hookFig.slot.usedW / hookFig.slot.rowH;
+              sky(hookFig.slot, 3, Math.min(3.6, (halfW * 1.8) / units), -0.6, hookW, true, hookFig.index);
+            }
+          }
+          if (ns) {
+            gl.useProgram(pStar);
+            gl.uniform1f(uS.u_wrap, 0); gl.uniform1f(uS.u_sharp, 0.85);
+            gl.uniform1f(uS.u_bright, 1);
+            gl.bindBuffer(gl.ARRAY_BUFFER, lsbo);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, lsData, 0, ns * 8);
+            gl.bindVertexArray(lsvao);
+            gl.drawArrays(gl.POINTS, 0, ns);
+          }
+
           // links + meteors
           let nl = 0;
           const st = S.links === 'thread' ? 0 : S.links === 'dotted' ? 2 : 1;
@@ -598,6 +717,18 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
             gl.bindVertexArray(lvao);
             gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, nl);
           }
+
+          if (nll) {
+            gl.useProgram(pLine);
+            gl.uniformMatrix4fv(uL.u_vp, false, VP);
+            gl.uniform2f(uL.u_res, W, H);
+            gl.uniform1f(uL.u_style, 1);
+            gl.uniform1f(uL.u_dpr, dprL);
+            gl.bindBuffer(gl.ARRAY_BUFFER, llbo);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, llData, 0, nll * 12);
+            gl.bindVertexArray(llvao);
+            gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, nll);
+          }
           gl.bindVertexArray(null);
           prevSec = sec;
 
@@ -609,6 +740,15 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           PO.time = t;
           PO.bg = ctx.palette.bgRgb;
           post.finish(PO);
+          // the readable line: a star-chart caption under the sky
+          if (lyr.cur || lyr.prev) {
+            const pal = ctx.palette;
+            const light = pal.id === 'dot' ? [255, 240, 228] : pal.rgb[2];
+            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.38; glowC[j] = pal.rgb[1][j] / 255 * 0.8; }
+            for (const slot of [lyr.prev, lyr.cur]) if (slot) lyr.drawText(slot, t, {
+              W, H, x: 0, y: -0.76, rowPx: H * (slot.chorus ? 0.085 : 0.072), dim: dimC, on: onC, glow: glowC, flash: Math.min(1, ctx.intensity)
+            });
+          }
         },
 
         dispose() {
