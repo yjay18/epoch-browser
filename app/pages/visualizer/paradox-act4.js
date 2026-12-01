@@ -346,6 +346,7 @@
       const morphs=[];
       let width=2,height=2, pose=null, current='orrery', transition=null, lastBar=-1;
       let release=-Infinity, buildStart=null, phaseOffset=0, lastPhase=0, lastRate=1;
+      let barEpoch=0, priorBarPhase=null;
       let kick=0, snare=0, hat=0;
       const dark=[.022,.032,.054], ivory=[.83,.78,.62], silver=[.63,.66,.72];
       function buffers(w,h) {
@@ -365,7 +366,7 @@
       }
       function start(b,tr,beat,t) {
         transition={a:current,b,tr,beat};
-        morphs.push({from:current,to:b,kind:tr,start:t,startBeat:beat});
+        morphs.push({a:current,b,kind:tr,t,beats:8,held:tr==='spring',end:-1});
         if(morphs.length>64) morphs.shift();
       }
       return {
@@ -383,7 +384,12 @@
           const w=Math.max(2,Math.round(outW*scale)), h=Math.max(2,Math.round(outH*scale));
           buffers(w,h);
           const section=audio.section;
-          const rawBeat=(audio.beatCount ?? Math.floor(t*(audio.bpm||120)/60))+(audio.beatPhase||0);
+          // The fixture only increments beatCount when it emits a beat event.
+          // Unwrap barPhase so sparse percussion cannot make the train reverse.
+          const phase=audio.barPhase ?? ((t*(audio.bpm||120)/240)%1);
+          if(priorBarPhase!==null && phase<priorBarPhase-.5) barEpoch++;
+          priorBarPhase=phase;
+          const rawBeat=(barEpoch+phase)*4;
           const beat=pose?.at == null ? rawBeat : pose.at*(audio.bpm||120)/60;
           const bar=Math.floor(beat/4);
           if(section==='build') buildStart ??= beat;
@@ -394,7 +400,9 @@
           const tick=beat*rate+phaseOffset;
           const step=tick-Math.floor(tick);
           const strike=(1-Math.exp(-step*27))*(1+.36*Math.exp(-step*16)*sin(step*38));
-          if(section!=='break') lastPhase=(Math.floor(tick)-1+strike+(audio.drop ? .46 : 0))/44*TAU;
+          const impulseAge=audio.drop?0:Math.max(0,beat-release);
+          const overrun=section==='drop'?.46*Math.exp(-impulseAge*.59):0;
+          if(section!=='break') lastPhase=(Math.floor(tick)-1+strike+overrun)/44*TAU;
           kick=audio.kick?.hit ? audio.kick.strength : kick*Math.exp(-dt*13);
           snare=audio.snare?.hit ? audio.snare.strength : snare*Math.exp(-dt*8);
           hat=audio.hat?.hit ? audio.hat.strength : hat*Math.exp(-dt*22);
@@ -493,6 +501,13 @@
           draw(meshes.hoop,dial,gold,0,[0,0,.043]);
           draw(meshes.hand,dial,blue,0,[0,0,mix(-.11,.16,dialAmount)],[.73,1,1],-.024*beat);
           draw(meshes.hand,dial,silver,0,[0,0,mix(-.12,.20,dialAmount)],[.55,1.4,1],-.008*beat+.91);
+          const moon=[dial[0],dial[1]-.32*dial[6],dial[2]+mix(-.20,.080,dialAmount),0,0,.016*beat,dial[6]*.245];
+          draw(meshes.plate,moon,blue,5);
+          draw(meshes.wire,moon,gold);
+          draw(meshes.plate,moon,ivory,4,[-.34,.14,.08],[.36,.36,.25]);
+          for(let i=0;i<5;i++) {
+            draw(meshes.jewel,moon,gold,2,orbit(.61,i*2.39,.06),[.036,.036,.03]);
+          }
           for(let i=0;i<3;i++) {
             const ring=group('ring',i);
             draw(meshes.hoop,ring,gold,0,[0,0,0],[1,1,1.1]);
@@ -501,14 +516,15 @@
           for(let i=0;i<5;i++) {
             const gear=group('gears',i);
             const count=[44,28,28,36,28][i];
-            const turn=(i%2===0?1:-1)*lastPhase*44/count+PI/count*i;
+            const trainAngle=(i%2===0?1:-1)*lastPhase*44/count;
+            const turn=(home?.65:1)*trainAngle+PI/count*i;
             draw(meshes.wheels[i],gear,gold,0,[0,0,0],[1,1,1],turn,i===0?escapeAmount*.24:0);
             draw(meshes.setting,gear,gold,0,[0,0,.06],[.20,.20,1]);
             draw(meshes.screw,gear,blue,0,[0,0,.17],[.13,.13,.55],turn);
           }
           for(let i=0;i<2;i++) {
             const balance=group('balances',i);
-            const swing=sin(beat*PI+i*.47)*(.34+.59*(audio.level||0));
+            const swing=section==='break'&&i===1?0:sin(beat*PI+i*.47)*(.34+.59*(audio.level||0));
             const coil=1+swing*.062-held*.15;
             draw(meshes.bridge,balance,blue,3,[0,0,-.29],[1.27,1.27,1.35]);
             draw(meshes.wire,balance,gold,0,[0,0,-.25],[1.26,1.26,1]);
