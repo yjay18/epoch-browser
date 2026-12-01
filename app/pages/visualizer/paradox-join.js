@@ -129,26 +129,26 @@ void main() {
   vec3 colA = texture(uA, v_uv).rgb;
   vec3 colB = texture(uB, v_uv).rgb;
 
-  // Cold-press paper fibre & watercolour absorption front (non-linear organic wave, never a plain dissolve).
-  float nCoarse = fbm3(p * 1.9 + vec2(3.1, -1.7));
-  float nMed = vnoise(p * 6.8 + vec2(nCoarse * 1.8, -nCoarse * 1.4));
+  // Cold-press paper fibre & broad sumi-e watercolour absorption front (non-linear organic wave, never a plain dissolve).
+  float nCoarse = fbm3(p * 1.42 + vec2(3.1, -1.7));
+  float nMed = vnoise(p * 4.8 + vec2(nCoarse * 1.6, -nCoarse * 1.2));
   float tooth = vnoise(gl_FragCoord.xy * 0.46);
   float fibre = 0.5 * (vnoise(p * vec2(96.0, 12.0)) + vnoise(p * vec2(12.0, 96.0)));
 
   // Organic watercolour absorption blooms from the centre + secondary cotton-paper pools.
-  float pool1 = length(p - vec2(-0.22, 0.12)) * 0.44;
-  float pool2 = length(p - vec2(0.42, -0.22)) * 0.48;
+  float pool1 = length(p - vec2(-0.18, 0.10)) * 0.42;
+  float pool2 = length(p - vec2(0.38, -0.20)) * 0.46;
   float radial = clamp(min(pool1, pool2), 0.0, 1.0);
 
   // Dark cosmic space absorbs into paper slightly earlier; bright glowing filaments linger briefly before quenching to ink!
   float peakA = max(colA.r, max(colA.g, colA.b));
   float strand = smoothstep(0.14, 0.68, peakA);
   float core = smoothstep(0.36, 0.92, peakA);
-  float front = nCoarse * 0.38 + nMed * 0.18 + radial * 0.30 + strand * 0.14;
+  float front = nCoarse * 0.36 + nMed * 0.16 + radial * 0.34 + strand * 0.14;
 
-  // Local paper-soak progress spread gently across uP 0..1 (organic edge visible at early, mid, and late!).
-  float sweep = uP * 1.24 - 0.12;
-  float soak = smoothstep(front - 0.20, front + 0.20, sweep);
+  // Local paper-soak progress spread smoothly across uP 0..1 (broad organic watercolour edge at early, mid, and late).
+  float sweep = uP * 1.32 - 0.16;
+  float soak = smoothstep(front - 0.25, front + 0.25, sweep);
   float wetRim = 4.0 * soak * (1.0 - soak);
 
   // Archival cotton paper texture emerging as darkness bleaches away.

@@ -2979,8 +2979,8 @@ void main() {
             else {
               const a = J.a, pace = ctx.settings.pace || 1;
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
-              if (barEdge) a.bars++;
-              a.age += dt;
+              if (barEdge && !ho) a.bars++;
+              if (!ho) a.age += dt;
               if (!suppressMorph) {
                 const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 2 : 3) * (home ? 2 : 1)) / pace));
                 if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
@@ -3011,7 +3011,7 @@ void main() {
             travel(cam, K);
             if (ho && ho.kind === '1to2' && ho.role === 'out') {
               // Dive into a glowing architectural lantern at centre while golden rim light intensifies.
-              const hp = clamp(ho.p), dive = ease5(hp), lensOpen = ease(clamp(hp / 0.34));
+              const hp = clamp(ho.p), dive = lerp(ease(hp), ease5(hp), 0.5), lensOpen = ease(clamp(hp / 0.30));
               cam.size *= lerp(1, 0.24, dive);
               cam.persp = lerp(cam.persp, 0.90, ease(hp));
               cam.elev = lerp(cam.elev, 0.12, ease(hp * 0.85));
