@@ -355,10 +355,11 @@ precision highp float;
 in vec2 v_uv;
 out vec4 o;
 uniform sampler2D uA;
+uniform vec2 uUvScale;
 uniform float uTime, uVig, uLift;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 void main() {
-  vec3 col = texture(uA, v_uv).rgb;
+  vec3 col = texture(uA, v_uv * uUvScale).rgb;
   vec2 d = v_uv - 0.5;
   col *= 1.0 - uVig * dot(d, d) * 1.6;
   col += uLift;
@@ -517,16 +518,8 @@ void main() {
   };
   const DOT_LITE = [255, 236, 218];
 
-  DotViz.register({
-    id: 'paradox',
-    name: 'Paradox',
-    description: 'One continuous shot through impossible architecture: every world morphs into the next, piece by piece, in time with the music.',
-    kind: 'gl',
-    accent: '255,179,107',
-    settings: [
-      { key: 'pace', label: 'Pace', type: 'range', min: 0.5, max: 2, step: 0.1, default: 1 },
-      { key: 'shadows', label: 'Shadows', type: 'toggle', default: true },
-    ],
+  DotViz._paradoxActs = DotViz._paradoxActs || {};
+  DotViz._paradoxActs.act1 = {
     create(ctx) {
       const G = ctx.gl, gl = G.gl;
       const rand = createRng(Math.floor(ctx.rand() * 4294967295));
@@ -1841,8 +1834,8 @@ void main() {
         const m = (clear - dist) / (Math.hypot(lx, ly, lz) || 1);
         o.x += lx * m; o.y += ly * m; o.z += lz * m;
       }
-      function matrices(c) {
-        const asp = rw / rh, un = c.unit;
+      function matrices(c, vrw, vrh) {
+        const asp = (vrw || rw) / Math.max(1, vrh || rh), un = c.unit;
         const size = c.size * Math.max(1, 1.6 / asp);
         const fov = lerp(0.012, 1.0, clamp(c.persp));
         const D = size / Math.tan(fov / 2);
@@ -1977,14 +1970,15 @@ void main() {
           }
         }
       }
-      function resolvePlain() {
+      function resolvePlain(flatAmt) {
         WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
+        const fl = flatAmt || 0;
         for (let f = 0; f < 3; f++) {
           const S = SA[f];
           for (let i = 0; i < S.n; i++) {
             load(S, i, pa, o.q);
             o.x = pa.x; o.y = pa.y; o.z = pa.z; o.sx = pa.sx; o.sy = pa.sy; o.sz = pa.sz;
-            o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = 0;
+            o.sa = o.sb = pa.sh; o.sf = 0; o.ma = o.mb = pa.mat; o.mf = 0; o.em = pa.em; o.vis = pa.vis; o.tint = pa.tint; o.bias = pa.bias; o.flat = fl;
             if (f === 2) o.y = cam.wy; else { play(i + f * 4000, false); if (!f) clearLens(); }
             push(f);
           }
@@ -2499,8 +2493,9 @@ void main() {
         const key = pal.id;
         if (c.look !== key) { chapterLook(c); c.look = key; }
       }
-      function renderWorld(c, t, q, skyRoll, flatN) {
-        matrices(c);
+      function renderWorld(c, t, q, skyRoll, flatN, vrw, vrh, expoBoost) {
+        const vw = vrw || rw, vh = vrh || rh;
+        matrices(c, vw, vh);
         upload();
         const shadows = ctx.settings.shadows !== false && q !== 'tile', dark = LK.dark, un = c.unit;
         const common = (u) => {
@@ -2527,14 +2522,14 @@ void main() {
           }
         }
         gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
-        gl.viewport(0, 0, rw, rh);
+        gl.viewport(0, 0, vw, vh);
         gl.clearColor(0, 0, 0, 1);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         // sky
         gl.disable(gl.DEPTH_TEST);
         gl.useProgram(sky.p);
         const s = sky.u, horizon = 0.12 - (c.elev - 0.5) * 0.45;
-        gl.uniform2f(s.uRes, rw, rh);
+        gl.uniform2f(s.uRes, vw, vh);
         gl.uniform1f(s.uRoll, skyRoll);
         gl.uniform1f(s.uTime, t % 1000);
         gl.uniform1f(s.uBass, e.bass);
@@ -2573,7 +2568,7 @@ void main() {
           gl.uniform1f(u.uFogNear, c.fogN * (1 - 0.3 * e.brk));
           gl.uniform1f(u.uFogFar, c.fogF * (1 - 0.3 * e.brk));
           gl.uniform1f(u.uHFog, c.hf);
-          gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K));
+          gl.uniform1f(u.uExpo, (ctx.mode === 'home' ? 0.8 : 1) * (1 + 0.12 * warp * e.K + 0.06 * kickE * e.K) * (expoBoost || 1));
           gl.uniform1f(u.uRipple, rippleAge);
           gl.uniform1f(u.uRipAmp, rippleAmp);
           gl.uniform1f(u.uDark, dark);
@@ -2604,7 +2599,7 @@ void main() {
         gl.disable(gl.DEPTH_TEST);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, tA.fbo);
-        gl.blitFramebuffer(0, 0, rw, rh, 0, 0, rw, rh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       }
 
@@ -2842,12 +2837,24 @@ void main() {
         tr.relDur = slow ? 4 / bps : 0.46;
         tr.tail = slow ? 4 / bps : 0.9;
       }
+      let entryIdx = 0;
+      const ENTRY_CHAPTERS = ['stairs', 'towers', 'cube', 'triangle'];
+      const viewFlatN = [0, 1, 0];
       return {
         resize(w, h) { W = w; H = h; sizeTargets(); },
+        isMorphing() { return !!J.tr; },
+        prepareHandoff(kind, role) {
+          if (kind === '3to1' && role === 'in') {
+            const id = ENTRY_CHAPTERS[entryIdx++ % ENTRY_CHAPTERS.length];
+            J.a = makeChapter(id, createRng('paradox:entry:' + id + ':' + entryIdx), id === 'stairs' ? 14 : 16);
+            J.b = null; J.tr = null; J.hold = false; J.a.bars = 0; J.a.age = 0;
+          }
+        },
 
         // Screenshot hook: hold the journey on chapter `a` (local beat `at`), optionally part-way through morph
         // `tr` to chapter `b` at progress `p` (`held`: p is how far through a build the held morph is).
         pose(spec) {
+          if (!spec) { J.hold = false; return; }
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
           J.b = null; J.tr = null; J.hold = true; J.spin = 0;
@@ -2861,15 +2868,19 @@ void main() {
         // Recording hook: the morphs played so far ({ t, end, kind, a, b, held, beats }).
         trace() { return J.log; },
 
-        frame(audio, t, dt) {
+        frame(audio, t, dt, opts) {
           if (ctx.quality !== lastQ) sizeTargets();
           syncPalette();
+          const outFbo = opts && opts.outFbo ? opts.outFbo : null;
+          const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
+          const ho = opts && opts.handoff ? opts.handoff : null;
+          const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);
           NOW = t;
 
           // adaptive resolution
-          if (t - dynAt > 1.2) {
+          if (!outFbo && t - dynAt > 1.2) {
             dynAt = t;
             const ms = ctx.frameMs;
             const nd = ms > 21 ? Math.max(0.55, dyn * 0.9) : ms < 15 && dyn < 1 ? Math.min(1, dyn * 1.05) : dyn;
@@ -2970,10 +2981,12 @@ void main() {
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
               if (barEdge) a.bars++;
               a.age += dt;
-              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 2 : 3) * (home ? 2 : 1)) / pace));
-              if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
-              else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
-              else if (barEdge && a.bars >= need) startMorph(secName, home, t);
+              if (!suppressMorph) {
+                const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 2 : 3) * (home ? 2 : 1)) / pace));
+                if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
+                else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
+                else if (barEdge && a.bars >= need) startMorph(secName, home, t);
+              }
               tr = J.tr;
               if (tr) J.b.rate = 0;
             }
@@ -2986,16 +2999,49 @@ void main() {
           }
 
           // ---- one world, one camera
+          const vrw = outFbo ? Math.min(rw, outW) : rw;
+          const vrh = outFbo ? Math.min(rh, outH) : rh;
           for (const L of ALL) L.n = 0;
           look(J.a);
           MATS.set(J.a.mats, 0);
-          let flatN = UP, skyRoll = 0;
+          let flatN = UP, skyRoll = 0, flatAmt = 0, expoBoost = 1;
           if (!tr) {
             emitChapter(J.a, SA, t);
             camOf(J.a, cam);
             travel(cam, K);
+            if (ho && ho.kind === '1to2' && ho.role === 'out') {
+              // Dive into a glowing architectural lantern at centre while golden rim light intensifies.
+              const hp = clamp(ho.p), dive = ease5(hp), lensOpen = ease(clamp(hp / 0.34));
+              cam.size *= lerp(1, 0.24, dive);
+              cam.persp = lerp(cam.persp, 0.90, ease(hp));
+              cam.elev = lerp(cam.elev, 0.12, ease(hp * 0.85));
+              expoBoost = 1 + 0.30 * Math.sin(PI * hp);
+              const fov = lerp(0.012, 1.0, clamp(cam.persp)), D = (cam.size * Math.max(1, 1.6 / (vrw / vrh))) / Math.tan(fov / 2);
+              const el = clamp(cam.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(cam.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(cam.yaw);
+              EYE[0] = cam.tx + dx * D; EYE[1] = cam.ty + dy * D; EYE[2] = cam.tz + dz * D; EYE[3] = -dx; EYE[4] = -dy; EYE[5] = -dz; EYE[6] = D; EYE[7] = 1;
+              // Emit a glowing central lantern orb & luminous frame right at the dive target.
+              if (lensOpen > 0.01) {
+                SINK = SA; FAM = 0; ESC = 1;
+                const lr = cam.size * 0.12 * lensOpen * (1 + 0.35 * ease(hp));
+                E(BALL, cam.tx, cam.ty, cam.tz, lr, lr, lr, 6, (1.2 + 1.8 * hp) * lensOpen);
+                rot(0, 1, 0, t * 0.65);
+                E(ARCH, cam.tx, cam.ty, cam.tz, lr * 2.4, lr * 2.4, lr * 0.28, 6, (0.65 + 0.8 * hp) * lensOpen);
+              }
+            } else if (ho && ho.kind === '3to1' && ho.role === 'in') {
+              // Extrude out of the sketchbook's isometric drawing plane into sunlit 3D architecture.
+              const hp = clamp(ho.p), settle = ease5(hp);
+              cam.elev = lerp(0.64, cam.elev, settle);
+              cam.persp = lerp(0.16, cam.persp, settle);
+              cam.size *= lerp(1.06, 1.0, settle);
+              flatAmt = (1 - ease5(clamp((hp - 0.08) / 0.72))) * 0.78;
+              const el = clamp(cam.elev, -1.5, 1.52);
+              viewFlatN[0] = Math.cos(el) * Math.sin(cam.yaw);
+              viewFlatN[1] = Math.sin(el);
+              viewFlatN[2] = Math.cos(el) * Math.cos(cam.yaw);
+              flatN = viewFlatN;
+            }
             lookMix(J.a.sky, J.a.sky, 0);
-            resolvePlain();
+            resolvePlain(flatAmt);
           } else {
             look(J.b);
             MATS.set(J.b.mats, 24);
@@ -3012,28 +3058,31 @@ void main() {
             flatN = tr.n; skyRoll = tr.skyRoll;
             resolveMorph(tr);
           }
-          renderWorld(cam, t, q, skyRoll, flatN);
+          renderWorld(cam, t, q, skyRoll, flatN, vrw, vrh, expoBoost);
 
-          // ---- post to screen
-          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-          gl.viewport(0, 0, W, H);
+          // ---- post to output framebuffer (screen or offscreen handover FBO)
+          gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+          gl.viewport(0, 0, outW, outH);
           gl.useProgram(post.p);
           const u = post.u;
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tA.texture); gl.uniform1i(u.uA, 0);
+          gl.uniform2f(u.uUvScale, vrw / rw, vrh / rh);
           gl.uniform1f(u.uTime, t % 100);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
           gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K));
           G.drawFullscreen();
 
-          // ---- lyrics (full screen only)
-          const L = ctx.lyrics;
-          const lyricOn = !!(L && L.enabled && (mode === 'full' || mode === 'alone'));
-          lyricsUpdate(t, audio, lyricOn);
-          if (lyricOn) lyricsDraw(t);
+          // ---- lyrics (full screen only, outside offscreen handover)
+          if (!outFbo) {
+            const L = ctx.lyrics;
+            const lyricOn = !!(L && L.enabled && (mode === 'full' || mode === 'alone'));
+            lyricsUpdate(t, audio, lyricOn);
+            if (lyricOn) lyricsDraw(t);
+          }
         },
 
         dispose() {},
       };
     },
-  });
+  };
 })();

@@ -14240,3 +14240,38 @@ played by one engine.
   axis, so flying through a structure never fills the frame with one face.
 - `pose()` takes the new morph names (and `held`), and `trace()` lists the morphs played,
   for the hidden shots and recording harnesses.
+
+## 290. Paradox Join: one continuous three-act journey
+
+All three Paradox acts are combined into the single public visualizer design (`id: 'paradox'`,
+`name: 'Paradox'`) so a continuous three-minute song travels seamlessly through impossible
+architecture, cosmic light and glass, and a living sketchbook (`Act I -> Act II -> Act III -> Act I`)
+without cuts, wipes, or plain cross-fades.
+
+- `pages/visualizer/paradox.js` (Act I), `pages/visualizer/paradox-act2.js` (Act II), and
+  `pages/visualizer/paradox-act3.js` (Act III) register their factories onto internal namespace
+  `DotViz._paradoxActs` instead of registering three separate public designs. Each act's
+  `frame(audio, t, dt, opts)` accepts optional offscreen output (`outFbo`, `outW`, `outH`),
+  `suppressMorph`, and `handoff` state (`{ kind, role, p }`) so it renders straight to screen
+  with zero overhead outside a handover and drives its own in-world camera/geometry motion
+  during an inter-act handover.
+- `pages/visualizer/paradox-join.js` registers the single `'paradox'` design in `DotViz`,
+  instantiates all three acts with isolated deterministic sub-PRNGs, and orchestrates bar-locked
+  act pacing (~46–54 s per act at 120 BPM, longer/calmer in `home` mode) with 12-beat (6 s)
+  in-world handovers:
+  - **1 -> 2 (Architecture -> Light & Glass):** Act I pushes into a glowing central architectural
+    lantern while a curved refractive glass portal with prismatic rim dispersion opens around
+    Act II's live raymarched light world.
+  - **2 -> 3 (Light & Glass -> Living Sketchbook):** dark cosmic space bleaches organically into
+    textured cold-press cotton paper along multi-scale fBm/watercolour fronts while Act II's
+    bright strands invert and condense into wet India ink as Act III sketches along the emerging
+    ink ridges with live fountain-pen nibs.
+  - **3 -> 1 (Living Sketchbook -> Architecture):** Act III lifts to full solid 3D and aligns to
+    Act I's isometric angle as directional architectural sunlight floods across the paper and
+    Act I's blocks extrude out of the drawing plane inside crisp blueprint contours.
+- During a handover, both acts render into adaptive-budget offscreen targets (`<= 1.60e6` px
+  each) with `DotVizGL.resetState()` between sub-act passes so 4K (`3840x2160`) median and p95
+  frame times stay below 16 ms across all three acts and all three handovers.
+- `pose()` preserves full backward compatibility for `test/paradox-shots.js` (no `act` field
+  routes directly to Act I) and adds `{ act: 1 | 2 | 3, ... }` and
+  `{ handoff: '1to2' | '2to3' | '3to1', p }` for deterministic stills and GPU timing.

@@ -555,6 +555,9 @@
         "pages/visualizer/listener.js",
         "pages/visualizer/orbit.js",
         "pages/visualizer/paradox.js",
+        "pages/visualizer/paradox-act2.js",
+        "pages/visualizer/paradox-act3.js",
+        "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
         "pages/visualizer/topography.js",
@@ -4720,6 +4723,11 @@
       "summary": "Paradox, a visualizer journey through impossible architecture with many transitions",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "285", "scope": "Paradox draws lyrics as painted letters that extrude as they are sung"}]
+    },
+    "290": {
+      "summary": "Paradox Join combines all three Paradox acts into one continuous shot with three in-world handovers",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "286", "scope": "Paradox plays Act I, Act II, and Act III as one continuous journey under id paradox"}]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
