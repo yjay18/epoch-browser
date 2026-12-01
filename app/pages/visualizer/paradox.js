@@ -485,7 +485,7 @@ void main() {
   const HOLDS = ['flatten', 'lathe', 'ribbon', 'gravity'];
   // Calmer choreographies for lattice/spiral pairs so pieces never whip past the lens.
   const CALM_BUSY = ['flatten', 'lathe', 'align', 'tiles', 'fold'];
-  const SPIRAL_MORPH = ['flatten', 'lathe', 'align', 'ripple'];
+  const SPIRAL_MORPH = ['flatten', 'lathe', 'align', 'tiles'];
   const POOL = {
     calm: ['tiles', 'fold', 'flatten', 'lathe', 'growth', 'dive', 'ripple', 'flythrough', 'ribbon'],
     drop: ['quarter', 'ripple', 'gravity', 'flythrough', 'growth', 'dive', 'tiles', 'ribbon'],
@@ -1287,8 +1287,8 @@ void main() {
             E(BALL, 0, 0, -24, beaconS, beaconS, beaconS, 6, 1.0 + e.drop * 0.6);
           },
           cam(e, P, c) {
-            c.tx = 0; c.ty = 0; c.tz = -5.0;
-            c.yaw = Math.sin(e.lt * 0.12) * 0.04; c.elev = 0.02; c.size = 4.4; c.persp = 0.5;
+            c.tx = 0; c.ty = 0; c.tz = -4.2;
+            c.yaw = Math.sin(e.lt * 0.12) * 0.04; c.elev = 0.02; c.size = 3.5; c.persp = 0.46;
             c.roll = 0;
             c.sunAz = 0.55; c.sunEl = 0.55; c.lr = 16; c.fogN = 5; c.fogF = 30;
           },
@@ -1656,6 +1656,7 @@ void main() {
         const isBusy = isSpiral || aId === 'lattice' || bId === 'lattice';
         const allow = isSpiral ? SPIRAL_MORPH : isBusy ? CALM_BUSY : null;
         let c = pool.filter((k) => k !== J.lastM && (!allow || allow.includes(k)));
+        if (!c.length && allow) c = allow.filter((k) => k !== J.lastM);
         if (!c.length) c = pool.filter((k) => k !== J.lastM);
         if (!c.length) c = pool.slice();
         // On a break, feature impossible alignment if it has not been seen as often yet.
@@ -1776,7 +1777,7 @@ void main() {
       // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
       // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = TRAV, amp = lvlS * (0.42 + 1.08 * wDrop) * (1 - 0.76 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = lvlS * (0.58 + 0.72 * wDrop) * (1 - 0.84 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
         // Slow architectural light sweep across the world, most noticeable in grand calm arcs.
         c.sunW += Math.sin(th * 0.5) * 0.28;
@@ -1791,9 +1792,9 @@ void main() {
         const pan = (1 - fr + ill) * 0.065 * amp * c.size;
         c.tx += Math.cos(c.yaw) * pan * cs;
         c.tz -= Math.sin(c.yaw) * pan * cs;
-        c.ty += pan * 0.5 * Math.sin(th) - hitS.x * c.size * 0.045;
-        // a break is wide and slow; every kick pushes in, much harder on a drop
-        c.size *= (1 + 0.09 * amp * Math.sin(th + 1)) * (1 + 0.12 * wBreak) * (1 - (0.02 + 0.065 * wDrop) * dolly.x * Math.min(1.3, K));
+        c.ty += pan * 0.5 * Math.sin(th) - hitS.x * c.size * 0.035;
+        // a break is wide and slow; every kick pushes in, clearly harder on a drop
+        c.size *= (1 + 0.09 * amp * Math.sin(th + 1)) * (1 + 0.12 * wBreak) * (1 - (0.018 + 0.034 * wDrop) * (1 - 0.8 * wBreak) * dolly.x * Math.min(1.3, K));
         // where the lens is, so that nothing passes through it (see `clearLens`)
         const fov = lerp(0.012, 1.0, clamp(c.persp)), D = (c.size * Math.max(1, 1.6 / (rw / rh))) / Math.tan(fov / 2);
         const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
@@ -2232,12 +2233,12 @@ void main() {
             break;
           }
           case 'align':
-            // to the one orthographic angle; later a full orbit shows what the pieces did in depth
+            // to the one orthographic angle; later a stately half-orbit reveals what the pieces did in depth
             m = ease5(P / 0.2) * (1 - ease5((P - 0.4) / 0.35));
             out.persp *= 1 - m;
             out.elev = lerp(out.elev, ISO, m);
-            out.yaw = mixA(out.yaw, tr.yawN, m) + TAU * dir * ease5((P - 0.4) / 0.6);
-            out.size *= 1 - 0.14 * ease(P / 0.45) * (1 - ease5((P - 0.4) / 0.5));       // a slow push while nothing seems to move
+            out.yaw = mixA(out.yaw, tr.yawN, m) + PI * 1.1 * dir * ease5((P - 0.4) / 0.6);
+            out.size *= 1 - 0.12 * ease(P / 0.45) * (1 - ease5((P - 0.4) / 0.5));       // a slow push while nothing seems to move
             break;
           case 'flythrough':
             out.persp = lerp(out.persp, 0.9, bp);
@@ -2836,7 +2837,7 @@ void main() {
         if (J.log.length) J.log[J.log.length - 1].end = t;
       }
       function release(tr, t, slow, bps) {
-        tr.rel = t - (slow ? 0 : 0.055); tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
+        tr.rel = t - (slow ? 0 : 0.034); tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
         tr.relSpin = wrapPi(tr.spin);
         tr.relDur = slow ? 4 / bps : 0.46;
         tr.tail = slow ? 4 / bps : 0.9;
@@ -2878,17 +2879,17 @@ void main() {
           // ---- envelopes: sections, onsets, low-passed bands. Nothing geometric reads a raw band value.
           if (audio.section !== secName) { secName = audio.section; secAge = 0; }
           secAge += dt;
-          const ez = 1 - Math.exp(-dt * 2);
+          const ez = 1 - Math.exp(-dt * (secName === 'break' ? 4 : 2));
           wDrop += ((secName === 'drop' ? 1 : 0) - wDrop) * ez;
           wBreak += ((secName === 'break' ? 1 : 0) - wBreak) * ez;
           wBuild += ((secName === 'build' ? 1 : 0) - wBuild) * ez;
-          const hard = 0.42 + 1.18 * wDrop;                  // the drums hit much harder in a drop
+          const hard = 0.48 + 0.78 * wDrop;                  // the drums hit clearly harder in a drop
           if (audio.kick.hit || audio.drop) {
             const a = audio.drop ? 1 : 0.6 + 0.4 * audio.kick.strength;
             kickE = Math.max(kickE, a);
             rippleAge = 0; rippleAmp = audio.drop ? 1 : 0.16 * hard;
-            onset(EV.k, t, a * (audio.drop ? 2.2 : hard), nKick++, 5);
-            dollyT = Math.max(dollyT, a * (audio.drop ? 2.2 : hard));
+            onset(EV.k, t, a * (audio.drop ? 1.8 : hard), nKick++, 5);
+            dollyT = Math.max(dollyT, a * (audio.drop ? 1.8 : hard));
           }
           if (audio.drop) { warp = 1; hitT = 1; }
           if (audio.snare.hit && t - lastSnare > 0.2) { lastSnare = t; onset(EV.s, t, 0.6 + 0.4 * audio.snare.strength, nSnare++, 3); }
@@ -2906,15 +2907,15 @@ void main() {
             for (let i = 0; i < 128; i++) { const v = audio.spectrum[i]; specS[i] += (v - specS[i]) * (1 - Math.exp(-dt * (v > specS[i] ? 12 : 4))); }
           }
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
-          e.K = K * (0.68 + 0.62 * wDrop) * (1 - 0.55 * wBreak);
+          e.K = K * (0.78 + 0.52 * wDrop) * (1 - 0.68 * wBreak);
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
-          PLAYK = Math.min(1.5, K) * (0.38 + 1.72 * wDrop) * (1 - 0.8 * wBreak);
+          PLAYK = Math.min(1.5, K) * (0.55 + 1.1 * wDrop) * (1 - 0.88 * wBreak);
 
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
-          TRAV += ((dt * bps) / 32) * TAU * (0.52 + 1.48 * wDrop - 0.32 * wBreak);   // grand slow arcs in calm, lively in drop, quietest in break
+          TRAV += ((dt * bps) / 32) * TAU * (0.72 + 0.88 * wDrop - 0.58 * wBreak);   // grand slow arcs in calm, lively in drop, quietest in break
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 
@@ -2969,7 +2970,7 @@ void main() {
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
               if (barEdge) a.bars++;
               a.age += dt;
-              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 4) * (home ? 2 : 1)) / pace));
+              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 3) * (home ? 2 : 1)) / pace));
               if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
               else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
               else if (barEdge && a.bars >= need) startMorph(secName, home, t);
@@ -2979,7 +2980,7 @@ void main() {
           }
           for (const c of [J.a, J.b]) {
             if (!c) continue;
-            c.lt += dt * c.rate * (0.65 + 0.65 * wDrop) * (1 - 0.6 * wBreak); c.lb += dt * bps * c.rate;
+            c.lt += dt * c.rate * (0.75 + 0.55 * wDrop) * (1 - 0.75 * wBreak); c.lb += dt * bps * c.rate;
             if (audio.kick.hit && c.rate > 0.5) c.kicks++;
             if (audio.snare.hit && c.rate > 0.5 && t - c.snAt > 0.5) { c.snares++; c.snAt = t; }
           }
@@ -3021,7 +3022,7 @@ void main() {
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tA.texture); gl.uniform1i(u.uA, 0);
           gl.uniform1f(u.uTime, t % 100);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
-          gl.uniform1f(u.uLift, home ? 0 : Math.min(0.07, 0.07 * warp * warp * K));
+          gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K));
           G.drawFullscreen();
 
           // ---- lyrics (full screen only)
