@@ -468,26 +468,28 @@ void main() {
   // Morph choreographies. L: length in beats. dep: when pieces leave, as a share of the morph. F: flight, as a
   // share of the morph. Every one is played by the same engine (see `resolveMorph`).
   const MORPH = {
-    flatten: { L: 16, dep: [0.27, 0.5], F: 0.22 },
-    align: { L: 32, dep: [0.06, 0.2], F: 0.65 },
-    fold: { L: 16, dep: [0.28, 0.5], F: 0.22 },
-    flythrough: { L: 16, dep: [0.05, 0.5], F: 0.4 },
-    dive: { L: 16, dep: [0.05, 0.5], F: 0.4 },
+    flatten: { L: 16, dep: [0.27, 0.5], F: 0.24 },
+    align: { L: 24, dep: [0.06, 0.2], F: 0.65 },
+    fold: { L: 16, dep: [0.28, 0.5], F: 0.24 },
+    flythrough: { L: 16, dep: [0.05, 0.5], F: 0.42 },
+    dive: { L: 16, dep: [0.05, 0.5], F: 0.42 },
     ribbon: { L: 16, dep: [0.05, 0.45], F: 0.5 },
-    gravity: { L: 8, dep: [0.1, 0.5], F: 0.4 },
-    quarter: { L: 16, dep: [0, 1], F: 0.125 },
-    growth: { L: 16, dep: [0, 1], F: 0.125 },
-    ripple: { L: 8, dep: [0.06, 0.6], F: 0.25 },
+    gravity: { L: 8, dep: [0.1, 0.5], F: 0.42 },
+    quarter: { L: 16, dep: [0, 1], F: 0.16 },
+    growth: { L: 16, dep: [0, 1], F: 0.18 },
+    ripple: { L: 12, dep: [0.08, 0.56], F: 0.34 },
     lathe: { L: 16, dep: [0.08, 0.5], F: 0.45 },
-    tiles: { L: 16, dep: [0.06, 0.55], F: 0.375 },
+    tiles: { L: 16, dep: [0.06, 0.55], F: 0.38 },
   };
   // A build holds one of these in a tense in-between state until the drop.
-  const HOLDS = ['ribbon', 'gravity', 'flatten', 'lathe'];
-  const TUNNEL = ['flythrough', 'dive', 'lathe', 'ribbon', 'flatten', 'align'];
+  const HOLDS = ['flatten', 'lathe', 'ribbon', 'gravity'];
+  // Calmer choreographies for lattice/spiral pairs so pieces never whip past the lens.
+  const CALM_BUSY = ['flatten', 'lathe', 'align', 'tiles', 'fold'];
+  const SPIRAL_MORPH = ['flatten', 'lathe', 'align', 'ripple'];
   const POOL = {
     calm: ['tiles', 'fold', 'flatten', 'lathe', 'growth', 'dive', 'ripple', 'flythrough', 'ribbon'],
     drop: ['quarter', 'ripple', 'gravity', 'flythrough', 'growth', 'dive', 'tiles', 'ribbon'],
-    break: ['align', 'dive', 'ribbon', 'lathe', 'fold'],
+    break: ['align', 'dive', 'lathe', 'fold', 'ribbon'],
     home: ['ripple', 'tiles', 'fold', 'flatten', 'lathe', 'align'],
   };
   const IN = (list) => (id) => list.includes(id);
@@ -509,9 +511,9 @@ void main() {
   // travelling camera may orbit; ill, the chapter is an impossible figure that needs its one angle; view, flatten onto an
   // elevation (the chapter faces the camera) instead of a plan.
   const CHX = {
-    stairs: { t0: 2.5, free: 0.6, ill: 1 }, triangle: { t0: 16, free: 0.6, ill: 1 }, towers: { t0: 3, free: 1 }, cutouts: { t0: 16, free: 0.6, view: 1 },
-    cube: { t0: 16, free: 0.7 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.5 },
-    spiral: { t0: 16, free: 0.1, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.5 }, cathedral: { t0: 16, free: 1, view: 1 },
+    stairs: { t0: 2.5, free: 0.55, ill: 1 }, triangle: { t0: 16, free: 0.55, ill: 1 }, towers: { t0: 3, free: 1 }, cutouts: { t0: 16, free: 0.6, view: 1 },
+    cube: { t0: 16, free: 0.7 }, islands: { t0: 16, free: 1 }, moire: { t0: 16, free: 1 }, lattice: { t0: 16, free: 0.32 },
+    spiral: { t0: 16, free: 0.16, view: 1 }, eclipse: { t0: 16, free: 1 }, abyss: { t0: 16, free: 0.5 }, cathedral: { t0: 16, free: 1, view: 1 },
   };
   const DOT_LITE = [255, 236, 218];
 
@@ -729,6 +731,17 @@ void main() {
       }
 
       // ---------------------------------------------------------------- chapters
+      // Smooth beat-locked window glow (0..1): eases between beat states with a warm filament flicker on beats.
+      function winGlow(lb, hat, seed, stepBeats, thresh) {
+        const b = lb / stepBeats, b0 = Math.floor(b), f = b - b0;
+        const v0 = hash(seed + b0 * 1.37) > thresh ? 1 : 0;
+        const v1 = hash(seed + (b0 + 1) * 1.37) > thresh ? 1 : 0;
+        let g = lerp(v0, v1, ease(clamp(f / 0.42)));
+        if (v1 > v0 && f < 0.34) g *= 0.7 + 0.3 * Math.abs(Math.sin(f * 34 + seed));
+        return clamp(g + hat * 0.24 * (hash(seed + b0 * 7.1) > 0.45 ? 1 : 0));
+      }
+      // Quantised bar progress: steps up by 1 on every bar downbeat with a crisp 0.38-bar ease.
+      const barCont = (lb) => { const b = Math.floor(lb / 4); return b + ease(clamp(((lb / 4) - b) / 0.38)); };
       // Each: init(r) -> params; build(e, P) emits instances; cam(e, P, c) fills the camera; style: sky.
       const CH = {
         stairs: {
@@ -756,6 +769,8 @@ void main() {
             E(BOX, A / 2, yb - 0.2, A / 2, A + 1.9, 0.4, A + 1.9, 4, 0);
             E(BOX, A / 2, yb - 0.75, A / 2, A + 3.1, 0.7, A + 3.1, 0, 0);
             E(BOX, A / 2, yb - 1.4, A / 2, A + 1.2, 0.6, A + 1.2, 5, 0);
+            // Bar-by-bar extension: stepped perimeter piers and folded outer treads extend one flank per bar.
+            const bc = barCont(e.lb), bCycle = (bc % 8), extPhase = bCycle < 4 ? bCycle : 8 - bCycle;
             const ballF = e.lb, bi = Math.floor(ballF) % n, bf = ballF - Math.floor(ballF);
             for (let i = 0; i < n; i++) {
               const [x, z, ux, uz] = P.path[i];
@@ -764,21 +779,32 @@ void main() {
               const wave = e.bass * 0.16 * e.K * Math.sin((i / n) * TAU * 2 - e.lb * PI);
               const top = (i * rise + wave) * k + yb * 0.04 * (1 - k);
               const side = i < P.a ? 1 : i < 2 * P.a ? 2 : i < 2 * P.a + P.c ? 3 : 5;
+              const flank = i < P.a ? 0 : i < 2 * P.a ? 1 : i < 2 * P.a + P.c ? 2 : 3;
+              const ext = clamp(extPhase - flank * 0.85);
               const body = top - 0.55 - yb;
               E(BOX, x, yb + body / 2, z, 1, body, 1, 0, 0);
               E(BOX, x, yb + 0.9, z, 1.03, 0.22, 1.03, 4, 0);
               E(BOX, x, top - 0.3, z, 1, 0.5, 1, side, 0);
-              // A window or a door on the walls the camera sees.
+              // Outer architectural cornice/balustrade step extending on each bar.
+              const ox = uz, oz = -ux;
+              if (ox > 0 || oz > 0) {
+                const bh = 0.08 + 0.58 * ext;
+                E(BOX, x + ox * (0.52 + 0.12 * ext), yb + 0.3 + bh * 0.5, z + oz * (0.52 + 0.12 * ext), ox ? 0.26 : 0.92, bh, oz ? 0.26 : 0.92, side, 0);
+              }
+              // A window or a door on the walls the camera sees (eased beat-locked glow).
               const wv = P.win[i];
               if (wv > 0.45 && k > 0.9) {
-                const ox = uz, oz = -ux;
                 if (ox > 0 || oz > 0) {
-                  const wy = yb + 1.7 + (top - yb - 2.6) * wv, lit = hash(i * 5.1 + Math.floor(e.lt * 0.7)) > 0.7 - e.hat * 0.4;
+                  const wy = yb + 1.7 + (top - yb - 2.6) * wv;
+                  const glw = winGlow(e.lb, e.hat, i * 5.1, 2, 0.58 - e.drop * 0.2);
                   if (wv > 0.85) {
                     E(BOX, x + ox * 0.5, wy - 0.25, z + oz * 0.5, ox ? 0.06 : 0.42, 0.6, oz ? 0.06 : 0.42, 4, 0);
                     if (ox) rot(0, 1, 0, PI / 2);
                     E(CYL, x + ox * 0.5, wy + 0.05, z + oz * 0.5, 0.42, 0.42, 0.06, 4, 0);
-                  } else E(BOX, x + ox * 0.5, wy, z + oz * 0.5, ox ? 0.06 : 0.3, 0.42, oz ? 0.06 : 0.3, lit ? 6 : 4, lit ? 0.8 : 0);
+                  } else {
+                    TINT = glw * 1.1;
+                    E(BOX, x + ox * 0.5, wy, z + oz * 0.5, ox ? 0.06 : 0.3, 0.42, oz ? 0.06 : 0.3, 4, glw * 0.6);
+                  }
                 }
               }
               // The tread folds over onto its column like a turned page.
@@ -807,7 +833,7 @@ void main() {
           },
           cam(e, P, c) {
             c.tx = P.a / 2; c.ty = P.n * P.rise * 0.3 - 1.2; c.tz = P.a / 2;
-            c.yaw = PI / 4 + 0.012 * Math.sin(e.lt * 0.31) * e.K; c.elev = P.el; c.size = P.a * 0.95 + 2.2; c.persp = 0;
+            c.yaw = PI / 4; c.elev = P.el; c.size = P.a * 0.95 + 2.2; c.persp = 0;
             c.sunAz = -0.45; c.sunEl = 0.62; c.lr = P.a * 2 + 5; c.fogN = 3; c.fogF = 16;
           },
         },
@@ -830,10 +856,12 @@ void main() {
           build(e, P) {
             center(P.cx, P.cy, P.cz, P.L, P.cy - P.L);
             const n = P.cubes.length;
-            // Turns once every two bars and settles where the ends meet; the impossible joint lights up.
-            const f = (e.lb / 8) % 1;
-            const spin = ease5(clamp((f - 0.5) / 0.45)) * TAU * P.dir;
+            // Rests aligned on the impossible joint across the phrase downbeat, turns once mid-phrase and clicks back.
+            const f = ((e.lb / 16) % 1 + 1) % 1;
+            const spin = ease5(clamp((f - 0.42) / 0.44)) * TAU * P.dir;
             const sm = Math.abs(spin % TAU), aligned = 1 - clamp(Math.min(sm, TAU - sm) * 3);
+            // Bar-by-bar development: stepped collar ribs extend sequentially along the 3 arms each bar.
+            const bc = barCont(e.lb), armStep = bc % 6, armExt = armStep < 3 ? armStep : 6 - armStep;
             const wave = (e.lb * 2) % n;
             const cs = Math.cos(spin), sn = Math.sin(spin);
             for (let i = 0; i < n; i++) {
@@ -841,7 +869,8 @@ void main() {
               const dx = x - P.cx, dz = z - P.cz;
               const rx = P.cx + cs * dx + sn * dz, rz = P.cz - sn * dx + cs * dz;
               let d = Math.abs(i - wave); d = Math.min(d, n - d);
-              const s = 0.9 + 0.16 * Math.exp(-d * d * 0.4) * (0.4 + e.bass + e.kick) * e.K;
+              const arm = m - 1, rib = clamp(armExt - arm) * 0.12;
+              const s = 0.88 + rib + 0.16 * Math.exp(-d * d * 0.4) * (0.4 + e.bass + e.kick) * e.K;
               rot(0, 1, 0, spin);
               if (i >= n - 2) BIAS = 0.02 * aligned;
               TINT = (i === 0 || i === n - 1) ? 0.35 * aligned * e.kick : 0;
@@ -851,7 +880,7 @@ void main() {
             const v = 1 / Math.sqrt(3), ra = [1 / Math.SQRT2, 0, -1 / Math.SQRT2], up = [-1 / Math.sqrt(6), 2 / Math.sqrt(6), -1 / Math.sqrt(6)];
             for (let g = 0; g < 3; g++) {
               const gx = (g - 1) * P.L * 1.25, gy = (g === 1 ? 1 : -0.6) * P.L * 0.55;
-              const sc = 0.32 + 0.1 * g, ang = e.lt * (0.25 + g * 0.1) * (g % 2 ? -1 : 1) + g;
+              const sc = 0.32 + 0.1 * g + 0.05 * clamp(armExt - g), ang = e.lt * (0.25 + g * 0.1) * (g % 2 ? -1 : 1) + g + bc * 0.35 * (g % 2 ? 1 : -1);
               const ox = P.cx + ra[0] * gx + up[0] * gy - v * 14, oy = P.cy + up[1] * gy - v * 14, oz = P.cz + ra[2] * gx + up[2] * gy - v * 14;
               for (let i = 0; i < n; i++) {
                 const [x, y, z, m] = P.cubes[i];
@@ -891,7 +920,7 @@ void main() {
             for (let i = 0; i < G2; i++) {
               for (let j = 0; j < G2; j++) {
                 if (r() < 0.18) continue;
-                list.push({ x: (i - (G2 - 1) / 2) * 2.3, z: (j - (G2 - 1) / 2) * 2.3, H: 2 + ((r() * 6) | 0), off: r() * 6, roof: (r() * 3) | 0, mat: 1 + ((r() * 3) | 0), i, j });
+                list.push({ x: (i - (G2 - 1) / 2) * 2.3, z: (j - (G2 - 1) / 2) * 2.3, H: 2 + ((r() * 6) | 0), off: r() * 5, roof: (r() * 3) | 0, mat: 1 + ((r() * 3) | 0), i, j });
               }
             }
             const bridges = [];
@@ -901,40 +930,47 @@ void main() {
           build(e, P) {
             center(0, 0, 0, P.G * 1.4, 0);
             E(BOX, 0, -0.2, 0, P.G * 2.3 + 0.8, 0.4, P.G * 2.3 + 0.8, 4, 0);
-            // storeys rise on the kick, then come down again: the skyline never resets
-            const g0 = (e.kicks * 0.5 + e.lb * 0.2) % 22, grow = 5 + (g0 < 11 ? g0 : 22 - g0);
+            // Storeys visibly build on every bar downbeat, cycling up and down so the skyline never resets or stalls.
+            const g0 = (barCont(e.lb) * 1.15) % 18, grow = 3.8 + (g0 < 9 ? g0 : 18 - g0);
             const SH = 0.8;
             const top = new Map();
             for (const t of P.list) {
-              const raw = clamp(grow - t.off, 0, t.H + 0.999);
+              const raw = clamp(grow - t.off, 0.8, t.H);
               const full = Math.floor(raw), part = raw - full;
-              const shown = Math.min(t.H, full + (part > 0 ? 1 : 0));
-              for (let s = 0; s < shown; s++) {
-                const newest = s === full && full < t.H;
-                const k = newest ? ease(part * 2.5) : 1;
-                const pop = newest ? 1 + 0.25 * Math.sin(PI * clamp(part * 2.5)) : 1;
-                const y = s * SH + SH * 0.5 * k;
-                E(BOX, t.x, y, t.z, 1.3 * pop, SH * k, 1.3 * pop, s % 2 ? 0 : t.mat, 0);
-                E(BOX, t.x, s * SH + 0.04, t.z, 1.46, 0.08, 1.46, 0, 0);
-                const lit = hash(t.x * 3.1 + t.z * 7.7 + s * 1.3 + Math.floor(e.lt * 1.5)) > 0.62 - e.hat * 0.3 - e.drop * 0.4;
-                E(BOX, t.x + 0.66, y + 0.04, t.z, 0.06, 0.36 * k, 0.32, lit ? 6 : 4, lit ? 0.9 : 0);
-                E(BOX, t.x, y + 0.04, t.z + 0.66, 0.32, 0.36 * k, 0.06, lit ? 6 : 4, lit ? 0.9 : 0);
+              for (let s = 0; s < t.H; s++) {
+                const k = s < full ? 1 : s === full ? ease(clamp(part * 1.8)) : 0;
+                const pop = s === full && part > 0.01 ? 1 + 0.2 * Math.sin(PI * clamp(part * 1.8)) : 1;
+                const hEff = Math.max(0.002, SH * k);
+                const y = Math.min(s, raw) * SH + hEff * 0.5;
+                VIS = k > 0.01 ? 1 : 0;
+                E(BOX, t.x, y, t.z, 1.3 * pop, hEff, 1.3 * pop, s % 2 ? 0 : t.mat, 0);
+                VIS = k > 0.01 ? 1 : 0;
+                E(BOX, t.x, Math.min(s, raw) * SH + 0.04, t.z, 1.46, Math.max(0.002, 0.08 * k), 1.46, 0, 0);
+                const glw = winGlow(e.lb, e.hat, t.x * 3.1 + t.z * 7.7 + s * 1.3, 1, 0.56 - e.drop * 0.25);
+                VIS = k > 0.15 ? 1 : 0; TINT = glw * 1.2;
+                E(BOX, t.x + 0.66, y + 0.04, t.z, 0.06, Math.max(0.002, 0.36 * k), 0.32, 4, glw * 0.65);
+                VIS = k > 0.15 ? 1 : 0; TINT = glw * 1.2;
+                E(BOX, t.x, y + 0.04, t.z + 0.66, 0.32, Math.max(0.002, 0.36 * k), 0.06, 4, glw * 0.65);
               }
-              const h = shown * SH;
-              top.set(t, full >= t.H ? h : -1);
-              if (full >= t.H) {
-                if (t.roof === 0) { E(PRISM, t.x, h + 0.35, t.z, 1.4, 0.7, 1.4, 5, 0); }
-                else if (t.roof === 1) E(BALL, t.x, h + 0.2, t.z, 1.05, 1.05, 1.05, 3, e.kick * 0.25);
-                else { E(BOX, t.x, h + 0.08, t.z, 1.0, 0.16, 1.0, 0, 0); E(CYL, t.x, h + 0.5 + e.bass * 0.4, t.z, 0.5, 0.5, 0.5, 6, 0.4 + e.kick * 0.8); }
+              const h = raw * SH, rk = ease(clamp((raw - (t.H - 0.85)) / 0.85));
+              top.set(t, raw >= t.H - 0.5 ? h : -1);
+              VIS = rk > 0.02 ? 1 : 0;
+              if (t.roof === 0) E(PRISM, t.x, h + 0.35 * rk, t.z, 1.4, Math.max(0.002, 0.7 * rk), 1.4, 5, 0);
+              else if (t.roof === 1) E(BALL, t.x, h + 0.2 * rk, t.z, Math.max(0.002, 1.05 * rk), Math.max(0.002, 1.05 * rk), Math.max(0.002, 1.05 * rk), 3, e.kick * 0.25 * rk);
+              else {
+                E(BOX, t.x, h + 0.08 * rk, t.z, 1.0, Math.max(0.002, 0.16 * rk), 1.0, 0, 0);
+                VIS = rk > 0.02 ? 1 : 0;
+                E(CYL, t.x, h + (0.5 + e.bass * 0.4) * rk, t.z, Math.max(0.002, 0.5 * rk), Math.max(0.002, 0.5 * rk), Math.max(0.002, 0.5 * rk), 6, (0.4 + e.kick * 0.8) * rk);
               }
             }
             for (const [a, b] of P.bridges) {
               const ha = top.get(a), hb = top.get(b);
-              if (ha < 0 || hb < 0) continue;
-              const h = Math.min(ha, hb);
+              const bk = ha > 0 && hb > 0 ? 1 : 0;
+              const h = ha > 0 && hb > 0 ? Math.min(ha, hb) : 1.5;
               const alongX = b.i !== a.i;
               if (!alongX) rot(0, 1, 0, PI / 2);
-              E(ARCH, (a.x + b.x) / 2, h - 0.5, (a.z + b.z) / 2, 1.1, 1.0, 0.9, 0, 0);
+              VIS = bk;
+              E(ARCH, (a.x + b.x) / 2, h - 0.5, (a.z + b.z) / 2, 1.1, Math.max(0.002, 1.0 * bk), 0.9, 0, 0);
             }
           },
           cam(e, P, c) {
@@ -967,13 +1003,16 @@ void main() {
           build(e, P) {
             center(0, 1.5, 0, 9, 0);
             E(BOX, 0, -0.15, 0, 90, 0.3, 90, 0, 0);
+            // Bar-by-bar theatre staging: rows rise sequentially from back to front across bars.
+            const bc = barCont(e.lb), stage = bc % 8, rowWave = stage < 4 ? stage : 8 - stage;
             const flip = e.snares % P.list.length, Y = PI / 4, rx = Math.cos(Y), rz = -Math.sin(Y), tx = Math.sin(Y), tz = Math.cos(Y);
             for (let i = 0; i < P.list.length; i++) {
               const s = P.list[i];
               const band = e.spec ? e.spec[s.band] : e.bass;
+              const rowBuild = 0.72 + 0.38 * clamp(rowWave - s.row * 0.75);
               const depth = (0.04 + (band * 1.5 * e.K + e.drop * 0.45) * (0.5 + s.row * 0.2)) * (1 - e.brk * 0.85);
               const hop = Math.max(0, Math.sin(PI * clamp((e.bp - s.ph * 0.2) * 3))) * 0.25 * e.kick * (s.row > 1 ? 1 : 0);
-              const x = rx * s.u + tx * s.v, z = rz * s.u + tz * s.v, m = s.mat, sz = s.s;
+              const x = rx * s.u + tx * s.v, z = rz * s.u + tz * s.v, m = s.mat, sz = s.s * rowBuild;
               const turn = Y + Math.sin(e.lt * 0.3 + s.ph * 6) * 0.06 + (i === flip ? ease(e.snPh) * TAU : 0);
               rot(0, 1, 0, turn);
               if (s.type === 0) E(CYL, x, sz * 0.5 + 0.6 + hop, z, sz, sz, depth, m, s.row ? 0 : 0.25);
@@ -1011,10 +1050,14 @@ void main() {
             center(0, 0, 0, P.n * 1.2, -P.n);
             const n = P.n, half = (n - 1) / 2, rmin = n % 2 ? 0 : 0.5;
             const sp = 1.06 + 0.14 * e.kick * e.K + 0.25 * e.bass * e.K + e.drop * 0.1;
-            const bar = Math.floor(e.lb / 4), f = (e.lb / 4) % 1, p = ease5(clamp((f - 0.5) / 0.45)), par = bar & 1;
+            // Every bar, one slice of cells slides outward and turns 90 deg; every 2 bars, shells invert.
+            const bar = Math.floor(e.lb / 4), bf = (e.lb / 4) - bar;
+            const slP = ease5(clamp(bf / 0.45)), slOut = Math.sin(PI * clamp(bf / 0.55));
+            const slAx = (bar + P.ax) % 3, slLayer = (bar % n) - half;
+            const invBar = Math.floor(e.lb / 8), invF = (e.lb / 8) - invBar, p = ease5(clamp((invF - 0.5) / 0.45)), par = invBar & 1;
             const yaw = e.lt * 0.18 * P.spin;
             const cy = Math.cos(yaw), sy = Math.sin(yaw);
-            const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], A = axes[(bar + P.ax) % 3];
+            const axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], A = axes[(invBar + P.ax) % 3], SA0 = axes[slAx];
             let idx = 0;
             for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
               const x = i - half, y = j - half, z = k - half;
@@ -1022,11 +1065,19 @@ void main() {
               const r2 = half + rmin - r;
               const ratio = r > 0 ? r2 / r : 1;
               const s = lerp(par ? ratio : 1, par ? 1 : ratio, p) * sp;
-              const px = x * s, py = y * s, pz = z * s;
+              let px = x * s, py = y * s, pz = z * s;
+              const inSlice = (slAx === 0 ? x : slAx === 1 ? y : z) === slLayer;
+              if (inSlice) {
+                const ang = slP * PI * 0.5 * P.spin, cs = Math.cos(ang), sn = Math.sin(ang);
+                if (slAx === 0) { const ny = cs * py - sn * pz, nz = sn * py + cs * pz; py = ny; pz = nz; px += (x >= 0 ? 1 : -1) * 0.48 * slOut; }
+                else if (slAx === 1) { const nx = cs * px + sn * pz, nz = -sn * px + cs * pz; px = nx; pz = nz; py += (y >= 0 ? 1 : -1) * 0.48 * slOut; }
+                else { const nx = cs * px - sn * py, ny = sn * px + cs * py; px = nx; py = ny; pz += (z >= 0 ? 1 : -1) * 0.48 * slOut; }
+              }
               rot(A[0], A[1], A[2], p * PI * 0.5);
+              if (inSlice) rotThen(SA0[0], SA0[1], SA0[2], slP * PI * 0.5 * P.spin);
               rotThen(0, 1, 0, yaw);
               const m = r >= half ? 1 : r >= half - 1 ? 2 : 3;
-              TINT = hash(idx * 3.3 + Math.floor(e.lt * 4)) > 0.92 ? e.hat * 0.6 : 0;
+              TINT = (inSlice ? slOut * 0.28 : 0) + (winGlow(e.lb, e.hat, idx * 3.3, 1, 0.92) * e.hat * 0.5);
               E(BOX, cy * px + sy * pz, py, -sy * px + cy * pz, 0.96, 0.96, 0.96, m, 0);
               idx++;
             }
@@ -1061,45 +1112,51 @@ void main() {
           build(e, P) {
             center(0, 0, 0, 7, -4);
             const WY = -4;
-            const isl = (t, type, glow) => {
-              const y = t.y + Math.sin(e.lt * 0.6 + t.ph) * 0.25 + e.bass * 0.25 * e.K;
+            // Islands raise their bridges one span per bar (and lower/re-raise in an 8-bar architectural cycle).
+            const bc = barCont(e.lb), cyc = bc % 8, brWave = cyc < 4 ? cyc : 8 - cyc;
+            const isl = (t, type, glow, rise) => {
+              const y = t.y + Math.sin(e.lt * 0.6 + t.ph) * 0.25 + e.bass * 0.25 * e.K + rise * 0.45;
               E(BOX, t.x, y, t.z, t.w, 0.5, t.w, 2, 0);
               E(BOX, t.x, y - 0.55, t.z, t.w * 0.8, 0.6, t.w * 0.8, 4, 0);
               E(BOX, t.x, y - 1.15, t.z, t.w * 0.55, 0.6, t.w * 0.55, 4, 0);
               E(BOX, t.x, y - 1.75, t.z, t.w * 0.28, 0.6, t.w * 0.28, 4, 0);
-              const b = y + 0.25;
+              const b = y + 0.25, hK = 0.8 + 0.35 * rise;
               if (type === 0) {
-                for (let s = 0; s < 3; s++) E(BOX, t.x, b + 0.35 + s * 0.7, t.z, 0.9 - s * 0.12, 0.7, 0.9 - s * 0.12, s % 2 ? 0 : 1, 0);
-                E(PRISM, t.x, b + 2.4, t.z, 0.9, 0.6, 0.9, 5, 0);
+                for (let s = 0; s < 3; s++) E(BOX, t.x, b + (0.35 + s * 0.7) * hK, t.z, 0.9 - s * 0.12, 0.7 * hK, 0.9 - s * 0.12, s % 2 ? 0 : 1, 0);
+                E(PRISM, t.x, b + 2.4 * hK, t.z, 0.9, 0.6, 0.9, 5, 0);
               } else if (type === 1) {
-                E(ARCH, t.x, b + 0.7, t.z, 1.4, 1.4, 0.45, 0, 0);
-                E(BALL, t.x, b + 1.75, t.z, 0.7, 0.7, 0.7, 6, glow);
+                E(ARCH, t.x, b + 0.7 * hK, t.z, 1.4, 1.4 * hK, 0.45, 0, 0);
+                E(BALL, t.x, b + 1.75 * hK, t.z, 0.7, 0.7, 0.7, 6, glow);
               } else if (type === 2) {
-                for (let s = 0; s < 3; s++) E(BOX, t.x, b + 0.2 + s * 0.4, t.z, 1.6 - s * 0.5, 0.4, 1.6 - s * 0.5, s === 2 ? 3 : 0, 0);
+                for (let s = 0; s < 3; s++) E(BOX, t.x, b + (0.2 + s * 0.4) * hK, t.z, 1.6 - s * 0.5, 0.4 * hK, 1.6 - s * 0.5, s === 2 ? 3 : 0, 0);
               } else {
                 for (let s = 0; s < 4; s++) {
                   rot(1, 0, 0, PI / 2);
-                  E(CYL, t.x + (s & 1 ? 0.5 : -0.5), b + 0.6, t.z + (s & 2 ? 0.5 : -0.5), 0.22, 0.22, 1.2, 0, 0);
+                  E(CYL, t.x + (s & 1 ? 0.5 : -0.5), b + 0.6 * hK, t.z + (s & 2 ? 0.5 : -0.5), 0.22, 0.22, 1.2 * hK, 0, 0);
                 }
                 rot(1, 0, 0, PI / 2);
-                E(CYL, t.x, b + 1.28, t.z, 1.5, 1.5, 0.16, 1, 0);
+                E(CYL, t.x, b + 1.28 * hK, t.z, 1.5, 1.5, 0.16, 1, 0);
               }
               return y;
             };
             const tops = [];
-            for (const t of P.list) tops.push(isl(t, t.type, 0.4 + e.kick * 0.8) + 0.25);
-            // Stair bridges between islands; one step lights per beat.
+            for (let i = 0; i < P.list.length; i++) tops.push(isl(P.list[i], P.list[i].type, 0.4 + e.kick * 0.8, clamp(brWave - i * 0.7)) + 0.25);
+            // Stair bridges raise step-by-step on the bar between islands; one step lights smoothly per beat.
             for (let i = 0; i < P.list.length; i++) {
               const a = P.list[i], b = P.list[(i + 1) % P.list.length];
               const ya = tops[i], yb = tops[(i + 1) % P.list.length];
               const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
               const steps = 9, yaw = Math.atan2(dx, dz);
+              const brSpan = clamp(brWave - i);
               for (let s = 1; s < steps; s++) {
                 const f = s / steps;
                 if (f * len < a.w * 0.45 || (1 - f) * len < b.w * 0.45) continue;
+                const rise = ease(clamp(brSpan * 1.4 - f * 0.5));
                 rot(0, 1, 0, yaw);
-                TINT = Math.floor(e.lb * 2) % steps === s ? 0.4 * e.kick : 0;
-                E(BOX, a.x + dx * f, lerp(ya, yb, f) - 0.06, a.z + dz * f, 0.7, 0.12, len / steps * 0.8, 0, 0);
+                const beatW = Math.exp(-Math.pow((((e.lb * 2) % steps) - s + steps) % steps - 0.5, 2) * 1.5);
+                TINT = beatW * 0.4 * e.kick * rise;
+                const sy = lerp(WY - 0.2, lerp(ya, yb, f) - 0.06, rise);
+                E(BOX, a.x + dx * f, sy, a.z + dz * f, 0.7 * (0.4 + 0.6 * rise), 0.12, (len / steps) * 0.8 * (0.4 + 0.6 * rise), 0, 0);
               }
               if (a.fall) {
                 // A thin sheet of light falls from the island into the water.
@@ -1110,7 +1167,7 @@ void main() {
             }
             // The water reflects other buildings than the ones above it.
             FAM = 1;
-            for (const t of P.list) isl(t, (t.type + 2) % 4, 0.6);
+            for (let i = 0; i < P.list.length; i++) isl(P.list[i], (P.list[i].type + 2) % 4, 0.6, clamp(brWave - i * 0.7));
             FAM = 0;
             FAM = 2;
             E(0, 0, WY, 0, 60, 0.04, 60, 7, 0);
@@ -1130,13 +1187,16 @@ void main() {
             center(0, 0, 0, P.N * 0.5, 0);
             const N = P.N, half = (N - 1) / 2, maxR = half * P.sp * 1.42;
             E(BOX, 0, -0.1, 0, N * P.sp + 1.5, 0.2, N * P.sp + 1.5, 4, 0);
+            // Bar-by-bar terrace wave: concentric stepped plinths rise outward one ring per bar.
+            const bc = barCont(e.lb), terr = (bc % 6) / 6 * maxR;
             const ring = (e.lb % 1) * maxR * 1.3;
             for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
               const x = (i - half) * P.sp, z = (j - half) * P.sp, r = Math.hypot(x, z);
               const bin = Math.min(127, 4 + ((r / maxR) * 80) | 0);
               const sp = e.spec ? e.spec[bin] : e.bass;
-              const h = 0.15 + sp * 2.6 * e.K * (0.55 + e.bass) + 0.35 * Math.sin(r * 1.4 - e.lb * PI * 0.5) * (0.35 + e.mid) + 0.35;
-              rot(0, 1, 0, r * P.tw + e.lt * 0.25);
+              const terrace = 0.65 * Math.exp(-Math.pow((r - terr) * 0.85, 2));
+              const h = 0.15 + terrace + sp * 2.6 * e.K * (0.55 + e.bass) + 0.35 * Math.sin(r * 1.4 - e.lb * PI * 0.5) * (0.35 + e.mid) + 0.35;
+              rot(0, 1, 0, r * P.tw + e.lt * 0.25 + bc * 0.22);
               const em = Math.exp(-Math.abs(r - ring) * 2.2) * (0.3 + e.kick) * 0.8;
               E(BOX, x, h / 2, z, 0.5, Math.max(0.05, h), 0.5, (i + j) % 2 ? 0 : 4, em);
             }
@@ -1153,62 +1213,73 @@ void main() {
           init(r) {
             const boxes = [];
             for (let i = 0; i < 8; i++) boxes.push([(r() * 5) | 0, (r() * 5) | 0, (r() * 5) | 0, r()]);
-            return { S: 3, N: 5, boxes };
+            return { S: 2.4, N: 5, boxes };
           },
           build(e, P) {
             const S = P.S, N = P.N, span = N * S, h = (N - 1) / 2 * S;
-            center(0, 0, 0, span * 0.6, -h);
-            const sh = (e.lb * 0.3) % S;
+            center(0, 0, 0, span * 0.62, -h);
+            const sh = (e.lb * 0.11) % S;
+            // Bar-by-bar re-threading: each bar shuttles one axis family through the trellis and shifts interior cells.
+            const bar = Math.floor(e.lb / 4), bf = (e.lb / 4) - bar, reAx = bar % 3;
+            const shut = Math.sin(PI * clamp(bf / 0.52)) * S * 0.42, bc = barCont(e.lb);
             // the outermost planes thin to nothing, so the endless scroll has no seam
             const tp = (u) => clamp((h + S / 2 - Math.abs(u + S / 2)) / S);
             for (let a = 0; a < N; a++) for (let b = 0; b < N; b++) {
-              const u = a * S - h - sh, v = b * S - h - sh, th = 0.17 * Math.min(tp(u), tp(v));
-              E(BOX, 0, u, v, span, th, th, 0, 0);
-              E(BOX, u, 0, v, th, span, th, 1, 0);
-              E(BOX, u, v, 0, th, th, span, 2, 0);
+              const u = a * S - h - sh, v = b * S - h - sh, th = 0.14 * Math.min(tp(u), tp(v));
+              const par = (a + b) & 1 ? 1 : -1;
+              E(BOX, reAx === 0 ? shut * par : 0, u, v, span * (reAx === 0 ? 0.85 + 0.15 * Math.cos(PI * clamp(bf / 0.52)) : 1), th, th, 0, 0);
+              E(BOX, u, reAx === 1 ? shut * par : 0, v, th, span * (reAx === 1 ? 0.85 + 0.15 * Math.cos(PI * clamp(bf / 0.52)) : 1), th, 1, 0);
+              E(BOX, u, v, reAx === 2 ? shut * par : 0, th, th, span * (reAx === 2 ? 0.85 + 0.15 * Math.cos(PI * clamp(bf / 0.52)) : 1), 2, 0);
             }
             for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (let k = 0; k < N; k++) {
-              const s = (0.42 + 0.18 * e.kick * e.K) * Math.min(tp(i * S - h - sh), tp(j * S - h - sh), tp(k * S - h - sh));
-              const lit = hash(i * 7 + j * 13 + k * 29 + Math.floor(e.lt * 3)) > 0.85;
-              E(BOX, i * S - h - sh, j * S - h - sh, k * S - h - sh, s, s, s, lit ? 6 : 3, lit ? 0.5 + e.hat : 0);
+              const s = (0.34 + 0.14 * e.kick * e.K) * Math.min(tp(i * S - h - sh), tp(j * S - h - sh), tp(k * S - h - sh));
+              const glw = winGlow(e.lb, e.hat, i * 7 + j * 13 + k * 29, 2, 0.82);
+              TINT = glw * 1.1;
+              E(BOX, i * S - h - sh, j * S - h - sh, k * S - h - sh, s, s, s, 3, glw * (0.45 + 0.45 * e.hat));
             }
-            for (const [i, j, k, r] of P.boxes) {
-              const t = 0.04 + e.bass * e.K * 1.1 * r;
-              rot(0.3, 1, 0.2, e.lt * (0.5 + r));
-              E(BOX, i * S - h - sh + S / 2, j * S - h - sh + S / 2, k * S - h - sh + S / 2, 1.1, t, 1.1, 5, e.kick * 0.3);
+            for (let bi = 0; bi < P.boxes.length; bi++) {
+              const [i, j, k, r] = P.boxes[bi];
+              const t = 0.06 + e.bass * e.K * 0.9 * r;
+              const slide = ((bi % 3 === reAx) ? shut * 0.8 : 0);
+              rot(0.3, 1, 0.2, e.lt * (0.35 + r * 0.5) + bc * 0.4);
+              E(BOX, i * S - h - sh + S / 2 + (reAx === 0 ? slide : 0), j * S - h - sh + S / 2 + (reAx === 1 ? slide : 0), k * S - h - sh + S / 2 + (reAx === 2 ? slide : 0), 0.95, t, 0.95, 5, e.kick * 0.3);
             }
           },
           cam(e, P, c) {
             c.tx = 0; c.ty = 0; c.tz = 0;
-            c.yaw = PI / 4 + e.lt * 0.07; c.elev = 0.5 + Math.sin(e.lt * 0.11) * 0.25; c.size = 3; c.persp = 0.85;
-            c.roll = Math.sin(e.lt * 0.13) * 0.25 * e.K;
-            c.sunAz = -0.5; c.sunEl = 0.7; c.lr = 9; c.fogN = 1.5; c.fogF = 8.5;
+            c.yaw = PI / 4 + e.lt * 0.04; c.elev = 0.46 + Math.sin(e.lt * 0.08) * 0.14; c.size = 7.4; c.persp = 0.36;
+            c.roll = 0;
+            c.sunAz = -0.5; c.sunEl = 0.7; c.lr = 14; c.fogN = 6; c.fogF = 26;
           },
         },
 
         spiral: {
           style: 3,
-          init(r) { return { n: 24, k: 0.885, th: 0.24 + r() * 0.12, dir: r() < 0.5 ? 1 : -1 }; },
+          init(r) { return { n: 22, k: 0.885, th: 0.24 + r() * 0.12, dir: r() < 0.5 ? 1 : -1 }; },
           build(e, P) {
-            center(0, 0, -9, 7, -4);
-            const step = e.lb * 0.25, ph = step % 1, base = Math.floor(step);
-            for (let i = -2; i < P.n; i++) {
+            center(0, 0, -9, 6.5, -4);
+            const step = e.lb * 0.14, ph = step % 1, base = Math.floor(step);
+            // Bar-by-bar twist ratchet and alternating rib breath along the tunnel.
+            const bc = barCont(e.lb), bar = Math.floor(e.lb / 4), bf = (e.lb / 4) - bar;
+            const ribPulse = Math.sin(PI * clamp(bf / 0.42));
+            for (let i = 0; i < P.n; i++) {
               const f = i - ph;
-              const fadeOut = clamp((P.n - 2 - f) / 3);
-              const s = 6.2 * Math.pow(P.k, f) * fadeOut;
-              const z = 0.35 - f * 1.35;
-              const a = f * P.th * P.dir + e.lt * 0.08 * P.dir;
+              const fadeIn = clamp((f + 1.0) / 1.4), fadeOut = clamp((P.n - 2 - f) / 3);
+              const s = 5.4 * Math.pow(P.k, f) * fadeIn * fadeOut;
+              const z = -1.2 - f * 1.25;
+              const a = f * P.th * P.dir + e.lt * 0.045 * P.dir + bc * 0.22 * P.dir;
               const gi = i + base + 400;
               const cs = Math.cos(a), sn = Math.sin(a);
               // Shift arch slightly along its local up vector so the hollow opening sits dead-center on the tunnel axis.
               const ox = -sn * 0.08 * s, oy = cs * 0.08 * s;
+              const barScale = (gi % 4 === (bar % 4)) ? 1 + 0.09 * ribPulse : 1;
               rot(0, 0, 1, a);
-              const pulse = (gi % 4 === 0) ? 0.22 + e.kick * 0.65 : 0;
-              E(ARCH, ox, oy, z, s, s * 1.15, 0.22 * s * (1 + e.bass * 0.55 * e.K), 1 + (gi % 4), pulse);
+              const pulse = (gi % 4 === 0) ? 0.2 + e.kick * 0.55 : 0;
+              E(ARCH, ox, oy, z, s * barScale, s * 1.15 * barScale, 0.2 * s * (1 + e.bass * 0.45 * e.K), 1 + (gi % 4), pulse);
               // Inner luminous keystone orb gliding along the spiral wall
-              if (gi % 2 === 0 && f > 0.4) {
+              if (gi % 2 === 0 && f > 0.2) {
                 const rr = 0.21 * s, ba = a + PI * 0.5;
-                E(BALL, Math.cos(ba) * rr, Math.sin(ba) * rr, z, 0.065 * s, 0.065 * s, 0.065 * s, 6, 0.55 + e.hat * 0.7 + e.kick * 0.5);
+                E(BALL, Math.cos(ba) * rr, Math.sin(ba) * rr, z, 0.06 * s, 0.06 * s, 0.06 * s, 6, 0.5 + e.hat * 0.6 + e.kick * 0.45);
               }
             }
             // Distant vanishing beacon at the heart of the spiral
@@ -1216,10 +1287,10 @@ void main() {
             E(BALL, 0, 0, -24, beaconS, beaconS, beaconS, 6, 1.0 + e.drop * 0.6);
           },
           cam(e, P, c) {
-            c.tx = 0; c.ty = 0; c.tz = -2.2;
-            c.yaw = Math.sin(e.lt * 0.18) * 0.05; c.elev = 0.015; c.size = 1.95; c.persp = 0.82;
-            c.roll = Math.sin(e.lt * 0.15) * 0.09 * e.K;
-            c.sunAz = 0.55; c.sunEl = 0.55; c.lr = 14; c.fogN = 5; c.fogF = 27;
+            c.tx = 0; c.ty = 0; c.tz = -5.0;
+            c.yaw = Math.sin(e.lt * 0.12) * 0.04; c.elev = 0.02; c.size = 4.4; c.persp = 0.5;
+            c.roll = 0;
+            c.sunAz = 0.55; c.sunEl = 0.55; c.lr = 16; c.fogN = 5; c.fogF = 30;
           },
         },
 
@@ -1240,6 +1311,7 @@ void main() {
           build(e, P) {
             center(0, 1.8, 0, 7.5, -2.6);
             const yb = -2.6;
+            const bc = barCont(e.lb), crownWave = (bc % 10);
             // Stepped obsidian altar plinth with glowing inlaid channel rings
             E(BOX, 0, yb - 0.25, 0, 8.6, 0.5, 8.6, 4, 0);
             E(BOX, 0, yb + 0.12, 0, 6.2, 0.28, 6.2, 0, 0);
@@ -1281,34 +1353,38 @@ void main() {
               E(BOX, Math.cos(a) * rR, coreY + Math.sin(a * 2) * 0.08, Math.sin(a) * rR, 0.07, 0.07, 0.34, 6, 0.95 + e.kick * 0.9);
             }
 
-            // Three concentric impossible stone orbital rings tilted on intersecting planes
+            // Three concentric impossible stone orbital rings tilted on intersecting planes, stepping inclination on bars
             for (let ring = 0; ring < 3; ring++) {
               const segs = 16 + ring * 4, rad = 2.85 + ring * 1.05;
-              const tiltX = (ring === 0 ? 0.42 : ring === 1 ? -0.55 : 0.18) + Math.sin(e.lt * 0.22 + ring) * 0.12;
-              const tiltZ = (ring === 0 ? -0.32 : ring === 1 ? 0.48 : -0.62);
+              const tiltX = (ring === 0 ? 0.42 : ring === 1 ? -0.55 : 0.18) + Math.sin(e.lt * 0.22 + ring + bc * 0.28) * 0.18;
+              const tiltZ = (ring === 0 ? -0.32 : ring === 1 ? 0.48 : -0.62) + Math.cos(bc * 0.22 + ring * 1.4) * 0.1;
               const spin = e.lt * (0.28 - ring * 0.06) * (ring % 2 ? -1 : 1) * P.dir;
               const cx0 = Math.cos(tiltX), sx0 = Math.sin(tiltX), cz0 = Math.cos(tiltZ), sz0 = Math.sin(tiltZ);
-              const beatIdx = Math.floor(e.lb * 2 + ring * 5) % segs;
+              const beatPos = (e.lb * 2 + ring * 5) % segs;
               for (let i = 0; i < segs; i++) {
                 const a = (i / segs) * TAU + spin;
                 let px = Math.cos(a) * rad, py = 0, pz = Math.sin(a) * rad;
                 // Tilt about X then Z
                 const y1 = py * cx0 - pz * sx0, z1 = py * sx0 + pz * cx0;
                 const x2 = px * cz0 - y1 * sz0, y2 = px * sz0 + y1 * cz0;
-                const lit = i === beatIdx || (ring === 0 && i % 4 === 0);
+                let dSeg = Math.abs(i - beatPos); dSeg = Math.min(dSeg, segs - dSeg);
+                const glw = Math.max(Math.exp(-dSeg * dSeg * 0.9), (ring === 0 && i % 4 === 0) ? 0.75 : 0);
                 rot(0, 1, 0, -a);
                 rotThen(1, 0, 0, tiltX);
                 rotThen(0, 0, 1, tiltZ);
                 const w = (TAU * rad / segs) * 0.68;
-                const th = (ring === 0 ? 0.24 : 0.18) + (lit ? 0.08 * e.kick : 0);
-                E(BOX, x2, coreY + y2, z1, th, th, w, lit ? 6 : (ring === 1 ? 2 : 0), lit ? 0.65 + e.kick * 0.8 : 0);
+                const th = (ring === 0 ? 0.24 : 0.18) + glw * 0.07 * e.kick;
+                TINT = glw * 0.95;
+                E(BOX, x2, coreY + y2, z1, th, th, w, ring === 1 ? 2 : 0, glw * (0.6 + e.kick * 0.75));
               }
             }
 
-            // Outer ring of slender basalt obelisks responding to the spectrum
-            for (const p of P.pillars) {
+            // Outer ring of slender basalt obelisks responding to the spectrum and stepping taller on bars
+            for (let pi = 0; pi < P.pillars.length; pi++) {
+              const p = P.pillars[pi];
               const b = e.spec ? e.spec[p.band] : e.bass;
-              const h = p.h + b * 2.1 * e.K;
+              const crown = clamp((crownWave < 5 ? crownWave : 10 - crownWave) - (pi % 5) * 0.85);
+              const h = p.h * (0.72 + 0.48 * crown) + b * 2.1 * e.K;
               E(BOX, p.x, yb + h * 0.5, p.z, p.w, h, p.w, 4, 0);
               E(BOX, p.x, yb + h + 0.09, p.z, p.w * 0.85, 0.14, p.w * 0.85, 6, 0.35 + b * 0.8 + e.hat * 0.5);
             }
@@ -1343,7 +1419,9 @@ void main() {
             const T = P.tiers, stepH = 2.1, span = P.span;
             const scroll = (e.lb * 0.16) % 1;
             const totalS = 16;
-            const walker = Math.floor(e.lb) % totalS, wf = e.lb - Math.floor(e.lb);
+            const walkerF = e.lb % totalS, walker = Math.floor(walkerF), wf = walkerF - walker;
+            // Bar-by-bar bridge extension across the chasm + rim tower steps.
+            const bc = barCont(e.lb), brWave = bc % 6, brExt = brWave < 3 ? brWave : 6 - brWave;
 
             // Outer stepped cutaway rim parapet framing the abyss opening on the far sides (-X, -Z)
             const topHalf = span * 0.5;
@@ -1353,7 +1431,7 @@ void main() {
               const px = k < 2 ? -topHalf - 1.2 : topHalf + 0.2;
               const pz = k % 2 ? -topHalf - 1.2 : topHalf + 0.2;
               if (px > 0 && pz > 0) continue; // Keep camera corner wide open!
-              const th = P.towers[k].h;
+              const th = P.towers[k].h * (0.78 + 0.35 * clamp(brExt - (k % 3) * 0.7));
               E(BOX, px, 4.1 + th * 0.5, pz, 0.9, th, 0.9, 4, 0);
               E(BOX, px, 4.1 + th + 0.12, pz, 0.72, 0.18, 0.72, 6, 0.55 + e.kick * 0.8);
             }
@@ -1380,34 +1458,42 @@ void main() {
               E(BOX, 0, y + stepH * 0.44, -half + 0.05, half * 2, 0.08, 0.09, 6, em);
               E(BOX, -half + 0.05, y + stepH * 0.44, 0, 0.09, 0.08, half * 2, 6, em);
 
-              // Continuous descending Escher staircases lining both inner canyon walls
+              // Continuous descending Escher staircases lining both inner canyon walls (smooth beat glide)
               const stairsPerWall = 5;
               for (let s = 0; s < stairsPerWall; s++) {
                 const u = -half + 0.6 + (s / stairsPerWall) * (half * 2 - 1.1);
                 const sy = y + stepH * 0.36 - (s / stairsPerWall) * (stepH * 0.48);
-                const lit1 = (ti * 5 + s) % totalS === walker;
-                E(BOX, u, sy, -half + 0.48, 0.96, 0.16, 0.84, lit1 ? 6 : 5, lit1 ? 0.9 + e.kick * 0.8 : 0);
+                let d1 = Math.abs(((ti * 5 + s) % totalS) - walkerF); d1 = Math.min(d1, totalS - d1);
+                const g1 = Math.exp(-d1 * d1 * 1.4);
+                TINT = g1 * 1.1;
+                E(BOX, u, sy, -half + 0.48, 0.96, 0.16, 0.84, 5, g1 * (0.85 + e.kick * 0.7));
                 const sy2 = y - stepH * 0.12 - (s / stairsPerWall) * (stepH * 0.48);
-                const lit2 = (ti * 5 + s + 2) % totalS === walker;
-                E(BOX, -half + 0.48, sy2, u, 0.84, 0.16, 0.96, lit2 ? 6 : 3, lit2 ? 0.9 + e.kick * 0.8 : 0);
+                let d2 = Math.abs(((ti * 5 + s + 2) % totalS) - walkerF); d2 = Math.min(d2, totalS - d2);
+                const g2 = Math.exp(-d2 * d2 * 1.4);
+                TINT = g2 * 1.1;
+                E(BOX, -half + 0.48, sy2, u, 0.84, 0.16, 0.96, 3, g2 * (0.85 + e.kick * 0.7));
               }
 
-              // Warm recessed lantern windows & arched alcoves carved into the dark canyon walls
+              // Warm recessed lantern windows & arched alcoves carved into the dark canyon walls (beat-eased glow)
               for (let a = 0; a < 3; a++) {
                 const off = (a - 1) * half * 0.56;
-                const lit = hash(ti * 9.3 + a * 3.1 + Math.floor(e.lt * 1.4)) > 0.38 - e.hat * 0.35;
-                E(BOX, off, y + 0.08, -half + 0.04, 0.42, 0.72, 0.08, lit ? 6 : 4, lit ? 0.85 + e.hat * 0.6 : 0);
-                E(BOX, -half + 0.04, y + 0.08, off, 0.08, 0.72, 0.42, lit ? 6 : 4, lit ? 0.85 + e.hat * 0.6 : 0);
+                const glw = winGlow(e.lb, e.hat, ti * 9.3 + a * 3.1, 2, 0.42 - e.drop * 0.15);
+                TINT = glw * 1.15;
+                E(BOX, off, y + 0.08, -half + 0.04, 0.42, 0.72, 0.08, 4, glw * (0.7 + e.hat * 0.45));
+                TINT = glw * 1.15;
+                E(BOX, -half + 0.04, y + 0.08, off, 0.08, 0.72, 0.42, 4, glw * (0.7 + e.hat * 0.45));
               }
 
-              // Impossible cantilevered obsidian arch bridges spanning across the void on alternating tiers
+              // Impossible cantilevered obsidian arch bridges extending across the void on the bar
               if (ti % 2 === 1) {
+                const bi = (ti - 1) >> 1;
+                const ext = 0.45 + 0.55 * clamp(brExt - bi * 0.75);
                 const rotB = (ti % 4 === 1 ? 0 : PI / 2) + e.drop * 0.14 * Math.sin(e.lt + ti);
                 rot(0, 1, 0, rotB);
-                E(BOX, 0, y + 0.12, 0, half * 2.02, 0.24, 0.78, 0, 0);
+                E(BOX, 0, y + 0.12, 0, half * 2.02 * ext, 0.24, 0.78, 0, 0);
                 rot(0, 1, 0, rotB);
-                E(ARCH, 0, y - 0.55, 0, half * 1.2, 1.15, 0.56, 2, 0);
-                E(BOX, 0, y + 0.3, 0, 0.52, 0.14, 0.52, 6, 0.75 + e.kick * 0.9);
+                E(ARCH, 0, y - 0.55, 0, half * 1.2 * ext, 1.15, 0.56, 2, 0);
+                E(BOX, 0, y + 0.3, 0, 0.52 * ext, 0.14, 0.52, 6, (0.75 + e.kick * 0.9) * ext);
               }
             }
 
@@ -1446,7 +1532,7 @@ void main() {
             for (let i = -2; i <= 2; i++) {
               for (let j = -1; j <= 1; j++) {
                 if (i === 0 && j === 0) continue;
-                bays.push({ x: i * 2.55, z: j * 3.1, h: 3.4 + r() * 2.0, ph: r() * 6, band: 8 + ((r() * 72) | 0), side: j === 0 ? 1 : 0 });
+                bays.push({ x: i * 2.55, z: j * 3.1, h: 3.4 + r() * 2.0, ph: r() * 6, band: 8 + ((r() * 72) | 0), side: j === 0 ? 1 : 0, col: i + 2 });
               }
             }
             const motes = [];
@@ -1456,6 +1542,8 @@ void main() {
           build(e, P) {
             center(0, 1.2, 0, 8.5, -2.2);
             const WY = -2.2;
+            // Bar-by-bar bay construction: colonnade bays step taller along the nave and overhead tie-beams extend on bars.
+            const bc = barCont(e.lb), bayWave = bc % 10, bayRise = bayWave < 5 ? bayWave : 10 - bayWave;
             const drawHall = (ghost) => {
               // Central dark sanctuary altar with glowing floating prism
               const ay = WY + 0.45;
@@ -1474,7 +1562,8 @@ void main() {
               // Slender nocturnal arches and luminous suspended lanterns
               for (const b of P.bays) {
                 const sp = e.spec ? e.spec[b.band] : e.bass;
-                const h = (ghost ? b.h * 1.18 : b.h) + sp * 1.05 * e.K;
+                const bayK = 0.76 + 0.34 * clamp(bayRise - b.col * 0.8);
+                const h = (ghost ? b.h * 1.18 : b.h) * bayK + sp * 1.05 * e.K;
                 // Stepped plinth rising out of the black water
                 E(BOX, b.x, WY + 0.25, b.z, 1.45, 0.5, 1.15, 4, 0);
                 if (b.side) rot(0, 1, 0, PI / 2);
@@ -1486,10 +1575,11 @@ void main() {
                 const ls = 0.28 + 0.14 * sp * e.K + 0.1 * e.kick;
                 E(BALL, b.x, ly, b.z, ls, ls, ls, 6, (ghost ? 0.85 : 0.65) + sp * 0.6 + e.kick * 0.6);
               }
-              // Overhead luminous architectural tie-beams spanning the colonnade
+              // Overhead luminous architectural tie-beams spanning the colonnade as bays complete
+              const beamSpan = 4.2 + 7.0 * clamp(bayRise / 4.2);
               for (const z of [-3.1, 3.1]) {
-                E(BOX, 0, WY + 4.9, z, 11.2, 0.12, 0.16, 1, 0);
-                E(BOX, 0, WY + 5.04, z, 11.0, 0.05, 0.08, 6, 0.28 + e.mid * 0.6 + e.kick * 0.45);
+                E(BOX, 0, WY + 4.9, z, beamSpan, 0.12, 0.16, 1, 0);
+                E(BOX, 0, WY + 5.04, z, Math.max(0.5, beamSpan - 0.2), 0.05, 0.08, 6, 0.28 + e.mid * 0.6 + e.kick * 0.45);
               }
             };
             drawHall(false);
@@ -1537,12 +1627,17 @@ void main() {
           look: '',
         };
       }
-      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, lastM: '', lastHeld: '', spin: 0, log: [] };
+      const J = { a: null, b: null, tr: null, hold: false, recent: [], pairs: new Set(), used: {}, usedHeld: {}, lastM: '', lastHeld: '', spin: 0, log: [] };
       J.a = makeChapter(CHAPTERS[(rand() * CHAPTERS.length) | 0]);
 
-      function pickNext() {
+      function pickNext(held) {
         let pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id) && !J.pairs.has(J.a.id + '>' + id));
         if (!pool.length) { J.pairs.clear(); pool = CHAPTERS.filter((id) => id !== J.a.id && !J.recent.includes(id)); }
+        // Held drop morphs avoid landing in tunnel/grid worlds whose scale jumps wildly on a fast drop release.
+        if (held) {
+          const safe = pool.filter((id) => id !== 'spiral' && id !== 'lattice');
+          if (safe.length) pool = safe;
+        }
         // Encourage a day <-> night rhythm so the dark worlds contrast regularly with the bright ones.
         const darkNow = !!J.a.def.dark;
         const darkPool = pool.filter((id) => !!CH[id].dark);
@@ -1556,38 +1651,54 @@ void main() {
         return id;
       }
       // The least used choreography that suits the pair; never the one that just played.
-      function pickMorph(pool, aId, bId) {
-        // The spiral is a tunnel the camera stands inside: only the choreographies that travel along it, or flatten it.
-        const inside = aId === 'spiral' || bId === 'spiral';
-        let c = pool.filter((k) => k !== J.lastM && (!inside || TUNNEL.includes(k)));
+      function pickMorph(pool, aId, bId, held, sec) {
+        const isSpiral = aId === 'spiral' || bId === 'spiral';
+        const isBusy = isSpiral || aId === 'lattice' || bId === 'lattice';
+        const allow = isSpiral ? SPIRAL_MORPH : isBusy ? CALM_BUSY : null;
+        let c = pool.filter((k) => k !== J.lastM && (!allow || allow.includes(k)));
         if (!c.length) c = pool.filter((k) => k !== J.lastM);
+        if (!c.length) c = pool.slice();
+        // On a break, feature impossible alignment if it has not been seen as often yet.
+        if (sec === 'break' && c.includes('align') && (J.used.align || 0) <= Math.min(...c.map((k) => J.used[k] || 0))) {
+          J.used.align = (J.used.align || 0) + 1;
+          J.lastM = 'align';
+          return 'align';
+        }
+        const counts = held ? J.usedHeld : J.used;
         let best = Infinity;
-        for (const k of c) best = Math.min(best, J.used[k] || 0);
-        c = c.filter((k) => (J.used[k] || 0) === best);
+        for (const k of c) best = Math.min(best, counts[k] || 0);
+        c = c.filter((k) => (counts[k] || 0) === best);
+        // For held builds, showcase flatten and lathe first before cycling ribbon/gravity.
+        if (held) {
+          const pri = c.filter((k) => k === 'flatten' || k === 'lathe');
+          if (pri.length) c = pri;
+        }
         const fit = c.filter((k) => !SUITS[k] || SUITS[k](aId, bId));
         if (fit.length) c = fit;
         const k = c[(rand() * c.length) | 0];
-        J.used[k] = (J.used[k] || 0) + 1;
+        counts[k] = (counts[k] || 0) + 1;
+        if (!held) J.used[k] = counts[k];
         J.lastM = k;
         return k;
       }
       function newMorph(kind, held, slow) {
         const M = MORPH[kind];
         return {
-          kind, M, L: M.L * (slow && M.L < 32 ? 2 : 1), mb: 0, held, rel: -1, relMb: 0, relDur: 0.32, tail: 0.9, relSlow: false,
-          pg0: 0, wl0: 0, P: 0, Pc: 0, wl: 0, dir: rand() < 0.5 ? 1 : -1, r1: rand(), spin: 0, ten: 0,
+          kind, M, L: M.L * (slow && M.L < 24 ? 2 : 1), mb: 0, held, rel: -1, relMb: 0, relDur: 0.46, tail: 0.9, relSlow: false,
+          pg0: 0, wl0: 0, relSpin: 0, P: 0, Pc: 0, wl: 0, dir: rand() < 0.5 ? 1 : -1, r1: rand(), spin: 0, ten: 0,
           N: [0, 0], nA: -1, nB: -1, fo: [0, 0, 0], fs: 1, steps: [], seed: 0, anchor: -1,
           n: [0, 1, 0], plan: 1, v: [0, 0, 1], p0: [0, 0, 0], dv: [0, 0, -1], tube: 1, yawN: 0, th0: 0, rho: 0, skyRoll: 0, yaw0: 0,
         };
       }
       function startMorph(sec, home, t) {
         const held = sec === 'build';
-        const nextId = pickNext();
-        const kind = pickMorph(held ? HOLDS.filter((k) => k !== J.lastHeld) : home ? POOL.home : POOL[sec] || POOL.calm, J.a.id, nextId);
+        const nextId = pickNext(held);
+        const kind = pickMorph(held ? HOLDS.filter((k) => k !== J.lastHeld) : home ? POOL.home : POOL[sec] || POOL.calm, J.a.id, nextId, held, sec);
         if (held) J.lastHeld = kind;
         J.b = makeChapter(nextId);
         J.b.rate = 0;
         const tr = J.tr = newMorph(kind, held, sec === 'break' || home);
+        if ((J.a.id === 'lattice' || nextId === 'lattice' || J.a.id === 'spiral' || nextId === 'spiral') && tr.L < 16) tr.L = 16;
         const pace = ctx.settings.pace || 1;
         if (pace >= 1.5 && tr.L > 8) tr.L /= 2;
         else if (pace <= 0.7 && tr.L < 32) tr.L *= 2;
@@ -1665,20 +1776,24 @@ void main() {
       // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
       // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = TRAV, amp = lvlS * (0.55 + 0.75 * wDrop) * (1 - 0.75 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = lvlS * (0.42 + 1.08 * wDrop) * (1 - 0.76 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
-        // An impossible figure only exists from one angle: there the orbit rests on that angle, swings away to
-        // show what the figure really is, and comes back (sin cubed is flat where it crosses zero).
-        const phase = c.ill ? MB * TAU / 16 : 2 * th;
-        const sn = Math.sin(phase), cs = Math.cos(phase), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
-        c.yaw += fr * 0.6 * amp * wave;
-        c.elev = clamp(c.elev + fr * 0.16 * amp * lerp(cs, sn * sn * sn * 0.6, ill), 0.015, 1.52);
-        const pan = (1 - fr + ill) * 0.07 * amp * c.size;
+        // Slow architectural light sweep across the world, most noticeable in grand calm arcs.
+        c.sunW += Math.sin(th * 0.5) * 0.28;
+        // An impossible figure only exists from one angle: rest dead-on that angle across 50% of every
+        // 4-bar phrase centered on the downbeat, and swing smoothly away only mid-phrase (C2-continuous).
+        const illP = ((MB % 16) + 16) % 16 / 16;
+        const illS = Math.sin(PI * clamp((illP - 0.32) / 0.52));
+        const illW = illS * illS * illS * (Math.floor(MB / 16) % 2 ? -1 : 1);
+        const sn = Math.sin(2 * th), cs = Math.cos(2 * th), ill = c.ill;
+        c.yaw += fr * 0.58 * amp * lerp(sn, illW * 0.85, ill);
+        c.elev = clamp(c.elev + fr * 0.16 * amp * lerp(cs, illW * 0.45, ill), 0.015, 1.52);
+        const pan = (1 - fr + ill) * 0.065 * amp * c.size;
         c.tx += Math.cos(c.yaw) * pan * cs;
         c.tz -= Math.sin(c.yaw) * pan * cs;
-        c.ty += pan * 0.5 * Math.sin(th) - hitS.x * c.size * 0.035;
-        // a break is wide and slow; every kick pushes in a little
-        c.size *= (1 + 0.1 * amp * Math.sin(th + 1)) * (1 + 0.1 * wBreak) * (1 - 0.04 * dolly.x * Math.min(1.3, K));
+        c.ty += pan * 0.5 * Math.sin(th) - hitS.x * c.size * 0.045;
+        // a break is wide and slow; every kick pushes in, much harder on a drop
+        c.size *= (1 + 0.09 * amp * Math.sin(th + 1)) * (1 + 0.12 * wBreak) * (1 - (0.02 + 0.065 * wDrop) * dolly.x * Math.min(1.3, K));
         // where the lens is, so that nothing passes through it (see `clearLens`)
         const fov = lerp(0.012, 1.0, clamp(c.persp)), D = (c.size * Math.max(1, 1.6 / (rw / rh))) / Math.tan(fov / 2);
         const el = clamp(c.elev, -1.5, 1.52), dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
@@ -1875,64 +1990,92 @@ void main() {
         }
       }
 
-      // Pairing: once per morph. Pieces are sorted by size class (ground, structure, detail, lights), then by
-      // the sector they stand in around the centre as the camera sees it, then by distance and height; the
-      // two sorted lists are matched rank for rank. Matching ranks is the shortest-travel assignment along
-      // that order, so neighbours stay neighbours and paths do not cross. Where the counts differ, several
-      // pieces share one partner: they split out of it, or fuse into it.
+      // Pairing: once per morph. Pieces are grouped into six size/role classes (giant ground, large structure,
+      // medium structure, small detail, large lights, small lights) and matched by greedy nearest neighbour in
+      // camera-aligned 3D space plus log-size similarity, so pieces keep similar sizes and travel short paths.
+      // Surplus pieces split out of, or fuse into, their nearest similarly sized sibling.
       const MAXP = 4600;
       const PIA = new Int32Array(MAXP), PJB = new Int32Array(MAXP), PQ = new Uint8Array(MAXP);
       const PD = new Float32Array(MAXP), PH = new Float32Array(MAXP), PDN = new Float32Array(MAXP), dk = new Float32Array(MAXP);
-      const keyA = new Float32Array(3000), keyB = new Float32Array(3000), clsA = new Uint8Array(3000), clsB = new Uint8Array(3000);
+      const clsA = new Uint8Array(3000), clsB = new Uint8Array(3000);
+      const nxA = new Float32Array(3000), nyA = new Float32Array(3000), nzA = new Float32Array(3000), lszA = new Float32Array(3000);
+      const nxB = new Float32Array(3000), nyB = new Float32Array(3000), nzB = new Float32Array(3000), lszB = new Float32Array(3000);
+      const usedFlag = new Uint8Array(3000), useCnt = new Uint16Array(3000);
       const ordA = [], ordB = [], dord = [];
-      function classify(S, C, cls, key, yaw, mode) {
+      const CLS_NEAR = [[1, 2, 4, 3, 5], [2, 4, 0, 3, 5], [1, 3, 4, 5, 0], [2, 5, 1, 4, 0], [1, 2, 5, 3, 0], [3, 4, 2, 1, 0]];
+      function classify(S, C, cls, nx, ny, nz, lsz, yaw) {
         const d = S.d, cx = C[0], cz = C[2], cr = C[3], gy = C[4];
+        const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
         for (let i = 0; i < S.n; i++) {
-          const k = i * STR, sx = d[k + 3], sy = d[k + 4], sz = d[k + 5];
-          const giant = Math.max(sx, sy, sz) / cr > 1.3;
-          const dx = d[k] - cx, dz = d[k + 2] - cz, r = Math.hypot(dx, dz) / cr, hgt = (d[k + 1] - gy) / cr;
-          if (mode) {
-            // growth: the old world is taken from the outside in, the new one is built from the ground up
-            cls[i] = 1;
-            key[i] = mode === 1 ? (giant ? 9 : -r) : (giant ? -9 : hgt);
-            continue;
-          }
-          cls[i] = giant ? 0 : (d[k + 12] > 0.25 || d[k + 11] === 6) ? 3 : Math.cbrt(sx * sy * sz) / cr > 0.1 ? 1 : 2;
-          const sec = Math.min(11, Math.floor(((wrapPi(Math.atan2(dx, dz) - yaw) + PI) / TAU) * 12));
-          key[i] = sec * 1000 + Math.min(2, Math.floor(r * 2.2)) * 300 + clamp(hgt / 2.5 + 0.2) * 299;
+          const k = i * STR, sx = d[k + 3], sy0 = d[k + 4], sz = d[k + 5];
+          const maxD = Math.max(sx, sy0, sz) / cr, vol = Math.cbrt(sx * sy0 * sz) / cr;
+          const dx = (d[k] - cx) / cr, dz = (d[k + 2] - cz) / cr;
+          nx[i] = cy * dx - sy * dz; ny[i] = (d[k + 1] - gy) / cr; nz[i] = sy * dx + cy * dz;
+          lsz[i] = Math.log(Math.max(1e-3, vol));
+          const lit = d[k + 12] > 0.25 || d[k + 11] === 6;
+          cls[i] = maxD > 1.3 ? 0 : lit ? (vol > 0.09 ? 4 : 5) : vol > 0.22 ? 1 : vol > 0.1 ? 2 : 3;
         }
       }
       function pairSets(tr, f, base) {
         const A = SA[f], B = SB[f], nA = A.n, nB = B.n;
         if (!nA || !nB) return 0;
-        const g = tr.kind === 'growth';
-        classify(A, J.a.C, clsA, keyA, camA.yaw, g ? 1 : 0);
-        classify(B, J.b.C, clsB, keyB, tr.yawB, g ? 2 : 0);
-        const cA = [0, 0, 0, 0], cB = [0, 0, 0, 0], to = [1, 2, 1, 2];
+        classify(A, J.a.C, clsA, nxA, nyA, nzA, lszA, camA.yaw);
+        classify(B, J.b.C, clsB, nxB, nyB, nzB, lszB, tr.yawB);
+        const cA = [0, 0, 0, 0, 0, 0], cB = [0, 0, 0, 0, 0, 0];
         for (let i = 0; i < nA; i++) cA[clsA[i]]++;
         for (let i = 0; i < nB; i++) cB[clsB[i]]++;
-        // A class one side lacks joins its neighbour.
-        for (let pass = 0; pass < 4; pass++) {
-          for (const c of [0, 3, 2, 1]) {
-            if (!cA[c] === !cB[c]) continue;
-            const cls = cA[c] ? clsA : clsB, n = cA[c] ? nA : nB, cnt = cA[c] ? cA : cB;
-            for (let i = 0; i < n; i++) if (cls[i] === c) cls[i] = to[c];
-            cnt[to[c]] += cnt[c]; cnt[c] = 0;
+        // Any class present on only one side merges into the closest-sized populated class on the other.
+        for (let c = 0; c < 6; c++) {
+          if (cA[c] && !cB[c]) {
+            const dst = CLS_NEAR[c].find((u) => cB[u] > 0);
+            if (dst != null) { for (let i = 0; i < nA; i++) if (clsA[i] === c) clsA[i] = dst; cA[dst] += cA[c]; cA[c] = 0; }
+          } else if (cB[c] && !cA[c]) {
+            const dst = CLS_NEAR[c].find((u) => cA[u] > 0);
+            if (dst != null) { for (let i = 0; i < nB; i++) if (clsB[i] === c) clsB[i] = dst; cB[dst] += cB[c]; cB[c] = 0; }
           }
         }
+        const dA = A.d, dB = B.d;
         let k = base;
-        for (let c = 0; c < 4; c++) {
+        for (let c = 0; c < 6; c++) {
           ordA.length = 0; ordB.length = 0;
           for (let i = 0; i < nA; i++) if (clsA[i] === c) ordA.push(i);
           for (let i = 0; i < nB; i++) if (clsB[i] === c) ordB.push(i);
           if (!ordA.length || !ordB.length) continue;
-          ordA.sort((p, q) => keyA[p] - keyA[q] || p - q);
-          ordB.sort((p, q) => keyB[p] - keyB[q] || p - q);
-          const N = Math.max(ordA.length, ordB.length);
-          for (let j = 0; j < N && k < MAXP; j++, k++) {
-            PIA[k] = ordA[Math.floor((j * ordA.length) / N)];
-            PJB[k] = ordB[Math.floor((j * ordB.length) / N)];
-            PQ[k] = c;
+          const smallA = ordA.length <= ordB.length;
+          const S1 = smallA ? ordA : ordB, S2 = smallA ? ordB : ordA;
+          const x1 = smallA ? nxA : nxB, y1 = smallA ? nyA : nyB, z1 = smallA ? nzA : nzB, l1 = smallA ? lszA : lszB, dd1 = smallA ? dA : dB;
+          const x2 = smallA ? nxB : nxA, y2 = smallA ? nyB : nyA, z2 = smallA ? nzB : nzA, l2 = smallA ? lszB : lszA, dd2 = smallA ? dB : dA;
+          const m1 = S1.length, m2 = S2.length;
+          // Largest pieces pick first so they get their closest-sized neighbour.
+          S1.sort((p, q) => l1[q] - l1[p] || p - q);
+          usedFlag.fill(0, 0, m2);
+          useCnt.fill(0, 0, m1);
+          for (let p = 0; p < m1 && k < MAXP; p++) {
+            const i1 = S1[p], px = x1[i1], py = y1[i1], pz = z1[i1], pl = l1[i1], psh = dd1[i1 * STR + 10];
+            let bestQ = -1, bestC = 1e9;
+            for (let q = 0; q < m2; q++) {
+              if (usedFlag[q]) continue;
+              const i2 = S2[q], dx = px - x2[i2], dy = py - y2[i2], dz = pz - z2[i2], dl = pl - l2[i2];
+              const cost = dx * dx + dy * dy + dz * dz + 2.2 * dl * dl + (psh === dd2[i2 * STR + 10] ? 0 : 0.08);
+              if (cost < bestC) { bestC = cost; bestQ = q; }
+            }
+            if (bestQ < 0) continue;
+            usedFlag[bestQ] = 1; useCnt[p] = 1;
+            const i2 = S2[bestQ];
+            PIA[k] = smallA ? i1 : i2; PJB[k] = smallA ? i2 : i1; PQ[k] = c; k++;
+          }
+          for (let q = 0; q < m2 && k < MAXP; q++) {
+            if (usedFlag[q]) continue;
+            const i2 = S2[q], qx = x2[i2], qy = y2[i2], qz = z2[i2], ql = l2[i2], qsh = dd2[i2 * STR + 10];
+            let bestP = 0, bestC = 1e9;
+            for (let p = 0; p < m1; p++) {
+              const i1 = S1[p], dx = qx - x1[i1], dy = qy - y1[i1], dz = qz - z1[i1], dl = ql - l1[i1];
+              const cost = dx * dx + dy * dy + dz * dz + 2.2 * dl * dl + (qsh === dd1[i1 * STR + 10] ? 0 : 0.08) + 0.14 * useCnt[p];
+              if (cost < bestC) { bestC = cost; bestP = p; }
+            }
+            useCnt[bestP]++;
+            const i1 = S1[bestP];
+            PIA[k] = smallA ? i1 : i2; PJB[k] = smallA ? i2 : i1; PQ[k] = c; k++;
           }
         }
         return k - base;
@@ -2006,7 +2149,8 @@ void main() {
           else if (kind === 'dive') v = Math.hypot(ax - sx0, ay - sy0, az - sz0);
           else if (kind === 'gravity') v = -ay + ca[3] * 0.5 * PH[k];
           else if (kind === 'quarter') v = (((Math.atan2(ax - ca[0], az - ca[2]) - camA.yaw) * tr.dir) % TAU + TAU) % TAU;
-          else if (kind === 'growth' || kind === 'ribbon') v = k;
+          else if (kind === 'growth') v = (by - bgy) / Math.max(1, fs * cb[3]) - PDN[k] * 0.35;
+          else if (kind === 'ribbon') v = (((Math.atan2(ax - ca[0], az - ca[2]) - camA.yaw) % TAU) + TAU) % TAU + (ay - ca[4]) / ca[3];
           else if (kind === 'lathe') v = ((Math.atan2(bz - bcz, bx - bcx) - tr.th0) * tr.dir % TAU + TAU) % TAU;
           dk[k] = v;
         }
@@ -2036,7 +2180,7 @@ void main() {
       }
       // How far along its flight piece k is. Unheld: pieces leave on 16th notes in their order and fly for a
       // fixed share of the morph. Held (a build): they join on bar lines, rise to a waiting point, and on the
-      // drop every one of them completes at once, the centre first.
+      // drop every one of them moves decisively on frame 0, inner pieces settling slightly first.
       function sOf(tr, k, giant) {
         const d = PD[k], L = tr.L, M = tr.M;
         if (tr.kind === 'quarter') {
@@ -2050,19 +2194,25 @@ void main() {
           const D = Math.round((M.dep[0] + d * (M.dep[1] - M.dep[0])) * L * 4) / 4;
           return clamp((tr.mb - D) / (M.F * L));
         }
-        const sH = giant ? 0.5 : 0.5 + (tr.kind === 'ribbon' ? 0.4 : 0.16) * (PH[k] - 0.5);
+        const sH = giant ? 0.5 : 0.5 + (tr.kind === 'ribbon' ? 0.24 : 0.14) * (PH[k] - 0.5);
         const mb = tr.rel < 0 ? tr.mb : tr.relMb;
-        const s0 = sH * ease(clamp((mb - (giant ? 0 : Math.floor(d * 6) * 4)) / (giant ? 12 : 3)));
+        const s0 = sH * ease(clamp((mb - (giant ? 0 : Math.floor(d * 6) * 4)) / (giant ? 10 : 3)));
         if (tr.rel < 0) return s0;
-        const x = clamp(((NOW - tr.rel) / tr.relDur - 0.3 * Math.min(1, PDN[k])) / 0.7);
-        return s0 + (1 - s0) * (tr.relSlow ? ease(x) : x * x);
+        if (tr.relSlow) {
+          const x = clamp(((NOW - tr.rel) / tr.relDur - 0.25 * Math.min(1, PDN[k])) / 0.75);
+          return s0 + (1 - s0) * ease(x);
+        }
+        // Velocity impulse on drop: every piece is already moving on the drop frame, inner pieces snap home slightly first.
+        const rate = 1.18 - 0.34 * Math.min(1, PDN[k]);
+        const x = clamp(((NOW - tr.rel) / tr.relDur) * rate);
+        return s0 + (1 - s0) * (1 - Math.pow(1 - x, 2.5));
       }
       // The camera of a morph: a blend of the two chapter cameras, shaped by the choreography.
       function morphCam(tr, a, b, out) {
         const P = tr.Pc, bp = bump(P), dir = tr.dir, kind = tr.kind;
         let w = ease5(P), m = 0;
         if (kind === 'fold') w = ease5((P - 0.2) / 0.6);
-        else if (kind === 'flatten') w = ease5((P - 0.3) / 0.4);
+        else if (kind === 'flatten') w = ease5((P - (tr.held ? 0.25 : 0.3)) / (tr.held ? 0.65 : 0.4));
         else if (kind === 'align') w = ease5((P - 0.4) / 0.6);
         else if (kind === 'lathe') w = ease5((P - 0.25) / 0.6);
         mixCam(a, b, w, out);
@@ -2071,14 +2221,16 @@ void main() {
           case 'ripple': out.size *= 1 + 0.06 * bp; out.yaw += 0.22 * bp * dir; break;
           case 'tiles': out.persp *= 1 - 0.7 * bp; out.elev = lerp(out.elev, ISO, bp * 0.6); break;
           case 'fold': out.elev = lerp(out.elev, 0.95, bp * 0.7); out.size *= 1 + 0.4 * bp; out.persp *= 1 - 0.4 * bp; break;
-          case 'flatten':
-            // glide square-on to the drawing in orthographic, hold, then tip back
-            m = ease5(P / 0.25) * (1 - ease5((P - 0.72) / 0.28));
+          case 'flatten': {
+            // glide square-on to the drawing in orthographic, hold, then tip back (immediately on drop when held)
+            const fEnd = tr.held ? 0.5 : 0.72;
+            m = ease5(P / 0.25) * (1 - ease5((P - fEnd) / (1 - fEnd)));
             out.elev = lerp(out.elev, tr.plan ? 1.5 : 0.03, m);
             out.persp *= 1 - m;
             out.yaw = mixA(out.yaw, tr.yaw0, m);
             out.size *= 1 + 0.12 * m;
             break;
+          }
           case 'align':
             // to the one orthographic angle; later a full orbit shows what the pieces did in depth
             m = ease5(P / 0.2) * (1 - ease5((P - 0.4) / 0.35));
@@ -2105,14 +2257,14 @@ void main() {
           case 'quarter': out.yaw += 0.35 * bp * dir; out.size *= 1 + 0.08 * bp; break;
           case 'growth': out.elev -= 0.08 * bp; out.size *= 1 + 0.1 * bp; break;
           case 'lathe':
-            m = ease5(P / 0.3) * (1 - ease5((P - 0.5) / 0.4));
+            m = ease5(P / 0.3) * (1 - ease5((P - 0.5) / 0.45));
             out.persp *= 1 - 0.8 * m;
             out.elev = lerp(out.elev, 0.14, m);
             out.yaw = mixA(out.yaw, tr.yaw0, m);
             break;
         }
-        // A build pushes in; the drop lets go.
-        if (tr.held) out.size *= 1 - 0.2 * tr.ten * (tr.rel < 0 ? 1 : 1 - ease(clamp((NOW - tr.rel) / tr.tail)));
+        // A build pushes in; the drop lets go decisively.
+        if (tr.held) out.size *= 1 - 0.2 * tr.ten * (tr.rel < 0 ? 1 : 1 - (tr.relSlow ? ease(clamp((NOW - tr.rel) / tr.tail)) : 1 - Math.pow(1 - clamp((NOW - tr.rel) / tr.tail), 2.2)));
       }
       // Draw one set of pieces, each interpolated from its place in A to its place in B.
       function resolveMorph(tr) {
@@ -2121,6 +2273,8 @@ void main() {
         const sy = Math.sin(tr.yaw0), cy = Math.cos(tr.yaw0);
         const el = clamp(cam.elev, -1.5, 1.52), vx = Math.cos(el) * Math.sin(cam.yaw), vy = Math.sin(el), vz = Math.cos(el) * Math.cos(cam.yaw);
         const relW = tr.held ? (tr.rel < 0 ? 1 : 1 - ease(clamp((NOW - tr.rel) / tr.relDur))) : 0, T = tr.ten * relW;
+        const calmBusy = J.a.id === 'lattice' || J.b.id === 'lattice' || J.a.id === 'spiral' || J.b.id === 'spiral';
+        const liftK = calmBusy ? 0.45 : 1;
         WCX = cam.cx; WCZ = cam.cz; WGY = cam.gy; WR = cam.cr;
         const wcy = cam.cy;
         let k = 0;
@@ -2149,13 +2303,14 @@ void main() {
             a3[0] = pa.x; a3[1] = pa.y; a3[2] = pa.z;
             b3[0] = fo[0] + fs * pb.x; b3[1] = fo[1] + fs * pb.y; b3[2] = fo[2] + fs * pb.z;
             pb.sx *= fs; pb.sy *= fs; pb.sz *= fs;
-            let e = fly(s), er = -9, sc = -9, lift = 0, px = 0, py = 0, pz = 0, done = false, tum = 0, tx = 0, ty = 1, tz = 0;
+            let e = tr.held && tr.rel >= 0 && !tr.relSlow ? s : fly(s);
+            let er = -9, sc = -9, lift = 0, px = 0, py = 0, pz = 0, done = false, tum = 0, tx = 0, ty = 1, tz = 0;
             o.flat = 0;
             switch (kind) {
               case 'ripple': {
                 // a wave crosses from the near edge; pieces hop across as the crest passes
-                if (!giant) lift = (0.07 * WR + 0.22 * Math.hypot(b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2])) * 4 * s * (1 - s)
-                  + 0.07 * WR * Math.exp(-(((PD[k] - (Pg * 1.5 - 0.25)) / 0.13) ** 2)) * bump(Pg);
+                if (!giant) lift = liftK * ((0.07 * WR + 0.2 * Math.hypot(b3[0] - a3[0], b3[1] - a3[1], b3[2] - a3[2])) * 4 * s * (1 - s)
+                  + 0.06 * WR * Math.exp(-(((PD[k] - (Pg * 1.5 - 0.25)) / 0.13) ** 2)) * bump(Pg));
                 break;
               }
               case 'tiles': {
@@ -2172,15 +2327,17 @@ void main() {
                 hinge(a3, Q1, ca[0], ca[2], ca[4], (PI / 2) * ease((Pg / 0.3) * 1.5 - (1 - Math.min(1, dn)) * 0.5), sy, cy);
                 const dnB = Math.min(1, Math.hypot(b3[0] - bcx, b3[2] - bcz) / bcr);
                 hinge(b3, Q2, bcx, bcz, bgy, (PI / 2) * (1 - ease(((Pg - 0.7) / 0.3) * 1.5 - dnB * 0.5)), sy, cy);
-                lift = 0.04 * WR * 4 * s * (1 - s);
+                lift = 0.04 * liftK * WR * 4 * s * (1 - s);
                 break;
               }
               case 'flatten': {
                 // 3D -> 2D -> 3D: squash onto a plane, rearrange as a flat drawing, extrude into the next world
                 const dnB = Math.min(1, Math.hypot(b3[0] - bcx, b3[2] - bcz) / bcr);
-                const fA = ease((Pg / 0.25) * 1.3 - Math.min(1, dn) * 0.3), fB = 1 - ease(((Pg - 0.72) / 0.28) * 1.3 - dnB * 0.3);
+                const fEnd = tr.held ? 0.5 : 0.72;
+                const fA = ease((Pg / 0.25) * 1.3 - Math.min(1, dn) * 0.3), fB = 1 - ease(((Pg - fEnd) / (1 - fEnd)) * 1.3 - dnB * 0.3);
                 o.flat = lerp(fA, fB, clamp(e));
-                if (!giant && tr.spin) { tum = tr.spin * 4 * s * (1 - s) * relW; tx = tr.n[0]; ty = tr.n[1]; tz = tr.n[2]; }
+                const sp = tr.rel < 0 ? tr.spin : tr.relSpin;
+                if (!giant && sp) { tum = sp * ease(s / 0.3) * relW; tx = tr.n[0]; ty = tr.n[1]; tz = tr.n[2]; }
                 break;
               }
               case 'align': {
@@ -2221,20 +2378,20 @@ void main() {
                 break;
               }
               case 'ribbon': {
-                // pieces queue into one stream that winds up and around the centre, then re-stack
+                // pieces queue into one stream that winds up and around the centre, then re-stack smoothly
                 if (giant) break;
-                const w1 = ease(s / 0.28), w2 = ease((s - 0.72) / 0.28);
+                const w1 = ease(s / 0.28), w2 = ease((s - (tr.held ? 0.48 : 0.68)) / (tr.held ? 0.52 : 0.32));
                 const ph = tr.r1 * TAU + dir * TAU * 1.25 * s + tr.spin;
                 const rho = WR * (0.95 - 0.25 * Math.sin(PI * s));
                 px = lerp(lerp(a3[0], WCX + rho * Math.cos(ph), w1), b3[0], w2);
                 py = lerp(lerp(a3[1], WGY + WR * (0.25 + 1.1 * Math.sin(PI * s)), w1), b3[1], w2);
                 pz = lerp(lerp(a3[2], WCZ + rho * Math.sin(ph), w1), b3[2], w2);
-                // in the stream every piece is a bead of about the same size
-                const bd = 0.085 * WR, ma = bd / Math.cbrt(pa.sx * pa.sy * pa.sz), mb = bd / Math.cbrt(pb.sx * pb.sy * pb.sz);
-                const lo = 0.35 * bd, hi = 2.2 * bd;
-                o.sx = glerp(glerp(pa.sx, glerp(clamp(pa.sx * ma, lo, hi), clamp(pb.sx * mb, lo, hi), s), w1), pb.sx, w2);
-                o.sy = glerp(glerp(pa.sy, glerp(clamp(pa.sy * ma, lo, hi), clamp(pb.sy * mb, lo, hi), s), w1), pb.sy, w2);
-                o.sz = glerp(glerp(pa.sz, glerp(clamp(pa.sz * ma, lo, hi), clamp(pb.sz * mb, lo, hi), s), w1), pb.sz, w2);
+                // in the stream pieces narrow gently toward ribbon scale without crushing large pieces into tiny beads
+                const bd = 0.11 * WR, ma = bd / Math.cbrt(pa.sx * pa.sy * pa.sz), mb = bd / Math.cbrt(pb.sx * pb.sy * pb.sz);
+                const lo = 0.45 * bd, hi = 2.8 * bd, bw = 0.65 * w1;
+                o.sx = glerp(glerp(pa.sx, glerp(clamp(pa.sx * ma, lo, hi), clamp(pb.sx * mb, lo, hi), s), bw), pb.sx, w2);
+                o.sy = glerp(glerp(pa.sy, glerp(clamp(pa.sy * ma, lo, hi), clamp(pb.sy * mb, lo, hi), s), bw), pb.sy, w2);
+                o.sz = glerp(glerp(pa.sz, glerp(clamp(pa.sz * ma, lo, hi), clamp(pb.sz * mb, lo, hi), s), bw), pb.sz, w2);
                 qAxis(Q3, 0, 1, 0, -ph);
                 qSlerp(o.q, Q1, Q3, w1);
                 qSlerp(o.q, o.q, Q2, w2);
@@ -2246,9 +2403,10 @@ void main() {
                 turnAbout(a3, Q1, vx, vy, vz, tr.rho * ease5(Pg / 0.85), cam.tx, cam.ty, cam.tz);
                 if (giant) break;
                 px = lerp(a3[0], b3[0], s); pz = lerp(a3[2], b3[2], s);
-                py = lerp(a3[1], b3[1], s) + (0.3 * WR + 0.25 * Math.abs(b3[1] - a3[1])) * 4 * s * (1 - s);
+                py = lerp(a3[1], b3[1], s) + (0.28 * liftK * WR + 0.22 * Math.abs(b3[1] - a3[1])) * 4 * s * (1 - s);
                 e = ease(s);
-                tum = TAU * s * (h < 0.5 ? 1 : -1) + tr.spin * 4 * s * (1 - s) * relW; tx = vx; ty = vy; tz = vz;
+                const sp = tr.rel < 0 ? tr.spin : tr.relSpin;
+                tum = TAU * s * (h < 0.5 ? 1 : -1) + sp * ease(s / 0.3) * relW; tx = vx; ty = vy; tz = vz;
                 done = true;
                 break;
               }
@@ -2258,12 +2416,12 @@ void main() {
                 turnAbout(b3, Q2, 0, 1, 0, -(1 - e) * (PI / 2) * dir, bcx, 0, bcz);
                 break;
               }
-              case 'growth': if (!giant) lift = 0.3 * WR * 4 * s * (1 - s); break;
+              case 'growth': if (!giant) lift = 0.28 * liftK * WR * 4 * s * (1 - s); break;
               case 'lathe': {
                 // every piece swings into one profile plane, the flat profile rearranges, and as the plane
                 // revolves it leaves each piece at its place around the axis
                 if (giant) break;
-                const w1 = ease(s / 0.3), wm = ease((s - 0.25) / 0.4), w2 = ease((s - 0.7) / 0.3);
+                const w1 = ease(s / 0.3), wm = ease((s - 0.25) / 0.45), w2 = ease((s - (tr.held ? 0.48 : 0.65)) / (tr.held ? 0.52 : 0.35));
                 const TH = tr.th0 + dir * TAU * ease((Pg - 0.35) / 0.6) + tr.spin;
                 const tA = Math.atan2(a3[2] - WCZ, a3[0] - WCX), tB = Math.atan2(b3[2] - WCZ, b3[0] - WCX);
                 const th = mixA(mixA(tA, TH, w1), tB, w2);
@@ -2678,8 +2836,9 @@ void main() {
         if (J.log.length) J.log[J.log.length - 1].end = t;
       }
       function release(tr, t, slow, bps) {
-        tr.rel = t - (slow ? 0 : 1 / 60); tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
-        tr.relDur = slow ? 4 / bps : 0.32;
+        tr.rel = t - (slow ? 0 : 0.055); tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
+        tr.relSpin = wrapPi(tr.spin);
+        tr.relDur = slow ? 4 / bps : 0.46;
         tr.tail = slow ? 4 / bps : 0.9;
       }
       return {
@@ -2706,7 +2865,7 @@ void main() {
           syncPalette();
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);
-          e.K = K; NOW = t;
+          NOW = t;
 
           // adaptive resolution
           if (t - dynAt > 1.2) {
@@ -2723,7 +2882,7 @@ void main() {
           wDrop += ((secName === 'drop' ? 1 : 0) - wDrop) * ez;
           wBreak += ((secName === 'break' ? 1 : 0) - wBreak) * ez;
           wBuild += ((secName === 'build' ? 1 : 0) - wBuild) * ez;
-          const hard = 0.6 + 0.7 * wDrop;                    // the drums hit harder in a drop
+          const hard = 0.42 + 1.18 * wDrop;                  // the drums hit much harder in a drop
           if (audio.kick.hit || audio.drop) {
             const a = audio.drop ? 1 : 0.6 + 0.4 * audio.kick.strength;
             kickE = Math.max(kickE, a);
@@ -2747,14 +2906,15 @@ void main() {
             for (let i = 0; i < 128; i++) { const v = audio.spectrum[i]; specS[i] += (v - specS[i]) * (1 - Math.exp(-dt * (v > specS[i] ? 12 : 4))); }
           }
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
+          e.K = K * (0.68 + 0.62 * wDrop) * (1 - 0.55 * wBreak);
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
-          PLAYK = Math.min(1.5, K) * (0.55 + 1.45 * wDrop) * (1 - 0.7 * wBreak);
+          PLAYK = Math.min(1.5, K) * (0.38 + 1.72 * wDrop) * (1 - 0.8 * wBreak);
 
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
-          TRAV += ((dt * bps) / 32) * TAU * (1 + 0.8 * wDrop - 0.35 * wBreak);      // the travelling camera's phrase clock: eight bars a turn, quicker in a drop
+          TRAV += ((dt * bps) / 32) * TAU * (0.52 + 1.48 * wDrop - 0.32 * wBreak);   // grand slow arcs in calm, lively in drop, quietest in break
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 
@@ -2783,16 +2943,17 @@ void main() {
               }
               if (tr.held) {
                 tr.ten = 1 - Math.exp(-tr.mb / 14);
-                tr.spin += dt * (0.25 + 2.6 * tr.ten * tr.ten) * tr.dir;      // rotation accelerates through the build
                 if (tr.rel < 0) {
+                  tr.spin += dt * (0.25 + 2.4 * tr.ten * tr.ten) * tr.dir;    // rotation accelerates through the build
                   tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8));
                   tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
-                  if (audio.drop || secName === 'drop') { release(tr, t, false, bps); tr.P = lerp(tr.pg0, 1, 1 - Math.pow(1 - 1 / (60 * tr.relDur), 3)); }        // slam home
-                  else if (secName !== 'build') release(tr, t, true, bps);                 // no drop came: settle
-                } else {
+                  if (audio.drop || secName === 'drop') release(tr, t, false, bps);         // slam home immediately on the drop frame
+                  else if (secName !== 'build') release(tr, t, true, bps);                  // no drop came: settle
+                }
+                if (tr.rel >= 0) {
                   const rr = clamp((t - tr.rel) / tr.relDur), rc = clamp((t - tr.rel) / tr.tail);
-                  tr.P = lerp(tr.pg0, 1, tr.relSlow ? ease(rr) : 1 - Math.pow(1 - rr, 3));
-                  tr.Pc = lerp(tr.pg0, 1, ease5(rc));
+                  tr.P = lerp(tr.pg0, 1, tr.relSlow ? ease(rr) : 1 - Math.pow(1 - rr, 2.5));
+                  tr.Pc = lerp(tr.pg0, 1, tr.relSlow ? ease5(rc) : 1 - Math.pow(1 - rc, 2.2));
                   tr.wl = lerp(tr.wl0, 1, ease(rc));
                   if (rc >= 1) { finish(t); tr = null; }
                 }
@@ -2808,7 +2969,7 @@ void main() {
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
               if (barEdge) a.bars++;
               a.age += dt;
-              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 3) * (home ? 2 : 1)) / pace));
+              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 4) * (home ? 2 : 1)) / pace));
               if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
               else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
               else if (barEdge && a.bars >= need) startMorph(secName, home, t);
@@ -2818,7 +2979,7 @@ void main() {
           }
           for (const c of [J.a, J.b]) {
             if (!c) continue;
-            c.lt += dt * c.rate * (1 - 0.45 * wBreak); c.lb += dt * bps * c.rate;
+            c.lt += dt * c.rate * (0.65 + 0.65 * wDrop) * (1 - 0.6 * wBreak); c.lb += dt * bps * c.rate;
             if (audio.kick.hit && c.rate > 0.5) c.kicks++;
             if (audio.snare.hit && c.rate > 0.5 && t - c.snAt > 0.5) { c.snares++; c.snAt = t; }
           }
