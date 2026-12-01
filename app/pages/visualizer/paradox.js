@@ -469,7 +469,7 @@ void main() {
   // share of the morph. Every one is played by the same engine (see `resolveMorph`).
   const MORPH = {
     flatten: { L: 16, dep: [0.27, 0.5], F: 0.24 },
-    align: { L: 24, dep: [0.06, 0.2], F: 0.65 },
+    align: { L: 32, dep: [0.06, 0.2], F: 0.65 },
     fold: { L: 16, dep: [0.28, 0.5], F: 0.24 },
     flythrough: { L: 16, dep: [0.05, 0.5], F: 0.42 },
     dive: { L: 16, dep: [0.05, 0.5], F: 0.42 },
@@ -2093,7 +2093,7 @@ void main() {
           tr.plan = J.a.def.view || J.b.def.view ? 0 : 1;
           tr.n[0] = tr.plan ? 0 : sy; tr.n[1] = tr.plan ? 1 : 0; tr.n[2] = tr.plan ? 0 : cy;
         } else if (kind === 'align') {
-          const ya = camB.yaw + 1.65 * tr.dir;
+          const ya = mixA(camA.yaw, camB.yaw, 0.5) + 0.55 * tr.dir;
           tr.yawN = ya;
           tr.v[0] = Math.cos(ISO) * Math.sin(ya); tr.v[1] = Math.sin(ISO); tr.v[2] = Math.cos(ISO) * Math.cos(ya);
         } else if (kind === 'flythrough') {
@@ -2970,7 +2970,7 @@ void main() {
               if (a.ramp) { a.up += dt * bps; a.rate = ease(a.up / 2); if (a.up >= 2) a.ramp = false; }
               if (barEdge) a.bars++;
               a.age += dt;
-              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 1 : 3) * (home ? 2 : 1)) / pace));
+              const need = Math.max(1, Math.round(((secName === 'drop' ? 2 : secName === 'break' ? 2 : 3) * (home ? 2 : 1)) / pace));
               if (audio.drop && !home && a.age > 2) startMorph('drop', home, t);
               else if (secName === 'build' && !home) { if (barEdge && a.age > 1.2) startMorph('build', home, t); }
               else if (barEdge && a.bars >= need) startMorph(secName, home, t);
