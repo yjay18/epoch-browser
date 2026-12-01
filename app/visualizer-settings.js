@@ -11,6 +11,27 @@ function fail(message) { throw Object.assign(new Error(message), { code: 'bad-in
 const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
 /** -> the normalised value; throws on a malformed one. Missing fields take their defaults. */
+function normalizeAlign(value) {
+  const validOffset = x => Number.isFinite(x) && Math.abs(x) <= MAX_ALIGN;
+  const round = x => Math.round(x * 1000) / 1000;
+  if (validOffset(value)) return round(value);
+  if (!Array.isArray(value) || !value.length || value.length > 8) return null;
+  let previous = -1;
+  const pairs = [];
+  for (const pair of value) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !validOffset(pair[1])) return null;
+    const [from, offset] = pair;
+    if (!pairs.length) {
+      if (from !== null) return null;
+    } else {
+      if (!Number.isFinite(from) || from < 0 || from > 14400 || round(from) <= previous) return null;
+      previous = round(from);
+    }
+    pairs.push([pairs.length ? previous : null, round(offset)]);
+  }
+  return pairs;
+}
+
 function validate(value) {
   const v = obj(value) || {};
   const out = { ...DEFAULTS, options: {}, lyricOffsets: {}, lyricAligns: {} };
@@ -42,8 +63,9 @@ function validate(value) {
     const aligns = obj(v.lyricAligns);
     if (!aligns) fail('Choose valid lyric alignments');
     for (const [k, x] of Object.entries(aligns).slice(-MAX_OFFSETS)) {
-      if (!/^[0-9a-f]{64}$/.test(k) || typeof x !== 'number' || !Number.isFinite(x) || Math.abs(x) > MAX_ALIGN) fail('Choose valid lyric alignments');
-      out.lyricAligns[k] = Math.round(x * 1000) / 1000;
+      const alignment = normalizeAlign(x);
+      if (!/^[0-9a-f]{64}$/.test(k) || alignment === null) fail('Choose valid lyric alignments');
+      out.lyricAligns[k] = alignment;
     }
   }
   if (v.songLookup !== undefined) {
@@ -97,14 +119,14 @@ function setLyricOffset(store, hash, offset) {
   return store.set('visualizer', { ...saved, lyricOffsets: next });
 }
 
-/** Remember (a number) or forget (null) where one video's lyrics sit, with the same 200-entry LRU bound. */
+/** Remember or forget (null) where one video's lyrics sit, with the same 200-entry LRU bound. */
 function setLyricAlign(store, hash, offset) {
-  if (!/^[0-9a-f]{64}$/.test(hash) || (offset !== null && (typeof offset !== 'number' || !Number.isFinite(offset) ||
-      Math.abs(offset) > MAX_ALIGN))) return { ok: false, error: 'bad-input' };
+  const alignment = normalizeAlign(offset);
+  if (!/^[0-9a-f]{64}$/.test(hash) || (offset !== null && alignment === null)) return { ok: false, error: 'bad-input' };
   const saved = store.get('visualizer');
   const next = { ...(saved.lyricAligns || {}) };
   delete next[hash];
-  if (offset !== null) next[hash] = Math.round(offset * 1000) / 1000;
+  if (alignment !== null) next[hash] = alignment;
   const keys = Object.keys(next);
   while (keys.length > MAX_OFFSETS) delete next[keys.shift()];
   return store.set('visualizer', { ...saved, lyricAligns: next });
@@ -150,6 +172,16 @@ if (require.main === module) {
   assert.deepEqual(validate({ lyricAligns: { [h(1)]: 41.23456, [h(2)]: -12 } }).lyricAligns, { [h(1)]: 41.235, [h(2)]: -12 });
   assert.throws(() => validate({ lyricAligns: { [h(1)]: 3601 } }), /alignments/);
   assert.throws(() => validate({ lyricAligns: { 'Artist - Song': 1 } }), /alignments/);
+  const pairs = [[null, 2.34567], [0, -10], [85.34567, 12.34567]];
+  const rounded = [[null, 2.346], [0, -10], [85.346, 12.346]];
+  assert.deepEqual(validate({ lyricAligns: { [h(1)]: pairs } }).lyricAligns[h(1)], rounded);
+  setLyricAlign(fakeStore, h(7), pairs);
+  assert.deepEqual(mem.lyricAligns[h(7)], rounded);
+  for (const invalid of [[], [[0, 2]], [[null, 1], [null, 2]], [[null, 1], [14401, 2]],
+    [[null, 1], [1, 2], [1.0001, 3]], [[null, 1], [1, Infinity]], Array(9).fill([null, 1])]) {
+    assert.throws(() => validate({ lyricAligns: { [h(1)]: invalid } }), /alignments/);
+    assert.equal(setLyricAlign(fakeStore, h(7), invalid).ok, false);
+  }
   setLyricAlign(fakeStore, h(7), 41.5);
   assert.equal(mem.lyricAligns[h(7)], 41.5);
   setLyricAlign(fakeStore, h(7), null);

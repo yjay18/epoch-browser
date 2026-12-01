@@ -15,16 +15,28 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
   const fixtureKey = 'synthetic-visualizer-fixture-value';
   const lookups = [], modelRequests = [];
   let answer = JSON.stringify({ track: 'Identified Song', artist: 'Identified Artist' });
-  const wav = Buffer.alloc(44 + 8000 * 2 * 15);
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
-  wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
-  wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+  function silentWav(seconds) {
+    const wav = Buffer.alloc(44 + 8000 * 2 * seconds);
+    wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
+    wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+    wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+    return wav;
+  }
+  const shortWav = silentWav(15), breakWav = silentWav(193);
+  const breakLines = Array.from({ length: 33 }, (_, i) => {
+    const t = 5 * i;
+    const word = n => 'fable' + String.fromCharCode(97 + Math.floor(n / 26)).repeat(3) +
+      String.fromCharCode(97 + n % 26).repeat(3);
+    return { t, words: [word(i * 3), word(i * 3 + 1), word(i * 3 + 2)] };
+  });
+  let breakWords = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/song.wav') {
+    if (url.pathname === '/song.wav' || url.pathname === '/break.wav') {
+      const wav = url.pathname === '/break.wav' ? breakWav : shortWav;
       // Byte ranges let the player seek while paused, as real media servers allow.
       const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
       if (range) {
@@ -52,7 +64,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
     if (url.pathname.startsWith('/api/')) {
       const track = url.searchParams.get('track_name');
       lookups.push({ url, agent: req.headers['user-agent'] });
-      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song', 'Concert Song'].includes(track)) {
+      if (!['Shining Lights', 'Timed Song', 'Long Song', 'Identified Song', 'Video Song', 'Concert Song', 'Break Song'].includes(track)) {
         res.writeHead(404, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ name: 'TrackNotFound' }));
       }
@@ -60,6 +72,8 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         syncedLyrics: '[00:01]Silver skyline\n[00:05]Shining lights\n[00:13]Silver skyline' };
       if (track === 'Video Song') Object.assign(record, { duration: 30, syncedLyrics: ['[00:10.00]Golden river running wild',
         '[00:14.00]Burning bright across the sky', '[00:18.00]Silver morning calling home', '[00:22.00]Golden river running wild'].join('\n') });
+      if (track === 'Break Song') Object.assign(record, { duration: 165, syncedLyrics: breakLines.map(({ t, words }) =>
+        `[${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}]${words.join(' ')}`).join('\n') });
       if (track === 'Timed Song') Object.assign(record, { hasWordSync: true,
         lyricsfile: 'version: "1.0"\nlines:\n- text: Silver skyline\n  start_ms: 5000\n  end_ms: 12000\n  words:\n  - text: Silver\n    start_ms: 5250\n    end_ms: 5550\n  - text: skyline\n    start_ms: 5800\nplain: |-\n  Silver skyline' });
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -75,6 +89,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       if (response === 'hold') return;
       if (response === 'reject') { res.writeHead(401); res.end(); return; }
       if (response === 'fail') { res.writeHead(500); res.end(); return; }
+      if (response === 'break') return res.end(JSON.stringify({ words: breakWords }));
       if (response === 'aligned') {
         const heard = [['burning', 2.0], ['bright', 2.4], ['across', 2.8], ['the', 3.1], ['sky', 3.4],
           ['silver', 6.0], ['morning', 6.4], ['calling', 6.9], ['home', 7.3]];
@@ -818,9 +833,20 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         "!document.querySelector('#controls').classList.contains('dormant')"));
       await clickControl('#earlier');
       await required('272 Mouse clicks still nudge, back to zero', () => delivered.at(-1)?.offset === 0);
+      const toolbarDormant = () => lyricScreen.executeJavaScript(
+        "document.querySelector('#controls').classList.contains('dormant')");
+      await sleep(3500);
+      check('280 The toolbar stays while the pointer rests on it', !(await toolbarDormant()));
+      const centre = await lyricScreen.executeJavaScript('({ x: Math.floor(innerWidth / 2), y: Math.floor(innerHeight / 2) })');
+      await lyricScreen.executeJavaScript(`window.addEventListener('mousemove', event => {
+        window.testVizPointer = [event.clientX, event.clientY];
+      }, { once: true }); true`);
+      lyricScreen.sendInputEvent({ type: 'mouseMove', ...centre });
+      await required('280 The pointer reaches the canvas centre', () => lyricScreen.executeJavaScript(
+        `window.testVizPointer?.[0] === ${centre.x} && window.testVizPointer?.[1] === ${centre.y}`));
       // Hidden test views do not advance CSS transitions; check the settled state the rules produce.
       await lyricScreen.executeJavaScript("document.querySelector('#controls').style.transition = 'none'; true");
-      await sleep(3000);
+      await required('280 The toolbar fades once the pointer leaves it', toolbarDormant);
       const faded = await lyricScreen.executeJavaScript(`(() => { const c = document.querySelector('#controls');
         return { dormant: c.classList.contains('dormant'), opacity: getComputedStyle(c).opacity,
           idle: document.body.classList.contains('idle'), focusInside: c.contains(document.activeElement),
@@ -828,6 +854,22 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
             .filter(rule => rule.selectorText && c.matches(rule.selectorText) && rule.style.opacity).map(rule => rule.selectorText) }; })()`);
       check('272 Menu and cursor fade after a mouse click on a control', faded.dormant && faded.opacity === '0' &&
         faded.idle && !faded.focusInside, faded);
+      check('280 Leaving the view fades the toolbar', await lyricScreen.executeJavaScript(`(async () => {
+        window.dispatchEvent(new MouseEvent('mousemove'));
+        document.dispatchEvent(new MouseEvent('mouseleave'));
+        await new Promise(resolve => setTimeout(resolve, 1400));
+        return document.querySelector('#controls').classList.contains('dormant');
+      })()`));
+      check('280 The palette swatch follows the palette', await lyricScreen.executeJavaScript(`(() => {
+        const swatch = document.querySelector('.swatch'), select = document.querySelector('#palette');
+        const before = swatch.style.background, saved = select.value;
+        select.selectedIndex = (select.selectedIndex + 1) % select.length;
+        select.dispatchEvent(new Event('change'));
+        const after = swatch.style.background;
+        select.value = saved;
+        select.dispatchEvent(new Event('change'));
+        return !!before && !!after && before !== after;
+      })()`));
       // §278: an open menu sends the page no mouse moves. The controls hold (no blur, no fade) until a choice is made.
       await lyricScreen.executeJavaScript(`(() => { const p = document.querySelector('#palette');
         p.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); p.focus();
@@ -1013,12 +1055,77 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       check('279 The new placement is remembered', Object.values(remembered()).includes(livePlaced));
       rearm();
       key(state(W).screen, 'R');
-      await required('279 R starts a Resync and forgets the placement', () => !liveSong.align && liveSong.alignClips === 0 &&
-        state(W)?.lyricEnabled && Object.keys(remembered()).length === 1);
+      await required('281 R starts a Resync and keeps the placement', () => liveSong.align?.offset === livePlaced &&
+        liveSong.resync && liveSong.alignClips === 0 && state(W)?.lyricEnabled && Object.keys(remembered()).length === 2);
       await submitClip(state(W), 16, state(W).lyricGeneration, true, 2);
-      await required('279 The Resync clip places the lyrics again', () => liveSong.align?.offset !== undefined &&
-        Object.keys(remembered()).length === 2);
-      response = 'words';   // later checks transcribe plain words
+      await required('281 Resync adds timing after the original placement', () =>
+        liveSong.align?.segments?.length === 1 && liveSong.align.offset === livePlaced);
+
+      const lead = require('../visualizer-lrc').SCRIBE_LEAD.line;
+      async function breakClip(position, offset) {
+        const s = state(W), before = requests.length, jump = hrNow();
+        await song.executeJavaScript(`song.currentTime = ${position}; song.play().then(() => true)`, true);
+        await required('281 The mapped clip starts after the seek', () => s.song.clockJump > jump &&
+          hrNow() - s.song.clockJump > 2200 && s.lyricEnabled);
+        const clipStart = await song.executeJavaScript('song.currentTime') - 2 - (s.compensation?.capture ?? 0.045);
+        breakWords = breakLines.filter(({ t }) => t + offset >= clipStart + 1 && t + offset < clipStart + 18)
+          .flatMap(({ t, words }) => words.map((text, i) =>
+            ({ type: 'word', text, start: t + offset - clipStart - lead + i * 0.3 })));
+        lyricsMain.resetFixture();
+        await submitClip(s, 16, s.lyricGeneration, true, 2);
+        check('281 A budgeted alignment clip is sent', requests.length === before + 1);
+      }
+      response = 'break';
+      try {
+        await song.executeJavaScript(`song.src = '/break.wav'; navigator.mediaSession.metadata = new MediaMetadata({
+          title: 'Break Song', artist: 'Fixture Artist' }); song.play().then(() => true)`, true);
+        await required('281 The break fixture loads', () => state(W)?.song?.result?.duration === 165 &&
+          state(W).song.clock.duration === 193);
+        const broken = state(W).song;
+        await breakClip(25, 8);
+        await required('281 The first clip places the lyrics before the break', () => Math.abs(broken.align?.offset - 8) < 0.3);
+        const beforeBreak = broken.align.offset;
+        broken.align.offset = 22; // 193 - 165 - 22 = 6 seconds of slack.
+        await required('281 Six seconds of slack leaves the check policy off', () => !state(W)?.lyricEnabled);
+        const noSlack = requests.length;
+        await submitClip(state(W));
+        check('281 Six seconds of slack sends no check clip', requests.length === noSlack);
+        broken.align.offset = beforeBreak;
+
+        await breakClip(87, 8);
+        check('281 A confirmed check preserves the placement', broken.align.offset === beforeBreak &&
+          !broken.align.segments?.length && broken.alignClips === 2 && delivered.at(-1)?.sync === 'synced');
+        await breakClip(149, 28);
+        await required('281 A moved check aligns the lyrics after the break', () => broken.alignClips === 3 &&
+          broken.align.segments?.length === 1 && Math.abs(delivered.at(-1)?.align - 28) < 0.3 &&
+          delivered.at(-1)?.line?.words[0].text === breakLines[24].words[0]);
+        await required('281 The check policy stops when the budget is spent', () => !state(W)?.lyricEnabled);
+
+        const segments = JSON.stringify(broken.align.segments), spent = requests.length;
+        await title('Long Song');
+        await required('281 The video changes to another lyric record', () => state(W)?.song?.key?.includes('Long Song'));
+        await song.executeJavaScript(`navigator.mediaSession.metadata = new MediaMetadata({
+          title: 'Break Song', artist: 'Fixture Artist' }); true`);
+        await required('281 Replay restores the timing segments without enabling clips', () =>
+          state(W)?.song?.align?.restored && JSON.stringify(state(W).song.align.segments) === segments && !state(W).lyricEnabled);
+        await submitClip(state(W));
+        check('281 Replay sends no clip', requests.length === spent && state(W).song.alignClips === 0);
+
+        await song.executeJavaScript('song.currentTime = 151; true');
+        await required('281 The Resync point follows the restored segment', () => state(W).song.clock.position(hrNow()) >= 151 &&
+          delivered.at(-1)?.resync);
+        key(state(W).screen, 'R');
+        await required('281 Resync keeps the earlier segment while recording', () => state(W).song.resync &&
+          JSON.stringify(state(W).song.align.segments) === segments);
+        await breakClip(155, 29);
+        await required('281 Resync adds a new segment and preserves earlier timing', () =>
+          state(W)?.song?.align?.segments?.length === 2 &&
+          JSON.stringify(state(W).song.align.segments.slice(0, 1)) === segments &&
+          state(W).song.align.offset === beforeBreak && Math.abs(delivered.at(-1)?.align - 29) < 0.3);
+      } finally {
+        response = 'words';
+        await song.executeJavaScript("song.src = '/song.wav'; song.play().then(() => true)", true);
+      }
       // Later checks count requests from zero and need a fresh two-per-minute window.
       requests.splice(sentBefore);
       viz.testFixture(true, null, undefined, base);

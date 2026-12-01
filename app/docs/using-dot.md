@@ -382,7 +382,7 @@ works with AI features off. When LRCLIB has no lyrics, Dot can send short
 clips from a pinned tab to ElevenLabs if AI is on and a key is saved. When a
 music video runs longer or shorter than the lyrics, Dot sends up to three clips
 to find where the lyrics sit and remembers it for that video. **Resync** in the
-bottom-left label, or the R key, tries again.
+bottom-left label, or the R key, fixes the lyrics from where you are.
 Microphone lyrics use ElevenLabs and require turning on **Lyrics** for each
 mic session. Dot pauses clips during calls on the pinned tab. Mic lyrics pause
 during silence, calls or audible Dot playback, including visualizer PiP.

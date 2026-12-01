@@ -923,6 +923,7 @@
         "test/run-parallel.js",
         "test/settings-groups.js",
         "test/shotDotted.js",
+        "test/shotLaunch.js",
         "test/shotMaterials.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
@@ -4709,10 +4710,20 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "264", "scope": "tempo, onset gain, phase tracking and frame delivery"}]
     },
-    "283": {
-      "summary": "Unsigned Windows x64 NSIS build, default associations, native window controls and platform feature gates",
-      "areas": ["build-install", "shell-ipc", "storage-import-recovery", "profiles-spaces", "lab", "voice-media", "identity-autofill"],
-      "edges": [{"kind": "amends", "target": "282", "scope": "platform-aware castLabs distribution cache and Windows installer"}]
+    "280": {
+      "summary": "Visualizer glass toolbar, hover hold and mini close control",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "272", "scope": "pointer hover and view exit timing"},
+        {"kind": "amends", "target": "278", "scope": "toolbar styling and palette swatch"}
+      ]
+    },
+    "281": {
+      "summary": "Lyric timing across breaks in music videos",
+      "areas": ["voice-media", "providers-spend", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "279", "scope": "piecewise alignment, check clips and forward-only Resync"}
+      ]
     },
     "282": {
       "summary": "An Intel Mac build from castLabs' Intel Electron, one builder run per CPU and Rosetta checks",
@@ -4720,6 +4731,11 @@
       "edges": [
         {"kind": "amends", "target": "243", "scope": "one electron-builder run per CPU flag with that CPU's Electron"}
       ]
+    },
+    "283": {
+      "summary": "Unsigned Windows x64 NSIS build, default associations, native window controls and platform feature gates",
+      "areas": ["build-install", "shell-ipc", "storage-import-recovery", "profiles-spaces", "lab", "voice-media", "identity-autofill"],
+      "edges": [{"kind": "amends", "target": "282", "scope": "platform-aware castLabs distribution cache and Windows installer"}]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",

@@ -61,8 +61,12 @@ function alignKey(meta, duration, result) {
   return createHash('sha256').update(JSON.stringify([meta.track.toLowerCase(), meta.artist.toLowerCase(), Math.round(duration),
     result.duration, result.lines.map(line => line.t)])).digest('hex');
 }
-function rememberAlign(profile, key, offset) {
-  if (profile && !profile.incognito && key) preferences.setLyricAlign(settings.of(profile), key, offset);
+function rememberAlign(profile, key, align) {
+  if (!profile || profile.incognito || !key) return;
+  const value = align?.segments?.length
+    ? [[null, align.offset], ...align.segments.slice(-7).map(({ from, offset }) => [from, offset])]
+    : align?.offset ?? null;
+  preferences.setLyricAlign(settings.of(profile), key, value);
 }
 
 function nudge(s, delta, hashOverride) {
@@ -203,7 +207,7 @@ const alignable = song => {
 function alignNeeded(s) {
   const song = s.song, result = song?.result, clock = song?.clock;
   if (result?.status !== 'synced' || !clock?.initialized || !(clock.duration > 0) || !(result.duration > 0)) return false;
-  return !song.align && song.alignClips < ALIGN_CLIPS && (song.resync || alignable(song));
+  return song.alignClips < ALIGN_CLIPS && (song.resync || (song.align ? checkNeeded(song) : alignable(song)));
 }
 // Shifts that keep the whole record inside the video (an intro before it, an outro after it).
 function likely(song) {
@@ -216,12 +220,69 @@ function place(song) {
   return lrc.alignTranscript(song.alignHeard, lines, 0, likely(song)) ||
     lrc.alignTranscript(song.alignHeard, lines, 0, { lo: -duration, hi: song.clock.duration });
 }
+function checkNeeded(song) {
+  return !song.align.restored && !song.clock.paused && Math.abs(song.clock.rate - 1) <= 0.01 &&
+    Math.abs(song.clock.duration - song.align.offset - song.result.duration) > 6;
+}
+
+function fullRange(song) {
+  return { lo: -song.result.duration, hi: song.clock.duration };
+}
+
+function addSegment(song, from, offset) {
+  from = Math.round(Math.max(0, from) * 1000) / 1000;
+  const segments = (song.align.segments || []).filter(segment => segment.from < from);
+  song.align = { ...song.align, segments: [...segments, { from, offset }] };
+}
+
+function applyAlignmentClip(song, heard, clipStart) {
+  song.alignArmed = false;
+  song.alignHeard = [...song.alignHeard, ...heard].slice(-1000);
+  if (song.resync || !song.align) {
+    song.resyncStart ??= clipStart;
+    const moved = song.align
+      ? lrc.alignTranscript(song.alignHeard, song.result.lines, 0, fullRange(song))
+      : place(song);
+    if (!moved) return false;
+    if (song.align) addSegment(song, song.resyncStart, moved.offset);
+    else song.align = moved;
+    song.align.restored = false;
+    song.alignConfirmed = moved.last;
+    song.resync = false;
+    song.resyncStart = undefined;
+    return true;
+  }
+
+  const cur = lrc.segmentOffset(song.align, clipStart);
+  const { lines } = song.result;
+  const confirmed = lrc.alignTranscript(heard, lines, 0, { lo: cur - 1.5, hi: cur + 1.5 });
+  if (confirmed) {
+    song.alignConfirmed = Math.max(song.alignConfirmed, confirmed.last);
+    return false;
+  }
+  const moved = lrc.alignTranscript(heard, lines, 0, fullRange(song));
+  if (!moved || Math.abs(moved.offset - cur) <= 1.5 || moved.first <= song.alignConfirmed ||
+      lines.at(-1).t + moved.offset > song.clock.duration + 3) return false;
+  const from = lrc.breakBoundary(lines, song.alignConfirmed, moved.first, cur, moved.offset);
+  addSegment(song, from, moved.offset);
+  song.alignConfirmed = moved.last;
+  return true;
+}
+
+function checkReady(song, position) {
+  const shift = lrc.segmentOffset(song.align, position);
+  const from = position - shift + 1, to = from + ALIGN_SECONDS - 2;
+  return song.result.lines.filter(line => line.t >= from && line.t <= to && line.words?.length >= 3).length >= 2;
+}
+
 // Record where half or more of the likely shifts put two or more line openings (three or more words) inside the clip.
 // On a real song this placed every simulated video within three clips; waiting for 90% never recorded behind a
 // two-minute outro (§279).
 function alignReady(s) {
   if (!alignNeeded(s) || s.song.clock.paused || Math.abs(s.song.clock.rate - 1) > 0.01) return false;
-  const { lo, hi } = likely(s.song), position = s.song.clock.position(hrNow());
+  const position = s.song.clock.position(hrNow());
+  if (s.song.align && !s.song.resync) return checkReady(s.song, position);
+  const { lo, hi } = likely(s.song);
   const starts = s.song.result.lines.filter(line => (line.words || []).length >= 3).map(line => line.t);
   if (starts.length < 2) return false;
   let good = 0, all = 0;
@@ -320,7 +381,10 @@ function syncSong(s, ctx) {
       now: hrNow()
     });
     // An alignment clip maps to media time only if it never spans a seek, a pause or another speed (§276).
-    if (snapped || song.clock.paused || Math.abs(song.clock.rate - 1) > 0.01) song.clockJump = hrNow();
+    if (snapped || song.clock.paused || Math.abs(song.clock.rate - 1) > 0.01) {
+      song.clockJump = hrNow();
+      if (song.align && !song.resync) song.alignArmed = false;
+    }
     if (!changed) return;
     song.key = key;
     song.hash = meta.track ? lrc.songHash(meta.track, meta.artist) : '';
@@ -330,6 +394,7 @@ function syncSong(s, ctx) {
     song.alignClips = 0;
     song.alignHeard = [];
     song.resync = song.alignArmed = false;
+    song.resyncStart = song.alignConfirmed = undefined;
     song.alignPolicyAt = 0;
     song.revision = ++songRevision;
     song.lookup?.abort();
@@ -346,7 +411,9 @@ function syncSong(s, ctx) {
       if (result.status === 'synced') {
         song.alignKey = alignKey(meta, duration, result);
         const saved = settings.of(profile).get('visualizer').lyricAligns?.[song.alignKey];
-        if (Number.isFinite(saved)) song.align = { offset: saved, words: 0 };
+        if (Number.isFinite(saved)) song.align = { offset: saved, words: 0, restored: true };
+        else if (Array.isArray(saved)) song.align = { offset: saved[0][1], words: 0, restored: true,
+          segments: saved.slice(1).map(([from, offset]) => ({ from, offset })) };
       }
       song.words = [...new Set([...result.hook, ...result.words])];
       song.state = result.status;
@@ -403,13 +470,14 @@ function snapshot(s) {
     // Lengths within 3 s play as they are, also while a Resync looks for the video's own timing (§279).
     const synced = result.status === 'synced' && clock.duration > 0 && result.duration > 0 && (!!song.align || gap <= 3);
     const offset = synced ? offsetFor(s.W.profile, song.hash) : 0;
-    const align = synced && song.align ? song.align.offset : 0;
+    const mediaPosition = clock.position(hrNow());
+    const align = synced && song.align ? lrc.segmentOffset(song.align, mediaPosition) : 0;
     let line = null;
     if (synced) {
       const comp = s.compensation?.lyric || 0;
       // A position on the lyric record's own timeline, which a shorter cut of the song can reach beyond the video's end.
       const position = Math.max(-0.5, Math.min(Math.max(clock.duration, result.duration),
-        clock.position(hrNow()) - comp - offset - align));
+        mediaPosition - comp - offset - align));
       const lines = result.lines;
       let lo = 0, hi = lines.length;
       while (lo < hi) {
@@ -439,13 +507,14 @@ function snapshot(s) {
       };
     }
     // Where syncing stands, for the owner (§278). A clip is under way from the moment its clip policy is on.
-    const placing = alignNeeded(s);
-    const sync = result.status !== 'synced' ? 'untimed' : s.alignRequest ? 'syncing'
+    const placing = (!song.align || song.resync) && alignNeeded(s);
+    const syncing = s.alignRequest && (!song.align || song.resync);
+    const sync = result.status !== 'synced' ? 'untimed' : syncing ? 'syncing'
       : placing ? (s.lyricEnabled && !clock.paused ? 'syncing' : 'waiting')
       : song.align || (gap <= 3 && !song.resync) ? 'synced' : song.alignClips > 0 ? 'failed' : gap <= 3 ? 'synced' : 'mismatch';
-    const progress = sync !== 'syncing' ? 0 : s.alignRequest ? 1
+    const progress = sync !== 'syncing' ? 0 : syncing ? 1
       : Math.max(0, Math.min(1, (hrNow() - (song.alignPolicyAt || hrNow())) / (ALIGN_SECONDS * 1000)));
-    const resync = sync !== 'syncing' && result.status === 'synced' && clock.duration > 0 && result.duration > 0 && canClip(s);
+    const resync = sync !== 'syncing' && result.status === 'synced' && clock.duration > 0 && result.duration > 0 && !s.alignRequest && canClip(s);
     return { enabled: true, status: s.lyricStatus || '', words: song.words,
       latest: [], mode: synced ? 'synced' : 'plain', hook: result.hook, sync, progress, resync,
       offset, align, rate: synced ? clock.rate : 0, paused: synced ? clock.paused : false, line };
@@ -519,6 +588,11 @@ async function clip(s, value, ctx) {
     // pause cannot be placed; it is set aside and the song keeps its clips.
     if (!(song.clockJump < startedAt)) return;
     clipStart = song.clock.position(at) - age - (s.compensation?.capture ?? 0.045);
+    if (song.align && !song.resync && !checkReady(song, clipStart)) {
+      song.alignArmed = false;
+      sync(s, ctx);
+      return;
+    }
     // Counted when sent, handed back unless a transcript returns (§279).
     song.alignClips++;
   }
@@ -557,15 +631,13 @@ async function clip(s, value, ctx) {
     s.lyricErrors = 0;
     if (aligning) {
       // Every clip of the song pools in media time, so a later clip can settle what an earlier one could not (§279).
-      const heard = (Array.isArray(data?.words) ? data.words.slice(0, 1000) : [])
-        .filter(word => word?.type === 'word' && typeof word.text === 'string' && Number.isFinite(word.start))
+      const words = (Array.isArray(data?.words) ? data.words.slice(0, 1000) : [])
+        .filter(word => word?.type === 'word' && typeof word.text === 'string');
+      const heard = words.filter(word => Number.isFinite(word.start))
         .map(word => ({ text: word.text.slice(0, 160), start: clipStart + word.start }));
+      // Any transcript counts, even an empty one: ElevenLabs bills it, and the clip budget bounds the spend (§279).
       transcribed = true;
-      song.alignHeard = [...song.alignHeard, ...heard].slice(-1000);
-      song.align = place(song);
-      if (song.align) rememberAlign(profile, song.alignKey, song.align.offset);
-      // Not placed yet: the next clip waits for another stretch dense with lyrics.
-      else song.alignArmed = false;
+      if (applyAlignmentClip(song, heard, clipStart)) rememberAlign(profile, song.alignKey, song.align);
     } else ingest(s, data, drop === true, key);
   } catch {
     if (current()) {
@@ -582,12 +654,16 @@ async function clip(s, value, ctx) {
   }
 }
 
-// The owner's Resync (§279): forget where this video's lyrics sat and try again with fresh clips, recording now.
+// Resync keeps earlier timing while fresh clips place the rest of the video.
 function resync(s, ctx) {
   const song = s.song;
   if (!snapshot(s).resync) return;
-  if (song.align) rememberAlign(s.W.profile, song.alignKey, null);
-  Object.assign(song, { align: null, alignClips: 0, alignHeard: [], resync: true, alignArmed: true });
+  if (song.align) {
+    const position = song.clock.position(hrNow());
+    song.align = { ...song.align, segments: song.align.segments?.filter(segment => segment.from < position) };
+    rememberAlign(s.W.profile, song.alignKey, song.align);
+  }
+  Object.assign(song, { alignClips: 0, alignHeard: [], resync: true, resyncStart: undefined, alignArmed: true });
   sync(s, ctx);
 }
 
@@ -646,4 +722,4 @@ function register(ctx, presentations, configure) {
   });
 }
 
-module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture };
+module.exports = { controlsAvailable, bind, clip, invalidate, snapshot, sync, poll, nudge, resync, offsetFor, setOffsetFor, register, documentChanged, resetFixture, alignNeeded, alignReady, applyAlignmentClip };
