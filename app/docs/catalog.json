@@ -557,6 +557,7 @@
         "pages/visualizer/paradox.js",
         "pages/visualizer/paradox-act2.js",
         "pages/visualizer/paradox-act3.js",
+        "pages/visualizer/paradox-act4.js",
         "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
