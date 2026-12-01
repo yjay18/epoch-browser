@@ -1431,6 +1431,199 @@ void main() {
             out.push([-0.42, -0.22, 0.32, 0.24 + 0.08 * e.drop, 2]);
           },
         },
+
+        // Draughtsman's technical gear study of Act IV's orrery (exit spread for 3 -> 4):
+        // Compass-drawn pitch circles, spokes, tooth outlines, balance studies, graduated arcs, and dimension lines,
+        // laid out at exact 2.0x scale (cam.size = 5.32) so every circle and gear aligns 1:1 with Act IV's face-on orrery!
+        gears: {
+          init() {
+            const K = 2.0;
+            return {
+              K,
+              rings: [2.38 * K, 2.04 * K, 1.72 * K, 1.44 * K],
+              // Exact Act IV orrery gear centers (x, -y) * K, radius * K, tooth count (drawn), spoke count, dir
+              wheels: [
+                { x:  0.00 * K, z: -0.36 * K, r: 0.74 * K, teeth: 20, spokes: 5, dir:  1 },
+                { x: -0.72 * K, z: -0.54 * K, r: 0.58 * K, teeth: 16, spokes: 5, dir: -1 },
+                { x:  0.72 * K, z: -0.54 * K, r: 0.56 * K, teeth: 16, spokes: 4, dir:  1 },
+                { x: -0.50 * K, z:  0.48 * K, r: 0.64 * K, teeth: 18, spokes: 5, dir: -1 },
+                { x:  0.52 * K, z:  0.46 * K, r: 0.60 * K, teeth: 16, spokes: 4, dir:  1 },
+              ],
+              balances: [
+                { x: -1.46 * K, z: 0.12 * K, r: 0.66 * K, side: 1 },
+                { x:  1.46 * K, z: 0.08 * K, r: 0.66 * K, side: -1 },
+              ],
+              arcs: [
+                { x: -0.98 * K, z:  0.10 * K, r: 1.70 * K, baseA: PI + 0.12 },
+                { x:  0.98 * K, z: -0.08 * K, r: 1.70 * K, baseA: 0.12 },
+              ],
+            };
+          },
+          build(pen, e, P) {
+            const sparse = 1 - e.brk * 0.45;
+            const en = e.en;
+            const drawAll = clamp(0.65 + e.lb * 0.14 + e.bld * 0.25, 0, 1);
+            const y = 0;
+
+            // 1. Master architectural drafting centerlines, crosshairs & outer diameter dimension lines
+            pen.line(-6.3, y, 0, 6.3, y, 0, 1.0, 1, 0.48 * sparse, 1, 0.55, 0.01);
+            pen.line(0, y, -5.05, 0, y, 5.05, 1.0, 1, 0.48 * sparse, 1, 0.55, 0.02);
+            const rOut = P.rings[0];
+            // Top horizontal diameter dimension bar + witness lines & drafting arrowheads
+            const dimZ = -rOut - 0.34;
+            pen.line(-rOut, y, dimZ, rOut, y, dimZ, 1.15, 1, 0.62 * sparse, 1, 0.45, 0.03);
+            pen.line(-rOut, y, -0.35, -rOut, y, dimZ - 0.14, 0.95, 1, 0.44 * sparse, 1, 0.5, 0.03);
+            pen.line( rOut, y, -0.35,  rOut, y, dimZ - 0.14, 0.95, 1, 0.44 * sparse, 1, 0.5, 0.03);
+            pen.line(-rOut, y, dimZ, -rOut + 0.22, y, dimZ - 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
+            pen.line(-rOut, y, dimZ, -rOut + 0.22, y, dimZ + 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
+            pen.line( rOut, y, dimZ,  rOut - 0.22, y, dimZ - 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
+            pen.line( rOut, y, dimZ,  rOut - 0.22, y, dimZ + 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
+            // Diagonal compass radius callout leaders with landing shelves & scale ticks
+            for (const [ang, rIdx] of [[-0.68, 0], [2.42, 1], [0.72, 2]]) {
+              const rr = P.rings[rIdx];
+              const lx = Math.cos(ang) * rr, lz = -Math.sin(ang) * rr;
+              const ox = Math.cos(ang) * (rOut + 0.62), oz = -Math.sin(ang) * (rOut + 0.62);
+              const sgn = ox >= 0 ? 1 : -1;
+              pen.line(lx, y, lz, ox, y, oz, 1.05, 1, 0.56 * sparse, 1, 0.5, 0.05);
+              pen.line(ox, y, oz, ox + sgn * 0.78, y, oz, 1.25, 3, 0.78 * sparse, 1, 0.45, 0.05);
+              pen.line(ox + sgn * 0.24, y, oz - 0.08, ox + sgn * 0.24, y, oz + 0.08, 1.0, 1, 0.6, 1, 0.4, 0.05);
+              pen.line(ox + sgn * 0.52, y, oz - 0.08, ox + sgn * 0.52, y, oz + 0.08, 1.0, 1, 0.6, 1, 0.4, 0.05);
+            }
+
+            // 2. Four concentric compass-drawn armillary pitch & bezel circles
+            const ringSpin = e.lt * (0.08 + 0.12 * en);
+            for (let i = 0; i < P.rings.length; i++) {
+              const r = P.rings[i];
+              const segs = i === 0 ? 44 : i === 1 ? 38 : 32;
+              const wInk = i < 2 ? 2.15 + 0.35 * e.kick : 1.75;
+              pen.circleXZ(0, y, 0, r, segs, wInk, 0, 0.92, drawAll, ringSpin * (i % 2 ? -0.4 : 0.4), 0.08 + i * 0.05);
+              pen.circleXZ(0, y, 0, r * 0.885, Math.max(24, segs - 8), 1.15, 1, 0.56 * sparse, drawAll, -ringSpin * 0.3, 0.10 + i * 0.05);
+            }
+            // Outer degree ticks around the largest pitch ring (every 30 deg)
+            for (let k = 0; k < 12; k++) {
+              const a = (k / 12) * TAU;
+              const tLen = k % 3 === 0 ? 0.26 : 0.14;
+              pen.line(Math.cos(a) * rOut, y, Math.sin(a) * rOut, Math.cos(a) * (rOut + tLen), y, Math.sin(a) * (rOut + tLen), k % 3 === 0 ? 1.5 : 1.0, k % 3 === 0 ? 3 : 1, 0.72 * sparse, 1, 0.4, 0.14);
+            }
+
+            // 3. Five interlocking central skeleton gears (pitch circles, tooth outlines, hubs, spokes)
+            const tickPhase = (Math.floor(e.lb) + ease(clamp((e.lb % 1) * 3.5))) * (TAU / 18);
+            const activeGear = Math.floor(e.lb) % P.wheels.length;
+            let nibPos = [rOut, y, 0], nibDir = [0, 0, 1];
+            for (let gi = 0; gi < P.wheels.length; gi++) {
+              const g = P.wheels[gi];
+              const turn = g.dir * tickPhase * (18 / g.teeth) + (PI / g.teeth) * (gi % 2);
+              const isHit = gi === activeGear;
+              const ord = 0.26 + gi * 0.09;
+              // Graphite pitch circle + vermilion arbor crosshair
+              pen.circleXZ(g.x, y, g.z, g.r * 0.955, 20, 0.95, 1, 0.46 * sparse, drawAll, turn, ord);
+              pen.line(g.x - 0.20, y, g.z, g.x + 0.20, y, g.z, 1.35, 3, 0.86, 1, 0.35, ord);
+              pen.line(g.x, y, g.z - 0.20, g.x, y, g.z + 0.20, 1.35, 3, 0.86, 1, 0.35, ord);
+              // Crisp inked gear tooth profile (alternating root -> crest -> crest -> root around the wheel)
+              const rRoot = g.r * 0.905, rTip = g.r * 1.035;
+              const stepA = TAU / g.teeth;
+              const pts = [];
+              for (let tI = 0; tI < g.teeth; tI++) {
+                const a0 = turn + tI * stepA;
+                const a1 = a0 + stepA * 0.32;
+                const a2 = a0 + stepA * 0.68;
+                pts.push([g.x + Math.cos(a0) * rRoot, y, g.z - Math.sin(a0) * rRoot]);
+                pts.push([g.x + Math.cos(a1) * rTip,  y, g.z - Math.sin(a1) * rTip]);
+                pts.push([g.x + Math.cos(a2) * rTip,  y, g.z - Math.sin(a2) * rTip]);
+              }
+              pen.poly(pts, true, isHit ? 2.15 + 0.55 * e.kick : 1.75, isHit && e.kick > 0.35 ? 3 : 0, 0.94, drawAll, 0.55, ord + 0.02);
+              // Inner skeleton rim, hub & radial spokes
+              pen.circleXZ(g.x, y, g.z, g.r * 0.76, 16, 1.35, 0, 0.82, drawAll, turn, ord + 0.04);
+              pen.circleXZ(g.x, y, g.z, g.r * 0.24, 10, 1.45, 0, 0.88, drawAll, turn, ord + 0.05);
+              for (let s = 0; s < g.spokes; s++) {
+                const sa = turn + (s / g.spokes) * TAU;
+                pen.line(g.x + Math.cos(sa) * g.r * 0.24, y, g.z - Math.sin(sa) * g.r * 0.24, g.x + Math.cos(sa) * g.r * 0.76, y, g.z - Math.sin(sa) * g.r * 0.76, 1.65, 0, 0.88, drawAll, 0.5, ord + 0.06);
+              }
+              if (isHit) {
+                const na = turn + (e.lb % 1) * TAU;
+                nibPos = [g.x + Math.cos(na) * rTip, y, g.z - Math.sin(na) * rTip];
+                nibDir = [-Math.sin(na), 0, -Math.cos(na)];
+              }
+            }
+
+            // 4. Two flanking balance wheels with oscillating spokes, drafted spiral hairspring & kidney bridge contour
+            for (let bi = 0; bi < P.balances.length; bi++) {
+              const b = P.balances[bi];
+              const swing = Math.sin(e.lb * PI + bi * 0.65) * 0.45;
+              const ord = 0.68 + bi * 0.08;
+              pen.circleXZ(b.x, y, b.z, b.r, 26, 2.05 + 0.35 * e.kick, 0, 0.94, drawAll, swing, ord);
+              pen.circleXZ(b.x, y, b.z, b.r * 0.89, 22, 1.1, 1, 0.56 * sparse, drawAll, swing, ord + 0.01);
+              pen.circleXZ(b.x, y, b.z, b.r * 0.16, 10, 1.6, 3, 0.92, drawAll, 0, ord + 0.02);
+              for (let s = 0; s < 3; s++) {
+                const sa = swing + (s * TAU) / 3 + 0.35;
+                pen.line(b.x + Math.cos(sa) * b.r * 0.16, y, b.z - Math.sin(sa) * b.r * 0.16, b.x + Math.cos(sa) * b.r * 0.90, y, b.z - Math.sin(sa) * b.r * 0.90, 1.6, 0, 0.88, drawAll, 0.5, ord + 0.03);
+              }
+              // 3-turn Archimedean hairspring study in fine pencil/ink
+              const spPts = [];
+              const spSegs = 28;
+              for (let k = 0; k <= spSegs; k++) {
+                const u = k / spSegs;
+                const a = swing * 0.45 + u * TAU * 3.0;
+                const rr = lerp(b.r * 0.22, b.r * 0.80, u);
+                spPts.push([b.x + Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
+              }
+              pen.poly(spPts, false, 1.05, 1, 0.68 * sparse, drawAll, 0.5, ord + 0.04);
+              // Kidney bridge outline in delicate graphite
+              const kPts = [];
+              for (let k = 0; k < 22; k++) {
+                const a = (k / 22) * TAU;
+                const tail = Math.exp(-Math.pow(Math.atan2(Math.sin(a + 1.05), Math.cos(a + 1.05)) * 1.45, 2));
+                const rr = b.r * 1.24 * (1.0 + 0.44 * tail);
+                kPts.push([b.x + b.side * Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
+              }
+              pen.poly(kPts, true, 1.1, 1, 0.52 * sparse, drawAll, 0.6, ord + 0.05);
+            }
+
+            // 5. Flanking graduated ivory arc plates (outer/inner bezel arcs, end caps & radial graduation ticks)
+            for (let ai = 0; ai < P.arcs.length; ai++) {
+              const ar = P.arcs[ai];
+              const rAOut = ar.r * 1.015, rAIn = ar.r * 0.705;
+              const segs = 16, span = 1.04;
+              const pOut = [], pIn = [];
+              for (let k = 0; k <= segs; k++) {
+                const a = ar.baseA - span + (k / segs) * (span * 2);
+                pOut.push([ar.x + Math.cos(a) * rAOut, y, ar.z - Math.sin(a) * rAOut]);
+                pIn.push([ar.x + Math.cos(a) * rAIn, y, ar.z - Math.sin(a) * rAIn]);
+              }
+              pen.poly(pOut, false, 2.0, 0, 0.90, drawAll, 0.5, 0.84);
+              pen.poly(pIn, false, 1.75, 0, 0.86, drawAll, 0.5, 0.85);
+              pen.line(pOut[0][0], y, pOut[0][2], pIn[0][0], y, pIn[0][2], 1.8, 0, 0.88, drawAll, 0.4, 0.86);
+              pen.line(pOut[segs][0], y, pOut[segs][2], pIn[segs][0], y, pIn[segs][2], 1.8, 0, 0.88, drawAll, 0.4, 0.86);
+              for (let k = 1; k < 14; k++) {
+                const a = ar.baseA - span * 0.92 + (k / 14) * (span * 1.84);
+                const maj = k % 5 === 0;
+                const rTick = ar.r * (maj ? 0.90 : 0.82);
+                pen.line(ar.x + Math.cos(a) * (ar.r * 0.73), y, ar.z - Math.sin(a) * (ar.r * 0.73), ar.x + Math.cos(a) * rTick, y, ar.z - Math.sin(a) * rTick, maj ? 1.45 : 0.95, maj ? 3 : 0, 0.78 * sparse, drawAll, 0.35, 0.87);
+              }
+            }
+
+            // 6. Central ruby sun callout circle
+            pen.circleXZ(0, y, -0.04 * P.K, 0.145 * P.K * 1.15, 12, 1.85, 3, 0.94, drawAll, 0, 0.92);
+
+            // 7. Live drafting fountain-pen nibs: ruling the active gear teeth + ticking the outer compass arc!
+            pen.nib(nibPos[0], nibPos[1] + 0.04, nibPos[2], nibDir[0], 0, nibDir[2], { size: 1.05, kick: e.kick });
+            const compA = -e.lb * 0.55 + 0.4;
+            pen.nib(Math.cos(compA) * rOut, 0.04, -Math.sin(compA) * rOut, -Math.sin(compA), 0, -Math.cos(compA), { size: 0.86, kick: e.hat });
+          },
+          cam(e, P, c) {
+            // Exact face-on orthographic patent-plate projection matching Act IV's flat orrery!
+            c.yaw = Math.sin(e.lt * 0.12) * 0.015;
+            c.elev = 1.515;
+            c.size = 5.32;
+            c.persp = 0.02;
+            c.ty = 0;
+          },
+          washes(e, P, out) {
+            out.push([0.0, 0.0, 0.48 + 0.12 * e.bass * e.K, 0.28 + 0.12 * e.drop, 0]);
+            out.push([-0.42, 0.04, 0.26, 0.18, 1]);
+            out.push([0.42, -0.04, 0.26, 0.18, 1]);
+          },
+        },
       };
 
       // ---------------------------------------------------------------- journey state & continuous morphs
@@ -1466,8 +1659,8 @@ void main() {
         J.lastM = k;
         return k;
       }
-      function startMorph(bps, big, home, tNow, forcedKind) {
-        const nextId = pickNextSpread();
+      function startMorph(bps, big, home, tNow, forcedKind, forcedNextId) {
+        const nextId = forcedNextId || pickNextSpread();
         const kind = forcedKind || pickMorph(big, home);
         J.b = makeSpread(nextId);
         const beats = big ? 4 : 6;
@@ -1940,17 +2133,29 @@ void main() {
       // ---------------------------------------------------------------- public instance
       let lastPhase = 0, entryIdx = 0;
       const ENTRY_SPREADS = ['stairs', 'mobius'];
+      const EXIT_SPREADS = ['gears'];
       return {
         stats,
         getMorphs() { return J.morphLog.slice(); },
         trace() { return J.morphLog.slice(); },
         isMorphing() { return !!J.tr; },
+        isReadyForExit(kind) {
+          if (kind === '3to4') return J.a.id === EXIT_SPREADS[0] && !J.tr;
+          return !J.tr;
+        },
         prepareHandoff(kind, role) {
           if (kind === '2to3' && role === 'in') {
             const id = ENTRY_SPREADS[entryIdx++ % ENTRY_SPREADS.length];
             J.a = makeSpread(id, createRng('act3:entry:' + id + ':' + entryIdx));
             J.a.lb = 0; J.a.lt = 0; J.b = null; J.tr = null; J.hold = false;
             poseLift = null; poseMorph = null; liftE = 0.06;
+          } else if (kind === '3to4' && role === 'out') {
+            if (J.a.id !== EXIT_SPREADS[0]) {
+              J.a = makeSpread(EXIT_SPREADS[0], createRng('act3:exit:gears'));
+              J.a.lb = 12; J.a.lt = 6;
+            }
+            J.b = null; J.tr = null; J.hold = false;
+            poseLift = null; poseMorph = null;
           }
         },
 
@@ -1982,9 +2187,10 @@ void main() {
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
+          const prepareExit = opts && opts.prepareExit ? opts.prepareExit : null;
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;
           const hoIn23 = ho && ho.kind === '2to3' && ho.role === 'in' ? clamp(ho.p) : -1;
-          const hoOut31 = ho && ho.kind === '3to1' && ho.role === 'out' ? clamp(ho.p) : -1;
+          const hoOut34 = ho && ho.kind === '3to4' && ho.role === 'out' ? clamp(ho.p) : -1;
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.50 : 1);
           e.K = K;
@@ -2047,7 +2253,8 @@ void main() {
           if (J.tr && J.tr.kind === 'ribbonStream' && J.tr.held) targetLift = Math.max(targetLift, 0.45 + 0.45 * (J.tr.tension || 0));
           if (poseLift != null) liftE = poseLift;
           else if (hoIn23 >= 0) liftE = lerp(0.06, 0.22, ease(hoIn23));
-          else if (hoOut31 >= 0) liftE = lerp(Math.max(liftE, 0.35), 1.0, ease(clamp(hoOut31 / 0.50)));
+          else if (hoOut34 >= 0) liftE = lerp(liftE, 0.0, ease(clamp(hoOut34 / 0.25)));
+          else if (J.a.id === 'gears' && !J.tr) liftE += (0.0 - liftE) * (1 - Math.exp(-dt * 4.5));
           else liftE += (targetLift - liftE) * (1 - Math.exp(-dt * (audio.drop ? 11.0 : 3.2)));
 
           e.bass = audio.bass; e.mid = audio.mid; e.high = audio.high;
@@ -2070,7 +2277,9 @@ void main() {
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(J.a.lb / 4) !== Math.floor((J.a.lb - dt * bps) / 4);
           lastPhase = audio.barPhase;
 
-          if (!J.tr && !J.hold && !suppressMorph) {
+          if (!J.tr && !J.hold && !ho && prepareExit === '3to4' && J.a.id !== EXIT_SPREADS[0]) {
+            if (barEdge || J.a.lb > 4) startMorph(bps, false, home, t, 'redraw', EXIT_SPREADS[0]);
+          } else if (!J.tr && !J.hold && !suppressMorph && !(prepareExit === '3to4' && J.a.id === EXIT_SPREADS[0])) {
             if (audio.drop && !home) {
               startMorph(bps, true, home, t, 'liftTurn');
               triggerSplash(0, 0, 1.45, 0);
@@ -2160,18 +2369,23 @@ void main() {
           }
 
           // Desk-camera drift: serene & slow in calm/break, livelier 3D architectural sweep in drop!
-          const driftAmp = 0.65 + 1.35 * wDrop - 0.35 * wBreak;
+          const isGearStudy = J.a.id === 'gears' && !tr;
+          const driftAmp = (0.65 + 1.35 * wDrop - 0.35 * wBreak) * (isGearStudy ? 0.12 : 1.0);
           cam.yaw += Math.sin(t * (0.16 + 0.34 * wDrop)) * 0.05 * driftAmp;
           cam.tx = Math.sin(t * (0.20 + 0.35 * wDrop)) * 0.14 * driftAmp;
           const baseTy = tr ? lerp(camA.ty != null ? camA.ty : 0.65 * liftE, camB.ty != null ? camB.ty : 0.65 * liftE, ease5(mp)) : (camA.ty != null ? camA.ty : 0.65 * liftE);
           cam.ty = baseTy + Math.cos(t * (0.19 + 0.28 * wDrop)) * 0.06 * driftAmp;
           cam.tz = Math.cos(t * (0.16 + 0.32 * wDrop)) * 0.14 * driftAmp;
-          if (hoOut31 >= 0) {
-            const align = ease(clamp(hoOut31 / 0.85));
-            cam.yaw = lerp(cam.yaw, PI / 4, align);
-            cam.elev = lerp(cam.elev, 0.64, align);
-            cam.persp = lerp(cam.persp, 0.24, align);
-            cam.size *= lerp(1.0, 0.94, align);
+          if (hoOut34 >= 0) {
+            // Lock face-on patent-plate camera for exact 1:1 pixel registration with Act IV's flat drafted orrery!
+            const align = ease(clamp(hoOut34 / 0.18));
+            cam.yaw = lerp(cam.yaw, 0.0, align);
+            cam.elev = lerp(cam.elev, 1.52, align);
+            cam.persp = lerp(cam.persp, 0.02, align);
+            cam.size = lerp(cam.size, 5.32, align);
+            cam.tx *= (1 - align);
+            cam.ty *= (1 - align);
+            cam.tz *= (1 - align);
           }
 
           // Pack watercolour washes (up to 6 spread washes + 8 live kick splashes = 14)
@@ -2305,7 +2519,7 @@ void main() {
             gl.uniform3fv(fu.uWashB, col.washB);
             gl.uniform1f(fu.uAlpha, facePack.alpha);
             gl.uniform1f(fu.uVig, home ? 0.95 : 0.65);
-            gl.uniform1f(fu.uSunMix, hoOut31 >= 0 ? ease(hoOut31) : 0);
+            gl.uniform1f(fu.uSunMix, 0);
             gl.bindVertexArray(faceVao);
             if (facePack.alpha >= 0.98) {
               gl.disable(gl.BLEND);
