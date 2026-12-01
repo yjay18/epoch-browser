@@ -9,9 +9,10 @@ function pageOf(url) {
     const u = new URL(url);
     if (u.protocol !== 'file:') return null;
     const file = fileURLToPath(u), dir = path.dirname(file), name = path.basename(file);
-    if (file === path.join(PAGES_DIR, 'visualizer', 'listener.html')) return 'pages/visualizer/listener.html';
+    const same = (a, b) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b; // §283: Windows paths ignore case
+    if (same(file, path.join(PAGES_DIR, 'visualizer', 'listener.html'))) return 'pages/visualizer/listener.html';
     if (!name.endsWith('.html')) return null;
-    return dir === PAGES_DIR ? 'pages/' + name : dir === SHELL_DIR ? 'shell/' + name : null;
+    return same(dir, PAGES_DIR) ? 'pages/' + name : same(dir, SHELL_DIR) ? 'shell/' + name : null;
   } catch { return null; }
 }
 function senderPage(e) { return e?.senderFrame && e.senderFrame === e.sender?.mainFrame ? pageOf(e.senderFrame.url) : null; }

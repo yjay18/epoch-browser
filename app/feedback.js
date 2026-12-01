@@ -166,10 +166,10 @@ function sanitizeErrorLine(text, homeDir = os.homedir()) {
     return match;
   });
   if (homeDir && homeDir.length > 1) {
-    const cleanHome = homeDir.endsWith('/') ? homeDir.slice(0, -1) : homeDir;
-    s = s.split(cleanHome).join('~');
-    const encHome = encodeURI(cleanHome);
-    if (encHome !== cleanHome) s = s.split(encHome).join('~');
+    const cleanHome = homeDir.replace(/[\\/]+$/, '');
+    // §283: a Windows home also appears with forward slashes (file:///C:/Users/…) and in any case
+    const win = cleanHome.includes('\\'), forms = [...new Set([cleanHome, ...(win ? [cleanHome.replace(/\\/g, '/')] : [])].flatMap(h => [h, encodeURI(h)]))];
+    for (const h of forms) s = win ? s.replace(new RegExp(h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '~') : s.split(h).join('~');
   }
   return s.length > MAX_ERROR_LINE ? s.slice(0, MAX_ERROR_LINE) : s;
 }
@@ -230,9 +230,10 @@ function installErrorRing(appObj, proc = process) {
         const dir = path.join(appObj.getPath('userData'), 'logs');
         const file = path.join(dir, 'main.log');
         const stack = typeof error?.stack === 'string' ? error.stack : '';
-        const frames = stack.split('\n').slice(1).flatMap(line => {
-          const match = /app\.asar[\\/]([a-z0-9-]+\.js:\d+:\d+)\)?$/i.exec(line);
-          return match ? [match[1]] : [];
+        // only real stack frames ("    at …"), never message lines that merely look like one; subfolders count (§283)
+        const frames = stack.split('\n').slice(1).filter(line => /^\s+at /.test(line)).flatMap(line => {
+          const match = /app\.asar[\\/]((?:[a-z0-9-]+[\\/])*[a-z0-9-]+\.js:\d+:\d+)\)?$/i.exec(line);
+          return match ? [match[1].replace(/\\/g, '/')] : [];
         }).slice(0, 5);
         fs.mkdirSync(dir, { recursive: true });
         if ((fs.statSync(file, { throwIfNoEntry: false })?.size || 0) > 128 * 1024) fs.rmSync(file);

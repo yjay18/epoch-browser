@@ -9,6 +9,12 @@ for (const input of ['/Users/a b/x.html', '~/x.html', 'file:///Users/a%20b/x.htm
 }
 for (const url of ['file://remote-host/x', 'file://localhost/tmp/x', 'file:///tmp/a%2fb', 'file:///tmp/a%5cb', 'file:///tmp/%00']) a.equal(tabs.normalizeInput(url).ok, false, url);
 a.equal(tabs.normalizeInput('/TIME dusk').error, 'command');
+{ // §283: Windows paths, checked with path.win32 on any machine
+  const lfs = require('../local-file-session'), w = path.win32;
+  a.deepEqual(lfs.below('C:\\Users\\a\\x.html', w), ['Users', 'a', 'x.html'], 'the drive is not joined onto itself (C:\\C:)');
+  a.deepEqual(lfs.below('\\\\srv\\share\\d\\x.html', w), ['d', 'x.html']);
+  a.ok(lfs.volumeRoot('D:\\', w) && lfs.volumeRoot('\\\\srv\\share\\', w) && !lfs.volumeRoot('D:\\docs', w) && lfs.volumeRoot('/'), 'a volume root is broad');
+}
 const local = 'file:///tmp/scene/index.html';
 a.equal(tabs.isAllowedUrl(local, { owner: true }), true);
 a.equal(tabs.isAllowedUrl(local), false);

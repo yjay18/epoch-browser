@@ -131,6 +131,12 @@ const DotCommands = [
     secret: true
   },
   {
+    c: '/open file',
+    d: 'Open a file',
+    secret: true,
+    win: true // §283: Windows only, where there is no File menu in a menu bar
+  },
+  {
     c: '/home',
     d: 'Back to the start page'
   },

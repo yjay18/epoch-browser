@@ -97,7 +97,9 @@ async function runFixtures(root) {
   const ico = fs.readFileSync(path.join(__dirname, '../build/icon.ico'));
   assert.deepEqual([...ico.subarray(0, 6)], [0, 0, 1, 0, 7, 0]);
   assert.deepEqual(Array.from({ length: 7 }, (_, i) => ico[6 + i * 16] || 256), [16, 24, 32, 48, 64, 128, 256]);
-  assert.match(fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8'), /WriteRegStr HKCU "Software\\RegisteredApplications"/);
+  const nsh = fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8');
+  assert.match(nsh, /WriteRegStr HKCU "Software\\RegisteredApplications"/);
+  assert.equal((nsh.match(/Dot\.exe\$\\" -- \$\\"%1\$\\"/g) || []).length, 2, 'link and file commands fence %1 behind -- (§283)');
 
   // §248 keygen: 0600, refuse overwrite, prints ONLY public key
   const keyFile = path.join(root, 'keys/update.pem');

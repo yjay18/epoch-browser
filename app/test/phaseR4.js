@@ -62,7 +62,7 @@ function animation(reduced = false, unsafe = false) {
     assert.deepEqual(commands.groups(catalog, '', [{c:'/new',source:'plugin:x'}])[0], {name:'Recent', rows:[catalog[1]]});
     assert.equal(commands.groups(catalog, 'Close', [{c:'/new',source:'dot'}])[0].name, 'Tabs');
     assert.equal(commands.shortcut('/reload', 'darwin'), '⌘R');
-    assert.equal(commands.shortcut('/sidebar', 'linux'), 'Ctrl+⇧S');
+    assert.equal(commands.shortcut('/sidebar', 'linux'), 'Ctrl+Shift+S');
     assert.equal(commands.shortcut('/settings', 'darwin'), '');
     assert.equal(commands.groups([{ c: '/custom', d: 'One', source: 'plugin:x' }], 'custom')[0].name, 'Plugins');
     assert.equal(commands.groups(require('../command-list'), 'translate')[0].rows[0].c, '/translate');

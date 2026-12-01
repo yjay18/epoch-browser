@@ -55,6 +55,7 @@ const F = require('../feedback');
   assert(!sanitized.includes('user:secret') && !sanitized.includes('/v1/items') && !sanitized.includes('token=1'), 'URL credentials/path/query/hash stripped');
   assert(!sanitized.includes('\n'), 'error line stays single-line');
   assert.equal(F.sanitizeErrorLine('x'.repeat(500), '/Users/alice').length, 300, 'line capped at 300 chars');
+  assert.equal(F.sanitizeErrorLine('at file:///c:/users/alice/x.js and C:\\Users\\Alice\\y', 'C:\\Users\\Alice'), 'at file:///~/x.js and ~\\y', 'a Windows home in either slash and any case (§283)');
   for (let i = 1; i <= 25; i++) F.recordError('uncaughtException', 'err-' + i, '/Users/alice');
   const ringLines = F.recentErrorsText().split('\n');
   assert.equal(ringLines.length, 20, 'ring keeps last 20 lines');

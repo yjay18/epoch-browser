@@ -9,6 +9,8 @@ const windows = api.platform === 'win32';
 if (windows) {
   document.documentElement.classList.add('windows');
   document.querySelector('#lookMode option[value="system"]').textContent = 'Match Windows';
+  document.querySelector('#lookAuto option[value="system"]').textContent = 'With Windows';
+  document.getElementById('delYes').textContent = 'Move to Recycle Bin';
 }
 document.getElementById('takeTour').onclick = () => api.tour();
 const $ = id => document.getElementById(id);
@@ -28,7 +30,7 @@ const ENGINES = [
 const PERM_NAMES = { camera: 'camera', microphone: 'microphone', geolocation: 'location', notifications: 'notifications',
   'clipboard-read': 'clipboard', midi: 'MIDI', 'display-capture': 'screen' };
 const ERRORS = { forbidden: 'Not allowed here', internal: 'Something went wrong', 'not-found': 'That is gone',
-  'no-keychain': 'The macOS Keychain is not available', busy: 'A folder picker is already open', 'bad-input': 'That did not work',
+  'no-keychain': windows ? 'Windows could not protect your saved keys' : 'The macOS Keychain is not available', busy: 'A folder picker is already open', 'bad-input': 'That did not work',
   cancelled: 'cancelled', 'not-approved': 'Not approved', expired: 'That key has expired', quota: 'Over the provider\'s limit', paused: 'Paused at a cap',
   locked: 'Touch ID was not confirmed · nothing changed', 'no-touch-id': 'This Mac cannot ask for Touch ID', 'no-window': 'That profile has no window open' };
 
@@ -173,7 +175,7 @@ async function openProfile(p) {
 }
 function askDelete(p) {
   S.deleting = p.id;
-  $('delWhat').textContent = `Move the “${p.name}” profile to the Trash?`;
+  $('delWhat').textContent = `Move the “${p.name}” profile to the ${windows ? 'Recycle Bin' : 'Trash'}?`;
   $('delSub').textContent = 'Its tabs, spaces, history, bookmarks, passwords, chats, settings and cookies go to the ' + (windows ? 'Recycle Bin' : 'macOS Trash')
     + (p.id === 'default' ? ', with the backup Dot kept of your older data when it updated' : '')
     + (p.current ? ' · this window closes' : p.open ? ' · its window closes' : '') + ' · the shared AI keys and the downloads folder stay';
@@ -205,7 +207,7 @@ function wireProfiles() {
     closeDelete(false);
     if (!p) return;
     const r = await call(api.profiles.remove(p.id));
-    r.ok ? say('profiles', `✓ “${p.name}” is in the Trash`) : fail('profiles', r);
+    r.ok ? say('profiles', `✓ “${p.name}” is in the ${windows ? 'Recycle Bin' : 'Trash'}`) : fail('profiles', r);
     loadProfiles();
   });
   $('newSpace').addEventListener('submit', async e => {
@@ -1061,7 +1063,7 @@ function loginRow(l) { // the stored host as-is: a punycode lookalike stays visi
   secret.hidden = true;
   const show = button('Show', 'btn quiet small', `Show the password for ${user} on ${site}`, () => reveal(l, secret, show));
   return el('li', 'login', null, el('span', 'site mono', site), el('span', 'user', user || '(no user name)'),
-    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, windows ? null : show, ...totpControls(l),
+    typeof l.at === 'number' ? el('span', 'sub', day(l.at)) : null, secret, windows ? null : show, ...(windows ? [] : totpControls(l)),
     confirmButton('delete', `Delete the login for ${user} on ${site}`, () => deleteLogin(l, site)));
 }
 function hideSecret(secret, btn) { clearTimeout(secret._t); secret.textContent = ''; secret.hidden = true; btn.textContent = 'Show'; }

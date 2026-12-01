@@ -5,10 +5,11 @@ const { EPHEMERAL_ROOT } = require('./paths');
 
 /** An incognito window's file (ARCHITECTURE.md 25.4): memory only, so it is never read, written or set aside. */
 // Normalised first, so a Windows path joined with either separator still counts (§283).
+// Windows paths also compare without case (§283).
 const ephemeralIn = (p, root) => f => {
   if (typeof f !== 'string') return false;
-  const n = p.normalize(f);
-  return n === root || n.startsWith(root + p.sep);
+  const fold = s => p === path.win32 ? s.toLowerCase() : s, n = fold(p.normalize(f)), r = fold(root);
+  return n === r || n.startsWith(r + p.sep);
 };
 const isEphemeral = ephemeralIn(path, EPHEMERAL_ROOT);
 
@@ -130,6 +131,8 @@ if (require.main === module) {
     assert.ok(winEphemeral(w.join(winRoot, 'incognito-abcdefgh', 'history.json')) && winEphemeral(winRoot + '/incognito-abcdefgh/a.json') &&
       !winEphemeral(winRoot + 'x\\a') && !winEphemeral('C:\\dev\\null\\dot-incognito\\a') && !winEphemeral(w.join('C:\\Users\\o', 'a')));
     assert.ok(!ephemeralIn(w, winRoot)('\\dev\\null\\dot-incognito\\incognito-x\\history.json'), 'the old POSIX root is no longer special on Windows');
+    assert.ok(winEphemeral(winRoot.toUpperCase() + '\\incognito-x\\a.json') && winEphemeral(winRoot.toLowerCase()), 'Windows paths compare without case');
+    assert.ok(!ephemeralIn(path.posix, '/r/dot-incognito')('/R/dot-incognito/a'), 'POSIX paths keep their case');
     writePrivate(f, '{"v":1}'); // no throw, nothing written
     assert.equal(readJson(f), undefined);
     assert.equal(readJson.damaged.size, 0, 'an incognito path is never reported as damaged');

@@ -1114,6 +1114,7 @@ const commandHandlers = {
   '/split': splitCmd,
   '/print': () => printPage(false),
   '/pdf': () => printPage(true),
+  '/open file': opener(() => dot.files.pick()),
   '/incognito': opener(() => dot.incognito.open()),
   // the tab pass (27.10)
   '/tabs': text => openTabSearch(text),
@@ -1133,7 +1134,7 @@ const commandHandlers = {
 };
 let feedbackAvailable = false;
 dot.feedback.status().then(r => { feedbackAvailable = r.ok && r.configured; });
-const BROWSER = DotCommands.filter(row => !windows || !['/lab', '/files'].includes(row.c)).map(command => ({
+const BROWSER = DotCommands.filter(row => windows ? !['/lab', '/files'].includes(row.c) : !row.win).map(command => ({
   ...command, run: command.visualizer ? () => dot.visualize(command.c) : commandHandlers[command.c]
 }));
 

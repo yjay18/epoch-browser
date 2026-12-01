@@ -31,7 +31,7 @@
   }
   function shortcut(c, platform) {
     const key = { '/new': 'T', '/close': 'W', '/reload': 'R', '/reader': '⇧R', '/sidebar': '⇧S', '/print': 'P' }[c];
-    return key ? (platform === 'darwin' ? '⌘' : 'Ctrl+') + key : '';
+    return key ? (platform === 'darwin' ? '⌘' + key : 'Ctrl+' + key.replace('⇧', 'Shift+')) : '';
   }
   const api = { category, groups, shortcut };
   if (typeof module !== 'undefined') module.exports = api; else root.DotCommandMenu = api;

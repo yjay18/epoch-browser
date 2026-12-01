@@ -14239,3 +14239,24 @@ so private history could have been written to disk. On Windows the root now sits
 running `Dot.exe` (a file, so nothing can be created below it, as with `/dev/null` on macOS),
 and `store.js` normalises a path before comparing it with the root. The store self-check
 runs the comparison under Windows path rules.
+
+Review fixes (two independent reviews, before the first merge):
+- Local files: `walk()` split the drive into the path (`C:\C:\…`), so every local page answered
+  403 on Windows; it now walks below the volume root. A page opened from a volume root (`D:\`,
+  `\\server\share\`) gets only itself, as from home or Downloads, and Electron's own Desktop,
+  Documents, Downloads and temp paths count as broad too (OneDrive may move them).
+- Links and files from Windows: the registry commands pass `-- "%1"`, Dot's own flags are read
+  only before `--`, and a second launch that arrives while startup is still loading profiles
+  is queued instead of dropped.
+- Chrome and Edge detection read the macOS folder layout on Windows; it now uses the Windows one.
+- Touch ID-only features (one-time codes, password checks, agent sign-in, saved cards) are
+  hidden on Windows, and any remaining Touch ID check says "Not available on Windows yet".
+- Downloads: Windows-illegal characters, trailing dots and device names (CON, COM1…) are
+  removed from file names, and Windows scripts, shortcuts and installers (`.ps1`, `.lnk`,
+  `.vbs`, `.hta`, `.scr`…) are revealed in Explorer instead of opened.
+- Windows paths compare without case for private windows, Dot's own pages and app files;
+  the address bar opens `C:\…` paths; the bar's `/open file` replaces the File menu.
+- The crash log records only real stack frames (`    at …`), with their subfolders, and
+  feedback error lines redact a Windows home folder in either slash and any case.
+- Smaller: Ctrl+E edits a dashboard, `Ctrl+Shift+` shortcut labels, stale import copies are
+  cleaned on Windows, and Windows words in Settings and Import (Recycle Bin, this PC).

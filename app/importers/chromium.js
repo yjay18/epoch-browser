@@ -32,7 +32,7 @@ function detect(appSupport) {
   if (!appSupport) return [];
   const out = [];
   for (const id of Object.keys(browserProfiles)) {
-    const root = path.join(appSupport, path.dirname(MAC_PROFILES[id]));
+    const root = path.join(appSupport, path.dirname(browserProfiles[id]));
     try {
       if (!sourcePath(appSupport, path.relative(appSupport, root))) continue;
       let cache = {}; try { const state = sourcePath(root, 'Local State'); if (state) cache = JSON.parse(fs.readFileSync(state, 'utf8')).profile?.info_cache || {}; } catch (e) { if (e.code === 'unsafe-source') throw e; }

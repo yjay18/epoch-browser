@@ -20,13 +20,19 @@ const inside = (file, root) => { const rel = path.relative(root, file); return r
 // §211: a page opened straight from a broad folder (home, Desktop, Documents, Downloads, a temporary folder) may read only
 // itself: an untrusted download must not be able to read its neighbours and send them away. A project folder keeps
 // reading its own files (styles, scripts, images beside the page).
-const BROAD = () => { const home = require('node:os').homedir(); return new Set([home, ...['Desktop', 'Documents', 'Downloads'].map(d => path.join(home, d)), '/', '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', require('node:os').tmpdir()].flatMap(d => { try { return [d, fs.realpathSync.native(d)]; } catch { return [d]; } })); };
+// §283: Windows may move Desktop, Documents and Downloads into OneDrive, so Electron's own folder paths count too.
+const known = () => { try { const { app } = require('electron'); return ['home', 'desktop', 'documents', 'downloads', 'temp'].map(n => app.getPath(n)); } catch { return []; } };
+const BROAD = () => { const home = require('node:os').homedir(); return new Set([home, ...['Desktop', 'Documents', 'Downloads'].map(d => path.join(home, d)), ...known(), '/', '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', require('node:os').tmpdir()].flatMap(d => { try { return [d, fs.realpathSync.native(d)]; } catch { return [d]; } })); };
+// §283: the pieces of a path below its volume root, and whether a folder IS a volume root (/, C:\, D:\, \\server\share\: broad too)
+const below = (abs, p = path) => abs.slice(p.parse(abs).root.length).split(p.sep).filter(Boolean);
+const volumeRoot = (dir, p = path) => dir === p.parse(dir).root;
+const broad = dir => volumeRoot(dir) || BROAD().has(dir);
 function grant(roots, url) {
   try {
     if (!files.fileUrl(url)) return false;
     const file = fs.realpathSync.native(fileURLToPath(url)), root = path.dirname(file);
     if (!fs.statSync(root).isDirectory()) return false;
-    roots.add(BROAD().has(root) ? file : root); return true; // a file as its own root: inside() allows only itself
+    roots.add(broad(root) ? file : root); return true; // a file as its own root: inside() allows only itself
   } catch { return false; }
 }
 async function resolve(roots, url) {
@@ -40,12 +46,13 @@ async function resolve(roots, url) {
 }
 // Node has no portable openat/F_GETPATH. Reject symlinks in every component and retain identities across open.
 function walk(file) {
-  const parts = path.resolve(file).split(path.sep).filter(Boolean), entries = [];
-  let at = path.parse(file).root;
+  // §283: split only below the root, so a Windows drive (C:\) is not joined onto itself as C:\C:
+  const abs = path.resolve(file), parts = below(abs), entries = [];
+  let at = path.parse(abs).root;
   for (const part of ['', ...parts]) {
     if (part) at = path.join(at, part);
     const stat = fs.lstatSync(at, { bigint: true });
-    if (stat.isSymbolicLink() || (at !== file ? !stat.isDirectory() : !stat.isFile())) return null;
+    if (stat.isSymbolicLink() || (at !== abs ? !stat.isDirectory() : !stat.isFile())) return null;
     entries.push(stat);
   }
   return entries;
@@ -110,4 +117,4 @@ function create(profile, roots = new Set()) {
     for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method]().catch(() => {});
   } };
 }
-module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses) };
+module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses), below, volumeRoot };

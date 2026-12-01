@@ -25,7 +25,7 @@ function link(manager) {
     const url = new URL(raw);
     if (url.protocol === 'file:') {
       const appDir = require('./paths').APP_DIR, file = fileURLToPath(url);
-      const relative = process.platform === 'darwin' ? path.relative(appDir.toLowerCase(), file.toLowerCase()) : path.relative(appDir, file);
+      const relative = ['darwin', 'win32'].includes(process.platform) ? path.relative(appDir.toLowerCase(), file.toLowerCase()) : path.relative(appDir, file); // §283: Windows paths ignore case too
       if (!relative || relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) return null;
     }
     if (!['http:', 'https:', 'file:'].includes(url.protocol) || tabs.isHomeUrl(raw) || tabs.isInternalUrl(raw) || tabs.errorOf(raw)) return null;

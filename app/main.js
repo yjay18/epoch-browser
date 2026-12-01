@@ -72,11 +72,14 @@ if (SMOKE || SHOT) Object.assign(require('electron').shell, { openExternal: asyn
 const SHOT_ARG = SHOT ? process.argv[SHOT_AT + 1] : undefined;
 const SHOT_DIR = SHOT_ARG && !SHOT_ARG.startsWith('-') ? path.resolve(process.cwd(), SHOT_ARG) : null;
 /** --profile=<id>: open that profile's window (17.3.3; tests use it). */
-const profileArg = argv => (argv.find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
+// §283: Dot's own flags come before a `--`; after it (Windows link and file associations) every argument is a link or a file.
+const flagArgs = argv => { const i = argv.indexOf('--'); return i < 0 ? argv : argv.slice(0, i); };
+const profileArg = argv => (flagArgs(argv).find(a => typeof a === 'string' && a.startsWith('--profile=')) || '').slice('--profile='.length) || null;
 const PROFILE_ARG = profileArg(process.argv);
 /** --import-keys <path> (or =<path>): the owner's own .env file to import once. Chromium may reorder a second instance's argv,
     so the path is the last plain argument after the flag. '' = the flag without a path; null = no flag. */
 function importArg(argv, cwd) {
+  argv = flagArgs(argv);
   const i = argv.findIndex(a => a === '--import-keys' || (typeof a === 'string' && a.startsWith('--import-keys=')));
   if (i < 0) return null;
   let f = argv[i].startsWith('--import-keys=') ? argv[i].slice('--import-keys='.length)
@@ -162,6 +165,10 @@ app.on('open-file', (e, file) => {
 });
 const SOLE = SMOKE || SHOT || app.requestSingleInstanceLock();
 if (!SOLE) app.quit();
+// §283: a second launch (on Windows, every clicked link or file) waits until startup can route it, instead of being dropped
+let secondInstance = null;
+const pendingInstances = [];
+app.on('second-instance', (_e, argv, cwd) => { if (secondInstance) secondInstance(argv, cwd); else if (pendingInstances.length < 8) pendingInstances.push([argv, cwd]); });
 
 // Web tabs present themselves as the Chrome they are: sites (Google sign-in among them) refuse browsers that say "Electron".
 // Like Chrome since its user-agent reduction, the version is the major only (Chrome/156.0.0.0): castLabs' build is a pre-branch 156.
@@ -728,12 +735,12 @@ async function importKeysFrom(W, file) {
     const skipped = r.skipped.map(label);
     if (!r.found.length) return { ok: false, error: 'bad-input', message: skipped.length ? `no usable key in that file · ${andList(skipped)} did not look like a key` : 'no known API keys in that file' };
     await W.shellReady;
-    const choice = await prompt(W, { kind: 'key', origin: path.basename(file), text: `import keys for ${andList(r.found.map(x => label(x.preset)))}? They are encrypted with your Mac's keychain`,
+    const choice = await prompt(W, { kind: 'key', origin: path.basename(file), text: `import keys for ${andList(r.found.map(x => label(x.preset)))}? They are encrypted ${WINDOWS ? 'by Windows' : "with your Mac's keychain"}`,
       choices: [{ id: 'import', label: 'Import' }, { id: 'cancel', label: 'Cancel' }], safe: 'cancel' });
     if (choice !== 'import') return { ok: false, error: 'cancelled', message: 'nothing was imported' };
     let saved;
     try { saved = await keys.importKeys(r.found, W.profile, (id, P) => id === 'elevenlabs' ? id : slotFor(id, P)); }
-    catch (e) { return { ok: false, error: e && (e.code === 'no-keychain' || e.code === 'locked') ? 'no-keychain' : 'internal', message: e && /Keychain/.test(e.message) ? e.message : 'the keys could not be saved' }; }
+    catch (e) { return { ok: false, error: e && (e.code === 'no-keychain' || e.code === 'locked') ? 'no-keychain' : 'internal', message: e && /Keychain|Windows/.test(e.message) ? e.message : 'the keys could not be saved' }; }
     for (const X of allW) { sendTo(X, 'settings', 'keys:update', {}); sendTo(X, 'chat', 'chat:update', { kind: 'models' }); } // keys are shared
     return { ok: true, imported: saved.map(label), skipped };
   } finally { if (r && r.found) r.found.length = 0; importing.delete(W); }
@@ -1016,6 +1023,7 @@ function registerIpc() {
   require('./feedback').register({ handle, reveal: W => { endPageFs(W); W.overlayOpen = true; W.pageOnly = false; layout(W); raiseShell(W); } });
   const M = ({ profile }) => Wof(profile).tabs; // the sender's window's tab manager (handle() made sure it exists)
   handle('files:open', ({ paths }, { W }) => openFiles(W, paths));
+  handle('files:pick', async (_r, { W }) => (await openFile(W)) || { ok: true }); // §283: the bar's /open file (Windows has no File menu)
   ipcMain.on('files:drop', (e, paths) => {
     if (e.senderFrame !== e.sender.mainFrame) return;
     const W = [...allW].find(W => W.tabs.idOf(e.sender) != null && !tabs.isInternalUrl(e.senderFrame.url));
@@ -1471,7 +1479,7 @@ app.whenReady().then(async () => {
   require('./chat-viewer').register({ ...ctx, raise: raiseShell });
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
-  app.on('second-instance', (_e, argv, cwd) => {
+  secondInstance = (argv, cwd) => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
     const siteId = require('./site-apps').fromArgv(argv);
     if (P && siteId) { profiles.unlock(P).then(ok => { if (ok) { return require('./space-merge').run(P, { root: userData }).then(() => { require('./site-apps').clean(P); require('./site-apps').open(P, siteId); }); } }).catch(() => {}); return; }
@@ -1479,8 +1487,9 @@ app.whenReady().then(async () => {
     if (P && files.length) profiles.open(P.id).then(() => { if (Wof(P)) openFiles(Wof(P), files); }).catch(() => {});
     const urls = navigation.externalUrls(argv);
     if (urls.length) { (async () => { for (const url of urls) await navigation.external(P, url); })().catch(() => {}); return; }
-    if (P) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
-  });
+    if (P && !(files.length && file === null)) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
+  };
+  for (const [argv, cwd] of pendingInstances.splice(0)) secondInstance(argv, cwd);
   // --profile=<id> when it exists, else the last used; a declined Touch ID falls back to another unlocked profile
   const P = await profiles.launchProfile(PROFILE_ARG);
   if (!P) {

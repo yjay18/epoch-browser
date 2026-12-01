@@ -457,3 +457,7 @@ html body #s-media .section-toggle { font: inherit; }
 .windows :is(#s-apps, #s-lab, #s-agents, #updatesBody),
 .windows :is(#lookPosition, #lookAutoHide, label[for="lookPosition"]),
 .windows label:has(#lookAutoHide) { display: none; }
+/* §283: these need Touch ID, which Windows does not have */
+.windows :is(#pwIssues, #pwNone, #st-pw, #agentGrants, #cards, #noCards, #cardForm),
+.windows :is(.actions:has(#pwCheck), label:has(#pwWeekly), .actions:has(#addCard)),
+.windows h3:is(:has(+ .actions #pwCheck), :has(+ #agentGrants), :has(+ #cards)) { display: none; }

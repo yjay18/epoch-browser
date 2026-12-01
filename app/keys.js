@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { writePrivate, readJson, readSealed } = require('./store');
+const WIN = process.platform === 'win32', NO_STORE = WIN ? 'Windows could not protect your saved keys' : 'the macOS Keychain is not available'; // §283
 const profiles = require('./profiles');
 
 const FILE = 'keys.bin';
@@ -65,7 +66,7 @@ function makeStore(owner) {
   // Before a write: keys.bin that the Keychain would not unlock is read again; still locked -> nothing is written over it.
   async function unlocked() {
     if (state === 'locked') await read(true);
-    if (state === 'locked') throw Object.assign(new Error('the macOS Keychain did not unlock your saved keys · nothing was changed · try again'), { code: 'locked' });
+    if (state === 'locked') throw Object.assign(new Error(`${WIN ? 'Windows' : 'the macOS Keychain'} did not unlock your saved keys · nothing was changed · try again`), { code: 'locked' });
   }
   const get = slot => (valid(slot) && keys[slot]) || null;
 
@@ -74,7 +75,7 @@ function makeStore(owner) {
     if (!dir) throw Object.assign(new Error('keys are not loaded'), { code: 'internal' });
     const file = path.join(dir, FILE);
     if (!Object.keys(next).length) { fs.rmSync(file, { force: true }); return; }
-    if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error('the macOS Keychain is not available'), { code: 'no-keychain' });
+    if (!await safe().isAsyncEncryptionAvailable()) throw Object.assign(new Error(NO_STORE), { code: 'no-keychain' });
     writePrivate(file, await safe().encryptStringAsync(JSON.stringify(next)));
   }
   function set(k, slot, inline = false) {
@@ -315,8 +316,8 @@ function register(ctx, slotFor) {
   const BAD = { ok: false, error: 'bad-input' };
   const BAD_KEY = { ok: false, error: 'bad-input', message: 'that does not look like an API key' };
   const scopeArg = s => (s === undefined || s === 'shared' || s === 'profile' ? s : null);
-  const fails = (e, what) => (e && e.code === 'no-keychain' ? { ok: false, error: 'no-keychain', message: 'the macOS Keychain is not available' }
-    : e && e.code === 'locked' && /Keychain/.test(e.message) ? { ok: false, error: 'no-keychain', message: e.message }
+  const fails = (e, what) => (e && e.code === 'no-keychain' ? { ok: false, error: 'no-keychain', message: NO_STORE }
+    : e && e.code === 'locked' && /Keychain|Windows/.test(e.message) ? { ok: false, error: 'no-keychain', message: e.message }
       : e && (e.code === 'bad-input' || e.code === 'locked') ? { ok: false, error: e.code, message: e.message }
         : { ok: false, error: 'internal', message: what });
   ctx.handle('keys:status', async ({ provider, scope }, { profile } = {}) => {

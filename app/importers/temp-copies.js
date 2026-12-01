@@ -17,7 +17,7 @@ function startup(options = {}) {
     const dir = path.join(tempRoot, name);
     try {
       const st = fs.lstatSync(dir);
-      if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || (st.mode & 0o777) !== 0o700) continue;
+      if (!st.isDirectory() || st.isSymbolicLink() || st.uid !== uid || process.platform !== 'win32' && (st.mode & 0o777) !== 0o700) continue; // §283: Windows has no POSIX modes
       const file = path.join(dir, '.owner'), owner = fs.lstatSync(file);
       if (!owner.isFile() || owner.isSymbolicLink() || owner.uid !== uid || owner.size !== Buffer.byteLength(marker) || fs.readFileSync(file, 'utf8') !== marker) continue;
       try { process.kill(Number(match[1]), 0); continue; } catch (e) { if (e.code !== 'ESRCH') continue; }

@@ -19,9 +19,11 @@ const RISKY = new Set(['', 'app', 'command', 'sh', 'bash', 'zsh', 'csh', 'pkg', 
  * Safe file name: basename only, no control chars or / \ :, no bidi or zero-width characters (so "invoice\u202Efdp.app"
  * cannot show as "invoiceppa.pdf"), no leading dots, at most 200 chars, else 'download'.
  */
-function cleanName(name) {
-  const s = path.basename(String(name || '')).replace(/[\u0000-\u001f\u007f/\\:\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+function cleanName(name, platform = process.platform) {
+  let s = path.basename(String(name || '')).replace(/[\u0000-\u001f\u007f/\\:\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
     .replace(/^\.+/, '').trim().slice(0, 200);
+  // §283: Windows refuses < > " | ? *, a trailing dot or space, and device names such as CON or COM1
+  if (platform === 'win32') s = s.replace(/[<>"|?*]/g, '').replace(/[. ]+$/, '').replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, '_$1');
   return s || 'download';
 }
 
@@ -41,7 +43,10 @@ function formatSize(n) {
   return `${i === 0 ? v : v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
-const isRisky = name => RISKY.has(path.extname(name).slice(1).toLowerCase());
+// §283: Windows also runs scripts, shortcuts and installers of these types when they are opened
+const RISKY_WIN = new Set(['lnk', 'url', 'ps1', 'psm1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'scr', 'hta', 'com', 'pif', 'reg', 'msc', 'cpl',
+  'inf', 'msp', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'application', 'chm', 'jnlp', 'library-ms', 'settingcontent-ms', 'diagcab']);
+const isRisky = (name, platform = process.platform) => { const ext = path.extname(name).slice(1).toLowerCase(); return RISKY.has(ext) || platform === 'win32' && RISKY_WIN.has(ext); };
 
 /**
  * Moves `part` into `dir` as `filename`, or `name (1).ext`, `name (2).ext` … when taken. Never overwrites: a hard link
@@ -263,6 +268,11 @@ if (require.main === module) {
   assert.strictEqual(cleanName('...hidden'), 'hidden');
   assert.strictEqual(cleanName('.'), 'download');
   assert.strictEqual(cleanName(''), 'download');
+  assert.strictEqual(cleanName('report|2026?.pdf', 'win32'), 'report2026.pdf');
+  assert.strictEqual(cleanName('notes. ', 'win32'), 'notes');
+  assert.strictEqual(cleanName('con.txt', 'win32'), '_con.txt');
+  assert.strictEqual(cleanName('report|2026?.pdf', 'darwin'), 'report|2026?.pdf');
+  assert.ok(isRisky('setup.ps1', 'win32') && !isRisky('setup.ps1', 'darwin') && isRisky('a.exe', 'darwin'));
   assert.strictEqual(cleanName('x'.repeat(300)).length, 200);
   assert.strictEqual(cleanName('invoice\u202efdp.terminal'), 'invoicefdp.terminal'); // no right-to-left override
   assert.strictEqual(cleanName('a\u200b\u2066b\ufeff.pdf'), 'ab.pdf');

@@ -360,7 +360,7 @@ async function probe(tabId, w, click) {
   }
   const store = wallet.of(w.P);
   await store.ready;
-  const items = suggest(hit, store.cards(), store.addresses());
+  const items = suggest(hit, process.platform === 'win32' ? [] : store.cards(), store.addresses()); // §283: cards need Touch ID
   if (!items.length || seqs.get(w.win) !== seq) return;
   await show({ ...w, tabId, wc, ...hit, items });
 }
