@@ -1665,11 +1665,12 @@ void main() {
       // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
       // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = TRAV, amp = (lvlS + 0.7 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = lvlS * (0.55 + 0.75 * wDrop) * (1 - 0.75 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
         // An impossible figure only exists from one angle: there the orbit rests on that angle, swings away to
         // show what the figure really is, and comes back (sin cubed is flat where it crosses zero).
-        const sn = Math.sin(2 * th), cs = Math.cos(2 * th), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
+        const phase = c.ill ? MB * TAU / 16 : 2 * th;
+        const sn = Math.sin(phase), cs = Math.cos(phase), ill = c.ill, wave = lerp(sn, sn * sn * sn, ill);
         c.yaw += fr * 0.6 * amp * wave;
         c.elev = clamp(c.elev + fr * 0.16 * amp * lerp(cs, sn * sn * sn * 0.6, ill), 0.015, 1.52);
         const pan = (1 - fr + ill) * 0.07 * amp * c.size;
@@ -2677,7 +2678,7 @@ void main() {
         if (J.log.length) J.log[J.log.length - 1].end = t;
       }
       function release(tr, t, slow, bps) {
-        tr.rel = t; tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
+        tr.rel = t - (slow ? 0 : 1 / 60); tr.relMb = tr.mb; tr.pg0 = tr.P; tr.wl0 = tr.wl; tr.relSlow = slow;
         tr.relDur = slow ? 4 / bps : 0.32;
         tr.tail = slow ? 4 / bps : 0.9;
       }
@@ -2748,7 +2749,7 @@ void main() {
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
-          PLAYK = Math.min(1.5, K) * (1 + 0.55 * wDrop) * (1 - 0.5 * wBreak);
+          PLAYK = Math.min(1.5, K) * (0.55 + 1.45 * wDrop) * (1 - 0.7 * wBreak);
 
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
@@ -2786,11 +2787,11 @@ void main() {
                 if (tr.rel < 0) {
                   tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8));
                   tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
-                  if (audio.drop || secName === 'drop') release(tr, t, false, bps);        // slam home
+                  if (audio.drop || secName === 'drop') { release(tr, t, false, bps); tr.P = lerp(tr.pg0, 1, 1 - Math.pow(1 - 1 / (60 * tr.relDur), 3)); }        // slam home
                   else if (secName !== 'build') release(tr, t, true, bps);                 // no drop came: settle
                 } else {
                   const rr = clamp((t - tr.rel) / tr.relDur), rc = clamp((t - tr.rel) / tr.tail);
-                  tr.P = lerp(tr.pg0, 1, ease(rr));
+                  tr.P = lerp(tr.pg0, 1, tr.relSlow ? ease(rr) : 1 - Math.pow(1 - rr, 3));
                   tr.Pc = lerp(tr.pg0, 1, ease5(rc));
                   tr.wl = lerp(tr.wl0, 1, ease(rc));
                   if (rc >= 1) { finish(t); tr = null; }
