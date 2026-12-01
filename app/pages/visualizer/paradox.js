@@ -1777,7 +1777,7 @@ void main() {
       // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
       // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = TRAV, amp = lvlS * (0.58 + 0.72 * wDrop) * (1 - 0.84 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = lvlS * (0.68 + 0.65 * wDrop) * (1 - 0.88 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
         // Slow architectural light sweep across the world, most noticeable in grand calm arcs.
         c.sunW += Math.sin(th * 0.5) * 0.28;
@@ -2093,7 +2093,7 @@ void main() {
           tr.plan = J.a.def.view || J.b.def.view ? 0 : 1;
           tr.n[0] = tr.plan ? 0 : sy; tr.n[1] = tr.plan ? 1 : 0; tr.n[2] = tr.plan ? 0 : cy;
         } else if (kind === 'align') {
-          const ya = camA.yaw + 0.4 * tr.dir;
+          const ya = camB.yaw + 1.65 * tr.dir;
           tr.yawN = ya;
           tr.v[0] = Math.cos(ISO) * Math.sin(ya); tr.v[1] = Math.sin(ISO); tr.v[2] = Math.cos(ISO) * Math.cos(ya);
         } else if (kind === 'flythrough') {
@@ -2233,12 +2233,12 @@ void main() {
             break;
           }
           case 'align':
-            // to the one orthographic angle; later a stately half-orbit reveals what the pieces did in depth
-            m = ease5(P / 0.2) * (1 - ease5((P - 0.4) / 0.35));
+            // glide to the one orthographic alignment angle, hold while pieces slide in depth, then sweep 95 deg into B
+            m = ease5(P / 0.22) * (1 - ease5((P - 0.46) / 0.54));
             out.persp *= 1 - m;
             out.elev = lerp(out.elev, ISO, m);
-            out.yaw = mixA(out.yaw, tr.yawN, m) + PI * 1.1 * dir * ease5((P - 0.4) / 0.6);
-            out.size *= 1 - 0.12 * ease(P / 0.45) * (1 - ease5((P - 0.4) / 0.5));       // a slow push while nothing seems to move
+            out.yaw = mixA(out.yaw, tr.yawN, m);
+            out.size *= 1 - 0.12 * ease(P / 0.46) * (1 - ease5((P - 0.46) / 0.54));     // a slow push while nothing seems to move
             break;
           case 'flythrough':
             out.persp = lerp(out.persp, 0.9, bp);
@@ -2907,15 +2907,15 @@ void main() {
             for (let i = 0; i < 128; i++) { const v = audio.spectrum[i]; specS[i] += (v - specS[i]) * (1 - Math.exp(-dt * (v > specS[i] ? 12 : 4))); }
           }
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
-          e.K = K * (0.78 + 0.52 * wDrop) * (1 - 0.68 * wBreak);
+          e.K = K * (0.85 + 0.48 * wDrop) * (1 - 0.72 * wBreak);
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
-          PLAYK = Math.min(1.5, K) * (0.55 + 1.1 * wDrop) * (1 - 0.88 * wBreak);
+          PLAYK = Math.min(1.5, K) * (0.62 + 1.05 * wDrop) * (1 - 0.9 * wBreak);
 
           // ---- the musical clock
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
-          TRAV += ((dt * bps) / 32) * TAU * (0.72 + 0.88 * wDrop - 0.58 * wBreak);   // grand slow arcs in calm, lively in drop, quietest in break
+          TRAV += ((dt * bps) / 32) * TAU * (0.85 + 0.8 * wDrop - 0.72 * wBreak);    // grand slow arcs in calm, lively in drop, quietest in break
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 
