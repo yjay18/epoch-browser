@@ -41,12 +41,27 @@ function omit(body, field, url) {
   delete body[field]; rejected.add(keyOf(url, body.model));
   return true;
 }
+// §293: some OpenAI reasoning models (gpt-6.2-sol) take function tools on /chat/completions only with reasoning off.
+// Learned from that 400 once per endpoint + model; later requests with tools go out with reasoning off from the start.
+const TOOLS_REFUSED = /function tools with reasoning_effort are not supported/i;
+const toolsOnly = new Set();
+function fitTools(body, url) { if (body.tools && toolsOnly.has(keyOf(url, body.model))) body.reasoning_effort = 'none'; }
+/** After a 400: true when the model refused tools with reasoning; the body now has reasoning off, so send it once more. */
+function refusedTools(body, url, text) {
+  const k = keyOf(url, body.model);
+  if (!body.tools || toolsOnly.has(k) || !TOOLS_REFUSED.test(String(text))) return false;
+  toolsOnly.add(k); body.reasoning_effort = 'none';
+  return true;
+}
 async function post(body, options, send) {
   const field = apply(body, options);
+  fitTools(body, options.url);
   try { return await send(body); }
   catch (e) {
-    if (e.status !== 400 || /reasoning_content/.test(String(e.detail || e.message)) || !omit(body, field, options.url)) throw e;
+    const detail = String(e.detail || e.message);
+    if (e.status === 400 && refusedTools(body, options.url, detail)) return send(body);
+    if (e.status !== 400 || /reasoning_content/.test(detail) || !omit(body, field, options.url)) throw e;
     return send(body);
   }
 }
-module.exports = { LEVELS, DEFAULTS, validate, metadata, supports, capable, level, apply, omit, post };
+module.exports = { LEVELS, DEFAULTS, validate, metadata, supports, capable, level, apply, omit, fitTools, refusedTools, post };

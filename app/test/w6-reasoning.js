@@ -116,6 +116,15 @@ async function renderer() {
     reject = false; S.set('ai', { provider: 'openrouter', model: 'gpt-5-no-effort', mode: 'paid' }); S.set('translation', { model: 'gpt-5-no-effort' });
     await stream(); assert.ok(!requests.at(-1).body.reasoning, 'explicit High is omitted when metadata denies capability');
     status = 401; n = requests.length; await assert.rejects(stream()); assert.equal(requests.length, n + 1, 'no parameter retry on auth errors');
+    // §293: tools refused with reasoning -> reasoning off and one retry, remembered per endpoint + model; tool-free calls keep their level
+    const sent = [], tools = [{ type: 'function', function: { name: 'read_page' } }];
+    const refuse = always => async b => { sent.push(b.reasoning_effort); if (b.tools && (always || b.reasoning_effort !== 'none'))
+      throw Object.assign(new Error('API error 400'), { status: 400, detail: 'Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to none.' }); return 'ok'; };
+    const opts = url => ({ provider: 'openai', url, level: 'high' });
+    assert.equal(await R.post({ model: 'gpt-6.2-sol', messages: [], tools }, opts('t1'), refuse()), 'ok'); assert.deepEqual(sent.splice(0), ['high', 'none']);
+    assert.equal(await R.post({ model: 'gpt-6.2-sol', messages: [], tools }, opts('t1'), refuse()), 'ok'); assert.deepEqual(sent.splice(0), ['none'], 'remembered');
+    assert.equal(await R.post({ model: 'gpt-6.2-sol', messages: [] }, opts('t1'), refuse()), 'ok'); assert.deepEqual(sent.splice(0), ['high'], 'no tools keeps the level');
+    await assert.rejects(R.post({ model: 'gpt-6.2-sol', messages: [], tools }, opts('t2'), refuse(true))); assert.deepEqual(sent.splice(0), ['high', 'none'], 'one retry only');
     console.log('W6 reasoning self-check ok · legacy bytes, levels/routes, metadata, retry memory, validation and private storage');
   } finally {
     C?.dispose(); chat._setDeps(null); agent.setKeySource(null); globalThis.fetch = originalFetch;

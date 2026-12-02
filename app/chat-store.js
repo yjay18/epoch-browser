@@ -289,6 +289,7 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
   const reasoningField = require('./reasoning').apply(body, { provider: sel.id, route: sel.route, url, level: sel.reasoning });
   if (!anth && maxTokens !== MAX_TOKENS) body.max_completion_tokens = maxTokens;
   if (lookTool) { body.tools=anth?tools:cache.toolsOf(tools).map(tool=>({type:'function',function:{name:tool.name,description:tool.description,parameters:tool.input_schema}})); body.tool_choice=anth?{type:'auto'}:'auto'; }
+  if (!anth) require('./reasoning').fitTools(body, url);
   if (anth) Object.assign(body, cache.anthropic(body));
   // Title turns cache the stable tools/system only; the transient suffix must follow every breakpoint (§53).
   if (anth && title) delete body.cache_control;
@@ -340,6 +341,10 @@ async function stream({ sel, key, system, messages, signal, onText, onWait = () 
         echo = true;
         ECHO_REASONING.add(echoKey);
         body.messages = [{ role: 'system', content: system }, ...wireOf()];
+        continue;
+      }
+      if (!res.ok && !anth && res.status === 400 && require('./reasoning').refusedTools(body, url, await res.clone().text().catch(() => ''))) {
+        await res.text().catch(() => {});
         continue;
       }
       if (!res.ok && res.status === 400 && require('./reasoning').omit(body, reasoningField, url)) {
@@ -2022,6 +2027,18 @@ if (require.main === module) {
         assert.ok(!JSON.stringify(reqs.at(-1).body).includes('PDF_FIXTURE_BYTES'), 'OpenAI request cannot carry PDF bytes');
         assert.equal(reqs.at(-1).body.messages.flatMap(m => Array.isArray(m.content) ? m.content : []).filter(b => b.type === 'image_url').length, 2, 'pictures survive document filtering');
       } finally { agentWire.toChat = toChat; }
+      // §293: a model that refuses function tools with reasoning (gpt-6.2-sol) gets reasoning off and one retry, then off up front
+      try {
+        const sent = [];
+        globalThis.fetch = async (_u, init) => {
+          const b = JSON.parse(init.body); sent.push(b);
+          if (b.tools && b.reasoning_effort !== 'none') return new Response(JSON.stringify({ error: { message: 'Function tools with reasoning_effort are not supported for gpt-6.2-sol in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to none.' } }), { status: 400 });
+          return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+        };
+        const toolSel = { id: 'openai', route: 'openai', model: 'gpt-6.2-sol', e: { chat: 'https://tools.test/v1/chat/completions' } };
+        for (let i = 0; i < 2; i++) await stream({ sel: toolSel, key: 'k', system: 's', messages: [], lookTool: true, signal: new AbortController().signal, onText() {} });
+        assert.deepEqual(sent.map(b => [!!b.tools, b.reasoning_effort]), [[true, undefined], [true, 'none'], [true, 'none']], 'one refusal, then reasoning off up front');
+      } finally { globalThis.fetch = realFetch; }
       // paid: Anthropic streaming with @page context; tokens + cost from the provider's own usage numbers
       const r1 = await handlers['chat:send']({ provider: 'anthropic', model: 'claude-haiku-5-5', text: '@page what is this?', nonce: 'n1' });
       assert.equal(r1.ok, true, JSON.stringify(r1));

@@ -14260,3 +14260,18 @@ Review fixes (two independent reviews, before the first merge):
   feedback error lines redact a Windows home folder in either slash and any case.
 - Smaller: Ctrl+E edits a dashboard, `Ctrl+Shift+` shortcut labels, stale import copies are
   cleaned on Windows, and Windows words in Settings and Import (Recycle Bin, this PC).
+
+## 293. Tools without reasoning on refusing OpenAI models, and Mistral Vibe keys
+
+- OpenAI's gpt-6.2-sol refuses function tools on `/v1/chat/completions` while it reasons
+  ("Function tools with reasoning_effort are not supported … set reasoning_effort"), so every
+  chat or task that offered tools failed with API error 400, even on Auto. On that refusal Dot
+  now sends the same request once more with `reasoning_effort: "none"` and remembers the
+  endpoint + model, so later requests with tools go out with reasoning off from the start.
+  Requests without tools keep the chosen level. Chat (`chat-store.js`) and the agent's
+  OpenAI-compatible path (`reasoning.post`) share the rule in `reasoning.js`. Moving OpenAI to
+  `/v1/responses` would keep reasoning with tools; it is a larger wire change, not made here.
+- Mistral Vibe keys (made in Code > Vibe CLI) are `MISTRAL_API_KEY` keys for the same
+  `https://api.mistral.ai/v1` host that Vibe itself calls, so they go in the existing Mistral
+  provider, the same key slot as a Studio key; the provider's key link now opens the Vibe key
+  page and Mistral Medium is pinned above Mistral Small.

@@ -18,7 +18,7 @@ const { sane } = require('./pricing-lookup');
 const RECOMMENDED = Object.freeze({
   anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5'], openai: ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-5-mini'], deepseek: ['deepseek-chat'],
   commandcode: ['claude-haiku-5-5', 'deepseek/deepseek-v4-flash'], gemini: ['gemini-2.5-flash'], groq: ['llama-3.3-70b-versatile'],
-  cerebras: ['llama-3.3-70b'], mistral: ['mistral-small-latest'], ollama: ['llama3.2']
+  cerebras: ['llama-3.3-70b'], mistral: ['mistral-medium-latest', 'mistral-small-latest'], ollama: ['llama3.2']
 });
 const OC = 'https://opencode.ai';
 const PRESETS = Object.freeze([
@@ -56,7 +56,8 @@ const PRESETS = Object.freeze([
     pricingUrl: 'https://groq.com/pricing' }, // docs page refused the fetch (403); this base is Groq's long-standing one
   { id: 'cerebras', keysUrl: 'https://inference-docs.cerebras.ai/console/api-keys', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', free: true, needsKey: true,
     pricingUrl: 'https://www.cerebras.ai/pricing', docsUrl: 'https://inference-docs.cerebras.ai/resources/openai' },
-  { id: 'mistral', keysUrl: 'https://console.mistral.ai/api-keys', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
+  // §293: Mistral Vibe keys (Code > Vibe CLI) are MISTRAL_API_KEY keys for this same host, as Vibe itself uses; Studio keys work too.
+  { id: 'mistral', keysUrl: 'https://chat.mistral.ai/code/extensions', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
     pricingUrl: 'https://mistral.ai/pricing' },
   // GitHub Models was retired on 2026-07-30 (docs.github.com), so it is not offered.
   { id: 'ollama', keysUrl: 'https://docs.ollama.com/quickstart', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false } // an option, never the default

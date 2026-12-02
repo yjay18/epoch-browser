@@ -4732,6 +4732,11 @@
         {"kind": "amends", "target": "243", "scope": "one electron-builder run per CPU flag with that CPU's Electron"}
       ]
     },
+    "293": {
+      "summary": "Tools with reasoning off for models that refuse both on chat completions, and Mistral Vibe keys on the Mistral provider",
+      "areas": ["providers-spend", "chat-agent"],
+      "edges": [{"kind": "amends", "target": "90", "scope": "a refusal of tools with reasoning turns reasoning off for that endpoint and model"}]
+    },
     "283": {
       "summary": "Unsigned Windows x64 NSIS build, default associations, native window controls and platform feature gates",
       "areas": ["build-install", "shell-ipc", "storage-import-recovery", "profiles-spaces", "lab", "voice-media", "identity-autofill"],

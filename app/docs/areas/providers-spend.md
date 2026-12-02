@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§293: when a model refuses function tools with reasoning on chat completions (gpt-6.2-sol), the request is sent once more with `reasoning_effort: "none"`, and that endpoint + model then sends tools with reasoning off from the start; requests without tools keep the chosen level. Mistral Vibe keys use the Mistral provider (same host and slot as Studio keys); its key link opens the Vibe key page.
+
 §271 records visualizer song identification under Song lookup. It uses the shared text spend gate with the cheapest keyed model or the keyed model selected in Settings › Visualizer.
 
 §268 keeps rounded `audioSeconds` in `usage.js`'s `sum()` without replacing any profile, provider, model or non-lyrics feature dollar total in Settings Spending; transcribed minutes appear only beside dollars on the `byFeature.lyrics` row and in `#visualizerMinutes`.
