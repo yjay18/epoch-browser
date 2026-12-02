@@ -14275,3 +14275,43 @@ without cuts, wipes, or plain cross-fades.
 - `pose()` preserves full backward compatibility for `test/paradox-shots.js` (no `act` field
   routes directly to Act I) and adds `{ act: 1 | 2 | 3, ... }` and
   `{ handoff: '1to2' | '2to3' | '3to1', p }` for deterministic stills and GPU timing.
+
+## 292. Paradox Act IV and the four-act journey
+
+Paradox Act IV (impossible clockwork, `pages/visualizer/paradox-act4.js`) joins the continuous
+Paradox design (`id: 'paradox'`, `name: 'Paradox'`) so a three-minute song travels unbroken
+through all four worlds (`Act I -> Act II -> Act III -> Act IV -> Act I`) with four signature
+in-world handovers and zero cuts, wipes, or plain cross-fades.
+
+- `pages/visualizer/paradox-act4.js` renders macro dark-field horology photography of five
+  mechanisms sharing one movement (`orrery`, `escapement`, `tourbillon`, `odd-train`, `dial`)
+  with anisotropic brushed gold/steel/copper/blued-steel conductors, mirror-polished chamfers,
+  pigeon-blood ruby cabochons, smoked sapphire glass bridges, soft shadow maps, selective glint
+  bloom, and macro bokeh depth of field across all five palette watch editions.
+- In `escapement`, a 16-step Penrose-spiral climbing escape crown presents an unmistakable
+  endlessly climbing isometric ratchet loop with a beat-locked hopping ruby impulse pearl; during
+  `build`, a foreground mainspring barrel with a visible coiling blued-steel mainspring,
+  skeletonized 24-tooth sawtooth steel ratchet wheel, and pivoted copper winding click advances on
+  beats/8ths/16ths and flings open on the exact drop frame.
+- `pages/visualizer/paradox-join.js` orchestrates all four acts (~36–42 s per act at 120 BPM,
+  ~64 s in `home` mode) with 12-beat (6 s) bar-locked handovers (`1to2`, `2to3`, `3to4`, `4to1`)
+  and `prepareExit` lead cues so Act III and Act IV arrive cleanly on their exit compositions
+  before handing over. The old `3to1` handover shader and pose case are removed. Both
+  `pages/visualizer.html` and `pages/settings.html` load `visualizer/paradox-act4.js` before
+  `paradox-join.js`.
+  - **3 -> 4 (The drawing becomes the machine):** Act III finishes on its compass-drawn `gears`
+    study registered 1:1 with Act IV's flattened face-on `orrery`. Act IV enters in a matching
+    archival paper-and-ink drafting look, then an organic cotton-fibre front darkens the paper to
+    obsidian slate while the inked bevel lines ignite into brushed brass and the wheels, balances,
+    and arcs physically lift apart into 3D depth as the camera tilts to macro view.
+  - **4 -> 1 (The ratchet that climbs forever becomes the staircase that climbs forever):** Act IV
+    ends on its climbing escape crown, turning to Act I's exact isometric angle (`elev = 0.76`)
+    while the 16 stepped ratchet blocks square off onto a 45° diamond footprint, retract their
+    ratchet noses, extrude downward into vertical walls, and cool from brushed brass into sunlit
+    pastel stone on a brightening sky as Act I's Penrose stairs rise along the same silhouette.
+- Outside a handover only the active act renders straight to screen; during a handover both acts
+  render into adaptive-budget offscreen targets so 4K (`3840x2160`) median and p95 frame times
+  remain under 16 ms across all four acts and all four handovers with bit-exact fixed-clock
+  determinism. `pose()` supports Act I compatibility poses, `{ act: 1..4, ... }`, and
+  `{ handoff: '1to2' | '2to3' | '3to4' | '4to1', p, outPose?, inPose? }`.
+

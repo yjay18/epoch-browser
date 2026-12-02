@@ -4730,6 +4730,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "286", "scope": "Paradox plays Act I, Act II, and Act III as one continuous journey under id paradox"}]
     },
+    "292": {
+      "summary": "Paradox joins Act IV (impossible clockwork) into one continuous four-act journey (I -> II -> III -> IV -> I) with 3->4 drawing-to-brass and 4->1 climbing-ratchet-to-stairs handovers",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
+    },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
       "areas": ["voice-media", "providers-spend", "tests"],
