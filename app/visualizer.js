@@ -80,7 +80,7 @@ function updateAnalysis(source) {
 const playing = new Map(), privateConsent = new WeakSet(), offered = new WeakSet();
 let order = 0, context, suspended = false, locked = false;
 const captureAllowed = () => !suspended && !locked;
-const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit topography tunnel vinyl'.split(' ');
+const designs = 'constellation glyph-rain ink kaleidoscope liquid-metal orbit paradox topography tunnel vinyl'.split(' ');
 const url = name => pathToFileURL(join(__dirname, 'pages', name + '.html')).href;
 
 function view(session, backgroundThrottling = false) {
@@ -256,8 +256,7 @@ async function start(s, fallback = false) {
   const owner = captures.get(s.source)?.owner;
   if (owner) {
     s.waitingSource = s.source;
-    if (owner.helper && s.lyricBinding && s.design === 'glyph-rain' && settings(s.W).lyrics &&
-        (!owner.lyricBinding || owner.design !== 'glyph-rain')) release(owner);
+    if (owner.helper && s.lyricBinding && settings(s.W).lyrics && !owner.lyricBinding) release(owner);
     return;
   }
   s.waitingSource = null;
@@ -441,7 +440,7 @@ function offerLyrics(s, record) {
     if (choice !== 'yes' || W.win.isDestroyed() || W.tabs.wcOf(record.id) !== record.wc ||
         record.wc.isDestroyed() || !/^https?:/.test(record.wc.getURL())) return;
     preferences.patch(settingsStore.of(W.profile), { lyrics: true });
-    return open(W, { design: 'glyph-rain', tabId: record.id });
+    return open(W, { tabId: record.id });
   });
 }
 

@@ -14261,6 +14261,160 @@ Review fixes (two independent reviews, before the first merge):
 - Smaller: Ctrl+E edits a dashboard, `Ctrl+Shift+` shortcut labels, stale import copies are
   cleaned on Windows, and Windows words in Settings and Import (Recycle Bin, this PC).
 
+## 285. Lyrics in every visualizer design
+
+The owner asked for lyrics in every design, toggled the same way, each drawn to fit the
+design rather than one shared overlay ("make them visually impressive and follow the
+design they're on").
+
+- The lyric pipeline no longer depends on the design: the quick Lyrics switch, the
+  LRCLIB lookup, alignment and transcription clips, the capture hand-over between two
+  presentations and the Home "Show lyrics" offer (which now opens the saved design
+  instead of switching to Glyph rain).
+- Each design reads the same `ctx.lyrics` snapshot (synced `line` with word times, `hook`
+  words, ranked `words` for untimed lyrics) and `DotVizLyricTimer`, and draws the line,
+  the word being sung and the chorus hook in its own material.
+- `pages/visualizer/lyric-fixture.js` is an invented synced song (no real lyrics) that the
+  fixed-clock screenshot mode plays with `?shots=1&lyrics=fixture`;
+  `test/visualizer-shots.js` captures every design mid-verse and on the chorus hook word.
+
+## 286. Paradox, a journey through impossible architecture
+
+The owner asked for a new design: "a trippy journey of 2D to 3D shapes … that all
+reacts", with transitions that never get boring.
+
+- `pages/visualizer/paradox.js` (WebGL2) is an original design in the impossible-geometry
+  genre (Penrose stairs, impossible triangles, isometric towers, paper cut-outs, op-art,
+  arch spirals, plus three nocturne chapters under a total solar eclipse: a split obsidian
+  monolith, a cutaway sunken Escher stairwell abyss, and a midnight colonnade over black
+  mirror water). Seeded chapters are built from flat shapes that fold, extrude or grow into
+  solids and react to the bands, onsets, bar clock, sections and drops.
+- Chapters change on bars (small transitions) and on drops and section changes (big
+  ones). A transition never follows itself, the least-used types are picked first, a
+  chapter pairing is not repeated until all have been used, and day-to-night mood shifts
+  favor the eclipse shadow wipe and diagonal rift tear. World transitions move the
+  instances of both chapters in one scene; composite transitions blend two rendered
+  scenes in screen space.
+- One instanced pass with a sun shadow map, MSAA, fog, dark-chapter rim glow and soft
+  contact shading; the camera morphs between isometric and perspective. Resolution follows
+  a pixel budget per quality tier and `ctx.frameMs`.
+- Paradox runs completely standalone without lyrics; when lyrics are enabled, flat painted
+  letters extrude into 3D type as each word is sung and the chorus hook word rises as a
+  monument. Text is rasterised only when a line changes.
+- `test/paradox-shots.js` renders posed chapters (sunlit and nocturne) and mid-transition
+  frames hidden on the fixed clock and measures frame times.
+
+Pass 2 (one continuous shot). The owner judged the 16 transitions to be slideshow
+transitions, so they are gone: there is no composite pass, no second rendered scene and no
+paper card. One camera travels through one world, and every chapter change is a morph
+played by one engine.
+
+- Chapters emit pieces into scratch sets instead of instance lists. During a morph both
+  chapters emit (their clocks eased to a stop, so the sets are stable), the pieces are
+  paired once, and one set is drawn, each piece interpolated from its old pose to its new
+  one: position along the choreography's path, rotation by slerp, scale geometrically,
+  material, emissive and shape. Pairing sorts each side by size class (ground, structure,
+  detail, lights), then by sector around the centre as the camera sees it, then distance
+  and height, and matches rank for rank; where counts differ several pieces share a
+  partner, so they split out of it or fuse into it. Nothing fades or pops.
+- Shape changes happen in the vertex shader: plain boxes keep a 36-vertex mesh, and every
+  other shape uses one morphable mesh whose vertices carry five targets (box, prism,
+  cylinder, arch, ball).
+- Twelve choreographies run on that engine: flatten (3D to a flat drawing and back),
+  align (depth moves hidden by an orthographic angle, then an orbit), fold, flythrough,
+  dive (the next world stands at another place and scale, and the world is renormalised
+  when the morph ends), ribbon, gravity, quarter, growth, ripple, lathe and tiles. The
+  least used one that suits the pair plays next, never the one that just played.
+- Time is musical. A morph starts on a bar line, lasts 2, 4 or 8 bars and lands pieces on
+  16th notes. A build holds a morph in a tense in-between state (pieces join on bar lines,
+  rotation accelerates, the camera pushes in) that releases when `audio.drop` fires; with
+  no drop it settles over a bar. The release takes about a third of a second, because the
+  drop cannot be known in advance.
+- The play layer answers every onset with a spring's impulse response on each piece: a
+  kick is a wave from the centre, a snare snaps some pieces a quarter turn, a hat flicks
+  small pieces and lights. Bands are low-passed before anything geometric reads them.
+- The camera is a chapter camera (or a blend of two) plus a travel layer and springs, all
+  continuous in value and velocity. Sky, sun, the eclipse moon, fog and water are
+  interpolated uniforms; the moon slides across the sun as a dark chapter arrives.
+- Pieces part around the lens: one that would come too close slides sideways off the view
+  axis, so flying through a structure never fills the frame with one face.
+- `pose()` takes the new morph names (and `held`), and `trace()` lists the morphs played,
+  for the hidden shots and recording harnesses.
+
+## 290. Paradox Join: one continuous three-act journey
+
+All three Paradox acts are combined into the single public visualizer design (`id: 'paradox'`,
+`name: 'Paradox'`) so a continuous three-minute song travels seamlessly through impossible
+architecture, cosmic light and glass, and a living sketchbook (`Act I -> Act II -> Act III -> Act I`)
+without cuts, wipes, or plain cross-fades.
+
+- `pages/visualizer/paradox.js` (Act I), `pages/visualizer/paradox-act2.js` (Act II), and
+  `pages/visualizer/paradox-act3.js` (Act III) register their factories onto internal namespace
+  `DotViz._paradoxActs` instead of registering three separate public designs. Each act's
+  `frame(audio, t, dt, opts)` accepts optional offscreen output (`outFbo`, `outW`, `outH`),
+  `suppressMorph`, and `handoff` state (`{ kind, role, p }`) so it renders straight to screen
+  with zero overhead outside a handover and drives its own in-world camera/geometry motion
+  during an inter-act handover.
+- `pages/visualizer/paradox-join.js` registers the single `'paradox'` design in `DotViz`,
+  instantiates all three acts with isolated deterministic sub-PRNGs, and orchestrates bar-locked
+  act pacing (~46–54 s per act at 120 BPM, longer/calmer in `home` mode) with 12-beat (6 s)
+  in-world handovers:
+  - **1 -> 2 (Architecture -> Light & Glass):** Act I pushes into a glowing central architectural
+    lantern while a curved refractive glass portal with prismatic rim dispersion opens around
+    Act II's live raymarched light world.
+  - **2 -> 3 (Light & Glass -> Living Sketchbook):** dark cosmic space bleaches organically into
+    textured cold-press cotton paper along multi-scale fBm/watercolour fronts while Act II's
+    bright strands invert and condense into wet India ink as Act III sketches along the emerging
+    ink ridges with live fountain-pen nibs.
+  - **3 -> 1 (Living Sketchbook -> Architecture):** Act III lifts to full solid 3D and aligns to
+    Act I's isometric angle as directional architectural sunlight floods across the paper and
+    Act I's blocks extrude out of the drawing plane inside crisp blueprint contours.
+- During a handover, both acts render into adaptive-budget offscreen targets (`<= 1.60e6` px
+  each) with `DotVizGL.resetState()` between sub-act passes so 4K (`3840x2160`) median and p95
+  frame times stay below 16 ms across all three acts and all three handovers.
+- `pose()` preserves full backward compatibility for `test/paradox-shots.js` (no `act` field
+  routes directly to Act I) and adds `{ act: 1 | 2 | 3, ... }` and
+  `{ handoff: '1to2' | '2to3' | '3to1', p }` for deterministic stills and GPU timing.
+
+## 292. Paradox Act IV and the four-act journey
+
+Paradox Act IV (impossible clockwork, `pages/visualizer/paradox-act4.js`) joins the continuous
+Paradox design (`id: 'paradox'`, `name: 'Paradox'`) so a three-minute song travels unbroken
+through all four worlds (`Act I -> Act II -> Act III -> Act IV -> Act I`) with four signature
+in-world handovers and zero cuts, wipes, or plain cross-fades.
+
+- `pages/visualizer/paradox-act4.js` renders macro dark-field horology photography of five
+  mechanisms sharing one movement (`orrery`, `escapement`, `tourbillon`, `odd-train`, `dial`)
+  with anisotropic brushed gold/steel/copper/blued-steel conductors, mirror-polished chamfers,
+  pigeon-blood ruby cabochons, smoked sapphire glass bridges, soft shadow maps, selective glint
+  bloom, and macro bokeh depth of field across all five palette watch editions.
+- In `escapement`, a 16-step Penrose-spiral climbing escape crown presents an unmistakable
+  endlessly climbing isometric ratchet loop with a beat-locked hopping ruby impulse pearl; during
+  `build`, a foreground mainspring barrel with a visible coiling blued-steel mainspring,
+  skeletonized 24-tooth sawtooth steel ratchet wheel, and pivoted copper winding click advances on
+  beats/8ths/16ths and flings open on the exact drop frame.
+- `pages/visualizer/paradox-join.js` orchestrates all four acts (~36–42 s per act at 120 BPM,
+  ~64 s in `home` mode) with 12-beat (6 s) bar-locked handovers (`1to2`, `2to3`, `3to4`, `4to1`)
+  and `prepareExit` lead cues so Act III and Act IV arrive cleanly on their exit compositions
+  before handing over. The old `3to1` handover shader and pose case are removed. Both
+  `pages/visualizer.html` and `pages/settings.html` load `visualizer/paradox-act4.js` before
+  `paradox-join.js`.
+  - **3 -> 4 (The drawing becomes the machine):** Act III finishes on its compass-drawn `gears`
+    study registered 1:1 with Act IV's flattened face-on `orrery`. Act IV enters in a matching
+    archival paper-and-ink drafting look, then an organic cotton-fibre front darkens the paper to
+    obsidian slate while the inked bevel lines ignite into brushed brass and the wheels, balances,
+    and arcs physically lift apart into 3D depth as the camera tilts to macro view.
+  - **4 -> 1 (The ratchet that climbs forever becomes the staircase that climbs forever):** Act IV
+    ends on its climbing escape crown, turning to Act I's exact isometric angle (`elev = 0.76`)
+    while the 16 stepped ratchet blocks square off onto a 45° diamond footprint, retract their
+    ratchet noses, extrude downward into vertical walls, and cool from brushed brass into sunlit
+    pastel stone on a brightening sky as Act I's Penrose stairs rise along the same silhouette.
+- Outside a handover only the active act renders straight to screen; during a handover both acts
+  render into adaptive-budget offscreen targets so 4K (`3840x2160`) median and p95 frame times
+  remain under 16 ms across all four acts and all four handovers with bit-exact fixed-clock
+  determinism. `pose()` supports Act I compatibility poses, `{ act: 1..4, ... }`, and
+  `{ handoff: '1to2' | '2to3' | '3to4' | '4to1', p, outPose?, inPose? }`.
+
 ## 293. Tools without reasoning on refusing OpenAI models, and Mistral Vibe keys
 
 - OpenAI's gpt-6.2-sol refuses function tools on `/v1/chat/completions` while it reasons

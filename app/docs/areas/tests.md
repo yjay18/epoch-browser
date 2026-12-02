@@ -266,6 +266,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/onepassword-workers.js](../../test/onepassword-workers.js) — Node checks the served fixture contract and bisection/network policy; actual APIs run in Electron.
 - [test/overlay-panels.js](../../test/overlay-panels.js) — Phase 58: real renderer controller in a minimal DOM; no Electron, real profiles or timers.
 - [test/panel-resize.js](../../test/panel-resize.js) — Run the production divider controller against pointer events without Electron.
+- [test/paradox-shots.js](../../test/paradox-shots.js) — Hidden fixed-clock captures of the Paradox design &#40;§286&#41;: posed chapters, mid-transition frames, lyrics, palettes, mini. Usage:…
 - [test/pass5b.js](../../test/pass5b.js) — Plain Node only: isolated stores, real widget renderer, scheduler and cap-aware oneShot with a fake provider.
 - [test/pass5c-native-followup.js](../../test/pass5c-native-followup.js) — Regressions from the second native run. No native tools are executed here.
 - [test/pass5c-round2.js](../../test/pass5c-round2.js) — Node-only follow-up regressions. Process tables and UI bridges are fixtures.
@@ -343,7 +344,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/site-styles.js](../../test/site-styles.js) — Throwaway profiles and fake WebContents only; no Electron, Keychain or provider requests.
 - [test/updatefeed.js](../../test/updatefeed.js) — Signed feed, app-wide state, install lock, Move to Applications, early builds and update history regressions &#40;§247, §249–§252&#41;.
 - [test/visualizer-native-probe.js](../../test/visualizer-native-probe.js) — Hidden Electron permission and playback probe through Dot&#39;s real tab-capture path.
-- [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all nine visualizer designs.
+- [test/visualizer-shots.js](../../test/visualizer-shots.js) — Hidden fixed-clock calm, build and drop captures for all ten visualizer designs.
 - [test/visualizer-sync.js](../../test/visualizer-sync.js) — Exercise the live analyser contract with synthetic drum spectra and PCM.
 - [test/voice-geometry.js](../../test/voice-geometry.js) — Serialized into the hidden chat renderer by both e2e and shots.
 - [test/w10-notes-panel.js](../../test/w10-notes-panel.js) — Production native-panel lifecycle and trust, with memory profiles and fake views; no Electron launch.

@@ -548,12 +548,18 @@
         "pages/visualizer/gl.js",
         "pages/visualizer/glyph-rain.js",
         "pages/visualizer/lyric-timer.js",
+        "pages/visualizer/lyric-fixture.js",
         "pages/visualizer/host.js",
         "pages/visualizer/ink.js",
         "pages/visualizer/kaleidoscope.js",
         "pages/visualizer/liquid-metal.js",
         "pages/visualizer/listener.js",
         "pages/visualizer/orbit.js",
+        "pages/visualizer/paradox.js",
+        "pages/visualizer/paradox-act2.js",
+        "pages/visualizer/paradox-act3.js",
+        "pages/visualizer/paradox-act4.js",
+        "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
         "pages/visualizer/topography.js",
@@ -1075,6 +1081,7 @@
         "test/e2eVisualizer.js",
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js",
+        "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
     }
@@ -4741,6 +4748,29 @@
       "summary": "Unsigned Windows x64 NSIS build, default associations, native window controls and platform feature gates",
       "areas": ["build-install", "shell-ipc", "storage-import-recovery", "profiles-spaces", "lab", "voice-media", "identity-autofill"],
       "edges": [{"kind": "amends", "target": "282", "scope": "platform-aware castLabs distribution cache and Windows installer"}]
+    },
+    "285": {
+      "summary": "Lyrics in every visualizer design, each drawn in that design's own style",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "262", "scope": "the Lyrics switch shows for every design"},
+        {"kind": "amends", "target": "269", "scope": "song lookup and clips run for every design"}
+      ]
+    },
+    "286": {
+      "summary": "Paradox, a visualizer journey through impossible architecture with many transitions",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "285", "scope": "Paradox draws lyrics as painted letters that extrude as they are sung"}]
+    },
+    "290": {
+      "summary": "Paradox Join combines all three Paradox acts into one continuous shot with three in-world handovers",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "286", "scope": "Paradox plays Act I, Act II, and Act III as one continuous journey under id paradox"}]
+    },
+    "292": {
+      "summary": "Paradox joins Act IV (impossible clockwork) into one continuous four-act journey (I -> II -> III -> IV -> I) with 3->4 drawing-to-brass and 4->1 climbing-ratchet-to-stairs handovers",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",
