@@ -4739,6 +4739,11 @@
         {"kind": "amends", "target": "243", "scope": "one electron-builder run per CPU flag with that CPU's Electron"}
       ]
     },
+    "294": {
+      "summary": "Lyrics stay on Glyph rain until other designs draw them",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "285", "scope": "the design gate returns until each design draws lyrics in its own style"}]
+    },
     "293": {
       "summary": "Tools with reasoning off for models that refuse both on chat completions, and Mistral Vibe keys on the Mistral provider",
       "areas": ["providers-spend", "chat-agent"],

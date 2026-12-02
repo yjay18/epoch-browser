@@ -14429,3 +14429,13 @@ in-world handovers and zero cuts, wipes, or plain cross-fades.
   `https://api.mistral.ai/v1` host that Vibe itself calls, so they go in the existing Mistral
   provider, the same key slot as a Studio key; the provider's key link now opens the Vibe key
   page and Mistral Medium is pinned above Mistral Small.
+
+## 294. Lyrics stay on Glyph rain until other designs draw them
+
+§285's base removed the design checks so every design could offer lyrics, but only Glyph
+rain draws them today (Paradox draws letters in Act I only, and the per-design lyric lanes
+are paused). Shipping it would show a Lyrics switch, and spend transcription money, on
+designs that show nothing. The checks for Glyph rain are back in the Lyrics switch, the
+song lookup, alignment clips, the capture hand-over and the Home offer (which opens Glyph
+rain again). The `ctx.lyrics` snapshot, the lyric fixture and Paradox's lyric letters stay,
+so each lyric lane only has to widen the check for its designs.
