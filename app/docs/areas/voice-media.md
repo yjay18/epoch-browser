@@ -52,6 +52,8 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §297 adds Fractal Cathedral as Act V, between clockwork and the return to Act I. Its eight camera cues run once over the act, with a shorter version of the same sequence on the review clock. The cathedral uses procedural pointed vaults, recursively folded tracery, stained glass and an inverted nave below the water. §298 adjusts the same cues for a continuous nave, vault and rose camera path. Small leaded panes sit above the arcade. Kicks pulse the shafts and send ripples across the water, snares move highlights along the carving, hats light the dust, and sections open finer ribs and strengthen the bloom. On small placements the renderer traces and integrates light on smaller targets.
 
+§299 gives the nave a low axial view with a vertical lens shift, carries the vault roll into a tilt down and push toward the rose, and descends into a connected branch of the crossing. Warm shafts and blue fog are shaded separately. The inverted nave has its own teal shafts, and night outlines the stonework with reflected points of light. Foiled openings grow between the watch spokes on the way into Act V. The way back to Act I follows the sunlit stair above the arches.
+
 §278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.

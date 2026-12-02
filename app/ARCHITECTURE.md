@@ -14534,3 +14534,20 @@ vantage for the second half of the score.
   whose landing joins thin Penrose treads above the roofline. Columns and
   plinth extend beneath those treads before sunrise reveals Act I at its
   shared isometric camera, with traces of the stone arches in the light.
+
+## 299. Axial views and localized light in the Fractal Cathedral
+
+Amends §298. Dawn, the nave and night use a low axial camera with a vertical
+lens shift. The shift retains a view of the vault while leaving room for the
+reflected piers and arches. A crane and roll connect the nave to the vault
+crown, then the lens tilts down and pushes toward the rose window.
+
+- The light pass controls the colour of the shafts separately from the fog in
+  the aisle. Reflected rays continue through the water plane. In the dive, the
+  inverted nave has its own cyan shafts and a rippled surface edge. At night,
+  warm points follow the arcade mouldings, vault ribs and pier bases.
+- The overhead view descends into a smaller crossing whose corridors join
+  the larger plan. The coping projects shadows into cobalt depth fog.
+- Foiled openings appear between the registered escapement spokes while the
+  metal takes on limestone shading. The late staircase shot gives the treads
+  their own sunlight and holds the lower arches in mist below the sunrise.

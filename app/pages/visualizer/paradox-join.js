@@ -210,27 +210,36 @@ void main() {
   const HO_4TO5_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
-uniform float uP;
+uniform float uP, uWheelPhase;
 void main() {
-  if(uP<=.13) { o=texture(uA,v_uv); return; }
-  if(uP>=.52) { o=texture(uB,v_uv); return; }
-  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
-  float r=length(q)/.454;
-  float a=atan(q.y,q.x);
-  float glaze=smoothstep(.13,.30,uP);
-  float shell=smoothstep(.28,.52,uP);
   vec3 metal=texture(uA,v_uv).rgb;
-  vec3 stone=texture(uB,v_uv).rgb;
-  float front=r-mix(0.,.985,glaze)+.022*sin(a*8.)*(1.-glaze);
-  float face=(1.-smoothstep(-.017,.017,front))*smoothstep(0.,.10,glaze);
-  // The pane remains the same size while the ribs in its surrounding stone emerge.
-  float seam=r-mix(.966,2.52,shell);
-  float surround=(1.-smoothstep(-.025,.032,seam))*smoothstep(0.,.14,shell);
-  float rim=exp(-abs(r-.963)*39.)*sin(3.141593*glaze);
-  float light=exp(-abs(front)*32.)*sin(3.141593*glaze)
-    +.48*exp(-abs(seam)*20.)*sin(3.141593*shell);
-  vec3 color=mix(metal,stone,max(face,surround));
-  color+=vec3(.18,.081,.022)*(rim+light);
+  if(uP<=.13) { o=vec4(metal,1.); return; }
+  vec3 cathedral=texture(uB,v_uv).rgb;
+  if(uP>=.52) { o=vec4(cathedral,1.); return; }
+  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.)/.454;
+  float r=length(q);
+  float a=atan(q.y,q.x)-uWheelPhase-.18;
+  float spoke=abs(sin(a*2.));
+  float unfold=smoothstep(.13,.41,uP);
+  float surround=smoothstep(.30,.52,uP);
+  // The pane grows one foiled opening at a time inside the escapement.
+  float angle=abs(fract((a-.392699)/.785398+.5)-.5)*.785398;
+  vec2 leaf=r*vec2(cos(angle),sin(angle));
+  float cell=length((leaf-vec2(.58,0.))*vec2(.89,1.54));
+  float scallop=mix(.005,.253,unfold)-cell;
+  float branches=smoothstep(-.012,.013,scallop)*smoothstep(.18,.30,uP);
+  float hub=1.-smoothstep(-.014,.016,r-.338*smoothstep(.15,.32,uP));
+  float glaze=smoothstep(-.02,.024,1.13*smoothstep(.31,.43,uP)-r-.07*spoke);
+  float interior=max(max(branches,hub),glaze)*(1.-smoothstep(.82,.94,r));
+  float leadPhase=smoothstep(.17,.39,uP);
+  float leads=(1.-smoothstep(.018,.144,spoke))*smoothstep(.16,.26,r)
+    *(1.-smoothstep(.85,.94,r))*leadPhase;
+  float outer=r-mix(.85,2.52,surround);
+  float masonry=(1.-smoothstep(-.023,.033,outer))*smoothstep(0.,.16,surround);
+  float lap=exp(-abs(scallop)*63.)*sin(3.141593*unfold)*smoothstep(.2,.3,uP);
+  float lining=exp(-abs(outer)*44.)*sin(3.141593*surround);
+  vec3 color=mix(metal,cathedral,max(max(interior,leads),masonry));
+  color+=vec3(.112,.051,.011)*(lap+.41*lining);
   o=vec4(clamp(color,0.,1.),1.);
 }`;
 
@@ -418,12 +427,14 @@ void main() { o = texture(uImage, v_uv); }`);
         handoffLog.push({ t: +tNow.toFixed(2), end: -1, kind: 'handoff-' + kind, a: 'act' + (fromIdx + 1), b: 'act' + (toIdx + 1), held: false, beats: dur });
       }
 
-      function renderHandoffPass(kind, p, t) {
+      function renderHandoffPass(kind, p, t, wheelPhase) {
         const prog = hoProgs[kind];
         const u = prog.u;
-        // The translucent lancets and moving light edge resolve at the same
-        // scale as the two source images before a filtered UHD copy.
-        const buffered = kind === '5to1' && W * H > 3.2e6 && p > .67 && p < .995;
+        // Resolve the moving tracery and light edges at the source scale before the UHD copy.
+        const buffered = W * H > 3.2e6 && (
+          (kind === '4to5' && p > .13 && p < .52) ||
+          (kind === '5to1' && p > .67 && p < .995)
+        );
         if (buffered) {
           if (!hoComposite) hoComposite = G.createTarget(hoW, hoH, { type: 'byte' });
           else hoComposite.resize(hoW, hoH);
@@ -440,6 +451,7 @@ void main() { o = texture(uImage, v_uv); }`);
         gl.uniform1f(u.uP, clamp(p));
         gl.uniform1f(u.uTime, t % 1000);
         gl.uniform1f(u.uKick, kickE);
+        if (u.uWheelPhase) gl.uniform1f(u.uWheelPhase, wheelPhase ?? 0);
         if (u.uPal0) gl.uniform3fv(u.uPal0, pal.p0);
         if (u.uPal1) gl.uniform3fv(u.uPal1, pal.p1);
         if (u.uPal2) gl.uniform3fv(u.uPal2, pal.p2);
@@ -602,7 +614,7 @@ void main() { o = texture(uImage, v_uv); }`);
           });
 
           resetGL(gl);
-          renderHandoffPass(ho.kind, p, t);
+          renderHandoffPass(ho.kind, p, t, outgoing);
         },
 
         dispose() {

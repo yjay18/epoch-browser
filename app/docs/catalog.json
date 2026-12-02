@@ -4780,6 +4780,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "299": {
+      "summary": "Low axial cathedral views, localized shafts and sunrise handovers give the procedural masonry and reflections more depth",
+      "areas": ["voice-media"],
+      "edges": [{"kind": "amends", "target": "298", "scope": "Cathedral cameras, light and both handovers"}]
+    },
     "298": {
       "summary": "The Fractal Cathedral gains layered tracery, clearer mirror water, musical lighting and continuous handovers",
       "areas": ["voice-media", "tests"],
