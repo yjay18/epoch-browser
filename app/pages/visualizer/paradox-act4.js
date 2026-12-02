@@ -1,4 +1,4 @@
-/* Paradox IV — Impossible clockwork. Macro horology photography, with a gimballed movement and an unspooling escapement. */
+/* Paradox IV — Impossible clockwork. Macro horology photography, with a gimballed movement and a jeweled escapement. */
 (() => {
   'use strict';
   const TAU = 2 * Math.PI;
@@ -76,7 +76,6 @@
   const TEETH = [34, 24, 20, 17, 16, 15, 22];
   const CASE_R = 3.38;
   const DRAFT_SIZE = 4.94;
-  const CROWN = { a: 5, c: 2, elev: 0.76, scale: 0.64, y: -10.35 };
   const toothAngle = (n) => TAU / n;
   const pitchRadius = (n) => MODULE * n / 2;
   const involute = (a) => Math.tan(a) - a;
@@ -171,30 +170,6 @@
   const oddTrain = oddChain([0, 1, 2], 0);
   const oddRear = oddChain([3, 4], 0.18);
 
-  function crownPath() {
-    const path = [];
-    let x = 0, z = 0;
-    for (const [dx, dz, count] of [[1, 0, CROWN.a], [0, 1, CROWN.a], [-1, 0, CROWN.c], [0, -1, CROWN.c]]) {
-      for (let i = 0; i < count; i++) {
-        path.push([x, z, dx, dz]);
-        x += dx;
-        z += dz;
-      }
-    }
-    return path;
-  }
-  const crownSteps = crownPath();
-  const crownRise = (CROWN.a - CROWN.c) * Math.SQRT2 * Math.tan(CROWN.elev) / crownSteps.length;
-
-  // The crown is constructed in architectural coordinates and viewed along Act I's diagonal.
-  const diagonal = Math.SQRT1_2;
-  const ce = cos(CROWN.elev), se = sin(CROWN.elev);
-  const crownRot = [diagonal, -diagonal * se, diagonal * ce, 0, ce, se, -diagonal, -diagonal * se, diagonal * ce];
-  const crownCenter = [CROWN.a / 2, crownSteps.length * crownRise * 0.3 - 1.2, CROWN.a / 2];
-  const crownUv = (x, y, z) => mul3v(crownRot, [
-    (x - crownCenter[0]) * CROWN.scale, (y - crownCenter[1]) * CROWN.scale, (z - crownCenter[2]) * CROWN.scale,
-  ]);
-
   function tickTravel(beat) {
     const beatNumber = floor(beat);
     return beatNumber + ease((beat - beatNumber) / 0.21);
@@ -203,7 +178,7 @@
 
   // Every part is emitted once in its physical layer. Positive layer coefficients move toward
   // the lens during an explosion. Traversing the dial and the side exhibits is camera motion.
-  function movementLayout({ beat = 0, explode = 0, reveal = 1, crownBuild = -1 } = {}) {
+  function movementLayout({ beat = 0, explode = 0, reveal = 1 } = {}) {
     const parts = [];
     function part(id, shape, material, x, y, lo, hi, data = {}) {
       parts.push({ id, shape, material, x, y, lo, hi, ...data });
@@ -387,44 +362,6 @@
       });
     }
 
-    if (crownBuild >= 0) {
-      // The clubs leave the wheel in order. They first open in plan, then grow down
-      // along their own vertical guides into the canonical Penrose stair treads.
-      const fan = ease(crownBuild / 0.65);
-      const tower = ease((crownBuild - 0.65) / 0.35);
-      for (const [i, [x, z]] of crownSteps.entries()) {
-        const a = i * TAU / crownSteps.length - 2.35;
-        const px = mix(2.40 + 2.66 * cos(a), x, fan);
-        const pz = mix(2.40 + 2.66 * sin(a), z, fan);
-        const lift = ease((crownBuild - 0.18 - i * 0.018) / 0.43);
-        const top = mix(-0.49, crownRise * i, lift);
-        const bottom = mix(top - 0.21, -2.59, tower);
-        const width = mix(0.225 + 0.12 * (1 - fan), 0.958, tower);
-        const length = mix(0.46 + 0.42 * (1 - fan), 0.958, tower);
-        const turn = mix(a, 0, ease(crownBuild / 0.55));
-        part('crown-step-' + i, 'crown', i % 4 === 1 ? 'steel' : 'polished', px, pz, bottom, top,
-          { length, width, angle: turn, crownY: (bottom + top) / 2, club: 1 - tower });
-      }
-      if (crownBuild < 0.58) {
-        const radius = 2.45 * (1 - ease((crownBuild - 0.15) / 0.43));
-        part('crown-rotor', 'crown', 'polished', 2.40, 2.40, -0.93, -0.72,
-          { length: radius * 2, width: radius * 2, crownY: -0.825, rotor: radius });
-      }
-      if (crownBuild > 0.63) {
-        const unfold = ease((crownBuild - 0.63) / 0.37);
-        const crownBase = [
-          ['foot', 'blue', -4.30, -3.70, 6.20],
-          ['shoulder', 'steel', -3.70, -3.00, 8.10],
-          ['deck', 'gold', -3.00, -2.60, 6.90],
-        ];
-        for (const [id, material, lo, hi, size] of crownBase) {
-          const span = mix(0.34, size, unfold);
-          part('crown-' + id, 'crown', material, CROWN.a / 2, CROWN.a / 2, lo, hi,
-            { length: span, width: span, crownY: (lo + hi) / 2 });
-        }
-      }
-    }
-
     return { parts };
   }
 
@@ -450,11 +387,6 @@
       if (aMaterial.z >= 0.0) {
         float r = length(p.xy);
         p.xy *= mix(aMaterial.z, 1.0, clamp((r - 0.5) * 2.0, 0.0, 1.0)) / max(r, 1e-4);
-      }
-      if (aMaterial.z < -1.0) {
-        float club = -1.0 - aMaterial.z;
-        float reach = smoothstep(-0.49, 0.41, p.x);
-        p.z = mix(p.z, p.z * (0.25 + 0.61 * reach) + 0.065 * (reach - 0.5), club);
       }
       return p;
     }`;
@@ -513,8 +445,6 @@
     uniform float uCamDist, uKick, uSnare, uBreakAmt, uDim, uLume, uTime;
     uniform vec3 uSpotCenter;
     uniform float uSpotRadius;
-    uniform float uStoneMix;
-    uniform vec3 uStoneLight, uStoneMid, uStoneSky;
 
     // Analytic soft-edged rectangular studio softbox in reflection space
     float rectLight(vec3 R, vec3 center, vec3 upHint, vec2 halfSize, float rough) {
@@ -587,23 +517,6 @@
       p = fract(p * vec2(234.34, 435.345));
       p += dot(p, p + 34.23);
       return fract(p.x * p.y);
-    }
-
-    vec3 stoneFinish(vec3 col, vec3 N, float shadow) {
-      if (uStoneMix > 0.001) {
-        // Cool metallic reflections into matte sunlit pastel architectural stone matching Act I's lighting
-        vec3 sunDir = normalize(vec3(-0.36, 0.58, 0.72));
-        float sNdl = max(dot(N, sunDir), 0.0);
-        float topFace = smoothstep(0.32, 0.80, N.y);
-        float leftFace = smoothstep(-0.2, 0.75, -N.x);
-        vec3 stoneAlbedo = mix(uStoneMid, uStoneLight, topFace * 0.76 + (1.0 - leftFace) * 0.24);
-        if (uMat > 2.5 && uMat < 3.5) stoneAlbedo = mix(stoneAlbedo, uAccent * 1.1 + vec3(0.25), 0.55);
-        vec3 amb = mix(uStoneMid * 0.56, uStoneSky * 0.95, 0.5 + 0.5 * N.y);
-        vec3 stoneCol = stoneAlbedo * (amb * 0.64 + vec3(1.04, 0.99, 0.92) * sNdl * (0.45 + 0.55 * shadow) * 0.80) * vAO;
-        stoneCol += uStoneLight * vBevel * 0.08 * (0.5 + 0.5 * sNdl);
-        col = mix(col, stoneCol, uStoneMix);
-      }
-      return col;
     }
 
     void main() {
@@ -717,8 +630,7 @@
         // Smooth razor-thin champagne-silver bevel rim (no shadow-map aliasing on thin crystal bevel!)
         vec3 edgeRim = mix(vec3(0.36, 0.40, 0.48), uAccent, 0.40) * (fres * 0.16 + vBevel * 0.13);
         vec3 col = (body + refl + edgeRim) * depthFalloff * uDim * spotMask;
-        col = stoneFinish(col, N, shadow);
-        float alpha = clamp(0.45 + fres * 0.34 + vBevel * 0.12, 0.40, 0.78);
+          float alpha = clamp(0.45 + fres * 0.34 + vBevel * 0.12, 0.40, 0.78);
         pixel = vec4(col, alpha);
         return;
       }
@@ -739,8 +651,7 @@
         vec3 innerFire = uColor * (0.055 + 0.85 * caustic) * (0.52 + 0.48 * shadow) * (0.28 + 0.72 * domeDepth);
         innerFire += uColor * (uKick * 0.34 + uLume * 0.95) * (0.40 + 0.60 * domeDepth);
         vec3 col = (deepCore + innerFire + surfRefl + vec3(1.0, 0.96, 0.95) * specDot) * depthFalloff * uDim * spotMask;
-        col = stoneFinish(col, N, shadow);
-        pixel = vec4(col, depthNorm);
+          pixel = vec4(col, depthNorm);
         return;
       }
 
@@ -794,8 +705,7 @@
         vec3 spec = studioEnv(R, mix(0.28, 0.08, vBevel)) * fres * (0.35 + 0.65 * shadow);
         vec3 col = (baseCol * diff * 0.70 * vAO + spec * 0.34) * depthFalloff * uDim * spotMask;
         if (uLume > 0.5 && ink > 0.3) col += uAccent * ink * 0.55 * uDim;
-        col = stoneFinish(col, N, shadow);
-        pixel = vec4(col, depthNorm);
+          pixel = vec4(col, depthNorm);
         return;
       }
 
@@ -860,8 +770,7 @@
         vec3 col = sky + uAccent * star * 2.4;
         col += studioEnv(R, 0.045) * fres * 0.52;
         col *= depthFalloff * uDim * spotMask;
-        col = stoneFinish(col, N, shadow);
-        pixel = vec4(col, depthNorm);
+          pixel = vec4(col, depthNorm);
         return;
       }
 
@@ -975,26 +884,20 @@
       }
 
       vec3 col = (diffuse + spec) * depthFalloff * uDim * spotMask;
-      col = stoneFinish(col, N, shadow);
       pixel = vec4(col, depthNorm);
     }`;
 
   const BACKDROP_FS = `#version 300 es
     precision highp float;
     in vec2 v_uv;
-    uniform vec3 uBg, uSkyTop, uSkyBot;
-    uniform float uBreakAmt, uStoneMix;
+    uniform vec3 uBg;
+    uniform float uBreakAmt;
     out vec4 pixel;
     void main() {
       vec2 uv = (v_uv - 0.5) * vec2(1.77, 1.0);
       float r2 = dot(uv, uv);
       // Deep studio slate with subtle soft center falloff
       vec3 col = uBg * (0.42 + 0.88 * exp(-r2 * 2.2)) * mix(1.0, 0.55, uBreakAmt);
-      if (uStoneMix > 0.001) {
-        vec3 sky = mix(uSkyTop * vec3(0.26, 0.14, 0.51), uSkyTop * vec3(0.58, 0.28, 1.37), exp(-r2 * 1.95));
-        sky += uSkyBot * vec3(0.10, 0.025, 0.09) * (1.0 - smoothstep(0.05, 0.77, v_uv.y));
-        col = mix(col, sky, uStoneMix);
-      }
       // Very far background depth = 0.96 so DoF keeps slate smoothly soft
       pixel = vec4(col, 0.96);
     }`;
@@ -1036,7 +939,7 @@
     in vec2 v_uv;
     uniform sampler2D uScene, uBloom;
     uniform vec2 uTexel;
-    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime, uStoneMix;
+    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime;
     out vec4 pixel;
 
     vec3 aces(vec3 x) {
@@ -1082,7 +985,7 @@
       col += bloom * uBloomAmt;
 
       vec2 vp = (v_uv - 0.5) * vec2(1.45, 1.0);
-      float vig = mix(clamp(1.0 - dot(vp, vp) * 0.34, 0.58, 1.02), 1.0, uStoneMix * 0.85);
+      float vig = clamp(1.0 - dot(vp, vp) * 0.34, 0.58, 1.02);
       col = pow(aces(col * vig * uExposure), vec3(1.0 / 2.2));
 
       // Ultra-fine film grain (deterministic per pixel, subtle motion)
@@ -1427,10 +1330,6 @@
     meshes.ring = upload();
     ring(1, 0.5, 0.5, -1.01, 2.02, 48, 0.075);
     meshes.arc = upload();
-    ring(1, 0.78, 0.5, 0, TAU, 88, 0.095);
-    ring(0.25, 0.105, 0.465, 0, TAU, 40, 0.075);
-    for (let i = 0; i < 4; i++) spoke(0.24, 0.80, 0.075, 0.136, (i + 0.2) * TAU / 4, 0.41);
-    meshes.returnRotor = upload();
     disc(1, 0.5, 120, 0.035);
     meshes.disc = upload();
     bevelBar(0, 0, 1, 1, 0, 0.5, 0, 0.065);
@@ -1506,15 +1405,14 @@
   };
   const draftCam = { target: [0, 0, 0], pitch: 0, yaw: 0, size: DRAFT_SIZE, focus: 0 };
   const barrelCamera = actCameras.winding;
-  const stairCam = { target: [0, CROWN.y, 0], pitch: 0, yaw: 0, size: (CROWN.a * 0.95 + 2.2) * CROWN.scale, focus: 0 };
   const draftHalfScale = (asp) => max(1, 1.6 / asp);
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, CROWN, crownSteps, crownRise, crownUv, chapters };
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, chapters };
   }
   if (typeof DotViz === 'undefined') return;
 
-  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, DRAFT_SIZE, CROWN, crownSteps, crownRise };
+  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, DRAFT_SIZE };
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
     create(ctx) {
@@ -1527,12 +1425,12 @@
       }
 
       const scene = program(SCENE_VS, SCENE_FS,
-        'uVP uLightVP uCamPos uCamFwd uCamDist uShadowMap uShadowTexel uShadowPcf uAccent uKeyDir uKick uSnare uBreakAmt uDim uLume uTime uSpotCenter uSpotRadius uStoneMix uStoneLight uStoneMid uStoneSky');
+        'uVP uLightVP uCamPos uCamFwd uCamDist uShadowMap uShadowTexel uShadowPcf uAccent uKeyDir uKick uSnare uBreakAmt uDim uLume uTime uSpotCenter uSpotRadius');
       const shadows = program(SHADOW_VS, SHADOW_FS, 'uLightVP');
-      const backdrop = program(null, BACKDROP_FS, 'uBg uSkyTop uSkyBot uStoneMix uBreakAmt');
+      const backdrop = program(null, BACKDROP_FS, 'uBg uBreakAmt');
       const extract = program(null, BLOOM_EXTRACT_FS, 'uScene uTexel uThresh');
       const blur = program(null, BLOOM_BLUR_FS, 'uSrc uStep');
-      const post = program(null, POST_FS, 'uScene uBloom uTexel uFocus uDofStrength uExposure uBloomAmt uTime uStoneMix');
+      const post = program(null, POST_FS, 'uScene uBloom uTexel uFocus uDofStrength uExposure uBloomAmt uTime');
 
       const sceneTarget = G.createTarget(2, 2, { type: 'half' });
       const bloomA = G.createTarget(2, 2, { type: 'half' });
@@ -1599,65 +1497,33 @@
       }
       gl.bindVertexArray(null);
 
-      const pal = { id: '', skyTop: [], skyBot: [], stoneLight: [], stoneMid: [] };
-      function palette() {
-        const p = ctx.palette;
-        if (pal.id === p.id) return;
-        pal.id = p.id;
-        for (let i = 0; i < 3; i++) {
-          const s0 = pow(p.rgb[0][i] / 255, 2.2), s1 = pow(p.rgb[1][i] / 255, 2.2);
-          const light = pow(p.rgb[2][i] / 255, 2.2) * 0.78 + 0.15;
-          pal.stoneLight[i] = mix(light, s0, 0.07);
-          pal.stoneMid[i] = mix(s0, light, 0.43);
-          pal.skyTop[i] = mix(0.035, s1, 0.30) + [0.06, 0.095, 0.21][i];
-          pal.skyBot[i] = mix(light, s1, 0.20);
-        }
-      }
-
       function collect(layout, ed, camera, mini, crystal, stage) {
         for (const b of batches.values()) b.count = 0;
         for (const part of layout.parts) {
           const { id, shape, material, x, y, lo, hi, angle = 0, flip = false } = part;
-          const crown = shape.startsWith('crown');
-          if (crown ? !stage.crown : id.startsWith('odd-') ? !stage.odd : !stage.watch) continue;
-          const centerY = crown ? CROWN.y : y;
+          if (id.startsWith('odd-') ? !stage.odd : !stage.watch) continue;
           if (material === 'crystal' && (mini || crystal < 0.01)) continue;
-          if (abs(centerY - camera.target[1]) > camera.size * 1.8 + (crown ? 2.5 : 1.8)) continue;
+          if (abs(y - camera.target[1]) > camera.size * 1.8 + 1.8) continue;
           if (mini && (id.startsWith('index-') && Number(id.slice(6)) % 5 !== 0 || id.startsWith('balance-weight'))) continue;
           const z = (lo + hi) / 2;
           const height = hi - lo;
           let center, scale, rot, key;
-          if (crown) {
-            center = crownUv(x, part.crownY, y);
-            center[1] += CROWN.y;
-            if (part.rotor) {
-              key = 'returnRotor';
-              rot = mul3(crownRot, rot3(-PI / 2, 0, 0));
-              scale = [part.rotor * CROWN.scale, part.rotor * CROWN.scale, height * CROWN.scale];
-            } else {
-              key = 'bar';
-              rot = mul3(crownRot, rot3(0, -angle, 0));
-              scale = [part.length * CROWN.scale, height * CROWN.scale, part.width * CROWN.scale];
-            }
-          } else {
-            // Assembly is drawn face-on at first. The proof camera stays orthographic as
-            // the silhouettes lift along their existing arbors into the macro camera.
-            center = [x, y, z];
-            rot = rot3(flip ? PI : 0, 0, angle);
-            key = part.screw ? 'screw' : shape === 'gear' ? 'gear' + part.n : shape;
-            if (shape === 'gem') {
-              center[2] = flip ? hi : lo;
-              scale = [part.r, part.r, height / 0.56];
-            } else if (shape === 'bar') scale = [part.length, part.width, height];
-            else if (shape === 'gear') scale = [1, 1, height];
-            else if (shape === 'spring') scale = [part.r / 0.287, part.r / 0.287, height];
-            else scale = [part.r, part.r, height];
-            if (part.rotation) {
-              const radius = part.offset || 0;
-              center = mul3v(part.rotation, [radius * cos(angle), radius * sin(angle), center[2]]);
-              center[2] += part.originZ;
-              rot = mul3(part.rotation, rot);
-            }
+          // The silhouettes lift along their existing arbors into the macro camera.
+          center = [x, y, z];
+          rot = rot3(flip ? PI : 0, 0, angle);
+          key = part.screw ? 'screw' : shape === 'gear' ? 'gear' + part.n : shape;
+          if (shape === 'gem') {
+            center[2] = flip ? hi : lo;
+            scale = [part.r, part.r, height / 0.56];
+          } else if (shape === 'bar') scale = [part.length, part.width, height];
+          else if (shape === 'gear') scale = [1, 1, height];
+          else if (shape === 'spring') scale = [part.r / 0.287, part.r / 0.287, height];
+          else scale = [part.r, part.r, height];
+          if (part.rotation) {
+            const radius = part.offset || 0;
+            center = mul3v(part.rotation, [radius * cos(angle), radius * sin(angle), center[2]]);
+            center[2] += part.originZ;
+            rot = mul3(part.rotation, rot);
           }
           const [mat, colour, brush] = materials[material];
           const batch = batches.get(key + (material === 'glass' || material === 'crystal' ? ':glass' : ''));
@@ -1668,7 +1534,7 @@
           dst.set(ed[colour], offset + 15);
           dst[offset + 18] = mat;
           dst[offset + 19] = material === 'crystal' ? crystal : part.brush || brush || 0;
-          dst[offset + 20] = shape === 'ring' || shape === 'arc' ? part.ri / part.r : -1 - (part.club || 0);
+          dst[offset + 20] = shape === 'ring' || shape === 'arc' ? part.ri / part.r : -1;
         }
         for (const batch of batches.values()) {
           if (!batch.count) continue;
@@ -1703,9 +1569,9 @@
         trace() { return history.slice(); },
         getMorphs() { return history.slice(); },
         isMorphing() { return Boolean(pose?.b || next); },
-        isReadyForExit(kind) { return !next && (kind !== '4to1' || current === 'return' || current === 'escapement'); },
+        isReadyForExit(kind) { return !next && (kind !== '4to5' || current === 'return' || current === 'escapement'); },
         prepareHandoff(kind, role) {
-          if ((kind === '3to4' && role === 'in') || (kind === '4to1' && role === 'out')) {
+          if ((kind === '3to4' && role === 'in') || (kind === '4to5' && role === 'out')) {
             current = kind === '3to4' ? 'orrery' : 'return';
             next = null;
             if (kind === '3to4') { startBeat = entered = beat; passage = 0; lastPrepared = ''; }
@@ -1713,7 +1579,6 @@
         },
 
         frame(audio, t, dt, opts = {}) {
-          palette();
           const home = ctx.mode === 'home', mini = ctx.mode === 'mini' || ctx.quality === 'tile';
           const outW = opts.outW || W, outH = opts.outH || H, asp = outW / outH;
           const renderScale = min(1, (mini ? 360 : home ? 1050 : 1664) / outW, (mini ? 236 : home ? 740 : 975) / outH);
@@ -1743,17 +1608,17 @@
           wind = mix(wind, audio.section === 'build' ? 1 : 0, 1 - exp(-dt * 0.86));
           const ho = opts.handoff;
           const in34 = ho?.kind === '3to4' && ho.role === 'in' ? ho.p : -1;
-          const out41 = ho?.kind === '4to1' && ho.role === 'out' ? ho.p : -1;
-          if (!pose && in34 < 0 && out41 < 0) {
+          const out45 = ho?.kind === '4to5' && ho.role === 'out' ? ho.p : -1;
+          if (!pose && in34 < 0 && out45 < 0) {
             if (next && beat >= next.started + next.duration) {
               current = next.b; next = null; entered = beat; history.at(-1).end = t;
             }
             const duration = opts.durationBeats || 360;
             const cues = duration <= 142 ? reviewScore : score;
             const cueBeat = max(0, beat - startBeat - 12) / duration * 360;
-            if (opts.prepareExit === '4to1') {
-              if (lastPrepared !== '4to1' && !next && current !== 'return') startMorph('return', t, 'rack-focus', min(7, duration * 0.11));
-              if (!next || next.b === 'return') lastPrepared = '4to1';
+            if (opts.prepareExit === '4to5') {
+              if (lastPrepared !== '4to5' && !next && current !== 'return') startMorph('return', t, 'rack-focus', min(7, duration * 0.11));
+              if (!next || next.b === 'return') lastPrepared = '4to5';
             } else if (!next && !opts.suppressMorph && barEdge) {
               let cue = passage;
               while (cue + 1 < cues.length && cues[cue + 1][1] <= cueBeat) cue++;
@@ -1779,7 +1644,7 @@
           const poseDrop = pose && audio.section === 'drop' ? 0.64 : 0;
           const assembly = b ? mix(a === 'exploded' ? 0.85 : 0, b === 'exploded' ? 0.85 : 0, slide)
             : a === 'exploded' ? 0.62 + 0.33 * sin(lBeat * 0.16) ** 2 : 0;
-          const explode = in34 < 0 && out41 < 0
+          const explode = in34 < 0 && out45 < 0
             ? max(actualDrop, poseDrop, assembly, kind === 'spring' || pose?.tr === 'explode' ? sin(PI * p) : 0) : 0;
           const ed = editions[ctx.palette.id] || editions.dot;
 
@@ -1827,19 +1692,16 @@
           if (pose?.showBarrel || pose?.tension > 0) {
             camera = cameraMix(camera, barrelCamera, pose.showBarrel ? 1 : pose.tension);
           }
-          if (a === 'orrery' && !b && out41 < 0) camera.pitch += wind * 0.16;
+          if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
-          const materialSettle = out41 < 0 ? 0 : ease((out41 - 0.60) / 0.30);
-          const crownBuild = out41 < 0.22 ? -1 : ease((out41 - 0.22) / 0.64);
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
-          if (out41 >= 0 && out41 < 0.22) {
+          if (out45 >= 0) {
             const tick = lBeat * TAU / 4;
             const x = cageCenter[0] + escapeCenter[0] * cos(tick) - escapeCenter[1] * sin(tick);
             const y = cageCenter[1] + escapeCenter[0] * sin(tick) + escapeCenter[1] * cos(tick);
-            camera = cameraMix(camera, { target: [x, y, -0.02], pitch: 0.18, yaw: 0.13, size: 0.49, focus: 0.02 }, ease(out41 / 0.22));
-          } else if (out41 >= 0.22) {
-            const ringCam = { target: [0, CROWN.y - 0.35, 0], pitch: 0.04, yaw: -0.15, size: 2.13, focus: 0.12 };
-            camera = cameraMix(ringCam, stairCam, ease5((out41 - 0.30) / 0.56));
+            const wheelView = { target: [x, y, -0.02], pitch: 0, yaw: 0,
+              size: 0.79 / draftHalfScale(asp), focus: 0.02 };
+            camera = cameraMix(camera, wheelView, ease5(out45 / 0.36));
           }
 
           const orient = rot3(camera.pitch, camera.yaw, 0);
@@ -1858,12 +1720,12 @@
           const shadowOrtho = mat4Ortho(-lightSpan, lightSpan, -lightSpan, lightSpan, 3, 25);
           const lightVP = mul4(shadowOrtho, mat4LookAt(lightAt, camera.target, [0, 1, 0]));
           const openingLift = in34 < 0 ? 0 : 0.25 * sin(PI * ease((in34 - 0.70) / 0.30));
-          const layout = movementLayout({ beat: lBeat, explode: explode + openingLift, reveal: in34 < 0 ? 1 : in34, crownBuild });
+          const layout = movementLayout({ beat: lBeat, explode: explode + openingLift, reveal: in34 < 0 ? 1 : in34 });
           const coating = (id) => id === 'sapphire' ? 1 : id === 'orrery' || id === 'meridians' ? 0.27 : 0;
-          const crystal = out41 >= 0 ? 0 : mix(coating(a), b ? coating(b) : coating(a), slide);
+          const crystal = out45 >= 0 ? 0 : mix(coating(a), b ? coating(b) : coating(a), slide);
           const odd = a === 'odd-train' || b === 'odd-train';
           collect(layout, ed, camera, mini, crystal, {
-            crown: crownBuild >= 0, odd, watch: crownBuild < 0 && (a !== 'odd-train' || Boolean(b)),
+            odd, watch: a !== 'odd-train' || Boolean(b),
           });
 
           gl.disable(gl.BLEND);
@@ -1887,10 +1749,7 @@
           gl.useProgram(backdrop.p);
           let u = backdrop.u;
           gl.uniform3fv(u.uBg, ed.bg);
-          gl.uniform3fv(u.uSkyTop, pal.skyTop);
-          gl.uniform3fv(u.uSkyBot, pal.skyBot);
           gl.uniform1f(u.uBreakAmt, dark);
-          gl.uniform1f(u.uStoneMix, materialSettle);
           G.drawFullscreen();
 
           gl.useProgram(scene.p);
@@ -1910,10 +1769,6 @@
           gl.uniform1f(u.uTime, t % 1000);
           gl.uniform3fv(u.uSpotCenter, camera.target);
           gl.uniform1f(u.uSpotRadius, camera.size);
-          gl.uniform3fv(u.uStoneLight, pal.stoneLight);
-          gl.uniform3fv(u.uStoneMid, pal.stoneMid);
-          gl.uniform3fv(u.uStoneSky, pal.skyBot);
-          gl.uniform1f(u.uStoneMix, materialSettle);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, useShadows ? depthTex : null);
           gl.uniform1i(u.uShadowMap, 0);
@@ -1963,11 +1818,10 @@
           gl.uniform1i(u.uBloom, 1);
           gl.uniform2f(u.uTexel, 1 / w, 1 / h);
           gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
-          gl.uniform1f(u.uDofStrength, mini || in34 >= 0 ? 0 : (1 - materialSettle) * (camera.size < 2 ? 3.7 : 1.48));
+          gl.uniform1f(u.uDofStrength, mini || in34 >= 0 ? 0 : (camera.size < 2 ? 3.7 : 1.48));
           gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick);
-          gl.uniform1f(u.uBloomAmt, mini ? 0 : (0.17 + kick * 0.08) * (1 - materialSettle * 0.84));
+          gl.uniform1f(u.uBloomAmt, mini ? 0 : 0.17 + kick * 0.08);
           gl.uniform1f(u.uTime, t % 1000);
-          gl.uniform1f(u.uStoneMix, materialSettle);
           G.drawFullscreen();
           gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0);

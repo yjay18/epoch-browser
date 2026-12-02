@@ -14488,3 +14488,28 @@ Above Act II’s temporal resolve budget, sharpening and tone mapping run at the
 resolve size. A single filtered sample presents each display pixel and the
 grain stays at display resolution. Drift spends fewer ray samples per frame at
 that output size because its lanterns trace both entry and exit surfaces.
+
+## 297. Fractal Cathedral and the five-act Paradox journey
+
+Amends §295. The ordered Paradox journey inserts the Fractal Cathedral after
+the watch and before Impossible Architecture. The same eight cathedral cues
+fit the live and review beat targets. The camera moves through the narthex,
+nave, vault, rose, open crossing, water threshold, miniature in a capital,
+and night. The crossing places smaller branches at repeated scales. The
+capital’s opening traces a second nave at another scale.
+
+- The distance field repeats the bays and folds the tracery. The same field
+  extends below the water on an inverted axis. A changing refracted ray and
+  fresnel response distinguish the surface from the two volumes it joins.
+- The scene traces at a budget tied to placement and chapter. A smaller pass
+  integrates the light shafts up to the nearest surface and adds bloom.
+  Depth guides light reconstruction and the macro lens. Large displays
+  present a filtered copy of the reconstruction pass. The renderer uses
+  no accumulated frame history or image assets.
+- The watch centers the escapement beneath a radial aperture. The glass
+  takes the wheel's place, and the lens pulls into the dawn entrance. At
+  the other end, the night camera rises to the shared Penrose treads and
+  sunlight reveals the solid Act I staircase. The watch layout no longer
+  contains a second copy of the staircase.
+- The Node gate checks the eight-cue score and the stair path. The hidden
+  capture script includes the cathedral and both handovers.

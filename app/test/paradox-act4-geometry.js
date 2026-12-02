@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const {
   movementLayout, patentStudy, profiles, pitchRadius, toothAngle,
-  train, oddTrain, oddRear, escapeWheel, wheelAngle, CROWN, crownSteps, crownRise, crownUv, chapters,
+  train, oddTrain, oddRear, escapeWheel, wheelAngle, chapters,
 } = require('../pages/visualizer/paradox-act4');
 
 const EPS = 0.00015;
@@ -98,8 +98,6 @@ function gimbalOverlap(a, b) {
 }
 
 function overlap(a, b) {
-  const aCrown = a.shape.startsWith('crown'), bCrown = b.shape.startsWith('crown');
-  if (aCrown !== bCrown) return false;
   if (a.gimbal != null || b.gimbal != null) return gimbalOverlap(a, b);
   return parallelOverlap(a, b);
 }
@@ -145,8 +143,6 @@ for (let i = 0; i < 16; i++) {
   assert.ok(abs(abs(travel) - toothAngle(escapeWheel.n)) < 1e-10, 'escape wheel did not step one tooth');
   assert.equal(wheelAngle(escapeWheel, i + 0.25), wheelAngle(escapeWheel, i + 0.9), 'escape wheel failed to lock');
 }
-assert.ok(crownSteps.length * crownRise > 3.9);
-assert.ok(CROWN.y < -7);
 assert.equal(patentStudy().filter(({ shape }) => shape === 'gear').length, 6);
 
 let sampled = 0, pairChecks = 0;
@@ -154,31 +150,22 @@ const errors = new Set();
 function checkLayout(options) {
   const { parts } = movementLayout(options);
   const ids = new Set();
-  let crownMaxY = -Infinity, watchMinY = Infinity;
   for (let i = 0; i < parts.length; i++) {
     const a = parts[i];
     assert.ok(a.hi > a.lo && Number.isFinite(a.x + a.y + a.hi + a.lo), `invalid solid ${a.id}`);
     assert.ok(!ids.has(a.id), `duplicate solid ${a.id}`);
     ids.add(a.id);
-    // Whole-scene separation between the pedestal group and the watch/odd train.
-    if (a.shape.startsWith('crown')) {
-      for (const [x, z] of rectangle(a)) crownMaxY = max(crownMaxY, crownUv(x, a.hi, z)[1] + CROWN.y);
-    } else {
-      const reach = a.gimbal != null ? spherical(a, a.originZ)[1] : a.r || hypot(a.length, a.width) / 2;
-      watchMinY = min(watchMinY, a.y - reach);
-    }
     for (let j = i + 1; j < parts.length; j++) {
       pairChecks++;
       const b = parts[j];
       if (overlap(a, b)) errors.add(`${a.id} × ${b.id}`);
     }
   }
-  if (options.crownBuild >= 0) assert.ok(crownMaxY + EPS < watchMinY, 'the crown pedestal crosses into the watch stage');
   sampled++;
 }
 
 // Chapters share one layout. Probe each of their time spans, the fully meshed tooth cycle,
-// escape lock/unlock fractions, partial explosions and both inter-act handovers.
+// escape lock/unlock fractions, partial explosions and the drafting handover.
 for (let c = 0; c < chapters.length; c++) {
   for (let f = 0; f <= 40; f++) {
     const beat = c * 64 + f * 0.21 / 40 + (f % 14);
@@ -190,7 +177,7 @@ for (const explode of [0, 0.25, 0.5, 0.75, 1]) {
 }
 for (let f = 0; f <= 120; f++) {
   const step = f / 120;
-  checkLayout({ beat: f * 0.406, reveal: step, explode: 0.25 * sin(Math.PI * step), crownBuild: step });
+  checkLayout({ beat: f * 0.406, reveal: step, explode: 0.25 * sin(Math.PI * step) });
 }
 assert.equal(errors.size, 0, `interpenetration candidates:\n${[...errors].join('\n')}`);
 console.log(`paradox-act4 geometry: ${sampled} layouts, ${pairChecks.toLocaleString('en-US')} solid pairs, 7 precision meshes and beat-locked escapement ok`);

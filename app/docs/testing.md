@@ -177,6 +177,8 @@ env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,s
 test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/dot-visualizer-shots
 ```
 
-§295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection, exploded layers and climbing crown. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.
+§295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection and exploded layers. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.
+
+§297 adds `node test/paradox-act5-score.js` to check all eight cues at review and live pace and the shared Penrose tread geometry. The hidden Paradox capture script includes Act V and the two new handovers. The render-queue poses use `act: 5`, `4to5` and `5to1`. Its deterministic 4K timings force a GPU readback per sampled frame.
 
 Physical output and playback on real media services remain manual checks.

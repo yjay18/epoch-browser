@@ -1,11 +1,12 @@
 /*
- * Paradox — one continuous four-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
- * Act III: Living Sketchbook, Act IV: Impossible Clockwork) joined into a single unbroken shot with four
+ * Paradox — one continuous five-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
+ * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral) joined into a single unbroken shot with five
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
- *   4 -> 1  The climbing escape crown turns to Act I's isometric angle and cools into sunlit Penrose stairs.
+ *   4 -> 5  The escapement goes to glass and its rim opens onto the nave.
+ *   5 -> 1  Daylight reveals the Penrose stairs from the cathedral landing.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -204,28 +205,51 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // Two lens flares bridge the matching silhouettes. The last exposure falls
-  // onto fully assembled stone, with every tread already in place.
-  const HO_4TO1_FS = HEAD + `
+  // The lens pans through the rim of the escapement as the window takes
+  // its place. Only the thin edge of the opening mixes the two surfaces.
+  const HO_4TO5_FS = HEAD + `
 uniform sampler2D uA, uB;
+uniform vec2 uRes;
 uniform float uP;
-
 void main() {
-  if (uP >= 0.98) { o = texture(uB, v_uv); return; }
-  vec2 q = (v_uv - 0.5) * vec2(1.68, 1.0);
-  vec3 col;
-  if (uP < 0.875) col = texture(uA, v_uv).rgb;
-  else col = texture(uB, v_uv).rgb;
-  float ignition = exp(-pow((uP - 0.22) * 28.0, 2.0));
-  float daylight = exp(-pow((uP - 0.875) * 33.0, 2.0));
-  float radial = exp(-dot(q, q) * 4.5);
-  float anamorph = exp(-abs(q.y + q.x * 0.14) * 30.0) * exp(-abs(q.x) * 1.5);
-  vec3 gold = vec3(1.0, 0.78, 0.48);
-  vec3 dawn = vec3(0.94, 0.82, 1.0);
-  col = mix(col, gold, clamp(ignition * (0.50 + 0.47 * radial), 0.0, 1.0));
-  col = mix(col, dawn, clamp(daylight * (0.69 + 0.28 * radial), 0.0, 1.0));
-  col += gold * ignition * anamorph * 0.25 + dawn * daylight * anamorph * 0.18;
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+  if(uP<=.22) { o=texture(uA,v_uv); return; }
+  if(uP>=.64) { o=texture(uB,v_uv); return; }
+  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
+  float r=length(q);
+  float a=atan(q.y,q.x);
+  float travel=smoothstep(.22,.62,uP);
+  float teeth=pow(.5+.5*cos(a*15.),2.);
+  float opening=travel*(1.17+.083*teeth);
+  float lip=r-opening;
+  float edge=1.-smoothstep(-.007,.007,lip);
+  vec3 metal=texture(uA,v_uv).rgb;
+  vec3 glass=texture(uB,v_uv).rgb;
+  float light=exp(-abs(lip)*23.)*sin(3.141593*travel);
+  float refraction=.56+.44*pow(.5+.5*cos(a*15.+r*15.),7.);
+  vec3 col=mix(metal,glass,edge)+vec3(1.,.55,.19)*light*(.28+.58*refraction);
+  o=vec4(clamp(col,0.,1.),1.);
+}`;
+
+  // The shared staircase remains fixed while a line of sunlight travels
+  // down it. The material and environment on either side are fully opaque.
+  const HO_5TO1_FS = HEAD + `
+uniform sampler2D uA, uB;
+uniform vec2 uRes;
+uniform float uP;
+void main() {
+  if(uP<=.61) { o=texture(uA,v_uv); return; }
+  if(uP>=.97) { o=texture(uB,v_uv); return; }
+  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
+  float s=smoothstep(.61,.97,uP);
+  float threshold=mix(1.0,-1.0,s);
+  float y=q.y+.19*q.x+.023*sin(q.x*19.);
+  float d=y-threshold;
+  float sunline=exp(-abs(d)*53.);
+  vec3 nave=texture(uA,v_uv).rgb;
+  vec3 day=texture(uB,v_uv).rgb;
+  vec3 col=mix(nave,day,smoothstep(-.012,.012,d))+
+    vec3(1.,.79,.49)*sunline*.51*sin(3.141593*s);
+  o=vec4(clamp(col,0.,1.),1.);
 }`;
 
   function makeProgram(G, src) {
@@ -244,13 +268,14 @@ void main() {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  const HO_KINDS = ['1to2', '2to3', '3to4', '4to1'];
+  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5'];
+  const HO_KINDS = ORDER.map((id, i) => id.slice(3) + 'to' + ORDER[(i + 1) % ORDER.length].slice(3));
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'One continuous four-act journey: impossible architecture, cosmic light and glass, living sketchbook, and impossible clockwork.',
+    description: 'One continuous five-act journey: impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, and fractal cathedral.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -260,9 +285,7 @@ void main() {
     create(ctx) {
       const G = ctx.gl, gl = G.gl;
       const actsNs = DotViz._paradoxActs || {};
-      if (!actsNs.act1 || !actsNs.act2 || !actsNs.act3 || !actsNs.act4) {
-        throw new Error('Paradox join requires act1, act2, act3, and act4 to be loaded first.');
-      }
+      if (ORDER.some((id) => !actsNs[id])) throw new Error('All Paradox acts must load before the journey.');
 
       // Deterministic per-act context proxies sharing live getters (mode, quality, palette, settings, etc.).
       const rootSeed = Math.floor(ctx.rand() * 4294967295);
@@ -286,34 +309,32 @@ void main() {
         };
       }
 
-      const acts = [
-        actsNs.act1.create(makeSubCtx('act1')),
-        actsNs.act2.create(makeSubCtx('act2')),
-        actsNs.act3.create(makeSubCtx('act3')),
-        actsNs.act4.create(makeSubCtx('act4')),
-      ];
+      const acts = ORDER.map((id) => actsNs[id].create(makeSubCtx(id)));
 
       // Handover shaders (tiny fullscreen programs compiled once).
       const hoProgs = {
         '1to2': makeProgram(G, HO_1TO2_FS),
         '2to3': makeProgram(G, HO_2TO3_FS),
         '3to4': makeProgram(G, HO_3TO4_FS),
-        '4to1': makeProgram(G, HO_4TO1_FS),
+        '4to5': makeProgram(G, HO_4TO5_FS),
+        '5to1': makeProgram(G, HO_5TO1_FS),
       };
 
       // Adaptive-budget offscreen handover targets (allocated lazily on first handover).
       let hoA = null, hoB = null;
       let W = 2, H = 2, hoW = 2, hoH = 2, lastQ = '';
-      function computeHoSize() {
+      function computeHoSize(kind) {
         const q = ctx.quality;
-        const budget = HO_BUDGET[q] || HO_BUDGET.full;
+        const cap = HO_BUDGET[q] || HO_BUDGET.full;
+        const cathedralCap = W * H > 3.2e6 ? 0.57e6 : 0.68e6;
+        const budget = kind === '4to5' || kind === '5to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
         hoH = Math.max(2, Math.round(H * sc));
         lastQ = q;
       }
-      function ensureHoTargets() {
-        computeHoSize();
+      function ensureHoTargets(kind = ho?.kind) {
+        computeHoSize(kind);
         if (!hoA) {
           hoA = G.createTarget(hoW, hoH, { type: 'byte' });
           hoB = G.createTarget(hoW, hoH, { type: 'byte' });
@@ -353,8 +374,8 @@ void main() {
       const override = Number(reviewClock.get('acts'));
       const reviewBeats = fixedReview && Number.isFinite(override) && override > 0 ? Math.max(4, override) : 0;
 
-      // ---- Four-act journey state
-      let curAct = 0;          // 0 = Act I, 1 = Act II, 2 = Act III, 3 = Act IV
+      // ---- Journey state
+      let curAct = 0;
       let actBeats = 0;        // beats elapsed in the current act
       let ho = null;           // active handover: { from, to, kind, beats, dur, p, startT, posed }
       let posed = false;       // true when locked by pose()
@@ -364,7 +385,7 @@ void main() {
       const handoffLog = [];
 
       function startHandoff(fromIdx, tNow, home) {
-        const toIdx = (fromIdx + 1) % 4;
+        const toIdx = (fromIdx + 1) % acts.length;
         const kind = HO_KINDS[fromIdx];
         const dur = home ? 16 : 12; // 6 s @ 120 BPM (8 s in calm home mode)
         if (acts[toIdx].prepareHandoff) acts[toIdx].prepareHandoff(kind, 'in');
@@ -405,8 +426,8 @@ void main() {
 
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
-        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to1', p: 0..1, outPose?, inPose? }`
+        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5, ... }` -> that act directly
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
@@ -418,7 +439,7 @@ void main() {
           if (spec.handoff) {
             const idx = HO_KINDS.indexOf(spec.handoff);
             const fromIdx = idx >= 0 ? idx : 0;
-            const toIdx = (fromIdx + 1) % 4;
+            const toIdx = (fromIdx + 1) % acts.length;
             const kind = HO_KINDS[fromIdx];
             posed = true;
             curAct = fromIdx;
@@ -426,18 +447,20 @@ void main() {
             else if (fromIdx === 0) acts[0].pose({ a: 'cathedral', at: 10 });
             else if (fromIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.45 });
             else if (fromIdx === 2) acts[2].pose({ a: 'gears', at: 12, lift: 0.0 });
-            else if (fromIdx === 3) acts[3].pose({ a: 'escapement', at: 1.5 });
+            else if (fromIdx === 3) acts[3].pose({ a: 'return', at: 1.5 });
+            else if (fromIdx === 4) acts[4].pose({ a: 'night', p: 1 });
 
             if (spec.inPose && acts[toIdx].pose) acts[toIdx].pose(spec.inPose);
-            else if (toIdx === 0) acts[0].pose({ a: 'stairs', at: 14, crown: true });
+            else if (toIdx === 0) acts[0].pose({ a: 'stairs', at: 14, cathedral: true });
             else if (toIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.35 });
             else if (toIdx === 2) acts[2].pose({ a: 'stairs', at: 0, lift: 0.10 });
             else if (toIdx === 3) acts[3].pose({ a: 'orrery', at: 1.0 });
+            else if (toIdx === 4) acts[4].pose({ a: 'dawn', p: 0 });
 
             ho = { from: fromIdx, to: toIdx, kind, beats: 0, dur: 12, p: spec.p == null ? 0.5 : clamp(spec.p), startT: 0, posed: true };
             return;
           }
-          const actNum = spec.act != null ? clamp(Math.round(spec.act), 1, 4) : 1;
+          const actNum = spec.act != null ? clamp(Math.round(spec.act), 1, acts.length) : 1;
           posed = true;
           ho = null;
           curAct = actNum - 1;
@@ -447,7 +470,7 @@ void main() {
         // Combined morph & handover trace for recording & continuity metrics.
         trace() {
           const all = handoffLog.slice();
-          for (let i = 0; i < 4; i++) {
+          for (let i = 0; i < acts.length; i++) {
             const tr = acts[i].trace ? acts[i].trace() : [];
             for (const item of tr) all.push(item);
           }
@@ -523,13 +546,15 @@ void main() {
           const p = clamp(ho.p);
 
           resetGL(gl);
-          acts[ho.from].frame(audio, t, dt, {
+          const passA = ho.kind === '4to5' ? p < .64 : ho.kind !== '5to1' || p < .97;
+          const passB = ho.kind === '4to5' ? p > .22 : ho.kind !== '5to1' || p > .61;
+          if (passA) acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },
           });
 
           resetGL(gl);
-          acts[ho.to].frame(audio, t, dt, {
+          if (passB) acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p },
           });

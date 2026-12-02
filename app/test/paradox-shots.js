@@ -32,6 +32,9 @@ const SHOTS = [
   ['17-abyss-well', { a: 'abyss', at: 10 }, 'build', 4],
   ['18-midnight-cathedral', { a: 'cathedral', at: 8 }, 'calm', 4],
   ['19-cathedral-ice', { a: 'cathedral', at: 8 }, 'drop', 4, { palette: 'ice' }],
+  ['20-fractal-cathedral', { act: 5, a: 'rose', p: 0.54 }, 'drop', 2],
+  ['21-watch-to-cathedral', { handoff: '4to5', p: 0.46 }, 'calm', 2],
+  ['22-cathedral-to-penrose', { handoff: '5to1', p: 0.83 }, 'calm', 2],
   // morphs: one engine, twelve choreographies (m-<kind>-<progress>)
   ...[['flatten', 'stairs', 'towers'], ['align', 'triangle', 'cube'], ['fold', 'towers', 'moire'], ['flythrough', 'cathedral', 'islands'],
     ['dive', 'islands', 'abyss'], ['ribbon', 'cube', 'lattice'], ['gravity', 'lattice', 'triangle'], ['quarter', 'moire', 'stairs'],
