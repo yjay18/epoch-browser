@@ -177,4 +177,6 @@ env -u ELECTRON_RUN_AS_NODE node test/run-parallel.js --only visualizer,listen,s
 test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron test/visualizer-shots.js /tmp/dot-visualizer-shots
 ```
 
+§295 adds `node test/paradox-act4-geometry.js` to the Node gate. It samples the same part layout that the Act IV renderer consumes, including the shared front-face projection, exploded layers and climbing crown. The test checks rendered tooth outlines, pitch-center distance, inverse tooth speeds and the escape wheel’s beat lock without WebGL.
+
 Physical output and playback on real media services remain manual checks.

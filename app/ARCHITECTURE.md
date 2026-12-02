@@ -14439,3 +14439,30 @@ designs that show nothing. The checks for Glyph rain are back in the Lyrics swit
 song lookup, alignment clips, the capture hand-over and the Home offer (which opens Glyph
 rain again). The `ctx.lyrics` snapshot, the lyric fixture and Paradox's lyric letters stay,
 so each lyric lane only has to widen the check for its designs.
+
+## 295. Paradox watch movement, fountain pen and live act pacing
+
+Amends §292. One pure layout in `pages/visualizer/paradox-act4.js` specifies the
+rendered solids and the drawing’s front-face footprints. Train wheels use a
+common module, phased involute flanks and pitch-circle center distances.
+Axial envelopes separate the wheel train, arbors and jewels, cocks, planet
+carriers and reverse dial. Separate decks close the odd train’s pentagon
+from the hero camera. Reveal angles expose the gap between the decks.
+
+- Instanced geometry renders the watch at an adaptive resolution with optical
+  depth and a shadow pass. The drop separates the movement along the arbors
+  and reassembles it within a phrase. The camera travels between the case,
+  tourbillon, double-deck train and climbing crown.
+- The Act III patent plate takes wheel contours and mount positions from the
+  same layout. Its developer edge converts the drawn plate to brass and slate.
+  The climbing crown and Act I staircase share a tread path and isometric
+  camera. The incoming scene uses opaque geometry that is revealed in sunlight.
+- Act III traces the active stroke route with a shaded solid fountain pen. The
+  tool lifts across stroke gaps and leaves at completion. The eraser appears
+  only while the redraw pass erases ink.
+- Live acts target 360 beats in full, mini and tile or 480 on Home. Fixed-clock
+  reviews keep 72 and 128 beats respectively, with an `acts=<beats>` override.
+  Pace divides the target in all modes. The separate handover stays bar locked.
+- `test/paradox-act4-geometry.js` is part of the Node gate. It checks part
+  envelopes, the actual involute outline polygons, phase, pitch spacing and
+  beat-locked stepping without starting a renderer.

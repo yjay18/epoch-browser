@@ -16,6 +16,7 @@
   "node visualizer-lrc.js",
   "node visualizer-songid.js",
   "node test/visualizer-sync.js",
+  "node test/paradox-act4-geometry.js",
   "node history.js",
   "node blocker.js",
   "node scriptlets.js",

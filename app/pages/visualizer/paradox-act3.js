@@ -398,7 +398,7 @@ void main() {
     return new Float32Array(o);
   }
 
-  const MAX_STROKES = 1800;
+  const MAX_STROKES = 2400;
   const MAX_FACES = 1400;
   const MAX_NIB_STROKES = 180;
   const SPREADS = ['stairs', 'cube', 'corridor', 'mobius', 'origami', 'elevation'];
@@ -415,10 +415,169 @@ void main() {
       seed: new Float32Array(cap), wob: new Float32Array(cap),
       order: new Float32Array(cap), // 0..1 drawing order along spread
       s0: new Float32Array(cap), s1: new Float32Array(cap), // cumulative arc length
+      path0: new Float32Array(cap), path1: new Float32Array(cap), // includes pen-up travel
     };
   }
 
-  // Solid paper-coloured 3D face triangle buffer (zero GC churn per frame!)
+  // Visual fountain pen and eraser. Local X runs from the contact point up the barrel.
+  const TOOL_VS = `#version 300 es
+    layout(location=0) in vec3 aPos;
+    layout(location=1) in vec3 aNormal;
+    layout(location=2) in float aMat;
+    uniform mat4 uVP;
+    uniform mat3 uFrame;
+    uniform vec3 uTip, uContact;
+    uniform float uLength, uShadow;
+    flat out float vMat;
+    out vec3 vLocal, vNormal;
+    void main() {
+      vMat = aMat;
+      vLocal = aPos;
+      vNormal = uFrame * aNormal;
+      vec3 p = uTip + uFrame * (aPos * uLength);
+      if (uShadow > 0.5) {
+        p = uContact + vec3(aPos.x * 2.7 + 0.55, 0.0, aPos.z * 1.53) * uLength;
+      }
+      gl_Position = uVP * vec4(p, 1.0);
+    }`;
+  const TOOL_FS = `#version 300 es
+    precision highp float;
+    flat in float vMat;
+    in vec3 vLocal, vNormal;
+    uniform vec3 uView, uInk, uPaper;
+    uniform mat3 uFrame;
+    uniform float uAlpha, uLift, uShadow, uTouch;
+    out vec4 pixel;
+    void main() {
+      if (uShadow > 0.5) {
+        vec2 p = vec2(vLocal.x, vLocal.z);
+        vec3 axis = uFrame[0];
+        vec2 d = (axis.xz - vec2(-0.36, 0.39) * axis.y / 0.85) * vec2(0.88, 1.48);
+        vec2 a = vec2(-0.2037, 0.0);
+        float s = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
+        float r = length(p - a - s * d);
+        float width = 0.029 + 0.18 * s + uLift * 0.23;
+        float falloff = exp(-2.2 * pow(r / width, 2.0));
+        float nearTip = exp(-length(p - a) * (18.0 - 8.0 * uLift));
+        float shade = (0.32 * falloff + 0.25 * nearTip * uTouch) * exp(-uLift * 1.05);
+        pixel = vec4(uInk * 0.73, shade * uAlpha);
+        return;
+      }
+      vec3 n = normalize(vNormal);
+      vec3 v = normalize(uView);
+      vec3 l = normalize(vec3(-0.36, 0.85, 0.39));
+      vec3 reflection = reflect(-v, n);
+      vec3 h = normalize(l + v);
+      float nd = 0.28 + 0.72 * max(dot(n, l), 0.0);
+      float fres = pow(1.0 - max(dot(n, v), 0.0), 2.3);
+      float gloss = pow(max(dot(n, h), 0.0), 77.0);
+      float softbox =
+        smoothstep(0.34, 0.59, reflection.y) *
+        (1.0 - smoothstep(0.065, 0.23, abs(reflection.x + reflection.z * 0.77)));
+      float fill = pow(max(dot(reflection, normalize(vec3(0.64, 0.10, -0.76))), 0.0), 8.0);
+      vec3 gold = vec3(0.84, 0.48, 0.16);
+      vec3 linen = vec3(0.93, 0.88, 0.76);
+      vec3 c;
+      if (vMat > 3.5 && vMat < 4.5) {
+        c = mix(uInk * 0.43, uInk, nd) + linen * gloss * 0.76;
+        if (uTouch < 0.4) discard;
+      } else if (vMat > 4.5) {
+        float grain = fract(sin(dot(floor(vLocal.xy * 125.0), vec2(23.41, 14.29))) * 13385.37);
+        c = mix(vec3(0.55, 0.48, 0.39), uPaper, 0.64) * (0.64 + 0.31 * nd + 0.07 * grain);
+      } else if (vMat > 1.5 && vMat < 3.5) {
+        if (vMat < 2.5) {
+          float slit = 0.0032 + fwidth(vLocal.z);
+          float seam = abs(vLocal.z) - slit;
+          float vent = length((vLocal.xz - vec2(0.325, 0.0)) * vec2(1.0, 1.1));
+          if (vent < 0.021 || (seam < -0.0007 && vLocal.x < 0.325)) discard;
+          float bevel = exp(-pow(abs(vent - 0.025) / 0.006, 2.0));
+          float engraving = abs(length((vLocal.xz - vec2(0.355, 0.0)) * vec2(0.8, 1.4)) - 0.077);
+          gold *= 1.0 - 0.32 * exp(-pow(engraving / 0.003, 2.0));
+          gloss += bevel * 0.35;
+        }
+        c = gold * (0.45 + nd * 0.50 + 0.21 * fill) + linen * (0.69 * gloss + 0.31 * softbox);
+      } else if (vMat > 0.5) {
+        c = vec3(0.096, 0.077, 0.073) * nd + linen * (0.57 * gloss + 0.19 * softbox + 0.09 * fres);
+      } else {
+        float marble = sin(vLocal.x * 14.0 + vLocal.z * 25.0 + sin(vLocal.x * 24.7) * 0.93);
+        vec3 lacquer = vec3(0.132, 0.027, 0.032) + vec3(0.073, 0.038, 0.018) * pow(marble * 0.5 + 0.5, 3.0);
+        float reflectedStrip = exp(-pow((vLocal.z + 0.065) * 28.0, 2.0)) *
+          smoothstep(1.06, 1.25, vLocal.x) * (1.0 - smoothstep(2.26, 2.51, vLocal.x)) *
+          smoothstep(0.015, 0.085, vLocal.y);
+        c = mix(lacquer, uInk * 0.95, 0.31) * (0.65 + 0.54 * nd) +
+            linen * (0.56 * gloss + 0.21 * softbox + 0.075 * fill + 0.09 * fres + 0.24 * reflectedStrip);
+      }
+      pixel = vec4(clamp(c, 0.0, 1.0), uAlpha);
+    }`;
+
+  function makeTools(G) {
+    const gl = G.gl;
+    const vertices = [];
+    function mesh() {
+      const first = vertices.length / 7;
+      return () => ({ first, count: vertices.length / 7 - first });
+    }
+    const normalized = (x, y, z) => {
+      const m = Math.hypot(x, y, z) || 1;
+      return [x / m, y / m, z / m];
+    };
+    function vertex(p, n, material) { vertices.push(...p, ...n, material); }
+    function quad(points, normals, material) {
+      for (const i of [0, 1, 2, 0, 2, 3]) vertex(points[i], normals[i], material);
+    }
+    function lathe(profile, material, squash = 1, n = 36) {
+      for (let j = 0; j < profile.length - 1; j++) {
+        const [x0, r0] = profile[j], [x1, r1] = profile[j + 1];
+        const slope = (r0 - r1) / Math.max(0.002, x1 - x0);
+        for (let k = 0; k < n; k++) {
+          const a = k * TAU / n, b = (k + 1) * TAU / n;
+          const ca = Math.cos(a), cb = Math.cos(b), sa = Math.sin(a), sb = Math.sin(b);
+          const n0 = normalized(slope, ca / squash, sa), n1 = normalized(slope, cb / squash, sb);
+          quad([
+            [x0, r0 * ca * squash, r0 * sa], [x0, r0 * cb * squash, r0 * sb],
+            [x1, r1 * cb * squash, r1 * sb], [x1, r1 * ca * squash, r1 * sa],
+          ], [n0, n1, n1, n0], material);
+        }
+      }
+    }
+
+    const pen = mesh();
+    lathe([[0, 0.008], [0.09, 0.031], [0.21, 0.091], [0.35, 0.142], [0.47, 0.133], [0.57, 0.106], [0.64, 0.098]], 2, 0.30);
+    lathe([[0.068, 0.018], [0.19, 0.059], [0.54, 0.074], [0.60, 0.084]], 1, 0.42);
+    lathe([[0.54, 0.094], [0.60, 0.108], [0.75, 0.105], [0.90, 0.10], [0.99, 0.116]], 1);
+    for (const x of [0.63, 0.68, 0.73, 0.78, 0.83]) {
+      lathe([[x - 0.011, 0.103], [x, 0.109], [x + 0.011, 0.103]], 1);
+    }
+    lathe([[0.556, 0.101], [0.569, 0.120], [0.600, 0.120], [0.617, 0.107]], 3);
+    lathe([[0.955, 0.110], [0.970, 0.134], [1.029, 0.134], [1.045, 0.116]], 3);
+    lathe([[1.032, 0.121], [1.12, 0.144], [1.39, 0.167], [1.66, 0.178], [1.98, 0.171],
+      [2.26, 0.145], [2.43, 0.117], [2.51, 0.075], [2.54, 0]], 0);
+    lathe([[2.30, 0.138], [2.318, 0.145], [2.35, 0.140], [2.36, 0.128]], 3);
+    lathe([[-0.037, 0], [-0.027, 0.016], [0, 0.024], [0.026, 0.018], [0.035, 0]], 4, 0.64, 24);
+
+    const penSpan = pen();
+    const eraser = mesh();
+    lathe([[0, 0.024], [0.058, 0.065], [0.20, 0.116], [0.28, 0.13], [0.43, 0.133]], 5, 0.67);
+    lathe([[0.37, 0.124], [0.41, 0.139], [0.47, 0.139], [0.49, 0.126]], 3, 0.77);
+    lathe([[0.47, 0.124], [0.62, 0.126], [1.49, 0.111], [1.55, 0.089], [1.57, 0]], 0);
+    const eraserSpan = eraser();
+
+    const shadow = mesh();
+    quad([[-1, 0, -1], [1, 0, -1], [1, 0, 1], [-1, 0, 1]], Array(4).fill([0, 1, 0]), 0);
+
+    const buffer = G.createBuffer(), vao = G.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+    for (const [loc, size, offset] of [[0, 3, 0], [1, 3, 12], [2, 1, 24]]) {
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 28, offset);
+    }
+    gl.bindVertexArray(null);
+    return { vao, pen: penSpan, eraser: eraserSpan, shadow: shadow() };
+  }
+
+  // Solid paper-coloured 3D face triangle buffer.
   function makeFacePool(cap) {
     return {
       cap, n: 0,
@@ -427,13 +586,12 @@ void main() {
     };
   }
 
-  // Helper emitting strokes, paper-coloured solid faces, and visible fountain-pen nibs
-  function makePen(pool, fpool, npool) {
-    let curOrder = 0, curSeed = 1, nibSeed = 1000;
+  // Helper emitting strokes and paper-coloured solid faces.
+  function makePen(pool, fpool) {
+    let curOrder = 0, curSeed = 1;
     function reset() {
       pool.n = 0; pool.totalLen = 0; curOrder = 0; curSeed = 1;
       if (fpool) fpool.n = 0;
-      if (npool) { npool.n = 0; npool.totalLen = 0; nibSeed = 1000; }
     }
     function lineTo(dst, x0, y0, z0, x1, y1, z1, w, kind, a, rev, wob, ord, seedVal) {
       const i = dst.n;
@@ -571,76 +729,7 @@ void main() {
         quad(p3, p0, q0, q3, tint);
       }
     }
-    // Signature calligraphic fountain-pen nib (or eraser tip) hovering right at the active drawing point
-    function nib(x, y, z, dx = 1, dy = 0, dz = 0, opts = {}) {
-      const dst = npool || pool;
-      const sz = (opts.size || 1.0) * 1.08;
-      const eraser = !!opts.eraser;
-      const kick = opts.kick || 0;
-      const dl = Math.hypot(dx, dy, dz) || 1;
-      const tx = dx / dl, ty = dy / dl, tz = dz / dl;
-      // 45-deg draughtsman lean so the nib reads unmistakably from both top-down 2D and lifted 3D camera angles
-      let ax = 0.78 - tx * 0.22, ay = 0.72 - ty * 0.14, az = 0.46 - tz * 0.22;
-      const al = Math.hypot(ax, ay, az) || 1; ax /= al; ay /= al; az /= al;
-      let sx = az, sy = 0, szv = -ax;
-      const sl = Math.hypot(sx, sy, szv) || 1; sx /= sl; sy /= sl; szv /= sl;
-      const pt = (aD, sD) => [x + ax * aD * sz + sx * sD * sz, y + ay * aD * sz + sy * sD * sz, z + az * aD * sz + szv * sD * sz];
-      const nl = (p, q, w, kind, a) => lineTo(dst, p[0], p[1], p[2], q[0], q[1], q[2], w, kind, a, 1, 0.35, 0.98, nibSeed++ * 0.613);
-      const tip = [x, y, z];
-      if (eraser) {
-        // Wood-cased drafting eraser tip + soft gouache wipe strokes
-        const shL = pt(0.24, 0.115), shR = pt(0.24, -0.115);
-        const colL = pt(0.58, 0.105), colR = pt(0.58, -0.105);
-        const topL = pt(1.42, 0.085), topR = pt(1.42, -0.085);
-        nl(tip, shL, 2.5, 4, 0.95); nl(tip, shR, 2.5, 4, 0.95);
-        nl(shL, shR, 2.6, 4, 0.95);
-        nl(tip, shL, 1.5, 1, 0.76); nl(tip, shR, 1.5, 1, 0.76);
-        nl(shL, colL, 1.8, 1, 0.78); nl(shR, colR, 1.8, 1, 0.78);
-        nl(colL, colR, 2.1, 0, 0.80);
-        nl(colL, topL, 1.3, 1, 0.46); nl(colR, topR, 1.3, 1, 0.46);
-        return;
-      }
-      // Pointed lanceolate fountain-pen nib: shoulders, slit, breather hole, collar accent band & tapered barrel
-      const shL = pt(0.36, 0.145), shR = pt(0.36, -0.145);
-      const colL = pt(0.70, 0.090), colR = pt(0.70, -0.090);
-      const gripL = pt(1.30, 0.075), gripR = pt(1.30, -0.075);
-      const topP = pt(2.20, 0);
-      const hole = pt(0.32, 0);
-      const bandL = pt(0.78, 0.094), bandR = pt(0.78, -0.094);
-      // Crisp nib point & shoulders
-      nl(tip, shL, 2.6 + kick * 0.5, 0, 0.98);
-      nl(tip, shR, 2.6 + kick * 0.5, 0, 0.98);
-      nl(shL, colL, 2.2, 0, 0.95);
-      nl(shR, colR, 2.2, 0, 0.95);
-      nl(colL, colR, 2.3, 0, 0.94);
-      // Wet ink slit & accent collar band
-      nl(tip, hole, 2.2 + kick * 0.6, 3, 0.98);
-      nl(bandL, bandR, 2.6, 3, 0.96);
-      // Slender tapered barrel fading gently into the page
-      nl(colL, gripL, 1.65, 0, 0.74);
-      nl(colR, gripR, 1.65, 0, 0.74);
-      nl(gripL, topP, 1.15, 1, 0.42);
-      nl(gripR, topP, 1.15, 1, 0.42);
-      // Tiny wet ink bead at exact contact tip (clean diamond glint, never a chunky +)
-      const rB = (0.045 + 0.025 * kick) * sz;
-      const b0 = pt(rB * 1.4, 0), b1 = pt(0, rB), b2 = pt(-rB * 0.8, 0), b3 = pt(0, -rB);
-      nl(b0, b1, 2.0, 3, 0.92); nl(b1, b2, 2.0, 3, 0.92);
-      nl(b2, b3, 2.0, 3, 0.92); nl(b3, b0, 2.0, 3, 0.92);
-      // Optional parabolic hop trail arc behind the nib when hopping on the beat
-      if (opts.from) {
-        const fx = opts.from[0], fy = opts.from[1], fz = opts.from[2];
-        const hopH = opts.hopH || 0.35;
-        let px = fx, py = fy, pz = fz;
-        for (let s = 1; s <= 4; s++) {
-          const u = s / 4;
-          const nx = lerp(fx, x, u), nz = lerp(fz, z, u);
-          const ny = lerp(fy, y, u) + Math.sin(PI * u) * hopH * 0.55;
-          nl([px, py, pz], [nx, ny, nz], 1.4, 3, 0.32 + 0.50 * u);
-          px = nx; py = ny; pz = nz;
-        }
-      }
-    }
-    return { reset, line, poly, boxWire, hatchQuad, circleXZ, tri, quad, boxSolid, boxFrame, nib };
+    return { reset, line, poly, boxWire, hatchQuad, circleXZ, tri, quad, boxSolid, boxFrame };
   }
 
   // ---------------------------------------------------------------- registration
@@ -663,6 +752,11 @@ void main() {
       const strokeP = prog(STROKE_VS, STROKE_FS);
       const faceP = prog(FACE_VS, FACE_FS);
       const blitP = prog(G.FULLSCREEN_VERT, BLIT_FS);
+      const toolP = prog(TOOL_VS, TOOL_FS);
+      const tools = makeTools(G);
+      const activeTools = [];
+      const movement = DotViz._paradoxMovement;
+      const patentParts = movement.patentStudy();
 
       const SEGS = 6;
       const ribVerts = makeRibbonMesh(SEGS);
@@ -777,12 +871,8 @@ void main() {
       const poolB = makePool(MAX_STROKES);
       const faceA = makeFacePool(MAX_FACES);
       const faceB = makeFacePool(MAX_FACES);
-      const nibPoolA = makePool(MAX_NIB_STROKES);
-      const nibPoolB = makePool(MAX_NIB_STROKES);
-      const nibPoolLive = makePool(MAX_NIB_STROKES);
-      const penA = makePen(poolA, faceA, nibPoolA);
-      const penB = makePen(poolB, faceB, nibPoolB);
-      const penLive = makePen(nibPoolLive, null, nibPoolLive);
+      const penA = makePen(poolA, faceA);
+      const penB = makePen(poolB, faceB);
 
       // ---- watercolour wash blobs (14 slots) + kick ink-splatter flicks (6 bursts)
       const blobPos = new Float32Array(14 * 4);
@@ -878,40 +968,6 @@ void main() {
             const pLast = P.path[n - 1], pFirst = P.path[0];
             pen.line(pLast[0], tops[n - 1] + 0.14, pLast[1], pFirst[0], tops[0] + 0.14, pFirst[1], 2.2, 3, 0.92, 1, 0.9, 0.80);
 
-            // Signature fountain-pen nib visibly hopping endlessly up the closed staircase on every beat
-            const p0 = P.path[bi], p1 = P.path[(bi + 1) % n];
-            const f = ease(bf);
-            const y0 = tops[bi], y1 = tops[(bi + 1) % n];
-            const hopH = (0.55 + 0.55 * e.drop + 0.45 * e.kick);
-            const bx = lerp(p0[0], p1[0], f);
-            const bz = lerp(p0[1], p1[1], f);
-            const by = lerp(y0, y1, f) + 0.06 + Math.sin(PI * bf) * hopH;
-            pen.nib(bx, by, bz, p1[0] - p0[0], y1 - y0, p1[1] - p0[1], {
-              size: 1.05 + 0.2 * e.drop, kick: e.kick,
-              from: [p0[0], y0 + 0.04, p0[1]], hopH,
-            });
-            // Secondary fountain-pen nib actively cross-hatching the opposite riser during build & drop
-            if (e.drop > 0.18 || e.bld > 0.3) {
-              const hi = (bi + 6) % n;
-              const hp = P.path[hi], hy = tops[hi];
-              const hf = (e.lb * 2) % 1;
-              const hx = hp[0] + lerp(-0.42, 0.42, hf);
-              const hpy = lerp(0.12, Math.max(0.25, hy - 0.08), (hf * 2) % 1);
-              pen.nib(hx, hpy, hp[1] + 0.50, 0.8, 0.6, 0, { size: 0.82, kick: e.hat });
-            }
-
-            // Marginal doodles & drafting ticks that flick alive on hi-hats
-            for (let i = 0; i < P.doodles.length; i++) {
-              const [dx, dz, ds, fr] = P.doodles[i];
-              if (Math.hypot(dx, dz) < 3.4) continue;
-              const ang = e.lt * (0.32 + 0.65 * e.drop) * (fr > 0.5 ? 1 : -1) + e.snares * PI * 0.5 * ease(e.snPh);
-              const rev = clamp(0.45 + e.hat * 0.9 + e.bld * 0.55 + e.drop * 0.4);
-              const s = ds * (0.85 + 0.34 * e.hat);
-              const c = Math.cos(ang) * s, sn = Math.sin(ang) * s;
-              const y = (0.35 + fr * 1.4) * e.lift;
-              pen.line(dx - c, y, dz - sn, dx + c, y, dz + sn, 1.35 + 0.4 * e.drop, i % 3 === 0 ? 3 : 1, 0.72 * sparse, rev, 1.2, 0.9);
-              pen.line(dx - sn, y, dz + c, dx + sn, y, dz - c, 1.35, 1, 0.55 * sparse, rev, 1.2, 0.91);
-            }
           },
           cam(e, P, c) {
             const en = e.en;
@@ -995,23 +1051,6 @@ void main() {
             pen.hatchQuad(ptC(-1, -1, 1), ptC(1, -1, 1), ptC(1, 1, 1), ptC(-1, 1, 1), hatchN, 1.1 + 0.25 * e.drop, (0.55 + 0.22 * e.drop) * sparse, hRev, 0.76);
             pen.hatchQuad(ptC(1, -1, 1), ptC(1, -1, -1), ptC(1, 1, -1), ptC(1, 1, 1), Math.max(2, hatchN - 2), 1.05 + 0.2 * e.drop, (0.45 + 0.18 * e.drop) * sparse, hRev, 0.84);
 
-            // Fountain-pen nib hopping around the cube's corners on every beat, redrawing edges as it goes!
-            const hopRing = [4, 5, 6, 7, 3, 2, 1, 0];
-            const cf = e.lb * (1 + e.drop * 0.5), ci = Math.floor(cf) % 8, bf = cf - Math.floor(cf);
-            const pa = outerPts[hopRing[ci]], pb = outerPts[hopRing[(ci + 1) % 8]];
-            const ef = ease(bf), hopH = 0.48 + 0.45 * e.drop + 0.35 * e.kick;
-            const nx = lerp(pa[0], pb[0], ef), nz = lerp(pa[2], pb[2], ef);
-            const ny = lerp(pa[1], pb[1], ef) + Math.sin(PI * bf) * hopH;
-            pen.nib(nx, ny, nz, pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2], {
-              size: 1.05 + 0.18 * e.drop, kick: e.kick, from: pa, hopH,
-            });
-            // Secondary nib actively hatching the core face on build/drop
-            if (e.drop > 0.18 || e.bld > 0.28) {
-              const hf = (e.lb * 2) % 1;
-              const pA = ptC(-0.9, -0.9 + hf * 1.8, 1.02), pB = ptC(-0.9 + hf * 1.8, -0.9, 1.02);
-              const u = (e.lb * 4) % 1;
-              pen.nib(lerp(pA[0], pB[0], u), lerp(pA[1], pB[1], u), lerp(pA[2], pB[2], u), pB[0] - pA[0], pB[1] - pA[1], pB[2] - pA[2], { size: 0.82, kick: e.hat });
-            }
           },
           cam(e, P, c) {
             const en = e.en;
@@ -1082,25 +1121,6 @@ void main() {
             const er = 0.55 + (0.18 + 0.30 * e.drop) * e.kick * e.K + 0.18 * e.bass;
             pen.circleXZ(vx, vy, vz + 0.6, er, 14, 2.2, 3, 0.95, 1, e.lt * 0.8, 0.9);
 
-            // Active nib(s) tracing along the foreground Gothic arch crown & hopping on beats!
-            if (frontArch) {
-              const pts = frontArch.pts;
-              const bf = (e.lb * (1 + e.drop * 0.5)) % 1;
-              const seg = Math.min(pts.length - 2, Math.floor(bf * (pts.length - 1)));
-              const sf = bf * (pts.length - 1) - seg;
-              const pA = pts[seg], pB = pts[seg + 1];
-              const hop = Math.sin(PI * ((e.lb * 2) % 1)) * (0.28 + 0.32 * e.drop);
-              pen.nib(lerp(pA[0], pB[0], sf), lerp(pA[1], pB[1], sf) + hop, frontArch.z, pB[0] - pA[0], pB[1] - pA[1], 0, {
-                size: 1.05 + 0.18 * e.drop, kick: e.kick, from: pA, hopH: hop,
-              });
-              if (e.drop > 0.18 || e.bld > 0.3) {
-                const seg2 = pts.length - 2 - seg;
-                const qA = pts[seg2 + 1], qB = pts[seg2];
-                pen.nib(lerp(qA[0], qB[0], sf), lerp(qA[1], qB[1], sf), frontArch.z - 1.45, qB[0] - qA[0], qB[1] - qA[1], 0, {
-                  size: 0.88, kick: e.hat,
-                });
-              }
-            }
           },
           cam(e, P, c) {
             const en = e.en;
@@ -1174,28 +1194,6 @@ void main() {
               pen.line(a[0], a[1], a[2], b[0], b[1], b[2], isBeatRib ? 2.2 + 0.6 * e.drop : 1.05 + 0.25 * e.drop, isBeatRib ? 3 : 2, isBeatRib ? 0.94 : (0.50 + 0.22 * e.drop) * sparse, rev, 0.9, 0.62 + (i / S) * 0.2);
             }
 
-            // Signature fountain-pen nibs racing endlessly around the single-sided Möbius loop (hopping on beats!)
-            const nibCount = (e.brk > 0.4) ? 1 : 2;
-            for (let k = 0; k < nibCount; k++) {
-              const tLoop = ((e.lb * (0.10 + 0.10 * e.drop) + k * 0.5) % 1) * 2;
-              const u = tLoop % 1, side = tLoop >= 1 ? -0.88 : 0.88;
-              const p = ptM(u, side), pPrev = ptM((u - 0.045 + 1) % 1, side);
-              const hop = Math.sin(PI * ((e.lb + k * 0.5) % 1)) * (0.24 + 0.38 * e.drop + 0.25 * e.kick);
-              pen.line(pPrev[0], pPrev[1], pPrev[2], p[0], p[1], p[2], 3.0 + 1.2 * e.kick, 3, 0.96, 1, 0.7, 0.88);
-              pen.nib(p[0], p[1] + hop, p[2], p[0] - pPrev[0], p[1] - pPrev[1], p[2] - pPrev[2], {
-                size: (k === 0 ? 1.05 : 0.88) + 0.15 * e.drop, kick: e.kick,
-                from: pPrev, hopH: hop,
-              });
-            }
-
-            // Orbiting compass doodles on hats
-            for (let i = 0; i < P.moons.length; i++) {
-              const [a0, rad, sz, fr] = P.moons[i];
-              const a = a0 + e.lt * (0.22 + 0.45 * e.drop) * (i % 2 ? 1 : -1);
-              const mx = Math.cos(a) * rad, mz = Math.sin(a) * rad, my = (0.4 + fr * 1.2) * e.lift;
-              const r2 = sz * (0.82 + 0.38 * e.hat);
-              pen.circleXZ(mx, my, mz, r2, 20, 1.3, i % 2 ? 3 : 1, 0.68 * sparse, 1, a, 0.92);
-            }
           },
           cam(e, P, c) {
             const en = e.en;
@@ -1242,7 +1240,6 @@ void main() {
             const apex = [0, ringY[0], 0];
             const hatchN = Math.round((2 + e.bass * 4 * e.K * en + e.bld * 3 + e.drop * 4) * sparse);
             const activeI = Math.floor(e.lb * (1 + e.drop * 0.5)) % K;
-            let nibP0 = apex, nibP1 = vert(2, activeI);
             for (let i = 0; i < K; i++) {
               const p1 = vert(1, i), p1n = vert(1, (i + 1) % K);
               const p2 = vert(2, i);
@@ -1270,22 +1267,6 @@ void main() {
                 pen.hatchQuad(apex, p1, p2, p1n, hatchN, 1.0 + 0.25 * e.drop, (0.48 + 0.22 * e.drop) * sparse, 1, ord + 0.08);
                 pen.hatchQuad(p1, p2, p3n, p3, Math.max(1, hatchN - 1), 0.95 + 0.2 * e.drop, (0.38 + 0.18 * e.drop) * sparse, 1, ord + 0.09);
               }
-              if (i === activeI) { nibP0 = p1; nibP1 = p2; }
-            }
-            // Active fountain-pen nib scoring mountain/valley fold ridges & hopping from petal to petal on the beat!
-            const bf = (e.lb * (1 + e.drop * 0.5)) % 1;
-            const ef = ease(bf), hopH = 0.45 + 0.45 * e.drop + 0.35 * e.kick;
-            pen.nib(lerp(nibP0[0], nibP1[0], ef), lerp(nibP0[1], nibP1[1], ef) + Math.sin(PI * bf) * hopH, lerp(nibP0[2], nibP1[2], ef),
-              nibP1[0] - nibP0[0], nibP1[1] - nibP0[1], nibP1[2] - nibP0[2], {
-                size: 1.05 + 0.2 * e.drop, kick: e.kick, from: nibP0, hopH,
-              });
-            if (e.drop > 0.18 || e.bld > 0.3) {
-              const opp = (activeI + 4) % K;
-              const q0 = vert(2, opp), q1 = vert(3, opp);
-              const qf = ease((e.lb * 2) % 1);
-              pen.nib(lerp(q0[0], q1[0], qf), lerp(q0[1], q1[1], qf), lerp(q0[2], q1[2], qf), q1[0] - q0[0], q1[1] - q0[1], q1[2] - q0[2], {
-                size: 0.85, kick: e.hat,
-              });
             }
           },
           cam(e, P, c) {
@@ -1399,23 +1380,6 @@ void main() {
               const sw = Math.sin(e.lt * (2.6 + 1.8 * e.drop) + i * 2) * (0.14 + 0.35 * e.snare);
               pen.line(mx, y - 0.28, mz, mx + sw, y - 0.92, mz, 1.2, 1, 0.65 * sparse, 1, 0.8, 0.86);
             }
-            // Fountain-pen nib hopping from spire to spire on the beat + drafting sky-bridges!
-            const sa = spires[activeT], sb = spires[(activeT + 1) % spires.length];
-            const bf = (e.lb * (1 + e.drop * 0.5)) % 1, ef = ease(bf);
-            const hopH = 0.55 + 0.5 * e.drop + 0.35 * e.kick;
-            pen.nib(lerp(sa[0], sb[0], ef), lerp(sa[1], sb[1], ef) + Math.sin(PI * bf) * hopH, lerp(sa[2], sb[2], ef),
-              sb[0] - sa[0], sb[1] - sa[1], sb[2] - sa[2], {
-                size: 1.05 + 0.2 * e.drop, kick: e.kick, from: sa, hopH,
-              });
-            if (e.drop > 0.18 || e.bld > 0.3) {
-              const bIdx = Math.floor(e.lb) % (P.towers.length - 1);
-              const ta = P.towers[bIdx], tb = P.towers[bIdx + 1];
-              const by = (1.35 + (bIdx % 2) * 0.65) * yScale;
-              const u = (e.lb * 2) % 1;
-              pen.nib(lerp(ta.x, tb.x, u), by, lerp(ta.z * e.lift, tb.z * e.lift, u), tb.x - ta.x, 0, (tb.z - ta.z) * e.lift, {
-                size: 0.85, kick: e.hat,
-              });
-            }
           },
           cam(e, P, c) {
             const en = e.en;
@@ -1436,201 +1400,59 @@ void main() {
         // Compass-drawn pitch circles, spokes, tooth outlines, balance studies, graduated arcs, and dimension lines,
         // laid out at exact 2.0x scale (cam.size = 5.32) so every circle and gear aligns 1:1 with Act IV's face-on orrery!
         gears: {
-          init() {
-            const K = 2.0;
-            return {
-              K,
-              rings: [2.38 * K, 2.04 * K, 1.72 * K, 1.44 * K],
-              // Exact Act IV orrery gear centers (x, -y) * K, radius * K, tooth count (drawn), spoke count, dir
-              wheels: [
-                { x:  0.00 * K, z: -0.36 * K, r: 0.74 * K, teeth: 20, spokes: 5, dir:  1 },
-                { x: -0.72 * K, z: -0.54 * K, r: 0.58 * K, teeth: 16, spokes: 5, dir: -1 },
-                { x:  0.72 * K, z: -0.54 * K, r: 0.56 * K, teeth: 16, spokes: 4, dir:  1 },
-                { x: -0.50 * K, z:  0.48 * K, r: 0.64 * K, teeth: 18, spokes: 5, dir: -1 },
-                { x:  0.52 * K, z:  0.46 * K, r: 0.60 * K, teeth: 16, spokes: 4, dir:  1 },
-              ],
-              balances: [
-                { x: -1.46 * K, z: 0.12 * K, r: 0.66 * K, side: 1 },
-                { x:  1.46 * K, z: 0.08 * K, r: 0.66 * K, side: -1 },
-              ],
-              arcs: [
-                { x: -0.98 * K, z:  0.10 * K, r: 1.70 * K, baseA: PI + 0.12 },
-                { x:  0.98 * K, z: -0.08 * K, r: 1.70 * K, baseA: 0.12 },
-              ],
-            };
-          },
-          build(pen, e, P) {
-            const sparse = 1 - e.brk * 0.45;
-            const en = e.en;
-            const drawAll = clamp(0.65 + e.lb * 0.14 + e.bld * 0.25, 0, 1);
-            const y = 0;
-
-            // 1. Master architectural drafting centerlines, crosshairs & outer diameter dimension lines
-            pen.line(-6.3, y, 0, 6.3, y, 0, 1.0, 1, 0.48 * sparse, 1, 0.55, 0.01);
-            pen.line(0, y, -5.05, 0, y, 5.05, 1.0, 1, 0.48 * sparse, 1, 0.55, 0.02);
-            const rOut = P.rings[0];
-            // Top horizontal diameter dimension bar + witness lines & drafting arrowheads
-            const dimZ = -rOut - 0.34;
-            pen.line(-rOut, y, dimZ, rOut, y, dimZ, 1.15, 1, 0.62 * sparse, 1, 0.45, 0.03);
-            pen.line(-rOut, y, -0.35, -rOut, y, dimZ - 0.14, 0.95, 1, 0.44 * sparse, 1, 0.5, 0.03);
-            pen.line( rOut, y, -0.35,  rOut, y, dimZ - 0.14, 0.95, 1, 0.44 * sparse, 1, 0.5, 0.03);
-            pen.line(-rOut, y, dimZ, -rOut + 0.22, y, dimZ - 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
-            pen.line(-rOut, y, dimZ, -rOut + 0.22, y, dimZ + 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
-            pen.line( rOut, y, dimZ,  rOut - 0.22, y, dimZ - 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
-            pen.line( rOut, y, dimZ,  rOut - 0.22, y, dimZ + 0.10, 1.4, 3, 0.85, 1, 0.4, 0.04);
-            // Diagonal compass radius callout leaders with landing shelves & scale ticks
-            for (const [ang, rIdx] of [[-0.68, 0], [2.42, 1], [0.72, 2]]) {
-              const rr = P.rings[rIdx];
-              const lx = Math.cos(ang) * rr, lz = -Math.sin(ang) * rr;
-              const ox = Math.cos(ang) * (rOut + 0.62), oz = -Math.sin(ang) * (rOut + 0.62);
-              const sgn = ox >= 0 ? 1 : -1;
-              pen.line(lx, y, lz, ox, y, oz, 1.05, 1, 0.56 * sparse, 1, 0.5, 0.05);
-              pen.line(ox, y, oz, ox + sgn * 0.78, y, oz, 1.25, 3, 0.78 * sparse, 1, 0.45, 0.05);
-              pen.line(ox + sgn * 0.24, y, oz - 0.08, ox + sgn * 0.24, y, oz + 0.08, 1.0, 1, 0.6, 1, 0.4, 0.05);
-              pen.line(ox + sgn * 0.52, y, oz - 0.08, ox + sgn * 0.52, y, oz + 0.08, 1.0, 1, 0.6, 1, 0.4, 0.05);
-            }
-
-            // 2. Four concentric compass-drawn armillary pitch & bezel circles
-            const ringSpin = e.lt * (0.08 + 0.12 * en);
-            for (let i = 0; i < P.rings.length; i++) {
-              const r = P.rings[i];
-              const segs = i === 0 ? 44 : i === 1 ? 38 : 32;
-              const wInk = i < 2 ? 2.15 + 0.35 * e.kick : 1.75;
-              pen.circleXZ(0, y, 0, r, segs, wInk, 0, 0.92, drawAll, ringSpin * (i % 2 ? -0.4 : 0.4), 0.08 + i * 0.05);
-              pen.circleXZ(0, y, 0, r * 0.885, Math.max(24, segs - 8), 1.15, 1, 0.56 * sparse, drawAll, -ringSpin * 0.3, 0.10 + i * 0.05);
-            }
-            // Outer degree ticks around the largest pitch ring (every 30 deg)
-            for (let k = 0; k < 12; k++) {
-              const a = (k / 12) * TAU;
-              const tLen = k % 3 === 0 ? 0.26 : 0.14;
-              pen.line(Math.cos(a) * rOut, y, Math.sin(a) * rOut, Math.cos(a) * (rOut + tLen), y, Math.sin(a) * (rOut + tLen), k % 3 === 0 ? 1.5 : 1.0, k % 3 === 0 ? 3 : 1, 0.72 * sparse, 1, 0.4, 0.14);
-            }
-
-            // 3. Five interlocking central skeleton gears (pitch circles, tooth outlines, hubs, spokes)
-            const tickPhase = (Math.floor(e.lb) + ease(clamp((e.lb % 1) * 3.5))) * (TAU / 18);
-            const activeGear = Math.floor(e.lb) % P.wheels.length;
-            let nibPos = [rOut, y, 0], nibDir = [0, 0, 1];
-            for (let gi = 0; gi < P.wheels.length; gi++) {
-              const g = P.wheels[gi];
-              const turn = g.dir * tickPhase * (18 / g.teeth) + (PI / g.teeth) * (gi % 2);
-              const isHit = gi === activeGear;
-              const ord = 0.26 + gi * 0.09;
-              // Graphite pitch circle + vermilion arbor crosshair
-              pen.circleXZ(g.x, y, g.z, g.r * 0.955, 20, 0.95, 1, 0.46 * sparse, drawAll, turn, ord);
-              pen.line(g.x - 0.20, y, g.z, g.x + 0.20, y, g.z, 1.35, 3, 0.86, 1, 0.35, ord);
-              pen.line(g.x, y, g.z - 0.20, g.x, y, g.z + 0.20, 1.35, 3, 0.86, 1, 0.35, ord);
-              // Crisp inked gear tooth profile (alternating root -> crest -> crest -> root around the wheel)
-              const rRoot = g.r * 0.905, rTip = g.r * 1.035;
-              const stepA = TAU / g.teeth;
-              const pts = [];
-              for (let tI = 0; tI < g.teeth; tI++) {
-                const a0 = turn + tI * stepA;
-                const a1 = a0 + stepA * 0.32;
-                const a2 = a0 + stepA * 0.68;
-                pts.push([g.x + Math.cos(a0) * rRoot, y, g.z - Math.sin(a0) * rRoot]);
-                pts.push([g.x + Math.cos(a1) * rTip,  y, g.z - Math.sin(a1) * rTip]);
-                pts.push([g.x + Math.cos(a2) * rTip,  y, g.z - Math.sin(a2) * rTip]);
-              }
-              pen.poly(pts, true, isHit ? 2.15 + 0.55 * e.kick : 1.75, isHit && e.kick > 0.35 ? 3 : 0, 0.94, drawAll, 0.55, ord + 0.02);
-              // Inner skeleton rim, hub & radial spokes
-              pen.circleXZ(g.x, y, g.z, g.r * 0.76, 16, 1.35, 0, 0.82, drawAll, turn, ord + 0.04);
-              pen.circleXZ(g.x, y, g.z, g.r * 0.24, 10, 1.45, 0, 0.88, drawAll, turn, ord + 0.05);
-              for (let s = 0; s < g.spokes; s++) {
-                const sa = turn + (s / g.spokes) * TAU;
-                pen.line(g.x + Math.cos(sa) * g.r * 0.24, y, g.z - Math.sin(sa) * g.r * 0.24, g.x + Math.cos(sa) * g.r * 0.76, y, g.z - Math.sin(sa) * g.r * 0.76, 1.65, 0, 0.88, drawAll, 0.5, ord + 0.06);
-              }
-              if (isHit) {
-                const na = turn + (e.lb % 1) * TAU;
-                nibPos = [g.x + Math.cos(na) * rTip, y, g.z - Math.sin(na) * rTip];
-                nibDir = [-Math.sin(na), 0, -Math.cos(na)];
+          init: () => ({}),
+          build(pen, e) {
+            const y = 0.012;
+            for (const [i, part] of patentParts.entries()) {
+              const { shape, x, y: z, r, ri, angle = 0 } = part;
+              if (shape === 'gear') {
+                const c = Math.cos(angle), s = Math.sin(angle);
+                const profile = movement.profiles.get(part.n);
+                const eachTooth = profile.length / part.n;
+                const samples = new Set([0, 2, 5, eachTooth / 2 - 1, eachTooth / 2, eachTooth / 2 + 1, eachTooth - 5, eachTooth - 2]);
+                const outline = profile.filter((_, n) => samples.has(n % eachTooth))
+                  .map(([u, v]) => [x + u * c - v * s, y, -z - u * s - v * c]);
+                pen.poly(outline, true, 1.82, 0, 0.94, 1, 0.08, 0.26 + 0.046 * i);
+                pen.circleXZ(x, y, -z, movement.pitchRadius(part.n), 34, 0.65, 1, 0.54, 1);
+                pen.circleXZ(x, y, -z, movement.pitchRadius(part.n) * 0.77, 29, 1.06, 0, 0.71, 1);
+                pen.circleXZ(x, y, -z, ri, 18, 1.16, 0, 0.86, 1);
+                for (let j = 0; j < (part.n < 20 ? 4 : 5); j++) {
+                  const a = angle + 0.18 + j * TAU / (part.n < 20 ? 4 : 5);
+                  const dx = Math.cos(a), dz = Math.sin(a);
+                  pen.line(x + dx * ri * 1.45, y, -z - dz * ri * 1.45,
+                    x + dx * r * 0.71, y, -z - dz * r * 0.71, 1.4, 0, 0.78, 1, 0.15);
+                }
+              } else if (shape === 'bar') {
+                const c = Math.cos(angle), s = Math.sin(angle);
+                const w = part.width / 2, l = part.length / 2;
+                pen.poly([[-l, -w], [l, -w], [l, w], [-l, w]].map(([u, v]) =>
+                  [x + u * c - v * s, y, -z - u * s - v * c]), true, 0.82, 1, 0.59, 1, 0.10);
+              } else {
+                const width = part.id === 'case-fluting' ? 2.0 : 1.06;
+                pen.circleXZ(x, y, -z, r, r > 1 ? 76 : 18, width, 0, 0.85, 1, 0.026);
+                if (ri) pen.circleXZ(x, y, -z, ri, r > 1 ? 76 : 16, 0.85, 1, 0.60, 1, 0.026);
               }
             }
-
-            // 4. Two flanking balance wheels with oscillating spokes, drafted spiral hairspring & kidney bridge contour
-            for (let bi = 0; bi < P.balances.length; bi++) {
-              const b = P.balances[bi];
-              const swing = Math.sin(e.lb * PI + bi * 0.65) * 0.45;
-              const ord = 0.68 + bi * 0.08;
-              pen.circleXZ(b.x, y, b.z, b.r, 34, 2.05 + 0.35 * e.kick, 0, 0.94, drawAll, swing, ord);
-              pen.circleXZ(b.x, y, b.z, b.r * 0.89, 26, 1.1, 1, 0.56 * sparse, drawAll, swing, ord + 0.01);
-              pen.circleXZ(b.x, y, b.z, b.r * 0.16, 12, 1.6, 3, 0.92, drawAll, 0, ord + 0.02);
-              for (let s = 0; s < 3; s++) {
-                const sa = swing + (s * TAU) / 3 + 0.35;
-                pen.line(b.x + Math.cos(sa) * b.r * 0.16, y, b.z - Math.sin(sa) * b.r * 0.16, b.x + Math.cos(sa) * b.r * 0.90, y, b.z - Math.sin(sa) * b.r * 0.90, 1.6, 0, 0.88, drawAll, 0.5, ord + 0.03);
-              }
-              // Smooth 3.5-turn Archimedean hairspring study in fine pencil/ink
-              const spPts = [];
-              const spSegs = 42;
-              for (let k = 0; k <= spSegs; k++) {
-                const u = k / spSegs;
-                const a = swing * 0.45 + u * TAU * 3.5;
-                const rr = lerp(b.r * 0.22, b.r * 0.82, u);
-                spPts.push([b.x + Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
-              }
-              pen.poly(spPts, false, 1.05, 1, 0.68 * sparse, drawAll, 0.5, ord + 0.04);
-              // Kidney bridge outline in delicate graphite
-              const kPts = [];
-              for (let k = 0; k < 26; k++) {
-                const a = (k / 26) * TAU;
-                const tail = Math.exp(-Math.pow(Math.atan2(Math.sin(a + 1.05), Math.cos(a + 1.05)) * 1.45, 2));
-                const rr = b.r * 1.24 * (1.0 + 0.44 * tail);
-                kPts.push([b.x + b.side * Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
-              }
-              pen.poly(kPts, true, 1.1, 1, 0.52 * sparse, drawAll, 0.6, ord + 0.05);
+            const bezel = patentParts[0].r;
+            for (let i = 0; i < 12; i++) {
+              const a = i * TAU / 12;
+              const c = Math.cos(a), s = Math.sin(a);
+              pen.line(c * (bezel + 0.06), y, s * (bezel + 0.06), c * (bezel + 0.21), y, s * (bezel + 0.21),
+                0.98, i % 3 === 0 ? 3 : 1, 0.75, 1, 0.12);
             }
-
-            // 5. Flanking graduated ivory arc plates (outer/inner bezel arcs, end caps & radial graduation ticks)
-            for (let ai = 0; ai < P.arcs.length; ai++) {
-              const ar = P.arcs[ai];
-              const rAOut = ar.r * 1.015, rAIn = ar.r * 0.705;
-              const segs = 20, span = 1.04;
-              const pOut = [], pIn = [];
-              for (let k = 0; k <= segs; k++) {
-                const a = ar.baseA - span + (k / segs) * (span * 2);
-                pOut.push([ar.x + Math.cos(a) * rAOut, y, ar.z - Math.sin(a) * rAOut]);
-                pIn.push([ar.x + Math.cos(a) * rAIn, y, ar.z - Math.sin(a) * rAIn]);
-              }
-              pen.poly(pOut, false, 2.0, 0, 0.90, drawAll, 0.5, 0.84);
-              pen.poly(pIn, false, 1.75, 0, 0.86, drawAll, 0.5, 0.85);
-              pen.line(pOut[0][0], y, pOut[0][2], pIn[0][0], y, pIn[0][2], 1.8, 0, 0.88, drawAll, 0.4, 0.86);
-              pen.line(pOut[segs][0], y, pOut[segs][2], pIn[segs][0], y, pIn[segs][2], 1.8, 0, 0.88, drawAll, 0.4, 0.86);
-              for (let k = 1; k < 14; k++) {
-                const a = ar.baseA - span * 0.92 + (k / 14) * (span * 1.84);
-                const maj = k % 5 === 0;
-                const rTick = ar.r * (maj ? 0.90 : 0.82);
-                pen.line(ar.x + Math.cos(a) * (ar.r * 0.73), y, ar.z - Math.sin(a) * (ar.r * 0.73), ar.x + Math.cos(a) * rTick, y, ar.z - Math.sin(a) * rTick, maj ? 1.45 : 0.95, maj ? 3 : 0, 0.78 * sparse, drawAll, 0.35, 0.87);
-              }
-            }
-
-            // 6. Central ruby sun callout circle + drafted orrery planet arms
-            pen.circleXZ(0, y, -0.04 * P.K, 0.145 * P.K * 1.15, 14, 1.85, 3, 0.94, drawAll, 0, 0.92);
-            for (let pi = 0; pi < 3; pi++) {
-              const pa = pi * (TAU / 3) + (e.lb * 0.085);
-              const pr = (0.88 + pi * 0.30) * P.K;
-              const px = Math.cos(pa) * pr, pz = -Math.sin(pa) * pr;
-              pen.line(0, y, -0.04 * P.K, px, y, pz, 1.15, 1, 0.62 * sparse, drawAll, 0.4, 0.90);
-              pen.circleXZ(px, y, pz, (0.095 + pi * 0.015) * P.K * 1.25, 10, 1.5, pi === 2 ? 3 : 0, 0.86, drawAll, 0, 0.91);
-            }
-
-            // 7. Live drafting fountain-pen nibs: ruling the active gear teeth + ticking the outer compass arc!
-            pen.nib(nibPos[0], nibPos[1] + 0.04, nibPos[2], nibDir[0], 0, nibDir[2], { size: 1.05, kick: e.kick });
-            const compA = -e.lb * 0.55 + 0.4;
-            pen.nib(Math.cos(compA) * rOut, 0.04, -Math.sin(compA) * rOut, -Math.sin(compA), 0, -Math.cos(compA), { size: 0.86, kick: e.hat });
           },
           cam(e, P, c) {
-            // Exact face-on orthographic patent-plate projection matching Act IV's flat orrery (baseDist = 9.08)!
-            c.yaw = Math.sin(e.lt * 0.12) * 0.012;
-            c.elev = 1.515;
-            c.size = 5.55;
-            c.persp = 0.02;
+            c.yaw = 0;
+            c.elev = PI / 2;
+            c.size = DotViz._paradoxMovement.DRAFT_SIZE;
+            c.persp = 0;
             c.ty = 0;
           },
           washes(e, P, out) {
-            out.push([0.0, 0.0, 0.48 + 0.12 * e.bass * e.K, 0.28 + 0.12 * e.drop, 0]);
-            out.push([-0.42, 0.04, 0.26, 0.18, 1]);
-            out.push([0.42, -0.04, 0.26, 0.18, 1]);
+            if (!e.patentExit) out.push([0.11, 0.08, 0.49, 0.12, 0]);
           },
         },
+
       };
 
       // ---------------------------------------------------------------- journey state & continuous morphs
@@ -1645,7 +1467,8 @@ void main() {
         recent: [], lastM: '', usedM: {},
         morphLog: [],
       };
-      let poseLift = null, poseMorph = null;
+      let poseLift = null, poseInk = null, poseClose = 0;
+      let drawingEntry = true;
 
       function pickNextSpread() {
         let pool = SPREADS.filter((id) => id !== J.a.id && !J.recent.includes(id));
@@ -1688,9 +1511,9 @@ void main() {
         const size = c.size * Math.max(1, 1.6 / asp);
         const fov = lerp(0.015, 0.96, clamp(c.persp));
         const D = size / Math.tan(fov / 2);
-        const el = clamp(c.elev, 0.08, 1.52);
+        const el = clamp(c.elev, 0.08, PI / 2 - 0.00001);
         const dx = Math.cos(el) * Math.sin(c.yaw), dy = Math.sin(el), dz = Math.cos(el) * Math.cos(c.yaw);
-        const tx = c.tx || 0, ty = c.ty || 0.7 * liftE, tz = c.tz || 0;
+        const tx = c.tx || 0, ty = c.ty ?? 0.7 * liftE, tz = c.tz || 0;
         lookAt(Vm, tx + dx * D, ty + dy * D, tz + dz * D, tx, ty, tz, -dy * Math.sin(c.yaw), Math.cos(el), -dy * Math.cos(c.yaw));
         const reach = 18 + size * 1.4;
         perspective(Pm, fov, asp, Math.max(0.5, D - reach), D + reach + 8);
@@ -1707,8 +1530,106 @@ void main() {
         return [ru * hingeC - v * hingeS, ry, ru * hingeS + v * hingeC];
       }
 
+      // The cursor spends time in the gaps between strokes. Its tip lifts on these
+      // flights and coasts away at each end of the drawing or erasing pass.
+      function traceInk(pool, pass, erasing, push) {
+        const last = pool.n - 1;
+        if (last < 0) return;
+        const alpha = ease(clamp(pass / 0.065)) * (1 - ease(clamp((pass - 0.90) / 0.10)));
+        const draw = erasing ? 1 - ease(clamp((pass - 0.042) / 0.89)) : ease(clamp((pass - 0.042) / 0.89));
+        let travel = 0;
+        for (let i = 0; i <= last; i++) {
+          const hop = i ? Math.hypot(pool.x0[i] - pool.x1[i - 1], pool.y0[i] - pool.y1[i - 1], pool.z0[i] - pool.z1[i - 1]) : 0;
+          travel += hop < 0.024 ? 0 : Math.min(1.35, 0.18 + hop * 0.34);
+          pool.path0[i] = travel;
+          travel += (pool.s1[i] - pool.s0[i]) * pool.rev[i];
+          pool.path1[i] = travel;
+        }
+        const cursor = draw * travel;
+        let found = false;
+        for (let i = 0; i <= last; i++) {
+          const a = pool.path0[i], b = pool.path1[i];
+          const ink = cursor >= b ? 1 : clamp((cursor - a) / Math.max(b - a, 1e-5));
+          if (ink > 0) {
+            push(pool.x0[i], pool.y0[i], pool.z0[i], pool.x1[i], pool.y1[i], pool.z1[i],
+              pool.w[i], pool.rev[i] * ink, pool.a[i], pool.kind[i], pool.seed[i], pool.wob[i]);
+          }
+          if (found || alpha < 0.005 || (cursor > b && i !== last)) continue;
+          let head = [pool.x0[i], pool.y0[i], pool.z0[i]], tail = [pool.x1[i], pool.y1[i], pool.z1[i]];
+          let f = ink * pool.rev[i], transit = 0;
+          if (cursor < a && i > 0) {
+            head = [
+              lerp(pool.x0[i - 1], pool.x1[i - 1], pool.rev[i - 1]),
+              lerp(pool.y0[i - 1], pool.y1[i - 1], pool.rev[i - 1]),
+              lerp(pool.z0[i - 1], pool.z1[i - 1], pool.rev[i - 1]),
+            ];
+            tail = [pool.x0[i], pool.y0[i], pool.z0[i]];
+            const fraction = clamp((cursor - pool.path1[i - 1]) / Math.max(1e-5, a - pool.path1[i - 1]));
+            f = ease(fraction);
+            transit = Math.sin(PI * fraction) * 0.38;
+          }
+          const direction = tail.map((v, j) => (v - head[j]) * (erasing ? -1 : 1));
+          const contact = head.map((v, j) => lerp(v, tail[j], f));
+          const ending = ease(clamp((pass - 0.91) / 0.09));
+          const approach = 1 - ease(clamp(pass / 0.070));
+          const lift = transit + 0.33 * approach + 0.58 * ending;
+          activeTools.push({ contact, direction, lift, alpha, erasing, touch: transit < 0.027 && approach + ending < 0.18 ? 1 : 0 });
+          found = true;
+        }
+      }
+
+      function renderTools(vp) {
+        if (!activeTools.length) return;
+        const u = toolP.u;
+        const view = [Math.cos(cam.elev) * Math.sin(cam.yaw), Math.sin(cam.elev), Math.cos(cam.elev) * Math.cos(cam.yaw)];
+        gl.useProgram(toolP.p);
+        gl.bindVertexArray(tools.vao);
+        gl.uniformMatrix4fv(u.uVP, false, vp);
+        gl.uniform3fv(u.uView, view);
+        gl.uniform3fv(u.uPaper, col.paper);
+        gl.uniform3fv(u.uInk, col.ink);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.enable(gl.DEPTH_TEST);
+        for (const tool of activeTools) {
+          const { contact, direction, lift, erasing, alpha, touch } = tool;
+          const len = Math.hypot(direction[0], direction[2]) || 1;
+          const turn = 0.82 * (1 - ease(clamp((cam.elev - 0.45) / 0.65)));
+          const x = lerp(0.69, 0.79 * Math.cos(cam.yaw) + 0.21 * Math.sin(cam.yaw), turn) - direction[0] / len * 0.13;
+          const z = lerp((erasing ? 0.32 : 0.47), -0.79 * Math.sin(cam.yaw) + 0.21 * Math.cos(cam.yaw), turn) - direction[2] / len * 0.13;
+          const m = Math.hypot(x, 0.54, z);
+          const axis = [x / m, 0.54 / m, z / m];
+          const sideways = [-z / Math.hypot(x, z), 0, x / Math.hypot(x, z)];
+          const up = [-axis[1] * sideways[2], axis[0] * sideways[2] - axis[2] * sideways[0], axis[1] * sideways[0]];
+          gl.uniformMatrix3fv(u.uFrame, false, [...axis, ...up, ...sideways]);
+          gl.uniform3f(u.uTip, contact[0], contact[1] + 0.027 + lift, contact[2]);
+          const shadowHeight = lift + Math.max(0, contact[1]);
+          gl.uniform3f(u.uContact, contact[0] + shadowHeight * 0.36 / 0.85, 0.032, contact[2] - shadowHeight * 0.39 / 0.85);
+          gl.uniform1f(u.uLength, erasing ? 0.83 : 1.04);
+          gl.uniform1f(u.uAlpha, alpha);
+          gl.uniform1f(u.uTouch, touch);
+          gl.uniform1f(u.uLift, Math.min(1.3, shadowHeight * 0.55));
+          gl.uniform1f(u.uShadow, 1);
+          gl.depthMask(false);
+          gl.depthFunc(gl.LEQUAL);
+          gl.drawArrays(gl.TRIANGLES, tools.shadow.first, tools.shadow.count);
+
+          const shape = erasing ? tools.eraser : tools.pen;
+          gl.uniform1f(u.uShadow, 0);
+          gl.depthMask(true);
+          if (alpha < 0.985) {
+            gl.colorMask(false, false, false, false);
+            gl.drawArrays(gl.TRIANGLES, shape.first, shape.count);
+            gl.colorMask(true, true, true, true);
+            gl.depthMask(false);
+            gl.depthFunc(gl.EQUAL);
+          }
+          gl.drawArrays(gl.TRIANGLES, shape.first, shape.count);
+        }
+        gl.depthFunc(gl.LEQUAL);
+      }
+
       // ---- combine pools A & B into instData through the active continuous transformation
-      // Also emits morph-specific live nibs (redraw moving nib + eraser, ribbonStream active nibs) into penLive
       function emitToGpu(morphKind, mp, foldAng, tNow, drawFrac) {
         const nA = poolA.n, nB = poolB.n;
         let outN = 0;
@@ -1722,26 +1643,8 @@ void main() {
         };
 
         if (!morphKind) {
-          if (drawFrac != null && drawFrac < 0.999) {
-            const cursor = clamp(drawFrac) * poolA.totalLen;
-            let tip = null, dir = null;
-            for (let i = 0; i < nA; i++) {
-              const s0 = poolA.s0[i], s1 = poolA.s1[i];
-              if (s0 >= cursor) break;
-              const segLen = Math.max(1e-4, s1 - s0);
-              const u = s1 <= cursor ? 1 : clamp((cursor - s0) / segLen);
-              if (u <= 0.004) continue;
-              if (u < 0.996) {
-                const x0 = poolA.x0[i], y0 = poolA.y0[i], z0 = poolA.z0[i];
-                const x1 = poolA.x1[i], y1 = poolA.y1[i], z1 = poolA.z1[i];
-                tip = [lerp(x0, x1, u), lerp(y0, y1, u), lerp(z0, z1, u)];
-                dir = [x1 - x0, y1 - y0, z1 - z0];
-              }
-              push(poolA.x0[i], poolA.y0[i], poolA.z0[i], poolA.x1[i], poolA.y1[i], poolA.z1[i],
-                poolA.w[i] * (u < 0.98 ? 1.16 : 1.0), poolA.rev[i] * u, poolA.a[i],
-                (u < 0.98 && poolA.kind[i] === 0) ? 3 : poolA.kind[i], poolA.seed[i], poolA.wob[i]);
-            }
-            if (tip) penLive.nib(tip[0], tip[1], tip[2], dir[0], dir[1], dir[2], { size: 1.18, kick: e.kick });
+          if (drawFrac < 1) {
+            traceInk(poolA, drawFrac, false, push);
             return outN;
           }
           for (let i = 0; i < nA; i++) {
@@ -1755,56 +1658,8 @@ void main() {
         const snG = Math.sin(PI * epG);
 
         if (morphKind === 'redraw') {
-          // True arc-length un-draw & re-draw: one moving eraser nib un-draws A continuously while one moving fountain-pen nib draws B continuously!
-          const eraseFrac = 1 - ease(clamp(mp / 0.64));
-          const eraseCursor = eraseFrac * poolA.totalLen;
-          const trailA = Math.max(0.4, poolA.totalLen * 0.045);
-          let eraseTip = null, eraseDir = null;
-          if (eraseFrac > 0.002 && poolA.totalLen > 0) {
-            for (let i = 0; i < nA; i++) {
-              const s0 = poolA.s0[i], s1 = poolA.s1[i];
-              if (s0 >= eraseCursor) break;
-              const segLen = Math.max(1e-4, s1 - s0);
-              const u = s1 <= eraseCursor ? 1 : clamp((eraseCursor - s0) / segLen);
-              if (u <= 0.004) continue;
-              const nearTip = clamp((eraseCursor - s1) / trailA);
-              if (u < 0.996) {
-                const x0 = poolA.x0[i], y0 = poolA.y0[i], z0 = poolA.z0[i];
-                const x1 = poolA.x1[i], y1 = poolA.y1[i], z1 = poolA.z1[i];
-                eraseTip = [lerp(x0, x1, u), lerp(y0, y1, u), lerp(z0, z1, u)];
-                eraseDir = [x0 - x1, y0 - y1, z0 - z1];
-              }
-              push(poolA.x0[i], poolA.y0[i], poolA.z0[i], poolA.x1[i], poolA.y1[i], poolA.z1[i],
-                poolA.w[i] * (0.78 + 0.22 * nearTip), poolA.rev[i] * u, poolA.a[i] * (0.48 + 0.52 * nearTip),
-                (u < 0.98 || nearTip < 0.35) ? 1 : poolA.kind[i], poolA.seed[i], poolA.wob[i]);
-            }
-          }
-          const drawFrac = ease(clamp((mp - 0.14) / 0.86));
-          const drawCursor = drawFrac * poolB.totalLen;
-          const trailB = Math.max(0.4, poolB.totalLen * 0.035);
-          let drawTip = null, drawDir = null;
-          if (drawFrac > 0.002 && poolB.totalLen > 0) {
-            for (let i = 0; i < nB; i++) {
-              const s0 = poolB.s0[i], s1 = poolB.s1[i];
-              if (s0 >= drawCursor) break;
-              const segLen = Math.max(1e-4, s1 - s0);
-              const u = s1 <= drawCursor ? 1 : clamp((drawCursor - s0) / segLen);
-              if (u <= 0.004) continue;
-              const nearTip = clamp((drawCursor - s1) / trailB);
-              if (u < 0.996) {
-                const x0 = poolB.x0[i], y0 = poolB.y0[i], z0 = poolB.z0[i];
-                const x1 = poolB.x1[i], y1 = poolB.y1[i], z1 = poolB.z1[i];
-                drawTip = [lerp(x0, x1, u), lerp(y0, y1, u), lerp(z0, z1, u)];
-                drawDir = [x1 - x0, y1 - y0, z1 - z0];
-              }
-              push(poolB.x0[i], poolB.y0[i], poolB.z0[i], poolB.x1[i], poolB.y1[i], poolB.z1[i],
-                poolB.w[i] * (u < 0.98 ? 1.12 : 1.0), poolB.rev[i] * u, poolB.a[i],
-                (u < 0.98 && poolB.kind[i] === 0) ? 3 : (nearTip < 0.12 && poolB.kind[i] === 0 ? 0 : poolB.kind[i]),
-                poolB.seed[i], poolB.wob[i]);
-            }
-          }
-          if (eraseTip) penLive.nib(eraseTip[0], eraseTip[1], eraseTip[2], eraseDir[0], eraseDir[1], eraseDir[2], { eraser: true, size: 1.05 });
-          if (drawTip) penLive.nib(drawTip[0], drawTip[1], drawTip[2], drawDir[0], drawDir[1], drawDir[2], { size: 1.15, kick: e.kick });
+          traceInk(poolA, clamp(mp / 0.66), true, push);
+          traceInk(poolB, clamp((mp - 0.12) / 0.88), false, push);
           return outN;
         }
 
@@ -1830,9 +1685,6 @@ void main() {
               poolB.w[i], poolB.rev[i] * clamp(keepB * 1.4), poolB.a[i] * keepB,
               keepB < 0.35 ? 1 : poolB.kind[i], poolB.seed[i], poolB.wob[i]);
           }
-          // Active drafting nib sweeping along the rotating 3D silhouette
-          const na = epG * TAU + 0.6;
-          penLive.nib(Math.cos(na) * 2.5, 1.4 + liftY * 0.7, Math.sin(na) * 2.5, -Math.sin(na), 0.2, Math.cos(na), { size: 1.05, kick: e.kick });
           return outN;
         }
 
@@ -1853,9 +1705,6 @@ void main() {
             const q1 = foldPtWith(poolB.x1[i], poolB.y1[i], poolB.z1[i], hingeC, hingeS, foldP);
             push(q0[0], q0[1], q0[2], q1[0], q1[1], q1[2], poolB.w[i], poolB.rev[i], poolB.a[i] * keepB, poolB.kind[i], poolB.seed[i], poolB.wob[i]);
           }
-          // Nib scoring right along the diagonal paper fold crease
-          const cu = lerp(-3.6, 3.6, mp);
-          penLive.nib(-cu * hingeS, 0.12 + foldP * 0.3, cu * hingeC, -hingeS, 0, hingeC, { size: 1.05, kick: e.kick });
           return outN;
         }
 
@@ -1880,9 +1729,6 @@ void main() {
             const p1 = rotY([poolB.x1[i] * sc, poolB.y1[i] * (1 - pull * 0.3), poolB.z1[i] * sc], rotB - pull * r0 * 0.28);
             push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], poolB.w[i], poolB.rev[i], poolB.a[i] * keepB, poolB.kind[i], poolB.seed[i], poolB.wob[i] * (1 + pull * 0.4));
           }
-          const va = rotA * 1.4;
-          const vr = 2.6 * (1 - pull * 0.5);
-          penLive.nib(Math.cos(va) * vr, 0.8 + pull * 0.6, Math.sin(va) * vr, -Math.sin(va), 0, Math.cos(va), { size: 1.02, kick: e.kick });
           return outN;
         }
 
@@ -1947,7 +1793,7 @@ void main() {
           }
         }
 
-        // Multiplying construction lines & riding nibs during escalating ribbonStream build!
+        // Multiplying construction lines during the ribbonStream build.
         if (morphKind === 'ribbonStream' && snG > 0.15) {
           const guideAmt = snG * (0.35 + 0.65 * ten);
           const nGuides = Math.round(4 + ten * 20);
@@ -1972,17 +1818,6 @@ void main() {
               push(q0[0], q0[1], q0[2], q1[0], q1[1], q1[2], 1.05, 1, guideAmt * 0.46, 1, 200 + rc * 20 + k, 0.7);
             }
           }
-          // 2 fountain-pen nibs whipping along the leading edge of the ribbon vortex!
-          for (let k = 0; k < 2; k++) {
-            const na = spinP * (1.0 + k * 0.25) + k * PI;
-            const nr = lerp(1.75, 3.65, ten) + k * 0.35;
-            const np = tiltPt([Math.cos(na) * nr, 1.0 + ten * 0.55, Math.sin(na) * nr]);
-            const nd = tiltPt([-Math.sin(na), 0.1, Math.cos(na)]);
-            penLive.nib(np[0], np[1], np[2], nd[0], nd[1], nd[2], { size: 1.02 + 0.22 * ten, kick: e.kick });
-          }
-        } else if (morphKind === 'slideJoin') {
-          const sx = lerp(-3.2, 3.2, epG);
-          penLive.nib(sx, 0.35 + liftE * 0.8, Math.sin(epG * PI) * 1.4, 1, 0, 0.3, { size: 1.02, kick: e.kick });
         }
         return outN;
       }
@@ -2098,7 +1933,7 @@ void main() {
       }
 
       // ---- pack foreground fountain-pen nibs + drop kick ink splatters into nibInstData
-      function emitNibsAndSplatters(morphKind, useLiveNibs) {
+      function emitSplatters() {
         let outN = 0;
         const pushNib = (x0, y0, z0, x1, y1, z1, w, rev, a, kind, seed, wob) => {
           if (outN >= MAX_NIB_STROKES || a < 0.005 || rev < 0.005) return;
@@ -2108,11 +1943,6 @@ void main() {
           nibInstData[o + 8] = a; nibInstData[o + 9] = kind; nibInstData[o + 10] = seed; nibInstData[o + 11] = wob;
           outN++;
         };
-        const src = (morphKind || useLiveNibs) ? nibPoolLive : nibPoolA;
-        for (let i = 0; i < src.n; i++) {
-          pushNib(src.x0[i], src.y0[i], src.z0[i], src.x1[i], src.y1[i], src.z1[i],
-            src.w[i], src.rev[i], src.a[i], src.kind[i], src.seed[i], src.wob[i]);
-        }
         // Authentic dip-pen ink splatter droplets & directional flick arcs on kicks (never a symmetric star!)
         for (let s = 0; s < splatters.length; s++) {
           const sp = splatters[s];
@@ -2155,14 +1985,15 @@ void main() {
             const id = ENTRY_SPREADS[entryIdx++ % ENTRY_SPREADS.length];
             J.a = makeSpread(id, createRng('act3:entry:' + id + ':' + entryIdx));
             J.a.lb = 0; J.a.lt = 0; J.b = null; J.tr = null; J.hold = false;
-            poseLift = null; poseMorph = null; liftE = 0.06;
+            drawingEntry = false;
+            poseLift = null; poseInk = null; poseClose = 0; liftE = 0.06;
           } else if (kind === '3to4' && role === 'out') {
             if (J.a.id !== EXIT_SPREADS[0]) {
               J.a = makeSpread(EXIT_SPREADS[0], createRng('act3:exit:gears'));
               J.a.lb = 12; J.a.lt = 6;
             }
             J.b = null; J.tr = null; J.hold = false;
-            poseLift = null; poseMorph = null;
+            poseLift = null; poseInk = null; poseClose = 0;
           }
         },
 
@@ -2170,12 +2001,13 @@ void main() {
 
         // Deterministic screenshot hook: pose({ a, at, b, tr, p, lift, tension })
         pose(spec) {
-          if (!spec) { J.hold = false; poseLift = null; poseMorph = null; return; }
+          if (!spec) { J.hold = false; poseLift = null; poseInk = null; poseClose = 0; return; }
           J.a = makeSpread(spec.a, createRng('act3:' + spec.a + ':' + (spec.seed || 1)));
           J.a.lb = spec.at || 0; J.a.lt = (spec.at || 0) / 2; J.a.kicks = Math.floor(spec.at || 0);
           J.b = null; J.tr = null; J.hold = true;
           poseLift = spec.lift != null ? spec.lift : null;
-          poseMorph = null;
+          poseInk = spec.inkProgress ?? null;
+          poseClose = clamp(spec.inkClose ?? 0);
           if (spec.b) {
             J.b = makeSpread(spec.b, createRng('act3:' + spec.b + ':' + (spec.seed || 1)));
             J.b.lb = spec.bAt || 6; J.b.lt = (spec.bAt || 6) / 2; J.b.kicks = Math.floor(spec.bAt || 6);
@@ -2184,7 +2016,7 @@ void main() {
               held: !!spec.held, holdAge: (spec.tension || 0) * 4.8, tension: spec.tension || 0,
               spinPhase: (spec.at || 8) * 1.8, startT: 0,
             };
-            poseMorph = J.tr;
+
           }
         },
 
@@ -2324,6 +2156,7 @@ void main() {
               if (J.tr.p >= 1) {
                 if (J.morphLog.length) J.morphLog[J.morphLog.length - 1].end = +t.toFixed(2);
                 J.a = J.b; J.b = null; J.tr = null;
+                drawingEntry = false;
               }
             }
           }
@@ -2340,7 +2173,8 @@ void main() {
 
           // Emit spread A (and spread B if mid-transformation)
           penA.reset();
-          penLive.reset();
+          activeTools.length = 0;
+          e.patentExit = hoOut34 >= 0;
           e.lt = J.a.lt; e.lb = J.a.lb; e.kicks = J.a.kicks; e.snares = J.a.snares; e.snPh = clamp((t - J.a.snAt) * 2.4);
           camA.ty = undefined;
           J.a.def.build(penA, e, J.a.P);
@@ -2387,9 +2221,9 @@ void main() {
             // Lock face-on patent-plate camera for exact 1:1 pixel registration with Act IV's flat drafted orrery!
             const align = ease(clamp(hoOut34 / 0.18));
             cam.yaw = lerp(cam.yaw, 0.0, align);
-            cam.elev = lerp(cam.elev, 1.52, align);
-            cam.persp = lerp(cam.persp, 0.02, align);
-            cam.size = lerp(cam.size, 5.55, align);
+            cam.elev = lerp(cam.elev, PI / 2, align);
+            cam.persp = lerp(cam.persp, 0, align);
+            cam.size = lerp(cam.size, DotViz._paradoxMovement.DRAFT_SIZE, align);
             cam.tx *= (1 - align);
             cam.ty *= (1 - align);
             cam.tz *= (1 - align);
@@ -2421,14 +2255,24 @@ void main() {
               pushWash(0, 0, 0.2 + 0.55 * Math.sin(PI * mp), 0.55 * Math.sin(PI * mp), 0, 41.3);
             }
           }
-          for (const sp of splashes) pushWash(sp.x, sp.y, sp.r, sp.alpha, sp.slot, sp.seed);
+          const wetCarry = hoOut34 < 0 ? 1 : 1 - ease(clamp(hoOut34 / 0.19));
+          for (const sp of splashes) pushWash(sp.x, sp.y, sp.r, sp.alpha * wetCarry, sp.slot, sp.seed);
 
           // Pack strokes, solid paper-coloured faces, and foreground nibs/splatters to GPU
-          const drawFrac = hoIn23 >= 0 ? ease(clamp((hoIn23 - 0.06) / 0.84)) : 1;
+          const drawFrac = hoOut34 >= 0 ? 1 : hoIn23 >= 0 ? clamp((hoIn23 - 0.055) / 0.88)
+            : poseInk ?? (drawingEntry && !J.hold ? clamp(J.a.lt / 4.3) : 1);
           const strokeCount = emitToGpu(morphKind, mp, foldAng, t, drawFrac);
+          if (poseClose && activeTools.length) {
+            const { contact } = activeTools[activeTools.length - 1];
+            cam.tx = lerp(cam.tx, contact[0] + 0.78, poseClose);
+            cam.ty = lerp(cam.ty, contact[1] + 0.31, poseClose);
+            cam.tz = lerp(cam.tz, contact[2] + 0.40, poseClose);
+            cam.size = lerp(cam.size, 1.23, poseClose);
+          }
+
           const solidAmt = ease(clamp((liftE - 0.24) / 0.38));
-          const facePack = emitFacesToGpu(morphKind, mp, foldAng, solidAmt);
-          const nibCount = emitNibsAndSplatters(morphKind, hoIn23 >= 0 && drawFrac < 0.999);
+          const facePack = emitFacesToGpu(morphKind, mp, foldAng, solidAmt * ease(clamp((drawFrac - 0.60) / 0.40)));
+          const nibCount = emitSplatters();
 
           gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
           if (strokeCount > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, instData, 0, strokeCount * 12);
@@ -2567,7 +2411,7 @@ void main() {
             gl.drawArraysInstanced(gl.TRIANGLES, 0, SEGS * 6, strokeCount);
           }
 
-          // Pass 5: Active calligraphic fountain-pen nibs & kick ink splatters hovering cleanly above the drawing
+          // Pass 5: Ink splatter, then the active tools and their contact shadows.
           if (nibCount > 0) {
             gl.disable(gl.DEPTH_TEST);
             gl.enable(gl.BLEND);
@@ -2578,6 +2422,7 @@ void main() {
             gl.drawArraysInstanced(gl.TRIANGLES, 0, SEGS * 6, nibCount);
           }
 
+          renderTools(VP);
           gl.bindVertexArray(null);
           gl.disable(gl.BLEND);
           gl.disable(gl.DEPTH_TEST);

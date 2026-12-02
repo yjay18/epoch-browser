@@ -162,132 +162,46 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // Handover 3 -> 4: The drawing becomes the machine.
-  // Act III's gear-study study (uA) and Act IV's 1:1 flat drafted-to-brass orrery (uB) share the exact same
-  // cotton paper & organic alchemy wave: ink lines on paper ignite into polished brass chamfers as paper darkens to slate.
+  // The press plate changes only behind the advancing developer edge. Ink briefly
+  // catches warm light at that edge, while untouched paper remains the live sketch.
   const HO_3TO4_FS = HEAD + `
 uniform sampler2D uA, uB;
-uniform vec2 uRes, uTexel;
-uniform float uP, uTime, uKick;
-uniform vec3 uPaper, uInk, uPal0, uPal1, uPal2;
-const float PI = 3.14159265;
-
-float h21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
-    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
+uniform vec2 uRes;
+uniform float uP;
+uniform vec3 uPaper, uPal1;
 
 void main() {
-  if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
-  if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
-  float asp = uRes.x / max(uRes.y, 1.0);
-  vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
-
-  vec3 colA = texture(uA, v_uv).rgb;
-  vec3 colB = texture(uB, v_uv).rgb;
-
-  // Exact same organic paper-fibre alchemy front as Act IV's SCENE_FS / BACKDROP_FS!
-  float n1 = vnoise(q * 2.4 + vec2(2.7, -1.3));
-  float n2 = vnoise(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
-  float rad = clamp(length(q) * 0.52, 0.0, 1.0);
-  float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
-  float metalMask = smoothstep(front - 0.14, front + 0.14, uP * 1.46 - 0.20);
-  float frontBand = 4.0 * metalMask * (1.0 - metalMask);
-
-  // Extract Act III's crisp compass/tooth/dimension ink strokes relative to archival cotton paper
-  float lumA = dot(colA, vec3(0.299, 0.587, 0.114));
-  float paperLum = dot(uPaper, vec3(0.299, 0.587, 0.114));
-  float inkA = smoothstep(0.08, 0.42, paperLum - lumA);
-  float lumB = dot(colB, vec3(0.299, 0.587, 0.114));
-  float inkB = smoothstep(0.08, 0.40, paperLum - lumB);
-
-  // On the paper side (metalMask == 0): Act III's dimension lines & live pen nibs share the exact same sheet with
-  // Act IV's 1:1 registered gear contours via multiplicative ink transfer (crisp lines, zero blowout!).
-  float plateLock = smoothstep(0.02, 0.24, uP);
-  vec3 paperMerged = mix(colA, min(colA, colB * 1.01), plateLock * 0.90);
-  // Hand cleanly over to Act IV's own darkening paper-to-slate & brass render along the exact same front
-  float takeB = smoothstep(0.06, 0.52, metalMask);
-  vec3 col = mix(paperMerged, colB, clamp(takeB + smoothstep(0.28, 0.62, uP) * 0.35 * (1.0 - inkA * 0.5), 0.0, 1.0));
-  // Subtle warm antique-brass glint strictly on the dark-side crossing edge of the inked line ridges
-  vec3 brassGlint = mix(uPal0, uPal1, 0.52);
-  float lineIgnite = max(inkA, inkB) * frontBand * smoothstep(0.28, 0.65, metalMask) * (1.0 - smoothstep(0.84, 0.98, uP));
-  col += brassGlint * lineIgnite * (0.28 + 0.10 * uKick);
-
-  col = mix(col, colB, smoothstep(0.88, 0.995, uP));
+  vec3 paper = texture(uA, v_uv).rgb;
+  vec3 metal = texture(uB, v_uv).rgb;
+  vec2 q = v_uv - 0.5;
+  float wave = dot(q, vec2(0.73, -0.91)) + 0.055 * sin(q.y * 5.2 + 0.4) + 0.021 * cos(q.x * 13.0);
+  float d = mix(-0.88, 0.88, smoothstep(0.025, 0.83, uP)) - wave;
+  float width = 1.45 / max(uRes.y, 1.0);
+  float wet = smoothstep(-width, width, d);
+  float luma = dot(uPaper - paper, vec3(0.22, 0.69, 0.09));
+  float ink = smoothstep(0.11, 0.36, luma);
+  float edge = exp(-abs(d - 0.0015) * 415.0) * wet;
+  vec3 phosphor = mix(uPal1, vec3(1.0, 0.78, 0.47), 0.68);
+  vec3 col = mix(paper, metal, wet) + phosphor * ink * edge * 0.34;
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // Handover 4 -> 1: The ratchet that climbs forever becomes the staircase that climbs forever.
-  // Act IV's climbing escape crown (uA) turns to Act I's exact isometric angle and cools from brushed brass to sunlit
-  // pastel stone on a brightening sky, while Act I's Penrose stairs (uB) rise along the exact same silhouette & light.
+  // Once the crown has erected its stairs, a narrow band of sunlight selects
+  // the solid incoming architecture. Each side of the light is an opaque scene.
   const HO_4TO1_FS = HEAD + `
 uniform sampler2D uA, uB;
-uniform vec2 uRes, uTexel;
-uniform float uP, uTime, uKick;
-uniform vec3 uPal0, uPal1, uPal2;
-const float PI = 3.14159265;
-
-float h21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
-    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
+uniform vec2 uRes;
+uniform float uP;
 
 void main() {
-  if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
-  if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
-  float asp = uRes.x / max(uRes.y, 1.0);
-  vec2 q = (v_uv - 0.5) * vec2(asp, 1.0);
-
-  vec3 colA = texture(uA, v_uv).rgb;
-  vec3 colB = texture(uB, v_uv).rgb;
-
-  // Cheap 2-tap architectural step-edge detection on Act IV's cooling ratchet & Act I's rising Penrose stairs
-  vec3 colAx = texture(uA, clamp(v_uv + vec2(uTexel.x * 1.4, 0.0), vec2(0.0), vec2(1.0))).rgb;
-  vec3 colAy = texture(uA, clamp(v_uv + vec2(0.0, uTexel.y * 1.4), vec2(0.0), vec2(1.0))).rgb;
-  vec3 colBx = texture(uB, clamp(v_uv + vec2(uTexel.x * 1.4, 0.0), vec2(0.0), vec2(1.0))).rgb;
-  vec3 colBy = texture(uB, clamp(v_uv + vec2(0.0, uTexel.y * 1.4), vec2(0.0), vec2(1.0))).rgb;
-  float edgeA = smoothstep(0.05, 0.24, length(colA - colAx) + length(colA - colAy));
-  float edgeB = smoothstep(0.045, 0.22, length(colB - colBx) + length(colB - colBy));
-
-  // Organic sunlit architectural wave: tightens cleanly around the squared-off climbing loop -> Penrose stairs
-  float nWave = vnoise(q * 4.2 + vec2(1.9, -2.4)) * 0.65 + vnoise(q * 8.8 + vec2(-3.1, 1.5)) * 0.35;
-  float sunDirCoord = dot(v_uv - 0.5, vec2(0.38, -0.54)) + 0.5;
-  float radLoop = clamp(length(q * vec2(1.10, 1.18)) * 1.15, 0.0, 1.0);
-  float front = radLoop * 0.42 + sunDirCoord * 0.34 + nWave * 0.24;
-  // Hold Act IV's squaring-off & brass-to-stone cooling through p ~ 0.40, then hand smoothly into Act I's rising stairs!
-  float stoneFill = smoothstep(front - 0.18, front + 0.18, uP * 1.52 - 0.28);
-  float frontBand = 4.0 * stoneFill * (1.0 - stoneFill);
-
-  vec3 col = mix(colA, colB, stoneFill);
-
-  // Subtle sunlit limestone edge catchlight uniting the squared climbing crown & rising Penrose treads
-  float sharedEdge = mix(edgeA, edgeB, smoothstep(0.35, 0.68, uP)) * sin(PI * uP);
-  vec3 sunWarm = mix(uPal1, uPal2, 0.68);
-  col += sunWarm * sharedEdge * (0.11 + 0.05 * uKick) * (1.0 - smoothstep(0.75, 0.98, uP));
-  col += mix(uPal0, sunWarm, 0.62) * frontBand * sin(PI * uP) * 0.055;
-
-  col = mix(col, colB, smoothstep(0.88, 0.995, uP));
-  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+  if (uP <= 0.62) { o = texture(uA, v_uv); return; }
+  vec2 q = v_uv - 0.5;
+  float d = smoothstep(0.62, 0.995, uP) * 1.63 - 0.81 - dot(q, vec2(0.49, -1.0));
+  float aa = 1.25 / max(1.0, uRes.y);
+  vec3 metal = texture(uA, v_uv).rgb;
+  vec3 stone = texture(uB, v_uv).rgb;
+  float sunline = exp(-abs(d) * 330.0);
+  o = vec4(clamp(mix(metal, stone, smoothstep(-aa, aa, d)) + vec3(0.075, 0.045, 0.02) * sunline, 0.0, 1.0), 1.0);
 }`;
 
   function makeProgram(G, src) {
@@ -410,6 +324,11 @@ void main() {
         }
       }
 
+      const reviewClock = new URLSearchParams(location.hash.slice(1));
+      const fixedReview = new URLSearchParams(location.search).get('shots') === '1' && reviewClock.has('t');
+      const override = Number(reviewClock.get('acts'));
+      const reviewBeats = fixedReview && Number.isFinite(override) && override > 0 ? Math.max(4, override) : 0;
+
       // ---- Four-act journey state
       let curAct = 0;          // 0 = Act I, 1 = Act II, 2 = Act III, 3 = Act IV
       let actBeats = 0;        // beats elapsed in the current act
@@ -486,7 +405,7 @@ void main() {
             else if (fromIdx === 3) acts[3].pose({ a: 'escapement', at: 1.5 });
 
             if (spec.inPose && acts[toIdx].pose) acts[toIdx].pose(spec.inPose);
-            else if (toIdx === 0) acts[0].pose({ a: 'stairs', at: 14 });
+            else if (toIdx === 0) acts[0].pose({ a: 'stairs', at: 14, crown: true });
             else if (toIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.35 });
             else if (toIdx === 2) acts[2].pose({ a: 'stairs', at: 0, lift: 0.10 });
             else if (toIdx === 3) acts[3].pose({ a: 'orrery', at: 1.0 });
@@ -554,9 +473,9 @@ void main() {
               }
             } else {
               actBeats += db;
-              // ~36-42 s per act at 120 BPM (72-84 beats) + 6 s handover so all 4 acts & handovers complete
-              // and Act I returns before 3 minutes; home mode stays longer & calmer (~64 s per act).
-              const targetBeats = (home ? 128 : 72) / pace;
+              // The review clock advances through the short cut. Live shows explore an
+              // entire song per act before the separate bar-aligned handover.
+              const targetBeats = (fixedReview ? reviewBeats || (home ? 128 : 72) : home ? 480 : 360) / pace;
               const nextHoKind = HO_KINDS[curAct];
               if (actBeats >= targetBeats - 24) prepareExit = nextHoKind;
               if (actBeats >= targetBeats - 12) suppressMorph = true;

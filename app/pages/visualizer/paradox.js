@@ -2838,16 +2838,23 @@ void main() {
         tr.tail = slow ? 4 / bps : 0.9;
       }
       let entryIdx = 0;
-      const ENTRY_CHAPTERS = ['stairs', 'towers', 'cube', 'triangle'];
-      const viewFlatN = [0, 1, 0];
+      function crownStairs(chapter) {
+        const { CROWN, crownSteps, crownRise } = DotViz._paradoxMovement;
+        const { a, c, elev: el } = CROWN;
+        const n = crownSteps.length;
+        const mx = crownSteps.reduce((total, step) => total + step[0], 0) / n;
+        const mz = crownSteps.reduce((total, step) => total + step[1], 0) / n;
+        Object.assign(chapter.P, { a, c, el, n, mx, mz, path: crownSteps, rise: crownRise });
+        while (chapter.P.win.length < n) chapter.P.win.push(0.34);
+      }
       return {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
           if (kind === '4to1' && role === 'in') {
             // 4 -> 1: the climbing ratchet becomes the Penrose staircase; always enter on 'stairs'.
-            const id = entryIdx++ === 0 ? 'stairs' : ENTRY_CHAPTERS[(entryIdx - 1) % ENTRY_CHAPTERS.length];
-            J.a = makeChapter(id, createRng('paradox:entry:' + id + ':' + entryIdx), id === 'stairs' ? 14 : 16);
+            J.a = makeChapter('stairs', createRng('paradox:entry:stairs:' + ++entryIdx), 14);
+            crownStairs(J.a);
             J.b = null; J.tr = null; J.hold = false; J.a.bars = 0; J.a.age = 0;
           }
         },
@@ -2858,6 +2865,7 @@ void main() {
           if (!spec) { J.hold = false; return; }
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
+          if (spec.a === 'stairs' && spec.crown) crownStairs(J.a);
           J.b = null; J.tr = null; J.hold = true; J.spin = 0;
           if (spec.b) {
             J.b = makeChapter(spec.b, rng(spec.b), spec.bAt);
@@ -3009,6 +3017,7 @@ void main() {
           if (!tr) {
             emitChapter(J.a, SA, t);
             camOf(J.a, cam);
+            const base = ho?.kind === '4to1' && ho.role === 'in' ? { ...cam } : null;
             travel(cam, K);
             if (ho && ho.kind === '1to2' && ho.role === 'out') {
               // Dive into a glowing architectural lantern at centre while golden rim light intensifies.
@@ -3029,17 +3038,13 @@ void main() {
                 E(ARCH, cam.tx, cam.ty, cam.tz, lr * 2.4, lr * 2.4, lr * 0.28, 6, (0.65 + 0.8 * hp) * lensOpen);
               }
             } else if (ho && ho.kind === '4to1' && ho.role === 'in') {
-              // 4 -> 1: Penrose stairs rise out of the climbing ratchet's isometric silhouette into sunlit 3D stone.
-              const hp = clamp(ho.p), settle = ease5(hp);
-              cam.elev = lerp(0.76, cam.elev, settle);
-              cam.persp = lerp(0.06, cam.persp, settle);
-              cam.size *= lerp(1.04, 1.0, settle);
-              flatAmt = (1 - ease5(clamp((hp - 0.10) / 0.72))) * 0.72;
-              const el = clamp(cam.elev, -1.5, 1.52);
-              viewFlatN[0] = Math.cos(el) * Math.sin(cam.yaw);
-              viewFlatN[1] = Math.sin(el);
-              viewFlatN[2] = Math.cos(el) * Math.cos(cam.yaw);
-              flatN = viewFlatN;
+              const hp = clamp(ho.p);
+              const settle = ease5(clamp((hp - 0.81) / 0.19));
+              // Start from the crown's square geometry in the same isometric lens.
+              // Late drift returns to the ordinary moving Act I camera.
+              for (const key of ['tx', 'ty', 'tz', 'yaw', 'elev', 'size', 'persp']) {
+                cam[key] = lerp(base[key], cam[key], settle);
+              }
             }
             lookMix(J.a.sky, J.a.sky, 0);
             resolvePlain(flatAmt);

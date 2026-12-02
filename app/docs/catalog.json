@@ -1081,6 +1081,7 @@
         "test/e2eVisualizer.js",
         "test/visualizer-native-probe.js",
         "test/visualizer-shots.js",
+        "test/paradox-act4-geometry.js",
         "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
@@ -4776,6 +4777,11 @@
       "summary": "Paradox joins Act IV (impossible clockwork) into one continuous four-act journey (I -> II -> III -> IV -> I) with 3->4 drawing-to-brass and 4->1 climbing-ratchet-to-stairs handovers",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
+    },
+    "295": {
+      "summary": "Paradox gets an axially layered watch movement, a live fountain pen and longer acts",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "292", "scope": "Shared mechanical layout, registered handovers, and separate live and fixed-clock pacing"}]
     },
     "279": {
       "summary": "Music-video lyric sync at any length gap, pooled clips, Resync and remembered placements",

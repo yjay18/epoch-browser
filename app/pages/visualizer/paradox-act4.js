@@ -70,67 +70,381 @@
     },
   };
 
-  // Material IDs
-  const MAT_GOLD = 0;
-  const MAT_STEEL = 1;
-  const MAT_BLUED = 2;
-  const MAT_RUBY = 3;
-  const MAT_GLASS = 4;
-  const MAT_IVORY = 5;
-  const MAT_GUILLOCHE = 6;
-  const MAT_AVENTURINE = 7;
-  const MAT_COPPER = 8;
-  const MAT_AXIS = 9;
+  // Dimensions are world units. The renderer and drawing both consume these mounts.
+  const MODULE = 0.063;
+  const PRESSURE = 25 * PI / 180;
+  const TEETH = [34, 24, 20, 17, 16, 15, 22];
+  const CASE_R = 3.38;
+  const DRAFT_SIZE = 3.94;
+  const CROWN = { a: 5, c: 2, elev: 0.76, scale: 0.64, y: -8.35 };
+  const toothAngle = (n) => TAU / n;
+  const pitchRadius = (n) => MODULE * n / 2;
+  const involute = (a) => Math.tan(a) - a;
+  const point = (r, a) => [r * cos(a), r * sin(a)];
 
-  // ---------------------------------------------------------------- Shaders
-  const SHADOW_VS = `#version 300 es
-    layout(location=0) in vec3 aPos;
-    uniform mat4 uLightVP;
-    uniform mat3 uRot;
-    uniform vec3 uCenter, uScale;
-    uniform float uRise;
-    void main() {
-      vec3 p = aPos;
-      if (uRise != 0.0) {
-        // Quantized per-tooth climbing crown step; vanishes in gullet (r <= 0.755) so zero wrap-seam tear!
-        float stepU = floor(fract(atan(aPos.y, aPos.x) / 6.2831853 + 0.002) * 18.0) / 18.0 - 0.5;
-        p.z += uRise * smoothstep(0.755, 0.815, length(aPos.xy)) * stepU;
+  // True 25° involute flanks and standard addendum/dedendum, with cut backlash.
+  // The maximum section of each wheel is both the rendered outline and the test polygon.
+  function toothProfile(n) {
+    const pitch = pitchRadius(n);
+    const base = pitch * cos(PRESSURE);
+    const tip = pitch + MODULE;
+    const root = pitch - 1.28 * MODULE;
+    const step = toothAngle(n);
+    const flank = (r) => step * 0.224 + involute(PRESSURE) - involute(Math.acos(clamp(base / r, 0, 1)));
+    const from = max(root, base);
+    const one = [[root, -step * 0.5], [root, -step * 0.38]];
+    if (from > root) one.push([root, -flank(from) - step * 0.01]);
+    for (let k = 0; k <= 6; k++) {
+      const r = mix(from, tip, k / 6);
+      one.push([r, -flank(r)]);
+    }
+    one.push([tip, 0]);
+    for (let k = 6; k >= 0; k--) {
+      const r = mix(from, tip, k / 6);
+      one.push([r, flank(r)]);
+    }
+    if (from > root) one.push([root, flank(from) + step * 0.01]);
+    one.push([root, step * 0.38]);
+    return Array.from({ length: n }, (_, i) => one.map(([r, a]) => point(r, i * step + a))).flat();
+  }
+
+  const profiles = new Map(TEETH.map((n) => [n, toothProfile(n)]));
+  const boreFor = (n) => n >= 26 ? 0.097 : 0.077;
+
+  function gearChain(first, counts, headings) {
+    const chain = [];
+    counts.forEach((n, i) => {
+      const prev = chain[i - 1];
+      if (!prev) {
+        chain.push({ n, x: first[0], y: first[1], phase: first[2], sign: 1 });
+        return;
       }
-      vec3 w = uCenter + uRot * (p * uScale);
-      gl_Position = uLightVP * vec4(w, 1.0);
-    }`;
+      const heading = headings[i - 1];
+      const reach = pitchRadius(prev.n) + pitchRadius(n);
+      // A tooth at the line of centers on one wheel faces a gap on the other.
+      const offset = (heading - prev.phase) / toothAngle(prev.n);
+      chain.push({
+        n, x: prev.x + reach * cos(heading), y: prev.y + reach * sin(heading),
+        phase: heading + PI - (0.5 - offset) * toothAngle(n), sign: -prev.sign,
+      });
+    });
+    return chain;
+  }
 
-  const SHADOW_FS = `#version 300 es
-    precision highp float;
-    void main() {}`;
+  const train = gearChain([-1.69, 0.83, 0.3], [34, 24, 20, 17, 16], [0.46, -0.83, -2.13, -2.66]);
+  const cageCenter = [1.73, -1.16];
+  const escapeCenter = [-0.29, -0.025];
+  const escapeWheel = { n: 15, x: escapeCenter[0], y: escapeCenter[1], phase: 0.15, sign: -1 };
+  const cageBalance = [0.29, 0.14];
+  const orbitCenter = train[3];
+  const orbitRadii = [1.06, 1.78, 2.45];
+  const bridgeAnchors = [[-2.57, -0.13], [-0.91, 2.42], [2.28, 1.27], [0.27, -2.42], [-1.60, -1.96]];
+  const dialMarks = Array.from({ length: 60 }, (_, i) => {
+    const a = i * TAU / 60;
+    const [x, y] = point(i % 5 === 0 ? 2.74 : 2.88, a);
+    return { a, x, y };
+  });
 
-  const SCENE_VS = `#version 300 es
+  // The hero view closes the projected pentagon. Three wheels share the lower
+  // train and two share the upper train, so only adjacent wheels on one deck mesh.
+  const oddY = 7.6, oddN = 22;
+  const oddRadius = pitchRadius(oddN) / sin(PI / 5);
+  const oddSites = Array.from({ length: 5 }, (_, i) => point(oddRadius, PI / 2 + i * TAU / 5));
+  function oddChain(indices, phase) {
+    const first = oddSites[indices[0]];
+    const headings = indices.slice(1).map((i) => {
+      const [x0, y0] = oddSites[i - 1], [x, y] = oddSites[i];
+      return atan2(y - y0, x - x0);
+    });
+    return gearChain([first[0], oddY + first[1], phase], indices.map(() => oddN), headings);
+  }
+  const oddTrain = oddChain([0, 1, 2], 0);
+  const oddRear = oddChain([3, 4], 0.18);
+
+  function crownPath() {
+    const path = [];
+    let x = 0, z = 0;
+    for (const [dx, dz, count] of [[1, 0, CROWN.a], [0, 1, CROWN.a], [-1, 0, CROWN.c], [0, -1, CROWN.c]]) {
+      for (let i = 0; i < count; i++) {
+        path.push([x, z, dx, dz]);
+        x += dx;
+        z += dz;
+      }
+    }
+    return path;
+  }
+  const crownSteps = crownPath();
+  const crownRise = (CROWN.a - CROWN.c) * Math.SQRT2 * Math.tan(CROWN.elev) / crownSteps.length;
+
+  // The crown is constructed in architectural coordinates and viewed along Act I's diagonal.
+  const diagonal = Math.SQRT1_2;
+  const ce = cos(CROWN.elev), se = sin(CROWN.elev);
+  const crownRot = [diagonal, -diagonal * se, diagonal * ce, 0, ce, se, -diagonal, -diagonal * se, diagonal * ce];
+  const crownCenter = [CROWN.a / 2, crownSteps.length * crownRise * 0.3 - 1.2, CROWN.a / 2];
+  const crownUv = (x, y, z) => mul3v(crownRot, [
+    (x - crownCenter[0]) * CROWN.scale, (y - crownCenter[1]) * CROWN.scale, (z - crownCenter[2]) * CROWN.scale,
+  ]);
+
+  function tickTravel(beat) {
+    const beatNumber = floor(beat);
+    return beatNumber + ease((beat - beatNumber) / 0.21);
+  }
+  const wheelAngle = (wheel, beat) => wheel.phase + wheel.sign * tickTravel(beat) * toothAngle(wheel.n);
+
+  // Every part is emitted once in its physical layer. Positive layer coefficients move toward
+  // the lens during an explosion. Traversing the dial and the side exhibits is camera motion.
+  function movementLayout({ beat = 0, explode = 0, reveal = 1, crownBuild = 0 } = {}) {
+    const parts = [];
+    function part(id, shape, material, x, y, lo, hi, data = {}) {
+      parts.push({ id, shape, material, x, y, lo, hi, ...data });
+    }
+    const washer = (id, material, x, y, lo, hi, r, ri = 0, data) =>
+      part(id, ri ? 'ring' : 'disc', material, x, y, lo, hi, { r, ri, ...data });
+    const stone = (id, material, x, y, lo, hi, r, flip = false) =>
+      part(id, 'gem', material, x, y, lo, hi, { r, flip });
+    const bar = (id, material, x, y, lo, hi, length, width, angle, data) =>
+      part(id, 'bar', material, x, y, lo, hi, { length, width, angle, ...data });
+    const strut = (id, material, x, y, endX, endY, lo, hi, width, from = 0, to = 0) => {
+      const a = atan2(endY - y, endX - x);
+      const length = hypot(endX - x, endY - y);
+      const mid = (length + from - to) / 2;
+      bar(id, material, x + mid * cos(a), y + mid * sin(a), lo, hi, length - from - to, width, a);
+    };
+    const wheel = (id, def, x, y, lo, hi, angle, material = 'gold') =>
+      part(id, 'gear', material, x, y, lo, hi, { n: def.n, angle, r: pitchRadius(def.n) + MODULE, ri: boreFor(def.n) });
+
+    const caseZ = -0.58 - explode * 0.73;
+    const trainZ = -0.26 - explode * 0.15;
+    const bridgeZ = -0.025 + explode * 0.34;
+    const orbZ = 0.34 + explode * 0.60;
+    const draftBeat = beat * ease((reveal - 0.25) / 0.63);
+    const rear = -1.02 - 1.03 * explode;
+
+    washer('mainplate', 'perlage', 0, 0, caseZ - 0.12, caseZ, 3.093);
+    washer('caseband', 'steel', 0, 0, -0.85 - explode * 0.9, 0.027 - explode * 0.9, CASE_R, 3.232, { brush: 3 });
+    washer('case-flange', 'gold', 0, 0, -0.20 - explode * 0.85, 0.054 - explode * 0.85, 3.227, 3.102);
+    washer('case-fluting', 'chapter', 0, 0, 0.061 - explode * 0.85, 0.115 - explode * 0.85, 3.378, 3.068);
+
+    train.forEach((g, i) => {
+      const id = 'train-' + i;
+      const [ax, ay] = bridgeAnchors[i];
+      wheel(id, g, g.x, g.y, trainZ, trainZ + 0.125, wheelAngle(g, draftBeat), i === 1 ? 'copper' : 'gold');
+      washer(id + '-arbor', 'steel', g.x, g.y, caseZ, bridgeZ + 0.19, 0.059);
+      washer(id + '-pivot', 'geneva', g.x, g.y, bridgeZ, bridgeZ + 0.15, 0.245, 0.162);
+      washer(id + '-chaton', 'gold', g.x, g.y, bridgeZ + 0.09, bridgeZ + 0.18, 0.156, 0.110);
+      washer(id + '-bearing', 'ruby', g.x, g.y, bridgeZ + 0.103, bridgeZ + 0.186, 0.106, 0.064);
+      washer(id + '-post', 'steel', ax, ay, caseZ, bridgeZ, 0.125);
+      washer(id + '-bridge-end', 'geneva', ax, ay, bridgeZ, bridgeZ + 0.15, 0.19, 0.064);
+      strut(id + '-cock', i % 2 ? 'glass' : 'geneva', g.x, g.y, ax, ay, bridgeZ + 0.01, bridgeZ + 0.135, 0.205, 0.246, 0.191);
+      washer(id + '-screw', 'blue', ax, ay, bridgeZ + 0.151, bridgeZ + 0.208, 0.121, 0, { screw: true, angle: i * 0.7 });
+    });
+
+    const barrel = train[0];
+    washer('barrel-back', 'steel', barrel.x, barrel.y, trainZ - 0.176, trainZ - 0.151, 0.746, 0.071);
+    washer('barrel-drum', 'copper', barrel.x, barrel.y, trainZ - 0.150, trainZ - 0.011, 0.747, 0.655);
+    part('mainspring', 'spring', 'blue', barrel.x, barrel.y, trainZ - 0.104, trainZ - 0.023, {
+      r: 0.643, ri: 0.163, angle: -draftBeat * 0.12,
+    });
+
+    // A flying cage carries its neighboring escapement and oscillating balance around one arbor.
+    const [cx, cy] = cageCenter;
+    const cageZ = trainZ + 0.15;
+    const cageA = draftBeat * TAU / 4;
+    const cagePoint = ([x, y]) => [cx + x * cos(cageA) - y * sin(cageA), cy + x * sin(cageA) + y * cos(cageA)];
+    const [ex, ey] = cagePoint(escapeCenter);
+    const [bx, by] = cagePoint(cageBalance);
+    washer('cage-bed', 'geneva', cx, cy, caseZ + 0.015, caseZ + 0.14, 0.96, 0.81);
+    washer('cage-arbor', 'steel', cx, cy, caseZ, cageZ - 0.079, 0.096);
+    washer('cage-floor', 'blue', cx, cy, cageZ - 0.077, cageZ - 0.015, 0.82);
+    washer('tourbillon-thrust', 'glass', cx, cy, cageZ + 0.316, cageZ + 0.372, 0.86, 0.757);
+    washer('cage-upper', 'gold', cx, cy, cageZ + 0.268, cageZ + 0.31, 0.855, 0.746);
+    wheel('escape-wheel', escapeWheel, ex, ey, cageZ + 0.027, cageZ + 0.105, cageA + wheelAngle(escapeWheel, draftBeat), 'copper');
+    washer('escape-arbor', 'steel', ex, ey, cageZ - 0.015, cageZ + 0.167, 0.052);
+    washer('balance-arbor', 'steel', bx, by, cageZ - 0.015, cageZ + 0.25, 0.059);
+    const balanceA = cageA + 1.08 * sin(draftBeat * PI);
+    washer('balance-rim', 'gold', bx, by, cageZ + 0.147, cageZ + 0.217, 0.42, 0.322);
+    washer('balance-collet', 'blue', bx, by, cageZ + 0.147, cageZ + 0.217, 0.122, 0.067);
+    for (let i = 0; i < 3; i++) {
+      const a = balanceA + i * TAU / 3;
+      const [dx, dy] = point(0.221, a);
+      bar('balance-spoke-' + i, 'gold', bx + dx, by + dy, cageZ + 0.149, cageZ + 0.210, 0.192, 0.048, a);
+      const [nx, ny] = point(0.372, a + PI / 3);
+      washer('balance-weight-' + i, 'blue', bx + nx, by + ny, cageZ + 0.218, cageZ + 0.248, 0.041, 0, { screw: true });
+    }
+    part('hairspring', 'spring', 'blue', bx, by, cageZ + 0.253, cageZ + 0.275, { r: 0.29, ri: 0.076, angle: balanceA });
+    const [px, py] = cagePoint([-0.04, -0.52]);
+    const forkA = cageA + PI * 0.07 + 0.23 * sin(PI * draftBeat);
+    bar('pallet-fork', 'steel', px, py, cageZ + 0.11, cageZ + 0.155, 0.32, 0.082, forkA);
+    for (const [i, offset] of [-0.115, 0.115].entries()) {
+      stone('pallet-stone-' + i, 'ruby', px + offset * cos(forkA), py + offset * sin(forkA), cageZ + 0.156, cageZ + 0.202, 0.042);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = i * TAU / 3 + 0.21 + cageA;
+      const [x, y] = point(0.789, a);
+      washer('cage-column-' + i, 'steel', cx + x, cy + y, cageZ - 0.014, cageZ + 0.265, 0.033);
+      washer('cage-screw-' + i, 'blue', cx + x, cy + y, cageZ + 0.373, cageZ + 0.42, 0.049, 0, { screw: true });
+    }
+
+    // Concentric cannon tubes and rotating planet carriers at three different heights.
+    const [ox, oy] = [orbitCenter.x, orbitCenter.y];
+    orbitRadii.forEach((r, i) => {
+      const z = orbZ + i * 0.305 + explode * i * 0.32;
+      const angle = 0.35 + i * 2.13 + draftBeat * [0.082, -0.052, 0.036][i];
+      const sleeve = 0.153 - i * 0.043;
+      washer('orrery-sleeve-' + i, i === 1 ? 'steel' : 'gold', ox, oy, bridgeZ + 0.194, z + 0.053, sleeve, sleeve - 0.034);
+      washer('orrery-track-' + i, i === 2 ? 'chapter' : 'gold', ox, oy, z + 0.018, z + 0.056, r, r - (i === 2 ? 0.083 : 0.036));
+      const [x, y] = point(r - 0.15, angle);
+      strut('orrery-arm-' + i, i === 1 ? 'steel' : 'gold', ox, oy, ox + x, oy + y, z - 0.032, z + 0.014, 0.08, sleeve + 0.002, 0);
+      washer('planet-seat-' + i, 'gold', ox + x, oy + y, z + 0.058, z + 0.075, 0.116);
+      stone('planet-' + i, ['ivory', 'aventurine', 'ruby'][i], ox + x, oy + y, z + 0.075, z + 0.22, 0.094);
+    });
+    stone('orrery-sun', 'ruby', ox, oy, orbZ + 0.674 + explode * 0.64, orbZ + 0.827 + explode * 0.64, 0.121);
+
+    // Reverse face. Front and back geometry keep independent, non-overlapping axial envelopes.
+    washer('dial-face', 'dial', 0, 0, rear - 0.10, rear + 0.012, 3.040, 0, { flip: true });
+    washer('dial-bezel', 'gold', 0, 0, rear - 0.23, rear + 0.038, 3.348, 3.076);
+    washer('dial-minute-track', 'chapter', 0, 0, rear - 0.151, rear - 0.102, 3.065, 2.99, { flip: true });
+    for (const [i, mark] of dialMarks.entries()) {
+      const major = i % 5 === 0;
+      bar('index-' + i, major ? 'gold' : 'steel', mark.x, mark.y, rear - 0.153, rear - 0.103,
+        major ? 0.235 : 0.073, major ? 0.083 : 0.029, mark.a);
+    }
+    for (const x of [-1.36, 1.36]) {
+      washer('register-' + x, 'ivory', x, 0.45, rear - 0.167, rear - 0.103, 0.61, 0, { flip: true });
+      washer('register-rim-' + x, 'blue', x, 0.45, rear - 0.191, rear - 0.104, 0.642, 0.615);
+      bar('register-hand-' + x, 'blue', x, 0.45, rear - 0.220, rear - 0.172, 0.71, 0.048, draftBeat * x * 0.09);
+    }
+    washer('moon-bezel', 'gold', 0, -1.44, rear - 0.192, rear - 0.105, 0.783, 0.735);
+    washer('moonphase', 'moon', 0, -1.44, rear - 0.167, rear - 0.104, 0.73, 0, { flip: true, angle: draftBeat * 0.022 });
+    for (let i = 0; i < 3; i++) {
+      const angle = -draftBeat * [0.005, 0.06, 0.29][i] + [1.91, -0.53, 0.16][i];
+      const length = [1.67, 2.42, 2.68][i];
+      const [x, y] = point(length * 0.42, angle);
+      const z = rear - 0.27 - i * 0.057;
+      bar('hand-' + i, i === 2 ? 'gold' : 'blue', x, y, z - 0.036, z, length, [0.102, 0.075, 0.035][i], angle);
+    }
+    stone('dial-hand-cap', 'ruby', 0, 0, rear - 0.522, rear - 0.434, 0.128, true);
+
+    // Two separately driven decks form the impossible gear loop from the designated angle.
+    washer('odd-base', 'perlage', 0, oddY, -0.91, -0.77, 2.38);
+    washer('odd-frame', 'chapter', 0, oddY, -0.72, -0.59, 2.49, 2.39);
+    const oddBridgeZ = -0.268 + explode * 0.42;
+    for (const [i, wheel] of oddRear.entries()) {
+      const heading = atan2(wheel.y - oddY, wheel.x);
+      const [x, y] = point(2.16, heading);
+      washer('odd-stepped-pillar-' + i, 'steel', x, oddY + y, -0.77, oddBridgeZ, 0.093);
+      strut('odd-deck-cock-' + i, 'glass', x, oddY + y, wheel.x, wheel.y,
+        oddBridgeZ, oddBridgeZ + 0.075, 0.162, 0, 0.095);
+      washer('odd-deck-end-' + i, 'steel', wheel.x, wheel.y, oddBridgeZ, oddBridgeZ + 0.075, 0.095);
+    }
+    for (const [deck, group] of [[0, oddTrain], [1, oddRear]]) {
+      const z = -0.47 + deck * 0.56 + explode * deck * 0.42;
+      group.forEach((g, i) => {
+        const id = 'odd-' + deck + '-' + i;
+        wheel(id, g, g.x, g.y, z, z + 0.132, wheelAngle(g, draftBeat), deck === 0 ? 'gold' : 'steel');
+        washer(id + '-arbor', 'blue', g.x, g.y, deck ? oddBridgeZ + 0.076 : -0.77, z + 0.22, 0.047);
+        washer(id + '-chaton', 'gold', g.x, g.y, z + 0.145, z + 0.219, 0.128, 0.071);
+        washer(id + '-jewel', 'ruby', g.x, g.y, z + 0.150, z + 0.214, 0.067, 0.052);
+      });
+    }
+
+    // The escapement's crown is an open sequence of raised blocks. The orthographic
+    // alignment closes the last seam optically, as it does for the stone staircase.
+    const stonePlinth = ease(crownBuild);
+    const crownBase = [
+      ['foot', 'blue', -3.08, -2.91, 6.72, -4.30, -3.70, 6.20],
+      ['shoulder', 'steel', -2.91, -2.76, 6.43, -3.70, -3.00, 8.10],
+      ['deck', 'gold', -2.76, -2.61, 6.20, -3.00, -2.61, 6.90],
+    ];
+    for (const [id, mat, lo, hi, size, builtLo, builtHi, builtSize] of crownBase) {
+      const bottom = mix(lo, builtLo, stonePlinth);
+      const top = mix(hi, builtHi, stonePlinth);
+      const span = mix(size, builtSize, stonePlinth);
+      part('crown-' + id, 'crown', mat, CROWN.a / 2, CROWN.a / 2, bottom, top,
+        { length: span, width: span, crownY: (bottom + top) / 2 });
+    }
+    const crownTop = (i) => {
+      const lift = ease((crownBuild * 1.26 - i / crownSteps.length * 0.28) / 0.93);
+      return crownRise * i - 0.72 * (1 - lift);
+    };
+    for (const [i, [x, z, dx, dz]] of crownSteps.entries()) {
+      const top = crownTop(i);
+      const height = top + 2.60;
+      const mid = top - height / 2;
+      part('crown-step-' + i, 'crown', i % 5 === 2 ? 'steel' : 'gold', x, z, mid - height / 2, top,
+        { length: 0.962, width: 0.962, crownY: mid });
+      const centerX = x + dx * 0.16, centerZ = z + dz * 0.16;
+      part('crown-tread-' + i, 'crown', 'geneva', centerX, centerZ, top + 0.007, top + 0.046,
+        { length: dx ? 0.12 : 0.72, width: dx ? 0.72 : 0.12, crownY: top + 0.0265 });
+    }
+    const i = ((floor(beat) % crownSteps.length) + crownSteps.length) % crownSteps.length;
+    const [x, z, dx, dz] = crownSteps[i];
+    const f = beat - floor(beat);
+    const next = i === crownSteps.length - 1 ? [CROWN.a - CROWN.c, CROWN.a - CROWN.c] : crownSteps[i + 1];
+    const y = mix(crownTop(i), crownTop(i + 1), ease(f)) + 0.16 + sin(PI * f) * 0.48;
+    part('crown-impulse', 'crown-gem', 'ruby', mix(x, next[0], ease(f)), mix(z, next[1], ease(f)), y, y + 0.265,
+      { r: 0.145, crownY: y, dx, dz });
+
+    return { parts };
+  }
+
+  // The drafting plate reads the very same front-face footprints as the renderer.
+  // The outlines deliberately omit buried hardware and retain fine compass pitch circles.
+  function patentStudy(beat = 0) {
+    const { parts } = movementLayout({ beat, reveal: 0 });
+    return parts.filter((p) => p.id === 'case-fluting' || p.shape === 'gear' && p.y < 4 ||
+      /^(orrery-track|orrery-arm|planet-seat|cage-upper|train-\d-(pivot|cock|bridge-end))/.test(p.id));
+  }
+
+  const INSTANCE_VS = `
     layout(location=0) in vec3 aPos;
     layout(location=1) in vec3 aNorm;
     layout(location=2) in vec2 aAttr;
+    layout(location=3) in mat3 aRot;
+    layout(location=6) in vec3 aCenter;
+    layout(location=7) in vec3 aScale;
+    layout(location=8) in vec3 aColor;
+    layout(location=9) in vec3 aMaterial;
+    vec3 profilePosition() {
+      vec3 p = aPos;
+      if (aMaterial.z >= 0.0) {
+        float r = length(p.xy);
+        p.xy *= mix(aMaterial.z, 1.0, clamp((r - 0.5) * 2.0, 0.0, 1.0)) / max(r, 1e-4);
+      }
+      return p;
+    }`;
+  const SHADOW_VS = `#version 300 es
+    ${INSTANCE_VS}
+    uniform mat4 uLightVP;
+    void main() {
+      gl_Position = uLightVP * vec4(aCenter + aRot * (profilePosition() * aScale), 1.0);
+    }`;
+  const SHADOW_FS = `#version 300 es
+    precision highp float;
+    void main() {}`;
+  const SCENE_VS = `#version 300 es
+    ${INSTANCE_VS}
     uniform mat4 uVP, uLightVP;
-    uniform mat3 uRot;
-    uniform vec3 uCenter, uScale, uCamPos, uCamFwd;
-    uniform float uRise;
+    uniform vec3 uCamPos, uCamFwd;
     out vec3 vLocal, vWorld, vNorm;
     out vec4 vShadow;
     out float vBevel, vAO, vViewZ;
+    flat out mat3 uRot;
+    flat out vec3 uColor;
+    flat out vec2 vMaterial;
     void main() {
-      vLocal = aPos;
-      vec3 p = aPos;
-      if (uRise != 0.0) {
-        // Quantized per-tooth climbing crown step; vanishes in gullet (r <= 0.755) so zero wrap-seam tear!
-        float stepU = floor(fract(atan(aPos.y, aPos.x) / 6.2831853 + 0.002) * 18.0) / 18.0 - 0.5;
-        p.z += uRise * smoothstep(0.755, 0.815, length(aPos.xy)) * stepU;
-      }
-      vec3 w = uCenter + uRot * (p * uScale);
+      vLocal = profilePosition();
+      vec3 w = aCenter + aRot * (vLocal * aScale);
       vWorld = w;
-      vec3 invS = 1.0 / max(abs(uScale), vec3(1e-4));
-      vNorm = uRot * (aNorm * invS);
+      vec3 invS = 1.0 / max(abs(aScale), vec3(1e-4));
+      vNorm = aRot * (aNorm * mix(invS, vec3(1.0), aAttr.x));
       vBevel = aAttr.x;
       vAO = aAttr.y;
       vViewZ = dot(w - uCamPos, uCamFwd);
       vShadow = uLightVP * vec4(w, 1.0);
+      uRot = aRot;
+      uColor = aColor;
+      vMaterial = aMaterial.xy;
       gl_Position = uVP * vec4(w, 1.0);
     }`;
 
@@ -145,40 +459,17 @@
     uniform sampler2DShadow uShadowMap;
     uniform vec2 uShadowTexel;
     uniform int uShadowPcf;
-    uniform mat3 uRot;
-    uniform vec3 uCamPos, uColor, uAccent, uKeyDir;
-    uniform float uCamDist, uMat, uBrush, uKick, uSnare, uBreakAmt, uDim, uLume, uTime;
+    flat in mat3 uRot;
+    flat in vec3 uColor;
+    flat in vec2 vMaterial;
+    #define uMat vMaterial.x
+    #define uBrush vMaterial.y
+    uniform vec3 uCamPos, uAccent, uKeyDir;
+    uniform float uCamDist, uKick, uSnare, uBreakAmt, uDim, uLume, uTime;
     uniform vec3 uSpotCenter;
     uniform float uSpotRadius;
-    uniform vec2 uRes;
-    uniform float uDraft, uDraftP, uStoneMix;
-    uniform vec3 uPaper, uInk, uStoneLight, uStoneMid, uStoneSky;
-
-    float h21d(vec2 p) {
-      p = fract(p * vec2(234.34, 435.345));
-      p += dot(p, p + 34.23);
-      return fract(p.x * p.y);
-    }
-    float vnoiseD(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(
-        mix(h21d(i), h21d(i + vec2(1.0, 0.0)), u.x),
-        mix(h21d(i + vec2(0.0, 1.0)), h21d(i + vec2(1.0, 1.0)), u.x),
-        u.y
-      );
-    }
-    // Shared organic paper-to-slate alchemy front (3 -> 4): radiates from central core with crisp paper-fibre eddies
-    float draftSlateFront(vec2 uv, float p) {
-      float asp = uRes.x / max(uRes.y, 1.0);
-      vec2 q = (uv - 0.5) * vec2(asp * 2.0, 2.0);
-      float n1 = vnoiseD(q * 2.4 + vec2(2.7, -1.3));
-      float n2 = vnoiseD(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
-      float rad = clamp(length(q) * 0.52, 0.0, 1.0);
-      float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
-      float sweep = p * 1.46 - 0.20;
-      return smoothstep(front - 0.14, front + 0.14, sweep);
-    }
+    uniform float uStoneMix;
+    uniform vec3 uStoneLight, uStoneMid, uStoneSky;
 
     // Analytic soft-edged rectangular studio softbox in reflection space
     float rectLight(vec3 R, vec3 center, vec3 upHint, vec2 halfSize, float rough) {
@@ -261,33 +552,7 @@
       return fract(p.x * p.y);
     }
 
-    // Unified in-world handover material transformation:
-    //  - 3 -> 4 (uDraft > 0): archival India ink on cotton paper -> molten brass rim -> brushed watchmaker metal
-    //  - 4 -> 1 (uStoneMix > 0): brushed metal cools to sunlit matte pastel architectural stone matching Act I
-    vec3 applyHandover(vec3 col, vec3 N, float NoV, float NoL, float shadow, float isGlass) {
-      if (uDraft > 0.001) {
-        vec2 suv = gl_FragCoord.xy / max(uRes, vec2(1.0));
-        float metalMask = draftSlateFront(suv, uDraftP);
-        float draftLocal = uDraft * (1.0 - metalMask);
-        if (draftLocal > 0.001 || (metalMask > 0.02 && metalMask < 0.98)) {
-          // Clean technical ink edges from bevels + smooth grazing silhouette (NO fwidth(N) triangle diagonals!)
-          float sil = smoothstep(0.42, 0.90, pow(1.0 - NoV, 2.4));
-          float edgeInk = clamp(max(vBevel * 0.90, sil * 0.84), 0.0, 1.0);
-          // Subtle warm watercolour wash inside faces on archival cotton paper
-          vec3 paperLin = pow(max(uPaper, vec3(0.01)), vec3(2.2));
-          vec3 inkLin = pow(max(uInk, vec3(0.005)), vec3(2.2));
-          vec3 faceTint = mix(paperLin * 0.95, paperLin * vec3(0.95, 0.90, 0.84), isGlass > 0.5 ? 0.14 : 0.42);
-          // Rubies & hubs carry vermilion draughtsman callout ink
-          vec3 strokeCol = (uMat > 2.5 && uMat < 3.5) ? mix(inkLin, uColor * 0.65, 0.62) : inkLin;
-          // Along the crossing alchemy front, ink lines transition cleanly into antique burnished brass (never white blowout!)
-          float frontBand = 4.0 * metalMask * (1.0 - metalMask) * uDraft;
-          vec3 edgeBrass = mix(strokeCol, uAccent * 1.15, smoothstep(0.18, 0.68, metalMask));
-          vec3 draftCol = mix(faceTint, edgeBrass, edgeInk * (isGlass > 0.5 ? 0.40 : 0.90));
-          col = mix(col, draftCol, draftLocal);
-          // Crisp golden rim highlight strictly on the darkening metal side of the crossing front
-          col += uAccent * edgeInk * frontBand * smoothstep(0.28, 0.65, metalMask) * 0.65;
-        }
-      }
+    vec3 stoneFinish(vec3 col, vec3 N, float shadow) {
       if (uStoneMix > 0.001) {
         // Cool metallic reflections into matte sunlit pastel architectural stone matching Act I's lighting
         vec3 sunDir = normalize(vec3(-0.36, 0.58, 0.72));
@@ -324,12 +589,63 @@
         spotMask = mix(1.0, 0.015 + 1.18 * pool, uBreakAmt);
       }
 
-      // -------------------------------- Material 9: Exploded-view dashed golden arbor line
-      if (uMat > 8.5) {
-        float dash = smoothstep(0.32, 0.52, sin(vLocal.z * 26.0));
-        if (dash < 0.05) discard;
-        vec3 col = uColor * (1.25 + 0.3 * uKick) * uDim * spotMask;
-        pixel = vec4(col * dash, depthNorm);
+      // Perlage is laid down row by row with a rotating abrasive head. Overlapping
+      // rosettes carry soft tangential highlights and fine concentric scoring.
+      if (uMat > 8.5 && uMat < 9.5) {
+        vec2 st = vWorld.xy * 5.7;
+        float turned = 0.0;
+        vec3 h = normalize(V + uKeyDir);
+        for (int i = -1; i <= 1; i++) {
+          float row = floor(st.y + 0.5) + float(i);
+          float xx = st.x + mod(row, 2.0) * 0.5;
+          vec2 uv = vec2(fract(xx + 0.5) - 0.5, st.y - row);
+          float r = length(uv);
+          float grain = sin(r * 173.0 + 1.9 * sin(r * 63.0)) * exp(-pow(fwidth(r) * 83.0, 2.0));
+          float edge = 1.0 - smoothstep(0.52, 0.57, r);
+          vec3 relief = normalize(vec3(uv * (0.38 + grain * 0.08), 1.0));
+          float shear = pow(max(dot(h, relief), 0.0), 9.0);
+          turned = mix(turned, 0.13 + 0.33 * shear + grain * 0.035, edge);
+        }
+        vec3 base = vec3(0.038, 0.040, 0.047) + uColor * 0.061;
+        vec3 col = base * (0.78 + 1.16 * turned) + vec3(0.045, 0.051, 0.062) * turned;
+        pixel = vec4(col * depthFalloff * (0.46 + 0.54 * shadow) * uDim * spotMask, depthNorm);
+        return;
+      }
+
+      if (uMat > 9.5 && uMat < 10.5) {
+        vec2 p = vLocal.xy;
+        vec2 tile = p * 11.0, cell = floor(tile);
+        float pointLight = hash21(cell);
+        float star = step(0.68, pointLight) * smoothstep(0.105, 0.012, length(fract(tile) - vec2(pointLight, hash21(cell + 17.0))));
+        vec3 enamel = vec3(0.007, 0.017, 0.042) + uColor * 0.078 + vec3(0.9, 0.70, 0.41) * star * 1.3;
+        vec2 m = (p - vec2(0.0, 0.055)) / 0.61;
+        float moon = 1.0 - smoothstep(0.981, 1.012, length(m));
+        float phase = uTime * 0.13 + 0.75;
+        float relief = sqrt(max(1.0 - dot(m, m), 0.0));
+        float crescent = smoothstep(-0.02, 0.04, dot(vec2(m.x, relief), vec2(sin(phase), cos(phase))));
+        float grain = hash21(floor(m * 100.0)) * 0.11;
+        for (int k = 0; k < 8; k++) {
+          float i = float(k) + 1.0;
+          vec2 spot = (vec2(hash21(vec2(i, 2.0)), hash21(vec2(i, 9.0))) - 0.5) * 1.52;
+          float d = length(m - spot);
+          float radius = 0.032 + hash21(vec2(i, 7.0)) * 0.097;
+          grain -= (1.0 - smoothstep(radius * 0.36, radius, d)) * 0.24;
+          grain += exp(-abs(d - radius * 0.89) * 157.0) * 0.055;
+        }
+        vec3 silver = mix(vec3(0.045, 0.055, 0.08), vec3(0.69, 0.62, 0.47) * (0.72 + grain + 0.25 * relief), crescent);
+        pixel = vec4(mix(enamel, silver, moon) * depthFalloff * uDim * spotMask, depthNorm);
+        return;
+      }
+
+      if (uMat > 10.5) {
+        float a = atan(vLocal.y, vLocal.x) / 6.2831853;
+        float tally = abs(fract(a * 96.0 + 0.5) - 0.5);
+        float tick = 1.0 - smoothstep(0.09, 0.09 + max(0.025, fwidth(a * 96.0)), tally);
+        float r = length(vLocal.xy);
+        float dial = smoothstep(0.91, 0.934, r) * (1.0 - smoothstep(0.97, 0.99, r));
+        vec3 col = mix(vec3(0.030, 0.043, 0.057), uColor * 0.66 + 0.09, max(vBevel * 0.83, tick * dial));
+        vec3 spec = studioEnv(reflect(-V, N), 0.16) * (0.13 + vBevel * 0.53);
+        pixel = vec4((col * (0.45 + 0.55 * NoL) + spec) * uDim * depthFalloff * spotMask, depthNorm);
         return;
       }
 
@@ -337,17 +653,16 @@
       if (uMat > 3.5 && uMat < 4.5) {
         vec3 R = reflect(-V, N);
         float fres = pow(1.0 - NoV, 4.2);
-        vec3 envSharp = studioEnv(R, 0.042);
-        vec3 envSoft = studioEnv(R, 0.22);
+        vec3 envSharp = studioEnv(R, mix(0.14, 0.042, fres));
+        vec3 envSoft = envSharp * vec3(0.52, 0.70, 1.00);
         // Deep smoky charcoal-bronze crystal (gears & hairspring clearly visible through!)
         vec3 body = uColor * 0.022 + vec3(0.010, 0.012, 0.016);
         vec3 refl = mix(envSoft * 0.09, envSharp * 0.28, fres) + vBevel * envSharp * 0.22;
         // Smooth razor-thin champagne-silver bevel rim (no shadow-map aliasing on thin crystal bevel!)
         vec3 edgeRim = mix(vec3(0.36, 0.40, 0.48), uAccent, 0.40) * (fres * 0.16 + vBevel * 0.13);
         vec3 col = (body + refl + edgeRim) * depthFalloff * uDim * spotMask;
-        col = applyHandover(col, N, NoV, NoL, shadow, 1.0);
+        col = stoneFinish(col, N, shadow);
         float alpha = clamp(0.45 + fres * 0.34 + vBevel * 0.12, 0.40, 0.78);
-        if (uDraft > 0.001) alpha = mix(alpha, clamp(0.18 + vBevel * 0.55, 0.15, 0.72), uDraft * (1.0 - draftSlateFront(gl_FragCoord.xy / max(uRes, vec2(1.0)), uDraftP)));
         pixel = vec4(col, alpha);
         return;
       }
@@ -368,7 +683,7 @@
         vec3 innerFire = uColor * (0.055 + 0.85 * caustic) * (0.52 + 0.48 * shadow) * (0.28 + 0.72 * domeDepth);
         innerFire += uColor * (uKick * 0.34 + uLume * 0.95) * (0.40 + 0.60 * domeDepth);
         vec3 col = (deepCore + innerFire + surfRefl + vec3(1.0, 0.96, 0.95) * specDot) * depthFalloff * uDim * spotMask;
-        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
+        col = stoneFinish(col, N, shadow);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -423,7 +738,7 @@
         vec3 spec = studioEnv(R, mix(0.28, 0.08, vBevel)) * fres * (0.35 + 0.65 * shadow);
         vec3 col = (baseCol * diff * 0.70 * vAO + spec * 0.34) * depthFalloff * uDim * spotMask;
         if (uLume > 0.5 && ink > 0.3) col += uAccent * ink * 0.55 * uDim;
-        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
+        col = stoneFinish(col, N, shadow);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -434,7 +749,7 @@
         float ang = atan(vLocal.y, vLocal.x);
         // Museum-grade silky Breguet flinqué / rose-engine guilloché (fine radial flutes + subtle concentric waves)
         float inCenter = 1.0 - smoothstep(0.71, 0.735, r);
-        float radialWave = sin(ang * 96.0 + sin(r * 26.0) * 0.65);
+        float radialWave = sin(ang * 72.0 + sin(r * 31.0) * 1.36);
         float fineRing = sin(r * 280.0);
         float fwA = clamp(fwidth(ang) * 90.0, 0.0, 4.0);
         float fwR = clamp(fwidth(r) * 240.0, 0.0, 4.0);
@@ -448,7 +763,6 @@
 
         // Analytic chapter ring (r in [0.74, 0.94]): railway minute track + 12 bold applied gold batons
         float ink = 0.0;
-        float goldInlay = 0.0;
         if (vLocal.z > 0.0 && vBevel < 0.5) {
           float rail1 = 1.0 - smoothstep(0.0028, 0.0065, abs(r - 0.925));
           float rail2 = 1.0 - smoothstep(0.0028, 0.0065, abs(r - 0.875));
@@ -458,28 +772,18 @@
           float fwM = max(fwidth(mIdx), 0.015);
           float mTick = (1.0 - smoothstep(0.08 - fwM, 0.08 + fwM, mDist)) *
                         smoothstep(0.872, 0.878, r) * (1.0 - smoothstep(0.922, 0.928, r));
-          float hIdx = (ang / 6.2831853 + 0.5) * 12.0;
-          float hDist = abs(hIdx - floor(hIdx + 0.5));
-          float fwH = max(fwidth(hIdx), 0.008);
-          bool isCardinal = mod(floor(hIdx + 0.5) + 0.1, 3.0) < 0.5;
-          float hW = isCardinal ? 0.044 : 0.026;
-          float hBaton = (1.0 - smoothstep(hW - fwH, hW + fwH, hDist)) *
-                         smoothstep(0.755, 0.762, r) * (1.0 - smoothstep(0.858, 0.865, r));
           ink = max(max(rail1, rail2), max(mTick, railInner * 0.75));
-          goldInlay = hBaton;
         }
 
         vec3 R = reflect(-V, N);
         float NoL2 = max(dot(N, uKeyDir), 0.0);
         float fres = 0.05 + 0.95 * pow(1.0 - max(dot(N, V), 0.01), 5.0);
-        vec3 baseCol = uColor * (0.96 + 0.028 * radialWave * inCenter * aaA + 0.016 * fineRing * inCenter * aaR);
+        vec3 baseCol = uColor * (0.96 + 0.052 * radialWave * inCenter * aaA + 0.032 * fineRing * inCenter * aaR);
         baseCol = mix(baseCol, uLume > 0.5 ? vec3(0.45, 0.55, 0.65) : vec3(0.045, 0.055, 0.085), ink * 0.88);
         vec3 envG = studioEnv(R, 0.24);
         vec3 enamel = baseCol * (0.18 + 0.74 * NoL2 * (0.24 + 0.76 * shadow)) * 0.68 +
                       mix(vec3(0.20), baseCol, 0.65) * envG * (0.18 + 0.34 * fres) * (0.35 + 0.65 * shadow);
-        vec3 indexCol = uAccent * studioEnv(R, 0.08) * (0.45 + 0.55 * shadow) + uAccent * 0.16;
-        if (uLume > 0.5) indexCol += uAccent * 0.85;
-        vec3 col = mix(enamel, indexCol, goldInlay) * vAO * depthFalloff * uDim * spotMask;
+        vec3 col = enamel * vAO * depthFalloff * uDim * spotMask;
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -489,7 +793,7 @@
         vec2 p = vLocal.xy;
         vec3 R = reflect(-V, N);
         float fres = 0.06 + 0.94 * pow(1.0 - NoV, 5.0);
-        vec3 sky = vec3(0.014, 0.036, 0.145) * (0.65 + 0.40 * NoL);
+        vec3 sky = (vec3(0.014, 0.036, 0.145) + uColor * 0.36) * (0.65 + 0.40 * NoL);
         vec2 gUv = p * 9.5;
         vec2 cid = floor(gUv);
         vec2 fl = fract(gUv) - 0.5;
@@ -497,14 +801,10 @@
         vec2 sp = vec2(hash21(cid + 7.1), hash21(cid + 19.3)) - 0.5;
         float sd = length(fl - sp * 0.62);
         float star = step(0.36, rnd) * smoothstep(0.11, 0.018, sd) * (0.75 + 0.55 * sin(uTime * 2.5 + rnd * 30.0));
-        float m1 = 1.0 - smoothstep(0.24, 0.26, length(p - vec2(0.0, 0.44)));
-        float m2 = 1.0 - smoothstep(0.24, 0.26, length(p - vec2(0.0, -0.44)));
-        float moonMask = max(m1, m2);
-        vec3 moonCol = uAccent * (0.42 + 1.05 * studioEnv(R, 0.12)) * (0.45 + 0.55 * shadow);
-        vec3 col = mix(sky + uAccent * star * 2.4, moonCol, moonMask);
+        vec3 col = sky + uAccent * star * 2.4;
         col += studioEnv(R, 0.045) * fres * 0.52;
         col *= depthFalloff * uDim * spotMask;
-        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
+        col = stoneFinish(col, N, shadow);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -564,20 +864,21 @@
       } else {
         float spread = anisoAmt * 0.42;
         vec3 R1 = normalize(R + B * spread);
-        vec3 R2 = normalize(R - B * spread);
-        envRefl = (studioEnv(R, rough) * 0.44 +
-                   studioEnv(R1, rough + 0.08) * 0.28 +
-                   studioEnv(R2, rough + 0.08) * 0.28);
+        envRefl = studioEnv(R, rough) * 0.66 + studioEnv(R1, rough + 0.12) * 0.34;
       }
 
       vec3 H = normalize(V + uKeyDir);
       float NoH = max(dot(vBevel > 0.5 ? N : Nsurf, H), 0.0);
       float specAlpha = mix(baseRough * 0.85, 0.038, vBevel);
       float D = ggxD(NoH, specAlpha);
-      float directSpec = min(D * 0.16, 4.6) * max(dot(Nsurf, uKeyDir), 0.0) * shadow;
+      float directSpec = min(D * 0.12, 1.68) * max(dot(Nsurf, uKeyDir), 0.0) * shadow;
 
       // Conductors have near-ZERO diffuse (~1.6%): rich deep dark bronze in shadow, luminous brushed streaks!
-      vec3 diffuse = uColor * 0.016 * (0.18 + 0.82 * NoL * shadow);
+      vec3 diffuse = uColor * (0.053 + 0.086 * NoL) * (0.36 + 0.64 * shadow);
+      if (uBrush > 0.5 && uBrush < 1.5) {
+        float lines = sin(vLocal.x * 32.0) * 0.5 + 0.5;
+        diffuse *= 0.72 + 0.52 * lines;
+      }
       float occ = vAO * (0.20 + 0.80 * shadow);
       vec3 spec = F * envRefl * occ + F * vec3(1.12, 1.02, 0.88) * directSpec;
 
@@ -589,7 +890,7 @@
         float edgeFres = pow(1.0 - NoV, 1.9);
         vec3 edgeGlint = mix(F0, vec3(1.0, 0.96, 0.86), 0.62 + 0.38 * edgeFres);
         spec += edgeGlint * (envRefl * 0.58 + directSpec * 0.95) * (0.45 + 0.55 * shadow);
-        spec += edgeGlint * (0.18 + 0.28 * uKick) * edgeFres * (0.42 + 0.58 * shadow);
+        spec += edgeGlint * (0.12 + 0.18 * uKick) * edgeFres * (0.42 + 0.58 * shadow);
       }
 
       // Snare traveling ripple along cathedral gong wire (uBrush > 1.5 signals gong wire)
@@ -608,50 +909,21 @@
       }
 
       vec3 col = (diffuse + spec) * depthFalloff * uDim * spotMask;
-      col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
+      col = stoneFinish(col, N, shadow);
       pixel = vec4(col, depthNorm);
     }`;
 
   const BACKDROP_FS = `#version 300 es
     precision highp float;
     in vec2 v_uv;
-    uniform vec3 uBg, uPaper, uSkyTop, uSkyBot;
-    uniform vec2 uRes;
-    uniform float uBreakAmt, uDraft, uDraftP, uStoneMix;
+    uniform vec3 uBg, uSkyTop, uSkyBot;
+    uniform float uBreakAmt, uStoneMix;
     out vec4 pixel;
-    float h21b(vec2 p) {
-      p = fract(p * vec2(234.34, 435.345));
-      p += dot(p, p + 34.23);
-      return fract(p.x * p.y);
-    }
-    float vnoiseB(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(
-        mix(h21b(i), h21b(i + vec2(1.0, 0.0)), u.x),
-        mix(h21b(i + vec2(0.0, 1.0)), h21b(i + vec2(1.0, 1.0)), u.x),
-        u.y
-      );
-    }
     void main() {
       vec2 uv = (v_uv - 0.5) * vec2(1.77, 1.0);
       float r2 = dot(uv, uv);
       // Deep studio slate with subtle soft center falloff
       vec3 col = uBg * (0.42 + 0.88 * exp(-r2 * 2.2)) * mix(1.0, 0.55, uBreakAmt);
-      if (uDraft > 0.001) {
-        float asp = uRes.x / max(uRes.y, 1.0);
-        vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
-        float n1 = vnoiseB(q * 2.4 + vec2(2.7, -1.3));
-        float n2 = vnoiseB(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
-        float tooth = vnoiseB(gl_FragCoord.xy * 0.45);
-        float rad = clamp(length(q) * 0.52, 0.0, 1.0);
-        float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
-        float metalMask = smoothstep(front - 0.14, front + 0.14, uDraftP * 1.46 - 0.20);
-        // Perceptually smooth ink-wash darkening into slate (pow corrects linear mid-gray blowout!)
-        float paperW = pow(clamp(1.0 - metalMask, 0.0, 1.0), 1.85) * uDraft;
-        vec3 paperLin = pow(max(uPaper * (0.97 + 0.03 * tooth), vec3(0.01)), vec3(2.2));
-        col = mix(col, paperLin, paperW);
-      }
       if (uStoneMix > 0.001) {
         vec3 sky = mix(uSkyBot, uSkyTop, smoothstep(0.05, 0.95, v_uv.y));
         col = mix(col, sky, uStoneMix);
@@ -696,28 +968,13 @@
     precision highp float;
     in vec2 v_uv;
     uniform sampler2D uScene, uBloom;
-    uniform vec2 uTexel, uRes;
-    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime, uDraft, uDraftP, uStoneMix;
+    uniform vec2 uTexel;
+    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime, uStoneMix;
     out vec4 pixel;
 
     vec3 aces(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
     }
-    float h21p(vec2 p) {
-      p = fract(p * vec2(234.34, 435.345));
-      p += dot(p, p + 34.23);
-      return fract(p.x * p.y);
-    }
-    float vnoiseP(vec2 p) {
-      vec2 i = floor(p), f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(
-        mix(h21p(i), h21p(i + vec2(1.0, 0.0)), u.x),
-        mix(h21p(i + vec2(0.0, 1.0)), h21p(i + vec2(1.0, 1.0)), u.x),
-        u.y
-      );
-    }
-
     void main() {
       vec4 center = texture(uScene, v_uv);
       float coc = clamp((abs(center.a - uFocus) - 0.055) * uDofStrength, 0.0, 1.0);
@@ -757,34 +1014,16 @@
       vec3 bloom = texture(uBloom, v_uv).rgb;
       col += bloom * uBloomAmt;
 
-      // Subtle photographic vignette (disabled on un-converted archival cotton paper & cooled Act I sky!)
-      float paperLocal = 0.0;
-      if (uDraft > 0.001) {
-        float asp = uRes.x / max(uRes.y, 1.0);
-        vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
-        float n1 = vnoiseP(q * 2.4 + vec2(2.7, -1.3));
-        float n2 = vnoiseP(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
-        float rad = clamp(length(q) * 0.52, 0.0, 1.0);
-        float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
-        float metalMask = smoothstep(front - 0.14, front + 0.14, uDraftP * 1.46 - 0.20);
-        paperLocal = uDraft * (1.0 - metalMask);
-      }
       vec2 vp = (v_uv - 0.5) * vec2(1.45, 1.0);
-      float vig = mix(clamp(1.0 - dot(vp, vp) * 0.34, 0.58, 1.02), 1.0, max(paperLocal, uStoneMix * 0.85));
-      col *= vig;
-
-      // Exposure + ACES filmic tone map + sRGB gamma (archival paper bypasses ACES so RGB matches Act III 1:1!)
-      vec3 filmic = pow(aces(col * uExposure), vec3(1.0 / 2.2));
-      vec3 linearSrgb = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-      col = mix(filmic, linearSrgb, paperLocal);
+      float vig = mix(clamp(1.0 - dot(vp, vp) * 0.34, 0.58, 1.02), 1.0, uStoneMix * 0.85);
+      col = pow(aces(col * vig * uExposure), vec3(1.0 / 2.2));
 
       // Ultra-fine film grain (deterministic per pixel, subtle motion)
       float g = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * 0.17, vec2(12.9898, 78.233))) * 43758.5453);
-      col += (g - 0.5) * 0.012 * (1.0 - paperLocal * 0.65);
+      col += (g - 0.5) * 0.012;
       pixel = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`;
 
-  // ---------------------------------------------------------------- Math helpers
   function rot3(x, y, z) {
     const cx = cos(x), sx = sin(x), cy = cos(y), sy = sin(y), cz = cos(z), sz = sin(z);
     // Column-major mat3 = Rz * Ry * Rx
@@ -825,17 +1064,6 @@
       }
     }
     return o;
-  }
-
-  function mat4Perspective(fovRad, aspect, near, far) {
-    const f = 1 / Math.tan(fovRad * 0.5);
-    const nf = 1 / (near - far);
-    return new Float32Array([
-      f / aspect, 0, 0, 0,
-      0, f, 0, 0,
-      0, 0, (far + near) * nf, -1,
-      0, 0, 2 * far * near * nf, 0,
-    ]);
   }
 
   function mat4Ortho(l, r, b, t, n, f) {
@@ -1092,162 +1320,14 @@
     }
 
     function upload() {
-      const vao = G.createVertexArray();
       const buffer = G.createBuffer();
-      gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
-      gl.bindVertexArray(null);
-      const mesh = { vao, count: data.length / 8 };
+      const mesh = { buffer, count: data.length / 8 };
       data = [];
       return mesh;
     }
 
-    // 1. Precision Swiss watch gears with fine involute-style teeth & tapered bevelled skeleton spokes
-    function gear(teeth, spokeCount = 5, innerRim = 0.78, hubR = 0.25) {
-      const outer = [], inner = [];
-      const profile = [
-        [0.00, 0.910], [0.14, 0.910], [0.24, 0.955], [0.34, 1.015],
-        [0.44, 1.028], [0.56, 1.028], [0.66, 1.015], [0.76, 0.955], [0.86, 0.910],
-      ];
-      for (let i = 0; i < teeth; i++) {
-        for (const [off, r] of profile) {
-          const a = (TAU * (i + off)) / teeth;
-          outer.push(polar(r, a));
-          inner.push(polar(innerRim, a));
-        }
-      }
-      band(outer, inner, 0.048, 0.10, true, true);
-      ring(hubR, hubR * 0.44, 0.068, 0, TAU, 64, 0.16);
-      for (let i = 0; i < spokeCount; i++) {
-        const a = (i * TAU) / spokeCount;
-        spoke(hubR * 0.88, innerRim * 1.03, 0.095, 0.056, a, 0.036, 0);
-      }
-      return upload();
-    }
-
-    // 2. Authentic Swiss club-tooth lever escape wheel (18 slender forward-raked hooked club teeth + 5-spoke skeleton)
-    function buildEscapeWheel(teeth = 18) {
-      const outer = [], inner = [];
-      // Slender forward-raked Swiss lever club tooth: wide deep gullet, lean curved stem, distinct flat angled club impulse tip!
-      const profile = [
-        [0.00, 0.745], [0.22, 0.745], [0.34, 0.815], [0.49, 0.915],
-        [0.64, 1.015], [0.76, 1.040], [0.81, 0.985], [0.64, 0.925],
-        [0.50, 0.840], [0.40, 0.745],
-      ];
-      for (let i = 0; i < teeth; i++) {
-        for (const [off, r] of profile) {
-          const a = (TAU * (i + off)) / teeth;
-          outer.push(polar(r, a));
-          inner.push(polar(0.665, a));
-        }
-      }
-      band(outer, inner, 0.044, 0.14, true, true);
-      ring(0.24, 0.10, 0.068, 0, TAU, 56, 0.16);
-      for (let i = 0; i < 5; i++) {
-        const a = (i * TAU) / 5;
-        spoke(0.21, 0.680, 0.072, 0.044, a, 0.032, 0);
-      }
-      return upload();
-    }
-
-    // 3. Swiss lever pallet fork (anchor arms + tapered stem + fork horns)
-    function buildPalletFork() {
-      // Main stem from pivot (0,0) down to (-0.95, 0)
-      spoke(0.05, 0.92, 0.11, 0.065, PI, 0.038, 0);
-      // Fork notch horns at end of stem
-      bevelBar(-0.96, 0.065, 0.045, 0.18, 0.22, 0.036, 0);
-      bevelBar(-0.96, -0.065, 0.045, 0.18, -0.22, 0.036, 0);
-      // Two anchor pallet arms arching toward escape wheel
-      bevelBar(0.26, 0.30, 0.095, 0.62, 0.84, 0.040, 0);
-      bevelBar(0.26, -0.30, 0.095, 0.62, -0.84, 0.040, 0);
-      ring(0.16, 0.06, 0.056, 0, TAU, 40, 0.18);
-      return upload();
-    }
-
-    // 4. Rectangular faceted ruby pallet stone
-    function buildPalletStone() {
-      bevelBar(0, 0, 0.10, 0.24, 0, 0.048, 0, 0.22, 1.0);
-      return upload();
-    }
-
-    // 5. Sculpted smoked-glass crescent/teardrop balance bridge (inspired by mockup!)
-    function buildGlassBridge() {
-      const segs = 128;
-      const pts = [];
-      for (let i = 0; i < segs; i++) {
-        const a = (i * TAU) / segs;
-        // Kidney / teardrop silhouette: full circular lobe around balance + sculpted swept tail toward lower-inner jewel
-        const tail = exp(-pow(atan2(sin(a + 1.05), cos(a + 1.05)) * 1.45, 2));
-        const r = 1.0 + 0.44 * tail;
-        pts.push([r * cos(a), r * sin(a)]);
-      }
-      const depth = 0.058, bz = depth * 0.56, bev = 0.055, S = 0.70710678;
-      const center = [0.08, -0.10];
-      for (let i = 0; i < segs; i++) {
-        const j = (i + 1) % segs;
-        const p0 = pts[i], p1 = pts[j];
-        const i0 = [mix(p0[0], center[0], bev), mix(p0[1], center[1], bev)];
-        const i1 = [mix(p1[0], center[0], bev), mix(p1[1], center[1], bev)];
-        const n0 = norm3([p0[0] - center[0], p0[1] - center[1], 0]);
-        const n1 = norm3([p1[0] - center[0], p1[1] - center[1], 0]);
-        const nF = [0, 0, 1], nB = [0, 0, -1];
-        const nBF0 = [n0[0] * S, n0[1] * S, S], nBF1 = [n1[0] * S, n1[1] * S, S];
-        const nBB0 = [n0[0] * S, n0[1] * S, -S], nBB1 = [n1[0] * S, n1[1] * S, -S];
-        triSmooth([center[0], center[1], depth], nF, [i0[0], i0[1], depth], nF, [i1[0], i1[1], depth], nF, 0, 1.0);
-        triSmooth([center[0], center[1], -depth], nB, [i1[0], i1[1], -depth], nB, [i0[0], i0[1], -depth], nB, 0, 0.9);
-        quadSmooth([p0[0], p0[1], bz], nBF0, [p1[0], p1[1], bz], nBF1, [i1[0], i1[1], depth], nBF1, [i0[0], i0[1], depth], nBF0, 1, 1.0);
-        quadSmooth([p0[0], p0[1], -bz], n0, [p1[0], p1[1], -bz], n1, [p1[0], p1[1], bz], n1, [p0[0], p0[1], bz], n0, 0, 0.88);
-        quadSmooth([i0[0], i0[1], -depth], nBB0, [i1[0], i1[1], -depth], nBB1, [p1[0], p1[1], -bz], nBB1, [p0[0], p0[1], -bz], nBB0, 1, 0.9);
-      }
-      return upload();
-    }
-
-    // 6. Poised balance wheel (thin chamfered rim + 3 slim spokes + 12 radial timing poise weights)
-    function buildBalanceWheel() {
-      ring(1.0, 0.90, 0.048, 0, TAU, 128, 0.16);
-      for (let i = 0; i < 3; i++) {
-        const a = (i * TAU) / 3 + 0.35;
-        spoke(0.14, 0.92, 0.068, 0.044, a, 0.032, 0);
-      }
-      // 12 tiny gold timing screws projecting around the rim (signature macro horology detail!)
-      for (let i = 0; i < 12; i++) {
-        const a = (i * TAU) / 12 + 0.12;
-        bevelBar(1.035 * cos(a), 1.035 * sin(a), 0.040, 0.085, a, 0.028, 0, 0.22);
-      }
-      return upload();
-    }
-
-    // 7. Sleek tapered watchmaker's balance cock (pointer bridge arching to central ruby chaton)
-    function buildBalanceCock() {
-      spoke(0.18, 1.08, 0.115, 0.048, PI * 0.5, 0.034, 0);
-      ring(0.21, 0.11, 0.048, 0, TAU, 44, 0.18);
-      return upload();
-    }
-
-    // 8. Fine 14-turn blued-steel Archimedean spiral hairspring
-    function buildHairspring(turns = 14) {
-      const a = [], b = [];
-      const stepsPerTurn = 36;
-      const total = turns * stepsPerTurn;
-      for (let i = 0; i <= total; i++) {
-        const u = i / total;
-        const ang = i * (TAU / stepsPerTurn);
-        const r = mix(0.19, 0.87, u);
-        a.push(polar(r + 0.0085, ang));
-        b.push(polar(r - 0.0085, ang));
-      }
-      band(a, b, 0.020, 0.22, false, false);
-      return upload();
-    }
-
-    // 9. Smooth domed gemstone cabochon (oblate hemisphere with exact analytic spherical normals!)
     function buildCabochon() {
       const segs = 36, rings = 10;
       for (let r = 0; r < rings; r++) {
@@ -1275,522 +1355,128 @@
       return upload();
     }
 
-    // 10. Turned gold chaton bezel setting cradling a cabochon
-    function buildChaton() {
-      ring(1.0, 0.68, 0.14, 0, TAU, 56, 0.22);
-      return upload();
-    }
+    const meshes = {};
+    ring(1, 0.5, 0.5, 0, TAU, 120, 0.13);
+    meshes.ring = upload();
+    disc(1, 0.5, 120, 0.035);
+    meshes.disc = upload();
+    bevelBar(0, 0, 1, 1, 0, 0.5, 0, 0.065);
+    meshes.bar = upload();
+    meshes.gem = buildCabochon();
+    // Two recessed slots around the center are modeled in the head, not painted.
+    ring(1, 0.15, 0.5, 0.09, PI - 0.18, 30, 0.14);
+    ring(1, 0.15, 0.5, PI + 0.09, PI - 0.18, 30, 0.14);
+    disc(0.98, 0.15, 40, 0.035);
+    meshes.screw = upload();
 
-    // 11. Slotted watch screw with recessed dark central slot
-    function buildScrew() {
-      ring(1.0, 0.10, 0.12, 0.12, PI - 0.24, 28, 0.20);
-      ring(1.0, 0.10, 0.12, PI + 0.12, PI - 0.24, 28, 0.20);
-      disc(0.82, 0.05, 32, 0.06);
-      return upload();
-    }
+    const turns = 7, segments = 210;
+    const spiral = (i, offset) => {
+      const t = i / segments;
+      return polar(mix(0.088, 0.281, t) + offset, t * TAU * turns);
+    };
+    const steps = Array.from({ length: segments + 1 }, (_, i) => i);
+    band(steps.map((i) => spiral(i, 0.006)), steps.map((i) => spiral(i, -0.006)), 0.5, 0.16, false);
+    meshes.spring = upload();
 
-    // 12. Tourbillon cage (chamfered ring + 3 graceful lyre/cross bridge arms + central jewel mount)
-    function buildTourbillonCage() {
-      ring(1.0, 0.90, 0.050, 0, TAU, 128, 0.16);
-      for (let i = 0; i < 3; i++) {
-        const a = (i * TAU) / 3;
-        spoke(0.18, 0.92, 0.084, 0.054, a, 0.036, 0.055);
-        spoke(0.18, 0.92, 0.084, 0.054, a + PI / 3, 0.032, -0.055);
+    for (const [n, outer] of profiles) {
+      const pitch = pitchRadius(n);
+      const rim = pitch * 0.77;
+      const hub = pitch * 0.255;
+      const angles = outer.map(([x, y]) => atan2(y, x));
+      band(outer, angles.map((a) => polar(rim, a)), 0.5, 0.075, true, true);
+      ring(hub, boreFor(n), 0.435, 0, TAU, 48, 0.10);
+      const spokes = n < 20 ? 4 : 5;
+      for (let i = 0; i < spokes; i++) {
+        const a = i * TAU / spokes + 0.18;
+        // The narrow scarf joint is inside the single wheel blank.
+        spoke(hub - 0.012, rim + 0.014, pitch * 0.122, pitch * 0.23, a, 0.37);
       }
-      ring(0.22, 0.11, 0.072, 0, TAU, 44, 0.18);
-      return upload();
+      meshes['gear' + n] = upload();
     }
 
-    // 13. Precision toothed rack bar (for the impossible Penrose triangle of racks!)
-    function buildRackBar(teeth = 13) {
-      // Main bevelled beam spanning [-1.05, +1.05] so equilateral corners overlap tightly!
-      bevelBar(0, -0.02, 0.21, 2.18, 0, 0.075, 0, 0.14, 1.0);
-      // 13 crisp trapezoidal bevelled rack teeth along the outward (+Y) edge
-      for (let i = 0; i < teeth; i++) {
-        const tx = mix(-0.84, 0.84, i / (teeth - 1));
-        bevelBar(tx, 0.125, 0.095, 0.075, 0, 0.062, 0, 0.18, 0.96);
-      }
-      return upload();
-    }
+    return meshes;
+  }
 
-    // 14. Faceted Dauphine watch hand (two crisp angled planes meeting at a bright center spine!)
-    function buildDauphineHand() {
-      const tip = [1.0, 0, 0.008];
-      const tail = [-0.22, 0, 0.008];
-      const crest = [0.04, 0, 0.056];
-      const left = [0.02, 0.078, 0.004];
-      const right = [0.02, -0.078, 0.004];
-      const back = [0.04, 0, -0.018];
-      // Upper faceted diamond planes (bevel=1 along spine edges for razor catchlights!)
-      triFlat(crest, left, tip, 1, 1.0);
-      triFlat(crest, tip, right, 0, 0.92);
-      triFlat(crest, tail, left, 0, 0.92);
-      triFlat(crest, right, tail, 1, 1.0);
-      // Underside
-      triFlat(back, tip, left, 0, 0.78);
-      triFlat(back, right, tip, 0, 0.78);
-      triFlat(back, left, tail, 0, 0.78);
-      triFlat(back, tail, right, 0, 0.78);
-      return upload();
-    }
+  const actCameras = {
+    orrery: { target: [0, -0.05, 0.05], pitch: 0.19, yaw: -0.16, size: 3.97, focus: 0.22 },
+    escapement: { target: [0, CROWN.y - 0.05, 0], pitch: 0.08, yaw: -0.05, size: 3.13, focus: 0.32 },
+    tourbillon: { target: [1.67, -1.08, -0.08], pitch: 0.43, yaw: 0.42, size: 1.68, focus: 0.16 },
+    'odd-train': { target: [0, oddY, -0.10], pitch: 0, yaw: 0, size: 2.76, focus: 0.14 },
+    dial: { target: [0.02, 0.03, -0.91], pitch: -0.15, yaw: PI + 0.11, size: 3.88, focus: 0.11 },
+  };
 
-    // 15. Astrolabe Filigree Rete (off-center ecliptic ring + outer ring + 8 flame star pointers!)
-    function buildRete() {
-      // Outer structural filigree ring
-      ring(0.95, 0.89, 0.024, 0, TAU, 128, 0.18);
-      // Off-center ecliptic ring (classic astrolabe!)
-      const eclO = [], eclI = [];
-      const segs = 96;
-      for (let i = 0; i < segs; i++) {
-        const a = (i * TAU) / segs;
-        eclO.push([0.56 * cos(a), 0.22 + 0.56 * sin(a), 0.012]);
-        eclI.push([0.48 * cos(a), 0.22 + 0.48 * sin(a), 0.012]);
-      }
-      band(eclO, eclI, 0.024, 0.18, true, false);
-      // Cross equatorial filigree bars
-      spoke(0.14, 0.90, 0.042, 0.028, 0, 0.020, 0.008);
-      spoke(0.14, 0.90, 0.042, 0.028, PI, 0.020, 0.008);
-      spoke(0.14, 0.90, 0.042, 0.028, PI * 0.5, 0.020, 0.008);
-      spoke(0.14, 0.90, 0.042, 0.028, -PI * 0.5, 0.020, 0.008);
-      // 8 curved flame-tip star pointers reaching inward from rings
-      const ptrAngles = [0.45, 1.15, 2.02, 2.75, 3.62, 4.35, 5.18, 5.88];
-      for (let i = 0; i < ptrAngles.length; i++) {
-        const a = ptrAngles[i];
-        const rStart = i % 2 === 0 ? 0.89 : 0.58;
-        const rEnd = i % 2 === 0 ? 0.62 : 0.34;
-        spoke(rEnd, rStart, 0.012, 0.048, a, 0.022, 0.016);
-      }
-      ring(0.15, 0.07, 0.036, 0, TAU, 40, 0.20);
-      return upload();
-    }
-
-    // 16. Ivory Graduated Arc + surrounding stepped polished gold bezel frame
-    function buildIvoryArc() {
-      ring(0.985, 0.725, 0.040, -1.04, 2.08, 96, 0.08);
-      return upload();
-    }
-
-    function buildIvoryBezel() {
-      // Outer golden rim, inner golden rim, backing plate, and end-cap walls
-      ring(1.022, 0.975, 0.062, -1.07, 2.14, 112, 0.18);
-      ring(0.735, 0.692, 0.060, -1.07, 2.14, 112, 0.18);
-      ring(1.015, 0.700, 0.030, -1.065, 2.13, 96, 0.14);
-      // Two end-cap gold bars sealing the arc ends
-      for (const a of [-1.055, 1.055]) {
-        bevelBar(0.858 * cos(a), 0.858 * sin(a), 0.044, 0.33, a, 0.062, 0, 0.20);
-      }
-      return upload();
-    }
-
-    // 17. Exploded-view slender dashed arbor rod (along Z from -1 to +1)
-    function buildAxisLine() {
-      const segs = 12, r = 0.012;
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i * TAU) / segs, a1 = ((i + 1) * TAU) / segs;
-        const n0 = [cos(a0), sin(a0), 0], n1 = [cos(a1), sin(a1), 0];
-        quadSmooth(
-          [r * n0[0], r * n0[1], -1], n0, [r * n1[0], r * n1[1], -1], n1,
-          [r * n1[0], r * n1[1], 1], n1, [r * n0[0], r * n0[1], 1], n0, 0, 1.0
-        );
-      }
-      return upload();
-    }
-
-    // 18. Climbing-Crown Stepped Ratchet-Stair Block (16 of these form the impossible climbing escape crown!)
-    // Split into clean architectural step column + separate ratchet tooth nose so 4->1 can retract the noses cleanly!
-    function buildCrownStep() {
-      // Main stepped stair-block column
-      bevelBar(0.0, 0.0, 0.30, 0.34, 0, 0.22, -0.15, 0.15, 0.96);
-      // Crisp bright stepped top tread cap overhanging slightly like a watchmaker's stair tread
-      bevelBar(0.0, 0.0, 0.33, 0.37, 0, 0.036, 0.068, 0.20, 1.0);
-      // Secondary lower architectural collar moulding on the column flank
-      bevelBar(0.0, 0.0, 0.32, 0.35, 0, 0.026, -0.09, 0.20, 0.90);
-      return upload();
-    }
-    function buildCrownNose() {
-      // Forward-raked Swiss club-tooth ratchet nose projecting outward along +X from the step
-      bevelBar(0.24, 0.045, 0.105, 0.23, 0.34, 0.052, 0.025, 0.20, 1.0);
-      return upload();
-    }
-
-    // 19. Climbing-Crown Inner Wheel Core (spoked base ring sitting cleanly under the 16 climbing steps)
-    function buildCrownCore() {
-      ring(0.76, 0.62, 0.052, 0, TAU, 96, 0.16);
-      ring(0.28, 0.12, 0.078, 0, TAU, 56, 0.18);
-      for (let i = 0; i < 5; i++) {
-        const a = (i * TAU) / 5;
-        spoke(0.24, 0.65, 0.088, 0.054, a, 0.038, 0);
-      }
-      return upload();
-    }
-
-    // 20. Mainspring Barrel Drum (36-tooth outer brass barrel rim + deep recessed chamber)
-    function buildBarrelDrum() {
-      const outer = [], inner = [], teeth = 36;
-      const profile = [
-        [0.00, 0.93], [0.18, 0.93], [0.30, 1.01], [0.50, 1.02], [0.70, 1.01], [0.82, 0.93],
-      ];
-      for (let i = 0; i < teeth; i++) {
-        for (const [off, r] of profile) {
-          const a = (TAU * (i + off)) / teeth;
-          outer.push(polar(r, a));
-          inner.push(polar(0.81, a));
-        }
-      }
-      band(outer, inner, 0.11, 0.12, true, true);
-      // Recessed dark metallic barrel floor sitting at z = -0.08
-      const segs = 64, rF = 0.83, zF = -0.075;
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i * TAU) / segs, a1 = ((i + 1) * TAU) / segs;
-        triSmooth([0, 0, zF], [0, 0, 1], [rF * cos(a0), rF * sin(a0), zF], [0, 0, 1], [rF * cos(a1), rF * sin(a1), zF], [0, 0, 1], 0, 0.48);
-        triSmooth([0, 0, zF - 0.03], [0, 0, -1], [rF * cos(a1), rF * sin(a1), zF - 0.03], [0, 0, -1], [rF * cos(a0), rF * sin(a0), zF - 0.03], [0, 0, -1], 0, 0.65);
-      }
-      return upload();
-    }
-
-    // 21. Bold 5.5-turn Blued-Steel Mainspring Coil (visibly tightens inside the barrel during build!)
-    function buildMainspringCoil(turns = 5.5) {
-      const a = [], b = [];
-      const stepsPerTurn = 36, total = Math.round(turns * stepsPerTurn);
-      for (let i = 0; i <= total; i++) {
-        const u = i / total;
-        const ang = i * (TAU / stepsPerTurn);
-        const r = mix(0.24, 0.78, u);
-        a.push(polar(r + 0.022, ang));
-        b.push(polar(r - 0.022, ang));
-      }
-      band(a, b, 0.046, 0.18, false, false);
-      return upload();
-    }
-
-    // 22. Skeletonized 24-tooth Sawtooth Steel Ratchet Wheel (open spoked center shows coiled blued mainspring beneath!)
-    function buildRatchetWheel(teeth = 24) {
-      const outer = [], inner = [];
-      const profile = [
-        [0.00, 0.84], [0.06, 1.03], [0.16, 1.03], [0.58, 0.91], [0.92, 0.84],
-      ];
-      for (let i = 0; i < teeth; i++) {
-        for (const [off, r] of profile) {
-          const a = (TAU * (i + off)) / teeth;
-          outer.push(polar(r, a));
-          inner.push(polar(0.70, a));
-        }
-      }
-      band(outer, inner, 0.048, 0.14, true, true);
-      ring(0.28, 0.12, 0.068, 0, TAU, 48, 0.18);
-      for (let i = 0; i < 5; i++) {
-        const a = (i * TAU) / 5;
-        spoke(0.25, 0.72, 0.088, 0.056, a, 0.036, 0);
-      }
-      return upload();
-    }
-
-    // 23. Watchmaker's Winding Click Pawl (pivoted beak engaging the ratchet + curved click spring tail)
-    function buildWindingClick() {
-      ring(0.18, 0.07, 0.056, 0, TAU, 40, 0.20);
-      // Forward curved pawl arm + sharp ratchet-locking beak reaching to (+0.78, -0.06)
-      bevelBar(0.36, 0.04, 0.14, 0.68, 0.08, 0.044, 0, 0.18, 1.0);
-      bevelBar(0.68, -0.06, 0.11, 0.28, -0.68, 0.044, 0, 0.20, 1.0);
-      // Slender trailing click-spring finger reaching back-left
-      bevelBar(-0.42, -0.08, 0.055, 0.76, -0.22, 0.032, 0, 0.20, 0.95);
-      return upload();
-    }
-
-    // Build all meshes once
-    const wheels = [
-      gear(48, 5, 0.79, 0.24),
-      gear(36, 5, 0.77, 0.25),
-      gear(30, 4, 0.76, 0.26),
-      gear(32, 5, 0.78, 0.24), // odd-train equal-size gear!
-      gear(24, 4, 0.74, 0.27),
-    ];
-    const pinion = gear(16, 4, 0.64, 0.28);
-    const escapeWheel = buildEscapeWheel(18);
-    const crownStep = buildCrownStep();
-    const crownNose = buildCrownNose();
-    const crownCore = buildCrownCore();
-    const barrelDrum = buildBarrelDrum();
-    const mainspringCoil = buildMainspringCoil(5.5);
-    const ratchetWheel = buildRatchetWheel(24);
-    const windingClick = buildWindingClick();
-    disc(0.84, 0.030, 72, 0.06); const barrelGlass = upload();
-    const palletFork = buildPalletFork();
-    const palletStone = buildPalletStone();
-    const glassBridge = buildGlassBridge();
-    const balanceWheel = buildBalanceWheel();
-    const balanceCock = buildBalanceCock();
-    const hairspring = buildHairspring(14);
-    const cabochon = buildCabochon();
-    const chaton = buildChaton();
-    const screw = buildScrew();
-    const tourbCage = buildTourbillonCage();
-    const rackBar = buildRackBar(13);
-    const dauphineHand = buildDauphineHand();
-    const rete = buildRete();
-    const ivoryArc = buildIvoryArc();
-    const ivoryBezel = buildIvoryBezel();
-    const axisLine = buildAxisLine();
-
-    ring(1.0, 0.885, 0.048, 0, TAU, 144, 0.16); const armRing = upload();
-    ring(1.0, 0.942, 0.032, 0, TAU, 128, 0.18); const thinRing = upload();
-    ring(1.0, 0.974, 0.020, 0, TAU, 112, 0.20); const gongWire = upload();
-    disc(1.0, 0.042, 112, 0.04); const dialPlate = upload();
-    ring(1.055, 0.955, 0.095, 0, TAU, 128, 0.20); const dialBezel = upload();
-    ring(1.0, 0.88, 0.036, 0, TAU, 80, 0.20); const subDialRing = upload();
-    // Scalloped classic double-cloud moon-phase cover mask (lower half + twin cloud lobes)
-    ring(1.01, 0.02, 0.028, PI + 0.05, PI - 0.10, 48, 0.12);
-    for (const cx of [-0.42, 0.42]) {
-      const segs = 28, rC = 0.38;
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i * TAU) / segs, a1 = ((i + 1) * TAU) / segs;
-        triSmooth([cx, -0.10, 0.028], [0, 0, 1], [cx + rC * cos(a0), -0.10 + rC * sin(a0), 0.028], [0, 0, 1], [cx + rC * cos(a1), -0.10 + rC * sin(a1), 0.028], [0, 0, 1], 0, 0.98);
-      }
-    }
-    const moonCover = upload();
-    bevelBar(0.48, 0, 0.038, 1.0, 0, 0.024, 0, 0.22); const planetArm = upload();
-    bevelBar(0.45, 0, 0.075, 0.95, 0, 0.038, 0, 0.18); const hammerBar = upload();
-
+  function cameraMix(a, b, p) {
     return {
-      wheels, pinion, escapeWheel, crownStep, crownNose, crownCore, barrelDrum, mainspringCoil, ratchetWheel,
-      windingClick, barrelGlass, palletFork, palletStone, glassBridge, balanceWheel,
-      balanceCock, hairspring, cabochon, chaton, screw, tourbCage, rackBar, dauphineHand,
-      rete, ivoryArc, ivoryBezel, axisLine, armRing, thinRing, gongWire, dialPlate,
-      dialBezel, subDialRing, moonCover, planetArm, hammerBar,
+      target: a.target.map((v, i) => mix(v, b.target[i], p)),
+      pitch: mix(a.pitch, b.pitch, p),
+      yaw: a.yaw + atan2(sin(b.yaw - a.yaw), cos(b.yaw - a.yaw)) * p,
+      size: mix(a.size, b.size, p),
+      focus: mix(a.focus, b.focus, p),
     };
   }
 
-  // ---------------------------------------------------------------- Chapter Arrangements
-  // Every slot: [x, y, z, rx, ry, rz, scale, visible]
-  // Uniform slot structure guarantees smooth continuous morphing with zero cuts or pops.
-  const orbit = (r, a, z = 0) => [r * cos(a), r * sin(a), z];
+  const PROCESSION = ['orrery', 'tourbillon', 'dial', 'odd-train', 'escapement', 'orrery', 'dial', 'tourbillon', 'escapement'];
+  const materials = {
+    gold: [0, 'gold'], steel: [1, 'steel'], blue: [2, 'blue'], ruby: [3, 'ruby'],
+    glass: [4, 'steel'], ivory: [5, 'ivory', 1], dial: [6, 'dial'], aventurine: [7, 'blue'],
+    copper: [8, 'copper'], perlage: [9, 'blue'], geneva: [1, 'steel', 1], moon: [10, 'blue'],
+    chapter: [11, 'gold'],
+  };
+  const draftCam = { target: [0, 0, 0], pitch: 0, yaw: 0, size: DRAFT_SIZE, focus: 0 };
+  const barrelCamera = { target: [-1.59, 0.81, -0.22], pitch: 0.30, yaw: -0.29, size: 1.47, focus: 0 };
+  const stairCam = { target: [0, CROWN.y, 0], pitch: 0, yaw: 0, size: (CROWN.a * 0.95 + 2.2) * CROWN.scale, focus: 0 };
+  const draftHalfScale = (asp) => max(1, 1.6 / asp);
 
-  function arrangement(chapter, bar, beat) {
-    const sway = 0.055 * sin(bar * 0.85);
-
-    // Default hero arrangement: ORRERY (framed like 02-clockwork-orrery.jpg: monumental centered sculpture, dark surround!)
-    const rings = [
-      [0, 0, -0.48,  0.14,  0.18,  0.06, 2.38, 1],
-      [0, 0, -0.24, -0.34,  0.38, -0.10, 2.04, 1],
-      [0, 0, -0.02,  0.46, -0.34,  0.16, 1.72, 1],
-      [0, 0, -0.16, -0.18, -0.52,  0.28, 1.44, 0.95],
-    ];
-    // 5 interlocking central skeleton gears brought slightly forward so they sparkle cleanly inside the rings!
-    const gears = [
-      [ 0.00,  0.36,  0.04, 0, 0, 0, 0.74, 1],
-      [-0.72,  0.54, -0.12, 0, 0, 0, 0.58, 1],
-      [ 0.72,  0.54, -0.14, 0, 0, 0, 0.56, 1],
-      [-0.50, -0.48, -0.14, 0, 0, 0, 0.64, 1],
-      [ 0.52, -0.46, -0.16, 0, 0, 0, 0.60, 1],
-    ];
-    // Left & right balance wheel assemblies on dark smoked-glass kidney bridges sitting cleanly IN FRONT!
-    const balances = [
-      [-1.46, -0.12, 0.76, 0.05,  0.22, -0.14, 0.66, 1],
-      [ 1.46, -0.08, 0.76, 0.04, -0.22,  0.14, 0.66, 1],
-    ];
-    // Flanking ivory graduated arcs neatly embracing the outside of the left & right balances!
-    const arcs = [
-      [-0.98, -0.10, 0.44, 0.04,  0.14, PI + 0.12, 1.70, 1],
-      [ 0.98,  0.08, 0.44, 0.04, -0.14,      0.12, 1.70, 1],
-    ];
-    // Escape wheel + pallet fork (subtly tucked in orrery, HERO in escapement)
-    const escape = [0.00, -0.02, -0.42, 0, 0, 0, 0.44, 0.0];
-    const pallet = [0.00, -0.95, -0.40, 0, 0, 0, 0.42, 0.0];
-    // Dial face assembly (hidden behind in movement chapters, HERO in dial)
-    const dial = [0, 0, -0.90, 0, PI, 0, 0.42, 0.0];
-    // Penrose triangle of racks (hidden unless odd-train)
-    const penrose = [0, 0, 0.40, 0, 0, 0, 0.001, 0.0];
-    // Refined central ruby sun
-    const sun = [0, 0.04, 0.34, 0, 0, 0, 0.145, 1.0];
-    // Planets on golden arms
-    const planets = [0, 1, 2].map((i) => {
-      const a = i * (TAU / 3) + bar * 0.34 + 0.08 * sin(beat * PI * 0.5 + i);
-      const rad = 0.88 + i * 0.30;
-      return [...orbit(rad, a, 0.22 + i * 0.08), 0, 0, a, 0.095 + i * 0.015, 1.0];
-    });
-    // Camera framing defaults: [camDist, camPitch, camYaw, camRoll, focusZ]
-    let cam = [8.7, -0.10, -0.08, -0.018, 0.45];
-
-    if (chapter === 'escapement') {
-      // EXTREME MACRO BEAT SHOWPIECE: oblique Penrose climbing-crown escape wheel + ruby pallet fork + huge balance!
-      // Crown tilted rx = -0.81 (-(PI/2 - 0.76)) so straight-on view sees the exact 0.76 rad isometric climbing illusion!
-      escape.splice(0, 8, -0.34, 0.16, 0.44, -0.81, 0.0, 0.0, 1.42, 1.0);
-      pallet.splice(0, 8,  0.56, -0.44, 0.52, 0.18, -0.18, 0.78, 0.94, 1.0);
-      balances[0] = [1.20, -0.46, 0.58, 0.12, -0.22, -0.38, 0.78, 1.0];
-      balances[1] = [-1.55, -0.78, -0.95, 0.10, 0.20, 0.15, 0.44, 0.38];
-      gears[0] = [-1.34,  0.76, -1.00, 0.12, 0.08, 0, 0.70, 0.82];
-      gears[1] = [ 1.28,  0.84, -1.18, 0.10, -0.12, 0, 0.60, 0.78];
-      gears[2] = [-0.94, -0.96, -1.08, 0.15, 0.06, 0, 0.64, 0.78];
-      gears[3] = [ 0.18,  0.04, -1.28, 0.08, 0.04, 0, 0.84, 0.68];
-      gears[4] = [ 1.55,  0.10, -1.32, 0.10, -0.10, 0, 0.52, 0.58];
-      rings[0] = [0, 0, -1.38, 0.24, 0.18, 0, 2.24, 0.62];
-      rings[1] = [0, 0, -1.58, -0.32, 0.42, 0, 1.88, 0.42];
-      rings[2] = [0, 0, -1.70, 0.45, -0.35, 0, 1.50, 0.0];
-      rings[3] = [0, 0, -1.75, 0, 0, 0, 1.10, 0.0];
-      arcs[0] = [-1.8, 0, -1.4, 0, 0.4, PI, 0.01, 0.0];
-      arcs[1] = [ 1.8, 0, -1.4, 0, -0.4, 0, 0.01, 0.0];
-      sun.splice(0, 8, -0.34, 0.16, 0.56, -0.81, 0.0, 0, 0.15, 1.0);
-      planets.forEach((p) => { p[6] = 0.01; p[7] = 0.0; });
-      cam = [7.8, -0.02, 0.02, 0.008, 0.52];
-    }
-
-    if (chapter === 'tourbillon') {
-      // CENTERED 3-AXIS FLYING TOURBILLON: nested architectural cages spinning on crossed axes!
-      const tSpin = bar * 0.62;
-      rings[0] = [0, 0, 0.15,  0.38 + tSpin * 0.55,  0.22 + tSpin * 0.40,  0.18, 2.08, 1.0];
-      rings[1] = [0, 0, 0.15, -0.78 - tSpin * 0.72,  0.66 + tSpin * 0.52, -0.30, 1.66, 1.0];
-      rings[2] = [0, 0, 0.15,  0.54 + tSpin * 0.48, -0.88 - tSpin * 0.80,  0.65, 1.28, 1.0];
-      rings[3] = [0, 0, -0.90, 0.18, -0.24, 0, 0.01, 0.0];
-      balances[0] = [0.0, 0.0, 0.16, 0.24 * sin(tSpin), 0.26 * cos(tSpin), 0, 0.88, 1.0];
-      balances[1] = [0.0, 0.0, -0.95, 0, 0, 0, 0.01, 0.0];
-      escape.splice(0, 8, 0.0, 0.0, -0.10, -0.18 * cos(tSpin), 0.22 * sin(tSpin), 0, 0.78, 1.0);
-      pallet.splice(0, 8, 0.0, -0.58, -0.05, 0, 0, PI * 0.5, 0.55, 0.85);
-      gears[0] = [-1.10,  0.88, -1.15, 0, 0, 0, 0.64, 0.68];
-      gears[1] = [ 1.12,  0.86, -1.18, 0, 0, 0, 0.58, 0.68];
-      gears[2] = [-1.08, -0.90, -1.20, 0, 0, 0, 0.60, 0.68];
-      gears[3] = [ 1.08, -0.88, -1.22, 0, 0, 0, 0.62, 0.68];
-      gears[4] = [ 0.00,  0.00, -1.28, 0, 0, 0, 0.78, 0.62];
-      arcs[0] = [-1.8, 0, -1.4, 0, 0, PI, 0.01, 0.0];
-      arcs[1] = [ 1.8, 0, -1.4, 0, 0,  0, 0.01, 0.0];
-      sun.splice(0, 8, 0, 0, 0.30, 0, 0, 0, 0.15, 1.0);
-      planets.forEach((p) => { p[6] = 0.01; p[7] = 0.0; });
-      cam = [8.1, -0.10, 0.06, -0.02, 0.22];
-    }
-
-    if (chapter === 'odd-train') {
-      // IMPOSSIBLE ODD LOOP OF 5 MESHING GEARS + PENROSE TRIANGLE OF TOOTHED RACKS & ROLLING PINION!
-      const sOdd = 0.83;
-      const rPent = (sOdd * 0.962) / sin(PI / 5);
-      for (let i = 0; i < 5; i++) {
-        const a = PI * 0.5 + (i * TAU) / 5;
-        gears[i] = [rPent * cos(a), rPent * sin(a), -0.22, 0, 0, 0, sOdd, 1.0];
-      }
-      // Penrose triangle of 3 brushed-gold toothed racks centered cleanly in front of the odd 5-gear loop!
-      penrose.splice(0, 8, 0.0, -0.06, 0.50, 0.0, 0.0, 0.0, 0.98, 1.0);
-      rings[0] = [0, 0, -0.95, 0.06, -0.06, 0, 2.26, 0.45];
-      rings[1] = [0, 0, -1.10, 0, 0, 0, 0.01, 0.0];
-      rings[2] = [0, 0, -1.10, 0, 0, 0, 0.01, 0.0];
-      rings[3] = [0, 0, -1.10, 0, 0, 0, 0.01, 0.0];
-      balances[0] = [-1.4, -0.9, -1.2, 0, 0, 0, 0.01, 0.0];
-      balances[1] = [ 1.4, -0.9, -1.2, 0, 0, 0, 0.01, 0.0];
-      arcs[0] = [-1.8, 0, -1.4, 0, 0, PI, 0.01, 0.0];
-      arcs[1] = [ 1.8, 0, -1.4, 0, 0,  0, 0.01, 0.0];
-      sun.splice(0, 8, 0, -0.06, -0.24, 0, 0, 0, 0.14, 0.72);
-      planets.forEach((p) => { p[6] = 0.01; p[7] = 0.0; });
-      const phrase = (bar % 4) / 4;
-      const swayOff = pow(sin(PI * phrase), 2) * 0.22;
-      cam = [8.4, -0.04 + swayOff * 0.4, 0.03 + swayOff * 0.6, 0.0, 0.34];
-    }
-
-    if (chapter === 'dial') {
-      // FACE SIDE: Full engine-turned guilloché dial, blued hands, sub-dials, aventurine moon-phase, filigree rete!
-      dial.splice(0, 8, 0, 0, 0.30, 0, 0, 0, 2.08, 1.0);
-      // Flanking ivory graduated arcs neatly embracing the outer watch case with zero bezel overlap!
-      arcs[0] = [-0.76, 0.0, 0.14, 0, 0.04, PI, 1.98, 0.96];
-      arcs[1] = [ 0.76, 0.0, 0.14, 0, -0.04, 0, 1.98, 0.96];
-      rings[0] = [0, 0, -0.18, sway * 0.6, -sway * 0.6, 0, 2.36, 0.88];
-      rings[1] = [0, 0, -0.36, -sway, sway, 0, 2.16, 0.55];
-      rings[2] = [0, 0, -0.52, 0, 0, 0, 0.01, 0.0];
-      rings[3] = [0, 0, -0.52, 0, 0, 0, 0.01, 0.0];
-      gears.forEach((g) => { g[2] = -0.78; g[6] *= 0.75; g[7] = 0.0; });
-      balances[0] = [-0.8, 0, -0.82, 0, 0, 0, 0.01, 0.0];
-      balances[1] = [ 0.8, 0, -0.82, 0, 0, 0, 0.01, 0.0];
-      sun.splice(0, 8, 0, 0, 0.48, 0, 0, 0, 0.10, 1.0);
-      planets.forEach((p) => { p[6] = 0.01; p[7] = 0.0; });
-      cam = [8.7, -0.05, 0.05, 0.0, 0.36];
-    }
-
-    rings[2][3] += sway;
-    return { rings, gears, balances, arcs, escape, pallet, dial, penrose, sun, planets, cam };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { movementLayout, patentStudy, profiles, pitchRadius, toothAngle, train, oddTrain, oddRear, escapeWheel, wheelAngle, CROWN, crownSteps, crownRise, crownUv, chapters };
   }
+  if (typeof DotViz === 'undefined') return;
 
-  function interpSlot(a, b, p, tr, idx) {
-    const pc = clamp(p);
-    // Spring release: immediate steep velocity impulse on frame 0 (not a delayed ease5!)
-    const q = tr === 'spring' ? 1 - pow(1 - pc, 2.35) : ease5(pc);
-    const lift = sin(PI * pc);
-    const g = a.map((v, i) => mix(v, b[i], q));
-    if (tr === 'explode') {
-      // Lift cleanly apart along Z arbor into watchmaker's exploded view!
-      const layer = ((idx % 5) - 2.0) * 0.62;
-      g[2] += lift * layer;
-      g[0] *= 1 + 0.10 * lift;
-      g[1] *= 1 + 0.10 * lift;
-    } else if (tr === 'roll') {
-      // Gears roll along curved pitch arcs while spinning!
-      const dx = b[0] - a[0], dy = b[1] - a[1];
-      g[0] += lift * (-dy * 0.34);
-      g[1] += lift * (dx * 0.34);
-      g[5] += lift * (idx % 2 ? 1 : -1) * 2.1;
-    } else if (tr === 'spring') {
-      // Explosive spring release: immediate fling outward & dramatic ring opening from the very first drop frame!
-      const burst = pow(sin(PI * pc), 0.46);
-      g[0] *= 1 + 0.34 * burst;
-      g[1] *= 1 + 0.34 * burst;
-      g[2] += burst * ((idx % 3) - 1) * 0.44;
-      g[3] += burst * 0.85 * (idx % 2 ? 1 : -1);
-      g[4] += burst * 0.68 * (idx % 2 ? -1 : 1);
-      g[5] += burst * 1.15 * (idx % 2 ? 1 : -1);
-    }
-    return g;
-  }
+  DotViz._paradoxMovement = { patentStudy, profiles, pitchRadius, DRAFT_SIZE, CROWN, crownSteps, crownRise };
 
-  // ---------------------------------------------------------------- Act IV Registration
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
     create(ctx) {
-      const G = ctx.gl;
-      const gl = G.gl;
+      const G = ctx.gl, gl = G.gl;
       const meshes = buildMeshes(G);
-
-      function makeProg(vs, fs, names) {
-        const p = G.createProgram(vs, fs);
-        const u = {};
-        for (const name of names) u[name] = gl.getUniformLocation(p, name);
-        return { p, u };
-      }
-      function makeFsProg(fs, names) {
-        const p = G.createFullscreenProgram(fs);
-        const u = {};
-        for (const name of names) u[name] = gl.getUniformLocation(p, name);
+      function program(vs, fs, names) {
+        const p = vs ? G.createProgram(vs, fs) : G.createFullscreenProgram(fs);
+        const u = Object.fromEntries(names.split(' ').map((name) => [name, gl.getUniformLocation(p, name)]));
         return { p, u };
       }
 
-      const shadowProg = makeProg(SHADOW_VS, SHADOW_FS, ['uLightVP', 'uRot', 'uCenter', 'uScale', 'uRise']);
-      const sceneProg = makeProg(SCENE_VS, SCENE_FS, [
-        'uVP', 'uLightVP', 'uRot', 'uCenter', 'uScale', 'uCamPos', 'uCamFwd', 'uRise',
-        'uShadowMap', 'uShadowTexel', 'uShadowPcf', 'uColor', 'uAccent', 'uKeyDir',
-        'uCamDist', 'uMat', 'uBrush', 'uKick', 'uSnare', 'uBreakAmt', 'uDim', 'uLume', 'uTime',
-        'uSpotCenter', 'uSpotRadius', 'uRes', 'uDraft', 'uDraftP', 'uStoneMix',
-        'uPaper', 'uInk', 'uStoneLight', 'uStoneMid', 'uStoneSky',
-      ]);
-      const backdropProg = makeFsProg(BACKDROP_FS, [
-        'uBg', 'uPaper', 'uSkyTop', 'uSkyBot', 'uRes', 'uBreakAmt', 'uDraft', 'uDraftP', 'uStoneMix',
-      ]);
-      const bloomExProg = makeFsProg(BLOOM_EXTRACT_FS, ['uScene', 'uTexel', 'uThresh']);
-      const bloomBlurProg = makeFsProg(BLOOM_BLUR_FS, ['uSrc', 'uStep']);
-      const postProg = makeFsProg(POST_FS, [
-        'uScene', 'uBloom', 'uTexel', 'uRes', 'uFocus', 'uDofStrength', 'uExposure', 'uBloomAmt', 'uTime',
-        'uDraft', 'uDraftP', 'uStoneMix',
-      ]);
+      const scene = program(SCENE_VS, SCENE_FS,
+        'uVP uLightVP uCamPos uCamFwd uCamDist uShadowMap uShadowTexel uShadowPcf uAccent uKeyDir uKick uSnare uBreakAmt uDim uLume uTime uSpotCenter uSpotRadius uStoneMix uStoneLight uStoneMid uStoneSky');
+      const shadows = program(SHADOW_VS, SHADOW_FS, 'uLightVP');
+      const backdrop = program(null, BACKDROP_FS, 'uBg uSkyTop uSkyBot uStoneMix uBreakAmt');
+      const extract = program(null, BLOOM_EXTRACT_FS, 'uScene uTexel uThresh');
+      const blur = program(null, BLOOM_BLUR_FS, 'uSrc uStep');
+      const post = program(null, POST_FS, 'uScene uBloom uTexel uFocus uDofStrength uExposure uBloomAmt uTime uStoneMix');
 
-      // Render targets (HDR RGBA16F with automatic fallback to RGBA8 if MSAA RGBA16F is unsupported)
       const sceneTarget = G.createTarget(2, 2, { type: 'half' });
       const bloomA = G.createTarget(2, 2, { type: 'half' });
       const bloomB = G.createTarget(2, 2, { type: 'half' });
-      const msaaFbo = G.createFramebuffer();
-      const msaaColor = G.createRenderbuffer();
-      const msaaDepth = G.createRenderbuffer();
-      const maxSamples = gl.getParameter(gl.MAX_SAMPLES) || 0;
-
-      // Shadow map FBO + depth texture
-      const shadowTex = G.createTexture();
+      // Shared depth renderbuffer for DotVizGL implementations whose colour target lacks one.
+      const sceneDepth = G.createRenderbuffer();
+      const depthTex = G.createTexture();
       const shadowFbo = G.createFramebuffer();
-      let shadowSize = 0;
+      let shadowSize = 0, renderW = 0, renderH = 0;
 
-      function ensureShadow(n) {
-        if (n === shadowSize) return;
-        shadowSize = n;
-        gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, n, n, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+      function targets(w, h, keySize) {
+        if (w !== renderW || h !== renderH) {
+          sceneTarget.resize(w, h);
+          sceneTarget.bind();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, sceneDepth);
+          gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, sceneDepth);
+          gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+          bloomA.resize(max(2, w >> 2), max(2, h >> 2));
+          bloomB.resize(max(2, w >> 2), max(2, h >> 2));
+          renderW = w; renderH = h;
+        }
+        if (shadowSize === keySize || !keySize) return;
+        shadowSize = keySize;
+        gl.bindTexture(gl.TEXTURE_2D, depthTex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, keySize, keySize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -1798,916 +1484,343 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
         gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadowTex, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depthTex, 0);
         gl.drawBuffers([gl.NONE]);
         gl.readBuffer(gl.NONE);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.bindTexture(gl.TEXTURE_2D, null);
       }
 
-      const stats = { rw: 2, rh: 2 };
-      let useMsaaHalf = true;
-      let currentSamples = 0;
-
-      function ensureTargets(w, h, wantSamples, wantShadow) {
-        ensureShadow(wantShadow);
-        if (w === stats.rw && h === stats.rh && wantSamples === currentSamples) return;
-        sceneTarget.resize(w, h);
-        bloomA.resize(max(2, w >> 2), max(2, h >> 2));
-        bloomB.resize(max(2, w >> 2), max(2, h >> 2));
-
-        const s = min(wantSamples, maxSamples);
-        currentSamples = wantSamples;
-        const canHalf = sceneTarget.format === 'rgba16f' && G.extensions.halfFloatRT && useMsaaHalf;
-        const tryFormat = (fmt) => {
-          gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
-          gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColor);
-          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, fmt, w, h);
-          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColor);
-          gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
-          gl.renderbufferStorageMultisample(gl.RENDERBUFFER, s, gl.DEPTH_COMPONENT24, w, h);
-          gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
-          return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
-        };
-        if (canHalf) {
-          if (!tryFormat(gl.RGBA16F)) {
-            useMsaaHalf = false;
-            tryFormat(gl.RGBA8);
+      // 21 floats per part: orientation, world origin, scale, material and local ring profile.
+      const stride = 21, itemCap = 240;
+      const batches = new Map();
+      for (const [key, mesh] of Object.entries(meshes)) {
+        for (const glass of [false, true]) {
+          if (glass && key !== 'ring' && key !== 'bar') continue;
+          const vao = G.createVertexArray();
+          const buffer = G.createBuffer();
+          gl.bindVertexArray(vao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+          for (const [location, size, offset] of [[0, 3, 0], [1, 3, 3], [2, 2, 6]]) {
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, size, gl.FLOAT, false, 32, offset * 4);
           }
-        } else {
-          tryFormat(gl.RGBA8);
+          gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+          gl.bufferData(gl.ARRAY_BUFFER, itemCap * stride * 4, gl.DYNAMIC_DRAW);
+          for (const [location, size, offset] of [[3, 3, 0], [4, 3, 3], [5, 3, 6], [6, 3, 9], [7, 3, 12], [8, 3, 15], [9, 3, 18]]) {
+            gl.enableVertexAttribArray(location);
+            gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride * 4, offset * 4);
+            gl.vertexAttribDivisor(location, 1);
+          }
+          batches.set(key + (glass ? ':glass' : ''), { vao, buffer, data: new Float32Array(itemCap * stride), mesh, glass, count: 0 });
         }
-        gl.bindRenderbuffer(gl.RENDERBUFFER, null);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        stats.rw = w;
-        stats.rh = h;
       }
+      gl.bindVertexArray(null);
 
-      const morphs = [];
-      let width = 2, height = 2;
-      let pose = null;
-      let current = 'orrery';
-      let transition = null;
-      let lastBar = -1;
-      let releaseBeat = -1e9;
-      let buildStart = null;
-      let phaseOffset = 0;
-      let lastRate = 1;
-      let trainPhase = 0;
-      let barEpoch = 0;
-      let priorBarPhase = null;
-      let kick = 0, snare = 0, hat = 0;
-      let kickImpulse = 0;
-      let breakSmooth = 0;
-      let dropSmooth = 0;
-      let buildSmooth = 0;
-      let ringPhase = 0;
-      let camClock = 0;
-      let movingBarAccum = 0;
-      let ratchetAngle = 0;
-      let lastWindTick = -1;
-      let clickLift = 0;
-      const gearPhases = [0, 0, 0, 0, 0];
-      let prevTrainPhase = null;
-
-      // Palette-synced archival paper/ink (3->4) & sunlit pastel stone/sky (4->1) matching Act III & Act I
-      const hoPal = {
-        id: '',
-        paper: [0.91, 0.88, 0.82],
-        ink: [0.09, 0.08, 0.07],
-        stoneLight: [0.84, 0.80, 0.74],
-        stoneMid: [0.68, 0.44, 0.40],
-        stoneSky: [0.46, 0.34, 0.62],
-        skyTop: [0.16, 0.14, 0.38],
-        skyBot: [0.44, 0.24, 0.36],
-      };
-      function syncHoPalette() {
+      const pal = { id: '', skyTop: [], skyBot: [], stoneLight: [], stoneMid: [] };
+      function palette() {
         const p = ctx.palette;
-        if (!p || p.id === hoPal.id) return;
-        hoPal.id = p.id;
-        const c0 = p.rgb[0].map((v) => v / 255);
-        const c1 = p.rgb[1].map((v) => v / 255);
-        const c2 = p.rgb[2].map((v) => v / 255);
-        const bg = p.bgRgb.map((v) => v / 255);
-        const warmPaper = p.id === 'ice' ? [0.89, 0.91, 0.93] : p.id === 'mono' ? [0.89, 0.88, 0.86] : [0.92, 0.89, 0.83];
-        const lin = (x) => pow(clamp(x, 0.002, 1), 2.2);
+        if (pal.id === p.id) return;
+        pal.id = p.id;
         for (let i = 0; i < 3; i++) {
-          hoPal.paper[i] = clamp(mix(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
-          hoPal.ink[i] = clamp(bg[i] * 0.45 + 0.045, 0.04, 0.14);
-          // Match Act I stairs sunlit stone & twilight/pastel sky (linear space for SCENE_FS / BACKDROP_FS)
-          const L = lin(c2[i]) * 0.85 + 0.12;
-          const s0 = lin(c0[i]), s1 = lin(c1[i]), bgl = lin(bg[i]);
-          hoPal.stoneLight[i] = mix(L, s0, 0.08) * 0.92;
-          hoPal.stoneMid[i] = mix(s0, L, 0.38);
-          hoPal.stoneSky[i] = mix(mix(bgl, s1, 0.40), L, 0.22);
-          hoPal.skyTop[i] = mix(bgl, lin(c2[i]) * 0.25 + bgl * 0.75, 0.35) + (p.id === 'dot' ? [0.06, 0.03, 0.16][i] : 0.02);
-          hoPal.skyBot[i] = mix(bgl, s1, 0.38) + (p.id === 'dot' ? [0.08, 0.02, 0.09][i] : 0.015);
+          const s0 = pow(p.rgb[0][i] / 255, 2.2), s1 = pow(p.rgb[1][i] / 255, 2.2);
+          const light = pow(p.rgb[2][i] / 255, 2.2) * 0.78 + 0.15;
+          pal.stoneLight[i] = mix(light, s0, 0.07);
+          pal.stoneMid[i] = mix(s0, light, 0.43);
+          pal.skyTop[i] = mix(0.035, s1, 0.30) + [0.06, 0.095, 0.21][i];
+          pal.skyBot[i] = mix(light, s1, 0.20);
         }
       }
 
-      function startMorph(b, tr, beat, t) {
-        transition = { a: current, b, tr, beat };
-        morphs.push({ a: current, b, kind: tr, t, beats: 8, held: tr === 'spring', end: -1 });
-        if (morphs.length > 64) morphs.shift();
+      function collect(layout, ed, camera, mini) {
+        for (const b of batches.values()) b.count = 0;
+        for (const part of layout.parts) {
+          const { id, shape, material, x, y, lo, hi, angle = 0, flip = false } = part;
+          const crown = shape.startsWith('crown');
+          const centerY = crown ? CROWN.y : y;
+          if (abs(centerY - camera.target[1]) > camera.size * 1.8 + (crown ? 2.5 : 1.8)) continue;
+          if (mini && (id.startsWith('index-') && Number(id.slice(6)) % 5 !== 0 || id.startsWith('balance-weight'))) continue;
+          const z = (lo + hi) / 2;
+          const height = hi - lo;
+          let center, scale, rot, key;
+          if (crown) {
+            center = crownUv(x, part.crownY, y);
+            center[1] += CROWN.y;
+            if (shape === 'crown') {
+              key = 'bar'; rot = crownRot;
+              scale = [part.length * CROWN.scale, height * CROWN.scale, part.width * CROWN.scale];
+            } else {
+              key = 'gem'; rot = mul3(crownRot, rot3(-PI / 2, 0, 0));
+              scale = [part.r * CROWN.scale, part.r * CROWN.scale, height * CROWN.scale / 0.56];
+            }
+          } else {
+            // Assembly is drawn face-on at first. The proof camera stays orthographic as
+            // the silhouettes lift along their existing arbors into the macro camera.
+            center = [x, y, z];
+            rot = rot3(flip ? PI : 0, 0, angle);
+            key = part.screw ? 'screw' : shape === 'gear' ? 'gear' + part.n : shape;
+            if (shape === 'gem') {
+              center[2] = flip ? hi : lo;
+              scale = [part.r, part.r, height / 0.56];
+            } else if (shape === 'bar') scale = [part.length, part.width, height];
+            else if (shape === 'gear') scale = [1, 1, height];
+            else if (shape === 'spring') scale = [part.r / 0.287, part.r / 0.287, height];
+            else scale = [part.r, part.r, height];
+          }
+          const [mat, colour, brush] = materials[material];
+          const batch = batches.get(key + (material === 'glass' ? ':glass' : ''));
+          const dst = batch.data, offset = batch.count++ * stride;
+          dst.set(rot, offset);
+          dst.set(center, offset + 9);
+          dst.set(scale, offset + 12);
+          dst.set(ed[colour], offset + 15);
+          dst[offset + 18] = mat;
+          dst[offset + 19] = part.brush || brush || 0;
+          dst[offset + 20] = shape === 'ring' ? part.ri / part.r : -1;
+        }
+        for (const batch of batches.values()) {
+          if (!batch.count) continue;
+          gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, batch.data, 0, batch.count * stride);
+        }
       }
 
-      const keyDir = norm3([-0.44, 0.62, 0.78]);
+      function draws(glass) {
+        for (const batch of batches.values()) {
+          if (batch.glass !== glass || !batch.count) continue;
+          gl.bindVertexArray(batch.vao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, batch.mesh.count, batch.count);
+        }
+      }
+
+      let W = 2, H = 2, pose = null, current = 'orrery', next = null, passage = 0;
+      let startBeat = 0, entered = 0, lastPhase, beatBase = 0, beat = 0, dropBeat = -100;
+      let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '';
+      const history = [];
+      function startMorph(b, t, kind) {
+        next = { a: current, b, started: beat, duration: current === 'odd-train' || b === 'odd-train' ? 8 : 10, kind };
+        const item = { a: current, b, kind, t, end: -1, beats: next.duration, held: false };
+        history.push(item);
+        if (history.length > 64) history.shift();
+      }
 
       return {
-        stats,
-        resize(w, h) { width = w; height = h; },
+        get stats() { return { rw: renderW, rh: renderH }; },
+        resize(w, h) { W = w; H = h; },
         pose(spec) { pose = spec; },
-        trace() { return morphs.slice(); },
-        getMorphs() { return morphs.slice(); },
-        isMorphing() { return Boolean(pose?.b || transition); },
-        isReadyForExit(kind) {
-          if (kind === '4to1') return current === 'escapement' && !transition;
-          return !transition;
-        },
+        trace() { return history.slice(); },
+        getMorphs() { return history.slice(); },
+        isMorphing() { return Boolean(pose?.b || next); },
+        isReadyForExit(kind) { return !next && (kind !== '4to1' || current === 'escapement'); },
         prepareHandoff(kind, role) {
-          if (kind === '3to4' && role === 'in') {
-            current = 'orrery';
-            transition = null;
-          } else if (kind === '4to1' && role === 'out') {
-            current = 'escapement';
-            transition = null;
+          if ((kind === '3to4' && role === 'in') || (kind === '4to1' && role === 'out')) {
+            current = kind === '3to4' ? 'orrery' : 'escapement';
+            next = null;
+            if (kind === '3to4') { startBeat = entered = beat; passage = 0; lastPrepared = ''; }
           }
         },
 
         frame(audio, t, dt, opts = {}) {
-          syncHoPalette();
-          const home = ctx.mode === 'home';
-          const mini = ctx.mode === 'mini' || ctx.quality === 'tile';
-          const outW = opts.outW || width;
-          const outH = opts.outH || height;
-          const ho = opts && opts.handoff ? opts.handoff : null;
-          const prepareExit = opts && opts.prepareExit ? opts.prepareExit : null;
-          const hoIn34 = ho && ho.kind === '3to4' && ho.role === 'in' ? clamp(ho.p) : -1;
-          const hoOut41 = ho && ho.kind === '4to1' && ho.role === 'out' ? clamp(ho.p) : -1;
+          palette();
+          const home = ctx.mode === 'home', mini = ctx.mode === 'mini' || ctx.quality === 'tile';
+          const outW = opts.outW || W, outH = opts.outH || H, asp = outW / outH;
+          const renderScale = min(1, (mini ? 360 : home ? 1050 : 1664) / outW, (mini ? 236 : home ? 740 : 975) / outH);
+          const w = max(2, Math.round(outW * renderScale)), h = max(2, Math.round(outH * renderScale));
+          const useShadows = ctx.settings?.shadows !== false && !mini;
+          targets(w, h, useShadows ? (home ? 640 : 1024) : 0);
 
-          // Internal resolution budgeting: 4K renders internally at 1920x1080 (<12ms!), home 1080x608, mini 320x180
-          const targetMaxW = mini ? 320 : home ? 1080 : 1920;
-          const scale = min(1, targetMaxW / max(1, outW));
-          const w = max(2, Math.round(outW * scale));
-          const h = max(2, Math.round(outH * scale));
-          ensureTargets(w, h, mini ? 2 : 4, mini ? 512 : 1024);
+          const phase = audio.barPhase ?? ((t * (audio.bpm || 120) / 240) % 1);
+          const barEdge = lastPhase != null && phase < lastPhase - 0.55;
+          if (barEdge) beatBase += 4;
+          lastPhase = phase;
+          beat = max(beat, beatBase + phase * 4);
+          if (audio.drop) dropBeat = beat;
+          kick = audio.kick?.hit ? audio.kick.strength || 0.8 : kick * exp(-dt * 13);
+          snare = audio.snare?.hit ? audio.snare.strength || 0.7 : snare * exp(-dt * 10);
+          dark = mix(dark, audio.section === 'break' ? 0.47 : 0, 1 - exp(-dt * 2.3));
 
-          const section = audio.section || 'calm';
-          const bpm = audio.bpm || 120;
-          const phase = audio.barPhase ?? ((t * bpm / 240) % 1);
-          if (priorBarPhase !== null && phase < priorBarPhase - 0.5) barEpoch++;
-          priorBarPhase = phase;
-          const rawBeat = (barEpoch + phase) * 4;
-          const beat = pose?.at == null ? rawBeat : (pose.at * bpm) / 60;
-          const bar = floor(beat / 4);
-
-          // Build tension & winding rate (quarter -> 8ths -> 16ths in build; 8ths in drop)
-          if (section === 'build') {
-            if (buildStart === null) buildStart = beat;
-          } else if (!pose) {
-            buildStart = null;
-          }
-          const tension = pose?.tension ?? (buildStart === null ? 0 : clamp((beat - buildStart) / 28));
-          const rate = section === 'drop' ? 2 : section === 'build' ? (tension < 0.38 ? 1 : tension < 0.72 ? 2 : 4) : 1;
-          if (rate !== lastRate) {
-            phaseOffset += (lastRate - rate) * beat;
-            lastRate = rate;
-          }
-
-          // Mechanical escapement tick phase: crisp lock -> unlock -> impulse on FRAME 0 of beat with overshoot & settle
-          const tick = beat * rate + phaseOffset;
-          const step = clamp((tick - floor(tick)) + 0.036, 0, 1);
-          const strike = (1 - exp(-step * 36)) * (1 + 0.30 * exp(-step * 18) * sin(step * 42));
-          const impulseAge = audio.drop ? 0 : max(0, beat - releaseBeat);
-          const overrun = section === 'drop' ? 0.58 * exp(-impulseAge * 0.52) : 0;
-
-          // Onsets (kick hits immediately on frame 0!)
-          if (audio.kick?.hit) {
-            kick = max(kick, audio.kick.strength || 0.9);
-            kickImpulse = 1.0;
-          } else {
-            kick *= exp(-dt * 15);
-            kickImpulse *= exp(-dt * 24);
-          }
-          snare = audio.snare?.hit ? (audio.snare.strength || 0.8) : snare * exp(-dt * 9);
-          hat = audio.hat?.hit ? (audio.hat.strength || 0.6) : hat * exp(-dt * 24);
-
-          // Smooth section envelopes (instant in pose mode & on drop frame 0, graceful dim into break!)
-          const breakTarget = section === 'break' && hoIn34 < 0 && hoOut41 < 0 ? 1.0 : 0.0;
-          breakSmooth = pose ? breakTarget : breakSmooth + (breakTarget - breakSmooth) * (1 - exp(-dt * 1.15));
-          const dropTarget = section === 'drop' ? 1.0 : 0.0;
-          dropSmooth = (pose || audio.drop) ? dropTarget : dropSmooth + (dropTarget - dropSmooth) * (1 - exp(-dt * 2.2));
-          const wantBarrel = (section === 'build' || (pose && (pose.tension > 0.02 || pose.showBarrel))) && hoIn34 < 0 && hoOut41 < 0;
-          const releaseTail = section === 'drop' ? exp(-impulseAge * 1.6) : 0;
-          const buildTarget = wantBarrel ? 1.0 : releaseTail;
-          buildSmooth = pose ? (wantBarrel ? 1.0 : 0.0) : buildSmooth + (buildTarget - buildSmooth) * (1 - exp(-dt * (wantBarrel ? 3.5 : 2.6)));
-
-          // Ratchet winding tick (advances 1 tooth per beat -> 8ths -> 16ths in build, click lifts & snaps!)
-          const windTickIdx = floor(tick);
-          if (wantBarrel && windTickIdx !== lastWindTick) {
-            lastWindTick = windTickIdx;
-            clickLift = 1.0;
-          } else {
-            clickLift *= exp(-dt * 18);
-          }
-          if (!pose) {
-            if (wantBarrel) {
-              ratchetAngle = ((floor(tick) + strike) / 24) * TAU;
-            } else if (releaseTail > 0.01) {
-              ratchetAngle -= dt * 7.5 * releaseTail;
+          wind = mix(wind, audio.section === 'build' ? 1 : 0, 1 - exp(-dt * 0.86));
+          const ho = opts.handoff;
+          const in34 = ho?.kind === '3to4' && ho.role === 'in' ? ho.p : -1;
+          const out41 = ho?.kind === '4to1' && ho.role === 'out' ? ho.p : -1;
+          if (!pose && in34 < 0 && out41 < 0) {
+            if (next && beat >= next.started + next.duration) {
+              current = next.b; next = null; entered = beat; history.at(-1).end = t;
             }
-          } else {
-            ratchetAngle = ((floor(tick) + strike) / 24) * TAU;
-          }
-
-          // Advance master train phase (freeze train in break so only 1 balance wheel swings!)
-          if (section !== 'break') {
-            const kickBoost = 0.018 * kickImpulse;
-            trainPhase = ((floor(tick) - 1 + strike + overrun) / 18) * TAU + kickBoost;
-          }
-
-          // Morph scheduler (strictly musical on bar lines; held spring releases on exact drop frame!)
-          if (!pose && !ho) {
-            if (transition && beat - transition.beat >= 8) {
-              current = transition.b;
-              morphs[morphs.length - 1].end = t;
-              transition = null;
-            }
-            if (prepareExit === '4to1' && !transition && current !== 'escapement' && bar !== lastBar) {
-              startMorph('escapement', 'explode', beat, t);
-            } else if (!opts.suppressMorph && !(prepareExit === '4to1' && current === 'escapement')) {
-              if (audio.drop) {
-                releaseBeat = beat;
-                startMorph('tourbillon', 'spring', beat, t);
-                buildStart = null;
-              } else if (!transition && bar !== lastBar && bar > 0 && bar % 4 === 0 && section !== 'build' && section !== 'break') {
-                const nextIdx = (chapters.indexOf(current) + 1) % chapters.length;
-                const trKind = ['flip', 'explode', 'roll', 'explode', 'flip'][nextIdx];
-                startMorph(chapters[nextIdx], trKind, beat, t);
-              }
-            }
-          }
-          lastBar = bar;
-
-          const motion = pose || (!ho && transition);
-          const chapterA = hoIn34 >= 0 ? 'orrery' : hoOut41 >= 0 ? 'escapement' : (motion?.a || current);
-          const chapterB = (hoIn34 >= 0 || hoOut41 >= 0) ? null : (motion?.b || null);
-          const tr = (hoIn34 >= 0 || hoOut41 >= 0) ? null : (motion?.tr || null);
-          let progress = motion?.p ?? (motion && motion.beat != null ? clamp((beat - motion.beat) / 8) : 0);
-          // Immediate velocity impulse on first drop frame!
-          if (tr === 'spring' && !pose) {
-            progress = clamp(progress + 0.065 * exp(-progress * 4.5));
-          }
-
-          const time = pose?.at ?? t;
-          // Integrate motion clocks continuously so section transitions (drop -> break) NEVER teleport angles!
-          const dtSafe = pose ? 0 : clamp(dt, 0, 0.1);
-          const buildLift = section === 'build' ? 0.55 + tension * 0.95 : 0;
-          const barSpeed = home ? 0.36 : mix(mix(0.62 + buildLift, 2.20, dropSmooth), 0.05, breakSmooth);
-          const ringRate = home ? 0.06 : mix(mix(0.10 + buildLift * 0.30, 0.92, dropSmooth), 0.012, breakSmooth);
-          const camRate = home ? 0.38 : mix(mix(0.55 + buildLift * 0.85, 2.35, dropSmooth), 0.12, breakSmooth);
-          if (!pose) {
-            movingBarAccum += (dtSafe * bpm / 240) * barSpeed;
-            ringPhase += dtSafe * ringRate;
-            camClock += dtSafe * camRate;
-          }
-          const movingBar = pose ? (beat / 4) * (home ? 0.45 : 1.0) : movingBarAccum;
-          const camT = pose ? time : camClock;
-
-          const flat34 = hoIn34 >= 0 ? (1 - ease5(clamp((hoIn34 - 0.14) / 0.72))) : 0;
-          const tilt34 = hoIn34 >= 0 ? ease5(clamp((hoIn34 - 0.18) / 0.76)) : 1;
-          const draftAmt = hoIn34 >= 0 ? (1 - ease(clamp((hoIn34 - 0.84) / 0.15))) : 0;
-          const align41 = hoOut41 >= 0 ? ease5(clamp(hoOut41 / 0.56)) : 0;
-          const retract41 = hoOut41 >= 0 ? ease5(clamp(hoOut41 / 0.44)) : 0;
-          const stoneMix = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.10) / 0.68)) : 0;
-
-          const arrA = arrangement(chapterA, movingBar, beat);
-          const arrB = chapterB ? arrangement(chapterB, movingBar, beat) : null;
-          const slot = (key, idx = 0) => {
-            const first = Array.isArray(arrA[key][0]) ? arrA[key][idx] : arrA[key];
-            const g = arrB
-              ? interpSlot(first, Array.isArray(arrB[key][0]) ? arrB[key][idx] : arrB[key], progress, tr, idx)
-              : first.slice();
-            if (flat34 > 0.001) {
-              // 3 -> 4: Collapse depth & gimbal tilts flat onto the drafting plane at p=0, then lift into 3D!
-              g[2] *= (1 - flat34);
-              g[3] *= (1 - flat34);
-              g[4] *= (1 - flat34);
-            }
-            if (retract41 > 0.001 && key !== 'escape' && key !== 'sun') {
-              // 4 -> 1: Gently tuck supporting movement parts back so the climbing crown stands alone!
-              g[2] -= retract41 * 1.4;
-              g[7] = (g[7] ?? 1) * (1 - retract41);
-            }
-            return g;
-          };
-
-          const ed = editions[ctx.palette?.id] || editions.dot;
-          const pEase = tr === 'spring' ? 1 - pow(1 - clamp(progress), 2.35) : ease5(progress);
-          const orreryAmt = mix(chapterA === 'orrery' ? 1 : 0, (chapterB || chapterA) === 'orrery' ? 1 : 0, pEase);
-          const escapeAmt = mix(chapterA === 'escapement' ? 1 : 0, (chapterB || chapterA) === 'escapement' ? 1 : 0, pEase);
-          const oddAmt = mix(chapterA === 'odd-train' ? 1 : 0, (chapterB || chapterA) === 'odd-train' ? 1 : 0, pEase);
-          const tourbAmt = mix(chapterA === 'tourbillon' ? 1 : 0, (chapterB || chapterA) === 'tourbillon' ? 1 : 0, pEase);
-          const dialAmt = mix(chapterA === 'dial' ? 1 : 0, (chapterB || chapterA) === 'dial' ? 1 : 0, pEase);
-          const explodeAmt = tr === 'explode' ? sin(PI * clamp(progress)) : 0;
-
-          const held = (section === 'build' || (pose && pose.tension > 0)) && hoIn34 < 0 && hoOut41 < 0 ? tension : 0;
-          const freedom = section === 'drop' ? exp(-max(0, beat - releaseBeat) * 0.55) : 0;
-          const tremble = held * held * 0.018 * sin(time * 95);
-          const flipAngle = tr === 'flip' ? sin(PI * clamp(progress)) * PI * 0.82 : 0;
-
-          // Camera glide + section energy scaling (continuous clock, zero jump on section transitions!)
-          const camA = arrA.cam, camB = arrB ? arrB.cam : camA;
-          const springPunch = tr === 'spring' ? pow(sin(PI * clamp(progress)), 0.48) : 0;
-          let fovDeg = 34;
-          let baseDist = mix(camA[0], camB[0], pEase) * (home ? 1.15 : 1.0) * (1 - 0.14 * held - 0.06 * freedom + 0.07 * springPunch);
-          const camAmp = home ? 0.42 : mix(mix(0.68 + held * 0.52, 1.65, dropSmooth), 0.20, breakSmooth);
-          const explodeYaw = explodeAmt * 0.44;
-          const explodePitch = explodeAmt * 0.16;
-          // Keep escapement camera calm near the illusion angle so the climbing crown never breaks!
-          const escCamDamp = mix(1.0, 0.22, escapeAmt);
-          let pitch = mix(camA[1], camB[1], pEase) + 0.14 * camAmp * escCamDamp * sin(camT * 0.17) + 0.08 * held + 0.10 * freedom + explodePitch + tremble;
-          let yaw = mix(camA[2], camB[2], pEase) + 0.18 * camAmp * escCamDamp * sin(camT * 0.13) + flipAngle + explodeYaw + springPunch * 0.28 + tremble;
-          let roll = mix(camA[3], camB[3], pEase) + 0.04 * camAmp * escCamDamp * cos(camT * 0.11) - 0.05 * held + 0.08 * springPunch;
-          const focusZ = mix(camA[4], camB[4], pEase) + 0.20 * sin(camT * 0.32);
-
-          if (hoIn34 >= 0) {
-            // 3 -> 4: Start perfectly face-on at baseDist = 9.08 (exact 1:1 with Act III gears cam.size = 5.55!),
-            // then tilt smoothly into Act IV's macro studio camera!
-            baseDist = mix(9.08, baseDist, tilt34);
-            pitch = mix(0.0, pitch, tilt34);
-            yaw = mix(0.0, yaw, tilt34);
-            roll = mix(0.0, roll, tilt34);
-          } else if (hoOut41 >= 0) {
-            // 4 -> 1: Turn cleanly to exact isometric lock & narrow FOV toward orthographic to match Act I stairs!
-            fovDeg = mix(34, 19, align41);
-            const fovComp = Math.tan((17 * PI) / 180) / Math.tan((fovDeg * 0.5 * PI) / 180);
-            baseDist = mix(baseDist, 7.6, align41) * fovComp;
-            pitch = mix(pitch, 0.0, align41);
-            yaw = mix(yaw, 0.0, align41);
-            roll = mix(roll, 0.0, align41);
-          }
-
-          // Camera position orbiting around origin (gently pans slightly toward the single lit balance in break!)
-          const camRot = rot3(pitch, yaw, roll);
-          const lookTarget = [
-            -0.55 * breakSmooth,
-            -0.08 * breakSmooth,
-            0.25 * breakSmooth,
-          ];
-          const camOff = mul3v(camRot, [0, 0, baseDist]);
-          const camPos = [lookTarget[0] + camOff[0], lookTarget[1] + camOff[1], lookTarget[2] + camOff[2]];
-          const camUp = mul3v(camRot, [0, 1, 0]);
-          const camFwd = norm3([lookTarget[0] - camPos[0], lookTarget[1] - camPos[1], lookTarget[2] - camPos[2]]);
-          const viewMat = mat4LookAt(camPos, lookTarget, camUp);
-          const projMat = mat4Perspective((fovDeg * PI) / 180, outW / max(1, outH), 2.0, 48.0);
-          const vpMat = mul4(projMat, viewMat);
-
-          // Key light shadow camera (tight ortho frustum around movement)
-          const lightPos = [keyDir[0] * 10, keyDir[1] * 10, keyDir[2] * 10];
-          const lightVP = mul4(
-            mat4Ortho(-3.3, 3.3, -3.3, 3.3, 2.0, 18.0),
-            mat4LookAt(lightPos, [0, 0, 0], [0, 1, 0])
-          );
-
-          // Collect all opaque and glass draw commands so we can run shadow pass + main pass cleanly!
-          const opaqueDraws = [];
-          const glassDraws = [];
-
-          function queue(mesh, g, rgb, mat = MAT_GOLD, brush = 0, offset = [0, 0, 0], sizing = [1, 1, 1], turn = 0, rise = 0, castShadow = true) {
-            const vis = g[7] ?? 1;
-            const r = g[6] * vis;
-            if (r < 0.008) return;
-            const orient = rot3(g[3], g[4], g[5]);
-            const objRot = turn ? mul3(orient, rot3(0, 0, turn)) : orient;
-            const offW = mul3v(orient, [offset[0] * r, offset[1] * r, offset[2] * r]);
-            const center = [g[0] + offW[0], g[1] + offW[1], g[2] + offW[2]];
-            const sc = [sizing[0] * r, sizing[1] * r, sizing[2] * r];
-            const item = { mesh, rot: objRot, center, scale: sc, rgb, mat, brush, rise, castShadow };
-            if (mat === MAT_GLASS) glassDraws.push(item);
-            else opaqueDraws.push(item);
-          }
-
-          // -------------------------------- Populate Scene Graph
-          // 1. Armillary / Tourbillon Rings (with architectural cage bars in tourbillon!)
-          for (let i = 0; i < 4; i++) {
-            const rg = slot('rings', i);
-            const ringSpin = (pose ? time * 0.18 * (home ? 0.4 : 1) : ringPhase) * (i % 2 ? 1 : -1);
-            const useCage = tourbAmt > 0.18 && i < 3;
-            const mesh = useCage ? meshes.tourbCage : (i === 3 ? meshes.thinRing : meshes.armRing);
-            queue(mesh, rg, i === 3 ? ed.steel : ed.gold, i === 3 ? MAT_STEEL : MAT_GOLD, useCage ? 1 : 0, [0, 0, 0], [1, 1, 1.05], ringSpin);
-            // Subtle inner rhodium-steel chamfer ring on outer armillary rings
-            if (!useCage && i < 2) {
-              queue(meshes.thinRing, rg, ed.steel, MAT_STEEL, 0, [0, 0, 0.022], [0.915, 0.915, 0.72], -ringSpin * 0.5, 0, false);
+            if (opts.prepareExit === '4to1') {
+              if (lastPrepared !== '4to1' && !next && current !== 'escapement') startMorph('escapement', t, 'crown');
+              if (!next || next.b === 'escapement') lastPrepared = '4to1';
+            } else if (!next && !opts.suppressMorph && barEdge && beat - entered > (beat - startBeat < 70 ? 11 : 18)) {
+              let b = PROCESSION[++passage % PROCESSION.length];
+              if (b === current) b = PROCESSION[++passage % PROCESSION.length];
+              startMorph(b, t, passage % 3 === 1 ? 'explode' : passage % 3 === 2 ? 'roll' : 'flip');
             }
           }
 
-          // 2. Gear Train (5 precision skeleton wheels; continuous integrated phase across tooth-count changes!)
-          const toothCounts = [48, 36, 30, 32, 24];
-          const useOdd = oddAmt > 0.18;
-          const gearMeshes = useOdd
-            ? [meshes.wheels[3], meshes.wheels[3], meshes.wheels[3], meshes.wheels[3], meshes.wheels[3]]
-            : meshes.wheels;
-          const dTrain = prevTrainPhase === null ? 0 : trainPhase - prevTrainPhase;
-          prevTrainPhase = trainPhase;
-          for (let i = 0; i < 5; i++) {
-            const gg = slot('gears', i);
-            const nTeeth = useOdd ? 32 : toothCounts[i];
-            const dir = i % 2 === 0 ? 1 : -1;
-            if (!pose) gearPhases[i] += dir * dTrain * (18 / nTeeth) * (home ? 0.55 : 1.0);
-            const turn = (pose ? dir * trainPhase * (18 / nTeeth) * (home ? 0.55 : 1.0) : gearPhases[i]) + (PI / nTeeth) * (i % 2);
-            const mat = i === 4 && !useOdd ? MAT_STEEL : MAT_GOLD;
-            const col = mat === MAT_STEEL ? ed.steel : ed.gold;
-            queue(gearMeshes[i], gg, col, mat, 0, [0, 0, 0], [1, 1, 1], turn);
-            queue(meshes.chaton, gg, ed.gold, MAT_GOLD, 0, [0, 0, 0.055], [0.22, 0.22, 0.75]);
-            queue(meshes.screw, gg, ed.blue, MAT_BLUED, 0, [0, 0, 0.14], [0.14, 0.14, 0.55], turn);
-            if (explodeAmt > 0.04) {
-              queue(meshes.axisLine, gg, ed.gold, MAT_AXIS, 0, [0, 0, 0], [1, 1, explodeAmt * 1.15], 0, 0, false);
-            }
+          const rawA = pose?.a || current;
+          const a = actCameras[rawA] ? rawA : 'orrery';
+          const b = pose?.b || next?.b;
+          const kind = pose?.tr || next?.kind;
+          const p = clamp(pose?.p ?? (next ? (beat - next.started) / next.duration : 0));
+          const slide = ease5(p);
+          const lBeat = pose?.at == null ? max(0, beat - startBeat) : pose.at * (audio.bpm || 120) / 60;
+          const dropAge = max(0, beat - dropBeat);
+          const actualDrop = dropAge < 16 ? sin(PI * pow(clamp(dropAge / 16), 0.55)) : 0;
+          const poseDrop = pose && audio.section === 'drop' ? 0.64 : 0;
+          const explode = in34 < 0 && out41 < 0
+            ? max(actualDrop, poseDrop, kind === 'explode' || kind === 'spring' ? sin(PI * p) : 0) : 0;
+          const ed = editions[ctx.palette.id] || editions.dot;
+
+          let camera = cameraMix(actCameras[a], actCameras[b] || actCameras[a], slide);
+          const sway = b ? sin(PI * p) : 1;
+          const drift = max(0, lBeat) * 0.052 + passage * 0.6;
+          camera.yaw += sin(drift) * 0.105 * sway + explode * 0.31;
+          camera.pitch += cos(drift * 0.8) * 0.10 * sway + explode * 0.24;
+          camera.size *= (home ? 1.08 : 1) * (1 + explode * 0.16 - 0.035 * sin(drift * 0.9));
+          camera.focus += sin(drift * 1.4) * 0.30 * sway + explode * 0.33;
+          if (b && abs(actCameras[a].target[1] - (actCameras[b]?.target[1] || 0)) > 4) {
+            // The camera backs along the display rail before crossing to the next exhibit.
+            const gallery = sway * sway;
+            camera.size += 2.45 * gallery;
+            camera.target[0] += 0.48 * gallery;
+            camera.pitch += 0.11 * gallery;
+          }
+          if (a === 'odd-train' && !b) {
+            const lookBehind = pow(sin(PI * clamp((lBeat % 24 - 12) / 11)), 2);
+            camera.yaw = lookBehind * (0.53 + 0.21 * sin(drift));
+            camera.pitch = lookBehind * 0.31;
+          }
+          if (a === 'orrery' && !b || pose?.showBarrel || pose?.tension > 0) {
+            const winding = pose?.showBarrel ? 1 : pose?.tension ?? (a === 'orrery' && !b ? wind * 0.62 : 0);
+            camera = cameraMix(camera, barrelCamera, winding);
           }
 
-          // 3. Swiss Club-Tooth Climbing Escape Crown (16 Penrose-spiral stepped ratchet teeth!) + Pallet Fork
-          const escG = slot('escape');
-          const square41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.04) / 0.56)) : 0;
-          const noseRetract41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.05) / 0.42)) : 0;
-          const hubFade41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.12) / 0.36)) : 0;
-          if (align41 > 0.001) {
-            // 4 -> 1: Glide the climbing crown cleanly to screen center & exact isometric footprint of Act I stairs!
-            escG[0] = mix(escG[0], 0.0, align41);
-            escG[1] = mix(escG[1], 0.02, align41);
-            escG[2] = mix(escG[2], 0.25, align41);
-            escG[3] = mix(escG[3], -0.8108, align41);
-            escG[4] = mix(escG[4], 0.0, align41);
-            escG[5] = mix(escG[5], 0.0, align41);
-            escG[6] = mix(escG[6], 1.02, align41);
-          }
-          const escTurn = trainPhase * (home ? 0.55 : 1.0) + springPunch * 1.45 - held * 0.12;
-          if (escapeAmt > 0.16 && escG[6] * (escG[7] ?? 1) > 0.05) {
-            // Unmistakable impossible climbing crown: 16 chamfered stepped ratchet-stair teeth on a Penrose spiral!
-            const crownN = 16;
-            const crownR = 0.86;
-            const elIso = 0.76;
-            const cEl = cos(elIso), sEl = sin(elIso);
-            const climbS = mix(0.84, 0.72, square41) * clamp(escapeAmt * 1.25);
-            const crownOrient = rot3(escG[3], escG[4], escG[5]);
-            const visScale = escG[6] * (escG[7] ?? 1);
-            // Spoked inner wheel core ticking cleanly beneath the climbing crown (recedes into courtyard in 4->1)
-            if (hubFade41 < 0.98) {
-              const coreSlot = [escG[0], escG[1], escG[2], escG[3], escG[4], escG[5], visScale * (1 - hubFade41 * 0.85), 1 - hubFade41];
-              queue(meshes.crownCore, coreSlot, ed.gold, MAT_GOLD, 0, [0, 0, -0.22 - hubFade41 * 0.45], [1.0, 1.0, 1.0], escTurn);
-              queue(meshes.thinRing, coreSlot, ed.steel, MAT_STEEL, 0, [0, 0, -0.18 - hubFade41 * 0.45], [0.76, 0.76, 1.1], -escTurn * 0.5, 0, false);
-              queue(meshes.chaton, coreSlot, ed.steel, MAT_STEEL, 0, [0, 0, -0.14 - hubFade41 * 0.45], [0.22, 0.22, 0.90]);
-              queue(meshes.cabochon, coreSlot, ed.ruby, MAT_RUBY, 0, [0, 0, -0.07 - hubFade41 * 0.45], [0.145, 0.145, 0.18]);
-            }
+          const materialSettle = out41 < 0 ? 0 : ease((out41 - 0.12) / 0.61);
+          const crownBuild = out41 < 0 ? 0 : ease((out41 - 0.12) / 0.53);
+          if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.19) / 0.81));
+          if (out41 >= 0) camera = cameraMix(camera, stairCam, ease5(out41 / 0.8));
 
-            // Beat-locked climbing step march (ticks forward 1 tooth per beat with overshoot & settle!)
-            const stepPos = (((floor(tick) + strike + overrun) * (home ? 0.5 : 1.0)) % crownN + crownN) % crownN;
-            const stepFrac = stepPos - floor(stepPos);
-            for (let i = 0; i < crownN; i++) {
-              const u = ((i + stepFrac) % crownN) / crownN;
-              const ang = PI * 0.5 + u * TAU;
-              const cA = cos(ang), sA = sin(ang);
-              // During 4 -> 1, the 16 steps smoothly square off onto Act I's exact 45-deg isometric diamond loop!
-              const rDiamond = 0.86 / max(abs(cA) + abs(sA), 0.72);
-              const rCur = mix(crownR, rDiamond, square41);
-              const lx = rCur * cA;
-              const ly = rCur * sA + (0.5 - u) * climbS * cEl;
-              const lz = (u - 0.5) * climbS * sEl;
-              const offW = mul3v(crownOrient, [lx * visScale, ly * visScale, lz * visScale]);
-              const wx = escG[0] + offW[0];
-              const wy = escG[1] + offW[1];
-              const wz = escG[2] + offW[2];
-              // Perspective compensation along view ray so u=1 closes pixel-perfectly onto u=0!
-              const pComp = clamp((baseDist - wz) / max(1.0, baseDist - escG[2]), 0.80, 1.24);
-              const stepSlot = [wx, wy, wz, escG[3], escG[4], escG[5], visScale * pComp, 1.0];
-              // Align step orientation smoothly from radial to 45-deg isometric stone block faces during 4->1
-              let dAng = ((PI * 0.25 - ang) % (PI * 0.5) + PI * 0.75) % (PI * 0.5) - PI * 0.25;
-              const stepYaw = ang + dAng * square41;
-              // Extrude columns downward into architectural tower walls as the ratchet becomes Penrose stairs!
-              const colZ = mix(1.0, 2.25, square41);
-              const colDrop = -0.14 * (colZ - 1.0);
-              const isAccent = ((i + floor(stepPos)) & 3) === 0;
-              const colStep = isAccent ? ed.steel : ed.gold;
-              const matStep = isAccent ? MAT_STEEL : MAT_GOLD;
-              queue(meshes.crownStep, stepSlot, colStep, matStep, 0, [0, 0, colDrop], [1.0, 1.0, colZ], stepYaw);
-              if (noseRetract41 < 0.96) {
-                const nSc = 1 - noseRetract41;
-                queue(meshes.crownNose, stepSlot, colStep, matStep, 0, [-0.12 * noseRetract41, 0, 0], [nSc, nSc, nSc], ang);
-              }
-            }
-            // Escapement impulse ruby pearl hopping step-by-step around the top treads (echoes Act I's hopping ball!)
-            const hopIdx = floor(stepPos) % crownN;
-            const hopU = ((hopIdx + ease(stepFrac)) % crownN) / crownN;
-            const hopA = PI * 0.5 + hopU * TAU;
-            const hopArc = sin(PI * stepFrac) * 0.16;
-            const hcA = cos(hopA), hsA = sin(hopA);
-            const hR = mix(crownR, 0.86 / max(abs(hcA) + abs(hsA), 0.72), square41);
-            const hx = hR * hcA;
-            const hy = hR * hsA + (0.5 - hopU) * climbS * cEl;
-            const hz = (hopU - 0.5) * climbS * sEl + 0.14 + hopArc;
-            const hOff = mul3v(crownOrient, [hx * visScale, hy * visScale, hz * visScale]);
-            const hSlot = [escG[0] + hOff[0], escG[1] + hOff[1], escG[2] + hOff[2], escG[3], escG[4], escG[5], visScale * 0.13, 1.0];
-            queue(meshes.chaton, hSlot, ed.gold, MAT_GOLD, 0, [0, 0, -0.18], [1.1, 1.1, 0.8]);
-            queue(meshes.cabochon, hSlot, ed.ruby, MAT_RUBY, 0, [0, 0, 0.0], [1.0, 1.0, 1.25]);
-          } else {
-            queue(meshes.escapeWheel, escG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 1], escTurn, 0);
-            queue(meshes.chaton, escG, ed.steel, MAT_STEEL, 0, [0, 0, 0.06], [0.20, 0.20, 0.80]);
-            queue(meshes.cabochon, escG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.12], [0.13, 0.13, 0.16]);
-          }
+          const orient = rot3(camera.pitch, camera.yaw, 0);
+          const front = mul3v(orient, [0, 0, 1]);
+          const distance = 15;
+          const eye = camera.target.map((v, i) => v + front[i] * distance);
+          const up = mul3v(orient, [0, 1, 0]);
+          const view = mat4LookAt(eye, camera.target, up);
+          const size = camera.size * draftHalfScale(asp);
+          const projection = mat4Ortho(-size * asp, size * asp, -size, size, 1, 34);
+          const vp = mul4(projection, view);
+          const side = cos(camera.yaw) < -0.12 ? -1 : 1;
+          const light = norm3([-0.44, 0.63, side * 0.71]);
+          const lightAt = camera.target.map((v, i) => v + light[i] * 13);
+          const shadowOrtho = mat4Ortho(-5.65, 5.65, -5.65, 5.65, 3, 25);
+          const lightVP = mul4(shadowOrtho, mat4LookAt(lightAt, camera.target, [0, 1, 0]));
+          const openingLift = in34 < 0 ? 0 : 0.38 * sin(PI * ease((in34 - 0.09) / 0.91));
+          const layout = movementLayout({ beat: lBeat, explode: explode + openingLift, reveal: in34 < 0 ? 1 : in34, crownBuild });
+          collect(layout, ed, camera, mini);
 
-          const palG = slot('pallet');
-          // Pallet fork rocks cleanly on every tick: unlocks just before beat, impulses on beat!
-          const palletRock = ((floor(tick) % 2 === 0 ? 1 : -1) * (2 * strike - 1)) * 0.21 + (held > 0.01 ? 0.16 * held : 0) - springPunch * 0.48;
-          queue(meshes.palletFork, palG, ed.copper, MAT_COPPER, 1, [0, 0, 0], [1, 1, 1], palletRock);
-          queue(meshes.palletStone, palG, ed.ruby, MAT_RUBY, 0, [0.46, 0.50, 0.015], [0.78, 0.78, 1.0], palletRock + 0.65);
-          queue(meshes.palletStone, palG, ed.ruby, MAT_RUBY, 0, [0.46, -0.50, 0.015], [0.78, 0.78, 1.0], palletRock - 0.65);
-          queue(meshes.chaton, palG, ed.gold, MAT_GOLD, 0, [0, 0, 0.04], [0.16, 0.16, 0.70]);
-          queue(meshes.cabochon, palG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.09], [0.10, 0.10, 0.14]);
-
-          // 4. Two Balance Assemblies (Smoked-Glass Kidney Bridge + 14-Turn Blued Hairspring + Poised Balance + Cock + Copper Lever + Rubies!)
-          let spotWorld = [-1.46, -0.12, 0.76];
-          for (let i = 0; i < 2; i++) {
-            const bg = slot('balances', i);
-            if (i === 0) spotWorld = [bg[0], bg[1], bg[2]];
-            const energy = audio.level ?? 0.35;
-            const activeSwing = (section === 'break' && i === 1) ? 0.0 :
-              sin(beat * PI + i * 0.65) * (0.42 + 0.68 * energy) * (section === 'drop' ? 1.38 : 1.0);
-            const coilBreath = 1.0 + activeSwing * 0.055 - held * 0.22 + springPunch * 0.12;
-            const sideSign = i === 0 ? 1 : -1;
-
-            // Smoked-glass sculpted kidney bridge underneath
-            queue(meshes.glassBridge, bg, ed.blue, MAT_GLASS, 0, [0, 0, -0.24], [1.24 * sideSign, 1.24, 1.15], 0, 0, false);
-            // Thin gold frame screws pinning the smoked-glass bridge
-            for (let j = 0; j < 3; j++) {
-              const sa = (j * TAU) / 3 + 0.55;
-              queue(meshes.screw, bg, ed.gold, MAT_GOLD, 0, [1.08 * sideSign * cos(sa), 1.08 * sin(sa), -0.18], [0.10, 0.10, 0.50], sa);
-            }
-            // Fine 14-turn blued-steel spiral hairspring (castShadow=false saves 25k shadow tris!)
-            if (!mini) {
-              queue(meshes.hairspring, bg, ed.blue, MAT_BLUED, 0, [0, 0, -0.04], [coilBreath, coilBreath, 1.0], activeSwing * 0.48, 0, false);
-            }
-            // Poised gold balance wheel with 12 rim timing screws
-            queue(meshes.balanceWheel, bg, ed.gold, MAT_GOLD, 0, [0, 0, 0.05], [1, 1, 1], activeSwing);
-            // Sleek brushed-steel balance cock spanning across to central ruby chaton
-            queue(meshes.balanceCock, bg, ed.steel, MAT_STEEL, 1, [0, 0, 0.14], [1, 1, 1], sideSign * 0.12);
-            queue(meshes.chaton, bg, ed.steel, MAT_STEEL, 0, [0, 0, 0.17], [0.21, 0.21, 0.72]);
-            queue(meshes.cabochon, bg, ed.ruby, MAT_RUBY, 0, [0, 0, 0.22], [0.135, 0.135, 0.18]);
-            // Burnished copper-orange impulse lever + secondary ruby jewel on the kidney tail (signature mockup touch!)
-            const tailX = 0.56 * sideSign, tailY = -1.06;
-            queue(meshes.hammerBar, bg, ed.copper, MAT_COPPER, 1, [tailX * 0.28, tailY * 0.55, -0.02], [0.68, 0.68, 0.75], atan2(tailY, tailX) + activeSwing * 0.14);
-            queue(meshes.chaton, bg, ed.gold, MAT_GOLD, 0, [tailX, tailY, -0.02], [0.21, 0.21, 0.75]);
-            queue(meshes.cabochon, bg, ed.ruby, MAT_RUBY, 0, [tailX, tailY, 0.04], [0.135, 0.135, 0.18]);
-          }
-
-          // 5. Flanking Ivory Graduated Arcs (ONLY visible in Orrery & Dial!)
-          for (let i = 0; i < 2; i++) {
-            const ag = slot('arcs', i);
-            queue(meshes.ivoryBezel, ag, ed.gold, MAT_GOLD, 0, [0, 0, -0.012], [1, 1, 1]);
-            queue(meshes.ivoryArc, ag, ed.ivory, MAT_IVORY, 0, [0, 0, 0.028], [1, 1, 1]);
-          }
-
-          // 6. Penrose Triangle of Toothed Racks + Smooth Corner-Rolling Pinion (Hero in odd-train!)
-          const penG = slot('penrose');
-          if (penG[6] * (penG[7] ?? 1) > 0.02) {
-            const barScale = penG[6] * 0.60;
-            const apothem = 0.56 * barScale;
-            for (let s = 0; s < 3; s++) {
-              // Outward normal angle for each of the 3 equilateral sides:
-              // s=0: bottom (-90°), s=1: upper-right (+30°), s=2: upper-left (+150°)
-              const nAng = -PI * 0.5 + (s * TAU) / 3;
-              const rz = nAng - PI * 0.5;
-              const mx = apothem * cos(nAng);
-              const my = apothem * sin(nAng);
-              // Cyclic Penrose tilt along each bar's length so Bar 0 > Bar 1 > Bar 2 > Bar 0 in impossible depth!
-              const barSlot = [
-                penG[0] + mx,
-                penG[1] + my,
-                penG[2] + (s === 0 ? 0.018 : s === 1 ? 0.0 : -0.018) * penG[6],
-                penG[3] + 0.068 * sin(rz),
-                penG[4] - 0.068 * cos(rz),
-                penG[5] + rz,
-                barScale,
-                penG[7],
-              ];
-              // All 3 racks in luxury brushed gold (s=1 subtle warm champagne-copper variation for crisp Escher legibility!)
-              const rCol = s === 1 ? ed.copper : ed.gold;
-              const rMat = s === 1 ? MAT_COPPER : MAT_GOLD;
-              queue(meshes.rackBar, barSlot, rCol, rMat, 1, [0, 0, 0], [1, 1, 1]);
-              // Precision blued-steel slotted screw at each Penrose corner (clean miter visibility, no giant pink blobs!)
-              const vAng = nAng + PI / 3;
-              const vRad = apothem * 2.0;
-              const cornerSlot = [penG[0] + vRad * cos(vAng), penG[1] + vRad * sin(vAng), penG[2] + 0.078 * penG[6], 0, 0, 0, penG[6] * 0.095, penG[7]];
-              queue(meshes.chaton, cornerSlot, ed.gold, MAT_GOLD);
-              queue(meshes.screw, cornerSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.22], [0.72, 0.72, 0.65], vAng);
-            }
-            // Rolling pinion orbiting CONTINUOUSLY around all 3 racks + rounded corners (zero jump!)
-            const pCycle = ((trainPhase * 0.22) % 3 + 3) % 3;
-            const seg = floor(pCycle);
-            const frac = pCycle - seg;
-            const nAng = -PI * 0.5 + (seg * TAU) / 3;
-            const edgeDir = nAng + PI * 0.5;
-            const outDist = apothem + 0.34 * barScale;
-            const halfRun = 0.86 * barScale;
-            let px, py;
-            if (frac < 0.78) {
-              // Straight rolling run along toothed rack side
-              const along = mix(-halfRun, halfRun, frac / 0.78);
-              px = outDist * cos(nAng) + along * cos(edgeDir);
-              py = outDist * sin(nAng) + along * sin(edgeDir);
-            } else {
-              // Smooth circular corner-wrap around the equilateral vertex to the next rack side
-              const cf = (frac - 0.78) / 0.22;
-              const vAng = nAng + PI / 3;
-              const vRad = apothem * 2.0;
-              const vx = vRad * cos(vAng), vy = vRad * sin(vAng);
-              const startX = outDist * cos(nAng) + halfRun * cos(edgeDir);
-              const startY = outDist * sin(nAng) + halfRun * sin(edgeDir);
-              const cRad = hypot(startX - vx, startY - vy);
-              const a0 = atan2(startY - vy, startX - vx);
-              const aCur = a0 + cf * (TAU / 3);
-              px = vx + cRad * cos(aCur);
-              py = vy + cRad * sin(aCur);
-            }
-            const pinSlot = [
-              penG[0] + px,
-              penG[1] + py,
-              penG[2] + 0.08 * penG[6],
-              0, 0, 0,
-              penG[6] * 0.25,
-              penG[7],
-            ];
-            queue(meshes.pinion, pinSlot, ed.copper, MAT_COPPER, 0, [0, 0, 0], [1, 1, 1], -pCycle * TAU * 1.45);
-            queue(meshes.screw, pinSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.14], [0.28, 0.28, 0.60], -pCycle * TAU * 1.45);
-          }
-
-          // 7. Full Watch Dial Face (Engine-turned guilloché + sub-dials + aventurine moon-phase + astrolabe rete + Dauphine hands!)
-          const dialG = slot('dial');
-          if (dialG[6] * (dialG[7] ?? 1) > 0.05) {
-            // Stepped golden case bezel + engine-turned guilloché enamel dial plate
-            queue(meshes.dialBezel, dialG, ed.gold, MAT_GOLD, 0, [0, 0, 0.01], [1, 1, 1]);
-            queue(meshes.dialPlate, dialG, ed.dial, MAT_GUILLOCHE, 0, [0, 0, 0], [1, 1, 1]);
-
-            // Two recessed sub-dials (9 o'clock & 3 o'clock) with golden rings & miniature blued hands
-            for (const sx of [-0.42, 0.42]) {
-              queue(meshes.subDialRing, dialG, ed.gold, MAT_GOLD, 0, [sx, 0.06, 0.045], [0.22, 0.22, 1.0]);
-              queue(meshes.dialPlate, dialG, ed.ivory, MAT_IVORY, 1, [sx, 0.06, 0.030], [0.195, 0.195, 0.35]);
-              const subAng = sx < 0 ? -trainPhase * 1.5 : -beat * 0.08 + 1.1;
-              queue(meshes.dauphineHand, dialG, ed.blue, MAT_BLUED, 0, [sx, 0.06, 0.065], [0.16, 0.16, 0.55], subAng);
-              queue(meshes.chaton, dialG, ed.gold, MAT_GOLD, 0, [sx, 0.06, 0.070], [0.032, 0.032, 0.5]);
-            }
-
-            // Aventurine Moon-Phase Disc at 6 o'clock (rotating midnight sky with gold stars & golden moons!)
-            const moonRot = beat * 0.035 + 0.55;
-            queue(meshes.dialPlate, dialG, ed.blue, MAT_AVENTURINE, 0, [0, -0.44, 0.042], [0.24, 0.24, 0.35], moonRot);
-            queue(meshes.moonCover, dialG, ed.dial, MAT_IVORY, 2, [0, -0.44, 0.058], [0.25, 0.25, 0.55], 0);
-            queue(meshes.subDialRing, dialG, ed.gold, MAT_GOLD, 0, [0, -0.44, 0.062], [0.255, 0.255, 1.1]);
-
-            // Astrolabe Filigree Rete turning majestically over the guilloché dial (casts soft shadows!)
-            const reteTurn = beat * 0.022 + 0.40;
-            queue(meshes.rete, dialG, ed.gold, MAT_GOLD, 0, [0, 0, 0.088], [0.76, 0.76, 1.0], reteTurn);
-
-            // Faceted Blued-Steel Dauphine Hour & Minute Hands + Slender Gold Seconds Hand
-            const minAngle = -beat * 0.045 + 0.68;
-            const hrAngle = -beat * 0.004 + 2.35;
-            const secAngle = -trainPhase * 0.35;
-            queue(meshes.dauphineHand, dialG, ed.blue, MAT_BLUED, 0, [0, 0, 0.135], [0.54, 0.85, 0.95], hrAngle);
-            queue(meshes.dauphineHand, dialG, ed.blue, MAT_BLUED, 0, [0, 0, 0.155], [0.78, 0.72, 0.90], minAngle);
-            queue(meshes.planetArm, dialG, ed.gold, MAT_GOLD, 0, [0, 0, 0.172], [0.84, 0.42, 0.65], secAngle);
-          }
-
-          // 8. Central Glowing Ruby Sun in Gold Chaton
-          const sunG = slot('sun');
-          if (align41 < 0.5 && escapeAmt < 0.5) {
-            queue(meshes.chaton, sunG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1.18, 1.18, 1.0]);
-            queue(meshes.cabochon, sunG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.18], [0.82, 0.82, 0.92]);
-          }
-
-          // 9. Enamel / Stone Planets orbiting on Slender Golden Arms (Orrery)
-          for (let i = 0; i < 3; i++) {
-            const pg = slot('planets', i);
-            if (pg[6] * (pg[7] ?? 1) < 0.015) continue;
-            const pRad = hypot(pg[0], pg[1]) * (1 + freedom * 0.18 + springPunch * 0.25);
-            const pAng = pg[5] + freedom * 0.30 * (i + 1) + springPunch * 0.45 * (i + 1);
-            const armSlot = [0, 0, pg[2], 0, 0, pAng, pRad, pg[7]];
-            queue(meshes.planetArm, armSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 0.85]);
-            const px = pRad * cos(pAng), py = pRad * sin(pAng);
-            const stSlot = [px, py, pg[2] + 0.02, 0.15, -0.20, pAng, pg[6], pg[7]];
-            queue(meshes.chaton, stSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1.22, 1.22, 0.88]);
-            const stoneMat = i === 0 ? MAT_IVORY : i === 1 ? MAT_AVENTURINE : MAT_RUBY;
-            const stoneCol = i === 0 ? ed.ivory : i === 1 ? ed.blue : ed.ruby;
-            queue(meshes.cabochon, stSlot, stoneCol, stoneMat, 0, [0, 0, 0.15], [0.86, 0.86, 0.95]);
-          }
-
-          // 10. Tucked Cathedral Minute-Repeater Gong Wire & Twin Hammers (subtle in orrery, ripples on snare!)
-          if (orreryAmt > 0.25 && !mini && flat34 < 0.35) {
-            const gongG = [0, 0, -0.78, 0, 0, 0, 1.90, orreryAmt * (1 - flat34 * 2.5)];
-            queue(meshes.gongWire, gongG, ed.blue, MAT_BLUED, 2, [0, 0, 0], [1, 1, 0.55], 0, 0, false);
-            queue(meshes.hammerBar, [-0.52, -1.05, -0.58, 0, 0, -1.35 + snare * 0.44, 0.44, orreryAmt * (1 - flat34 * 2.5)], ed.steel, MAT_STEEL, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
-            queue(meshes.hammerBar, [ 0.52, -1.05, -0.58, 0, 0, -1.79 - snare * 0.44, 0.44, orreryAmt * (1 - flat34 * 2.5)], ed.gold, MAT_GOLD, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
-          }
-
-          // 11. Build-Section Hero: Mainspring Barrel with Visible Coiling Spring, Sawtooth Ratchet & Winding Click!
-          if (buildSmooth > 0.02 && hoIn34 < 0 && hoOut41 < 0) {
-            const bVis = ease5(clamp(buildSmooth));
-            const heroCenter = pose && pose.showBarrel;
-            const bx = mix(heroCenter ? 0.0 : 1.05, heroCenter ? 0.0 : 0.72, bVis);
-            const by = mix(heroCenter ? -0.35 : -0.68, heroCenter ? 0.02 : -0.18, bVis);
-            const bz = mix(0.35, heroCenter ? 1.08 : 0.94, bVis);
-            const bScale = (heroCenter ? 1.12 : 0.90) * bVis;
-            const bJitter = held * held * 0.025 * sin(time * 88);
-            const bSlot = [bx, by, bz, 0.14 + bJitter, -0.18 - bJitter, 0.0, bScale, 1.0];
-
-            // Outer chamfered 36-tooth brass barrel drum
-            queue(meshes.barrelDrum, bSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 1], -ratchetAngle * 0.18);
-            // Bold blued-steel mainspring coil visibly tightening inward as build tension rises!
-            const coilTight = mix(1.02, 0.68, held) + springPunch * 0.22;
-            queue(meshes.mainspringCoil, bSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.015], [coilTight, coilTight, 1.0], ratchetAngle * 1.15, 0, false);
-            // Smoked sapphire glass window over the mainspring chamber
-            queue(meshes.barrelGlass, bSlot, ed.blue, MAT_GLASS, 0, [0, 0, 0.095], [1.0, 1.0, 1.0], 0, 0, false);
-            // Asymmetric 24-tooth polished steel sawtooth ratchet wheel advancing on every beat/8th/16th!
-            queue(meshes.ratchetWheel, bSlot, ed.steel, MAT_STEEL, 0, [0, 0, 0.155], [0.64, 0.64, 1.05], ratchetAngle);
-            queue(meshes.chaton, bSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0.205], [0.18, 0.18, 0.80]);
-            queue(meshes.screw, bSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.245], [0.12, 0.12, 0.60], ratchetAngle);
-
-            // Pivoted copper/steel winding click pawl lifting over each ratchet tooth & snapping back (flings open on drop!)
-            const clickOpen = springPunch * 0.72 + releaseTail * 0.55;
-            const clickAng = -0.34 + clickLift * 0.24 + clickOpen;
-            const clickSlot = [
-              bSlot[0], bSlot[1], bSlot[2], bSlot[3], bSlot[4], bSlot[5], bSlot[6], 1.0,
-            ];
-            queue(meshes.windingClick, clickSlot, ed.copper, MAT_COPPER, 1, [-0.74, 0.54, 0.165], [0.68, 0.68, 1.0], clickAng);
-            queue(meshes.chaton, clickSlot, ed.gold, MAT_GOLD, 0, [-0.74, 0.54, 0.215], [0.14, 0.14, 0.75]);
-            queue(meshes.cabochon, clickSlot, ed.ruby, MAT_RUBY, 0, [-0.74, 0.54, 0.255], [0.095, 0.095, 0.14]);
-          }
-
-          // -------------------------------- Pass 1: Soft Key-Light Shadow Map
-          gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
-          gl.viewport(0, 0, shadowSize, shadowSize);
-          gl.colorMask(false, false, false, false);
-          gl.depthMask(true);
-          gl.enable(gl.DEPTH_TEST);
-          gl.depthFunc(gl.LESS);
           gl.disable(gl.BLEND);
           gl.disable(gl.CULL_FACE);
+          gl.depthMask(true);
+          gl.depthFunc(gl.LEQUAL);
           gl.clearDepth(1);
-          gl.clear(gl.DEPTH_BUFFER_BIT);
-          gl.useProgram(shadowProg.p);
-          gl.uniformMatrix4fv(shadowProg.u.uLightVP, false, lightVP);
-          for (let i = 0; i < opaqueDraws.length; i++) {
-            const d = opaqueDraws[i];
-            if (!d.castShadow) continue;
-            gl.bindVertexArray(d.mesh.vao);
-            gl.uniformMatrix3fv(shadowProg.u.uRot, false, d.rot);
-            gl.uniform3fv(shadowProg.u.uCenter, d.center);
-            gl.uniform3fv(shadowProg.u.uScale, d.scale);
-            gl.uniform1f(shadowProg.u.uRise, d.rise);
-            gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
+          if (useShadows) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo);
+            gl.viewport(0, 0, shadowSize, shadowSize);
+            gl.enable(gl.DEPTH_TEST);
+            gl.clear(gl.DEPTH_BUFFER_BIT);
+            gl.useProgram(shadows.p);
+            gl.uniformMatrix4fv(shadows.u.uLightVP, false, lightVP);
+            draws(false);
           }
 
-          // -------------------------------- Pass 2: Main 4x MSAA HDR Scene Pass
-          gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
-          gl.viewport(0, 0, w, h);
-          gl.colorMask(true, true, true, true);
-          gl.depthMask(true);
-          gl.clearDepth(1);
+          sceneTarget.bind();
           gl.clear(gl.DEPTH_BUFFER_BIT);
           gl.disable(gl.DEPTH_TEST);
-          gl.disable(gl.BLEND);
-
-          // Studio Slate Backdrop (or archival paper in 3->4, sunlit sky in 4->1)
-          gl.useProgram(backdropProg.p);
-          gl.uniform3fv(backdropProg.u.uBg, ed.bg);
-          gl.uniform3fv(backdropProg.u.uPaper, hoPal.paper);
-          gl.uniform3fv(backdropProg.u.uSkyTop, hoPal.skyTop);
-          gl.uniform3fv(backdropProg.u.uSkyBot, hoPal.skyBot);
-          gl.uniform2f(backdropProg.u.uRes, w, h);
-          gl.uniform1f(backdropProg.u.uBreakAmt, breakSmooth);
-          gl.uniform1f(backdropProg.u.uDraft, draftAmt);
-          gl.uniform1f(backdropProg.u.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
-          gl.uniform1f(backdropProg.u.uStoneMix, stoneMix);
+          gl.useProgram(backdrop.p);
+          let u = backdrop.u;
+          gl.uniform3fv(u.uBg, ed.bg);
+          gl.uniform3fv(u.uSkyTop, pal.skyTop);
+          gl.uniform3fv(u.uSkyBot, pal.skyBot);
+          gl.uniform1f(u.uBreakAmt, dark);
+          gl.uniform1f(u.uStoneMix, materialSettle);
           G.drawFullscreen();
 
-          // Opaque Clockwork Parts
-          gl.enable(gl.DEPTH_TEST);
-          gl.depthFunc(gl.LEQUAL);
-          gl.useProgram(sceneProg.p);
-          const su = sceneProg.u;
-          gl.uniformMatrix4fv(su.uVP, false, vpMat);
-          gl.uniformMatrix4fv(su.uLightVP, false, lightVP);
-          gl.uniform3fv(su.uCamPos, camPos);
-          gl.uniform3fv(su.uCamFwd, camFwd);
-          gl.uniform3fv(su.uKeyDir, keyDir);
-          gl.uniform3fv(su.uAccent, ed.gold);
-          gl.uniform1f(su.uCamDist, baseDist);
-          gl.uniform1f(su.uKick, clamp(kick + freedom * 0.45 + hat * 0.18));
-          gl.uniform1f(su.uSnare, snare);
-          gl.uniform1f(su.uBreakAmt, breakSmooth);
-          gl.uniform1f(su.uLume, ed.lume);
-          gl.uniform1f(su.uTime, time);
-          gl.uniform3fv(su.uSpotCenter, spotWorld);
-          gl.uniform1f(su.uSpotRadius, 0.92);
-          gl.uniform2f(su.uRes, w, h);
-          gl.uniform1f(su.uDraft, draftAmt);
-          gl.uniform1f(su.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
-          gl.uniform1f(su.uStoneMix, stoneMix);
-          gl.uniform3fv(su.uPaper, hoPal.paper);
-          gl.uniform3fv(su.uInk, hoPal.ink);
-          gl.uniform3fv(su.uStoneLight, hoPal.stoneLight);
-          gl.uniform3fv(su.uStoneMid, hoPal.stoneMid);
-          gl.uniform3fv(su.uStoneSky, hoPal.stoneSky);
-          // Mode & section intensity: drop brighter, home visibly dimmer & calmer! (smooth envelope avoids drop->break spike)
-          const sectionDim = (home ? 0.60 : 1.0) * mix(1.0, 1.24, dropSmooth);
-          gl.uniform1f(su.uDim, sectionDim);
-
+          gl.useProgram(scene.p);
+          u = scene.u;
+          gl.uniformMatrix4fv(u.uVP, false, vp);
+          gl.uniformMatrix4fv(u.uLightVP, false, lightVP);
+          gl.uniform3fv(u.uCamPos, eye);
+          gl.uniform3fv(u.uCamFwd, front.map((x) => -x));
+          gl.uniform1f(u.uCamDist, distance);
+          gl.uniform3fv(u.uAccent, ed.gold);
+          gl.uniform3fv(u.uKeyDir, light);
+          gl.uniform1f(u.uKick, kick);
+          gl.uniform1f(u.uSnare, snare);
+          gl.uniform1f(u.uBreakAmt, dark);
+          gl.uniform1f(u.uDim, home ? 0.79 : 1.07);
+          gl.uniform1f(u.uLume, ed.lume);
+          gl.uniform1f(u.uTime, t % 1000);
+          gl.uniform3fv(u.uSpotCenter, camera.target);
+          gl.uniform1f(u.uSpotRadius, camera.size);
+          gl.uniform3fv(u.uStoneLight, pal.stoneLight);
+          gl.uniform3fv(u.uStoneMid, pal.stoneMid);
+          gl.uniform3fv(u.uStoneSky, pal.skyBot);
+          gl.uniform1f(u.uStoneMix, materialSettle);
           gl.activeTexture(gl.TEXTURE0);
-          gl.bindTexture(gl.TEXTURE_2D, shadowTex);
-          gl.uniform1i(su.uShadowMap, 0);
-          gl.uniform2f(su.uShadowTexel, 1 / shadowSize, 1 / shadowSize);
-          gl.uniform1i(su.uShadowPcf, mini ? 1 : 2);
-
-          function drawItem(d) {
-            gl.bindVertexArray(d.mesh.vao);
-            gl.uniformMatrix3fv(su.uRot, false, d.rot);
-            gl.uniform3fv(su.uCenter, d.center);
-            gl.uniform3fv(su.uScale, d.scale);
-            gl.uniform3fv(su.uColor, d.rgb);
-            gl.uniform1f(su.uMat, d.mat);
-            gl.uniform1f(su.uBrush, d.brush);
-            gl.uniform1f(su.uRise, d.rise);
-            gl.drawArrays(gl.TRIANGLES, 0, d.mesh.count);
-          }
-
-          for (let i = 0; i < opaqueDraws.length; i++) drawItem(opaqueDraws[i]);
-
-          // Sorted Translucent Smoked-Glass Bridges (preserve opaque depth in alpha channel!)
-          if (glassDraws.length > 0) {
-            gl.enable(gl.BLEND);
-            gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-            gl.depthMask(false);
-            glassDraws.sort((a, b) => a.center[2] - b.center[2]);
-            for (let i = 0; i < glassDraws.length; i++) drawItem(glassDraws[i]);
-            gl.disable(gl.BLEND);
-            gl.depthMask(true);
-          }
-
-          // Resolve MSAA -> HDR sceneTarget
-          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFbo);
-          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneTarget.fbo);
-          gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-
-          // -------------------------------- Pass 3: Selective Glint Bloom (Quarter-Res)
+          gl.bindTexture(gl.TEXTURE_2D, useShadows ? depthTex : null);
+          gl.uniform1i(u.uShadowMap, 0);
+          gl.uniform2f(u.uShadowTexel, 1 / max(1, shadowSize), 1 / max(1, shadowSize));
+          gl.uniform1i(u.uShadowPcf, useShadows ? 1 : 0);
+          gl.enable(gl.DEPTH_TEST);
+          draws(false);
+          gl.enable(gl.BLEND);
+          gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+          gl.depthMask(false);
+          draws(true);
+          gl.disable(gl.BLEND);
           gl.disable(gl.DEPTH_TEST);
+          gl.depthMask(true);
+          gl.bindVertexArray(null);
+
           if (!mini) {
             bloomA.bind();
-            gl.useProgram(bloomExProg.p);
+            gl.useProgram(extract.p);
             gl.activeTexture(gl.TEXTURE0);
             gl.bindTexture(gl.TEXTURE_2D, sceneTarget.texture);
-            gl.uniform1i(bloomExProg.u.uScene, 0);
-            gl.uniform2f(bloomExProg.u.uTexel, 1 / w, 1 / h);
-            gl.uniform1f(bloomExProg.u.uThresh, 1.65);
+            gl.uniform1i(extract.u.uScene, 0);
+            gl.uniform2f(extract.u.uTexel, 1 / w, 1 / h);
+            gl.uniform1f(extract.u.uThresh, 1.15);
             G.drawFullscreen();
-
-            // Horizontal Gaussian blur -> bloomB
             bloomB.bind();
-            gl.useProgram(bloomBlurProg.p);
+            gl.useProgram(blur.p);
             gl.bindTexture(gl.TEXTURE_2D, bloomA.texture);
-            gl.uniform1i(bloomBlurProg.u.uSrc, 0);
-            gl.uniform2f(bloomBlurProg.u.uStep, 1 / bloomA.width, 0);
+            gl.uniform1i(blur.u.uSrc, 0);
+            gl.uniform2f(blur.u.uStep, 1 / bloomA.width, 0);
             G.drawFullscreen();
-
-            // Vertical Gaussian blur -> bloomA
             bloomA.bind();
             gl.bindTexture(gl.TEXTURE_2D, bloomB.texture);
-            gl.uniform2f(bloomBlurProg.u.uStep, 0, 1 / bloomA.height);
+            gl.uniform2f(blur.u.uStep, 0, 1 / bloomA.height);
             G.drawFullscreen();
           }
 
-          // -------------------------------- Pass 4: Macro Bokeh DoF + Glint Bloom + ACES Filmic Composite
           gl.bindFramebuffer(gl.FRAMEBUFFER, opts.outFbo || null);
           gl.viewport(0, 0, outW, outH);
-          gl.useProgram(postProg.p);
+          gl.useProgram(post.p);
+          u = post.u;
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, sceneTarget.texture);
-          gl.uniform1i(postProg.u.uScene, 0);
+          gl.uniform1i(u.uScene, 0);
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, bloomA.texture);
-          gl.uniform1i(postProg.u.uBloom, 1);
-          gl.uniform2f(postProg.u.uTexel, 1 / w, 1 / h);
-          gl.uniform2f(postProg.u.uRes, outW, outH);
-          // Focus plane in normalized [0,1] depth (0.5 corresponds to z=0)
-          const focusDepth = clamp((baseDist - focusZ - (baseDist - 3.6)) / 7.2, 0.15, 0.85);
-          gl.uniform1f(postProg.u.uFocus, focusDepth);
-          const hoDofScale = (hoIn34 >= 0 ? ease(clamp((hoIn34 - 0.32) / 0.58)) : 1.0) * (1.0 - stoneMix * 0.85);
-          gl.uniform1f(postProg.u.uDofStrength, mini ? 0.0 : (escapeAmt > 0.5 ? 3.4 : 3.2) * hoDofScale);
-          gl.uniform1f(postProg.u.uExposure, (home ? 0.64 : mix(1.04, 1.24, dropSmooth)) + 0.065 * kickImpulse);
-          gl.uniform1f(postProg.u.uBloomAmt, mini ? 0.0 : (0.15 + 0.09 * kick) * (1.0 - draftAmt * 0.7) * (1.0 - stoneMix * 0.6));
-          gl.uniform1f(postProg.u.uTime, time);
-          gl.uniform1f(postProg.u.uDraft, draftAmt);
-          gl.uniform1f(postProg.u.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
-          gl.uniform1f(postProg.u.uStoneMix, stoneMix);
+          gl.uniform1i(u.uBloom, 1);
+          gl.uniform2f(u.uTexel, 1 / w, 1 / h);
+          gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
+          gl.uniform1f(u.uDofStrength, mini || in34 >= 0 ? 0 : (1 - materialSettle) * (a === 'tourbillon' ? 2.35 : 1.38));
+          gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick);
+          gl.uniform1f(u.uBloomAmt, mini ? 0 : (0.17 + kick * 0.08) * (1 - materialSettle * 0.84));
+          gl.uniform1f(u.uTime, t % 1000);
+          gl.uniform1f(u.uStoneMix, materialSettle);
           G.drawFullscreen();
-
-          gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, null);
