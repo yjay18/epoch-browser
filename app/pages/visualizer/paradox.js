@@ -1770,7 +1770,7 @@ void main() {
       // The travel layer: a four-bar orbit (yaw and elevation in quadrature, so it never stops), an eight-bar
       // dolly breath, and a pan where a chapter needs its one impossible angle.
       function travel(c, K) {
-        const th = TRAV, amp = lvlS * (0.68 + 0.65 * wDrop) * (1 - 0.88 * wBreak) * Math.min(1.2, K), fr = c.free;
+        const th = TRAV, amp = lvlS * (0.68 + 0.65 * wDrop) * (1 - 0.62 * wBreak) * Math.min(1.2, K), fr = c.free;
         c.yawPre = c.yaw;
         // Slow architectural light sweep across the world, most noticeable in grand calm arcs.
         c.sunW += Math.sin(th * 0.5) * 0.28;
@@ -2969,7 +2969,7 @@ void main() {
                   tr.P = tr.Pc = 0.5 * (1 - Math.exp(-tr.mb / 8));
                   tr.wl = 0.9 * (1 - Math.exp(-tr.mb / 10));
                   if (audio.drop || secName === 'drop') release(tr, t, false, bps);         // slam home immediately on the drop frame
-                  else if (secName !== 'build') release(tr, t, true, bps);                  // no drop came: settle
+                  else if (secName !== 'build' || tr.mb >= 14) release(tr, t, true, bps);    // let the next chapter breathe during a long build
                 }
                 if (tr.rel >= 0) {
                   const rr = clamp((t - tr.rel) / tr.relDur), rc = clamp((t - tr.rel) / tr.tail);
@@ -3002,7 +3002,7 @@ void main() {
           }
           for (const c of [J.a, J.b]) {
             if (!c) continue;
-            c.lt += dt * c.rate * (0.75 + 0.55 * wDrop) * (1 - 0.75 * wBreak); c.lb += dt * bps * c.rate;
+            c.lt += dt * c.rate * (0.75 + 0.55 * wDrop) * (1 - 0.62 * wBreak); c.lb += dt * bps * c.rate;
             if (audio.kick.hit && c.rate > 0.5) c.kicks++;
             if (audio.snare.hit && c.rate > 0.5 && t - c.snAt > 0.5) { c.snares++; c.snAt = t; }
           }

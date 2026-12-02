@@ -398,10 +398,10 @@ void main() {
     return new Float32Array(o);
   }
 
-  const MAX_STROKES = 2400;
+  const MAX_STROKES = 3200;
   const MAX_FACES = 1400;
   const MAX_NIB_STROKES = 180;
-  const SPREADS = ['stairs', 'cube', 'corridor', 'mobius', 'origami', 'elevation'];
+  const SPREADS = ['stairs', 'cube', 'corridor', 'mobius', 'origami', 'elevation', 'astrolabe', 'vault'];
   const MORPHS = ['liftTurn', 'origamiFold', 'redraw', 'ribbonStream', 'slideJoin', 'vortexBloom'];
 
   // Stroke builder buffer: fixed flat struct arrays (zero GC churn per frame!)
@@ -436,7 +436,7 @@ void main() {
       vNormal = uFrame * aNormal;
       vec3 p = uTip + uFrame * (aPos * uLength);
       if (uShadow > 0.5) {
-        p = uContact + vec3(aPos.x * 2.7 + 0.55, 0.0, aPos.z * 1.53) * uLength;
+        p = uContact + vec3(aPos.x * 0.78, 0.0, aPos.z * 0.69) * uLength;
       }
       gl_Position = uVP * vec4(p, 1.0);
     }`;
@@ -450,17 +450,16 @@ void main() {
     out vec4 pixel;
     void main() {
       if (uShadow > 0.5) {
-        vec2 p = vec2(vLocal.x, vLocal.z);
-        vec3 axis = uFrame[0];
-        vec2 d = (axis.xz - vec2(-0.36, 0.39) * axis.y / 0.85) * vec2(0.88, 1.48);
-        vec2 a = vec2(-0.2037, 0.0);
-        float s = clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0);
-        float r = length(p - a - s * d);
-        float width = 0.029 + 0.18 * s + uLift * 0.23;
-        float falloff = exp(-2.2 * pow(r / width, 2.0));
-        float nearTip = exp(-length(p - a) * (18.0 - 8.0 * uLift));
-        float shade = (0.32 * falloff + 0.25 * nearTip * uTouch) * exp(-uLift * 1.05);
-        pixel = vec4(uInk * 0.73, shade * uAlpha);
+        vec2 p = vLocal.xz * vec2(0.78, 0.69);
+        vec2 grain = uFrame[0].xz + vec2(1e-4);
+        vec2 axis = normalize(grain);
+        vec2 uv = vec2(dot(p, axis), dot(p, vec2(-axis.y, axis.x)));
+        float along = clamp(uv.x, 0.0, 0.19 + uLift * 0.14);
+        float softness = 0.055 + along * 0.19 + uLift * 0.20;
+        float diffuse = exp(-dot(vec2(uv.x - along, uv.y), vec2(uv.x - along, uv.y)) / (softness * softness));
+        float pressure = exp(-dot(p, p) * 295.0) * uTouch;
+        float shade = (0.25 * diffuse * exp(-along * 3.2) + 0.23 * pressure) * exp(-2.2 * uLift);
+        pixel = vec4(uInk * 0.78, shade * uAlpha);
         return;
       }
       vec3 n = normalize(vNormal);
@@ -486,10 +485,12 @@ void main() {
         c = mix(vec3(0.55, 0.48, 0.39), uPaper, 0.64) * (0.64 + 0.31 * nd + 0.07 * grain);
       } else if (vMat > 1.5 && vMat < 3.5) {
         if (vMat < 2.5) {
-          float slit = 0.0032 + fwidth(vLocal.z);
+          float slit = 0.0021 + fwidth(vLocal.z);
           float seam = abs(vLocal.z) - slit;
           float vent = length((vLocal.xz - vec2(0.325, 0.0)) * vec2(1.0, 1.1));
-          if (vent < 0.021 || (seam < -0.0007 && vLocal.x < 0.325)) discard;
+          if (vent < 0.016 || (seam < -0.0007 && vLocal.x < 0.325)) discard;
+          float twoTone = smoothstep(0.013, 0.026, abs(vLocal.z) + 0.10 * (vLocal.x - 0.24));
+          gold = mix(vec3(0.79, 0.74, 0.66), gold, twoTone);
           float bevel = exp(-pow(abs(vent - 0.025) / 0.006, 2.0));
           float engraving = abs(length((vLocal.xz - vec2(0.355, 0.0)) * vec2(0.8, 1.4)) - 0.077);
           gold *= 1.0 - 0.32 * exp(-pow(engraving / 0.003, 2.0));
@@ -500,7 +501,7 @@ void main() {
         c = vec3(0.096, 0.077, 0.073) * nd + linen * (0.57 * gloss + 0.19 * softbox + 0.09 * fres);
       } else {
         float marble = sin(vLocal.x * 14.0 + vLocal.z * 25.0 + sin(vLocal.x * 24.7) * 0.93);
-        vec3 lacquer = vec3(0.132, 0.027, 0.032) + vec3(0.073, 0.038, 0.018) * pow(marble * 0.5 + 0.5, 3.0);
+        vec3 lacquer = vec3(0.052, 0.027, 0.036) + vec3(0.075, 0.042, 0.025) * pow(marble * 0.5 + 0.5, 3.0);
         float reflectedStrip = exp(-pow((vLocal.z + 0.065) * 28.0, 2.0)) *
           smoothstep(1.06, 1.25, vLocal.x) * (1.0 - smoothstep(2.26, 2.51, vLocal.x)) *
           smoothstep(0.015, 0.085, vLocal.y);
@@ -542,6 +543,7 @@ void main() {
     }
 
     const pen = mesh();
+    const penStart = vertices.length;
     lathe([[0, 0.008], [0.09, 0.031], [0.21, 0.091], [0.35, 0.142], [0.47, 0.133], [0.57, 0.106], [0.64, 0.098]], 2, 0.30);
     lathe([[0.068, 0.018], [0.19, 0.059], [0.54, 0.074], [0.60, 0.084]], 1, 0.42);
     lathe([[0.54, 0.094], [0.60, 0.108], [0.75, 0.105], [0.90, 0.10], [0.99, 0.116]], 1);
@@ -555,6 +557,15 @@ void main() {
     lathe([[2.30, 0.138], [2.318, 0.145], [2.35, 0.140], [2.36, 0.128]], 3);
     lathe([[-0.037, 0], [-0.027, 0.016], [0, 0.024], [0.026, 0.018], [0.035, 0]], 4, 0.64, 24);
 
+    // A slim resin body and elongated nib share one axis. Keep the ink bead round.
+    for (let i = penStart; i < vertices.length; i += 7) {
+      if (vertices[i + 6] === 4) continue;
+      const reduction = vertices[i + 6] === 2 ? 0.71 : 0.57;
+      vertices[i + 1] *= reduction;
+      vertices[i + 2] *= reduction;
+      const [x, y, z] = normalized(vertices[i + 3], vertices[i + 4] / reduction, vertices[i + 5] / reduction);
+      vertices[i + 3] = x; vertices[i + 4] = y; vertices[i + 5] = z;
+    }
     const penSpan = pen();
     const eraser = mesh();
     lathe([[0, 0.024], [0.058, 0.065], [0.20, 0.116], [0.28, 0.13], [0.43, 0.133]], 5, 0.67);
@@ -1396,6 +1407,88 @@ void main() {
           },
         },
 
+        astrolabe: {
+          init: (r) => ({ bearing: r() * TAU }),
+          build(pen, e, P) {
+            const rise = 0.96 * e.lift;
+            const reveal = clamp(0.23 + e.lb / 14);
+            const spin = P.bearing + e.lt * 0.17;
+            for (const [j, radius] of [1.50, 2.19, 2.87, 3.48].entries()) {
+              const tilt = rise * (j % 2 ? -0.42 : 0.32) + 0.12 * j;
+              const axis = spin + j * 0.77;
+              const pt = (a, r) => {
+                const x = r * Math.cos(a), y = r * Math.sin(a);
+                return [x * Math.cos(axis) - y * Math.cos(tilt) * Math.sin(axis),
+                  0.04 + rise * (1.25 + 0.32 * j + Math.sin(a) * Math.sin(tilt)),
+                  x * Math.sin(axis) + y * Math.cos(tilt) * Math.cos(axis)];
+              };
+              const circle = (r) => Array.from({ length: 64 }, (_, k) => pt(k * TAU / 64, r));
+              pen.poly(circle(radius), true, 1.5 + 0.42 * j, j === 2 ? 3 : 0, 0.83, reveal, 0.42);
+              pen.poly(circle(radius - 0.13), true, 0.8, 1, 0.54, reveal, 0.6);
+              for (let k = 0; k < 48; k++) {
+                const phi = k * TAU / 48;
+                const visible = clamp((reveal - k / 48) * 7);
+                const start = pt(phi, radius - (k % 6 === 0 ? 0.31 : 0.14));
+                const end = pt(phi, radius);
+                pen.line(...start, ...end, 1.1, k % 6 === 0 ? 3 : 1, 0.72, visible, 0.6);
+              }
+              const hand = pt(spin * (j % 2 ? 2 : -1), radius - 0.21);
+              pen.poly([[0, 0.05 + rise * 1.25, 0], hand], false, 1.9, j === 0 ? 3 : 0, 0.82, reveal);
+              pen.circleXZ(...hand, 0.095 + e.kick * 0.04, 12, 1.26, 3, 0.82, reveal);
+            }
+          },
+          cam(e, P, c) {
+            c.yaw = 0.15 + 0.32 * Math.sin(e.lt * 0.24);
+            c.elev = lerp(1.53, 0.68, e.lift);
+            c.size = lerp(4.85, 4.1, ease(clamp(e.lb / 16)));
+            c.persp = 0.08 + 0.12 * e.lift;
+          },
+          washes(e, P, out) {
+            out.push([-0.21, 0.14, 0.29 + ease(clamp(e.lb / 14)) * 0.44, 0.30, 2]);
+            out.push([0.24, -0.18, 0.20 + ease(clamp((e.lb - 4) / 10)) * 0.36, 0.34, 0]);
+          },
+        },
+        vault: {
+          init: (r) => ({ flip: r() < 0.5 ? -1 : 1 }),
+          build(pen, e, P) {
+            const depth = 1.12 + 1.8 * e.lift;
+            const amount = clamp(0.24 + e.lb / 14);
+            const arch = (i, a, interior) => {
+              const r = 1.22 + 0.37 * i - (interior ? 0.115 : 0);
+              return [Math.cos(a) * r, 0.12 + r * Math.sin(a) * (0.38 + 0.68 * e.lift),
+                P.flip * ((i - 3) * depth * 0.37 - (1 - Math.sin(a)) * (1.2 - e.lift))];
+            };
+            for (let i = 0; i < 7; i++) {
+              const reveal = clamp(amount * 1.4 - i * 0.055);
+              const outer = Array.from({ length: 29 }, (_, j) => arch(i, Math.PI * j / 28, false));
+              const inner = Array.from({ length: 29 }, (_, j) => arch(i, Math.PI * j / 28, true));
+              pen.poly(outer, false, 1.95, i === 6 ? 3 : 0, 0.87, reveal, 0.7);
+              pen.poly(inner, false, 1.01, 1, 0.66, reveal, 0.7);
+              for (let k = 0; k <= 28; k += 2) {
+                pen.line(...inner[k], ...outer[k], 0.93, 2, 0.49, clamp(reveal * 4 - k / 9), 0.66);
+                if (i > 0 && k % 4 === 0) {
+                  pen.line(...arch(i - 1, Math.PI * k / 28, false), ...outer[k], 0.87, 1, 0.53, reveal, 0.72);
+                }
+              }
+              for (const j of [0, 28]) {
+                const tip = outer[j];
+                pen.line(tip[0], tip[1], tip[2], tip[0], 0.02, tip[2] + P.flip * (0.38 + 0.24 * i), 1.26, 0, 0.67, reveal, 0.7);
+              }
+            }
+          },
+          cam(e, P, c) {
+            c.yaw = P.flip * (0.20 + 0.30 * Math.sin(e.lt * 0.27));
+            c.elev = lerp(1.38, 0.57, e.lift);
+            c.size = 4.95 - 0.46 * ease(clamp(e.lb / 15));
+            c.persp = 0.07 + 0.24 * e.lift;
+            c.ty = 0.77 * e.lift;
+          },
+          washes(e, P, out) {
+            out.push([0.07, 0.13, 0.19 + ease(clamp(e.lb / 15)) * 0.47, 0.47, 1]);
+            out.push([-0.39, -0.12, 0.31 + e.drop * 0.18, 0.23, 2]);
+          },
+        },
+
         // Draughtsman's technical gear study of Act IV's orrery (exit spread for 3 -> 4):
         // Compass-drawn pitch circles, spokes, tooth outlines, balance studies, graduated arcs, and dimension lines,
         // laid out at exact 2.0x scale (cam.size = 5.32) so every circle and gear aligns 1:1 with Act IV's face-on orrery!
@@ -1456,9 +1549,10 @@ void main() {
       };
 
       // ---------------------------------------------------------------- journey state & continuous morphs
+      let folio = 0;
       function makeSpread(id, seedRand) {
         const r = seedRand || createRng(Math.floor(rand() * 4294967295));
-        return { id, def: SP[id], P: SP[id].init(r), lt: 0, lb: 0, kicks: 0, snares: 0, snAt: -9, len: 5 + ((r() * 3) | 0) };
+        return { id, folio: folio++, def: SP[id], P: SP[id].init(r), lt: 0, lb: 0, kicks: 0, snares: 0, snAt: -9, len: 3 + ((r() * 2) | 0) };
       }
 
       const J = {
@@ -1497,6 +1591,27 @@ void main() {
         const dur = clamp(beats / bps, 1.8, 4.6) * (home ? 1.45 : 1) / (ctx.settings.pace || 1);
         J.tr = { kind, p: 0, dur, ang: (rand() - 0.5) * 0.9, held: false, holdAge: 0, tension: 0, spinPhase: tNow * 2.0, startT: tNow };
         J.morphLog.push({ t: +tNow.toFixed(2), end: -1, beats, kind, a: J.a.id, b: nextId, held: false });
+      }
+
+      function marginStudy(pen, spread) {
+        if (spread.id === 'gears') return;
+        const age = spread.lb;
+        const growth = ease(clamp((age - 4) / 10));
+        if (growth < 0.01) return;
+        const z = spread.folio % 2 ? 3.32 : -3.32;
+        const y = 0.019;
+        pen.line(-2.85, y, z, 2.85, y, z, 0.73, 1, 0.51, growth, 0.49);
+        for (let i = 0; i <= 20; i++) {
+          const x = -2.85 + i * 0.285;
+          const length = i % 5 === 0 ? 0.25 : 0.105;
+          pen.line(x, y, z - length / 2, x, y, z + length / 2, i % 5 === 0 ? 1.08 : 0.75,
+            i % 5 === 0 ? 3 : 1, 0.57, clamp(growth * 22 - i), 0.53);
+        }
+        const swatch = ease(clamp((age - 8) / 8));
+        if (swatch > 0.01) {
+          pen.hatchQuad([3.38, y, z - 0.22], [4.06, y, z - 0.22], [4.06, y, z + 0.22], [3.38, y, z + 0.22],
+            16, 0.86, 0.55, swatch);
+        }
       }
 
       // ---- audio envelopes (weighted springs with distinct calm / build / drop / break energy!)
@@ -1578,7 +1693,7 @@ void main() {
         }
       }
 
-      function renderTools(vp) {
+      function renderTools(vp, time) {
         if (!activeTools.length) return;
         const u = toolP.u;
         const view = [Math.cos(cam.elev) * Math.sin(cam.yaw), Math.sin(cam.elev), Math.cos(cam.elev) * Math.cos(cam.yaw)];
@@ -1597,18 +1712,19 @@ void main() {
           const turn = 0.82 * (1 - ease(clamp((cam.elev - 0.45) / 0.65)));
           const x = lerp(0.69, 0.79 * Math.cos(cam.yaw) + 0.21 * Math.sin(cam.yaw), turn) - direction[0] / len * 0.13;
           const z = lerp((erasing ? 0.32 : 0.47), -0.79 * Math.sin(cam.yaw) + 0.21 * Math.cos(cam.yaw), turn) - direction[2] / len * 0.13;
-          const m = Math.hypot(x, 0.54, z);
-          const axis = [x / m, 0.54 / m, z / m];
+          const incline = (erasing ? 0.64 : 0.59) + lift * 0.23 + Math.sin(time * 9.0) * 0.021;
+          const m = Math.hypot(x, incline, z);
+          const axis = [x / m, incline / m, z / m];
           const sideways = [-z / Math.hypot(x, z), 0, x / Math.hypot(x, z)];
           const up = [-axis[1] * sideways[2], axis[0] * sideways[2] - axis[2] * sideways[0], axis[1] * sideways[0]];
           gl.uniformMatrix3fv(u.uFrame, false, [...axis, ...up, ...sideways]);
           gl.uniform3f(u.uTip, contact[0], contact[1] + 0.027 + lift, contact[2]);
           const shadowHeight = lift + Math.max(0, contact[1]);
-          gl.uniform3f(u.uContact, contact[0] + shadowHeight * 0.36 / 0.85, 0.032, contact[2] - shadowHeight * 0.39 / 0.85);
-          gl.uniform1f(u.uLength, erasing ? 0.83 : 1.04);
+          gl.uniform3f(u.uContact, contact[0] + shadowHeight * 0.23, 0.032, contact[2] - shadowHeight * 0.28);
+          gl.uniform1f(u.uLength, erasing ? 0.83 : 0.90);
           gl.uniform1f(u.uAlpha, alpha);
           gl.uniform1f(u.uTouch, touch);
-          gl.uniform1f(u.uLift, Math.min(1.3, shadowHeight * 0.55));
+          gl.uniform1f(u.uLift, Math.min(1.3, shadowHeight));
           gl.uniform1f(u.uShadow, 1);
           gl.depthMask(false);
           gl.depthFunc(gl.LEQUAL);
@@ -2131,13 +2247,13 @@ void main() {
               J.tr.tension = 0;
               if (J.morphLog.length) J.morphLog[J.morphLog.length - 1].held = true;
             } else if (barEdge && J.a.lb / 4 >= J.a.len * (home ? 1.8 : 1)) {
-              startMorph(bps, secName === 'drop', home, t);
+              startMorph(bps, secName === 'drop', home, t, J.a.folio % 3 === 1 ? 'liftTurn' : undefined);
             }
           }
           if (J.tr && !J.hold) {
             const ten = J.tr.tension || 0;
             J.tr.spinPhase = (J.tr.spinPhase || t * 2.0) + dt * (2.2 + 8.0 * ten * ten);
-            if (J.tr.held && secName === 'build') {
+            if (J.tr.held && secName === 'build' && J.tr.holdAge < 3.1) {
               // Escalate held tension smoothly across the build toward 1.0 before drop hits!
               J.tr.holdAge = (J.tr.holdAge || 0) + dt;
               J.tr.tension = clamp(J.tr.holdAge / 4.8);
@@ -2178,6 +2294,7 @@ void main() {
           e.lt = J.a.lt; e.lb = J.a.lb; e.kicks = J.a.kicks; e.snares = J.a.snares; e.snPh = clamp((t - J.a.snAt) * 2.4);
           camA.ty = undefined;
           J.a.def.build(penA, e, J.a.P);
+          if (!J.hold) marginStudy(penA, J.a);
           J.a.def.cam(e, J.a.P, camA);
 
           const washesA = [], washesB = [];
@@ -2190,6 +2307,7 @@ void main() {
             e.lt = J.b.lt; e.lb = J.b.lb; e.kicks = J.b.kicks; e.snares = J.b.snares; e.snPh = clamp((t - J.b.snAt) * 2.4);
             camB.ty = undefined;
             J.b.def.build(penB, e, J.b.P);
+            if (!J.hold) marginStudy(penB, J.b);
             J.b.def.cam(e, J.b.P, camB);
             J.b.def.washes(e, J.b.P, washesB);
             morphKind = tr.kind; mp = clamp(tr.p); foldAng = tr.ang;
@@ -2240,6 +2358,11 @@ void main() {
             blobCol[bi * 4] = c[0]; blobCol[bi * 4 + 1] = c[1]; blobCol[bi * 4 + 2] = c[2]; blobCol[bi * 4 + 3] = seed;
             bi++;
           };
+          if (!J.hold && !tr && !isGearStudy && J.a.lb > 4) {
+            const wet = ease(clamp((J.a.lb - 4) / 12));
+            const offset = J.a.folio % 2 ? 1 : -1;
+            pushWash(0.32 * offset, -0.26 * offset, 0.15 + 0.41 * wet, 0.25 * wet, (J.a.folio + 1) % 3, 13.2 + J.a.folio);
+          }
           const wFadeA = tr ? 1 - ease(mp) : 1;
           for (let i = 0; i < Math.min(3, washesA.length); i++) {
             const [x, y, r, al, sl] = washesA[i];
@@ -2264,10 +2387,10 @@ void main() {
           const strokeCount = emitToGpu(morphKind, mp, foldAng, t, drawFrac);
           if (poseClose && activeTools.length) {
             const { contact } = activeTools[activeTools.length - 1];
-            cam.tx = lerp(cam.tx, contact[0] + 0.78, poseClose);
-            cam.ty = lerp(cam.ty, contact[1] + 0.31, poseClose);
-            cam.tz = lerp(cam.tz, contact[2] + 0.40, poseClose);
-            cam.size = lerp(cam.size, 1.23, poseClose);
+            cam.tx = lerp(cam.tx, contact[0] + 0.64, poseClose);
+            cam.ty = lerp(cam.ty, contact[1] + 0.32, poseClose);
+            cam.tz = lerp(cam.tz, contact[2] + 0.35, poseClose);
+            cam.size = lerp(cam.size, 1.41, poseClose);
           }
 
           const solidAmt = ease(clamp((liftE - 0.24) / 0.38));
@@ -2422,7 +2545,7 @@ void main() {
             gl.drawArraysInstanced(gl.TRIANGLES, 0, SEGS * 6, nibCount);
           }
 
-          renderTools(VP);
+          renderTools(VP, t);
           gl.bindVertexArray(null);
           gl.disable(gl.BLEND);
           gl.disable(gl.DEPTH_TEST);

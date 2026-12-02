@@ -14466,3 +14466,25 @@ from the hero camera. Reveal angles expose the gap between the decks.
 - `test/paradox-act4-geometry.js` is part of the Node gate. It checks part
   envelopes, the actual involute outline polygons, phase, pitch spacing and
   beat-locked stepping without starting a renderer.
+
+The second visual pass keeps the common layout and adds three independently
+tilted meridians. Their rims, graduated ivory arcs and jeweled settings sit in
+separate spherical envelopes around the watch. The geometry gate checks those
+envelopes, the sapphire crystal and the full swept path from detached escape
+teeth to the staircase. Act IV follows a sequence of dedicated lenses through
+sapphire, winding, the train and escapement, tourbillon, exploded movement,
+reassembly, the double-deck illusion, dial, lunar detail and the meridians.
+The short review uses an abbreviated sequence. A drop can open the stack during
+either sequence.
+
+The registered patent plate rolls up around a visible paper curl. Escapement
+teeth fan out into individual treads and grow down into the architectural
+guides. Exposure transitions join the macro, unspooling rotor and finished
+staircase. Act III adds an astrolabe and a vaulted section, with staged
+measurements, hatching and pigment washes as the pages develop. Held builds
+have a finite dwell across Acts I–III.
+
+Above Act II’s temporal resolve budget, sharpening and tone mapping run at the
+resolve size. A single filtered sample presents each display pixel and the
+grain stays at display resolution. Drift spends fewer ray samples per frame at
+that output size because its lanterns trace both entry and exit surfaces.

@@ -162,46 +162,70 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // The press plate changes only behind the advancing developer edge. Ink briefly
-  // catches warm light at that edge, while untouched paper remains the live sketch.
+  // Cylindrical page roll. The untouched sheet keeps its registration. Only
+  // the curling strip is reprojected, with the paper's reverse facing the lens.
   const HO_3TO4_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
 uniform float uP;
-uniform vec3 uPaper, uPal1;
+uniform vec3 uPaper;
 
 void main() {
-  vec3 paper = texture(uA, v_uv).rgb;
   vec3 metal = texture(uB, v_uv).rgb;
+  if (uP > 0.94) { o = vec4(metal, 1.0); return; }
+  if (uP < 0.025) { o = texture(uA, v_uv); return; }
   vec2 q = v_uv - 0.5;
-  float wave = dot(q, vec2(0.73, -0.91)) + 0.055 * sin(q.y * 5.2 + 0.4) + 0.021 * cos(q.x * 13.0);
-  float d = mix(-0.88, 0.88, smoothstep(0.025, 0.83, uP)) - wave;
-  float width = 1.45 / max(uRes.y, 1.0);
-  float wet = smoothstep(-width, width, d);
-  float luma = dot(uPaper - paper, vec3(0.22, 0.69, 0.09));
-  float ink = smoothstep(0.11, 0.36, luma);
-  float edge = exp(-abs(d - 0.0015) * 415.0) * wet;
-  vec3 phosphor = mix(uPal1, vec3(1.0, 0.78, 0.47), 0.68);
-  vec3 col = mix(paper, metal, wet) + phosphor * ink * edge * 0.34;
+  vec2 n = normalize(vec2(1.0, -0.31));
+  float p = smoothstep(0.025, 0.94, uP);
+  float ordinate = dot(q, vec2(-n.y, n.x));
+  float hinge = mix(0.66, -0.78, p) + sin(ordinate * 4.5 + 0.7) * (0.049 * sin(3.141593 * p));
+  float d = dot(q, n) - hinge;
+  float radius = 0.112 + 0.055 * sin(3.141593 * p);
+  float aa = 1.5 / max(1.0, uRes.y);
+  vec3 paper = texture(uA, v_uv).rgb;
+  float nearShade = exp(-abs(d) * 24.0);
+  if (d < 0.0) {
+    o = vec4(paper * (1.0 - nearShade * 0.15), 1.0);
+    return;
+  }
+  float h = clamp(d / radius, 0.0, 1.0);
+  float theta = asin(h);
+  vec2 rolled = clamp(v_uv + n * (theta * radius - d), 0.0, 1.0);
+  vec3 fibers = texture(uA, rolled).rgb;
+  vec3 inkless = max(fibers, uPaper * 0.83);
+  float backside = smoothstep(0.10, 0.66, h);
+  vec3 back = mix(uPaper * vec3(0.82, 0.76, 0.67), inkless * vec3(0.98, 0.93, 0.83), 0.66);
+  float bendLight = 0.84 + 0.29 * sin(theta * 1.9) - 0.10 * h * h;
+  vec3 page = mix(fibers * 0.85, back * bendLight, backside);
+  float lip = exp(-abs(d - radius + 0.002) * 460.0);
+  page += vec3(0.22, 0.18, 0.109) * lip;
+  float shadow = exp(-max(d - radius, 0.0) * 16.0) * 0.60;
+  vec3 col = mix(page, metal * (1.0 - shadow), smoothstep(radius - aa, radius + aa, d));
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // Once the crown has erected its stairs, a narrow band of sunlight selects
-  // the solid incoming architecture. Each side of the light is an opaque scene.
+  // Two lens flares bridge the matching silhouettes. The last exposure falls
+  // onto fully assembled stone, with every tread already in place.
   const HO_4TO1_FS = HEAD + `
 uniform sampler2D uA, uB;
-uniform vec2 uRes;
 uniform float uP;
 
 void main() {
-  if (uP <= 0.62) { o = texture(uA, v_uv); return; }
-  vec2 q = v_uv - 0.5;
-  float d = smoothstep(0.62, 0.995, uP) * 1.63 - 0.81 - dot(q, vec2(0.49, -1.0));
-  float aa = 1.25 / max(1.0, uRes.y);
-  vec3 metal = texture(uA, v_uv).rgb;
-  vec3 stone = texture(uB, v_uv).rgb;
-  float sunline = exp(-abs(d) * 330.0);
-  o = vec4(clamp(mix(metal, stone, smoothstep(-aa, aa, d)) + vec3(0.075, 0.045, 0.02) * sunline, 0.0, 1.0), 1.0);
+  if (uP >= 0.98) { o = texture(uB, v_uv); return; }
+  vec2 q = (v_uv - 0.5) * vec2(1.68, 1.0);
+  vec3 col;
+  if (uP < 0.875) col = texture(uA, v_uv).rgb;
+  else col = texture(uB, v_uv).rgb;
+  float ignition = exp(-pow((uP - 0.22) * 28.0, 2.0));
+  float daylight = exp(-pow((uP - 0.875) * 33.0, 2.0));
+  float radial = exp(-dot(q, q) * 4.5);
+  float anamorph = exp(-abs(q.y + q.x * 0.14) * 30.0) * exp(-abs(q.x) * 1.5);
+  vec3 gold = vec3(1.0, 0.78, 0.48);
+  vec3 dawn = vec3(0.94, 0.82, 1.0);
+  col = mix(col, gold, clamp(ignition * (0.50 + 0.47 * radial), 0.0, 1.0));
+  col = mix(col, dawn, clamp(daylight * (0.69 + 0.28 * radial), 0.0, 1.0));
+  col += gold * ignition * anamorph * 0.25 + dawn * daylight * anamorph * 0.18;
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
   function makeProgram(G, src) {
@@ -458,6 +482,8 @@ void main() {
           if (audio.kick && audio.kick.hit) kickE = Math.max(kickE, 0.6 + 0.4 * audio.kick.strength);
           kickE *= Math.exp(-dt * 7.5);
 
+          const targetBeats = (fixedReview ? reviewBeats || (home ? 128 : 72) : home ? 480 : 360) / pace;
+
           // ---- inter-act journey scheduler (skipped when frozen by pose())
           let suppressMorph = false;
           let prepareExit = null;
@@ -475,7 +501,6 @@ void main() {
               actBeats += db;
               // The review clock advances through the short cut. Live shows explore an
               // entire song per act before the separate bar-aligned handover.
-              const targetBeats = (fixedReview ? reviewBeats || (home ? 128 : 72) : home ? 480 : 360) / pace;
               const nextHoKind = HO_KINDS[curAct];
               if (actBeats >= targetBeats - 24) prepareExit = nextHoKind;
               if (actBeats >= targetBeats - 12) suppressMorph = true;
@@ -489,7 +514,7 @@ void main() {
 
           // ---- outside a handover: only the active act runs, straight to screen (zero overhead!)
           if (!ho) {
-            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit });
+            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit, durationBeats: targetBeats });
             return;
           }
 

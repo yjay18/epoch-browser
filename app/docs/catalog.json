@@ -4779,7 +4779,7 @@
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
     "295": {
-      "summary": "Paradox gets an axially layered watch movement, a live fountain pen and longer acts",
+      "summary": "Paradox gets a gimballed watch movement, a living sketchbook and longer acts",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "292", "scope": "Shared mechanical layout, registered handovers, and separate live and fixed-clock pacing"}]
     },

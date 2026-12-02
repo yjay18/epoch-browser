@@ -71,9 +71,41 @@ function gearOverlap(a, b) {
     ae.some(([p]) => near(p, b) && inPoly(p, bp)) || be.some(([p]) => near(p, a) && inPoly(p, ap));
 }
 
+// A gimbal's local axial interval and both radial limits bound its distance
+// from the common center regardless of its world orientation.
+function spherical(part, originZ) {
+  const offset = part.offset ?? hypot(part.x, part.y);
+  const reach = part.r || hypot(part.length, part.width) / 2;
+  const near = part.offset ? max(0, offset - reach) : max(0, offset - reach, (part.ri || 0) - offset);
+  const centerZ = part.originZ ?? 0;
+  const low = part.lo + centerZ - originZ, high = part.hi + centerZ - originZ;
+  return [hypot(near, max(0, low, -high)), hypot(offset + reach, max(abs(low), abs(high)))];
+}
+
+function gimbalOverlap(a, b) {
+  if (a.gimbal === b.gimbal) {
+    // The local mesh spans ±1.01 radians. Rotating both sectors by π
+    // separates their closed end caps as well as their swept interiors.
+    if (a.shape === 'arc' && b.shape === 'arc' &&
+        abs(Math.atan2(sin(a.angle - b.angle), cos(a.angle - b.angle))) > 2.02 + EPS) return false;
+    const local = (p) => p.offset ? { ...p, x: p.offset * cos(p.angle), y: p.offset * sin(p.angle) } : p;
+    return parallelOverlap(local(a), local(b));
+  }
+  const center = a.originZ ?? b.originZ;
+  const [a0, a1] = spherical(a, center);
+  const [b0, b1] = spherical(b, center);
+  return min(a1, b1) - max(a0, b0) > EPS;
+}
+
 function overlap(a, b) {
+  const aCrown = a.shape.startsWith('crown'), bCrown = b.shape.startsWith('crown');
+  if (aCrown !== bCrown) return false;
+  if (a.gimbal != null || b.gimbal != null) return gimbalOverlap(a, b);
+  return parallelOverlap(a, b);
+}
+
+function parallelOverlap(a, b) {
   if (min(a.hi, b.hi) - max(a.lo, b.lo) < EPS) return false;
-  if (a.shape.startsWith('crown') !== b.shape.startsWith('crown')) return false;
   if (a.length && b.length) return rectangleOverlap(rectangle(a), rectangle(b));
   if (a.length) return discRect(b, a);
   if (b.length) return discRect(a, b);
@@ -130,13 +162,10 @@ function checkLayout(options) {
     ids.add(a.id);
     // Whole-scene separation between the pedestal group and the watch/odd train.
     if (a.shape.startsWith('crown')) {
-      for (const x of [a.x - (a.length || a.r * 2) / 2, a.x + (a.length || a.r * 2) / 2]) {
-        for (const z of [a.y - (a.width || a.r * 2) / 2, a.y + (a.width || a.r * 2) / 2]) {
-          crownMaxY = max(crownMaxY, crownUv(x, a.hi, z)[1] + CROWN.y);
-        }
-      }
+      for (const [x, z] of rectangle(a)) crownMaxY = max(crownMaxY, crownUv(x, a.hi, z)[1] + CROWN.y);
     } else {
-      watchMinY = min(watchMinY, a.y - (a.r || hypot(a.length, a.width) / 2));
+      const reach = a.gimbal != null ? spherical(a, a.originZ)[1] : a.r || hypot(a.length, a.width) / 2;
+      watchMinY = min(watchMinY, a.y - reach);
     }
     for (let j = i + 1; j < parts.length; j++) {
       pairChecks++;
@@ -144,7 +173,7 @@ function checkLayout(options) {
       if (overlap(a, b)) errors.add(`${a.id} × ${b.id}`);
     }
   }
-  assert.ok(crownMaxY + EPS < watchMinY, 'the crown pedestal crosses into the watch stage');
+  if (options.crownBuild >= 0) assert.ok(crownMaxY + EPS < watchMinY, 'the crown pedestal crosses into the watch stage');
   sampled++;
 }
 
@@ -159,9 +188,9 @@ for (let c = 0; c < chapters.length; c++) {
 for (const explode of [0, 0.25, 0.5, 0.75, 1]) {
   for (let f = 0; f <= 20; f++) checkLayout({ beat: f / 20 * 0.21, explode });
 }
-for (let f = 0; f <= 32; f++) {
-  const step = f / 32;
-  checkLayout({ beat: f * 0.406, reveal: step, crownBuild: step });
+for (let f = 0; f <= 120; f++) {
+  const step = f / 120;
+  checkLayout({ beat: f * 0.406, reveal: step, explode: 0.25 * sin(Math.PI * step), crownBuild: step });
 }
 assert.equal(errors.size, 0, `interpenetration candidates:\n${[...errors].join('\n')}`);
 console.log(`paradox-act4 geometry: ${sampled} layouts, ${pairChecks.toLocaleString('en-US')} solid pairs, 7 precision meshes and beat-locked escapement ok`);

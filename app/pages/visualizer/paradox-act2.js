@@ -738,10 +738,10 @@ void main() {
   o = vec4(c, 1.0);
 }`;
 
-  // Edge-aware RCAS sharpening inside the TAA resolve output (runs at tw x th instead of 4K) + clean composite.
+  // Edge-aware sharpening and the colour finish work from the resolved image.
   const COMPOSITE = HEAD + `
 uniform sampler2D uScene, uBloom, uWide;
-uniform float uExpo, uCA, uVig, uTime, uBloomAmt, uSharp;
+uniform float uExpo, uCA, uVig, uTime, uBloomAmt, uSharp, uGrain;
 uniform vec2 uTexel;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
@@ -752,7 +752,7 @@ void main() {
     texture(uScene, v_uv).g,
     texture(uScene, clamp(v_uv - off, vec2(0.0), vec2(1.0))).b
   );
-  // Lightweight 2-diagonal edge-aware unsharp boost (4 total scene taps at 4K, clamped against HDR ringing).
+  // Two diagonal taps constrain the sharpened image to the local HDR range.
   vec3 d1 = texture(uScene, v_uv + vec2( uTexel.x,  uTexel.y) * 0.75).rgb;
   vec3 d2 = texture(uScene, v_uv + vec2(-uTexel.x, -uTexel.y) * 0.75).rgb;
   vec3 avg = 0.5 * (d1 + d2);
@@ -763,8 +763,17 @@ void main() {
   col = col * (2.51 * col + 0.03) / (col * (2.43 * col + 0.59) + 0.14);
   col *= 1.0 - uVig * dot(c, c) * 1.45;
   col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
-  col += (hash(gl_FragCoord.xy + uTime * 61.0) - 0.5) / 255.0 * 1.4;
+  col += (hash(gl_FragCoord.xy + uTime * 61.0) - 0.5) * uGrain;
   o = vec4(col, 1.0);
+}`;
+
+  const PRESENT = HEAD + `
+uniform sampler2D uImage;
+uniform float uTime;
+void main() {
+  vec3 colour = texture(uImage, v_uv).rgb;
+  float noise = fract(sin(dot(gl_FragCoord.xy + uTime * 61.0, vec2(127.1, 311.7))) * 43758.5453) - 0.5;
+  o = vec4(colour + noise * (1.4 / 255.0), 1.0);
 }`;
 
   function makeProgram(G, src) {
@@ -793,7 +802,7 @@ void main() {
   }
 
   const WORLDS = ['knot', 'vault', 'fold', 'well', 'tide', 'drift'];
-  const BPW = 32, MORPH = 8;
+  const WORLD_BEATS = [27, 24, 27, 30, 25, 28], MORPH = 8;
   // Morph front per outgoing world: radius (negative: far field first) and what it is centred on.
   const FRONT = [[-22, 'cam'], [22, 'cam'], [36, 'hole'], [0, 'cam'], [22, 'cam'], [0, 'knot']];
   const BUDGET = { full: 0.62e6, home: 0.48e6, mini: 0.30e6, tile: 0.12e6 };
@@ -806,6 +815,8 @@ void main() {
       const G = ctx.gl, gl = G.gl;
       const scene = makeProgram(G, SCENE), taa = makeProgram(G, TAA);
       const bright = makeProgram(G, BRIGHT), blur = makeProgram(G, BLUR), comp = makeProgram(G, COMPOSITE);
+      const present = makeProgram(G, PRESENT);
+      let finished = null;
       const rt = G.createTarget(4, 4, { type: 'half' });
       const hist = G.createPingPong(4, 4, { type: 'half' });
       const bA = G.createTarget(4, 4, { type: 'half' }), bB = G.createTarget(4, 4, { type: 'half' });
@@ -830,7 +841,7 @@ void main() {
       }
 
       // ---- journey state
-      let cur = 0, K = 0, worldBeats = 0, morphing = false, morphDur = MORPH, held = false, posed = null;
+      let cur = 0, K = 0, worldBeats = 0, morphing = false, morphDur = MORPH, held = false, heldBeats = 0, posed = null;
       let beats = 0, camZ = 0, speed = 1.2, tension = 0, flash = 0, shockR = 99, shockS = 0, energy = 0.45, bass = 0;
       let dropBurst = 0, hatPhase = 0, lastHomeRip = -1;
       let kEnv = 0, sEnv = 0, hEnv = 0, ripSlot = 0, driftRise = 0, discPhase = 0, flow = 0, pulsePhase = 0;
@@ -933,6 +944,7 @@ void main() {
           let nxt, Ke, f;
           if (posed) { cur = posed.a; K = posed.k; f = posed.f; } else {
             const userPace = (ctx.settings && ctx.settings.pace) || 1;
+            const worldLength = WORLD_BEATS[cur];
             const pace = (sec === 'drop' ? 1.2 : cur === 5 ? 1.15 : 1.0) * userPace;
             worldBeats += db * pace;
             if (audio.drop && !home && !suppressMorph) {
@@ -943,17 +955,21 @@ void main() {
                 K = Math.min(0.95, K + 0.055);
               } else if (!morphing) {
                 // Ride the active world's own drop spectacle for 4 beats, then launch the next morph from that momentum.
-                worldBeats = Math.max(worldBeats, BPW - MORPH - 4);
+                worldBeats = Math.max(worldBeats, worldLength - MORPH - 4);
               }
             }
-            if (!morphing && !suppressMorph && worldBeats >= BPW - MORPH) {
+            if (!morphing && !suppressMorph && worldBeats >= worldLength - MORPH) {
               morphing = true;
               morphDur = MORPH;
               held = sec === 'build';
+              heldBeats = 0;
               morphLog.push({ t: +t.toFixed(2), end: -1, kind: 'act2-morph', a: WORLDS[cur], b: WORLDS[(cur + 1) % 6], held, beats: MORPH });
             }
             if (morphing) {
-              if (sec !== 'build') held = false;
+              if (held) {
+                heldBeats += db;
+                if (sec !== 'build' || heldBeats >= 8) held = false;
+              }
               const stepK = (db * pace) / morphDur;
               K = held ? Math.min(K + stepK, Math.max(K, 0.32)) : K + stepK;
               if (K >= 1) {
@@ -961,7 +977,7 @@ void main() {
                 cur = (cur + 1) % 6; K = 0; worldBeats = 0; morphing = false;
               }
             }
-            f = Math.min(1, worldBeats / BPW);
+            f = Math.min(1, worldBeats / worldLength);
           }
           nxt = (cur + 1) % 6;
           Ke = ease(K);
@@ -1032,7 +1048,7 @@ void main() {
           }
 
           // Tide: flat at first, then curls overhead; gentle ambient ripples in calm home mode.
-          const curl = cur === 4 ? (0.19 + 0.045 * ds) * sstep(0.06, 0.42, f) * (1 - sstep(0, 0.7, Ke)) : 0;
+          const curl = cur === 4 ? (0.19 + 0.045 * ds + (posed ? 0 : 0.055 * Math.sin(beats * 0.48))) * sstep(0.06, 0.42, f) * (1 - sstep(0, 0.7, Ke)) : 0;
           const waveH = (0.2 + 0.22 * bassS.x + 0.07 * punch + 0.28 * ds * wt[4]) * (0.6 + 0.4 * energy) * (1 + 0.8 * (cur === 4 ? Ke * Ke : 0));
           if (audio.kick.hit && wt[4] > 0.05) {
             const i = (ripSlot = (ripSlot + 1) % 4) * 4;
@@ -1064,7 +1080,11 @@ void main() {
           const isUnion = (cur === 3 || cur === 4 || cur === 5) ? 1 : 0;
           const morphCost = (cur === 3 || cur === 4 || cur === 5 ? 0.65 : 0.96) * 4 * Ke * (1 - Ke);
           const hoRes = outFbo ? 0.78 : 1.0;
-          const dyn = resMul * hoRes * (1 - 0.42 * morphCost) * (1 - 0.12 * wt[1] - 0.14 * wt[5]);
+          const upscale = q === 'full' && outW * outH > 2.2 * tw * th;
+          // Let the temporal resolve reconstruct heavier distance fields at large
+          // output sizes. Drift in particular traces every lantern's exit surface.
+          const largeBudget = upscale ? 1 - 0.16 * wt[1] - 0.22 * wt[2] - 0.09 * wt[3] - 0.16 * wt[4] - 0.25 * wt[5] : 1;
+          const dyn = resMul * hoRes * (1 - 0.42 * morphCost) * (1 - 0.12 * wt[1] - 0.14 * wt[5]) * largeBudget;
           const vw = Math.max(2, Math.round(rw * dyn)), vh = Math.max(2, Math.round(rh * dyn));
           const [jx, jy] = HALTON[frameIdx & 7];
           frameIdx++;
@@ -1163,9 +1183,16 @@ void main() {
             }
           }
 
-          // ---- edge-aware RCAS composite
-          gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
-          gl.viewport(0, 0, outW, outH);
+          // Above the resolved image's pixel budget, finish at its native
+          // scale and expand the colour image with one sample per output pixel.
+          if (upscale) {
+            if (!finished) finished = G.createTarget(tw, th, { type: 'byte' });
+            else if (finished.width !== tw || finished.height !== th) finished.resize(tw, th);
+            finished.bind();
+          } else {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+            gl.viewport(0, 0, outW, outH);
+          }
           gl.useProgram(comp.p);
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hist.read.texture); gl.uniform1i(comp.u.uScene, 0);
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, bA.texture); gl.uniform1i(comp.u.uBloom, 1);
@@ -1177,12 +1204,22 @@ void main() {
           gl.uniform1f(comp.u.uCA, (home ? 0.002 : (0.004 + 0.015 * tension + 0.022 * flash + 0.007 * kEnv) * calm) * (hoOut23 >= 0 ? (1 - ease(hoOut23)) : 1));
           gl.uniform1f(comp.u.uVig, home ? 0.62 : 0.52 + 0.26 * tension);
           gl.uniform1f(comp.u.uTime, t % 100);
+          gl.uniform1f(comp.u.uGrain, upscale ? 0 : 1.4 / 255);
           gl.uniform1f(comp.u.uSharp, q === 'tile' ? 0.15 : (hoOut23 >= 0 ? lerp(0.42, 0.58, ease(hoOut23)) : 0.42));
           gl.uniform2f(comp.u.uTexel, 1 / tw, 1 / th);
           G.drawFullscreen();
+          if (upscale) {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
+            gl.viewport(0, 0, outW, outH);
+            gl.useProgram(present.p);
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, finished.texture);
+            gl.uniform1i(present.u.uImage, 0);
+            gl.uniform1f(present.u.uTime, t % 100);
+            G.drawFullscreen();
+          }
         },
 
-        dispose() { rt.dispose(); hist.dispose(); bA.dispose(); bB.dispose(); wA.dispose(); wB.dispose(); },
+        dispose() { rt.dispose(); hist.dispose(); bA.dispose(); bB.dispose(); wA.dispose(); wB.dispose(); finished?.dispose(); },
       };
     },
   };
