@@ -4780,6 +4780,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "298": {
+      "summary": "The Fractal Cathedral gains layered tracery, clearer mirror water, musical lighting and continuous handovers",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "297", "scope": "Cathedral light, architecture, score, escapement registration and limestone staircase"}]
+    },
     "297": {
       "summary": "Paradox adds the Fractal Cathedral between the watch movement and Penrose stairs",
       "areas": ["voice-media", "tests"],

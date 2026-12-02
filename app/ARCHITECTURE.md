@@ -14513,3 +14513,24 @@ capital’s opening traces a second nave at another scale.
   contains a second copy of the staircase.
 - The Node gate checks the eight-cue score and the stair path. The hidden
   capture script includes the cathedral and both handovers.
+
+## 298. Light, masonry and handovers in the Fractal Cathedral
+
+Amends §297. Carved stone, wider sight lines, a narrower
+clerestory and physically continued reflection rays are shared by the nave
+cameras. The dawn dolly runs into the nave glide, vault crane and descent to
+the rose. The overhead crossing, water threshold and rack focus change the
+vantage for the second half of the score.
+
+- Repeated arch openings contain paired pointed arches, foiled rosettes and
+  smaller arches. The finer leaves and vault ribs vary with distance and the
+  music section. Individual kick impulses propagate across the mirror
+  surface. A separate light pass integrates the beams to the nearest
+  surface and samples nearby highlights for bloom. The compact placements
+  trace and integrate on smaller targets.
+- The Act IV exit delivers the centered escapement's spoke phase to the
+  cathedral pane. Insets develop inside the wheel's rim before the camera
+  withdraws on the nave axis. The return flight is a pierced limestone stair
+  whose landing joins thin Penrose treads above the roofline. Columns and
+  plinth extend beneath those treads before sunrise reveals Act I at its
+  shared isometric camera, with traces of the stone arches in the light.

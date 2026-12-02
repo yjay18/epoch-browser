@@ -5,8 +5,8 @@
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
- *   4 -> 5  The escapement goes to glass and its rim opens onto the nave.
- *   5 -> 1  Daylight reveals the Penrose stairs from the cathedral landing.
+ *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
+ *   5 -> 1  A limestone stair climbs through the dawn into Act I's Penrose tower.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -205,50 +205,70 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // The lens pans through the rim of the escapement as the window takes
-  // its place. Only the thin edge of the opening mixes the two surfaces.
+  // Act IV's face-on wheel and Act V's pane share the center and rim.
+  // Light separates the panes along the radial leads before the lens withdraws.
   const HO_4TO5_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
 uniform float uP;
 void main() {
-  if(uP<=.22) { o=texture(uA,v_uv); return; }
-  if(uP>=.64) { o=texture(uB,v_uv); return; }
+  if(uP<=.13) { o=texture(uA,v_uv); return; }
+  if(uP>=.52) { o=texture(uB,v_uv); return; }
   vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
-  float r=length(q);
+  float r=length(q)/.454;
   float a=atan(q.y,q.x);
-  float travel=smoothstep(.22,.62,uP);
-  float teeth=pow(.5+.5*cos(a*15.),2.);
-  float opening=travel*(1.17+.083*teeth);
-  float lip=r-opening;
-  float edge=1.-smoothstep(-.007,.007,lip);
+  float glaze=smoothstep(.13,.30,uP);
+  float shell=smoothstep(.28,.52,uP);
   vec3 metal=texture(uA,v_uv).rgb;
-  vec3 glass=texture(uB,v_uv).rgb;
-  float light=exp(-abs(lip)*23.)*sin(3.141593*travel);
-  float refraction=.56+.44*pow(.5+.5*cos(a*15.+r*15.),7.);
-  vec3 col=mix(metal,glass,edge)+vec3(1.,.55,.19)*light*(.28+.58*refraction);
-  o=vec4(clamp(col,0.,1.),1.);
+  vec3 stone=texture(uB,v_uv).rgb;
+  float front=r-mix(0.,.985,glaze)+.022*sin(a*8.)*(1.-glaze);
+  float face=(1.-smoothstep(-.017,.017,front))*smoothstep(0.,.10,glaze);
+  // The pane remains the same size while the ribs in its surrounding stone emerge.
+  float seam=r-mix(.966,2.52,shell);
+  float surround=(1.-smoothstep(-.025,.032,seam))*smoothstep(0.,.14,shell);
+  float rim=exp(-abs(r-.963)*39.)*sin(3.141593*glaze);
+  float light=exp(-abs(front)*32.)*sin(3.141593*glaze)
+    +.48*exp(-abs(seam)*20.)*sin(3.141593*shell);
+  vec3 color=mix(metal,stone,max(face,surround));
+  color+=vec3(.18,.081,.022)*(rim+light);
+  o=vec4(clamp(color,0.,1.),1.);
 }`;
 
-  // The shared staircase remains fixed while a line of sunlight travels
-  // down it. The material and environment on either side are fully opaque.
+  // The sunrise reveals the opaque tower around the aligned treads.
   const HO_5TO1_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes;
-uniform float uP;
+uniform float uP, uTime;
 void main() {
-  if(uP<=.61) { o=texture(uA,v_uv); return; }
-  if(uP>=.97) { o=texture(uB,v_uv); return; }
+  if(uP<=.67) { o=texture(uA,v_uv); return; }
+  if(uP>=.995) { o=texture(uB,v_uv); return; }
   vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
-  float s=smoothstep(.61,.97,uP);
-  float threshold=mix(1.0,-1.0,s);
-  float y=q.y+.19*q.x+.023*sin(q.x*19.);
-  float d=y-threshold;
-  float sunline=exp(-abs(d)*53.);
-  vec3 nave=texture(uA,v_uv).rgb;
-  vec3 day=texture(uB,v_uv).rgb;
-  vec3 col=mix(nave,day,smoothstep(-.012,.012,d))+
-    vec3(1.,.79,.49)*sunline*.51*sin(3.141593*s);
+  float p=smoothstep(.67,.94,uP);
+  vec3 tower=texture(uB,v_uv).rgb;
+  vec3 col=tower;
+  float mask=1.;
+  if(uP<.94) {
+    float window=q.y+.17*q.x-mix(.84,-.83,p)+.030*sin(q.x*4.+uTime);
+    float sunlight=exp(-abs(window)*11.)*sin(3.141593*p);
+    mask=smoothstep(-.025,.018,window);
+    col=mix(texture(uA,v_uv).rgb,tower,mask)+vec3(.24,.13,.075)*sunlight;
+  }
+  float gate=smoothstep(.69,.85,uP)*(1.-smoothstep(.88,.995,uP));
+  if(gate>.001 && mask>.01) {
+    float lane=clamp(floor(q.x/.22+.5),-2.,2.);
+    vec2 s=q-vec2(lane*.22,.025-abs(lane)*.067);
+    s.x+=lane*s.y*.037;
+    vec2 lancet=vec2(abs(s.x)+.060,max(s.y,0.)*.63);
+    float crest=length(lancet)-.155;
+    float frame=min(abs(crest),abs(crest+.009));
+    vec2 bloom=s-vec2(0.,.122);
+    float radius=length(bloom);
+    float petals=.023+.005*cos(atan(bloom.y,bloom.x)*6.);
+    float work=min(frame,min(abs(radius-.036),abs(radius-petals)));
+    float echo=exp(-work*218.)*smoothstep(-.19,-.09,s.y);
+    float ink=1.-smoothstep(.37,.68,dot(tower,vec3(.2126,.7152,.0722)));
+    col+=vec3(.36,.22,.115)*echo*gate*mask*ink;
+  }
   o=vec4(clamp(col,0.,1.),1.);
 }`;
 
@@ -320,13 +340,17 @@ void main() {
         '5to1': makeProgram(G, HO_5TO1_FS),
       };
 
+      const copyHandoff = makeProgram(G, HEAD + `
+uniform sampler2D uImage;
+void main() { o = texture(uImage, v_uv); }`);
+
       // Adaptive-budget offscreen handover targets (allocated lazily on first handover).
-      let hoA = null, hoB = null;
+      let hoA = null, hoB = null, hoComposite = null;
       let W = 2, H = 2, hoW = 2, hoH = 2, lastQ = '';
       function computeHoSize(kind) {
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
-        const cathedralCap = W * H > 3.2e6 ? 0.57e6 : 0.68e6;
+        const cathedralCap = W * H > 3.2e6 ? 0.51e6 : 0.68e6;
         const budget = kind === '4to5' || kind === '5to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
@@ -397,8 +421,17 @@ void main() {
       function renderHandoffPass(kind, p, t) {
         const prog = hoProgs[kind];
         const u = prog.u;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, W, H);
+        // The translucent lancets and moving light edge resolve at the same
+        // scale as the two source images before a filtered UHD copy.
+        const buffered = kind === '5to1' && W * H > 3.2e6 && p > .67 && p < .995;
+        if (buffered) {
+          if (!hoComposite) hoComposite = G.createTarget(hoW, hoH, { type: 'byte' });
+          else hoComposite.resize(hoW, hoH);
+          hoComposite.bind();
+        } else {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, W, H);
+        }
         gl.useProgram(prog.p);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, hoA.texture); gl.uniform1i(u.uA, 0);
         gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, hoB.texture); gl.uniform1i(u.uB, 1);
@@ -415,6 +448,15 @@ void main() {
         if (u.uWashA) gl.uniform3fv(u.uWashA, pal.washA);
         if (u.uWashB) gl.uniform3fv(u.uWashB, pal.washB);
         G.drawFullscreen();
+        if (buffered) {
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, W, H);
+          gl.useProgram(copyHandoff.p);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, hoComposite.texture);
+          gl.uniform1i(copyHandoff.u.uImage, 0);
+          G.drawFullscreen();
+        }
       }
 
       return {
@@ -546,17 +588,17 @@ void main() {
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .64 : ho.kind !== '5to1' || p < .97;
-          const passB = ho.kind === '4to5' ? p > .22 : ho.kind !== '5to1' || p > .61;
-          if (passA) acts[ho.from].frame(audio, t, dt, {
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind !== '5to1' || p < .94;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind !== '5to1' || p > .67;
+          const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },
-          });
+          }) : undefined;
 
           resetGL(gl);
           if (passB) acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, suppressMorph: true,
-            handoff: { kind: ho.kind, role: 'in', p },
+            handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined },
           });
 
           resetGL(gl);
@@ -567,6 +609,7 @@ void main() {
           for (const a of acts) if (a && a.dispose) a.dispose();
           if (hoA) { hoA.dispose(); hoA = null; }
           if (hoB) { hoB.dispose(); hoB = null; }
+          if (hoComposite) { hoComposite.dispose(); hoComposite = null; }
         },
       };
     },

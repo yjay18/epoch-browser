@@ -7,7 +7,7 @@
 
   // Boundaries are expressed in the 360-beat score. Faster reviews keep every cue.
   const chapters = ['dawn', 'nave', 'vault', 'rose', 'crossing', 'mirror', 'capital', 'night'];
-  const boundaries = [0, 38, 89, 134, 180, 218, 263, 309, 360];
+  const boundaries = [0, 39, 101, 141, 171, 210, 253, 303, 360];
   function cue(beat, duration) {
     const position = Math.max(0, Math.min(360, 360 * beat / duration));
     let index = 0;
@@ -42,10 +42,10 @@ out vec4 o;
 uniform vec2 uRes;
 uniform vec3 uEye, uForward, uRight, uUp, uSun, uAir;
 uniform vec4 uMusic;
-uniform float uLens, uTime, uNight, uDive, uRose, uPower, uFocus, uGrowth, uOrtho, uAscend, uRoseLift, uRoseRadius, uRoseGear, uStair, uPortalMove;
+uniform float uLens, uTime, uNight, uDive, uRose, uPower, uFocus, uGrowth, uOrtho, uAscend, uRoseLift, uRoseRadius, uRoseGear, uStair, uPortalMove, uPhrase, uKickAge, uWheelPhase;
 uniform int uWorld;
 const float PI = 3.14159265, TAU = 6.28318531, FAR = 96.;
-const float BAY = 6., PIER = 4., SPRING = 12.2;
+const float BAY = 6., PIER = 4.65, SPRING = 12.2;
 float sq(float a) { return a*a; }
 float repeat(float x, float period) { return x-period*floor(x/period+.5); }
 float hash(vec2 p) {
@@ -80,9 +80,13 @@ float surfaceT(vec3 origin,vec3 rd) {
   return t>0.?t:1e4;
 }
 vec2 ripple(vec2 p,float eyeZ) {
-  float radius=length(p-vec2(.3,eyeZ+9.));
-  float waves=sin(radius*8.6-uTime*4.2)*exp(-radius*.17)*(.0007+.004*uMusic.x);
-  return vec2(sin(p.y*8.9+p.x*.9+uTime*1.6)+sin(p.x*11.+p.y*2.7-uTime),cos(p.y*7.9+uTime*1.53))*.00055+waves;
+  vec2 q=p-vec2(0.,eyeZ+7.);
+  float radius=length(q);
+  float r=radius-12.*uKickAge;
+  float waves=sin(r*9.)*exp(-abs(r)*1.6-radius*.087)*uMusic.x*.006;
+  float swell=sin(radius*9.5-uTime*5.)*exp(-radius*.22)*uDive*.004;
+  return vec2(sin(p.y*4.5+p.x*.9+uTime*1.1),cos(p.y*5.2+uTime*.93))*.00075
+    +(waves+swell)*q/max(.25,radius);
 }
 vec3 path(vec3 origin,vec3 rd,float t,float water,vec2 bend) {
   vec3 p=origin+rd*t;
@@ -101,7 +105,7 @@ bool portalCamera(vec2 uv, inout vec3 origin, inout vec3 direction) {
   // chapter's opening camera. They continue through the same scaled world.
   vec3 closeRay=normalize(vec3(at.x*.88,.12+(at.y-4.63)*.90,1.));
   vec2 q=(uv-.5)*vec2(uRes.x/uRes.y,1.);
-  float pitch=(4.8-1.33)/13.4;
+  float pitch=3.47/13.4;
   vec3 forward=normalize(vec3(0.,pitch,1.));
   vec3 up=vec3(0.,forward.z,-forward.y);
   vec3 fullRay=normalize(forward+1.25*(q.x*vec3(1.,0.,0.)+q.y*up));
@@ -136,40 +140,23 @@ float foil(vec2 p,float r) {
   vec2 q=sector(p,5.);
   return min(abs(length(q-vec2(r*.60,0.))-r*.45),abs(length(p)-r*1.11));
 }
-float tracery(vec2 p,float w,float h,float z,float detail) {
-  // Fold a sequence of nested foils along the parent curve. The radial bound
-  // confines every opening to the stone arch instead of dropping a jamb.
-  vec2 q=vec2(abs(p.x)+w*.46,max(0.,p.y)*(w*1.385/h));
-  float r=length(q), a=atan(q.y,q.x);
-  float tile=.272;
-  float r0=w*1.46;
-  float d=100.;
-  for(int j=0;j<4;j++) {
-    float a0=repeat(a+.022,tile);
-    float size=tile*r0*.465;
-    vec2 l=vec2(r*cos(a0)-r0+size*.50,r*sin(a0));
-    float lobe=length(l)-size*.74;
-    float rib=abs(lobe)-max(.012,size*.061);
-    d=min(d,length(max(vec2(rib,z-.022),0.))+min(max(rib,z-.022),0.));
-    if(float(j)+.5>detail) break;
-    r0-=size*.61;
-    tile*=.505;
-  }
-  return max(d,max(-p.y+.39,abs(p.x)-w-.11));
-}
 float column(vec3 p,float spring) {
   vec2 q=p.xz;
   float r=length(q);
   float body=max(r-.332,p.y-spring);
   if(r<.91) {
     vec2 ab=abs(q);
-    float shafts=min(length(ab-vec2(.34,.28))-.20,length(vec2(max(ab.x,ab.y)-.515,min(ab.x,ab.y)))-.168);
-    body=max(min(body,shafts),p.y-spring);
-    float baseR=.55-.095*smoothstep(.10,.56,p.y)+.020*cos(p.y*44.);
-    if(p.y<.65) body=min(body,max(max(ab.x,ab.y)-baseR,p.y-.57));
+    vec2 major=ab.x>ab.y?ab:ab.yx;
+    float member=length(major-vec2(.50,0.))-.174;
+    float diagonal=length(ab-vec2(.329,.329))-.173;
+    float fillet=length(major-vec2(.47,.217))-.074;
+    body=max(min(body,min(min(member,diagonal),fillet)),p.y-spring);
+    float baseR=.65-.100*smoothstep(.10,.56,p.y)+.018*cos(p.y*30.);
+    float oct=max(major.x,.7071*(ab.x+ab.y));
+    if(p.y<.65) body=min(body,max(oct-baseR,p.y-.57));
     float cap=p.y-spring;
-    float rim=.473+max(0.,cap)*.18+.017*cos(cap*63.);
-    body=min(body,max(abs(cap-.18)-.35,r-rim));
+    float rim=.61+max(0.,cap)*.18+.014*cos(cap*33.);
+    body=min(body,max(abs(cap-.06)-.23,oct-rim));
   }
   return body;
 }
@@ -211,15 +198,15 @@ vec2 arcade(vec3 p) {
   float x=abs(p.x), z=repeat(p.z,BAY), h=p.y;
   float along=abs(z), openingZ=repeat(z-3.,BAY);
   float colX=x-PIER;
-  float pierBound=max(abs(colX),along)-.73;
+  float pierBound=max(abs(colX),along)-.86;
   vec2 res=vec2(60.,1.);
 
   // The middle wall is cut by a full arcade, triforium and clerestory.
   float face=abs(colX)-.20;
   float low=arch(vec2(openingZ,h-4.45),2.64,3.66);
-  float high=arch(vec2(openingZ,h-11.74),2.28,2.24);
-  float trif=arch(vec2(repeat(z,1.20),h-8.94),.44,.52);
-  float wall=max(max(face,h-14.24),max(-low,max(-max(high,9.54-h),-max(trif,8.35-h))));
+  float high=arch(vec2(openingZ,h-11.66),1.15,1.36);
+  float trif=arch(vec2(repeat(z,1.20),h-8.94),.39,.46);
+  float wall=max(max(face,h-13.42),max(-low,max(-max(high,10.64-h),-max(trif,8.49-h))));
   res=vec2(wall,1.);
   float frame=max(abs(colX)-.40,abs(low)-.22);
   res=nearest(res,vec2(frame,2.));
@@ -228,30 +215,51 @@ vec2 arcade(vec3 p) {
     res=nearest(res,vec2(mould(low-.21,abs(colX)-.33),2.));
   }
   if(h>4.1 && h<8.4 && low<.15 && abs(colX)<.94) {
-    float lace=tracery(vec2(openingZ,h-4.68),2.60,3.66,abs(colX)-.18,1.+3.*uGrowth);
-    res=nearest(res,vec2(lace,3.));
+    float dz=abs(p.z-uEye.z);
+    float lod=1.-smoothstep(17.,52.,dz);
+    vec2 q=vec2(openingZ,h);
+    vec2 fork=vec2(abs(q.x)-1.27,q.y-5.72);
+    float child=arch(fork,1.25,1.59);
+    float rib=max(roundRib(child,colX*.69,.075),5.68-q.y);
+    float node=length(vec3(abs(q.x)*.80,q.y-5.72,colX*.66))-.138;
+    float pendant=max(length(vec3(q.x*.90,(q.y-5.64)*.57,colX*.69))-.102,q.y-5.73);
+    vec2 flower=q-vec2(0.,7.50);
+    float rosette=roundRib(foil(flower,.407),colX*.83,.066);
+    vec2 forklet=vec2(abs(fork.x)-.55,fork.y-.29);
+    if(lod>.015) {
+      float tip=arch(forklet,.56,.67+.22*uGrowth);
+      float bud=foil(fork-vec2(0.,1.02),.192);
+      float inside=max(roundRib(tip,colX*.78,.020+.035*uGrowth*lod),5.96-q.y);
+      float crux=roundRib(bud,colX*.78,.039*lod);
+      float living=max(min(inside,crux),child+.012);
+      rib=min(rib,living+.025*(1.-uGrowth));
+    }
+    res=nearest(res,vec2(max(min(min(rosette,rib),min(node,pendant)),low+.015),3.));
   }
   // Slim lancets and a quatrefoil set into the clerestory.
   if (h>8.85 && res.x>-.06) {
-    float upper=max(high,9.62-h);
-    float pane=max(upper,abs(colX)-.067);
-    float mullion=max(abs(abs(openingZ)-.83)-.066,h-12.43);
-    float lancets=border(arch(vec2(repeat(openingZ,1.52),h-11.52),.68,1.04),abs(colX)-.17,.063);
-    float crown=foil(vec2(openingZ,h-12.76),.63)-.049;
+    float upper=max(high,10.64-h);
+    float pane=max(upper,abs(colX)-.035);
+    float pair=arch(vec2(abs(openingZ)-.54,h-11.49),.505,.87);
+    float mullion=max(abs(openingZ)-.046,h-12.40);
+    float lancets=abs(pair)-.043;
+    float crown=foil(vec2(openingZ,h-12.51),.272)-.026;
     float sash=max(max(upper,min(min(mullion,crown),lancets)),abs(colX)-.18);
     res=nearest(res,vec2(pane,4.));
     res=nearest(res,vec2(sash,3.));
-    float bands=min(abs(h-8.23)-.078,min(abs(h-9.46)-.071,abs(h-9.63)-.049));
+    float bands=min(abs(h-8.31)-.065,min(abs(h-9.52)-.072,abs(h-10.38)-.041));
     res=nearest(res,vec2(max(abs(colX)-.43,bands),2.));
     res=nearest(res,vec2(border(upper,abs(colX)-.37,.112),2.));
   }
 
   if(pierBound<res.x && h<13.2) res=nearest(res,vec2(column(vec3(colX,h,z),4.45),2.));
   // Engaged shafts continue up to the spring of the high vault.
-  float shaft=max(max(length(vec2(colX+.28,z))-.17,h-12.75),3.88-h);
+  float shaft=min(length(vec2(colX+.29,z))-.18,
+    length(vec2(colX+.24,abs(z)-.23))-.10);
+  shaft=max(max(shaft,h-12.75),3.88-h);
   res=nearest(res,vec2(shaft,2.));
 
-  if (res.x>max(11.04-h,x-4.8)) {
+  if (res.x>max(11.04-h,x-PIER-.8)) {
     float vault=arch(vec2(x,h-SPRING),PIER,5.75);
     float yOnly=SPRING-h;
     float skin=max(max(abs(vault-.16)-.14,yOnly-.03),x-PIER-.20);
@@ -261,46 +269,57 @@ vec2 arcade(vec3 p) {
     // Ogives run from corner piers to the crown of the bay. The smaller
     // tiercerons split the span in projection and share its keystone.
     float zz=3.-along;
-    float diag=abs(zz-x*.75);
-    float branch=abs(zz-x*(.17+.38*smoothstep(.02,3.9,x)));
-    float shortBranch=abs(zz-(3.-x*(.17+.29*smoothstep(.02,3.9,x))));
-    float ribs=min(transverse,min(ridge,max(roundRib(vault+.13,diag*.69,.111),yOnly)));
-    ribs=min(ribs,max(roundRib(vault+.095,min(branch,shortBranch)*.65,.072),yOnly));
+    float span=x/PIER;
+    float diag=abs(zz-span*3.);
+    float branch=abs(zz-3.*span*(.57+.43*span));
+    float shortBranch=abs(zz-3.*span*(1.60-.60*span));
+    float ribs=min(transverse,min(ridge,max(roundRib(vault+.11,diag*.76,.097),yOnly)));
+    ribs=min(ribs,max(roundRib(vault+.056,min(branch,shortBranch)*.66,.054),yOnly));
     if(uGrowth>.05) {
-      float opening=(.59+x*.58);
-      float fan=abs(repeat((zz-.12*x*x)/opening,.56))*opening*.55;
-      if(uGrowth>.78) fan=min(fan,abs(repeat((zz+.075*x*x)/opening+.13,.45))*opening*.43);
-      float lierne=max(roundRib(vault+.061,fan,.021+.025*uGrowth),yOnly+.55);
+      float fan=abs(zz-3.*span*(1.32-.32*span));
+      float partner=abs(zz-3.*span*(.34+.66*span));
+      float fade=1.-smoothstep(20.,52.,abs(p.z-uEye.z));
+      float grow=.035*uGrowth*fade*abs(sin(span*PI));
+      float lierne=max(roundRib(vault+.055,min(fan,partner),grow),yOnly+.32);
       ribs=min(ribs,lierne);
     }
     float boss=length(vec3(x*.9,h-17.65,zz))-.23;
     ribs=min(ribs,boss);
-    if(uWorld==3 && abs(p.z-37.)<3.6 && x<3.8) {
-      vec2 leaf=sector(vec2(p.x,p.z-37.),8.);
-      float frill=abs(length(vec2((leaf.x-1.10)*.80,leaf.y*2.34))-.811);
-      float wire=min(frill,abs(leaf.y-(.03+.111*sq(leaf.x)))*.78);
-      float rose=abs(length(leaf)-(.39+.041*cos(leaf.y*9.)));
-      float canopy=roundRib(vault+.15,min(wire,rose),.078);
-      ribs=min(ribs,max(canopy,length(leaf)-2.87));
+    if(uWorld==3 && max(x,abs(p.z-36.))<4.2) {
+      vec2 q=vec2(p.x,(p.z-36.)*1.11);
+      vec2 leaf=sector(q,8.);
+      float r=length(q);
+      float open=smoothstep(.22,1.,uGrowth);
+      float shell=r-(2.48+1.63*open+.21*cos(uPhrase*6.28));
+      float lierne=abs(length(vec2((leaf.x-1.66)*.81,leaf.y*1.61))-1.30)*.60;
+      float tip=abs(leaf.y-.083*sq(leaf.x))*.89;
+      float rib=min(abs(leaf.y),min(lierne,tip));
+      vec2 petal=vec2(repeat(leaf.x-.12,.49),leaf.y-.16-.044*sq(leaf.x));
+      float lace=abs(length(petal*vec2(.94,1.42))-.24);
+      float finer=abs(length((petal-vec2(.14,.11))*vec2(1.02,1.57))-.148);
+      float wire=min(rib,min(foil(q,.61+.23*open)-.014,lace+.037*(1.-open)));
+      wire=min(wire,finer+.052*(1.-smoothstep(.65,1.,uGrowth)));
+      float canopy=roundRib(vault+.16,wire,.045);
+      ribs=min(ribs,max(canopy,shell));
     }
     res=nearest(res,vec2(ribs,3.));
   }
 
-  if(res.x>5.02-x) {
-    vec2 q=vec2(openingZ,h-4.9);
-    float outer=arch(q,2.30,2.55);
-    float cut=max(outer,1.18-h);
-    float exterior=max(max(abs(x-7.75)-.21,h-8.72),-cut);
+  if(res.x>5.12-x) {
+    vec2 q=vec2(openingZ,h-5.43);
+    float cut=max(arch(q,.72,1.18),3.54-h);
+    float exterior=max(max(abs(x-8.22)-.24,h-8.65),-cut);
     res=nearest(res,vec2(exterior,1.));
-    res=nearest(res,vec2(max(cut,abs(x-7.75)-.046),4.));
-    float frameOuter=border(cut,abs(x-7.68)-.27,.14);
-    float mullions=max(max(cut,min(abs(openingZ),abs(abs(openingZ)-.96))-.042),abs(x-7.75)-.17);
-    res=nearest(res,vec2(min(frameOuter,mullions),3.));
-    float sideRoof=arch(vec2(x-5.88,h-5.82),2.12,2.44);
-    float cover=max(max(abs(sideRoof-.16)-.15,5.75-h),abs(x-5.88)-2.20);
+    res=nearest(res,vec2(max(cut,abs(x-8.22)-.04),4.));
+    float frameOuter=border(cut,abs(x-7.99)-.16,.104);
+    float mullion=max(max(cut,abs(openingZ)-.04),abs(x-8.1)-.14);
+    res=nearest(res,vec2(min(frameOuter,mullion),2.));
+    vec2 side=vec2(x-6.38,h-5.80);
+    float sideRoof=arch(side,1.88,2.44);
+    float cover=max(max(abs(sideRoof-.16)-.15,5.75-h),abs(side.x)-2.00);
     res=nearest(res,vec2(cover,1.));
-    float web=min(along,abs(3.-along-abs(x-5.88)*1.45));
-    res=nearest(res,vec2(max(max(abs(sideRoof)-.092,web-.10),5.72-h),2.));
+    float web=min(along,abs(3.-along-abs(side.x)*1.56));
+    res=nearest(res,vec2(max(max(abs(sideRoof)-.072,web-.086),5.72-h),2.));
   }
   return res;
 }
@@ -320,9 +339,11 @@ vec2 narthex(vec3 p) {
     float a=atan(q.y,q.x);
     float b=repeat(a,.211);
     vec2 m=length(q)*vec2(cos(b),sin(b))-vec2(4.01,0.);
-    float dfoil=max(abs(length(m)-.45)-.066,d-.13);
-    dfoil=min(dfoil,max(abs(length(sector(m,3.)-vec2(.21,0.))-.091)-.031,d+.15));
-    res=nearest(res,vec2(max(dfoil,z-.24),3.));
+    float cusp=abs(length(m)-.45);
+    float dfoil=max(roundRib(cusp,z*.46,.060),d-.13);
+    float pierce=abs(length(sector(m,3.)-vec2(.21,0.))-.091);
+    dfoil=min(dfoil,max(roundRib(pierce,z*.55,.026),d+.15));
+    res=nearest(res,vec2(dfoil,3.));
   }
   return res;
 }
@@ -331,20 +352,19 @@ vec2 roseWall(vec3 p) {
   vec2 q=p.xy-vec2(0.,uRoseLift);
   float z=abs(p.z-uRose);
   float r=length(q);
-  if(uRoseRadius<3.99 || uRoseGear>=0.) {
-    float ring=mould(r-uRoseRadius,z-.075);
-    float disk=max(r-uRoseRadius+.025,z-.056);
-    return nearest(vec2(ring,3.),vec2(disk,5.));
-  }
-  float blank=max(z-.53,max(abs(p.x)-4.38,p.y-16.));
-  float lancet=arch(vec2(p.x,p.y-6.92),3.99,7.63);
-  blank=max(blank,4.02-r);
+  float high=step(uRose,20.);
+  float blank=max(z-.43,max(abs(p.x)-PIER-.15,p.y-16.7));
+  float lancet=arch(vec2(p.x,p.y-7.5),4.21,6.47);
+  float lower=arch(vec2(p.x,p.y-2.85),2.97,1.60);
+  blank=max(blank,uRoseRadius-.02-r);
+  if(high>.5) blank=max(blank,-lower);
   vec2 res=vec2(blank,1.);
-  float casing=min(mould(lancet,z-.57),min(mould(r-3.98,z-.56),mould(r-4.17,z-.51)));
+  float casing=min(mould(lancet,z-.48),min(mould(r-uRoseRadius+.04,z-.51),mould(r-uRoseRadius-.15,z-.47)));
+  if(high>.5) casing=min(casing,mould(lower-.025,z-.49));
   res=nearest(res,vec2(casing,2.));
   // A continuously bounded pane eliminates intermittent hits at the narrow
   // radial grooves. Its carved leads are shaded in glass() at the same plane.
-  res=nearest(res,vec2(max(r-4.02,z-.14),5.));
+  res=nearest(res,vec2(max(r-uRoseRadius,z-.14),5.));
   return res;
 }
 
@@ -374,7 +394,11 @@ vec2 crossing(vec3 p) {
     float rib=arch(vec2(q.x,h-4.18*depth),3.15*depth,3.31*depth);
     float guide=min(abs(abs(z)-1.96*depth),abs(abs(z)-q.x*.47));
     float spacing=repeat(q.y-3.1*depth,9.*depth);
-    float vaulting=max(roundRib(rib,guide*.64,.098*depth),abs(spacing)-2.62*depth);
+    float growth=smoothstep(.30,.96,uGrowth);
+    float extra=abs(abs(z)-q.x*(.72+.11*growth));
+    float lierne=roundRib(rib+.051*depth,extra*.72,.066*depth*growth);
+    float vaulting=max(min(roundRib(rib,guide*.64,.098*depth),lierne+.058*depth*(1.-growth)),
+      abs(spacing)-2.62*depth);
     fine=min(fine,max(max(vaulting,3.03*depth-q.y),extent));
     vec2 center=q/depth;
     vec2 tracery=sector(center,8.);
@@ -387,7 +411,8 @@ vec2 crossing(vec3 p) {
     depth*=.38;
     if(min(d,fine)<h-8.0*depth) break;
   }
-  return nearest(vec2(d,1.),vec2(fine,3.));
+  vec2 architecture=nearest(vec2(d,1.),vec2(fine,3.));
+  return nearest(architecture,vec2(h+.17,8.));
 }
 
 vec2 capital(vec3 p) {
@@ -406,49 +431,96 @@ vec2 capital(vec3 p) {
   vec2 res=vec2(min(min(head,plinth),min(ledge,min(stem,neck))),1.);
   if(q.y>-.99 && q.y<1.03) {
     float front=abs(q.z+(taper-abs(q.x)*.36)/.86);
-    float rim=max(max(abs(niche)-.067,front-.16),-q.y-.96);
-    float frame=max(max(abs(niche-.141)-.045,front-.18),-q.y-.95);
+    float rim=max(roundRib(niche-.030,front-.062,.048),-q.y-.96);
+    float bead=max(roundRib(niche-.111,front-.029,.022),-q.y-.95);
+    float outer=max(roundRib(niche-.184,front-.020,.053),-q.y-.95);
     vec2 leaf=vec2(abs(q.x),q.y);
-    float stalk=abs(leaf.x-(.55+.45*sq(leaf.y+.60)));
-    float vine=roundRib(stalk,front*.51,.056);
-    float fr=repeat(leaf.y,.28);
-    float branch=leaf.x-(.55+.45*sq(leaf.y+.60));
-    vec2 leafShape=vec2(branch-.11,fr+branch*.55);
-    float petal=length(leafShape*vec2(1.03,1.58))-.123;
-    float petalRelief=max(petal,front-(.045+.059*exp(-sq(leafShape.y*13.))));
-    float vein=max(abs(leafShape.y)-.010,petal);
-    float spiralR=length(leaf-vec2(.91,.70));
-    float spiralA=atan(leaf.y-.70,leaf.x-.91);
-    float curl=roundRib(abs(spiralR-.12-.032*spiralA),front*.77,.041);
-    float flour=min(min(vine,max(petalRelief,-vein-.012)),curl);
-    float trefoil=max(foil(q.xy-vec2(0.,.86),.137)-.024,front-.12);
-    res=nearest(res,vec2(min(min(rim,frame),min(flour,trefoil)),3.));
+    float stem=.635+.34*sq(leaf.y+.53);
+    float branch=leaf.x-stem;
+    float vine=roundRib(branch,front*.62,.038);
+    vec2 blade=vec2(branch-.072,repeat(leaf.y+.079-branch*.57,.266));
+    float petal=length(vec2(blade.x*.94,blade.y*1.72))-.106;
+    float relief=.045+.084*exp(-sq(blade.y*16.))*smoothstep(-.105,.065,blade.x);
+    float leafEdge=max(petal,front-relief);
+    float rib=max(abs(blade.y)+.20*blade.x-.016,max(petal-.008,front-.135));
+    vec2 twig=vec2(branch+.081,repeat(leaf.y-.025+branch*.85,.264));
+    float blade2=length(twig*vec2(1.0,1.83))-.075;
+    float petal2=max(blade2,front-(.045+.063*exp(-sq(twig.y*18.))));
+    float spiralR=length(leaf-vec2(.967,.69));
+    float spiralA=atan(leaf.y-.69,leaf.x-.967);
+    float curl=roundRib(abs(spiralR-.105-.032*spiralA),front*.77,.039);
+    float crock=length(vec3(abs(q.x)-.17,abs(q.y-.795)*.93,front*.84))-.094;
+    float trefoil=roundRib(foil(q.xy-vec2(0.,.85),.116),front*.75,.034);
+    float flour=min(min(vine,min(leafEdge,rib)),min(petal2,curl));
+    res=nearest(res,vec2(min(min(rim,bead),min(min(outer,flour),min(trefoil,crock))),3.));
   }
   return res;
+}
+
+vec2 stairway(vec3 p) {
+  vec3 q=vec3(p.x,p.y,p.z-87.);
+  float place=clamp(q.z/16.,0.,1.);
+  float center=-2.5*smoothstep(.57,1.,place);
+  float halfSpan=mix(2.93,1.08,smoothstep(.61,.99,place));
+  float y=q.y;
+  vec3 flight=vec3(q.x-center,y,q.z);
+  float face=abs(flight.x)-halfSpan;
+  float extent=max(-q.z,q.z-16.);
+  float riser=.524;
+  float run=.8;
+  float station=floor(q.z/run)+1.;
+  float tread=station*riser;
+  float grade=q.z*(riser/run)+.06;
+  // Bound the descending lip as well as the current tread when approaching
+  // a riser, to keep the implicit stair conservative from either direction.
+  float body=max(y-tread,grade-.58-y);
+  float ahead=max(max(y-tread-riser,run-fract(q.z/run)*run),grade-.68-y);
+  float lands=max(max(y-tread-.06,abs(q.z-(station-.93)*run)-.078),tread-.085-y);
+  float ramp=max(max(min(body,ahead),extent),face);
+  ramp=min(ramp,max(max(lands,extent),face-.051));
+  float railingZ=q.z*1.12;
+  float localY=y-grade;
+  float edge=abs(face);
+  float bal=arch(vec2(repeat(railingZ,.594),localY-.55),.228,.36);
+  float pierced=max(max(edge-.072,abs(localY-.53)-.47),-bal);
+  float bead=border(bal,edge-.084,.019);
+  float trefoil=foil(vec2(repeat(railingZ,.594),localY-.73),.054)-.015;
+  float rail=max(edge-.113,min(min(abs(localY-.06)-.077,abs(localY-1.04)-.058),abs(localY-.96)-.022));
+  float newel=box(vec3(face,localY-.56,repeat(q.z+.02,8.0)),vec3(.17,.61,.17));
+  float stone=min(rail,min(pierced,min(max(bead,abs(localY-.64)-.34),max(trefoil,edge-.10))));
+  float railing=max(extent,min(stone,newel));
+
+  vec3 tower=vec3(p.z-103.0,p.y-10.50,p.x+2.5);
+  float stair=max(max(abs(tower.x-2.5),abs(tower.z-2.5))-4.2,abs(tower.y)-4.42);
+  if(stair<2.8) {
+    float plinth=smoothstep(.54,.70,uPhrase);
+    stair=(1.-plinth)*3.3+min(box(tower-vec3(2.5,-2.80,2.5),vec3(3.45,.20,3.45)),
+      min(box(tower-vec3(2.5,-3.35,2.5),vec3(4.05,.35,4.05)),
+          box(tower-vec3(2.5,-4.,2.5),vec3(3.1,.30,3.1))));
+    stair=min(stair,box(tower-vec3(2.5,-3.66,2.5),vec3(4.11,.065,4.11))+(1.-plinth)*3.3);
+    if(box(tower-vec3(2.5,.4,2.5),vec3(3.1,3.7,3.1))<stair+.3) {
+      ${steps.map(([x,z],i) => {
+        const top=i*rise+.09;
+        return `stair=min(stair,box(tower-vec3(${x.toFixed(2)},mix(${(top-.28).toFixed(4)},${((top-2.6)/2).toFixed(4)},plinth),${z.toFixed(2)}),vec3(.520,mix(.28,${((top+2.6)/2).toFixed(4)},plinth),.520)));
+`;
+      }).join('')}
+    }
+  }
+  float emergence=(1.-uStair)*7.5;
+  return nearest(vec2(min(ramp,railing),7.),vec2(stair+emergence,6.));
 }
 
 vec2 map(vec3 p) {
   if(uWorld==1) return crossing(p);
   vec2 a=arcade(p);
   if(uWorld==4 && uAscend>.01) {
-    // The roof opens above the landing as the lens cranes upward.
-    float room=box(p-vec3(0.,20.,94.),vec3(uAscend*11.8,20.,uAscend*12.7));
-    a.x=max(a.x,-room);
+    float opening=max(abs(p.z-101.)-uAscend*36.,abs(p.x)-uAscend*18.);
+    float rim=mix(18.5,7.6,uAscend)+1.4*cos(p.z*.17);
+    a.x=max(a.x,-max(opening,rim-p.y));
   }
-  if(uWorld==4 && uStair>.0 && max(abs(p.z-94.)-4.2,abs(p.x)-4.2)<a.x) {
-    // Act I consumes these same dimensions for its orthographic landing.
-    vec3 q=vec3(p.z-91.5,p.y-4.43+(1.-uStair)*8.55,p.x+2.5);
-    float stair=min(box(q-vec3(2.5,-2.80,2.5),vec3(3.45,.20,3.45)),
-      min(box(q-vec3(2.5,-3.35,2.5),vec3(4.05,.35,4.05)),box(q-vec3(2.5,-4.,2.5),vec3(3.1,.30,3.1))));
-    stair=min(stair,box(q-vec3(2.5,-3.66,2.5),vec3(4.11,.065,4.11)));
-    if(box(q-vec3(2.5,.4,2.5),vec3(3.1,3.7,3.1))<a.x) {
-      ${steps.map(([x,z],i) => {
-        const top=i*rise+.09;
-        return `stair=min(stair,box(q-vec3(${x.toFixed(2)},${((top-2.6)/2).toFixed(4)},${z.toFixed(2)}),vec3(.503,${((top+2.6)/2).toFixed(4)},.503)));
-      `;
-      }).join('')}
-    }
-    a=nearest(a,vec2(stair,6.));
+  if(uWorld==4 && uStair>0. && max(abs(p.z-99.)-15.,abs(p.x)-4.3)<a.x) {
+    vec3 rising=p+vec3(0.,(1.-uStair)*5.,0.);
+    a=nearest(a,stairway(rising));
   }
   if(uDoor>.5 && abs(p.z)-.88<a.x) a=nearest(a,narthex(p));
   if(uRose<500. && abs(p.z-uRose)-.9<a.x) a=nearest(a,roseWall(p));
@@ -477,87 +549,147 @@ float mortar(vec2 p,float scale,float width) {
   return smoothstep(.5-width,.5,max(e.x,e.y));
 }
 vec3 glass(vec3 p,float material, float t) {
-  vec2 q=material>4.5?p.xy:vec2(p.z,p.y);
-  vec2 bend=vec2(sin(q.y*13.+sin(q.x*7.)),sin(q.x*14.+sin(q.y*10.)));
-  vec2 tile=vec2(q.x+.34*q.y,q.y-.48*q.x)*vec2(7.5,10.)+bend*.24;
+  vec2 q=material>4.5?p.xy:vec2(repeat(p.z-3.,BAY),p.y);
+  vec2 tile=vec2(q.x+.52*q.y,q.y-.52*q.x)*(material>4.5?4.8:1.75);
   vec2 cell=floor(tile);
   float h=hash(cell);
-  float lead=smoothstep(.38,.49,max(abs(fract(tile.x)-.5),abs(fract(tile.y)-.5)));
-  lead*=1.-smoothstep(35.,75.,t);
-  vec3 amber=vec3(1.,.51,.13), cobalt=vec3(.067,.27,.87);
-  vec3 ruby=vec3(.88,.09,.13), jade=vec3(.12,.62,.40);
-  vec3 jewel=h<.22?ruby:h<.48?cobalt:h<.63?jade:amber;
-  float body=.25+.54*noise(tile*1.71)+.18*noise(q*74.);
+  float footprint=clamp(t*.007,.013,.43);
+  float lead=smoothstep(.40-footprint,.43+footprint,max(abs(fract(tile.x)-.5),abs(fract(tile.y)-.5)));
+  lead*=1.-smoothstep(26.,64.,t);
+  vec3 amber=vec3(1.,.51,.13), cobalt=vec3(.11,.35,.85);
+  vec3 ruby=vec3(.83,.12,.15), jade=vec3(.14,.66,.42);
+  vec3 jewel=h<.17?ruby:h<.36?cobalt:h<.50?jade:amber;
+  jewel=mix(jewel,(amber+cobalt)*.46,smoothstep(29.,74.,t));
+  float body=.64+.24*noise(q*1.45)+.10*sin(q.x*4.+q.y*.7);
   if(material>4.5) {
     vec2 rose=p.xy-vec2(0.,uRoseLift);
     vec2 roseData=rosePattern(rose, uRoseRadius);
-    float field=smoothstep(-.003,.039,roseData.x);
+    float field=smoothstep(-.022,.031+.023*footprint,roseData.x);
     float bevel=(1.-field)*exp(-abs(roseData.x+.019)*39.);
     float petal=roseData.y;
     float radial=length(rose)/uRoseRadius;
     jewel=mix(jewel,amber,.17+.39*(1.-smoothstep(.03,.83,petal)));
     if(radial>.91) jewel=mix(jewel,cobalt,.43);
-    body*=.65+.70*pow(max(0.,sin(petal*3.48)),.7);
-    body*=.94+.71*uPower+uMusic.x*.55;
-    body*=.73+.27*cos(rose.x*1.21+rose.y*.15)+.15*noise(rose*2.);
+    body*=(.73+.69*pow(max(0.,sin(petal*3.72)),.7))*(1.15+.77*uPower+uMusic.x*.32+uGrowth*.41);
+    body*=.89+.10*cos(rose.x*.91+rose.y*.15)+.10*noise(rose*2.);
     vec3 ribs=vec3(.043,.017,.007)+vec3(.24,.100,.029)*bevel*(.63+.37*noise(rose*7.));
     vec3 mosaic=mix(ribs,jewel*body*(1.-lead*.84),field) * mix(vec3(1),uGlassTint,.24);
     if(uRoseGear>=0.) {
       vec2 wheel=rose/uRoseRadius;
-      float ring=smoothstep(.78,.82,radial)*(1.-smoothstep(.93,.99,radial));
-      float tooth=smoothstep(.14,.37,cos(atan(wheel.y,wheel.x)*15.))*smoothstep(.93,.96,radial);
-      float arm=(1.-smoothstep(.025,.070,abs(sector(wheel,4.).y)))*smoothstep(.12,.27,radial);
-      vec3 brass=mix(vec3(.048,.019,.009),vec3(.83,.39,.11),max(max(ring,tooth),arm));
-      brass+=vec3(.89,.076,.06)*(1.-smoothstep(.09,.23,radial));
-      mosaic=mix(brass,mosaic,uRoseGear);
+      float phase=uWheelPhase+.18;
+      float cs=cos(phase), sn=sin(phase);
+      vec2 spoke=sector(mat2(cs,-sn,sn,cs)*wheel,4.);
+      float angle=atan(wheel.y,wheel.x)-uWheelPhase;
+      float ring=smoothstep(.667,.687,radial)*(1.-smoothstep(.855,.92,radial));
+      float tooth=smoothstep(.13,.41,cos(angle*15.))*smoothstep(.80,.89,radial);
+      float arm=(1.-smoothstep(.047,.082,abs(spoke.y)))*smoothstep(.15,.23,radial);
+      float features=max(max(ring,tooth),arm);
+      vec2 tip=sector(wheel,8.)-vec2(.690,0.);
+      float cusp=abs(length(vec2(tip.x*.77,tip.y*1.22))-.187);
+      float fillet=(1.-smoothstep(.004,.036,cusp))*smoothstep(.07,.38,uRoseGear);
+      float hub=1.-smoothstep(.145,.245,radial);
+      float bearing=1.-smoothstep(.090,.127,radial);
+      float glint=1.-smoothstep(.006,.046,abs(abs(spoke.y)-.049));
+      vec3 copper=vec3(.68,.35,.13)+vec3(.93,.68,.39)*(.29*glint+.48*sq(sin(radial*17.+angle*.5)));
+      vec3 brass=mix(vec3(.024,.024,.021)+jewel*.20,copper,features);
+      brass+=vec3(.22,.32,.54)*hub*(.46+.68*pow(.5+.5*cos(radial*194.),2.));
+      vec2 hot=wheel-vec2(-.030,.045);
+      vec3 rubyHub=vec3(1.27,.011,.035)*(.26+.79*exp(-dot(hot,hot)*410.));
+      rubyHub+=vec3(.91,.42,.49)*exp(-dot(hot,hot)*1800.);
+      brass=mix(brass,rubyHub,bearing);
+      brass+=vec3(.82,.43,.12)*fillet*.43;
+      float paved=smoothstep(.14,.81,uRoseGear);
+      float carved=smoothstep(.51,1.,uRoseGear);
+      mosaic=mix(mix(brass,mosaic,paved*(1.-features*.91)),mosaic,carved);
+      mosaic=mix(mosaic,rubyHub,bearing*(1.-carved));
     }
     return mosaic;
   } else {
-    jewel=mix(jewel,cobalt,.64+uNight*.17);
-    body*=.47+.37*pow(max(0.,sin(q.x*2.35+q.y*2.1)),4.);
+    jewel=mix(jewel,mix(amber,cobalt,.40+uNight*.43),.50);
+    float borderGlow=smoothstep(.08,.52,abs(q.x))*.34+.66;
+    body*=(.19+.23*smoothstep(4.5,11.3,q.y))*borderGlow;
   }
   return mix(jewel,jewel*uGlassTint,.26)*body*(1.-lead*.84);
 }
 vec3 stone(vec3 p,vec3 n,float material,float t) {
   vec3 absN=abs(n);
   vec2 q=absN.x>.68?p.zy:absN.y>.68?p.xz:p.xy;
-  float coarse=noise(q*.82+.6*material);
-  float grain=noise(q*61.7), pits=noise(q*173.);
-  float joints=mortar(q+vec2(.016*sin(q.y*13.8),.007*sin(q.x*20.8)),1.95,.020);
-  if(material==2.) joints=min(joints,.20)+.49*smoothstep(.45,.497,abs(fract(p.y*1.44)-.5));
+  float coarse=noise(q*.65+.6*material);
+  float grain=noise(q*37.7);
+  vec2 course=q*vec2(1.09,1.87);
+  course.x+=mod(floor(course.y),2.)*.5;
+  float block=hash(floor(course));
+  float joints=mortar(q*vec2(.64,1.09),1.72,.034);
+  float ledge=mortar(q*vec2(.64,1.09)-vec2(.015,.020),1.72,.022);
+  if(material>=2.) {
+    joints=.59*smoothstep(.460,.498,abs(fract(p.y*1.27)-.5));
+    ledge=0.;
+  }
   if(uWorld==2 && length(p.xz-vec2(0.,30.))<1.78) joints*=.14;
-  float blemish=.48+.40*coarse+.14*grain+.16*pits+.07*noise(q*5.2);
-  vec3 limestone=mix(vec3(.32,.23,.133),vec3(.69,.53,.323),coarse*.71)*uTint;
-  float sun=max(0.,dot(n,normalize(vec3(-.72,.59,-.34))));
-  float narthexShade=uDoor>.5?mix(.38,1.,smoothstep(-2.,3.,p.z)):1.;
+  float grainFade=1.-smoothstep(4.,38.,t);
+  float blemish=.63+.28*coarse+(.16*grain+.12*block)*grainFade;
+  vec3 limestone=mix(vec3(.39,.30,.21),vec3(.73,.58,.395),coarse*.64)*uTint;
+  float sun=max(0.,dot(n,vec3(-.67,.59,-.45)));
+  float narthexShade=uDoor>.5?mix(.32,1.,smoothstep(-.80,2.6,p.z)):1.;
   float archLocal=arch(vec2(repeat(p.z-3.,BAY),p.y-4.45),2.64,3.66);
-  float crevice=.70+.30*smoothstep(.04,.40,abs(archLocal+.08));
+  float crevice=mix(.72,1.,smoothstep(.055,.41,abs(archLocal+.088)));
+  float springDark=exp(-abs(p.y-4.40)*8.)*(1.-smoothstep(.4,.96,abs(abs(p.x)-PIER)));
+  crevice*=1.-.19*springDark;
   float caustic=.45+.55*sq(cos((p.z+.28*p.x-.36*p.y)*.52));
   float sky=max(0.,dot(n,vec3(.41,.70,.38)));
   float bounce=max(0.,dot(n,vec3(.68,-.47,.38)));
   float floorLight=exp(-p.y*.29);
   float alcove=1.-smoothstep(4.2,7.4,abs(p.x));
   float arcadeOcclusion=.57+.43*abs(n.x);
-  vec3 lit=vec3(.039,.065,.114)+uSun*sun*(.31+.46*caustic)*(1.-uNight*.87)*arcadeOcclusion
-    +sky*mix(vec3(.19,.16,.12),vec3(.08,.19,.42),uNight)*(.35+.65*alcove)+bounce*vec3(.074,.115,.17)*(.76+.35*floorLight);
+  vec3 lit=vec3(.083,.103,.140)+uSun*sun*(.53+.66*caustic)*(1.-uNight*.74)*arcadeOcclusion
+    +sky*mix(vec3(.28,.22,.16),vec3(.12,.25,.49),uNight)*(.38+.62*alcove)
+    +bounce*vec3(.11,.15,.21)*(.76+.35*floorLight);
+  vec3 aisle=vec3(.39,.54,.75);
+  lit*=mix(aisle,vec3(1.),alcove);
   float trim=material==3.?1.:material==2.?.31:0.;
-  float glint=pow(max(0.,sin(p.z*.73+p.y*.47-uTime*6.)),22.)*uMusic.y;
-  float polished=pow(max(0.,dot(n,normalize(vec3(-.66,.35,-.67)))),4.);
-  vec3 gold=uSun*vec3(.61,.39,.17)*trim*polished*(.46+1.45*glint);
-  vec3 c=(limestone*lit*blemish*(1.-.43*joints)*crevice+gold)*narthexShade;
-  if(uWorld==1) c+=uSun*vec3(.40,.27,.12)*max(0.,dot(n,vec3(-.44,.86,-.25)))*(.37+.63*exp(-max(0.,p.x+5.)*.064));
-  if(uWorld==2 && length(p.xz-vec2(0.,30.))<1.7)
-    c+=uSun*vec3(.19,.109,.045)*sun*(.35+.65*noise(q*14.));
-  if(uWorld==3 && p.y>13.3) {
-    float z=p.z-37., r=length(vec2(p.x,z));
-    vec2 f=sector(vec2(p.x,z),8.);
-    float edge=abs(length(vec2(f.x-.34*r,f.y*2.2))-(.23+.40*r));
-    float curve=abs(f.y-(.015+.108*sq(f.x)));
-    float filigree=exp(-edge*23.)+exp(-abs(f.y)*38.)+exp(-curve*61.);
-    vec2 l=sector(f-vec2(.70,0.),5.);
-    float leaf=exp(-abs(length(l-vec2(.12,0.))-.081)*40.);
-    float quilt=.38+.62*sq(cos(f.x*41.+f.y*29.)*sin(f.y*21.));
-    c+=uSun*exp(-r*r*.156)*(.185+.73*filigree+.41*leaf)*(.55+.45*quilt);
+  float glint=pow(max(0.,sin(p.z*.63+p.y*.77-uTime*10.)),16.)*uMusic.y;
+  float polished=pow(max(0.,dot(n,vec3(-.66,.35,-.67))),3.);
+  vec3 gold=uSun*vec3(.88,.52,.21)*trim*polished*(.39+3.1*glint);
+  vec3 c=(limestone*lit*blemish*(1.-.44*joints+.21*ledge)*crevice+gold)*narthexShade;
+  if(uWorld==1) {
+    vec3 incoming=vec3(-.53,.81,-.32);
+    vec2 shadeAt=(p+incoming*max(0.,(7.16-p.y)/incoming.y)).xz;
+    vec2 q=abs(shadeAt);
+    float spine=abs(min(q.x,q.y)-3.25);
+    float strut=abs(repeat(max(q.x,q.y)-3.25,4.50))*.52;
+    float shadow=smoothstep(.09,.43,min(spine,max(strut-.05,spine-.78)));
+    float rays=(.36+.64*exp(-max(0.,p.x+5.)*.044))*(.26+.74*shadow);
+    float direct=max(0.,dot(n,incoming));
+    float drop=smoothstep(.71,1.,uGrowth);
+    float climb=smoothstep(.25,.68,uGrowth);
+    float travel=p.x*.34+p.z*.23-uTime*.82;
+    float glint=pow(.5+.5*cos(travel),12.)*(.20+.80*uMusic.y);
+    vec3 gilded=uSun*vec3(.56,.36,.15)*direct*rays;
+    c=c*(.38+.52*shadow)+gilded*(.67+.40*climb+drop*(.50+1.4*glint));
+    c+=vec3(.011,.031,.087)*(1.-direct);
+  }
+  if(uWorld==2 && length(p.xz-vec2(0.,30.))<1.7) {
+    float rough=.64+.44*noise(q*22.)+.26*noise(q*85.);
+    c=c*(.70+.39*rough)+uSun*vec3(.24,.157,.077)*sun*rough;
+  }
+  if(uWorld==3 && p.y>12.2) {
+    vec2 qv=vec2(p.x,(p.z-36.)*1.11);
+    float r=length(qv);
+    vec2 f=sector(qv,8.);
+    float edge=abs(length(vec2((f.x-1.66)*.81,f.y*1.61))-1.30)*.60;
+    float curve=abs(f.y-.083*sq(f.x));
+    float open=smoothstep(.22,1.,uGrowth);
+    float radiance=1.-smoothstep(1.38+open*.84,2.77+open*1.54,r);
+    c*=mix(vec3(.51,.65,.87),vec3(1.),radiance);
+    vec2 seed=vec2(repeat(f.x-.12,.49),f.y-.16-.044*sq(f.x));
+    float petal=abs(length(seed*vec2(.94,1.42))-.24);
+    float lace=exp(-edge*34.)+exp(-curve*28.)+exp(-petal*40.);
+    float tier=sin(12.*f.x+7.*f.y)+sin(18.*f.y-3.*f.x);
+    float goldPanes=.21+.14*smoothstep(-.18,1.35,tier);
+    float crest=exp(-abs(f.y)*17.)*.42;
+    float release=smoothstep(.74,1.,uGrowth);
+    c+=uSun*radiance*(goldPanes*(.48+.52*open)+(.31+.30*release)*lace+crest);
+    c+=vec3(.88,.52,.21)*release*exp(-sq(r-2.28-.30*sin(uTime*2.7))*3.8)*.16;
   }
   if(uNight>.01 && trim>.01) {
     vec2 qn=vec2(p.y+abs(repeat(p.z,BAY))*.71,p.x+p.z*1.34);
@@ -579,8 +711,8 @@ void main() {
   vec3 rd=ray(v_uv);
   vec3 origin=uEye+lensOffset(v_uv)*13.9*uOrtho*max(1.,1.60*uRes.y/uRes.x);
   bool miniNave=portalCamera(v_uv,origin,rd);
-  float water=surfaceT(origin,rd);
-  vec2 bend=water<FAR?ripple((origin+water*rd).xz,origin.z)*(1.-uDive*.75):vec2(0);
+  float water=uWorld==1?1e4:surfaceT(origin,rd);
+  vec2 bend=water<FAR?ripple((origin+water*rd).xz,origin.z):vec2(0);
   float depth=.07;
   vec2 hit=vec2(0.);
   bool found=false;
@@ -597,16 +729,34 @@ void main() {
   if(!found) depth=FAR;
   vec3 p=path(origin,rd,depth,water,bend);
   bool under=origin.y+rd.y*depth<0.;
-  vec3 horizon=uAir*(.83+.28*exp(-abs(rd.y)*8.));
-  float farGlow=exp(-abs(rd.x)*8.5-abs(rd.y)*5.);
-  horizon+=mix(vec3(.043,.061,.071),vec3(.022,.067,.135),uNight)*farGlow;
+  float farGlow=exp(-15.*dot(rd.xy,rd.xy));
+  vec3 horizon=uAir*.74+mix(uSun*vec3(.116,.101,.087),vec3(.042,.095,.189),uNight)*farGlow;
+  if(uWorld==4 && uAscend>.01) {
+    float sun=exp(-length((rd.xy-vec2(-.37,.13))*vec2(1.35,1.))*2.7);
+    vec3 sky=mix(vec3(.143,.099,.251),vec3(.57,.264,.198),exp(-abs(rd.y+.065)*4.1));
+    float cloud=noise(vec2(rd.x*4.6,rd.y*25.)+vec2(0.,uTime*.018));
+    float band=smoothstep(.35,.76,cloud)*exp(-abs(rd.y+.14)*2.8);
+    horizon=mix(horizon,sky+vec3(.88,.59,.35)*sun*(.56+.77*band),uAscend);
+  }
   vec3 c=horizon;
   if(found) {
     float e=.004+.00058*depth;
     vec3 n=normal(p,e,miniNave);
     c=hit.y>3.5 && hit.y<6.?glass(p,hit.y,depth):stone(p,n,hit.y,depth);
+    if(hit.y==8.) {
+      vec2 q=p.xz;
+      float shadow=.62+.28*noise(q*.16)+.10*mortar(q,1.07,.023);
+      c=vec3(.014,.047,.099)*shadow;
+    }
+    if(hit.y==7.) {
+      float light=.27+.70*max(0.,dot(n,vec3(-.69,.67,-.23)));
+      float coat=mortar(vec2(p.z*.91,p.y),1.85,.031);
+      float nosing=exp(-abs(fract((p.z-87.)/.8)-.05)*24.);
+      c*=.81+.14*smoothstep(.25,.91,p.y);
+      c+=uSun*(.10+.17*uAscend)*light*(1.-.60*coat)+uSun*vec3(.27,.16,.062)*nosing;
+    }
     if(hit.y==6.) {
-      vec3 q=vec3(p.z-91.5,p.y-4.43+(1.-uStair)*8.55,p.x+2.5);
+      vec3 q=vec3(p.z-103.,p.y-10.50+(1.-uStair)*5.,p.x+2.5);
       float side=max(abs(q.x-2.5),abs(q.z-2.5));
       float fascia=smoothstep(.031,.082,abs(fract(q.y*2.2+.22)-.5));
       vec3 dusk=vec3(.21,.158,.09)*(.34+.68*max(0.,dot(n,vec3(-.52,.71,-.39))));
@@ -619,27 +769,38 @@ void main() {
       }
       dusk+=uSun*.020*fascia;
       dusk*=1.-uNight*.41;
-      c=mix(dusk,day,uAscend*.91);
+      float sideBand=exp(-abs(fract(q.y*2.7+.26)-.20)*26.);
+      float normalLight=.36+.64*max(0.,dot(n,vec3(-.57,.79,.23)));
+      float violet=smoothstep(.18,.75,abs(n.x)+max(0.,n.z)*.61);
+      vec3 chalk=mix(vec3(.71,.53,.36),vec3(.26,.17,.35),violet*.78)*normalLight;
+      c=mix(dusk,day,uAscend*.70);
+      c=mix(c,chalk+vec3(.08,.026,.13)*sideBand,uAscend*.77);
     }
-    float mist=1.-exp(-depth*(.024+.010*uMusic.w+.021*exp(-p.y*.19)));
-    c=mix(c,horizon,mist*(hit.y==6.?.34:1.));
+    float heightFog=exp(-min(p.y,abs(origin.y))*.12);
+    float mist=1.-exp(-depth*(.018+.013*uMusic.w+.030*heightFog));
+    vec3 haze=horizon+uSun*vec3(.073,.057,.044)*heightFog*(1.-uNight)*(.52+.48*farGlow);
+    if(uWorld==1) haze=mix(horizon,vec3(.03,.094,.206),smoothstep(1.,7.,7.-p.y));
+    c=mix(c,haze,mist*(hit.y>=6.?.29:1.-.44*uAscend));
+    if(uWorld!=1 && hit.y<4.) c=mix(c,horizon,smoothstep(47.,FAR,depth));
   }
   if(under) {
     vec3 teal=vec3(.16,.94,.88);
-    c*=mix(vec3(.52,.67,.76),teal,uDive);
-    c+=vec3(.004,.032,.039)*uDive;
+    c*=mix(vec3(.75,.83,.88),teal,uDive);
+    c+=vec3(.006,.026,.037)*uDive;
   }
   if(water<depth && uAscend<.85) {
     vec2 w=(origin+rd*water).xz;
     float tile=mortar(w,1.02,.022);
     float fres=pow(max(0.,1.-abs(rd.y)),3.);
-    float r=length(w-vec2(.3,origin.z+9.));
-    float wave=pow(.5+.5*cos(r*10.-uTime*4.4),16.)*exp(-r*.37);
-    vec3 pool=vec3(.009,.015,.022)*(1.-.70*tile)+vec3(.001,.028,.028)*uDive;
-    float mirror=mix(.56,.96,fres);
-    c=mix(pool,c,mix(mirror,.95,uDive));
-    c=mix(c,horizon*vec3(.52,.67,.76),smoothstep(21.,86.,water)*(1.-uDive));
-    c+=vec3(.36,.72,.69)*wave*(.006+uDive*.21+uMusic.x*.034);
+    float r=length(w-vec2(0.,origin.z+7.));
+    float wave=pow(.5+.5*cos(r*9.5-uTime*5.),9.)*exp(-r*.23);
+    float ring=r-12.*uKickAge;
+    float pulse=pow(.5+.5*cos(ring*9.),8.)*exp(-abs(ring)*1.05-r*.098);
+    vec3 pool=vec3(.009,.015,.022)*(1.-.42*tile)+vec3(.001,.028,.028)*uDive;
+    float mirror=mix(.82,.99,fres);
+    c=mix(pool,c,mix(mirror,.98,uDive));
+    c=mix(c,horizon*vec3(.77,.85,.96),smoothstep(30.,93.,water)*(1.-uDive));
+    c+=vec3(.38,.76,.72)*(wave*(.003+uDive*.22)+pulse*uMusic.x*(.082+.12*uDive));
   }
   if(miniNave) {
     float dwarf=1.-smoothstep(.24,.91,uPortalMove);
@@ -647,18 +808,20 @@ void main() {
     c=mix(c,vec3(.027,.073,.105),.15*dwarf)+uSun*.18*beam*dwarf;
     depth=mix(length(vec3(0.,5.04,28.92)-uEye),depth,smoothstep(.53,.96,uPortalMove));
   }
-  if(uDive<.5 && uWorld!=1) {
-    vec3 aerial=horizon*vec3(.76,.87,.96);
-    float veil=smoothstep(29.,92.,depth)*exp(-abs(rd.x)*2.7-abs(rd.y)*3.1);
-    c=mix(c,aerial,veil*.69);
+  if(uDive<.5 && uWorld!=1 && uWorld!=2 && uRose>500. && uStair<.01) {
+    float axis=exp(-sq(rd.x*7.7)-sq(rd.y*14.));
+    float veil=(.68+.26*smoothstep(17.,58.,depth))*axis;
+    vec3 blue=mix(vec3(.057,.071,.091),vec3(.031,.072,.139),uNight);
+    c=mix(c,blue,veil);
   }
   if(uDive>.5) {
     float rippleLine=.005*sin(rd.x*18.+uTime*1.02)+.0016*cos(rd.x*43.-uTime*.43);
-    float meniscus=exp(-abs(rd.y+uEye.y*.070-rippleLine)*420.);
-    float presence=1.-smoothstep(.19,1.05,abs(uEye.y));
-    c+=vec3(.17,.39,.39)*meniscus*presence;
+    float edge=abs(rd.y+uEye.y*.044-rippleLine);
+    float meniscus=.50*exp(-edge*380.)+.31*exp(-edge*104.);
+    float presence=1.-smoothstep(.14,.88,abs(uEye.y));
+    c+=vec3(.48,.75,.70)*meniscus*presence;
   }
-  o=vec4(clamp(c*.39,0.,1.),min(depth/FAR,1.));
+  o=vec4(sqrt(clamp(c*.25,0.,1.)),min(depth/FAR,1.));
 }`;
 
   const volumeFS = shared + `
@@ -667,9 +830,10 @@ uniform float uDoorFlag;
 float rayTube(vec3 origin,vec3 rd,float stop,float gate,float offset,float width) {
   // Closest approach in the two coordinates perpendicular to a slanted
   // cylinder. The interval weight clips the analytic Gaussian to the hit.
-  vec2 a=vec2((origin.x+.76*(origin.y-6.3)+.79+offset)/width,
-    (origin.z+.42*origin.x-.21*origin.y-gate)/(.78+width*.48));
-  vec2 v=vec2((rd.x+.76*rd.y)/width,(rd.z+.42*rd.x-.21*rd.y)/(.78+width*.48));
+  float slope=.78+.10*sin(uTime*.20+uPhrase*3.);
+  vec2 a=vec2((origin.x+slope*(origin.y-6.3)+.79+offset)/width,
+    (origin.z+.41*origin.x-.24*origin.y-gate)/(.80+width*.48));
+  vec2 v=vec2((rd.x+slope*rd.y)/width,(rd.z+.41*rd.x-.24*rd.y)/(.80+width*.48));
   float inv=1./max(.014,dot(v,v));
   float close=-dot(a,v)*inv;
   float sigma=sqrt(inv);
@@ -686,62 +850,99 @@ void main() {
   float stop=min(depth,80.);
   float period=18.;
   float first=floor((origin.z-9.)/period)*period+5.0;
+  if(uDoorFlag>.5 && origin.z<2.) first=6.6;
   vec3 light=vec3(0);
   float water=surfaceT(origin,rd);
   // Continue the integration on the far side of the water plane.
-  vec3 warm=uSun*(.155+.046*uMusic.x)*uPower;
-  if(uDoorFlag>.5) warm*=1.41;
+  float build=smoothstep(.35,.76,uGrowth);
+  float drop=smoothstep(.72,1.,uGrowth);
+  vec3 warm=uSun*(.20+.13*uMusic.x+.075*build)*uPower;
+  if(uDoorFlag>.5) warm*=1.50;
+  warm*=1.+.33*uNight;
   bool submerged=origin.y<0.;
   vec3 nearOrigin=vec3(origin.x,abs(origin.y),origin.z);
   vec3 nearRay=vec3(rd.x,rd.y*(submerged?-1.:1.),rd.z);
   vec3 reflectionOrigin=origin+rd*min(stop,water);
   vec3 reflectionRay=vec3(rd.x,abs(rd.y),rd.z);
-  vec3 teal=vec3(.064,.30,.34);
-  vec3 nearColor=submerged?mix(warm*vec3(.36,.52,.67),teal,uDive):warm;
-  vec3 farColor=submerged?warm:mix(warm*vec3(.37,.56,.67),teal,uDive);
-  for(int i=0;i<6;i++) {
+  vec3 teal=vec3(.060,.29,.34)*(1.+.48*uMusic.x);
+  vec3 nearColor=submerged?mix(warm*vec3(.67,.75,.86),teal,uDive):warm;
+  vec3 farColor=submerged?warm:mix(warm*vec3(.66,.75,.87),teal,uDive);
+  for(int i=0;i<5;i++) {
+    if(uWorld==1 || (uDoorFlag>.5 && origin.z<2. && i>0)) break;
     float gate=first+period*float(i);
-    if(uDoorFlag>.5 && gate<1.) continue;
-    float key=rayTube(nearOrigin,nearRay,min(stop,water),gate,0.,.77);
-    float split=rayTube(nearOrigin,nearRay,min(stop,water),gate+.62,.56,.235);
-    light+=nearColor*(key+.37*split);
+    float key=rayTube(nearOrigin,nearRay,min(stop,water),gate,0.,.68+.21*build);
+    float split=rayTube(nearOrigin,nearRay,min(stop,water),gate+2.3,.52,.26);
+    float flare=0.;
+    if(drop>.03) flare=rayTube(nearOrigin,nearRay,min(stop,water),gate-2.1-.41*sin(uTime*.6),-.40,.30);
+    light+=nearColor*(key+(.13+.47*build)*split+.56*drop*flare);
     if(water<stop) {
       float reflectTime=stop-water;
-      float reflection=rayTube(reflectionOrigin,reflectionRay,reflectTime,gate,-.13,.82);
-      light+=farColor*reflection*exp(-water*.052)*smoothstep(0.,3.5,reflectTime);
+      float reflection=rayTube(reflectionOrigin,reflectionRay,reflectTime,gate,-.08,.82);
+      light+=farColor*reflection*exp(-water*.036)*smoothstep(0.,2.8,reflectTime);
     }
   }
-  if(uRose<500.) {
-    vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
-    float r=length(q*vec2(1.,1.4));
-    float spoke=pow(.5+.5*cos(atan(q.y,q.x)*16.+.12*sin(r*25.)),6.);
-    float spill=exp(-r*4.4)*(.071+.085*spoke);
-    vec3 spectral=mix(vec3(.12,.029,.08),vec3(.82,.43,.12),.65+.35*sin(q.x*11.+q.y*5.));
-    light+=spectral*spill*uPower;
-    light*=.76;
+  float axis=exp(-19.*dot(rd.xy,rd.xy));
+  float aerial=(1.-exp(-stop*.032))*axis*(.048+.073*build+.057*drop);
+  light+=mix(uSun,vec3(.20,.49,1.),uNight)*aerial*(submerged?.44:1.);
+  if(uRose<500. && rd.z>.12) {
+    vec3 wheel=vec3(0.,uRoseLift,uRose);
+    vec3 toRose=wheel-origin;
+    vec3 cone=normalize(toRose);
+    vec2 q=vec2(dot(rd-cone,uRight),dot(rd-cone,uUp));
+    float size=uRoseRadius/max(2.,length(toRose));
+    float r=length(q)/max(.21,size);
+    float a=atan(q.y,q.x);
+    float streaming=.54+.46*sin(r*16.+uTime*(1.+3.*drop)+a*2.);
+    float spoke=pow(.5+.5*cos(a*8.+.06*sin(r*9.)),7.);
+    float fine=pow(.5+.5*cos(a*24.-r*.14),11.);
+    float spill=exp(-r*1.6)*(.09+spoke*(.12+.32*drop)+fine*.13*build+drop*.11*streaming);
+    vec3 spectral=.49+.47*cos(a*3.+vec3(.0,1.31,2.52));
+    vec3 prism=mix(vec3(1.,.51,.22),spectral,.38+.22*drop);
+    float stops=1.-exp(-stop*.22);
+    float retract=uRose<20.?smoothstep(.7,3.6,uRoseRadius):1.;
+    light+=prism*spill*uPower*stops*retract;
   }
   if(uWorld==3) {
-    vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
+    vec3 crown=normalize(vec3(0.,17.65,36.)-origin);
+    vec2 q=vec2(dot(rd-crown,uRight),dot(rd-crown,uUp));
     float r=length(q);
-    float halo=exp(-r*r*5.2);
-    float spokes=pow(.5+.5*cos(atan(q.y,q.x)*12.+r*4.),6.);
-    light+=uSun*halo*(.074+.028*spokes);
+    float halo=exp(-r*r*7.6)*smoothstep(.20,.78,rd.y);
+    float spokes=pow(.5+.5*cos(atan(q.y,q.x)*8.+r*.85),4.);
+    float pulse=exp(-sq(r*2.-.72-.11*sin(uTime*2.7))*6.2);
+    light+=uSun*(halo*(.029+.091*spokes+build*.065+drop*.09)+pulse*drop*spokes*.065);
   }
-  if(uWorld==4) light*=1.-uAscend*.85;
+  if(uWorld==4) light*=1.-uAscend*.64;
   if(uWorld==1) {
-    vec2 q=v_uv-vec2(.15,.90);
-    light+=uSun*exp(-length(q*vec2(1.35,1.))*5.2)*.28;
+    vec2 q=v_uv-vec2(.12,.87);
+    float sun=exp(-length(q*vec2(1.35,1.))*3.8);
+    float gradient=q.y+q.x*.44;
+    float beam=exp(-sq(gradient*8.2));
+    float paired=exp(-sq((gradient-.15-.04*sin(uTime*.71))*13.));
+    float lens=exp(-length(q)*1.48);
+    light+=uSun*(sun*(.23+.07*build)+lens*(beam*(.061+.19*build)+drop*paired*.39));
   }
-  vec2 delta=1.75/uRes;
-  vec3 highlights=texture(uScene,v_uv+delta).rgb+texture(uScene,v_uv-delta).rgb
-    +texture(uScene,v_uv+vec2(delta.x,-delta.y)).rgb+texture(uScene,v_uv+vec2(-delta.x,delta.y)).rgb;
-  light+=max(highlights*.25-.20,0.)*.50;
-  vec2 dust=gl_FragCoord.xy*.91+vec2(uTime*.09,-uTime*.19);
-  vec2 tile=floor(dust), st=fract(dust);
-  float seed=hash(tile);
-  float mote=exp(-sq(length(st-vec2(.18+.64*seed,.2+.6*hash(tile+7.)))*5.5));
-  float spark=smoothstep(.957,.994,seed)*mote*(.35+.65*sq(sin(uTime*1.4+seed*170.)));
-  light+=uSun*spark*min(.4,length(light))*(.26+.62*uMusic.z);
+  // Quarter-res bloom samples the bright panes and gilding across a soft, wide kernel.
+  vec2 delta=vec2(uRes.y/uRes.x,1.)*.017;
+  vec3 halo=vec3(0);
+  for(int j=0;j<6;j++) {
+    float a=float(j)*TAU/6.+.42;
+    vec2 d=vec2(cos(a),sin(a))*delta*(j<3?1.:2.8);
+    vec3 sampleLight=texture(uScene,v_uv+d).rgb;
+    halo+=max(sampleLight*sampleLight*4.-.48,0.);
+  }
+  light+=halo*(.028+.017*build+.027*drop);
+  float spark=0.;
+  for(int i=0;i<2;i++) {
+    float plane=4.+float(i)*7.;
+    vec2 p=(origin.xy+rd.xy*plane)*vec2(5.1,4.0);
+    p+=vec2(uTime*.21,-uTime*.11)*(.5+float(i)*.23);
+    vec2 tile=floor(p);
+    float seed=hash(tile+float(i)*51.);
+    vec2 q=fract(p)-vec2(.18+.64*seed,.2+.6*hash(tile+7.));
+    float mote=exp(-dot(q,q)*(330.+float(i)*190.));
+    spark+=step(.87,seed)*mote*step(plane,stop)*(.25+.75*sq(sin(uTime*2.7+seed*170.)));
+  }
+  light+=uSun*spark*min(.54,length(light))*(.21+1.15*uMusic.z);
   o=vec4(clamp(light*.65,0.,1.),min(depth/FAR,1.));
 }`;
 
@@ -773,23 +974,25 @@ void main() {
   vec3 volume=(a.rgb*w.x+b.rgb*w.y+c.rgb*w.z+d.rgb*w.w)/max(.001,dot(w,vec4(1)));
   ivec2 pixel=ivec2(v_uv/uSceneTexel);
   vec4 solid=texelFetch(uScene,pixel,0);
-  vec3 col=mix(scene.rgb,solid.rgb,smoothstep(.012,.065,abs(scene.a-solid.a))*.53)/.39;
+  vec3 ready=mix(scene.rgb,solid.rgb,smoothstep(.012,.065,abs(scene.a-solid.a))*.53);
+  vec3 col=ready*ready*4.;
   if(uFocus>0.) {
     float radius=clamp(abs(scene.a*96.-uFocus)/(2.2+scene.a*6.),0.,1.)*5.9;
     if(radius>.6) {
-      vec3 blur=scene.rgb*2.;
+      vec3 blur=scene.rgb*scene.rgb*2.;
       for(int i=0;i<8;i++) {
         float a=float(i)*.785398;
         vec2 shift=vec2(cos(a),sin(a))*uSceneTexel*radius;
-        blur+=texture(uScene,v_uv+shift).rgb;
+        vec3 sampleColor=texture(uScene,v_uv+shift).rgb;
+        blur+=sampleColor*sampleColor;
       }
-      col=mix(col,blur/(10.*.39),smoothstep(.65,3.8,radius)*.91);
+      col=mix(col,blur*.4,smoothstep(.65,3.8,radius)*.88);
     }
   }
   vec3 glow=max(volume-.08,vec3(0.));
   col+=volume/.65+glow*glow*uGlow;
-  float vignette=1.-.31*smoothstep(.24,1.07,length(q));
-  col*=vignette*(1.-uNight*.15);
+  float vignette=1.-.25*smoothstep(.28,1.09,length(q));
+  col*=vignette*(1.-uNight*.10);
   o=vec4(grade(col),1.);
 }`;
 
@@ -799,34 +1002,50 @@ void main() {
     const S = smooth(p);
     switch (index) {
       case 0: {
-        const z = lerp(-15.9, 1.0, Math.pow(p,1.67));
-        return [[.22 * (1-S), 1.36 + .23 * S, z], [0, 4.65, z + 13.8], 1.26, 0, 0, 0, 600, 0, 1];
+        const z=lerp(-17.,1.4,p);
+        const y=lerp(.96,1.40,S);
+        return [[0,y,z],[0,y+3.45,z+14],1.19,0,0,0,600,0,1];
       }
       case 1: {
-        const z = 1 + p * 35;
-        return [[.66 * Math.sin(p * 4.1), 1.36 + .56 * S, z], [.28 * Math.sin(p * 5), 4.9 + p * .55, z + 13], 1.25, 0, 0, 0, 600, 0, 1];
+        const z=1.4+p*32.7;
+        const y=1.40+.21*Math.sin(p*2.8);
+        return [[0,y,z],[0,y+3.45,z+14],1.19,0,0,0,600,0,1];
       }
       case 2: {
-        const z = lerp(36, 37.03, S);
-        return [[.2 * (1-S), 1.92 + 4.9 * S, z], [0, lerp(4.2, 19.0, S), z + lerp(12, .09, S)], 1.25 + S * .53, .012 + .06 * S, 3, 0, 600, 0, 1];
+        const rise=smooth(p/.90);
+        const z=34.1+p*1.65;
+        const y=lerp(1.47,8.05,rise);
+        const tilt=lerp(.242,1.52,rise);
+        return [[0,y,z],[0,y+Math.sin(tilt)*14,z+Math.cos(tilt)*14],1.19+.23*rise,.042*rise,3,0,600,0,1];
       }
       case 3: {
-        const z = 46.25 + 3.20 * S;
-        return [[.31 * Math.sin(p * 3.1), 1.22 + .48 * S, z], [0, 3.24 + .33 * S, 58], 1.16, .025 * (1-S), 0, 0, 58, 0, 0];
+        const settle=smooth(p/.37);
+        const z=lerp(35.75,44.7+p*5.8,settle);
+        const y=lerp(8.05,1.42+.26*Math.sin(p*Math.PI),settle);
+        const tilt=lerp(1.52,Math.atan2(3.78-y,58-z),settle);
+        return [[0,y,z],[0,y+Math.sin(tilt)*14,z+Math.cos(tilt)*14],
+          lerp(1.42,1.12,settle),.042*(1.-settle),3,0,58,0,0];
       }
-      case 4:
-        return [[lerp(0, 8.9, S*S), lerp(31.3, 10.1, S), lerp(-1.8, 7.7, S*S)], [lerp(0, 8.9, S*S), 1.6, lerp(.1, 8.9, S*S)], 1.05, -.018 + .032 * S, 1, 0, 600, 0, 0];
+      case 4: {
+        const dive=smooth((p-.14)/.86);
+        return [[lerp(-.5,8.52,dive),lerp(28.,10.4,p),lerp(-3.9,6.7,dive)],
+          [lerp(0,8.9,dive),.8,lerp(0,8.9,dive)],1.05,0,1,0,600,0,0];
+      }
       case 5: {
-        const z = 7.9 + p * 18;
-        return [[-.31 * (1-S), 1.6 - 4.1 * smooth((p-.11)/.83), z], [0, 2.16 - 4.7 * S, z + 17], 1.10, Math.PI * smooth((p-.51)/.49), 0, 1, 600, 0, 0];
+        const z=6.6+p*16.8;
+        const y=1.33-3.60*smooth((p-.09)/.91);
+        const flip=Math.PI*smooth((p-.58)/.42);
+        return [[0,y,z],[0,y+lerp(1.9,-2.36,smooth((p-.04)/.89)),z+14.],1.42,flip,0,1,600,0,0];
       }
       case 6: {
         const z = lerp(23.6, 28.75, S);
-        return [[lerp(-.73, 0, S), lerp(5.41, 4.68, S), z], [0, lerp(5.27, 4.69, S), 28.95 + .15 * S], .79 + .23 * S, -.026 * (1-S), 2, 0, 600, Math.max(.19, (28.91-z) + .36 * Math.sin(p*8.1)), 0];
+        return [[lerp(-.81,0,S),lerp(5.50,4.68,S),z],[0,lerp(5.29,4.69,S),28.95+.15*S],
+          .76+.26*S,-.026*(1-S),2,0,600,Math.max(.19,28.91-z+.74*Math.sin(p*8.1)),0];
       }
       default: {
         const z = 55 + p * 25;
-        return [[.44 * Math.sin(p * 4), 1.33 + .33 * S, z], [.18 * Math.sin(p * 4), 4.8 + .18 * S, z + 13.4], 1.25, .028 * Math.sin(p * 5), 4, 0, 600, 0, 0];
+        const y=1.33+.36*S;
+        return [[0,y,z],[0,y+3.47,z+13.4],1.25,0,4,0,600,0,0];
       }
     }
   }
@@ -835,7 +1054,7 @@ void main() {
   const air = [[.016,.031,.052],[.023,.041,.067],[.026,.041,.060],[.054,.031,.033],[.012,.045,.099],[.069,.026,.023],[.025,.046,.069],[.012,.028,.064]];
   const normalize = (v) => { const l = Math.hypot(...v); return v.map((a) => a / l); };
   const cross = (a,b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-  const sceneBudget = { full: 1360, home: 880, mini: 490, tile: 288 };
+  const sceneBudget = { full: 1360, home: 786, mini: 312, tile: 185 };
   const displayFS = `#version 300 es
 precision highp float;
 in vec2 v_uv;
@@ -858,7 +1077,7 @@ void main() { o=texture(uImage,v_uv); }`;
       const scene=G.createTarget(2,2,{ type:'byte' });
       const volume=G.createTarget(2,2,{ type:'byte' });
       const image=G.createTarget(2,2,{ type:'byte' });
-      let W=2,H=2, beat=0, posed=null, kick=0, snare=0, hats=0, energy=0, growth=.48, lastCue=-1;
+      let W=2,H=2, beat=0, posed=null, kick=0, kickAge=2, snare=0, hats=0, energy=0, growth=.36, lastCue=-1;
       const trace=[];
       return {
         resize(w,h) { W=w; H=h; },
@@ -883,39 +1102,41 @@ void main() { o=texture(uImage,v_uv); }`;
           let night=index===7?1:index===6?smooth((progress-.69)/.31):0;
           let focus=camera[7]*(1-smooth((portal-.27)/.49)), ortho=0, ascend=0;
           let stair=index===7?smooth((progress-.64)/.34):0;
-          let roseLift=index===3?5.20:7.16, roseRadius=4.02, roseGear=-1;
+          let roseLift=index===3?4.38:8.67, roseRadius=4.02, roseGear=-1;
           const handoff=opts.handoff;
           if(handoff?.kind==='4to5' && handoff.role==='in') {
-            const p=handoff.p, withdraw=smooth((p-.47)/.53);
+            const p=handoff.p, pull=smooth((p-.43)/.57);
             index=3;
             const dawn=shot(0,0);
-            const mixVector=(a,b)=>a.map((v,i)=>lerp(v,b[i],withdraw));
-            const aim=mixVector([0,7.16,-1.7],dawn[1]);
-            camera=[mixVector([0,7.16,-12.1],dawn[0]),aim,lerp(1.27,dawn[2],withdraw),0,0,0,-1.7,0,1];
-            roseGear=smooth((p-.25)/.30);
-            roseLift=lerp(7.16,21.0,smooth((p-.64)/.345));
-            roseRadius=lerp(4.02,.08,smooth((p-.78)/.22));
-            if(p>.97) camera[6]=600;
+            const aim=dawn[1].map((v,i)=>lerp([0,8.67,12][i],v,pull));
+            const eye=dawn[0].map((v,i)=>lerp([0,8.67,4.57][i],v,pull));
+            const riseOut=smooth((p-.89)/.11);
+            camera=[eye,aim,lerp(1.19,dawn[2],pull),0,0,0,p>.995?600:12,0,pull>.36?1:0];
+            roseLift=8.67+riseOut*7.8;
+            roseRadius=lerp(4.02,.08,riseOut);
+            roseGear=smooth((p-.135)/.335);
             focus=0;
           }
           if(handoff?.kind==='5to1' && handoff.role==='out') {
             const p=handoff.p;
-            const glide=smooth(p/.37), crane=smooth((p-.36)/.39);
-            const endY=4.43+steps.length*rise*.3-1.2;
+            const glide=smooth(p/.25), crane=smooth((p-.22)/.49);
+            const endY=10.50+steps.length*rise*.3-1.2;
             const start=shot(7,1);
-            const aim=start[1].map((v,i)=>lerp(v,[0,endY,94][i],glide));
-            const staging=[0,5.9,84.8];
-            const horizontal=Math.cos(stairEl)*Math.SQRT1_2*18;
-            const high=[horizontal,endY+18*Math.sin(stairEl),94+horizontal];
-            // Advance inside the nave before craning through the open bay.
-            // An orbit from the first eye crosses the foreground arcade.
-            const eye=start[0].map((v,i)=>lerp(lerp(v,staging[i],glide),high[i],crane));
+            const center=[0,endY,105.5];
+            const aim=start[1].map((v,i)=>lerp(lerp(v,[0,4.13,96.7][i],glide),center[i],crane));
+            // Climb inside the aisle before swinging across the arcade.
+            const swing=smooth((p-.335)/.375);
+            const angle=lerp(Math.PI,Math.PI/4,swing);
+            const horizontal=lerp(12.6,18*Math.cos(stairEl),crane)+Math.sin(crane*Math.PI)*4.0;
+            const height=lerp(-1.59,18*Math.sin(stairEl),smooth((p-.16)/.55));
+            const elevated=[aim[0]+horizontal*Math.sin(angle),aim[1]+height,aim[2]+horizontal*Math.cos(angle)];
+            const eye=start[0].map((v,i)=>lerp(v,elevated[i],glide));
             const distance=Math.hypot(...eye.map((v,i)=>v-aim[i]));
             stair=1;
-            ascend=smooth((p-.11)/.44);
-            ortho=smooth((p-.42)/.30);
-            night=1-.60*ascend;
-            camera=[eye,aim,lerp(1.25,13.9/distance,crane),start[3]*(1-glide),4,0,600,0,0];
+            ascend=smooth((p-.13)/.45);
+            ortho=smooth((p-.50)/.22);
+            night=1-smooth(p/.21);
+            camera=[eye,aim,lerp(1.23,13.9/distance,crane),0,4,0,600,0,0];
             focus=0;
           }
           if(!posed && !handoff && lastCue!==index) {
@@ -927,27 +1148,32 @@ void main() { o=texture(uImage,v_uv); }`;
           if(posed) {
             const attack=audio.section==='drop'?.82:audio.section==='build'?.56:.26;
             kick=attack; snare=attack*.56; hats=attack*.58; energy=attack*.69;
-            growth=audio.section==='drop'?1:audio.section==='build'?.76:.43;
+            kickAge=.24;
+            growth=audio.section==='drop'?1:audio.section==='build'?.70:.28;
           } else {
-            kick=audio.kick?.hit ? audio.kick.strength : kick*Math.exp(-dt*9.5);
+            kick=audio.kick?.hit ? audio.kick.strength : kick*Math.exp(-dt*4.3);
+            kickAge=audio.kick?.hit ? 0 : Math.min(2,kickAge+dt);
             snare=audio.snare?.hit ? audio.snare.strength : snare*Math.exp(-dt*5.5);
             hats=audio.hat?.hit ? audio.hat.strength : hats*Math.exp(-dt*3.9);
             energy=lerp(energy,.72*(audio.bass||0)+.28*(audio.level||0),1-Math.exp(-dt*2.5));
-            growth=lerp(growth,audio.section==='drop'?1:audio.section==='build'?.76:.45,1-Math.exp(-dt*.95));
+            growth=lerp(growth,audio.section==='drop'?1:audio.section==='build'?.70:.28,1-Math.exp(-dt*1.65));
           }
           const intensity=(ctx.intensity||1)*(ctx.mode==='home'?.7:1);
           const clock=posed ? (posed.at ?? 7)+t*.15 : t;
-          const power=lerp(index===0?.81:index===3?1.20:index===5?1.22:index===7?.94:1.04,.94,portal)+energy*intensity*.39;
+          const power=lerp(index===0?.98:index===3?1.23:index===5?1.18:index===7?1.09:1.01,.94,portal)
+            +energy*intensity*.45+growth*growth*.39;
           const [eye,target,lens,roll,world,dive,rose,,door]=camera;
           const large=w*h>3.2e6;
           const budget=sceneBudget[quality] || sceneBudget.full;
           // At UHD the draw-to-screen copy also has a cost. Keep the two
           // expensive lenses on their smaller budgets before reconstruction.
-          const cap=index===4 ? (large?1008:1152) : index===6 ? (large?1088:1216) : large?1184:budget;
-          const width=Math.max(2,Math.round(Math.min(w,budget,cap)));
+          const cap=index===4 ? (large?912:1152) : index===6 ? (large?1088:1216) : large?1144:budget;
+          const compact=quality==='mini'||quality==='tile';
+          const width=Math.max(2,Math.round(Math.min(compact?w*.76:w,budget,cap)));
           const height=Math.max(2,Math.round(h*width/w));
           scene.resize(width,height);
-          volume.resize(Math.ceil(width/2),Math.ceil(height/2));
+          const lightScale=compact?3:2;
+          volume.resize(Math.ceil(width/lightScale),Math.ceil(height/lightScale));
           const resolveW=Math.min(w,large?1472:1664), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const upsample=resolveW<w;
           if(upsample) image.resize(resolveW,resolveH);
@@ -970,9 +1196,13 @@ void main() { o=texture(uImage,v_uv); }`;
             gl.bindTexture(gl.TEXTURE_2D,tex);
             gl.uniform1i(location,slot);
           }
-          const entrance=handoff?.kind==='4to5' ? smooth((handoff.p-.70)/.30) : 0;
-          const sun=sunlight[index].map((v,i)=>lerp(lerp(v,sunlight[0][i],entrance),sunlight[7][i],portal));
-          const haze=air[index].map((v,i)=>lerp(lerp(lerp(v,air[0][i],entrance),air[7][i],portal),[.25,.12,.17][i],ascend*.7));
+          const entrance=handoff?.kind==='4to5' ? smooth((handoff.p-.42)/.58) : 0;
+          const roseCue=index===3&&!handoff?smooth(progress/.37):1;
+          const sunrise=handoff?.kind==='5to1'?smooth(handoff.p/.31):ascend;
+          const sun=sunlight[index].map((v,i)=>lerp(lerp(lerp(lerp(sunlight[2][i],v,roseCue),
+            sunlight[0][i],entrance),sunlight[7][i],portal),[1.,.77,.52][i],sunrise));
+          const haze=air[index].map((v,i)=>lerp(lerp(lerp(lerp(air[2][i],v,roseCue),
+            air[0][i],entrance),air[7][i],portal),[.25,.12,.17][i],ascend*.7));
           function common(u) {
             gl.uniform2f(u.uRes,w,h);
             gl.uniform3fv(u.uEye,eye); gl.uniform3fv(u.uForward,forward);
@@ -986,7 +1216,10 @@ void main() { o=texture(uImage,v_uv); }`;
             gl.uniform1f(u.uStair,stair); gl.uniform1f(u.uPortalMove,portal);
             gl.uniform1f(u.uNight,night); gl.uniform1f(u.uDive,dive);
             gl.uniform1f(u.uRose,rose); gl.uniform1f(u.uPower,power);
-            gl.uniform1f(u.uGrowth,index===2 ? Math.max(.73,growth) : growth);
+            gl.uniform1f(u.uGrowth,growth);
+            gl.uniform1f(u.uPhrase,handoff?.kind==='5to1'?handoff.p:progress);
+            gl.uniform1f(u.uKickAge,kickAge);
+            gl.uniform1f(u.uWheelPhase,handoff?.wheelPhase ?? 0);
             gl.uniform1i(u.uWorld,world);
           }
           scene.bind();
@@ -995,7 +1228,7 @@ void main() { o=texture(uImage,v_uv); }`;
           gl.uniform3fv(base.u.uTint,tint);
           gl.uniform3fv(base.u.uGlassTint,glassTint);
           gl.uniform1f(base.u.uDoor,door);
-          gl.uniform1i(base.u.uSteps,quality==='tile'?34:quality==='mini'?42:large?48:index===4?50:58);
+          gl.uniform1i(base.u.uSteps,quality==='tile'?31:quality==='mini'?37:large?46:index===4?50:58);
           G.drawFullscreen();
 
           volume.bind();

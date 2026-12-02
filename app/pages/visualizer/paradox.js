@@ -2837,7 +2837,7 @@ void main() {
         tr.relDur = slow ? 4 / bps : 0.46;
         tr.tail = slow ? 4 / bps : 0.9;
       }
-      let entryIdx = 0;
+      let entryIdx = 0, landingBeat = null;
       function cathedralStairs(chapter) {
         const { a, c, el, steps, rise } = DotViz._paradoxStairs;
         const n = steps.length;
@@ -2864,7 +2864,11 @@ void main() {
           if (!spec) { J.hold = false; return; }
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
-          if (spec.a === 'stairs' && spec.cathedral) cathedralStairs(J.a);
+          landingBeat = null;
+          if (spec.a === 'stairs' && spec.cathedral) {
+            cathedralStairs(J.a);
+            landingBeat = J.a.lb;
+          }
           J.b = null; J.tr = null; J.hold = true; J.spin = 0;
           if (spec.b) {
             J.b = makeChapter(spec.b, rng(spec.b), spec.bAt);
@@ -2882,12 +2886,17 @@ void main() {
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
+          const posedLanding = J.hold && landingBeat != null && ho?.kind === '5to1' && ho.role === 'in';
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);
           NOW = t;
 
           // adaptive resolution
+          if (posedLanding && dyn !== 1) {
+            dyn = 1;
+            sizeTargets();
+          }
           if (!outFbo && t - dynAt > 1.2) {
             dynAt = t;
             const ms = ctx.frameMs;
@@ -2926,6 +2935,21 @@ void main() {
             for (let i = 0; i < 128; i++) { const v = audio.spectrum[i]; specS[i] += (v - specS[i]) * (1 - Math.exp(-dt * (v > specS[i] ? 12 : 4))); }
           }
           lvlS += (0.45 + 1.3 * audio.level - lvlS) * (1 - Math.exp(-dt * 0.8));
+          if (posedLanding) {
+            // The staged tower is sampled at the pose clock even when the
+            // renderer had a different number of warmup or redraw frames.
+            wDrop = Number(secName === 'drop');
+            wBreak = Number(secName === 'break');
+            wBuild = Number(secName === 'build');
+            bassS = audio.bass;
+            midS = audio.mid;
+            lvlS = 0.45 + 1.3 * audio.level;
+            kickE = kickS.x = audio.kick.strength * 0.45;
+            hatE = audio.hat.strength * 0.35;
+            dolly.x = hitS.x = warp = rippleAmp = 0;
+            if (audio.spectrum) specS.set(audio.spectrum);
+            EV.k.length = EV.s.length = EV.h.length = 0;
+          }
           e.K = K * (0.85 + 0.48 * wDrop) * (1 - 0.72 * wBreak);
           e.bass = bassS; e.mid = midS; e.high = audio.high; e.kick = kickS.x; e.hat = hatE;
           e.drop = wDrop; e.brk = wBreak; e.bld = wBuild; e.bp = audio.beatPhase; e.spec = audio.spectrum ? specS : null;
@@ -2935,6 +2959,16 @@ void main() {
           const bps = (audio.bpm > 0 ? audio.bpm : 100) / 60;
           MB += dt * bps;
           TRAV += ((dt * bps) / 32) * TAU * (0.85 + 0.8 * wDrop - 0.72 * wBreak);    // grand slow arcs in calm, lively in drop, quietest in break
+          if (posedLanding) {
+            MB = t * bps;
+            TRAV = MB * TAU / 32;
+            J.a.rate = 0;
+            J.a.lt = landingBeat / 2 + t * 0.75;
+            J.a.lb = landingBeat + MB;
+            J.a.kicks = Math.floor(J.a.lb);
+            J.a.snares = Math.floor(J.a.lb / 2);
+            J.a.snAt = t - audio.beatPhase / bps;
+          }
           const barEdge = audio.bpm > 0 ? audio.barPhase < lastPhase - 0.5 : Math.floor(MB / 4) !== Math.floor((MB - dt * bps) / 4);
           lastPhase = audio.barPhase;
 

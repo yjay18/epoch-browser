@@ -1553,7 +1553,7 @@
 
       let W = 2, H = 2, pose = null, current = 'orrery', next = null, passage = 0;
       let startBeat = 0, entered = 0, lastPhase, beatBase = 0, beat = 0, dropBeat = -100;
-      let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '';
+      let kick = 0, snare = 0, dark = 0, wind = 0, lastPrepared = '', exitWheelBeat;
       const history = [];
       function startMorph(b, t, kind, duration = 7) {
         next = { a: current, b, started: beat, duration, kind };
@@ -1575,6 +1575,7 @@
             current = kind === '3to4' ? 'orrery' : 'return';
             next = null;
             if (kind === '3to4') { startBeat = entered = beat; passage = 0; lastPrepared = ''; }
+            exitWheelBeat = undefined;
           }
         },
 
@@ -1695,13 +1696,16 @@
           if (a === 'orrery' && !b && out45 < 0) camera.pitch += wind * 0.16;
 
           if (in34 >= 0) camera = cameraMix(draftCam, camera, ease5((in34 - 0.73) / 0.27));
+          let wheelBeat = lBeat;
           if (out45 >= 0) {
-            const tick = lBeat * TAU / 4;
+            exitWheelBeat ??= Math.floor(lBeat / 4) * 4 + 3;
+            wheelBeat = mix(lBeat, exitWheelBeat, ease5(out45 / 0.14));
+            const tick = wheelBeat * TAU / 4;
             const x = cageCenter[0] + escapeCenter[0] * cos(tick) - escapeCenter[1] * sin(tick);
             const y = cageCenter[1] + escapeCenter[0] * sin(tick) + escapeCenter[1] * cos(tick);
             const wheelView = { target: [x, y, -0.02], pitch: 0, yaw: 0,
-              size: 0.79 / draftHalfScale(asp), focus: 0.02 };
-            camera = cameraMix(camera, wheelView, ease5(out45 / 0.36));
+              size: 0.59 / draftHalfScale(asp), focus: 0.02 };
+            camera = cameraMix(camera, wheelView, ease5(out45 / 0.12));
           }
 
           const orient = rot3(camera.pitch, camera.yaw, 0);
@@ -1720,7 +1724,7 @@
           const shadowOrtho = mat4Ortho(-lightSpan, lightSpan, -lightSpan, lightSpan, 3, 25);
           const lightVP = mul4(shadowOrtho, mat4LookAt(lightAt, camera.target, [0, 1, 0]));
           const openingLift = in34 < 0 ? 0 : 0.25 * sin(PI * ease((in34 - 0.70) / 0.30));
-          const layout = movementLayout({ beat: lBeat, explode: explode + openingLift, reveal: in34 < 0 ? 1 : in34 });
+          const layout = movementLayout({ beat: wheelBeat, explode: explode + openingLift, reveal: in34 < 0 ? 1 : in34 });
           const coating = (id) => id === 'sapphire' ? 1 : id === 'orrery' || id === 'meridians' ? 0.27 : 0;
           const crystal = out45 >= 0 ? 0 : mix(coating(a), b ? coating(b) : coating(a), slide);
           const odd = a === 'odd-train' || b === 'odd-train';
@@ -1819,13 +1823,15 @@
           gl.uniform2f(u.uTexel, 1 / w, 1 / h);
           gl.uniform1f(u.uFocus, 0.5 - camera.focus / 7.2);
           gl.uniform1f(u.uDofStrength, mini || in34 >= 0 ? 0 : (camera.size < 2 ? 3.7 : 1.48));
-          gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick);
-          gl.uniform1f(u.uBloomAmt, mini ? 0 : 0.17 + kick * 0.08);
+          const backlight = out45 < 0 ? 0 : ease5((out45 - 0.05) / 0.33);
+          gl.uniform1f(u.uExposure, 1.08 + 0.04 * kick + 0.35 * backlight);
+          gl.uniform1f(u.uBloomAmt, mini ? 0 : 0.17 + kick * 0.08 + 0.17 * backlight);
           gl.uniform1f(u.uTime, t % 1000);
           G.drawFullscreen();
           gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, null);
+          if (out45 >= 0) return wheelBeat * TAU / 4 + wheelAngle(escapeWheel, wheelBeat);
         },
 
         dispose() {
