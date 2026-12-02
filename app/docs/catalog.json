@@ -4780,6 +4780,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "300": {
+      "summary": "An Act pop-up in the Paradox toolbar jumps straight to any act of the journey",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "297", "scope": "Journey order can be entered at any act from the toolbar"}]
+    },
     "299": {
       "summary": "Low axial cathedral views, localized shafts and sunrise handovers give the procedural masonry and reflections more depth",
       "areas": ["voice-media"],

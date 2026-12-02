@@ -1428,8 +1428,17 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'orbit'; document.querySelector('#design').onchange()");
       await required('Overlay design patch preserves the Settings palette', () =>
         settings.get('visualizer').design === 'orbit' && settings.get('visualizer').palette === 'ember');
+      await lane.screen.executeJavaScript("document.querySelector('#design').value = 'paradox'; document.querySelector('#design').onchange()");
+      await required('Act menu shows only for Paradox', () => lane.screen.executeJavaScript("!document.querySelector('#act-popup').hidden"));
+      await required('Act menu jumps straight to the cathedral', () => lane.screen.executeJavaScript(`(() => {
+        if (!view.inst?.jump) return false;
+        const act = document.querySelector('#act');
+        act.value = '5'; act.onchange();
+        return view.inst.stats.act === 5;
+      })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
       await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);
+      await required('Act menu hides for other designs', () => lane.screen.executeJavaScript("document.querySelector('#act-popup').hidden"));
       await set({ options: { 'glyph-rain': { word: 'night', speed: 1.5 },
         constellation: { links: 'none', nebula: false } } });
       await lane.screen.executeJavaScript('dotViz.subscribe(60)');

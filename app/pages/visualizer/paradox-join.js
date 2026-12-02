@@ -521,6 +521,13 @@ void main() { o = texture(uImage, v_uv); }`);
           if (acts[curAct].pose) acts[curAct].pose(spec);
         },
 
+        // Toolbar "Act" menu: leave any handover and start act n from its entry.
+        jump(n) {
+          const i = clamp(Math.round(n), 1, acts.length) - 1;
+          posed = false; ho = null; curAct = i; actBeats = 0;
+          if (i > 0 && acts[i].prepareHandoff) acts[i].prepareHandoff(HO_KINDS[i - 1], 'in');
+        },
+
         // Combined morph & handover trace for recording & continuity metrics.
         trace() {
           const all = handoffLog.slice();

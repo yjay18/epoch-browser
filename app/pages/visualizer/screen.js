@@ -30,8 +30,16 @@ function fitPopup(select) {
 updateSwatch();
 view.set(DotViz.getDesign(design.value));
 fitPopup(design);
-design.onchange = () => { view.set(DotViz.getDesign(design.value)); fitPopup(design); window.dotViz?.look({ design: design.value }); };
+design.onchange = () => { view.set(DotViz.getDesign(design.value)); fitPopup(design); syncAct(); window.dotViz?.look({ design: design.value }); };
 palette.onchange = () => { DotViz.setPalette(palette.value); updateSwatch(); window.dotViz?.look({ palette: palette.value }); };
+// Paradox only: jump straight to an act (the journey otherwise spends minutes in each).
+const actPopup = document.querySelector('#act-popup'), act = document.querySelector('#act');
+function syncAct() {
+  const inst = design.value === 'paradox' ? view.inst : null;
+  actPopup.hidden = design.value !== 'paradox';
+  if (inst?.stats && document.activeElement !== act) { act.value = String(inst.stats.act); fitPopup(act); }
+}
+act.onchange = () => { view.inst?.jump?.(Number(act.value)); fitPopup(act); };
 const lyricsControl = document.querySelector('#lyrics-control'), lyricsSwitch = document.querySelector('#lyrics');
 const pip = document.querySelector('#pip');
 const timing = document.querySelector('#timing'), offsetOut = document.querySelector('#offset');
@@ -78,18 +86,20 @@ function configure(policy) {
   updateSwatch();
   DotViz.setIntensity(calm ? Math.min(0.45, saved.intensity) : saved.intensity);
   if (nextDesign) view.set(DotViz.getDesign(saved.design));
+  syncAct();
   syncLoop();
   if (!fixed && mode === 'mini' && active && visible()) draw(performance.now());
 }
 window.dotViz?.onPolicy(configure);
 let timer, holdUntil = 0;
-for (const select of [design, palette]) {
+for (const select of [design, palette, act]) {
   // An open menu sends the page no mouse moves: hold the controls while it may be open; a choice lets them go.
   select.addEventListener('mousedown', () => { holdUntil = performance.now() + 15000; });
   select.addEventListener('change', () => { holdUntil = 0; select.blur(); showControls(); });
 }
 function showControls() {
   if (mode !== 'full') return;
+  syncAct();
   controls.classList.remove('dormant');
   document.body.classList.remove('idle');
   revealSync();

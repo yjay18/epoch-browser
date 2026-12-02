@@ -14551,3 +14551,8 @@ crown, then the lens tilts down and pushes toward the rose window.
 - Foiled openings appear between the registered escapement spokes while the
   metal takes on limestone shading. The late staircase shot gives the treads
   their own sunlight and holds the lower arches in mist below the sunrise.
+
+## 300. Paradox Act menu
+
+The owner could not find the cathedral: live acts last about three minutes each, so Act V arrived roughly twelve minutes into a song. The full-screen toolbar now shows an Act pop-up (Architecture, Light and glass, Sketchbook, Clockwork, Cathedral) next to the design menu, only while Paradox is the design. Choosing an act calls the journey's `jump(n)`, which drops any handover in progress, resets the act clock and enters that act through its normal arrival hook (`prepareHandoff(kind, 'in')`; Act I keeps its current chapter), so the journey continues from there in order. The menu follows the journey: it shows the current act whenever the controls appear. Hidden visualizer e2e covers the menu showing for Paradox only and the jump to Act V.
+
