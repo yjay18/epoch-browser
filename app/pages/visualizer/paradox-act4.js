@@ -150,6 +150,35 @@
     uniform float uCamDist, uMat, uBrush, uKick, uSnare, uBreakAmt, uDim, uLume, uTime;
     uniform vec3 uSpotCenter;
     uniform float uSpotRadius;
+    uniform vec2 uRes;
+    uniform float uDraft, uDraftP, uStoneMix;
+    uniform vec3 uPaper, uInk, uStoneLight, uStoneMid, uStoneSky;
+
+    float h21d(vec2 p) {
+      p = fract(p * vec2(234.34, 435.345));
+      p += dot(p, p + 34.23);
+      return fract(p.x * p.y);
+    }
+    float vnoiseD(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(h21d(i), h21d(i + vec2(1.0, 0.0)), u.x),
+        mix(h21d(i + vec2(0.0, 1.0)), h21d(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+    // Shared organic paper-to-slate alchemy front (3 -> 4): radiates from central core with crisp paper-fibre eddies
+    float draftSlateFront(vec2 uv, float p) {
+      float asp = uRes.x / max(uRes.y, 1.0);
+      vec2 q = (uv - 0.5) * vec2(asp * 2.0, 2.0);
+      float n1 = vnoiseD(q * 2.4 + vec2(2.7, -1.3));
+      float n2 = vnoiseD(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
+      float rad = clamp(length(q) * 0.52, 0.0, 1.0);
+      float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
+      float sweep = p * 1.46 - 0.20;
+      return smoothstep(front - 0.14, front + 0.14, sweep);
+    }
 
     // Analytic soft-edged rectangular studio softbox in reflection space
     float rectLight(vec3 R, vec3 center, vec3 upHint, vec2 halfSize, float rough) {
@@ -232,6 +261,49 @@
       return fract(p.x * p.y);
     }
 
+    // Unified in-world handover material transformation:
+    //  - 3 -> 4 (uDraft > 0): archival India ink on cotton paper -> molten brass rim -> brushed watchmaker metal
+    //  - 4 -> 1 (uStoneMix > 0): brushed metal cools to sunlit matte pastel architectural stone matching Act I
+    vec3 applyHandover(vec3 col, vec3 N, float NoV, float NoL, float shadow, float isGlass) {
+      if (uDraft > 0.001) {
+        vec2 suv = gl_FragCoord.xy / max(uRes, vec2(1.0));
+        float metalMask = draftSlateFront(suv, uDraftP);
+        float draftLocal = uDraft * (1.0 - metalMask);
+        if (draftLocal > 0.001 || (metalMask > 0.02 && metalMask < 0.98)) {
+          // Clean technical ink edges from bevels + smooth grazing silhouette (NO fwidth(N) triangle diagonals!)
+          float sil = smoothstep(0.42, 0.90, pow(1.0 - NoV, 2.4));
+          float edgeInk = clamp(max(vBevel * 0.90, sil * 0.84), 0.0, 1.0);
+          // Subtle warm watercolour wash inside faces on archival cotton paper
+          vec3 paperLin = pow(max(uPaper, vec3(0.01)), vec3(2.2));
+          vec3 inkLin = pow(max(uInk, vec3(0.005)), vec3(2.2));
+          vec3 faceTint = mix(paperLin * 0.95, paperLin * vec3(0.95, 0.90, 0.84), isGlass > 0.5 ? 0.14 : 0.42);
+          // Rubies & hubs carry vermilion draughtsman callout ink
+          vec3 strokeCol = (uMat > 2.5 && uMat < 3.5) ? mix(inkLin, uColor * 0.65, 0.62) : inkLin;
+          // Along the crossing alchemy front, ink lines transition cleanly into antique burnished brass (never white blowout!)
+          float frontBand = 4.0 * metalMask * (1.0 - metalMask) * uDraft;
+          vec3 edgeBrass = mix(strokeCol, uAccent * 1.15, smoothstep(0.18, 0.68, metalMask));
+          vec3 draftCol = mix(faceTint, edgeBrass, edgeInk * (isGlass > 0.5 ? 0.40 : 0.90));
+          col = mix(col, draftCol, draftLocal);
+          // Crisp golden rim highlight strictly on the darkening metal side of the crossing front
+          col += uAccent * edgeInk * frontBand * smoothstep(0.28, 0.65, metalMask) * 0.65;
+        }
+      }
+      if (uStoneMix > 0.001) {
+        // Cool metallic reflections into matte sunlit pastel architectural stone matching Act I's lighting
+        vec3 sunDir = normalize(vec3(-0.36, 0.58, 0.72));
+        float sNdl = max(dot(N, sunDir), 0.0);
+        float topFace = smoothstep(0.32, 0.80, N.y);
+        float leftFace = smoothstep(-0.2, 0.75, -N.x);
+        vec3 stoneAlbedo = mix(uStoneMid, uStoneLight, topFace * 0.76 + (1.0 - leftFace) * 0.24);
+        if (uMat > 2.5 && uMat < 3.5) stoneAlbedo = mix(stoneAlbedo, uAccent * 1.1 + vec3(0.25), 0.55);
+        vec3 amb = mix(uStoneMid * 0.56, uStoneSky * 0.95, 0.5 + 0.5 * N.y);
+        vec3 stoneCol = stoneAlbedo * (amb * 0.64 + vec3(1.04, 0.99, 0.92) * sNdl * (0.45 + 0.55 * shadow) * 0.80) * vAO;
+        stoneCol += uStoneLight * vBevel * 0.08 * (0.5 + 0.5 * sNdl);
+        col = mix(col, stoneCol, uStoneMix);
+      }
+      return col;
+    }
+
     void main() {
       vec3 N = normalize(vNorm);
       vec3 V = normalize(uCamPos - vWorld);
@@ -273,7 +345,9 @@
         // Smooth razor-thin champagne-silver bevel rim (no shadow-map aliasing on thin crystal bevel!)
         vec3 edgeRim = mix(vec3(0.36, 0.40, 0.48), uAccent, 0.40) * (fres * 0.16 + vBevel * 0.13);
         vec3 col = (body + refl + edgeRim) * depthFalloff * uDim * spotMask;
+        col = applyHandover(col, N, NoV, NoL, shadow, 1.0);
         float alpha = clamp(0.45 + fres * 0.34 + vBevel * 0.12, 0.40, 0.78);
+        if (uDraft > 0.001) alpha = mix(alpha, clamp(0.18 + vBevel * 0.55, 0.15, 0.72), uDraft * (1.0 - draftSlateFront(gl_FragCoord.xy / max(uRes, vec2(1.0)), uDraftP)));
         pixel = vec4(col, alpha);
         return;
       }
@@ -294,6 +368,7 @@
         vec3 innerFire = uColor * (0.055 + 0.85 * caustic) * (0.52 + 0.48 * shadow) * (0.28 + 0.72 * domeDepth);
         innerFire += uColor * (uKick * 0.34 + uLume * 0.95) * (0.40 + 0.60 * domeDepth);
         vec3 col = (deepCore + innerFire + surfRefl + vec3(1.0, 0.96, 0.95) * specDot) * depthFalloff * uDim * spotMask;
+        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -348,6 +423,7 @@
         vec3 spec = studioEnv(R, mix(0.28, 0.08, vBevel)) * fres * (0.35 + 0.65 * shadow);
         vec3 col = (baseCol * diff * 0.70 * vAO + spec * 0.34) * depthFalloff * uDim * spotMask;
         if (uLume > 0.5 && ink > 0.3) col += uAccent * ink * 0.55 * uDim;
+        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -428,6 +504,7 @@
         vec3 col = mix(sky + uAccent * star * 2.4, moonCol, moonMask);
         col += studioEnv(R, 0.045) * fres * 0.52;
         col *= depthFalloff * uDim * spotMask;
+        col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
         pixel = vec4(col, depthNorm);
         return;
       }
@@ -531,20 +608,54 @@
       }
 
       vec3 col = (diffuse + spec) * depthFalloff * uDim * spotMask;
+      col = applyHandover(col, N, NoV, NoL, shadow, 0.0);
       pixel = vec4(col, depthNorm);
     }`;
 
   const BACKDROP_FS = `#version 300 es
     precision highp float;
     in vec2 v_uv;
-    uniform vec3 uBg;
-    uniform float uBreakAmt;
+    uniform vec3 uBg, uPaper, uSkyTop, uSkyBot;
+    uniform vec2 uRes;
+    uniform float uBreakAmt, uDraft, uDraftP, uStoneMix;
     out vec4 pixel;
+    float h21b(vec2 p) {
+      p = fract(p * vec2(234.34, 435.345));
+      p += dot(p, p + 34.23);
+      return fract(p.x * p.y);
+    }
+    float vnoiseB(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(h21b(i), h21b(i + vec2(1.0, 0.0)), u.x),
+        mix(h21b(i + vec2(0.0, 1.0)), h21b(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
     void main() {
       vec2 uv = (v_uv - 0.5) * vec2(1.77, 1.0);
       float r2 = dot(uv, uv);
       // Deep studio slate with subtle soft center falloff
       vec3 col = uBg * (0.42 + 0.88 * exp(-r2 * 2.2)) * mix(1.0, 0.55, uBreakAmt);
+      if (uDraft > 0.001) {
+        float asp = uRes.x / max(uRes.y, 1.0);
+        vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
+        float n1 = vnoiseB(q * 2.4 + vec2(2.7, -1.3));
+        float n2 = vnoiseB(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
+        float tooth = vnoiseB(gl_FragCoord.xy * 0.45);
+        float rad = clamp(length(q) * 0.52, 0.0, 1.0);
+        float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
+        float metalMask = smoothstep(front - 0.14, front + 0.14, uDraftP * 1.46 - 0.20);
+        // Perceptually smooth ink-wash darkening into slate (pow corrects linear mid-gray blowout!)
+        float paperW = pow(clamp(1.0 - metalMask, 0.0, 1.0), 1.85) * uDraft;
+        vec3 paperLin = pow(max(uPaper * (0.97 + 0.03 * tooth), vec3(0.01)), vec3(2.2));
+        col = mix(col, paperLin, paperW);
+      }
+      if (uStoneMix > 0.001) {
+        vec3 sky = mix(uSkyBot, uSkyTop, smoothstep(0.05, 0.95, v_uv.y));
+        col = mix(col, sky, uStoneMix);
+      }
       // Very far background depth = 0.96 so DoF keeps slate smoothly soft
       pixel = vec4(col, 0.96);
     }`;
@@ -585,12 +696,26 @@
     precision highp float;
     in vec2 v_uv;
     uniform sampler2D uScene, uBloom;
-    uniform vec2 uTexel;
-    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime;
+    uniform vec2 uTexel, uRes;
+    uniform float uFocus, uDofStrength, uExposure, uBloomAmt, uTime, uDraft, uDraftP, uStoneMix;
     out vec4 pixel;
 
     vec3 aces(vec3 x) {
       return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+    float h21p(vec2 p) {
+      p = fract(p * vec2(234.34, 435.345));
+      p += dot(p, p + 34.23);
+      return fract(p.x * p.y);
+    }
+    float vnoiseP(vec2 p) {
+      vec2 i = floor(p), f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(h21p(i), h21p(i + vec2(1.0, 0.0)), u.x),
+        mix(h21p(i + vec2(0.0, 1.0)), h21p(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
     }
 
     void main() {
@@ -632,18 +757,30 @@
       vec3 bloom = texture(uBloom, v_uv).rgb;
       col += bloom * uBloomAmt;
 
-      // Subtle photographic vignette
+      // Subtle photographic vignette (disabled on un-converted archival cotton paper & cooled Act I sky!)
+      float paperLocal = 0.0;
+      if (uDraft > 0.001) {
+        float asp = uRes.x / max(uRes.y, 1.0);
+        vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
+        float n1 = vnoiseP(q * 2.4 + vec2(2.7, -1.3));
+        float n2 = vnoiseP(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
+        float rad = clamp(length(q) * 0.52, 0.0, 1.0);
+        float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
+        float metalMask = smoothstep(front - 0.14, front + 0.14, uDraftP * 1.46 - 0.20);
+        paperLocal = uDraft * (1.0 - metalMask);
+      }
       vec2 vp = (v_uv - 0.5) * vec2(1.45, 1.0);
-      float vig = 1.0 - dot(vp, vp) * 0.34;
-      col *= clamp(vig, 0.58, 1.02);
+      float vig = mix(clamp(1.0 - dot(vp, vp) * 0.34, 0.58, 1.02), 1.0, max(paperLocal, uStoneMix * 0.85));
+      col *= vig;
 
-      // Exposure + ACES filmic tone map + sRGB gamma
-      col = aces(col * uExposure);
-      col = pow(col, vec3(1.0 / 2.2));
+      // Exposure + ACES filmic tone map + sRGB gamma (archival paper bypasses ACES so RGB matches Act III 1:1!)
+      vec3 filmic = pow(aces(col * uExposure), vec3(1.0 / 2.2));
+      vec3 linearSrgb = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+      col = mix(filmic, linearSrgb, paperLocal);
 
       // Ultra-fine film grain (deterministic per pixel, subtle motion)
       float g = fract(sin(dot(gl_FragCoord.xy + floor(uTime * 24.0) * 0.17, vec2(12.9898, 78.233))) * 43758.5453);
-      col += (g - 0.5) * 0.012;
+      col += (g - 0.5) * 0.012 * (1.0 - paperLocal * 0.65);
       pixel = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`;
 
@@ -1259,6 +1396,106 @@
       return upload();
     }
 
+    // 18. Climbing-Crown Stepped Ratchet-Stair Block (16 of these form the impossible climbing escape crown!)
+    // Split into clean architectural step column + separate ratchet tooth nose so 4->1 can retract the noses cleanly!
+    function buildCrownStep() {
+      // Main stepped stair-block column
+      bevelBar(0.0, 0.0, 0.30, 0.34, 0, 0.22, -0.15, 0.15, 0.96);
+      // Crisp bright stepped top tread cap overhanging slightly like a watchmaker's stair tread
+      bevelBar(0.0, 0.0, 0.33, 0.37, 0, 0.036, 0.068, 0.20, 1.0);
+      // Secondary lower architectural collar moulding on the column flank
+      bevelBar(0.0, 0.0, 0.32, 0.35, 0, 0.026, -0.09, 0.20, 0.90);
+      return upload();
+    }
+    function buildCrownNose() {
+      // Forward-raked Swiss club-tooth ratchet nose projecting outward along +X from the step
+      bevelBar(0.24, 0.045, 0.105, 0.23, 0.34, 0.052, 0.025, 0.20, 1.0);
+      return upload();
+    }
+
+    // 19. Climbing-Crown Inner Wheel Core (spoked base ring sitting cleanly under the 16 climbing steps)
+    function buildCrownCore() {
+      ring(0.76, 0.62, 0.052, 0, TAU, 96, 0.16);
+      ring(0.28, 0.12, 0.078, 0, TAU, 56, 0.18);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * TAU) / 5;
+        spoke(0.24, 0.65, 0.088, 0.054, a, 0.038, 0);
+      }
+      return upload();
+    }
+
+    // 20. Mainspring Barrel Drum (36-tooth outer brass barrel rim + deep recessed chamber)
+    function buildBarrelDrum() {
+      const outer = [], inner = [], teeth = 36;
+      const profile = [
+        [0.00, 0.93], [0.18, 0.93], [0.30, 1.01], [0.50, 1.02], [0.70, 1.01], [0.82, 0.93],
+      ];
+      for (let i = 0; i < teeth; i++) {
+        for (const [off, r] of profile) {
+          const a = (TAU * (i + off)) / teeth;
+          outer.push(polar(r, a));
+          inner.push(polar(0.81, a));
+        }
+      }
+      band(outer, inner, 0.11, 0.12, true, true);
+      // Recessed dark metallic barrel floor sitting at z = -0.08
+      const segs = 64, rF = 0.83, zF = -0.075;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i * TAU) / segs, a1 = ((i + 1) * TAU) / segs;
+        triSmooth([0, 0, zF], [0, 0, 1], [rF * cos(a0), rF * sin(a0), zF], [0, 0, 1], [rF * cos(a1), rF * sin(a1), zF], [0, 0, 1], 0, 0.48);
+        triSmooth([0, 0, zF - 0.03], [0, 0, -1], [rF * cos(a1), rF * sin(a1), zF - 0.03], [0, 0, -1], [rF * cos(a0), rF * sin(a0), zF - 0.03], [0, 0, -1], 0, 0.65);
+      }
+      return upload();
+    }
+
+    // 21. Bold 5.5-turn Blued-Steel Mainspring Coil (visibly tightens inside the barrel during build!)
+    function buildMainspringCoil(turns = 5.5) {
+      const a = [], b = [];
+      const stepsPerTurn = 36, total = Math.round(turns * stepsPerTurn);
+      for (let i = 0; i <= total; i++) {
+        const u = i / total;
+        const ang = i * (TAU / stepsPerTurn);
+        const r = mix(0.24, 0.78, u);
+        a.push(polar(r + 0.022, ang));
+        b.push(polar(r - 0.022, ang));
+      }
+      band(a, b, 0.046, 0.18, false, false);
+      return upload();
+    }
+
+    // 22. Skeletonized 24-tooth Sawtooth Steel Ratchet Wheel (open spoked center shows coiled blued mainspring beneath!)
+    function buildRatchetWheel(teeth = 24) {
+      const outer = [], inner = [];
+      const profile = [
+        [0.00, 0.84], [0.06, 1.03], [0.16, 1.03], [0.58, 0.91], [0.92, 0.84],
+      ];
+      for (let i = 0; i < teeth; i++) {
+        for (const [off, r] of profile) {
+          const a = (TAU * (i + off)) / teeth;
+          outer.push(polar(r, a));
+          inner.push(polar(0.70, a));
+        }
+      }
+      band(outer, inner, 0.048, 0.14, true, true);
+      ring(0.28, 0.12, 0.068, 0, TAU, 48, 0.18);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * TAU) / 5;
+        spoke(0.25, 0.72, 0.088, 0.056, a, 0.036, 0);
+      }
+      return upload();
+    }
+
+    // 23. Watchmaker's Winding Click Pawl (pivoted beak engaging the ratchet + curved click spring tail)
+    function buildWindingClick() {
+      ring(0.18, 0.07, 0.056, 0, TAU, 40, 0.20);
+      // Forward curved pawl arm + sharp ratchet-locking beak reaching to (+0.78, -0.06)
+      bevelBar(0.36, 0.04, 0.14, 0.68, 0.08, 0.044, 0, 0.18, 1.0);
+      bevelBar(0.68, -0.06, 0.11, 0.28, -0.68, 0.044, 0, 0.20, 1.0);
+      // Slender trailing click-spring finger reaching back-left
+      bevelBar(-0.42, -0.08, 0.055, 0.76, -0.22, 0.032, 0, 0.20, 0.95);
+      return upload();
+    }
+
     // Build all meshes once
     const wheels = [
       gear(48, 5, 0.79, 0.24),
@@ -1269,6 +1506,14 @@
     ];
     const pinion = gear(16, 4, 0.64, 0.28);
     const escapeWheel = buildEscapeWheel(18);
+    const crownStep = buildCrownStep();
+    const crownNose = buildCrownNose();
+    const crownCore = buildCrownCore();
+    const barrelDrum = buildBarrelDrum();
+    const mainspringCoil = buildMainspringCoil(5.5);
+    const ratchetWheel = buildRatchetWheel(24);
+    const windingClick = buildWindingClick();
+    disc(0.84, 0.030, 72, 0.06); const barrelGlass = upload();
     const palletFork = buildPalletFork();
     const palletStone = buildPalletStone();
     const glassBridge = buildGlassBridge();
@@ -1306,7 +1551,8 @@
     bevelBar(0.45, 0, 0.075, 0.95, 0, 0.038, 0, 0.18); const hammerBar = upload();
 
     return {
-      wheels, pinion, escapeWheel, palletFork, palletStone, glassBridge, balanceWheel,
+      wheels, pinion, escapeWheel, crownStep, crownNose, crownCore, barrelDrum, mainspringCoil, ratchetWheel,
+      windingClick, barrelGlass, palletFork, palletStone, glassBridge, balanceWheel,
       balanceCock, hairspring, cabochon, chaton, screw, tourbCage, rackBar, dauphineHand,
       rete, ivoryArc, ivoryBezel, axisLine, armRing, thinRing, gongWire, dialPlate,
       dialBezel, subDialRing, moonCover, planetArm, hammerBar,
@@ -1365,25 +1611,26 @@
     let cam = [8.7, -0.10, -0.08, -0.018, 0.45];
 
     if (chapter === 'escapement') {
-      // EXTREME MACRO BEAT SHOWPIECE: centered climbing club-tooth escape wheel + ruby pallet fork + huge balance!
-      escape.splice(0, 8, -0.48, 0.30, 0.48, 0.34, -0.26, 0.0, 1.38, 1.0);
-      pallet.splice(0, 8,  0.22, -0.24, 0.58, 0.22, -0.18, 0.86, 1.02, 1.0);
-      balances[0] = [0.98, -0.42, 0.64, 0.12, -0.22, -0.38, 0.84, 1.0];
-      balances[1] = [-1.55, -0.78, -0.95, 0.10, 0.20, 0.15, 0.48, 0.42];
-      gears[0] = [-1.30,  0.72, -0.95, 0.12, 0.08, 0, 0.72, 0.85];
-      gears[1] = [ 1.25,  0.84, -1.15, 0.10, -0.12, 0, 0.62, 0.82];
-      gears[2] = [-0.90, -0.92, -1.05, 0.15, 0.06, 0, 0.66, 0.82];
-      gears[3] = [ 0.18,  0.04, -1.25, 0.08, 0.04, 0, 0.86, 0.72];
-      gears[4] = [ 1.55,  0.10, -1.30, 0.10, -0.10, 0, 0.54, 0.62];
-      rings[0] = [0, 0, -1.35, 0.24, 0.18, 0, 2.24, 0.68];
-      rings[1] = [0, 0, -1.55, -0.32, 0.42, 0, 1.88, 0.45];
+      // EXTREME MACRO BEAT SHOWPIECE: oblique Penrose climbing-crown escape wheel + ruby pallet fork + huge balance!
+      // Crown tilted rx = -0.81 (-(PI/2 - 0.76)) so straight-on view sees the exact 0.76 rad isometric climbing illusion!
+      escape.splice(0, 8, -0.34, 0.16, 0.44, -0.81, 0.0, 0.0, 1.42, 1.0);
+      pallet.splice(0, 8,  0.56, -0.44, 0.52, 0.18, -0.18, 0.78, 0.94, 1.0);
+      balances[0] = [1.20, -0.46, 0.58, 0.12, -0.22, -0.38, 0.78, 1.0];
+      balances[1] = [-1.55, -0.78, -0.95, 0.10, 0.20, 0.15, 0.44, 0.38];
+      gears[0] = [-1.34,  0.76, -1.00, 0.12, 0.08, 0, 0.70, 0.82];
+      gears[1] = [ 1.28,  0.84, -1.18, 0.10, -0.12, 0, 0.60, 0.78];
+      gears[2] = [-0.94, -0.96, -1.08, 0.15, 0.06, 0, 0.64, 0.78];
+      gears[3] = [ 0.18,  0.04, -1.28, 0.08, 0.04, 0, 0.84, 0.68];
+      gears[4] = [ 1.55,  0.10, -1.32, 0.10, -0.10, 0, 0.52, 0.58];
+      rings[0] = [0, 0, -1.38, 0.24, 0.18, 0, 2.24, 0.62];
+      rings[1] = [0, 0, -1.58, -0.32, 0.42, 0, 1.88, 0.42];
       rings[2] = [0, 0, -1.70, 0.45, -0.35, 0, 1.50, 0.0];
       rings[3] = [0, 0, -1.75, 0, 0, 0, 1.10, 0.0];
       arcs[0] = [-1.8, 0, -1.4, 0, 0.4, PI, 0.01, 0.0];
       arcs[1] = [ 1.8, 0, -1.4, 0, -0.4, 0, 0.01, 0.0];
-      sun.splice(0, 8, -0.48, 0.30, 0.56, 0.34, -0.26, 0, 0.15, 1.0);
+      sun.splice(0, 8, -0.34, 0.16, 0.56, -0.81, 0.0, 0, 0.15, 1.0);
       planets.forEach((p) => { p[6] = 0.01; p[7] = 0.0; });
-      cam = [7.6, -0.04, 0.04, 0.015, 0.56];
+      cam = [7.8, -0.02, 0.02, 0.008, 0.52];
     }
 
     if (chapter === 'tourbillon') {
@@ -1512,13 +1759,17 @@
         'uVP', 'uLightVP', 'uRot', 'uCenter', 'uScale', 'uCamPos', 'uCamFwd', 'uRise',
         'uShadowMap', 'uShadowTexel', 'uShadowPcf', 'uColor', 'uAccent', 'uKeyDir',
         'uCamDist', 'uMat', 'uBrush', 'uKick', 'uSnare', 'uBreakAmt', 'uDim', 'uLume', 'uTime',
-        'uSpotCenter', 'uSpotRadius',
+        'uSpotCenter', 'uSpotRadius', 'uRes', 'uDraft', 'uDraftP', 'uStoneMix',
+        'uPaper', 'uInk', 'uStoneLight', 'uStoneMid', 'uStoneSky',
       ]);
-      const backdropProg = makeFsProg(BACKDROP_FS, ['uBg', 'uBreakAmt']);
+      const backdropProg = makeFsProg(BACKDROP_FS, [
+        'uBg', 'uPaper', 'uSkyTop', 'uSkyBot', 'uRes', 'uBreakAmt', 'uDraft', 'uDraftP', 'uStoneMix',
+      ]);
       const bloomExProg = makeFsProg(BLOOM_EXTRACT_FS, ['uScene', 'uTexel', 'uThresh']);
       const bloomBlurProg = makeFsProg(BLOOM_BLUR_FS, ['uSrc', 'uStep']);
       const postProg = makeFsProg(POST_FS, [
-        'uScene', 'uBloom', 'uTexel', 'uFocus', 'uDofStrength', 'uExposure', 'uBloomAmt', 'uTime',
+        'uScene', 'uBloom', 'uTexel', 'uRes', 'uFocus', 'uDofStrength', 'uExposure', 'uBloomAmt', 'uTime',
+        'uDraft', 'uDraftP', 'uStoneMix',
       ]);
 
       // Render targets (HDR RGBA16F with automatic fallback to RGBA8 if MSAA RGBA16F is unsupported)
@@ -1609,11 +1860,50 @@
       let kickImpulse = 0;
       let breakSmooth = 0;
       let dropSmooth = 0;
+      let buildSmooth = 0;
       let ringPhase = 0;
       let camClock = 0;
       let movingBarAccum = 0;
+      let ratchetAngle = 0;
+      let lastWindTick = -1;
+      let clickLift = 0;
       const gearPhases = [0, 0, 0, 0, 0];
       let prevTrainPhase = null;
+
+      // Palette-synced archival paper/ink (3->4) & sunlit pastel stone/sky (4->1) matching Act III & Act I
+      const hoPal = {
+        id: '',
+        paper: [0.91, 0.88, 0.82],
+        ink: [0.09, 0.08, 0.07],
+        stoneLight: [0.84, 0.80, 0.74],
+        stoneMid: [0.68, 0.44, 0.40],
+        stoneSky: [0.46, 0.34, 0.62],
+        skyTop: [0.16, 0.14, 0.38],
+        skyBot: [0.44, 0.24, 0.36],
+      };
+      function syncHoPalette() {
+        const p = ctx.palette;
+        if (!p || p.id === hoPal.id) return;
+        hoPal.id = p.id;
+        const c0 = p.rgb[0].map((v) => v / 255);
+        const c1 = p.rgb[1].map((v) => v / 255);
+        const c2 = p.rgb[2].map((v) => v / 255);
+        const bg = p.bgRgb.map((v) => v / 255);
+        const warmPaper = p.id === 'ice' ? [0.89, 0.91, 0.93] : p.id === 'mono' ? [0.89, 0.88, 0.86] : [0.92, 0.89, 0.83];
+        const lin = (x) => pow(clamp(x, 0.002, 1), 2.2);
+        for (let i = 0; i < 3; i++) {
+          hoPal.paper[i] = clamp(mix(warmPaper[i], c2[i], 0.22), 0.78, 0.93);
+          hoPal.ink[i] = clamp(bg[i] * 0.45 + 0.045, 0.04, 0.14);
+          // Match Act I stairs sunlit stone & twilight/pastel sky (linear space for SCENE_FS / BACKDROP_FS)
+          const L = lin(c2[i]) * 0.85 + 0.12;
+          const s0 = lin(c0[i]), s1 = lin(c1[i]), bgl = lin(bg[i]);
+          hoPal.stoneLight[i] = mix(L, s0, 0.08) * 0.92;
+          hoPal.stoneMid[i] = mix(s0, L, 0.38);
+          hoPal.stoneSky[i] = mix(mix(bgl, s1, 0.40), L, 0.22);
+          hoPal.skyTop[i] = mix(bgl, lin(c2[i]) * 0.25 + bgl * 0.75, 0.35) + (p.id === 'dot' ? [0.06, 0.03, 0.16][i] : 0.02);
+          hoPal.skyBot[i] = mix(bgl, s1, 0.38) + (p.id === 'dot' ? [0.08, 0.02, 0.09][i] : 0.015);
+        }
+      }
 
       function startMorph(b, tr, beat, t) {
         transition = { a: current, b, tr, beat };
@@ -1630,13 +1920,30 @@
         trace() { return morphs.slice(); },
         getMorphs() { return morphs.slice(); },
         isMorphing() { return Boolean(pose?.b || transition); },
-        prepareHandoff() {},
+        isReadyForExit(kind) {
+          if (kind === '4to1') return current === 'escapement' && !transition;
+          return !transition;
+        },
+        prepareHandoff(kind, role) {
+          if (kind === '3to4' && role === 'in') {
+            current = 'orrery';
+            transition = null;
+          } else if (kind === '4to1' && role === 'out') {
+            current = 'escapement';
+            transition = null;
+          }
+        },
 
         frame(audio, t, dt, opts = {}) {
+          syncHoPalette();
           const home = ctx.mode === 'home';
           const mini = ctx.mode === 'mini' || ctx.quality === 'tile';
           const outW = opts.outW || width;
           const outH = opts.outH || height;
+          const ho = opts && opts.handoff ? opts.handoff : null;
+          const prepareExit = opts && opts.prepareExit ? opts.prepareExit : null;
+          const hoIn34 = ho && ho.kind === '3to4' && ho.role === 'in' ? clamp(ho.p) : -1;
+          const hoOut41 = ho && ho.kind === '4to1' && ho.role === 'out' ? clamp(ho.p) : -1;
 
           // Internal resolution budgeting: 4K renders internally at 1920x1080 (<12ms!), home 1080x608, mini 320x180
           const targetMaxW = mini ? 320 : home ? 1080 : 1920;
@@ -1686,10 +1993,32 @@
           hat = audio.hat?.hit ? (audio.hat.strength || 0.6) : hat * exp(-dt * 24);
 
           // Smooth section envelopes (instant in pose mode & on drop frame 0, graceful dim into break!)
-          const breakTarget = section === 'break' ? 1.0 : 0.0;
+          const breakTarget = section === 'break' && hoIn34 < 0 && hoOut41 < 0 ? 1.0 : 0.0;
           breakSmooth = pose ? breakTarget : breakSmooth + (breakTarget - breakSmooth) * (1 - exp(-dt * 1.15));
           const dropTarget = section === 'drop' ? 1.0 : 0.0;
           dropSmooth = (pose || audio.drop) ? dropTarget : dropSmooth + (dropTarget - dropSmooth) * (1 - exp(-dt * 2.2));
+          const wantBarrel = (section === 'build' || (pose && (pose.tension > 0.02 || pose.showBarrel))) && hoIn34 < 0 && hoOut41 < 0;
+          const releaseTail = section === 'drop' ? exp(-impulseAge * 1.6) : 0;
+          const buildTarget = wantBarrel ? 1.0 : releaseTail;
+          buildSmooth = pose ? (wantBarrel ? 1.0 : 0.0) : buildSmooth + (buildTarget - buildSmooth) * (1 - exp(-dt * (wantBarrel ? 3.5 : 2.6)));
+
+          // Ratchet winding tick (advances 1 tooth per beat -> 8ths -> 16ths in build, click lifts & snaps!)
+          const windTickIdx = floor(tick);
+          if (wantBarrel && windTickIdx !== lastWindTick) {
+            lastWindTick = windTickIdx;
+            clickLift = 1.0;
+          } else {
+            clickLift *= exp(-dt * 18);
+          }
+          if (!pose) {
+            if (wantBarrel) {
+              ratchetAngle = ((floor(tick) + strike) / 24) * TAU;
+            } else if (releaseTail > 0.01) {
+              ratchetAngle -= dt * 7.5 * releaseTail;
+            }
+          } else {
+            ratchetAngle = ((floor(tick) + strike) / 24) * TAU;
+          }
 
           // Advance master train phase (freeze train in break so only 1 balance wheel swings!)
           if (section !== 'break') {
@@ -1698,29 +2027,32 @@
           }
 
           // Morph scheduler (strictly musical on bar lines; held spring releases on exact drop frame!)
-          if (!pose && !opts.suppressMorph) {
-            if (audio.drop) {
-              releaseBeat = beat;
-              startMorph('tourbillon', 'spring', beat, t);
-              buildStart = null;
-            }
+          if (!pose && !ho) {
             if (transition && beat - transition.beat >= 8) {
               current = transition.b;
               morphs[morphs.length - 1].end = t;
               transition = null;
             }
-            if (!transition && bar !== lastBar && bar > 0 && bar % 4 === 0 && section !== 'build' && section !== 'break') {
-              const nextIdx = (chapters.indexOf(current) + 1) % chapters.length;
-              const trKind = ['flip', 'explode', 'roll', 'explode', 'flip'][nextIdx];
-              startMorph(chapters[nextIdx], trKind, beat, t);
+            if (prepareExit === '4to1' && !transition && current !== 'escapement' && bar !== lastBar) {
+              startMorph('escapement', 'explode', beat, t);
+            } else if (!opts.suppressMorph && !(prepareExit === '4to1' && current === 'escapement')) {
+              if (audio.drop) {
+                releaseBeat = beat;
+                startMorph('tourbillon', 'spring', beat, t);
+                buildStart = null;
+              } else if (!transition && bar !== lastBar && bar > 0 && bar % 4 === 0 && section !== 'build' && section !== 'break') {
+                const nextIdx = (chapters.indexOf(current) + 1) % chapters.length;
+                const trKind = ['flip', 'explode', 'roll', 'explode', 'flip'][nextIdx];
+                startMorph(chapters[nextIdx], trKind, beat, t);
+              }
             }
           }
           lastBar = bar;
 
-          const motion = pose || (!opts.suppressMorph && transition);
-          const chapterA = motion?.a || current;
-          const chapterB = motion?.b || null;
-          const tr = motion?.tr || null;
+          const motion = pose || (!ho && transition);
+          const chapterA = hoIn34 >= 0 ? 'orrery' : hoOut41 >= 0 ? 'escapement' : (motion?.a || current);
+          const chapterB = (hoIn34 >= 0 || hoOut41 >= 0) ? null : (motion?.b || null);
+          const tr = (hoIn34 >= 0 || hoOut41 >= 0) ? null : (motion?.tr || null);
           let progress = motion?.p ?? (motion && motion.beat != null ? clamp((beat - motion.beat) / 8) : 0);
           // Immediate velocity impulse on first drop frame!
           if (tr === 'spring' && !pose) {
@@ -1730,10 +2062,10 @@
           const time = pose?.at ?? t;
           // Integrate motion clocks continuously so section transitions (drop -> break) NEVER teleport angles!
           const dtSafe = pose ? 0 : clamp(dt, 0, 0.1);
-          const buildLift = section === 'build' ? tension * 0.65 : 0;
+          const buildLift = section === 'build' ? 0.55 + tension * 0.95 : 0;
           const barSpeed = home ? 0.36 : mix(mix(0.62 + buildLift, 2.20, dropSmooth), 0.05, breakSmooth);
-          const ringRate = home ? 0.06 : mix(mix(0.10 + buildLift * 0.18, 0.92, dropSmooth), 0.012, breakSmooth);
-          const camRate = home ? 0.38 : mix(mix(0.55 + buildLift * 0.55, 2.35, dropSmooth), 0.12, breakSmooth);
+          const ringRate = home ? 0.06 : mix(mix(0.10 + buildLift * 0.30, 0.92, dropSmooth), 0.012, breakSmooth);
+          const camRate = home ? 0.38 : mix(mix(0.55 + buildLift * 0.85, 2.35, dropSmooth), 0.12, breakSmooth);
           if (!pose) {
             movingBarAccum += (dtSafe * bpm / 240) * barSpeed;
             ringPhase += dtSafe * ringRate;
@@ -1742,13 +2074,32 @@
           const movingBar = pose ? (beat / 4) * (home ? 0.45 : 1.0) : movingBarAccum;
           const camT = pose ? time : camClock;
 
+          const flat34 = hoIn34 >= 0 ? (1 - ease5(clamp((hoIn34 - 0.14) / 0.72))) : 0;
+          const tilt34 = hoIn34 >= 0 ? ease5(clamp((hoIn34 - 0.18) / 0.76)) : 1;
+          const draftAmt = hoIn34 >= 0 ? (1 - ease(clamp((hoIn34 - 0.84) / 0.15))) : 0;
+          const align41 = hoOut41 >= 0 ? ease5(clamp(hoOut41 / 0.56)) : 0;
+          const retract41 = hoOut41 >= 0 ? ease5(clamp(hoOut41 / 0.44)) : 0;
+          const stoneMix = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.10) / 0.68)) : 0;
+
           const arrA = arrangement(chapterA, movingBar, beat);
           const arrB = chapterB ? arrangement(chapterB, movingBar, beat) : null;
           const slot = (key, idx = 0) => {
             const first = Array.isArray(arrA[key][0]) ? arrA[key][idx] : arrA[key];
-            if (!arrB) return first;
-            const second = Array.isArray(arrB[key][0]) ? arrB[key][idx] : arrB[key];
-            return interpSlot(first, second, progress, tr, idx);
+            const g = arrB
+              ? interpSlot(first, Array.isArray(arrB[key][0]) ? arrB[key][idx] : arrB[key], progress, tr, idx)
+              : first.slice();
+            if (flat34 > 0.001) {
+              // 3 -> 4: Collapse depth & gimbal tilts flat onto the drafting plane at p=0, then lift into 3D!
+              g[2] *= (1 - flat34);
+              g[3] *= (1 - flat34);
+              g[4] *= (1 - flat34);
+            }
+            if (retract41 > 0.001 && key !== 'escape' && key !== 'sun') {
+              // 4 -> 1: Gently tuck supporting movement parts back so the climbing crown stands alone!
+              g[2] -= retract41 * 1.4;
+              g[7] = (g[7] ?? 1) * (1 - retract41);
+            }
+            return g;
           };
 
           const ed = editions[ctx.palette?.id] || editions.dot;
@@ -1760,22 +2111,42 @@
           const dialAmt = mix(chapterA === 'dial' ? 1 : 0, (chapterB || chapterA) === 'dial' ? 1 : 0, pEase);
           const explodeAmt = tr === 'explode' ? sin(PI * clamp(progress)) : 0;
 
-          const held = section === 'build' ? tension : 0;
+          const held = (section === 'build' || (pose && pose.tension > 0)) && hoIn34 < 0 && hoOut41 < 0 ? tension : 0;
           const freedom = section === 'drop' ? exp(-max(0, beat - releaseBeat) * 0.55) : 0;
-          const tremble = held * held * 0.016 * sin(time * 95);
+          const tremble = held * held * 0.018 * sin(time * 95);
           const flipAngle = tr === 'flip' ? sin(PI * clamp(progress)) * PI * 0.82 : 0;
 
           // Camera glide + section energy scaling (continuous clock, zero jump on section transitions!)
           const camA = arrA.cam, camB = arrB ? arrB.cam : camA;
           const springPunch = tr === 'spring' ? pow(sin(PI * clamp(progress)), 0.48) : 0;
-          const baseDist = mix(camA[0], camB[0], pEase) * (home ? 1.15 : 1.0) * (1 - 0.15 * held - 0.06 * freedom + 0.07 * springPunch);
-          const camAmp = home ? 0.42 : mix(mix(0.68, 1.65, dropSmooth), 0.20, breakSmooth);
+          let fovDeg = 34;
+          let baseDist = mix(camA[0], camB[0], pEase) * (home ? 1.15 : 1.0) * (1 - 0.14 * held - 0.06 * freedom + 0.07 * springPunch);
+          const camAmp = home ? 0.42 : mix(mix(0.68 + held * 0.52, 1.65, dropSmooth), 0.20, breakSmooth);
           const explodeYaw = explodeAmt * 0.44;
           const explodePitch = explodeAmt * 0.16;
-          const pitch = mix(camA[1], camB[1], pEase) + 0.14 * camAmp * sin(camT * 0.17) + 0.09 * held + 0.10 * freedom + explodePitch + tremble;
-          const yaw = mix(camA[2], camB[2], pEase) + 0.18 * camAmp * sin(camT * 0.13) + flipAngle + explodeYaw + springPunch * 0.28 + tremble;
-          const roll = mix(camA[3], camB[3], pEase) + 0.04 * camAmp * cos(camT * 0.11) - 0.06 * held + 0.08 * springPunch;
-          const focusZ = mix(camA[4], camB[4], pEase) + 0.24 * sin(camT * 0.32);
+          // Keep escapement camera calm near the illusion angle so the climbing crown never breaks!
+          const escCamDamp = mix(1.0, 0.22, escapeAmt);
+          let pitch = mix(camA[1], camB[1], pEase) + 0.14 * camAmp * escCamDamp * sin(camT * 0.17) + 0.08 * held + 0.10 * freedom + explodePitch + tremble;
+          let yaw = mix(camA[2], camB[2], pEase) + 0.18 * camAmp * escCamDamp * sin(camT * 0.13) + flipAngle + explodeYaw + springPunch * 0.28 + tremble;
+          let roll = mix(camA[3], camB[3], pEase) + 0.04 * camAmp * escCamDamp * cos(camT * 0.11) - 0.05 * held + 0.08 * springPunch;
+          const focusZ = mix(camA[4], camB[4], pEase) + 0.20 * sin(camT * 0.32);
+
+          if (hoIn34 >= 0) {
+            // 3 -> 4: Start perfectly face-on at baseDist = 9.08 (exact 1:1 with Act III gears cam.size = 5.55!),
+            // then tilt smoothly into Act IV's macro studio camera!
+            baseDist = mix(9.08, baseDist, tilt34);
+            pitch = mix(0.0, pitch, tilt34);
+            yaw = mix(0.0, yaw, tilt34);
+            roll = mix(0.0, roll, tilt34);
+          } else if (hoOut41 >= 0) {
+            // 4 -> 1: Turn cleanly to exact isometric lock & narrow FOV toward orthographic to match Act I stairs!
+            fovDeg = mix(34, 19, align41);
+            const fovComp = Math.tan((17 * PI) / 180) / Math.tan((fovDeg * 0.5 * PI) / 180);
+            baseDist = mix(baseDist, 7.6, align41) * fovComp;
+            pitch = mix(pitch, 0.0, align41);
+            yaw = mix(yaw, 0.0, align41);
+            roll = mix(roll, 0.0, align41);
+          }
 
           // Camera position orbiting around origin (gently pans slightly toward the single lit balance in break!)
           const camRot = rot3(pitch, yaw, roll);
@@ -1789,7 +2160,7 @@
           const camUp = mul3v(camRot, [0, 1, 0]);
           const camFwd = norm3([lookTarget[0] - camPos[0], lookTarget[1] - camPos[1], lookTarget[2] - camPos[2]]);
           const viewMat = mat4LookAt(camPos, lookTarget, camUp);
-          const projMat = mat4Perspective((34 * PI) / 180, outW / max(1, outH), 2.0, 32.0);
+          const projMat = mat4Perspective((fovDeg * PI) / 180, outW / max(1, outH), 2.0, 48.0);
           const vpMat = mul4(projMat, viewMat);
 
           // Key light shadow camera (tight ortho frustum around movement)
@@ -1855,12 +2226,94 @@
             }
           }
 
-          // 3. Swiss Club-Tooth Climbing Escape Wheel + Pallet Fork with Ruby Pallet Stones
+          // 3. Swiss Club-Tooth Climbing Escape Crown (16 Penrose-spiral stepped ratchet teeth!) + Pallet Fork
           const escG = slot('escape');
+          const square41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.04) / 0.56)) : 0;
+          const noseRetract41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.05) / 0.42)) : 0;
+          const hubFade41 = hoOut41 >= 0 ? ease5(clamp((hoOut41 - 0.12) / 0.36)) : 0;
+          if (align41 > 0.001) {
+            // 4 -> 1: Glide the climbing crown cleanly to screen center & exact isometric footprint of Act I stairs!
+            escG[0] = mix(escG[0], 0.0, align41);
+            escG[1] = mix(escG[1], 0.02, align41);
+            escG[2] = mix(escG[2], 0.25, align41);
+            escG[3] = mix(escG[3], -0.8108, align41);
+            escG[4] = mix(escG[4], 0.0, align41);
+            escG[5] = mix(escG[5], 0.0, align41);
+            escG[6] = mix(escG[6], 1.02, align41);
+          }
           const escTurn = trainPhase * (home ? 0.55 : 1.0) + springPunch * 1.45 - held * 0.12;
-          queue(meshes.escapeWheel, escG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 1], escTurn, escapeAmt * 0.34);
-          queue(meshes.chaton, escG, ed.steel, MAT_STEEL, 0, [0, 0, 0.06], [0.20, 0.20, 0.80]);
-          queue(meshes.cabochon, escG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.12], [0.13, 0.13, 0.16]);
+          if (escapeAmt > 0.16 && escG[6] * (escG[7] ?? 1) > 0.05) {
+            // Unmistakable impossible climbing crown: 16 chamfered stepped ratchet-stair teeth on a Penrose spiral!
+            const crownN = 16;
+            const crownR = 0.86;
+            const elIso = 0.76;
+            const cEl = cos(elIso), sEl = sin(elIso);
+            const climbS = mix(0.84, 0.72, square41) * clamp(escapeAmt * 1.25);
+            const crownOrient = rot3(escG[3], escG[4], escG[5]);
+            const visScale = escG[6] * (escG[7] ?? 1);
+            // Spoked inner wheel core ticking cleanly beneath the climbing crown (recedes into courtyard in 4->1)
+            if (hubFade41 < 0.98) {
+              const coreSlot = [escG[0], escG[1], escG[2], escG[3], escG[4], escG[5], visScale * (1 - hubFade41 * 0.85), 1 - hubFade41];
+              queue(meshes.crownCore, coreSlot, ed.gold, MAT_GOLD, 0, [0, 0, -0.22 - hubFade41 * 0.45], [1.0, 1.0, 1.0], escTurn);
+              queue(meshes.thinRing, coreSlot, ed.steel, MAT_STEEL, 0, [0, 0, -0.18 - hubFade41 * 0.45], [0.76, 0.76, 1.1], -escTurn * 0.5, 0, false);
+              queue(meshes.chaton, coreSlot, ed.steel, MAT_STEEL, 0, [0, 0, -0.14 - hubFade41 * 0.45], [0.22, 0.22, 0.90]);
+              queue(meshes.cabochon, coreSlot, ed.ruby, MAT_RUBY, 0, [0, 0, -0.07 - hubFade41 * 0.45], [0.145, 0.145, 0.18]);
+            }
+
+            // Beat-locked climbing step march (ticks forward 1 tooth per beat with overshoot & settle!)
+            const stepPos = (((floor(tick) + strike + overrun) * (home ? 0.5 : 1.0)) % crownN + crownN) % crownN;
+            const stepFrac = stepPos - floor(stepPos);
+            for (let i = 0; i < crownN; i++) {
+              const u = ((i + stepFrac) % crownN) / crownN;
+              const ang = PI * 0.5 + u * TAU;
+              const cA = cos(ang), sA = sin(ang);
+              // During 4 -> 1, the 16 steps smoothly square off onto Act I's exact 45-deg isometric diamond loop!
+              const rDiamond = 0.86 / max(abs(cA) + abs(sA), 0.72);
+              const rCur = mix(crownR, rDiamond, square41);
+              const lx = rCur * cA;
+              const ly = rCur * sA + (0.5 - u) * climbS * cEl;
+              const lz = (u - 0.5) * climbS * sEl;
+              const offW = mul3v(crownOrient, [lx * visScale, ly * visScale, lz * visScale]);
+              const wx = escG[0] + offW[0];
+              const wy = escG[1] + offW[1];
+              const wz = escG[2] + offW[2];
+              // Perspective compensation along view ray so u=1 closes pixel-perfectly onto u=0!
+              const pComp = clamp((baseDist - wz) / max(1.0, baseDist - escG[2]), 0.80, 1.24);
+              const stepSlot = [wx, wy, wz, escG[3], escG[4], escG[5], visScale * pComp, 1.0];
+              // Align step orientation smoothly from radial to 45-deg isometric stone block faces during 4->1
+              let dAng = ((PI * 0.25 - ang) % (PI * 0.5) + PI * 0.75) % (PI * 0.5) - PI * 0.25;
+              const stepYaw = ang + dAng * square41;
+              // Extrude columns downward into architectural tower walls as the ratchet becomes Penrose stairs!
+              const colZ = mix(1.0, 2.25, square41);
+              const colDrop = -0.14 * (colZ - 1.0);
+              const isAccent = ((i + floor(stepPos)) & 3) === 0;
+              const colStep = isAccent ? ed.steel : ed.gold;
+              const matStep = isAccent ? MAT_STEEL : MAT_GOLD;
+              queue(meshes.crownStep, stepSlot, colStep, matStep, 0, [0, 0, colDrop], [1.0, 1.0, colZ], stepYaw);
+              if (noseRetract41 < 0.96) {
+                const nSc = 1 - noseRetract41;
+                queue(meshes.crownNose, stepSlot, colStep, matStep, 0, [-0.12 * noseRetract41, 0, 0], [nSc, nSc, nSc], ang);
+              }
+            }
+            // Escapement impulse ruby pearl hopping step-by-step around the top treads (echoes Act I's hopping ball!)
+            const hopIdx = floor(stepPos) % crownN;
+            const hopU = ((hopIdx + ease(stepFrac)) % crownN) / crownN;
+            const hopA = PI * 0.5 + hopU * TAU;
+            const hopArc = sin(PI * stepFrac) * 0.16;
+            const hcA = cos(hopA), hsA = sin(hopA);
+            const hR = mix(crownR, 0.86 / max(abs(hcA) + abs(hsA), 0.72), square41);
+            const hx = hR * hcA;
+            const hy = hR * hsA + (0.5 - hopU) * climbS * cEl;
+            const hz = (hopU - 0.5) * climbS * sEl + 0.14 + hopArc;
+            const hOff = mul3v(crownOrient, [hx * visScale, hy * visScale, hz * visScale]);
+            const hSlot = [escG[0] + hOff[0], escG[1] + hOff[1], escG[2] + hOff[2], escG[3], escG[4], escG[5], visScale * 0.13, 1.0];
+            queue(meshes.chaton, hSlot, ed.gold, MAT_GOLD, 0, [0, 0, -0.18], [1.1, 1.1, 0.8]);
+            queue(meshes.cabochon, hSlot, ed.ruby, MAT_RUBY, 0, [0, 0, 0.0], [1.0, 1.0, 1.25]);
+          } else {
+            queue(meshes.escapeWheel, escG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 1], escTurn, 0);
+            queue(meshes.chaton, escG, ed.steel, MAT_STEEL, 0, [0, 0, 0.06], [0.20, 0.20, 0.80]);
+            queue(meshes.cabochon, escG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.12], [0.13, 0.13, 0.16]);
+          }
 
           const palG = slot('pallet');
           // Pallet fork rocks cleanly on every tick: unlocks just before beat, impulses on beat!
@@ -2024,8 +2477,10 @@
 
           // 8. Central Glowing Ruby Sun in Gold Chaton
           const sunG = slot('sun');
-          queue(meshes.chaton, sunG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1.18, 1.18, 1.0]);
-          queue(meshes.cabochon, sunG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.18], [0.82, 0.82, 0.92]);
+          if (align41 < 0.5 && escapeAmt < 0.5) {
+            queue(meshes.chaton, sunG, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1.18, 1.18, 1.0]);
+            queue(meshes.cabochon, sunG, ed.ruby, MAT_RUBY, 0, [0, 0, 0.18], [0.82, 0.82, 0.92]);
+          }
 
           // 9. Enamel / Stone Planets orbiting on Slender Golden Arms (Orrery)
           for (let i = 0; i < 3; i++) {
@@ -2044,11 +2499,45 @@
           }
 
           // 10. Tucked Cathedral Minute-Repeater Gong Wire & Twin Hammers (subtle in orrery, ripples on snare!)
-          if (orreryAmt > 0.25 && !mini) {
-            const gongG = [0, 0, -0.78, 0, 0, 0, 1.90, orreryAmt];
+          if (orreryAmt > 0.25 && !mini && flat34 < 0.35) {
+            const gongG = [0, 0, -0.78, 0, 0, 0, 1.90, orreryAmt * (1 - flat34 * 2.5)];
             queue(meshes.gongWire, gongG, ed.blue, MAT_BLUED, 2, [0, 0, 0], [1, 1, 0.55], 0, 0, false);
-            queue(meshes.hammerBar, [-0.52, -1.05, -0.58, 0, 0, -1.35 + snare * 0.44, 0.44, orreryAmt], ed.steel, MAT_STEEL, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
-            queue(meshes.hammerBar, [ 0.52, -1.05, -0.58, 0, 0, -1.79 - snare * 0.44, 0.44, orreryAmt], ed.gold, MAT_GOLD, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
+            queue(meshes.hammerBar, [-0.52, -1.05, -0.58, 0, 0, -1.35 + snare * 0.44, 0.44, orreryAmt * (1 - flat34 * 2.5)], ed.steel, MAT_STEEL, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
+            queue(meshes.hammerBar, [ 0.52, -1.05, -0.58, 0, 0, -1.79 - snare * 0.44, 0.44, orreryAmt * (1 - flat34 * 2.5)], ed.gold, MAT_GOLD, 1, [0, 0, 0], [1, 1, 1], 0, 0, false);
+          }
+
+          // 11. Build-Section Hero: Mainspring Barrel with Visible Coiling Spring, Sawtooth Ratchet & Winding Click!
+          if (buildSmooth > 0.02 && hoIn34 < 0 && hoOut41 < 0) {
+            const bVis = ease5(clamp(buildSmooth));
+            const heroCenter = pose && pose.showBarrel;
+            const bx = mix(heroCenter ? 0.0 : 1.05, heroCenter ? 0.0 : 0.72, bVis);
+            const by = mix(heroCenter ? -0.35 : -0.68, heroCenter ? 0.02 : -0.18, bVis);
+            const bz = mix(0.35, heroCenter ? 1.08 : 0.94, bVis);
+            const bScale = (heroCenter ? 1.12 : 0.90) * bVis;
+            const bJitter = held * held * 0.025 * sin(time * 88);
+            const bSlot = [bx, by, bz, 0.14 + bJitter, -0.18 - bJitter, 0.0, bScale, 1.0];
+
+            // Outer chamfered 36-tooth brass barrel drum
+            queue(meshes.barrelDrum, bSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0], [1, 1, 1], -ratchetAngle * 0.18);
+            // Bold blued-steel mainspring coil visibly tightening inward as build tension rises!
+            const coilTight = mix(1.02, 0.68, held) + springPunch * 0.22;
+            queue(meshes.mainspringCoil, bSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.015], [coilTight, coilTight, 1.0], ratchetAngle * 1.15, 0, false);
+            // Smoked sapphire glass window over the mainspring chamber
+            queue(meshes.barrelGlass, bSlot, ed.blue, MAT_GLASS, 0, [0, 0, 0.095], [1.0, 1.0, 1.0], 0, 0, false);
+            // Asymmetric 24-tooth polished steel sawtooth ratchet wheel advancing on every beat/8th/16th!
+            queue(meshes.ratchetWheel, bSlot, ed.steel, MAT_STEEL, 0, [0, 0, 0.155], [0.64, 0.64, 1.05], ratchetAngle);
+            queue(meshes.chaton, bSlot, ed.gold, MAT_GOLD, 0, [0, 0, 0.205], [0.18, 0.18, 0.80]);
+            queue(meshes.screw, bSlot, ed.blue, MAT_BLUED, 0, [0, 0, 0.245], [0.12, 0.12, 0.60], ratchetAngle);
+
+            // Pivoted copper/steel winding click pawl lifting over each ratchet tooth & snapping back (flings open on drop!)
+            const clickOpen = springPunch * 0.72 + releaseTail * 0.55;
+            const clickAng = -0.34 + clickLift * 0.24 + clickOpen;
+            const clickSlot = [
+              bSlot[0], bSlot[1], bSlot[2], bSlot[3], bSlot[4], bSlot[5], bSlot[6], 1.0,
+            ];
+            queue(meshes.windingClick, clickSlot, ed.copper, MAT_COPPER, 1, [-0.74, 0.54, 0.165], [0.68, 0.68, 1.0], clickAng);
+            queue(meshes.chaton, clickSlot, ed.gold, MAT_GOLD, 0, [-0.74, 0.54, 0.215], [0.14, 0.14, 0.75]);
+            queue(meshes.cabochon, clickSlot, ed.ruby, MAT_RUBY, 0, [-0.74, 0.54, 0.255], [0.095, 0.095, 0.14]);
           }
 
           // -------------------------------- Pass 1: Soft Key-Light Shadow Map
@@ -2085,10 +2574,17 @@
           gl.disable(gl.DEPTH_TEST);
           gl.disable(gl.BLEND);
 
-          // Studio Slate Backdrop
+          // Studio Slate Backdrop (or archival paper in 3->4, sunlit sky in 4->1)
           gl.useProgram(backdropProg.p);
           gl.uniform3fv(backdropProg.u.uBg, ed.bg);
+          gl.uniform3fv(backdropProg.u.uPaper, hoPal.paper);
+          gl.uniform3fv(backdropProg.u.uSkyTop, hoPal.skyTop);
+          gl.uniform3fv(backdropProg.u.uSkyBot, hoPal.skyBot);
+          gl.uniform2f(backdropProg.u.uRes, w, h);
           gl.uniform1f(backdropProg.u.uBreakAmt, breakSmooth);
+          gl.uniform1f(backdropProg.u.uDraft, draftAmt);
+          gl.uniform1f(backdropProg.u.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
+          gl.uniform1f(backdropProg.u.uStoneMix, stoneMix);
           G.drawFullscreen();
 
           // Opaque Clockwork Parts
@@ -2110,6 +2606,15 @@
           gl.uniform1f(su.uTime, time);
           gl.uniform3fv(su.uSpotCenter, spotWorld);
           gl.uniform1f(su.uSpotRadius, 0.92);
+          gl.uniform2f(su.uRes, w, h);
+          gl.uniform1f(su.uDraft, draftAmt);
+          gl.uniform1f(su.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
+          gl.uniform1f(su.uStoneMix, stoneMix);
+          gl.uniform3fv(su.uPaper, hoPal.paper);
+          gl.uniform3fv(su.uInk, hoPal.ink);
+          gl.uniform3fv(su.uStoneLight, hoPal.stoneLight);
+          gl.uniform3fv(su.uStoneMid, hoPal.stoneMid);
+          gl.uniform3fv(su.uStoneSky, hoPal.stoneSky);
           // Mode & section intensity: drop brighter, home visibly dimmer & calmer! (smooth envelope avoids drop->break spike)
           const sectionDim = (home ? 0.60 : 1.0) * mix(1.0, 1.24, dropSmooth);
           gl.uniform1f(su.uDim, sectionDim);
@@ -2188,13 +2693,18 @@
           gl.bindTexture(gl.TEXTURE_2D, bloomA.texture);
           gl.uniform1i(postProg.u.uBloom, 1);
           gl.uniform2f(postProg.u.uTexel, 1 / w, 1 / h);
+          gl.uniform2f(postProg.u.uRes, outW, outH);
           // Focus plane in normalized [0,1] depth (0.5 corresponds to z=0)
           const focusDepth = clamp((baseDist - focusZ - (baseDist - 3.6)) / 7.2, 0.15, 0.85);
           gl.uniform1f(postProg.u.uFocus, focusDepth);
-          gl.uniform1f(postProg.u.uDofStrength, mini ? 0.0 : (escapeAmt > 0.5 ? 4.4 : 3.2));
+          const hoDofScale = (hoIn34 >= 0 ? ease(clamp((hoIn34 - 0.32) / 0.58)) : 1.0) * (1.0 - stoneMix * 0.85);
+          gl.uniform1f(postProg.u.uDofStrength, mini ? 0.0 : (escapeAmt > 0.5 ? 3.4 : 3.2) * hoDofScale);
           gl.uniform1f(postProg.u.uExposure, (home ? 0.64 : mix(1.04, 1.24, dropSmooth)) + 0.065 * kickImpulse);
-          gl.uniform1f(postProg.u.uBloomAmt, mini ? 0.0 : (0.15 + 0.09 * kick));
+          gl.uniform1f(postProg.u.uBloomAmt, mini ? 0.0 : (0.15 + 0.09 * kick) * (1.0 - draftAmt * 0.7) * (1.0 - stoneMix * 0.6));
           gl.uniform1f(postProg.u.uTime, time);
+          gl.uniform1f(postProg.u.uDraft, draftAmt);
+          gl.uniform1f(postProg.u.uDraftP, hoIn34 >= 0 ? hoIn34 : 0);
+          gl.uniform1f(postProg.u.uStoneMix, stoneMix);
           G.drawFullscreen();
 
           gl.activeTexture(gl.TEXTURE1);

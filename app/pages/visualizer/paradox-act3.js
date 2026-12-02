@@ -1551,27 +1551,27 @@ void main() {
               const b = P.balances[bi];
               const swing = Math.sin(e.lb * PI + bi * 0.65) * 0.45;
               const ord = 0.68 + bi * 0.08;
-              pen.circleXZ(b.x, y, b.z, b.r, 26, 2.05 + 0.35 * e.kick, 0, 0.94, drawAll, swing, ord);
-              pen.circleXZ(b.x, y, b.z, b.r * 0.89, 22, 1.1, 1, 0.56 * sparse, drawAll, swing, ord + 0.01);
-              pen.circleXZ(b.x, y, b.z, b.r * 0.16, 10, 1.6, 3, 0.92, drawAll, 0, ord + 0.02);
+              pen.circleXZ(b.x, y, b.z, b.r, 34, 2.05 + 0.35 * e.kick, 0, 0.94, drawAll, swing, ord);
+              pen.circleXZ(b.x, y, b.z, b.r * 0.89, 26, 1.1, 1, 0.56 * sparse, drawAll, swing, ord + 0.01);
+              pen.circleXZ(b.x, y, b.z, b.r * 0.16, 12, 1.6, 3, 0.92, drawAll, 0, ord + 0.02);
               for (let s = 0; s < 3; s++) {
                 const sa = swing + (s * TAU) / 3 + 0.35;
                 pen.line(b.x + Math.cos(sa) * b.r * 0.16, y, b.z - Math.sin(sa) * b.r * 0.16, b.x + Math.cos(sa) * b.r * 0.90, y, b.z - Math.sin(sa) * b.r * 0.90, 1.6, 0, 0.88, drawAll, 0.5, ord + 0.03);
               }
-              // 3-turn Archimedean hairspring study in fine pencil/ink
+              // Smooth 3.5-turn Archimedean hairspring study in fine pencil/ink
               const spPts = [];
-              const spSegs = 28;
+              const spSegs = 42;
               for (let k = 0; k <= spSegs; k++) {
                 const u = k / spSegs;
-                const a = swing * 0.45 + u * TAU * 3.0;
-                const rr = lerp(b.r * 0.22, b.r * 0.80, u);
+                const a = swing * 0.45 + u * TAU * 3.5;
+                const rr = lerp(b.r * 0.22, b.r * 0.82, u);
                 spPts.push([b.x + Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
               }
               pen.poly(spPts, false, 1.05, 1, 0.68 * sparse, drawAll, 0.5, ord + 0.04);
               // Kidney bridge outline in delicate graphite
               const kPts = [];
-              for (let k = 0; k < 22; k++) {
-                const a = (k / 22) * TAU;
+              for (let k = 0; k < 26; k++) {
+                const a = (k / 26) * TAU;
                 const tail = Math.exp(-Math.pow(Math.atan2(Math.sin(a + 1.05), Math.cos(a + 1.05)) * 1.45, 2));
                 const rr = b.r * 1.24 * (1.0 + 0.44 * tail);
                 kPts.push([b.x + b.side * Math.cos(a) * rr, y, b.z - Math.sin(a) * rr]);
@@ -1583,7 +1583,7 @@ void main() {
             for (let ai = 0; ai < P.arcs.length; ai++) {
               const ar = P.arcs[ai];
               const rAOut = ar.r * 1.015, rAIn = ar.r * 0.705;
-              const segs = 16, span = 1.04;
+              const segs = 20, span = 1.04;
               const pOut = [], pIn = [];
               for (let k = 0; k <= segs; k++) {
                 const a = ar.baseA - span + (k / segs) * (span * 2);
@@ -1602,8 +1602,15 @@ void main() {
               }
             }
 
-            // 6. Central ruby sun callout circle
-            pen.circleXZ(0, y, -0.04 * P.K, 0.145 * P.K * 1.15, 12, 1.85, 3, 0.94, drawAll, 0, 0.92);
+            // 6. Central ruby sun callout circle + drafted orrery planet arms
+            pen.circleXZ(0, y, -0.04 * P.K, 0.145 * P.K * 1.15, 14, 1.85, 3, 0.94, drawAll, 0, 0.92);
+            for (let pi = 0; pi < 3; pi++) {
+              const pa = pi * (TAU / 3) + (e.lb * 0.085);
+              const pr = (0.88 + pi * 0.30) * P.K;
+              const px = Math.cos(pa) * pr, pz = -Math.sin(pa) * pr;
+              pen.line(0, y, -0.04 * P.K, px, y, pz, 1.15, 1, 0.62 * sparse, drawAll, 0.4, 0.90);
+              pen.circleXZ(px, y, pz, (0.095 + pi * 0.015) * P.K * 1.25, 10, 1.5, pi === 2 ? 3 : 0, 0.86, drawAll, 0, 0.91);
+            }
 
             // 7. Live drafting fountain-pen nibs: ruling the active gear teeth + ticking the outer compass arc!
             pen.nib(nibPos[0], nibPos[1] + 0.04, nibPos[2], nibDir[0], 0, nibDir[2], { size: 1.05, kick: e.kick });
@@ -1611,10 +1618,10 @@ void main() {
             pen.nib(Math.cos(compA) * rOut, 0.04, -Math.sin(compA) * rOut, -Math.sin(compA), 0, -Math.cos(compA), { size: 0.86, kick: e.hat });
           },
           cam(e, P, c) {
-            // Exact face-on orthographic patent-plate projection matching Act IV's flat orrery!
-            c.yaw = Math.sin(e.lt * 0.12) * 0.015;
+            // Exact face-on orthographic patent-plate projection matching Act IV's flat orrery (baseDist = 9.08)!
+            c.yaw = Math.sin(e.lt * 0.12) * 0.012;
             c.elev = 1.515;
-            c.size = 5.32;
+            c.size = 5.55;
             c.persp = 0.02;
             c.ty = 0;
           },
@@ -2382,7 +2389,7 @@ void main() {
             cam.yaw = lerp(cam.yaw, 0.0, align);
             cam.elev = lerp(cam.elev, 1.52, align);
             cam.persp = lerp(cam.persp, 0.02, align);
-            cam.size = lerp(cam.size, 5.32, align);
+            cam.size = lerp(cam.size, 5.55, align);
             cam.tx *= (1 - align);
             cam.ty *= (1 - align);
             cam.tz *= (1 - align);

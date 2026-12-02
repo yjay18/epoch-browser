@@ -1,9 +1,11 @@
 /*
- * Paradox — one continuous three-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
- * Act III: Living Sketchbook) joined into a single unbroken shot with three signature in-world handovers:
+ * Paradox — one continuous four-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
+ * Act III: Living Sketchbook, Act IV: Impossible Clockwork) joined into a single unbroken shot with four
+ * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
- *   3 -> 1  A lifted 3D sketch fills with sunlight and colour and extrudes into solid sunlit architecture.
+ *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
+ *   4 -> 1  The climbing escape crown turns to Act I's isometric angle and cools into sunlit Penrose stairs.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -14,7 +16,6 @@
   'use strict';
   const { clamp, lerp, createRng } = DotViz.util;
   const PI = Math.PI;
-  const ease = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
 
   const HEAD = '#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 o;\n';
 
@@ -49,8 +50,6 @@ void main() {
   vec3 colA = texture(uA, uvA).rgb;
 
   // Inside the portal: Act II cosmic world viewed through a refractive crystal lantern lens.
-  // When the lantern is small, strong crystal-globe magnification frames the entire glowing light world inside it,
-  // then smoothly opens to 1:1 scale as the camera dives through.
   float normR = clamp(r / max(rad, 0.001), 0.0, 1.0);
   float lensAmt = smoothstep(0.0, 0.14, uP) * (1.0 - smoothstep(0.58, 0.96, uP));
   float globeZoom = mix(1.0, 2.35, (1.0 - smoothstep(0.16, 0.70, uP)) * smoothstep(0.0, 0.12, uP));
@@ -66,16 +65,13 @@ void main() {
     texture(uB, uvB).g,
     texture(uB, clamp(uvB - caOff, vec2(0.001), vec2(0.999))).b
   );
-  // Subtle warm lantern-core radiance inside the small crystal globe so the emerging aperture always glows like a jewel.
   float coreJewel = smoothstep(0.0, 0.14, uP) * (1.0 - smoothstep(0.24, 0.56, uP)) * (1.0 - normR * normR * 0.6);
   colB += mix(uPal0, uPal2, 0.65) * coreJewel * 0.36;
 
   float soft = mix(0.018, 0.095, openP);
   float inPortal = (1.0 - smoothstep(rad - soft, rad + soft, r)) * smoothstep(0.0, 0.09, uP);
-  // Ensure clean full takeover near uP -> 1 even in extreme corners.
   inPortal = mix(inPortal, 1.0, smoothstep(0.88, 0.99, uP));
 
-  // Warm lantern glow cast onto Act I architecture + refractive prismatic glass rim highlight.
   vec3 warmGold = mix(uPal0, uPal2, 0.56);
   vec3 prismRim = mix(uPal1, uPal2, 0.62);
   float spill = exp(-max(0.0, r - rad) * 4.4) * rimEnv * (0.28 + 0.10 * uKick);
@@ -129,45 +125,35 @@ void main() {
   vec3 colA = texture(uA, v_uv).rgb;
   vec3 colB = texture(uB, v_uv).rgb;
 
-  // Cold-press paper fibre & broad sumi-e watercolour absorption front (non-linear organic wave, never a plain dissolve).
   float nCoarse = fbm3(p * 1.42 + vec2(3.1, -1.7));
   float nMed = vnoise(p * 4.8 + vec2(nCoarse * 1.6, -nCoarse * 1.2));
   float tooth = vnoise(gl_FragCoord.xy * 0.46);
   float fibre = 0.5 * (vnoise(p * vec2(96.0, 12.0)) + vnoise(p * vec2(12.0, 96.0)));
 
-  // Organic watercolour absorption blooms from the centre + secondary cotton-paper pools.
   float pool1 = length(p - vec2(-0.18, 0.10)) * 0.42;
   float pool2 = length(p - vec2(0.38, -0.20)) * 0.46;
   float radial = clamp(min(pool1, pool2), 0.0, 1.0);
 
-  // Dark cosmic space absorbs into paper slightly earlier; bright glowing filaments linger briefly before quenching to ink!
   float peakA = max(colA.r, max(colA.g, colA.b));
   float strand = smoothstep(0.14, 0.68, peakA);
   float core = smoothstep(0.36, 0.92, peakA);
   float front = nCoarse * 0.36 + nMed * 0.16 + radial * 0.34 + strand * 0.14;
 
-  // Local paper-soak progress spread smoothly across uP 0..1 (broad organic watercolour edge at early, mid, and late).
   float sweep = uP * 1.32 - 0.16;
   float soak = smoothstep(front - 0.25, front + 0.25, sweep);
   float wetRim = 4.0 * soak * (1.0 - soak);
 
-  // Archival cotton paper texture emerging as darkness bleaches away.
   vec3 paperTex = uPaper * (0.955 + 0.045 * nCoarse + 0.025 * (tooth - 0.5) + 0.015 * (fibre - 0.5));
   vec3 hueA = colA / max(peakA, 0.06);
 
-  // Glowing strands invert and condense into dark wet India ink + watercolour pigment right on the paper tooth!
   vec3 pigColor = mix(uWashA * 0.62 + uWashB * 0.22, hueA * 0.65, 0.45);
   vec3 cooledStrand = mix(paperTex, mix(pigColor, uInk, smoothstep(0.18, 0.78, core)), strand * (0.86 + 0.14 * tooth));
-
-  // Wet-edge capillary watercolour drying ring along the advancing absorption boundary.
   vec3 dampPaper = mix(paperTex, paperTex * mix(vec3(1.0), pigColor * 0.82 + vec3(0.12), 0.55), wetRim * (0.45 + 0.28 * tooth));
 
-  // Cool from luminous colA -> damp ink-condensed paper -> drying watercolour under-wash.
   float coolToInk = smoothstep(0.10, 0.58, soak);
   vec3 midState = mix(colA, mix(dampPaper, cooledStrand, strand), coolToInk);
   midState += mix(uWashA, uInk, 0.45) * wetRim * strand * 0.18;
 
-  // Detect Act III's live-drawn ink strokes & watercolour washes relative to bare cotton paper.
   float drawnB = clamp(length(uPaper - colB) * 2.7, 0.0, 1.0);
   float revealB = smoothstep(0.42, 0.96, soak) * smoothstep(0.18, 0.92, uP);
   float strokeTakeover = clamp(revealB + drawnB * smoothstep(0.24, 0.70, soak) * 0.82, 0.0, 1.0);
@@ -176,8 +162,10 @@ void main() {
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-  // Handover 3 -> 1: Lifted solid 3D sketch fills in with sunlight, sky, and extruded architectural mass.
-  const HO_3TO1_FS = HEAD + `
+  // Handover 3 -> 4: The drawing becomes the machine.
+  // Act III's gear-study study (uA) and Act IV's 1:1 flat drafted-to-brass orrery (uB) share the exact same
+  // cotton paper & organic alchemy wave: ink lines on paper ignite into polished brass chamfers as paper darkens to slate.
+  const HO_3TO4_FS = HEAD + `
 uniform sampler2D uA, uB;
 uniform vec2 uRes, uTexel;
 uniform float uP, uTime, uKick;
@@ -202,44 +190,103 @@ float vnoise(vec2 p) {
 void main() {
   if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
   if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
+  float asp = uRes.x / max(uRes.y, 1.0);
+  vec2 q = (v_uv - 0.5) * vec2(asp * 2.0, 2.0);
 
   vec3 colA = texture(uA, v_uv).rgb;
   vec3 colB = texture(uB, v_uv).rgb;
-  // Crisp architectural edge detection on incoming Act I blocks (2 cheap taps).
-  vec3 colBx = texture(uB, clamp(v_uv + vec2(uTexel.x * 1.4, 0.0), vec2(0.0), vec2(1.0))).rgb;
-  vec3 colBy = texture(uB, clamp(v_uv + vec2(0.0, uTexel.y * 1.4), vec2(0.0), vec2(1.0))).rgb;
-  float edgeB = smoothstep(0.045, 0.24, length(colB - colBx) + length(colB - colBy));
 
+  // Exact same organic paper-fibre alchemy front as Act IV's SCENE_FS / BACKDROP_FS!
+  float n1 = vnoise(q * 2.4 + vec2(2.7, -1.3));
+  float n2 = vnoise(q * 6.4 + vec2(-n1 * 1.5, n1 * 1.3));
+  float rad = clamp(length(q) * 0.52, 0.0, 1.0);
+  float front = rad * 0.56 + n1 * 0.28 + n2 * 0.16;
+  float metalMask = smoothstep(front - 0.14, front + 0.14, uP * 1.46 - 0.20);
+  float frontBand = 4.0 * metalMask * (1.0 - metalMask);
+
+  // Extract Act III's crisp compass/tooth/dimension ink strokes relative to archival cotton paper
   float lumA = dot(colA, vec3(0.299, 0.587, 0.114));
   float paperLum = dot(uPaper, vec3(0.299, 0.587, 0.114));
-  // Sketchbook India ink & graphite strokes from Act III.
-  float inkA = smoothstep(0.11, 0.46, paperLum - lumA);
-  // Subtle paper-tooth grain that stays on the rising painted surfaces before solidifying into matte 3D stone.
-  float tooth = vnoise(gl_FragCoord.xy * 0.52);
-  float nWave = vnoise(v_uv * 5.2 + vec2(1.7, 3.4));
+  float inkA = smoothstep(0.08, 0.42, paperLum - lumA);
+  float lumB = dot(colB, vec3(0.299, 0.587, 0.114));
+  float inkB = smoothstep(0.08, 0.40, paperLum - lumB);
 
-  // Organic architectural-core outward fill + directional sunlight wash (zero straight diagonal band).
-  float sunCoord = dot(v_uv - 0.5, vec2(0.45, -0.52)) + 0.5;
-  float radCenter = clamp(length((v_uv - 0.5) * vec2(1.18, 1.05)) * 1.15, 0.0, 1.0);
-  float fillFront = radCenter * 0.44 + sunCoord * 0.28 + nWave * 0.22 + (1.0 - inkA) * 0.06;
-  float fill = smoothstep(fillFront - 0.22, fillFront + 0.22, uP * 1.38 - 0.19);
+  // On the paper side (metalMask == 0): Act III's dimension lines & live pen nibs share the exact same sheet with
+  // Act IV's 1:1 registered gear contours via multiplicative ink transfer (crisp lines, zero blowout!).
+  float plateLock = smoothstep(0.02, 0.24, uP);
+  vec3 paperMerged = mix(colA, min(colA, colB * 1.01), plateLock * 0.90);
+  // Hand cleanly over to Act IV's own darkening paper-to-slate & brass render along the exact same front
+  float takeB = smoothstep(0.06, 0.52, metalMask);
+  vec3 col = mix(paperMerged, colB, clamp(takeB + smoothstep(0.28, 0.62, uP) * 0.35 * (1.0 - inkA * 0.5), 0.0, 1.0));
+  // Subtle warm antique-brass glint strictly on the dark-side crossing edge of the inked line ridges
+  vec3 brassGlint = mix(uPal0, uPal1, 0.52);
+  float lineIgnite = max(inkA, inkB) * frontBand * smoothstep(0.28, 0.65, metalMask) * (1.0 - smoothstep(0.84, 0.98, uP));
+  col += brassGlint * lineIgnite * (0.28 + 0.10 * uKick);
 
-  // Phase 1: Architectural mass & surrounding paper fill with sunlit colour; subtle cotton tooth breathes on surfaces.
-  vec3 filled = mix(colA, colB, fill);
-  float cardGrain = sin(PI * uP) * (1.0 - smoothstep(0.68, 0.96, uP));
-  filled *= 1.0 + (tooth - 0.5) * 0.042 * cardGrain;
+  col = mix(col, colB, smoothstep(0.88, 0.995, uP));
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
 
-  // Phase 2: Act III ink dissolves cleanly while crisp blueprint contours hug Act I's rising, extruding 3D blocks!
-  float inkKeepA = inkA * smoothstep(0.0, 0.14, uP) * (1.0 - smoothstep(0.28, 0.66, uP));
-  float inkBuildB = edgeB * smoothstep(0.12, 0.42, uP) * (1.0 - smoothstep(0.64, 0.95, uP));
-  float inkLine = clamp(max(inkKeepA * 0.75, inkBuildB * 0.72), 0.0, 0.85);
-  vec3 col = mix(filled, uInk * 0.92 + colB * 0.18, inkLine);
+  // Handover 4 -> 1: The ratchet that climbs forever becomes the staircase that climbs forever.
+  // Act IV's climbing escape crown (uA) turns to Act I's exact isometric angle and cools from brushed brass to sunlit
+  // pastel stone on a brightening sky, while Act I's Penrose stairs (uB) rise along the exact same silhouette & light.
+  const HO_4TO1_FS = HEAD + `
+uniform sampler2D uA, uB;
+uniform vec2 uRes, uTexel;
+uniform float uP, uTime, uKick;
+uniform vec3 uPal0, uPal1, uPal2;
+const float PI = 3.14159265;
 
-  // Phase 3: Warm directional architectural sunlight glaze unifying paper warmth and sunlit 3D sky.
-  float sunWarm = exp(-pow(fill - 0.5, 2.0) * 14.0) * sin(PI * uP);
-  col += mix(uPal1, uPal2, 0.62) * sunWarm * (0.11 + 0.04 * uKick);
+float h21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(h21(i), h21(i + vec2(1.0, 0.0)), u.x),
+    mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
 
-  col = mix(col, colB, smoothstep(0.88, 0.99, uP));
+void main() {
+  if (uP <= 0.0005) { o = texture(uA, v_uv); return; }
+  if (uP >= 0.9995) { o = texture(uB, v_uv); return; }
+  float asp = uRes.x / max(uRes.y, 1.0);
+  vec2 q = (v_uv - 0.5) * vec2(asp, 1.0);
+
+  vec3 colA = texture(uA, v_uv).rgb;
+  vec3 colB = texture(uB, v_uv).rgb;
+
+  // Cheap 2-tap architectural step-edge detection on Act IV's cooling ratchet & Act I's rising Penrose stairs
+  vec3 colAx = texture(uA, clamp(v_uv + vec2(uTexel.x * 1.4, 0.0), vec2(0.0), vec2(1.0))).rgb;
+  vec3 colAy = texture(uA, clamp(v_uv + vec2(0.0, uTexel.y * 1.4), vec2(0.0), vec2(1.0))).rgb;
+  vec3 colBx = texture(uB, clamp(v_uv + vec2(uTexel.x * 1.4, 0.0), vec2(0.0), vec2(1.0))).rgb;
+  vec3 colBy = texture(uB, clamp(v_uv + vec2(0.0, uTexel.y * 1.4), vec2(0.0), vec2(1.0))).rgb;
+  float edgeA = smoothstep(0.05, 0.24, length(colA - colAx) + length(colA - colAy));
+  float edgeB = smoothstep(0.045, 0.22, length(colB - colBx) + length(colB - colBy));
+
+  // Organic sunlit architectural wave: tightens cleanly around the squared-off climbing loop -> Penrose stairs
+  float nWave = vnoise(q * 4.2 + vec2(1.9, -2.4)) * 0.65 + vnoise(q * 8.8 + vec2(-3.1, 1.5)) * 0.35;
+  float sunDirCoord = dot(v_uv - 0.5, vec2(0.38, -0.54)) + 0.5;
+  float radLoop = clamp(length(q * vec2(1.10, 1.18)) * 1.15, 0.0, 1.0);
+  float front = radLoop * 0.42 + sunDirCoord * 0.34 + nWave * 0.24;
+  // Hold Act IV's squaring-off & brass-to-stone cooling through p ~ 0.40, then hand smoothly into Act I's rising stairs!
+  float stoneFill = smoothstep(front - 0.18, front + 0.18, uP * 1.52 - 0.28);
+  float frontBand = 4.0 * stoneFill * (1.0 - stoneFill);
+
+  vec3 col = mix(colA, colB, stoneFill);
+
+  // Subtle sunlit limestone edge catchlight uniting the squared climbing crown & rising Penrose treads
+  float sharedEdge = mix(edgeA, edgeB, smoothstep(0.35, 0.68, uP)) * sin(PI * uP);
+  vec3 sunWarm = mix(uPal1, uPal2, 0.68);
+  col += sunWarm * sharedEdge * (0.11 + 0.05 * uKick) * (1.0 - smoothstep(0.75, 0.98, uP));
+  col += mix(uPal0, sunWarm, 0.62) * frontBand * sin(PI * uP) * 0.055;
+
+  col = mix(col, colB, smoothstep(0.88, 0.995, uP));
   o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
@@ -259,13 +306,13 @@ void main() {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  const HO_KINDS = ['1to2', '2to3', '3to1'];
+  const HO_KINDS = ['1to2', '2to3', '3to4', '4to1'];
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'One continuous three-act journey: impossible architecture, cosmic light and glass, and a living sketchbook.',
+    description: 'One continuous four-act journey: impossible architecture, cosmic light and glass, living sketchbook, and impossible clockwork.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -275,8 +322,8 @@ void main() {
     create(ctx) {
       const G = ctx.gl, gl = G.gl;
       const actsNs = DotViz._paradoxActs || {};
-      if (!actsNs.act1 || !actsNs.act2 || !actsNs.act3) {
-        throw new Error('Paradox join requires act1, act2, and act3 to be loaded first.');
+      if (!actsNs.act1 || !actsNs.act2 || !actsNs.act3 || !actsNs.act4) {
+        throw new Error('Paradox join requires act1, act2, act3, and act4 to be loaded first.');
       }
 
       // Deterministic per-act context proxies sharing live getters (mode, quality, palette, settings, etc.).
@@ -305,13 +352,15 @@ void main() {
         actsNs.act1.create(makeSubCtx('act1')),
         actsNs.act2.create(makeSubCtx('act2')),
         actsNs.act3.create(makeSubCtx('act3')),
+        actsNs.act4.create(makeSubCtx('act4')),
       ];
 
       // Handover shaders (tiny fullscreen programs compiled once).
       const hoProgs = {
         '1to2': makeProgram(G, HO_1TO2_FS),
         '2to3': makeProgram(G, HO_2TO3_FS),
-        '3to1': makeProgram(G, HO_3TO1_FS),
+        '3to4': makeProgram(G, HO_3TO4_FS),
+        '4to1': makeProgram(G, HO_4TO1_FS),
       };
 
       // Adaptive-budget offscreen handover targets (allocated lazily on first handover).
@@ -361,8 +410,8 @@ void main() {
         }
       }
 
-      // ---- Three-act journey state
-      let curAct = 0;          // 0 = Act I, 1 = Act II, 2 = Act III
+      // ---- Four-act journey state
+      let curAct = 0;          // 0 = Act I, 1 = Act II, 2 = Act III, 3 = Act IV
       let actBeats = 0;        // beats elapsed in the current act
       let ho = null;           // active handover: { from, to, kind, beats, dur, p, startT, posed }
       let posed = false;       // true when locked by pose()
@@ -372,7 +421,7 @@ void main() {
       const handoffLog = [];
 
       function startHandoff(fromIdx, tNow, home) {
-        const toIdx = (fromIdx + 1) % 3;
+        const toIdx = (fromIdx + 1) % 4;
         const kind = HO_KINDS[fromIdx];
         const dur = home ? 16 : 12; // 6 s @ 120 BPM (8 s in calm home mode)
         if (acts[toIdx].prepareHandoff) acts[toIdx].prepareHandoff(kind, 'in');
@@ -413,8 +462,8 @@ void main() {
 
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
-        //  - Explicit act poses `{ act: 1 | 2 | 3, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to1', p: 0..1, outPose?, inPose? }`
+        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4, ... }` -> that act directly
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
@@ -426,24 +475,26 @@ void main() {
           if (spec.handoff) {
             const idx = HO_KINDS.indexOf(spec.handoff);
             const fromIdx = idx >= 0 ? idx : 0;
-            const toIdx = (fromIdx + 1) % 3;
+            const toIdx = (fromIdx + 1) % 4;
             const kind = HO_KINDS[fromIdx];
             posed = true;
             curAct = fromIdx;
             if (spec.outPose && acts[fromIdx].pose) acts[fromIdx].pose(spec.outPose);
             else if (fromIdx === 0) acts[0].pose({ a: 'cathedral', at: 10 });
             else if (fromIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.45 });
-            else if (fromIdx === 2) acts[2].pose({ a: 'stairs', at: 16, lift: 1.0 });
+            else if (fromIdx === 2) acts[2].pose({ a: 'gears', at: 12, lift: 0.0 });
+            else if (fromIdx === 3) acts[3].pose({ a: 'escapement', at: 1.5 });
 
             if (spec.inPose && acts[toIdx].pose) acts[toIdx].pose(spec.inPose);
             else if (toIdx === 0) acts[0].pose({ a: 'stairs', at: 14 });
             else if (toIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.35 });
             else if (toIdx === 2) acts[2].pose({ a: 'stairs', at: 0, lift: 0.10 });
+            else if (toIdx === 3) acts[3].pose({ a: 'orrery', at: 1.0 });
 
             ho = { from: fromIdx, to: toIdx, kind, beats: 0, dur: 12, p: spec.p == null ? 0.5 : clamp(spec.p), startT: 0, posed: true };
             return;
           }
-          const actNum = spec.act != null ? clamp(Math.round(spec.act), 1, 3) : 1;
+          const actNum = spec.act != null ? clamp(Math.round(spec.act), 1, 4) : 1;
           posed = true;
           ho = null;
           curAct = actNum - 1;
@@ -453,7 +504,7 @@ void main() {
         // Combined morph & handover trace for recording & continuity metrics.
         trace() {
           const all = handoffLog.slice();
-          for (let i = 0; i < 3; i++) {
+          for (let i = 0; i < 4; i++) {
             const tr = acts[i].trace ? acts[i].trace() : [];
             for (const item of tr) all.push(item);
           }
@@ -490,6 +541,7 @@ void main() {
 
           // ---- inter-act journey scheduler (skipped when frozen by pose())
           let suppressMorph = false;
+          let prepareExit = null;
           if (!posed) {
             if (ho) {
               ho.beats += db;
@@ -502,11 +554,15 @@ void main() {
               }
             } else {
               actBeats += db;
-              // ~46–50 s per act at 120 BPM (92–100 beats), longer & calmer in home mode (~72 s).
-              const targetBeats = (home ? 144 : 92) / pace;
-              if (actBeats >= targetBeats - 14) suppressMorph = true;
+              // ~36-42 s per act at 120 BPM (72-84 beats) + 6 s handover so all 4 acts & handovers complete
+              // and Act I returns before 3 minutes; home mode stays longer & calmer (~64 s per act).
+              const targetBeats = (home ? 128 : 72) / pace;
+              const nextHoKind = HO_KINDS[curAct];
+              if (actBeats >= targetBeats - 24) prepareExit = nextHoKind;
+              if (actBeats >= targetBeats - 12) suppressMorph = true;
               const activeMorph = acts[curAct].isMorphing ? acts[curAct].isMorphing() : false;
-              if (actBeats >= targetBeats && !activeMorph && (barEdge || actBeats >= targetBeats + 8)) {
+              const exitReady = acts[curAct].isReadyForExit ? acts[curAct].isReadyForExit(nextHoKind) : true;
+              if (actBeats >= targetBeats && !activeMorph && ((exitReady && (barEdge || actBeats >= targetBeats + 12)) || actBeats >= targetBeats + 20)) {
                 startHandoff(curAct, t, home);
               }
             }
@@ -514,7 +570,7 @@ void main() {
 
           // ---- outside a handover: only the active act runs, straight to screen (zero overhead!)
           if (!ho) {
-            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph });
+            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit });
             return;
           }
 
