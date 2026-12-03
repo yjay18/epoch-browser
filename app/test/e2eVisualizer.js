@@ -1441,7 +1441,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         const act = document.querySelector('#act');
         if (act.querySelector('option[value="6"]')?.textContent !== 'Shadow play') return false;
         act.value = '6'; act.onchange();
-        return view.inst.stats.act === 6 && view.inst.stats.handoff === null;
+        const { act: current, handoff, shadow } = view.inst.stats;
+        return current === 6 && handoff === null && shadow.chapter === 'lamp' &&
+          shadow.beat === 0 && shadow.setPieces.every(cue => cue === null);
       })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
       await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);

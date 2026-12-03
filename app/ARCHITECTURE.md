@@ -14612,3 +14612,29 @@ city, then returns around it to follow the staircase. Each ray can hit
 the sheet, the far wall or the floor on either side. The sheet shelters
 the floor behind it from the projectors. Focus settles on the stairs as
 they come into view.
+
+## 306. Music-locked projection set pieces in Shadow play
+
+Amends §§302–305. A seeded Voronoi tessellation shares one punched paper
+drawing across 559 instanced pieces. The renderer puts each piece at its own
+depth along a point lamp's ray. It uses the same geometry in the depth atlas
+and the view. At the locked pose the receiver can sample the drawing
+directly. The pieces move along the rays while the cast stays registered.
+The camera visits the lamp axis, then the pieces assemble for a second lamp
+on the other wall.
+
+The endless staircase uses the same wall-space construction for its treads
+and risers. Its last landing shares the first landing's projection even
+though the two are separated in the room. One ball follows the stair at one
+step per beat. On the second drop the treads leave their projection rays
+and move into the solid flight. The lamps swing away from the wedge's fixed
+design positions and return on a phrase downbeat. The drop waves use short
+fixtures along the ceiling. Each active fixture contributes to the wall
+light, haze and paper shadows.
+
+The 360-beat fixture fires the city and stair releases at beats 96 and 288.
+Live releases arm around their scheduled beats and use the first eligible
+drop, with a bar downbeat fallback. The same score scales to 72- and
+128-beat review clocks and 480 beats on Home. Jumping to Act VI resets the
+two release cues. The Node score check samples both city drawings, the
+stair projection join, camera continuity and the real fixture's drop edges.

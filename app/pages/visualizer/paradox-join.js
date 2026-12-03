@@ -636,6 +636,7 @@ void main() { o = texture(uImage, v_uv); }`);
             hoP: ho ? +ho.p.toFixed(3) : 0,
             hoW, hoH, W, H,
             handoffs: handoffLog.slice(),
+            ...(ORDER[curAct]==='act6'?{shadow:acts[curAct].stats}:{}),
           };
         },
 
@@ -688,7 +689,7 @@ void main() { o = texture(uImage, v_uv); }`);
 
           // ---- outside a handover: only the active act runs, straight to screen (zero overhead!)
           if (!ho) {
-            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit, durationBeats: targetBeats });
+            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit, durationBeats: targetBeats, barEdge });
             return;
           }
 

@@ -183,6 +183,8 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 
 §302 adds `node test/paradox-act6-score.js` for the eight Shadow play cues at 72, 128, 360 and 480 beats, camera motion, and the two-sided paper screen. The hidden visualizer suite checks that the Act menu jumps to Shadow play. The render-queue poses use `act: 6` or standalone `act6` and handovers `5to6` and `6to1`. For 4K timings, the queue forces a GPU readback per sampled frame. Use `acts=360` for the full standalone score and the default clock for the six-act review journey.
 
+§306 extends the Shadow play score check to both tessellated city casts, the stair gap and exact fixture drop events at beats 96 and 288, including quiet-clock fallback. The Act menu assertion also checks the opening cue and clears the release history on entry.
+
 §303 adds lamp-axis camera coverage to the Act VI score check. When a render-queue batch mixes standalone acts and journey handovers, set `use: "paradox"` on each handover shot so a reused review page selects the journey before applying its pose.
 
 §305 extends the Act VI score check to all seven chapter boundaries and samples the full 180-second camera path at 30 Hz. It checks eye and lens continuity, viewing distance, per-frame travel and rotation, and clearance around the paper on both crossings.

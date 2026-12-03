@@ -151,6 +151,8 @@
   let simLastSnare = -1;
   let simLastHat = -1;
   let forcedEntered = false;
+  let fixtureSection = null;
+  let fixtureTime = -1;
 
   function resetLiveState() {
     globalPeak = 0.08; onsetPeak = 0; lpPeak = 0.08; hpPeak = 0.04;
@@ -883,11 +885,16 @@
       resetLiveState();
     },
     fixture(t, section) {
-      if (section !== forcedSection) setForcedSection(section);
+      if (t < fixtureTime || (section || null) !== forcedSection) {
+        fixtureSection = null;
+        simLastBeat = simLastSnare = simLastHat = -1;
+        setForcedSection(section);
+      }
+      fixtureTime = t;
       A.beat = A.kick.hit = A.snare.hit = A.hat.hit = false;
       updateSimulated(t, 1 / 60);
-      A.drop = A.section === 'drop' && !forcedEntered;
-      if (A.drop) forcedEntered = true;
+      A.drop = A.section === 'drop' && fixtureSection !== 'drop';
+      fixtureSection = A.section;
       if (A.beat) A.beatCount++;
       A.pulse = A.beat ? 1 : Math.max(0, A.pulse - 3.2 / 60);
       return A;

@@ -2,7 +2,12 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { boundaries, chapters, cue, shot, classicLamps, classicCenter, projectionBasis } = require('../pages/visualizer/paradox-act6');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {
+  boundaries, chapters, cue, shot, classicLamps, classicCenter, projectionBasis, lampStops,
+  scoreClock, cityDistance, cityPieces, drawingField, fieldSize, polygonDistance, stairPieces, alongRay, stairLamp,
+} = require('../pages/visualizer/paradox-act6');
 
 assert.equal(boundaries[0], 0);
 assert.equal(boundaries.at(-1), 360);
@@ -29,7 +34,7 @@ for (const duration of [72, 128, 360, 480]) {
 }
 const three = chapters.indexOf('three');
 const center = classicCenter;
-for (const [i, progress] of [.25, .56, .78].entries()) {
+for (const [i, progress] of lampStops.slice(1,-1).entries()) {
   const lamp = classicLamps[i];
   const [eye, aim] = shot(three, progress);
   const view = eye.map((x, i) => x - center[i]);
@@ -94,4 +99,87 @@ for (let frame = 0; frame <= 180 * 30; frame++) {
   previous = { eye, forward, right };
 }
 assert.deepEqual(crossings, ['screen', 'stairs']);
-console.log('paradox-act6: eight continuous cues, three lamp axes and an orbit around both sides of the paper ok');
+// Use the browser fixture itself, with a stub for its unrelated energy noise.
+const window = { DotViz: { util: {
+  clamp: (x, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, x)),
+  fract: x => x - Math.floor(x),
+  noise3: () => 0,
+} } };
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/visualizer/audio'), 'utf8'), { window });
+const musical = scoreClock(), quiet = scoreClock();
+let barPhase = 0;
+const fixtureDrops = [];
+for (let frame=0;frame<=10800;frame++) {
+  const audio=window.DotVizAudio.fixture(frame/60,null);
+  if(audio.drop) fixtureDrops.push(frame/30);
+  const bar=audio.barPhase<barPhase-.5;
+  barPhase=audio.barPhase;
+  musical.advance(frame/30,360,audio.drop,bar);
+  // A quiet song with its bar shifted one beat must finish both phrases.
+  quiet.advance(frame/30,360,false,frame%120===30);
+}
+assert.deepEqual(fixtureDrops,[96,288]);
+assert.deepEqual(musical.fired,[{beat:96,trigger:'drop'},{beat:288,trigger:'drop'}]);
+assert.deepEqual(quiet.fired,[{beat:97,trigger:'bar'},{beat:289,trigger:'bar'}]);
+const reviewClock=scoreClock(), homeClock=scoreClock();
+for (let beat=0;beat<=480;beat+=.25) {
+  const onBar=beat%4===0;
+  reviewClock.advance(beat,72,false,onBar);
+  homeClock.advance(beat,480,beat===127||beat===383,onBar);
+}
+assert.deepEqual(reviewClock.fired,[{beat:20,trigger:'bar'},{beat:60,trigger:'bar'}]);
+assert.deepEqual(homeClock.fired,[{beat:127,trigger:'drop'},{beat:383,trigger:'drop'}]);
+
+const pieces=cityPieces();
+assert.ok(pieces.length>=300&&pieces.length<=600);
+const buckets=new Map();
+for (const piece of pieces) {
+  const ranges=[0,1].map(k=>piece.points.map(q=>q[k]));
+  for(let y=Math.floor(Math.min(...ranges[1])*10);y<=Math.floor(Math.max(...ranges[1])*10);y++) {
+    for(let x=Math.floor(Math.min(...ranges[0])*10);x<=Math.floor(Math.max(...ranges[0])*10);x++) {
+      const key=y*80+x;
+      if(!buckets.has(key)) buckets.set(key,[]);
+      buckets.get(key).push(piece.points);
+    }
+  }
+}
+const field=drawingField(), [width,height]=fieldSize;
+function rasterDistance(x,y,channel) {
+  const u=x*width/8-.5,v=y*height/5.5-.5;
+  const ix=Math.floor(u),iy=Math.floor(v),fx=u-ix,fy=v-iy;
+  const pixel=(i,j)=>field[(Math.min(height-1,Math.max(0,j))*width+Math.min(width-1,Math.max(0,i)))*4+channel];
+  return ((pixel(ix,iy)*(1-fx)+pixel(ix+1,iy)*fx)*(1-fy)+
+    (pixel(ix,iy+1)*(1-fx)+pixel(ix+1,iy+1)*fx)*fy)/255*.32-.16;
+}
+const metrics=[];
+for (let image=0;image<2;image++) {
+  let target=0,picked=0,leak=0;
+  for(let j=0;j<550;j++) for(let i=0;i<800;i++) {
+    const x=(i+.413)/100,y=(j+.627)/100;
+    const inside=cityDistance(x,y,image)<=0;
+    const cells=buckets.get(Math.floor(y*10)*80+Math.floor(x*10));
+    // The mesh on its projection rays is its wall cell, clipped by the actual
+    // bilinear WebGL texture, with the same edge tolerance as the shader.
+    const filled=cells&&rasterDistance(x,y,image)<=.0009&&
+      cells.some(poly=>polygonDistance(x,y,poly)<=0);
+    if(inside) { target++; if(filled) picked++; }
+    else if(filled) leak++;
+  }
+  assert.ok(picked/target>=.995, `Image ${image} coverage ${picked/target}`);
+  assert.ok(leak/target<.005, `Image ${image} leak ${leak/target}`);
+  metrics.push(`${(picked/target*100).toFixed(3)}% coverage, ${(leak/target*100).toFixed(3)}% leak`);
+}
+
+const steps=stairPieces(), first=steps[0], last=steps.at(-1);
+const project=point=>{
+  const factor=stairLamp[0]/(stairLamp[0]-point[0]);
+  return [2,1].map(k=>stairLamp[k]+(point[k]-stairLamp[k])*factor);
+};
+let error=0;
+for (const [end,start] of [[last.tread[1],first.tread[0]],[last.tread[2],first.tread[3]]]) {
+  const a=alongRay(stairLamp,end,last.depth), b=alongRay(stairLamp,start,first.depth);
+  assert.ok(distance(a,b)>2, 'The join must have a visible gap in the room');
+  error=Math.max(error,distance(project(a),project(b))*1080/5.5);
+}
+assert.ok(error<=.5,`The stair ends miss by ${error} px`);
+console.log(`paradox-act6: eight camera cues, drops at ${fixtureDrops.join(' and ')}, ${pieces.length} pieces (${metrics.join(' / ')}), stair gap ${error.toFixed(5)} px ok`);
