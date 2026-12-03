@@ -62,7 +62,9 @@ module.exports = async ({ S, check, until, tabs, W, loaded, P0, PB, mainExports,
       await Q(`q('#intoProfile').value=${JSON.stringify(target.id)};q('#intoProfile').dispatchEvent(new Event('change'));for(const n of q('#pCats').querySelectorAll('input'))n.checked=true;q('#pGo').click();return true`);
       await until(() => Q(`return !q('#s-summary').hidden && !q('#pGo').disabled && q('#preview').hidden`), 20000);
       const table = await Q(`return [...q('#reportRows').querySelectorAll('tr')].slice(1).map(r=>[...r.cells].map(c=>c.textContent))`);
-      tabs.close(ip); ip = null;
+      await Q(`q('#importDone').click();return true`);
+      check('Done closes the completed Import tab', !!await until(() => !tabs.has(ip)) && tabs.has(before));
+      ip = null;
       return Object.fromEntries(table.filter(r => r.length === 5).map(r => [r[0], r.slice(1).map(Number)]));
     };
     const all = await ui();

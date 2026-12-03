@@ -1,6 +1,6 @@
 // Import controls mounted in the trusted shell. Source strings use textContent; secrets never reach this view.
 'use strict';
-window.DotImportMount = function(root, api, on) {
+window.DotImportMount = function(root, api, on, closeImport) {
 const entered=new WeakSet();
 const enterRows=box=>{if(window.DotPageMotion)return window.DotPageMotion.rows(box);if(!box.children.length||entered.has(box))return;entered.add(box);[...box.children].slice(0,8).forEach((row,i)=>{row.style.animation='page-row var(--t-base) var(--ease-out) backwards';row.style.animationDelay='calc(18ms * '+i+' * var(--motion-k,1))';});};
 const sentence=window.DotCopy?.sentence||(text=>text);
@@ -80,6 +80,7 @@ function summary(r) {
   $('s-summary').scrollIntoView({ block: 'start' });
   return 'Import complete';
 }
+$('importDone').onclick = closeImport;
 $('copyReport').onclick = async () => { if (report) { const r = await api.copyReport(report); status('reportStatus', r.ok ? 'Report copied' : fail(r), !r.ok); } };
 $('trashCsv').onclick = async () => { if (!report?.trashFileId) return; const r = await api.trashCsv(report.trashFileId); status('reportStatus', r.ok ? 'CSV moved to Trash' : fail(r), !r.ok); if (r.ok) $('trashCsv').hidden = true; };
 $('safariAccess').onclick = () => api.safariAccess();

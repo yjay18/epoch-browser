@@ -35,7 +35,8 @@ module.exports = async ({ verify } = {}) => {
   const window = {}, context = vm.createContext({ window, URL, document: { createElement: tag => new Element(tag) } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import-samples.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/import.js'), 'utf8'), context);
-  const view = window.DotImportMount(root, api, (name, fn) => { events[name] = fn; }); await view.refresh();
+  let finished = false;
+  const view = window.DotImportMount(root, api, (name, fn) => { events[name] = fn; }, () => { finished = true; }); await view.refresh();
   assert.match($('browsers').children[0].style.animation,/page-row/);await view.refresh();assert.equal($('browsers').children[0].style.animation,undefined,'metadata refresh does not replay the initial row entry');
   await $('browsers').querySelector('button').click();
   assert.equal(requests[0].sourceProfile, 'Default', 'single profile uses its folder, never its display name');
@@ -51,6 +52,7 @@ module.exports = async ({ verify } = {}) => {
   await $('pGo').click(); assert.equal(applied[0].want.cookies, true); assert.equal(applied[0].want.cards, true); assert.equal(applied[0].target, 'target'); assert.equal(applied[0].extensionIds[0], 'a'.repeat(32));
   assert.equal($('s-summary').hidden, false); assert.ok($('backupPath').textContent.includes('import-backups')); assert.ok($('reportRows').textContent.includes('Updated'));
   await $('copyReport').click(); assert.equal(copied.length, 1); await $('trashCsv').click(); assert.deepEqual(trashed, [7]);
+  await $('importDone').click(); assert.equal(finished, true);
   events['import:progress']({ category: 'cookies', done: 500, total: 11000 }); assert.ok($('stBrowser').textContent.includes('500 / 11,000'));
   // The shell controller must not detect browser metadata before the owner opens Import.
   const controllerEvents = {}, body = new Element('body'), head = new Element('head'); let current = { internal: '' }, mounts = 0, refreshes = 0;

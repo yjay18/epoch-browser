@@ -16,6 +16,8 @@ Never run importers on real browser profiles in tests. Stage and verify before s
 
 ## Current rules
 
+Done closes the active Import tab from the completed report.
+
 §283 limits direct Windows browser imports to Chrome and Edge bookmarks and history. §301 enables About update controls on packaged Windows. Windows x64 verifies the signed installer hash and MZ header, then launches NSIS at quit.
 
 §267 clears staged early builds on opt-out and checks the current channel before staging is marked ready and at install entry. Pending restart prompts apply only to their original candidate.

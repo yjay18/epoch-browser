@@ -48,14 +48,15 @@ function writeIco() {
   const pngs = [];
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-ico-'));
   try {
-  let offset = header.length;
+    let offset = header.length;
     for (const [i, size] of sizes.entries()) {
-      const name = (size === 64 ? 'icon_32x32@2x' : `icon_${size}x${size}`) + '.png';
-      let file = path.join(SET, name);
-      if (size === 24 || size === 48) {
-        file = path.join(temp, name);
-        execFileSync('/usr/bin/sips', ['-z', String(size), String(size), path.join(SET, 'icon_256x256.png'), '--out', file]);
-      }
+      // Crop Apple's transparent plate margin before sizing the Windows taskbar image.
+      const sourceSize = size <= 32 ? 32 : size <= 64 ? 64 : size;
+      const name = sourceSize === 64 ? 'icon_32x32@2x.png' : `icon_${sourceSize}x${sourceSize}.png`;
+      const crop = String(Math.ceil(sourceSize * 0.81));
+      const file = path.join(temp, `win-${size}.png`);
+      execFileSync('/usr/bin/sips', ['-c', crop, crop, path.join(SET, name), '--out', file]);
+      execFileSync('/usr/bin/sips', ['-z', String(size), String(size), file]);
       const png = fs.readFileSync(file);
       const entry = 6 + i * 16;
       header[entry] = header[entry + 1] = size % 256;

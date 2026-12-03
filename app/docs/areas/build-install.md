@@ -16,6 +16,8 @@ Preserve fuses, VMP-before-signing, notarization and Team ID/update gates. MCP n
 
 ## Current rules
 
+Windows taskbar icon sizes use the full plate cropped from the macOS icon artwork.
+
 §283 adds the unsigned Windows x64 NSIS build via `npm run dist -- --win`. See the release runbook.
 
 §267 protects the ZIP and companion DMG referenced by either live channel from replacement. Every release checks the bundle version and the baked feed and update key against the release inputs. Promote checks an independently signed DMG digest before writing the site payload.
