@@ -393,10 +393,9 @@ vec3 paintedRoom(vec3 p,int wall,vec3 rd) {
       beam=max(beam,strength*.19);
     }
     if(beam<.005 || (uBack>.5 && i!=0)) continue;
-    vec3 tap=mapTap(i,v,ax);
+    vec3 tap=uCast==0?vec3(24.,1.,0.):mapTap(i,v,ax);
     float behind=smoothstep(.02,.24,dist-tap.x);
     float body=(1.-smoothstep(.055,.218,tap.y))*behind;
-    if(uCast==0) body=0.;
     float rim=(1.-smoothstep(.11,.47,tap.y+(cloud-.51)*.19))*tap.z*behind;
     float edge=stroke(tap.y-.11,.048,.045)*behind;
     float inkWeight=clamp(strength*1.30,0.,1.)*(i>=3?mix(.90,.58,uStage.y):1.);
@@ -871,7 +870,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             'uLamp','uAim','uJoint','uAnchor','uConeA','uCenter','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
             'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;
-          maps.bind(); use(shadow); G.drawFullscreen();
+          const casts=ctx.settings?.shadows!==false;
+          if(casts) { maps.bind(); use(shadow); G.drawFullscreen(); }
           material.bind(); use(scene);
           bind(maps.texture,0,scene.u.uMaps);
           const plate=handoff?.source;
@@ -879,7 +879,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           gl.uniform1i(scene.u.uHasPrint,plate?1:0);
           gl.uniform1f(scene.u.uMapSize,atlas);
           gl.uniform3fv(scene.u.uPaper,paper); gl.uniform3fv(scene.u.uWash,ink);
-          gl.uniform1i(scene.u.uCast,ctx.settings?.shadows===false?0:1);
+          gl.uniform1i(scene.u.uCast,casts?1:0);
           gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:67);
           G.drawFullscreen();
           volume.bind(); use(haze); bind(material.texture,0,haze.u.uScene); G.drawFullscreen();
