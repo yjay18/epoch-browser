@@ -33,33 +33,66 @@
     });
   }
 
+  // Neighbouring cues share the same eye, aim and lens at their join.
+  const opening = [[9.75,4.13,9.81], [1.73,2.38,1.73], 1.30];
+  const firstLight = [[8.60,3.86,8.78], [1.76,2.12,1.76], 1.22];
+  const threeShadows = [[7.95,3.71,8.22], [1.89,2.36,1.78], 1.31];
+  const folds = [[8.71,4.88,8.65], [1.89,2.60,1.78], 1.31];
+  const cityWide = [[8.08,4.27,7.80], [1.94,2.34,1.78], 1.27];
+  const gels = [[6.85,2.76,8.87], [2.05,1.75,1.96], 1.22];
+  const behindScreen = [[-5.85,2.40,4.55], [0,1.88,4.00], 1.04];
+  const stairReveal = [[5.86,3.11,7.87], [1.48,1.54,3.30], 1.29];
+  const lastLight = [[6.94,3.11,8.70], [1.85,1.89,2.54], 1.28];
+  const closing = [[9.70,3.25,9.94], [2.03,1.86,2.10], 1.23];
+  function travel(a,b,t) {
+    return [blend(a[0],b[0],t),blend(a[1],b[1],t),mix(a[2],b[2],t)];
+  }
+  // Interpolate bearing, elevation and distance. A straight chord between
+  // neighbouring lamp positions would take the lens through the sculpture.
+  function orbit(a,b,p,pivot) {
+    const t=smooth(p);
+    const polar=(eye)=>{
+      const [x,y,z]=minus(eye,pivot), flat=Math.hypot(x,z);
+      return [Math.atan2(x,z),Math.atan2(y,flat),Math.hypot(flat,y)];
+    };
+    const [bearing,pitch,r]=blend(polar(a[0]),polar(b[0]),t);
+    const flat=r*Math.cos(pitch);
+    const eye=[pivot[0]+flat*Math.sin(bearing),pivot[1]+r*Math.sin(pitch),pivot[2]+flat*Math.cos(bearing)];
+    return [eye,blend(a[1],b[1],t),mix(a[2],b[2],t)];
+  }
+  const lampViews=classicLamps.map((lamp,i)=>{
+    const eye=blend(classicCenter,lamp,.87);
+    // Just off the vertical axis keeps the top view's horizon defined.
+    if(i===2) { eye[0]+=.09; eye[2]+=.17; }
+    return [eye,classicCenter,i===2?.66:1.04];
+  });
+  const lampMarks=[firstLight,...lampViews,threeShadows];
+  const lampStops=[0,.25,.56,.78,1];
+  const screenPivot=[0,1.88,4.0];
   function shot(index, p) {
-    const bow = Math.sin(Math.PI * p);
+    const t=smooth(p), bow=Math.sin(Math.PI*p)**2;
     switch (index) {
-      case 0: return [[9.75-1.15*p,4.13-.27*p,9.81-1.03*p], [1.73,2.38,1.73], 1.30];
+      case 0: return travel(opening,firstLight,t);
       case 1: {
-        const lampEyes = classicLamps.map((lamp) => blend(classicCenter,lamp,1.30));
-        const orbit = [[8.60,3.86,8.78], [9.47,4.05,9.22], ...lampEyes, [7.95,3.71,8.22]];
-        const stops = [0,.50,.61,.72,.83,1];
-        const i = Math.max(0, stops.findLastIndex((stop) => stop <= p) - Number(p === 1));
-        const f = smooth((p-stops[i])/(stops[i+1]-stops[i]));
-        const eye = blend(orbit[i],orbit[i+1],f);
-        const inspect = smooth((p-.50)/.11)*(1-smooth((p-.83)/.13));
-        return [eye,blend([1.76,2.12,1.76],classicCenter,inspect),mix(1.22,1.68,inspect)];
+        const i=Math.min(lampStops.length-2,lampStops.findLastIndex(stop=>stop<=p));
+        return orbit(lampMarks[i],lampMarks[i+1],(p-lampStops[i])/(lampStops[i+1]-lampStops[i]),classicCenter);
       }
-      case 2: return [[7.95+.76*p,3.71+1.17*p,8.22+.43*p], [1.89,2.36+.24*p,1.78], 1.31];
-      case 3: return [[8.08+1.82*bow,4.27+.60*p,8.65-.85*p], [1.94,2.34,1.78], 1.31];
-      case 4: return [[8.62-1.77*p,3.02-1.26*bow-.26*p,8.46+.41*p], [2.05,1.75-.06*bow,1.96], 1.12+.10*p];
-      case 5: {
-        const retreat = smooth((p-.12)/.49);
-        const turn = smooth((p-.06)/.28), settle = smooth((p-.42)/.24);
-        const z=mix(mix(8.87,5.91,turn),4.02,settle);
-        return [[mix(6.85,-5.16,retreat)-.31*settle*p,mix(2.76,2.18,turn)+.11*settle*p,z],
-          [mix(2.05,0,turn),mix(mix(1.75,2.18,turn),1.89,settle),
-            mix(mix(1.96,z,turn),4.02+.07*p,settle)], mix(1.22,1.03,retreat)];
+      case 2: return travel(threeShadows,folds,t);
+      case 3: {
+        const view=travel(folds,cityWide,t);
+        view[0][0]+=1.45*bow;
+        return view;
       }
-      case 6: return [[6.94-.55*bow,3.11+.42*bow,8.22+.48*p], [1.75+.10*p,1.61+.28*p,2.54], 1.39-.11*p];
-      default: return [[7.45+2.25*p,3.49-.24*p,8.65+1.29*p], [1.81+.22*p,1.98-.12*p,2.48-.38*p], 1.32-.09*p];
+      case 4: {
+        const view=travel(cityWide,gels,t);
+        view[0][1]-=1.38*bow;
+        view[2]-=.12*bow;
+        return view;
+      }
+      case 5: return orbit(gels,behindScreen,p,screenPivot);
+      case 6: return p<.58 ? orbit(behindScreen,stairReveal,p/.58,screenPivot)
+        : travel(stairReveal,lastLight,smooth((p-.58)/.42));
+      default: return travel(lastLight,closing,t);
     }
   }
 
@@ -288,9 +321,12 @@ float screenSet(vec3 p) {
   float t=l.x/max(.10,l.x-p.x);
   vec3 q=l+(p-l)*t;
   vec2 uv=(q.zy-vec2(4.0,1.68))*vec2(1.06,1.03);
-  float face=mirroredCity(uv)/t;
+  // Reveal the elevation from the sill up. Thinning the entire cutout
+  // below the ray-march tolerance made every tower appear on the same frame.
+  float height=mix(-1.78,2.25,smoothstep(.04,.90,uPanel));
+  float face=max(mirroredCity(uv),uv.y-height)/t;
   float panel=p.x-1.85-.24*sin((q.z-4.)*1.46)*uPanel;
-  return max(abs(panel)-.085,face*.65)+(1.-uPanel)*.174;
+  return max(abs(panel)-.085,face*.65);
 }
 vec3 form(vec3 p) {
   vec3 d=cones(p);
@@ -312,7 +348,7 @@ float sculpture(vec3 p) {
       debris=mix(min(debris,min(plate,crease)+(1.-close)*.073),min(plate,crease),close);
     }
   }
-  if(uShatter>.985) return debris;
+  if(uShatter>.985) return uPanel>.005?min(screenSet(p),debris+.25*smoothstep(.20,.80,uPanel)):debris;
   vec3 d=form(p);
   float hull=max(max(d.x,d.y),d.z);
   float bound=box3(q,vec3(1.63,1.44,1.61));
@@ -460,14 +496,19 @@ vec3 paper(vec2 q,float n,float tooth) {
   float thread=pow(wash(strands*vec2(43.,8.5)),14.);
   return uPaper*(.990+(n-.5)*.056+(tooth-.5)*.043+(fibre+striation-1.)*.043-thread*.13);
 }
+float paperEdge() {
+  float open=1.-uPanel;
+  return 8.15+55.*open*open;
+}
 vec3 receiver(vec3 ro,vec3 rd,out int wall,out float depth) {
-  if(uBack>.5) { wall=0; depth=max(.022,-ro.x/max(rd.x,.0001)); return ro+rd*depth; }
-  vec3 t=ro/-min(rd,vec3(-.0001));
-  if(rd.x>=0.) t.x=55.;
-  if(rd.y>=0.) t.y=55.;
-  if(rd.z>=0.) t.z=55.;
-  depth=min(55.,min(t.x,min(t.y,t.z)));
-  wall=t.x==depth?0:t.z==depth?1:2;
+  float floorHit=rd.y<-.00001?-ro.y/rd.y:55.;
+  float farWall=rd.z<-.00001?-ro.z/rd.z:55.;
+  depth=min(55.,min(floorHit,farWall));
+  wall=farWall<floorHit?1:2;
+  if(abs(rd.x)>.00001) {
+    float t=-ro.x/rd.x;
+    if(t>0. && t<depth && ro.z+rd.z*t<paperEdge()) { depth=t; wall=0; }
+  }
   return ro+rd*depth;
 }
 vec3 mapTap(int i,vec3 v, float axial) {
@@ -509,6 +550,7 @@ float naveShadow(vec2 q,float axial,out float ribs) {
   return d;
 }
 vec3 paintedRoom(vec3 p,int wall,float aa) {
+  float back=wall==0?uBack:0.;
   vec2 q=paperUV(p,wall);
   float cloud=wash(q*.57)*.74+wash(q*2.7+6.5)*.26;
   float tooth=hash(floor(q*384.));
@@ -539,7 +581,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   float gravity=wall==2?.43:1.-smoothstep(.2,3.9,q.y);
   vec2 strongest=vec2(0.), directions=vec2(0.);
   vec3 light=vec3(0.), unblocked=vec3(0.);
-  if(uBack>.5) color=page*vec3(.94,.77,.57);
+  if(back>.5) color=page*vec3(.94,.77,.57);
   for(int i=0;i<LAMPS;i++) {
     if(i>=uCount) break;
     float strength=uLamp[i].w;
@@ -548,12 +590,12 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float ax=dot(v,uAim[i].xyz), dist=length(v);
     float angle=ax/max(.01,dist);
     float beam=smoothstep(.65,.978,angle)*strength;
-    if(uBack>.5) {
+    if(back>.5) {
       float halo=length(p.zy-(uLamp[i].zy+vec2(0.,-.43)));
       color+=vec3(.56,.44,.28)*(exp(-halo*halo*.96)*.29+exp(-halo*halo*18.)*.56+(1.-smoothstep(.103,.202,halo))*.82)*strength;
       beam=max(beam,strength*.19);
     }
-    if(beam<.003 || (uBack>.5 && i!=0)) continue;
+    if(beam<.003 || (back>.5 && i!=0)) continue;
     bool solo=uStage.y<.025 && uStage.z<.06 && uNave<.005 && uPanel<.005 && uNight<.01 && uPeel<.01;
     bool exact=solo && i==wall && uStage.x<.001 && (uCut.y>.999 || uCut.x<.001);
     vec3 tap;
@@ -573,12 +615,12 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
       tap=vec3(dist-2.,.091+projectedDistance*5.4,1.);
     } else tap=mapTap(i,v,ax);
     float behind=smoothstep(.03,.46,dist-tap.x);
-    if(uBack>.5 && uPanel>.965 && uCast>0) {
+    if(back>.5 && uPanel>.965 && uCast>0) {
       float d=mirroredCity((q-vec2(4.,1.68))*vec2(1.06,1.03));
       tap=vec3(dist-2.,.105+d*1.26,1.);
     }
     float d=tap.y-.091;
-    float soft=exact?aa*2.7:mix(.031,.059,uBack);
+    float soft=exact?aa*2.7:mix(.031,.059,back);
     float body=(1.-smoothstep(-soft-uNight*.087,soft+uNight*.095,d))*behind;
     body*=1.-.20*(wall==1?uPeel*uShatter:0.);
     float width=.105+gravity*.26+water*water*.48;
@@ -611,8 +653,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   }
 
   float bright=1.-exp(-pools*1.46);
-  color+=page*mix(vec3(.48,.37,.22),vec3(.32,.288,.240),uCut.x)*bright*(1.-uBack)*mix(1.,.69,uNight);
-  color=mix(color,INK,seam*.79*(1.-uBack)+guides*.44*(1.-.72*uNight)*(1.-uBack*.45));
+  color+=page*mix(vec3(.48,.37,.22),vec3(.32,.288,.240),uCut.x)*bright*(1.-back)*mix(1.,.69,uNight);
+  color=mix(color,INK,seam*.79*(1.-back)+guides*.44*(1.-.72*uNight)*(1.-back*.45));
   if(wall==2 && uNight>.01) {
     vec2 rq=rot(q-vec2(3.90,3.54),-.12);
     float mn=box2(rq,vec2(1.34,.83));
@@ -626,29 +668,29 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     vec3 ratio=(light+vec3(.054))/(unblocked+vec3(.054));
     vec3 additive=sqrt(clamp(ratio,.045,1.));
     vec3 lit=page*(.88+.12*bright);
-    color=mix(color,lit*additive,uStage.z*(1.-uBack));
+    color=mix(color,lit*additive,uStage.z*(1.-back));
     gelInk=smoothstep(2.4,3.75,hits);
   }
 
   float soak=(.65+.35*wash(q*31.+cloud*3.))*(.84+.26*tooth);
   float bleed=(fringe*.78+tide*.37)*soak*(.87+.23*uStage.x+.20*uMusic.w);
-  bleed*=mix(1.,.13,uStage.z)*(1.-.65*uBack)*(1.-.58*uNight);
+  bleed*=mix(1.,.13,uStage.z)*(1.-.65*back)*(1.-.58*uNight);
   vec3 pigment=mix(uWash*vec3(1.21,1.03,1.39),uWash*vec3(.70,.40,.48),clamp(tide*2.7,0.,1.));
   color=mix(color,pigment,clamp(bleed,0.,.70));
   if(core>.002 || contour>.002) {
     float form=smoothstep(.20,.76,cloud+.21*uStage.x+.15*uMusic.x);
     float dark=(.35+.65*form)*core;
     vec2 angle=.7854+directions*.23+float(wall)*.044;
-    float density=mix(23.5,28.,uBack);
+    float density=mix(23.5,28.,back);
     float primary=pen(q,angle.x,density,pixel);
     float first=primary*strongest.x;
     float second=pen(q,angle.y-1.50,density*.91,pixel)*max(dark,strongest.y);
     float third=pen(q,1.66,18.3,pixel)*smoothstep(1.30,2.9,pattern)*.83;
     float overshoot=smoothstep(.55,.89,water)*contour*.14;
     float weight=max(first,max(second,third))+overshoot*primary;
-    float silhouette=contour*mix(.98,.62,uBack)*(1.-.58*uNight);
+    float silhouette=contour*mix(.98,.62,back)*(1.-.58*uNight);
     float detail=ribs*.85, reserve=0.;
-    if(uBack>.5) {
+    if(back>.5) {
       vec2 s=(q-vec2(4.,1.68))*vec2(1.06,1.03);
       float a=abs(s.x);
       float stair=stroke(fract((s.y+.91)*7.5)-.5,.035,.048)*smoothstep(.8,1.15,a)*(1.-smoothstep(1.62,1.81,a));
@@ -684,7 +726,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     weight=mix(weight,weight*(.15+.85*gelInk),uStage.z);
     weight=max(weight,silhouette*mix(1.,.67,uStage.z));
     vec3 ink=mix(INK,vec3(.030,.040,.093),uNight);
-    ink=mix(ink,vec3(.128,.081,.054),uBack*.76);
+    ink=mix(ink,vec3(.128,.081,.054),back*.76);
     color=mix(color,ink,clamp(weight,0.,1.));
   }
 
@@ -694,9 +736,9 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float size=.021+.087*hash(j-14.);
     float drop=1.-smoothstep(size-.017,size+.028,length(fract(blot)-.5-offset));
     float splash=drop*smoothstep(.72,.93,hash(j+9.))*smoothstep(.095,.46,uMusic.y)*smoothstep(.035,.25,fringe);
-    color=mix(color,INK,splash*(1.-uBack));
+    color=mix(color,INK,splash*(1.-back));
   }
-  if(wall<2 && uBack<.5) {
+  if(wall<2 && back<.5) {
     float inv; vec2 s=coneUV(p,wall,inv);
     float angle=atan(s.y,s.x);
     float radius=length(s*vec2(.88,1.));
@@ -725,6 +767,22 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float ignition=.19+.81*uGather;
     color=mix(color,vec3(1.,.90,.69),(hotspot*.86+pool*.27)*uNave*ignition*(1.-core*.96));
   }
+  if(wall==0 && uPanel>.01) {
+    float rim=1.-smoothstep(.012,.012+aa,paperEdge()-p.z);
+    color=mix(color,INK,rim*.68*uPanel);
+  }
+  // The paper intercepts the projections before they can reach the floor
+  // and scenery behind it. Leave soft reflected light on that side.
+  if(wall!=0 && uPanel>.01 && p.x<0.) {
+    vec3 lamp=uLamp[0].xyz;
+    float atPaper=lamp.x/(lamp.x-p.x);
+    float z=mix(lamp.z,p.z,atPaper);
+    float shelter=(1.-smoothstep(paperEdge()-.22,paperEdge()+.22,z))*smoothstep(0.,.26,-p.x);
+    float bounce=exp(p.x*.65);
+    vec3 shade=page*(.67+.12*bounce-.16*vignette)*vec3(1.,.945,.84);
+    shade=mix(shade,INK,seam*.23+guides*.25);
+    color=mix(color,shade,shelter*uPanel);
+  }
   return color;
 }
 
@@ -749,10 +807,10 @@ vec3 sculptureInk(vec3 p, float depth) {
     float pair=max(max(d.x,d.y),d.z);
     // The wedge's flat end belongs to both the square and the triangle.
     // The crease there follows the cylinder's rim.
-    float third=uStage.x<.001&&uCut.y>.999?abs(d.y-d.z):
-      min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
+    float third=min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
     float px=depth/(uLens*1080.);
-    crease=stroke(third,px*1.08,px*.64)*smoothstep(-.020,-.002,pair);
+    float wedge=uCut.y*(1.-smoothstep(.015,.25,uStage.x));
+    crease=mix(stroke(third,px*1.08,px*.64),stroke(abs(d.y-d.z),px*1.08,px*.64),wedge)*smoothstep(-.020,-.002,pair);
     if(uCut.x<.99 && uStage.x<.01) {
       float paper=abs(q.x+.34*abs(q.y-.07)-.21*q.z);
       float paperEdge=abs(paper-(.30+uCut.x*.32+uCut.y*1.48));
@@ -911,7 +969,7 @@ void main() {
   vec2 q=paperUV(p,wall);
   float aa=clamp(length(fwidth(q))*.47,.002,.034);
   vec3 color;
-  if(uBack<.5) {
+  if(uBack<.5 || wall!=0) {
     float nearClip=0.;
     if(uNave>.999 && uReveal<1.) {
       // Uncover complete ribs as the lens leaves the wall, between bay planes.
@@ -931,14 +989,6 @@ void main() {
     }
     color=hardware(uEye,rd,color,depth);
   } else color=paintedRoom(p,wall,aa);
-  if(uPanel>.51) {
-    float through=1.-smoothstep(.065,.64,abs(uEye.x));
-    if(through>.002) {
-      vec2 fibre=vec2(uEye.z,uEye.y)+(v_uv-.5)*vec2(uRes.x/uRes.y,1.)*.22;
-      vec3 cotton=paper(fibre,wash(fibre*22.),hash(floor(fibre*993.)))*vec3(1.01,.92,.79);
-      color=mix(color,cotton,through);
-    }
-  }
   o=vec4(clamp(color,0.,1.),min(depth/20.,1.));
 }`;
 
@@ -947,33 +997,31 @@ uniform sampler2D uScene;
 void main() {
   vec3 rd=ray(), rgb=vec3(0.);
   float depth=texture(uScene,v_uv).a*20.;
-  if(uBack<.5) {
-    for(int i=0;i<LAMPS;i++) {
-      if(i>=uCount) break;
-      if(uLamp[i].w<.003) continue;
-      vec3 l=uLamp[i].xyz, f=uAim[i].xyz;
-      vec3 v=uEye-l;
-      float cosa=dot(rd,f), vo=dot(v,rd), vf=dot(v,f);
-      float den=max(.035,1.-cosa*cosa);
-      float t=clamp((cosa*vf-vo)/den,.03,depth);
-      vec3 q=v+rd*t;
-      float axis=dot(q,f), r=length(q-f*axis);
-      float radius=(.24+axis*.32)*uAim[i].w/.55;
-      float core=1.-smoothstep(.06,1.10,r/max(.1,radius));
-      float veil=wash(q.xy*3.4+q.z+uClock*.11)*.38+.63;
-      float extent=smoothstep(.03,.41,axis)*(1.-smoothstep(4.0,8.0,axis));
-      float eyeT=clamp(-dot(v,rd),.02,depth+.26);
-      vec3 bulbQ=v+rd*eyeT;
-      float bulb=exp(-dot(bulbQ,bulbQ)*13.);
-      rgb+=lampTint(i)*uLamp[i].w*(core*extent*veil*(.105+.15*uNight+.072*uMusic.w)+bulb*.36);
-    }
+  for(int i=0;i<LAMPS;i++) {
+    if(i>=uCount) break;
+    if(uLamp[i].w<.003) continue;
+    vec3 l=uLamp[i].xyz, f=uAim[i].xyz;
+    vec3 v=uEye-l;
+    float cosa=dot(rd,f), vo=dot(v,rd), vf=dot(v,f);
+    float den=max(.035,1.-cosa*cosa);
+    float t=clamp((cosa*vf-vo)/den,.03,depth);
+    vec3 q=v+rd*t;
+    float axis=dot(q,f), r=length(q-f*axis);
+    float radius=(.24+axis*.32)*uAim[i].w/.55;
+    float core=1.-smoothstep(.06,1.10,r/max(.1,radius));
+    float veil=wash(q.xy*3.4+q.z+uClock*.11)*.38+.63;
+    float extent=smoothstep(.03,.41,axis)*(1.-smoothstep(4.0,8.0,axis));
+    float eyeT=clamp(-dot(v,rd),.02,depth+.26);
+    vec3 bulbQ=v+rd*eyeT;
+    float bulb=exp(-dot(bulbQ,bulbQ)*13.);
+    rgb+=lampTint(i)*uLamp[i].w*(core*extent*veil*(.105+.15*uNight+.072*uMusic.w)+bulb*.36);
   }
   o=vec4(rgb/(1.+max(max(rgb.r,rgb.g),rgb.b)*3.1),depth/20.);
 }`;
   const presentFS = head + `
 uniform sampler2D uScene, uHaze;
 uniform vec2 uTexel;
-uniform float uClock,uDust,uFocus;
+uniform float uClock,uDust,uFocus,uFocusMix;
 void main() {
   vec4 scene=texture(uScene,v_uv);
   vec2 nearest=(floor(v_uv/uTexel-.5)+.5)*uTexel;
@@ -986,12 +1034,12 @@ void main() {
     float a=w.x*w.y/(1.+120.*abs(h.a-scene.a));
     sum+=h.rgb*a; total+=a;
   }
-  if(uFocus>0.) {
+  if(uFocusMix>.001) {
     float blur=smoothstep(.07,.49,abs(scene.a*20.-uFocus));
     vec2 d=uTexel*vec2(.53,.78)*blur;
     vec3 soft=texture(uScene,v_uv+d).rgb+texture(uScene,v_uv-d).rgb+
       texture(uScene,v_uv+vec2(d.x,-d.y)).rgb+texture(uScene,v_uv+vec2(-d.x,d.y)).rgb;
-    scene.rgb=mix(scene.rgb,soft*.25,blur*.69);
+    scene.rgb=mix(scene.rgb,soft*.25,blur*.69*uFocusMix);
   }
   vec3 color=scene.rgb+sum/max(.0001,total);
   vec2 pt=v_uv*vec2(456.,289.)+vec2(uClock*1.27,uClock*-.62);
@@ -1018,7 +1066,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
   const sizeByQuality = { full: 1536, home: 825, mini: 340, tile: 192 };
   const atlasByQuality = { full: 272, home: 104, mini: 72, tile: 48 };
 
-  function layout(progress, clock, morph, city, colour, night, peel, nave, growth, kick) {
+  function layout(progress, clock, morph, city, colour, night, peel, nave, growth, kick, panel) {
     const center = classicCenter.map((v,i)=>v+.052*Math.sin(clock*(.37+i*.08)+i*.4));
     center[1]-=.25*Math.max(morph,city,colour,peel,nave);
     for (let i=0;i<3;i++) center[i]=mix(center[i],[2.93,1.41,2.43][i],night);
@@ -1033,7 +1081,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       const flash=Math.sin(entry*Math.PI)*(1.02+.18*Math.sin(clock*49.+i*17.));
       const cooling=smooth((night-(.08+(5-i)*.083))/(i===1?.60:.47));
       const out=i===0?1-.23*night:Math.pow(1-cooling,1.67);
-      const gelOn=i===2||i>4?1-colour:1;
+      // The city fills stay out while the gel lights hand the stage to the screen.
+      const gelOn=i>4?(1-colour)*(1-smooth(panel/.45)):i===2?1-colour:1;
       if(i===2) { a[1]-=.40*complex; a[2]+=.055*complex; }
       if(i===0||i===1) a[1]+=.76*colour;
       if(i===3) for(let j=0;j<3;j++) a[j]=mix(a[j],[.45,3.84,2.23][j],colour);
@@ -1159,9 +1208,9 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           let peel=smooth((at-.754)/.083)*(1-smooth((at-.894)/.056));
           let light=.17+.83*smooth((at-.023)/.17);
           let [eye,aim,lens]=shot(index,p);
-          let nave=0, print=0, gather=0, reveal=1, back=index===5&&eye[0]<0?1:0;
+          let nave=0, print=0, gather=0, reveal=1, back=eye[0]<0?1:0;
           let shatter=smooth((at-.777)/.055);
-          const panel=index===5?smooth((p+.09)/.46):index===6?1-smooth(p/.23):
+          const panel=index===5?.10+.90*smooth(p/.37):index===6?1-smooth((p-.34)/.30):
             index===4?.10*smooth((p-.83)/.17):0;
           if(handoff?.kind==='5to6') {
             const hp=handoff.p;
@@ -1182,20 +1231,20 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             clock=180+hp*2.; morph=0; city=0; colour=0; night=1; peel=0; shatter=1; light=1; back=0;
           }
           const forward=unit(minus(aim,eye)), right=unit(cross(forward,[0,1,0])), up=cross(right,forward);
-          const dyn=layout(handoff?.kind==='5to6'?0:handoff?.kind==='6to1'?1:at,clock,morph,city,colour,night,peel,nave,growth,kick);
+          const dyn=layout(handoff?.kind==='5to6'?0:handoff?.kind==='6to1'?1:at,clock,morph,city,colour,night,peel,nave,growth,kick,panel);
           const budget=sizeByQuality[quality]||sizeByQuality.full;
           const large=w*h>3.2e6;
           const busy=city>.22&&colour<.998&&panel<.80;
-          // While the gel set and the screen both cast, resolve the approach
-          // from a smaller target at UHD. The straight-on screen keeps full detail.
-          const assembly=index===5&&back<.5;
+          // Keep the paper and its cast at one resolution as its edge turns past the lens.
+          const screenMove=index===5||index===6;
+          const assembly=screenMove&&panel>.005&&panel<.80&&shatter<.985;
           const mixingGels=index===4&&colour<.998;
           const floorView=index===1?smooth((p-.74)/.07)*(1-smooth((p-.87)/.09)):0;
-          const uhdWidth=assembly?432:mixingGels?728:busy?688:
-            index===2?1280:index===4?800:index===6?848:mix(1064,952,floorView);
+          const uhdWidth=screenMove?800:mixingGels?728:busy?688:
+            index===2?1280:index===4?800:mix(1064,952,floorView);
           const width=Math.max(2,Math.round(Math.min(w,budget,large?uhdWidth:budget)));
           const height=Math.max(2,Math.round(h*width/w));
-          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?86:mixingGels?110:busy?120:index===2?210:164):272);
+          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(screenMove?136:mixingGels?110:busy?120:index===2?210:164):272);
           const resolveW=Math.min(w,large?(index===2?1536:1376):1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const buffered=resolveW<w;
           maps.resize(atlas*3,atlas*3); material.resize(width,height);
@@ -1250,7 +1299,9 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           gl.useProgram(present.p);
           bind(material.texture,0,present.u.uScene); bind(volume.texture,1,present.u.uHaze);
           gl.uniform2f(present.u.uTexel,1/volume.width,1/volume.height);
-          gl.uniform1f(present.u.uFocus,index===6&&!handoff?Math.hypot(...minus(eye,[1.44,1.18,3.76])):0);
+          const focus=index===6&&!handoff?smooth((p-.35)/.20)*(1-smooth((p-.81)/.19)):0;
+          gl.uniform1f(present.u.uFocusMix,focus);
+          gl.uniform1f(present.u.uFocus,focus>0?Math.hypot(...minus(eye,[1.44,1.18,3.76])):0);
           gl.uniform1f(present.u.uClock,clock); gl.uniform1f(present.u.uDust,(.22+hats*.65+night*.62)*gain);
           G.drawFullscreen();
           if(buffered) {

@@ -60,6 +60,8 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §304 uses a projective chart for the cylindrical wedge in Shadow play. Square, circle and triangle casts share its three lamp axes. Continuous paper-space ink strokes preserve the cream between lines. Vermilion pools below the contours. The gel cutouts and nave ribs project from their physical planes. The nave camera stays square to the paper while the candles gather at the lamp's hot spot, then turns to reveal the hoops.
 
+§305 links all eight Shadow play camera cues. The camera orbits in front of the three lamps to keep the sculpture in frame, tracks around the edge of the paper to reveal the backlit city, then returns around the same edge to follow the staircase.
+
 §278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.

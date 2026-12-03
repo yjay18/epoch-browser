@@ -4782,6 +4782,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "305": {
+      "summary": "Shadow play keeps one continuous camera path around the three lamps and both sides of the projection screen",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "304", "scope": "The lens rounds the paper edge to reveal the reverse and return to the stairs"}]
+    },
     "304": {
       "summary": "Shadow play draws long pen lines on cream paper and registers the clean wedge, gel cutouts and nave ribs to their lamp projections",
       "areas": ["voice-media", "tests"],

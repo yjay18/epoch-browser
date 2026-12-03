@@ -14599,3 +14599,16 @@ nave print uses Act V's depth and luminance on a registered wall chart.
 Its candles move toward the vanishing point before the camera turns to
 reveal the hoops. Act VI's wall crossing follows the paper fibres into
 the backlit projection.
+
+## 305. Continuous camera moves in Shadow play
+
+The eight cues share camera positions, look targets and lens settings at
+their boundaries. The lens travels around the sculpture at a controlled
+radius to visit all three lamp axes. The overhead view stays just off
+vertical so the horizon keeps its orientation.
+
+The screen has an exposed edge. The camera rounds it to see the backlit
+city, then returns around it to follow the staircase. Each ray can hit
+the sheet, the far wall or the floor on either side. The sheet shelters
+the floor behind it from the projectors. Focus settles on the stairs as
+they come into view.

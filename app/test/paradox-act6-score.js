@@ -29,13 +29,16 @@ for (const duration of [72, 128, 360, 480]) {
 }
 const three = chapters.indexOf('three');
 const center = classicCenter;
-for (const [i, progress] of [.61, .72, .83].entries()) {
+for (const [i, progress] of [.25, .56, .78].entries()) {
   const lamp = classicLamps[i];
-  const view = shot(three, progress)[0].map((x, i) => x - center[i]);
+  const [eye, aim] = shot(three, progress);
+  const view = eye.map((x, i) => x - center[i]);
   const cast = lamp.map((x, i) => x - center[i]);
   const dot = view.reduce((sum, x, i) => sum + x * cast[i], 0);
   assert.ok(dot / (Math.hypot(...view) * Math.hypot(...cast)) > .99,
     `Three-lamp camera misses the projection axis at ${progress}`);
+  assert.ok(Math.hypot(...view) < Math.hypot(...cast), 'Camera should sit in front of the bulb');
+  assert.deepEqual(aim, center);
 }
 // Along each actual lamp ray, the other two normalized coordinates stay fixed.
 const basis = projectionBasis(center, classicLamps);
@@ -60,4 +63,35 @@ const screen = chapters.indexOf('screen');
 assert.ok(shot(screen, .1)[0][0] > 0);
 assert.ok(shot(screen, .7)[0][0] < 0);
 assert.ok(shot(screen, 1)[0][0] < 0);
-console.log('paradox-act6: eight moving cues at live and review pace with three physical projection axes and a two-sided screen crossing ok');
+const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+for (let i = 1; i < chapters.length; i++) {
+  const [eye, aim, lens] = shot(i - 1, 1);
+  const [nextEye, nextAim, nextLens] = shot(i, 0);
+  assert.ok(Math.max(distance(eye, nextEye), distance(aim, nextAim), Math.abs(lens - nextLens)) < 1e-8,
+    `Camera jumps entering ${chapters[i]}`);
+}
+
+// Sample the rendered frame of reference, including its roll at the overhead lamp.
+const normalized = v => v.map(x => x / Math.hypot(...v));
+const withinTwoDegrees = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0) > Math.cos(2 * Math.PI / 180);
+let previous;
+const crossings = [];
+for (let frame = 0; frame <= 180 * 30; frame++) {
+  const { index, progress } = cue(frame / 15, 360);
+  const [eye, aim] = shot(index, progress);
+  const forward = normalized(aim.map((v, i) => v - eye[i]));
+  const right = normalized([-forward[2], 0, forward[0]]);
+  assert.ok(distance(eye, aim) > 2.4, `Lens passes through its subject at frame ${frame}`);
+  if (previous) {
+    assert.ok(distance(eye, previous.eye) < .13, `Camera teleports at frame ${frame}`);
+    assert.ok(withinTwoDegrees(forward, previous.forward) && withinTwoDegrees(right, previous.right),
+      `Camera whips or rolls at frame ${frame}`);
+    if ((eye[0] < 0) !== (previous.eye[0] < 0)) {
+      assert.ok(eye[2] > 8.5, 'Camera should clear the outside edge of the paper');
+      crossings.push(chapters[index]);
+    }
+  }
+  previous = { eye, forward, right };
+}
+assert.deepEqual(crossings, ['screen', 'stairs']);
+console.log('paradox-act6: eight continuous cues, three lamp axes and an orbit around both sides of the paper ok');
