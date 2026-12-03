@@ -259,15 +259,20 @@ float wet(vec2 p) {
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
 }
 float lum(vec3 c) { return dot(c,vec3(.23,.66,.11)); }
-float stroke(float line,float width) {
-  float aa=min(fwidth(line)*.68,.22);
-  return 1.-smoothstep(width-aa,width+aa,abs(fract(line)-.5));
+float pen(vec2 q,vec2 direction,float weight) {
+  float line=dot(q,direction), row=floor(line);
+  float seed=hash(vec2(row,direction.y));
+  float x=dot(q,normalize(vec2(direction.y,-direction.x)))*(12.+seed*8.)+seed*3.1;
+  float t=fract(x), press=hash(vec2(row,floor(x)));
+  float lift=smoothstep(.005,.15,t)*(1.-smoothstep(.76+.17*press,1.,t));
+  float wobble=(seed-.5)*.24+sin(t*4.4+seed*6.28)*.10;
+  float width=(.115+.129*weight)*(.65+.4*press)*lift;
+  float aa=clamp(fwidth(line)*.55,.026,.29);
+  return (1.-smoothstep(width-aa,width+aa,abs(fract(line)-.5-wobble)))*lift;
 }
 float hatch(vec2 q,float strength) {
-  float wobble=.15*wet(q*vec2(77.,39.))+.07*sin(q.y*41.);
-  float a=stroke(dot(q,vec2(138.,151.))+wobble,.10+.095*strength);
-  float b=stroke(dot(q,vec2(-162.,133.))-wobble,.07+.105*strength);
-  return max(a,b*smoothstep(.03,.54,strength));
+  return max(pen(q,vec2(143.,149.),strength),
+    pen(q,vec2(-148.,116.),strength)*smoothstep(.17,.61,strength));
 }
 vec3 cotton(vec2 q) {
   float grain=wet(q*vec2(231.,517.));
@@ -275,42 +280,36 @@ vec3 cotton(vec2 q) {
 }`;
   const HO_5TO6_FS = PAPER_HANDOFF + `
 vec3 printNave(vec2 uv,vec2 q,vec3 paper,float fire) {
-  vec3 stone=texture(uA,uv).rgb;
-  float value=lum(stone);
-  float edge=abs(lum(texture(uA,uv+vec2(uTexel.x,0)).rgb)-lum(texture(uA,uv-vec2(uTexel.x,0)).rgb));
-  edge+=abs(lum(texture(uA,uv+vec2(0,uTexel.y)).rgb)-lum(texture(uA,uv-vec2(0,uTexel.y)).rgb));
-  float dark=1.-smoothstep(.037,.41,value);
-  float tone=dark*(.076+.72*hatch(q,dark));
-  vec3 engraving=mix(paper,vec3(.113,.071,.047),clamp(tone+edge*1.74,0.,.97));
-  float candle=smoothstep(.22,.62,stone.r-stone.b)*smoothstep(.32,.68,value);
-  return mix(engraving,stone,fire*candle);
+  vec4 stone=texture(uA,uv);
+  vec4 dx=texture(uA,uv+vec2(uTexel.x,0))-texture(uA,uv-vec2(uTexel.x,0));
+  vec4 dy=texture(uA,uv+vec2(0,uTexel.y))-texture(uA,uv-vec2(0,uTexel.y));
+  float value=lum(stone.rgb);
+  float edge=abs(lum(dx.rgb))+abs(lum(dy.rgb))+1.24*(abs(dx.a)+abs(dy.a));
+  float dark=(1.-smoothstep(.048,.34,value))*smoothstep(.02,.12,stone.a);
+  float ink=dark*(.18+.79*hatch(q,dark))+edge*2.83;
+  vec3 engraving=mix(paper,vec3(.031,.018,.014),clamp(ink,0.,.98));
+  float candle=smoothstep(.12,.38,stone.r-stone.b)*smoothstep(.26,.65,value);
+  return mix(engraving,max(stone.rgb,vec3(1.,.66,.25)*fire),(.78+.14*fire)*candle);
 }
 void main() {
-  if(uP>.815) { o=vec4(texture(uB,v_uv).rgb,1); return; }
+  if(uP>.54) { o=vec4(texture(uB,v_uv).rgb,1); return; }
   vec2 aspect=vec2(uRes.x/uRes.y,1.);
   vec2 q=(v_uv-.5)*aspect;
   vec3 paper=cotton(q);
-  float n=.066*wet(q*15.)+.081*wet(q*4.);
-  if(uP<.42) {
-    vec3 stone=texture(uA,v_uv).rgb;
-    float r=length(q*vec2(.67,1.18));
-    float front=r+n-mix(.87,-.16,smoothstep(.0,.50,uP));
-    float ink=smoothstep(-.02,.026,front);
-    float blush=exp(-abs(front)*24.)*ink;
-    vec3 etched=printNave(v_uv,q,paper,1.-smoothstep(.24,.42,uP));
-    o=vec4(mix(stone,etched,ink)-vec3(.0,.078,.115)*blush,1);
-    return;
-  }
-  vec3 room=texture(uB,v_uv).rgb;
-  if(uP>=.52) { o=vec4(room,1.); return; }
-  float pull=smoothstep(.42,.52,uP);
-  vec2 center=mix(vec2(.50,.50),vec2(.41,.44),pull);
-  vec2 frame=(v_uv-center)/mix(vec2(1.),vec2(.87,.86),pull)+.5;
-  float opening=length(q*vec2(.72,1.08)) + n - mix(.95,-.22,pull);
-  float paperFront=smoothstep(-.018,.027,opening);
-  vec3 glyph=printNave(clamp(frame,.002,.998),q,paper,0.);
-  float lip=exp(-abs(opening)*54.)*sin(3.141593*pull)*.45;
-  o=vec4(mix(glyph,room,paperFront)-vec3(.01,.095,.13)*lip,1.);
+  vec3 stone=texture(uA,v_uv).rgb;
+  float n=.075*wet(q*12.)+.124*wet(q*4.6)+.012*wet(q*44.);
+  float r=length((q-vec2(0,-.015))*vec2(.62,1.33));
+  float front=r+n-mix(.89,-.14,smoothstep(.014,.48,uP));
+  float ink=smoothstep(-.080,.046,front);
+  float pigment=exp(-abs(front)*19.)*smoothstep(.025,.16,uP)*(1.-smoothstep(.34,.52,uP));
+  float tooth=wet(q*160.);
+  vec3 etched=printNave(v_uv,q,paper,1.-smoothstep(.25,.48,uP));
+  vec3 red=mix(vec3(.84,.24,.112),vec3(.64,.10,.040),tooth*.73);
+  vec3 page=mix(stone,etched,ink);
+  page=mix(page,red,pigment*(.31+.30*tooth));
+  float registration=smoothstep(.37,.48,uP);
+  vec3 wall=texture(uB,v_uv).rgb;
+  o=vec4(mix(page,wall,registration),1.);
 }`;
   const HO_6TO1_FS = PAPER_HANDOFF + `
 void main() {
@@ -330,28 +329,37 @@ void main() {
   float c=texture(uB,v_uv+vec2(0,uTexel.y)).a, d=texture(uB,v_uv-vec2(0,uTexel.y)).a;
   float outline=abs(a-b)+abs(c-d);
   vec3 neighbour=texture(uB,v_uv+uTexel).rgb;
-  float tone=1.-smoothstep(.29,.88,lum(tower.rgb));
+  float tone=1.-smoothstep(.28,.92,lum(tower.rgb));
   float facet=abs(lum(tower.rgb)-lum(neighbour));
   float crosshatch=hatch(q+.0035*tone,tone);
-  vec3 shade=mix(paper,vec3(.076,.047,.034),clamp(.023+.34*tone+.69*crosshatch+1.38*facet,0.,.98));
-  float bleed=0.;
-  if(matte<.8) {
-    float angle=hash(floor(q*56.))*6.283;
-    vec2 sampleUV=v_uv+uTexel*vec2(cos(angle),sin(angle))*(2.5+3.*wet(q*61.));
-    float rim=max(texture(uB,sampleUV).a,texture(uB,v_uv-2.7*uTexel).a);
-    bleed=rim*.31;
-  }
-  paper=mix(paper,vec3(.8,.33,.20),bleed);
+  vec3 shade=mix(paper,vec3(.076,.047,.034),clamp(.013+.36*tone+.84*crosshatch+1.74*facet,0.,.99));
+  float grain=wet(q*178.);
+  vec2 warp=vec2(wet(q*21.)-.5,wet(q*25.+12.)-.5);
+  vec2 bleedStep=vec2(.017/as.x,.017)*(.46+.95*wet(q*33.));
+  float rim=max(max(texture(uB,v_uv+bleedStep*vec2(1.,0.)+warp*.010).a,
+    texture(uB,v_uv-bleedStep*vec2(1.,0.)+warp*.010).a),
+    max(texture(uB,v_uv+bleedStep*vec2(0.,1.)+warp*.010).a,
+    texture(uB,v_uv-bleedStep*vec2(0.,1.)+warp*.010).a));
+  float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
+  paper=mix(paper,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed);
   vec3 sketch=mix(paper,shade,matte);
   sketch=mix(sketch,uInk,clamp(outline*.83,0.,.82));
   float r=length(q-sun);
   float phase=smoothstep(.19,.95,uP);
-  float radius=mix(-.11,1.73,phase)-.13*sin(3.141593*phase);
+  float radius=mix(-.14,1.66,pow(phase,1.42))-.11*sin(3.141593*phase);
   float pigment=r-radius+n+.053*sin(q.y*13.+q.x*12.);
   float paint=smoothstep(.024,-.027,pigment);
   float wetLip=exp(-abs(pigment)*67.)*smoothstep(.22,.41,uP)*(1.-smoothstep(.82,.96,uP));
   float bulb=exp(-pow(r/max(.04,uSun.z*.86),2.)*1.48)*(1.-paint);
-  sketch=mix(sketch,vec3(1.,.796,.462),bulb*.91);
+  vec2 beam=q-sun;
+  float pool=exp(-dot(beam*vec2(.78,1.13),beam*vec2(.78,1.13))*3.9);
+  sketch=mix(sketch,vec3(1.,.838,.550),(.17*pool+bulb*.79)*(1.-paint));
+  vec2 facing=normalize(vec2(.86,-.42));
+  float axial=dot(beam,facing);
+  float spread=max(.045,.054+axial*.54);
+  float cone=(1.-smoothstep(.55,1.02,abs(dot(beam,vec2(-facing.y,facing.x)))/spread))*
+    smoothstep(.015,.12,axial)*(1.-smoothstep(.57,1.14,axial));
+  sketch=mix(sketch,vec3(.996,.778,.446),cone*.28*(1.-matte)*(1.-paint));
   vec2 aim=normalize(vec2(.86,-.42)), lens=vec2(dot(q-sun,aim),dot(q-sun,vec2(-aim.y,aim.x)));
   float hood=max(max(-lens.x-.151,lens.x+.005),abs(lens.y)-.059-lens.x*.28);
   float ferrule=max(abs(lens.x+.169)-.025,abs(lens.y)-.019);
@@ -518,7 +526,7 @@ void main() { o = texture(uImage, v_uv); }`);
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
-          (kind === '5to6' && p < .815) ||
+          (kind === '5to6' && p < .54) ||
           (kind === '6to1' && p > .045 && p < .975)
         );
         if (buffered) {
@@ -584,6 +592,12 @@ void main() { o = texture(uImage, v_uv); }`);
             const kind = HO_KINDS[fromIdx];
             posed = true;
             curAct = fromIdx;
+            // Seek through the same entry points as a live join, including when
+            // the capture page reuses an Act VI instance from a previous pose.
+            if (kind === '5to6' || kind === '6to1') {
+              acts[fromIdx].prepareHandoff?.(kind, 'out');
+              acts[toIdx].prepareHandoff?.(kind, 'in');
+            }
             if (spec.outPose && acts[fromIdx].pose) acts[fromIdx].pose(spec.outPose);
             else if (fromIdx === 0) acts[0].pose({ a: 'cathedral', at: 10 });
             else if (fromIdx === 1) acts[1].pose({ a: 'knot', k: 0, f: 0.45 });
@@ -697,8 +711,8 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p <= .815 : ho.kind !== '6to1' || p < .265;
-          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .42 : ho.kind !== '6to1' || p >= .045;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p <= .824 : ho.kind !== '6to1' || p < .265;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '6to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },

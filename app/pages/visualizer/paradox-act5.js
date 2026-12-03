@@ -905,7 +905,7 @@ in vec2 v_uv;
 out vec4 o;
 uniform sampler2D uScene,uVolume;
 uniform vec2 uSceneTexel,uVolumeTexel,uOut;
-uniform float uFocus,uNight,uGlow;
+uniform float uFocus,uNight,uGlow,uPrintDepth;
 
 vec3 grade(vec3 col) {
   col=max(col-vec3(.004,.004,.005),0.);
@@ -946,7 +946,7 @@ void main() {
   col+=volume/.65+glow*glow*uGlow;
   float vignette=1.-.25*smoothstep(.28,1.09,length(q));
   col*=vignette*(1.-uNight*.10);
-  o=vec4(grade(col),1.);
+  o=vec4(grade(col),mix(1.,solid.a,uPrintDepth));
 }`;
 
   // Eye and target are in architectural units. A pose also carries the lens,
@@ -1080,7 +1080,7 @@ void main() { o=texture(uImage,v_uv); }`;
             focus=0;
           }
           if(handoff?.kind==='5to6' && handoff.role==='out') {
-            const pull=smooth(handoff.p/.42);
+            const pull=smooth(handoff.p/.38);
             camera=naveCamera(0,lerp(1.46,2.38,pull),lerp(80,76.8,pull),lerp(1.32,1.08,pull));
             camera[9]=.10*(1.-pull);
             night=1;
@@ -1195,6 +1195,7 @@ void main() { o=texture(uImage,v_uv); }`;
           gl.uniform1f(u.uFocus,focus);
           gl.uniform1f(u.uNight,night);
           gl.uniform1f(u.uGlow,1.4+energy*1.75);
+          gl.uniform1f(u.uPrintDepth,handoff?.kind==='5to6'?1:0);
           G.drawFullscreen();
           if(upsample) {
             gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);

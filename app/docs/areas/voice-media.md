@@ -56,6 +56,8 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §302 adds Shadow play as Act VI. Three intersecting light cones from a square, circle and triangle carve one sculpture. The targets morph into stairs, a pointed arch and a tri-bar. Per-lamp shadow maps drive the paper hatching and vermilion bleed. The score grows a shadow city, adds coloured gels, crosses the backlit screen, pulls a staircase into the room and ends under one lamp. The cathedral nave becomes a paper print and a shadow cast by hoops. The tower handover uses Act I’s own silhouette and sun so the ink and pastel share the same camera.
 
+§303 lights the square, circle and triangle in order and lets the camera look along each lamp axis. Separate pen strokes and vermilion pooling follow the actual casts. Four gel lamps give the architectural set long floor shadows. The reverse side of the paper keeps its lit arcade through the end of the shot. Depth and luminance from Act V trace the nave before the camera pulls back to the physical hoops.
+
 §278: alignment clips are 20 s; `SCRIBE_LEAD` corrects Scribe's early word times; `/visualize` from Home pins the one playing tab; the overlay shows a lyric sync status; an open menu holds the fading controls and the design menu no longer moves.
 
 §275 measured a real song through capture: line-only words now use their expected times (onset snapping was worse), the automatic offset is removed (it cannot lock on real mixes), and Lyricsfiles with start-only word times or a trailing plain block give exact word timing.

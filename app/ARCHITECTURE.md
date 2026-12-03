@@ -14568,3 +14568,18 @@ Windows checks its own regular and early manifests. The signed SHA-512 authentic
 The sculpture takes the maximum of three projected silhouette distances after scaling each by its lamp-to-plane projection. The room uses analytic planes. Lamp-space depth tiles trace the same bounded sculpture and growing staircase used by the camera. The paper shader reads those tiles for occlusion, cross-hatching and bleeding ink. Coloured shadows follow the light left after each lamp is blocked. A smaller depth-aware haze pass follows the actual lamp axes. Compact placements reduce both tracing and resolve sizes.
 
 The cathedral’s dark nave converts to hatching from the edges in. Pointed hoops project nested arches on the paper wall as the lens withdraws. The final print uses the incoming tower’s own matte and sun, carried by the Act I renderer. The wash develops around that sun and exposes the solid tower at the same camera. Both transitions composite spatial fronts on offscreen textures.
+
+## 303. Pen, pigment and lamp light in Shadow play
+
+Amends §302. A lamp’s light and cone constraint come on together during the
+opening. The second camera visits the lamp axes, then the paper shapes
+become stairs, a pointed arch and a tri-bar. Ink marks sit in paper space
+with distinct directions for overlapping lamp casts. A filtered contour
+and seeded pigment edge follow each cast. Paper fibres, graphite guides,
+spotlight pools and haze stay separate from the shadow marks.
+
+Four gel lamps light a dedicated set of folded architectural pieces. The
+backlit scene holds the projected cutout throughout the rear view. The
+cathedral handover uses luminance and depth from Act V for the pen drawing
+before the camera pulls back to reveal the hoops. Both handover poses
+prepare the acts through the live entry hooks before applying their poses.

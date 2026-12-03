@@ -4782,6 +4782,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "303": {
+      "summary": "Shadow play adds lamp-specific pen strokes, folded facets, four gel lamps and a depth-inked nave",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "302", "scope": "Shadow play lighting, camera cues and fixed-clock handovers"}]
+    },
     "302": {
       "summary": "Shadow play adds paper sculpture, coloured shadows and two ink handovers to the six-act Paradox journey",
       "areas": ["voice-media", "tests"],

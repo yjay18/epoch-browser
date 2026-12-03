@@ -30,5 +30,5 @@ for (const duration of [72, 128, 360, 480]) {
 const screen = chapters.indexOf('screen');
 assert.ok(shot(screen, .1)[0][0] > 0);
 assert.ok(shot(screen, .7)[0][0] < 0);
-assert.ok(shot(screen, 1)[0][0] > 0);
+assert.ok(shot(screen, 1)[0][0] < 0);
 console.log('paradox-act6: eight moving cues at live and review pace and a two-sided screen crossing ok');
