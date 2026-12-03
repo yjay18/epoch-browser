@@ -438,7 +438,7 @@ void main() { o = texture(uImage, v_uv); }`);
       function computeHoSize(kind) {
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
-        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.32e6 : 0.51e6) : 0.68e6;
+        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : 0.51e6) : 0.68e6;
         const budget = kind === '4to5' || kind === '5to6' || kind === '6to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
