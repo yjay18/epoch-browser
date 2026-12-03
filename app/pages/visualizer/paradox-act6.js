@@ -240,7 +240,7 @@ float screenSet(vec3 p) {
   vec2 uv=(q.zy-vec2(4.0,1.68))*vec2(1.06,1.03);
   float face=mirroredCity(uv)/t;
   float panel=p.x-1.85-.24*sin((q.z-4.)*1.46)*uPanel;
-  return max(abs(panel)-.085,face*.65)+(1.-uPanel)*.21;
+  return max(abs(panel)-.085,face*.65)+(1.-uPanel)*.174;
 }
 vec3 form(vec3 p) {
   vec3 d=cones(p);
@@ -292,12 +292,13 @@ float sculpture(vec3 p) {
   float face=max(bound,max(hull,min(built,frame)));
   face=min(face,max(wire,hull-(.08+.48*uStage.y)*uStage.x));
   if(uStage.y>.002) face=min(face,cityMap(p)+uPanel*.29);
+  if(uPanel>.005) face+=uPanel*.44;
   if(uStage.z>.003) {
-    // Keep the gel set solid until the screen has grown enough to cast in its place.
-    float foldAway=smoothstep(.43,.80,uPanel)*.32;
+    // The thin gel pieces must survive until the screen starts casting.
+    float foldAway=smoothstep(.65,.80,uPanel)*.42;
     face=min(face+uStage.z*.45,colouredSet(p)+(1.-uStage.z)*.16+foldAway);
   }
-  if(uPanel>.005) face=min(face+uPanel*.44,screenSet(p));
+  if(uPanel>.005) face=min(face,screenSet(p));
   if(uShatter>.001) face=min(face+uShatter*.32,debris);
   if(uNave>.005) face=min(face+max(0.,uNave-.45)*.19,naveHoops(p)+(1.-uNave)*.25);
   return face;
