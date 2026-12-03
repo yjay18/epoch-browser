@@ -302,8 +302,8 @@ void main() {
     return;
   }
   vec3 room=texture(uB,v_uv).rgb;
-  if(uP>.59) { o=vec4(room,1.); return; }
-  float pull=smoothstep(.42,.60,uP);
+  if(uP>=.52) { o=vec4(room,1.); return; }
+  float pull=smoothstep(.42,.52,uP);
   vec2 center=mix(vec2(.50,.50),vec2(.41,.44),pull);
   vec2 frame=(v_uv-center)/mix(vec2(1.),vec2(.87,.86),pull)+.5;
   float opening=length(q*vec2(.72,1.08)) + n - mix(.95,-.22,pull);

@@ -54,7 +54,7 @@ uniform vec3 uJoint[LAMPS], uAnchor[LAMPS];
 uniform vec4 uConeA[3];
 uniform vec3 uCenter;
 uniform vec4 uStage, uMusic;
-uniform float uClock, uNight, uPeel, uNave, uBack, uPanel;
+uniform float uClock, uNight, uPeel, uNave, uBack, uPanel, uShatter;
 uniform int uCount;
 const vec3 INK=vec3(.078,.050,.039);
 const vec3 RED=vec3(.77,.22,.115);
@@ -153,20 +153,23 @@ float solidStairs(vec3 p) {
 }
 float fragments(vec3 p) {
   vec3 q=p-uCenter-vec3(.48,.16,-.18);
-  float drift=uPeel*.82;
-  q.xz=rot(q.xz,.30+uPeel*.22);
+  float gather=smoothstep(.24,.81,uNight);
+  q=mix(q,p-uCenter,gather);
+  float drift=uShatter*mix(.82,.31,gather);
+  q.xz=rot(q.xz,.30+uShatter*.22);
   float d=5.;
   for(int i=0;i<5;i++) {
     float j=float(i), a=j*2.39996+uClock*.23;
     vec3 r=q-vec3(cos(a),sin(j*.8+.17*uClock),sin(a))*drift;
     r.xy=rot(r.xy,a);
+    r*=1.+gather*.88;
     float fold=abs(r.x)*.31;
     d=min(d,max(tri(r.xy*(2.9+.20*j))/(2.9+.20*j),abs(r.z-fold)-.015));
   }
-  vec3 r=q; r.yz=rot(r.yz,.48+uPeel*.32);
-  float wire=length(vec2(length(r.xy)-.74-uPeel*.12,r.z))-.016;
+  vec3 r=q; r.yz=rot(r.yz,.48+uShatter*.32);
+  float wire=length(vec2(length(r.xy)-.74-uShatter*.12,r.z))-.016;
   wire=max(wire,abs(r.y+.1)-.48);
-  return min(d,wire)+smoothstep(.72,1.,uNight)*.20;
+  return min(d,wire)+gather*.105;
 }
 float naveHoops(vec3 p) {
   vec3 l=uLamp[0].xyz, f=uAim[0].xyz, r=side(f), up=cross(r,f), q=p-l;
@@ -178,8 +181,8 @@ float naveHoops(vec3 p) {
   float gate=clamp(floor((a.z-1.86)/spacing+.5),0.,6.);
   for(int i=-1;i<=1;i++) {
     float j=clamp(gate+float(i),0.,6.);
-    float depth=1.86+j*spacing;
-    vec2 k=(a.xy-vec2(0,.063))*vec2(1.,.85);
+    float depth=mix(2.52,1.86+j*spacing,uNave);
+    vec2 k=rot(a.xy-vec2(0,.063),(1.-uNave)*(j-3.)*.45)*vec2(1.,.85);
     float shape=arch(k,.36,.065);
     float edge=max(max(abs(shape)-.018,abs(a.z-depth)-.023),-k.y-.49);
     vec2 pillar=vec2(abs(k.x)-.366,k.y+.207);
@@ -218,13 +221,18 @@ float sculpture(vec3 p) {
   vec3 q=p-uCenter;
   if(uNave>.94) return naveHoops(p);
   if(uPanel>.965) return screenSet(p);
-  if(uNight>.76) {
-    vec3 r=q; r.xz=rot(r.xz,-.53);
-    float page=box3(r,vec3(.43,.48,.022));
-    float fold=box3(r-vec3(.025,-.405,.22),vec3(.44,.021,.28));
-    return min(page,fold);
+  float debris=4.;
+  if(uShatter>.001) {
+    debris=fragments(p)+(1.-uShatter)*.20;
+    if(uNight>.24) {
+      float close=smoothstep(.28,.80,uNight);
+      vec3 r=q; r.xz=rot(r.xz,-.53);
+      float plate=box3(r,vec3(.43,.48,.022));
+      float crease=box3(r-vec3(.025,-.405,.22),vec3(.44,.021,.28)*vec3(1.,1.,close));
+      debris=min(debris,min(plate,crease)+(1.-close)*.073);
+    }
   }
-  if(uPeel>.56) return fragments(p);
+  if(uShatter>.985) return debris;
   vec3 d=cones(p);
   float hull=max(max(d.x,d.y),d.z);
   float bound=box3(q,vec3(1.40,1.31,1.40));
@@ -234,14 +242,17 @@ float sculpture(vec3 p) {
   vec3 turn=q;
   turn.xy=rot(turn.xy,.55+uStage.x*.21);
   turn.xz=rot(turn.xz,-.68);
-  float band=abs(length(turn.xy)-.81)-.021;
-  float ribbon=max(band,abs(turn.z)-.135);
-  float spine=max(abs(box2(turn.yz,vec2(.65,.67)))-.023,abs(turn.x+.09)-.075);
-  float cutaway=max(hull-.006, min(ribbon,spine));
+  float band=abs(length(turn.xy)-.61)-.023;
+  float ribbon=max(band,abs(turn.z)-.28);
+  float loop=length(vec2(length(turn.yz)-.71,turn.x+.15))-(.014+.012*uStage.y);
+  float spine=max(abs(box2(turn.yz,vec2(.55,.65)))-.023,abs(turn.x+.09)-.075);
+  float crease=max(abs(q.z+q.x-.24)*ROOT-.013,tri(cut*vec2(1.7,1.3)+vec2(0.,.67)));
+  float cutaway=max(hull, min(min(ribbon,loop),min(spine,crease)));
   face=min(face,cutaway);
   if(uStage.y>.002) face=min(face,cityMap(p)+uPanel*.29);
   if(uPanel>.005) face=min(face+uPanel*.36,screenSet(p));
-  if(uNave>.005) face=min(face+uNave*.20,naveHoops(p)+(1.-uNave)*.32);
+  if(uShatter>.001) face=min(face+uShatter*.32,debris);
+  if(uNave>.005) face=min(face+max(0.,uNave-.45)*.19,naveHoops(p)+(1.-uNave)*.25);
   return face;
 }
 vec2 interval(vec3 ro,vec3 rd,vec3 center,vec3 halfSize) {
@@ -254,7 +265,7 @@ vec3 traceObject(vec3 ro,vec3 rd,float limit,int steps) {
   vec3 center=uCenter, dims=vec3(1.72,1.29,1.62);
   if(uNave>.005) { center=mix(center,uLamp[0].xyz+uAim[0].xyz*2.68,uNave); dims=vec3(2.15,1.90,2.09); }
   if(uPanel>.005) dims=vec3(2.12,1.70,2.14);
-  if(uPeel>.55) dims=vec3(1.72,1.45,1.70);
+  if(uShatter>.55) dims=vec3(1.72,1.45,1.70);
   vec2 span=interval(ro,rd,center,dims);
   vec2 stair=interval(ro,rd,vec3(1.66,1.02,3.62),vec3(1.65,1.06,.87));
   if(uPeel>.044) span=vec2(min(span.x,stair.x),max(span.y,stair.y));
@@ -307,11 +318,13 @@ uniform int uSteps, uCast, uHasPrint;
 float stroke(float v,float width,float aa) { return 1.-smoothstep(width-aa,width+aa,abs(v)); }
 float hatch(vec2 q,float speed,float weight,float width) {
   vec2 a=rot(q,.77);
-  float wobble=.08*sin(a.x*10.4+a.y*6.9)+.035*sin(a.x*42.1);
+  float wobble=.11*sin(a.x*10.4+a.y*6.9)+.055*sin(a.x*42.1)+.028*sin(a.y*51.7);
   float v=a.y*speed+wobble, w=a.x*(speed*.96)-wobble*.64;
   float va=min(fwidth(v)*.52,.40), wa=min(fwidth(w)*.52,.40);
-  float one=stroke(fract(v)-.5,width,va);
-  float two=stroke(fract(w)-.5,width*.90,wa)*weight;
+  float press=.91+.115*sin(floor(v)*2.399+a.x*5.13);
+  float lift=.88+.16*sin(floor(w)*3.976+a.y*4.68);
+  float one=stroke(fract(v)-.5,width*press,va);
+  float two=stroke(fract(w)-.5,width*.90*lift,wa)*weight;
   return max(one,two);
 }
 vec2 paperUV(vec3 p,int wall) { return wall==0?p.zy:wall==1?p.xy:p.xz; }
@@ -481,7 +494,7 @@ vec3 sculptureInk(vec3 p, vec3 rd, float depth) {
   float shade=.73+.26*max(0.,dot(n,normalize(vec3(.15,.85,-.37))));
   float edge=1.-smoothstep(.12,.27,abs(dot(n,rd)));
   float crease=0., faceInk=0.;
-  if(!steps && uNave<.005 && uPeel<.56 && uNight<.76) {
+  if(!steps && uNave<.005 && uShatter<.56) {
     vec3 d=cones(p);
     float pair=max(max(d.x,d.y),d.z);
     float third=min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
@@ -804,20 +817,21 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           let light=.16+.84*smooth((at-.025)/.17);
           let [eye,aim,lens]=shot(index,p);
           let nave=0, back=index===5&&eye[0]<0?1:0;
+          let shatter=smooth((at-.777)/.055);
           const panel=index===5?smooth((p-.20)/.25)*(1-smooth((p-.83)/.17)):0;
           if(handoff?.kind==='5to6') {
-            const hp=handoff.p, pull=smooth((hp-.41)/.44);
-            nave=1-smooth((hp-.85)/.15);
+            const hp=handoff.p, pull=smooth((hp-.30)/.59);
+            nave=1-smooth((hp-.81)/.18);
             const head=shot(0,0);
-            eye=blend([2.67,1.88,4.45],head[0],pull);
-            aim=blend([0,1.42,4.17],head[1],pull);
+            eye=blend([4.01,2.77,4.45],head[0],pull);
+            aim=blend([0,2.24,4.09],head[1],pull);
             lens=mix(1.05,head[2],pull);
-            clock=0; morph=0; city=0; colour=0; night=0; peel=0; light=.28; back=0;
+            clock=0; morph=0; city=0; colour=0; night=0; peel=0; shatter=0; light=.28; back=0;
           } else if(handoff?.kind==='6to1') {
             const hp=handoff.p;
             [eye,aim,lens]=shot(7,1);
             eye=blend(eye,[8.41,3.60,8.42],smooth(hp));
-            clock=180+hp*2.; morph=0; city=0; colour=0; night=1; peel=0; light=1; back=0;
+            clock=180+hp*2.; morph=0; city=0; colour=0; night=1; peel=0; shatter=1; light=1; back=0;
           }
           const forward=unit(minus(aim,eye)), right=unit(cross(forward,[0,1,0])), up=cross(right,forward);
           const dyn=layout(handoff?.kind==='5to6'?0:handoff?.kind==='6to1'?1:at,clock,morph,city,colour,night,peel,nave,growth,kick);
@@ -847,7 +861,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.uniform4f(u.uStage,morph,city,colour,light);
             gl.uniform4f(u.uMusic,kick*gain,snare*gain,hats*gain,energy*gain);
             gl.uniform1f(u.uClock,clock); gl.uniform1f(u.uNight,night); gl.uniform1f(u.uPeel,peel);
-            gl.uniform1f(u.uNave,nave); gl.uniform1f(u.uBack,back); gl.uniform1f(u.uPanel,panel); gl.uniform1i(u.uCount,dyn.count);
+            gl.uniform1f(u.uNave,nave); gl.uniform1f(u.uBack,back); gl.uniform1f(u.uPanel,panel); gl.uniform1f(u.uShatter,shatter); gl.uniform1i(u.uCount,dyn.count);
             gl.uniform3fv(u.uEye,eye); gl.uniform3fv(u.uForward,forward);
             gl.uniform3fv(u.uRight,right); gl.uniform3fv(u.uUp,up);
             gl.uniform2f(u.uRes,w,h); gl.uniform1f(u.uLens,lens);
@@ -855,7 +869,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           // Uniforms pruned by one of the shared passes use WebGL's no-op null locations.
           for(const prog of [shadow,scene,haze]) for(const key of [
             'uLamp','uAim','uJoint','uAnchor','uConeA','uCenter','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
-            'uPanel','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
+            'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;
           maps.bind(); use(shadow); G.drawFullscreen();
           material.bind(); use(scene);
