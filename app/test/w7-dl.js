@@ -14,6 +14,19 @@ async function selftest() {
     set textContent(s) { this._text = String(s); this.children = []; }
     set innerHTML(s) { this.textContent = s; }
     append(...nodes) { for (const n of nodes) { n.parent = this; this.children.push(n); if (n.tag === 'script') queueMicrotask(() => n.onload()); } }
+    remove() {
+      if (!this.parent) return;
+      this.parent.children.splice(this.parent.children.indexOf(this), 1);
+      this.parent = null;
+    }
+    insertBefore(node, anchor) {
+      node.remove();
+      const index = anchor ? this.children.indexOf(anchor) : this.children.length;
+      assert.ok(index >= 0);
+      this.children.splice(index, 0, node);
+      node.parent = this;
+    }
+    replaceWith(node) { this.parent.insertBefore(node, this); this.remove(); }
     replaceChildren(...nodes) { this._text = ''; this.children = []; this.append(...nodes); }
     setAttribute(k, v) { this.attrs[k] = v; }
     addEventListener(type, fn) { (this.listeners ||= {})[type] = fn; }
