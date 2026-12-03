@@ -14583,3 +14583,19 @@ backlit scene holds the projected cutout throughout the rear view. The
 cathedral handover uses luminance and depth from Act V for the pen drawing
 before the camera pulls back to reveal the hoops. Both handover poses
 prepare the acts through the live entry hooks before applying their poses.
+
+## 304. Clean projected geometry and watercolour in Shadow play
+
+Amends §303. The first three lamps define a projective chart whose axes follow
+their real light rays. A circular cylinder cut by a triangular prism fills
+the square, circle and triangle in that chart. The camera and the paper
+silhouettes use that same geometry. The coloured cutouts and the nave ribs
+project analytically from their thin planes. The moving city and stairs
+continue to use depth tiles.
+
+Continuous pen lines run across the paper. Additional directions mark
+overlap and the vermilion wash pools toward the bottom and corners. The
+nave print uses Act V's depth and luminance on a registered wall chart.
+Its candles move toward the vanishing point before the camera turns to
+reveal the hoops. Act VI's wall crossing follows the paper fibres into
+the backlit projection.

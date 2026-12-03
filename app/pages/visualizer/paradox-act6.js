@@ -19,34 +19,51 @@
     return { index: i, name: chapters[i], progress: (at - boundaries[i]) / (boundaries[i + 1] - boundaries[i]) };
   }
 
+  const classicLamps = [[7.08,3.48,.61], [.61,3.48,7.08], [2.54,5.87,2.52]];
+  const classicCenter = [2.52,2.89,2.51];
+
+  function projectionBasis(center, lamps) {
+    const axes = [0,2,1].map((i)=>minus(lamps[i],center));
+    const distance = axes.map((axis)=>Math.hypot(...axis));
+    const norms = axes.map(unit);
+    return norms.map((axis,i)=>{
+      const dual = cross(norms[(i+1)%3],norms[(i+2)%3]);
+      const dot = axis.reduce((sum,n,j)=>sum+n*dual[j],0);
+      return [...dual.map((n)=>n/dot), 1/distance[i]];
+    });
+  }
+
   function shot(index, p) {
     const bow = Math.sin(Math.PI * p);
     switch (index) {
-      case 0: return [[8.9-1.10*p,3.54-.25*p,9.1-1.04*p], [1.73,2.38,1.73], 1.38];
+      case 0: return [[9.75-1.15*p,4.13-.27*p,9.81-1.03*p], [1.73,2.38,1.73], 1.30];
       case 1: {
-        const orbit = [[7.8,3.29,8.06], [7.98,2.66,8.41], [6.91,4.59,.08],
-          [.09,4.58,6.91], [3.23,6.83,2.93], [7.47,2.98,7.91]];
+        const lampEyes = classicLamps.map((lamp) => blend(classicCenter,lamp,1.30));
+        const orbit = [[8.60,3.86,8.78], [9.47,4.05,9.22], ...lampEyes, [7.95,3.71,8.22]];
         const stops = [0,.50,.61,.72,.83,1];
         const i = Math.max(0, stops.findLastIndex((stop) => stop <= p) - Number(p === 1));
         const f = smooth((p-stops[i])/(stops[i+1]-stops[i]));
         const eye = blend(orbit[i],orbit[i+1],f);
         const inspect = smooth((p-.50)/.11)*(1-smooth((p-.83)/.13));
-        return [eye,blend([1.76,2.33,1.76],[2.52,2.64,2.51],inspect),mix(1.30,1.10,inspect)];
+        return [eye,blend([1.76,2.12,1.76],classicCenter,inspect),mix(1.22,1.68,inspect)];
       }
-      case 2: return [[7.47+.76*p,2.98+1.50*p,7.91+.43*p], [1.89,2.42+.27*p,1.78], 1.36];
+      case 2: return [[7.95+.76*p,3.71+1.17*p,8.22+.43*p], [1.89,2.36+.24*p,1.78], 1.31];
       case 3: return [[8.08+1.82*bow,4.27+.60*p,8.65-.85*p], [1.94,2.34,1.78], 1.31];
-      case 4: return [[8.28-1.43*p,2.76-1.13*bow,8.1+.77*p], [2.05,1.75-.20*bow,1.96], 1.22];
+      case 4: return [[8.62-1.77*p,3.02-1.26*bow-.26*p,8.46+.41*p], [2.05,1.75-.06*bow,1.96], 1.12+.10*p];
       case 5: {
-        const retreat = smooth((p-.18)/.40);
-        return [[mix(6.85,-5.24,retreat),mix(2.76,2.21,retreat)-.21*bow,mix(8.87,4.02,retreat)+.18*bow],
-          [mix(2.05,0,retreat),mix(1.75,1.89,retreat),mix(1.96,4.02,retreat)+.07*p], mix(1.22,1.03,retreat)];
+        const retreat = smooth((p-.12)/.49);
+        const turn = smooth((p-.06)/.28), settle = smooth((p-.42)/.24);
+        const z=mix(mix(8.87,5.91,turn),4.02,settle);
+        return [[mix(6.85,-5.16,retreat)-.31*settle*p,mix(2.76,2.18,turn)+.11*settle*p,z],
+          [mix(2.05,0,turn),mix(mix(1.75,2.18,turn),1.89,settle),
+            mix(mix(1.96,z,turn),4.02+.07*p,settle)], mix(1.22,1.03,retreat)];
       }
       case 6: return [[6.94-.55*bow,3.11+.42*bow,8.22+.48*p], [1.75+.10*p,1.61+.28*p,2.54], 1.39-.11*p];
-      default: return [[7.45+1.76*p,3.49-.10*bow,8.65+1.11*p], [1.81,1.98-.19*p,2.48-.24*p], 1.32-.04*p];
+      default: return [[7.45+2.25*p,3.49-.24*p,8.65+1.29*p], [1.81+.22*p,1.98-.12*p,2.48-.38*p], 1.32-.09*p];
     }
   }
 
-  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot };
+  if (typeof module !== 'undefined') module.exports = { chapters, boundaries, cue, shot, classicLamps, classicCenter, projectionBasis };
   if (typeof DotViz === 'undefined') return;
 
   const head = `#version 300 es
@@ -59,7 +76,7 @@ out vec4 o;
 uniform vec4 uLamp[LAMPS];
 uniform vec4 uAim[LAMPS];
 uniform vec3 uJoint[LAMPS], uAnchor[LAMPS];
-uniform vec4 uConeA[3];
+uniform vec4 uConeA[3], uDual[3];
 uniform vec3 uCenter;
 uniform vec4 uStage, uMusic;
 uniform vec2 uCut;
@@ -102,18 +119,31 @@ vec2 coneUV(vec3 p,int i,out float inverseT) {
   inverseT=(axis-planeAxis(p,i))/axis;
   return (chart(l,i)+(chart(p,i)-chart(l,i))/max(.05,inverseT)-uConeA[i].xy)*uConeA[i].zw;
 }
+// The three lamp centres lie on w=0. In this chart their rays are parallel
+// to the corresponding axes, so the three silhouettes share one real hull.
+vec3 classic(vec3 p) {
+  vec3 q=p-uCenter;
+  vec3 v=vec3(dot(q,uDual[0].xyz),dot(q,uDual[1].xyz),dot(q,uDual[2].xyz));
+  float w=1.-dot(v,vec3(uDual[0].w,uDual[1].w,uDual[2].w));
+  float r=.745*w;
+  float square=max(abs(v.z),abs(v.y))-r;
+  float circle=length(v.xy)-r;
+  float triangle=max(v.z-r,abs(v.x)-.5*v.z-.5*r);
+  return vec3(square,circle,triangle);
+}
 vec3 cones(vec3 p) {
+  float ink=uStage.x;
+  if(ink<.001) return classic(p);
   float k; vec2 s=coneUV(p,0,k);
-  float a=mix(box2(s,vec2(.91,.97)),staircase(vec2(-s.x,s.y)),uStage.x)*k/uConeA[0].z;
+  float a=staircase(vec2(-s.x,s.y))*k/uConeA[0].z;
   s=coneUV(p,1,k);
-  float circ=length(s)-1.;
   float outer=min(arch(s,.82,-.10),length(s*vec2(1.06,1.12)+vec2(0,.27))-1.0);
-  float lancet=max(outer,-arch(s+vec2(0,.28),.38,-.01));
-  float b=mix(circ,lancet,uStage.x)*k/uConeA[1].z;
+  float b=max(outer,-arch(s+vec2(0,.28),.38,-.01))*k/uConeA[1].z;
   s=coneUV(p,2,k);
   float t=tri(s);
-  float c=mix(t,max(t,-tri((s+vec2(0,.075))*1.98)),uStage.x)*k/uConeA[2].z;
-  return vec3(a,b,c);
+  float c=max(t,-tri((s+vec2(0,.075))*1.98))*k/uConeA[2].z;
+  vec3 folded=vec3(a,b,c);
+  return ink>.999?folded:mix(classic(p),folded,ink);
 }
 float curtain(vec2 q,float row) {
   float x=q.x;
@@ -144,18 +174,33 @@ float cityMap(vec3 p) {
   float folded=abs(rot(q.xz,-.94).y-.31*q.y+.14)-.09;
   return max(max(pair*.41,depth),min(sheets,folded))+(1.-uStage.y)*.45;
 }
+float gelArch(vec2 q) {
+  q-=vec2(.72,-.16);
+  return max(box2(q,vec2(.46,.79)),-arch(q+vec2(0.,.21),.296,-.10));
+}
+float gelTower(vec2 q) {
+  q-=vec2(.56,.07);
+  float shaft=box2(q,vec2(.164,.89));
+  float roof=max(abs(q.x)*2.34+q.y-1.18,.88-q.y);
+  return min(shaft,roof);
+}
+vec3 gelPaperChart(vec3 p) {
+  p.xz=rot(p.xz,.81); p.xy=rot(p.xy,-.36);
+  return p;
+}
+float gelPaper(vec2 q) { return tri(q*1.72+vec2(-.19,.01))*.51; }
+float gelStair(vec2 q) {
+  q-=vec2(-.14,-.38);
+  return staircase(q*vec2(1.64,1.67)+vec2(.06,-.34))*.60;
+}
 float colouredSet(vec3 p) {
   vec3 q=p-uCenter;
-  vec3 a=q-vec3(-.57,-.24,.20);
-  float portal=max(box3(a,vec3(.11,.88,.59)),-arch(a.zy+vec2(0.,.30),.395,.16));
-  vec3 b=q-vec3(.49,-.02,-.42);
-  float tower=max(box3(b,vec3(.279,1.02,.18)),abs(b.x)*1.20+b.y-1.05);
-  vec3 c=q-vec3(.02,-.56,.54);
-  float stair=max(abs(c.z)-.23,staircase(c.xy*vec2(1.48,1.73)+vec2(.04,-.43))*.55);
-  vec3 r=q; r.xz=rot(r.xz,.81); r.xy=rot(r.xy,-.36);
-  float paper=max(abs(r.z)-.039,tri(r.xy*1.4+vec2(.20,.01))*.69);
-  float hoop=length(vec2(length(q.xy+vec2(.10,-.18))-.75,q.z+.42-q.x*.42))-.015;
-  return min(min(portal,tower),min(min(stair,paper),hoop));
+  float portal=max(abs(q.x+.52)-.039,gelArch(q.zy));
+  float tower=max(abs(q.z+.58)-.044,gelTower(q.xy));
+  float stair=max(abs(q.z+.29*q.x-.45)-.035,gelStair(q.xy));
+  vec3 r=gelPaperChart(q);
+  float paper=max(abs(r.z)-.020,gelPaper(r.xy));
+  return min(min(portal,tower),min(stair,paper));
 }
 float solidStairs(vec3 p) {
   float s=1.-uPeel;
@@ -177,7 +222,7 @@ float fragments(vec3 p) {
   vec3 q=p-uCenter-vec3(.48,.16,-.18);
   float gather=smoothstep(.24,.81,uNight);
   q=mix(q,p-uCenter,gather);
-  float drift=uShatter*mix(.82,.31,gather);
+  float drift=uShatter*mix(.88,.31,gather);
   q.xz=rot(q.xz,.30+uShatter*.22);
   float d=5.;
   for(int i=0;i<5;i++) {
@@ -186,33 +231,38 @@ float fragments(vec3 p) {
     r.xy=rot(r.xy,a);
     r*=1.+gather*.88;
     float fold=abs(r.x)*.31;
-    d=min(d,max(tri(r.xy*(2.9+.20*j))/(2.9+.20*j),abs(r.z-fold)-.015));
+    float size=3.65+.43*j;
+    d=min(d,max(tri(r.xy*size)/size,abs(r.z-fold)-.011));
   }
   vec3 r=q; r.yz=rot(r.yz,.48+uShatter*.32);
-  float wire=length(vec2(length(r.xy)-.74-uShatter*.12,r.z))-.016;
-  wire=max(wire,abs(r.y+.1)-.48);
+  float wire=length(vec2(length(r.xy)-.74-uShatter*.12,r.z))-.010;
+  wire=max(wire,abs(r.y+.1)-.30);
   return min(d,wire)+gather*.105;
 }
+const vec2 NAVE_HOTSPOT=vec2(4.13,1.43);
+float naveProfile(vec2 k) {
+  float archway=arch(k*vec2(1.,1.43),.334,.098);
+  float shell=max(max(archway,-arch((k+vec2(0.,.016))*vec2(1.,1.51),.302,.078)),-k.y-.238);
+  vec2 pillar=vec2(abs(k.x)-.313,k.y+.129);
+  vec2 aisle=vec2(abs(k.x)-.434,k.y+.096);
+  float flying=max(abs(arch(aisle*vec2(1.,1.52),.152,-.065))-.014,-aisle.y-.125);
+  return min(shell,min(box2(pillar,vec2(.028,.109)),flying));
+}
 float naveHoops(vec3 p) {
-  vec3 l=uLamp[0].xyz, f=uAim[0].xyz, r=side(f), up=cross(r,f), q=p-l;
-  vec3 a=vec3(dot(q,r),dot(q,up),dot(q,f));
-  // The cathedral's bays are six units apart. This model uses the same spacing
-  // at 1:19 scale, with a lowered spring line and the lamp at the vanishing point.
-  float spacing=6./19.;
+  vec3 l=uLamp[0].xyz;
+  float axial=l.x-p.x;
+  vec2 q=p.zy-mix(NAVE_HOTSPOT,l.zy,p.x/l.x);
+  // Cathedral bays are six units apart. Keep the 1:19 spacing
+  // along the lamp's projection axis and register to its vanishing point.
+  const float spacing=6./19.;
+  float moved=mix(.17,spacing,uNave);
+  float near=mix(2.15,1.57,uNave);
+  float gate=clamp(floor((axial-near)/moved+.5),0.,7.);
   float d=10.;
-  float gate=clamp(floor((a.z-1.86)/spacing+.5),0.,6.);
   for(int i=-1;i<=1;i++) {
-    float j=clamp(gate+float(i),0.,6.);
-    float depth=mix(2.52,1.86+j*spacing,uNave);
-    vec2 k=rot(a.xy-vec2(0,.063),(1.-uNave)*(j-3.)*.45)*vec2(1.,.85);
-    float shape=arch(k,.36,.065);
-    float edge=max(max(abs(shape)-.018,abs(a.z-depth)-.023),-k.y-.49);
-    vec2 pillar=vec2(abs(k.x)-.366,k.y+.207);
-    edge=min(edge,max(box2(pillar,vec2(.033,.276)),abs(a.z-depth)-.045));
-    vec2 aisle=vec2(abs(k.x)-.448,k.y-.018);
-    float flying=max(abs(arch(aisle,.155,-.095))-.016,-aisle.y-.39);
-    edge=min(edge,max(flying,abs(a.z-depth)-.019));
-    d=min(d,edge);
+    float j=clamp(gate+float(i),0.,7.);
+    float rib=abs(axial-(near+j*moved));
+    d=min(d,max(naveProfile(rot(q,(1.-uNave)*(j-3.5)*.57)),rib-.020));
   }
   return d;
 }
@@ -266,31 +316,30 @@ float sculpture(vec3 p) {
   vec3 d=form(p);
   float hull=max(max(d.x,d.y),d.z);
   float bound=box3(q,vec3(1.63,1.44,1.61));
-  // A folded sheet catches every ray in the first cone. Its back fold stays
-  // broad while a square frame, curved ribbon and gussets read edge-on.
-  vec3 r=q;
-  r.xz=rot(r.xz,-.62);
-  float fold=r.x+.41*abs(r.y-.10)-.78*r.z-.08;
-  float paperSlab=abs(fold)-.057;
-  vec2 opening=rot(vec2((q.x-q.z)*ROOT,q.y-.095),.29);
-  float aperture=box2(opening,vec2(.33,.31))+.043*abs(opening.y+opening.x);
-  float built=mix(paperSlab,-aperture,smoothstep(.04,.82,uCut.x));
-  if(uStage.y>.16) built=max(built,-paperSlab-.27*uStage.y);
-  float spine=max(abs(box2(r.yz,vec2(.73,.78)))-.033,abs(r.x+.28)-.040);
-  vec3 ribbon=q;
-  ribbon.xy=rot(ribbon.xy,.80+.29*uStage.x);
-  ribbon.xz=rot(ribbon.xz,-.70);
-  float band=max(abs(length(ribbon.yz)-.77)-.027,abs(ribbon.x+.09)-.17);
-  float gusset=max(abs(r.x-.53*r.y+.31*r.z-.31)-.035,
-    tri(rot(r.yz,1.29)*1.62+vec2(.19,.0))*.44);
-  float frame=min(spine,min(band,gusset));
-  float loop=length(vec2(length(ribbon.xy*vec2(.92,1.))-1.02,ribbon.z+.16))-.014;
-  float hoop=length(vec2(length(rot(r.yz,.39)*vec2(.91,1.13))-.92,r.x-.56*r.z))-.015;
-  float strut=length(vec2(r.x+.49*r.y-.24,r.z-.38*r.y+.14))-.016;
-  strut=max(strut,abs(r.y)-.98);
-  float wire=min(loop,min(hoop,strut));
-  float face=max(bound,max(hull,min(built,frame)));
-  face=min(face,max(wire,hull-(.08+.48*uStage.y)*uStage.x));
+  // The lens along Z sees the circular cylinder. Cutting it with the
+  // triangular floor cone leaves a wedge, with the X view bounded by a square.
+  float blank=abs(q.x+.34*abs(q.y-.07)-.21*q.z)-.30;
+  float face=max(bound,max(hull,blank-uCut.x*.32-uCut.y*1.48-uStage.x*.91));
+  if(uStage.x>.001) {
+    vec3 r=q;
+    r.xz=rot(r.xz,-.62);
+    float opening=box2(rot(vec2((q.x-q.z)*ROOT,q.y-.095),.29),vec2(.31,.28));
+    float spine=max(abs(box2(r.yz,vec2(.73,.78)))-.033,abs(r.x+.28)-.040);
+    vec3 ribbon=q;
+    ribbon.xy=rot(ribbon.xy,.80+.29*uStage.x);
+    ribbon.xz=rot(ribbon.xz,-.70);
+    float band=max(abs(length(ribbon.yz)-.77)-.027,abs(ribbon.x+.09)-.17);
+    float gusset=max(abs(r.x-.53*r.y+.31*r.z-.31)-.035,
+      tri(rot(r.yz,1.29)*1.62+vec2(.19,.0))*.44);
+    float planes=min(spine,min(band,gusset));
+    float loop=length(vec2(length(ribbon.xy*vec2(.92,1.))-1.02,ribbon.z+.16))-.014;
+    float hoop=length(vec2(length(rot(r.yz,.39)*vec2(.91,1.13))-.92,r.x-.56*r.z))-.015;
+    float strut=max(length(vec2(r.x+.49*r.y-.24,r.z-.38*r.y+.14))-.016,abs(r.y)-.98);
+    float wire=min(loop,min(hoop,strut))+(1.-uStage.x)*.18;
+    float shell=min(mix(-1.,max(-opening,-hull-.31),uStage.x),planes);
+    face=max(face,shell);
+    face=min(face,max(wire,hull-(.21+.42*uStage.y)*uStage.x));
+  }
   if(uStage.y>.002) face=min(face,cityMap(p)+uPanel*.29);
   if(uPanel>.005) face+=uPanel*.44;
   if(uStage.z>.003) {
@@ -353,38 +402,55 @@ void main() {
   if(i>=uCount||uLamp[i].w<.003) { o=vec4(1,0,1,1); return; }
   vec3 f=uAim[i].xyz, r=side(f), up=cross(r,f);
   vec2 v=(fract(v_uv*3.)*2.-1.)*uAim[i].w;
-  vec3 hit=traceObject(uLamp[i].xyz,normalize(f+r*v.x+up*v.y),18.,63);
+  vec3 hit=traceObject(uLamp[i].xyz,normalize(f+r*v.x+up*v.y),18.,uStage.y<.09?74:61);
   float depth=hit.z/24.*255.;
   o=vec4(floor(depth)/255.,fract(depth),clamp(hit.y*5.4+.12,0.,1.),1.);
 }`;
-  const sceneFS = head + state + camera + `
+  const navePrintFS = `
+float printLight(vec3 c) { return dot(c,vec3(.23,.66,.11)); }
+float printWarm(vec3 c) {
+  return smoothstep(.17,.43,c.r-c.b)*smoothstep(.26,.65,printLight(c));
+}
+vec3 drawNave(sampler2D source,vec2 uv,vec2 q,vec2 texel,vec3 cream,float gathered) {
+  vec4 stone=texture(source,uv);
+  vec4 dx=texture(source,uv+vec2(texel.x,0.))-texture(source,uv-vec2(texel.x,0.));
+  vec4 dy=texture(source,uv+vec2(0.,texel.y))-texture(source,uv-vec2(0.,texel.y));
+  float blue=smoothstep(.04,.31,stone.b-stone.r);
+  float dark=(1.-smoothstep(.033,.32,printLight(stone.rgb)))*
+    smoothstep(.028,.16,stone.a)*(1.-.87*blue);
+  float edge=(abs(printLight(dx.rgb))+abs(printLight(dy.rgb)))*(1.-.92*blue)+
+    1.32*(abs(dx.a)+abs(dy.a));
+  vec2 row=vec2(q.x+q.y,q.y-q.x)*155.;
+  vec2 line=1.-smoothstep(vec2(.060),vec2(.252),abs(fract(row)-.5));
+  float crosshatch=max(line.x,line.y*smoothstep(.21,.76,dark));
+  float ink=clamp(.86*crosshatch*dark+edge*2.56,0.,.98);
+  vec3 drawing=mix(cream,vec3(.033,.025,.021),ink);
+  const vec2 focus=vec2(.5,.263);
+  vec2 from=focus+(uv-focus)/mix(1.,.25,gathered);
+  float within=step(0.,min(min(from.x,1.-from.x),min(from.y,1.-from.y)));
+  float warmth=printWarm(texture(source,clamp(from,0.,1.)).rgb)*within;
+  return mix(drawing,vec3(1.,.66,.25),warmth*(.89-.45*gathered));
+}`;
+  const sceneFS = head + state + camera + navePrintFS + `
 uniform sampler2D uMaps, uNavePrint;
 uniform vec3 uPaper, uWash;
 uniform float uMapSize, uStrokeScale;
 uniform int uSteps, uCast, uHasPrint;
-uniform float uPrint;
+uniform float uPrint, uGather, uReveal;
 
 float stroke(float v,float width,float aa) { return 1.-smoothstep(width-aa,width+aa,abs(v)); }
-// Each row is a run of ink strokes with its own spacing, pressure and lift.
+// Each stroke has one paper-space row. Pressure changes along its length
+// without interrupting the line or moving it to the next row.
 float pen(vec2 q,float angle,float density,float pixel) {
   vec2 a=rot(q,angle);
-  float row=floor(a.y*density);
+  float row=floor(a.y*density+.5);
   float seed=hash(vec2(row,angle*29.));
-  float travel=a.x*(2.5+seed*3.)+seed*9.7;
-  float cell=floor(travel), t=fract(travel);
-  float ink=hash(vec2(cell,row));
-  float lean=(seed-.5)*.24+.085*sin(t*4.4+seed*6.28)+.025*sin(a.x*38.+row);
-  float lift=smoothstep(.016,.14,t)*(1.-smoothstep(.76+ink*.18,.985,t));
-  float press=(.69+.38*ink)*(.73+.27*sin(t*3.14159));
-  float w=clamp(pixel*density*1.05,.074,.275)*press*lift;
-  float aa=clamp(pixel*density*.60,.035,.43);
-  float line=stroke(fract(a.y*density)-.5-lean,w,aa)*smoothstep(.018,.19,lift);
-  return mix(line,.37,smoothstep(.37,.80,pixel*density));
-}
-float hatch(vec2 q,float angle,float density,float pixel,float dark) {
-  float one=pen(q,angle,density,pixel);
-  float two=pen(q,angle-1.11,density*.88,pixel)*smoothstep(.37,.81,dark);
-  return max(one,two);
+  float wobble=(seed-.5)*.084+(.031+.018*uMusic.y)*sin(a.x*6.4+seed*6.28);
+  float width=.133*(.86+.25*seed+.13*sin(a.x*4.+seed*6.28));
+  float rate=pixel*density;
+  float aa=clamp(rate*.52,.024,.44);
+  float line=stroke(a.y*density-row-wobble,width,aa);
+  return mix(line,2.*width,smoothstep(.35,.76,rate));
 }
 vec2 paperUV(vec3 p,int wall) { return wall==0?p.zy:wall==1?p.xy:p.xz; }
 vec3 paper(vec2 q,float n,float tooth) {
@@ -413,6 +479,35 @@ vec3 mapTap(int i,vec3 v, float axial) {
   vec3 tap=texture(uMaps,(tile+pix)/3.).rgb;
   return vec3((tap.r+tap.g/255.)*24.,tap.b,1.);
 }
+// Thin gel cutouts cast crisp projections through their own drawing planes.
+float gelShadow(vec3 lamp,vec3 ray) {
+  vec3 l=lamp-uCenter;
+  float tx=(-.52-l.x)/(ray.x+1.e-6);
+  float tz=(-.58-l.z)/(ray.z+1.e-6);
+  float ts=(.45-l.z-.29*l.x)/(ray.z+.29*ray.x+1.e-6);
+  float arch=tx>.015&&tx<.995?gelArch((l+tx*ray).zy)/tx:1.;
+  float tower=tz>.015&&tz<.995?gelTower((l+tz*ray).xy)/tz:1.;
+  float stairs=ts>.015&&ts<.995?gelStair((l+ts*ray).xy)/ts:1.;
+  vec3 r=gelPaperChart(l), v=gelPaperChart(ray);
+  float tf=-r.z/(v.z+1.e-6);
+  float fold=tf>.015&&tf<.995?gelPaper((r+tf*v).xy)/tf:1.;
+  return min(min(arch,tower),min(stairs,fold));
+}
+float naveShadow(vec2 q,float axial,out float ribs) {
+  // Project each physical rib onto the same plane. Keep its ink edge visible
+  // where several thin casts overlap, like the ribs in the printed nave.
+  float d=1.;
+  ribs=0.;
+  for(int j=0;j<8;j++) {
+    float bay=1.57+float(j)*6./19.;
+    if(bay>=axial) break;
+    float scale=bay/uLamp[0].x;
+    float rib=naveProfile((q-NAVE_HOTSPOT)*scale)/scale;
+    d=min(d,rib);
+    ribs=max(ribs,stroke(rib,.009,.009));
+  }
+  return d;
+}
 vec3 paintedRoom(vec3 p,int wall,float aa) {
   vec2 q=paperUV(p,wall);
   float cloud=wash(q*.57)*.74+wash(q*2.7+6.5)*.26;
@@ -421,7 +516,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   vec2 center=v_uv-.5;
   float vignette=dot(center*vec2(1.,.89),center*vec2(1.,.89));
   float pixel=aa*uStrokeScale;
-  float dusk=mix(.47,.69,uStage.w);
+  float dusk=mix(.47,.74,uStage.w);
   vec3 color=page*(dusk-.26*vignette)*vec3(1.,.934,.858);
   float flood=wash(q*.23+9.3)+.19*wash(q*.79);
   vec3 blue=vec3(.254,.264,.443)*(.81+.37*flood+.048*(tooth-.5)-vignette*.77);
@@ -439,8 +534,9 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   float draw=smoothstep(.06,.84,uStage.w+.19*uMusic.z);
   guides*=1.-smoothstep(8.7*draw-.38,8.7*draw+.30,len);
 
-  float wobble=.021*sin(q.x*19.+q.y*13.)+.013*sin(q.x*43.-q.y*31.);
-  float pools=0., fringe=0., contour=0., pattern=0., core=0., hits=0.;
+  float pools=0., fringe=0., tide=0., contour=0., pattern=0., core=0., hits=0., ribs=0.;
+  float water=wash(q*3.1)*.68+wash(q*9.1)*.32;
+  float gravity=wall==2?.43:1.-smoothstep(.2,3.9,q.y);
   vec2 strongest=vec2(0.), directions=vec2(0.);
   vec3 light=vec3(0.), unblocked=vec3(0.);
   if(uBack>.5) color=page*vec3(.94,.77,.57);
@@ -459,21 +555,43 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     }
     if(beam<.003 || (uBack>.5 && i!=0)) continue;
     bool solo=uStage.y<.025 && uStage.z<.06 && uNave<.005 && uPanel<.005 && uNight<.01 && uPeel<.01;
-    vec3 tap=uCast==0||(solo&&wall!=i)?vec3(24.,1.,0.):mapTap(i,v,ax);
+    bool exact=solo && i==wall && uStage.x<.001 && (uCut.y>.999 || uCut.x<.001);
+    vec3 tap;
+    if(uCast==0||(solo&&wall!=i)) tap=vec3(24.,1.,0.);
+    else if(exact) {
+      // For the full convex wedge, projecting along a lamp axis eliminates
+      // its coordinate. The single-lamp blank fills the same square cone.
+      tap=vec3(dist-2.,.091+classic(p)[i]*3.1,1.);
+    } else if(uStage.z>.998 && uPanel<.005) {
+      tap=vec3(dist-2.,.091+gelShadow(uLamp[i].xyz,v)*5.4,1.);
+    } else if(uNave>.999 && i==0) {
+      float axial=-v.x;
+      vec2 projected=uLamp[0].zy+v.zy*uLamp[0].x/max(.001,axial);
+      float drawDistance=box2(projected-NAVE_HOTSPOT-vec2(0.,.39),vec2(2.27,1.52));
+      float projectedDistance=drawDistance>.2?1.:naveShadow(projected,axial,ribs);
+      if(wall!=0) ribs=0.;
+      tap=vec3(dist-2.,.091+projectedDistance*5.4,1.);
+    } else tap=mapTap(i,v,ax);
     float behind=smoothstep(.03,.46,dist-tap.x);
-    float soft=mix(.065,.106,uBack)+.103*uNight;
     if(uBack>.5 && uPanel>.965 && uCast>0) {
       float d=mirroredCity((q-vec2(4.,1.68))*vec2(1.06,1.03));
       tap=vec3(dist-2.,.105+d*1.26,1.);
     }
-    float body=(1.-smoothstep(.101-soft,.101+soft,tap.y))*behind;
-    float wetEdge=.29+.38*(cloud-.47)+.17*(wash(q*10.4)-.5);
-    float rim=(1.-smoothstep(wetEdge-.064,wetEdge+.068,tap.y))*tap.z*behind;
-    float edge=stroke(tap.y-.110+wobble*.46,.029-uBack*.004,.032)*behind;
-    float inkWeight=clamp(strength*1.35,0.,1.)*(i>=3?mix(.80,.46,uStage.y):1.);
-    float thin=i<3?1.:.43;
-    fringe=max(fringe,rim*inkWeight*thin);
-    contour=max(contour,edge*inkWeight*thin);
+    float d=tap.y-.091;
+    float soft=exact?aa*2.7:mix(.031,.059,uBack);
+    float body=(1.-smoothstep(-soft-uNight*.087,soft+uNight*.095,d))*behind;
+    body*=1.-.20*(wall==1?uPeel*uShatter:0.);
+    float width=.105+gravity*.26+water*water*.48;
+    float fragment=wall==1?uPeel*uShatter:0.;
+    width*=1.-.96*fragment;
+    float washDistance=d/max(.05,width);
+    float outside=smoothstep(.012,.095,d)*behind*tap.z;
+    float inkWeight=clamp(strength*1.35,0.,1.)*(i>=3?mix(.80,.54,uStage.y):1.)*(1.-.68*fragment);
+    float wet=(1.-smoothstep(.12,1.,washDistance));
+    fringe=max(fringe,wet*outside*inkWeight*(.42+.58*gravity));
+    tide=max(tide,stroke(washDistance-.88,.050,.115)*outside*inkWeight*.37);
+    float edge=stroke(d,exact?soft*.93:.022,soft*.77)*behind;
+    contour=max(contour,edge*inkWeight);
     float darkness=body*inkWeight;
     core=max(core,darkness);
     pattern+=darkness;
@@ -493,50 +611,50 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   }
 
   float bright=1.-exp(-pools*1.46);
-  color+=page*vec3(.48,.37,.22)*bright*(1.-uBack)*mix(1.,.69,uNight);
+  color+=page*mix(vec3(.48,.37,.22),vec3(.32,.288,.240),uCut.x)*bright*(1.-uBack)*mix(1.,.69,uNight);
   color=mix(color,INK,seam*.79*(1.-uBack)+guides*.44*(1.-.72*uNight)*(1.-uBack*.45));
   if(wall==2 && uNight>.01) {
     vec2 rq=rot(q-vec2(3.90,3.54),-.12);
     float mn=box2(rq,vec2(1.34,.83));
-    float toothEdge=(wash(q*14.)-.5)*.075;
-    float moon=(1.-smoothstep(-.046,.10,mn+(cloud-.5)*.10+toothEdge))*uNight;
+    float toothEdge=(wash(q*14.)-.5)*.019;
+    float moon=(1.-smoothstep(-.046,.10,mn+(cloud-.5)*.038+toothEdge))*uNight;
     color+=vec3(.14,.14,.205)*exp(-9.*max(0.,mn))*uNight;
     color=mix(color,vec3(.93,.878,.755)*(.94+.08*cloud+.045*(tooth-.5)),moon*.96);
   }
   float gelInk=0.;
   if(uStage.z>.001) {
     vec3 ratio=(light+vec3(.054))/(unblocked+vec3(.054));
-    vec3 additive=pow(clamp(ratio,.038,1.),vec3(1.12));
-    vec3 lit=page*(.87+.13*bright);
-    color=mix(color,lit*additive+(light-unblocked*.42)*.12,uStage.z*(1.-uBack));
+    vec3 additive=sqrt(clamp(ratio,.045,1.));
+    vec3 lit=page*(.88+.12*bright);
+    color=mix(color,lit*additive,uStage.z*(1.-uBack));
     gelInk=smoothstep(2.4,3.75,hits);
   }
 
-  float tide=max(fringe-core*.82,0.);
-  float soak=(.65+.35*wash(q*27.+cloud*3.))*(.88+.20*(tooth-.5));
-  float pooling=stroke(fringe-.46,.244,.145)*smoothstep(.04,.44,tide);
-  float bleed=(tide*.43+pooling*.40+core*smoothstep(1.4,2.9,pattern)*.19)*soak*(.51+.50*uStage.x+.24*uStage.y+.22*uMusic.w);
-  bleed*=mix(1.,.17,uStage.z)*(1.-.76*uBack)*(1.-.49*uNight);
-  vec3 pigment=mix(uWash*vec3(1.07,.69,.65),uWash*vec3(.77,.43,.33),pooling*.80);
-  color=mix(color,pigment,clamp(bleed,0.,.86));
+  float soak=(.65+.35*wash(q*31.+cloud*3.))*(.84+.26*tooth);
+  float bleed=(fringe*.78+tide*.37)*soak*(.87+.23*uStage.x+.20*uMusic.w);
+  bleed*=mix(1.,.13,uStage.z)*(1.-.65*uBack)*(1.-.58*uNight);
+  vec3 pigment=mix(uWash*vec3(1.21,1.03,1.39),uWash*vec3(.70,.40,.48),clamp(tide*2.7,0.,1.));
+  color=mix(color,pigment,clamp(bleed,0.,.70));
   if(core>.002 || contour>.002) {
-    float form=smoothstep(.24,.74,cloud+.21*uStage.x+.15*uMusic.x);
-    float dark=(.15+.71*form)*core;
-    vec2 angle=.50+directions*.634+float(wall)*.257;
-    float density=mix(20.3,24.4,uMusic.x);
-    float first=pen(q,angle.x,density,pixel)*strongest.x;
-    float second=pen(q,mix(angle.x-1.10,angle.y,smoothstep(.02,.38,strongest.y)),density*.88,pixel)*max(dark,strongest.y);
-    float third=pen(q,1.66,18.3,pixel)*smoothstep(1.29,2.5,pattern)*.70;
-    float weight=(.11+.17*form)*core+.92*max(first,max(second,third));
-    float silhouette=contour*mix(.84,.52,uBack)*(1.-.64*uNight);
-    float detail=0., reserve=0.;
+    float form=smoothstep(.20,.76,cloud+.21*uStage.x+.15*uMusic.x);
+    float dark=(.35+.65*form)*core;
+    vec2 angle=.7854+directions*.23+float(wall)*.044;
+    float density=mix(23.5,28.,uBack);
+    float primary=pen(q,angle.x,density,pixel);
+    float first=primary*strongest.x;
+    float second=pen(q,angle.y-1.50,density*.91,pixel)*max(dark,strongest.y);
+    float third=pen(q,1.66,18.3,pixel)*smoothstep(1.30,2.9,pattern)*.83;
+    float overshoot=smoothstep(.55,.89,water)*contour*.14;
+    float weight=max(first,max(second,third))+overshoot*primary;
+    float silhouette=contour*mix(.98,.62,uBack)*(1.-.58*uNight);
+    float detail=ribs*.85, reserve=0.;
     if(uBack>.5) {
       vec2 s=(q-vec2(4.,1.68))*vec2(1.06,1.03);
       float a=abs(s.x);
       float stair=stroke(fract((s.y+.91)*7.5)-.5,.035,.048)*smoothstep(.8,1.15,a)*(1.-smoothstep(1.62,1.81,a));
       float mullion=stroke(a-2.38+.10*s.y,.013,aa);
       detail=max(stair,mullion)*.45*core;
-    } else if(uStage.x>.01 && uNave<.1) {
+    } else if(uStage.x>.01 && uNave<.1 && uStage.z<.06) {
       float inv; vec2 s=coneUV(p,wall,inv);
       if(wall==0) {
         float run=(-s.x+.97)*3.6;
@@ -563,19 +681,19 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
       detail*=uStage.x*core;
     }
     weight=weight*(1.-reserve*.88)+detail*.83;
-    weight=mix(weight,weight*.18+gelInk*.94,uStage.z);
-    weight=max(weight,silhouette*mix(1.,.49,uStage.z));
+    weight=mix(weight,weight*(.15+.85*gelInk),uStage.z);
+    weight=max(weight,silhouette*mix(1.,.67,uStage.z));
     vec3 ink=mix(INK,vec3(.030,.040,.093),uNight);
     ink=mix(ink,vec3(.128,.081,.054),uBack*.76);
     color=mix(color,ink,clamp(weight,0.,1.));
   }
 
-  if(tide>.025 && uMusic.y>.095 && uStage.x>.10) {
+  if(fringe>.025 && uMusic.y>.095 && uStage.x>.10 && uStage.z<.1) {
     vec2 blot=q*8.6;
     vec2 j=floor(blot), offset=vec2(hash(j),hash(j+17.))*.65-.32;
     float size=.021+.087*hash(j-14.);
     float drop=1.-smoothstep(size-.017,size+.028,length(fract(blot)-.5-offset));
-    float splash=drop*smoothstep(.66,.91,hash(j+9.))*smoothstep(.095,.46,uMusic.y)*smoothstep(.035,.25,tide);
+    float splash=drop*smoothstep(.72,.93,hash(j+9.))*smoothstep(.095,.46,uMusic.y)*smoothstep(.035,.25,fringe);
     color=mix(color,INK,splash*(1.-uBack));
   }
   if(wall<2 && uBack<.5) {
@@ -589,31 +707,23 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     color=mix(color,INK,(arc*reach+ticks+rule*.44)*(.09+.17*uStage.x)*draw*(1.-core)*(1.-uNight*.85)*(1.-uPeel*.70));
   }
   if(uNave>.005 && wall==0) {
-    // At registration the camera is normal to the wall. This same chart is
-    // left on the paper while the eye backs away and the hoops separate.
+    // At registration the camera is normal to the wall. The print keeps
+    // the same perspective chart as the camera withdraws along its normal.
     vec2 printQ=vec2(4.13-q.x,q.y-2.13)*(.98/2.89);
     vec2 uv=printQ/vec2(uRes.x/uRes.y,1.)+.5;
-    float area=smoothstep(.0,.065,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
-    vec2 r=(q-vec2(4.13,1.43))*vec2(.73,.85);
-    float hotspot=exp(-dot(r,r)*15.);
-    color=mix(color,vec3(1.,.839,.551),hotspot*.86*uNave*(1.-core*.94));
-    if(uHasPrint>0 && area>.001) {
-      vec4 stone=texture(uNavePrint,uv);
+    float margin=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+    float area=smoothstep(mix(-.11,.001,uGather),mix(-.07,.14,uGather),margin);
+    if(uHasPrint>0 && area>.001 && uPrint>.001) {
+      vec3 cream=page*vec3(1.014,.999,.951);
       vec2 texel=1./vec2(textureSize(uNavePrint,0));
-      vec4 dx=texture(uNavePrint,uv+vec2(texel.x,0.))-texture(uNavePrint,uv-vec2(texel.x,0.));
-      vec4 dy=texture(uNavePrint,uv+vec2(0.,texel.y))-texture(uNavePrint,uv-vec2(0.,texel.y));
-      float value=dot(stone.rgb,vec3(.23,.66,.11));
-      float edges=abs(dot(dx.rgb,vec3(.23,.66,.11)))+abs(dot(dy.rgb,vec3(.23,.66,.11)))+
-        1.24*(abs(dx.a)+abs(dy.a));
-      float tone=(1.-smoothstep(.049,.34,value))*smoothstep(.02,.12,stone.a);
-      float raster=hatch(printQ,.77,213.,pixel/3.,tone);
-      float density=.18*tone+.80*raster*tone+edges*2.83;
-      vec3 glyph=mix(page*.93,INK,clamp(density,0.,.97));
-      float candle=smoothstep(.12,.38,stone.r-stone.b)*smoothstep(.26,.65,value);
-      glyph=mix(glyph,vec3(1.,.65,.268),candle*(.68+.21*uPrint));
-      float fade=area*uPrint;
-      color=mix(color,glyph,fade);
+      vec3 drawing=drawNave(uNavePrint,uv,printQ,texel,cream,uGather);
+      color=mix(color,drawing,area*uPrint);
     }
+    vec2 r=(q-NAVE_HOTSPOT)*vec2(.93,1.06);
+    float hotspot=exp(-dot(r,r)*30.);
+    float pool=exp(-dot(r,r)*5.5);
+    float ignition=.19+.81*uGather;
+    color=mix(color,vec3(1.,.90,.69),(hotspot*.86+pool*.27)*uNave*ignition*(1.-core*.96));
   }
   return color;
 }
@@ -623,7 +733,7 @@ vec3 normalOf(vec3 p, bool steps) {
   if(steps) return normalize(vec3(solidStairs(p+e.xyy)-solidStairs(p-e.xyy),solidStairs(p+e.yxy)-solidStairs(p-e.yxy),solidStairs(p+e.yyx)-solidStairs(p-e.yyx)));
   return normalize(vec3(sculpture(p+e.xyy)-sculpture(p-e.xyy),sculpture(p+e.yxy)-sculpture(p-e.yxy),sculpture(p+e.yyx)-sculpture(p-e.yyx)));
 }
-vec3 sculptureInk(vec3 p, vec3 rd, float depth) {
+vec3 sculptureInk(vec3 p, float depth) {
   bool steps=uPeel>.044 && solidStairs(p)<.007;
   vec3 n=normalOf(p,steps);
   vec3 q=p-uCenter;
@@ -632,24 +742,29 @@ vec3 sculptureInk(vec3 p, vec3 rd, float depth) {
     if(i>=uCount) break;
     lighting+=max(0.,dot(n,normalize(uLamp[i].xyz-p)))*uLamp[i].w;
   }
-  float shade=.76+.20*smoothstep(.05,1.08,lighting+.41*max(0.,n.y));
-  float edge=1.-smoothstep(.12,.25,abs(dot(n,rd)));
+  float shade=.887+.113*smoothstep(.06,1.01,lighting+.35*max(0.,n.y));
   float crease=0., faceInk=0.;
-  if(!steps && uNave<.005 && uPanel<.1 && uShatter<.56) {
+  if(!steps && uNave<.005 && uPanel<.1 && uShatter<.16 && uStage.z<.06) {
     vec3 d=form(p);
     float pair=max(max(d.x,d.y),d.z);
     float third=min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
-    crease=(1.-smoothstep(.006,.019,third))*smoothstep(-.032,-.005,pair);
-    vec3 r=q; r.xz=rot(r.xz,-.62);
-    float fold=r.x+.41*abs(r.y-.10)-.78*r.z-.08;
-    crease=max(crease,stroke(r.y-.10,.009,.009)*smoothstep(.032,.048,abs(fold))*(1.-smoothstep(.058,.073,abs(fold))));
-    vec3 ribbon=q; ribbon.xy=rot(ribbon.xy,.80+.29*uStage.x); ribbon.xz=rot(ribbon.xz,-.70);
-    float band=stroke(abs(ribbon.x+.09)-.17,.010,.009)*(1.-smoothstep(.024,.043,abs(length(ribbon.yz)-.77)));
-    crease=max(crease,band*.94);
-    float wire=length(vec2(length(ribbon.xy*vec2(.92,1.))-1.02,ribbon.z+.16));
-    float hoop=length(vec2(length(rot(r.yz,.39)*vec2(.91,1.13))-.92,r.x-.56*r.z));
-    float strut=length(vec2(r.x+.49*r.y-.24,r.z-.38*r.y+.14));
-    faceInk=(1.-smoothstep(.014,.028,min(wire,min(hoop,strut+max(0.,abs(r.y)-.98)))))*.95;
+    float px=depth/(uLens*1080.);
+    crease=stroke(third,px*1.08,px*.64)*smoothstep(-.020,-.002,pair);
+    if(uCut.x<.99 && uStage.x<.01) {
+      float paper=abs(q.x+.34*abs(q.y-.07)-.21*q.z);
+      float paperEdge=abs(paper-(.30+uCut.x*.32+uCut.y*1.48));
+      crease=max(crease,stroke(q.y-.07,px,px*.71)*(1.-smoothstep(.006,.026,paperEdge)));
+    }
+    if(uStage.x>.001) {
+      vec3 r=q; r.xz=rot(r.xz,-.62);
+      vec3 ribbon=q; ribbon.xy=rot(ribbon.xy,.80+.29*uStage.x); ribbon.xz=rot(ribbon.xz,-.70);
+      float band=stroke(abs(ribbon.x+.09)-.17,px,px*.61)*(1.-smoothstep(.024,.043,abs(length(ribbon.yz)-.77)));
+      crease=max(crease,band*uStage.x);
+      float wire=length(vec2(length(ribbon.xy*vec2(.92,1.))-1.02,ribbon.z+.16));
+      float hoop=length(vec2(length(rot(r.yz,.39)*vec2(.91,1.13))-.92,r.x-.56*r.z));
+      float strut=length(vec2(r.x+.49*r.y-.24,r.z-.38*r.y+.14));
+      faceInk=(1.-smoothstep(.014,.028,min(wire,min(hoop,strut+max(0.,abs(r.y)-.98)))))*uStage.x;
+    }
   }
   if(steps) {
     vec3 r=p-vec3(.19+1.20*(1.-uPeel),0.,3.91-.33*(1.-uPeel));
@@ -661,16 +776,14 @@ vec3 sculptureInk(vec3 p, vec3 rd, float depth) {
     float upright=abs(r.x-(tread+.5)*.29)-.145;
     float e=min(max(abs(side),nosing),min(max(abs(upright),nosing),max(abs(upright),abs(side))));
     crease=max(crease,stroke(e,.008,.009));
-    faceInk=.07*abs(n.z)+.72*(1.-max(0.,n.y))*hatch(r.xy+vec2(r.z*.38,0.),.65,46.,depth/(uLens*1080.),.28);
+    faceInk=.07*abs(n.z)+.72*(1.-max(0.,n.y))*pen(r.xy+vec2(r.z*.38,0.),.77,27.,depth/(uLens*1080.));
   }
-  float rough=wash(q.xy*3.5+q.z);
-  vec3 col=uPaper*vec3(1.00,.960,.898)*shade;
-  col=mix(col,vec3(.71,.42,.29),(.34+.22*rough)*(1.-shade));
-  col+=vec3(.082,.043,.023)*max(0.,dot(n,normalize(vec3(-.88,.17,.48))));
-  vec2 faceUV=abs(n.x)>max(abs(n.y),abs(n.z))?q.zy:abs(n.y)>abs(n.z)?q.xz:q.xy;
-  float lines=hatch(faceUV,.61,33.,depth/(uLens*1080.),.51);
-  col=mix(col,INK,lines*(1.-smoothstep(.755,.906,shade))*.61);
-  col=mix(col,INK,max(faceInk,max(edge*.99,crease*.98)));
+  vec3 col=uPaper*vec3(1.025,.987,.933)*shade;
+  float px=depth/(uLens*1080.);
+  // A fixed material direction stays continuous on the curved cylinder.
+  float lines=pen(vec2(q.x*.25-q.z,q.y+q.x*.40),.61,36.,px);
+  col=mix(col,INK,lines*(1.-smoothstep(.872,.974,shade))*.63);
+  col=mix(col,INK,max(faceInk,crease*.98));
   return mix(col,col*vec3(.55,.62,.83),uNight*.63);
 }
 
@@ -709,29 +822,42 @@ vec3 hardware(vec3 ro,vec3 rd,vec3 color,inout float depth) {
     float gain=uLamp[i].w;
     float cameraDist=length(l-ro);
     if(cameraDist<(uCut.y>.9 && uStage.x<.08?2.45:.61) ||
-      (gain<.003 && (uNight<.01 || i>=5))) continue;
+      (uNave>.94 && uReveal<.58) || (gain<.003 && (uNight<.01 || i>=5))) continue;
     float size=i>2?.94:1.12;
     vec3 brass=vec3(.61,.44,.227);
-    vec2 a=rod(ro,rd,l-f*.47*size,joint,.030*size);
-    vec2 b=rod(ro,rd,joint,end,.030*size);
-    vec2 pivot=rod(ro,rd,joint-f*.055,joint+f*.055,.068*size);
-    vec3 anchorLine=end-joint;
-    vec3 offset=side(normalize(anchorLine))*.081*size;
-    vec3 springStart=joint+offset+anchorLine*.09, springEnd=joint+offset+anchorLine*.34;
-    vec2 spring=rod(ro,rd,springStart,springEnd,.043*size);
-    for(int k=0;k<4;k++) {
-      vec2 m=k==0?a:k==1?b:k==2?pivot:spring;
+    vec3 head=l-f*.53*size;
+    vec3 anchorLine=end-joint, alongArm=normalize(anchorLine);
+    vec3 pin=normalize(cross(head-joint,anchorLine));
+    vec2 a=rod(ro,rd,head,joint,.027*size);
+    vec2 b=rod(ro,rd,joint,end,.027*size);
+    vec3 offset=cross(pin,alongArm)*.057*size;
+    vec3 springStart=joint+offset+alongArm*.075, springEnd=springStart+alongArm*.205;
+    vec2 spring=rod(ro,rd,springStart,springEnd,.026*size);
+    for(int k=0;k<3;k++) {
+      vec2 m=k==0?a:k==1?b:spring;
       if(m.x>.02 && m.x<depth && m.y<1.12) {
         float glint=exp(-abs(sqrt(m.y)-.35)*5.);
         vec3 metal=brass*(.64+.57*glint)*mix(1.,.54,uNight);
-        if(k==3) {
-          float coil=dot(ro+rd*m.x-springStart,normalize(anchorLine));
-          metal*=.53+.47*smoothstep(-.58,.28,cos(coil*138.));
+        if(k==2) {
+          float coil=dot(ro+rd*m.x-springStart,alongArm);
+          metal*=.48+.65*smoothstep(-.36,.41,cos(coil*186.));
         }
         float stroke=smoothstep(.48,.92,m.y);
         color=mix(color,mix(metal,INK,stroke),1.-smoothstep(.88,1.11,m.y));
         if(m.y<.83) depth=m.x;
       }
+    }
+    vec3 discNormal=pin*sign(-dot(rd,pin));
+    vec3 cap=joint+discNormal*.026*size;
+    float tPin=dot(cap-ro,discNormal)/min(-.0001,dot(rd,discNormal));
+    if(tPin>.02 && tPin<depth) {
+      float rr=length(ro+rd*tPin-cap)/size;
+      float alpha=1.-smoothstep(.067,.080,rr);
+      float rim=1.-smoothstep(.059,.069,rr);
+      float screw=1.-smoothstep(.012,.017,rr);
+      vec3 disc=mix(INK,brass*(.86+.44*rim)*mix(1.,.57,uNight),rim);
+      color=mix(color,mix(disc,INK,screw*.75),alpha);
+      if(rr<.068) depth=tPin;
     }
     vec3 rel=ro-l;
     float along=-dot(rel,rd);
@@ -782,18 +908,33 @@ void main() {
   float aa=clamp(length(fwidth(q))*.47,.002,.034);
   vec3 color;
   if(uBack<.5) {
-    vec3 obj=traceObject(uEye,rd,depth,uSteps);
+    float nearClip=0.;
+    if(uNave>.999 && uReveal<1.) {
+      // Uncover complete ribs as the lens leaves the wall, between bay planes.
+      float bay=1.57+(7.5-floor(uReveal*8.))*6./19.;
+      nearClip=clamp((uEye.x-uLamp[0].x+bay)/max(.001,-rd.x),0.,depth);
+    }
+    vec3 obj=traceObject(uEye+rd*nearClip,rd,depth-nearClip,uSteps);
+    obj.xz+=nearClip;
     if(obj.x<depth) {
       depth=obj.x;
-      color=sculptureInk(uEye+rd*depth,rd,depth);
+      color=sculptureInk(uEye+rd*depth,depth);
     } else {
       color=paintedRoom(p,wall,aa);
-      float edgeWidth=obj.z/(uLens*954.);
+      float edgeWidth=obj.z/(uLens*811.);
       float outline=1.-smoothstep(edgeWidth*.65,edgeWidth*1.23,obj.y);
       color=mix(color,INK,outline*.87);
     }
     color=hardware(uEye,rd,color,depth);
   } else color=paintedRoom(p,wall,aa);
+  if(uPanel>.51) {
+    float through=1.-smoothstep(.065,.64,abs(uEye.x));
+    if(through>.002) {
+      vec2 fibre=vec2(uEye.z,uEye.y)+(v_uv-.5)*vec2(uRes.x/uRes.y,1.)*.22;
+      vec3 cotton=paper(fibre,wash(fibre*22.),hash(floor(fibre*993.)))*vec3(1.01,.92,.79);
+      color=mix(color,cotton,through);
+    }
+  }
   o=vec4(clamp(color,0.,1.),min(depth/20.,1.));
 }`;
 
@@ -849,9 +990,9 @@ void main() {
     scene.rgb=mix(scene.rgb,soft*.25,blur*.69);
   }
   vec3 color=scene.rgb+sum/max(.0001,total);
-  vec2 pt=v_uv*vec2(1021.,647.)+vec2(uClock*1.1,uClock*-.47);
+  vec2 pt=v_uv*vec2(456.,289.)+vec2(uClock*1.27,uClock*-.62);
   float fleck=fract(sin(dot(floor(pt),vec2(127.1,311.7)))*43758.5453);
-  float dust=smoothstep(.998,.9995,fleck)*(1.-smoothstep(.07,.43,length(fract(pt)-.5)));
+  float dust=smoothstep(.9984,.9999,fleck)*(1.-smoothstep(.075,.35,length(fract(pt)-.5)));
   color+=dust*vec3(.23,.18,.094)*uDust;
   o=vec4(clamp(color,0.,1.),1.);
 }`;
@@ -871,22 +1012,25 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     [1.1,7.93,5.74], [8.71,1.04,3.09], [3.07,1.09,8.81],
   ];
   const sizeByQuality = { full: 1536, home: 825, mini: 340, tile: 192 };
-  const atlasByQuality = { full: 218, home: 104, mini: 72, tile: 48 };
+  const atlasByQuality = { full: 272, home: 104, mini: 72, tile: 48 };
 
   function layout(progress, clock, morph, city, colour, night, peel, nave, growth, kick) {
-    const center = [2.52+.08*Math.sin(clock*.51), 2.64+.07*Math.sin(clock*.59), 2.51+.08*Math.sin(clock*.37+.8)];
+    const center = classicCenter.map((v,i)=>v+.052*Math.sin(clock*(.37+i*.08)+i*.4));
+    center[1]-=.25*Math.max(morph,city,colour,peel,nave);
     for (let i=0;i<3;i++) center[i]=mix(center[i],[2.93,1.41,2.43][i],night);
-    const cut=[smooth((progress-.111)/.034),smooth((progress-.153)/.032)];
+    const cut=[smooth((progress-.112)/.022),smooth((progress-.139)/.020)];
     const count = progress >= boundaries[3]/360-.010 ? 9 : progress > .104 ? 3 : 1;
     const src = [], axes = [], pins = [], arm = [], cone = [];
+    const complex=Math.max(morph,city,colour,night,peel,nave);
     for (let i=0;i<9;i++) {
-      const a=lamps[i].map((v,k)=>v+Math.sin(clock*(.39+k*.12)+i*2.7+k)*(.062+.16*city));
+      const base=i<3?blend(classicLamps[i],lamps[i],complex):lamps[i];
+      const a=base.map((v,k)=>v+Math.sin(clock*(.39+k*.12)+i*2.7+k)*(.035+.16*city));
       const entry=i===0?.12+.88*smooth(progress/.030):i<3?cut[i-1]:smooth((city-(i-3)*.064)*2.7);
       const flash=Math.sin(entry*Math.PI)*(1.02+.18*Math.sin(clock*49.+i*17.));
-      const cooling=smooth((night-.05-(8-i)*.062)/.29);
-      const out=i===0?1:Math.pow(1-cooling,1.58);
+      const cooling=smooth((night-(.08+(5-i)*.083))/(i===1?.60:.47));
+      const out=i===0?1-.23*night:Math.pow(1-cooling,1.67);
       const gelOn=i===2||i>4?1-colour:1;
-      if(i===2) { a[1]-=.40; a[2]+=.055; }
+      if(i===2) { a[1]-=.40*complex; a[2]+=.055*complex; }
       if(i===0||i===1) a[1]+=.76*colour;
       if(i===3) for(let j=0;j<3;j++) a[j]=mix(a[j],[.45,3.84,2.23][j],colour);
       if(i===4) for(let j=0;j<3;j++) a[j]=mix(a[j],[2.12,3.78,.44][j],colour);
@@ -895,13 +1039,14 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
         a[0]+=sign*.29*colour; a[2]-=sign*.29*colour; a[1]-=.62*colour;
       }
       if(i>2) for(let j=0;j<3;j++) a[j]=mix(a[j],anchors[i][j],.72*(1-entry)*(1-night)*(1-colour));
-      if(i===0) { a[1]-=night*.44; a[2]+=.66*night; }
+      if(i===0) { a[1]-=night*.38; a[2]+=.45*night; }
+      if(i===3) { a[1]-=.67*night; a[2]+=.21*night; }
       if(i===0 && nave>.005) {
         a[0]=mix(a[0],5.49,nave); a[1]=mix(a[1],3.89,nave); a[2]=mix(a[2],.80,nave);
       }
       if(i===2 && peel>.003) a[1]+=.68*peel;
       let aim=center.slice();
-      if(i===2) aim=blend(aim,[2.43,1.35,2.52],(1-city)*(.42-.27*morph));
+      if(i===2) aim=blend(aim,[2.43,1.35,2.52],complex*(1-city)*(.42-.27*morph));
       if(i>2) {
         aim[0]+=Math.sin(i*2.399)*.48*city;
         aim[2]+=Math.cos(i*2.399)*.45*city;
@@ -912,7 +1057,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       const strength=(Math.max(i===0?nave*.92:0,entry)+flash*.32)*out*gelOn*(.84+.27*kick)*
         (i>2?(.55+.36*growth):1.)*(i===0?1:1-.79*peel);
       const end=i===3?blend(anchors[i],[.13,5.54,4.52],colour):
-        i===4?blend(anchors[i],[4.67,5.49,.12],colour):anchors[i];
+        i===4?blend(anchors[i],[4.67,5.49,.12],colour):
+        i<3?blend([[10.20,5.04,.22],[.22,5.01,10.20],[3.22,9.95,2.56]][i],anchors[i],complex):anchors[i];
       const joint=blend(a,end,.54);
       joint[1]+=(i===2?.37:(i%2===0?.34:.24))*(1-night*.43);
       src.push(...a,strength);
@@ -925,18 +1071,16 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
         const point=a.map((n,j)=>n+(center[j]-n)/k);
         const x=i===0?point[2]:i===1?point[0]:(point[0]-point[2])*Math.SQRT1_2;
         const y=i===2?(-point[0]-point[2])*Math.SQRT1_2:point[1];
-        const initial=[[.25,.13,.67,.67],[.013,.084,.88,.80],[-.34,0,1.29,.99]][i];
-        const basic=i===0?blend(initial,[.17,.094,.74,.747],cut[1]):
-          i===2?[-.315,.17,1.22,.84]:initial;
-        const folded=[[-.044,.386,.81,.90],[.036,-.096,.81,.61],[-.206,-.019,1.27,.80]][i];
-        const [dx,dy,rx,ry]=blend(basic,folded,morph);
+        const [dx,dy,rx,ry]=[[-.044,.386,.81,.90],[.036,-.096,.81,.61],[-.206,-.019,1.27,.80]][i];
         cone.push(x+dx/k,y+dy/k,k/rx,k/ry);
       }
     }
-    return { center,count,src,axes,pins,arm,cone,cut };
+    const dual=projectionBasis(center,[src.slice(0,3),src.slice(4,7),src.slice(8,11)]).flat();
+    return { center,count,src,axes,pins,arm,cone,dual,cut };
   }
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
+    navePrintFS,
     create(ctx) {
       const G=ctx.gl, gl=G.gl;
       function program(src) {
@@ -1007,21 +1151,23 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           let morph=smooth((at-.233)/.084)*(1-smooth((at-.882)/.052));
           let city=smooth((at-.342)/.064)*(1-smooth((at-.744)/.042))*(.69+.31*growth);
           let colour=smooth((at-.521)/.045)*(1-smooth((at-.660)/.052));
-          let night=smooth((at-.886)/.099);
+          let night=smooth((at-.886)/.114);
           let peel=smooth((at-.754)/.083)*(1-smooth((at-.894)/.056));
           let light=.17+.83*smooth((at-.023)/.17);
           let [eye,aim,lens]=shot(index,p);
-          let nave=0, print=0, back=index===5&&eye[0]<0?1:0;
+          let nave=0, print=0, gather=0, reveal=1, back=index===5&&eye[0]<0?1:0;
           let shatter=smooth((at-.777)/.055);
           const panel=index===5?smooth((p+.09)/.46):index===6?1-smooth(p/.23):
             index===4?.10*smooth((p-.83)/.17):0;
           if(handoff?.kind==='5to6') {
             const hp=handoff.p;
-            const pull=smooth((hp-.45)/.27), orbit=smooth((hp-.56)/.42);
-            nave=1-smooth((hp-.83)/.17);
-            print=1-smooth((hp-.44)/.28);
+            const pull=smooth((hp-.50)/.24), orbit=smooth((hp-.70)/.28);
+            reveal=smooth((hp-.704)/.17);
+            nave=1-smooth((hp-.884)/.116);
+            print=1-smooth((hp-.48)/.21);
+            gather=smooth((hp-.39)/.27);
             const head=shot(0,0);
-            eye=blend([2.89+2.06*pull,2.13,4.13],head[0],orbit);
+            eye=blend([2.89+2.08*pull,2.13,4.13],head[0],orbit);
             aim=blend([0,2.13,4.13],head[1],orbit);
             lens=mix(.98,head[2],orbit);
             clock=0; morph=0; city=0; colour=0; night=0; peel=0; shatter=0; light=.73-.56*orbit; back=0;
@@ -1039,10 +1185,14 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           // While the gel set and the screen both cast, resolve the approach
           // from a smaller target at UHD. The straight-on screen keeps full detail.
           const assembly=index===5&&back<.5;
-          const width=Math.max(2,Math.round(Math.min(w,budget,large?(assembly?832:busy?1120:index<3?1536:1360):budget)));
+          const mixingGels=index===4&&colour<.998;
+          const floorView=index===1?smooth((p-.74)/.07)*(1-smooth((p-.87)/.09)):0;
+          const uhdWidth=assembly?432:mixingGels?728:busy?688:
+            index===2?1088:index===4?800:index===6?848:mix(1064,952,floorView);
+          const width=Math.max(2,Math.round(Math.min(w,budget,large?uhdWidth:budget)));
           const height=Math.max(2,Math.round(h*width/w));
-          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?114:busy?158:196):218);
-          const resolveW=Math.min(w,large?1680:1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
+          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?86:mixingGels?110:busy?120:index===2?188:164):272);
+          const resolveW=Math.min(w,large?1376:1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const buffered=resolveW<w;
           maps.resize(atlas*3,atlas*3); material.resize(width,height);
           volume.resize(Math.ceil(width/3),Math.ceil(height/3));
@@ -1059,7 +1209,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             const u=prog.u;
             gl.uniform4fv(u.uLamp,dyn.src); gl.uniform4fv(u.uAim,dyn.axes);
             gl.uniform3fv(u.uJoint,dyn.pins); gl.uniform3fv(u.uAnchor,dyn.arm);
-            gl.uniform4fv(u.uConeA,dyn.cone); gl.uniform3fv(u.uCenter,dyn.center);
+            gl.uniform4fv(u.uConeA,dyn.cone); gl.uniform4fv(u.uDual,dyn.dual); gl.uniform3fv(u.uCenter,dyn.center);
             gl.uniform2fv(u.uCut,dyn.cut);
             gl.uniform4f(u.uStage,morph,city,colour,light);
             gl.uniform4f(u.uMusic,kick*gain,snare*gain,hats*gain,energy*gain);
@@ -1071,22 +1221,24 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           }
           // Uniforms pruned by one of the shared passes use WebGL's no-op null locations.
           for(const prog of [shadow,scene,haze]) for(const key of [
-            'uLamp','uAim','uJoint','uAnchor','uConeA','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
+            'uLamp','uAim','uJoint','uAnchor','uConeA','uDual','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
             'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;
           const casts=ctx.settings?.shadows!==false;
-          if(casts) { maps.bind(); use(shadow); G.drawFullscreen(); }
+          const classicCasts=!handoff&&index<2&&(dyn.cut[0]<.001||dyn.cut[1]>.999);
+          const analytical=classicCasts||(colour>.998&&panel<.005)||nave>.999;
+          if(casts&&!analytical) { maps.bind(); use(shadow); G.drawFullscreen(); }
           material.bind(); use(scene);
           bind(maps.texture,0,scene.u.uMaps);
           const plate=handoff?.source;
           bind(plate||maps.texture,1,scene.u.uNavePrint);
           gl.uniform1i(scene.u.uHasPrint,plate?1:0);
-          gl.uniform1f(scene.u.uPrint,print);
+          gl.uniform1f(scene.u.uPrint,print); gl.uniform1f(scene.u.uGather,gather); gl.uniform1f(scene.u.uReveal,reveal);
           gl.uniform1f(scene.u.uMapSize,atlas);
           gl.uniform1f(scene.u.uStrokeScale,large?height/864:h/1080);
           gl.uniform3fv(scene.u.uPaper,paper); gl.uniform3fv(scene.u.uWash,ink);
           gl.uniform1i(scene.u.uCast,casts?1:0);
-          gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:large&&assembly?42:large&&busy?51:68);
+          gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:large&&assembly?34:large&&busy?43:large?59:68);
           G.drawFullscreen();
           volume.bind(); use(haze); bind(material.texture,0,haze.u.uScene); G.drawFullscreen();
           gl.bindFramebuffer(gl.FRAMEBUFFER,buffered?image.fbo:opts.outFbo||null);
@@ -1095,7 +1247,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           bind(material.texture,0,present.u.uScene); bind(volume.texture,1,present.u.uHaze);
           gl.uniform2f(present.u.uTexel,1/volume.width,1/volume.height);
           gl.uniform1f(present.u.uFocus,index===6&&!handoff?Math.hypot(...minus(eye,[1.44,1.18,3.76])):0);
-          gl.uniform1f(present.u.uClock,clock); gl.uniform1f(present.u.uDust,(.18+hats*.65)*gain);
+          gl.uniform1f(present.u.uClock,clock); gl.uniform1f(present.u.uDust,(.22+hats*.65+night*.62)*gain);
           G.drawFullscreen();
           if(buffered) {
             gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);

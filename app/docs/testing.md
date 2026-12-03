@@ -185,4 +185,6 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 
 §303 adds lamp-axis camera coverage to the Act VI score check. When a render-queue batch mixes standalone acts and journey handovers, set `use: "paradox"` on each handover shot so a reused review page selects the journey before applying its pose.
 
+§304 also checks that the classic sculpture's projective chart preserves the two silhouette coordinates along each lamp ray.
+
 Physical output and playback on real media services remain manual checks.

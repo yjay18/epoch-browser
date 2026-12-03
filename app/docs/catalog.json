@@ -4782,6 +4782,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "304": {
+      "summary": "Shadow play draws long pen lines on cream paper and registers the clean wedge, gel cutouts and nave ribs to their lamp projections",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "303", "scope": "Shadow play geometry, ink, screen crossing and nave registration"}]
+    },
     "303": {
       "summary": "Shadow play adds lamp-specific pen strokes, folded facets, four gel lamps and a depth-inked nave",
       "areas": ["voice-media", "tests"],

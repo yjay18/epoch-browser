@@ -278,36 +278,22 @@ vec3 cotton(vec2 q) {
   float grain=wet(q*vec2(231.,517.));
   return uPaper*(.99+.035*(grain-.5)+.038*(wet(q*18.)-.5));
 }`;
-  const HO_5TO6_FS = PAPER_HANDOFF + `
-vec3 printNave(vec2 uv,vec2 q,vec3 paper,float fire) {
-  vec4 stone=texture(uA,uv);
-  vec4 dx=texture(uA,uv+vec2(uTexel.x,0))-texture(uA,uv-vec2(uTexel.x,0));
-  vec4 dy=texture(uA,uv+vec2(0,uTexel.y))-texture(uA,uv-vec2(0,uTexel.y));
-  float value=lum(stone.rgb);
-  float edge=abs(lum(dx.rgb))+abs(lum(dy.rgb))+1.24*(abs(dx.a)+abs(dy.a));
-  float dark=(1.-smoothstep(.048,.34,value))*smoothstep(.02,.12,stone.a);
-  float ink=dark*(.18+.79*hatch(q,dark))+edge*2.83;
-  vec3 engraving=mix(paper,vec3(.031,.018,.014),clamp(ink,0.,.98));
-  float candle=smoothstep(.12,.38,stone.r-stone.b)*smoothstep(.26,.65,value);
-  return mix(engraving,max(stone.rgb,vec3(1.,.66,.25)*fire),(.78+.14*fire)*candle);
-}
+  const HO_5TO6_FS = PAPER_HANDOFF + DotViz._paradoxActs.act6.navePrintFS + `
 void main() {
-  if(uP>.54) { o=vec4(texture(uB,v_uv).rgb,1); return; }
-  vec2 aspect=vec2(uRes.x/uRes.y,1.);
-  vec2 q=(v_uv-.5)*aspect;
+  if(uP>.49) { o=vec4(texture(uB,v_uv).rgb,1); return; }
+  vec2 q=(v_uv-.5)*vec2(uRes.x/uRes.y,1.);
   vec3 paper=cotton(q);
   vec3 stone=texture(uA,v_uv).rgb;
-  float n=.075*wet(q*12.)+.124*wet(q*4.6)+.012*wet(q*44.);
-  float r=length((q-vec2(0,-.015))*vec2(.62,1.33));
-  float front=r+n-mix(.89,-.14,smoothstep(.014,.48,uP));
-  float ink=smoothstep(-.080,.046,front);
-  float pigment=exp(-abs(front)*19.)*smoothstep(.025,.16,uP)*(1.-smoothstep(.34,.52,uP));
-  float tooth=wet(q*160.);
-  vec3 etched=printNave(v_uv,q,paper,1.-smoothstep(.25,.48,uP));
-  vec3 red=mix(vec3(.84,.24,.112),vec3(.64,.10,.040),tooth*.73);
-  vec3 page=mix(stone,etched,ink);
-  page=mix(page,red,pigment*(.31+.30*tooth));
-  float registration=smoothstep(.37,.48,uP);
+  float tooth=wet(q*147.);
+  float edge=max(abs(q.x),abs(q.y)*1.13);
+  float cap=mix(1.01,-.14,smoothstep(.007,.29,uP));
+  float front=edge-cap+.042*(wet(q*8.)-.27)+.013*(tooth-.5);
+  float ink=smoothstep(-.050,.044,front);
+  vec3 print=drawNave(uA,v_uv,q,uTexel,paper,smoothstep(.39,.66,uP));
+  vec3 page=mix(stone,print,ink);
+  float pigment=exp(-abs(front)*24.)*smoothstep(.04,.14,uP)*(1.-smoothstep(.22,.31,uP));
+  page=mix(page,vec3(.86,.43,.27),pigment*(.12+.17*tooth));
+  float registration=smoothstep(.37,.49,uP);
   vec3 wall=texture(uB,v_uv).rgb;
   o=vec4(mix(page,wall,registration),1.);
 }`;
@@ -452,7 +438,7 @@ void main() { o = texture(uImage, v_uv); }`);
       function computeHoSize(kind) {
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
-        const cathedralCap = W * H > 3.2e6 ? 0.51e6 : 0.68e6;
+        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.32e6 : 0.51e6) : 0.68e6;
         const budget = kind === '4to5' || kind === '5to6' || kind === '6to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
@@ -526,7 +512,7 @@ void main() { o = texture(uImage, v_uv); }`);
         // Resolve the moving tracery and light edges at the source scale before the UHD copy.
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
-          (kind === '5to6' && p < .54) ||
+          (kind === '5to6' && p <= .49) ||
           (kind === '6to1' && p > .045 && p < .975)
         );
         if (buffered) {
@@ -711,7 +697,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p <= .824 : ho.kind !== '6to1' || p < .265;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind !== '6to1' || p < .265;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '6to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
