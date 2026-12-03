@@ -16,6 +16,8 @@ Stage files privately until save approval. Preserve requesting profile and sourc
 
 ## Current rules
 
+Progress updates keep unchanged rows attached in the popover and downloads page.
+
 §14 establishes download staging and permission flow. §82 introduces the Downloads button/panel. §85 preserves profile/session hook binding. §117’s bulk-close failure behavior must not discard download protections.
 
 §131 amends §82 with three button states: **attention** for unseen events until the panel is opened, **recent** for 30 seconds after activity/acknowledgement, and muted **rest** after expiry. New activity takes priority; historical rows alone do not become unseen. Profile-owned in-memory state and monotonic revisions synchronize windows without persisting attention or crossing profile/private boundaries. Only the trusted shell can acknowledge; ordinary list refreshes do not renew the deadline. Aggregate progress/count remains independent of the state, and the button hides when no items remain and the panel is closed.

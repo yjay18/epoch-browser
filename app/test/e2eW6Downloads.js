@@ -26,6 +26,20 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, S, invoke, mainExpo
   };
   try {
     await until(() => S('!!window.dotDownloadsPanel'));
+    check('Download progress leaves completed rows attached', await S(`(() => {
+      const list = document.createElement('ol');
+      const done = { id: 1, filename: 'saved.txt', state: 'completed', at: Date.now() };
+      const live = { id: 2, filename: 'active.txt', state: 'progressing', received: 1, total: 10 };
+      const render = items => DotDownloadsRows.render(list, items, {}, () => {});
+      render([live, done]);
+      const saved = list.lastElementChild;
+      const observer = new MutationObserver(() => {});
+      observer.observe(list, { childList: true });
+      render([{ ...live, received: 5 }, done]);
+      const removed = observer.takeRecords().flatMap(record => [...record.removedNodes]);
+      observer.disconnect();
+      return list.lastElementChild === saved && !removed.includes(saved) && list.querySelector('progress').value === 50;
+    })()`));
     web = tabs.create({ url: base + '/' }); await loaded(web);
     for (const ch of ['list', 'acknowledge', 'open', 'reveal', 'pause', 'resume', 'retry', 'remove', 'clear', 'folder', 'show-all', 'drag']) check('W6 Downloads refuses web sender ' + ch, (await invoke('downloads:' + ch, W(web), { id: 1 })).error === 'forbidden');
     W(web).downloadURL(base + '/file?token=synthetic'); await confirm(S);

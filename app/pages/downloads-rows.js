@@ -9,6 +9,7 @@
     const focusId = focus?.dataset.id, action = document.activeElement.dataset.action;
     const nodes = items.map(d => {
       const key = String(d.id), signature = JSON.stringify([d, F.status(d)]), previous = old.get(key);
+      old.delete(key);
       if (previous?.dataset.signature === signature) return previous;
       const row = make('li', 'download-row'); row.dataset.id = key; row.dataset.signature = signature; row.tabIndex = 0;
       row.setAttribute('aria-label', d.filename + ' · ' + F.status(d));
@@ -37,10 +38,15 @@
       row.onkeydown = e => { if (e.target !== row) return; if (e.key === 'Enter' && d.state === 'completed') { e.preventDefault(); run('open'); } if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); if (!F.running(d)) run('remove'); } };
       row.draggable = d.state === 'completed' && !d.missing;
       row.ondragstart = e => { e.preventDefault(); if (row.draggable) run('drag'); };
+      previous?.replaceWith(row);
       return row;
     });
-    box.replaceChildren(...nodes);
-    if (focusId) {
+    for (const obsolete of old.values()) obsolete.remove();
+    nodes.forEach((row, i) => {
+      const current = box.children[i];
+      if (current !== row) box.insertBefore(row, current || null);
+    });
+    if (focusId && !box.contains(document.activeElement)) {
       const row = nodes.find(n => n.dataset.id === focusId) || nodes[0];
       const fallback = box.closest('.downloads-panel')?.querySelector('footer button') || box.closest('#downloadsPage')?.querySelector('input');
       (action && row?.querySelector('[data-action="' + action + '"]') || row || fallback)?.focus({ preventScroll: true });
