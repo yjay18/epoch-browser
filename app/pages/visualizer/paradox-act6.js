@@ -1035,10 +1035,12 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const budget=sizeByQuality[quality]||sizeByQuality.full;
           const large=w*h>3.2e6;
           const busy=city>.22&&colour<.998&&panel<.80;
-          const assembly=busy&&panel>.12;
-          const width=Math.max(2,Math.round(Math.min(w,budget,large?(assembly?1008:busy?1120:1360):budget)));
+          // While the gel set and the screen both cast, resolve the approach
+          // from a smaller target at UHD. The straight-on screen keeps full detail.
+          const assembly=index===5&&back<.5;
+          const width=Math.max(2,Math.round(Math.min(w,budget,large?(assembly?832:busy?1120:1360):budget)));
           const height=Math.max(2,Math.round(h*width/w));
-          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?140:busy?158:196):218);
+          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?114:busy?158:196):218);
           const resolveW=Math.min(w,large?1680:1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const buffered=resolveW<w;
           maps.resize(atlas*3,atlas*3); material.resize(width,height);
@@ -1082,7 +1084,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           gl.uniform1f(scene.u.uMapSize,atlas);
           gl.uniform3fv(scene.u.uPaper,paper); gl.uniform3fv(scene.u.uWash,ink);
           gl.uniform1i(scene.u.uCast,casts?1:0);
-          gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:busy&&large?(assembly?44:51):68);
+          gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:large&&assembly?42:large&&busy?51:68);
           G.drawFullscreen();
           volume.bind(); use(haze); bind(material.texture,0,haze.u.uScene); G.drawFullscreen();
           gl.bindFramebuffer(gl.FRAMEBUFFER,buffered?image.fbo:opts.outFbo||null);
