@@ -27,8 +27,21 @@ for (const duration of [72, 128, 360, 480]) {
     }
   }
 }
+const three = chapters.indexOf('three');
+const center = [2.52, 2.64, 2.51];
+for (const [progress, lamp] of [
+  [.61, [5.28, 3.83, .77]],
+  [.72, [.77, 3.83, 5.28]],
+  [.83, [2.91, 4.71, 2.825]],
+]) {
+  const view = shot(three, progress)[0].map((x, i) => x - center[i]);
+  const cast = lamp.map((x, i) => x - center[i]);
+  const dot = view.reduce((sum, x, i) => sum + x * cast[i], 0);
+  assert.ok(dot / (Math.hypot(...view) * Math.hypot(...cast)) > .99,
+    `Three-lamp camera misses the projection axis at ${progress}`);
+}
 const screen = chapters.indexOf('screen');
 assert.ok(shot(screen, .1)[0][0] > 0);
 assert.ok(shot(screen, .7)[0][0] < 0);
 assert.ok(shot(screen, 1)[0][0] < 0);
-console.log('paradox-act6: eight moving cues at live and review pace and a two-sided screen crossing ok');
+console.log('paradox-act6: eight moving cues at live and review pace with three lamp-axis visits and a two-sided screen crossing ok');
