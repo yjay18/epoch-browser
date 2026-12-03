@@ -14638,3 +14638,17 @@ drop, with a bar downbeat fallback. The same score scales to 72- and
 128-beat review clocks and 480 beats on Home. Jumping to Act VI resets the
 two release cues. The Node score check samples both city drawings, the
 stair projection join, camera continuity and the real fixture's drop edges.
+
+## 307. Projector staging and paper light in Shadow play
+
+The opening sculpture layers a ring, an arch and a folded vane in front of
+its square-cone intercept. The city papercuts unfurl around the fold before
+flying to their rays. The view moves to the lit side of the key shade to
+see the pieces line up with the wall cast. A short flash seeds the ink,
+then the hatch strokes and wash spread across the paper.
+
+The stair fixtures fire in sequence from staggered rail positions. The
+first lamp holds the loop in register as the other lights fan out. The
+solid flight keeps a strong cast while the last warm beam carries across
+the blue room. The gel fixtures color the air as well as the paper. Each
+posed view fits the illuminated shades inside the camera's framing.

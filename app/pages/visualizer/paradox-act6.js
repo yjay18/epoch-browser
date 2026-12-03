@@ -34,15 +34,15 @@
   }
 
   // Neighbouring cues share the same eye, aim and lens at their join.
-  const opening = [[9.84,3.98,5.67], [1.28,2.35,2.05], 1.37];
-  const firstLight = [[8.81,3.56,6.51], [1.40,2.49,2.08], 1.42];
-  const threeShadows = [[8.75,4.18,8.70], [1.87,2.29,1.93], 1.12];
+  const opening = [[11.4,4.25,6.75], [1.82,2.53,1.18], 1.35];
+  const firstLight = [[10.15,3.96,5.25], [1.73,2.52,1.26], 1.40];
+  const threeShadows = [[8.52,4.41,8.55], [1.87,2.68,1.93], .96];
   const folds = [[8.85,4.52,8.28], [.92,2.62,3.87], 1.34];
-  const cityWide = [[8.68,4.44,7.75], [.84,2.56,4.15], 1.47];
-  const gels = [[6.85,2.76,8.87], [2.05,1.75,1.96], 1.22];
+  const cityWide = [[8.68,4.58,8.10], [.84,2.64,4.22], 1.40];
+  const gels = [[7.60,3.12,9.79], [2.05,2.49,1.96], 1.15];
   const behindScreen = [[-7.22,2.86,4.32], [0,2.55,4.03], 1.34];
-  const stairReveal = [[5.86,3.11,7.87], [1.48,1.54,3.30], 1.29];
-  const lastLight = [[6.94,3.11,8.70], [1.85,1.89,2.54], 1.28];
+  const stairReveal = [[7.99,4.17,8.26], [1.44,2.06,3.42], 1.36];
+  const lastLight = [[8.72,3.98,9.33], [1.73,2.01,2.68], 1.32];
   const closing = [[9.70,3.25,9.94], [2.03,1.86,2.10], 1.23];
   function travel(a,b,t) {
     return [blend(a[0],b[0],t),blend(a[1],b[1],t),mix(a[2],b[2],t)];
@@ -68,7 +68,7 @@
     return [eye,classicCenter,i===2?.66:.88];
   });
   const lampMarks=[firstLight,...lampViews,threeShadows];
-  const lampStops=[0,.202,.472,.661,1];
+  const lampStops=[0,.21,.48,.68,1];
   const screenPivot=[0,1.88,4.0];
   // The cutouts are authored in wall coordinates. Each piece moves on its own
   // lamp rays after the lock, so the city holds still while the object moves.
@@ -77,8 +77,8 @@
   const stairLamp = [6.55, 4.6, 4.0];
   const panelSize = [8, 5.5];
   const fieldSize = [1024, 704];
-  const cityLook = [[6.40, 4.24, 4.10], [0, 2.58, 4.12], 1.12];
-  const cityEdge = [[6.49,4.31,4.63],cityLook[1],1.13];
+  const cityLook = [[6.24,4.13,4.20], [0,2.67,4.17], 1.12];
+  const cityEdge = [[6.30,4.21,4.65],cityLook[1],1.12];
   const bridgeView = [[8.38,4.52,8.39],[4.20,2.35,1.04],1.33];
   const stairLook = [[8.18, 3.53, 6.05], [.23, 2.36, 4.06], 1.48];
   const stairSide = [[7.71, 5.47, 8.68], [1.95, 2.66, 4.03], 1.39];
@@ -285,10 +285,10 @@
         return travel(bridgeView,cityWide,smooth((p-.84)/.16));
       case 4: {
         const view=travel(cityWide,gels,t);
-        view[0][1]-=1.42*bow;
-        view[1][1]-=.77*bow;
+        view[0][1]-=1.04*bow;
+        view[1][1]-=.20*bow;
         view[1][2]-=.08*bow;
-        view[2]-=.17*bow;
+        view[2]-=.23*bow;
         return view;
       }
       case 5: return orbit(gels,behindScreen,p,screenPivot);
@@ -397,9 +397,12 @@ void main() {
     vec3 shard=locked-center;
     shard.xz=spin(shard.xz,loose*sin(uClock*(2.2+noise)+id*2.4)*2.6);
     float swirl=id*2.39996+uClock*(.50+noise);
-    vec3 jitter=vec3(cos(swirl)*1.45,sin(swirl*1.17)*1.18,sin(swirl)*1.63);
-    vec3 opened=mix(vec3(2.51,2.87,2.49),center,.13+.87*split);
-    world=mix(center,opened+jitter*split,loose)+shard*mix(1.,.32+.68*split,loose);
+    // Shells of fragments unroll from the fold, then converge on the cast rays.
+    float radius=(.28+.86*sqrt(noise))*split;
+    float band=(piece.y-2.2)*.71;
+    vec3 ribbon=vec3(cos(swirl)*1.16+.38*sin(band),sin(swirl)*.62+band*.61,sin(swirl)*.94+.23*cos(band));
+    vec3 opened=vec3(2.63,2.72,2.82)+ribbon*radius;
+    world=mix(center,opened,loose)+shard*mix(1.,.27+.73*split,loose);
     world+=flight*vec3(.39*cos(swirl),.48*sin(swirl*.91),.49*sin(swirl));
   } else {
     vec3 point=mix(STAIR,vec3(0.,q.y,q.x),piece.z);
@@ -482,6 +485,7 @@ out vec4 o;
 uniform vec4 uLamp[LAMPS];
 uniform vec4 uAim[LAMPS];
 uniform vec3 uJoint[LAMPS], uAnchor[LAMPS];
+uniform float uFixture[LAMPS];
 uniform vec4 uConeA[3], uDual[3], uDesign[3];
 uniform vec3 uCenter;
 uniform vec4 uStage, uMusic;
@@ -692,6 +696,19 @@ float sculpture(vec3 p) {
   // triangular floor cone leaves a wedge, with the X view bounded by a square.
   float blank=abs(q.x+.34*abs(q.y-.07)-.21*q.z)-.30;
   float face=max(bound,max(hull,blank-uCut.x*.32-uCut.y*1.48-uStage.x*.91));
+  if(uCut.x<.999 && uStage.x<.01) {
+    // The thin rear fold intercepts every ray in the square cone. The
+    // ring, arch and folded vane sit ahead of it inside that same cone.
+    vec3 r=q+vec3(.11,.12,.34); r.xz=rot(r.xz,-.38);
+    float backing=abs(r.z-.18+r.y*.05)-.019;
+    float radius=length(r.yz*vec2(1.02,1.08)+vec2(-.015,.026));
+    float ring=max(abs(radius-.51)-.037,abs(r.x-.31)-.18);
+    vec2 column=vec2(abs(r.z+.13)-.445,r.y+.26);
+    float archFrame=max(max(abs(column.x)-.026,abs(column.y)-.24),abs(r.x-.13)-.19);
+    float vane=max(abs(r.x-.45+r.z*.45-r.y*.17)-.024,tri(vec2(r.z+.23,r.y+.29)*2.87)*.38);
+    float folds=max(max(bound,hull),min(min(backing,ring),min(archFrame,vane)));
+    face=mix(folds,face,smoothstep(.04,.83,uCut.x));
+  }
   if(uStage.x>.001) {
     vec3 r=q;
     r.xz=rot(r.xz,-.62);
@@ -909,9 +926,9 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   vec2 center=v_uv-.5;
   float vignette=dot(center*vec2(1.,.89),center*vec2(1.,.89));
   float pixel=aa*uStrokeScale;
-  float dusk=mix(.29,.375,uStage.w);
+  float dusk=mix(.16,.27,uStage.w)*(1.-.24*uStage.z-.16*uStairRelease);
   float veil=exp(-length(q-vec2(3.2,2.1))*.24);
-  vec3 color=page*(dusk-.24*vignette+.078*veil)*vec3(1.,.894,.796);
+  vec3 color=page*(dusk*(1.-.92*vignette)+.053*veil)*vec3(1.,.917,.841);
   float flood=wash(q*.23+9.3)+.19*wash(q*.79);
   vec3 blue=vec3(.185,.198,.348)*(.79+.31*flood+.059*(tooth-.5)-vignette*.77);
   blue=mix(blue,vec3(.112,.129,.297),smoothstep(.28,.65,vignette)*.72);
@@ -935,7 +952,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   float gravity=wall==2?.43:1.-smoothstep(.2,3.9,q.y);
   vec2 strongest=vec2(0.), directions=vec2(0.);
   vec3 light=vec3(0.), unblocked=vec3(0.);
-  if(back>.5) color=page*vec3(.73,.55,.39);
+  if(back>.5) color=page*vec3(.63,.442,.29)*(1.-.72*vignette);
   for(int i=0;i<LAMPS;i++) {
     if(i>=uCount) break;
     float strength=uLamp[i].w;
@@ -943,9 +960,9 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     vec3 v=p-uLamp[i].xyz;
     float ax=dot(v,uAim[i].xyz), dist=length(v);
     float angle=ax/max(.01,dist);
-    float beam=smoothstep(.69,.978,angle)*strength;
-    if(uStage.z>.001) beam=mix(beam,strength*smoothstep(.75,.963,angle),uStage.z);
-    if(uNight>.01 && i==0) beam*=1.33;
+    float beam=smoothstep(.77-.10*uNight,.992,angle)*strength;
+    if(uStage.z>.001) beam=mix(beam,strength*smoothstep(.79,.987,angle),uStage.z);
+    if(i==0) beam*=1.+.67*uNight+.36*uStairRelease;
     if(back>.5) {
       float halo=length(p.zy-(uLamp[i].zy+vec2(0.,-.43)));
       color+=vec3(.56,.44,.28)*(exp(-halo*halo*.96)*.29+exp(-halo*halo*18.)*.56+(1.-smoothstep(.103,.202,halo))*.82)*strength;
@@ -989,7 +1006,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float behind=smoothstep(.03,.46,dist-tap.x);
     float d=tap.y-.091;
     float soft=exact?aa*2.7:mix(.031,.059,back);
-    float body=(1.-smoothstep(-soft-uNight*.087,soft+uNight*.095,d))*behind;
+    float penumbra=uNight*(.032+.13*smoothstep(1.6,6.5,dist-tap.x));
+    float body=(1.-smoothstep(-soft-penumbra,soft+penumbra,d))*behind;
     body*=1.-.20*(wall==1?uPeel*uShatter:0.);
     float city=uSet.x*float(wall==0||wall==1);
     float basePooling=1.-smoothstep(.50,1.55,q.y);
@@ -1000,7 +1018,9 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     width*=1.-.96*fragment;
     float washDistance=d/max(.05,width);
     float outside=smoothstep(.012,.095,d)*behind*tap.z;
+    if(city>.98 && exact) outside*=1.-smoothstep(.303,.365,d);
     float inkWeight=clamp(strength*1.45,0.,1.)*(i>=3?mix(.82,.22,uStage.y):1.)*(1.-.68*fragment);
+    if(uStairRelease>.01 && i==0 && wall==0) inkWeight=max(inkWeight,.96*uStairRelease*(1.-uNight));
     if(uSet.x>.95 && uSet.z>.99) {
       bool main=uSet.y<.5?i==0&&wall==0:i==1&&wall==1;
       inkWeight*=main?1.:.28+uSet.y*(1.-uSet.y)*1.25;
@@ -1051,7 +1071,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     vec3 ratio=(light+vec3(.054))/(unblocked+vec3(.054));
     vec3 additive=sqrt(clamp(ratio,.045,1.));
     vec3 gelRim=unblocked/(.58+unblocked);
-    vec3 lit=page*(.40+.63*bright+gelRim*.19);
+    vec3 lit=page*(.18+.57*bright+gelRim*.40);
     color=mix(color,lit*additive,uStage.z*(1.-back));
     gelInk=smoothstep(.72,2.25,hits);
   }
@@ -1074,7 +1094,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     float handwriting=1.-smoothstep(uDraw*9.4-.17,uDraw*9.4+.18,q.x+.24*q.y);
     float weight=(max(first,max(second,third))+overshoot*primary)*handwriting;
     weight*=mix(1.,1.24,smoothstep(.25,.9,uSet.x)*uMusic.x);
-    float silhouette=contour*mix(.98,.62,back)*(1.-.58*uNight);
+    float silhouette=contour*mix(.98,.62,back)*(1.-.51*uNight);
+    weight=max(weight,primary*strongest.x*(.31*uFlash+.24*uNight));
     float detail=ribs*.85, reserve=0.;
     if(back>.5) {
       vec2 s=(q-vec2(4.,1.68))*vec2(1.06,1.03);
@@ -1118,7 +1139,8 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
     weight=max(weight,silhouette*mix(1.,.67,uStage.z));
     vec3 ink=mix(INK,vec3(.030,.040,.093),uNight);
     ink=mix(ink,vec3(.128,.081,.054),back*.76);
-    color=mix(color,ink,clamp(weight,0.,1.));
+    float darkWash=(.41*uNight+.26*uStairRelease*(1.-uNight)*float(wall==0))*core;
+    color=mix(color,ink,clamp(weight+(1.-weight)*darkWash,0.,1.));
   }
 
   if(fringe>.025 && (uFlash>.02||uMusic.y>.12) && (uStage.x>.10||uSet.x>.8) && uStage.z<.1) {
@@ -1231,6 +1253,7 @@ vec3 sculptureInk(vec3 p, float depth) {
     faceInk=.07*abs(n.z)+.72*(1.-max(0.,n.y))*pen(r.xy+vec2(r.z*.38,0.),.77,27.,depth/(uLens*1080.));
   }
   vec3 col=uPaper*vec3(1.025,.987,.933)*shade;
+  col*=mix(.75,1.,smoothstep(.0,.93,lighting+.20*max(0.,n.y)));
   float px=depth/(uLens*1080.);
   // A fixed material direction stays continuous on the curved cylinder.
   float lines=pen(vec2(q.x*.25-q.z,q.y+q.x*.40),.61,36.,px);
@@ -1276,7 +1299,8 @@ vec3 hardware(vec3 ro,vec3 rd,vec3 color,inout float depth) {
     float nearLimit=uPanel>.12?2.94:uSet.x>.06||uSet.w>.06?2.:uCut.y>.9&&uStage.x<.08?2.45:.61;
     if(cameraDist<nearLimit || (uNave>.94 && uReveal<.58) ||
       (gain<.003 && (uNight<.01 || i>=5))) continue;
-    float size=uSet.x>.04||uSet.w>.04?.83:i>2?.94:1.09;
+    float size=uFixture[i];
+    if(size<.14) continue;
     vec3 brass=vec3(.61,.44,.227);
     vec3 head=l-f*.53*size;
     vec3 anchorLine=end-joint, alongArm=normalize(anchorLine);
@@ -1415,7 +1439,10 @@ void main() {
     vec3 dustCell=(q+l)*vec3(43.,37.,41.)+vec3(uClock*.23,-uClock*.65,uClock*.54);
     float mote=step(.987,hash(floor(dustCell).xy+floor(dustCell.z)*17.5));
     mote*=1.-smoothstep(.16,.42,length(fract(dustCell)-.5));
-    rgb+=lampTint(i)*uLamp[i].w*(core*extent*(veil*(.21+.23*uNight+.085*uMusic.w)+mote*.43)+bulb*.50);
+    vec3 tint=lampTint(i);
+    tint=mix(tint,tint*tint,uStage.z*.84);
+    float litAir=(.30+.54*uStage.z+.53*uNight+.08*uMusic.w)*veil;
+    rgb+=tint*uLamp[i].w*(core*extent*(litAir+mote*.48)+bulb*.63);
   }
   o=vec4(rgb/(1.+max(max(rgb.r,rgb.g),rgb.b)*3.1),depth/20.);
 }`;
@@ -1479,10 +1506,14 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     [6.46,5.73,2.41], [2.51,5.64,6.50], [3.69,5.28,1.17], [1.15,5.46,3.67],
   ];
 
+  // These lights cast along the step run, then fan out on both sides of it.
+  const stairWave = [[5.90,2.43,1.27],[5.69,5.09,2.53],[6.31,5.34,3.00],
+    [6.29,5.31,4.46],[6.18,5.16,5.07],[5.89,4.83,5.69],[5.31,4.65,6.42],[4.92,4.55,6.98]];
+
   function layout(at, clock, morph, city, colour, night, peel, nave, growth, kick, panel, env) {
     const center = classicCenter.map((v,i)=>v+.035*Math.sin(clock*(.37+i*.08)+i*.4));
     center[1]-=.25*Math.max(morph,city,colour,peel,nave);
-    for (let i=0;i<3;i++) center[i]=mix(center[i],[2.93,1.41,2.43][i],night);
+    for (let i=0;i<3;i++) center[i]=mix(center[i],[3.25,1.85,2.57][i],night);
     const cut=[smooth((at-39)/6),smooth((at-45)/6)];
     const count = at>=76?9:at>=39?3:1;
     const src = [], axes = [], pins = [], arm = [], cone = [], designs=[];
@@ -1490,7 +1521,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
     for (let i=0;i<9;i++) {
       const designed=i<3?blend(classicLamps[i],lamps[i],rig):lamps[i].slice();
       if(i===2) { designed[1]-=.40*rig; designed[2]+=.055*rig; }
-      if(i===0||i===1) designed[1]+=.76*colour;
+      if(i===0||i===1) designed[1]+=.28*colour;
       if(i===3) for(let j=0;j<3;j++) designed[j]=mix(designed[j],[.74,3.56,2.23][j],colour);
       if(i===4) for(let j=0;j<3;j++) designed[j]=mix(designed[j],[2.12,3.50,.73][j],colour);
       if(i===0 && nave>.005) {
@@ -1498,9 +1529,19 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       }
       const a=blend(designed,fill[i],env.rail);
       if(i>0) a[1]=mix(a[1],3.81+.16*i,panel*.91);
+      if(i===1 && city>.005 && panel<.005) {
+        a[0]-=.75*city*(1.-env.bridge);
+        a[1]+=.56*city*(1.-env.bridge);
+        a[2]+=.99*city*(1.-env.bridge);
+      }
       if(i===0) {
         for(let j=0;j<3;j++) a[j]=mix(a[j],stairLamp[j],env.stair);
-        a[0]=mix(a[0],6.87,night); a[1]=mix(a[1],2.93,night); a[2]=mix(a[2],4.54,night);
+        a[0]=mix(a[0],5.33,night); a[1]=mix(a[1],3.30,night); a[2]=mix(a[2],1.53,night);
+      }
+      if(i<stairWave.length) {
+        const waveRig=smooth((at-279)/9)*(1-smooth((at-331)/15));
+        const target=i===0?blend(stairLamp,stairWave[i],smooth((at-292)/12)):stairWave[i];
+        for(let j=0;j<3;j++) a[j]=mix(a[j],target[j],waveRig);
       }
       if(i<3 && env.dance>.00001) {
         const step=unit(minus(center,a));
@@ -1518,17 +1559,24 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       if(i===0) {
         aim=blend(aim,[0,2.19,3.90],env.rail);
         aim=blend(aim,[0,2.15,4.1],env.stair);
-        aim=blend(aim,[1.22,.47,1.08],night);
+        aim=blend(aim,[.94,.26,4.17],night);
         aim=blend(aim,[2.52,2.56,2.62],nave);
       }
       if(i===1) aim=blend(aim,[4.05,2.06,0],env.rail);
+      if(i<stairWave.length) {
+        const waveRig=smooth((at-279)/9)*(1-smooth((at-331)/15));
+        aim=blend(aim,i===0?blend([0,2.15,4.1],[.12,1.63,4.52],smooth((at-292)/12)):
+          [1.44+.27*Math.sin(i),1.52,3.48+.38*Math.cos(i*.91)],waveRig);
+      }
       const f=unit(minus(aim,a));
       const entry=i===0?.12+.88*smooth(at/7):i<3?cut[i-1]:0;
       const gel=i===2?0:i<5?1:0;
       const cityGain=i===0?1:i===1?mix(.20,.99,env.bridge):i===2?.29:i<6?.09:0;
       const screenGain=i===0?1:i<=4?.67:i<=6?.35:0;
       const stairGain=i===0?1:i===2?.11:0;
-      const wave=i<8?smooth((at-288-i*.69)/.47):0;
+      const waveAge=at-288-i*.83;
+      const wave=i<8?smooth((waveAge+.06)/.40):0;
+      const surge=i<8&&waveAge>=0?Math.exp(-waveAge*2.7):0;
       const cityWave=i>1&&i<8?smooth((at-96-(i-2)*.62)/.54)*(1-smooth((at-102)/6)):0;
       const fadeBeat=328+(7-i)*4;
       const dead=i===0?0:smooth((at-fadeBeat)/1.95);
@@ -1537,14 +1585,22 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
       let gain=mix(base,cityGain+.15*cityWave,env.cityLight);
       gain=mix(gain,screenGain,panel);
       gain=mix(gain,stairGain,env.stair);
-      gain=mix(gain,wave*(i===0?1:.66+.22*Math.sin(i*1.35)),smooth((at-288)/1.4));
-      const blink=Math.sin(clamp(i===0?entry:i<3?cut[i-1]:wave)*Math.PI)+.20*Math.sin(cityWave*Math.PI);
+      const waves=smooth((at-288)/1.4);
+      const secondary=(.14+.43*surge+.19*smooth((at-301)/7));
+      gain=mix(gain,wave*(i===0?1.19:secondary),waves);
+      const blink=Math.sin(clamp(i===0?entry:i<3?cut[i-1]:wave)*Math.PI)+.20*Math.sin(cityWave*Math.PI)+.42*surge;
       const flash=blink*(.55+.37*Math.sin(clock*79.+i*17.));
       const strength=(Math.max(i===0?nave*.92:0,gain)+flash*.43)*Math.max(0,filament)*
         (.79+.23*kick+.47*env.flash)*(1.-night*(i===0?.26:0.));
       const fixedAnchor=i<3?blend([[10.20,5.04,.22],[.22,5.01,10.20],[3.22,9.95,2.56]][i],anchors[i],rig):anchors[i];
       let end=blend(fixedAnchor,rail[i],Math.max(env.rail,env.stair));
       if(i===3||i===4) end=blend(end,[a[0]+.39,a[1]+1.7,a[2]-.28],colour);
+      if(i<stairWave.length) {
+        const rig=smooth((at-279)/9)*(1-smooth((at-331)/15));
+        end=blend(end,[a[0]+.39,a[1]+1.46,a[2]+.32*Math.cos(i)],rig);
+      }
+      end=blend(end,[a[0]+1.20,a[1]+1.43,a[2]+.14],night*(i===0?1:.80));
+      if(i===0) end=blend(end,[a[0]+1.65,a[1]+1.50,a[2]-.26],night);
       const joint=blend(a,end,.56);
       joint[1]+=(i===2?.37:.25)*(1-night*.43)*(1-.9*env.rail);
       joint[0]+=.16*env.rail*Math.sin(1.7*i+.5);
@@ -1686,21 +1742,22 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           let morph=smooth((at-64)/19)*(1-smooth((at-151)/10));
           const city=smooth((at-76)/13)*(1-smooth((at-151)/9));
           const bridge=smooth((at-137)/8);
-          const loose=1-smooth((at-87)/9);
+          const loose=1-smooth((at-89)/7);
           const crack=smooth((at-76)/16);
           const staircase=smooth((at-232)/10)*(1-smooth((at-305)/6));
-          const paperPeel=smooth((at-288)/18);
+          const paperPeel=smooth((at-289.6)/16.4);
           let colour=smooth((at-155)/9)*(1-smooth((at-202)/10));
           let night=smooth((at-329)/19);
-          let peel=smooth((at-292)/15)*(1-smooth((at-329)/15));
+          let peel=smooth((at-295)/12)*(1-smooth((at-329)/15));
           let light=.22+.78*smooth((at-2)/18);
           let [eye,aim,lens]=shot(index,p);
           let nave=0, print=0, gather=0, reveal=1, back=eye[0]<0?1:0;
           let shatter=smooth((at-303)/17);
           const panel=handoff?0:smooth((at-185)/25)*(1-smooth((at-232)/12));
           const phase=(at/16)%1;
-          const swing=smooth((at-44)/5)*(1-smooth((at-72)/5));
+          const swing=smooth((at-54)/6)*(1-smooth((at-91)/5));
           const dance=handoff?0:Math.pow(Math.sin(Math.PI*phase),2)*swing;
+          const penFront=(age)=>smooth((age+.20)/1.72);
           const flare=(cueBeat)=>Math.exp(-Math.max(0,at-cueBeat)*1.12)*smooth((at-cueBeat+.035)/.035);
           const flash=handoff?0:Math.max(flare(96),flare(288));
           if(handoff?.kind==='5to6') {
@@ -1725,9 +1782,20 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const meshes=!handoff&&(city>.001||staircase>.001);
           if(meshes&&!mesh) meshInit();
           const env={ rail:handoff?0:Math.max(smooth((at-76)/18)*(1-smooth((at-153)/9)),
-            smooth((at-190)/23),panel), stair:handoff?0:smooth((at-230)/10)*(1-smooth((at-289)/9)),
+            smooth((at-190)/23),panel), stair:handoff?0:smooth((at-230)/10)*(1-smooth((at-292)/9)),
             cityLight:handoff?0:smooth((at-74)/20)*(1-smooth((at-157)/7)), bridge, dance, flash, snare };
           const dyn=layout(at,clock,morph,handoff?0:city,colour,night,peel,nave,growth,kick,panel,env);
+          // Fit the whole shade whenever it is near the edge of the moving view.
+          const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+          const fixtures=Array.from({length:9},(_,i)=>{
+            const lamp=dyn.src.slice(i*4,i*4+3), f=dyn.axes.slice(i*4,i*4+3);
+            const offset=minus(lamp.map((n,j)=>n-f[j]*.32),eye);
+            const z=dot(offset,forward);
+            if(z<.35) return 0;
+            const margin=.5-Math.max(Math.abs(dot(offset,right)*h/w),Math.abs(dot(offset,up)))*lens/z;
+            const size=city>.04||staircase>.04?.83:i>2?.94:1.09;
+            return size*smooth(margin/(.54*size*lens/z));
+          });
           const beatUnit=posed?at:beat;
           const stepAt=(beatUnit+20*Math.ceil(length/20))%20;
           const item=Math.floor(stepAt), hop=stepAt-item;
@@ -1774,15 +1842,15 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.useProgram(prog.p);
             const u=prog.u;
             gl.uniform4fv(u.uLamp,dyn.src); gl.uniform4fv(u.uAim,dyn.axes);
-            gl.uniform3fv(u.uJoint,dyn.pins); gl.uniform3fv(u.uAnchor,dyn.arm);
+            gl.uniform3fv(u.uJoint,dyn.pins); gl.uniform3fv(u.uAnchor,dyn.arm); gl.uniform1fv(u.uFixture,fixtures);
             gl.uniform4fv(u.uConeA,dyn.cone); gl.uniform4fv(u.uDual,dyn.dual); gl.uniform4fv(u.uDesign,dyn.designs); gl.uniform3fv(u.uCenter,dyn.center);
             gl.uniform2fv(u.uCut,dyn.cut);
             gl.uniform4f(u.uStage,morph,handoff?0:city,colour,light);
             gl.uniform4f(u.uSet,handoff?0:city,bridge,loose<.0001?1:0,handoff?0:staircase);
             gl.uniform3fv(u.uBall,ball); gl.uniform1i(u.uMeshDepth,meshes?1:0);
             gl.uniform1f(u.uDance,dance); gl.uniform1f(u.uFlash,flash);
-            gl.uniform1f(u.uDraw,index===0&&!handoff?smooth((at-.25)/1.4):index===3?smooth((at-96)/1.3):1);
-            gl.uniform1f(u.uWet,index===3?smooth((at-96)/4.):1);
+            gl.uniform1f(u.uDraw,handoff?1:index===0?penFront(at):index===3?penFront(at-96):index===6&&at>=288?penFront(at-288):1);
+            gl.uniform1f(u.uWet,index===3?smooth((at-95.6)/4.):index===6&&at>=288?smooth((at-288)/4.):1);
             gl.uniform1f(u.uStairRelease,handoff?0:paperPeel);
             bind(fieldTex,2,u.uCityField);
             gl.uniform4f(u.uMusic,kick*gain,snare*gain,hats*gain,energy*gain);
@@ -1794,7 +1862,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           }
           // Uniforms pruned by one of the shared passes use WebGL's no-op null locations.
           for(const prog of [shadow,scene,haze]) for(const key of [
-            'uLamp','uAim','uJoint','uAnchor','uConeA','uDual','uDesign','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
+            'uLamp','uAim','uJoint','uAnchor','uFixture','uConeA','uDual','uDesign','uCenter','uCut','uStage','uMusic','uClock','uNight','uPeel','uNave','uBack',
             'uSet','uBall','uMeshDepth','uDance','uFlash','uDraw','uWet','uStairRelease','uCityField',
             'uPanel','uShatter','uCount','uEye','uForward','uRight','uUp','uRes','uLens',
           ]) prog.u[key] ??= null;

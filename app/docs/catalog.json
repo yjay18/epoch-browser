@@ -4782,6 +4782,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "307": {
+      "summary": "Shadow play stages the city snap, animated paper light and separate rail projectors around the stair",
+      "areas": ["voice-media"],
+      "edges": [{"kind": "amends", "target": "306", "scope": "Lamp staging, shade framing, paper folds and ink motion"}]
+    },
     "306": {
       "summary": "Shadow play follows musical drops with a projected paper city, a forced-perspective staircase and a lamp wave",
       "areas": ["voice-media", "tests"],
