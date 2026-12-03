@@ -14556,3 +14556,6 @@ crown, then the lens tilts down and pushes toward the rose window.
 
 The owner could not find the cathedral: live acts last about three minutes each, so Act V arrived roughly twelve minutes into a song. The full-screen toolbar now shows an Act pop-up (Architecture, Light and glass, Sketchbook, Clockwork, Cathedral) next to the design menu, only while Paradox is the design. Choosing an act calls the journey's `jump(n)`, which drops any handover in progress, resets the act clock and enters that act through its normal arrival hook (`prepareHandoff(kind, 'in')`; Act I keeps its current chapter), so the journey continues from there in order. The menu follows the journey: it shows the current act whenever the controls appear. Hidden visualizer e2e covers the menu showing for Paradox only and the jump to Act V.
 
+## 301. Windows x64 feed updates
+
+Windows checks its own regular and early manifests. The signed SHA-512 authenticates the installer. Dot checks its MZ header and stages it under the private app root. Install arms a detached per-user NSIS update at quit and disarms after a cancelled quit. Startup removes old staging directories.

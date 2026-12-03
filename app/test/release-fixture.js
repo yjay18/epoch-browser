@@ -27,7 +27,7 @@ module.exports=async()=>{
       req.on('end',()=>{posts.push({headers:req.headers,body:JSON.parse(Buffer.concat(parts).toString())});res.writeHead(failure?503:204);res.end();});return;
     }
     gets.push(req.url);
-    if(req.url.startsWith('/feed/')&&req.url.endsWith('.zip')){res.setHeader('content-type','application/zip');res.end(zip);return;}
+    if(req.url.startsWith('/feed/')&&(req.url.endsWith('.zip')||req.url.endsWith('-setup.exe'))){res.setHeader('content-type','application/octet-stream');res.end(zip);return;}
     if(req.url.startsWith('/feed/dot-update-early-')){
       if(!earlyManifest){res.writeHead(404);res.end();return;}
       res.setHeader('content-type','application/json');res.end(JSON.stringify(earlyManifest));return;

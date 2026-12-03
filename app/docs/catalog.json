@@ -4780,6 +4780,11 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "301": {
+      "summary": "Signed Windows x64 feed updates with per-user NSIS install at quit",
+      "areas": ["storage-import-recovery", "tests"],
+      "edges": [{"kind": "amends", "target": "283", "scope": "Windows update controls and installer delivery"}]
+    },
     "300": {
       "summary": "An Act pop-up in the Paradox toolbar jumps straight to any act of the journey",
       "areas": ["voice-media", "tests"],

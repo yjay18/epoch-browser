@@ -187,6 +187,31 @@ async function runFixtures(root) {
     return { appDir, siteDir, secretDir, env, ran, logs, run, fetchImpl, getUploaded: () => uploadedManifest, getPollHits: () => pollHits };
   }
 
+  for (const early of [false, true]) {
+    const e = makeReleaseEnv('win-' + early, { noNotaryEnv: true });
+    delete e.env.DOT_SITE_DIR;
+    delete e.env.DOT_SECRET_DIR;
+    const bundle = path.join(e.appDir, 'dist/win-unpacked');
+    const resources = path.join(bundle, 'resources');
+    fs.mkdirSync(resources, { recursive: true });
+    fs.writeFileSync(path.join(resources, 'dot-vmp.json'), '{"vmp":true}');
+    fs.writeFileSync(path.join(resources, C.FILE), JSON.stringify(fullCfg));
+    fs.writeFileSync(path.join(bundle, 'Dot.exe.sig'), 'fixture');
+    const source = path.join(e.appDir, 'fixture-source');
+    fs.mkdirSync(source);
+    fs.copyFileSync(path.join(e.appDir, 'package.json'), path.join(source, 'package.json'));
+    await require('@electron/asar').createPackage(source, path.join(resources, 'app.asar'));
+    const file = 'Dot-0.2.0-x64-setup.exe';
+    fs.writeFileSync(path.join(e.appDir, 'dist', file), 'MZ fixture');
+    const meta = await R.runRelease({ argv: early ? ['--win', '--early', '--no-build'] : ['--win'],
+      env: e.env, appDir: e.appDir, fetch: e.fetchImpl, run: e.run, log() {}, sleep: async () => {} });
+    assert.equal(meta.platform, 'win32');
+    assert.equal(meta.file, file);
+    const puts = e.ran.filter(r => r.cmd === '/fake/vercel').map(r => path.basename(r.args[2]));
+    assert.deepEqual(puts, [file, early ? 'dot-update-early-win-x64.json' : 'dot-update-win-x64.json']);
+    assert.equal(e.ran.some(r => r.cmd === 'npm' && r.args.at(-1) === '--win'), !early);
+  }
+
   // 1) No owner config stops BEFORE building
   {
     const e = makeReleaseEnv('no-config', { withConfig: false });

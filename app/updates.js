@@ -102,14 +102,14 @@ function sweepOld(parent, now = Date.now()) {
 }
 // Feed transport never sends credentials and never follows redirects.
 function validateFeedManifest(meta, current, opts = {}) {
-  const { arch = process.arch, channel = 'regular', updateKey } = typeof opts === 'string' ? { arch: opts } : (opts || {});
+  const { platform = 'darwin', arch = process.arch, channel = 'regular', updateKey } = typeof opts === 'string' ? { arch: opts } : (opts || {});
   if (typeof updateKey !== 'string' || !updateKey.trim()) throw new Error('Update signing key is missing');
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)
-    || meta.platform !== 'darwin'
+    || meta.platform !== platform || !['darwin', 'win32'].includes(platform)
     || (channel !== 'regular' && channel !== 'early') || meta.channel !== channel
     || typeof meta.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(meta.version)
-    || typeof meta.file !== 'string' || !/^Dot-\d+\.\d+\.\d+-(arm64|x64)\.zip$/.test(meta.file)
-    || meta.arch !== arch || meta.file !== `Dot-${meta.version}-${arch}.zip`
+    || (platform === 'win32' ? arch !== 'x64' : !['arm64', 'x64'].includes(arch))
+    || meta.arch !== arch || meta.file !== `Dot-${meta.version}-${arch}${platform === 'win32' ? '-setup.exe' : '.zip'}`
     || meta.vmp !== true || typeof meta.sha512 !== 'string' || !/^[a-f0-9]{128}$/i.test(meta.sha512)
     || (meta.notes !== undefined && (typeof meta.notes !== 'string' || meta.notes.length > MAX_NOTES))) {
     throw new Error('Invalid update manifest');
@@ -146,9 +146,15 @@ function onLaunch(W) {
 }
 
 function register(ctx) {
-  if (!ctx.isTest && ctx.app.isPackaged) sweepOld(path.dirname(path.resolve(process.execPath, '../../..')));
+  if (!ctx.isTest && process.platform === 'darwin' && ctx.app.isPackaged) sweepOld(path.dirname(path.resolve(process.execPath, '../../..')));
   if (!ctx.isTest) {
-    try { for (const name of fs.readdirSync(ctx.root)) if (/^update-[a-f0-9]{16}$/.test(name)) fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true }); } catch {}
+    let names = [];
+    try { names = fs.readdirSync(ctx.root); } catch {}
+    for (const name of names) {
+      if (!/^update-[a-f0-9]{16}$/.test(name)) continue;
+      // NSIS can still hold its installer open while the updated Dot starts.
+      try { fs.rmSync(path.join(ctx.root, name), { recursive: true, force: true }); } catch {}
+    }
   }
   const profiles = require('./profiles');
   const statePath = path.join(ctx.root, 'update-state.json');
@@ -209,6 +215,7 @@ function register(ctx) {
       moveToApplicationsFolder: opts => (injected?.moveToApplicationsFolder ? injected.moveToApplicationsFolder(opts) : ctx.app.moveToApplicationsFolder(opts)),
       extract: injected?.extract || (async (zipFile, dir) => { await execFile('/usr/bin/ditto', ['-x', '-k', zipFile, dir]); }),
       verify: injected?.verify || verify,
+      spawn: injected?.spawn || cp.spawn,
       armInstall: injected?.armInstall || null
     };
   };
@@ -408,16 +415,18 @@ function register(ctx) {
   }
 
   async function fetchBestManifest(cfg, currentVersion, arch) {
+    const platform = ops().platform() === 'win32' ? 'win32' : 'darwin';
+    const suffix = platform === 'win32' ? 'win-' + arch : arch;
     const loadOne = async (name, channel) => {
       const raw = await requestFeed(new URL(name, cfg.updateFeed), cfg.updateFeed, 16384, true);
-      return validateFeedManifest(raw, currentVersion, { arch, channel, updateKey: cfg.updateKey });
+      return validateFeedManifest(raw, currentVersion, { platform, arch, channel, updateKey: cfg.updateKey });
     };
     if (!persisted.early) {
-      return loadOne(`dot-update-${arch}.json`, 'regular');
+      return loadOne(`dot-update-${suffix}.json`, 'regular');
     }
     const results = await Promise.allSettled([
-      loadOne(`dot-update-${arch}.json`, 'regular'),
-      loadOne(`dot-update-early-${arch}.json`, 'early')
+      loadOne(`dot-update-${suffix}.json`, 'regular'),
+      loadOne(`dot-update-early-${suffix}.json`, 'early')
     ]);
     const valid = results.filter(r => r.status === 'fulfilled').map(r => r.value);
     if (!valid.length) {
@@ -445,7 +454,7 @@ function register(ctx) {
     const o = ops();
     const cfg = loadConfig();
     const testFeed = ctx.isTest && !o.isPackaged() && require('./release-config').testLoopback() && !!cfg.updateFeed;
-    if (!testFeed && ((ctx.isTest && !o.injected) || !o.isPackaged() || o.platform() !== 'darwin')) {
+    if (!testFeed && ((ctx.isTest && !o.injected) || !o.isPackaged() || !['darwin', 'win32'].includes(o.platform()))) {
       throw new Error('Updates need a packaged Mac build');
     }
     if (!cfg.updateFeed) throw new Error('Update feed is not configured');
@@ -494,18 +503,25 @@ function register(ctx) {
 
       const bytes = await requestFeed(new URL(chosen.meta.file, cfg.updateFeed), cfg.updateFeed, MAX);
       if (crypto.createHash('sha512').update(bytes).digest('hex') !== chosen.meta.sha512) throw new Error('Update checksum does not match');
-      zipEntries(bytes);
+      const win = o.platform() === 'win32';
+      const candidate = path.join(dir, win ? chosen.meta.file : 'Dot.app');
+      const installed = win ? '' : o.installedPath();
       fs.mkdirSync(dir, { mode: 0o700 });
-      writePrivate(path.join(dir, 'update.zip'), bytes);
-      await o.extract(path.join(dir, 'update.zip'), dir);
-      const candidate = path.join(dir, 'Dot.app'), installed = o.installedPath();
-      await o.verify(candidate, installed, chosen.meta.version);
+      if (win) {
+        if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('Invalid PE header');
+        writePrivate(candidate, bytes);
+      } else {
+        zipEntries(bytes);
+        writePrivate(path.join(dir, 'update.zip'), bytes);
+        await o.extract(path.join(dir, 'update.zip'), dir);
+        await o.verify(candidate, installed, chosen.meta.version);
+      }
       if (!channelAllowed(chosen.meta.channel)) {
         fs.rmSync(dir, { recursive: true, force: true });
         state.status = 'idle';
         return statusView();
       }
-      Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, candidate, installed, prompted: false });
+      Object.assign(state, { status: 'ready', version: chosen.meta.version, notes: chosen.meta.notes, channel: chosen.meta.channel, sha512: chosen.meta.sha512, candidate, installed, prompted: false });
       recordHistory(chosen.meta.channel, 'ready ' + chosen.meta.version);
       for (const P of profiles.list()) {
         if (profiles.isUnlocked(P) && profiles.windowOf(P)) ctx.forProfile(P).sendInternal('updates:ready', { version: state.version, notes: state.notes });
@@ -537,6 +553,27 @@ function register(ctx) {
     const o = ops();
     let next;
     try {
+      if (o.platform() === 'win32') {
+        const candidate = state.candidate;
+        const bytes = await fs.promises.readFile(candidate);
+        if (crypto.createHash('sha512').update(bytes).digest('hex') !== state.sha512) throw new Error('Update checksum does not match');
+        if (active()) throw new Error('Finish agent work before restarting');
+        if (!channelAllowed(state.channel)) throw new Error('Early builds are disabled');
+        const launch = () => {
+          if (!channelAllowed(state.channel) || active()) return;
+          o.spawn(candidate, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
+        };
+        ctx.app.once('will-quit', launch);
+        setTimeout(() => {
+          ctx.app.removeListener('will-quit', launch);
+          installLocked = false;
+          state.status = 'ready';
+          state.prompted = false;
+          discardDisabledCandidate();
+        }, 60000).unref?.();
+        o.quit();
+        return { ok: true };
+      }
       if (o.armInstall) {
         await o.armInstall({ version: state.version, candidate: state.candidate, installed: state.installed });
         return { ok: true };

@@ -85,4 +85,7 @@ On the Mac, set DOT_RELEASE_LOCAL to the local release configuration and run
 is written to `dist/Dot-<version>-x64-setup.exe`. The installer is per-user and
 registers Dot in Windows Default apps. Windows may display SmartScreen. On an
 approved test PC, choose **More info** and **Run anyway** for this build.
-Windows updates and VMP-backed streaming are outside this first build.
+
+## Windows x64 feed releases
+
+Ship a Windows fix from clean main on the Mac with `npm run release -- --win`. Set DOT_RELEASE_LOCAL, DOT_UPDATE_SIGNING_KEY and BLOB_READ_WRITE_TOKEN. Increment the package version for each fix. Add `--early` for the early channel, `--notes "…"` for release notes, or `--no-build` to reuse verified dist artifacts. Use `--replace` to resume an interrupted upload of an unreferenced asset. The tool uploads the setup executable first and the signed Windows manifest last. Install the initial feed-enabled build by hand. The promote command supports macOS only.

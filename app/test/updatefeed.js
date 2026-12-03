@@ -92,6 +92,8 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
     let focused = P2, autoByProfile = { p1: false, p2: true };
     const handlers = {}, timers = [], timeouts = [], prompts = [], notices = [], network = [];
     const appListeners = new Map();
+    const win = !!harnessOpts.installer;
+    const suffix = win ? 'win-x64' : process.arch;
     let promptAnswer = 'later';
     const fakeAppsDir = path.join(dir, 'fake-Applications');
     const fakeAppsBundle = path.join(fakeAppsDir, 'Dot.app');
@@ -129,14 +131,15 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       fetch: async (url, options) => {
         const u = String(url); network.push([u, options]);
         if (manifestDelay) await new Promise(r => setTimeout(r, manifestDelay));
-        if (u.endsWith(`dot-update-${process.arch}.json`)) {
+        if (u.endsWith(`dot-update-${suffix}.json`)) {
           if (!regularReply) return new Response('not found', { status: 404 });
           return new Response(JSON.stringify(regularReply));
         }
-        if (u.endsWith(`dot-update-early-${process.arch}.json`)) {
+        if (u.endsWith(`dot-update-early-${suffix}.json`)) {
           if (!earlyReply) return new Response('not found', { status: 404 });
           return new Response(JSON.stringify(earlyReply));
         }
+        if (win && u.endsWith('-setup.exe')) return new Response(harnessOpts.installer);
         if (u.endsWith('.zip')) { zipReplies++; return new Response(zipBuf); }
         return new Response('missing', { status: 404 });
       }
@@ -151,7 +154,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       },
       root: dir,
       updateOps: {
-        isPackaged: () => true, platform: () => 'darwin', arch: () => process.arch,
+        isPackaged: () => true, platform: () => win ? 'win32' : 'darwin', arch: () => win ? 'x64' : process.arch, spawn: harnessOpts.spawn,
         applicationsAppPath: () => fakeAppsBundle,
         isInApplicationsFolder: () => inApps, isParentWritable: () => writable,
         releaseSingleInstanceLock: () => { releaseCalls++; },
@@ -173,7 +176,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       })
     });
     return {
-      dir, ctrl, handlers, timers, timeouts, prompts, notices, network, P1, P2, fakeAppsBundle,
+      dir, ctrl, handlers, appListeners, timers, timeouts, prompts, notices, network, P1, P2, fakeAppsBundle,
       get purgedSlots() { return purgedSlots; },
       get zipReplies() { return zipReplies; },
       get releaseCalls() { return releaseCalls; },
@@ -197,6 +200,43 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-feed-'));
       setAuto: m => { autoByProfile = m; },
       advance: ms => { clock += ms; }
     };
+  }
+
+  {
+    const installer = Buffer.from('MZ fixture installer');
+    const sha512 = crypto.createHash('sha512').update(installer).digest('hex');
+    const fields = { platform: 'win32', arch: 'x64', file: 'Dot-99.0.0-x64-setup.exe', sha512 };
+    const opts = { platform: 'win32', arch: 'x64', updateKey: pubKey };
+    assert.throws(() => U.validateFeedManifest(sign(fields), '1', { ...opts, platform: 'darwin' }));
+    assert.throws(() => U.validateFeedManifest(validMeta, '1', opts));
+    assert.throws(() => U.validateFeedManifest(sign({ ...fields, file: 'setup.exe' }), '1', opts));
+    assert.throws(() => U.validateFeedManifest({ ...sign(fields), notes: 'changed' }, '1', opts));
+    const leftover = path.join(root, 'win', 'update-0123456789abcdef');
+    fs.mkdirSync(leftover, { recursive: true });
+    let launched;
+    const h = makeHarness('win', { installer, spawn: (file, args, options) => {
+      launched = { file, args: Array.from(args), options: { ...options } };
+      return { unref() { launched.detached = true; } };
+    } });
+    assert(!fs.existsSync(leftover));
+    h.setRegular(sign({ ...fields, sha512: '0'.repeat(128) }));
+    await assert.rejects(h.handlers['updates:check'](), /checksum/);
+    const bad = makeHarness('win-bad', { installer: zipBuf });
+    bad.setRegular(sign({ ...fields, sha512: zipHash }));
+    await assert.rejects(bad.handlers['updates:check'](), /PE header/);
+    h.setRegular(sign(fields));
+    h.setLocation(false, false);
+    assert.equal((await h.handlers['updates:check']()).status, 'ready');
+    await h.handlers['updates:install']();
+    h.fireMoveTimeout();
+    assert(!h.appListeners.has('will-quit'));
+    await h.handlers['updates:install']();
+    assert(!launched);
+    h.appListeners.get('will-quit')();
+    assert.deepEqual(fs.readFileSync(launched.file), installer);
+    assert.deepEqual(launched.args, ['--updated', '/S', '--force-run']);
+    assert.deepEqual(launched.options, { detached: true, stdio: 'ignore' });
+    assert(launched.detached);
   }
 
   // §247: retired GitHub token route, one app-wide state, one download & prompt across 2 profiles, install lock

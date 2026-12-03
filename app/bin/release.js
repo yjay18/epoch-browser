@@ -51,10 +51,11 @@ function loadSigningKey(env, expectedPublicKey, fsImpl = fs) {
 }
 
 function parseReleaseArgs(argv, defaultArch = process.arch) {
-  let feed = false, early = false, noBuild = false, replace = false, arch = defaultArch, notes = '';
+  let win = false, feed = false, early = false, noBuild = false, replace = false, arch = defaultArch, notes = '';
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--feed') feed = true;
+    if (a === '--win') win = true;
+    else if (a === '--feed') feed = true;
     else if (a === '--early') early = true;
     else if (a === '--no-build') noBuild = true;
     else if (a === '--replace') replace = true;
@@ -68,15 +69,15 @@ function parseReleaseArgs(argv, defaultArch = process.arch) {
   if (!['arm64', 'x64'].includes(arch)) throw new Error('Use arm64 or x64');
   const cleanedNotes = updates.cleanNotes(notes);
   if (cleanedNotes.length > 500) throw new Error('Release notes must be at most 500 characters');
-  return { feed, early, noBuild, replace, arch, notes: cleanedNotes };
+  return { win, feed, early, noBuild, replace, arch: win ? 'x64' : arch, notes: cleanedNotes };
 }
 
 function shellQuote(s) {
   return /^[A-Za-z0-9._:/-]+$/.test(s) ? s : "'" + String(s).replace(/'/g, "'\\''") + "'";
 }
 
-function buildResumeCommand({ early, arch, notes, replace }) {
-  const parts = ['npm', 'run', 'release', '--', '--feed', '--no-build'];
+function buildResumeCommand({ win, early, arch, notes, replace }) {
+  const parts = ['npm', 'run', 'release', '--', win ? '--win' : '--feed', '--no-build'];
   if (early) parts.push('--early');
   parts.push('--arch', arch);
   if (replace) parts.push('--replace');
@@ -300,9 +301,11 @@ async function runRelease(opts = {}) {
   if (argv[0] === 'promote') return promote(argv.slice(1), opts);
 
   const parsed = parseReleaseArgs(argv, opts.defaultArch || process.arch);
-  const { early, noBuild, replace, arch, notes } = parsed;
+  const { win, early, noBuild, replace, arch, notes } = parsed;
   const channel = early ? 'early' : 'regular';
-  const manifestName = early ? `dot-update-early-${arch}.json` : `dot-update-${arch}.json`;
+  const platform = win ? 'win32' : 'darwin';
+  const suffix = win ? 'win-' + arch : arch;
+  const manifestName = early ? `dot-update-early-${suffix}.json` : `dot-update-${suffix}.json`;
 
   // Step 1: clean git tree on main.
   const branch = String(run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: repoDir, capture: true }) || '').trim();
@@ -313,12 +316,12 @@ async function runRelease(opts = {}) {
   // Step 2: refuse before building if owner config or credentials/keys are missing.
   const cfg = loadOwnerConfig(appDir, env, fsImpl);
   if (env.DOT_SKIP_VMP === '1') throw new Error('Release needs VMP');
-  if (!noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
+  if (!win && !noBuild && !(env.APPLE_KEYCHAIN_PROFILE || env.DOT_NOTARY_PROFILE || (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID) || (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER))) {
     throw new Error('Release needs Apple notarization credentials');
   }
   const privKey = loadSigningKey(env, cfg.updateKey, fsImpl);
   if (!env.BLOB_READ_WRITE_TOKEN) throw new Error('BLOB_READ_WRITE_TOKEN is required');
-  if (!early) {
+  if (!early && !win) {
     if (!env.DOT_SITE_DIR) throw new Error('DOT_SITE_DIR is required');
     if (!env.DOT_SECRET_DIR) throw new Error('DOT_SECRET_DIR is required');
   }
@@ -327,25 +330,25 @@ async function runRelease(opts = {}) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid package.json version');
 
   const liveUrl = new URL(manifestName, cfg.updateFeed).href;
-  const zipFile = `Dot-${version}-${arch}.zip`;
+  const assetFile = win ? `Dot-${version}-x64-setup.exe` : `Dot-${version}-${arch}.zip`;
   const dmgFile = `Dot-${version}-${arch}.dmg`;
   async function checkLiveAssets() {
     for (const liveChannel of ['regular', 'early']) {
-      const name = liveChannel === 'early' ? `dot-update-early-${arch}.json` : `dot-update-${arch}.json`;
+      const name = liveChannel === 'early' ? `dot-update-early-${suffix}.json` : `dot-update-${suffix}.json`;
       const raw = await fetchJsonStrict(new URL(name, cfg.updateFeed).href, fetchImpl);
       if (!raw) continue;
       if (liveChannel === channel && typeof raw.version === 'string' && !updates.newer(version, raw.version)) {
         throw new Error(`Version ${version} is not newer than live ${raw.version}`);
       }
       // Older regular manifests may be unsigned. Protect their asset names too.
-      if (raw.sig !== undefined) updates.validateFeedManifest(raw, version, { arch, channel: liveChannel, updateKey: cfg.updateKey });
-      if (raw.version === version || raw.file === zipFile) {
+      if (win || raw.sig !== undefined) updates.validateFeedManifest(raw, version, { platform, arch, channel: liveChannel, updateKey: cfg.updateKey });
+      if (raw.version === version || raw.file === assetFile) {
         throw new Error(`Refusing to replace assets referenced by the live ${liveChannel} manifest`);
       }
     }
   }
   await checkLiveAssets();
-  for (const file of [zipFile, dmgFile]) {
+  for (const file of (win ? [assetFile] : [assetFile, dmgFile])) {
     if (await urlExists(new URL(file, cfg.updateFeed).href, fetchImpl) && !replace) {
       throw new Error(`Asset ${file} already exists on feed; pass --replace to overwrite`);
     }
@@ -353,43 +356,50 @@ async function runRelease(opts = {}) {
   if (replace) log('Using --replace: a CDN may serve the old bytes for up to 60 s.');
 
   // Step 3: build through dist path (unless --no-build), then verify app, DMG and baked dot-release.json.
-  if (!noBuild) run('npm', ['run', 'dist', '--', '--' + arch], { cwd: appDir, env });
-  const bundle = path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app');
+  if (!noBuild) run('npm', ['run', 'dist', '--', win ? '--win' : '--' + arch], { cwd: appDir, env });
+  const bundle = win ? path.join(appDir, 'dist/win-unpacked') : path.join(appDir, 'dist', arch === 'arm64' ? 'mac-arm64' : 'mac', 'Dot.app');
   if (!fsImpl.existsSync(bundle)) throw new Error(`Built app not found: ${bundle}`);
   const dmg = path.join(appDir, 'dist', dmgFile);
-  if (JSON.parse(fsImpl.readFileSync(path.join(bundle, 'Contents/Resources/dot-vmp.json'), 'utf8')).vmp !== true) {
+  const resources = path.join(bundle, win ? 'resources' : 'Contents/Resources');
+  if (win) {
+    const sig = fsImpl.statSync(path.join(bundle, 'Dot.exe.sig'), { throwIfNoEntry: false });
+    if (!sig?.isFile() || !sig.size) throw new Error('Missing Windows VMP signature');
+  }
+  if (JSON.parse(fsImpl.readFileSync(path.join(resources, 'dot-vmp.json'), 'utf8')).vmp !== true) {
     throw new Error('VMP marker is missing');
   }
-  const builtConfigPath = path.join(bundle, 'Contents/Resources', releaseConfig.FILE);
+  const builtConfigPath = path.join(resources, releaseConfig.FILE);
   if (!fsImpl.existsSync(builtConfigPath)) throw new Error('Built bundle is missing dot-release.json');
   let builtCfg;
   try { builtCfg = releaseConfig.validate(JSON.parse(fsImpl.readFileSync(builtConfigPath, 'utf8'))); }
   catch { throw new Error('Built bundle has invalid dot-release.json'); }
   if (!releaseConfig.hasAllFields(builtCfg)) throw new Error('Built bundle dot-release.json is missing required fields');
 
-  const builtVersion = run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
+  const builtVersion = win ? JSON.parse(require('@electron/asar').extractFile(path.join(resources, 'app.asar'), 'package.json')).version : run('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleShortVersionString', path.join(bundle, 'Contents/Info.plist')], { capture: true });
   if (String(builtVersion).trim() !== version) throw new Error('Built bundle version does not match release version');
   if (builtCfg.updateFeed !== cfg.updateFeed || builtCfg.updateKey !== cfg.updateKey) {
     throw new Error('Built bundle updateFeed or updateKey does not match owner config');
   }
 
-  run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { cwd: appDir });
-  run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle], { cwd: appDir });
-  run('/usr/bin/xcrun', ['stapler', 'validate', bundle], { cwd: appDir });
-  if (!fsImpl.existsSync(dmg)) throw new Error(`DMG not found: ${dmgFile}`);
-  run('/usr/bin/xcrun', ['stapler', 'validate', dmg], { cwd: appDir });
-
-  const zip = path.join(appDir, 'dist', zipFile);
-  run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, zip], { cwd: appDir });
+  const assetPath = path.join(appDir, 'dist', assetFile);
+  if (!win) {
+    run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle], { cwd: appDir });
+    run('/usr/sbin/spctl', ['--assess', '--type', 'execute', '--verbose=2', bundle], { cwd: appDir });
+    run('/usr/bin/xcrun', ['stapler', 'validate', bundle], { cwd: appDir });
+    if (!fsImpl.existsSync(dmg)) throw new Error(`DMG not found: ${dmgFile}`);
+    run('/usr/bin/xcrun', ['stapler', 'validate', dmg], { cwd: appDir });
+    run('/usr/bin/ditto', ['-c', '-k', '--keepParent', bundle, assetPath], { cwd: appDir });
+  }
 
   // Step 4: write and sign manifest (§251).
-  const zipBuf = fsImpl.readFileSync(zip);
-  const dmgBuf = fsImpl.readFileSync(dmg);
-  const sha512 = crypto.createHash('sha512').update(zipBuf).digest('hex');
-  const meta = { platform: 'darwin', arch, channel, version, file: zipFile, sha512, vmp: true, notes };
+  const assetBytes = fsImpl.readFileSync(assetPath);
+  if (win && (assetBytes[0] !== 0x4d || assetBytes[1] !== 0x5a)) throw new Error('Invalid installer PE header');
+  const dmgBuf = win ? null : fsImpl.readFileSync(dmg);
+  const sha512 = crypto.createHash('sha512').update(assetBytes).digest('hex');
+  const meta = { platform, arch, channel, version, file: assetFile, sha512, vmp: true, notes };
   meta.sig = updates.signManifest(meta, privKey);
   updates.verifyManifestSignature(meta, cfg.updateKey);
-  if (early) {
+  if (early && !win) {
     meta.dmgSha256 = crypto.createHash('sha256').update(dmgBuf).digest('hex');
     meta.dmgSig = crypto.sign(null, dmgProofPayload(meta), privKey).toString('base64');
   }
@@ -399,21 +409,21 @@ async function runRelease(opts = {}) {
   // Step 5: upload zip, upload DMG, update/seal/push site vault, then upload manifest last.
   const prefix = feedPrefix(cfg.updateFeed);
   await checkLiveAssets();
-  let zipUploaded = false;
+  let assetUploaded = false;
   let manifestUploaded = false;
   try {
-    blobPut(run, env, zip, prefix + zipFile, 60, replace);
-    zipUploaded = true;
-    blobPut(run, env, dmg, prefix + dmgFile, 60, replace);
-    log(`Download size: ${formatMB(zipBuf.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
-    if (!early) {
+    blobPut(run, env, assetPath, prefix + assetFile, 60, replace);
+    assetUploaded = true;
+    if (!win) blobPut(run, env, dmg, prefix + dmgFile, 60, replace);
+    if (!win) log(`Download size: ${formatMB(assetBytes.length)} zip, ${formatMB(dmgBuf.length)} DMG. ${BLOB_FREE_NOTE}`);
+    if (!early && !win) {
       await updateSiteVault({ env, fsImpl, run, ask, log, cfg, arch, version, dmgFile, dmgBuf });
     }
     blobPut(run, env, manifestPath, prefix + manifestName, 60);
     manifestUploaded = true;
   } catch (err) {
     if (!manifestUploaded) {
-      const resume = buildResumeCommand({ early, arch, notes, replace: replace || zipUploaded });
+      const resume = buildResumeCommand({ win, early, arch, notes, replace: replace || assetUploaded });
       log(`Manifest was not uploaded. Resume with: ${resume}`);
     }
     throw err;
