@@ -20,7 +20,7 @@
   }
 
   const classicLamps = [[7.08,3.48,.61], [.61,3.48,7.08], [2.54,5.87,2.52]];
-  const classicCenter = [2.52,2.89,2.51];
+  const classicCenter = [2.52,2.94,2.51];
 
   function projectionBasis(center, lamps) {
     const axes = [0,2,1].map((i)=>minus(lamps[i],center));
@@ -824,8 +824,9 @@ vec3 hardware(vec3 ro,vec3 rd,vec3 color,inout float depth) {
     vec3 l=uLamp[i].xyz, f=uAim[i].xyz, joint=uJoint[i], end=uAnchor[i];
     float gain=uLamp[i].w;
     float cameraDist=length(l-ro);
-    if(cameraDist<(uCut.y>.9 && uStage.x<.08?2.45:.61) ||
-      (uNave>.94 && uReveal<.58) || (gain<.003 && (uNight<.01 || i>=5))) continue;
+    float nearLimit=uPanel>.12?2.94:uCut.y>.9&&uStage.x<.08?2.45:.61;
+    if(cameraDist<nearLimit || (uNave>.94 && uReveal<.58) ||
+      (gain<.003 && (uNight<.01 || i>=5))) continue;
     float size=i>2?.94:1.12;
     vec3 brass=vec3(.61,.44,.227);
     vec3 head=l-f*.53*size;
