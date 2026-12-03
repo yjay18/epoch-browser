@@ -1192,11 +1192,11 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           const mixingGels=index===4&&colour<.998;
           const floorView=index===1?smooth((p-.74)/.07)*(1-smooth((p-.87)/.09)):0;
           const uhdWidth=assembly?432:mixingGels?728:busy?688:
-            index===2?1088:index===4?800:index===6?848:mix(1064,952,floorView);
+            index===2?1280:index===4?800:index===6?848:mix(1064,952,floorView);
           const width=Math.max(2,Math.round(Math.min(w,budget,large?uhdWidth:budget)));
           const height=Math.max(2,Math.round(h*width/w));
-          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?86:mixingGels?110:busy?120:index===2?188:164):272);
-          const resolveW=Math.min(w,large?1376:1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
+          const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?86:mixingGels?110:busy?120:index===2?210:164):272);
+          const resolveW=Math.min(w,large?(index===2?1536:1376):1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
           const buffered=resolveW<w;
           maps.resize(atlas*3,atlas*3); material.resize(width,height);
           volume.resize(Math.ceil(width/3),Math.ceil(height/3));
