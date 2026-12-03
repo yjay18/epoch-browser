@@ -359,7 +359,7 @@ void main() {
   const sceneFS = head + state + camera + `
 uniform sampler2D uMaps, uNavePrint;
 uniform vec3 uPaper, uWash;
-uniform float uMapSize;
+uniform float uMapSize, uStrokeScale;
 uniform int uSteps, uCast, uHasPrint;
 uniform float uPrint;
 
@@ -419,7 +419,7 @@ vec3 paintedRoom(vec3 p,int wall,float aa) {
   vec3 page=paper(q,cloud,tooth);
   vec2 center=v_uv-.5;
   float vignette=dot(center*vec2(1.,.89),center*vec2(1.,.89));
-  float pixel=aa*uRes.y/1080.;
+  float pixel=aa*uStrokeScale;
   float dusk=mix(.47,.69,uStage.w);
   vec3 color=page*(dusk-.26*vignette)*vec3(1.,.934,.858);
   float flood=wash(q*.23+9.3)+.19*wash(q*.79);
@@ -1038,7 +1038,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           // While the gel set and the screen both cast, resolve the approach
           // from a smaller target at UHD. The straight-on screen keeps full detail.
           const assembly=index===5&&back<.5;
-          const width=Math.max(2,Math.round(Math.min(w,budget,large?(assembly?832:busy?1120:1360):budget)));
+          const width=Math.max(2,Math.round(Math.min(w,budget,large?(assembly?832:busy?1120:index<3?1536:1360):budget)));
           const height=Math.max(2,Math.round(h*width/w));
           const atlas=Math.min(atlasByQuality[quality]||atlasByQuality.full,large?(assembly?114:busy?158:196):218);
           const resolveW=Math.min(w,large?1680:1920), resolveH=Math.max(2,Math.round(h*resolveW/w));
@@ -1082,6 +1082,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
           gl.uniform1i(scene.u.uHasPrint,plate?1:0);
           gl.uniform1f(scene.u.uPrint,print);
           gl.uniform1f(scene.u.uMapSize,atlas);
+          gl.uniform1f(scene.u.uStrokeScale,large?height/864:h/1080);
           gl.uniform3fv(scene.u.uPaper,paper); gl.uniform3fv(scene.u.uWash,ink);
           gl.uniform1i(scene.u.uCast,casts?1:0);
           gl.uniform1i(scene.u.uSteps,quality==='tile'?39:quality==='mini'?47:large&&assembly?42:large&&busy?51:68);
