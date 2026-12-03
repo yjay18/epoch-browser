@@ -46,7 +46,7 @@
       const current = box.children[i];
       if (current !== row) box.insertBefore(row, current || null);
     });
-    if (focusId && !box.contains(document.activeElement)) {
+    if (focusId && (!nodes.includes(focus) || !box.contains(document.activeElement))) {
       const row = nodes.find(n => n.dataset.id === focusId) || nodes[0];
       const fallback = box.closest('.downloads-panel')?.querySelector('footer button') || box.closest('#downloadsPage')?.querySelector('input');
       (action && row?.querySelector('[data-action="' + action + '"]') || row || fallback)?.focus({ preventScroll: true });
