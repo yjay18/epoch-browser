@@ -747,7 +747,10 @@ vec3 sculptureInk(vec3 p, float depth) {
   if(!steps && uNave<.005 && uPanel<.1 && uShatter<.16 && uStage.z<.06) {
     vec3 d=form(p);
     float pair=max(max(d.x,d.y),d.z);
-    float third=min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
+    // The wedge's flat end belongs to both the square and the triangle.
+    // The crease there follows the cylinder's rim.
+    float third=uStage.x<.001&&uCut.y>.999?abs(d.y-d.z):
+      min(abs(d.x-d.y)+pair-max(d.x,d.y),min(abs(d.y-d.z)+pair-max(d.y,d.z),abs(d.z-d.x)+pair-max(d.z,d.x)));
     float px=depth/(uLens*1080.);
     crease=stroke(third,px*1.08,px*.64)*smoothstep(-.020,-.002,pair);
     if(uCut.x<.99 && uStage.x<.01) {
