@@ -292,7 +292,11 @@ float sculpture(vec3 p) {
   float face=max(bound,max(hull,min(built,frame)));
   face=min(face,max(wire,hull-(.08+.48*uStage.y)*uStage.x));
   if(uStage.y>.002) face=min(face,cityMap(p)+uPanel*.29);
-  if(uStage.z>.003) face=min(face+uStage.z*.45,colouredSet(p)+(1.-uStage.z)*.16+uPanel*.21);
+  if(uStage.z>.003) {
+    // Keep the gel set solid until the screen has grown enough to cast in its place.
+    float foldAway=smoothstep(.43,.80,uPanel)*.32;
+    face=min(face+uStage.z*.45,colouredSet(p)+(1.-uStage.z)*.16+foldAway);
+  }
   if(uPanel>.005) face=min(face+uPanel*.44,screenSet(p));
   if(uShatter>.001) face=min(face+uShatter*.32,debris);
   if(uNave>.005) face=min(face+max(0.,uNave-.45)*.19,naveHoops(p)+(1.-uNave)*.25);
