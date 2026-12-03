@@ -1436,6 +1436,13 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         act.value = '5'; act.onchange();
         return view.inst.stats.act === 5;
       })()`));
+      await required('Act menu jumps straight to Shadow play', () => lane.screen.executeJavaScript(`(() => {
+        if (!view.inst?.jump) return false;
+        const act = document.querySelector('#act');
+        if (act.querySelector('option[value="6"]')?.textContent !== 'Shadow play') return false;
+        act.value = '6'; act.onchange();
+        return view.inst.stats.act === 6 && view.inst.stats.handoff === null;
+      })()`));
       await lane.screen.executeJavaScript("document.querySelector('#design').value = 'glyph-rain'; document.querySelector('#design').onchange()");
       await required('Lyrics resume in Glyph rain', () => lane.lyricEnabled);
       await required('Act menu hides for other designs', () => lane.screen.executeJavaScript("document.querySelector('#act-popup').hidden"));

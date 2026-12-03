@@ -267,7 +267,8 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/overlay-panels.js](../../test/overlay-panels.js) — Phase 58: real renderer controller in a minimal DOM; no Electron, real profiles or timers.
 - [test/panel-resize.js](../../test/panel-resize.js) — Run the production divider controller against pointer events without Electron.
 - [test/paradox-act4-geometry.js](../../test/paradox-act4-geometry.js) — Node-only geometry and kinematics checks for the Paradox watch movement.
-- [test/paradox-act5-score.js](../../test/paradox-act5-score.js) — Node-only checks for the cathedral score and shared Penrose landing.
+- [test/paradox-act5-score.js](../../test/paradox-act5-score.js) — Node-only checks for the cathedral score.
+- [test/paradox-act6-score.js](../../test/paradox-act6-score.js) — Node-only coverage of the eight Shadow play cues at live and review pace.
 - [test/paradox-shots.js](../../test/paradox-shots.js) — Hidden fixed-clock captures of the Paradox design &#40;§286&#41;: posed chapters, mid-transition frames, lyrics, palettes, mini. Usage:…
 - [test/pass5b.js](../../test/pass5b.js) — Plain Node only: isolated stores, real widget renderer, scheduler and cap-aware oneShot with a fake provider.
 - [test/pass5c-native-followup.js](../../test/pass5c-native-followup.js) — Regressions from the second native run. No native tools are executed here.

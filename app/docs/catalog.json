@@ -560,6 +560,7 @@
         "pages/visualizer/paradox-act3.js",
         "pages/visualizer/paradox-act4.js",
         "pages/visualizer/paradox-act5.js",
+        "pages/visualizer/paradox-act6.js",
         "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
@@ -1084,6 +1085,7 @@
         "test/visualizer-shots.js",
         "test/paradox-act4-geometry.js",
         "test/paradox-act5-score.js",
+        "test/paradox-act6-score.js",
         "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
@@ -4779,6 +4781,14 @@
       "summary": "Paradox joins Act IV (impossible clockwork) into one continuous four-act journey (I -> II -> III -> IV -> I) with 3->4 drawing-to-brass and 4->1 climbing-ratchet-to-stairs handovers",
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
+    },
+    "302": {
+      "summary": "Shadow play adds paper sculpture, coloured shadows and two ink handovers to the six-act Paradox journey",
+      "areas": ["voice-media", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "300", "scope": "The Act menu jumps to Shadow play"},
+        {"kind": "amends", "target": "299", "scope": "The cathedral ends in an inked nave and the final shadow returns to the Penrose tower"}
+      ]
     },
     "301": {
       "summary": "Signed Windows x64 feed updates with per-user NSIS install at quit",

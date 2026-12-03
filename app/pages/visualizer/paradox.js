@@ -269,7 +269,7 @@ precision highp float;
 in vec2 v_uv;
 out vec4 o;
 uniform vec2 uRes;
-uniform float uRoll, uTime, uBass, uBeat, uPan, uSunR, uNight, uEcl;
+uniform float uRoll, uTime, uBass, uBeat, uPan, uSunR, uNight, uEcl, uReturn;
 uniform vec3 uTop, uHor, uLow, uSunC, uSky; // uSky: sun x, sun y, horizon
 uniform vec4 uStyle;                        // rings, moire, dots, hills
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
@@ -283,6 +283,9 @@ void main() {
   float y = q.y - uSky.z;
   vec3 c = mix(uHor, uTop, smoothstep(0.0, 0.8, y));
   c = mix(c, uLow, smoothstep(0.0, -0.7, y));
+  float goldBand = exp(-dot(q - vec2(-0.26, -0.07), q - vec2(-0.26, -0.07)) * 1.65);
+  vec3 dusk = mix(vec3(0.050, 0.023, 0.094), vec3(0.65, 0.275, 0.068), goldBand);
+  c = mix(c, dusk, uReturn * 0.92);
   vec3 c0 = c;
   float sr = uSunR;
   vec2 ds = vec2(mod(qp.x - uSky.x + per * 0.5, per) - per * 0.5, q.y - uSky.y);
@@ -346,7 +349,7 @@ void main() {
       c += uSunC * 0.12 * smoothstep(0.0025, 0.0, abs(d - r)) * uNight;
     }
   }
-  o = vec4(pow(aces(c), vec3(1.0 / 2.2)), 1.0);
+  o = vec4(pow(aces(c), vec3(1.0 / 2.2)), 0.0);
 }`;
 
   // Post: the resolved scene with a vignette, the capped drop lift and a little grain. Nothing else.
@@ -356,15 +359,16 @@ in vec2 v_uv;
 out vec4 o;
 uniform sampler2D uA;
 uniform vec2 uUvScale;
-uniform float uTime, uVig, uLift;
+uniform float uTime, uVig, uLift, uMatte;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 void main() {
-  vec3 col = texture(uA, v_uv * uUvScale).rgb;
+  vec4 source = texture(uA, v_uv * uUvScale);
+  vec3 col = source.rgb;
   vec2 d = v_uv - 0.5;
   col *= 1.0 - uVig * dot(d, d) * 1.6;
   col += uLift;
   float g = hash(gl_FragCoord.xy + fract(uTime) * 91.0);
-  o = vec4(col + (g - 0.5) / 160.0, 1.0);
+  o = vec4(col + (g - 0.5) / 160.0, mix(1.0, source.a, uMatte));
 }`;
 
   const QUAD_VS = `#version 300 es
@@ -2493,7 +2497,7 @@ void main() {
         const key = pal.id;
         if (c.look !== key) { chapterLook(c); c.look = key; }
       }
-      function renderWorld(c, t, q, skyRoll, flatN, vrw, vrh, expoBoost) {
+      function renderWorld(c, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse) {
         const vw = vrw || rw, vh = vrh || rh;
         matrices(c, vw, vh);
         upload();
@@ -2542,7 +2546,8 @@ void main() {
         gl.uniform3f(s.uSky, LK.sx, horizon + LK.sy, horizon);
         gl.uniform1f(s.uSunR, LK.sr);
         gl.uniform1f(s.uNight, dark);
-        gl.uniform1f(s.uEcl, dark);
+        gl.uniform1f(s.uEcl, Math.max(dark, eclipse));
+        gl.uniform1f(s.uReturn, eclipse);
         gl.uniform4f(s.uStyle, LK.st[0], LK.st[1], LK.st[2], LK.st[3]);
         G.drawFullscreen();
         // world
@@ -2837,23 +2842,22 @@ void main() {
         tr.relDur = slow ? 4 / bps : 0.46;
         tr.tail = slow ? 4 / bps : 0.9;
       }
-      let entryIdx = 0, landingBeat = null;
-      function cathedralStairs(chapter) {
-        const { a, c, el, steps, rise } = DotViz._paradoxStairs;
-        const n = steps.length;
-        const mx = steps.reduce((total, step) => total + step[0], 0) / n;
-        const mz = steps.reduce((total, step) => total + step[1], 0) / n;
-        Object.assign(chapter.P, { a, c, el, n, mx, mz, path: steps, rise });
-        while (chapter.P.win.length < n) chapter.P.win.push(0.34);
+      let landingBeat = null;
+      function shadowLanding(chapter) {
+        chapter.sky.sx = -.166;
+        chapter.sky.sy = .231;
+        chapter.sky.sr = .068;
+        chapter.shadowLanding = true;
       }
       return {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
-          if (kind === '5to1' && role === 'in') {
-            // 5 -> 1: the cathedral stair resolves into the Penrose staircase; always enter on 'stairs'.
-            J.a = makeChapter('stairs', createRng('paradox:entry:stairs:' + ++entryIdx), 14);
-            cathedralStairs(J.a);
+          if (kind === '6to1' && role === 'in') {
+            J.a = makeChapter('stairs', createRng('paradox:stairs:1'), 14);
+            shadowLanding(J.a);
+            J.spin = 0;
+            landingBeat = J.a.lb;
             J.b = null; J.tr = null; J.hold = false; J.a.bars = 0; J.a.age = 0;
           }
         },
@@ -2865,8 +2869,8 @@ void main() {
           const rng = (id) => createRng('paradox:' + id + ':' + (spec.seed || 1));
           J.a = makeChapter(spec.a, rng(spec.a), spec.at);
           landingBeat = null;
-          if (spec.a === 'stairs' && spec.cathedral) {
-            cathedralStairs(J.a);
+          if (spec.a === 'stairs' && spec.shadow) {
+            shadowLanding(J.a);
             landingBeat = J.a.lb;
           }
           J.b = null; J.tr = null; J.hold = true; J.spin = 0;
@@ -2886,7 +2890,9 @@ void main() {
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
-          const posedLanding = J.hold && landingBeat != null && ho?.kind === '5to1' && ho.role === 'in';
+          const arriving = ho?.kind === '6to1' && ho.role === 'in';
+          const posedLanding = J.hold && landingBeat != null && arriving;
+          const eclipse = arriving ? 1 : J.a.shadowLanding && !J.tr ? 1 - ease(clamp((J.a.lb - 14) / 16)) : 0;
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;
           const mode = ctx.mode, q = ctx.quality, home = mode === 'home';
           const K = ctx.intensity * (home ? 0.5 : 1);
@@ -3050,7 +3056,7 @@ void main() {
           if (!tr) {
             emitChapter(J.a, SA, t);
             camOf(J.a, cam);
-            const base = ho?.kind === '5to1' && ho.role === 'in' ? { ...cam } : null;
+            const base = arriving ? { ...cam } : null;
             travel(cam, K);
             if (ho && ho.kind === '1to2' && ho.role === 'out') {
               // Dive into a glowing architectural lantern at centre while golden rim light intensifies.
@@ -3070,11 +3076,11 @@ void main() {
                 rot(0, 1, 0, t * 0.65);
                 E(ARCH, cam.tx, cam.ty, cam.tz, lr * 2.4, lr * 2.4, lr * 0.28, 6, (0.65 + 0.8 * hp) * lensOpen);
               }
-            } else if (ho && ho.kind === '5to1' && ho.role === 'in') {
+            } else if (arriving) {
               const hp = clamp(ho.p);
               const settle = ease5(clamp((hp - 0.81) / 0.19));
-              // Start from the cathedral's stair geometry in the same isometric lens.
-              // Late drift returns to the ordinary moving Act I camera.
+              // The ink print and solid use this same camera. Bring back the orbit
+              // after the pigment has reached the outer tower edges.
               for (const key of ['tx', 'ty', 'tz', 'yaw', 'elev', 'size', 'persp']) {
                 cam[key] = lerp(base[key], cam[key], settle);
               }
@@ -3097,7 +3103,7 @@ void main() {
             flatN = tr.n; skyRoll = tr.skyRoll;
             resolveMorph(tr);
           }
-          renderWorld(cam, t, q, skyRoll, flatN, vrw, vrh, expoBoost);
+          renderWorld(cam, t, q, skyRoll, flatN, vrw, vrh, expoBoost, eclipse);
 
           // ---- post to output framebuffer (screen or offscreen handover FBO)
           gl.bindFramebuffer(gl.FRAMEBUFFER, outFbo);
@@ -3109,6 +3115,7 @@ void main() {
           gl.uniform1f(u.uTime, t % 100);
           gl.uniform1f(u.uVig, home ? 1.1 : 0.75);
           gl.uniform1f(u.uLift, home ? 0 : Math.min(0.035, 0.035 * warp * warp * K));
+          gl.uniform1f(u.uMatte, arriving ? 1 : 0);
           G.drawFullscreen();
 
           // ---- lyrics (full screen only, outside offscreen handover)
@@ -3117,6 +3124,11 @@ void main() {
             const lyricOn = !!(L && L.enabled && (mode === 'full' || mode === 'alone'));
             lyricsUpdate(t, audio, lyricOn);
             if (lyricOn) lyricsDraw(t);
+          }
+          if (arriving) {
+            const aspect = vrw / vrh, horizon = .12 - (cam.elev - .5) * .45;
+            const sunX = LK.sx - (cam.yaw + J.spin) * .6;
+            return [.5 + sunX / aspect, .5 + horizon + LK.sy, LK.sr];
           }
         },
 

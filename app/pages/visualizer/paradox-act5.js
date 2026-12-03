@@ -15,23 +15,9 @@
     return { index, name: chapters[index], progress: (position - boundaries[index]) / (boundaries[index + 1] - boundaries[index]) };
   }
 
-  const stairA = 5, stairC = 2, stairEl = .76;
-  const steps = [];
-  let x = 0, z = 0;
-  for (const [dx, dz, count] of [[1, 0, stairA], [0, 1, stairA], [-1, 0, stairC], [0, -1, stairC]]) {
-    for (let i = 0; i < count; i++) {
-      steps.push([x, z, dx, dz]);
-      x += dx;
-      z += dz;
-    }
-  }
-  const rise = (stairA - stairC) * Math.SQRT2 * Math.tan(stairEl) / steps.length;
-  const stairs = { a: stairA, c: stairC, el: stairEl, steps, rise };
-
-  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue, stairs };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { chapters, cue };
   if (typeof DotViz === 'undefined') return;
 
-  DotViz._paradoxStairs = stairs;
 
   const { clamp, lerp } = DotViz.util;
   const smooth = (p) => { const x = clamp(p); return x * x * (3 - 2 * x); };
@@ -42,7 +28,7 @@ out vec4 o;
 uniform vec2 uRes;
 uniform vec3 uEye, uForward, uRight, uUp, uSun, uAir;
 uniform vec4 uMusic;
-uniform float uLens, uShift, uTime, uNight, uDive, uRose, uPower, uFocus, uGrowth, uOrtho, uAscend, uRoseLift, uRoseRadius, uRoseGear, uStair, uPortalMove, uPhrase, uKickAge, uWheelPhase;
+uniform float uLens, uShift, uTime, uNight, uDive, uRose, uPower, uFocus, uGrowth, uRoseLift, uRoseRadius, uRoseGear, uPortalMove, uPhrase, uKickAge, uWheelPhase;
 uniform int uWorld;
 const float PI = 3.14159265, TAU = 6.28318531, FAR = 96.;
 const float BAY = 6., PIER = 4.65, SPRING = 12.2;
@@ -74,7 +60,7 @@ vec3 lensOffset(vec2 uv) {
   return q.x*uRight+q.y*uUp;
 }
 vec3 ray(vec2 uv) {
-  return normalize(uForward+uLens*(1.-uOrtho)*(lensOffset(uv)+uShift*uUp));
+  return normalize(uForward+uLens*(lensOffset(uv)+uShift*uUp));
 }
 float surfaceT(vec3 origin,vec3 rd) {
   float t=-origin.y/(rd.y+1e-8);
@@ -462,71 +448,9 @@ vec2 capital(vec3 p) {
   return res;
 }
 
-vec2 stairway(vec3 p) {
-  vec3 q=vec3(p.x,p.y,p.z-87.);
-  float place=clamp(q.z/16.,0.,1.);
-  float center=-2.5*smoothstep(.57,1.,place);
-  float halfSpan=mix(2.93,1.08,smoothstep(.61,.99,place));
-  float y=q.y;
-  vec3 flight=vec3(q.x-center,y,q.z);
-  float face=abs(flight.x)-halfSpan;
-  float extent=max(-q.z,q.z-16.);
-  float riser=.524;
-  float run=.8;
-  float station=floor(q.z/run)+1.;
-  float tread=station*riser;
-  float grade=q.z*(riser/run)+.06;
-  // Bound the descending lip as well as the current tread when approaching
-  // a riser, to keep the implicit stair conservative from either direction.
-  float body=max(y-tread,grade-.58-y);
-  float ahead=max(max(y-tread-riser,run-fract(q.z/run)*run),grade-.68-y);
-  float lands=max(max(y-tread-.06,abs(q.z-(station-.93)*run)-.078),tread-.085-y);
-  float ramp=max(max(min(body,ahead),extent),face);
-  ramp=min(ramp,max(max(lands,extent),face-.051));
-  float railingZ=q.z*1.12;
-  float localY=y-grade;
-  float edge=abs(face);
-  float bal=arch(vec2(repeat(railingZ,.594),localY-.55),.228,.36);
-  float pierced=max(max(edge-.072,abs(localY-.53)-.47),-bal);
-  float bead=border(bal,edge-.084,.019);
-  float trefoil=foil(vec2(repeat(railingZ,.594),localY-.73),.054)-.015;
-  float rail=max(edge-.113,min(min(abs(localY-.06)-.077,abs(localY-1.04)-.058),abs(localY-.96)-.022));
-  float newel=box(vec3(face,localY-.56,repeat(q.z+.02,8.0)),vec3(.17,.61,.17));
-  float stone=min(rail,min(pierced,min(max(bead,abs(localY-.64)-.34),max(trefoil,edge-.10))));
-  float railing=max(extent,min(stone,newel));
-
-  vec3 tower=vec3(p.z-103.0,p.y-10.50,p.x+2.5);
-  float stair=max(max(abs(tower.x-2.5),abs(tower.z-2.5))-4.2,abs(tower.y)-4.42);
-  if(stair<2.8) {
-    float plinth=smoothstep(.54,.70,uPhrase);
-    stair=(1.-plinth)*3.3+min(box(tower-vec3(2.5,-2.80,2.5),vec3(3.45,.20,3.45)),
-      min(box(tower-vec3(2.5,-3.35,2.5),vec3(4.05,.35,4.05)),
-          box(tower-vec3(2.5,-4.,2.5),vec3(3.1,.30,3.1))));
-    stair=min(stair,box(tower-vec3(2.5,-3.66,2.5),vec3(4.11,.065,4.11))+(1.-plinth)*3.3);
-    if(box(tower-vec3(2.5,.4,2.5),vec3(3.1,3.7,3.1))<stair+.3) {
-      ${steps.map(([x,z],i) => {
-        const top=i*rise+.09;
-        return `stair=min(stair,box(tower-vec3(${x.toFixed(2)},mix(${(top-.28).toFixed(4)},${((top-2.6)/2).toFixed(4)},plinth),${z.toFixed(2)}),vec3(.520,mix(.28,${((top+2.6)/2).toFixed(4)},plinth),.520)));
-`;
-      }).join('')}
-    }
-  }
-  float emergence=(1.-uStair)*7.5;
-  return nearest(vec2(min(ramp,railing),7.),vec2(stair+emergence,6.));
-}
-
 vec2 map(vec3 p) {
   if(uWorld==1) return crossing(p);
   vec2 a=arcade(p);
-  if(uWorld==4 && uAscend>.01) {
-    float opening=max(abs(p.z-101.)-uAscend*36.,abs(p.x)-uAscend*18.);
-    float rim=mix(18.5,7.6,uAscend)+1.4*cos(p.z*.17);
-    a.x=max(a.x,-max(opening,rim-p.y));
-  }
-  if(uWorld==4 && uStair>0. && max(abs(p.z-99.)-15.,abs(p.x)-4.3)<a.x) {
-    vec3 rising=p+vec3(0.,(1.-uStair)*5.,0.);
-    a=nearest(a,stairway(rising));
-  }
   if(uDoor>.5 && abs(p.z)-.88<a.x) a=nearest(a,narthex(p));
   if(uRose<500. && abs(p.z-uRose)-.9<a.x) a=nearest(a,roseWall(p));
   if(uWorld==2 && max(abs(p.x),abs(p.z-30.))-1.82<a.x) a=nearest(a,capital(p));
@@ -746,7 +670,7 @@ vec3 stone(vec3 p,vec3 n,float material,float t) {
 }
 void main() {
   vec3 rd=ray(v_uv);
-  vec3 origin=uEye+lensOffset(v_uv)*13.9*uOrtho*max(1.,1.60*uRes.y/uRes.x);
+  vec3 origin=uEye;
   bool miniNave=portalCamera(v_uv,origin,rd);
   float water=uWorld==1?1e4:surfaceT(origin,rd);
   vec2 bend=water<FAR?ripple((origin+water*rd).xz,origin.z):vec2(0);
@@ -769,23 +693,6 @@ void main() {
   float farGlow=exp(-15.*dot(rd.xy,rd.xy));
   vec3 farLight=mix(vec3(.011,.031,.057),vec3(.018,.059,.127),uNight);
   vec3 horizon=uAir+farLight*farGlow;
-  if(uWorld==4 && uAscend>.01) {
-    float horizontal=dot(rd,uRight)+(v_uv.x-.5)*uOrtho*.93;
-    float elevation=rd.y+.29+(v_uv.y-.43)*uOrtho*.67;
-    float dawnSide=1.-smoothstep(-.73,.47,horizontal);
-    float horizonBand=exp(-sq(elevation*3.1));
-    vec3 blue=vec3(.053,.081,.235);
-    vec3 purple=vec3(.108,.081,.235);
-    vec3 peach=vec3(.48,.195,.142);
-    vec3 sky=mix(mix(blue,purple,horizonBand*.87),peach,horizonBand*(.18+.59*dawnSide));
-    float sun=exp(-length(vec2((horizontal+.68)*1.55,(elevation-.07)*1.73))*3.5);
-    vec2 cloudUv=vec2(horizontal*3.25+rd.z*1.25,elevation*17.6-horizontal*.33);
-    float cloud=.74*noise(cloudUv)+.26*noise(cloudUv*2.7+1.5);
-    float band=smoothstep(.48,.76,cloud)*exp(-abs(elevation)*2.35);
-    sky+=vec3(.83,.43,.21)*sun*(.62+band*.61);
-    sky+=vec3(.22,.105,.069)*band*horizonBand*(.37+.63*dawnSide);
-    horizon=mix(horizon,sky,uAscend);
-  }
   vec3 c=horizon;
   if(found) {
     float e=.004+.00058*depth;
@@ -803,38 +710,6 @@ void main() {
       float aperture=exp(-across*.13)*(.53+.47*noise(q*.27));
       c=(vec3(.006,.021,.063)+vec3(.105,.058,.018)*shadow*aperture)*floorGrain;
     }
-    if(hit.y==7.) {
-      float direct=max(0.,dot(n,vec3(-.66,.72,-.22)));
-      float coat=mortar(vec2(p.z*.91,p.y),1.85,.031);
-      float nosing=exp(-abs(fract((p.z-87.)/.8)-.048)*39.)*smoothstep(.14,.83,n.y);
-      float h=p.y-(p.z-87.)*.655;
-      float tread=smoothstep(.16,.29,n.y);
-      float paving=.59+.41*smoothstep(.04,.31,h);
-      vec3 stairShade=vec3(.063,.036,.031)+vec3(.35,.191,.075)*direct;
-      c=c*(.60+.21*tread)+stairShade*mix(.5,1.14,uAscend)*paving*(1.-.66*coat);
-      c+=uSun*vec3(.31,.17,.061)*nosing*(.47+.53*direct);
-    }
-    if(hit.y==6.) {
-      vec3 q=vec3(p.z-103.,p.y-10.50+(1.-uStair)*5.,p.x+2.5);
-      float side=max(abs(q.x-2.5),abs(q.z-2.5));
-      float fascia=smoothstep(.031,.082,abs(fract(q.y*2.2+.22)-.5));
-      vec3 dusk=vec3(.21,.158,.09)*(.34+.68*max(0.,dot(n,vec3(-.52,.71,-.39))));
-      vec3 day=vec3(.70,.40,.19)*(.32+.82*max(0.,dot(n,vec3(-.55,.72,.24))));
-      if(q.y< -2.61) day*=vec3(1.+smoothstep(3.1,4.05,side)*.24,.81,.72);
-      if(q.y> -2.6) {
-        float archSide=arch(vec2(repeat(abs(n.x)>.4?q.x:q.z,1.),q.y+1.57),.22,.38);
-        day*=1.-(1.-smoothstep(-.02,.08,archSide))*smoothstep(-1.96,-1.89,q.y)*.34*(1.-abs(n.y));
-        day*=.72+.28*fascia;
-      }
-      dusk+=uSun*.020*fascia;
-      dusk*=1.-uNight*.41;
-      float sideBand=exp(-abs(fract(q.y*2.7+.26)-.20)*26.);
-      float normalLight=.25+.75*max(0.,dot(n,vec3(-.57,.79,.23)));
-      float violet=smoothstep(.18,.75,abs(n.x)+max(0.,n.z)*.61);
-      vec3 chalk=mix(vec3(.84,.59,.34),vec3(.22,.17,.31),violet*.78)*normalLight;
-      c=mix(dusk,day,uAscend*.70);
-      c=mix(c,chalk+vec3(.08,.026,.13)*sideBand,uAscend*.77);
-    }
     float heightFog=exp(-min(p.y,abs(origin.y))*.12);
     float mist=1.-exp(-depth*(.011+.010*uMusic.w+.017*heightFog));
     vec3 haze=horizon;
@@ -844,14 +719,8 @@ void main() {
       vec3 cobalt=vec3(.007,.027,.077);
       c=mix(c,c*.64+cobalt,depthFog);
     } else {
-      if(uAscend>.001) {
-        vec3 valley=vec3(.035,.062,.105)+vec3(.16,.069,.023)*exp(-sq((dot(rd,uRight)+.64)*1.80));
-        float low=1.-smoothstep(4.5,11.9,p.y);
-        haze=mix(haze,valley,uAscend*.88);
-        mist=mix(mist,.31*mist+.76*low*smoothstep(7.,45.,depth),uAscend);
-      }
-      c=mix(c,haze,hit.y>=6.?mist*.045:mist);
-      if(hit.y<4.) c=mix(c,haze,smoothstep(53.,FAR,depth)*(1.-.78*uAscend));
+      c=mix(c,haze,mist);
+      if(hit.y<4.) c=mix(c,haze,smoothstep(53.,FAR,depth));
     }
   }
   if(under) {
@@ -864,7 +733,7 @@ void main() {
       c*=vec3(.65,.75,.86);
     }
   }
-  if(water<depth && uAscend<.85) {
+  if(water<depth) {
     vec2 w=(origin+rd*water).xz;
     float tile=mortar(w,1.02,.022);
     float fres=pow(max(0.,1.-abs(rd.y)),3.);
@@ -884,7 +753,7 @@ void main() {
     c=mix(c,vec3(.027,.073,.105),.15*dwarf)+uSun*.18*beam*dwarf;
     depth=mix(length(vec3(0.,5.04,28.92)-uEye),depth,smoothstep(.53,.96,uPortalMove));
   }
-  if(uDive<.5 && uWorld!=1 && uWorld!=2 && uRose>500. && uStair<.01) {
+  if(uDive<.5 && uWorld!=1 && uWorld!=2 && uRose>500.) {
     float axis=exp(-sq(rd.x*7.9)-sq((rd.y+.012)*14.));
     float veil=smoothstep(25.,73.,depth)*axis;
     c=mix(c,horizon+mix(vec3(.020,.030,.037),vec3(.019,.052,.109),uNight),veil*.67);
@@ -996,7 +865,6 @@ void main() {
     float pulse=exp(-sq(r*2.-.72-.11*sin(uTime*2.7))*6.2);
     light+=vec3(1.,.52,.184)*(halo*(.015+.044*spokes+build*.043+drop*.057)+pulse*drop*spokes*.048);
   }
-  if(uWorld==4) light*=1.-uAscend*.78;
   if(uWorld==1) {
     vec2 q=v_uv-vec2(.12,.87);
     float sun=exp(-length(q*vec2(1.35,1.))*3.8);
@@ -1195,8 +1063,7 @@ void main() { o=texture(uImage,v_uv); }`;
           let camera=shot(index,progress);
           const portal=index===6?smooth((progress-.53)/.47):0;
           let night=index===7?1:index===6?smooth((progress-.69)/.31):0;
-          let focus=camera[7]*(1-smooth((portal-.27)/.49)), ortho=0, ascend=0;
-          let stair=index===7?smooth((progress-.64)/.34):0;
+          let focus=camera[7]*(1-smooth((portal-.27)/.49));
           let roseLift=index===3?4.38:8.67, roseRadius=4.02, roseGear=-1;
           const handoff=opts.handoff;
           if(handoff?.kind==='4to5' && handoff.role==='in') {
@@ -1212,26 +1079,11 @@ void main() { o=texture(uImage,v_uv); }`;
             roseGear=smooth((p-.135)/.335);
             focus=0;
           }
-          if(handoff?.kind==='5to1' && handoff.role==='out') {
-            const p=handoff.p;
-            const glide=smooth(p/.25), crane=smooth((p-.22)/.49);
-            const endY=10.50+steps.length*rise*.3-1.2;
-            const start=shot(7,1);
-            const center=[0,endY,105.5];
-            const aim=start[1].map((v,i)=>lerp(lerp(v,[0,4.13,96.7][i],glide),center[i],crane));
-            // Climb inside the aisle before swinging across the arcade.
-            const swing=smooth((p-.335)/.375);
-            const angle=lerp(Math.PI,Math.PI/4,swing);
-            const horizontal=lerp(12.6,18*Math.cos(stairEl),crane)+Math.sin(crane*Math.PI)*4.0;
-            const height=lerp(-1.59,18*Math.sin(stairEl),smooth((p-.16)/.55));
-            const elevated=[aim[0]+horizontal*Math.sin(angle),aim[1]+height,aim[2]+horizontal*Math.cos(angle)];
-            const eye=start[0].map((v,i)=>lerp(v,elevated[i],glide));
-            const distance=Math.hypot(...eye.map((v,i)=>v-aim[i]));
-            stair=1;
-            ascend=smooth((p-.13)/.45);
-            ortho=smooth((p-.50)/.22);
-            night=1-smooth(p/.21);
-            camera=[eye,aim,lerp(1.23,13.9/distance,crane),0,4,0,600,0,0];
+          if(handoff?.kind==='5to6' && handoff.role==='out') {
+            const pull=smooth(handoff.p/.42);
+            camera=naveCamera(0,lerp(1.46,2.38,pull),lerp(80,76.8,pull),lerp(1.32,1.08,pull));
+            camera[9]=.10*(1.-pull);
+            night=1;
             focus=0;
           }
           if(!posed && !handoff && lastCue!==index) {
@@ -1295,11 +1147,8 @@ void main() { o=texture(uImage,v_uv); }`;
           }
           const entrance=handoff?.kind==='4to5' ? smooth((handoff.p-.42)/.58) : 0;
           const roseCue=index===3&&!handoff?smooth(progress/.37):1;
-          const sunrise=handoff?.kind==='5to1'?smooth(handoff.p/.31):ascend;
-          const sun=sunlight[index].map((v,i)=>lerp(lerp(lerp(lerp(sunlight[2][i],v,roseCue),
-            sunlight[0][i],entrance),sunlight[7][i],portal),[1.,.77,.52][i],sunrise));
-          const haze=air[index].map((v,i)=>lerp(lerp(lerp(lerp(air[2][i],v,roseCue),
-            air[0][i],entrance),air[7][i],portal),[.047,.042,.064][i],ascend*.63));
+          const sun=sunlight[index].map((v,i)=>lerp(lerp(lerp(sunlight[2][i],v,roseCue),sunlight[0][i],entrance),sunlight[7][i],portal));
+          const haze=air[index].map((v,i)=>lerp(lerp(lerp(air[2][i],v,roseCue),air[0][i],entrance),air[7][i],portal));
           function common(u) {
             gl.uniform2f(u.uRes,w,h);
             gl.uniform3fv(u.uEye,eye); gl.uniform3fv(u.uForward,forward);
@@ -1307,14 +1156,13 @@ void main() { o=texture(uImage,v_uv); }`;
             gl.uniform3fv(u.uSun,sun); gl.uniform3fv(u.uAir,haze);
             gl.uniform4f(u.uMusic,kick*intensity,snare*intensity,hats*intensity,energy*intensity);
             gl.uniform1f(u.uLens,lens); gl.uniform1f(u.uShift,shift); gl.uniform1f(u.uTime,clock);
-            gl.uniform1f(u.uOrtho,ortho); gl.uniform1f(u.uAscend,ascend);
             gl.uniform1f(u.uRoseLift,roseLift); gl.uniform1f(u.uRoseRadius,roseRadius);
             gl.uniform1f(u.uRoseGear,roseGear);
-            gl.uniform1f(u.uStair,stair); gl.uniform1f(u.uPortalMove,portal);
+            gl.uniform1f(u.uPortalMove,portal);
             gl.uniform1f(u.uNight,night); gl.uniform1f(u.uDive,dive);
             gl.uniform1f(u.uRose,rose); gl.uniform1f(u.uPower,power);
             gl.uniform1f(u.uGrowth,growth);
-            gl.uniform1f(u.uPhrase,handoff?.kind==='5to1'?handoff.p:progress);
+            gl.uniform1f(u.uPhrase,progress);
             gl.uniform1f(u.uKickAge,kickAge);
             gl.uniform1f(u.uWheelPhase,handoff?.wheelPhase ?? 0);
             gl.uniform1i(u.uWorld,world);

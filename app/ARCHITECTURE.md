@@ -14559,3 +14559,12 @@ The owner could not find the cathedral: live acts last about three minutes each,
 ## 301. Windows x64 feed updates
 
 Windows checks its own regular and early manifests. The signed SHA-512 authenticates the installer. Dot checks its MZ header and stages it under the private app root. Install arms a detached per-user NSIS update at quit and disarms after a cancelled quit. Startup removes old staging directories.
+
+
+## 302. Shadow play and the six-act Paradox journey
+
+`paradox-act6.js` joins the cathedral to the original architecture in the journey’s ordered act list. The Act menu starts its beat score from the first lamp. The same eight cues run at live and fixed-clock pace.
+
+The sculpture takes the maximum of three projected silhouette distances after scaling each by its lamp-to-plane projection. The room uses analytic planes. Lamp-space depth tiles trace the same bounded sculpture and growing staircase used by the camera. The paper shader reads those tiles for occlusion, cross-hatching and bleeding ink. Coloured shadows follow the light left after each lamp is blocked. A smaller depth-aware haze pass follows the actual lamp axes. Compact placements reduce both tracing and resolve sizes.
+
+The cathedral’s dark nave converts to hatching from the edges in. Pointed hoops project nested arches on the paper wall as the lens withdraws. The final print uses the incoming tower’s own matte and sun, carried by the Act I renderer. The wash develops around that sun and exposes the solid tower at the same camera. Both transitions composite spatial fronts on offscreen textures.
