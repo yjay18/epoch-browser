@@ -74,6 +74,33 @@ function register(ctx) {
     return m.move(p.id, p.index, p.group === undefined ? {} : { group: p.group }) ? { ok: true } : BAD;
   }));
 
+  // §311: multi-tab drag reorder within the current space's strip; index counts the strip with the dragged tabs removed
+  ctx.handle('tabs:move-many', withTabs((m, p) => {
+    if (!Array.isArray(p.ids) || !p.ids.length || p.ids.length > 500 || p.ids.some(x => !Number.isInteger(x)) || !nat(p.index)
+      || !(p.group === undefined || p.group === null || Number.isInteger(p.group))) return BAD;
+    if (Number.isInteger(p.group) && (m.groupOf(p.group) || {}).space !== m.currentSpace()) return BAD;
+    const strip = m.list().tabs, set = new Set(p.ids), ordered = [];
+    for (const t of strip) {
+      if (!set.has(t.id) || t.homeItem || t.tour) continue;
+      if (!ordered.includes(t.id)) ordered.push(t.id);
+      if (t.split?.with != null && !ordered.includes(t.split.with)) ordered.push(t.split.with);
+    }
+    if (!ordered.length) return NO_TAB;
+    const orderedSet = new Set(ordered), rest = strip.filter(t => !orderedSet.has(t.id));
+    const beforeId = p.index < rest.length ? rest[p.index].id : null;
+    const opt = p.group === undefined ? {} : { group: p.group };
+    const moved = new Set();
+    for (const id of ordered) {
+      if (moved.has(id)) continue;
+      const pair = m.splitOf?.(id), unit = pair ? [pair.left, pair.right] : [id];
+      for (const u of unit) moved.add(u);
+      const cur = m.list().tabs.filter(t => !unit.includes(t.id));
+      const at = beforeId == null ? cur.length : Math.max(0, cur.findIndex(t => t.id === beforeId));
+      if (!m.move(id, at, opt)) return BAD;
+    }
+    return { ok: true };
+  }));
+
   ctx.handle('tabs:move-group', withTabs((m, p) => {
     if (!Number.isInteger(p.group) || !nat(p.index)) return BAD;
     if ((m.groupOf(p.group) || {}).space !== m.currentSpace()) return NOT_FOUND;
@@ -159,7 +186,7 @@ if (require.main === module) {
   const P = { id: 'aaaaaaaa' }, h = {};
   tabsOf = Q => (Q === P ? M : null);
   register({ handle: (ch, fn) => { h[ch] = fn; } });
-  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:move', 'tabs:move-group']);
+  assert.deepEqual(Object.keys(h).sort(), ['groups:update', 'tabs:all', 'tabs:move', 'tabs:move-group', 'tabs:move-many']);
   const call = (ch, p = {}, Q = P) => h[ch](p, { profile: Q });
   assert.equal(call('tabs:move', { id: 1, index: 0 }, { id: 'other' }).error, 'no-tab', 'no window for that profile');
   for (const p of [{}, { id: '1', index: 0 }, { id: 1, index: -1 }, { id: 1, index: 1.5 }, { id: 1, index: 0, group: '7' }, { id: 1, index: 0, group: 8 }])
@@ -186,5 +213,12 @@ if (require.main === module) {
   assert.ok(!('pinned' in all.tabs[1]) && !('muted' in all.tabs[1]) && !('favicon' in all.tabs[2]));
   const savedAll=M.listAll;M.listAll=()=>{const all=savedAll();all.spaces.home.tabs.push(st(99,'home',{tour:true}));return all;};
   assert(!call('tabs:all').tabs.some(t=>t.id===99),'tab search excludes the example');
+  // §311: tabs:move-many validation & consecutive reorder
+  for (const p of [{}, { ids: [], index: 0 }, { ids: ['1'], index: 0 }, { ids: [1], index: -1 }, { ids: [1], index: 0, group: 8 }])
+    assert.equal(call('tabs:move-many', p).error, 'bad-input', JSON.stringify(p));
+  assert.equal(call('tabs:move-many', { ids: [999], index: 0 }).error, 'no-tab');
+  calls.length = 0;
+  assert.deepEqual(call('tabs:move-many', { ids: [1, 3], index: 1, group: null }), { ok: true });
+  assert.equal(calls.filter(c => c[0] === 'move').length, 2, 'moves both selected tabs in strip order');
   console.log('tab-groups self-check ok');
 }

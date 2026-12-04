@@ -180,18 +180,27 @@ const pctxs = new Map();   // profile id -> its profile-bound context (17.2); an
 let first = null;          // the launch window's record (smoke, shot and e2e drive it)
 const windows = new Map(); // profile id -> its CURRENT W (27.3): { profile, win, shellView, tabs, dock, dockOpen, overlayOpen, barH, prompts, … }
 const allW = new Set();    // every open window record, in open order (a profile may have several, 27.3)
+const winOrder = [];       // frontmost at end; updated on open, focus, setCurrent and close (§311)
 const MAX_WINDOWS = 8;     // windows of one profile
 const Wof = P => (P && windows.get(P.id)) || null;
 /** P's open windows, in open order. */
 const windowsOf = P => (P ? [...allW].filter(W => W.profile.id === P.id) : []);
+const bumpOrder = W => { if (!W || !allW.has(W)) return; const i = winOrder.indexOf(W); if (i >= 0) winOrder.splice(i, 1); winOrder.push(W); };
 /** W is its profile's current window: profiles.windowOf, tabs.of, Wof and every pctx call name it (27.3). */
 function setCurrent(W) {
   const P = W.profile, was = windows.get(P.id);
   windows.set(P.id, W);
+  bumpOrder(W);
   if (W.tabs) tabs.setCurrent(W.tabs);
   profiles.bindWindow(P, W);
   if (menuProfile !== P.id && Menu.getApplicationMenu()) buildMenu(W);
   if (was && was !== W && W.tabs) { try { looks.refresh(P); } catch {} } // the profile's look, applied to the window now in use
+}
+function focusWindow(W) {
+  if (!alive(W)) return;
+  if (allW.has(W) && W.tabs) setCurrent(W);
+  bumpOrder(W);
+  if (!SMOKE && !SHOT) { if (W.win.isMinimized()) W.win.restore(); W.win.focus(); }
 }
 let quitting = false;      // before-quit: each profile's windows are saved once, all of them (27.3)
 const quitSaved = new Set();
@@ -216,23 +225,30 @@ function openWindow(P) {
 }
 
 /**
- * The tab pass (27.3): another window of P, with no session restore; fill(m) puts tabs in its TabManager (tab-actions moves
- * them there), a home tab when it put none. The new window becomes P's current one. Never for incognito.
+ * The tab pass (27.3) / §311: another window of P, with no session restore; fill(m) puts tabs in its TabManager (tab-actions moves
+ * them there), a home tab when it put none. The new window becomes P's current one. Never for incognito. opts.bounds sets exact frame.
  */
-function newWindow(P, fill) {
+function newWindow(P, fill, opts = {}) {
   if (!P || P.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
   if (!windowsOf(P).length) return { ok: false, error: 'no-window', message: 'open this profile first' };
   if (windowsOf(P).length >= MAX_WINDOWS) return { ok: false, error: 'bad-input', message: `a profile has at most ${MAX_WINDOWS} windows` };
   if (typeof fill !== 'function') return { ok: false, error: 'bad-input' };
-  const W = createWindow(P, { fill });
+  const W = createWindow(P, { fill, bounds: opts?.bounds });
   setCurrent(W);
   if (!SMOKE && !SHOT) W.win.focus();
   return { ok: true };
 }
+/** §311: Open a fresh Dot window for P (or its base profile when invoked from incognito). */
+function openNewWindow(P) {
+  const target = P?.incognito ? profiles.base(P) : P;
+  if (!target) return { ok: false, error: 'no-window', message: 'open a profile first' };
+  if (!windowsOf(target).length) { openWindow(target); return { ok: true }; }
+  return newWindow(target, () => {});
+}
 
 /** opts.fill(m): a new window's tabs (newWindow); opts.body: a saved window's tabs (27.4); neither: P's session file. */
 let launchMarked = false; // §207: the first window marks the launch as started
-function createWindow(P, { fill, body } = {}) {
+function createWindow(P, { fill, body, bounds } = {}) {
   const W = { profile: P, win: null, shellView: null, tabs: null, dock: null, dockOpen: false, ghostView: null, ghostsOpen: false, overlayOpen: false, barH: BAR_H,
     memory: require('./w6-memory'), viewPrefs: OFFSCREEN, barRevealed: false, railRevealed: false, prompts: new Map(), shellReady: null, saveTimer: null, live: new Set(), pending: new Map(),
     agentTabs: new Set(), winFs: false, fsTarget: null, fsOwned: false }; // pass FS (28): macOS full screen now, what Dot asked for, entered for a page; per window
@@ -241,9 +257,14 @@ function createWindow(P, { fill, body } = {}) {
   W.safeMode = firstOfP && require('./launch-guard').safe(); // §207: two launches in a row never finished starting
   W.recoveryPending = (crashed || W.safeMode) && !SMOKE && !SHOT;
   allW.add(W);
+  bumpOrder(W);
   const n = allW.size - 1; // a second window opens a little down and right of the first
+  const hasBounds = bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y);
+  const frame = hasBounds
+    ? { x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.max(760, Math.round(bounds.width || 1280)), height: Math.max(480, Math.round(bounds.height || 820)) }
+    : { width: 1280, height: 820, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}) };
   const win = W.win = new BaseWindow({
-    width: 1280, height: 820, minWidth: 760, minHeight: 480, ...(n ? { x: 80 + 28 * n, y: 60 + 28 * n } : {}),
+    ...frame, minWidth: 760, minHeight: 480,
     backgroundColor: '#09090a', show: !SMOKE && !SHOT, title: titleOf(P), fullscreenable: !SMOKE && !SHOT, // a test never fullscreens a real window
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 13 } } : WINDOWS ? { titleBarStyle: 'hidden', titleBarOverlay: winOverlay(P), autoHideMenuBar: true } : {})
   });
@@ -257,7 +278,7 @@ function createWindow(P, { fill, body } = {}) {
   profiles.tag(swc, P);
   looks.attach(swc, P, 'shell'); // 17.3.2: every IPC resolves its profile from the sender
   win.on('blur', () => require('./phone').invalidate(W));
-  win.on('focus', () => { require('./phone').update(W, true); if (allW.has(W) && W.tabs) setCurrent(W); profiles.setLast(P); syncMenu(); });
+  win.on('focus', () => { require('./phone').update(W, true); if (allW.has(W) && W.tabs) setCurrent(W); bumpOrder(W); profiles.setLast(P); syncMenu(); });
   // pass FS: macOS full screen (the green button, View › Enter full screen, ⌃⌘F, or Dot for a page's full screen)
   win.on('enter-full-screen', () => { W.winFs = true; if (W.fsTarget === true) W.fsTarget = null; layout(W); syncMenu(); });
   win.on('leave-full-screen', () => {
@@ -445,7 +466,9 @@ function closeWindow(W) {
   ghost.panelClosed(W.tabs);
   require('./image-actions').close(W);
   require('./page-selection').closeWindow(W); require('./sketch-page').closeWindow(W); require('./live-tile').closeWindow(W);
+  if (dragTarget === W) clearDragPreview();
   allW.delete(W);
+  { const oi = winOrder.indexOf(W); if (oi >= 0) winOrder.splice(oi, 1); }
   const rest = windowsOf(P).filter(x => x.tabs);
   if (windows.get(P.id) === W) { if (rest.length) setCurrent(rest[rest.length - 1]); else windows.delete(P.id); }
   for (const c of W.live) c.abort();
@@ -783,7 +806,7 @@ const testNotification = () => SMOKE || SHOT ? notificationFixture : require('el
  */
 // the pointer at a background window's bar edge, or its bar losing focus to another window of the profile: these never make
 // the sender's window current (27.3), or ⌘⇧T, zoom and the agent's cards would go to the window just left (pass FS, 28.2)
-const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state']);
+const PASSIVE = new Set(['ui:bar-reveal', 'limiter:status', 'reading:state', 'tasks:list', 'shortcuts:get', 'reading-list:list', 'teach:state', 'routines:list', 'routines:runs', 'navigation:hover', 'navigation:hide-hover', 'google-signin:state', 'tabs:drag-move', 'tabs:drag-cancel']);
 function handle(channel, fn, from = 'shell') {
   const froms = Array.isArray(from) ? from : from === 'both' ? ['shell', 'settings'] : [from];
   ipcMain.handle(channel, async (e, payload) => {
@@ -1051,6 +1074,28 @@ function registerIpc() {
   handle('tabs:volume', ({ id, value }, meta) => (posInt(id) && Number.isInteger(value) && value >= 0 && value <= 100 ? (M(meta).setVolume(id, value / 100) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD)); // §195
   handle('tabs:close', ({ id }, meta) => (posInt(id) ? (M(meta).close(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
   handle('tabs:activate', ({ id }, meta) => (posInt(id) ? (M(meta).list().tabs.find(t => t.id === id)?.homeItem ? dashboards.home(meta.profile, { startPage: true }) : M(meta).activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
+  // §311: multi-window launch + cross-window tab tear-off and melding
+  handle('windows:new', (_p, { profile }) => openNewWindow(profile));
+  handle('tabs:drag-move', ({ ids, gid, x, y, pinned }, { W }) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return BAD;
+    if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
+    const info = dragInfo(W, ids, gid);
+    const hit = hitTargetWindow(W, x, y);
+    if (dragTarget && dragTarget !== hit?.W) clearDragPreview();
+    if (hit) {
+      hideDragGhost();
+      dragTarget = hit.W;
+      try {
+        hit.view.webContents.send('tabs:drag-preview', { active: true, x: hit.localX, y: hit.localY, pinned: pinned === true, isGroup: Number.isInteger(gid) && gid > 0, count: info.count, title: info.title, color: info.color });
+      } catch {}
+      return { ok: true, mode: 'meld' };
+    }
+    clearDragPreview();
+    showDragGhost(x, y, info.title, info.count, info.color);
+    return { ok: true, mode: 'detach' };
+  });
+  handle('tabs:drag-cancel', () => { clearDragPreview(); hideDragGhost(); return { ok: true }; });
+  handle('tabs:drag-end', ({ ids, gid, x, y, pinned }, { W }) => finishTabDrag(W, { ids, gid, x, y, pinned }));
 
   handle('nav:go', ({ input }, meta) => {
     const m = M(meta), s = str(input);
@@ -1209,7 +1254,12 @@ function buildMenu(target = focusedW()) {
   menuProfile = fsW?.profile.id;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    { label: 'File', submenu: [{ label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }] },
+    { label: 'File', submenu: [
+      { label: 'New window', ...binding('/new window'), click: on((_W, P) => openNewWindow(P)) },
+      { label: 'New incognito window', click: on((_W, P) => incognito.open(profiles.base(P))) },
+      { type: 'separator' },
+      { label: 'Open file…', accelerator: 'CmdOrCtrl+O', click: on(W => openFile(W)) }
+    ] },
     { role: 'editMenu' }, // copy/paste need it on macOS
     { label: 'Help', submenu: [{ label: 'Take the tour', click: on(W => require('./welcome').tour(W)) }, ...(require('./feedback').configured() ? [{ label: 'Send feedback…', click: on(W => { require('./feedback').open(W).catch(() => {}); }) }] : [])] },
     // pass FS: macOS full screen with its standard shortcut (⌃⌘F); the label follows the focused window
@@ -1407,6 +1457,8 @@ app.whenReady().then(async () => {
     openDock: W => ctx.openVoiceChat(W), // §121: the full chat tab goes back to the side panel
     runVoiceAgent: (W, goal, voiceTainted) => agentCall(W, W.profile, agent.run, { goal, voiceTainted }),
     newWindow, // 27.3: another window of a profile (Move to new window)
+    focusWindow, // §311: cross-window tab meld target activation
+    closeWindowLater: (W, when) => setImmediate(() => { if (alive(W) && (!when || when())) { try { W.win.close(); } catch {} } }),
     // a task's commands go to the window it started in (skills.session keeps it): false when that window is gone
     useWindow: (P, W) => { if (!P || !W || !allW.has(W) || W.profile.id !== P.id || !W.tabs || !alive(W)) return false; if (windows.get(P.id) !== W) setCurrent(W); return true; },
     send: (ch, d) => send(fallbackW(), ch, d),
@@ -1489,6 +1541,12 @@ app.whenReady().then(async () => {
   require('./chat-viewer').register({ ...ctx, raise: raiseShell });
   keys.register(ctx, slotFor); // keys:status / keys:set / keys:clear on the sender's profile, shared or its own (17.9)
   buildMenu();
+  if (process.platform === 'darwin' && app.dock && !SMOKE && !SHOT) {
+    app.dock.setMenu(Menu.buildFromTemplate([
+      { label: 'New Window', click: () => { const P = profiles.lastUsed(); if (P) profiles.unlock(P).then(ok => { if (ok) openNewWindow(P); }).catch(() => {}); } },
+      { label: 'New Incognito Window', click: () => { const P = profiles.lastUsed(); if (P) profiles.unlock(P).then(ok => { if (ok) incognito.open(profiles.base(P)); }).catch(() => {}); } }
+    ]));
+  }
   secondInstance = (argv, cwd) => {
     const P = profiles.get(profileArg(argv)) || profiles.lastUsed(), file = importArg(argv, cwd);
     const siteId = require('./site-apps').fromArgv(argv);
@@ -1497,6 +1555,8 @@ app.whenReady().then(async () => {
     if (P && files.length) profiles.open(P.id).then(() => { if (Wof(P)) openFiles(Wof(P), files); }).catch(() => {});
     const urls = navigation.externalUrls(argv);
     if (urls.length) { (async () => { for (const url of urls) await navigation.external(P, url); })().catch(() => {}); return; }
+    const wantNew = Array.isArray(argv) && (argv.includes('--new-window') || (!files.length && file === null && !profileArg(argv)));
+    if (P && wantNew && windowsOf(P).length) { openNewWindow(P); return; }
     if (P && !(files.length && file === null)) profiles.open(P.id).then(() => { if (file !== null && Wof(P)) return importFromFlag(Wof(P), file); }).catch(() => {});
   };
   for (const [argv, cwd] of pendingInstances.splice(0)) secondInstance(argv, cwd);
@@ -1597,9 +1657,127 @@ app.on('web-contents-created', (_e, wc) => {
   });
 });
 
+// ---- §311: cross-window tab tear-off & melding coordinator ----
+let dragTarget = null, dragGhost = null;
+function clearDragPreview() {
+  if (!dragTarget) return;
+  const T = dragTarget; dragTarget = null;
+  for (const v of [T.shellView, T.tabRail]) {
+    try { if (v && !v.webContents.isDestroyed()) v.webContents.send('tabs:drag-preview', { active: false }); } catch {}
+  }
+}
+function hideDragGhost() {
+  if (dragGhost?.win && !dragGhost.win.isDestroyed()) try { dragGhost.win.hide(); } catch {}
+}
+function destroyDragGhost() {
+  if (dragGhost?.win && !dragGhost.win.isDestroyed()) try { dragGhost.win.destroy(); } catch {}
+  dragGhost = null;
+}
+function ensureDragGhost() {
+  if (SMOKE || SHOT) return null;
+  if (dragGhost?.win && !dragGhost.win.isDestroyed()) return dragGhost;
+  const win = new BaseWindow({ width: 248, height: 42, frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, show: false });
+  try { win.setIgnoreMouseEvents(true); } catch {}
+  const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  view.setBackgroundColor('#00000000');
+  win.contentView.addChildView(view);
+  view.setBounds({ x: 0, y: 0, width: 248, height: 42 });
+  const html = '<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;font:500 12.5px -apple-system,system-ui,sans-serif;user-select:none}.p{display:flex;align-items:center;gap:8px;height:34px;margin:4px;padding:0 12px;border-radius:10px;background:rgba(24,24,28,.9);color:#f3f3f5;border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.35)}.d{width:7px;height:7px;border-radius:50%;flex:none;background:#ff6a2b}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.b{font-size:10.5px;opacity:.7;white-space:nowrap;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.1)}</style><div class=p><span class=d id=d></span><span class=t id=t>Tab</span><span class=b id=b>New window</span></div>';
+  view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
+  dragGhost = { win, view, lastKey: '' };
+  return dragGhost;
+}
+function showDragGhost(x, y, title, count, color) {
+  const g = ensureDragGhost(); if (!g) return;
+  const text = count > 1 ? `${title} (+${count - 1})` : title;
+  const key = text + '|' + (color || '');
+  if (g.lastKey !== key) {
+    g.lastKey = key;
+    g.view.webContents.executeJavaScript(`(() => { const t = document.getElementById('t'), d = document.getElementById('d'); if (t) t.textContent = ${JSON.stringify(text)}; if (d) d.style.background = ${JSON.stringify(color || '#ff6a2b')}; })()`).catch(() => {});
+  }
+  try { g.win.setPosition(Math.round(x + 14), Math.round(y + 14)); if (!g.win.isVisible()) g.win.showInactive(); } catch {}
+}
+function dragInfo(W, ids, gid) {
+  const m = W.tabs;
+  if (Number.isInteger(gid) && gid > 0) {
+    const g = m.groupOf(gid);
+    if (g) return { title: g.name || 'Group', count: g.tabs.length, color: g.color };
+  }
+  const rows = m.list().tabs, list = Array.isArray(ids) ? ids.map(id => rows.find(t => t.id === id)).filter(Boolean) : [];
+  return { title: list[0]?.title || 'Tab', count: Math.max(1, list.length), color: '' };
+}
+function hitTargetWindow(srcW, screenX, screenY) {
+  if (!srcW || srcW.profile?.incognito) return null;
+  for (let i = winOrder.length - 1; i >= 0; i--) {
+    const W = winOrder[i];
+    if (W === srcW || !alive(W) || !W.tabs || W.profile.id !== srcW.profile.id || W.profile.incognito) continue;
+    if (W.win.isMinimized() || !(SMOKE || SHOT || W.win.isVisible())) continue;
+    const b = W.win.getBounds();
+    const rail = !!(W.tabRail && !W.tabRail.webContents.isDestroyed() && W.tabRail.getVisible());
+    if (rail) {
+      const rb = W.tabRail.getBounds();
+      const ox = b.x + rb.x, oy = b.y + rb.y;
+      if (screenX >= ox - 16 && screenX <= ox + rb.width + 28 && screenY >= oy - 12 && screenY <= oy + rb.height + 12) {
+        return { W, view: W.tabRail, localX: screenX - ox, localY: screenY - oy, rail: true };
+      }
+    } else {
+      const barH = W.barH || BAR_H, catchH = Math.max(barH, 84);
+      const oy = W.barBottom ? b.y + b.height - barH : b.y;
+      const dropY = W.barBottom ? b.y + b.height - catchH - 16 : b.y - 16;
+      if (screenX >= b.x - 16 && screenX <= b.x + b.width + 16 && screenY >= dropY && screenY <= dropY + catchH + 32) {
+        return { W, view: W.shellView, localX: screenX - b.x, localY: screenY - oy, rail: false };
+      }
+    }
+  }
+  return null;
+}
+function clampDropBounds(srcW, screenX, screenY) {
+  const { screen } = require('electron'), sb = srcW.win.getBounds();
+  const area = screen.getDisplayNearestPoint({ x: Math.round(screenX), y: Math.round(screenY) }).workArea;
+  const width = Math.min(sb.width, area.width), height = Math.min(sb.height, area.height);
+  const x = Math.max(area.x, Math.min(area.x + area.width - width, Math.round(screenX - Math.min(220, width * 0.25))));
+  const y = Math.max(area.y, Math.min(area.y + area.height - height, Math.round(screenY - 22)));
+  return { x, y, width, height };
+}
+async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
+  clearDragPreview(); hideDragGhost();
+  if (!alive(W) || !W.tabs || !Number.isFinite(x) || !Number.isFinite(y)) return BAD;
+  if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
+  const g = Number.isInteger(gid) && gid > 0 ? W.tabs.groupOf(gid) : null;
+  if (Number.isInteger(gid) && gid > 0 && !g) return { ok: false, error: 'not-found', message: 'no such group here' };
+  const rawIds = g ? g.tabs : (Array.isArray(ids) ? ids.filter(id => Number.isInteger(id) && W.tabs.has(id)) : []);
+  const moveIds = [...new Set(rawIds.flatMap(id => tabActions.unitOf(W.tabs, id)))].filter(id => {
+    const t = W.tabs.list().tabs.find(row => row.id === id);
+    return t && !t.homeItem && !t.tour;
+  });
+  if (!moveIds.length) return { ok: false, error: 'no-tab', message: 'no such tab here' };
+  const hit = hitTargetWindow(W, x, y);
+  if (hit) {
+    let slot = null;
+    try { slot = await hit.view.webContents.executeJavaScript(`window.__dotDropSlot?.(${Math.round(hit.localX)}, ${Math.round(hit.localY)}, ${pinned === true}, ${!!g})`); } catch {}
+    const res = tabActions.moveToWindow(W.profile, W, hit.W, moveIds, {
+      group: g,
+      ...(Number.isInteger(slot?.index) ? { index: slot.index } : {}),
+      ...(slot && (slot.join === null || Number.isInteger(slot.join)) ? { joinGroup: slot.join } : {})
+    });
+    return { ...res, mode: 'meld' };
+  }
+  const bounds = clampDropBounds(W, x, y);
+  const total = tabActions.remainingNonHome(W.tabs);
+  if (moveIds.length >= total) {
+    try { W.win.setPosition(bounds.x, bounds.y); } catch {}
+    focusWindow(W);
+    return { ok: true, mode: 'reposition' };
+  }
+  const refused = tabActions.refuseMove(W.profile, W.tabs, moveIds, total, g ? 'group' : 'tab');
+  if (refused) return refused;
+  const res = tabActions.moveOut(W.profile, W.tabs, moveIds, ctx.forProfile(W.profile), g, { bounds });
+  return { ...res, mode: 'detach' };
+}
+
 let importsStopped = false;
 app.on('before-quit', e => {
-  quitting = true; require('./launch-guard').quitting(); // §207: the owner quit; not a failed start
+  quitting = true; destroyDragGhost(); require('./launch-guard').quitting(); // §207: the owner quit; not a failed start
   if (importsStopped) return;
   e.preventDefault();
   importers.shutdown().catch(() => process.stderr.write('Import cleanup failed\n')).then(() => { importsStopped = true; app.quit(); }); // a failed cleanup must not block quitting; startup removes stale copies
@@ -1611,6 +1789,6 @@ app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) pro
 // for e2e and shot; nothing else imports main.js
 module.exports = { refreshTestMenu: () => { if (SMOKE || SHOT) buildMenu(); }, showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
-  windowOf: P => Wof(P), windowsOf, newWindow, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
+  windowOf: P => Wof(P), windowsOf, newWindow, openNewWindow, finishTabDrag, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },
   toggleFullScreen: P => toggleFullScreen(Wof(P)) }; // pass FS (28): View › Enter full screen, for e2e

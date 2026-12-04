@@ -12,8 +12,8 @@ const EVENTS = ['viz:bar', 'navigation:update', 'tabs:update', 'tabs:routed', 'p
   'docs:clipped', 'takeover:update', 'ghosts:view', 'profiles:update', 'sources:update', 'startpage:update', 'themes:update', 'plugins:update', 'looks:update', 'layout:update', 'transition:update', 'plugin:preview', 'dashboards:update', 'watch:picked', 'commands:execute',
   // pass D1 (ARCHITECTURE.md 25.10): split view and the incognito window's state
   'split:update', 'incognito:update',
-  // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group)
-  'tabs:edit-group',
+  // the tab pass (ARCHITECTURE.md 27.11): rename this group's label (from the group menu, or a new group); §311 cross-window drop preview
+  'tabs:edit-group', 'tabs:drag-preview',
   // Chrome extensions (ARCHITECTURE.md 31): the bar's action buttons, badges and the store's Add to Dot
   'site-apps:edit', 'media:update', 'extensions:update', 'sidebar:update', 'sidebar:resize', 'sidebar:quick', 'sidebar:edit', 'reading:update', 'site-styles:update', 'shortcuts:update',
   'write-ai:show', 'listen:error', 'image:card', 'voice:push', 'downloads:changed', 'external-apps:update', 'schedules:view']; // 70: AI where you type opens its card
@@ -97,9 +97,17 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     // the tab pass (27.11): a drag's drop (group: a number joins, null leaves, omitted keeps), a group label's drop,
     // every tab of this window for tab search, and one tab action (id omitted = the active tab)
     move: (id, index, group) => call('tabs:move', { id, index, ...(group === null || Number.isInteger(group) ? { group } : {}) }),
+    moveMany: (ids, index, group) => call('tabs:move-many', { ids, index, ...(group === null || Number.isInteger(group) ? { group } : {}) }),
+    closeMany: ids => call('tabs:close-many', { ids }),
     moveGroup: (group, index) => call('tabs:move-group', { group, index }),
+    dragMove: ({ ids, gid, screenX, screenY, pinned } = {}) => call('tabs:drag-move', { ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
+    dragEnd: ({ ids, gid, screenX, screenY, pinned } = {}) => call('tabs:drag-end', { ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
+    dragCancel: () => call('tabs:drag-cancel', {}),
     all: () => call('tabs:all', {}),
     act: (op, { id, text } = {}) => call('tabs:act', { op, ...int('id', id), ...opt('text', text) })
+  },
+  windows: {
+    new: () => call('windows:new', {})
   },
   groups: {   // the tab pass (27.11): a group label's edits (name, colour, collapsed) and its native menu
     update: (group, { name, color, collapsed } = {}) => call('groups:update', { group, ...opt('name', name), ...opt('color', color),

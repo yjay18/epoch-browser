@@ -206,6 +206,102 @@ module.exports = async h => {
     r = await invoke('groups:update', bar, { group: GR, name: 'Work ‮gnikn‬' });
     check('a group name with bidi controls or line separators is refused', r.error === 'bad-input' && m.groupOf(GR).name === 'Research', r);
 
+    // ---------- §311: multi-tab drag, multi-Dot launching, cross-window tab tear-off & window melding ----------
+    {
+      // Close W2 from earlier test so we start cleanly with 1 window on PF
+      for (const X of mainExports.windowsOf(PF).slice(1)) {
+        const closed = new Promise(res => X.win.once('closed', res)); X.win.close(); await closed;
+      }
+      // 1. File -> New window (⌘N), /new window, and second-instance --new-window launch multiple Dot windows
+      const fileMenu = require('electron').Menu.getApplicationMenu()?.items.find(i => i.label === 'File')?.submenu.items || [];
+      const newWinItem = fileMenu.find(i => i.label === 'New window');
+      check('311 File -> New window exists with CmdOrCtrl+N shortcut', !!newWinItem && newWinItem.accelerator === 'CmdOrCtrl+N', newWinItem?.accelerator);
+      const nwRes = await T(`dot.windows.new()`);
+      const NW1 = await until(() => mainExports.windowsOf(PF)[1]);
+      check('311 dot.windows.new opens a second Dot window for the profile', nwRes.ok && !!NW1 && mainExports.windowsOf(PF).length === 2, { nwRes, count: mainExports.windowsOf(PF).length });
+      if (NW1) await NW1.shellReady;
+      require('electron').app.emit('second-instance', {}, [process.execPath, '--profile=' + PF.id, '--new-window'], process.cwd());
+      const NW2 = await until(() => mainExports.windowsOf(PF)[2]);
+      check('311 second-instance --new-window launches another Dot window', !!NW2 && mainExports.windowsOf(PF).length === 3, mainExports.windowsOf(PF).length);
+      for (const X of [NW2, NW1].filter(Boolean)) {
+        const closed = new Promise(res => X.win.once('closed', res)); X.win.close(); await closed;
+      }
+      await until(() => mainExports.windowsOf(PF).length === 1);
+
+      // 2. Multi-tab reorder via tabs:move-many moves non-contiguous picked tabs together cleanly
+      const M1 = await open('/m1?t=Multi1'), M2 = await open('/m2?t=Multi2'), M3 = await open('/m3?t=Multi3'), M4 = await open('/m4?t=Multi4');
+      await drawn();
+      const idxM4 = ids().indexOf(M4);
+      const mvRes = await T(`dot.tabs.moveMany([${M1}, ${M3}], ${idxM4})`);
+      const orderAfter = [M1, M2, M3, M4].map(id => ids().indexOf(id));
+      check('311 tabs:move-many gathers and moves multi-selected tabs together', mvRes.ok && orderAfter[1] < orderAfter[0] && orderAfter[0] + 1 === orderAfter[2], { mvRes, orderAfter });
+
+      // 3. Cross-window tab tear-off (drag out -> new Dot window) preserves live DOM & JS state
+      await m.wcOf(M1).executeJavaScript(`window.__dotKeep = 'alive-311'; true`);
+      const wb1 = W1.win.getBounds();
+      // Pick screen point well outside W1 and P0's window so tear-off spawns a new Dot window
+      const tearX = wb1.x + wb1.width + 260, tearY = wb1.y + 180;
+      const tearRes = await T(`dot.tabs.dragEnd({ ids: [${M1}, ${M3}], screenX: ${tearX}, screenY: ${tearY} })`);
+      const WT = await until(() => mainExports.windowsOf(PF)[1]);
+      if (WT) await WT.shellReady;
+      const wtTabs = WT ? WT.tabs.list().tabs.filter(t => !t.homeItem) : [];
+      const keptM1 = wtTabs.find(t => t.url.includes('/m1'));
+      const jsState = keptM1 ? await WT.tabs.wcOf(keptM1.id).executeJavaScript('window.__dotKeep') : null;
+      check('311 dragging picked tabs out tears them off into a new Dot window preserving live JS state',
+        tearRes.ok && tearRes.mode === 'detach' && !!WT && wtTabs.length === 2 && !m.has(M1) && !m.has(M3) && jsState === 'alive-311',
+        { tearRes, wtLen: wtTabs.length, jsState });
+
+      // 4. Cross-window tab meld (drag in -> hover indicator + merge into target window at exact slot + close emptied source window!)
+      if (WT && keptM1) {
+        const keptM3 = wtTabs.find(t => t.url.includes('/m3'));
+        const WTJ = js => WT.shellView.webContents.executeJavaScript(js, true);
+        // Position W1 cleanly and compute screen point right over M2 in W1's top tab strip
+        const m2Rect = await T(`(() => { const r = document.querySelector('.tab[data-id="${M2}"]').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`);
+        const b1 = W1.win.getBounds();
+        const dropX = Math.round(b1.x + m2Rect.x), dropY = Math.round(b1.y + m2Rect.y);
+        // Hover preview activates .meld-target and visible #dropIndicator on W1
+        const hoverRes = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        const previewShown = await until(() => T(`document.getElementById('tabs').classList.contains('meld-target') && !document.getElementById('dropIndicator').hidden`), 3000);
+        check('311 dragging a tab over another Dot window shows live meld drop indicator', hoverRes.ok && hoverRes.mode === 'meld' && !!previewShown, hoverRes);
+
+        // Drop first tab (M1) into W1 -> melds live WebContentsView, keeps JS state, WT stays open with M3
+        const meld1 = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        const meldedM1 = await until(() => m.list().tabs.find(t => t.url.includes('/m1')));
+        const keptAlive = meldedM1 ? await m.wcOf(meldedM1.id).executeJavaScript('window.__dotKeep') : null;
+        const previewCleared = await until(() => T(`!document.getElementById('tabs').classList.contains('meld-target') && document.getElementById('dropIndicator').hidden`), 3000);
+        check('311 dropping a tab into another Dot window melds its live view at the slot and clears indicator',
+          meld1.ok && meld1.mode === 'meld' && !!meldedM1 && keptAlive === 'alive-311' && !!previewCleared && mainExports.windowsOf(PF).length === 2,
+          { meld1, keptAlive, wins: mainExports.windowsOf(PF).length });
+
+        // Sole tab of WT dragged into empty desktop space repositions WT instead of failing
+        const repoRes = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${tearX + 40}, screenY: ${tearY + 40} })`);
+        check('311 dragging the sole tab of a window into empty space repositions that window', repoRes.ok && repoRes.mode === 'reposition' && mainExports.windowsOf(PF).length === 2, repoRes);
+
+        // Drop last remaining tab (M3) from WT into W1 -> melds M3 AND closes the emptied WT window!
+        const wtClosed = new Promise(res => WT.win.once('closed', res));
+        const meld2 = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+        await wtClosed;
+        check('311 melding the last tab of a window into another Dot window closes the emptied source window',
+          meld2.ok && meld2.mode === 'meld' && meld2.closedSource === true && mainExports.windowsOf(PF).length === 1 && m.list().tabs.some(t => t.url.includes('/m3')),
+          { meld2, wins: mainExports.windowsOf(PF).length });
+
+        // 5. Real pointer pull-down drag past the strip threshold tears a tab off into a brand-new Dot window!
+        m.activate(M4); await drawn();
+        await T(`document.querySelector('.tab[data-id="${M4}"]')?.scrollIntoView({ behavior: 'instant', inline: 'center' }); true`);
+        await sleep(60);
+        const m4Rect = await T(`(() => { const r = document.querySelector('.tab[data-id="${M4}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), innerW: innerWidth, innerH: innerHeight }; })()`);
+        bar.sendInputEvent({ type: 'mouseDown', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
+        await sleep(40);
+        for (const yOff of [10, 26, 46, 70, 120]) {
+          bar.sendInputEvent({ type: 'mouseMove', x: m4Rect.x + 12, y: m4Rect.y + yOff, button: 'left', modifiers: ['leftbuttondown'] });
+          await sleep(30);
+        }
+        bar.sendInputEvent({ type: 'mouseUp', x: m4Rect.x + 12, y: m4Rect.y + 120, button: 'left', clickCount: 1 });
+        const WP = await until(() => mainExports.windowsOf(PF)[1], 5000);
+        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect });
+      }
+    }
+
     // ---------- security 1: deleting a profile with two windows closes both; none of its pages live on ----------
     const mine = () => webContents.getAllWebContents().filter(w => !w.isDestroyed() && profiles.ofWebContents(w) === PF).length;
     const live0 = mine(), n0 = mainExports.windowsOf(PF).length;

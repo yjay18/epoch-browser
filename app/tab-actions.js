@@ -52,14 +52,83 @@ const rightOf = (m, id, i) => {
   return i.strip.slice(end + 1).map(t => t.id);
 };
 const busyTabs = (P, exceptTask) => { try { return (tasksOf(P) || []).filter(T => (T.state === 'running' || T.state === 'pausing') && (!exceptTask || T.id !== exceptTask)).flatMap(T => T.tabs || []); } catch { return []; } };
+const remainingNonHome = m => Object.values(m.listAll().spaces).reduce((n, x) => n + x.tabs.filter(t => !t.homeItem && !t.tour).length, 0);
 
-/** Why ids (whole units) cannot go to a new window, or null. */
-function refuseMove(P, m, ids, total, kind) {
+/** Why ids (whole units) cannot go to a new window, or null. allowAll: true when melding into another existing window. */
+function refuseMove(P, m, ids, total, kind, { allowAll = false } = {}) {
   if (!P || P.incognito) return INCOGNITO;
   if (busyTabs(P).some(x => ids.includes(x))) return BUSY;
-  if (ids.length >= total) return { ok: false, error: 'bad-input',
+  if (!allowAll && ids.length >= total) return { ok: false, error: 'bad-input',
     message: kind === 'group' ? 'this group holds every tab in this window' : ids.length > 1 ? 'this split holds every tab in this window' : 'this is the only tab in this window' };
   return null;
+}
+
+/**
+ * §27.3 / §311: Move ids (expanded to whole split units, strip order, excluding homeItem/tour) from m into n.
+ * Live web pages move with their WebContentsView (page, history, scroll, sound, mute, PiP); start & Dot pages reopen by URL.
+ * opts: { group?, index?, joinGroup?, targetSpace?, focusId? }
+ */
+function transferTabs(m, n, ids, opts = {}) {
+  const all = m.listAll().spaces;
+  const byId = new Map(Object.values(all).flatMap(x => x.tabs).map(t => [t.id, t]));
+  const want = new Set(ids), states = [], seen = new Set();
+  for (const sp of Object.values(all)) {
+    for (const t of sp.tabs) {
+      if (!want.has(t.id) || t.homeItem || t.tour || seen.has(t.id)) continue;
+      for (const u of unitOf(m, t.id)) {
+        const s = byId.get(u);
+        if (s && !s.homeItem && !s.tour && !seen.has(u)) { seen.add(u); states.push(s); }
+      }
+    }
+  }
+  if (!states.length) return NO_TAB;
+  const pairs = [...new Map(states.map(s => m.splitOf(s.id)).filter(Boolean).map(p => [p.left, p])).values()];
+  const was = m.activeId(), focus = opts.focusId && seen.has(opts.focusId) ? opts.focusId : seen.has(was) ? was : states[0].id;
+  const map = new Map(), targetSpace = opts.targetSpace || null;
+  for (const s of states) {
+    const sp = targetSpace || s.space;
+    const wc = web(s) ? m.wcOf(s.id) : null;
+    const view = wc && (wc.getURL() || s.lazy || s.sleeping || m.isRestoring?.(s.id) || require('./local-file-session').isSession(wc.session)) ? m.detach(s.id, { moving: true }) : null;
+    const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
+    let nid;
+    if (view) nid = n.create({ view, ...url, space: sp, activate: false });
+    else {
+      nid = n.create({ ...url, space: sp, activate: false, lazy: s.id !== focus });
+      m.close(s.id, { quiet: true });
+    }
+    map.set(s.id, nid);
+    if (s.muted) n.setMuted(nid, true); // a page still loading reopens there: the mute goes along too
+    if (s.pinned) n.pin(nid, true);
+  }
+  for (const p of pairs) if (map.has(p.left) && map.has(p.right)) n.split(map.get(p.left), map.get(p.right), { ratio: p.ratio, activate: false });
+  const created = [...map.values()];
+  let newGid = null;
+  if (opts.group) {
+    const groupable = created.filter(id => !states.find(s => map.get(s.id) === id)?.pinned);
+    if (groupable.length) newGid = n.group(groupable, { name: opts.group.name, color: opts.group.color });
+  }
+  if (Number.isInteger(opts.index) && opts.index >= 0) {
+    if (newGid != null && typeof n.moveGroup === 'function') n.moveGroup(newGid, opts.index);
+    else if (typeof n.move === 'function') {
+      const stripAfter = n.list ? n.list().tabs : [];
+      const createdSet = new Set(created);
+      const rest = stripAfter.filter(t => !createdSet.has(t.id));
+      const beforeId = opts.index < rest.length ? rest[opts.index].id : null;
+      const movedUnits = new Set();
+      for (const nid of created) {
+        if (movedUnits.has(nid)) continue;
+        const spPair = n.splitOf?.(nid), u = spPair ? [spPair.left, spPair.right] : [nid];
+        for (const x of u) movedUnits.add(x);
+        const cur = (n.list ? n.list().tabs : []).filter(t => !u.includes(t.id));
+        const at = beforeId == null ? cur.length : Math.max(0, cur.findIndex(t => t.id === beforeId));
+        const isPin = !!states.find(s => map.get(s.id) === nid)?.pinned;
+        const gOpt = !isPin && (opts.joinGroup === null || Number.isInteger(opts.joinGroup)) ? { group: opts.joinGroup } : {};
+        n.move(nid, at, gOpt);
+      }
+    }
+  }
+  if (map.has(focus)) n.activate(map.get(focus));
+  return { ok: true, ids: created, activeId: map.get(focus), ...(newGid != null ? { group: newGid } : {}) };
 }
 
 /**
@@ -67,31 +136,34 @@ function refuseMove(P, m, ids, total, kind) {
  * sound, mute, picture in picture), including dormant/restoring tabs; start and Dot pages reopen by URL. Pins and split
  * pairs stay; g (a group) makes them one group there, expanded. The moved tab that was active (else the first) is active.
  */
-function moveOut(P, m, ids, ctx, g = null) {
+function moveOut(P, m, ids, ctx, g = null, opts = {}) {
   if (!ctx || typeof ctx.newWindow !== 'function') return { ok: false, error: 'internal', message: 'no window to move to' };
-  const byId = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
-  const states = ids.map(x => byId.get(x)).filter(Boolean);
-  const pairs = [...new Map(ids.map(x => m.splitOf(x)).filter(Boolean).map(p => [p.left, p])).values()];
-  const was = m.activeId(), focus = ids.includes(was) ? was : ids[0];
-  return ctx.newWindow(P, n => {
-    const map = new Map();
-    for (const s of states) {
-      const wc = web(s) ? m.wcOf(s.id) : null, view = wc && (wc.getURL() || s.lazy || s.sleeping || m.isRestoring?.(s.id) || require('./local-file-session').isSession(wc.session)) ? m.detach(s.id, { moving: true }) : null;
-      const u = n.normalizeInput(s.url), url = u && u.ok ? { url: u.url } : {}; // with a view too: its pending address is never home
-      let nid;
-      if (view) nid = n.create({ view, ...url, space: s.space, activate: false });
-      else {
-        nid = n.create({ ...url, space: s.space, activate: false, lazy: s.id !== focus });
-        m.close(s.id, { quiet: true });
-      }
-      map.set(s.id, nid);
-      if (s.muted) n.setMuted(nid, true); // a page still loading reopens there: the mute goes along too
-      if (s.pinned) n.pin(nid, true);
-    }
-    for (const p of pairs) if (map.has(p.left) && map.has(p.right)) n.split(map.get(p.left), map.get(p.right), { ratio: p.ratio, activate: false });
-    if (g) n.group([...map.values()], { name: g.name, color: g.color });
-    if (map.has(focus)) n.activate(map.get(focus));
-  });
+  return ctx.newWindow(P, n => { transferTabs(m, n, ids, { group: g }); }, opts);
+}
+
+/**
+ * §311: Meld ids (tabs, split pair, picked set or group) from srcW into an existing peer window dstW of the same profile.
+ * Preserves live WebContentsViews, places at opts.index / opts.joinGroup in dstW's current space, focuses dstW, and closes
+ * srcW cleanly when no non-home tabs remain there.
+ */
+function moveToWindow(P, srcW, dstW, ids, opts = {}) {
+  if (!P || P.incognito) return INCOGNITO;
+  if (!srcW || !dstW || srcW === dstW || !srcW.tabs || !dstW.tabs) return BAD;
+  if (srcW.profile?.id !== P.id || dstW.profile?.id !== P.id || !!dstW.profile?.incognito) return BAD;
+  const m = srcW.tabs, n = dstW.tabs;
+  const units = [...new Set(ids.flatMap(id => unitOf(m, id)))];
+  const refused = refuseMove(P, m, units, remainingNonHome(m), opts.group ? 'group' : 'tab', { allowAll: true });
+  if (refused) return refused;
+  const targetSpace = opts.targetSpace || n.currentSpace();
+  const res = transferTabs(m, n, units, { ...opts, targetSpace });
+  if (!res.ok) return res;
+  appCtx?.focusWindow?.(dstW);
+  if (remainingNonHome(m) === 0 && srcW.win && !srcW.win.isDestroyed()) {
+    if (appCtx?.closeWindowLater) appCtx.closeWindowLater(srcW, () => remainingNonHome(m) === 0);
+    else { try { srcW.win.close(); } catch {} }
+    res.closedSource = true;
+  }
+  return res;
 }
 
 /** Move group to new window (the group menu). */
@@ -459,7 +531,11 @@ function menuItems(m, id, P, { split = [], W } = {}) {
   const run = op => live(() => quiet(act(P, m, op, { id })));
   if (s.homeItem) return [{ label: 'Reload', click: run('reload') }];
   const elsewhere = groups.filter(g => g.id !== s.group);
-  const out = !P || P.incognito ? [] : [{ label: 'Move to new window', enabled: !refuseMove(P, m, unitOf(m, id), i.total), click: run('move-window') }];
+  const peers = !P || P.incognito ? [] : peerWindowItems(P, m, () => (m.has(id) ? unitOf(m, id) : []), null);
+  const out = !P || P.incognito ? [] : [
+    { label: 'Move to new window', enabled: !refuseMove(P, m, unitOf(m, id), i.total), click: run('move-window') },
+    ...(peers.length ? [{ label: 'Move to window', enabled: !busyTabs(P).some(x => unitOf(m, id).includes(x)), submenu: peers }] : [])
+  ];
   return sections(
     [
       { label: 'Reload', click: run('reload') },
@@ -496,9 +572,28 @@ function menuItems(m, id, P, { split = [], W } = {}) {
   );
 }
 
+/** §311: Peer-window submenu items for melding tabs/groups into another open window of the same profile. */
+function peerWindowItems(P, m, getIds, group) {
+  if (!P || P.incognito || !appCtx?.windowsOf) return [];
+  const all = appCtx.windowsOf(P).filter(X => X.tabs && (!X.win || !X.win.isDestroyed()));
+  const srcW = all.find(X => X.tabs === m);
+  if (!srcW) return [];
+  return all.filter(X => X !== srcW).map((dstW, idx) => {
+    const act = dstW.tabs.activeId(), list = dstW.tabs.list ? dstW.tabs.list().tabs : Object.values(dstW.tabs.listAll().spaces).flatMap(x => x.tabs), cur = list.find(t => t.id === act) || list.find(t => !t.homeItem);
+    const count = remainingNonHome(dstW.tabs), title = cur?.title ? cut(cur.title, 28) : 'Window';
+    return {
+      label: `Window ${idx + 2} · ${title} (${count === 1 ? '1 tab' : count + ' tabs'})`,
+      click: () => {
+        const ids = getIds();
+        if (ids.length) quiet(moveToWindow(P, srcW, dstW, ids, { group }));
+      }
+    };
+  });
+}
+
 /**
- * §190: the menu for several tabs picked in the strip (⌘-click, Shift-click): group, bookmark, move to a new window, close.
- * The same model calls as the single-tab menu; every click re-checks which of them still exist.
+ * §190 / §311: the menu for several tabs picked in the strip (⌘-click, Shift-click): pin, mute, group, bookmark,
+ * move to another/new window, close. The same model calls as the single-tab menu; every click re-checks existence.
  */
 function selectionItems(m, ids, P) {
   const rows = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
@@ -508,18 +603,27 @@ function selectionItems(m, ids, P) {
   const live = fn => () => { const now = alive(); if (now.length) fn(now); };
   const loose = picked.filter(id => !rows.get(id).pinned), oneSpace = new Set(picked.map(id => m.spaceOf(id))).size === 1;
   const pages = picked.filter(id => web(rows.get(id)) && /^https?:\/\//i.test(rows.get(id).url));
+  const webPicked = picked.filter(id => web(rows.get(id)));
+  const allPinned = picked.every(id => rows.get(id).pinned);
+  const allMuted = webPicked.length > 0 && webPicked.every(id => rows.get(id).muted);
   const units = now => [...new Set(now.flatMap(id => unitOf(m, id)))], first = info(m, picked[0]);
   const W = appCtx?.windowsOf?.(P)?.find(x => x.tabs === m);
+  const peers = !P || P.incognito ? [] : peerWindowItems(P, m, () => units(alive()), null);
   return sections(
     require('./tab-collect').compareItems(P, m, pages, W), // §201
     [
+      { label: allPinned ? `Unpin ${tabs(picked.length)}` : `Pin ${tabs(picked.length)}`, click: live(now => { for (const id of now) m.pin(id, !allPinned); }) },
+      ...(webPicked.length ? [{ label: allMuted ? `Unmute ${tabs(webPicked.length)}` : `Mute ${tabs(webPicked.length)}`, click: live(now => { for (const id of now) if (web(rows.get(id) || {})) m.setMuted(id, !allMuted); }) }] : []),
       ...(loose.length > 1 && oneSpace ? [{ label: `Add ${tabs(loose.length)} to new group`, click: live(now => editGroup(P, m.group(now.filter(id => !rows.get(id).pinned)))) }] : []),
       ...(pages.length && !P?.incognito ? [{ label: `Bookmark ${tabs(pages.length)}`, click: live(now => {
         const b = require('./bookmarks').of(P), all = new Map(Object.values(m.listAll().spaces).flatMap(x => x.tabs).map(t => [t.id, t]));
         for (const id of now) { const t = all.get(id); if (t && web(t) && /^https?:\/\//i.test(t.url)) b.add({ url: t.url, title: t.title, space: t.space }); }
       }) }] : [])
     ],
-    !P || P.incognito ? [] : [{ label: `Move ${tabs(picked.length)} to new window`, enabled: !!first && !refuseMove(P, m, units(picked), first.total), click: live(now => quiet(moveOut(P, m, units(now), pc(P)))) }],
+    !P || P.incognito ? [] : [
+      { label: `Move ${tabs(picked.length)} to new window`, enabled: !!first && !refuseMove(P, m, units(picked), first.total), click: live(now => quiet(moveOut(P, m, units(now), pc(P)))) },
+      ...(peers.length ? [{ label: `Move ${tabs(picked.length)} to window`, enabled: !busyTabs(P).some(x => units(picked).includes(x)), submenu: peers }] : [])
+    ],
     [{ label: `Close ${tabs(picked.length)}`, click: live(now => closeMany(P, m, now)) }]
   );
 }
@@ -530,13 +634,17 @@ function groupMenuItems(m, gid, P) {
   if (!g) return [];
   const live = fn => () => { const x = m.groupOf(gid); if (x) fn(x); };
   const i = g.tabs.length ? info(m, g.tabs[0]) : null;
+  const peers = !P || P.incognito ? [] : peerWindowItems(P, m, () => (m.groupOf(gid)?.tabs || []), g);
   return [
     { label: 'Rename…', click: live(() => editGroup(P, gid)) },
     { label: 'Colour', submenu: COLORS.map(c => ({ label: c.name, type: 'radio', checked: c.hex === g.color, click: live(() => m.updateGroup(gid, { color: c.hex })) })) },
     { label: 'Ungroup', click: live(() => m.dissolveGroup(gid)) },
     // the active tab closes last, so no other tab of the group is shown (and loaded) on the way
     { label: 'Close group', click: live(x => { const a = m.activeId(); closeMany(P, m, [...x.tabs.filter(t => t !== a), ...x.tabs.filter(t => t === a)]); }) },
-    ...(!P || P.incognito ? [] : [{ label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) }]),
+    ...(!P || P.incognito ? [] : [
+      { label: 'Move group to new window', enabled: !refuseMove(P, m, g.tabs, i ? i.total : 0, 'group'), click: live(() => moveGroupOut(P, m, gid, pc(P))) },
+      ...(peers.length ? [{ label: 'Move group to window', enabled: !busyTabs(P).some(x => g.tabs.includes(x)), submenu: peers }] : [])
+    ]),
     { label: g.collapsed ? 'Expand group' : 'Collapse group', click: live(x => m.updateGroup(gid, { collapsed: !x.collapsed })) }
   ];
 }
@@ -552,6 +660,12 @@ function register(ctx) {
   appCtx = ctx;
   if (ctx.isTest && !popup) popup = t => { lastMenu = t; }; // never a real menu in a test
   ctx.handle('tabs:act', (p, meta) => act(meta.profile, tabsOf(meta.profile), p.op, { id: p.id, text: p.text, ctx: meta.ctx }));
+  ctx.handle('tabs:close-many', (p, meta) => {
+    const m = tabsOf(meta.profile);
+    if (!m) return NO_TAB;
+    if (!Array.isArray(p.ids) || !p.ids.length || p.ids.length > 500 || p.ids.some(x => !Number.isInteger(x))) return BAD;
+    return { ok: true, closed: closeMany(meta.profile, m, p.ids) };
+  });
   ctx.handle('groups:menu', (p, meta) => {
     const m = tabsOf(meta.profile);
     if (!m) return NO_TAB;
@@ -565,7 +679,7 @@ function register(ctx) {
 /** Tests: fn(template, win) instead of the real menu (null: back to the real one; under ctx.isTest the default records). */
 function _setPopup(fn) { popup = typeof fn === 'function' ? fn : null; }
 
-module.exports = { CHAT_TOOLS, chatTurn, OPS, act, preview, menuItems, selectionItems, groupMenuItems, moveGroupOut, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
+module.exports = { CHAT_TOOLS, chatTurn, OPS, act, preview, menuItems, selectionItems, groupMenuItems, moveGroupOut, moveOut, moveToWindow, transferTabs, refuseMove, remainingNonHome, closeMany, unitOf, register, _setPopup, _lastMenu: () => lastMenu, _popup: () => popup };
 
 // node tab-actions.js (npm run check): every op, both menus and both handlers against fake managers and a fake newWindow.
 if (require.main === module) {
@@ -625,7 +739,7 @@ if (require.main === module) {
   tabsOf = Q => (Q === P || Q === INC ? M : null);
   const h = {};
   register({ isTest: true, handle: (ch, fn) => { h[ch] = fn; }, forProfile: () => pctx });
-  assert.deepEqual(Object.keys(h).sort(), ['groups:menu', 'tabs:act']);
+  assert.deepEqual(Object.keys(h).sort(), ['groups:menu', 'tabs:act', 'tabs:close-many']);
   const call = (p, Q = P) => h['tabs:act'](p, { profile: Q, ctx: pctx });
   const names = log => log.map(c => c[0]);
   const labels = t => t.map(i => (i.type === 'separator' ? '-' : i.label));
@@ -853,9 +967,9 @@ if (require.main === module) {
     M.tabs.find(t => t.id === 2).muted = true;
     assert.ok(labels(menuItems(M, 2, P)).includes('Unmute tab'));
     for (const i of menuItems(M, 2, P, { split: SPLIT }).flatMap(i => [i, ...(i.submenu || [])])) assert.ok(i.type === 'separator' || typeof i.label === 'string');
-    // §190: several picked tabs: group (unpinned, one space), bookmark (web pages), move, close; Home and gone tabs never count
-    assert.deepEqual(labels(selectionItems(M, [1, 2, 3, 4, 5, 99], P)), ['Add 4 tabs to new group', 'Bookmark 3 tabs', '-', 'Move 5 tabs to new window', '-', 'Close 5 tabs']);
-    assert.deepEqual(labels(selectionItems(M, [1, 2], INC)), ['Close 2 tabs'], 'incognito: close only (a pinned tab never groups alone)');
+    // §190 / §311: several picked tabs: pin, mute, group (unpinned, one space), bookmark (web pages), move, close; Home and gone tabs never count
+    assert.deepEqual(labels(selectionItems(M, [1, 2, 3, 4, 5, 99], P)), ['Pin 5 tabs', 'Mute 3 tabs', 'Add 4 tabs to new group', 'Bookmark 3 tabs', '-', 'Move 5 tabs to new window', '-', 'Close 5 tabs']);
+    assert.deepEqual(labels(selectionItems(M, [1, 2], INC)), ['Pin 2 tabs', 'Mute 2 tabs', '-', 'Close 2 tabs'], 'incognito: pin, mute and close only (never move window)');
     assert.deepEqual(selectionItems(M, [2, 99], P), [], 'one tab left is no selection');
     M = fake([{ id: 1 }]);
     t = menuItems(M, 1, P);
@@ -992,6 +1106,36 @@ if (require.main === module) {
     const conflict = chatTurn(P, M, { tainted: () => false });
     await conflict.call('ungroup_tabs', { ids: [4] }); M.create({ url: 'https://owner.example/' });
     assert.equal(conflict.undo().ok, false, 'Undo preserves later owner edits');
+    // §311: moveToWindow (melding live views, closing emptied source window, index insertion, cross-profile & incognito refusals)
+    {
+      const srcM = fake([{ id: 1, url: 'dot://home', homeItem: true, pinned: true }, { id: 2, url: 'https://a.example/', muted: true }, { id: 3, url: 'https://b.example/' }]);
+      const dstM = fake([{ id: 10, url: 'dot://home', homeItem: true, pinned: true }, { id: 11, url: 'https://x.example/' }, { id: 12, url: 'https://y.example/' }]);
+      let closedSrc = false, focusedDst = null;
+      const srcW = { profile: P, tabs: srcM, win: { isDestroyed: () => closedSrc, close: () => { closedSrc = true; } } };
+      const dstW = { profile: P, tabs: dstM, win: { isDestroyed: () => false } };
+      const prevCtx = appCtx;
+      appCtx = { ...prevCtx, windowsOf: Q => Q === P ? [srcW, dstW] : [], focusWindow: w => { focusedDst = w; } };
+      // refusals: incognito, different profile, same window, busy
+      assert.equal(moveToWindow(INC, srcW, dstW, [2]).error, 'incognito');
+      assert.equal(moveToWindow(P, srcW, { profile: { id: 'other' }, tabs: dstM }, [2]).error, 'bad-input');
+      assert.equal(moveToWindow(P, srcW, srcW, [2]).error, 'bad-input');
+      busy = [[2]]; assert.equal(moveToWindow(P, srcW, dstW, [2]).error, 'busy'); busy = [];
+      // peer submenu appears on single-tab and multi-tab menus
+      const sm = selectionItems(srcM, [2, 3], P);
+      assert.ok(sm.some(i => i.label === 'Pin 2 tabs') && sm.some(i => i.label === 'Mute 2 tabs') && sm.some(i => i.label === 'Move 2 tabs to window'), 'selection menu offers Pin, Mute and Move to window');
+      // meld tab 2 into dstW (srcW still has tab 3 -> stays open)
+      const r1 = moveToWindow(P, srcW, dstW, [2]);
+      assert.equal(r1.ok, true); assert.equal(closedSrc, false); assert.equal(focusedDst, dstW);
+      assert.ok(!srcM.has(2) && dstM.tabs.some(t => t.url === 'https://a.example/' && t.muted === true), 'moved web tab keeps view and mute');
+      // meld last non-home tab 3 into dstW -> srcW closes cleanly
+      const r2 = moveToWindow(P, srcW, dstW, [3]);
+      assert.equal(r2.ok, true); assert.equal(r2.closedSource, true); assert.equal(closedSrc, true);
+      // tabs:close-many IPC validation
+      M = fake([{ id: 1 }, { id: 2 }, { id: 3 }]);
+      assert.equal(h['tabs:close-many']({ ids: [] }, { profile: P }).error, 'bad-input');
+      assert.equal(h['tabs:close-many']({ ids: [1, 2] }, { profile: P }).closed, 2);
+      appCtx = prevCtx;
+    }
     // Runtime creation/navigation paths must never silently invent a group.
     const fs = require('node:fs'), path = require('node:path');
     for (const file of ['tabs.js', 'agent.js', 'tab-groups.js', 'dashboards.js', 'widget-service.js', 'pages/dashboard.js']) {

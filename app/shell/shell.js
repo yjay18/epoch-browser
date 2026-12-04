@@ -424,7 +424,7 @@ tabsEl.addEventListener('keydown', e => {
   const n = e.target.closest('.tab:not(.leaving), .glabel'); if (!n) return;
   const label = n.classList.contains('glabel');
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (label) toggleGroup(+n.dataset.group); else call(dot.tabs.activate(+n.dataset.id)); }
-  else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); call(dot.tabs.close(+n.dataset.id)); }
+  else if (!label && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); if (picked.size >= 2 && picked.has(+n.dataset.id)) { const ids = [...picked]; unpickTabs(); call(dot.tabs.closeMany(ids)); } else call(dot.tabs.close(+n.dataset.id)); }
   else if (/^Arrow(Left|Right|Up|Down)$/.test(e.key)) {
     const items = [...tabsEl.querySelectorAll('.tab:not([hidden]):not(.leaving), .glabel')], i = items.indexOf(n);
     items[i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1)]?.focus();
@@ -498,6 +498,9 @@ function unitNodes() {
     const l = labelNodes.get(drag.gid);
     return l?.isConnected ? [l, ...tabs.filter(t => !t.pinned && t.group === drag.gid).map(t => tabNodes.get(t.id)).filter(n => n && !n.hidden)] : [];
   }
+  if (drag.ids && drag.ids.length > 1) {
+    return drag.ids.map(id => tabNodes.get(id)).filter(n => n?.isConnected && !n.hidden && !!tabs.find(t => t.id === +n.dataset.id)?.pinned === drag.pinned);
+  }
   const i = tabs.findIndex(t => t.id === drag.id), t = tabs[i];
   if (!t || !!t.pinned !== drag.pinned) return [];
   const w = t.split?.with, j = !Number.isInteger(w) ? -1 : tabs[i - 1]?.id === w ? i - 1 : tabs[i + 1]?.id === w ? i + 1 : -1;   // a split pair moves as one
@@ -542,9 +545,12 @@ function startDrag(e) {
   const press0 = press, n = press.n; press = null;
   if (!n.isConnected) return;
   if (settle) { unshift(false); renderTabs(); }
-  const label = n.classList.contains('glabel');
-  drag = { id: label ? 0 : +n.dataset.id, gid: label ? +n.dataset.group : 0, pinned: !label && n.classList.contains('pinned'),
-    pointerId: e.pointerId, from: contentPoint({ clientX: press0.x, clientY: press0.y }), pane: '', overlay: false, swap: '', land: null, settleTo: [] };
+  const label = n.classList.contains('glabel'), pinned = !label && n.classList.contains('pinned'), id = label ? 0 : +n.dataset.id;
+  const multi = !label && picked.size >= 2 && picked.has(id)
+    ? tabs.filter(t => picked.has(t.id) && !t.homeItem && !!t.pinned === pinned).map(t => t.id)
+    : null;
+  drag = { id, gid: label ? +n.dataset.group : 0, ids: multi && multi.length > 1 ? multi : null, pinned,
+    pointerId: e.pointerId, from: contentPoint({ clientX: press0.x, clientY: press0.y }), pane: '', overlay: false, external: false, swap: '', land: null, settleTo: [] };
   if (!unitNodes().length) { drag = null; return; }
   try { tabsEl.setPointerCapture(e.pointerId); } catch {}
   tabsEl.classList.add('sorting');
@@ -563,18 +569,27 @@ function moveDrag(e) {
   const els = [...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving') && zone(n) === drag.pinned).map(geo);
   const others = els.filter(g => !D.has(g.n)), dg = els.filter(g => D.has(g.n)), dIndex = els.indexOf(dg[0]);
   if (!dg.length) return cancelDrag();
-  const unitLen = a0(dg.at(-1)) + len(dg.at(-1)) - a0(dg[0]), was = drag.gid ? null : groupNow();
+  const multi = !!(drag.ids && drag.ids.length > 1), gapPx = parseFloat(getComputedStyle(tabsEl)[isRail ? 'rowGap' : 'columnGap']) || 0;
+  const unitLen = multi ? dg.reduce((s, g) => s + len(g), 0) + gapPx * (dg.length - 1) : a0(dg.at(-1)) + len(dg.at(-1)) - a0(dg[0]), was = drag.gid ? null : groupNow();
   const reset = () => { for (const g of others) g.n.style.transform = ''; };
-  for (const n of nodes) { n.classList.add('dragging'); n.style.transform = grid ? tr(dx, dy) : along(delta); }
+  if (multi && !grid) {
+    const anchor = dg.find(g => +g.n.dataset.id === drag.id) || dg[0], base = a0(anchor) + delta;
+    let off = 0;
+    for (const g of dg) { g.n.classList.add('dragging'); g.n.style.transform = along(base + off - a0(g)); off += len(g) + gapPx; }
+  } else {
+    for (const n of nodes) { n.classList.add('dragging'); n.style.transform = grid ? tr(dx, dy) : along(delta); }
+  }
   for (const n of tabsEl.querySelectorAll('.glabel.drop')) n.classList.remove('drop');
   drag.land = null; drag.swap = ''; drag.settleTo = [];
   // a split on screen: below the bar, the pane under the pointer takes this tab
-  const pane = drag.id && !isRail ? paneAt(e) : '';
+  const pane = drag.id && !multi && !isRail ? paneAt(e) : '';
   if (pane !== drag.pane) { drag.pane = pane; showSplitDrop(pane); }
   // over a pane the strip holds still (the dragged tab back in its slot): the pane's outline shows where it goes
   if (pane) { for (const n of nodes) n.style.transform = ''; if (!drag.pinned) markJoin(nodes, was); drag.settleTo = nodes.map(n => [n, '']); return reset(); }
+  // §311: pulled clear of the strip -> tear off into a new window or meld into another Dot window
+  if (typeof externalDrag === 'function' && externalDrag(e, nodes, reset, was)) return;
   // a split pair's member dragged across its partner's middle swaps the sides; past the pair, the pair moves
-  if (drag.id && dg.length === 2 && !grid) {
+  if (drag.id && !multi && dg.length === 2 && !grid) {
     const [a, b] = dg, lo = a0(a), hi = a0(b) + len(b);
     if (pa >= lo && pa <= hi) {
       const me = dg.find(g => +g.n.dataset.id === drag.id), other = me === a ? b : a, left = me === a;
@@ -594,7 +609,7 @@ function moveDrag(e) {
     // onto a collapsed group's label: joins it, at its end
     onto = others.find(g => g.n.classList.contains('collapsed') && pa > a0(g) + len(g) / 4 && pa < a0(g) + len(g) * 3 / 4) || null;
     if (onto) { i = others.indexOf(onto) + 1; join = +onto.n.dataset.group; }
-    else join = gapGroup(others, i, i === dIndex, pa, delta, unitLen, was);
+    else join = gapGroup(others, i, !multi && i === dIndex, pa, delta, unitLen, was);
     markJoin(nodes, join);
   }
   if (onto) { onto.n.classList.add('drop'); reset(); }
@@ -603,20 +618,31 @@ function moveDrag(e) {
       const s = els[k], t = tr(s.x - g.x, s.y - g.y);
       if (D.has(g.n)) drag.settleTo.push([g.n, t]); else g.n.style.transform = t;
     });
+  } else if (multi) {
+    others.forEach((g, j) => {
+      const shift = j < i
+        ? -dg.reduce((s, d) => s + (a0(d) < a0(g) ? len(d) + gapPx : 0), 0)
+        : dg.reduce((s, d) => s + (a0(d) > a0(g) ? len(d) + gapPx : 0), 0);
+      g.n.style.transform = along(shift);
+    });
+    const startAt = i === 0 ? (others[0] ? a0(others[0]) : a0(dg[0])) : a0(others[i - 1]) + len(others[i - 1]) + gapPx - dg.reduce((s, d) => s + (a0(d) < a0(others[i - 1]) ? len(d) + gapPx : 0), 0);
+    let off = 0;
+    drag.settleTo = dg.map(g => { const t = along(startAt + off - a0(g)); off += len(g) + gapPx; return [g.n, t]; });
   } else {
-    const span = unitLen + (parseFloat(getComputedStyle(tabsEl)[isRail ? 'rowGap' : 'columnGap']) || 0);
+    const span = unitLen + gapPx;
     others.forEach((g, j) => { g.n.style.transform = along(j < dIndex ? (j >= i ? span : 0) : (j < i ? -span : 0)); });
     const to = i === dIndex ? a0(dg[0]) : i < dIndex ? a0(others[i]) : a0(others[i - 1]) + len(others[i - 1]) - unitLen;
     drag.settleTo = nodes.map(n => [n, along(to - a0(dg[0]))]);
   }
   const index = (drag.pinned ? tabs.filter(t => t.homeItem).length : tabs.filter(t => t.pinned).length) + others.slice(0, i).reduce((s, g) => s + countOf(g), 0);
-  drag.land = { index, join, same: i === dIndex && (!!drag.gid || drag.pinned || join === was) };
+  drag.land = { index, join, same: !multi && i === dIndex && (!!drag.gid || drag.pinned || join === was) };
 }
 // The pane of the split on screen under a pointer below the bar ('' when none). The bar then stretches over the
 // window (the overlay) so it can outline that pane.
 function paneAt(e) {
   const s = splitNow;
   if (!Number.isFinite(s?.right?.x) || !Number.isFinite(s?.left?.x)) return '';
+  if (e.clientX < 0 || e.clientX > innerWidth || e.clientY < 0 || e.clientY > innerHeight) return '';
   const b = bar.getBoundingClientRect();
   if (document.documentElement.classList.contains('bar-bottom') ? e.clientY >= b.top : e.clientY <= b.bottom) return '';
   if (!drag.overlay) { drag.overlay = true; syncOverlay(); }
@@ -644,31 +670,133 @@ function scrollStep() {
   if (isRail) tabsEl.scrollTop += drag.speed; else tabsEl.scrollLeft += drag.speed;
   if (at() !== was) moveDrag(drag.last);   // it calls autoScroll again, which plans the next step; at the end the steps stop
 }
-// Release: one tabs:move (a tab), tabs:move-group (a label) or tabs:act (a split side), then tabs:update redraws.
+// §311: cross-window tear-off & melding preview (outside motion-shell.js's sliced in-strip block)
+const dropIndicator = $('#dropIndicator');
+function dragIdsOf(d = drag) {
+  if (!d) return [];
+  if (d.gid) return tabs.filter(t => !t.pinned && t.group === d.gid).map(t => t.id);
+  if (d.ids && d.ids.length > 1) return d.ids;
+  const t = tabs.find(x => x.id === d.id);
+  return t ? (Number.isInteger(t.split?.with) ? (t.split.side === 'right' ? [t.split.with, t.id] : [t.id, t.split.with]) : [t.id]) : [];
+}
+function externalDrag(e, nodes, reset, was) {
+  if (incog.on || !Number.isFinite(e.screenX) || !Number.isFinite(e.screenY)) return false;
+  const r = tabsEl.getBoundingClientRect();
+  const perp = isRail
+    ? (e.clientX < r.left ? r.left - e.clientX : e.clientX > r.right ? e.clientX - r.right : 0)
+    : (e.clientY < r.top ? r.top - e.clientY : e.clientY > r.bottom ? e.clientY - r.bottom : 0);
+  // Expand transparent overlay before the pointer leaves the 80 px bar so the web page view below never steals the drag
+  if (!isRail && perp >= 20 && !drag.overlay) { drag.overlay = true; syncOverlay(); }
+  const outWin = e.clientX < -8 || e.clientY < -8 || e.clientX > innerWidth + 8 || e.clientY > innerHeight + 8;
+  const enter = perp >= 36 || outWin, stay = perp >= 18 || outWin;
+  if (!drag.external && !enter) return false;
+  if (drag.external && !stay) {
+    drag.external = false;
+    for (const n of nodes) n.classList.remove('tearing');
+    call(dot.tabs.dragCancel());
+    return false;
+  }
+  drag.external = true;
+  drag.lastScreen = { x: e.screenX, y: e.screenY };
+  for (const n of nodes) { n.classList.add('tearing'); n.style.transform = ''; }
+  if (!drag.pinned) markJoin(nodes, was);
+  reset();
+  const now = performance.now();
+  if (!drag.extAt || now - drag.extAt >= 16) {
+    drag.extAt = now;
+    call(dot.tabs.dragMove({ ids: dragIdsOf(drag), gid: drag.gid || undefined, screenX: e.screenX, screenY: e.screenY, pinned: drag.pinned }));
+  }
+  return true;
+}
+function computeDropSlot(localX, localY, pinned, isGroup) {
+  const r = tabsEl.getBoundingClientRect();
+  const px = localX - r.left - tabsEl.clientLeft + tabsEl.scrollLeft;
+  const py = localY - r.top - tabsEl.clientTop + tabsEl.scrollTop;
+  const pa = isRail ? py : px;
+  const zone = n => !n.classList.contains('glabel') && n.classList.contains('pinned');
+  const els = [...tabsEl.children].filter(n => !n.hidden && !n.classList.contains('leaving') && zone(n) === !!pinned).map(geo);
+  const grid = isRail && !!pinned;
+  let i = grid ? els.filter(g => py >= g.y + g.h || (py >= g.y && px > g.x + g.w / 2)).length : els.filter(g => mid(g) < pa).length;
+  let join = null;
+  if (isGroup) i = labelGap(els, i, pa);
+  else if (!pinned) {
+    const onto = els.find(g => g.n.classList.contains('collapsed') && pa > a0(g) + len(g) / 4 && pa < a0(g) + len(g) * 3 / 4) || null;
+    if (onto) { i = els.indexOf(onto) + 1; join = +onto.n.dataset.group; }
+    else join = gapGroup(els, i, false, pa, 0, 0, null);
+  }
+  const index = (pinned ? tabs.filter(t => t.homeItem).length : tabs.filter(t => t.pinned).length) + els.slice(0, i).reduce((s, g) => s + countOf(g), 0);
+  let bx, by, bw, bh;
+  if (isRail) {
+    const g = els[i], prev = els[i - 1], gy = g ? g.y - 3 : prev ? prev.y + prev.h + 2 : 6;
+    bx = r.left + 8; by = Math.max(r.top + 4, Math.min(Math.max(r.top + 8, r.bottom - 4), r.top + gy - tabsEl.scrollTop));
+    bw = Math.max(24, r.width - 16); bh = 3;
+  } else {
+    const g = els[i], prev = els[i - 1], gx = g ? g.x - 1 : prev ? prev.x + prev.w + 1 : 4;
+    const hb = r.height ? r : bar.getBoundingClientRect();
+    bx = r.width ? Math.max(r.left + 2, Math.min(r.right - 2, r.left + gx - tabsEl.scrollLeft)) : r.left + 2;
+    by = hb.top + 6; bw = 3; bh = Math.max(20, hb.height - 12);
+  }
+  return { index, join, bar: { x: bx, y: by, w: bw, h: bh } };
+}
+window.__dotDropSlot = (x, y, pinned, isGroup) => {
+  const s = computeDropSlot(x, y, pinned, isGroup);
+  return s ? { index: s.index, join: s.join } : null;
+};
+dot.on('tabs:drag-preview', d => {
+  if (!d || !d.active) {
+    tabsEl.classList.remove('meld-target');
+    if (dropIndicator) dropIndicator.hidden = true;
+    return;
+  }
+  const s = computeDropSlot(d.x, d.y, !!d.pinned, !!d.isGroup);
+  tabsEl.classList.add('meld-target');
+  if (dropIndicator && s?.bar) {
+    dropIndicator.hidden = false;
+    dropIndicator.style.left = s.bar.x + 'px';
+    dropIndicator.style.top = s.bar.y + 'px';
+    dropIndicator.style.width = s.bar.w + 'px';
+    dropIndicator.style.height = s.bar.h + 'px';
+  }
+});
+
+// Release: one tabs:move (a tab), tabs:move-many (picked tabs), tabs:move-group (a label), tabs:act (a split side) or tabs:drag-end (tear-off/meld).
 function dropDrag(e) {
   moveDrag(e);
   const d = drag;
   if (!d) return;
   let send = null;
-  if (d.pane) { if (splitNow?.[d.pane]?.id !== d.id) send = () => dot.tabs.act(d.pane === 'left' ? 'split-left' : 'split-right', { id: d.id }); }
+  if (d.external) {
+    const sx = Number.isFinite(e.screenX) ? e.screenX : d.lastScreen?.x, sy = Number.isFinite(e.screenY) ? e.screenY : d.lastScreen?.y;
+    const ids = dragIdsOf(d);
+    if (d.ids?.length > 1) unpickTabs();
+    send = () => dot.tabs.dragEnd({ ids, gid: d.gid || undefined, screenX: sx, screenY: sy, pinned: d.pinned });
+  }
+  else if (d.pane) { if (splitNow?.[d.pane]?.id !== d.id) send = () => dot.tabs.act(d.pane === 'left' ? 'split-left' : 'split-right', { id: d.id }); }
   else if (d.swap) send = () => dot.tabs.act(d.swap, { id: d.id });
   else if (d.land && !d.land.same) {
     const { index, join } = d.land;
-    send = d.gid ? () => dot.tabs.moveGroup(d.gid, index) : () => dot.tabs.move(d.id, index, d.pinned ? undefined : join);
+    send = d.gid ? () => dot.tabs.moveGroup(d.gid, index)
+      : d.ids && d.ids.length > 1 ? () => dot.tabs.moveMany(d.ids, index, d.pinned ? undefined : join)
+      : () => dot.tabs.move(d.id, index, d.pinned ? undefined : join);
   }
   endDrag(send);
 }
-function cancelDrag() { if (drag) endDrag(null); }   // Esc, a lost capture, or the dragged tab gone: nothing is sent
+function cancelDrag() { if (drag) { if (drag.external) call(dot.tabs.dragCancel()); endDrag(null); } }   // Esc, a lost capture, or the dragged tab gone: nothing is sent
 function endDrag(send) {
   const d = drag;
   drag = null;
   clearTimeout(d.scroller);
   try { tabsEl.releasePointerCapture(d.pointerId); } catch {}
   showSplitDrop('');
-  for (const n of tabsEl.querySelectorAll('.dragging')) n.classList.remove('dragging');
+  for (const n of tabsEl.querySelectorAll('.dragging, .tearing')) n.classList.remove('dragging', 'tearing');
   noClick = true; setTimeout(() => { noClick = false; }, 0);
   if (d.overlay) syncOverlay();
   if (!send) return unshift(true);
+  if (d.external) {
+    unshift(false);
+    call(send()).then(r => { if (!r.ok) echo(errText(r)); });
+    return;
+  }
   for (const [n, t] of d.settleTo) n.style.transform = t;
   settle = { at: performance.now() + motionDuration('--t-base'), got: false, timer: 0 };
   call(send()).then(r => { if (settle && !settle.got) unshift(true); if (!r.ok) echo(errText(r)); });   // no redraw: nothing moved, slide back
@@ -1116,6 +1244,7 @@ const commandHandlers = {
   '/pdf': () => printPage(true),
   '/open file': opener(() => dot.files.pick()),
   '/incognito': opener(() => dot.incognito.open()),
+  '/new window': opener(() => dot.windows.new()),
   // the tab pass (27.10)
   '/tabs': text => openTabSearch(text),
   '/pin': tabAct('pin', () => '✓ Pinned'),

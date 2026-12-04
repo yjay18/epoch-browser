@@ -14741,4 +14741,42 @@ dependencies.
   frame-to-frame with keyboard navigation and built-in Laser pointer (`K`),
   backed by 5 new 7×7 dot-matrix masks in `data/draw-symbols.json`.
 
+## 311. Multi-tab drag, multi-window launching, tab tear-off and window melding
+
+Amends §§27.3, 27.5, 27.7, 27.11, 27.13 and 190 to lift the single-window drag
+and launch limits while preserving per-profile isolation and single-window
+incognito rules.
+
+- **Multi-Dot launching (`main.js`, `command-list.js`, `preload-shell.js`,
+  `shell/shell.js`):** Adds `File → New window` (`CmdOrCtrl+N`, fallback so
+  owner shortcuts win), `/new window` command (`windows:new` IPC), macOS Dock
+  `New Window` / `New Incognito Window` menu items, and `second-instance`
+  support so `--new-window` or a bare second launch opens a fresh Dot window of
+  the running profile instead of only refocusing the existing one.
+- **Multi-tab selection drag & batch actions (`tab-groups.js`, `tab-actions.js`,
+  `shell/shell.js`, `shell/shell.css`):** Dragging any `⌘`/`Shift`-picked tab
+  moves every picked tab in that zone together as one unit within the strip
+  (`tabs:move-many`), tears them off together, or melds them together into
+  another window. `Delete`/`Backspace` on picked tabs closes the picked set as
+  one undoable `⌘⇧T` batch (`tabs:close-many`). The multi-tab context menu adds
+  Pin/Unpin, Mute/Unmute, and `Move N tabs to window ▸`; single-tab and group
+  menus also gain `Move to window ▸` / `Move group to window ▸` when peer
+  windows exist.
+- **Cross-window tab tear-off and melding (`main.js`, `tab-actions.js`,
+  `shell/shell.js`, `shell/index.html`, `shell/shell.css`):** Pulling a tab,
+  multi-selection, split pair or group past the perpendicular strip threshold
+  (36 px outside `#tabs`, or outside window bounds, on both top bar and vertical
+  rail) switches into external drag (`tabs:drag-move`, `tabs:drag-end`,
+  `tabs:drag-cancel`). Hovering over another open window of the same non-private
+  profile lights its strip (`.meld-target`) and positions `#dropIndicator` at the
+  exact insertion slot (`tabs:drag-preview` / `window.__dotDropSlot`). Dropping
+  there calls `tabActions.moveToWindow()` to transfer live `WebContentsView`s
+  (preserving DOM, JS state, scroll, history, audio, mute, PiP, pins, splits and
+  groups) at that slot, focuses the target window, and automatically closes the
+  source window when zero non-home tabs remain. Dropping outside all peer
+  windows tears the unit off into a new Dot window clamped to the drop display's
+  work area (with a click-through floating ghost pill outside test modes), or
+  smoothly repositions the window when dragging its sole tab.
+
+
 

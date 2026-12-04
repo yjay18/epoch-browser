@@ -35,6 +35,11 @@ const DotCommands = [
     c: '/new', shortcut: 'CmdOrCtrl+T', group: 'Tabs',
     d: 'Open a new tab'
   },
+  {
+    c: '/new window', shortcut: 'CmdOrCtrl+N', shortcutFallback: true, group: 'Tabs',
+    d: 'Open a new window',
+    secret: true
+  },
   { c: '/temporary', d: 'New temporary tab' }, // §189: its cookies and storage go when it closes
   { c: '/outline', d: 'Page outline' }, // §194: the page's headings; where you stopped
   { c: '/listen', d: 'Listen to the reading list' }, // §197: unread articles read aloud one after another
