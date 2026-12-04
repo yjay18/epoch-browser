@@ -1,5 +1,5 @@
-/* dot://draw (§159, §161): one canvas, one short row of tools, a zoom readout, and controls that appear only in context. */
-/* No inline styles: the page sets positions from script. */
+/* dot://draw (§159, §161, §309): one deep canvas, crisp bottom toolbar, collapsible left style inspector, and contextual controls. */
+/* No inline styles: the page sets dynamic canvas/popover coordinates from script. */
 /* The body's entry animation makes it the containing block while it runs (and for good in a window that never paints), so it must fill the window itself. */
 html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; }
 .draw-page { position: fixed; inset: 0; width: auto; max-width: none; margin: 0; padding: 0; overflow: hidden; background: var(--bg); }
@@ -10,7 +10,9 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; cursor: crosshair; }
 .draw-canvas[data-tool="select"] { cursor: default; }
 .draw-canvas[data-tool="eraser"] { cursor: cell; }
-.draw-canvas[data-pan="true"] { cursor: grab; }
+.draw-canvas[data-tool="text"] { cursor: text; }
+.draw-canvas[data-tool="hand"], .draw-canvas[data-pan="true"] { cursor: grab; }
+.draw-canvas[data-pan="grabbing"] { cursor: grabbing; }
 .draw-title { position: absolute; left: 18px; top: 13px; width: min(320px, 40vw); padding: 4px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px; font: 500 14px/1.3 var(--sans); letter-spacing: -.01em; color: var(--fg); outline: 0; }
 .draw-title:hover, .draw-title:focus { border-color: var(--line); }
 .draw-trail { position: absolute; left: 14px; top: 13px; display: flex; align-items: center; gap: 1px; max-width: calc(100vw - 280px); padding: 3px 5px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; white-space: nowrap; overflow: hidden; }
@@ -19,7 +21,8 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-crumb:hover { background: var(--hover); color: var(--fg); }
 .draw-crumb[aria-current="true"] { color: var(--fg); }
 .draw-crumb-gap { color: var(--muted); font: 12px var(--sans); opacity: .6; }
-.draw-bar, .draw-zoom, .draw-context { position: absolute; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
+.draw-bar, .draw-zoom, .draw-context, .draw-inspector { position: absolute; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
+.draw-bar, .draw-zoom, .draw-context { display: flex; align-items: center; gap: 2px; padding: 4px; }
 .draw-bar { left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100vw - 24px); }
 .draw-zoom { left: 18px; bottom: 18px; gap: 0; }
 .draw-zoom-value { min-width: 54px; height: 30px; padding: 0 4px; background: transparent; border: 0; border-radius: 6px; font: 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); cursor: pointer; }
@@ -31,11 +34,36 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-tool svg { width: 15px; height: 15px; display: block; }
 .draw-tool:hover { background: var(--hover); color: var(--fg); }
 .draw-tool[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
-.draw-tool:focus-visible, .draw-swatch:focus-visible, .draw-zoom-value:focus-visible, .draw-crumb:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
+.draw-tool:focus-visible, .draw-swatch:focus-visible, .draw-zoom-value:focus-visible, .draw-crumb:focus-visible, .draw-chip:focus-visible, .draw-hex:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
 .draw-tool:disabled { opacity: .3; cursor: default; background: transparent; }
-.draw-swatch { width: 16px; height: 16px; flex: none; margin: 0 4px; padding: 0; border: 0; border-radius: 50%; cursor: pointer; box-shadow: 0 0 0 1px var(--line-strong); }
-.draw-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--fg); }
+.draw-swatch { width: 20px; height: 20px; min-height: 0; flex: none; margin: 0; padding: 0; border: 0; border-radius: 5px; cursor: pointer; box-shadow: inset 0 0 0 1px var(--line-strong); transition: transform var(--t-quick) var(--ease-std); }
+.draw-swatch:hover { transform: scale(1.08); }
+.draw-swatch[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--fg); }
+.draw-swatch-none { background: linear-gradient(135deg, transparent 44%, var(--muted) 44%, var(--muted) 56%, transparent 56%); }
 .draw-gap { width: 1px; height: 18px; flex: none; margin: 0 4px; background: var(--line); }
+
+/* §309: Excalidraw-grade collapsible left style inspector */
+.draw-inspector { left: 16px; top: 50px; width: 206px; max-height: calc(100% - 122px); overflow-y: auto; display: flex; flex-direction: column; gap: 7px; padding: 9px 10px; border-radius: 12px; scrollbar-width: thin; }
+.draw-trail:not([hidden]) ~ .draw-inspector { top: 84px; max-height: calc(100% - 156px); }
+.draw-inspector[hidden] { display: none; }
+.draw-sec { display: flex; flex-direction: column; gap: 4px; }
+.draw-sec-hd { display: flex; align-items: center; justify-content: space-between; font: 500 10.5px/1.15 var(--sans); letter-spacing: .02em; color: var(--muted); user-select: none; }
+.draw-sec-val { font-variant-numeric: tabular-nums; color: var(--fg); }
+.draw-swatches { display: grid; grid-template-columns: repeat(7, 20px); justify-content: space-between; gap: 4px 0; align-items: center; }
+.draw-hex { width: 20px; height: 20px; min-height: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 5px; background: transparent; cursor: pointer; appearance: none; -webkit-appearance: none; overflow: hidden; }
+.draw-hex::-webkit-color-swatch-wrapper { padding: 0; }
+.draw-hex::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.draw-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.draw-row .draw-tool { width: 26px; height: 26px; min-height: 0; border-radius: 6px; border: 1px solid var(--line); }
+.draw-row .draw-tool[aria-pressed="true"] { border-color: var(--fg); }
+.draw-chip { min-width: 28px; height: 24px; min-height: 0; padding: 0 7px; display: inline-flex; align-items: center; justify-content: center; background: transparent; border: 1px solid var(--line); border-radius: 6px; font: 500 11.5px/1 var(--sans); color: var(--muted); cursor: pointer; transition: background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std); }
+.draw-chip:hover { background: var(--hover); color: var(--fg); }
+.draw-chip[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.draw-chip[data-font="hand"] { font-family: "Excalifont", "Noteworthy", cursive; font-size: 13px; }
+.draw-chip[data-font="mono"] { font-family: var(--mono); font-size: 11px; }
+.draw-chip[data-font="serif"] { font-family: Georgia, serif; }
+.draw-slider { width: calc(100% - 4px); height: 4px; margin: 4px 2px 2px; accent-color: var(--fg); cursor: pointer; }
+
 .draw-shapes { position: fixed; inset: auto; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
 .draw-shapes:not(:popover-open) { display: none; }
 .draw-four { grid-template-columns: repeat(4, 32px); }
@@ -47,9 +75,10 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-lib-item { aspect-ratio: 1; display: grid; place-items: center; padding: 6px; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .draw-lib-item img { max-width: 100%; max-height: 100%; display: block; pointer-events: none; }
 .draw-lib-add:focus-visible, .draw-lib-item:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
-.draw-hand .draw-text { font-family: "Noteworthy", "Chalkboard SE", "Bradley Hand", "Comic Sans MS", cursive; } /* §215: the same faces as draw-core's HAND */
-.draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; }
-.draw-label { white-space: pre-wrap; text-align: center; outline: 0; caret-color: var(--accent); }
+.draw-hand .draw-text { font-family: "Excalifont", "Noteworthy", "Chalkboard SE", "Bradley Hand", cursive; } /* §309: Excalifont + fallbacks matching draw-core's HAND */
+.draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; caret-color: var(--accent); }
+.draw-wrap { white-space: pre-wrap; overflow-wrap: break-word; }
+.draw-label { white-space: pre-wrap; overflow-wrap: break-word; text-align: center; outline: 0; caret-color: var(--accent); }
 .draw-name { text-align: left; }
 .draw-status { position: absolute; right: 18px; top: 16px; color: var(--muted); font: 12px var(--mono); }
 .draw-find { position: absolute; right: 18px; top: 13px; display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--page-shadow); }
@@ -59,8 +88,9 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-draft { position: absolute; left: 50%; top: 13px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--page-shadow); }
 .draw-draft .doc-button { border: 0; padding: 6px 12px; }
 .draw-draft .doc-button:last-child { background: var(--fg); color: var(--bg); }
+.draw-menu-sep { height: 1px; margin: 3px 6px; background: var(--line); }
 /* A board is as often a narrow pane beside the chat as a whole tab, so it answers to its own width, not the window's. */
 .draw-page { container-type: inline-size; }
-@container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } .draw-library { bottom: 116px; width: 148px; } }
-@container (max-width: 460px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 27px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
-@media (prefers-reduced-motion: reduce) { .draw-context { transition: none; } }
+@container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } .draw-library { bottom: 116px; width: 148px; } .draw-inspector { display: none; } }
+@container (max-width: 520px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 26px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
+@media (prefers-reduced-motion: reduce) { .draw-context, .draw-swatch { transition: none; } }

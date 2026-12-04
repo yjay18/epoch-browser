@@ -14663,3 +14663,38 @@ look options, so it never adds a look-history version. The rail sends
 `ui:rail-collapse`; every window of the profile lays out again and receives
 `railCollapsed` with `layout:update`. Renaming a group expands the rail, and
 reveals an auto-hidden one, before focusing the field.
+
+## 309. Excalidraw-grade /draw whiteboard upgrade (Wave 1)
+
+Amends §§159, 161, 215 and 224 without changing the IPC surface or breaking
+v1/v2 scenes. `pages/fonts/Excalifont-Regular.woff2` (SIL OFL 1.1, registered in
+`pages/fonts.css`) replaces OS-only cursive fallbacks in `draw-core.js` `HAND`
+and `draw.css` `.draw-hand .draw-text`.
+
+`pages/draw-core.js` widens `COLOURS` to 12 Look-adaptive semantic hues plus
+strict 6-digit `#rrggbb` custom hex (`validColour`, still refusing 3-digit
+`#fff`), and validates optional element fields: independent `fill` colour,
+`fillStyle` (`hachure`, `cross`, `tint`, `solid`, preserving legacy `solid`),
+`round` corners (`shapeForm`/`roundedPts`), `op` opacity (`0.05..1`), per-element
+`font` (`hand`, `sans`, `mono`, `serif`), `align` (`left`, `center`, `right`),
+`wrap` for fixed-width wrapping text boxes (`textBox`), and `flipX`/`flipY`.
+`roughen()` draws Rough.js-style bowed strokes and `hachure()` clips scanline
+hatch/cross-hatch lines inside any polygon on both Canvas and `toSVG()`. Pure
+helpers `intersects`, `localScale`, `rotateGroup`, `flip` and `midpoint` are
+exported; `board-tools.js` accepts the new optional style fields while keeping
+strict colour/schema rejection.
+
+`pages/draw.js` and `pages/draw.css` fix the Text tool click-blur bug by
+preventing default focus theft on `canvas.onpointerdown`, add click-or-drag
+wrapping text boxes, live shape auto-grow while typing labels, exact connector
+label midpoints via `C.midpoint`, proper text side-handle reflow / corner-handle
+proportional scaling, and a collapsible left Style Inspector (`.draw-inspector`)
+that stays live while typing. The bottom toolbar gains Tool Lock (`Q`, default
+on so existing sticky-tool behaviour holds, persisted in `dot-draw-lock`), Hand
+(`H`) and ephemeral Laser pointer (`K`), backed by 25 new 7×7 dot-matrix masks
+in `data/draw-symbols.json`. Canvas interactions add right-click context menus,
+Copy/Paste style (`⌥⌘C`/`⌥⌘V`), step z-order (`⌘]`/`⌘[`), intersect-to-select
+marquee, eraser preview trails, rotated local-space 8-handle resize, multi-select
+rotation, live dimension/angle/spacing badges, and consistent Arrow-key nudging
+(with `Option+Arrow` for graph walking).
+

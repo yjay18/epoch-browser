@@ -4782,6 +4782,14 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "309": {
+      "summary": "/draw Wave 1: bundled Excalifont, Rough.js-grade hachure/cross-hatch fills, fixed text tool & wrapping text boxes, collapsible left style inspector, right-click menu, tool lock, hand and laser tools",
+      "areas": ["internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "161", "scope": "12 semantic colours + 6-digit hex, hachure/cross-hatch fills, rounded corners, opacity, per-element font/align/wrap, inspector, context menu, tool lock, hand & laser"},
+        {"kind": "amends", "target": "215", "scope": "bundled Excalifont replaces OS cursive fallbacks; rotated local-space 8-handle resize and multi-select rotation"}
+      ]
+    },
     "308": {
       "summary": "An arrow at the bottom of the vertical tab rail collapses it to a 48 px column of icons, kept per profile",
       "areas": ["shell-ipc", "tests"]

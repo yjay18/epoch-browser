@@ -216,9 +216,9 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
 - [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159, §161&#41;: shared by the page, main&#39;s validation and the Node checks. World coordinates…
-- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161&#41;: one canvas, one short row of tools, a zoom readout, and controls that appear only in context.
+- [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas, crisp bottom toolbar, collapsible left style inspector, and contextual controls.
 - [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
-- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world point…
+- [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world…
 - [pages/notes-organise.css](../../pages/notes-organise.css) — Organisation uses neutral theme tokens in the workspace and retained Notes panel.
 - [pages/notes-organise.js](../../pages/notes-organise.js) — Shared owner controls for Notes organisation; all persisted changes cross the Docs boundary.
 - [pages/notes-panel.css](../../pages/notes-panel.css) — The native panel reuses the workspace and editor, with a tree-to-document back stack.

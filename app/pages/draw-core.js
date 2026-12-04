@@ -5,20 +5,29 @@
 'use strict';
 const SHAPES = ['rect', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star', 'cloud', 'pill', 'para', 'document', 'cylinder', 'sticky', 'frame'];
 const TYPES = ['pen', 'line', 'arrow', 'text', 'image', 'card', ...SHAPES]; // card: §181, a board card
-const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
+const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red', 'yellow', 'purple', 'pink', 'teal', 'orange', 'brown'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
+const FILL_STYLES = ['hachure', 'cross', 'tint', 'solid'], FONTS = ['hand', 'sans', 'mono', 'serif'], ALIGNS = ['left', 'center', 'right'];
+const HEX = /^#[0-9a-f]{6}$/i, validColour = c => typeof c === 'string' && (COLOURS.includes(c) || HEX.test(c));
 const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar'], PAPERS = ['white', 'look'];
 const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e9, size: [1e-7, 1e9], k: [1e-9, 1e9], zoom: [1e-3, 1e5] };
 const ASSET = /^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/, ID = /^[a-z0-9]{8}$/;
 // White paper is the same in every Look; the Look's own paper takes its colours from the Look and these hues by its brightness.
-const WHITE = { paper: '#ffffff', ink: '#1b1b1d', muted: '#8a8883', accent: '#ff5a1f', blue: '#2f6fde', green: '#2f9e63', red: '#d9453d' };
-const HUES = { dark: { blue: '#6ea3ff', green: '#5fd08f', red: '#ff7a70' }, light: { blue: WHITE.blue, green: WHITE.green, red: WHITE.red } };
+const WHITE = { paper: '#ffffff', ink: '#1b1b1d', muted: '#8a8883', accent: '#ff5a1f', blue: '#2f6fde', green: '#2f9e63', red: '#d9453d', yellow: '#d99b00', purple: '#7c4dff', pink: '#d6336c', teal: '#0c8599', orange: '#e8590c', brown: '#8d5b2d' };
+const HUES = {
+  dark: { blue: '#6ea3ff', green: '#5fd08f', red: '#ff7a70', yellow: '#ffd43b', purple: '#b197fc', pink: '#f783ac', teal: '#3bc9db', orange: '#ff922b', brown: '#c89b6e' },
+  light: { blue: WHITE.blue, green: WHITE.green, red: WHITE.red, yellow: WHITE.yellow, purple: WHITE.purple, pink: WHITE.pink, teal: WHITE.teal, orange: WHITE.orange, brown: WHITE.brown }
+};
 const bad = () => { throw Error('Invalid drawing'); };
 const num = (v, lo = -LIMITS.coord, hi = LIMITS.coord) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const linear = type => type === 'pen' || type === 'line' || type === 'arrow';
 const connector = e => e.type === 'line' || e.type === 'arrow';
 const closed = e => SHAPES.includes(e.type) || e.type === 'card';
 const K = e => e.k || 1;
-const HAND = '"Noteworthy", "Chalkboard SE", "Bradley Hand", "Comic Sans MS", cursive'; // §215: macOS's own hand-drawn faces, nothing bundled
+const HAND = '"Excalifont", "Noteworthy", "Chalkboard SE", "Bradley Hand", cursive'; // §309: bundled SIL OFL Excalifont with OS fallbacks
+const FONT_STACKS = { hand: HAND, sans: '"Geist", Inter, system-ui, -apple-system, sans-serif', mono: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace', serif: 'Georgia, "Iowan Old Style", "Times New Roman", serif' };
+const fontOf = (font, sceneHand, bodySans) => font ? (font === 'sans' && bodySans ? bodySans : FONT_STACKS[font] || FONT_STACKS.sans) : (sceneHand ? HAND : bodySans || FONT_STACKS.sans);
+const resolveColour = (pal, c) => pal[c] || (HEX.test(c) ? c : pal.ink);
+const fillStyleOf = e => e.fillStyle || (e.solid ? 'solid' : 'tint');
 const turnable = e => SHAPES.includes(e.type) && e.type !== 'frame' || e.type === 'text' || e.type === 'image';
 /** A point turned by the element's own rotation about its centre (sign -1 turns it back into the element's frame). */
 function turn(e, x, y, sign = 1) {
@@ -37,11 +46,23 @@ function palette(paper, look) {
 /** A clean copy of one element, or throws. Nothing outside these fields survives. */
 function element(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e) || !ID.test(e.id) || !TYPES.includes(e.type)) bad();
-  if (![e.x, e.y].every(v => num(v)) || ![e.w, e.h].every(v => num(v, 0)) || !COLOURS.includes(e.stroke) || !WIDTHS.includes(e.width) || !ROUGH.includes(e.rough) || !Number.isInteger(e.seed) || e.seed < 0 || e.seed > 0x7fffffff) bad();
+  if (![e.x, e.y].every(v => num(v)) || ![e.w, e.h].every(v => num(v, 0)) || !validColour(e.stroke) || !WIDTHS.includes(e.width) || !ROUGH.includes(e.rough) || !Number.isInteger(e.seed) || e.seed < 0 || e.seed > 0x7fffffff) bad();
   const out = { id: e.id, type: e.type, x: e.x, y: e.y, w: e.w, h: e.h, stroke: e.stroke, width: e.width, rough: e.rough, seed: e.seed };
   if (e.k !== undefined && e.k !== 1) { if (!num(e.k, ...LIMITS.k)) bad(); out.k = e.k; }
-  if (e.fill !== undefined) { if (!COLOURS.includes(e.fill)) bad(); out.fill = e.fill; if (e.solid === true) out.solid = true; }
+  if (e.fill !== undefined) {
+    if (!validColour(e.fill)) bad();
+    out.fill = e.fill;
+    if (e.solid === true) out.solid = true;
+    if (e.fillStyle !== undefined) { if (!FILL_STYLES.includes(e.fillStyle)) bad(); out.fillStyle = e.fillStyle; if (e.fillStyle === 'solid') out.solid = true; else delete out.solid; }
+  }
   if (e.dash !== undefined) { if (!DASHES.includes(e.dash)) bad(); out.dash = e.dash; }
+  if (e.round === true) out.round = true;
+  if (e.op !== undefined && e.op !== 1) { if (!num(e.op, 0.05, 1)) bad(); out.op = Math.round(e.op * 100) / 100; }
+  if (e.font !== undefined) { if (!FONTS.includes(e.font)) bad(); out.font = e.font; }
+  if (e.align !== undefined) { if (!ALIGNS.includes(e.align)) bad(); out.align = e.align; }
+  if (e.type === 'text' && e.wrap === true) out.wrap = true;
+  if (e.flipX === true) out.flipX = true;
+  if (e.flipY === true) out.flipY = true;
   if (e.g !== undefined) { if (!ID.test(e.g)) bad(); out.g = e.g; }
   if (e.lock === true) out.lock = true;
   // §215: a turn in radians about the box's centre, for shapes (not frames), text and images
@@ -145,6 +166,64 @@ function scale(e, from, to) {
 }
 const snap = (v, step) => step ? Math.round(v / step) * step : v;
 const enclosed = (e, r) => { const b = e.r ? bounds(e) : e; return b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h; };
+/** Does any part of element `e` touch or lie inside rectangle `r`? Used for intersect-to-select marquee (§309). */
+function intersects(e, r) {
+  const b = e.r ? bounds(e) : e;
+  if (b.x + b.w < r.x || b.x > r.x + r.w || b.y + b.h < r.y || b.y > r.y + r.h) return false;
+  if (enclosed(e, r)) return true;
+  const rx1 = r.x + r.w, ry1 = r.y + r.h;
+  const solidBody = e.type === 'text' || e.type === 'image' || e.type === 'sticky' || e.type === 'card' || closed(e) && e.type !== 'frame' && (!!e.fill || !!e.text);
+  if (solidBody) for (const [cx, cy] of [[r.x, r.y], [rx1, r.y], [rx1, ry1], [r.x, ry1]]) if (inside(e, cx, cy)) return true;
+  const o = outline(e, 24), pts = o.pts, n = pts.length / 2, box = [r.x, r.y, rx1, ry1];
+  if (n === 1) return pts[0] >= r.x && pts[0] <= rx1 && pts[1] >= r.y && pts[1] <= ry1;
+  for (let i = 0; i < n - (o.closed ? 0 : 1); i++) {
+    const j = (i + 1) % n;
+    if (clipSegment(pts[i * 2], pts[i * 2 + 1], pts[j * 2], pts[j * 2 + 1], box)) return true;
+  }
+  return false;
+}
+/** Resize a single (possibly rotated) element in its own local frame, keeping the opposite anchor fixed in world space. */
+function localScale(e, anchorLocal, ptrWorld, axis, even, minSize) {
+  const q = e.r ? turn(e, ptrWorld.x, ptrWorld.y, -1) : ptrWorld;
+  let w = Math.max(minSize, Math.abs(q.x - anchorLocal.x)), h = Math.max(minSize, Math.abs(q.y - anchorLocal.y));
+  if (axis === 'x') h = e.h; else if (axis === 'y') w = e.w;
+  else if (even && e.w && e.h) { const f = Math.max(w / e.w, h / e.h); w = e.w * f; h = e.h * f; }
+  const lx = axis === 'y' ? e.x : q.x < anchorLocal.x ? anchorLocal.x - w : anchorLocal.x;
+  const ly = axis === 'x' ? e.y : q.y < anchorLocal.y ? anchorLocal.y - h : anchorLocal.y;
+  const dcx = (lx + w / 2) - (e.x + e.w / 2), dcy = (ly + h / 2) - (e.y + e.h / 2);
+  const c = e.r ? Math.cos(e.r) : 1, n = e.r ? Math.sin(e.r) : 0;
+  const ncx = (e.x + e.w / 2) + dcx * c - dcy * n, ncy = (e.y + e.h / 2) + dcx * n + dcy * c;
+  const out = { ...e, x: ncx - w / 2, y: ncy - h / 2, w, h };
+  if (e.points && e.w && e.h) out.points = e.points.map((v, i) => v * (i % 2 ? h / e.h : w / e.w));
+  return out;
+}
+/** Rotate a set of elements around a shared world centre (cx, cy) by `delta` radians. */
+function rotateGroup(list, cx, cy, delta) {
+  const c = Math.cos(delta), n = Math.sin(delta), norm = a => { a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return Math.abs(a) < 1e-6 ? 0 : a; };
+  const rot = (x, y) => [cx + (x - cx) * c - (y - cy) * n, cy + (x - cx) * n + (y - cy) * c];
+  return list.map(e => {
+    if (linear(e.type)) {
+      const p = absolute(e), next = [];
+      for (let i = 0; i < p.length; i += 2) { const q = rot(p[i], p[i + 1]); next.push(q[0], q[1]); }
+      return { ...e, ...fromPoints(next) };
+    }
+    const ec = centre(e), [ncx, ncy] = rot(ec.x, ec.y);
+    const out = { ...e, x: ncx - e.w / 2, y: ncy - e.h / 2 };
+    if (turnable(e)) { const r = norm((e.r || 0) + delta); if (r) out.r = r; else delete out.r; }
+    return out;
+  });
+}
+/** Flip an element across its horizontal ('x') or vertical ('y') axis. */
+function flip(e, axis) {
+  if (linear(e.type)) {
+    const pts = e.points.map((v, i) => axis === 'x' ? (i % 2 ? v : e.w - v) : (i % 2 ? e.h - v : v));
+    return { ...e, points: pts };
+  }
+  const key = axis === 'x' ? 'flipX' : 'flipY', out = { ...e };
+  if (out[key]) delete out[key]; else out[key] = true;
+  if (out.r) out.r = -out.r;
+  return out;
+}
 const centre = e => ({ x: e.x + e.w / 2, y: e.y + e.h / 2 });
 
 // ---- shapes, in a box from the origin (the caller scales and places them) ----
@@ -171,6 +250,38 @@ function form(type, w, h, n = 48) {
   return { pts: [0, 0, w, 0, w, h, 0, h], closed: true };
 }
 function pillTall(w, h, m) { const r = w / 2, pts = [], P = Math.PI; for (let i = 0; i <= m; i++) { const a = P + P * i / m; pts.push(r + Math.cos(a) * r, r + Math.sin(a) * r); } for (let i = 0; i <= m; i++) { const a = P * i / m; pts.push(r + Math.cos(a) * r, h - r + Math.sin(a) * r); } return pts; }
+/** Round sharp corners of a closed polygon (`round: true`), keeping arcs well inside adjacent edges. */
+function roundedPts(pts, radius) {
+  const n = pts.length / 2; if (n < 3 || radius <= 0) return pts;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const p = (i - 1 + n) % n, q = (i + 1) % n;
+    const ax = pts[p * 2], ay = pts[p * 2 + 1], bx = pts[i * 2], by = pts[i * 2 + 1], cx = pts[q * 2], cy = pts[q * 2 + 1];
+    const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by), r = Math.min(radius, l1 * .35, l2 * .35);
+    if (r <= 0.5) { out.push(bx, by); continue; }
+    const sx = bx - (bx - ax) / l1 * r, sy = by - (by - ay) / l1 * r, ex = bx + (cx - bx) / l2 * r, ey = by + (cy - by) / l2 * r;
+    for (let j = 0; j <= 4; j++) { const t = j / 4, u = 1 - t; out.push(u * u * sx + 2 * u * t * bx + t * t * ex, u * u * sy + 2 * u * t * by + t * t * ey); }
+  }
+  return out;
+}
+/** Mirror a local polygon (in 0..w, 0..h) when flipX/flipY is set. */
+function flipPts(pts, w, h, fx, fy) {
+  if (!fx && !fy) return pts;
+  return pts.map((v, i) => i % 2 ? (fy ? h - v : v) : (fx ? w - v : v));
+}
+const ROUNDABLE = new Set(['rect', 'diamond', 'triangle', 'hexagon', 'para', 'sticky', 'frame']);
+/** Shape geometry in local (0..w, 0..h) with optional corner rounding and flips applied. */
+function shapeForm(e, w, h, n = 48) {
+  const f = form(e.type, w, h, n);
+  let pts = f.pts, smooth = f.smooth;
+  if (e.round && ROUNDABLE.has(e.type)) { pts = roundedPts(pts, Math.min(w, h) * .18); smooth = true; }
+  if (e.flipX || e.flipY) {
+    pts = flipPts(pts, w, h, e.flipX, e.flipY);
+    const extra = f.extra?.map(x => ({ ...x, pts: flipPts(x.pts, w, h, e.flipX, e.flipY) }));
+    return { ...f, pts, smooth, ...(extra ? { extra } : {}) };
+  }
+  return { ...f, pts, smooth };
+}
 
 // ---- connectors ----
 const heads = e => ({ ha: e.ha || 'none', hb: e.hb || (e.type === 'arrow' ? 'arrow' : 'none') });
@@ -219,7 +330,7 @@ function polylineDistance(px, py, pts, loop) {
 function outline(e, n, flat = false) {
   if (e.type === 'pen') return { pts: absolute(e), closed: false };
   if (connector(e)) return { ...route(e), closed: false };
-  const f = form(e.type, e.w, e.h, n), pts = f.pts.map((v, i) => v + (i % 2 ? e.y : e.x));
+  const f = shapeForm(e, e.w, e.h, n), pts = f.pts.map((v, i) => v + (i % 2 ? e.y : e.x));
   if (e.r && !flat) for (let i = 0; i < pts.length; i += 2) { const q = turn(e, pts[i], pts[i + 1]); pts[i] = q.x; pts[i + 1] = q.y; }
   return { pts, closed: true, smooth: f.smooth };
 }
@@ -326,7 +437,7 @@ function walk(elements, id, dx, dy) {
  * @returns {{dx:number, dy:number, lines:number[][]}} the nudge and the guide segments [x0,y0,x1,y1] in world units
  */
 function guides(box, others, tol) {
-  const out = { dx: 0, dy: 0, lines: [] };
+  const out = { dx: 0, dy: 0, lines: [], gaps: [] };
   for (const axis of ['x', 'y']) {
     const size = axis === 'x' ? 'w' : 'h', cross = axis === 'x' ? 'y' : 'x', csize = axis === 'x' ? 'h' : 'w';
     const mine = [box[axis], box[axis] + box[size] / 2, box[axis] + box[size]];
@@ -343,7 +454,10 @@ function guides(box, others, tol) {
       const after = q[axis] + q[size] + gap, before = p[axis] - gap - box[size], mid = box[cross] + box[csize] / 2;
       for (const [want, from, to] of [[after, q[axis] + q[size], after], [before, before + box[size], p[axis]]]) if (Math.abs(want - box[axis]) < tol) {
         out[axis === 'x' ? 'dx' : 'dy'] = want - box[axis];
-        out.lines.push(axis === 'x' ? [from, mid, to, mid] : [mid, from, mid, to], axis === 'x' ? [p[axis] + p[size], mid, q[axis], mid] : [mid, p[axis] + p[size], mid, q[axis]]);
+        const a1 = axis === 'x' ? [from, mid, to, mid] : [mid, from, mid, to];
+        const a2 = axis === 'x' ? [p[axis] + p[size], mid, q[axis], mid] : [mid, p[axis] + p[size], mid, q[axis]];
+        out.lines.push(a1, a2);
+        out.gaps.push({ x: (a1[0] + a1[2]) / 2, y: (a1[1] + a1[3]) / 2, gap }, { x: (a2[0] + a2[2]) / 2, y: (a2[1] + a2[3]) / 2, gap });
         break;
       }
     }
@@ -390,25 +504,71 @@ function crumbs(elements, cam, w, h) {
   return elements.filter(e => closed(e) && inside(e, cam.x, cam.y) && (e.w * cam.z >= w * .85 || e.h * cam.z >= h * .85)).sort((p, q) => q.w * q.h - p.w * p.h);
 }
 
-// ---- strokes: clean, soft or sketchy, always the same for one element (its seed) ----
+// ---- strokes: clean, soft or sketchy (Rough.js-grade organic bowing + hachure fills, deterministic by seed) ----
 function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+/** Organic hand-drawn line between (ax,ay) and (bx,by): gentle bow, tiny endpoint offset and micro-overshoot. */
 function wobble(ax, ay, bx, by, amp, rand, out) {
-  const len = Math.hypot(bx - ax, by - ay), n = Math.max(2, Math.min(12, Math.round(len / 28))), nx = len ? -(by - ay) / len : 0, ny = len ? (bx - ax) / len : 0;
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+  if (len < 1e-6) { out.push(ax, ay, bx, by); return; }
+  const ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
+  const maxOff = Math.min(amp, len / 18), bow = (rand() - .5) * 2 * Math.min(amp * 1.15, len / 22);
+  const sOff = (rand() - .5) * maxOff * .8, eOff = (rand() - .5) * maxOff * .8;
+  const over = (rand() - .35) * maxOff * .75;
+  const sx = ax - ux * over + nx * sOff, sy = ay - uy * over + ny * sOff;
+  const ex = bx + ux * over + nx * eOff, ey = by + uy * over + ny * eOff;
+  const n = Math.max(3, Math.min(9, Math.round(len / 48) + 2));
   for (let i = 0; i <= n; i++) {
-    const t = i / n, edge = i === 0 || i === n ? .45 : 1, o = (rand() - .5) * 2 * amp * edge, along = (rand() - .5) * amp * .6;
-    out.push(ax + (bx - ax) * t + nx * o + (len ? (bx - ax) / len : 0) * along, ay + (by - ay) * t + ny * o + (len ? (by - ay) / len : 0) * along);
+    const t = i / n, bell = Math.sin(t * Math.PI);
+    const jitter = i === 0 || i === n ? 0 : (rand() - .5) * maxOff * .55;
+    out.push(sx + (ex - sx) * t + nx * (bow * bell + jitter), sy + (ey - sy) * t + ny * (bow * bell + jitter));
   }
 }
-/** A hand's version of one exact path: each straight edge wobbles; a curve drifts in and out along its length. */
+/** A hand's version of one exact path: straight edges get bowed passes; curves drift organically with slight overlap. */
 function roughen(base, rough, rand, out) {
-  const amp = rough === 1 ? 1.1 : 2.4, passes = rough === 1 ? 1 : 2, p = base.pts, n = p.length / 2;
+  const amp = rough === 1 ? 1.35 : 2.6, passes = rough === 1 ? 1 : 2, p = base.pts, n = p.length / 2;
   for (let pass = 0; pass < passes; pass++) {
     if (n > 12) {
-      const pts = [], phase = rand() * 6.283, lift = (rand() - .5) * amp, cx = p.reduce((s, v, i) => i % 2 ? s : s + v, 0) / n, cy = p.reduce((s, v, i) => i % 2 ? s + v : s, 0) / n, extra = base.closed && pass ? 2 : 0;
-      for (let i = 0; i < n + extra; i++) { const x = p[i % n * 2], y = p[i % n * 2 + 1], d = Math.hypot(x - cx, y - cy) || 1, o = Math.sin(i / n * 12.566 + phase) * amp * .7 + lift * .5; pts.push(x + (x - cx) / d * o, y + (y - cy) / d * o); }
+      const pts = [], phase = rand() * 6.283, lift = (rand() - .5) * amp, shx = (rand() - .5) * amp * .7, shy = (rand() - .5) * amp * .7;
+      const cx = p.reduce((s, v, i) => i % 2 ? s : s + v, 0) / n, cy = p.reduce((s, v, i) => i % 2 ? s + v : s, 0) / n;
+      const extra = base.closed ? (pass ? 3 : 1) : 0, step = Math.max(1, Math.floor(n / 48));
+      for (let i = 0; i < n + extra; i += step) {
+        const idx = i % n, x = p[idx * 2], y = p[idx * 2 + 1], d = Math.hypot(x - cx, y - cy) || 1;
+        const o = Math.sin(idx / n * 12.566 + phase) * amp * .55 + Math.cos(idx / n * 6.283 - phase) * amp * .35 + lift * .4;
+        pts.push(x + shx + (x - cx) / d * o, y + shy + (y - cy) / d * o);
+      }
+      if (!base.closed) pts.push(p[(n - 1) * 2] + shx, p[(n - 1) * 2 + 1] + shy);
       out.push({ pts, closed: base.closed && !extra, smooth: true });
     } else for (let i = 0; i < n - (base.closed ? 0 : 1); i++) { const j = (i + 1) % n, pts = []; wobble(p[i * 2], p[i * 2 + 1], p[j * 2], p[j * 2 + 1], amp, rand, pts); out.push({ pts, closed: false, smooth: true }); }
   }
+}
+/** Scanline hachure strokes clipped inside polygon `pts`, angled at `deg` degrees (Rough.js style). */
+function hachure(pts, deg, gap, rough, rand) {
+  const n = pts.length / 2; if (n < 3) return [];
+  const rad = deg * Math.PI / 180, c = Math.cos(rad), s = Math.sin(rad);
+  const rx = new Float64Array(n), ry = new Float64Array(n);
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = pts[i * 2], y = pts[i * 2 + 1];
+    rx[i] = x * c + y * s; ry[i] = -x * s + y * c;
+    if (ry[i] < minY) minY = ry[i]; if (ry[i] > maxY) maxY = ry[i];
+  }
+  const span = maxY - minY; if (span <= 1) return [];
+  const step = Math.max(gap, span / 96), amp = rough === 0 ? 0 : rough === 1 ? .85 : 1.5, out = [];
+  for (let y = minY + step * .5; y < maxY; y += step) {
+    const xs = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, y0 = ry[i], y1 = ry[j];
+      if ((y0 <= y && y1 > y) || (y1 <= y && y0 > y)) xs.push(rx[i] + (y - y0) / (y1 - y0) * (rx[j] - rx[i]));
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      if (xs[i + 1] - xs[i] < 1.5) continue;
+      const ax = xs[i] * c - y * s, ay = xs[i] * s + y * c, bx = xs[i + 1] * c - y * s, by = xs[i + 1] * s + y * c;
+      if (!amp) out.push([ax, ay, bx, by]);
+      else { const seg = []; wobble(ax, ay, bx, by, amp, rand, seg); out.push(seg); }
+    }
+  }
+  return out;
 }
 /** A pen stroke as the outline of a ribbon whose width follows the pressure at each point. */
 function ribbon(points, pr, width) {
@@ -434,6 +594,16 @@ function wrap(text, room, size, measure) {
 }
 const roughWidth = (text, size) => text.length * size * .56; // shortcut: main has no font to measure with, so an exported SVG may wrap a label one word early or late; measure in a hidden page if that matters
 const PAD = 10, LINE = 1.25;
+/** Compute world-unit { w, h, lines } for standalone text (auto-width or fixed-width wrapped). */
+function textBox(text, size, maxW, wrapOn, measure = roughWidth) {
+  const body = text || ' ';
+  if (wrapOn && maxW > 0) {
+    const lines = wrap(body, Math.max(size, maxW), size, measure);
+    return { w: Math.max(size, maxW), h: Math.max(size * LINE, lines.length * size * LINE), lines };
+  }
+  const lines = body.split('\n');
+  return { w: Math.max(size * .6, ...lines.map(l => measure(l, size))), h: lines.length * size * LINE, lines };
+}
 /** The height a shape needs for its label, in world units. */
 function labelHeight(e, measure = roughWidth) {
   if (!e.text) return 0;
@@ -447,16 +617,18 @@ function labelHeight(e, measure = roughWidth) {
  */
 function paint(e, measure = roughWidth, n = 48) {
   const k = K(e), w = e.w / k, h = e.h / k, out = [], rand = rng(e.seed), dash = e.dash === 'dashed' ? [e.width * 3 + 4, e.width * 2 + 4] : e.dash === 'dotted' ? [.01, e.width * 2 + 3] : null;
-  const line = (s, width = e.width, colour = e.stroke, dashed = dash) => out.push({ t: 'stroke', pts: s.pts, closed: !!s.closed, smooth: !!s.smooth, colour, width, ...(dashed ? { dash: dashed } : {}) });
+  const line = (s, width = e.width, colour = e.stroke, dashed = dash, alpha = 1) => out.push({ t: 'stroke', pts: s.pts, closed: !!s.closed, smooth: !!s.smooth, colour, width, ...(dashed ? { dash: dashed } : {}), ...(alpha < 1 ? { alpha } : {}) });
   const drawn = (base, rough) => { if (!rough) return [base]; const list = []; roughen(base, rough, rand, list); return list; };
+  const fontProp = e.font ? { font: e.font } : {};
   const label = (cx, cy, room, colour, backing) => {
-    const size = e.size / k, lines = wrap(e.text, Math.max(size, room), size, measure), height = lines.length * size * LINE;
+    const size = e.size / k, safe = Math.max(size, room), lines = wrap(e.text, safe, size, measure), height = lines.length * size * LINE;
+    const al = e.align || 'center', tx = al === 'left' ? cx - safe / 2 : al === 'right' ? cx + safe / 2 : cx;
     if (backing) { const width = Math.max(...lines.map(l => measure(l, size))) + size * .6; out.push({ t: 'fill', pts: [cx - width / 2, cy - height / 2, cx + width / 2, cy - height / 2, cx + width / 2, cy + height / 2, cx - width / 2, cy + height / 2], colour: 'paper', alpha: 1 }); }
-    out.push({ t: 'text', lines, x: cx, y: cy - height / 2 + size * .98, size, lh: size * LINE, align: 'center', colour });
+    out.push({ t: 'text', lines, x: tx, y: cy - height / 2 + size * .96, size, lh: size * LINE, align: al, colour, ...fontProp });
   };
-  if (e.type === 'image') return [{ t: 'image', ref: e.ref, w, h }];
+  if (e.type === 'image') return [{ t: 'image', ref: e.ref, w, h, ...(e.flipX ? { flipX: true } : {}), ...(e.flipY ? { flipY: true } : {}) }];
   if (e.type === 'card') { // §181: paper, a quiet edge, the snapshot or preview, a title and one muted line
-    const c = e.card, pad = 10, base = form('rect', w, h), title = Math.min(15, Math.max(9, w / 16)), small = title * .78;
+    const c = e.card, pad = 10, base = shapeForm(e, w, h), title = Math.min(15, Math.max(9, w / 16)), small = title * .78;
     out.push({ t: 'fill', pts: base.pts, colour: 'paper', alpha: 1 }); line(base, 1, 'muted', null);
     let y = pad;
     if (c.shot) { const ih = Math.max(0, Math.min(h * .6, h - pad * 2 - title * 2.6)); if (ih > 8) { out.push({ t: 'image', ref: c.shot, x: pad, y, w: w - pad * 2, h: ih }); y += ih + 8; } }
@@ -466,7 +638,11 @@ function paint(e, measure = roughWidth, n = 48) {
     if (c.sub && rest) out.push({ t: 'text', lines: wrap(c.sub, w - pad * 2, small, measure).slice(0, rest), x: pad, y: y + small, size: small, lh: small * LINE, align: 'left', colour: 'muted' });
     return out;
   }
-  if (e.type === 'text') { const size = e.size / k; return [{ t: 'text', lines: e.text.split('\n'), x: 0, y: size, size, lh: size * LINE, align: 'left', colour: e.stroke }]; }
+  if (e.type === 'text') {
+    const size = e.size / k, al = e.align || 'left', lines = e.wrap ? wrap(e.text, Math.max(size, w), size, measure) : e.text.split('\n');
+    const tx = al === 'center' ? w / 2 : al === 'right' ? w : 0;
+    return [{ t: 'text', lines, x: tx, y: size * .96, size, lh: size * LINE, align: al, colour: e.stroke, ...fontProp }];
+  }
   if (e.type === 'pen') {
     const p = e.points.map(v => v / k), shape = ribbon(p, e.pr, e.width * 1.6);
     if (e.pr && shape) out.push({ t: 'fill', pts: shape, colour: e.stroke, alpha: 1, smooth: true }); else line({ pts: p, closed: false, smooth: true }, e.width, e.stroke, null);
@@ -490,16 +666,23 @@ function paint(e, measure = roughWidth, n = 48) {
     if (e.text) { const mid = midpoint(q); label(mid.x, mid.y, 220, e.stroke, true); }
     return out;
   }
-  const base = form(e.type, w, h, n);
+  const base = shapeForm(e, w, h, n);
   if (e.type === 'frame') {
-    line({ pts: base.pts, closed: true }, 1, 'muted', [5, 4]);
-    out.push({ t: 'text', lines: [e.text || 'Frame'], x: 0, y: -7, size: 12, lh: 15, align: 'left', colour: 'muted' });
+    line({ pts: base.pts, closed: true, smooth: !!base.smooth }, 1, 'muted', [5, 4]);
+    out.push({ t: 'text', lines: [e.text || 'Frame'], x: 0, y: -7, size: 12, lh: 15, align: 'left', colour: 'muted', ...fontProp });
     return out;
   }
-  if (e.type === 'sticky') out.push({ t: 'fill', pts: base.pts, colour: e.stroke, alpha: .2 });
-  else if (e.fill) out.push({ t: 'fill', pts: base.pts, colour: e.fill, alpha: e.solid ? 1 : .12, smooth: !!base.smooth });
+  const fstyle = e.fill ? fillStyleOf(e) : null;
+  if (e.type === 'sticky') out.push({ t: 'fill', pts: base.pts, colour: e.fill || e.stroke, alpha: .22, smooth: !!base.smooth });
+  else if (e.fill) {
+    if (fstyle === 'hachure' || fstyle === 'cross') {
+      const gap = Math.max(5.5, e.width * 3.5 + 3), hw = Math.max(.9, e.width * .52), ha = e.fill === 'ink' ? .34 : .52, hrand = rng((e.seed ^ 0x9e3779b9) >>> 0);
+      for (const seg of hachure(base.pts, -41, gap, e.rough, hrand)) line({ pts: seg, closed: false, smooth: seg.length > 4 }, hw, e.fill, null, ha);
+      if (fstyle === 'cross') for (const seg of hachure(base.pts, 49, gap, e.rough, hrand)) line({ pts: seg, closed: false, smooth: seg.length > 4 }, hw, e.fill, null, ha);
+    } else out.push({ t: 'fill', pts: base.pts, colour: e.fill, alpha: fstyle === 'solid' ? 1 : .14, smooth: !!base.smooth });
+  }
   if (e.type !== 'sticky') { for (const s of drawn(base, e.rough)) line(s); for (const x of base.extra || []) for (const s of drawn(x, e.rough)) line(s); }
-  if (e.text) label(w / 2, e.type === 'cylinder' ? h / 2 + Math.min(h * .16, w * .3) / 2 : e.type === 'triangle' ? h * .62 : h / 2, w * (ROOM[e.type] || 1) - PAD * 2, e.type === 'sticky' ? 'ink' : e.fill && e.solid ? 'paper' : e.stroke, false);
+  if (e.text) label(w / 2, e.type === 'cylinder' ? h / 2 + Math.min(h * .16, w * .3) / 2 : e.type === 'triangle' ? h * (e.flipY ? .38 : .62) : h / 2, w * (ROOM[e.type] || 1) - PAD * 2, e.type === 'sticky' ? 'ink' : e.fill && fstyle === 'solid' ? 'paper' : e.stroke, false);
   return out;
 }
 
@@ -595,13 +778,20 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
   const b = union(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
   let body = clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`;
   for (const e of elements) {
-    body += `<g transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})">`;
+    body += `<g transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
     for (const p of paint(e)) {
-      const colour = xml(colours[p.colour] || colours.ink);
-      if (p.t === 'image') { if (images[p.ref]) body += `<image${p.x ? ` x="${f(p.x)}"` : ''}${p.y ? ` y="${f(p.y)}"` : ''} width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none" href="${xml(images[p.ref])}"/>`; }
-      else if (p.t === 'text') body += `<text font-family="${xml(font)}" font-size="${f(p.size)}" fill="${colour}"${p.align === 'center' ? ' text-anchor="middle"' : ''} xml:space="preserve">` + p.lines.map((l, i) => `<tspan x="${f(p.x)}" y="${f(p.y + i * p.lh)}">${xml(l)}</tspan>`).join('') + '</text>';
-      else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
-      else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}/>`;
+      const colour = xml(resolveColour(colours, p.colour));
+      if (p.t === 'image') {
+        if (images[p.ref]) {
+          const ft = p.flipX || p.flipY ? ` transform="translate(${p.flipX ? f(p.w) : 0} ${p.flipY ? f(p.h) : 0}) scale(${p.flipX ? -1 : 1} ${p.flipY ? -1 : 1})"` : '';
+          body += `<image${p.x ? ` x="${f(p.x)}"` : ''}${p.y ? ` y="${f(p.y)}"` : ''} width="${f(p.w)}" height="${f(p.h)}" preserveAspectRatio="none"${ft} href="${xml(images[p.ref])}"/>`;
+        }
+      } else if (p.t === 'text') {
+        const fam = p.font ? FONT_STACKS[p.font] || font : font;
+        const anc = p.align === 'center' ? ' text-anchor="middle"' : p.align === 'right' ? ' text-anchor="end"' : '';
+        body += `<text font-family="${xml(fam)}" font-size="${f(p.size)}" fill="${colour}"${anc} xml:space="preserve">` + p.lines.map((l, i) => `<tspan x="${f(p.x)}" y="${f(p.y + i * p.lh)}">${xml(l)}</tspan>`).join('') + '</text>';
+      } else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
+      else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}${p.alpha < 1 ? ` stroke-opacity="${p.alpha}"` : ''}/>`;
     }
     body += '</g>';
   }
@@ -661,8 +851,8 @@ function History(initial, cap = 200) {
 }
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
-const api = { sketchLayout, SHAPES, TYPES, COLOURS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, snap, enclosed, centre,
-  ANCHORS, anchorAt, pinned, form, outline, route, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
-  clipSegment, clipPolygon, merge, rng, ribbon, wrap, labelHeight, paint, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
+const api = { sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
+  ANCHORS, anchorAt, pinned, form, shapeForm, outline, route, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  clipSegment, clipPolygon, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

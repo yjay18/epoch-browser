@@ -163,5 +163,32 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const moved = { ...B, y: -400 }; p = C.absolute(C.rebind([A, moved, arrow])[2]);
     a.ok(near(p, 100, 30) && near([p[2], p[3]], 300, -400), 'both pins hold when a shape moves');
     const free = C.absolute(C.rebind([A, moved, { ...arrow, pa: undefined, pb: undefined }])[2]); a.ok(!near(free, 100, 30), 'an unpinned end slides to face the other shape'); }
+  // §309: expanded colours + 6-digit hex, hachure/cross-hatch fills, rounded corners, opacity, per-element font/align/wrap, intersect marquee, rotated local resize & flip
+  {
+    a.equal(C.COLOURS.length, 12);
+    const styled = C.element(el('rect', 10, 20, 140, 80, { stroke: '#1e293b', fill: '#38bdf8', fillStyle: 'hachure', round: true, op: .75, font: 'mono', align: 'right', text: 'API', size: 16 }));
+    a.deepEqual([styled.stroke, styled.fill, styled.fillStyle, styled.round, styled.op, styled.font, styled.align], ['#1e293b', '#38bdf8', 'hachure', true, .75, 'mono', 'right']);
+    for (const bad of [{ stroke: '#fff' }, { fill: '#123' }, { fill: 'blue', fillStyle: 'dots' }, { op: 0 }, { op: 1.5 }, { font: 'comic' }, { align: 'justify' }]) a.throws(() => C.element(el('rect', 0, 0, 10, 10, bad)), /Invalid drawing/);
+    const hPrims = C.paint(styled), cPrims = C.paint({ ...styled, fillStyle: 'cross' });
+    a.ok(hPrims.filter(p => p.t === 'stroke' && p.colour === '#38bdf8').length >= 4, 'hachure emits clipped hatch strokes');
+    a.ok(cPrims.filter(p => p.t === 'stroke' && p.colour === '#38bdf8').length > hPrims.filter(p => p.t === 'stroke' && p.colour === '#38bdf8').length, 'cross-hatch doubles hatch passes');
+    const svg = C.toSVG([styled], C.WHITE);
+    a.ok(svg.includes('opacity="0.75"') && svg.includes('text-anchor="end"') && svg.includes('Geist Mono') && svg.includes('#38bdf8'), 'SVG exports opacity, align, per-element font and custom hex');
+    const wrapped = C.element(el('text', 0, 0, 90, 60, { text: 'alpha beta gamma delta epsilon', size: 16, wrap: true, align: 'center', font: 'hand' }));
+    const wt = C.paint(wrapped)[0];
+    a.ok(wt.lines.length >= 2 && wt.align === 'center' && wt.x === 45 && wt.font === 'hand', 'wrapped text breaks lines inside box width');
+    const r = { x: 0, y: 0, w: 100, h: 60 };
+    a.equal(C.enclosed(box, { x: 80, y: 40, w: 50, h: 50 }), false);
+    a.equal(C.intersects(box, { x: 80, y: 40, w: 50, h: 50 }), true, 'intersect marquee catches partially overlapped shapes');
+    a.equal(C.intersects(box, { x: 120, y: 80, w: 50, h: 50 }), false);
+    const turned = el('rect', 100, 100, 120, 60, { r: Math.PI / 4 });
+    const leftLocal = { x: 100, y: 130 }, beforeAnchor = C.turn(turned, leftLocal.x, leftLocal.y);
+    const resized = C.localScale(turned, leftLocal, C.turn(turned, 260, 130), 'x', false, 1);
+    const afterAnchor = C.turn(resized, resized.x, resized.y + resized.h / 2);
+    a.ok(Math.abs(resized.w - 160) < 1e-6 && Math.abs(resized.h - 60) < 1e-6 && Math.hypot(beforeAnchor.x - afterAnchor.x, beforeAnchor.y - afterAnchor.y) < 1e-6, 'rotated local-space resize pins opposite world anchor');
+    const fl = C.flip(el('para', 0, 0, 100, 60), 'x'); a.equal(fl.flipX, true); a.equal(C.flip(fl, 'x').flipX, undefined);
+    const grp = C.rotateGroup([el('rect', 0, 0, 40, 40), el('rect', 100, 0, 40, 40)], 70, 20, Math.PI / 2);
+    a.ok(Math.abs(grp[0].r - Math.PI / 2) < 1e-6 && Math.abs(C.centre(grp[0]).x - 70) < 1e-6, 'multi-select rotation orbits around shared centre');
+  }
   console.log('w22-draw: geometry, strokes, undo, note block, store rules, backup, IPC and bridge passed');
 })().catch(e => { console.error(e); process.exit(1); });

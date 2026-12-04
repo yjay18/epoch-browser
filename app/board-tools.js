@@ -17,12 +17,12 @@ const bad = message => { throw Error(message || 'Invalid board input'); };
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= core.LIMITS.coord;
 const round = v => +v.toPrecision(6);
 const plain = (p, allowed) => p && typeof p === 'object' && !Array.isArray(p) && Object.keys(p).every(k => allowed.includes(k));
-const FIELDS = ['type', 'x', 'y', 'w', 'h', 'text', 'stroke', 'fill', 'dash', 'width', 'rough', 'from', 'to', 'route', 'points', 'size', 'ref'];
+const FIELDS = ['type', 'x', 'y', 'w', 'h', 'text', 'stroke', 'fill', 'fillColor', 'dash', 'width', 'rough', 'round', 'op', 'font', 'align', 'from', 'to', 'route', 'points', 'size', 'ref'];
 
 /** What the model is shown of a scene: small, rounded, capped. */
 function view(id, scene) {
   const list = scene.elements.slice(-MAX.read).map(e => ({ id: e.id, type: e.type, x: round(e.x), y: round(e.y), w: round(e.w), h: round(e.h), ...(e.text ? { text: e.text.slice(0, 400) } : {}),
-    ...(core.connector(e) ? { ...(e.a ? { from: e.a } : {}), ...(e.b ? { to: e.b } : {}), ...(e.route ? { route: e.route } : {}) } : {}), ...(e.stroke !== 'ink' ? { stroke: e.stroke } : {}), ...(e.fill ? { fill: e.solid ? 'solid' : 'tint' } : {}), ...(e.dash ? { dash: e.dash } : {}) }));
+    ...(core.connector(e) ? { ...(e.a ? { from: e.a } : {}), ...(e.b ? { to: e.b } : {}), ...(e.route ? { route: e.route } : {}) } : {}), ...(e.stroke !== 'ink' ? { stroke: e.stroke } : {}), ...(e.fill ? { fill: core.fillStyleOf(e), ...(e.fill !== e.stroke ? { fillColor: e.fill } : {}) } : {}), ...(e.dash ? { dash: e.dash } : {}), ...(e.round ? { round: true } : {}), ...(e.font ? { font: e.font } : {}), ...(e.align ? { align: e.align } : {}) }));
   return { board: id, paper: scene.paper, ...(scene.cover ? { cover: scene.cover } : {}), count: scene.elements.length, ...(scene.elements.length > list.length ? { showing: 'the newest ' + list.length } : {}), elements: list };
 }
 /** One model item laid over an element (a new one, or the one being changed). ids: ref or id -> element id. */
@@ -30,11 +30,24 @@ function apply(base, p, ids, rand) {
   const e = { ...base };
   if (p.type !== undefined) { if (!DRAWN.includes(p.type)) bad('Unknown type ' + String(p.type).slice(0, 40)); e.type = p.type; }
   for (const k of ['x', 'y', 'w', 'h']) if (p[k] !== undefined) { if (!num(p[k]) || (k === 'w' || k === 'h') && p[k] < 0) bad(); e[k] = p[k]; }
-  if (p.stroke !== undefined) { if (!core.COLOURS.includes(p.stroke)) bad('Unknown colour'); e.stroke = p.stroke; if (e.fill) e.fill = e.stroke; }
+  if (p.stroke !== undefined) { if (!core.validColour(p.stroke)) bad('Unknown colour'); e.stroke = p.stroke; if (e.fill && p.fillColor === undefined) e.fill = e.stroke; }
   if (p.width !== undefined) { if (!core.WIDTHS.includes(p.width)) bad(); e.width = p.width; }
   if (p.rough !== undefined) { if (!core.ROUGH.includes(p.rough)) bad(); e.rough = p.rough; }
   if (p.dash !== undefined) { if (!['solid', ...core.DASHES].includes(p.dash)) bad(); if (p.dash === 'solid') delete e.dash; else e.dash = p.dash; }
-  if (p.fill !== undefined) { if (!['none', 'tint', 'solid'].includes(p.fill)) bad(); delete e.fill; delete e.solid; if (p.fill !== 'none' && core.closed(e)) { e.fill = e.stroke; if (p.fill === 'solid') e.solid = true; } }
+  if (p.fill !== undefined) {
+    if (!['none', ...core.FILL_STYLES].includes(p.fill)) bad();
+    delete e.fill; delete e.solid; delete e.fillStyle;
+    if (p.fill !== 'none' && core.closed(e)) {
+      e.fill = p.fillColor && core.validColour(p.fillColor) ? p.fillColor : e.stroke;
+      if (p.fill === 'solid') e.solid = true;
+      else if (p.fill !== 'tint') e.fillStyle = p.fill;
+    }
+  }
+  if (p.fillColor !== undefined) { if (!core.validColour(p.fillColor)) bad('Unknown colour'); if (e.fill) e.fill = p.fillColor; }
+  if (p.round !== undefined) { if (typeof p.round !== 'boolean') bad(); if (p.round) e.round = true; else delete e.round; }
+  if (p.op !== undefined) { if (!num(p.op) || p.op < 0.05 || p.op > 1) bad(); if (p.op < 1) e.op = p.op; else delete e.op; }
+  if (p.font !== undefined) { if (!core.FONTS.includes(p.font)) bad(); e.font = p.font; }
+  if (p.align !== undefined) { if (!core.ALIGNS.includes(p.align)) bad(); e.align = p.align; }
   if (p.text !== undefined) { if (typeof p.text !== 'string' || p.text.length > core.LIMITS.text) bad(); if (p.text) e.text = p.text; else delete e.text; }
   if (core.connector(e)) {
     for (const [field, end] of [['from', 'a'], ['to', 'b']]) if (p[field] !== undefined) { const id = ids.get(p[field]); if (typeof p[field] !== 'string' || !id) bad('Unknown element ' + String(p[field]).slice(0, 40)); e[end] = id; }

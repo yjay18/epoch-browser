@@ -27,7 +27,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const again = await S("run('/draw')");
     check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('dot://draw')).length === 1, again);
     let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.DotDraw.state()');
-    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 11 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
+    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 14 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
     check('W22 the paper is white and the zoom reads 100%', await D("document.querySelector('.draw-page').dataset.paper === 'white' && document.querySelector('.draw-zoom-value').textContent === '100%' && getComputedStyle(document.querySelector('.draw-page')).backgroundColor === 'rgb(255, 255, 255)'"));
     check('W22 the page has no style elements or page errors', await D("!document.querySelector('style') && !document.querySelector('.draw-status').textContent"));
     wc.focus(); await D("document.querySelector('.draw-canvas').focus(); true");
@@ -67,6 +67,39 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     // the pen: a stroke keeps a width profile along its length (hold-to-tidy needs a painting window; see test/w22-draw.js for the recognition)
     key(wc, 'p'); await drag(wc, [[200, 520], [330, 522], [332, 600], [202, 602]]);
     check('W22 a pen stroke is saved with its width profile', !!await until(() => { const last = els(MAIN).at(-1); return last.type === 'pen' && last.pr?.length === last.points.length / 2 && last.points.length >= 4; }), els(MAIN).at(-1));
+    key(wc, 'Escape'); key(wc, 'Escape');
+
+    // §309: Text tool click stays focused and commits; drag creates a wrapping text box; inspector applies hachure fill & font; right-click context menu flips; tool lock Q toggles single-shot; laser leaves scene untouched
+    key(wc, 't');
+    await drag(wc, [[280, 110], [280, 110]]);
+    check('309 Text tool click opens and keeps textarea focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.DotDraw.state().editing === true")));
+    await wc.insertText('Hello Excalidraw'); key(wc, 'Escape');
+    const txt1 = await until(() => els(MAIN).find(e => e.type === 'text' && e.text === 'Hello Excalidraw'));
+    check('309 Text tool commits typed text', !!txt1 && !txt1.wrap, txt1);
+    key(wc, 't');
+    await drag(wc, [[860, 110], [1000, 180]]);
+    check('309 Text tool drag opens a wrapping text box', !!await until(() => D("document.activeElement?.classList.contains('draw-wrap')")));
+    await wc.insertText('One two three four five six seven eight'); key(wc, 'Escape');
+    const txt2 = await until(() => els(MAIN).find(e => e.type === 'text' && e.wrap === true));
+    check('309 Wrapped text box saves with wrap:true and multi-line height', !!txt2 && txt2.h > txt2.size * 2, txt2);
+    // tool lock Q toggles single-shot auto-return to select, leaving the new shape selected
+    key(wc, 'q');
+    check('309 Q unlocks tool lock for single-shot mode', !!await until(async () => (await state()).toolLock === false));
+    key(wc, 'r'); await drag(wc, [[600, 320], [720, 400]]);
+    check('309 Unlocked tool returns to Select after one shape', !!await until(async () => (await state()).tool === 'select' && (await state()).selected.length === 1));
+    const styledId = (await state()).selected[0];
+    // style inspector: hachure fill + mono font + right-click context menu flip
+    check('309 Left style inspector opens on selection', !!await until(() => D("!document.querySelector('.draw-inspector').hidden")));
+    await D("document.querySelector('.draw-inspector [aria-label=\"Background: blue\"]').click(); document.querySelector('.draw-inspector [aria-label=\"Fill: Hachure\"]').click(); document.querySelector('.draw-inspector [aria-label=\"Font: Mono\"]').click(); true");
+    check('309 Inspector applies independent background, hachure fill and font', !!await until(() => { const r1 = els(MAIN).find(e => e.id === styledId); return r1 && r1.fill === 'blue' && r1.fillStyle === 'hachure' && r1.font === 'mono'; }), els(MAIN).find(e => e.id === styledId));
+    await D("document.querySelector('.draw-canvas').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 660, clientY: 360 })); true");
+    check('309 Right-click canvas opens context menu', !!await until(() => D("[...document.querySelectorAll('.notes-menu button')].some(b => b.textContent === 'Flip horizontal')")));
+    await D("[...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Flip horizontal').click(); true");
+    check('309 Context menu Flip horizontal updates element', !!await until(() => els(MAIN).find(e => e.id === styledId)?.flipX === true));
+    key(wc, 'q'); await until(async () => (await state()).toolLock === true);
+    // laser pointer K leaves element count unchanged
+    const beforeLaser = els(MAIN).length; key(wc, 'k'); await drag(wc, [[250, 320], [450, 360]]);
+    check('309 Laser pointer draws ephemeral trail without mutating scene', (await state()).tool === 'laser' && els(MAIN).length === beforeLaser);
     key(wc, 'Escape'); key(wc, 'Escape');
 
     // deep zoom through the app's own zoom command: what is drawn far in or far out keeps its look and persists
