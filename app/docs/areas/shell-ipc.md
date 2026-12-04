@@ -89,6 +89,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 §187: `app.on('login')` asks in the bar (`http-auth` card with user name and password, shell replies only); the values go to Chromium and are never kept.
 
 §191: under auto-hide the vertical tab rail is a 4 px edge revealed over the page (`ui:rail-reveal`).
+§308: the rail's bottom arrow collapses it from 184 px to a 48 px column of icons (`ui:rail-collapse`); each profile keeps the choice in settings `tabRail.collapsed`.
 
 §199: presentation mode (sharing from Dot, or `/present`) hides other tabs' titles and the bookmarks row, holds notifications and blurs sensitive pages.
 

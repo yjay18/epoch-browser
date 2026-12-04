@@ -4782,6 +4782,10 @@
       "areas": ["voice-media", "tests"],
       "edges": [{"kind": "amends", "target": "290", "scope": "Paradox runs four acts under id paradox with 3->4 and 4->1 in-world handovers replacing 3->1"}]
     },
+    "308": {
+      "summary": "An arrow at the bottom of the vertical tab rail collapses it to a 48 px column of icons, kept per profile",
+      "areas": ["shell-ipc", "tests"]
+    },
     "307": {
       "summary": "Shadow play stages the city snap, animated paper light and separate rail projectors around the stair",
       "areas": ["voice-media"],

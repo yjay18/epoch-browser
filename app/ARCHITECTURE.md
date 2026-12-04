@@ -14600,10 +14600,6 @@ Its candles move toward the vanishing point before the camera turns to
 reveal the hoops. Act VI's wall crossing follows the paper fibres into
 the backlit projection.
 
-### Collapse the vertical tab rail
-
-The bottom arrow switches the rail between 184 px and a 48 px column of icons. Each profile stores its choice in `tabRail.collapsed`. The shell sends `ui:rail-collapse`, and every window receives the width choice through `layout:update`. Group renaming expands the rail before focusing the field.
-
 ## 305. Continuous camera moves in Shadow play
 
 The eight cues share camera positions, look targets and lens settings at
@@ -14656,3 +14652,14 @@ first lamp holds the loop in register as the other lights fan out. The
 solid flight keeps a strong cast while the last warm beam carries across
 the blue room. The gel fixtures color the air as well as the paper. Each
 posed view fits the illuminated shades inside the camera's framing.
+
+## 308. Collapsible vertical tab rail
+
+With vertical tabs on, an arrow at the bottom of the rail switches it between
+184 px with tab names and a 48 px column of icons. Collapsed tabs reuse the
+pinned-tab look and keep their tooltips; group labels shrink to a colour mark.
+Each profile keeps the choice in settings `tabRail.collapsed` rather than the
+look options, so it never adds a look-history version. The rail sends
+`ui:rail-collapse`; every window of the profile lays out again and receives
+`railCollapsed` with `layout:update`. Renaming a group expands the rail, and
+reveals an auto-hidden one, before focusing the field.
