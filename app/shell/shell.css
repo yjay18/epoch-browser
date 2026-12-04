@@ -404,7 +404,7 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root.auto-hide .bar { -webkit-app-region: no-drag; }
 :root.rail .bar { inset: 0; height: 100%; border-right: 1px solid var(--line); }
 :root.rail .row1 { height: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 8px; -webkit-app-region: no-drag; }
-:root.rail .row1 > :not(#tabs, #tabSearchBtn), :root.rail .row2, :root.rail #bookmarks { display: none; }
+:root.rail .row1 > :not(#tabs, #tabSearchBtn, #railToggle), :root.rail .row2, :root.rail #bookmarks { display: none; }
 /* one tab, label or pair per line; pinned tabs wrap into an icon grid at the top (27.6); the search button ends the list */
 :root.rail #tabs { display: flex; flex-flow: row wrap; align-content: flex-start; align-self: stretch; overflow-y: auto; overflow-x: hidden; flex: 0 1 auto; min-height: 0; gap: 5px; }
 :root.rail .tab { width: 100%; min-width: 0; flex: none; height: 34px; }
@@ -484,12 +484,12 @@ kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line-
 :root:not(.rail) #tabs > .tab.pinned:hover { --tint: color-mix(in srgb, var(--fg) 3%, transparent); }
 :root:not(.rail) #tabs > .tab.pinned[aria-selected="true"] { --tint: color-mix(in srgb, var(--fg) 5.5%, transparent); }
 :root:not(.rail) #tabs > .tab.pinned.dragging { --tint: color-mix(in srgb, var(--fg) 9%, transparent); z-index: 3; }
-.tab.pinned :is(.t, .x) { display: none; }
-:root.rail .tab.pinned { width: 32px; height: 32px; }
-.tab.pinned :is(.aud, .pipmark) { position: absolute; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); }
-.tab.pinned .aud { top: 1px; width:28px; height:28px; }
-.tab.pinned .pipmark { bottom: 1px; }
-.tab.pinned :is(.aud, .pipmark) svg { width: 8px; height: 8px; }
+:is(.tab.pinned, .rail-collapsed .tab) :is(.t, .x) { display: none; }
+:root.rail :is(.tab.pinned, .rail-collapsed .tab) { width: 32px; height: 32px; }
+:is(.tab.pinned, .rail-collapsed .tab) :is(.aud, .pipmark) { position: absolute; right: 1px; width: 12px; height: 12px; border-radius: 50%; background: var(--bg); }
+:is(.tab.pinned, .rail-collapsed .tab) .aud { top: 1px; width:28px; height:28px; }
+:is(.tab.pinned, .rail-collapsed .tab) .pipmark { bottom: 1px; }
+:is(.tab.pinned, .rail-collapsed .tab) :is(.aud, .pipmark) svg { width: 8px; height: 8px; }
 
 /* The speaker: shown while the tab plays sound or is muted; a click mutes or unmutes, never switches tabs */
 .tab .aud { width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 5px;
@@ -1000,3 +1000,10 @@ button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 
 :root.windows:not(.win-fs):not(.rail) .row1 { padding-left: 12px; padding-right: 150px; }
 .windows .lab-toggle, .windows #openLab { display: none; }
+
+:root.rail #railToggle { order: 1; margin-top: auto; flex: none; }
+:root.rail.rail-collapsed .row1 { align-items: center; padding-inline: 4px; }
+:root.rail.rail-collapsed #tabs { justify-content: center; }
+:root.rail.rail-collapsed .tab { justify-content: center; padding: 0; gap: 0; }
+:root.rail.rail-collapsed #tabSearchBtn { margin-top: auto; }
+:root.rail.rail-collapsed #railToggle { margin-top: 0; }

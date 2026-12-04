@@ -2493,7 +2493,17 @@ function setLookLayout(l) {
   if (typeof l.revealed === 'boolean') root.classList.toggle('bar-hidden', !l.revealed);
   if (Number.isInteger(l.barHeight)) { root.style.setProperty('--bar-h',l.barHeight+'px'); const base=l.barHeight-(l.bookmarks?28:0),row1=l.verticalTabs?44:base<81?34:38,row2=l.verticalTabs?44:base-row1-1; root.style.setProperty('--row1-height',row1+'px'); root.style.setProperty('--row2-height',row2+'px'); root.style.setProperty('--term-height',Math.min(34,row2-8)+'px'); }
 }
-dot.on('layout:update', setLookLayout);
+const railToggle = $('#railToggle');
+if (!isRail) railToggle.remove();
+else railToggle.onclick = () => call(dot.ui.collapseRail(!document.documentElement.classList.contains('rail-collapsed')));
+dot.on('layout:update', l => {
+  setLookLayout(l);
+  if (!isRail) return;
+  document.documentElement.classList.toggle('rail-collapsed', l.railCollapsed);
+  railToggle.setAttribute('aria-expanded', String(!l.railCollapsed));
+  railToggle.setAttribute('aria-label', railToggle.title = l.railCollapsed ? 'Expand tabs' : 'Collapse tabs');
+  railToggle.querySelector('use').setAttribute('href', l.railCollapsed ? '#g-forward' : '#g-back');
+});
 dot.on('looks:update', l => { setLookLayout(l.layout); });
 async function loadPluginCommands() { const r = await call(dot.plugins.list()); if (r.ok) pluginCmds = r.commands || []; }
 // a new start page brings its own commands: read them again (kept until the new list arrives; none open: read on the next one)

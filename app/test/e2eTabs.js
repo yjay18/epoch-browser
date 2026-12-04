@@ -479,7 +479,14 @@ module.exports = async h => {
     const P2a = await open('/r1', 'Rail one'), P2b = await open('/r2', 'Rail two'), P2c = await open('/r3', 'Rail three');
     const GR = m.group([P2a, P2b], { name: 'Rail' });
     const savedLayout = plugins.of(PT).data.layout;
-    plugins.of(PT).configure({ layout: { ...savedLayout, position: 'top', verticalTabs: true, autoHide: false, compact: false } }); WT.win.emit('resize');
+    const wantsCapture = !!process.env.DOT_RAIL_CAPTURE_DIR, savedPrefs = WT.viewPrefs.offscreen;
+    if (wantsCapture) WT.viewPrefs.offscreen = true;
+    try {
+      plugins.of(PT).configure({ layout: { ...savedLayout, position: 'top', verticalTabs: true, autoHide: false, compact: false } }); WT.win.emit('resize');
+    } finally {
+      if (savedPrefs === undefined) delete WT.viewPrefs.offscreen;
+      else WT.viewPrefs.offscreen = savedPrefs;
+    }
     const rail = await until(() => WT.tabRail && !WT.tabRail.webContents.isLoading() && WT.tabRail.getVisible() && WT.tabRail);
     if (rail) {
       const rw = rail.webContents, RJ = js => rw.executeJavaScript(js, true);
@@ -490,11 +497,51 @@ module.exports = async h => {
       const geo = await RJ(`(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { pin: r('.tab:not(.leaving).pinned').width, label: r('.glabel').width, tab: r('.tab:not(.leaving):not(.pinned)').width, btn: !!document.querySelector('#tabSearchBtn') && r('#tabSearchBtn').top > r('#tabs').top }; })()`);
       check('in the rail: pinned icon grid, aligned group labels, full-width tabs and search at the end', geo.pin <= 40 && geo.label > geo.pin && Math.abs(geo.label - geo.tab) < 1 && geo.tab > 120 && geo.btn
         && await T(`getComputedStyle(document.getElementById('tabSearchBtn')).display === 'none'`), geo);
+      const toggle = () => RJ("document.querySelector('#railToggle').click()");
+      check('the collapse arrow appears only in the rail', await RJ("!!document.querySelector('#railToggle').offsetWidth") && await T("!document.querySelector('#railToggle')"));
+      const store = plugins.of(PT), oldTheme = store.data.theme;
+      async function captureRail(state) {
+        const dir = process.env.DOT_RAIL_CAPTURE_DIR;
+        if (!dir) return;
+        fs.mkdirSync(dir, { recursive: true });
+        const { width, height } = rail.getBounds();
+        rw.debugger.attach();
+        try {
+          // Offscreen views paint at window size unless fitted to their native bounds.
+          await rw.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: false });
+          for (const theme of ['dot-dark', 'dot-light']) {
+            store.configure({ theme });
+            if (!await until(() => RJ('document.documentElement.dataset.dotTheme === ' + JSON.stringify(theme)))) throw Error('Rail theme failed to load');
+            await sleep(250); // Allow the hidden offscreen view to paint the new theme.
+            const image = await rw.capturePage(undefined, { stayHidden: true });
+            if (image.isEmpty()) throw Error('Empty rail capture');
+            fs.writeFileSync(path.join(dir, theme + '-' + state + '.png'), image.toPNG());
+          }
+        } finally {
+          await rw.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+          rw.debugger.detach();
+          store.configure({ theme: oldTheme });
+        }
+      }
+      await captureRail('expanded');
+      await toggle();
+      const boundsMatch = width => rail.getBounds().width === width && m.viewOf(m.activeId()).getBounds().x === rail.getBounds().x + width;
+      check('collapse resizes the rail and page and saves the profile choice', !!await until(() => boundsMatch(48)) && require('../settings-store').of(PT).get('tabRail').collapsed);
+      check('collapsed tabs keep their tooltip and hide title and close', await RJ(`(() => { const t = document.querySelector('.tab:not(.pinned):not([hidden]):not(.leaving)'); return !!t.title && t.offsetWidth === 32 && !t.querySelector('.t').offsetWidth && !t.querySelector('.x').offsetWidth; })()`));
+      await captureRail('collapsed');
+      mainExports.newWindow(PT, mm => mm.create());
+      const peer = mainExports.windowsOf(PT)[1];
+      check('another window starts collapsed', !!await until(() => peer?.tabRail?.getBounds().width === 48));
+      await toggle();
+      check('expanding restores both windows', !!await until(() => boundsMatch(184) && peer?.tabRail?.getBounds().width === 184));
+      if (peer) { const closed = new Promise(resolve => peer.win.once('closed', resolve)); peer.win.close(); await closed; }
       const rc = await rect(rw, `.tab:not(.leaving)[data-id="${P2c}"]`), ra = await rect(rw, `.tab:not(.leaving)[data-id="${P2a}"]`), rb = await rect(rw, `.tab:not(.leaving)[data-id="${P2b}"]`);
       await drag(rw, { x: rc.cx, y: rc.cy }, { x: rc.cx, y: (ra.cy + rb.cy) / 2 });
       check('a vertical drag in the rail joins a group at that gap', !!await until(() => JSON.stringify(m.groupOf(GR).tabs) === JSON.stringify([P2a, P2c, P2b])) && await drawn(rw), m.groupOf(GR));
+      await toggle();
+      await until(() => boundsMatch(48));
       menu = await groupMenu(GR, RJ); item(menu, 'Rename…').click();
-      check('with vertical tabs, Rename… opens the field in the rail, not in the bar', !!await until(() => RJ(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`)) && await T(`!document.querySelector('.glabel input')`));
+      check('with vertical tabs, Rename… opens the field in the rail, not in the bar', !!await until(() => RJ(`document.activeElement === document.querySelector('.glabel[data-group="${GR}"] input')`)) && await T(`!document.querySelector('.glabel input')`) && boundsMatch(184));
       type(rw, 'Rail two'); key(rw, 'Return'); // the old name is selected: typing replaces it
       check('and Enter there saves the name', !!await until(() => m.groupOf(GR).name === 'Rail two'), m.groupOf(GR));
       const rbtn = await rect(rw, '#tabSearchBtn'); await click(rw, { x: rbtn.cx, y: rbtn.cy });

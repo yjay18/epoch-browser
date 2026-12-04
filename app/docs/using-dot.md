@@ -273,6 +273,8 @@ dashboard definition; filters, grouping and visual templates change the displaye
 
 ## Looks and local plugins
 
+With vertical tabs on, use the arrow at the bottom to switch between tab names and icons.
+
 Open Settings › **Looks** for Dot dark (the default), Dot light, Paper on the bar/tabs, or a different installed
 background. Selections preview live. Top/bottom bar, auto-hide, vertical tabs and compact mode keep the existing
 keyboard commands. Automatic switching uses local day/night (07:00–19:00), macOS appearance, or your own schedule.

@@ -14600,6 +14600,10 @@ Its candles move toward the vanishing point before the camera turns to
 reveal the hoops. Act VI's wall crossing follows the paper fibres into
 the backlit projection.
 
+### Collapse the vertical tab rail
+
+The bottom arrow switches the rail between 184 px and a 48 px column of icons. Each profile stores its choice in `tabRail.collapsed`. The shell sends `ui:rail-collapse`, and every window receives the width choice through `layout:update`. Group renaming expands the rail before focusing the field.
+
 ## 305. Continuous camera moves in Shadow play
 
 The eight cues share camera positions, look targets and lens settings at

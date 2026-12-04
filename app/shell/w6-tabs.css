@@ -44,3 +44,7 @@
 :root.rail .glabel:not(.collapsed) { min-height: 34px; }
 :root.rail .glabel .gn { flex: 0 1 auto; overflow-wrap: anywhere; }
 :root.rail .tab.gend::after { bottom: -1px; border-radius: 0 0 1px 1px; }
+
+:root.rail.rail-collapsed .glabel { width: 32px; height: 20px; min-height: 20px; justify-content: center; padding: 0; }
+:root.rail.rail-collapsed .glabel :is(.gn,.gc), :root.rail.rail-collapsed .glabel::after { display: none; }
+:root.rail.rail-collapsed .glabel .gdot { width: 14px; height: 3px; background: var(--gc); }

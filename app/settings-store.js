@@ -33,6 +33,7 @@ const DEFAULTS = Object.freeze({
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
   vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
+  tabRail: { collapsed: false },
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
   sidebar: { enabled: false, notes: false, panels: [], width: 760 },
   reading: { size: 19, width: 720, language: 'en' },
@@ -192,6 +193,7 @@ const VALIDATE = {
     return { cap: int(v.cap, 1, 16, 'ghost tab cap'), session: oneOf(v.session, ['space', 'isolated'], 'session'), replay: oneOf(v.replay, ['off', '1h', '1d', '7d'], 'replay') };
   },
   vault(v) { v = withDefaults('vault', v); return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword') }; },
+  tabRail(v) { v = withDefaults('tabRail', v); return { collapsed: bool(v.collapsed, 'collapsed') }; },
   bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; },
   weather(v) {
     v = withDefaults('weather', v);
@@ -598,6 +600,8 @@ if (require.main === module) {
     assert.deepStrictEqual(set('vault', { enabled: false, onepassword: true }).value, { enabled: false, onepassword: true });
     bad('vault', { enabled: 'yes', onepassword: false }); bad('vault', { enabled: true, onepassword: 1 });
     assert.deepStrictEqual(set('bookmarks', { bar: true }).value, { bar: true });
+    assert.deepStrictEqual(set('tabRail', { collapsed: true }).value, { collapsed: true });
+    bad('tabRail', { collapsed: 'yes' }); bad('tabRail', []);
     bad('bookmarks', { bar: 'on' }); bad('bookmarks', []);
     assert.deepStrictEqual(set('weather', { show: false, city: 'Porto', lat: 41.14961, lon: -8.61099, units: 'f' }).value, { show: false, city: 'Porto', lat: 41.1496, lon: -8.611, units: 'f' });
     assert.deepStrictEqual(set('weather', { show: true, city: '', lat: 1, lon: 2 }).value, { show: true, city: '', lat: null, lon: null, units: '' });

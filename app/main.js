@@ -516,7 +516,9 @@ function layout(W) {
   const visibleH = autoHide && !shown ? 4 : W.barH, top = visibleH;
   // §191: under auto-hide the tab rail is a 4 px edge too; revealed, it lies over the page (the page keeps its width)
   const railShown = !autoHide || W.railRevealed || W.overlayOpen || W.prompts.size > 0;
-  const bottom = W.barBottom = !WINDOWS && options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : 184) : 0;
+  const railCollapsed = !!settings.of(W.profile).get('tabRail')?.collapsed;
+  const railWidth = railCollapsed ? 48 : 184;
+  const bottom = W.barBottom = !WINDOWS && options.position === 'bottom', rail = options.verticalTabs ? (autoHide ? 4 : railWidth) : 0;
   const right = W.dockOpen ? Math.min(DOCK_W, Math.floor((width - rail - (sidebar.state(W).enabled ? sidebar.STRIP : 0)) / 2)) : 0;
   const bg = motion.color(W.profile);
   if (WINDOWS) {
@@ -540,7 +542,7 @@ function layout(W) {
     W.win.contentView.addChildView(W.tabRail); wc.loadFile(path.join(__dirname, 'shell', 'index.html'), { query: { rail: '1' } }).catch(() => {});
   }
   if (W.tabRail) {
-    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: railShown ? 184 : 4, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -184 }, finishLeft);
+    motion.place(W.win, W.tabRail, { x: strip, y: bottom ? 0 : visibleH, width: railShown ? railWidth : 4, height: Math.max(0, height - visibleH) }, !!options.verticalTabs && !page, { x: -railWidth }, finishLeft);
     if (autoHide && railShown && options.verticalTabs && !page) W.win.contentView.addChildView(W.tabRail); // over the page
   }
   W.shellView.setVisible(!page);
@@ -561,7 +563,7 @@ function layout(W) {
   W.listenLayout?.();
   W.readAloudLayout?.();
   raiseShell(W);
-  send(W, 'layout:update', { ...options, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: visibleH > 4 });
+  send(W, 'layout:update', { ...options, railCollapsed, autoHide, fullscreen: W.winFs, pageLeft: left, pageRight: right, barHeight: W.barH, bookmarks: !!settings.of(W.profile).get('bookmarks')?.bar && !require('./presentation').onFor(W.profile), revealed: visibleH > 4 });
   pluginHost.layout(W.profile);
   dashboards.syncBackground(W.profile);
   W.memory?.track(W);
@@ -675,6 +677,11 @@ function syncMenu() { const W = focusedW(), fs = !!W && !!(W.fsTarget ?? W.winFs
 function send(W, channel, data) {
   // 27.6: a rename types into the rail with vertical tabs, else the bar. Reveal an auto-hidden bar before focusing it.
   const v = channel === 'tabs:edit-group' && alive(W) ? (W.tabRail?.getVisible() ? W.tabRail : W.shellView) : null;
+  if (v && v === W.tabRail) {
+    if (v.getBounds().width === 4) W.railRevealed = true;
+    if (settings.of(W.profile).get('tabRail').collapsed) settings.of(W.profile).set('tabRail', { collapsed: false });
+    layout(W);
+  }
   if (v && v === W.shellView && v.getBounds().height === 4) { W.barRevealed = true; layout(W); }
   if (W && W.shellView && !W.shellView.webContents.isDestroyed()) W.shellView.webContents.send(channel, data);
   if (W?.tabRail && !W.tabRail.webContents.isDestroyed() && ['tabs:update', 'looks:update', 'layout:update', 'split:update', 'incognito:update', 'tabs:edit-group'].includes(channel)) W.tabRail.webContents.send(channel, data);
@@ -1173,6 +1180,8 @@ function registerIpc() {
     return importKeysFrom(W, r.filePaths[0]);
   }, 'settings');
   handle('ui:focus-bar', ({ target, text }, { profile }) => { if (!['address','command','find','tabs'].includes(target) || text !== undefined && (typeof text !== 'string' || text.length > 200)) return BAD; focusShell(Wof(profile),target,text); return {ok:true}; }); // 'tabs': the rail's tab search button (27.6)
+  handle('ui:rail-collapse', ({ collapsed }, { W }) =>
+    typeof collapsed === 'boolean' ? settings.of(W.profile).set('tabRail', { collapsed }) : BAD);
   handle('ui:rail-reveal', ({ open }, { W }) => { // §191: the auto-hidden tab rail's edge; the sender's window
     if (typeof open !== 'boolean') return BAD;
     if (W.railRevealed !== open) { W.railRevealed = open; layout(W); }
@@ -1434,6 +1443,7 @@ app.whenReady().then(async () => {
     if (key === 'aiFeatures') { require('./looks').refresh(P); buildMenu(); }
     for (const W of windowsOf(P)) { // 27.3: every window of the profile
       if (!W.tabs) continue;
+      if (key === 'tabRail') layout(W);
       if (key === 'aiFeatures' && !settings.aiOn()) {
         stopAgent(W); setDock(W, false); setGhosts(W, false);
         if (W.panelId === '$schedules') sidebar.close(W);
