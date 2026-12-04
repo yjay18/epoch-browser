@@ -503,6 +503,10 @@ function register(c) {
     else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
       bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true);
+    } else if (format === 'excalidraw' && data === undefined) { // §310: Excalidraw v2 JSON export
+      const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
+      const pal = core.palette(d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg });
+      bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal), null, 2);
     } else throw Error('Invalid drawing');
     const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!result.canceled && result.filePath) output.write(result.filePath, bytes);

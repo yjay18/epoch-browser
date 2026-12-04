@@ -63,6 +63,7 @@ function element(e) {
   if (e.type === 'text' && e.wrap === true) out.wrap = true;
   if (e.flipX === true) out.flipX = true;
   if (e.flipY === true) out.flipY = true;
+  if (e.type === 'frame' && e.clip === true) out.clip = true;
   if (e.g !== undefined) { if (!ID.test(e.g)) bad(); out.g = e.g; }
   if (e.lock === true) out.lock = true;
   // §215: a turn in radians about the box's centre, for shapes (not frames), text and images
@@ -74,7 +75,7 @@ function element(e) {
   };
   if (linear(e.type)) {
     const p = e.points;
-    if (!Array.isArray(p) || p.length % 2 || p.length < 2 || p.length > LIMITS.points * 2 || e.type !== 'pen' && p.length !== 4 || !p.every(v => num(v))) bad();
+    if (!Array.isArray(p) || p.length % 2 || p.length < 2 || p.length > LIMITS.points * 2 || e.type !== 'pen' && (p.length < 4 || p.length > 200) || !p.every(v => num(v))) bad();
     out.points = p.slice();
     if (e.type === 'pen') { if (e.pr !== undefined) { if (!Array.isArray(e.pr) || e.pr.length !== p.length / 2 || !e.pr.every(v => num(v, 0, 1))) bad(); out.pr = e.pr.slice(); } }
     else {
@@ -285,28 +286,100 @@ function shapeForm(e, w, h, n = 48) {
 
 // ---- connectors ----
 const heads = e => ({ ha: e.ha || 'none', hb: e.hb || (e.type === 'arrow' ? 'arrow' : 'none') });
-/** The line a connector follows between its two ends (x0,y0)-(x1,y1): { pts, smooth }. */
-function routed(route, x0, y0, x1, y1, radius = 0) {
+/** Outward unit normal for a pinned box edge fraction [fx, fy], or null for corners/unpinned. */
+function pinNormal(f) {
+  if (!f) return null;
+  if (f[0] === 0 && f[1] === .5) return [-1, 0];
+  if (f[0] === 1 && f[1] === .5) return [1, 0];
+  if (f[1] === 0 && f[0] === .5) return [0, -1];
+  if (f[1] === 1 && f[0] === .5) return [0, 1];
+  return null;
+}
+/** Round interior vertices of an open polyline with quadratic corner arcs. */
+function roundOpen(corners, radius) {
+  const n = corners.length / 2;
+  if (!radius || n < 3) return corners;
+  const pts = [corners[0], corners[1]];
+  for (let i = 1; i < n - 1; i++) {
+    const ax = corners[(i - 1) * 2], ay = corners[(i - 1) * 2 + 1], bx = corners[i * 2], by = corners[i * 2 + 1], cx = corners[(i + 1) * 2], cy = corners[(i + 1) * 2 + 1];
+    const l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by), r = Math.min(radius, l1 / 2, l2 / 2);
+    if (r <= .5) { pts.push(bx, by); continue; }
+    const sx = bx - (bx - ax) / l1 * r, sy = by - (by - ay) / l1 * r, ex = bx + (cx - bx) / l2 * r, ey = by + (cy - by) / l2 * r;
+    for (let j = 0; j <= 4; j++) { const t = j / 4, u = 1 - t; pts.push(u * u * sx + 2 * u * t * bx + t * t * ex, u * u * sy + 2 * u * t * by + t * t * ey); }
+  }
+  pts.push(corners[(n - 1) * 2], corners[(n - 1) * 2 + 1]);
+  return pts;
+}
+/** Smooth Catmull-Rom spline passing through every control point of a multi-point curve (§310). */
+function catmullRom(pts, steps = 14) {
+  const n = pts.length / 2; if (n < 3) return pts;
+  const at = i => { const k = Math.max(0, Math.min(n - 1, i)); return [pts[k * 2], pts[k * 2 + 1]]; };
+  const out = [];
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = at(i - 1), [x1, y1] = at(i), [x2, y2] = at(i + 1), [x3, y3] = at(i + 2);
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps, t2 = t * t, t3 = t2 * t;
+      out.push(
+        .5 * (2 * x1 + (-x0 + x2) * t + (2 * x0 - 5 * x1 + 4 * x2 - x3) * t2 + (-x0 + 3 * x1 - 3 * x2 + x3) * t3),
+        .5 * (2 * y1 + (-y0 + y2) * t + (2 * y0 - 5 * y1 + 4 * y2 - y3) * t2 + (-y0 + 3 * y1 - 3 * y2 + y3) * t3)
+      );
+    }
+  }
+  out.push(pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]);
+  return out;
+}
+/** Orthogonal stub-exiting elbow path when one or both ends have explicit side normals (§310). */
+function stubElbow(x0, y0, x1, y1, dA, dB) {
+  const stub = Math.min(24, Math.max(8, Math.hypot(x1 - x0, y1 - y0) * .25));
+  const sx = dA ? x0 + dA[0] * stub : x0, sy = dA ? y0 + dA[1] * stub : y0;
+  const tx = dB ? x1 + dB[0] * stub : x1, ty = dB ? y1 + dB[1] * stub : y1;
+  const pts = [x0, y0];
+  if (dA) pts.push(sx, sy);
+  const hA = dA ? Math.abs(dA[0]) > 0 : Math.abs(tx - sx) >= Math.abs(ty - sy);
+  const hB = dB ? Math.abs(dB[0]) > 0 : hA;
+  if (hA === hB) {
+    if (hA) {
+      const mx = (sx + tx) / 2;
+      if ((dA && (mx - sx) * dA[0] < 0) || (dB && (tx - mx) * -dB[0] < 0)) {
+        const my = (sy + ty) / 2; pts.push(sx, my, tx, my);
+      } else pts.push(mx, sy, mx, ty);
+    } else {
+      const my = (sy + ty) / 2;
+      if ((dA && (my - sy) * dA[1] < 0) || (dB && (ty - my) * -dB[1] < 0)) {
+        const mx = (sx + tx) / 2; pts.push(mx, sy, mx, ty);
+      } else pts.push(sx, my, tx, my);
+    }
+  } else if (hA) pts.push(tx, sy);
+  else pts.push(sx, ty);
+  if (dB) pts.push(tx, ty);
+  pts.push(x1, y1);
+  // strip duplicate consecutive vertices
+  const clean = [pts[0], pts[1]];
+  for (let i = 2; i < pts.length; i += 2) if (Math.hypot(pts[i] - clean[clean.length - 2], pts[i + 1] - clean[clean.length - 1]) > 1e-6) clean.push(pts[i], pts[i + 1]);
+  return clean;
+}
+/** The line a 2-point connector follows between (x0,y0)-(x1,y1): { pts, smooth }. */
+function routed(route, x0, y0, x1, y1, radius = 0, dirA = null, dirB = null) {
   const dx = x1 - x0, dy = y1 - y0;
   if (route === 'curve') {
     const pts = [], horizontal = Math.abs(dx) >= Math.abs(dy), cx0 = horizontal ? x0 + dx / 2 : x0, cy0 = horizontal ? y0 : y0 + dy / 2, cx1 = horizontal ? x1 - dx / 2 : x1, cy1 = horizontal ? y1 : y1 - dy / 2;
     for (let i = 0; i <= 24; i++) { const t = i / 24, u = 1 - t; pts.push(u * u * u * x0 + 3 * u * u * t * cx0 + 3 * u * t * t * cx1 + t * t * t * x1, u * u * u * y0 + 3 * u * u * t * cy0 + 3 * u * t * t * cy1 + t * t * t * y1); }
     return { pts, smooth: true };
   }
-  if (route !== 'elbow' || Math.abs(dx) < 1e-9 * (Math.abs(dy) + 1) || Math.abs(dy) < 1e-9 * (Math.abs(dx) + 1)) return { pts: [x0, y0, x1, y1] };
+  if (route !== 'elbow') return { pts: [x0, y0, x1, y1] };
+  if (dirA || dirB) { const corners = stubElbow(x0, y0, x1, y1, dirA, dirB); return { pts: roundOpen(corners, radius) }; }
+  if (Math.abs(dx) < 1e-9 * (Math.abs(dy) + 1) || Math.abs(dy) < 1e-9 * (Math.abs(dx) + 1)) return { pts: [x0, y0, x1, y1] };
   const corners = Math.abs(dx) >= Math.abs(dy) ? [x0, y0, x0 + dx / 2, y0, x0 + dx / 2, y1, x1, y1] : [x0, y0, x0, y0 + dy / 2, x1, y0 + dy / 2, x1, y1];
-  if (!radius) return { pts: corners };
-  const pts = [corners[0], corners[1]]; // each corner becomes a short arc
-  for (let i = 1; i < 3; i++) {
-    const [ax, ay, bx, by, cx, cy] = corners.slice(i * 2 - 2, i * 2 + 4), l1 = Math.hypot(bx - ax, by - ay), l2 = Math.hypot(cx - bx, cy - by), r = Math.min(radius, l1 / 2, l2 / 2);
-    if (r <= 0) { pts.push(bx, by); continue; }
-    const sx = bx - (bx - ax) / l1 * r, sy = by - (by - ay) / l1 * r, ex = bx + (cx - bx) / l2 * r, ey = by + (cy - by) / l2 * r;
-    for (let j = 0; j <= 4; j++) { const t = j / 4, u = 1 - t; pts.push(u * u * sx + 2 * u * t * bx + t * t * ex, u * u * sy + 2 * u * t * by + t * t * ey); }
-  }
-  pts.push(corners[6], corners[7]); return { pts };
+  return { pts: roundOpen(corners, radius) };
+}
+/** Route a 2-point or multi-point connector (`pts` = [x0,y0, ...]). */
+function routedPts(route, pts, radius = 0, dirA = null, dirB = null) {
+  if (pts.length === 4) return routed(route, pts[0], pts[1], pts[2], pts[3], radius, dirA, dirB);
+  if (route === 'curve') return { pts: catmullRom(pts, 14), smooth: true };
+  return { pts: roundOpen(pts, radius), smooth: false };
 }
 /** A connector's path in world coordinates (what hit-testing and labels use). */
-function route(e) { const p = absolute(e); return routed(e.route, p[0], p[1], p[2], p[3]); }
+function route(e) { const p = absolute(e); return routedPts(e.route, p, 0, e.a && e.pa ? pinNormal(e.pa) : null, e.b && e.pb ? pinNormal(e.pb) : null); }
 function midpoint(pts) {
   let total = 0; const n = pts.length / 2, lens = [];
   for (let i = 1; i < n; i++) { const l = Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); lens.push(l); total += l; }
@@ -398,18 +471,21 @@ function rebind(elements) {
   const by = new Map(elements.map(e => [e.id, e])); let changed = false;
   const out = elements.map(e => {
     if (!connector(e) || !e.a && !e.b) return e;
-    const A = e.a && by.get(e.a), B = e.b && by.get(e.b), p = absolute(e), gap = 4 * K(e);
-    const ca = A ? centre(A) : { x: p[0], y: p[1] }, cb = B ? centre(B) : { x: p[2], y: p[3] };
-    let s = { x: p[0], y: p[1] }, t = { x: p[2], y: p[3] };
-    if (e.route === 'elbow') {
+    const A = e.a && by.get(e.a), B = e.b && by.get(e.b), p = absolute(e), m = p.length, gap = 4 * K(e);
+    const multi = m > 4;
+    const ca = A ? centre(A) : { x: p[0], y: p[1] }, cb = B ? centre(B) : { x: p[m - 2], y: p[m - 1] };
+    const aimA = multi ? { x: p[2], y: p[3] } : cb, aimB = multi ? { x: p[m - 4], y: p[m - 3] } : ca;
+    let s = { x: p[0], y: p[1] }, t = { x: p[m - 2], y: p[m - 1] };
+    if (e.route === 'elbow' && !multi) {
       const horizontal = Math.abs(cb.x - ca.x) >= Math.abs(cb.y - ca.y), forward = horizontal ? cb.x >= ca.x : cb.y >= ca.y;
       if (A) s = sides(A, gap)[horizontal ? (forward ? 0 : 2) : (forward ? 1 : 3)];
       if (B) t = sides(B, gap)[horizontal ? (forward ? 2 : 0) : (forward ? 3 : 1)];
-    } else { if (A) s = border(A, cb.x, cb.y, gap); if (B) t = border(B, ca.x, ca.y, gap); }
+    } else { if (A) s = border(A, aimA.x, aimA.y, gap); if (B) t = border(B, aimB.x, aimB.y, gap); }
     // a pinned end stays on its point of the shape however either shape moves
     if (A && e.pa) s = pinned(A, e.pa, gap); if (B && e.pb) t = pinned(B, e.pb, gap);
-    if (Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) + Math.abs(t.x - p[2]) + Math.abs(t.y - p[3]) < 1e-9 * (Math.abs(p[0]) + Math.abs(p[1]) + K(e))) return e;
-    changed = true; return { ...e, ...fromPoints([s.x, s.y, t.x, t.y]) };
+    if (Math.abs(s.x - p[0]) + Math.abs(s.y - p[1]) + Math.abs(t.x - p[m - 2]) + Math.abs(t.y - p[m - 1]) < 1e-9 * (Math.abs(p[0]) + Math.abs(p[1]) + K(e))) return e;
+    const next = p.slice(); next[0] = s.x; next[1] = s.y; next[m - 2] = t.x; next[m - 1] = t.y;
+    changed = true; return { ...e, ...fromPoints(next) };
   });
   return changed ? out : elements;
 }
@@ -649,26 +725,30 @@ function paint(e, measure = roughWidth, n = 48) {
     return out;
   }
   if (connector(e)) {
-    const p = e.points.map(v => v / k), path = routed(e.route, p[0], p[1], p[2], p[3], e.rough ? 0 : 8), { ha, hb } = heads(e), q = path.pts, m = q.length;
+    const p = e.points.map(v => v / k), dA = e.a && e.pa ? pinNormal(e.pa) : null, dB = e.b && e.pb ? pinNormal(e.pb) : null;
+    const path = routedPts(e.route, p, e.rough ? 0 : 8, dA, dB), { ha, hb } = heads(e), q = path.pts, m = q.length;
     for (const s of drawn({ pts: q, closed: false, smooth: path.smooth }, e.rough)) line({ ...s, smooth: s.smooth || !!path.smooth });
     const head = (kind, tx, ty, fx, fy) => {
       const len = Math.hypot(tx - fx, ty - fy); if (kind === 'none' || !len) return;
-      const ux = (tx - fx) / len, uy = (ty - fy) / len, size = Math.min(9 + e.width * 3, Math.hypot(p[2] - p[0], p[3] - p[1]) / 2);
+      const ux = (tx - fx) / len, uy = (ty - fy) / len, span = Math.max(len, Math.hypot(p[p.length - 2] - p[0], p[p.length - 1] - p[1])), size = Math.min(9 + e.width * 3, span / 2);
       if (kind === 'dot') { const r = 2.5 + e.width, pts = []; for (let i = 0; i < 16; i++) pts.push(tx - ux * r + Math.cos(i / 16 * 6.2832) * r, ty - uy * r + Math.sin(i / 16 * 6.2832) * r); out.push({ t: 'fill', pts, colour: e.stroke, alpha: 1 }); return; }
       if (kind === 'bar') { line({ pts: [tx - uy * size * .55, ty + ux * size * .55, tx + uy * size * .55, ty - ux * size * .55] }, e.width, e.stroke, null); return; }
       const a = Math.atan2(uy, ux), wing = [tx - Math.cos(a - .45) * size, ty - Math.sin(a - .45) * size, tx, ty, tx - Math.cos(a + .45) * size, ty - Math.sin(a + .45) * size];
       if (!e.rough) line({ pts: wing }, e.width, e.stroke, null);
       else for (let i = 0; i < 2; i++) { const pts = []; wobble(wing[i * 2], wing[i * 2 + 1], wing[i * 2 + 2], wing[i * 2 + 3], e.rough === 1 ? .6 : 1.3, rand, pts); line({ pts, smooth: true }, e.width, e.stroke, null); }
     };
-    // a head points along the straight run it sits on, however the corners are rounded
-    const first = routed(e.route, p[0], p[1], p[2], p[3]).pts, fm = first.length;
+    const first = routedPts(e.route, p, 0, dA, dB).pts, fm = first.length;
     head(hb, q[m - 2], q[m - 1], first[fm - 4], first[fm - 3]); head(ha, q[0], q[1], first[2], first[3]);
     if (e.text) { const mid = midpoint(q); label(mid.x, mid.y, 220, e.stroke, true); }
     return out;
   }
   const base = shapeForm(e, w, h, n);
   if (e.type === 'frame') {
-    line({ pts: base.pts, closed: true, smooth: !!base.smooth }, 1, 'muted', [5, 4]);
+    if (e.fill) {
+      const fs = fillStyleOf(e);
+      out.push({ t: 'fill', pts: base.pts, colour: e.fill, alpha: fs === 'solid' ? .22 : .06, smooth: !!base.smooth });
+    }
+    line({ pts: base.pts, closed: true, smooth: !!base.smooth }, 1, e.clip ? e.stroke || 'muted' : 'muted', e.clip ? null : [5, 4]);
     out.push({ t: 'text', lines: [e.text || 'Frame'], x: 0, y: -7, size: 12, lh: 15, align: 'left', colour: 'muted', ...fontProp });
     return out;
   }
@@ -759,6 +839,263 @@ function flowElements(graph, style, k, at, measure = roughWidth, rand = Math.ran
   return rebind([...shapes, ...links]);
 }
 
+// ---- §310: Mermaid flowchart & subgraph parser (zero external deps) ----
+/** Parse a Mermaid `flowchart`/`graph` snippet into { dir, nodes, edges, groups }, or null if not Mermaid. */
+function mermaid(text) {
+  if (typeof text !== 'string' || text.length > 20000) return null;
+  let src = text.replace(/\r/g, '').trim();
+  const fence = /^```(?:mermaid)?\s*\n([\s\S]*?)\n```$/i.exec(src);
+  if (fence) src = fence[1].trim();
+  const rawLines = src.split('\n').map(l => l.replace(/%%.*$/, '').trim()).filter(Boolean);
+  if (rawLines.length < 2) return null;
+  const head = /^(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i.exec(rawLines[0]);
+  if (!head) return null;
+  const dir = head[1].toUpperCase(), nodes = [], byKey = new Map(), edges = [], groups = [], groupStack = [];
+  const cleanLabel = s => s.trim().replace(/^"(.*)"$/, '$1').replace(/<br\s*\/?>/gi, '\n').slice(0, 160);
+  const parseNode = raw => {
+    const t = raw.trim(); if (!t) return null;
+    const m = /^([A-Za-z0-9_.-]+)(?:\s*(.*))?$/.exec(t);
+    if (!m) return null;
+    const key = m[1], rest = (m[2] || '').trim();
+    let type = null, round = false, label = null;
+    const shapes = [
+      [/^\[\(([\s\S]+)\)\]$/, 'cylinder', false], [/^\(\[([\s\S]+)\]\)$/, 'pill', false],
+      [/^\(\(\(([\s\S]+)\)\)\)$/, 'ellipse', false], [/^\(\(([\s\S]+)\)\)$/, 'ellipse', false],
+      [/^\{\{([\s\S]+)\}\}$/, 'hexagon', false], [/^\[\/([\s\S]+)\/\]$/, 'para', false],
+      [/^\{([\s\S]+)\}$/, 'diamond', false], [/^\(([\s\S]+)\)$/, 'rect', true], [/^\[([\s\S]+)\]$/, 'rect', false]
+    ];
+    for (const [re, tp, rd] of shapes) { const sm = re.exec(rest); if (sm) { type = tp; round = rd; label = cleanLabel(sm[1]); break; } }
+    let idx = byKey.get(key);
+    if (idx === undefined) {
+      idx = nodes.length; byKey.set(key, idx);
+      nodes.push({ key, label: label || key, type: type || 'rect', round: type ? round : true });
+    } else if (type) { nodes[idx].type = type; nodes[idx].round = round; if (label) nodes[idx].label = label; }
+    if (groupStack.length) { const g = groupStack[groupStack.length - 1]; if (!g.members.includes(idx)) g.members.push(idx); }
+    return idx;
+  };
+  const edgeRe = /(<-->|<==>|-\.\s*([^.\n]+?)\s*\.->|-\.->|-\.-|--\s+([^-\n]+?)\s+-->|--\s+([^-\n]+?)\s+---|==\s+([^=\n]+?)\s+==>|==>|===|-->|---)(?:\s*\|([^|\n]+)\|)?/;
+  for (const line of rawLines.slice(1)) {
+    for (const stmt of line.split(';').map(s => s.trim()).filter(Boolean)) {
+      if (/^(?:style|classDef|class|click|linkStyle|direction)\b/i.test(stmt)) continue;
+      if (/^end$/i.test(stmt)) { groupStack.pop(); continue; }
+      const sub = /^subgraph\s+(?:[A-Za-z0-9_.-]+\s*\[([^\]]+)\]|"([^"]+)"|(.+))$/i.exec(stmt);
+      if (sub) { const g = { title: cleanLabel(sub[1] || sub[2] || sub[3] || 'Group'), members: [] }; groups.push(g); groupStack.push(g); continue; }
+      // parse chained edges: A --> B -->|yes| C
+      let cur = stmt, prev = null;
+      while (cur) {
+        const em = edgeRe.exec(cur);
+        if (!em) {
+          const idx = parseNode(cur);
+          if (prev !== null && idx !== null) edges[edges.length - 1].to = idx;
+          break;
+        }
+        const left = cur.slice(0, em.index).trim(), op = em[1], lbl = cleanLabel(em[6] || em[2] || em[3] || em[4] || em[5] || '');
+        const from = left ? parseNode(left) : prev;
+        if (prev !== null && from !== null && edges.length && edges[edges.length - 1].to === null) edges[edges.length - 1].to = from;
+        const dashed = op.startsWith('-.'), bold = op.startsWith('==') || op === '<==>', bidir = op.startsWith('<');
+        const arrow = op.includes('>');
+        edges.push({ from, to: null, label: lbl || undefined, dash: dashed ? 'dashed' : undefined, width: bold ? 4 : undefined, type: arrow ? 'arrow' : 'line', ha: bidir ? 'arrow' : undefined, hb: arrow ? 'arrow' : 'none' });
+        prev = from; cur = cur.slice(em.index + em[0].length).trim();
+      }
+    }
+  }
+  const cleanEdges = edges.filter(e => e.from !== null && e.to !== null && e.from !== e.to);
+  return nodes.length >= 1 && nodes.length <= 120 && (cleanEdges.length > 0 || nodes.length >= 2) ? { dir, nodes, edges: cleanEdges, groups: groups.filter(g => g.members.length) } : null;
+}
+/** Lay a parsed Mermaid diagram out as Dot shapes, bound elbow arrows, and subgraph frames (§310). */
+function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math.random) {
+  const n = parsed.nodes.length, layer = new Array(n).fill(0), size = 16;
+  for (let pass = 0; pass < n; pass++) for (const e of parsed.edges) if (layer[e.to] <= layer[e.from] && layer[e.from] < n) layer[e.to] = layer[e.from] + 1;
+  const maxL = Math.max(0, ...layer);
+  const rev = parsed.dir === 'RL' || parsed.dir === 'BT';
+  const horiz = parsed.dir === 'LR' || parsed.dir === 'RL';
+  const layers = []; for (let i = 0; i < n; i++) { const l = rev ? maxL - layer[i] : layer[i]; (layers[l] = layers[l] || []).push(i); }
+  const cols = layers.filter(Boolean), maxCross = Math.max(1, ...cols.map(c => c.length));
+  const make = (type, extra = {}) => ({ id: id(rand), type, stroke: style.stroke || 'ink', width: style.width || 2, rough: style.rough ?? 1, seed: Math.floor(rand() * 0x7fffffff), ...(k !== 1 ? { k } : {}), ...(style.font ? { font: style.font } : {}), ...extra });
+  const shapes = new Array(n);
+  const allDims = cols.map(col => col.map(i => {
+    const nd = parsed.nodes[i], lines = nd.label.split('\n');
+    const tw = Math.max(...lines.map(l => measure(l, size)));
+    const mult = nd.type === 'diamond' ? 1.4 : nd.type === 'ellipse' ? 1.2 : 1;
+    const w = Math.max(116, Math.min(240, (tw + 52) * mult));
+    const h = nd.type === 'diamond' ? 96 : nd.type === 'cylinder' ? 88 : Math.max(58, lines.length * size * 1.25 + 32);
+    return { w, h };
+  }));
+  const globalW = Math.max(120, ...allDims.flat().map(d => d.w)), globalH = Math.max(60, ...allDims.flat().map(d => d.h));
+  let mainOff = 0;
+  cols.forEach((col, ci) => {
+    const dims = allDims[ci], maxW = Math.max(...dims.map(d => d.w)), maxH = Math.max(...dims.map(d => d.h));
+    col.forEach((i, row) => {
+      const nd = parsed.nodes[i], { w, h } = dims[row];
+      const cx = horiz ? mainOff + maxW / 2 : (row + (maxCross - col.length) / 2) * (globalW + 64) + globalW / 2;
+      const cy = horiz ? (row + (maxCross - col.length) / 2) * (globalH + 54) + globalH / 2 : mainOff + maxH / 2;
+      const e = { ...make(nd.type, { ...(nd.round ? { round: true } : {}), ...(style.fill ? { fill: style.fill, ...(style.fillStyle && style.fillStyle !== 'tint' ? { fillStyle: style.fillStyle } : {}), ...(style.fillStyle === 'solid' ? { solid: true } : {}) } : {}) }), x: at.x + (cx - w / 2) * k, y: at.y + (cy - h / 2) * k, w: w * k, h: h * k, text: nd.label, size: size * k };
+      const nh = Math.max(e.h, labelHeight(e, measure)); e.y -= (nh - e.h) / 2; e.h = nh; shapes[i] = e;
+    });
+    mainOff += (horiz ? maxW + 84 : maxH + 76);
+  });
+  const frames = parsed.groups.map(g => {
+    const b = union(g.members.map(i => shapes[i]).filter(Boolean)), pad = 34 * k;
+    return make('frame', { stroke: 'muted', width: 1, rough: 0, x: b.x - pad, y: b.y - pad, w: b.w + pad * 2, h: b.h + pad * 2, text: g.title, size: 13 * k });
+  });
+  const links = parsed.edges.map(ed => ({
+    ...make(ed.type, { ...(ed.width ? { width: ed.width } : {}), ...(ed.dash ? { dash: ed.dash } : {}), ...(ed.ha ? { ha: ed.ha } : {}), ...(ed.hb ? { hb: ed.hb } : {}), ...(ed.label ? { text: ed.label, size: 14 * k } : {}) }),
+    x: 0, y: 0, w: 0, h: 0, points: [0, 0, 0, 0], a: shapes[ed.from].id, b: shapes[ed.to].id, route: 'elbow',
+    ...fromPoints([shapes[ed.from].x, shapes[ed.from].y, shapes[ed.to].x, shapes[ed.to].y])
+  }));
+  return rebind([...frames, ...shapes, ...links]);
+}
+
+// ---- §310: Excalidraw (.excalidraw v2) lossless import & export ----
+const EX_FONT_IN = { 1: 'hand', 5: 'hand', 2: 'sans', 6: 'sans', 3: 'mono', 8: 'mono', 4: 'serif', 7: 'serif' };
+const EX_FONT_OUT = { hand: 5, sans: 6, mono: 8, serif: 4 };
+function normHex(c) {
+  if (typeof c !== 'string') return null;
+  const t = c.trim().toLowerCase();
+  if (!t || t === 'transparent' || t === 'none') return null;
+  if (t === '#1e1e1e' || t === '#000000' || t === '#000' || t === '#1b1b1d') return 'ink';
+  if (/^#[0-9a-f]{3}$/.test(t)) return '#' + t[1] + t[1] + t[2] + t[2] + t[3] + t[3];
+  return HEX.test(t) ? t : null;
+}
+/** Parse an Excalidraw v2 JSON file or clipboard payload into a validated Dot scene ({ v: 2, elements, paper }). */
+function fromExcalidraw(raw, rand = Math.random) {
+  let data = raw;
+  if (typeof raw === 'string') { if (raw.length > LIMITS.bytes) bad(); try { data = JSON.parse(raw); } catch { bad(); } }
+  if (!data || typeof data !== 'object' || !Array.isArray(data.elements) || (data.type !== 'excalidraw' && data.type !== 'excalidraw/clipboard')) bad();
+  const alive = data.elements.filter(e => e && typeof e === 'object' && !e.isDeleted);
+  const idMap = new Map(), grpMap = new Map(), boundText = new Map();
+  for (const e of alive) {
+    if (e.type === 'text' && e.containerId) { boundText.set(e.containerId, e); continue; }
+    if (e.id) idMap.set(e.id, id(rand));
+  }
+  const mapHead = h => h === 'arrow' || h === 'triangle' || h === 'triangle_outline' ? 'arrow' : h === 'dot' || h === 'circle' || h === 'circle_outline' ? 'dot' : h === 'bar' ? 'bar' : 'none';
+  const mapWidth = w => !num(w) ? 2 : w <= 1.5 ? 1 : w <= 3 ? 2 : 4;
+  const mapRough = r => !num(r) ? 1 : r <= 0 ? 0 : r === 1 ? 1 : 2;
+  const mapGroup = gs => { if (!Array.isArray(gs) || !gs.length) return undefined; const k = String(gs[0]); if (!grpMap.has(k)) grpMap.set(k, id(rand)); return grpMap.get(k); };
+  const out = [];
+  for (const e of alive) {
+    if (e.type === 'text' && e.containerId) continue;
+    const type = e.type === 'rectangle' ? 'rect' : e.type === 'freedraw' ? 'pen' : ['ellipse', 'diamond', 'line', 'arrow', 'text', 'frame'].includes(e.type) ? e.type : null;
+    if (!type || !num(e.x) || !num(e.y)) continue;
+    const stroke = normHex(e.strokeColor) || 'ink';
+    const fill = normHex(e.backgroundColor);
+    const fillStyle = fill ? (e.fillStyle === 'cross-hatch' ? 'cross' : e.fillStyle === 'solid' ? 'solid' : e.fillStyle === 'hachure' ? 'hachure' : 'tint') : undefined;
+    const dash = e.strokeStyle === 'dashed' || e.strokeStyle === 'dotted' ? e.strokeStyle : undefined;
+    const op = num(e.opacity, 5, 100) && e.opacity < 100 ? Math.max(.05, Math.min(1, Math.round(e.opacity) / 100)) : undefined;
+    const g = mapGroup(e.groupIds);
+    const r = num(e.angle) && Math.abs(e.angle) > 1e-6 && turnable({ type }) ? (((e.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) : undefined;
+    const base = {
+      id: idMap.get(e.id) || id(rand), type, x: e.x, y: e.y, w: Math.max(0, num(e.width) ? e.width : 0), h: Math.max(0, num(e.height) ? e.height : 0),
+      stroke, width: mapWidth(e.strokeWidth), rough: type === 'frame' ? 0 : mapRough(e.roughness),
+      seed: Number.isInteger(e.seed) && e.seed >= 0 ? (e.seed & 0x7fffffff) : Math.floor(rand() * 0x7fffffff),
+      ...(fill ? { fill, ...(fillStyle === 'solid' ? { fillStyle: 'solid', solid: true } : fillStyle && fillStyle !== 'tint' ? { fillStyle } : {}) } : {}),
+      ...(dash ? { dash } : {}), ...(e.roundness && ROUNDABLE.has(type) ? { round: true } : {}), ...(op ? { op } : {}), ...(g ? { g } : {}), ...(e.locked ? { lock: true } : {}), ...(r ? { r } : {})
+    };
+    if (linear(type)) {
+      const rawPts = Array.isArray(e.points) ? e.points : [[0, 0], [base.w || 40, base.h || 0]];
+      const abs = [];
+      for (const pt of rawPts) if (Array.isArray(pt) && num(pt[0]) && num(pt[1])) abs.push(e.x + pt[0], e.y + pt[1]);
+      if (abs.length < 4) continue;
+      if (type !== 'pen' && abs.length > 200) abs.length = 200;
+      if (type === 'pen' && abs.length > LIMITS.points * 2) abs.length = LIMITS.points * 2;
+      Object.assign(base, fromPoints(abs));
+      if (type === 'pen') {
+        if (Array.isArray(e.pressures) && e.pressures.length === abs.length / 2 && e.pressures.every(v => num(v, 0, 1))) base.pr = e.pressures.slice();
+      } else {
+        const a = e.startBinding?.elementId && idMap.get(e.startBinding.elementId);
+        const b = e.endBinding?.elementId && idMap.get(e.endBinding.elementId);
+        if (a) base.a = a; if (b) base.b = b;
+        if (e.elbowed) base.route = 'elbow'; else if (e.roundness && abs.length >= 6) base.route = 'curve';
+        const ha = mapHead(e.startArrowhead), hb = mapHead(e.endArrowhead);
+        if (ha !== 'none') base.ha = ha;
+        if (type === 'arrow' ? hb !== 'arrow' : hb !== 'none') base.hb = hb;
+        const bt = boundText.get(e.id);
+        if (bt && typeof bt.text === 'string' && bt.text.trim()) {
+          base.text = bt.text.slice(0, LIMITS.text); base.size = Math.max(8, num(bt.fontSize) ? bt.fontSize : 16);
+          if (EX_FONT_IN[bt.fontFamily]) base.font = EX_FONT_IN[bt.fontFamily];
+        }
+      }
+    } else if (type === 'text') {
+      const txt = typeof e.text === 'string' ? e.text.slice(0, LIMITS.text) : '';
+      if (!txt) continue;
+      base.text = txt; base.size = Math.max(8, num(e.fontSize) ? e.fontSize : 16);
+      if (EX_FONT_IN[e.fontFamily]) base.font = EX_FONT_IN[e.fontFamily];
+      if (ALIGNS.includes(e.textAlign)) base.align = e.textAlign;
+      if (e.autoResize === false && base.w > 0) base.wrap = true;
+      if (!base.w || !base.h) { const tb = textBox(txt, base.size, base.wrap ? base.w : 0, !!base.wrap); base.w = base.w || tb.w; base.h = base.h || tb.h; }
+    } else if (type === 'frame') {
+      if (typeof e.name === 'string' && e.name.trim()) { base.text = e.name.slice(0, LIMITS.text); base.size = 12; }
+    } else {
+      const bt = boundText.get(e.id);
+      if (bt && typeof bt.text === 'string' && bt.text.trim()) {
+        base.text = bt.text.slice(0, LIMITS.text); base.size = Math.max(8, num(bt.fontSize) ? bt.fontSize : 16);
+        if (EX_FONT_IN[bt.fontFamily]) base.font = EX_FONT_IN[bt.fontFamily];
+        if (ALIGNS.includes(bt.textAlign)) base.align = bt.textAlign;
+      }
+    }
+    out.push(base);
+  }
+  const bg = String(data.appState?.viewBackgroundColor || '').trim().toLowerCase();
+  const paper = bg && bg !== '#ffffff' && bg !== '#fff' && bg !== 'white' ? 'look' : 'white';
+  return scene({ v: 2, paper, hand: true, elements: rebind(out) });
+}
+/** Export a Dot scene (or element subset) as a standards-compliant Excalidraw v2 JSON object (§310). */
+function toExcalidraw(sc, pal = WHITE) {
+  const list = Array.isArray(sc) ? sc : sc.elements || [];
+  const out = [], now = Date.now();
+  const baseOf = (e, exType) => ({
+    id: e.id, type: exType, x: e.x, y: e.y, width: e.w, height: e.h, angle: e.r || 0,
+    strokeColor: resolveColour(pal, e.stroke),
+    backgroundColor: e.fill ? resolveColour(pal, e.fill) : e.type === 'sticky' ? resolveColour(pal, e.stroke) : 'transparent',
+    fillStyle: e.fill ? (fillStyleOf(e) === 'cross' ? 'cross-hatch' : fillStyleOf(e) === 'hachure' ? 'hachure' : 'solid') : 'hachure',
+    strokeWidth: e.width, strokeStyle: e.dash || 'solid', roughness: e.rough, opacity: Math.round((e.op ?? 1) * 100),
+    groupIds: e.g ? [e.g] : [], frameId: null, roundness: e.round ? { type: 3 } : null,
+    seed: e.seed, version: 1, versionNonce: e.seed ^ 1, isDeleted: false, boundElements: [], updated: now, link: null, locked: !!e.lock
+  });
+  for (const e of list) {
+    if (e.type === 'image' || e.type === 'card') continue;
+    if (e.type === 'text') {
+      const f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6);
+      out.push({ ...baseOf(e, 'text'), text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'left', verticalAlign: 'top', containerId: null, originalText: e.text, autoResize: !e.wrap, lineHeight: LINE });
+      continue;
+    }
+    if (e.type === 'frame') {
+      out.push({ ...baseOf(e, 'frame'), name: e.text || 'Frame' });
+      continue;
+    }
+    if (linear(e.type)) {
+      const abs = absolute(e), ox = abs[0], oy = abs[1], pts = [];
+      for (let i = 0; i < abs.length; i += 2) pts.push([abs[i] - ox, abs[i + 1] - oy]);
+      const exType = e.type === 'pen' ? 'freedraw' : e.type;
+      const item = { ...baseOf(e, exType), x: ox, y: oy, points: pts };
+      if (e.type === 'pen') { item.pressures = e.pr ? e.pr.slice() : []; item.simulatePressure = !e.pr; }
+      else {
+        const { ha, hb } = heads(e);
+        item.startBinding = e.a ? { elementId: e.a, focus: 0, gap: 4 } : null;
+        item.endBinding = e.b ? { elementId: e.b, focus: 0, gap: 4 } : null;
+        item.startArrowhead = ha === 'none' ? null : ha; item.endArrowhead = hb === 'none' ? null : hb;
+        if (e.route === 'elbow') item.elbowed = true;
+        if (e.route === 'curve') item.roundness = { type: 2 };
+      }
+      if (e.text) {
+        const tid = e.id + '_t', mid = midpoint(route(e).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
+        item.boundElements.push({ id: tid, type: 'text' });
+        out.push(item, { ...baseOf(e, 'text'), id: tid, x: mid.x - tb.w / 2, y: mid.y - tb.h / 2, width: tb.w, height: tb.h, angle: 0, backgroundColor: 'transparent', text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'center', verticalAlign: 'middle', containerId: e.id, originalText: e.text, autoResize: true, lineHeight: LINE });
+      } else out.push(item);
+      continue;
+    }
+    const exType = e.type === 'ellipse' ? 'ellipse' : e.type === 'diamond' ? 'diamond' : 'rectangle';
+    const item = baseOf(e, exType);
+    if (e.type === 'pill') item.roundness = { type: 3 };
+    if (e.text) {
+      const tid = e.id + '_t', f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, Math.max(e.size, e.w - 20), true);
+      item.boundElements.push({ id: tid, type: 'text' });
+      out.push(item, { ...baseOf(e, 'text'), id: tid, x: e.x + (e.w - tb.w) / 2, y: e.y + (e.h - tb.h) / 2, width: tb.w, height: tb.h, backgroundColor: 'transparent', text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'center', verticalAlign: 'middle', containerId: e.id, originalText: e.text, autoResize: true, lineHeight: LINE });
+    } else out.push(item);
+  }
+  return { type: 'excalidraw', version: 2, source: 'dot://draw', elements: out, appState: { viewBackgroundColor: pal.paper, gridSize: sc.grid ? 24 : null }, files: {} };
+}
+
 // ---- SVG ----
 /** SVG path data for one polyline; smooth ones run through their midpoints. */
 function pathData(s) {
@@ -770,15 +1107,38 @@ function pathData(s) {
   return d + (s.closed ? 'Z' : '');
 }
 const xml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]);
+/** The topmost clipping frame that owns element `elements[idx]`, or null (§310). */
+function clipFrameOf(elements, idx) {
+  const e = elements[idx];
+  if (!e || e.type === 'frame') return null;
+  const c = centre(e), ea = e.w * e.h;
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const f = elements[i];
+    if (f.type !== 'frame' || f.clip !== true || i === idx) continue;
+    if (connector(e) ? enclosed(e, f) : inside(f, c.x, c.y) && (idx > i || enclosed(e, f) || ea < f.w * f.h)) return f;
+  }
+  return null;
+}
+
 /**
  * A standalone SVG of the elements. colours: palette(...) for the scene's paper; images: { ref: dataURL };
  * clear: no paper behind. Each element is drawn in its own units inside a group that places and scales it.
  */
 function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = false, pad = 24) {
   const b = union(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
-  let body = clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`;
-  for (const e of elements) {
-    body += `<g transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
+  const clippers = elements.filter(e => e.type === 'frame' && e.clip === true);
+  let defs = '';
+  if (clippers.length) {
+    defs = '<defs>' + clippers.map(fr => {
+      const k = K(fr), base = shapeForm(fr, fr.w / k, fr.h / k);
+      const pts = base.pts.map((v, i) => v * k + (i % 2 ? fr.y : fr.x));
+      return `<clipPath id="clip-${fr.id}"><path d="${pathData({ pts, closed: true, smooth: base.smooth })}"/></clipPath>`;
+    }).join('') + '</defs>';
+  }
+  let body = defs + (clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`);
+  for (let idx = 0; idx < elements.length; idx++) {
+    const e = elements[idx], cf = clippers.length ? clipFrameOf(elements, idx) : null;
+    body += `<g${cf ? ` clip-path="url(#clip-${cf.id})"` : ''} transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
     for (const p of paint(e)) {
       const colour = xml(resolveColour(colours, p.colour));
       if (p.t === 'image') {
@@ -852,7 +1212,7 @@ function History(initial, cap = 200) {
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
 const api = { sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
-  ANCHORS, anchorAt, pinned, form, shapeForm, outline, route, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
-  clipSegment, clipPolygon, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
+  ANCHORS, anchorAt, pinned, form, shapeForm, outline, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

@@ -52,7 +52,7 @@ function apply(base, p, ids, rand) {
   if (core.connector(e)) {
     for (const [field, end] of [['from', 'a'], ['to', 'b']]) if (p[field] !== undefined) { const id = ids.get(p[field]); if (typeof p[field] !== 'string' || !id) bad('Unknown element ' + String(p[field]).slice(0, 40)); e[end] = id; }
     if (p.route !== undefined) { if (!['straight', ...core.ROUTES].includes(p.route)) bad(); if (p.route === 'straight') delete e.route; else e.route = p.route; }
-    if (p.points !== undefined) { if (!Array.isArray(p.points) || p.points.length !== 4 || !p.points.every(num)) bad(); Object.assign(e, core.fromPoints(p.points)); }
+    if (p.points !== undefined) { if (!Array.isArray(p.points) || p.points.length % 2 || p.points.length < 4 || p.points.length > 200 || !p.points.every(num)) bad(); Object.assign(e, core.fromPoints(p.points)); }
   } else if (p.from !== undefined || p.to !== undefined || p.route !== undefined || p.points !== undefined) bad('Only a line or arrow joins things');
   if (p.size !== undefined) { if (!num(p.size) || p.size <= 0) bad(); e.size = p.size; }
   if (!e.seed) e.seed = Math.floor(rand() * 0x7fffffff);

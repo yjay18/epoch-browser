@@ -4790,6 +4790,13 @@
         {"kind": "amends", "target": "215", "scope": "bundled Excalifont replaces OS cursive fallbacks; rotated local-space 8-handle resize and multi-select rotation"}
       ]
     },
+    "310": {
+      "summary": "/draw Wave 2: bendable multi-point curves & polylines, stub-exiting elbows, lossless .excalidraw v2 import/export, native Mermaid flowchart+subgraph parser, clipped frames, multi-select align and Frame Presentation Mode",
+      "areas": ["internal-pages-docs", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
+      ]
+    },
     "308": {
       "summary": "An arrow at the bottom of the vertical tab rail collapses it to a 48 px column of icons, kept per profile",
       "areas": ["shell-ipc", "tests"]

@@ -133,6 +133,57 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     destination = null;
     await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export SVG').click(); true");
     check('W22 Export SVG writes the scene on white paper', !!await until(() => destination?.endsWith('.svg') && fs.existsSync(destination) && /^<svg xmlns=.*fill="#ffffff"/.test(fs.readFileSync(destination, 'utf8'))), destination);
+    destination = null;
+    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export .excalidraw').click(); true");
+    check('W22 Export .excalidraw writes valid Excalidraw v2 JSON', !!await until(() => {
+      if (!destination?.endsWith('.excalidraw') || !fs.existsSync(destination)) return false;
+      const ex = JSON.parse(fs.readFileSync(destination, 'utf8'));
+      return ex.type === 'excalidraw' && ex.version === 2 && Array.isArray(ex.elements) && ex.elements.length > 0;
+    }), destination);
+
+    // §310 Wave 2: Mermaid paste (subgraph -> frame), Excalidraw clipboard paste, midpoint curve bend, frame clipping & presentation mode
+    {
+      wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true");
+      const beforeM = els(MAIN).length;
+      const mmd = 'flowchart LR\n  subgraph Core\n    A([Client]) -->|req| B{Auth?}\n  end\n  B -->|ok| C[(DB)]';
+      await wc.executeJavaScript(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(mmd)}); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, cancelable: true })); return true; })()`);
+      const afterM = await until(() => els(MAIN).length >= beforeM + 6 && els(MAIN));
+      check('W22 pasting Mermaid flowchart with subgraph creates frame, shapes and labelled arrows', !!afterM && afterM.some(e => e.type === 'frame' && e.text === 'Core') && afterM.some(e => e.type === 'cylinder' && e.text === 'DB') && afterM.some(e => e.type === 'arrow' && e.text === 'req'), afterM?.length);
+
+      // Excalidraw clipboard JSON paste
+      const beforeEx = els(MAIN).length;
+      const exClip = JSON.stringify({ type: 'excalidraw/clipboard', elements: [
+        { id: 'ex1', type: 'rectangle', x: 0, y: 0, width: 150, height: 70, strokeColor: '#2f6fde', backgroundColor: '#dbeafe', fillStyle: 'hachure', strokeWidth: 2, roughness: 1, opacity: 100, boundElements: [{ id: 'ex1t', type: 'text' }] },
+        { id: 'ex1t', type: 'text', x: 20, y: 20, width: 110, height: 24, text: 'Imported box', fontSize: 16, fontFamily: 5, containerId: 'ex1', strokeColor: '#2f6fde' }
+      ] });
+      await wc.executeJavaScript(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(exClip)}); document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, cancelable: true })); return true; })()`);
+      check('W22 pasting Excalidraw clipboard JSON imports shape with bound label', !!await until(() => els(MAIN).length === beforeEx + 1 && els(MAIN).some(e => e.text === 'Imported box')), els(MAIN).length - beforeEx);
+
+      // midpoint bend handle turns a straight 2-point arrow into a 3-point curve
+      nav.zoom('reset', P0); await until(async () => Math.abs((await wc.executeJavaScript('window.DotDraw.state().zoom')) - 1) < .05);
+      key(wc, 'a'); await drag(wc, [[340, 620], [580, 620]]);
+      const straight = await until(() => { const e = els(MAIN).at(-1); return e?.type === 'arrow' && e.points?.length === 4 && e; });
+      key(wc, 'Escape'); // switch to select tool while keeping the arrow selected
+      await until(async () => (await wc.executeJavaScript('window.DotDraw.state().tool')) === 'select');
+      const midPt = await wc.executeJavaScript(`(() => {
+        const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'), r = c.getBoundingClientRect();
+        const e = ${JSON.stringify(straight)};
+        const mx = e.x + (e.points[0] + e.points[2]) / 2, my = e.y + (e.points[1] + e.points[3]) / 2;
+        return [Math.round(r.left + (mx - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round(r.top + (my - s.camera.y) * s.zoom + c.clientHeight / 2)];
+      })()`);
+      await drag(wc, [midPt, [midPt[0], midPt[1] - 80]]);
+      const bent = await until(() => { const e = els(MAIN).find(x => x.id === straight?.id); return e && e.points.length === 6 && e.route === 'curve' && e; });
+      check('W22 dragging an arrow midpoint bends it into a 3-point curve', !!bent, { straight, midPt, now: els(MAIN).find(x => x.id === straight?.id) });
+
+      // frame Clip contents toggle in Inspector + Frame Presentation Mode
+      const fr = els(MAIN).find(e => e.type === 'frame' && e.text === 'Core');
+      await wc.executeJavaScript(`(() => { window.DotDraw.state(); return true; })()`);
+      // select frame via Find or click its label via keyboard/More -> Present frames directly
+      await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Present frames').click(); true");
+      check('W22 Present frames enters presentation mode with presenter HUD', !!fr && !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === true && document.querySelector('.draw-presenter')?.hidden === false && document.querySelector('.draw-page')?.classList.contains('draw-presenting')")));
+      key(wc, 'Escape');
+      check('W22 Escape exits presentation mode cleanly', !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === false && document.querySelector('.draw-presenter')?.hidden === true")));
+    }
 
     // the model's edit is a draft: Undo takes it back and keeps what the owner drew meanwhile; Keep keeps it
     const tool = require('../board-tools').session({ profile: P0, consent: { ask: async () => true }, shown: () => true });

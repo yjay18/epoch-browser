@@ -190,5 +190,56 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const grp = C.rotateGroup([el('rect', 0, 0, 40, 40), el('rect', 100, 0, 40, 40)], 70, 20, Math.PI / 2);
     a.ok(Math.abs(grp[0].r - Math.PI / 2) < 1e-6 && Math.abs(C.centre(grp[0]).x - 70) < 1e-6, 'multi-select rotation orbits around shared centre');
   }
+  { // §310 Wave 2: multi-point curved & polyline connectors, stub-exiting elbows, clipped frames, native Mermaid & Excalidraw v2 I/O
+    const multi = C.element({ id: C.id(), type: 'arrow', stroke: 'blue', width: 2, rough: 0, seed: 7, route: 'curve', ...C.fromPoints([0, 0, 80, -40, 160, 0]) });
+    a.equal(multi.points.length, 6, 'multi-point curved arrow keeps interior control point');
+    a.ok(C.route(multi).pts.length > 20 && C.route(multi).smooth === true, 'Catmull-Rom curve interpolates smoothly through interior points');
+    const a1 = el('rect', 0, 0, 80, 60), b1 = el('rect', 240, 0, 80, 60);
+    const boundMulti = C.rebind([a1, b1, { ...multi, a: a1.id, b: b1.id }])[2];
+    const movedMulti = C.rebind([a1, C.translate(b1, 40, 20), boundMulti])[2];
+    const absM = C.absolute(movedMulti);
+    a.equal(absM.length, 6, 'rebind preserves interior waypoints when bound shapes move');
+    a.ok(Math.abs(absM[2] - 80) < 1e-6 && Math.abs(absM[3] - (-40)) < 1e-6, 'interior waypoint stays fixed during rebind');
+    a.throws(() => C.element({ id: C.id(), type: 'line', stroke: 'ink', width: 2, rough: 0, seed: 1, x: 0, y: 0, w: 10, h: 10, points: new Array(202).fill(0) }), /Invalid drawing/);
+
+    // stub-exiting orthogonal elbows for pinned anchors
+    const stubbed = C.routedPts('elbow', [0, 0, 100, 100], 0, [1, 0], [0, -1]);
+    a.ok(stubbed.pts.length >= 8 && stubbed.pts[2] > 0 && stubbed.pts[3] === 0, 'pinned elbow leaves source horizontally along its normal stub');
+
+    // frame clipping (including protruding shapes whose centre lies inside the frame, excluding cross-frame arrows)
+    const fr = C.element(el('frame', 0, 0, 200, 150, { text: 'Viewport', size: 12, clip: true, fill: 'blue', round: true }));
+    const insideBox = el('rect', 140, 40, 100, 60, { fill: 'green' }); // centre (190, 70) inside fr, sticks out 40px right
+    const outsideBox = el('rect', 280, 40, 80, 60);
+    const crossArrow = { id: C.id(), type: 'arrow', stroke: 'ink', width: 2, rough: 0, seed: 2, ...C.fromPoints([150, 70, 290, 70]) };
+    const sceneEls = [fr, insideBox, outsideBox, crossArrow];
+    a.equal(C.clipFrameOf(sceneEls, 1)?.id, fr.id, 'protruding shape centred in clipping frame is clipped');
+    a.equal(C.clipFrameOf(sceneEls, 2), null, 'shape outside clipping frame is not clipped');
+    a.equal(C.clipFrameOf(sceneEls, 3), null, 'connector leaving clipping frame is not clipped');
+    const cSvg = C.toSVG(sceneEls, C.WHITE);
+    a.ok(cSvg.includes(`<clipPath id="clip-${fr.id}">`) && cSvg.includes(`clip-path="url(#clip-${fr.id})"`), 'SVG emits clipPath for clipping frames');
+
+    // native Mermaid parser + subgraph -> frame layout
+    const mText = 'flowchart LR\n  subgraph Auth\n    A([Client]) -->|HTTP| B{Valid?}\n  end\n  B -->|yes| C[(DB)]\n  B -. no .-> D[Error]';
+    const parsed = C.mermaid(mText);
+    a.ok(parsed && parsed.dir === 'LR' && parsed.nodes.length === 4 && parsed.edges.length === 3 && parsed.groups.length === 1, 'Mermaid parses direction, shapes, edge labels, dashed arrows and subgraph');
+    a.deepEqual(parsed.nodes.map(n => n.type), ['pill', 'diamond', 'cylinder', 'rect']);
+    a.equal(parsed.edges[1].label, 'yes'); a.equal(parsed.edges[2].dash, 'dashed');
+    const mEls = C.mermaidElements(parsed, { stroke: 'ink', width: 2, rough: 1 }, 1, { x: 0, y: 0 });
+    a.equal(mEls.filter(e => e.type === 'frame').length, 1, 'Mermaid subgraph becomes a Dot frame');
+    a.equal(mEls.filter(e => e.type === 'arrow').length, 3, 'Mermaid edges become bound Dot arrows');
+    a.equal(C.mermaid('not a diagram at all'), null);
+
+    // lossless .excalidraw v2 round-trip (including bound labels, multi-point curves, bindings, hachure/cross-hatch)
+    const exPayload = C.toExcalidraw({ v: 2, paper: 'white', hand: true, elements: [fr, insideBox, multi, el('text', 20, 200, 100, 24, { text: 'Caption', size: 18, font: 'mono' })] }, C.WHITE);
+    a.equal(exPayload.type, 'excalidraw'); a.equal(exPayload.version, 2);
+    const back = C.fromExcalidraw(exPayload);
+    a.equal(back.elements.length, 4, 'Excalidraw v2 round-trips frame, shape, multi-point arrow and text');
+    const backArrow = back.elements.find(e => e.type === 'arrow');
+    a.equal(backArrow.points.length, 6, 'Excalidraw import preserves multi-point arrow waypoints');
+    a.equal(backArrow.route, 'curve', 'Excalidraw roundness maps back to curved route');
+    const backText = back.elements.find(e => e.type === 'text');
+    a.equal(backText.text, 'Caption'); a.equal(backText.font, 'mono');
+    a.throws(() => C.fromExcalidraw({ type: 'other', elements: [] }), /Invalid drawing/);
+  }
   console.log('w22-draw: geometry, strokes, undo, note block, store rules, backup, IPC and bridge passed');
 })().catch(e => { console.error(e); process.exit(1); });

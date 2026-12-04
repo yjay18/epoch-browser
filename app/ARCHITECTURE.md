@@ -14698,3 +14698,47 @@ marquee, eraser preview trails, rotated local-space 8-handle resize, multi-selec
 rotation, live dimension/angle/spacing badges, and consistent Arrow-key nudging
 (with `Option+Arrow` for graph walking).
 
+## 310. /draw connectors, Mermaid, Excalidraw I/O, frame clipping and presentation (Wave 2)
+
+Amends §§161, 215, 224 and 309 with zero new IPC channels and zero external
+dependencies.
+
+- **Multi-point connectors and stub-exiting elbows (`pages/draw-core.js`,
+  `pages/draw.js`, `board-tools.js`):** Connectors accept up to 100 control
+  points (`4..200` even coordinates). `catmullRom()` renders smooth
+  interpolating curves through interior waypoints, `roundOpen()` rounds sharp
+  polyline corners, `stubElbow()` leaves pinned anchors perpendicularly via
+  clean stubs, and `rebind()` updates bound endpoints while keeping interior
+  waypoints fixed. On canvas, dragging a connector's midpoint handle inserts a
+  vertex (auto-curving straight 2-point connectors unless Shift is held),
+  dragging interior vertices reshapes the path, double-clicking an interior
+  vertex removes it, and tapping with Arrow/Line enters click-click-click
+  polyline mode (`Enter`/`Escape`/double-click/bind-to-shape finishes).
+- **Lossless `.excalidraw` v2 import and export (`pages/draw-core.js`,
+  `docs.js`, `pages/draw.js`):** `toExcalidraw()` and `fromExcalidraw()`
+  round-trip Excalidraw v2 scenes and clipboard payloads (merging/splitting
+  bound text labels, multi-point curves/arrows, bindings, hachure/cross-hatch
+  fills, fonts, opacity, rotation and groups). Export reuses the existing
+  `draw:export` channel with `format: 'excalidraw'`; import works via `More →
+  Import .excalidraw…`, canvas file drag-and-drop (`.excalidraw`, `.json` and
+  images), and clipboard paste.
+- **Native Mermaid flowcharts and subgraphs (`pages/draw-core.js`,
+  `pages/draw.js`):** `mermaid()` and `mermaidElements()` parse `flowchart` /
+  `graph` (`TD|TB|LR|RL|BT`), node shapes (`[box]`, `(round)`, `([pill])`,
+  `{diamond}`, `((ellipse))`, `[(cylinder)]`, `{{hexagon}}`, `[/para/]`),
+  edge labels/dashed/bold/bidirectional links, and `subgraph ... end` blocks as
+  Dot frames — available on direct paste, via `More → Insert Mermaid…`, and in
+  8 starter Library templates.
+- **Frame clipping, drop highlight, multi-select Align and Presentation Mode
+  (`pages/draw-core.js`, `pages/draw.js`, `pages/draw.css`,
+  `data/draw-symbols.json`):** Frames support optional `clip: true`,
+  background fill and Sharp/Round corners; `clipFrameOf()` clips elements
+  centred inside a clipping frame on both Canvas (`ctx.clip()`) and `toSVG()`
+  (`<clipPath>`) while leaving cross-frame connectors unclipped. Dragging
+  elements over a frame highlights the drop target; multi-select adds Align &
+  Distribute directly to the left inspector; `More → Present frames` (or
+  `⌥⌘P` / `Present from frame`) enters slide-deck presentation mode flying
+  frame-to-frame with keyboard navigation and built-in Laser pointer (`K`),
+  backed by 5 new 7×7 dot-matrix masks in `data/draw-symbols.json`.
+
+

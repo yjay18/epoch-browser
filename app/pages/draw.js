@@ -14,13 +14,15 @@ async function mount(root, api, id, { page = false } = {}) {
   root.classList.add('draw-page'); if (!page) root.classList.add('draw-embedded');
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const canvas = el('canvas', 'draw-canvas'), ctx = canvas.getContext('2d'), title = el('input', 'draw-title'), status = el('div', 'draw-status');
-  const bar = el('div', 'draw-bar'), zoomBox = el('div', 'draw-zoom'), trail = el('nav', 'draw-trail'), context = el('div', 'draw-context'), inspector = el('aside', 'draw-inspector'), finder = el('div', 'draw-find'), draftBar = el('div', 'draw-draft');
+  const bar = el('div', 'draw-bar'), zoomBox = el('div', 'draw-zoom'), trail = el('nav', 'draw-trail'), context = el('div', 'draw-context'), inspector = el('aside', 'draw-inspector'), finder = el('div', 'draw-find'), draftBar = el('div', 'draw-draft'), presenter = el('div', 'draw-presenter');
+  const fileIn = el('input'); fileIn.type = 'file'; fileIn.accept = '.excalidraw,.json'; fileIn.hidden = true;
   canvas.tabIndex = 0; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', 'Drawing canvas');
   title.maxLength = 200; title.setAttribute('aria-label', 'Drawing name'); status.setAttribute('role', 'status');
   bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Drawing tools'); context.setAttribute('role', 'toolbar'); context.setAttribute('aria-label', 'Selection');
   inspector.setAttribute('aria-label', 'Style inspector'); trail.setAttribute('aria-label', 'Where you are'); zoomBox.setAttribute('role', 'group'); zoomBox.setAttribute('aria-label', 'Zoom');
-  trail.hidden = context.hidden = inspector.hidden = finder.hidden = draftBar.hidden = true;
-  root.append(canvas, title, trail, inspector, status, finder, draftBar, context, zoomBox, bar);
+  presenter.setAttribute('role', 'toolbar'); presenter.setAttribute('aria-label', 'Presentation');
+  trail.hidden = context.hidden = inspector.hidden = finder.hidden = draftBar.hidden = presenter.hidden = true;
+  root.append(canvas, title, trail, inspector, status, finder, draftBar, context, zoomBox, bar, presenter, fileIn);
   const first = await api.get(id);
   if (!first.ok) { status.textContent = first.message || 'Drawing not found'; bar.hidden = title.hidden = zoomBox.hidden = true; return null; }
   window.dotPanelPresets.addMasks(first.symbols);
@@ -36,7 +38,7 @@ async function mount(root, api, id, { page = false } = {}) {
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, fillStyle: 'hachure', round: true, op: 1, font: null, align: null, dash: null, route: null, ha: null, hb: null, size: 16 };
   let styleClip = null, memClip = null;
-  let drag = null, draft = null, marquee = null, guideLines = [], guideGaps = [], aim = null, aimPin = null, hover = null, editing = null, space = false, anim = null, glide = null;
+  let drag = null, draft = null, poly = null, marquee = null, guideLines = [], guideGaps = [], aim = null, aimPin = null, dropFrame = null, hover = null, editing = null, space = false, anim = null, glide = null, present = null;
   let erasing = new Set(), eraseTrail = [], laserPts = [];
   let contextKey = '', inspKey = '', dirty = false, viewDirty = false, saving = null, timer = null, frame = 0, pal, bodySans = 'sans-serif', hits = [], hitAt = 0;
   cam = cam || { x: 0, y: 0, z: 1 };
@@ -82,16 +84,25 @@ async function mount(root, api, id, { page = false } = {}) {
   /** v: { x, y, z, w, h } a camera and its window. marks: collects where elements too small to draw are, for the dotted hint. */
   function paintScene(c, v, list, colours, marks) {
     const box = [-64, -64, v.w + 64, v.h + 64];
-    for (const e of list) {
+    const hasClip = list.some(x => x.type === 'frame' && x.clip === true);
+    for (let li = 0; li < list.length; li++) {
+      const e = list[li];
       const s = v.z * C.K(e), ox = (e.x - v.x) * v.z + v.w / 2, oy = (e.y - v.y) * v.z + v.h / 2, ew = e.w * v.z, eh = e.h * v.z, margin = (e.width * 2 + 24) * s;
       const bb = e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
       if (bx + bb.w * v.z < -margin || by + bb.h * v.z < -margin || bx > v.w + margin || by > v.h + margin) continue;
       const big = Math.max(ew, eh);
       if (big < .75) { if (marks) marks.push(ox, oy); continue; } // too small to see: skipped, and marked
+      const clipFr = hasClip ? C.clipFrameOf(list, li) : null;
+      if (clipFr) {
+        c.save();
+        const fk = C.K(clipFr), fs = v.z * fk, fox = (clipFr.x - v.x) * v.z + v.w / 2, foy = (clipFr.y - v.y) * v.z + v.h / 2;
+        const fb = C.shapeForm(clipFr, clipFr.w / fk, clipFr.h / fk);
+        trace(c, fb.pts, fox, foy, fs, true, fb.smooth); c.clip();
+      }
       let fade = (big < 1.5 ? (big - .75) / .75 : 1) * (e.op ?? 1);
       if (marks && erasing.has(e.id)) fade *= .22; // dim elements queued for deletion during eraser drag
       c.globalAlpha = fade; c.lineCap = c.lineJoin = 'round';
-      if (big < 5) { c.fillStyle = C.resolveColour(colours, e.stroke); c.fillRect(ox, oy, Math.max(1, ew), Math.max(1, eh)); continue; }
+      if (big < 5) { c.fillStyle = C.resolveColour(colours, e.stroke); c.fillRect(ox, oy, Math.max(1, ew), Math.max(1, eh)); if (clipFr) c.restore(); continue; }
       const huge = big > 20000 && !e.r;
       if (e.r) { c.save(); c.translate(ox + ew / 2, oy + eh / 2); c.rotate(e.r); c.translate(-ox - ew / 2, -oy - eh / 2); }
       for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768)) {
@@ -123,6 +134,7 @@ async function mount(root, api, id, { page = false } = {}) {
         }
       }
       if (e.r) c.restore();
+      if (clipFr) c.restore();
     }
     c.globalAlpha = 1;
   }
@@ -140,7 +152,15 @@ async function mount(root, api, id, { page = false } = {}) {
   };
   const screenBox = b => ({ x: sx(b.x), y: sy(b.y), w: b.w * cam.z, h: b.h * cam.z });
   const corners = b => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
-  const ends = e => { const p = C.absolute(e); return [[sx(p[0]), sy(p[1])], [sx(p[2]), sy(p[3])]]; };
+  /** All control-point vertices of a connector in screen px, and midpoint bend handles between adjacent vertices (§310). */
+  const connectorPts = e => { const p = C.absolute(e), out = []; for (let i = 0; i < p.length; i += 2) out.push([sx(p[i]), sy(p[i + 1])]); return out; };
+  const connectorMids = e => {
+    if (e.route === 'elbow') return [];
+    const pts = connectorPts(e), out = [];
+    for (let i = 0; i + 1 < pts.length; i++) out.push([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]);
+    return out;
+  };
+  const ends = e => { const p = C.absolute(e); return [[sx(p[0]), sy(p[1])], [sx(p[p.length - 2]), sy(p[p.length - 1])]]; };
   const single = () => selected.size === 1 ? chosen()[0] : null;
   // §309: single rotated element gets all 8 handles in its own rotated local frame; multi-select with rotated keeps corners
   const singleHandlesWorld = (e, pad = 5 / cam.z) => {
@@ -207,8 +227,16 @@ async function mount(root, api, id, { page = false } = {}) {
     if (hover && !drag) { const h = elements.find(x => x.id === hover); if (h) { const s = screenBox(h); ctx.globalAlpha = .45; if (h.r) traceTurned(h, 2 / cam.z); else ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4); ctx.globalAlpha = 1; } }
     if (aim) { const s = screenBox(aim); ctx.globalAlpha = .9; ctx.lineWidth = 2; if (aim.r) traceTurned(aim, 3 / cam.z); else ctx.strokeRect(s.x - 3, s.y - 3, s.w + 6, s.h + 6); ctx.lineWidth = 1; ctx.globalAlpha = 1; }
     if (aim) for (const f of C.ANCHORS) { const q = C.pinned(aim, f), on = aimPin === f; ctx.beginPath(); ctx.arc(sx(q.x), sy(q.y), on ? 5 : 3, 0, Math.PI * 2); ctx.globalAlpha = on ? 1 : .55; ctx.fill(); ctx.globalAlpha = 1; }
-    if (list.length && !editing) {
-      if (one && C.connector(one)) { for (const [x, y] of ends(one)) { ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); } ctx.fillStyle = pal.accent; }
+    if (dropFrame) {
+      const s = screenBox(dropFrame); ctx.save(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.globalAlpha = .8;
+      ctx.strokeRect(s.x - 2, s.y - 2, s.w + 4, s.h + 4); ctx.restore();
+    }
+    if (list.length && !editing && !present) {
+      if (one && C.connector(one)) {
+        for (const [x, y] of connectorMids(one)) { ctx.save(); ctx.globalAlpha = .65; ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); ctx.restore(); }
+        for (const [x, y] of connectorPts(one)) { ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 6.2832); ctx.fillStyle = pal.paper; ctx.fill(); ctx.stroke(); }
+        ctx.fillStyle = pal.accent;
+      }
       else {
         if (list.length > 1 && list.length <= 60) { ctx.globalAlpha = .45; for (const e of list) { const s = screenBox(e); if (e.r) traceTurned(e); else ctx.strokeRect(s.x, s.y, s.w, s.h); } ctx.globalAlpha = 1; }
         const s = screenBox(C.union(list)), b = { x: s.x - 5, y: s.y - 5, w: s.w + 10, h: s.h + 10 };
@@ -431,16 +459,31 @@ async function mount(root, api, id, { page = false } = {}) {
     popup(shapes, 'draw-shapes', menu => { for (const name of order) button(menu, 'draw-' + name, C.NAMES[name], () => { menu.hidePopover(); setTool(name); }, MORE.find(m => m[0] === name)[1]).setAttribute('role', 'menuitem'); });
   }
 
-  // ---- library: pieces to reuse, one click from the canvas (§169) ----
-  const LIB_KEY = 'dot-draw-library', STARTERS = [['Flow', 'Start -> Step -> Check\nCheck -> Done'], ['Tree', 'Root\n  Left\n  Right'], ['Cycle', 'Plan -> Build -> Test -> Plan'], ['Pipeline', 'Input -> Process -> Output']];
+  // ---- library: pieces to reuse, one click from the canvas (§169, §310) ----
+  const LIB_KEY = 'dot-draw-library', STARTERS = [
+    ['Flow', 'Start -> Step -> Check?\nCheck? -> Done'],
+    ['Architecture', 'flowchart LR\n  A([Client]) -->|HTTP| B[API Gateway]\n  B --> C{Auth?}\n  C -->|ok| D[(Database)]\n  C -. deny .-> E([401])'],
+    ['Auth Subgraph', 'flowchart TD\n  subgraph Auth Service\n    A[Login] --> B{MFA?}\n    B -->|yes| C[Verify OTP]\n  end\n  C --> D([Session])'],
+    ['Kanban', 'flowchart LR\n  subgraph Backlog\n    A[Audit] --- B[Spec]\n  end\n  subgraph In Progress\n    C[Build] --- D[Test]\n  end\n  subgraph Done\n    E[Ship]\n  end'],
+    ['Tree', 'Root\n  Left\n    Leaf A\n    Leaf B\n  Right'],
+    ['Cycle', 'Plan -> Build -> Measure -> Learn -> Plan'],
+    ['Pipeline', 'flowchart LR\n  A[/Input/] --> B[Transform] --> C[Validate] --> D[(Store)]'],
+    ['Decision', 'flowchart TD\n  A[Request] --> B{Cached?}\n  B -->|hit| C([Return])\n  B -->|miss| D[(Origin)] --> C']
+  ];
   let library = null, remote = null, fetched = !api.library;
   const libraryReady = fetched ? Promise.resolve() : api.library().then(r => { if (r?.ok) remote = r.library; }, () => {}).finally(() => { fetched = true; });
   function loadLibrary() {
     if (library) return library;
     let saved = remote, moved = false;
     if (!Array.isArray(saved)) { try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); moved = !!api.saveLibrary && Array.isArray(saved); } catch {} }
+    const baseSt = { stroke: 'ink', fill: null, dash: null, rough: 1, width: 2, size: 16 };
     library = Array.isArray(saved) ? saved.flatMap(it => { try { const list = C.scene({ v: 2, elements: it.elements }).elements; return list.length ? [{ name: String(it.name || 'Piece').slice(0, 60), elements: list }] : []; } catch { return []; } }).slice(0, 60)
-      : STARTERS.flatMap(([name, text]) => { const g = C.flow(text); return g ? [{ name, elements: C.flowElements(g, { ...style, stroke: 'ink', fill: null, dash: null, rough: 1, width: 2, size: 16 }, 1, { x: 0, y: 0 }, measure) }] : []; });
+      : STARTERS.flatMap(([name, text]) => {
+        const m = C.mermaid(text);
+        if (m) return [{ name, elements: C.mermaidElements(m, baseSt, 1, { x: 0, y: 0 }, measure) }];
+        const g = C.flow(text);
+        return g ? [{ name, elements: C.flowElements(g, baseSt, 1, { x: 0, y: 0 }, measure) }] : [];
+      });
     if (moved) Promise.resolve(api.saveLibrary(library)).then(r => { if (r?.ok) try { localStorage.removeItem(LIB_KEY); } catch {} }, () => {});
     return library;
   }
@@ -491,10 +534,93 @@ async function mount(root, api, id, { page = false } = {}) {
     ['Copy image', async () => { commitEditor(); return api.copy(picture(list, 4096)); }],
     !first.private && ['Export PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096) }); }],
     !first.private && ['Export SVG', async () => { commitEditor(); return await flush() && api.export(id, 'svg', ids); }],
+    !first.private && ['Export .excalidraw', async () => { commitEditor(); return await flush() && api.export(id, 'excalidraw', ids); }],
     !first.private && ['Export PDF', async () => { commitEditor(); return await flush() && api.export(id, 'pdf', { data: picture(list, 4096) }); }],
     !first.private && !whole && ['Export clear PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096, undefined, true) }); }]]; };
+
+  // ---- §310: Excalidraw import, Mermaid modal, and Frame Presentation Mode ----
+  function importExcalidraw(raw, dropAt) {
+    let parsed; try { parsed = C.fromExcalidraw(raw); } catch { status.textContent = 'Not a valid .excalidraw file'; return false; }
+    if (!parsed.elements.length) return false;
+    const wasEmpty = !elements.length, b = C.union(parsed.elements), k = kNow(), c = dropAt || middle();
+    const scaled = k === 1 ? parsed.elements : parsed.elements.map(e => {
+      const to = { x: b.x, y: b.y, w: b.w * k, h: b.h * k };
+      const y = C.scale(e, b, to);
+      return { ...y, k: +(C.K(e) * k).toPrecision(6), ...(e.size && e.type !== 'text' ? { size: e.size * k } : {}) };
+    });
+    const nb = C.union(scaled);
+    place(scaled.map(e => C.translate(e, c.x - nb.x - nb.w / 2, c.y - nb.y - nb.h / 2)));
+    if (wasEmpty) fitAll();
+    status.textContent = ''; return true;
+  }
+  fileIn.onchange = async () => {
+    const f = fileIn.files?.[0]; fileIn.value = ''; if (!f) return;
+    try { importExcalidraw(await f.text()); } catch { status.textContent = 'Could not read file'; }
+  };
+  function openMermaidModal() {
+    const modal = el('div', 'draw-modal'); modal.setAttribute('popover', 'manual'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-label', 'Insert Mermaid diagram');
+    const hd = el('div', 'draw-modal-hd', 'Insert Mermaid diagram');
+    const sub = el('div', 'draw-modal-sub', 'Flowcharts (`flowchart LR/TD`), shapes `[box]`, `{decision}`, `[(db)]`, `([pill])`, edge labels `-->|yes|`, and `subgraph` frames.');
+    const area = el('textarea', 'draw-modal-code'); area.spellcheck = false; area.setAttribute('aria-label', 'Mermaid source');
+    area.value = 'flowchart LR\n  subgraph Service\n    A([Client]) -->|request| B{Auth?}\n  end\n  B -->|ok| C[(Database)]\n  B -. deny .-> D([Login])';
+    const foot = el('div', 'draw-modal-foot'), count = el('span', 'draw-modal-sub'), btns = el('div', 'draw-modal-btns');
+    const cancel = el('button', 'doc-button', 'Cancel'); cancel.type = 'button';
+    const insert = el('button', 'doc-button', 'Insert'); insert.type = 'button';
+    const close = () => { modal.hidePopover(); modal.remove(); canvas.focus(); };
+    const update = () => { const m = C.mermaid(area.value); count.textContent = m ? `${m.nodes.length} nodes · ${m.edges.length} edges${m.groups.length ? ` · ${m.groups.length} frames` : ''}` : 'Write a flowchart/graph header…'; insert.disabled = !m; };
+    area.oninput = update;
+    area.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !insert.disabled) { e.preventDefault(); insert.click(); } };
+    cancel.onclick = close;
+    insert.onclick = () => {
+      const m = C.mermaid(area.value); if (!m) return;
+      const list = C.mermaidElements(m, style, kNow(), { x: 0, y: 0 }, measure), b = C.union(list), c = middle();
+      close(); place(list.map(x => C.translate(x, c.x - b.x - b.w / 2, c.y - b.y - b.h / 2)));
+    };
+    btns.append(cancel, insert); foot.append(count, btns); modal.append(hd, sub, area, foot);
+    root.append(modal); modal.showPopover(); update(); area.focus(); area.select();
+  }
+  const framesOrdered = () => elements.filter(e => e.type === 'frame').sort((a, b) => Math.round(a.y / 60) - Math.round(b.y / 60) || a.x - b.x);
+  function paintPresenter() {
+    if (!present) { presenter.hidden = true; return; }
+    presenter.replaceChildren(); presenter.hidden = false;
+    const f = present.frames[present.at];
+    button(presenter, 'draw-prev', 'Previous slide', () => presentStep(-1)).disabled = present.at <= 0;
+    presenter.append(el('span', 'draw-presenter-label', `${present.at + 1} / ${present.frames.length} · ${f.text || 'Frame'}`));
+    button(presenter, 'draw-next', 'Next slide', () => presentStep(1)).disabled = present.at >= present.frames.length - 1;
+    const lb = button(presenter, 'draw-laser', 'Laser pointer', () => { tool = tool === 'laser' ? 'select' : 'laser'; canvas.dataset.tool = tool === 'laser' ? 'draw' : 'select'; paintPresenter(); });
+    lb.setAttribute('aria-pressed', String(tool === 'laser'));
+    button(presenter, 'draw-close', 'Exit presentation', stopPresent);
+  }
+  function startPresent(startId) {
+    const frames = framesOrdered(); if (!frames.length) return;
+    commitEditor(); select([]);
+    const idx = startId ? Math.max(0, frames.findIndex(f => f.id === startId)) : 0;
+    present = { frames, at: idx, prevCam: { ...cam }, prevTool: tool };
+    tool = 'laser'; canvas.dataset.tool = 'draw';
+    root.classList.add('draw-presenting');
+    paintPresenter(); fitTo(frames[idx], .92); canvas.focus();
+  }
+  function presentStep(delta) {
+    if (!present) return;
+    const next = Math.max(0, Math.min(present.frames.length - 1, present.at + delta));
+    if (next === present.at) return;
+    present.at = next; paintPresenter(); fitTo(present.frames[next], .92);
+  }
+  function stopPresent() {
+    if (!present) return;
+    const prev = present; present = null;
+    root.classList.remove('draw-presenting'); presenter.hidden = true;
+    tool = prev.prevTool; canvas.dataset.tool = ['select', 'eraser', 'hand', 'text'].includes(tool) ? tool : 'draw';
+    fly(prev.prevCam, 260); paintBar(); paintInspector(); draw(); canvas.focus();
+  }
+
   function openMore() {
+    const frames = framesOrdered();
     rows(more, [['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
+      '-',
+      ['Insert Mermaid…', openMermaidModal],
+      ['Import .excalidraw…', () => fileIn.click()],
+      frames.length && ['Present frames', () => startPresent()],
       elements.length && ['Fit all', fitAll], elements.some(e => e.lock) && ['Unlock all', () => commit(elements.map(e => e.lock ? { ...e, lock: undefined } : e))], cover && ['Clear cover', () => { cover = null; changed(); }],
       ...(elements.length ? ['-', ...exporting(elements)] : [])]);
   }
@@ -507,7 +633,7 @@ async function mount(root, api, id, { page = false } = {}) {
     undo.disabled = !history.canUndo; redo.disabled = !history.canRedo;
   }
   function setTool(name) {
-    commitEditor(); tool = name;
+    commitEditor(); poly = null; draft = null; tool = name;
     canvas.dataset.tool = ['select', 'eraser', 'hand', 'text'].includes(name) ? name : 'draw';
     if (MORE.some(m => m[0] === name)) { recent = [name, ...recent.filter(n => n !== name)].slice(0, 5); try { localStorage.setItem('dot-draw-shapes', JSON.stringify(recent)); } catch {} }
     if (name !== 'select') select([]);
@@ -576,7 +702,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const mode = editing ? (editing.label ? 'edit-label' : 'edit-text') : list.length ? 'sel' : 'tool:' + tool;
     const key = [mode, paper, hand, list.map(e => e.id).join(),
       editing ? [editing.stroke, editing.font, editing.align, editing.size, editing.op].join() :
-      s0 ? [s0.type, s0.stroke, s0.fill, s0.fillStyle, s0.solid, s0.width, s0.dash, s0.rough, s0.round, s0.op, s0.font, s0.align, s0.size, s0.route, s0.ha, s0.hb, s0.g, list.length].join() :
+      s0 ? [s0.type, s0.stroke, s0.fill, s0.fillStyle, s0.solid, s0.width, s0.dash, s0.rough, s0.round, s0.clip, s0.op, s0.font, s0.align, s0.size, s0.route, s0.ha, s0.hb, s0.g, list.length].join() :
       [style.stroke, style.fill, style.fillStyle, style.width, style.dash, style.rough, style.round, style.op, style.font, style.align, style.size, style.route, style.ha, style.hb].join()
     ].join('|');
     if (key === inspKey && !inspector.hidden) return;
@@ -589,18 +715,19 @@ async function mount(root, api, id, { page = false } = {}) {
     };
     const isSel = !editing && list.length > 0;
     const isBox = e => C.closed(e) && !['frame', 'sticky', 'card'].includes(e.type);
-    const isFillable = e => isBox(e) || e.type === 'sticky';
+    const isFillable = e => isBox(e) || e.type === 'sticky' || e.type === 'frame';
     const isDashable = e => isBox(e) || C.connector(e);
     const isWord = e => e.type === 'text' || !!e.text || C.closed(e) && e.type !== 'frame';
     const boxes = isSel ? list.filter(isBox) : [];
     const stickies = isSel ? list.filter(e => e.type === 'sticky') : [];
+    const frames = isSel ? list.filter(e => e.type === 'frame') : [];
     const lines = isSel ? list.filter(C.connector) : [];
     const hasText = editing ? true : isSel ? list.some(isWord) : (tool === 'text' || C.SHAPES.includes(tool) && tool !== 'frame');
     const canStroke = editing ? !editing.label : isSel ? list.some(e => !['image', 'card', 'frame'].includes(e.type)) : tool !== 'frame';
-    const canFill = !editing && (isSel ? (boxes.length > 0 || stickies.length > 0) : (C.SHAPES.includes(tool) && tool !== 'frame'));
+    const canFill = !editing && (isSel ? (boxes.length > 0 || stickies.length > 0 || frames.length > 0) : (C.SHAPES.includes(tool) && tool !== 'frame'));
     const canLine = !editing && (isSel ? list.some(e => !['text', 'image', 'sticky', 'frame', 'card'].includes(e.type)) : (!['text', 'frame', 'sticky'].includes(tool)));
     const canDashRough = !editing && (isSel ? (boxes.length > 0 || lines.length > 0) : (tool !== 'pen' && tool !== 'text' && tool !== 'frame' && tool !== 'sticky'));
-    const canRound = !editing && (isSel ? boxes.some(e => ['rect', 'diamond', 'triangle', 'hexagon', 'para'].includes(e.type)) : ['rect', 'diamond', 'triangle', 'hexagon', 'para'].includes(tool));
+    const canRound = !editing && (isSel ? (boxes.some(e => ['rect', 'diamond', 'triangle', 'hexagon', 'para'].includes(e.type)) || frames.length > 0) : ['rect', 'diamond', 'triangle', 'hexagon', 'para', 'frame'].includes(tool));
     const canConnect = !editing && (isSel ? lines.length > 0 : (tool === 'line' || tool === 'arrow'));
 
     const cur = (field, fallback) => editing ? (editing[field] ?? fallback) : isSel ? (s0?.[field] ?? fallback) : (style[field] ?? fallback);
@@ -727,17 +854,25 @@ async function mount(root, api, id, { page = false } = {}) {
     }
 
     if (canRound) {
-      const curRound = isSel ? !!boxes[0]?.round : !!style.round;
+      const curRound = isSel ? !!(boxes[0]?.round || frames[0]?.round) : !!style.round;
       const es = sec('Edges'), erow = el('div', 'draw-row');
       for (const [rv, icon, lbl] of [[false, 'draw-round-0', 'Sharp'], [true, 'draw-round-1', 'Round']]) {
         const b = button(erow, icon, 'Edges: ' + lbl, () => {
           style.round = rv;
-          if (isSel) patch(isBox, e => ({ ...e, round: rv || undefined }));
+          if (isSel) patch(e => isBox(e) || e.type === 'frame', e => ({ ...e, round: rv || undefined }));
           else paintInspector();
         });
         b.setAttribute('aria-pressed', String(curRound === rv));
       }
       es.append(erow);
+    }
+    if (isSel && frames.length) {
+      const frSec = sec('Frame'), frRow = el('div', 'draw-row');
+      const clipOn = !!frames[0].clip;
+      const cb = button(frRow, 'draw-clip', 'Clip contents', () => patch(e => e.type === 'frame', e => ({ ...e, clip: !clipOn || undefined })));
+      cb.setAttribute('aria-pressed', String(clipOn));
+      button(frRow, 'draw-present', 'Present from frame', () => startPresent(frames[0].id));
+      frSec.append(frRow);
     }
 
     // 5. Connector routing & arrowheads
@@ -834,8 +969,18 @@ async function mount(root, api, id, { page = false } = {}) {
       os.append(slider);
     }
 
-    // 8. Layers & Actions (when selected)
+    // 8. Align (multi-select), Layers & Actions (when selected)
     if (isSel) {
+      if (list.length > 1) {
+        const alSec = sec('Align'), alRow = el('div', 'draw-row');
+        for (const [mode, lbl] of [['left', 'Align left'], ['centre', 'Align centre'], ['right', 'Align right'], ['across', 'Space across'], ['top', 'Align top'], ['middle', 'Align middle'], ['bottom', 'Align bottom'], ['down', 'Space down']]) {
+          button(alRow, 'draw-al-' + mode, lbl, () => {
+            const by = C.align(chosen().filter(x => !C.connector(x) || !x.a && !x.b), mode);
+            commit(elements.map(x => by.has(x.id) ? C.translate(x, ...by.get(x.id)) : x));
+          });
+        }
+        alSec.append(alRow);
+      }
       const ls = sec('Layers'), lrow = el('div', 'draw-row');
       button(lrow, 'draw-layer-back', 'Send to back', () => zOrder('back'));
       button(lrow, 'draw-layer-down', 'Send backward', () => zOrder('down'));
@@ -879,6 +1024,7 @@ async function mount(root, api, id, { page = false } = {}) {
     rows(anchor, [
       one && (one.type === 'text' || C.closed(one) || C.connector(one)) && ['Edit text', () => one.type === 'text' ? openText(one, one) : openLabel(one)],
       one && C.closed(one) && ['Dive in', () => dive(one)],
+      one && one.type === 'frame' && ['Present from frame', () => startPresent(one.id)],
       !main && ['Use as cover', () => { cover = C.union(now); changed(); }],
       document.documentElement.dataset.dotAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
       '-',
@@ -910,7 +1056,7 @@ async function mount(root, api, id, { page = false } = {}) {
 
   // ---- right-click canvas context menu (§309) ----
   canvas.oncontextmenu = e => {
-    e.preventDefault(); sizeNow(); commitEditor();
+    e.preventDefault(); if (present) return; sizeNow(); commitEditor();
     const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z);
     if (under && !selected.has(under.id)) select([under.id]);
     const at = { x: e.clientX, y: e.clientY };
@@ -920,6 +1066,9 @@ async function mount(root, api, id, { page = false } = {}) {
       elements.length && ['Select all', () => { tool = 'select'; canvas.dataset.tool = 'select'; select(elements.filter(x => !x.lock).map(x => x.id)); paintBar(); }],
       elements.length && ['Fit all', fitAll],
       ['Reset zoom', () => zoomAt(undefined, undefined, 1 / cam.z, true)],
+      '-',
+      ['Insert Mermaid…', openMermaidModal],
+      framesOrdered().length && ['Present frames', () => startPresent()],
       '-',
       ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid],
       ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand],
@@ -961,7 +1110,17 @@ async function mount(root, api, id, { page = false } = {}) {
     return { ...d.base, x: to.x < d.from.x ? d.from.x - w : d.from.x, y: to.y < d.from.y ? d.from.y - h : d.from.y, w, h };
   }
   const pin = (shape, p) => shape ? C.anchorAt(shape, p.x, p.y, 14 / cam.z) || undefined : undefined;
-  function linked(base, a, b, from, to, pa, pb) { const e = { ...base, a: a?.id, b: b?.id, pa: a ? pa : undefined, pb: b ? pb : undefined, ...C.fromPoints([from.x, from.y, to.x, to.y]) }; return C.rebind([...elements.filter(x => x.id !== e.id), e]).find(x => x.id === e.id); }
+  function linkedPoly(base, a, b, pts, pa, pb) { const e = { ...base, a: a?.id, b: b?.id, pa: a ? pa : undefined, pb: b ? pb : undefined, ...C.fromPoints(pts) }; return C.rebind([...elements.filter(x => x.id !== e.id), e]).find(x => x.id === e.id); }
+  function linked(base, a, b, from, to, pa, pb) { return linkedPoly(base, a, b, [from.x, from.y, to.x, to.y], pa, pb); }
+  function finishPoly(b, pb) {
+    if (!poly) return;
+    const p = poly; poly = null; draft = null; aim = null; aimPin = null;
+    if (p.pts.length >= 4) {
+      const made = linkedPoly(p.base, p.a, b, p.pts, p.pa, pb);
+      if (made && Math.hypot(made.w, made.h) * cam.z >= 4) { commit([...elements, made]); maybeReturnToSelect(); select([made.id]); }
+    }
+    paintBar(); paintInspector(); draw();
+  }
   const markErase = p => {
     eraseTrail.push({ x: p.x, y: p.y, t: performance.now() });
     for (const e of elements) if (!e.lock && !erasing.has(e.id) && C.hit(e, p.x, p.y, 8 / cam.z)) erasing.add(e.id);
@@ -981,6 +1140,21 @@ async function mount(root, api, id, { page = false } = {}) {
       return;
     }
     if (e.button !== 0) return;
+    if (present) {
+      if (tool === 'laser') { canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch {} if (laserPts.length) laserPts[laserPts.length - 1].cut = true; laserPts.push({ x: p.x, y: p.y, t: performance.now() }); drag = { kind: 'laser' }; draw(); }
+      return;
+    }
+    if (poly && (tool === 'line' || tool === 'arrow')) {
+      canvas.focus();
+      const b = bindable(p), targetB = b && b !== poly.a ? b : null, pb = pin(targetB, p);
+      const end = targetB ? C.centre(targetB) : snapped(p), n = poly.pts.length;
+      const sameLast = Math.hypot(sx(end.x) - sx(poly.pts[n - 2]), sy(end.y) - sy(poly.pts[n - 1])) < 10;
+      if (e.detail >= 2 || sameLast) { finishPoly(targetB, pb); return; }
+      poly.pts.push(end.x, end.y);
+      if (targetB || poly.pts.length >= 200) { finishPoly(targetB, pb); return; }
+      draft = linkedPoly(poly.base, poly.a, null, poly.pts, poly.pa, undefined);
+      draw(); return;
+    }
     if (tool === 'text') {
       // §309: click existing text/shape/connector to edit it; click or drag empty canvas for auto-width or wrapping text box
       const under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z);
@@ -993,14 +1167,26 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch {}
     if (tool === 'select') {
-      const one = single(), link = connectable(), end = one && C.connector(one) ? ends(one).findIndex(([x, y]) => near(e, x, y, 9)) : -1, dot = link ? dots(link).findIndex(([x, y]) => near(e, x, y, 9)) : -1, handle = end < 0 && dot < 0 ? handleAt(e) : -1;
-      const turnHandle = end < 0 && dot < 0 && handle < 0 && turnAt(), turning = turnHandle && near(e, turnHandle[0], turnHandle[1], 9);
-      const under = end < 0 && dot < 0 && handle < 0 && !turning && C.pick(elements, p.x, p.y, 6 / cam.z);
+      const one = single(), link = connectable();
+      const verts = one && C.connector(one) ? connectorPts(one) : [], vIdx = verts.findIndex(([x, y]) => near(e, x, y, 9));
+      const mIdx = one && C.connector(one) && vIdx < 0 ? connectorMids(one).findIndex(([x, y]) => near(e, x, y, 9)) : -1;
+      const onConn = vIdx >= 0 || mIdx >= 0;
+      const dot = !onConn && link ? dots(link).findIndex(([x, y]) => near(e, x, y, 9)) : -1, handle = !onConn && dot < 0 ? handleAt(e) : -1;
+      const turnHandle = !onConn && dot < 0 && handle < 0 && turnAt(), turning = turnHandle && near(e, turnHandle[0], turnHandle[1], 9);
+      const under = !onConn && dot < 0 && handle < 0 && !turning && C.pick(elements, p.x, p.y, 6 / cam.z);
       if (turning) {
         const list = chosen(), c = list.length === 1 ? C.centre(list[0]) : (() => { const u = C.union(list); return { x: u.x + u.w / 2, y: u.y + u.h / 2 }; })();
         drag = { kind: 'turn', list, one: list.length === 1 ? list[0] : null, c, from: Math.atan2(p.y - c.y, p.x - c.x), start: list.length === 1 ? (list[0].r || 0) : 0, angle: list.length === 1 ? (list[0].r || 0) : 0, base: elements };
-      } else if (end >= 0) drag = { kind: 'end', which: end, base: elements, target: one };
-      else if (dot >= 0) drag = { kind: 'link', base: { ...fresh('arrow', C.K(link)), route: 'elbow' }, a: link, from: C.centre(link), quick: true };
+      } else if (vIdx >= 0) {
+        if (vIdx === 0 || vIdx === verts.length - 1) drag = { kind: 'end', which: vIdx === 0 ? 0 : 1, base: elements, target: one };
+        else drag = { kind: 'bend', idx: vIdx, base: elements, target: one };
+      } else if (mIdx >= 0 && one.points.length + 2 <= 200) {
+        const abs = C.absolute(one), q = snapped(p);
+        abs.splice((mIdx + 1) * 2, 0, q.x, q.y);
+        const autoCurve = !one.route && one.points.length === 4 && !e.shiftKey;
+        const target = { ...one, ...(autoCurve ? { route: 'curve' } : {}), ...C.fromPoints(abs) };
+        drag = { kind: 'bend', idx: mIdx + 1, base: elements, target, from: p };
+      } else if (dot >= 0) drag = { kind: 'link', base: { ...fresh('arrow', C.K(link)), route: 'elbow' }, a: link, from: C.centre(link), quick: true };
       else if (handle >= 0) {
         const list = chosen(), o = handle < 4 ? (handle + 2) % 4 : 4 + (handle - 2) % 4;
         if (one) {
@@ -1025,11 +1211,18 @@ async function mount(root, api, id, { page = false } = {}) {
     drag = { kind: 'shape', base: fresh(tool), from: snapped(p), sx: e.offsetX, sy: e.offsetY };
   };
   function hovering(e) {
+    if (present) { canvas.style.cursor = ''; return; }
     const p = world(e); let cursor = '', over = null, pins = null;
+    if (poly && (tool === 'line' || tool === 'arrow')) {
+      const b = bindable(p); aim = b && b !== poly.a ? b : null; aimPin = pin(aim, p) || null;
+      const end = aim ? C.centre(aim) : snapped(p);
+      draft = linkedPoly(poly.base, poly.a, aim, [...poly.pts, end.x, end.y], poly.pa, aimPin || undefined);
+      draw(); return;
+    }
     if (space || tool === 'hand') cursor = '';
     else if (tool === 'select') {
       const one = single(), link = connectable();
-      if (one && C.connector(one) && ends(one).some(([x, y]) => near(e, x, y, 9)) || link && dots(link).some(([x, y]) => near(e, x, y, 9))) cursor = 'crosshair';
+      if (one && C.connector(one) && (connectorPts(one).some(([x, y]) => near(e, x, y, 9)) || connectorMids(one).some(([x, y]) => near(e, x, y, 9))) || link && dots(link).some(([x, y]) => near(e, x, y, 9))) cursor = 'crosshair';
       else {
         const h = handleAt(e), t = h < 0 && turnAt();
         if (h >= 0) cursor = resizeCursor(h, one?.r || 0);
@@ -1049,11 +1242,22 @@ async function mount(root, api, id, { page = false } = {}) {
     if (d.kind === 'laser') { laserPts.push({ x: p.x, y: p.y, t: performance.now() }); draw(); return; }
     if (d.kind === 'textbox') { if (Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy) >= 8) d.box = rect(d.from, snapped(p)); draw(); return; }
     if (d.kind === 'move') {
-      let dx = p.x - d.from.x, dy = p.y - d.from.y; const s = stepNow(); guideLines = []; guideGaps = [];
+      let dx = p.x - d.from.x, dy = p.y - d.from.y; const s = stepNow(); guideLines = []; guideGaps = []; dropFrame = null;
       if (s) { dx = C.snap(dx, s); dy = C.snap(dy, s); }
       else if (!e.metaKey && !e.ctrlKey) { const box = C.union(d.base.filter(x => d.set.has(x.id) && !C.connector(x))); if (box) { const g = C.guides({ ...box, x: box.x + dx, y: box.y + dy }, mates(d.set), 6 / cam.z); dx += g.dx; dy += g.dy; guideLines = g.lines; guideGaps = g.gaps || []; } }
       d.moved = d.moved || Math.hypot(dx, dy) * cam.z > 2;
-      if (d.moved) elements = C.rebind(d.base.map(x => d.set.has(x.id) ? C.translate(x, dx, dy) : x));
+      if (d.moved) {
+        elements = C.rebind(d.base.map(x => d.set.has(x.id) ? C.translate(x, dx, dy) : x));
+        const movedBoxes = elements.filter(x => d.set.has(x.id) && x.type !== 'frame' && !C.connector(x));
+        const mb = movedBoxes.length ? C.union(movedBoxes) : null;
+        if (mb) {
+          const cx = mb.x + mb.w / 2, cy = mb.y + mb.h / 2;
+          for (let i = elements.length - 1; i >= 0; i--) {
+            const f = elements[i];
+            if (f.type === 'frame' && !d.set.has(f.id) && cx >= f.x && cx <= f.x + f.w && cy >= f.y && cy <= f.y + f.h) { dropFrame = f; break; }
+          }
+        }
+      }
     }
     else if (d.kind === 'resize') {
       const q = snapped(p); d.moved = true;
@@ -1103,7 +1307,17 @@ async function mount(root, api, id, { page = false } = {}) {
     else if (d.kind === 'end') {
       const b = bindable(p), other = d.target[d.which ? 'a' : 'b']; aim = b && b.id !== other ? b : null; const pts = C.absolute(d.target), at = aim ? C.centre(aim) : snapped(p);
       aimPin = pin(aim, p) || null;
-      const next = { ...d.target, [d.which ? 'b' : 'a']: aim?.id, [d.which ? 'pb' : 'pa']: aimPin || undefined, ...C.fromPoints(d.which ? [pts[0], pts[1], at.x, at.y] : [at.x, at.y, pts[2], pts[3]]) };
+      const nextPts = pts.slice();
+      if (d.which) { nextPts[nextPts.length - 2] = at.x; nextPts[nextPts.length - 1] = at.y; }
+      else { nextPts[0] = at.x; nextPts[1] = at.y; }
+      const next = { ...d.target, [d.which ? 'b' : 'a']: aim?.id, [d.which ? 'pb' : 'pa']: aimPin || undefined, ...C.fromPoints(nextPts) };
+      d.moved = true; elements = C.rebind(d.base.map(x => x.id === next.id ? next : x));
+    }
+    else if (d.kind === 'bend') {
+      if (!d.moved && d.from && Math.hypot(p.x - d.from.x, p.y - d.from.y) * cam.z < 2) return;
+      const q = snapped(p), pts = C.absolute(d.target);
+      pts[d.idx * 2] = q.x; pts[d.idx * 2 + 1] = q.y;
+      const next = { ...d.target, ...C.fromPoints(pts) };
       d.moved = true; elements = C.rebind(d.base.map(x => x.id === next.id ? next : x));
     }
     else if (d.kind === 'pen') {
@@ -1126,7 +1340,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   const maybeReturnToSelect = () => { if (!toolLock && tool !== 'select') { tool = 'select'; canvas.dataset.tool = 'select'; } };
   const release = e => {
-    const d = drag; drag = null; guideLines = []; guideGaps = []; aim = null; aimPin = null; if (!d) return;
+    const d = drag; drag = null; guideLines = []; guideGaps = []; aim = null; aimPin = null; dropFrame = null; if (!d) return;
     if (d.kind === 'pan') { canvas.dataset.pan = space ? 'true' : 'false'; if (!reduced.matches && Math.hypot(d.vx, d.vy) > .15 && performance.now() - d.at < 60) { glide = { vx: d.vx, vy: d.vy, at: performance.now() }; } draw(); return; }
     if (d.kind === 'laser') { draw(); return; }
     if (d.kind === 'textbox') {
@@ -1135,7 +1349,7 @@ async function mount(root, api, id, { page = false } = {}) {
       return;
     }
     if (d.kind === 'move') { if (d.moved) { const next = elements; elements = d.base; if (d.clone) { const copies = copied(next.filter(x => d.set.has(x.id)), 0); commit([...d.base, ...copies]); select(copies.map(c => c.id)); } else commit(next); } }
-    else if (d.kind === 'resize' || d.kind === 'end' || d.kind === 'turn') { if (d.moved) { const next = elements; elements = d.base; commit(next); } }
+    else if (d.kind === 'resize' || d.kind === 'end' || d.kind === 'bend' || d.kind === 'turn') { if (d.moved) { const next = elements; elements = d.base; commit(next); } }
     else if (d.kind === 'erase') {
       const drop = new Set(erasing); erasing.clear();
       if (drop.size) commit(elements.filter(x => !drop.has(x.id)));
@@ -1155,7 +1369,12 @@ async function mount(root, api, id, { page = false } = {}) {
       commit([...elements, made]); maybeReturnToSelect(); select([made.id]);
     }
     else if (d.kind === 'link') {
-      const made = draft; draft = null; if (!made || !d.to) { draw(); return; }
+      const made = draft; draft = null;
+      if (!d.quick && (!made || !d.to || Math.hypot(made.w, made.h) * cam.z < 6)) {
+        poly = { base: d.base, a: d.a, pa: d.pa, pts: [d.from.x, d.from.y] };
+        draw(); return;
+      }
+      if (!made || !d.to) { draw(); return; }
       if (d.quick && !made.b) {
         const copy = { ...d.a, id: C.id(), seed: rand31(), text: undefined, size: undefined, x: d.to.x - d.a.w / 2, y: d.to.y - d.a.h / 2 };
         commit([...elements, copy, { ...made, b: copy.id }]); select([copy.id]); openLabel(elements.find(x => x.id === copy.id));
@@ -1166,8 +1385,18 @@ async function mount(root, api, id, { page = false } = {}) {
   canvas.onpointerup = release; canvas.onpointercancel = release;
   const hides = e => C.contents(elements, e).some(x => Math.max(x.w, x.h) * cam.z < 5);
   canvas.ondblclick = e => {
-    if (tool !== 'select') return;
-    e.preventDefault(); sizeNow(); const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, true);
+    if (present || tool !== 'select') return;
+    e.preventDefault(); sizeNow();
+    const one = single();
+    if (one && C.connector(one) && one.points.length > 4) {
+      const verts = connectorPts(one), vIdx = verts.findIndex(([x, y]) => near(e, x, y, 9));
+      if (vIdx > 0 && vIdx < verts.length - 1) {
+        const pts = C.absolute(one); pts.splice(vIdx * 2, 2);
+        commit(elements.map(x => x.id === one.id ? { ...x, ...C.fromPoints(pts) } : x));
+        return;
+      }
+    }
+    const p = world(e), under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, true);
     if (!under) { openText(snapped(p)); return; }
     if (under.type === 'card') { api.cardOpen?.(under.card); return; }
     if (under.type === 'text') openText(under, under);
@@ -1289,10 +1518,18 @@ async function mount(root, api, id, { page = false } = {}) {
   listen(window, 'keydown', e => {
     if (!here(e) || e.target.closest?.('input,textarea,[popover]') || e.isComposing) return;
     sizeNow(); const key = e.key.toLowerCase(), command = e.metaKey || e.ctrlKey, one = single();
+    if (present) {
+      if (key === 'arrowright' || key === ' ' || key === 'pagedown') { e.preventDefault(); presentStep(1); }
+      else if (key === 'arrowleft' || key === 'pageup') { e.preventDefault(); presentStep(-1); }
+      else if (key === 'k') { e.preventDefault(); tool = tool === 'laser' ? 'select' : 'laser'; canvas.dataset.tool = tool === 'laser' ? 'draw' : 'select'; paintPresenter(); }
+      else if (key === 'escape') { e.preventDefault(); stopPresent(); }
+      return;
+    }
     if (key === ' ') { space = true; canvas.dataset.pan = 'true'; if (e.target === canvas) e.preventDefault(); return; }
     if (command) {
       if (e.altKey && (key === 'c' || e.code === 'KeyC')) { e.preventDefault(); copyStyle(); return; }
       if (e.altKey && (key === 'v' || e.code === 'KeyV')) { e.preventDefault(); pasteStyle(); return; }
+      if (e.altKey && (key === 'p' || e.code === 'KeyP') && framesOrdered().length) { e.preventDefault(); startPresent(); return; }
       if (key === 'z') { e.preventDefault(); step(e.shiftKey); }
       else if (key === 'd') { e.preventDefault(); duplicate(); }
       else if (key === 'a') { e.preventDefault(); tool = 'select'; canvas.dataset.tool = 'select'; select(elements.filter(x => !x.lock).map(x => x.id)); paintBar(); }
@@ -1310,11 +1547,12 @@ async function mount(root, api, id, { page = false } = {}) {
     if (e.shiftKey && key === 'h' && selected.size) { e.preventDefault(); flipSelected('x'); return; }
     if (e.shiftKey && key === 'v' && selected.size) { e.preventDefault(); flipSelected('y'); return; }
     if (key === 'q' && !e.shiftKey) { e.preventDefault(); toggleLock(); return; }
+    if (poly && (key === 'enter' || key === 'escape')) { e.preventDefault(); if (poly.pts.length >= 4) finishPoly(null, undefined); else { poly = null; draft = null; aim = null; aimPin = null; draw(); } return; }
     if (KEYS.has(key) && !e.shiftKey) { e.preventDefault(); setTool(KEYS.get(key)); }
     else if (key === 'g') { grid = !grid; viewDirty = true; draw(); }
     else if (key === 'backspace' || key === 'delete') { e.preventDefault(); remove(); }
     else if (key === 'escape') {
-      if (drag || draft || erasing.size) { clearTimeout(drag?.hold); if (drag?.base && Array.isArray(drag.base)) elements = drag.base; drag = null; draft = null; marquee = null; aim = null; guideLines = []; guideGaps = []; erasing.clear(); eraseTrail = []; draw(); }
+      if (drag || draft || erasing.size) { clearTimeout(drag?.hold); if (drag?.base && Array.isArray(drag.base)) elements = drag.base; drag = null; draft = null; poly = null; dropFrame = null; marquee = null; aim = null; guideLines = []; guideGaps = []; erasing.clear(); eraseTrail = []; draw(); }
       else if (tool !== 'select') setTool('select');
       else if (selected.size) select([]);
       else if (!finder.hidden) closeFind();
@@ -1337,21 +1575,41 @@ async function mount(root, api, id, { page = false } = {}) {
   listen(document, 'copy', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-dot-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); });
   listen(document, 'cut', e => { const list = chosen(); if (typing(e) || !list.length) return; e.preventDefault(); memClip = list; e.clipboardData.setData('application/x-dot-draw', JSON.stringify(list)); e.clipboardData.setData('text/plain', list.map(x => x.text).filter(Boolean).join('\n')); remove(); });
   const middle = () => ({ x: cam.x, y: cam.y });
+  async function addImageFile(file, at) {
+    const r = await api.imageAdd(id, new Uint8Array(await file.arrayBuffer())).catch(() => null);
+    if (!r?.ok) { status.textContent = r?.message || 'Image could not be added'; return; }
+    const img = image(r.reference), put = () => { const k = kNow(), s = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight)) * k, w = img.naturalWidth * s, h = img.naturalHeight * s, c = at || middle(); place([{ ...fresh('image'), x: c.x - w / 2, y: c.y - h / 2, w, h, ref: r.reference }]); };
+    if (img.complete && img.naturalWidth) put(); else img.addEventListener('load', put, { once: true });
+  }
   listen(document, 'paste', async e => {
     if (typing(e)) return;
     const data = e.clipboardData, file = [...data?.files || []].find(f => /^image\//.test(f.type)), own = data?.getData('application/x-dot-draw'), text = data?.getData('text/plain');
     if (!file && !own && !text) return; e.preventDefault();
-    if (file) {
-      const r = await api.imageAdd(id, new Uint8Array(await file.arrayBuffer())).catch(() => null);
-      if (!r?.ok) { status.textContent = r?.message || 'Image could not be added'; return; }
-      const img = image(r.reference), put = () => { const k = kNow(), s = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight)) * k, w = img.naturalWidth * s, h = img.naturalHeight * s, c = middle(); place([{ ...fresh('image'), x: c.x - w / 2, y: c.y - h / 2, w, h, ref: r.reference }]); };
-      if (img.complete && img.naturalWidth) put(); else img.addEventListener('load', put, { once: true });
-      return;
-    }
+    if (file) { await addImageFile(file); return; }
     if (own) { try { pasteElements(JSON.parse(own)); } catch {} return; }
-    const graph = C.flow(text), k = kNow(), c = middle();
+    const trimmed = text.trim();
+    if (trimmed.startsWith('{') && /"type"\s*:\s*"excalidraw/.test(trimmed)) { if (importExcalidraw(trimmed)) return; }
+    const k = kNow(), c = middle();
+    const mm = C.mermaid(text);
+    if (mm) { const list = C.mermaidElements(mm, style, k, { x: 0, y: 0 }, measure), b = C.union(list); place(list.map(x => C.translate(x, c.x - b.x - b.w / 2, c.y - b.y - b.h / 2))); return; }
+    const graph = C.flow(text);
     if (graph) { const list = C.flowElements(graph, style, k, { x: 0, y: 0 }, measure), b = C.union(list); place(list.map(x => C.translate(x, c.x - b.w / 2, c.y - b.h / 2))); }
     else { const body = text.slice(0, C.LIMITS.text).replace(/\s+$/, ''); if (!body) return; const size = style.size * k, box = C.textBox(body, size, 0, false, measFor(style.font)); place([{ ...fresh('text'), x: c.x - box.w / 2, y: c.y - box.h / 2, w: box.w, h: box.h, text: body, size }]); }
+  });
+  // §310: drag-and-drop .excalidraw / .json or image files onto the canvas
+  let dropDepth = 0;
+  listen(root, 'dragenter', e => { if (!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); dropDepth++; root.classList.add('draw-drop'); });
+  listen(root, 'dragover', e => { if (!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  listen(root, 'dragleave', () => { dropDepth = Math.max(0, dropDepth - 1); if (!dropDepth) root.classList.remove('draw-drop'); });
+  listen(root, 'drop', async e => {
+    dropDepth = 0; root.classList.remove('draw-drop');
+    const files = [...e.dataTransfer?.files || []]; if (!files.length) return;
+    e.preventDefault(); sizeNow();
+    const box = canvas.getBoundingClientRect(), at = { x: wx(e.clientX - box.left), y: wy(e.clientY - box.top) };
+    for (const f of files) {
+      if (/^image\//.test(f.type)) await addImageFile(f, at);
+      else if (/\.(excalidraw|json)$/i.test(f.name) || f.type === 'application/json') { try { importExcalidraw(await f.text(), at); } catch {} }
+    }
   });
 
   // ---- find: every piece of text on the canvas, one Enter apart ----
@@ -1370,7 +1628,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const sized2 = new ResizeObserver(() => { W = canvas.clientWidth || 1; H = canvas.clientHeight || 1; if (home && W > 200 && H > 240) { home = false; if (elements.length) { const b = C.union(elements); cam = C.fit(b, W, H, .8, 1 / Math.min(...elements.map(C.K))); } showZoom(); } draw(); }); sized2.observe(canvas);
   const themed = new MutationObserver(() => { repaper(); paintContext(); paintInspector(); draw(); }); themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-theme'] });
   document.fonts?.ready.then(() => { repaper(); for (const e of elements) cache.delete(e); draw(); });
-  const state = () => (sizeNow(), { tool, toolLock, editing: !!editing, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
+  const state = () => (sizeNow(), { tool, toolLock, editing: !!editing, presenting: !!present, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
   async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }
   canvas.dataset.tool = 'select'; paintBar(); showZoom(); draw(); if (page) canvas.focus();
   return { flush: leave, dispose, state, focus: () => canvas.focus() };
