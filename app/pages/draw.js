@@ -594,7 +594,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const cancel = el('button', 'doc-button', 'Cancel'); cancel.type = 'button';
     const insert = el('button', 'doc-button', 'Insert'); insert.type = 'button';
     const close = () => { modal.hidePopover(); modal.remove(); canvas.focus(); };
-    const update = () => { const m = C.mermaid(area.value); count.textContent = m ? `${m.nodes.length} nodes · ${m.edges.length} edges${m.groups.length ? ` · ${m.groups.length} frames` : ''}` : 'Write a flowchart/graph header…'; insert.disabled = !m; };
+    const update = () => { const m = C.mermaid(area.value); count.textContent = m ? `${m.nodes.length} nodes · ${m.edges.length} edges${m.groups.length ? ` · ${m.groups.length} frames` : ''}` : 'Only flowchart, sequence and ER diagrams'; insert.disabled = !m; };
     area.oninput = update;
     area.onkeydown = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); close(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !insert.disabled) { e.preventDefault(); insert.click(); } };
     cancel.onclick = close;
@@ -603,7 +603,7 @@ async function mount(root, api, id, { page = false } = {}) {
       const list = C.mermaidElements(m, style, kNow(), { x: 0, y: 0 }, measure), b = C.union(list), c = middle();
       close(); place(list.map(x => C.translate(x, c.x - b.x - b.w / 2, c.y - b.y - b.h / 2)));
     };
-    btns.append(cancel, insert); foot.append(count, btns); modal.append(hd, sub, area, foot);
+    btns.append(cancel, insert); foot.append(count, btns); modal.append(hd, area, foot);
     root.append(modal); modal.showPopover(); update(); area.focus(); area.select();
   }
   const framesOrdered = () => elements.filter(e => e.type === 'frame').sort((a, b) => Math.round(a.y / 60) - Math.round(b.y / 60) || a.x - b.x);

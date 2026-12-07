@@ -911,6 +911,35 @@ function flowElements(graph, style, k, at, measure = roughWidth, rand = Math.ran
 
 // ---- §310: Mermaid flowchart & subgraph parser (zero external deps) ----
 /** Parse a Mermaid `flowchart`/`graph` snippet into { dir, nodes, edges, groups }, or null if not Mermaid. */
+function structuredDiagram(lines, sequence) {
+  const nodes=[], edges=[], events=[], groups=[], names=new Map();
+  function node(key) {
+    if (!names.has(key)) { names.set(key,nodes.length); nodes.push({key,label:key,type:'rect'}); }
+    return names.get(key);
+  }
+  let attrs=null, number=false, serial=0;
+  const cardinal = token => token.includes('{') || token.includes('}') ? (token.includes('o')?'crowfoot_zero_or_many':'crowfoot_one_or_many') : token.includes('o')?'circle_outline':'crowfoot_one';
+  for(const line of lines.slice(1)) {
+    let m;
+    if(sequence) {
+      if((m=/^(?:participant|actor)\s+(\w+)(?:\s+as\s+(.+))?$/i.exec(line))) nodes[node(m[1])].label=m[2]||m[1];
+      else if(/^autonumber$/i.test(line)) number=true;
+      else if((m=/^(\w+)\s*(--?>>?|--?[x)])\s*(\w+)\s*:\s*(.*)$/.exec(line))) {
+        const edge={from:node(m[1]),to:node(m[3]),text:(number?(++serial)+'. ':'')+m[4],dash:m[2].startsWith('--'),hb:m[2].endsWith('x')?'bar':'arrow'};
+        edges.push(edge); events.push(edge);
+      } else if((m=/^Note\s+(left of|right of|over)\s+(\w+)(?:\s*,\s*(\w+))?\s*:\s*(.+)$/i.exec(line))) events.push({note:m[4],where:m[1].toLowerCase(),from:node(m[2]),to:node(m[3]||m[2])});
+      else if((m=/^(activate|deactivate)\s+(\w+)$/i.exec(line))) events.push({activation:m[1],from:node(m[2])});
+      else if((m=/^(loop|alt|opt|par)\b(.*)/i.exec(line))) { const group={label:line,start:events.length}; groups.push(group); events.push({}); }
+      else if(line==='end') {const g=groups.findLast(g=>g.end===undefined);if(g) g.end=events.length;}
+    } else if(attrs!==null) {
+      if(line==='}') attrs=null; else nodes[attrs].label+='\n'+line;
+    } else if((m=/^(\w+)\s*\{$/.exec(line))) attrs=node(m[1]);
+    else if((m=/^(\w+)\s*([|o}{]{2})(--|\.\.)([|o}{]{2})\s*(\w+)\s*:\s*(.*)$/.exec(line))) edges.push({from:node(m[1]),to:node(m[5]),ha:cardinal(m[2]),hb:cardinal(m[4]),dash:m[3]==='..',text:m[6].replace(/^"|"$/g,'')});
+    else if(/^\w+$/.test(line)) node(line);
+    if(nodes.length>100 || events.length>300 || edges.length>300) return null;
+  }
+  return nodes.length ? {sequence,er:!sequence,nodes,edges,events,groups,dir:'LR'} : null;
+}
 function mermaid(text) {
   if (typeof text !== 'string' || text.length > 20000) return null;
   let src = text.replace(/\r/g, '').trim();
@@ -918,6 +947,7 @@ function mermaid(text) {
   if (fence) src = fence[1].trim();
   const rawLines = src.split('\n').map(l => l.replace(/%%.*$/, '').trim()).filter(Boolean);
   if (rawLines.length < 2) return null;
+  if (/^(sequenceDiagram|erDiagram)$/i.test(rawLines[0])) return structuredDiagram(rawLines,/^sequence/i.test(rawLines[0]));
   const head = /^(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i.exec(rawLines[0]);
   if (!head) return null;
   const dir = head[1].toUpperCase(), nodes = [], byKey = new Map(), edges = [], groups = [], groupStack = [];
@@ -982,6 +1012,29 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
   const layers = []; for (let i = 0; i < n; i++) { const l = rev ? maxL - layer[i] : layer[i]; (layers[l] = layers[l] || []).push(i); }
   const cols = layers.filter(Boolean), maxCross = Math.max(1, ...cols.map(c => c.length));
   const make = (type, extra = {}) => ({ id: id(rand), type, stroke: style.stroke || 'ink', width: style.width || 2, rough: style.rough ?? 1, seed: Math.floor(rand() * 0x7fffffff), ...(k !== 1 ? { k } : {}), ...(style.font ? { font: style.font } : {}), ...extra });
+  if(parsed.sequence || parsed.er) {
+    const sequence=parsed.sequence, stride=Math.max(270,...parsed.nodes.map(nd=>Math.max(...nd.label.split('\n').map(l=>measure(l,size)))+100));
+    const boxes=parsed.nodes.map((nd,i)=>make('rect',{x:at.x+i*stride*k,y:at.y,w:(stride-85)*k,h:(48+22*(nd.label.split('\n').length-1))*k,text:nd.label,size:size*k}));
+    const output=[...boxes], center=i=>boxes[i].x+boxes[i].w/2;
+    const link=(type,pts,props)=>make(type,{...fromPoints(pts),...props});
+    if(!sequence) {
+      for(const edge of parsed.edges) output.push(link('arrow',[center(edge.from),at.y,center(edge.to),at.y],{a:boxes[edge.from].id,b:boxes[edge.to].id,ha:edge.ha,hb:edge.hb,...(edge.text?{text:edge.text,size:size*k}:{}),...(edge.dash?{dash:'dashed'}:{})}));
+      return rebind(output);
+    }
+    const row=i=>at.y+(100+i*80)*k;
+    for(let i=0;i<n;i++) output.push(link('line',[center(i),at.y+48*k,center(i),row(parsed.events.length)],{dash:'dashed'}));
+    for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(g.start)-35*k,w:(n*stride-45)*k,h:row(g.end??parsed.events.length)-row(g.start)+40*k,text:g.label}));
+    const active=new Map();
+    for(const [i,event] of parsed.events.entries()) {
+      const y=row(i), x=center(event.from), dest=center(event.to??event.from);
+      if(event.activation==='activate') active.set(event.from,y);
+      else if(event.activation==='deactivate' && active.has(event.from)) {
+        const top=active.get(event.from); output.push(make('rect',{x:x-5*k,y:top,w:10*k,h:y-top,fill:'muted'}));active.delete(event.from);
+      } else if(event.note) output.push(make('sticky',{x:(x+dest)/2+(event.where==='left of'?-185:event.where==='right of'?15:-80)*k,y:y-30*k,w:160*k,h:60*k,text:event.note,size:size*k}));
+      else if(event.hb) output.push(link('arrow',x===dest?[x,y,x+60*k,y,x+60*k,y+30*k,x,y+30*k]:[x,y,dest,y],{hb:event.hb,...(event.text?{text:event.text,size:size*k}:{}),...(event.dash?{dash:'dashed'}:{})}));
+    }
+    return output;
+  }
   const shapes = new Array(n);
   const allDims = cols.map(col => col.map(i => {
     const nd = parsed.nodes[i], lines = nd.label.split('\n');
