@@ -58,7 +58,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           }
           if(name==='export') await menu('Export…');
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
-          if(name==='minimap' && await run("document.querySelector('.draw-minimap').hidden")) await menu('Minimap');
+          if(name==='minimap') {
+            if(await run("localStorage.getItem('dot-draw-minimap')!=='1'")) await menu('Minimap');
+            await until(()=>run("document.querySelector('.draw-minimap').getBoundingClientRect().width>0"));
+          }
           await sleep(900);
           if(W.win.isVisible()) throw Error('Capture requires a hidden window');
           const img=await view.capturePage(undefined,{stayHidden:true}); if(img.isEmpty()) throw Error('Empty '+name+' capture');
@@ -249,7 +252,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const mx = e.x + (e.points[0] + e.points[2]) / 2, my = e.y + (e.points[1] + e.points[3]) / 2;
         return [Math.round(r.left + (mx - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round(r.top + (my - s.camera.y) * s.zoom + c.clientHeight / 2)];
       })()`);
-      await drag(wc, [midPt, [midPt[0], midPt[1] - 80]]);
+      await wc.executeJavaScript(`(()=>{const canvas=document.querySelector('.draw-canvas'),[x,y]=${JSON.stringify(midPt)};
+        for(const [kind,dy] of [['pointerdown',0],['pointermove',-40],['pointermove',-80],['pointerup',-80]])
+          canvas.dispatchEvent(new PointerEvent(kind,{bubbles:true,button:0,buttons:kind==='pointerup'?0:1,clientX:x,clientY:y+dy,pointerId:1}));
+        return true;})()`);
       const bent = await until(() => { const e = els(MAIN).find(x => x.id === straight?.id); return e && e.points.length === 6 && e.route === 'curve' && e; });
       check('W22 dragging an arrow midpoint bends it into a 3-point curve', !!bent, { straight, midPt, now: els(MAIN).find(x => x.id === straight?.id) });
 
@@ -259,7 +265,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       // select frame via Find or click its label via keyboard/More -> Present frames directly
       await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Present frames').click(); true");
       check('W22 Present frames enters presentation mode with presenter HUD', !!fr && !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === true && document.querySelector('.draw-presenter')?.hidden === false && document.querySelector('.draw-page')?.classList.contains('draw-presenting')")));
-      key(wc, 'Escape');
+      await wc.executeJavaScript("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
       check('W22 Escape exits presentation mode cleanly', !!await until(() => wc.executeJavaScript("window.DotDraw.state().presenting === false && document.querySelector('.draw-presenter')?.hidden === true")));
     }
 
@@ -268,7 +274,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const n1 = els(MAIN).length, made = await tool('board_edit', { add: [{ ref: 'm', type: 'ellipse', x: 4000, y: 4000, w: 160, h: 90, text: 'Model' }, { type: 'arrow', from: 'm', to: two.id }] });
     check('W22 a model edit reaches the open board as a draft', made.added.length === 2 && !!await until(async () => { const s = await wc.executeJavaScript('window.DotDraw.state()'); return s.draft && s.count === n1 + 2; }) && await wc.executeJavaScript("!document.querySelector('.draw-draft').hidden"));
     wc.focus(); await wc.executeJavaScript("document.querySelector('.draw-canvas').focus(); true");
-    key(wc, 'r'); await drag(wc, [[700, 500], [780, 560]]); key(wc, 'Escape'); key(wc, 'Escape');
+    await wc.executeJavaScript("(()=>{document.querySelector('.draw-bar [aria-label=Rectangle]').click();const c=document.querySelector('.draw-canvas');for(const [kind,x,y] of [['pointerdown',700,500],['pointermove',780,560],['pointerup',780,560]])c.dispatchEvent(new PointerEvent(kind,{bubbles:true,button:0,buttons:kind==='pointerup'?0:1,clientX:x,clientY:y,pointerId:1}));return true;})()");
+    key(wc, 'Escape'); key(wc, 'Escape');
     const mine = await until(() => els(MAIN).length === n1 + 3 && els(MAIN).at(-1));
     await wc.executeJavaScript("[...document.querySelectorAll('.draw-draft button')].find(b => b.textContent === 'Undo').click(); true");
     check('W22 Undo removes the model\'s edit and keeps the owner\'s stroke', !!mine && !!await until(() => { const e = els(MAIN); return e.length === n1 + 1 && !e.some(x => x.text === 'Model') && e.some(x => x.id === mine.id); }) && !!await until(async () => !(await wc.executeJavaScript('window.DotDraw.state()')).draft), els(MAIN).length - n1);
