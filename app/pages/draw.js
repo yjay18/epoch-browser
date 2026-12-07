@@ -58,7 +58,7 @@ async function mount(root, api, id, { page = false } = {}) {
     return w * size / 100;
   };
   const measFor = f => (text, size) => measure(text, size, fontStack(f));
-  const primsOf = (e, n) => { let c = cache.get(e); if (!c || c.n !== n) { c = { n, prims: C.paint(e, measFor(e.font), n) }; cache.set(e, c); } return c.prims; };
+  const primsOf = (e, n, list) => { if (C.connector(e)) return C.paint(e, measFor(e.font), n, list); let c = cache.get(e); if (!c || c.n !== n) { c = { n, prims: C.paint(e, measFor(e.font), n) }; cache.set(e, c); } return c.prims; };
   function image(ref) {
     if (!images.has(ref)) { const img = new Image(); images.set(ref, img); api.imageRead(ref).then(r => { if (r?.ok && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(r.url)) { img.onload = draw; img.src = r.url; } }).catch(() => {}); }
     return images.get(ref);
@@ -105,7 +105,7 @@ async function mount(root, api, id, { page = false } = {}) {
       if (big < 5) { c.fillStyle = C.resolveColour(colours, e.stroke); c.fillRect(ox, oy, Math.max(1, ew), Math.max(1, eh)); if (clipFr) c.restore(); continue; }
       const huge = big > 20000 && !e.r;
       if (e.r) { c.save(); c.translate(ox + ew / 2, oy + eh / 2); c.rotate(e.r); c.translate(-ox - ew / 2, -oy - eh / 2); }
-      for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768)) {
+      for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768, list)) {
         const colour = C.resolveColour(colours, p.colour);
         if (p.t === 'image') {
           const img = image(p.ref), ix = ox + (p.x || 0) * s, iy = oy + (p.y || 0) * s, iw = p.w * s, ih = p.h * s;
@@ -1421,7 +1421,7 @@ async function mount(root, api, id, { page = false } = {}) {
       const raw = elements.find(x => x.id === b.target.id) || b.target;
       const previewText = t.value.replace(/\s+$/, '');
       const e = previewText && C.closed(raw) && raw.type !== 'frame' ? grown({ ...raw, text: previewText, size: b.size, font: b.font }) : raw;
-      const mid = C.connector(e) ? C.midpoint(C.route(e).pts) : C.centre(e);
+      const mid = C.connector(e) ? C.midpoint(C.route(e, elements).pts) : C.centre(e);
       const room = C.connector(e) ? 220 * C.K(e) : e.type === 'frame' ? 180 * C.K(e) : Math.max(b.size, e.w * (C.ROOM[e.type] || 1) - 20 * C.K(e));
       const w = Math.max(40, room * cam.z); t.style.width = w + 'px'; t.style.height = 'auto'; t.style.height = Math.max(Math.ceil(px * 1.25), t.scrollHeight) + 'px';
       t.style.left = sx(e.type === 'frame' ? e.x : mid.x) - (e.type === 'frame' ? 0 : w / 2) + 'px';

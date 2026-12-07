@@ -379,7 +379,59 @@ function routedPts(route, pts, radius = 0, dirA = null, dirB = null) {
   return { pts: roundOpen(pts, radius), smooth: false };
 }
 /** A connector's path in world coordinates (what hit-testing and labels use). */
-function route(e) { const p = absolute(e); return routedPts(e.route, p, 0, e.a && e.pa ? pinNormal(e.pa) : null, e.b && e.pb ? pinNormal(e.pb) : null); }
+function route(e, scene = []) {
+  const p = absolute(e), k = K(e);
+  const a = e.a && e.pa ? pinNormal(e.pa) : null, b = e.b && e.pb ? pinNormal(e.pb) : null;
+  const fallback = routedPts(e.route, p, 0, a, b);
+  if (p.length !== 4 || !scene.length) return fallback;
+  const [x,y,u,v] = p;
+  const peers = e.a && e.b ? scene.filter(t => connector(t) && ((t.a === e.a && t.b === e.b) || (t.a === e.b && t.b === e.a))) : [];
+  const index = peers.findIndex(t => t.id === e.id);
+  const lane = index < 0 ? 0 : (index - (peers.length - 1)/2) * 10*k;
+  const horizontal = Math.abs(u-x) >= Math.abs(v-y);
+  if (e.route !== 'elbow') {
+    if (!lane) return fallback;
+    return routedPts(e.route, [x,y,(x+u)/2+(horizontal?0:lane),(y+v)/2+(horizontal?lane:0),u,v]);
+  }
+  const pad = 12*k, stub = 24*k;
+  const sx=x+(a?.[0] || 0)*stub, sy=y+(a?.[1] || 0)*stub;
+  const tx=u+(b?.[0] || 0)*stub, ty=v+(b?.[1] || 0)*stub;
+  const boxes=[];
+  for (const t of scene) {
+    if (t.id===e.a || t.id===e.b || t.type==='frame' || linear(t.type)) continue;
+    const r=bounds(t), l=r.x-pad, top=r.y-pad, right=r.x+r.w+pad, bot=r.y+r.h+pad;
+    if (right < Math.min(x,u)-stub || l > Math.max(x,u)+stub || bot < Math.min(y,v)-stub || top > Math.max(y,v)+stub) continue;
+    boxes.push([l,top,right,bot]);
+    if (boxes.length>48) return fallback;
+  }
+  function clear(q) {
+    for(let i=2;i<q.length;i+=2) {
+      const ax=q[i-2], ay=q[i-1], bx=q[i], by=q[i+1];
+      if(boxes.some(([l,t,r,b]) => Math.max(ax,bx)>l && Math.min(ax,bx)<r && Math.max(ay,by)>t && Math.min(ay,by)<b)) return false;
+    }
+    return true;
+  }
+  if (!lane && clear(fallback.pts)) return fallback;
+  let best=null, bends=Infinity, length=Infinity;
+  function candidate(mid) {
+    const raw=[x,y,sx,sy,...mid,tx,ty,u,v], q=[];
+    for(let i=0;i<raw.length;i+=2) {
+      const x=raw[i], y=raw[i+1], n=q.length;
+      if(n && q[n-2]===x && q[n-1]===y) continue;
+      if(n>=4 && ((q[n-4]===x && q[n-2]===x) || (q[n-3]===y && q[n-1]===y))) q.splice(-2);
+      q.push(x,y);
+    }
+    if (!clear(q)) return;
+    let dist=0;
+    for(let i=2;i<q.length;i+=2) dist+=Math.hypot(q[i]-q[i-2],q[i+1]-q[i-1]);
+    if(q.length<bends || (q.length===bends && dist<length)) {best=q; bends=q.length; length=dist;}
+  }
+  if(!lane) {candidate([sx,ty]); candidate([tx,sy]);}
+  const margin=Math.abs(lane);
+  if(!lane || horizontal) for(const row of [(sy+ty)/2+lane,...boxes.flatMap(r=>[r[1]-margin,r[3]+margin])]) candidate([sx,row,tx,row]);
+  if(!lane || !horizontal) for(const col of [(sx+tx)/2+lane,...boxes.flatMap(r=>[r[0]-margin,r[2]+margin])]) candidate([col,sy,col,ty]);
+  return best ? {pts:best} : fallback;
+}
 function midpoint(pts) {
   let total = 0; const n = pts.length / 2, lens = [];
   for (let i = 1; i < n; i++) { const l = Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]); lens.push(l); total += l; }
@@ -417,8 +469,9 @@ function inside(e, px, py) {
   return hit;
 }
 /** Is the point on this element? Text, images, filled or labelled shapes take their whole area; outlines take `tol` around the line. */
-function hit(e, px, py, tol = 6) {
+function hit(e, px, py, tol = 6, scene = []) {
   const t = tol + e.width * K(e), tag = e.type === 'frame' ? 20 * K(e) : 0, b = e.r ? bounds(e) : e;
+  if (connector(e)) return polylineDistance(px, py, route(e, scene).pts, false) <= t;
   if (px < b.x - t || py < b.y - t - tag || px > b.x + b.w + t || py > b.y + b.h + t) return false;
   if (e.type === 'frame' && py < e.y && px <= e.x + Math.min(e.w, 180 * K(e))) return true;
   if (e.type === 'text' || e.type === 'image' || e.type === 'sticky' || e.type === 'card') return inside(e, px, py);
@@ -426,7 +479,7 @@ function hit(e, px, py, tol = 6) {
   return closed(e) && e.type !== 'frame' && (!!e.fill || !!e.text) && inside(e, px, py) || polylineDistance(px, py, o.pts, o.closed) <= t;
 }
 /** The topmost unlocked element under a point, or null. */
-function pick(elements, px, py, tol) { for (let i = elements.length - 1; i >= 0; i--) if (!elements[i].lock && hit(elements[i], px, py, tol)) return elements[i]; return null; }
+function pick(elements, px, py, tol) { for (let i = elements.length - 1; i >= 0; i--) if (!elements[i].lock && hit(elements[i], px, py, tol, elements)) return elements[i]; return null; }
 /** The smallest shape whose area holds the point (frames only when asked), ignoring ones larger than `max` across. */
 function shapeAt(elements, px, py, max = Infinity, frames = false) {
   let best = null;
@@ -691,7 +744,7 @@ function labelHeight(e, measure = roughWidth) {
  * fill { pts, colour, alpha }, stroke { pts, closed, smooth, colour, width, dash? }, text { lines, x, y, size, align, colour }, image { ref, w, h }.
  * A colour is a palette name; 'paper' is the paper itself. n: points on a curve (more when it is very large on screen).
  */
-function paint(e, measure = roughWidth, n = 48) {
+function paint(e, measure = roughWidth, n = 48, scene = []) {
   const k = K(e), w = e.w / k, h = e.h / k, out = [], rand = rng(e.seed), dash = e.dash === 'dashed' ? [e.width * 3 + 4, e.width * 2 + 4] : e.dash === 'dotted' ? [.01, e.width * 2 + 3] : null;
   const line = (s, width = e.width, colour = e.stroke, dashed = dash, alpha = 1) => out.push({ t: 'stroke', pts: s.pts, closed: !!s.closed, smooth: !!s.smooth, colour, width, ...(dashed ? { dash: dashed } : {}), ...(alpha < 1 ? { alpha } : {}) });
   const drawn = (base, rough) => { if (!rough) return [base]; const list = []; roughen(base, rough, rand, list); return list; };
@@ -726,7 +779,7 @@ function paint(e, measure = roughWidth, n = 48) {
   }
   if (connector(e)) {
     const p = e.points.map(v => v / k), dA = e.a && e.pa ? pinNormal(e.pa) : null, dB = e.b && e.pb ? pinNormal(e.pb) : null;
-    const path = routedPts(e.route, p, e.rough ? 0 : 8, dA, dB), { ha, hb } = heads(e), q = path.pts, m = q.length;
+    const world = route(e, scene), path = { ...world, pts: world.pts.map((v,i) => (v - (i%2 ? e.y : e.x))/k) }, { ha, hb } = heads(e), q = path.pts, m = q.length;
     for (const s of drawn({ pts: q, closed: false, smooth: path.smooth }, e.rough)) line({ ...s, smooth: s.smooth || !!path.smooth });
     const head = (kind, tx, ty, fx, fy) => {
       const len = Math.hypot(tx - fx, ty - fy); if (kind === 'none' || !len) return;
@@ -737,7 +790,7 @@ function paint(e, measure = roughWidth, n = 48) {
       if (!e.rough) line({ pts: wing }, e.width, e.stroke, null);
       else for (let i = 0; i < 2; i++) { const pts = []; wobble(wing[i * 2], wing[i * 2 + 1], wing[i * 2 + 2], wing[i * 2 + 3], e.rough === 1 ? .6 : 1.3, rand, pts); line({ pts, smooth: true }, e.width, e.stroke, null); }
     };
-    const first = routedPts(e.route, p, 0, dA, dB).pts, fm = first.length;
+    const first = path.pts, fm = first.length;
     head(hb, q[m - 2], q[m - 1], first[fm - 4], first[fm - 3]); head(ha, q[0], q[1], first[2], first[3]);
     if (e.text) { const mid = midpoint(q); label(mid.x, mid.y, 220, e.stroke, true); }
     return out;
@@ -1064,7 +1117,7 @@ function toExcalidraw(sc, pal = WHITE) {
       continue;
     }
     if (linear(e.type)) {
-      const abs = absolute(e), ox = abs[0], oy = abs[1], pts = [];
+      const abs = connector(e) && e.points.length === 4 && e.route !== 'curve' ? route(e, sc.elements).pts : absolute(e), ox = abs[0], oy = abs[1], pts = [];
       for (let i = 0; i < abs.length; i += 2) pts.push([abs[i] - ox, abs[i + 1] - oy]);
       const exType = e.type === 'pen' ? 'freedraw' : e.type;
       const item = { ...baseOf(e, exType), x: ox, y: oy, points: pts };
@@ -1078,7 +1131,7 @@ function toExcalidraw(sc, pal = WHITE) {
         if (e.route === 'curve') item.roundness = { type: 2 };
       }
       if (e.text) {
-        const tid = e.id + '_t', mid = midpoint(route(e).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
+        const tid = e.id + '_t', mid = midpoint(route(e, sc.elements).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
         item.boundElements.push({ id: tid, type: 'text' });
         out.push(item, { ...baseOf(e, 'text'), id: tid, x: mid.x - tb.w / 2, y: mid.y - tb.h / 2, width: tb.w, height: tb.h, angle: 0, backgroundColor: 'transparent', text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'center', verticalAlign: 'middle', containerId: e.id, originalText: e.text, autoResize: true, lineHeight: LINE });
       } else out.push(item);
@@ -1139,7 +1192,7 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
   for (let idx = 0; idx < elements.length; idx++) {
     const e = elements[idx], cf = clippers.length ? clipFrameOf(elements, idx) : null;
     body += `<g${cf ? ` clip-path="url(#clip-${cf.id})"` : ''} transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
-    for (const p of paint(e)) {
+    for (const p of paint(e, undefined, 48, elements)) {
       const colour = xml(resolveColour(colours, p.colour));
       if (p.t === 'image') {
         if (images[p.ref]) {
