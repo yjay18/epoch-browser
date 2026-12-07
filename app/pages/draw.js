@@ -571,7 +571,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const save=()=>output(format.value.toLowerCase().replace('.',''));
     action('Close',()=>modal.close());
     action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) action('Save',save);
-    modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter' && !first.private){e.preventDefault();save();} else if(e.key==='Escape'){e.preventDefault();modal.close();}}; modal.onclose=()=>{modal.remove();canvas.focus();};
+    modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter' && !first.private && e.target.tagName!=='BUTTON'){e.preventDefault();save();} else if(e.key==='Escape'){e.preventDefault();modal.close();}}; modal.onclose=()=>{modal.remove();canvas.focus();};
     root.append(modal); refresh(); modal.showModal();
   }
 

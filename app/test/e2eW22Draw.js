@@ -223,6 +223,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     key(wc,'Return');
     check('W22 Export PNG writes a PNG', !!await until(() => destination?.endsWith('Canvas.png') && fs.existsSync(destination) && fs.readFileSync(destination).subarray(1, 4).toString() === 'PNG'), destination);
     destination = null;
+    await until(() => wc.executeJavaScript("!document.querySelector('.draw-export[open]')"));
+    const enterOnButton = await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); (() => { const close = [...document.querySelectorAll('.draw-export[open] button')].find(b => b.textContent === 'Close'); close.focus(); const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); close.dispatchEvent(e); return !e.defaultPrevented && document.activeElement === close; })()");
+    check('W22 Enter on a focused export button is left to that button', enterOnButton);
+    key(wc,'Escape'); await until(() => wc.executeJavaScript("!document.querySelector('.draw-export[open]')"));
     await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='SVG'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
     check('W22 Export SVG writes the scene on white paper', !!await until(() => destination?.endsWith('.svg') && fs.existsSync(destination) && /^<svg xmlns=.*fill="#ffffff"/.test(fs.readFileSync(destination, 'utf8'))), destination);
     destination = null;
