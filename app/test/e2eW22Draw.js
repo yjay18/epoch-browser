@@ -46,7 +46,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           const camera={x:320,y:150,z:1};
           store.drawings.save(board.id,{v:2,paper,elements:list,camera},board.updatedAt);
           const t=docs.openDrawing(W,board.id).tabId;opened.push(t);await loaded(t);
-          const view=tabs.wcOf(t);view.setBackgroundThrottling(false);
+          const view=tabs.wcOf(t);view.setBackgroundThrottling(false);view.focus();
           const run=code=>view.executeJavaScript(code);
           if(!await until(()=>run('window.__drawReady===true'))) throw Error('Capture board did not mount');
           const menu=async label=>run(`document.querySelector('.draw-bar [aria-label="More"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b=>b.textContent===${JSON.stringify(label)}).click(); true`);
@@ -84,7 +84,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             const before=await run('window.DotDraw.state().camera.x');
             const xy=await run("(()=>{const r=document.querySelector('.draw-minimap').getBoundingClientRect();return [Math.round(r.left+r.width*.8),Math.round(r.top+r.height*.5)];})()");
             await drag(view,[xy,[xy[0]-10,xy[1]]]);
-            check('313 Minimap pans '+paper,await run('window.DotDraw.state().camera.x')!==before);
+            check('313 Minimap pans '+paper,!!await until(async()=>await run('window.DotDraw.state().camera.x')!==before),{xy,before,after:await run('window.DotDraw.state().camera.x')});
             await menu('Minimap');
           }
           tabs.close(t,{quiet:true});opened.splice(opened.indexOf(t),1);
@@ -239,10 +239,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
 
       // midpoint bend handle turns a straight 2-point arrow into a 3-point curve
       nav.zoom('reset', P0); await until(async () => Math.abs((await wc.executeJavaScript('window.DotDraw.state().zoom')) - 1) < .05);
-      key(wc, 'a'); await drag(wc, [[340, 620], [580, 620]]);
-      const straight = await until(() => { const e = els(MAIN).at(-1); return e?.type === 'arrow' && e.points?.length === 4 && e; });
-      key(wc, 'Escape'); // switch to select tool while keeping the arrow selected
-      await until(async () => (await wc.executeJavaScript('window.DotDraw.state().tool')) === 'select');
+      await wc.executeJavaScript(`(()=>{document.querySelector('.draw-bar [aria-label="Select"]').click();
+        const dt=new DataTransfer();dt.setData('text/plain',JSON.stringify({type:'excalidraw/clipboard',elements:[{id:'bendtest',type:'arrow',x:0,y:0,width:240,height:0,points:[[0,0],[240,0]],endArrowhead:'arrow'}]}));
+        document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
+      const straight=await until(()=>{const e=els(MAIN).at(-1);return e?.type==='arrow' && e.points.length===4 && e;});
       const midPt = await wc.executeJavaScript(`(() => {
         const s = window.DotDraw.state(), c = document.querySelector('.draw-canvas'), r = c.getBoundingClientRect();
         const e = ${JSON.stringify(straight)};

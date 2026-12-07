@@ -114,3 +114,9 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-export[open] {display:grid; gap:10px; max-width:32rem} .draw-export img {max-height:200px;max-width:100%;margin:auto} .draw-export label {display:flex;justify-content:space-between} .draw-export label[hidden]{display:none}
 
 .draw-minimap{position:absolute;bottom:60px;right:12px;width:180px;height:116px;border:1px solid var(--muted);border-radius:8px;touch-action:none}.draw-switcher img{width:52px;height:32px;object-fit:contain}.draw-switcher button{display:block;width:100%}.draw-switcher>div{max-height:50vh;overflow:auto}
+
+.draw-page dialog.draw-modal[open] {opacity:1;transform:none;transition:none;background:var(--bg);color:var(--fg)}
+.draw-page dialog.draw-modal::backdrop {background:rgb(0 0 0 / 22%);transition:none}
+.draw-page[data-paper="white"] dialog {color-scheme:light}
+.draw-export select,.draw-switcher input {background:var(--bg);color:var(--fg);border:1px solid var(--line-strong);border-radius:5px;padding:4px 8px}
+.draw-minimap {z-index:2}

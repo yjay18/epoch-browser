@@ -395,11 +395,22 @@ function computeRoute(e, scene) {
   const a = e.a && (e.pa ? pinNormal(e.pa) : normal), b = e.b && (e.pb ? pinNormal(e.pb) : normal.map(v=>-v));
   const fallback = routedPts(e.route, p, 0, a, b);
   if (p.length !== 4 || !scene.length) return fallback;
-  const [x,y,u,v] = p;
+  let [x,y,u,v] = p;
   const peers = e.a && e.b ? scene.filter(t => connector(t) && ((t.a === e.a && t.b === e.b) || (t.a === e.b && t.b === e.a))) : [];
   const index = peers.findIndex(t => t.id === e.id);
   const lane = index < 0 ? 0 : (index - (peers.length - 1)/2) * 10*k;
 
+  if (lane) {
+    // Spread attachment points along each side while remaining on the bound shape.
+    const left=scene.find(t=>t.id===e.a), right=scene.find(t=>t.id===e.b);
+    const shift=(shape,normal,x,y)=>{
+      if(!shape || !normal) return [x,y];
+      return normal[0] ? [x,Math.min(shape.y+shape.h,Math.max(shape.y,y+lane))] :
+        [Math.min(shape.x+shape.w,Math.max(shape.x,x+lane)),y];
+    };
+    [x,y]=shift(left,a,x,y); [u,v]=shift(right,b,u,v);
+    if(left && right && e.route!=='elbow') return routedPts(e.route,[x,y,u,v],0,a,b);
+  }
   if (e.route !== 'elbow') {
     if (!lane) return fallback;
     const dx = horizontal ? 0 : lane, dy = horizontal ? lane : 0;
@@ -423,7 +434,7 @@ function computeRoute(e, scene) {
     }
     return true;
   }
-  if (!boxes.length && !lane) return fallback;
+  if (!boxes.length && (!lane || (scene.some(t=>t.id===e.a) && scene.some(t=>t.id===e.b)))) return lane ? routedPts(e.route,[x,y,u,v],0,a,b) : fallback;
   let best=null, bends=Infinity, length=Infinity;
   function candidate(mid) {
     const raw=[x,y,sx,sy,...mid,tx,ty,u,v], q=[];
