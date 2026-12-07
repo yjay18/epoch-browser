@@ -515,12 +515,12 @@ function register(c) {
     else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024), clear === true); // §180
     else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
-      bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true);
+      bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true, 24, d.scene.elements);
     } else if (format === 'excalidraw' && data === undefined) { // §310: Excalidraw v2 JSON export
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
       const pal = core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg });
       if(clear) pal.paper='transparent';
-      bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal), null, 2);
+      bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal, d.scene.elements), null, 2);
     } else throw Error('Invalid drawing');
     if (copy === true) { await require('electron').clipboard.writeText(bytes); return {ok:true}; }
     const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });

@@ -216,11 +216,25 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const outside=C.translate(child,220,0);
     a.ok(!C.carried([frame,outside],new Set([frame.id])).has(child.id));
     a.equal(C.clipFrameOf([frame,outside],1),null);
+    const pinnedElbow = el('arrow',0,0,100,80,{points:[0,0,100,80],route:'elbow',a:'aaaaaaaa',b:'bbbbbbbb',pa:[1,.5],pb:[0,.5]});
+    for(const k of [.001,1000]) {
+      const scaled={...pinnedElbow,k,w:100*k,h:80*k,points:pinnedElbow.points.map(v=>v*k)};
+      a.deepEqual(C.route(scaled).pts.map(v=>Math.round(v/k)),C.route(pinnedElbow).pts);
+    }
+    const aLine=el('arrow',0,0,100,0,{points:[0,0,100,0],route:'elbow'}), bLine={...aLine,id:C.id(),x:30};
+    a.ok(C.route(aLine,[aLine,bLine]).pts.some((v,i)=>i%2 && v<0));
+    a.ok(C.route(bLine,[aLine,bLine]).pts.some((v,i)=>i%2 && v>0));
     const obstacle=el('rect',140,-30,70,60);
     const link=el('arrow',0,0,350,0,{points:[0,0,350,0],route:'elbow'});
     const detour=C.route(link,[link,obstacle]).pts;
     a.deepEqual(detour,C.route(link,[link,obstacle]).pts);
     a.ok(detour.some((v,i)=>i%2 && Math.abs(v)>=42));
+    const sceneWithObstacle=[link,obstacle], mid=C.midpoint(detour);
+    a.ok(C.hit(link,mid.x,mid.y,1,sceneWithObstacle));
+    a.ok(C.intersects(link,{x:mid.x-1,y:mid.y-1,w:2,h:2},sceneWithObstacle));
+    a.deepEqual(C.drawingBounds([link],sceneWithObstacle),C.bounds(C.fromPoints(detour)));
+    const exportedOnly=C.toExcalidraw([link],C.WHITE,sceneWithObstacle).elements[0];
+    a.equal(exportedOnly.points.length,detour.length/2);
     a.ok(!C.pick([link,obstacle],175,0)?.points);
     a.deepEqual(C.route(link,Array(49).fill(obstacle)).pts,C.route(link).pts);
     const pair=[{...link,a:'aaaaaaaa',b:'bbbbbbbb'},{...link,id:'cccccccc',a:'aaaaaaaa',b:'bbbbbbbb'}];
@@ -228,7 +242,7 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     for(const head of C.HEADS) {
       const element=C.element({...link,ha:head,hb:head});
       const imported=C.fromExcalidraw(C.toExcalidraw([element])).elements[0];
-      const mapped=head==='crowfoot_zero_or_many'?'crowfoot_many':head;
+      const mapped=head==='crowfoot_zero_or_many'?'crowfoot_many':head==='crowfoot_zero_or_one'?'crowfoot_one':head;
       a.deepEqual(C.heads(imported),{ha:mapped,hb:mapped});
     }
     for(const source of ['sequenceDiagram\nautonumber\nA-->>B: done','erDiagram\nA {\n int id PK\n}\nA ||..o{ B : owns']){

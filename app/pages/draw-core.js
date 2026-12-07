@@ -8,7 +8,7 @@ const TYPES = ['pen', 'line', 'arrow', 'text', 'image', 'card', ...SHAPES]; // c
 const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red', 'yellow', 'purple', 'pink', 'teal', 'orange', 'brown'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
 const FILL_STYLES = ['hachure', 'cross', 'tint', 'solid'], FONTS = ['hand', 'sans', 'mono', 'serif'], ALIGNS = ['left', 'center', 'right'];
 const HEX = /^#[0-9a-f]{6}$/i, validColour = c => typeof c === 'string' && (COLOURS.includes(c) || HEX.test(c));
-const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar', 'triangle', 'triangle_outline', 'diamond', 'diamond_outline', 'circle', 'circle_outline', 'crowfoot_one', 'crowfoot_many', 'crowfoot_one_or_many', 'crowfoot_zero_or_many'], PAPERS = ['white', 'look'];
+const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar', 'triangle', 'triangle_outline', 'diamond', 'diamond_outline', 'circle', 'circle_outline', 'crowfoot_one', 'crowfoot_many', 'crowfoot_one_or_many', 'crowfoot_zero_or_many', 'crowfoot_zero_or_one'], PAPERS = ['white', 'look'];
 const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e9, size: [1e-7, 1e9], k: [1e-9, 1e9], zoom: [1e-3, 1e5] };
 const ASSET = /^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/, ID = /^[a-z0-9]{8}$/;
 // White paper is the same in every Look; the Look's own paper takes its colours from the Look and these hues by its brightness.
@@ -169,14 +169,15 @@ function scale(e, from, to) {
 const snap = (v, step) => step ? Math.round(v / step) * step : v;
 const enclosed = (e, r) => { const b = e.r ? bounds(e) : e; return b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h; };
 /** Does any part of element `e` touch or lie inside rectangle `r`? Used for intersect-to-select marquee (§309). */
-function intersects(e, r) {
-  const b = e.r ? bounds(e) : e;
+function intersects(e, r, scene) {
+  const path = connector(e) && route(e,scene);
+  const b = path ? fromPoints(path.pts) : e.r ? bounds(e) : e;
   if (b.x + b.w < r.x || b.x > r.x + r.w || b.y + b.h < r.y || b.y > r.y + r.h) return false;
-  if (enclosed(e, r)) return true;
+  if (enclosed(b, r)) return true;
   const rx1 = r.x + r.w, ry1 = r.y + r.h;
   const solidBody = e.type === 'text' || e.type === 'image' || e.type === 'sticky' || e.type === 'card' || closed(e) && e.type !== 'frame' && (!!e.fill || !!e.text);
   if (solidBody) for (const [cx, cy] of [[r.x, r.y], [rx1, r.y], [rx1, ry1], [r.x, ry1]]) if (inside(e, cx, cy)) return true;
-  const o = outline(e, 24), pts = o.pts, n = pts.length / 2, box = [r.x, r.y, rx1, ry1];
+  const o = path || outline(e, 24), pts = o.pts, n = pts.length / 2, box = [r.x, r.y, rx1, ry1];
   if (n === 1) return pts[0] >= r.x && pts[0] <= rx1 && pts[1] >= r.y && pts[1] <= ry1;
   for (let i = 0; i < n - (o.closed ? 0 : 1); i++) {
     const j = (i + 1) % n;
@@ -330,8 +331,8 @@ function catmullRom(pts, steps = 14) {
   return out;
 }
 /** Orthogonal stub-exiting elbow path when one or both ends have explicit side normals (§310). */
-function stubElbow(x0, y0, x1, y1, dA, dB) {
-  const stub = Math.min(24, Math.max(8, Math.hypot(x1 - x0, y1 - y0) * .25));
+function stubElbow(x0, y0, x1, y1, dA, dB, k) {
+  const stub = Math.min(24*k, Math.max(8*k, Math.hypot(x1 - x0, y1 - y0) * .25));
   const sx = dA ? x0 + dA[0] * stub : x0, sy = dA ? y0 + dA[1] * stub : y0;
   const tx = dB ? x1 + dB[0] * stub : x1, ty = dB ? y1 + dB[1] * stub : y1;
   const pts = [x0, y0];
@@ -360,7 +361,7 @@ function stubElbow(x0, y0, x1, y1, dA, dB) {
   return clean;
 }
 /** The line a 2-point connector follows between (x0,y0)-(x1,y1): { pts, smooth }. */
-function routed(route, x0, y0, x1, y1, radius = 0, dirA = null, dirB = null) {
+function routed(route, x0, y0, x1, y1, radius = 0, dirA = null, dirB = null, k = 1) {
   const dx = x1 - x0, dy = y1 - y0;
   if (route === 'curve') {
     const pts = [], horizontal = Math.abs(dx) >= Math.abs(dy), cx0 = horizontal ? x0 + dx / 2 : x0, cy0 = horizontal ? y0 : y0 + dy / 2, cx1 = horizontal ? x1 - dx / 2 : x1, cy1 = horizontal ? y1 : y1 - dy / 2;
@@ -368,14 +369,14 @@ function routed(route, x0, y0, x1, y1, radius = 0, dirA = null, dirB = null) {
     return { pts, smooth: true };
   }
   if (route !== 'elbow') return { pts: [x0, y0, x1, y1] };
-  if (dirA || dirB) { const corners = stubElbow(x0, y0, x1, y1, dirA, dirB); return { pts: roundOpen(corners, radius) }; }
+  if (dirA || dirB) { const corners = stubElbow(x0, y0, x1, y1, dirA, dirB, k); return { pts: roundOpen(corners, radius) }; }
   if (Math.abs(dx) < 1e-9 * (Math.abs(dy) + 1) || Math.abs(dy) < 1e-9 * (Math.abs(dx) + 1)) return { pts: [x0, y0, x1, y1] };
   const corners = Math.abs(dx) >= Math.abs(dy) ? [x0, y0, x0 + dx / 2, y0, x0 + dx / 2, y1, x1, y1] : [x0, y0, x0, y0 + dy / 2, x1, y0 + dy / 2, x1, y1];
   return { pts: roundOpen(corners, radius) };
 }
 /** Route a 2-point or multi-point connector (`pts` = [x0,y0, ...]). */
-function routedPts(route, pts, radius = 0, dirA = null, dirB = null) {
-  if (pts.length === 4) return routed(route, pts[0], pts[1], pts[2], pts[3], radius, dirA, dirB);
+function routedPts(route, pts, radius = 0, dirA = null, dirB = null, k = 1) {
+  if (pts.length === 4) return routed(route, pts[0], pts[1], pts[2], pts[3], radius, dirA, dirB, k);
   if (route === 'curve') return { pts: catmullRom(pts, 14), smooth: true };
   return { pts: roundOpen(pts, radius), smooth: false };
 }
@@ -448,7 +449,7 @@ function computeRoute(e, scene) {
   const horizontal = Math.abs(p[2]-p[0]) >= Math.abs(p[3]-p[1]);
   const normal = horizontal ? [Math.sign(p[2]-p[0]) || 1,0] : [0,Math.sign(p[3]-p[1]) || 1];
   const a = e.a && (e.pa ? pinNormal(e.pa) : normal), b = e.b && (e.pb ? pinNormal(e.pb) : normal.map(v=>-v));
-  const fallback = routedPts(e.route, p, 0, a, b);
+  const fallback = routedPts(e.route, p, 0, a, b, k);
   if (p.length !== 4 || !scene.length) return fallback;
   let [x,y,u,v] = p;
   const peers = e.a && e.b ? scene.filter(t => connector(t) && ((t.a === e.a && t.b === e.b) || (t.a === e.b && t.b === e.a))) : [];
@@ -464,7 +465,7 @@ function computeRoute(e, scene) {
         [Math.min(shape.x+shape.w,Math.max(shape.x,x+lane)),y];
     };
     [x,y]=shift(left,a,x,y); [u,v]=shift(right,b,u,v);
-    if(left && right && e.route!=='elbow') return routedPts(e.route,[x,y,u,v],0,a,b);
+    if(left && right && e.route!=='elbow') return routedPts(e.route,[x,y,u,v],0,a,b,k);
   }
   if (e.route !== 'elbow') {
     if (!lane) return fallback;
@@ -489,7 +490,7 @@ function computeRoute(e, scene) {
     }
     return true;
   }
-  if (!boxes.length && (!lane || (scene.some(t=>t.id===e.a) && scene.some(t=>t.id===e.b)))) return lane ? routedPts(e.route,[x,y,u,v],0,a,b) : fallback;
+  if (!boxes.length && (!lane || (scene.some(t=>t.id===e.a) && scene.some(t=>t.id===e.b)))) return lane ? routedPts(e.route,[x,y,u,v],0,a,b,k) : fallback;
   let best=null, bends=Infinity, length=Infinity;
   function candidate(mid) {
     const raw=[x,y,sx,sy,...mid,tx,ty,u,v], q=[];
@@ -538,8 +539,8 @@ function computeRoute(e, scene) {
   }
   return best ? {pts:best} : fallback;
 }
-function drawingBounds(elements) {
-  return union(elements.map(e => connector(e) ? fromPoints(route(e,elements).pts) : e));
+function drawingBounds(elements, scene=elements) {
+  return union(elements.map(e => connector(e) ? fromPoints(route(e,scene).pts) : e));
 }
 function midpoint(pts) {
   let total = 0; const n = pts.length / 2, lens = [];
@@ -900,8 +901,8 @@ function paint(e, measure = roughWidth, n = 48, scene = []) {
         if (kind.includes('many')) {
           segment(point(0,-.48),point(.8,0),point(0,.48));
         }
-        if (kind.includes('one')) segment(point(.85,-.45),point(.85,.45));
-        if (kind==='crowfoot_one') segment(point(.35,-.45),point(.35,.45));
+        if (kind.includes('one') && !kind.includes('zero')) segment(point(.85,-.45),point(.85,.45));
+        if (kind==='crowfoot_one' || kind==='crowfoot_zero_or_one') segment(point(.35,-.45),point(.35,.45));
         if (kind.includes('zero')) line({pts:ring(1.13,.27), closed:true},e.width,e.stroke,null);
         return;
       }
@@ -1027,14 +1028,14 @@ function structuredDiagram(lines, sequence) {
     return names.get(key);
   }
   let attrs=null, number=false, serial=0;
-  const cardinal = token => token.includes('{') || token.includes('}') ? (token.includes('o')?'crowfoot_zero_or_many':'crowfoot_one_or_many') : token.includes('o')?'circle_outline':'crowfoot_one';
+  const cardinal = token => token.includes('{') || token.includes('}') ? (token.includes('o')?'crowfoot_zero_or_many':'crowfoot_one_or_many') : token.includes('o')?'crowfoot_zero_or_one':'crowfoot_one';
   for(const line of lines.slice(1)) {
     let m;
     if(sequence) {
       if((m=/^(?:participant|actor)\s+(\w+)(?:\s+as\s+(.+))?$/i.exec(line))) nodes[node(m[1])].label=m[2]||m[1];
       else if(/^autonumber$/i.test(line)) number=true;
       else if((m=/^(\w+)\s*(--?>>?|--?[x)])\s*(\w+)\s*:\s*(.*)$/.exec(line))) {
-        const edge={from:node(m[1]),to:node(m[3]),text:(number?(++serial)+'. ':'')+m[4],dash:m[2].startsWith('--'),hb:m[2].endsWith('x')?'bar':'arrow'};
+        const edge={from:node(m[1]),to:node(m[3]),text:(number?(++serial)+'. ':'')+m[4],dash:m[2].startsWith('--'),cross:m[2].endsWith('x'),hb:m[2].endsWith('>>')?'triangle':m[2].endsWith(')')?'arrow':'none'};
         edges.push(edge); events.push(edge);
       } else if((m=/^Note\s+(left of|right of|over)\s+(\w+)(?:\s*,\s*(\w+))?\s*:\s*(.+)$/i.exec(line))) events.push({note:m[4],where:m[1].toLowerCase(),from:node(m[2]),to:node(m[3]||m[2])});
       else if((m=/^(activate|deactivate)\s+(\w+)$/i.exec(line))) events.push({activation:m[1],from:node(m[2])});
@@ -1127,7 +1128,7 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
     const output=[...boxes], center=i=>boxes[i].x+boxes[i].w/2;
     const link=(type,pts,props)=>make(type,{...fromPoints(pts),...props});
     if(!sequence) {
-      for(const edge of parsed.edges) output.push(link('arrow',[center(edge.from),at.y,center(edge.to),at.y],{a:boxes[edge.from].id,b:boxes[edge.to].id,ha:edge.ha,hb:edge.hb,...(edge.text?{text:edge.text,size:size*k}:{}),...(edge.dash?{dash:'dashed'}:{})}));
+      for(const edge of parsed.edges) output.push(link('arrow',[center(edge.from),at.y,center(edge.to),at.y],{a:boxes[edge.from].id,b:boxes[edge.to].id,route:'elbow',ha:edge.ha,hb:edge.hb,...(edge.text?{text:edge.text,size:size*k}:{}),...(edge.dash?{dash:'dashed'}:{})}));
       return rebind(output);
     }
     const row=i=>at.y+(100+i*80)*k;
@@ -1141,7 +1142,15 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
       else if(event.activation==='deactivate' && active.has(event.from)) {
         const top=active.get(event.from); output.push(make('rect',{x:x-5*k,y:top,w:10*k,h:y-top,fill:'muted'}));active.delete(event.from);
       } else if(event.note) output.push(make('sticky',{x:(x+dest)/2+(event.where==='left of'?-185:event.where==='right of'?15:-80)*k,y:y-30*k,w:160*k,h:60*k,text:event.note,size:size*k}));
-      else if(event.hb) output.push(link('arrow',x===dest?[x,y,x+60*k,y,x+60*k,y+30*k,x,y+30*k]:[x,y,dest,y],{hb:event.hb,...(event.text?{text:event.text,size:size*k}:{}),...(event.dash?{dash:'dashed'}:{})}));
+      else if(event.hb) {
+        const self=x===dest, pts=self?[x,y,x+60*k,y,x+60*k,y+30*k,x,y+30*k]:[x,y,dest,y];
+        const g=event.cross ? id(rand) : undefined;
+        output.push(link('arrow',pts,{hb:event.hb,...(g?{g}:{}),...(event.text?{text:event.text,size:size*k}:{}),...(event.dash?{dash:'dashed'}:{})}));
+        if(event.cross) {
+          const endY=pts.at(-1), radius=5*k;
+          for(const sign of [-1,1]) output.push(link('line',[dest-radius,endY+sign*radius,dest+radius,endY-sign*radius],{g}));
+        }
+      }
     }
     return output;
   }
@@ -1273,8 +1282,10 @@ function fromExcalidraw(raw, rand = Math.random) {
   return scene({ v: 2, paper, hand: true, elements: rebind(out) });
 }
 /** Export a Dot scene (or element subset) as a standards-compliant Excalidraw v2 JSON object (§310). */
-function toExcalidraw(sc, pal = WHITE) {
+function toExcalidraw(sc, pal = WHITE, routing) {
   const list = Array.isArray(sc) ? sc : sc.elements || [];
+  routing ??= list;
+  const present = new Set(list.map(e=>e.id));
   const out = [], now = Date.now();
   const baseOf = (e, exType) => ({
     id: e.id, type: exType, x: e.x, y: e.y, width: e.w, height: e.h, angle: e.r || 0,
@@ -1297,22 +1308,22 @@ function toExcalidraw(sc, pal = WHITE) {
       continue;
     }
     if (linear(e.type)) {
-      const abs = connector(e) && e.points.length === 4 ? route(e, list).pts : absolute(e), ox = abs[0], oy = abs[1], pts = [];
+      const abs = connector(e) && e.points.length === 4 ? route(e, routing).pts : absolute(e), ox = abs[0], oy = abs[1], pts = [];
       for (let i = 0; i < abs.length; i += 2) pts.push([abs[i] - ox, abs[i + 1] - oy]);
       const exType = e.type === 'pen' ? 'freedraw' : e.type;
       const item = { ...baseOf(e, exType), x: ox, y: oy, points: pts };
       if (e.type === 'pen') { item.pressures = e.pr ? e.pr.slice() : []; item.simulatePressure = !e.pr; }
       else {
         const { ha, hb } = heads(e);
-        item.startBinding = e.a ? { elementId: e.a, focus: 0, gap: 4 } : null;
-        item.endBinding = e.b ? { elementId: e.b, focus: 0, gap: 4 } : null;
-        const exHead = h => h === 'none' ? null : h === 'crowfoot_zero_or_many' ? 'crowfoot_many' : h;
+        item.startBinding = present.has(e.a) ? { elementId: e.a, focus: 0, gap: 4 } : null;
+        item.endBinding = present.has(e.b) ? { elementId: e.b, focus: 0, gap: 4 } : null;
+        const exHead = h => h === 'none' ? null : h === 'crowfoot_zero_or_many' ? 'crowfoot_many' : h === 'crowfoot_zero_or_one' ? 'crowfoot_one' : h;
         item.startArrowhead = exHead(ha); item.endArrowhead = exHead(hb);
         if (e.route === 'elbow') item.elbowed = true;
         if (e.route === 'curve') item.roundness = { type: 2 };
       }
       if (e.text) {
-        const tid = e.id + '_t', mid = midpoint(route(e, list).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
+        const tid = e.id + '_t', mid = midpoint(route(e, routing).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
         item.boundElements.push({ id: tid, type: 'text' });
         out.push(item, { ...baseOf(e, 'text'), id: tid, x: mid.x - tb.w / 2, y: mid.y - tb.h / 2, width: tb.w, height: tb.h, angle: 0, backgroundColor: 'transparent', text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'center', verticalAlign: 'middle', containerId: e.id, originalText: e.text, autoResize: true, lineHeight: LINE });
       } else out.push(item);
@@ -1358,8 +1369,8 @@ function clipFrameOf(elements, idx) {
  * A standalone SVG of the elements. colours: palette(...) for the scene's paper; images: { ref: dataURL };
  * clear: no paper behind. Each element is drawn in its own units inside a group that places and scales it.
  */
-function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = false, pad = 24) {
-  const b = drawingBounds(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
+function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = false, pad = 24, routing = elements) {
+  const b = drawingBounds(elements,routing) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
   const clippers = elements.filter(e => e.type === 'frame' && e.clip === true);
   let defs = '';
   if (clippers.length) {
@@ -1373,7 +1384,7 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
   for (let idx = 0; idx < elements.length; idx++) {
     const e = elements[idx], cf = clippers.length ? clipFrameOf(elements, idx) : null;
     body += `<g${cf ? ` clip-path="url(#clip-${cf.id})"` : ''} transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
-    for (const p of paint(e, undefined, 48, elements)) {
+    for (const p of paint(e, undefined, 48, routing)) {
       const colour = xml(resolveColour(colours, p.colour));
       if (p.t === 'image') {
         if (images[p.ref]) {

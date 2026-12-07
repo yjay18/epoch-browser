@@ -140,6 +140,10 @@ if (require.main === module) {
   const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
   let seed = 3; const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const empty = core.scene({ v: 2, elements: [] });
+  for (const head of core.HEADS) {
+    const made = edit(empty,{add:[{type:'arrow',points:[0,0,100,0],ha:head,hb:head}]},rand);
+    assert.deepEqual(core.heads(made.scene.elements[0]),{ha:head,hb:head});
+  }
   // a flow in one call: shapes by ref, arrows that name them (one before its target exists), a label that grows its box
   const first = edit(empty, { add: [{ type: 'arrow', from: 'a', to: 'b', route: 'elbow', text: 'yes' }, { ref: 'a', type: 'rect', x: 0, y: 0, w: 140, h: 60, text: 'Cart' }, { ref: 'b', type: 'diamond', x: 260, y: 0, w: 120, h: 20, text: 'A much longer question that will not fit?', stroke: 'accent', fill: 'tint' }, { type: 'text', x: 0, y: 200, text: 'Note', size: 32 }] }, rand);
   const [arrow, cart, ask, word] = first.scene.elements;

@@ -82,13 +82,13 @@ async function mount(root, api, id, { page = false } = {}) {
     c.globalAlpha = 1; c.fillStyle = pal.paper; c.fillText(text, bx + w / 2, by + h / 2 + .5); c.restore();
   }
   /** v: { x, y, z, w, h } a camera and its window. marks: collects where elements too small to draw are, for the dotted hint. */
-  function paintScene(c, v, list, colours, marks) {
+  function paintScene(c, v, list, colours, marks, routing=list) {
     const box = [-64, -64, v.w + 64, v.h + 64];
     const hasClip = list.some(x => x.type === 'frame' && x.clip === true);
     for (let li = 0; li < list.length; li++) {
       const e = list[li];
       const s = v.z * C.K(e), ox = (e.x - v.x) * v.z + v.w / 2, oy = (e.y - v.y) * v.z + v.h / 2, ew = e.w * v.z, eh = e.h * v.z, margin = (e.width * 2 + 24) * s;
-      const bb = C.connector(e) ? C.fromPoints(C.route(e,list).pts) : e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
+      const bb = C.connector(e) ? C.fromPoints(C.route(e,routing).pts) : e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
       if (bx + bb.w * v.z < -margin || by + bb.h * v.z < -margin || bx > v.w + margin || by > v.h + margin) continue;
       const big = Math.max(ew, eh);
       if (big < .75) { if (marks) marks.push(ox, oy); continue; } // too small to see: skipped, and marked
@@ -105,7 +105,7 @@ async function mount(root, api, id, { page = false } = {}) {
       if (big < 5) { c.fillStyle = C.resolveColour(colours, e.stroke); c.fillRect(ox, oy, Math.max(1, ew), Math.max(1, eh)); if (clipFr) c.restore(); continue; }
       const huge = big > 20000 && !e.r;
       if (e.r) { c.save(); c.translate(ox + ew / 2, oy + eh / 2); c.rotate(e.r); c.translate(-ox - ew / 2, -oy - eh / 2); }
-      for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768, list)) {
+      for (const p of primsOf(e, big < 700 ? 48 : big < 8000 ? 192 : 768, routing)) {
         const colour = C.resolveColour(colours, p.colour);
         if (p.t === 'image') {
           const img = image(p.ref), ix = ox + (p.x || 0) * s, iy = oy + (p.y || 0) * s, iw = p.w * s, ih = p.h * s;
@@ -153,14 +153,20 @@ async function mount(root, api, id, { page = false } = {}) {
   const screenBox = b => ({ x: sx(b.x), y: sy(b.y), w: b.w * cam.z, h: b.h * cam.z });
   const corners = b => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
   /** All control-point vertices of a connector in screen px, and midpoint bend handles between adjacent vertices (§310). */
-  const connectorPts = e => { const p = C.absolute(e), out = []; for (let i = 0; i < p.length; i += 2) out.push([sx(p[i]), sy(p[i + 1])]); return out; };
+  const connectorPts = e => {
+    const p = C.absolute(e), out = [];
+    if(p.length===4) {
+      const q=C.route(e,elements).pts;
+      p[0]=q[0]; p[1]=q[1]; p[2]=q.at(-2); p[3]=q.at(-1);
+    } for (let i = 0; i < p.length; i += 2) out.push([sx(p[i]), sy(p[i + 1])]); return out; };
   const connectorMids = e => {
     if (e.route === 'elbow') return [];
+    if(e.points.length===4){const mid=C.midpoint(C.route(e,elements).pts);return [[sx(mid.x),sy(mid.y)]];}
     const pts = connectorPts(e), out = [];
     for (let i = 0; i + 1 < pts.length; i++) out.push([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]);
     return out;
   };
-  const ends = e => { const p = C.absolute(e); return [[sx(p[0]), sy(p[1])], [sx(p[p.length - 2]), sy(p[p.length - 1])]]; };
+  const ends = e => { const pts = connectorPts(e); return [pts[0],pts.at(-1)]; };
   const single = () => selected.size === 1 ? chosen()[0] : null;
   // §309: single rotated element gets all 8 handles in its own rotated local frame; multi-select with rotated keeps corners
   const singleHandlesWorld = (e, pad = 5 / cam.z) => {
@@ -318,12 +324,13 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   function draw() { if (!frame) frame = requestAnimationFrame(now => { frame = 0; render(now); }); }
   /** The elements as a PNG data URL on the drawing's paper (or none), fitted to `box`; null when there is nothing. */
-  function picture(list, maxSide, box = C.drawingBounds(list), clear = false, colours = pal, scale = 2) {
+  function picture(list, maxSide, box, clear = false, colours = pal, scale = 2, routing = list) {
+    if (box === undefined) box = C.drawingBounds(list,routing);
     if (!box || !list.length) return null;
     const pad = Math.max(box.w, box.h) * .04 + 1e-9, w = box.w + pad * 2, h = box.h + pad * 2, z = Math.min(maxSide / Math.max(w, h), scale / Math.min(...list.map(C.K))), out = el('canvas'), c = out.getContext('2d');
     out.width = Math.max(1, Math.round(w * z)); out.height = Math.max(1, Math.round(h * z));
     if (!clear) { c.fillStyle = colours.paper; c.fillRect(0, 0, out.width, out.height); }
-    paintScene(c, { x: box.x + box.w / 2, y: box.y + box.h / 2, z, w: out.width, h: out.height }, list, colours); return out.toDataURL('image/png');
+    paintScene(c, { x: box.x + box.w / 2, y: box.y + box.h / 2, z, w: out.width, h: out.height }, list, colours, undefined, routing); return out.toDataURL('image/png');
   }
 
   // ---- the camera ----
@@ -548,7 +555,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const scale = field('Scale',['1','2','3'],'1'), background = field('Background',['On','Off'],'On');
     const tone = field('Paper',['White','Dark'],paper === 'white' ? 'White':'Dark');
     const list = () => scope.value === 'Selection' ? chosen() : elements;
-    const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value));
+    const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value),elements);
     const refresh = () => { preview.src=raster(480); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
     modal.onchange=refresh;
     const action = (name,run) => {const button=el('button','doc-button',name); button.onclick=run; modal.append(button);};
@@ -1190,7 +1197,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   const markErase = p => {
     eraseTrail.push({ x: p.x, y: p.y, t: performance.now() });
-    for (const e of elements) if (!e.lock && !erasing.has(e.id) && C.hit(e, p.x, p.y, 8 / cam.z)) erasing.add(e.id);
+    for (const e of elements) if (!e.lock && !erasing.has(e.id) && C.hit(e, p.x, p.y, 8 / cam.z,elements)) erasing.add(e.id);
     draw();
   };
   const mates = moving => elements.filter(e => !moving.has(e.id) && !C.connector(e) && e.type !== 'pen' && e.x + e.w >= wx(0) && e.x <= wx(W) && e.y + e.h >= wy(0) && e.y <= wy(H) && Math.max(e.w, e.h) * cam.z > 8).slice(0, 300);
@@ -1368,7 +1375,7 @@ async function mount(root, api, id, { page = false } = {}) {
         elements = C.rebind(d.base.map(x => rotated.get(x.id) || x));
       }
     }
-    else if (d.kind === 'marquee') { marquee = rect(d.from, p); selected = C.expand(elements, new Set([...d.keep, ...elements.filter(x => !x.lock && C.intersects(x, marquee)).map(x => x.id)])); }
+    else if (d.kind === 'marquee') { marquee = rect(d.from, p); selected = C.expand(elements, new Set([...d.keep, ...elements.filter(x => !x.lock && C.intersects(x, marquee,elements)).map(x => x.id)])); }
     else if (d.kind === 'erase') markErase(p);
     else if (d.kind === 'link') { const b = bindable(p); aim = b && b !== d.a ? b : null; aimPin = pin(aim, p) || null; draft = linked(d.base, d.a, aim, d.from, aim ? C.centre(aim) : snapped(p), d.pa, aimPin || undefined); d.to = snapped(p); }
     else if (d.kind === 'end') {

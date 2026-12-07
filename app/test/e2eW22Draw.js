@@ -29,7 +29,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const obstacle=[left,right,shape('rect',268,45,104,140,{text:'Storage',fill:'blue'}),edge()];
     const parallel=[left,right,edge(),edge(),edge()];
     const gallery=core.HEADS.flatMap((head,i)=>{
-      const x=Math.floor(i/7)*340,y=(i%7)*55;
+      const x=Math.floor(i/8)*340,y=(i%8)*55;
       return [arrow(x,y,x+115,y,{hb:head}),shape('text',x+132,y-12,200,30,{text:head.replaceAll('_',' '),size:16})];
     });
     const sequence='sequenceDiagram\nautonumber\nparticipant Client\nparticipant API\nClient->>API: Request\nactivate API\nAPI-->>Client: Response\ndeactivate API';
@@ -54,6 +54,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             const source=name==='sequence'?sequence:er;
             await run(`(()=>{const dt=new DataTransfer();dt.setData('text/plain',${JSON.stringify(source)});document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
             check('313 Paste '+name+' on '+paper,!!await until(()=>els(board.id).some(e=>e.type==='arrow')));
+            await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
             await menu('Fit all');
           }
           if(name==='export') await menu('Export…');
