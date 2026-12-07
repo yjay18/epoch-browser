@@ -1085,6 +1085,10 @@ function registerIpc() {
     }
     const info = dragInfo(W, ids, gid);
     trackTabDrag(W);
+    const drawing = drawingDrop(W, ids, x, y);
+    setDrawingHover(drawing);
+    if (drawing) { clearDragPreview(); showDragGhost(x, y, info, W, ids, gid, true); dragGhost.update("document.querySelector('header').dataset.add='+'"); return { ok:true, mode:'add' }; }
+    if (dragGhost) dragGhost.update("delete document.querySelector('header').dataset.add");
     const sole = W.tabs.has(ids?.[0]) && tabActions.remainingNonHome(W.tabs) === 1;
     if (sole && W.win.isFullScreen()) return { ok: true, mode: 'reposition', movingWindow: true };
     if (sole) {
@@ -1698,7 +1702,43 @@ function abortTabDrag() {
     if (view && !view.webContents.isDestroyed()) view.webContents.send('tabs:drag-preview', { cancelled: true });
   }
 }
+let drawingHover = null;
+function setDrawingHover(hit) {
+  const wc = hit?.wc || null;
+  if (wc === drawingHover) return;
+  if (drawingHover && !drawingHover.isDestroyed()) drawingHover.send('draw:card-drop', { hover: false });
+  drawingHover = wc;
+  if (wc) wc.send('draw:card-drop', { hover: true });
+}
+function drawingDrop(W, ids, x, y) {
+  if (!Array.isArray(ids) || !ids.length) return null;
+  const rows = W.tabs.list().tabs;
+  for (const peer of [...winOrder].reverse()) {
+    if (!alive(peer) || peer.win.isMinimized() || !(SMOKE || SHOT || peer.win.isVisible())) continue;
+    const b = peer.win.getContentBounds(), px = x-b.x, py = y-b.y;
+    if (px<0 || py<0 || px>=b.width || py>=b.height) continue;
+    if (peer.profile !== W.profile || peer !== W && peer.win.isFullScreen()) return null;
+    const view = [...peer.win.contentView.children].reverse().find(v => {
+      const r = v.getBounds();
+      return v.getVisible() && px>=r.x && py>=r.y && px<r.x+r.width && py<r.y+r.height;
+    });
+    const target = peer.tabs.list().tabs.find(t => peer.tabs.viewOf(t.id) === view && /^dot:\/\/draw\/[a-f0-9]{16}$/.test(t.url));
+    if (!target) return null;
+    const refs = [];
+    for (const tid of new Set(ids)) {
+      const t = rows.find(row => row.id === tid);
+      if (!t || t.url === target.url) continue;
+      const item = /^dot:\/\/(docs|draw)\/([a-f0-9]{16})$/.exec(t.url);
+      if (item) refs.push([item[1] === 'docs' ? 'note' : 'draw', item[2]]);
+      else if (/^https?:\/\//i.test(t.url)) refs.push(['tab', String(tid)]);
+    }
+    const r = view.getBounds();
+    return refs.length ? { wc: view.webContents, id: target.url.slice(11), refs, x:px-r.x, y:py-r.y } : null;
+  }
+  return null;
+}
 function stopTabDrag() {
+  setDrawingHover(null);
   if (dragSession) {
     clearTimeout(dragSession.timer);
     for (const [emitter, event] of dragSession.events) emitter.removeListener(event, abortTabDrag);
@@ -1726,7 +1766,7 @@ function showDragGhost(x, y, info, W, ids, gid, pill) {
     const card = dragGhost = { win, view, pill };
     const id = ids?.[0] || W.tabs.groupOf(gid)?.tabs[0];
     const row = W.tabs.list().tabs.find(t => t.id === id);
-    const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>*{box-sizing:border-box}body{margin:8px;font:500 13px system-ui;color:white}article{overflow:hidden;border-radius:12px;background:#28282e;box-shadow:0 3px 7px #0006;transition:width .14s;width:280px;animation:lift .14s ease-out}header{height:36px;padding:8px 12px;display:flex;align-items:center;gap:8px}span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header img{width:16px}#thumb{display:block;width:100%;height:auto;max-height:150px;object-fit:cover;object-position:top;transition:max-height .14s}.pill{width:160px}.pill #thumb{max-height:0}img:not([src]){display:none!important}.stack{box-shadow:2px 3px #646470,4px 6px #44444c}@keyframes lift{from{opacity:0;transform:scale(.92)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style><article><header><img id=icon><span></span></header><img id=thumb></article>`;
+    const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>*{box-sizing:border-box}body{margin:8px;font:500 13px system-ui;color:white}article{overflow:hidden;border-radius:12px;background:#28282e;box-shadow:0 3px 7px #0006;transition:width .14s;width:280px;animation:lift .14s ease-out}header{height:36px;padding:8px 12px;display:flex;align-items:center;gap:8px}span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header img{width:16px}header[data-add]:after{content:attr(data-add);margin-left:auto}#thumb{display:block;width:100%;height:auto;max-height:150px;object-fit:cover;object-position:top;transition:max-height .14s}.pill{width:160px}.pill #thumb{max-height:0}img:not([src]){display:none!important}.stack{box-shadow:2px 3px #646470,4px 6px #44444c}@keyframes lift{from{opacity:0;transform:scale(.92)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style><article><header><img id=icon><span></span></header><img id=thumb></article>`;
     const wc = view.webContents;
     card.ready = wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
     const update = script => card.ready.then(() => dragGhost === card && wc.executeJavaScript(script)).catch(() => {});
@@ -1804,6 +1844,13 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   stopTabDrag();
   if (!alive(W) || !W.tabs || !Number.isFinite(x) || !Number.isFinite(y)) return BAD;
   if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
+  const drawing = drawingDrop(W, ids, x, y);
+  if (drawing) {
+    const cards = [];
+    for (const [kind, ref] of drawing.refs) try { cards.push(await require('./docs').cardFor(W, kind, ref)); } catch {}
+    if (!drawing.wc.isDestroyed()) drawing.wc.send('draw:card-drop', { id:drawing.id, x:drawing.x, y:drawing.y, cards });
+    return { ok: true, mode:'add' };
+  }
   const g = Number.isInteger(gid) && gid > 0 ? W.tabs.groupOf(gid) : null;
   if (Number.isInteger(gid) && gid > 0 && !g) return { ok: false, error: 'not-found', message: 'no such group here' };
   const rawIds = g ? g.tabs : (Array.isArray(ids) ? ids.filter(id => Number.isInteger(id) && W.tabs.has(id)) : []);

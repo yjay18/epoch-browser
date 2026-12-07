@@ -505,7 +505,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const shelf = el('aside', 'draw-library'); shelf.hidden = true; shelf.setAttribute('aria-label', 'Library'); root.append(shelf);
   const libraryBtn = button(bar, 'draw-library', 'Library', () => { shelf.hidden = !shelf.hidden; libraryBtn.setAttribute('aria-pressed', String(!shelf.hidden)); try { localStorage.setItem(LIB_KEY + '-open', shelf.hidden ? '' : '1'); } catch {} if (!shelf.hidden) paintLibrary(); });
   bar.insertBefore(libraryBtn, shapes.nextSibling);
-  if (first.board) {
+  if (api.cardSources) {
     const addBtn = button(bar, 'draw-plus', 'Add', async e => {
       e.preventDefault(); const src = await api.cardSources(); if (!src?.ok) return;
       const pick = (list, kind) => list.length ? () => rows(addBtn, list.map(it => [it.title || 'Untitled', () => addCard(kind, it.ref)])) : null;
@@ -1733,15 +1733,42 @@ async function mount(root, api, id, { page = false } = {}) {
     else { const body = text.slice(0, C.LIMITS.text).replace(/\s+$/, ''); if (!body) return; const size = style.size * k, box = C.textBox(body, size, 0, false, measFor(style.font)); place([{ ...fresh('text'), x: c.x - box.w / 2, y: c.y - box.h / 2, w: box.w, h: box.h, text: body, size }]); }
   });
   // §310: drag-and-drop .excalidraw / .json or image files onto the canvas
+  function placeCards(cards, at) {
+    const k = kNow();
+    place(cards.map((card, i) => C.element({ ...fresh('card'), x: at.x + i * 256 * k, y: at.y, w: 240 * k, h: (card.shot ? 210 : 110) * k, card })));
+  }
+  if (page && api.onCardDrop) off.push(api.onCardDrop(msg => {
+    root.classList.toggle('draw-drop', !!msg.hover);
+    if (msg.id === id && msg.cards) {
+      const box = canvas.getBoundingClientRect();
+      placeCards(msg.cards, { x: wx(msg.x - box.left), y: wy(msg.y - box.top) });
+    }
+  }));
+  const droppable = data => ['Files', 'text/uri-list', 'text/plain'].some(type => data?.types.includes(type));
   let dropDepth = 0;
-  listen(root, 'dragenter', e => { if (!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); dropDepth++; root.classList.add('draw-drop'); });
-  listen(root, 'dragover', e => { if (!e.dataTransfer?.types?.includes('Files')) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  listen(root, 'dragenter', e => { if (!droppable(e.dataTransfer)) return; e.preventDefault(); dropDepth++; root.classList.add('draw-drop'); });
+  listen(root, 'dragover', e => { if (!droppable(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
   listen(root, 'dragleave', () => { dropDepth = Math.max(0, dropDepth - 1); if (!dropDepth) root.classList.remove('draw-drop'); });
   listen(root, 'drop', async e => {
     dropDepth = 0; root.classList.remove('draw-drop');
-    const files = [...e.dataTransfer?.files || []]; if (!files.length) return;
+    const files = [...e.dataTransfer?.files || []]; if (!droppable(e.dataTransfer)) return;
     e.preventDefault(); sizeNow();
     const box = canvas.getBoundingClientRect(), at = { x: wx(e.clientX - box.left), y: wy(e.clientY - box.top) };
+    if (!files.length) {
+      const data = e.dataTransfer, plain = data.getData('text/plain').trim();
+      const uri = data.getData('text/uri-list') || (/^[a-z][a-z0-9+.-]*:/i.test(plain) ? plain : '');
+      if (uri) {
+        const urls = uri.split(/\r?\n/).map(s => s.trim()).filter(url => C.validLink(url) && /^http/i.test(url));
+        const parsed = new DOMParser().parseFromString('<template></template>', 'text/html');
+        parsed.querySelector('template').innerHTML = data.getData('text/html');
+        const links = [...parsed.querySelector('template').content.querySelectorAll('a')];
+        placeCards(urls.map(url => ({ kind: 'link', url, title: (links.find(a => a.getAttribute('href') === url)?.textContent.trim() || new URL(url).host).slice(0, 200) })), at);
+      } else if (plain) {
+        const text = plain.slice(0, C.LIMITS.text), size = style.size * kNow(), box = C.textBox(text, size, 0, false, measFor(style.font));
+        place([{ ...fresh('text'), ...at, w: box.w, h: box.h, size, text }]);
+      }
+      return;
+    }
     for (const f of files) {
       if (/^image\//.test(f.type)) await addImageFile(f, at);
       else if (/\.(excalidraw|json)$/i.test(f.name) || f.type === 'application/json') { try { importExcalidraw(await f.text(), at); } catch {} }
