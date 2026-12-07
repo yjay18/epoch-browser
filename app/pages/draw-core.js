@@ -1034,11 +1034,12 @@ function structuredDiagram(lines, sequence) {
     if(sequence) {
       if((m=/^(?:participant|actor)\s+(\w+)(?:\s+as\s+(.+))?$/i.exec(line))) nodes[node(m[1])].label=m[2]||m[1];
       else if(/^autonumber$/i.test(line)) number=true;
-      else if((m=/^(\w+)\s*(--?>>?|--?[x)])\s*(\w+)\s*:\s*(.*)$/.exec(line))) {
-        const edge={from:node(m[1]),to:node(m[3]),text:(number?(++serial)+'. ':'')+m[4],dash:m[2].startsWith('--'),cross:m[2].endsWith('x'),hb:m[2].endsWith('>>')?'triangle':m[2].endsWith(')')?'arrow':'none'};
+      else if((m=/^(\w+)\s*(--?>>?|--?[x)])\s*([+-]?)(\w+)\s*:\s*(.*)$/.exec(line))) {
+        const edge={from:node(m[1]),to:node(m[4]),text:(number?(++serial)+'. ':'')+m[5],dash:m[2].startsWith('--'),cross:m[2].endsWith('x'),hb:m[2].endsWith('>>')?'triangle':m[2].endsWith(')')?'arrow':'none'};
         edges.push(edge); events.push(edge);
+        if(m[3]) events.push({activation:m[3]==='+'?'activate':'deactivate',from:m[3]==='+'?edge.to:edge.from});
       } else if((m=/^Note\s+(left of|right of|over)\s+(\w+)(?:\s*,\s*(\w+))?\s*:\s*(.+)$/i.exec(line))) events.push({note:m[4],where:m[1].toLowerCase(),from:node(m[2]),to:node(m[3]||m[2])});
-      else if((m=/^(activate|deactivate)\s+(\w+)$/i.exec(line))) events.push({activation:m[1],from:node(m[2])});
+      else if((m=/^(activate|deactivate)\s+(\w+)$/i.exec(line))) events.push({activation:m[1].toLowerCase(),from:node(m[2])});
       else if((m=/^(loop|alt|opt|par)\b(.*)/i.exec(line))) { const group={label:line,start:events.length}; groups.push(group); events.push({}); }
       else if(line==='end') {const g=groups.findLast(g=>g.end===undefined);if(g) g.end=events.length;}
     } else if(attrs!==null) {
@@ -1151,12 +1152,22 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
       return rebind(output);
     }
     const row=i=>at.y+(100+i*80)*k;
-    for(let i=0;i<n;i++) output.push(link('line',[center(i),at.y+48*k,center(i),row(parsed.events.length)],{dash:'dashed'}));
-    for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(g.start)-35*k,w:(n*stride-45)*k,h:row(g.end??parsed.events.length)-row(g.start)+40*k,text:g.label,size:size*k}));
+    const rows=[], messageRows=[];
+    let nextRow=0;
+    for(const event of parsed.events) {
+      rows.push(nextRow);
+      if(event.hb) messageRows.push(nextRow);
+      if(event.note || event.hb) nextRow++;
+    }
+    rows.push(nextRow);
+    let lastMessage;
+    for(let i=0;i<n;i++) output.push(link('line',[center(i),at.y+48*k,center(i),row(Math.max(0,nextRow-1))+32*k],{dash:'dashed'}));
+    for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(rows[g.start])-35*k,w:(n*stride-45)*k,h:row(rows[g.end??parsed.events.length])-row(rows[g.start])+40*k,text:g.label,size:size*k}));
     const active=new Map();
     for(const [i,event] of parsed.events.entries()) {
       if(event.from===undefined) continue;
-      const y=row(i), x=center(event.from), dest=center(event.to??event.from);
+      if(event.hb) lastMessage=rows[i];
+      const y=row(event.activation?(lastMessage??messageRows[0]??0):rows[i]), x=center(event.from), dest=center(event.to??event.from);
       if(event.activation==='activate') active.set(event.from,y);
       else if(event.activation==='deactivate' && active.has(event.from)) {
         const top=active.get(event.from); output.push(make('rect',{x:x-5*k,y:top,w:10*k,h:y-top,fill:'muted'}));active.delete(event.from);
