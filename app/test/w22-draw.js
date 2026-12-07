@@ -251,6 +251,16 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
       a.ok(C.scene({v:2,elements:first}).elements.some(e=>e.type==='arrow'));
       a.deepEqual(first.map(C.bounds),second.map(C.bounds));
     }
+    for(const source of ['A->>+B: request\nB-->>-A: response','A->>B: request\nactivate B\nB-->>A: response\ndeactivate B']) {
+      const parts=C.mermaidElements(C.mermaid('sequenceDiagram\n'+source),{},1,{x:0,y:0});
+      const [request,response]=parts.filter(e=>e.type==='arrow'), bar=parts.find(e=>e.fill==='muted');
+      a.equal(bar.y,request.y); a.equal(bar.y+bar.h,response.y);
+    }
+    const tables=C.mermaidElements(C.mermaid('erDiagram\nA {\n int id PK\n}\nA ||--o{ B : owns'),{},1,{x:0,y:0});
+    const [leftTable,rightTable]=tables.filter(e=>e.type==='rect');
+    a.ok(rightTable.x-leftTable.x-leftTable.w>110);
+    a.ok(tables.some(e=>e.g===leftTable.g && e.text==='PK' && e.stroke==='muted'));
+    a.ok(tables.some(e=>e.g===leftTable.g && e.type==='line'));
     // frame clipping (including protruding shapes whose centre lies inside the frame, excluding cross-frame arrows)
     const fr = C.element(el('frame', 0, 0, 200, 150, { text: 'Viewport', size: 12, clip: true, fill: 'blue', round: true }));
     const insideBox = el('rect', 140, 40, 100, 60, { fill: 'green' }); // centre (190, 70) inside fr, sticks out 40px right

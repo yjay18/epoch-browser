@@ -42,7 +42,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       for(const paper of ['white','look']) {
         for(const [name,initial] of [['elbows',obstacle],['parallel',parallel],['arrowheads',gallery],['export',parallel],['sequence',[]],['er',[]],['switcher',obstacle],['minimap',parallel]]) {
           const titles={elbows:'Service routing',parallel:'Parallel connections',arrowheads:'Connector heads',export:'Delivery diagram',sequence:'Request sequence',er:'Customer orders',switcher:'Workspace overview',minimap:'Service map'};
-          const board=store.drawings.get(store.addDrawing({title:titles[name]}).drawing), list=core.rebind(initial);
+          const board=store.drawings.get(store.addDrawing({title:name==='switcher' ? titles[name]+' '+paper : titles[name]}).drawing), list=core.rebind(initial);
           const camera={x:320,y:150,z:1};
           store.drawings.save(board.id,{v:2,paper,elements:list,camera},board.updatedAt);
           const t=docs.openDrawing(W,board.id).tabId;opened.push(t);await loaded(t);
@@ -57,7 +57,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
             await menu('Fit all');
           }
-          if(name==='export') await menu('Export…');
+          if(name==='export') {await menu('Export…');key(view,'Escape');check('313 Escape closes export '+paper,!!await until(()=>run("!document.querySelector('.draw-export[open]')")));await menu('Export…');}
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
           if(name==='minimap') {
             if(await run("localStorage.getItem('dot-draw-minimap')!=='1'")) await menu('Minimap');
@@ -79,6 +79,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             }
           }
           if(name==='switcher') {
+            check('313 Switcher excludes current drawing '+paper,await run("![...document.querySelectorAll('.drawing-title')].some(e=>e.textContent===document.querySelector('.draw-title').value)"));
+            key(view,'Down');
+            check('313 Switcher highlights second match '+paper,!!await until(()=>run("!!document.querySelector('.draw-switcher button:nth-child(2).highlight')")));
             const target=store.drawings.list().find(d=>store.drawingDoc(d.id)?.title==='Customer orders');
             await run("(()=>{const input=document.querySelector('.draw-switcher input');input.focus();input.value='Customer orders';input.dispatchEvent(new Event('input'));return true;})()");
             key(view,'Return');
@@ -210,7 +213,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);
     // export
     dialog.showSaveDialog = async (_win, options) => { destination = path.join(output, options.defaultPath); return { canceled: false, filePath: destination }; };
-    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='PNG'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
+    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='PNG'; true");
+    key(wc,'Return');
     check('W22 Export PNG writes a PNG', !!await until(() => destination?.endsWith('Canvas.png') && fs.existsSync(destination) && fs.readFileSync(destination).subarray(1, 4).toString() === 'PNG'), destination);
     destination = null;
     await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='SVG'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
