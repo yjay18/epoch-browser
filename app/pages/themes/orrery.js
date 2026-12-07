@@ -208,8 +208,10 @@ void main(){
   vec3 lamp=kind==2.?normalize(vec3(-.25,-.3,1.)):normalize(vec3(-center,w.z*.85));
   float illumination=max(0.,dot(normal,lamp));
   float shade=kind==2.?.74+.26*normal.z:.045+.955*pow(illumination,.70);
+  // On paper a planet prints its night side dark and keeps the sunlit side light grey, like the Lunar halftone.
+  if(u_ink.r<.5&&kind==1.)shade=mix(.94,.30,pow(illumination,.70));
   alpha*=shade;
-  diameter*=kind==2.?1.:.46+.67*sqrt(illumination);
+  diameter*=kind==2.?1.:u_ink.r<.5?mix(1.13,.55,sqrt(illumination)):.46+.67*sqrt(illumination);
   alpha=min(1.,alpha*(1.+focus*.7)+focus*.07);
  }
  // Opaque spherical silhouettes prevent a far orbit or ring showing through the dark hemisphere.
@@ -228,6 +230,7 @@ void main(){
   float pulse=exp(-pow((a_orbit.x-u_pulse.x*.9)*10.,2.))*u_pulse.y*.22;
   // The selected track emerges gradually rather than switching to a solid line.
   alpha+=focus*.42+tick+pulse;diameter+=focus*.22;
+  if(u_ink.r<.5){alpha=min(1.,alpha*2.1);diameter*=1.18;} // orbit ink reads as clearly on paper as the light marks do on black
  }
  if(a_body==4.&&kind==1.)alpha*=1.-u_transfer;
  float fold=u_mechanism.z;
