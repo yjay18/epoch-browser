@@ -31,7 +31,7 @@ const vertex=`#version 300 es
  layout(location=3) in vec4 aDetail;
  uniform vec2 uResolution;
  uniform vec4 uMagnet,uWake[8],uBurst[4];
- uniform float uTime,uRest,uA,uB,uAlpha,uBirth,uSwing,uExit,uTick,uReactive,uWakeActive;
+ uniform float uLight,uTime,uRest,uA,uB,uAlpha,uBirth,uSwing,uExit,uTick,uReactive,uWakeActive;
  out vec2 vLocal;
  out float vAlpha,vMetal,vOrange,vSpike;
  const float PI=3.14159265;
@@ -85,6 +85,7 @@ const vertex=`#version 300 es
    p+=vec2(cos(angle),sin(angle))*((1.-appear)*.025+sin(t*.62+phase*6.283)*.0014);
    vec2 rp=center+rot*p*scale;
    vec2 tangent=rot*normalize(f);
+   if(uLight>.5 && (gl_InstanceID==1 || gl_InstanceID==2))rp=center+rot*(gl_InstanceID==1?pole1:pole2)*scale;
    if(gl_InstanceID==0)rp=center+rot*pole0*scale;
    // Anchor the pole neighbourhoods as well as the single orange pole marker.
    float anchored=smoothstep(.022,.065,length(aRest-vec2(-.205,-.075)))
@@ -119,6 +120,7 @@ const vertex=`#version 300 es
    thick=mix(.82+phase*.54,.72,snap);
    len+=bristle*1.8;thick+=bristle*.12;spike=bristle*.28;
    if(gl_InstanceID==0){len=mix(7.,2.3,snap);thick=mix(7.,.72,snap);orange=uRest;}
+   if(uLight>.5){thick*=1.+.38*uRest;if(gl_InstanceID==1||gl_InstanceID==2){len=mix(len,7.,uRest);thick=mix(thick,7.,uRest);}}
    point+=rot*vec2(uExit*uExit*(.8+phase*.16),uExit*(phase-.5)*.035)*scale;
    float margin=smoothstep(8.,75.,point.y)*smoothstep(8.,75.,uResolution.y-point.y)*smoothstep(8.,75.,uResolution.x-point.x);
    alpha=uAlpha*mix(aDetail.y*1.12,.64,snap)*appear*mix(margin,1.,snap);
@@ -143,7 +145,7 @@ const fragment=`#version 300 es
   float aa=max(fwidth(shape),.08);
   float edge=1.-smoothstep(1.-aa,1.+aa,shape);
   if(edge<.005)discard;
-  vec3 metal=mix(vec3(.87)*vMetal,vec3(.16),uLight);
+  vec3 metal=mix(vec3(.87)*vMetal,vec3(.075),uLight);
   metal=mix(metal,vec3(1.,.353,.122),vOrange);
   color=vec4(metal,edge*vAlpha*mix(1.16,1.,max(uLight,vOrange)));
  }`;

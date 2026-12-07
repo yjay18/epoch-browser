@@ -254,9 +254,9 @@ void main(){
  float shelf=exp(-pow((p.y-4.3-sin(p.x*.07+p.z*.035+uTime*.018)*1.25)/3.2,2.0));
  float valleyFog=shelf*(.30+.34*smoothstep(25.0,115.0,depth));
  float fog=clamp(distanceFog+valleyFog*(1.0-distanceFog),0.0,.90);
- vec3 fogInk=uLight==1?vec3(.76,.76,.74):vec3(.19,.205,.212);
- vec3 ink=uLight==1?vec3(.52-rock*.45):vec3(rock*.93,rock*.96,rock);
- ink=mix(ink,fogInk,fog);
+ vec3 fogInk=uLight==1?vec3(.956,.949,.931):vec3(.19,.205,.212);
+ vec3 ink=uLight==1?vec3(.30-rock*.26):vec3(rock*.93,rock*.96,rock);
+ ink=mix(ink,fogInk,uLight==1?fog*smoothstep(12.,80.,depth):fog);
  // Atmospheric extinction reaches zero well before any outer boundary can enter view.
  float edge=extinction(depth,p.z)*smoothstep(0.0,.045,aUV.x)*(1.0-smoothstep(.955,1.0,aUV.x));
  float alpha=arrival*uAlpha*mix(edge,.70,morph);
@@ -305,7 +305,7 @@ void main(){
  ink+=vec3(.58,.58,.55)*sun;
  float vignette=1.0-.26*smoothstep(.35,.95,length((uv-.5)*vec2(1.0,.85)));
  ink*=vignette;
- if(uLight==1){ink=mix(vec3(.956,.949,.931),vec3(.83,.835,.82),horizon*.60+glow*.10);ink+=vec3(.07)*sun;}
+ if(uLight==1){ink=mix(vec3(.956,.949,.931),vec3(.83,.60,.37),1.-smoothstep(.007,.009,length(d)));}
  color=vec4(ink,uAlpha);
 }`;
 const fogVertex=`#version 300 es

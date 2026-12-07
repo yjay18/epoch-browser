@@ -30,7 +30,7 @@ vec3 art(vec2 uv,float e){
   vec2 s=vec2(atan(t.x,t.z),asin(clamp(t.y,-1.,1.)));
   float alb=clamp(.78-.38*smoothstep(.42,.62,fbm(s*1.7+3.))+.22*(crater(s*5.)+.5*crater(s*11.+4.)),0.,1.);
   float b=clamp(pow(lam,.75)*alb+.085*alb,0.,1.);
-  float tone=mix(b,1.-b,uLight);
+  float tone=mix(b,.035+.28*pow(1.-clamp(b,0.,1.),1.6),uLight);
   col=mix(col,ink,dotprint(rot(.26)*(uv*uSize)/mix(6.5,11.,e),sqrt(tone)*.60*(1.-.5*e))*.92);
   col=mix(col,ink,(1.-smoothstep(0.,.012,1.-sqrt(rr)))*.45*uLight);
  }else{

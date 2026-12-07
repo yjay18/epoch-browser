@@ -143,6 +143,7 @@ void main(){
  float density=max(light.r,max(light.g,light.b));
  float orange=clamp((e.r-e.g*1.13)/max(.04,e.r),0.,1.);
  vec3 graphite=mix(vec3(.105,.098,.086),vec3(.98,.27,.055),orange);
+ if(uLight>.5){float core=smoothstep(.04,.75,orange); graphite=mix(vec3(.39,.37,.35),vec3(.98,.48,.16),core);density=pow(density,1.35)*(.73+.20*core);}
  vec3 color=mix(light,graphite*density,uLight);
  // Incoming HTML is exposed along the same exact pixel boundary as the dot sheet.
  float mask=step(uCut,vUV.x);

@@ -141,8 +141,8 @@
       if(pass<.5){
         float d=length(vec2(local.x,max(abs(local.y)-shaftLength*.5,0.)));
         float along=clamp(local.y/max(shaftLength,.01)+.5,0.,1.);
-        float softness=.48+z*.022*along;
-        a=(1.-smoothstep(radius*.65,radius+softness*2.1,d))*(.36+min(z/95.,.20))*(1.-along*.24)*energy;
+        float softness=.32+z*.011*along;
+        a=(1.-smoothstep(radius*.65,radius+softness*2.1,d))*(.50+min(z/95.,.30))*(1.-along*.24)*energy;
         rgb=mix(vec3(.002),vec3(.34,.325,.30),light);
       }else if(pass<1.5){
         float d=length(vec2(local.x,max(abs(local.y)-shaftLength*.5,0.)));
@@ -152,9 +152,9 @@
         float d=length(local)/radius,aa=.7/(radius*pixelRatio);a=1.-smoothstep(1.-aa,1.+aa,d);
         vec2 n=local/radius;float bevel=sqrt(max(0.,1.-dot(n,n))),raking=dot(n,lightAxis);
         vec2 highlight=lightAxis*.52;float spec=exp(-dot(n-highlight,n-highlight)*37.);
-        float tone=.19+illumination*.39+bevel*.10+raking*.08+grain*.018;
+        float tone=.13+illumination*.55+bevel*.10+raking*.08+grain*.018;
         vec3 metal=(vec3(tone*.97,tone,tone*1.025)+spec*.21)*(.28+.72*energy);
-        vec3 chalk=vec3(.84,.835,.82)+illumination*.135+bevel*.035+raking*.024+spec*.025;
+        vec3 chalk=vec3(.73,.725,.71)+illumination*.25+bevel*.035+raking*.024+spec*.025;
         rgb=mix(metal,chalk,light);
       }
       color=vec4(rgb,a*edge*coverage*opacity);

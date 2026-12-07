@@ -185,7 +185,7 @@ void main(){
   float shadow=exp(-max(shadowD,0.)*.065)*.39*(1.-panel);
   vec2 uv=vLocal/uRect.zw+.5;
   float pool=exp(-dot((uv-vec2(.28,.12))*vec2(1.3,1.6),(uv-vec2(.28,.12))*vec2(1.3,1.6))*2.);
-  vec3 col=vec3(.055,.058,.055)+pool*.025;
+  vec3 col=vec3(.055,.058,.055)+pool*.025+uLight*.095;
   float rim=smoothstep(-7.,-1.,d);
   float bevel=smoothstep(-3.,-.8,d);
   col=mix(col,vec3(.13,.135,.126),rim*.7);
@@ -236,8 +236,8 @@ void main(){
  col*=1.-edge*.25;
  float glint=pow(max(0.,dot(normal,normalize(vec3(-.22,-.53,1.)))),26.);
  col+=glint*(face>.5?.035:.085);
- col+=edge*.023*max(0.,-p.y);
- float aa=max(fwidth(localR),.008);
+ col+=edge*(.045+.10*uLight)*max(0.,-p.y);
+ float aa=clamp(fwidth(localR),.008,.18);
  float coverage=face!=0.?1.-smoothstep(1.-aa,1.,localR):1.;
  frag=vec4(col,vAlpha*coverage*uOpacity);
 }`;

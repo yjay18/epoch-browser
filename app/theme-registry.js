@@ -14,7 +14,7 @@
     }),
     Object.freeze({ id: 'pinscreen', name: 'Pinscreen',
       durations: Object.freeze({launch: 1.12, open: 1.28, home: 0.86, switch: 0.94, frompage: 1.16, topage: 0.36}),
-      clock: Object.freeze({left: 'max(80px,calc((100vw - 1280px)/2))', top: 'calc(50% - 258.5px)', size: '42px', weight: 400, spacing: '-1.8px', dateGap: '13px'}),
+      clock: Object.freeze({hidden: true}),
       coverage: Object.freeze({area: 0.003, tiles: 0.1, width: 0.4, height: 0.2}),
     }),
     Object.freeze({ id: 'mercury', name: 'Mercury',

@@ -48,6 +48,8 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §149 treats destroyed or throwing native views/windows as hidden even while their WebContents survives. Remove records for closed windows; guard load, visibility synchronization, asynchronous presentation and retained exits against native teardown.
 
+§315 renders emissive subjects in warm pigment on paper and uses the pin relief as Pinscreen’s only clock.
+
 ### How to port a design
 
 §171: each Home tab holds the design it opened with. New tabs (and a design chosen in Settings) reach only new Home tabs; an open tab re-picks only on its own return Home after the 30-minute gate or a pin. A theme bundle switch resets all.

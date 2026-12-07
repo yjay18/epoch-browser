@@ -4797,6 +4797,11 @@
         {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
       ]
     },
+    "315": {
+      "summary": "Light-mode prints for the Dotted designs",
+      "areas": ["dashboards-widgets"],
+      "edges": []
+    },
     "314": {
       "summary": "Drawing element links, tab cards, tidy, Mermaid export and actions in chat",
       "areas": ["internal-pages-docs", "tabs-navigation", "shell-ipc", "chat-agent", "profiles-spaces", "tests"],

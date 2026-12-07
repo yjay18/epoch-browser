@@ -15,8 +15,8 @@ vec3 art(vec2 uv,float e){
  float n=fbm(vec2(cos(th)*1.7+u*.11,sin(th)*1.7-uTime*.05)+ring*.03);
  float I=pow(R/max(r,R),3.1)*(.10+2.2*n*n)*(1.+uResp.w*.25)*(1.+e*.6);
  I*=smoothstep(.012,.05,I);
- float dots=dotprint(vec2(v,u),clamp(sqrt(I)*.60,0.,.48))*step(R*1.02,r);
- col=mix(col,ink,dots*.92);
+ float dots=dotprint(vec2(v,u),clamp(sqrt(I)*mix(.60,.39,uLight),0.,.48))*step(R*1.02,r);
+ col=mix(col,mix(ink,mix(vec3(.48,.44,.40),vec3(.83,.56,.31),clamp(I,0.,1.)),uLight),dots*.92);
  float R0=R*.985;
  col=mix(col,mix(vec3(.012),vec3(.12,.125,.13),uLight),1.-smoothstep(R0-1.5/unit,R0+1.5/unit,r0));
  float ab=uTime*.03+.9;

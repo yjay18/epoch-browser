@@ -14796,3 +14796,7 @@ Element links share validation across storage, imports and board edits. The canv
 Every drawing offers the §181 Add menu. Main resolves eligible drawing drops before §311 tear-off and §312 meld. The target places cards at its current zoom. HTML drops use link text or a plain text element.
 
 Tidy up records one local geometry change. A group moves as one piece, and neighbours in a row or column end at least 24 units apart at their level. Things drawn within a zoom step of each other (75% to 133%) count as one size, and anything still sitting on another steps right or down, whichever is shorter, while the longest rows keep their places. Plain Notes page and drawing links reuse an open tab, as their cards do. In a private window a tab dragged away from a drawing stays visible in its strip, since only drawing drops are allowed there. The §313 export window can save a Mermaid flowchart from the saved scene. Chat actions send a fixed prompt and drawing references through the adjacent dock. Edits use the existing board draft.
+
+## 315. Light-mode prints for the Dotted designs
+
+Light-mode shading uses sparse graphite for form and warm pigment for luminous surfaces. Each shader maps its native material locally. The shared field background and ink functions retain their existing palettes. Flip-dot sharpens its disc edges and Pinscreen uses the raised pins as its only clock.

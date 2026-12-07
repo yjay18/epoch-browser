@@ -185,7 +185,7 @@ window.DotDesigns.kinetic = () => {
     out vec4 outColor;
     vec3 aces(vec3 c) { return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.); }
     void main() {
-      if (vWire > .5) { outColor=vec4(mix(vec3(.66),vec3(.20),uLight),vAlpha*uOpacity); return; }
+      if (vWire > .5) { outColor=vec4(mix(vec3(.66),vec3(.20),uLight),vAlpha*uOpacity*mix(1.,.32*clamp(vLocal.y*.5+.5,0.,1.),uLight)); return; }
       float rr = dot(vLocal,vLocal);
       float aa = max(fwidth(rr)*.75,.001)+vBlur;
       float coverage = 1.-smoothstep(1.-aa,1.+aa,rr);

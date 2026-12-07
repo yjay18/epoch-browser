@@ -164,6 +164,7 @@ layout(location=1) in vec4 a_local;
 layout(location=2) in vec4 a_detail;
 layout(location=3) in float a_moonSpeed;
 layout(location=4) in float a_body;
+uniform vec3 u_ink;
 uniform vec2 u_size,u_center,u_target,u_pose;
 uniform vec4 u_bodies[11];
 uniform float u_hover[11];
@@ -200,6 +201,7 @@ void main(){
  if(kind==2.&&a_local.z==0.)pos*=1.+u_pulse.y*.025;
  if(kind==3.){pos=(a_orbit.xy*u_size-u_center)/u_radius;depth=10.;}
  float alpha=a_detail.y,diameter=a_local.w;
+ if(kind==2. && a_local.z>0. && u_ink.r<.5)alpha=.94;
  float focus=a_body>=0.?u_hover[int(a_body)]:0.;
  if(kind==1.||(kind==2.&&a_local.z>0.)){
   vec3 normal=vec3(a_local.xy,a_local.z);
@@ -261,6 +263,8 @@ void main(){
   float grain=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
   alpha=(1.-smoothstep(1.-fwidth(r),1.,r))*v_alpha*(.74+.26*z)*(.9+.2*grain);
  }
+ if(u_ink.r<.5 && v_kind==2.)alpha=min(1.,alpha*1.9);
+ if(u_ink.r<.5 && v_kind==5.)alpha*=.36;
  vec3 pigment=v_kind==2.||v_kind==5.?vec3(1.,.353,.122):u_ink;
  color=vec4(pigment*alpha,alpha);
 }`);
