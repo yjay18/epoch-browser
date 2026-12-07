@@ -512,7 +512,7 @@ function register(c) {
     const d = s.drawings.get(id); if (profile.incognito && !(copy === true && format === 'svg')) throw Error('Export unavailable');
     let bytes;
     if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
-    else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024)); // §180
+    else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024), clear === true); // §180
     else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
       bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true);

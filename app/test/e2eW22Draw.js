@@ -60,7 +60,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
           if(name==='minimap' && await run("document.querySelector('.draw-minimap').hidden")) await menu('Minimap');
           await sleep(900);
-          const img=await view.capturePage(); if(img.isEmpty()) throw Error('Empty '+name+' capture');
+          if(W.win.isVisible()) throw Error('Capture requires a hidden window');
+          const img=await view.capturePage(undefined,{stayHidden:true}); if(img.isEmpty()) throw Error('Empty '+name+' capture');
           fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),img.toPNG());
           if(name==='export') {
             await run("document.querySelector('[aria-label=Background]').value='Off';document.querySelector('[aria-label=Paper]').value='Dark'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Copy SVG').click();true");
