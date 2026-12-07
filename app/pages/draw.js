@@ -558,13 +558,18 @@ async function mount(root, api, id, { page = false } = {}) {
       for (const value of values) input.add(new Option(name==='Scale'?value+'×':value,value));
       input.value = initial; label.append(input); options.append(label); return input;
     }
-    const format = field('Format',['PNG','SVG','PDF','.excalidraw'],'PNG');
+    const format = field('Format',['PNG','SVG','PDF','.excalidraw','Mermaid'],'PNG');
     const scope = field('Scope',selected.size ? ['Whole drawing','Selection'] : ['Whole drawing'],selection && selected.size ? 'Selection':'Whole drawing');
     const scale = field('Scale',['1','2','3'],'1'), background = field('Background',['On','Off'],'On');
     const tone = field('Paper',['White','Dark'],paper === 'white' ? 'White':'Dark');
     const list = () => scope.value === 'Selection' ? chosen() : elements;
     const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value),elements);
-    const refresh = () => { preview.classList.toggle('transparent',background.value==='Off'); preview.src=raster(800); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
+    const source = el('pre'); source.style.cssText = 'overflow:auto;max-height:50vh;min-width:0'; body.insertBefore(source, options);
+    const refresh = () => { const mermaid = format.value === 'Mermaid'; source.hidden=!mermaid; preview.hidden=mermaid;
+      for (const btn of actions.children) if(btn.textContent.startsWith('Copy')) btn.hidden=(btn.textContent==='Copy Mermaid')!==mermaid;
+      background.parentElement.hidden=tone.parentElement.hidden=mermaid;
+      if(mermaid) source.textContent=C.toMermaid(list());
+      preview.classList.toggle('transparent',background.value==='Off'); if(!mermaid) preview.src=raster(800); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
     modal.onchange=refresh;
     const action = (name,run) => {const button=el('button','doc-button',name); button.onclick=run; actions.append(button);};
     async function output(type,copy=false) {
@@ -577,7 +582,7 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     const save=()=>output(format.value.toLowerCase().replace('.',''));
     action('Close',()=>modal.close());
-    action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) action('Save',save);
+    action('Copy Mermaid',()=>output('mermaid',true)); action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) action('Save',save);
     modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter' && !first.private && e.target.tagName!=='BUTTON'){e.preventDefault();save();} else if(e.key==='Escape'){e.preventDefault();modal.close();}}; modal.onclose=()=>{modal.remove();canvas.focus();};
     root.append(modal); refresh(); modal.showModal();
   }
@@ -713,6 +718,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const frames = framesOrdered();
     rows(more, [page && ['Open drawing…',switcher], ['Minimap',()=>{miniOn=!miniOn;try{localStorage.setItem('dot-draw-minimap',miniOn?'1':'0');}catch{} draw();},miniOn], ['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
       '-',
+      ['Copy as Mermaid', copyMermaid],
       ['Insert Mermaid…', openMermaidModal],
       ['Import .excalidraw…', () => fileIn.click()],
       frames.length && ['Present frames', () => startPresent()],
@@ -1148,6 +1154,9 @@ async function mount(root, api, id, { page = false } = {}) {
       return event.offsetX >= b.x && event.offsetX <= b.x + 20 && event.offsetY >= b.y && event.offsetY <= b.y + 20;
     });
   }
+  async function copyMermaid() {
+    if (await flush()) await api.export(id,'mermaid',{copy:true,...(selected.size?{ids:[...selected]}:{})});
+  }
   function openSelectionMenu(anchor) {
     const now = chosen(), one = now.length === 1 ? now[0] : null, grouped = now.some(x => x.g);
     rows(anchor, [
@@ -1159,6 +1168,7 @@ async function mount(root, api, id, { page = false } = {}) {
       !main && ['Use as cover', () => { cover = C.union(now); changed(); }],
       document.documentElement.dataset.dotAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
       '-',
+      ['Copy as Mermaid', copyMermaid],
       now.filter(C.tidyable).length >= 2 && ['Tidy up', () => commit(C.tidy(elements, selected))],
       ['Duplicate', duplicate],
       ['Copy style', copyStyle],
@@ -1199,6 +1209,7 @@ async function mount(root, api, id, { page = false } = {}) {
       elements.length && ['Fit all', fitAll],
       ['Reset zoom', () => zoomAt(undefined, undefined, 1 / cam.z, true)],
       '-',
+      ['Copy as Mermaid', copyMermaid],
       ['Insert Mermaid…', openMermaidModal],
       framesOrdered().length && ['Present frames', () => startPresent()],
       '-',

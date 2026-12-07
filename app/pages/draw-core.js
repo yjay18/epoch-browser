@@ -1058,6 +1058,39 @@ function structuredDiagram(lines, sequence) {
   }
   return nodes.length ? {sequence,er:!sequence,nodes,edges,events,groups,dir:'LR'} : null;
 }
+function toMermaid(elements, ids) {
+  const only = ids && new Set(ids), list = elements.filter(e => !only || only.has(e.id));
+  const nodes = list.filter(e => closed(e) && e.type !== 'frame' && (e.card?.title || e.text)).sort((a,b) => a.y-b.y || a.x-b.x || a.id.localeCompare(b.id));
+  const names = new Map(nodes.map((e,i) => [e.id,'n'+(i+1)])), by = new Map(nodes.map(e => [e.id,e]));
+  const edges = list.filter(e => connector(e) && names.has(e.a) && names.has(e.b));
+  const horizontal = edges.filter(e => {
+    const a=centre(by.get(e.a)), b=centre(by.get(e.b));
+    return Math.abs(a.x-b.x)>Math.abs(a.y-b.y);
+  }).length;
+  const lines = ['flowchart '+(horizontal>edges.length/2?'LR':'TD')];
+  const escape = s => String(s).replace(/[&#";|<>\[\]{}%-]/g,c=>'#'+c.charCodeAt(0)+';').replace(/\n/g,'<br/>');
+  const shapes = {ellipse:['((', '))'],diamond:['{','}'],hexagon:['{{','}}'],cylinder:['[(',')]'],para:['[/','/]']};
+  function emit(e) {
+    const [left,right]=shapes[e.type] || (e.round?['(',')']:['[',']']);
+    lines.push('  '+names.get(e.id)+left+'"'+escape(e.card?.title || e.text)+'"'+right);
+  }
+  const done=new Set();
+  for (const frame of list.filter(e=>e.type==='frame')) {
+    const members=contents(nodes,frame).filter(e=>!done.has(e.id));
+    if (!members.length) continue;
+    lines.push('  subgraph "'+escape(frame.text||'Frame')+'"');
+    for (const e of members) { emit(e); done.add(e.id); }
+    lines.push('  end');
+  }
+  for (const e of nodes) if (!done.has(e.id)) emit(e);
+  for (const e of edges) {
+    const {ha,hb}=heads(e), reversed=ha!=='none' && hb==='none';
+    const op=ha!=='none' && hb!=='none'?'<-->':ha==='none' && hb==='none'?'---':e.dash?'-.->':'-->';
+    lines.push('  '+names.get(reversed?e.b:e.a)+' '+op+(e.text?'|'+escape(e.text)+'|':'')+' '+names.get(reversed?e.a:e.b));
+  }
+  for (const e of nodes) if (validLink(e.link) && /^http/i.test(e.link)) lines.push('  click '+names.get(e.id)+' href "'+e.link.replace(/"/g,'%22')+'"');
+  return lines.join('\n');
+}
 function mermaid(text) {
   if (typeof text !== 'string' || text.length > 20000) return null;
   let src = text.replace(/\r/g, '').trim();
@@ -1069,7 +1102,7 @@ function mermaid(text) {
   const head = /^(?:flowchart|graph)\s+(TD|TB|LR|RL|BT)\b/i.exec(rawLines[0]);
   if (!head) return null;
   const dir = head[1].toUpperCase(), nodes = [], byKey = new Map(), edges = [], groups = [], groupStack = [];
-  const cleanLabel = s => s.trim().replace(/^"(.*)"$/, '$1').replace(/<br\s*\/?>/gi, '\n').slice(0, 160);
+  const cleanLabel = s => s.trim().replace(/^"(.*)"$/, '$1').replace(/<br\s*\/?>/gi, '\n').replace(/#(\d{1,3});/g, (_, n) => String.fromCharCode(+n)).slice(0, 160);
   const parseNode = raw => {
     const t = raw.trim(); if (!t) return null;
     const m = /^([A-Za-z0-9_.-]+)(?:\s*(.*))?$/.exec(t);
@@ -1093,7 +1126,7 @@ function mermaid(text) {
   };
   const edgeRe = /(<-->|<==>|-\.\s*([^.\n]+?)\s*\.->|-\.->|-\.-|--\s+([^-\n]+?)\s+-->|--\s+([^-\n]+?)\s+---|==\s+([^=\n]+?)\s+==>|==>|===|-->|---)(?:\s*\|([^|\n]+)\|)?/;
   for (const line of rawLines.slice(1)) {
-    for (const stmt of line.split(';').map(s => s.trim()).filter(Boolean)) {
+    for (const stmt of line.split(/(?<!#\d{1,3});/).map(s => s.trim()).filter(Boolean)) {
       if (/^(?:style|classDef|class|click|linkStyle|direction)\b/i.test(stmt)) continue;
       if (/^end$/i.test(stmt)) { groupStack.pop(); continue; }
       const sub = /^subgraph\s+(?:[A-Za-z0-9_.-]+\s*\[([^\]]+)\]|"([^"]+)"|(.+))$/i.exec(stmt);
@@ -1118,7 +1151,7 @@ function mermaid(text) {
     }
   }
   const cleanEdges = edges.filter(e => e.from !== null && e.to !== null && e.from !== e.to);
-  return nodes.length >= 1 && nodes.length <= 120 && (cleanEdges.length > 0 || nodes.length >= 2) ? { dir, nodes, edges: cleanEdges, groups: groups.filter(g => g.members.length) } : null;
+  return nodes.length >= 1 && nodes.length <= 120 ? { dir, nodes, edges: cleanEdges, groups: groups.filter(g => g.members.length) } : null;
 }
 /** Lay a parsed Mermaid diagram out as Dot shapes, bound elbow arrows, and subgraph frames (§310). */
 function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math.random) {
@@ -1533,7 +1566,7 @@ function tidy(elements, ids) {
   const by = new Map(items.map(e=>[e.id,e]));
   return rebind(elements.map(e=>by.get(e.id)||e));
 }
-const api = { tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
+const api = { toMermaid, tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
   ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;

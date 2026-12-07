@@ -511,11 +511,12 @@ function register(c) {
   D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); if (require('./pages/draw-core').validLink(data) && data.startsWith('dot://draw/') && data.includes('#')) { await clipboard.writeText(data); return { ok: true }; } await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
   D('export', ['id', 'format', 'data', 'ids', 'clear', 'paper', 'scale', 'copy'], async ({ id, format, data, ids, clear, paper, scale, copy }, { W, profile }, s) => {
-    if (!['png','svg','pdf','excalidraw'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && format !== 'svg')))) throw Error('Invalid drawing');
+    if (!['png','svg','pdf','excalidraw','mermaid'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && !['svg','mermaid'].includes(format))))) throw Error('Invalid drawing');
     if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 5000 && ids.every(x => typeof x === 'string' && x.length === 8)) || clear !== undefined && typeof clear !== 'boolean') throw Error('Invalid drawing');
-    const d = s.drawings.get(id); if (profile.incognito && !(copy === true && format === 'svg')) throw Error('Export unavailable');
+    const d = s.drawings.get(id); if (profile.incognito && !(copy === true && ['svg','mermaid'].includes(format))) throw Error('Export unavailable');
     let bytes;
-    if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
+    if (format === 'mermaid' && data === undefined) bytes = require('./pages/draw-core').toMermaid(d.scene.elements, ids);
+    else if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
     else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024), clear === true); // §180
     else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
@@ -527,7 +528,8 @@ function register(c) {
       bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal, d.scene.elements), null, 2);
     } else throw Error('Invalid drawing');
     if (copy === true) { await require('electron').clipboard.writeText(bytes); return {ok:true}; }
-    const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
+    const extension = format === 'mermaid' ? 'mmd' : format;
+    const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + extension, filters: [{ name: format.toUpperCase(), extensions: [extension] }] });
     if (!result.canceled && result.filePath) output.write(result.filePath, bytes);
     return { ok: true };
   });
