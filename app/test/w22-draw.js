@@ -141,6 +141,10 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   a.equal((await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [] }, expected: got.drawing.updatedAt, preview: 'data:image/png;base64,AAAA' }, meta)).message, 'Invalid drawing', 'a picture that is not a PNG is refused');
   const ok = await handlers.get('draw:save').fn({ id: created.id, scene: { v: 1, elements: [el('rect', 0, 0, 1, 1)] }, expected: got.drawing.updatedAt }, meta); a.equal(ok.ok, true); a.ok(ok.updatedAt > got.drawing.updatedAt);
   a.equal((await handlers.get('docs:drawing-preview').fn({ id: created.id }, meta)).url, null, 'no picture yet');
+  for(const extra of [{paper:'grey'},{scale:0},{scale:'2'},{scale:1.5},{clear:1},{copy:'true'},{format:'html'}]) {
+    const result=await handlers.get('draw:export').fn({id:created.id,format:'svg',...extra},meta);
+    a.equal(result.message,'Invalid drawing');
+  }
   a.equal((await handlers.get('draw:export').fn({ id: created.id, format: 'svg' }, meta)).message, 'Export unavailable', 'a private window exports nothing');
   a.equal((await handlers.get('draw:rename').fn({ id: created.id, title: 'x' }, meta)).ok, false);
   docs.of.drop(privateP.id); a.equal(fs.existsSync(privateP.dir), false);
@@ -212,6 +216,27 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const outside=C.translate(child,220,0);
     a.ok(!C.carried([frame,outside],new Set([frame.id])).has(child.id));
     a.equal(C.clipFrameOf([frame,outside],1),null);
+    const obstacle=el('rect',140,-30,70,60);
+    const link=el('arrow',0,0,350,0,{points:[0,0,350,0],route:'elbow'});
+    const detour=C.route(link,[link,obstacle]).pts;
+    a.deepEqual(detour,C.route(link,[link,obstacle]).pts);
+    a.ok(detour.some((v,i)=>i%2 && Math.abs(v)>=42));
+    a.ok(!C.pick([link,obstacle],175,0)?.points);
+    a.deepEqual(C.route(link,Array(49).fill(obstacle)).pts,C.route(link).pts);
+    const pair=[{...link,a:'aaaaaaaa',b:'bbbbbbbb'},{...link,id:'cccccccc',a:'aaaaaaaa',b:'bbbbbbbb'}];
+    a.notDeepEqual(C.route(pair[0],pair).pts,C.route(pair[1],pair).pts);
+    for(const head of C.HEADS) {
+      const element=C.element({...link,ha:head,hb:head});
+      const imported=C.fromExcalidraw(C.toExcalidraw([element])).elements[0];
+      const mapped=head==='crowfoot_zero_or_many'?'crowfoot_many':head;
+      a.deepEqual(C.heads(imported),{ha:mapped,hb:mapped});
+    }
+    for(const source of ['sequenceDiagram\nautonumber\nA-->>B: done','erDiagram\nA {\n int id PK\n}\nA ||..o{ B : owns']){
+      const parsed=C.mermaid(source), build=()=>C.mermaidElements(parsed,{},1,{x:0,y:0});
+      const first=build(), second=build();
+      a.ok(C.scene({v:2,elements:first}).elements.some(e=>e.type==='arrow'));
+      a.deepEqual(first.map(C.bounds),second.map(C.bounds));
+    }
     // frame clipping (including protruding shapes whose centre lies inside the frame, excluding cross-frame arrows)
     const fr = C.element(el('frame', 0, 0, 200, 150, { text: 'Viewport', size: 12, clip: true, fill: 'blue', round: true }));
     const insideBox = el('rect', 140, 40, 100, 60, { fill: 'green' }); // centre (190, 70) inside fr, sticks out 40px right

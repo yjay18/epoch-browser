@@ -18,6 +18,79 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     wc.sendInputEvent({ type: 'mouseUp', x: x1, y: y1, button: 'left', clickCount: 1 }); await sleep(60);
   };
   const scene = id => store.drawings.get(id).scene, els = id => scene(id).elements;
+  async function captureWave2() {
+    const core=require('../pages/draw-core'), clipboard=require('electron').clipboard;
+    const directory=path.resolve(__dirname,'../../.render/draw-313');
+    fs.mkdirSync(directory,{recursive:true});
+    const shape=(type,x,y,w,h,extra={})=>({id:core.id(),type,x,y,w,h,stroke:'ink',width:2,rough:0,seed:1,...extra});
+    const arrow=(x,y,u,v,extra)=>shape('arrow',0,0,0,0,{...core.fromPoints([x,y,u,v]),...extra});
+    const left=shape('rect',0,80,130,70,{text:'Client'}), right=shape('rect',520,80,130,70,{text:'Service'});
+    const edge=()=>arrow(130,115,520,115,{a:left.id,b:right.id,pa:[1,.5],pb:[0,.5],route:'elbow'});
+    const obstacle=[left,right,shape('rect',268,45,104,140,{text:'Storage',fill:'blue'}),edge()];
+    const parallel=[left,right,edge(),edge(),edge()];
+    const gallery=core.HEADS.flatMap((head,i)=>{
+      const x=Math.floor(i/7)*340,y=(i%7)*55;
+      return [arrow(x,y,x+115,y,{hb:head}),shape('text',x+132,y-12,200,30,{text:head.replaceAll('_',' '),size:16})];
+    });
+    const sequence='sequenceDiagram\nautonumber\nparticipant Client\nparticipant API\nClient->>API: Request\nactivate API\nAPI-->>Client: Response\ndeactivate API';
+    const er='erDiagram\nCUSTOMER {\n int id PK\n string name\n}\nORDER {\n int id PK\n int customer FK\n}\nCUSTOMER ||--o{ ORDER : places';
+    const themes=require('../plugins').of(P0), oldTheme=themes.data.theme;
+    themes.configure({theme:'dot-dark'});
+    const oldWrite=clipboard.writeText;let copied;
+    clipboard.writeText=value=>{copied=value;};
+    try {
+      for(const paper of ['white','look']) {
+        for(const [name,initial] of [['elbows',obstacle],['parallel',parallel],['arrowheads',gallery],['export',parallel],['sequence',[]],['er',[]],['switcher',obstacle],['minimap',parallel]]) {
+          const titles={elbows:'Service routing',parallel:'Parallel connections',arrowheads:'Connector heads',export:'Delivery diagram',sequence:'Request sequence',er:'Customer orders',switcher:'Workspace overview',minimap:'Service map'};
+          const board=store.drawings.get(store.addDrawing({title:titles[name]}).drawing), list=core.rebind(initial);
+          const camera={x:320,y:150,z:1};
+          store.drawings.save(board.id,{v:2,paper,elements:list,camera},board.updatedAt);
+          const t=docs.openDrawing(W,board.id).tabId;opened.push(t);await loaded(t);
+          const view=tabs.wcOf(t);view.setBackgroundThrottling(false);
+          const run=code=>view.executeJavaScript(code);
+          if(!await until(()=>run('window.__drawReady===true'))) throw Error('Capture board did not mount');
+          const menu=async label=>run(`document.querySelector('.draw-bar [aria-label="More"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b=>b.textContent===${JSON.stringify(label)}).click(); true`);
+          if(name==='sequence'||name==='er') {
+            const source=name==='sequence'?sequence:er;
+            await run(`(()=>{const dt=new DataTransfer();dt.setData('text/plain',${JSON.stringify(source)});document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
+            check('313 Paste '+name+' on '+paper,!!await until(()=>els(board.id).some(e=>e.type==='arrow')));
+            await menu('Fit all');
+          }
+          if(name==='export') await menu('Export…');
+          if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
+          if(name==='minimap' && await run("document.querySelector('.draw-minimap').hidden")) await menu('Minimap');
+          await sleep(900);
+          const img=await view.capturePage(); if(img.isEmpty()) throw Error('Empty '+name+' capture');
+          fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),img.toPNG());
+          if(name==='export') {
+            await run("document.querySelector('[aria-label=Background]').value='Off';document.querySelector('[aria-label=Paper]').value='Dark'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Copy SVG').click();true");
+            check('313 Copy SVG uses saved scene '+paper,!!await until(()=>copied?.startsWith('<svg') && !copied.includes('fill=\"#101113\"')));copied=null;
+          }
+          if(name==='arrowheads') {
+            key(view,'a',['meta']);await until(()=>run("!!document.querySelector('[data-end=ha]')"));
+            for(const [end,head] of [['ha','diamond'],['hb','circle']]){
+              await run(`document.querySelector('[data-end=${end}]').click();document.querySelector('.draw-shapes [aria-label="${head}"]').click();true`);
+              check('313 Inspector '+end+' '+paper,!!await until(()=>els(board.id).filter(core.connector).every(e=>e[end]===head)));
+            }
+          }
+          if(name==='switcher') {
+            const target=store.drawings.list().find(d=>store.drawingDoc(d.id)?.title==='Customer orders');
+            await run("(()=>{const input=document.querySelector('.draw-switcher input');input.focus();input.value='Customer orders';input.dispatchEvent(new Event('input'));return true;})()");
+            key(view,'Return');
+            check('313 Switch drawing in same tab '+paper,!!target && !!await until(()=>tabs.list().tabs.find(row=>row.id===t)?.url==='dot://draw/'+target.id));
+          }
+          if(name==='minimap') {
+            const before=await run('window.DotDraw.state().camera.x');
+            const xy=await run("(()=>{const r=document.querySelector('.draw-minimap').getBoundingClientRect();return [Math.round(r.left+r.width*.8),Math.round(r.top+r.height*.5)];})()");
+            await drag(view,[xy,[xy[0]-10,xy[1]]]);
+            check('313 Minimap pans '+paper,await run('window.DotDraw.state().camera.x')!==before);
+            await menu('Minimap');
+          }
+          tabs.close(t,{quiet:true});opened.splice(opened.indexOf(t),1);
+        }
+      }
+    } finally {clipboard.writeText=oldWrite;themes.configure({theme:oldTheme});}
+  }
   try {
     check('W22 Draw windows stay hidden', !W.win.isVisible());
     const r = await S("run('/draw')"), tab = r?.tabId; opened.push(tab); await loaded(tab);
@@ -32,6 +105,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the page has no style elements or page errors', await D("!document.querySelector('style') && !document.querySelector('.draw-status').textContent"));
     wc.focus(); await D("document.querySelector('.draw-canvas').focus(); true");
 
+    check('313 Tool lock starts off',!(await state()).toolLock);
+    key(wc,'q');
+    await captureWave2();
+    tabs.activate(tab); wc.focus(); await D("document.querySelector('.draw-canvas').focus();true");
     // sticky tools: one R, two rectangles; one A, an arrow that joins them
     key(wc, 'r');
     check('W22 R picks the rectangle tool', !!await until(() => D("document.querySelector('[aria-label=\"Rectangle\"]').getAttribute('aria-pressed') === 'true'")));
@@ -83,7 +160,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const txt2 = await until(() => els(MAIN).find(e => e.type === 'text' && e.wrap === true));
     check('309 Wrapped text box saves with wrap:true and multi-line height', !!txt2 && txt2.h > txt2.size * 2, txt2);
     // tool lock Q toggles single-shot auto-return to select, leaving the new shape selected
-    check('313 Tool lock defaults to single-shot mode', !!await until(async () => (await state()).toolLock === false));
+    key(wc,'q');
+    check('313 Q restores single-shot mode', !!await until(async () => (await state()).toolLock === false));
     key(wc, 'r'); await drag(wc, [[600, 320], [720, 400]]);
     check('309 Unlocked tool returns to Select after one shape', !!await until(async () => (await state()).tool === 'select' && (await state()).selected.length === 1));
     const styledId = (await state()).selected[0];

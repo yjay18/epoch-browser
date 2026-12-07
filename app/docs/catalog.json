@@ -4797,6 +4797,11 @@
         {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
       ]
     },
+    "313": {
+      "summary": "Single-shot drawing, obstacle routing, arrowheads, export dialog, sequence and ER diagrams, drawing switcher and minimap",
+      "areas": ["internal-pages-docs", "tests"],
+      "edges": [{"kind":"amends","target":"309","scope":"tool lock defaults off"}, {"kind":"amends","target":"310","scope":"connector routing, Mermaid import and export controls"}]
+    },
     "312": {
       "summary": "Tab lift cards, strip insertion gaps and full-screen-safe preview panel lifetime",
       "areas": ["tabs-navigation", "tests"],

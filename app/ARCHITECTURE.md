@@ -14784,3 +14784,7 @@ incognito rules.
 ## 312. Tab lift and meld previews
 
 Amends §311. A mouse-transparent, non-fullscreenable panel follows the captured pointer. It shares full-screen Spaces and closes on cancellation, source loss or a one-second heartbeat timeout. The card captures the live page once per lift and contracts over an eligible strip.
+
+## 313. Drawing tools, diagram routing, export and navigation
+
+Amends §§309 and 310. Drawing tools return to Select unless Q is enabled. Pen, eraser, laser and hand retain their interaction mode. Elbows check nearby padded obstacles and parallel bindings spread across lanes. The inspector selects and swaps connector heads. Mermaid sequences and ER diagrams import as editable elements. The export dialog controls selection, scale, background and paper. Private drawings offer copying. A searchable drawing switcher and optional minimap support navigation. Frame membership continues to follow containment.

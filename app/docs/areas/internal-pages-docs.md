@@ -1,5 +1,8 @@
 # internal-pages-docs
 
+
+Drawing tools return to Select by default. Q keeps the chosen tool active. The drawing inspector supports start and end heads and swapping them. More offers Export… (⇧⌘E), Open drawing… (⌥⌘O), and a minimap. Mermaid accepts flowchart, sequence and ER diagrams. Private drawings can copy exports.
+
 Owns internal-page trust, editable product Docs, local-file sessions, Reader and site restyle drafts.
 
 ## Entry points

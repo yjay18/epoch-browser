@@ -380,19 +380,30 @@ function routedPts(route, pts, radius = 0, dirA = null, dirB = null) {
   return { pts: roundOpen(pts, radius), smooth: false };
 }
 /** A connector's path in world coordinates (what hit-testing and labels use). */
-function route(e, scene = []) {
+const routeScenes = new WeakMap();
+function route(e, scene) {
+  if (!scene) return computeRoute(e, []);
+  let cache = routeScenes.get(scene);
+  if (!cache) { cache = new WeakMap(); routeScenes.set(scene, cache); }
+  if (!cache.has(e)) cache.set(e, computeRoute(e, scene));
+  return cache.get(e);
+}
+function computeRoute(e, scene) {
   const p = absolute(e), k = K(e);
-  const a = e.a && e.pa ? pinNormal(e.pa) : null, b = e.b && e.pb ? pinNormal(e.pb) : null;
+  const horizontal = Math.abs(p[2]-p[0]) >= Math.abs(p[3]-p[1]);
+  const normal = horizontal ? [Math.sign(p[2]-p[0]) || 1,0] : [0,Math.sign(p[3]-p[1]) || 1];
+  const a = e.a && (e.pa ? pinNormal(e.pa) : normal), b = e.b && (e.pb ? pinNormal(e.pb) : normal.map(v=>-v));
   const fallback = routedPts(e.route, p, 0, a, b);
   if (p.length !== 4 || !scene.length) return fallback;
   const [x,y,u,v] = p;
   const peers = e.a && e.b ? scene.filter(t => connector(t) && ((t.a === e.a && t.b === e.b) || (t.a === e.b && t.b === e.a))) : [];
   const index = peers.findIndex(t => t.id === e.id);
   const lane = index < 0 ? 0 : (index - (peers.length - 1)/2) * 10*k;
-  const horizontal = Math.abs(u-x) >= Math.abs(v-y);
+
   if (e.route !== 'elbow') {
     if (!lane) return fallback;
-    return routedPts(e.route, [x,y,(x+u)/2+(horizontal?0:lane),(y+v)/2+(horizontal?lane:0),u,v]);
+    const dx = horizontal ? 0 : lane, dy = horizontal ? lane : 0;
+    return routedPts(e.route,[x,y,x+(u-x)*.2+dx,y+(v-y)*.2+dy,x+(u-x)*.8+dx,y+(v-y)*.8+dy,u,v]);
   }
   const pad = 12*k, stub = 24*k;
   const sx=x+(a?.[0] || 0)*stub, sy=y+(a?.[1] || 0)*stub;
@@ -412,7 +423,7 @@ function route(e, scene = []) {
     }
     return true;
   }
-  if (!lane && clear(fallback.pts)) return fallback;
+  if (!boxes.length && !lane) return fallback;
   let best=null, bends=Infinity, length=Infinity;
   function candidate(mid) {
     const raw=[x,y,sx,sy,...mid,tx,ty,u,v], q=[];
@@ -422,16 +433,47 @@ function route(e, scene = []) {
       if(n>=4 && ((q[n-4]===x && q[n-2]===x) || (q[n-3]===y && q[n-1]===y))) q.splice(-2);
       q.push(x,y);
     }
-    if (!clear(q)) return;
+    if(q.length<4 || !clear(q)) return;
+    if (a && ((q[2]-x)*a[0]+(q[3]-y)*a[1]<=0 || (q[2]-x)*a[1] !== (q[3]-y)*a[0])) return;
+    const end=q.length-4;
+    if (b && ((q[end]-u)*b[0]+(q[end+1]-v)*b[1]<=0 || (q[end]-u)*b[1] !== (q[end+1]-v)*b[0])) return;
     let dist=0;
     for(let i=2;i<q.length;i+=2) dist+=Math.hypot(q[i]-q[i-2],q[i+1]-q[i-1]);
     if(q.length<bends || (q.length===bends && dist<length)) {best=q; bends=q.length; length=dist;}
   }
   if(!lane) {candidate([sx,ty]); candidate([tx,sy]);}
   const margin=Math.abs(lane);
-  if(!lane || horizontal) for(const row of [(sy+ty)/2+lane,...boxes.flatMap(r=>[r[1]-margin,r[3]+margin])]) candidate([sx,row,tx,row]);
-  if(!lane || !horizontal) for(const col of [(sx+tx)/2+lane,...boxes.flatMap(r=>[r[0]-margin,r[2]+margin])]) candidate([col,sy,col,ty]);
+  if(!lane || horizontal) for(const row of [(sy+ty)/2+lane,...boxes.flatMap(r=>lane<0?[r[1]-margin]:lane>0?[r[3]+margin]:[r[1],r[3]])]) candidate([sx,row,tx,row]);
+  if(!lane || !horizontal) for(const col of [(sx+tx)/2+lane,...boxes.flatMap(r=>lane<0?[r[0]-margin]:lane>0?[r[2]+margin]:[r[0],r[2]])]) candidate([col,sy,col,ty]);
+  // Search a visibility grid for corridors that require turns around multiple obstacles.
+  // The axis candidates already cover every path with at most two interior turns.
+  if (!best && boxes.length) {
+    const xs=[...new Set([sx,tx,...boxes.flatMap(r=>[r[0],r[2]])])].sort((a,b)=>a-b);
+    const ys=[...new Set([sy,ty,...boxes.flatMap(r=>[r[1],r[3]])])].sort((a,b)=>a-b);
+    const queue=[{i:xs.indexOf(sx),j:ys.indexOf(sy),axis:a?(a[0]?1:2):0,bends:0,length:0,parent:null}];
+    const seen=new Set();
+    for(let budget=0;queue.length && budget<600;budget++){
+      queue.sort((a,b)=>b.bends-a.bends || b.length-a.length);
+      const n=queue.pop(), key=n.i+','+n.j+','+n.axis;
+      if(seen.has(key)) continue;
+      seen.add(key);
+      if(xs[n.i]===tx && ys[n.j]===ty){
+        const path=[]; for(let at=n;at;at=at.parent) path.unshift(xs[at.i],ys[at.j]);
+        candidate(path);
+        if(best) break;
+      }
+      for(const [di,dj] of [[1,0],[0,1],[-1,0],[0,-1]]){
+        const i=n.i+di,j=n.j+dj,axis=di?1:2;
+        if(i<0||i>=xs.length||j<0||j>=ys.length||seen.has(i+','+j+','+axis)) continue;
+        if(!clear([xs[n.i],ys[n.j],xs[i],ys[j]])) continue;
+        queue.push({i,j,axis,bends:n.bends+Number(!!n.axis&&n.axis!==axis),length:n.length+Math.abs(xs[i]-xs[n.i])+Math.abs(ys[j]-ys[n.j]),parent:n});
+      }
+    }
+  }
   return best ? {pts:best} : fallback;
+}
+function drawingBounds(elements) {
+  return union(elements.map(e => connector(e) ? fromPoints(route(e,elements).pts) : e));
 }
 function midpoint(pts) {
   let total = 0; const n = pts.length / 2, lens = [];
@@ -779,7 +821,7 @@ function paint(e, measure = roughWidth, n = 48, scene = []) {
     return out;
   }
   if (connector(e)) {
-    const p = e.points.map(v => v / k), dA = e.a && e.pa ? pinNormal(e.pa) : null, dB = e.b && e.pb ? pinNormal(e.pb) : null;
+    const p = e.points.map(v => v / k);
     const world = route(e, scene), path = { ...world, pts: world.pts.map((v,i) => (v - (i%2 ? e.y : e.x))/k) }, { ha, hb } = heads(e), q = path.pts, m = q.length;
     for (const s of drawn({ pts: q, closed: false, smooth: path.smooth }, e.rough)) line({ ...s, smooth: s.smooth || !!path.smooth });
     const head = (kind, tx, ty, fx, fy) => {
@@ -793,6 +835,7 @@ function paint(e, measure = roughWidth, n = 48, scene = []) {
           segment(point(0,-.48),point(.8,0),point(0,.48));
         }
         if (kind.includes('one')) segment(point(.85,-.45),point(.85,.45));
+        if (kind==='crowfoot_one') segment(point(.35,-.45),point(.35,.45));
         if (kind.includes('zero')) line({pts:ring(1.13,.27), closed:true},e.width,e.stroke,null);
         return;
       }
@@ -1188,7 +1231,7 @@ function toExcalidraw(sc, pal = WHITE) {
       continue;
     }
     if (linear(e.type)) {
-      const abs = connector(e) && e.points.length === 4 && e.route !== 'curve' ? route(e, sc.elements).pts : absolute(e), ox = abs[0], oy = abs[1], pts = [];
+      const abs = connector(e) && e.points.length === 4 ? route(e, list).pts : absolute(e), ox = abs[0], oy = abs[1], pts = [];
       for (let i = 0; i < abs.length; i += 2) pts.push([abs[i] - ox, abs[i + 1] - oy]);
       const exType = e.type === 'pen' ? 'freedraw' : e.type;
       const item = { ...baseOf(e, exType), x: ox, y: oy, points: pts };
@@ -1203,7 +1246,7 @@ function toExcalidraw(sc, pal = WHITE) {
         if (e.route === 'curve') item.roundness = { type: 2 };
       }
       if (e.text) {
-        const tid = e.id + '_t', mid = midpoint(route(e, sc.elements).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
+        const tid = e.id + '_t', mid = midpoint(route(e, list).pts), f = e.font ? EX_FONT_OUT[e.font] || 5 : (sc.hand ? 5 : 6), tb = textBox(e.text, e.size, 220, true);
         item.boundElements.push({ id: tid, type: 'text' });
         out.push(item, { ...baseOf(e, 'text'), id: tid, x: mid.x - tb.w / 2, y: mid.y - tb.h / 2, width: tb.w, height: tb.h, angle: 0, backgroundColor: 'transparent', text: e.text, fontSize: e.size, fontFamily: f, textAlign: e.align || 'center', verticalAlign: 'middle', containerId: e.id, originalText: e.text, autoResize: true, lineHeight: LINE });
       } else out.push(item);
@@ -1250,7 +1293,7 @@ function clipFrameOf(elements, idx) {
  * clear: no paper behind. Each element is drawn in its own units inside a group that places and scales it.
  */
 function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = false, pad = 24) {
-  const b = union(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
+  const b = drawingBounds(elements) || { x: 0, y: 0, w: 1, h: 1 }, unit = Math.max(b.w, b.h) / 1000 || 1, x = b.x - pad * unit, y = b.y - pad * unit, w = b.w + pad * 2 * unit, h = b.h + pad * 2 * unit, f = v => +v.toPrecision(12);
   const clippers = elements.filter(e => e.type === 'frame' && e.clip === true);
   let defs = '';
   if (clippers.length) {
@@ -1337,7 +1380,7 @@ function History(initial, cap = 200) {
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
 const api = { sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
-  ANCHORS, anchorAt, pinned, form, shapeForm, outline, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

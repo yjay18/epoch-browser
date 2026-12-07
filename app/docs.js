@@ -475,7 +475,8 @@ function register(c) {
       if (!s.drawings.has(p.open)) throw Error('Invalid drawing');
       const tab = W.tabs.idOf(sender);
       if (tab == null) throw Error('Drawing unavailable');
-      setImmediate(() => W.tabs.navigate(tab,'dot://draw/'+p.open));
+      const url = require('./tabs').normalizeInput('dot://draw/'+p.open).url;
+      setImmediate(() => { if (!sender.isDestroyed() && W.tabs.wcOf(tab) === sender) sender.loadURL(url).catch(()=>{}); });
       return {ok:true};
     }
     if (p.drawings === true) return {ok:true, drawings:s.drawings.list().map(d=>({...d,title:s.drawingDoc(d.id)?.title || (d.id===drawingStore.MAIN?'Canvas':d.id===drawingStore.BOARDS?'Boards':'Drawing')}))};
@@ -506,9 +507,9 @@ function register(c) {
   D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
   D('export', ['id', 'format', 'data', 'ids', 'clear', 'paper', 'scale', 'copy'], async ({ id, format, data, ids, clear, paper, scale, copy }, { W, profile }, s) => {
-    const d = s.drawings.get(id); if (profile.incognito && !(copy === true && format === 'svg')) throw Error('Export unavailable');
     if (!['png','svg','pdf','excalidraw'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && format !== 'svg')))) throw Error('Invalid drawing');
     if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 5000 && ids.every(x => typeof x === 'string' && x.length === 8)) || clear !== undefined && typeof clear !== 'boolean') throw Error('Invalid drawing');
+    const d = s.drawings.get(id); if (profile.incognito && !(copy === true && format === 'svg')) throw Error('Export unavailable');
     let bytes;
     if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
     else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024)); // §180
@@ -518,6 +519,7 @@ function register(c) {
     } else if (format === 'excalidraw' && data === undefined) { // §310: Excalidraw v2 JSON export
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
       const pal = core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg });
+      if(clear) pal.paper='transparent';
       bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal), null, 2);
     } else throw Error('Invalid drawing');
     if (copy === true) { await require('electron').clipboard.writeText(bytes); return {ok:true}; }

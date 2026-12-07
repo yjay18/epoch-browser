@@ -88,7 +88,7 @@ async function mount(root, api, id, { page = false } = {}) {
     for (let li = 0; li < list.length; li++) {
       const e = list[li];
       const s = v.z * C.K(e), ox = (e.x - v.x) * v.z + v.w / 2, oy = (e.y - v.y) * v.z + v.h / 2, ew = e.w * v.z, eh = e.h * v.z, margin = (e.width * 2 + 24) * s;
-      const bb = e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
+      const bb = C.connector(e) ? C.fromPoints(C.route(e,list).pts) : e.r ? C.bounds(e) : e, bx = (bb.x - v.x) * v.z + v.w / 2, by = (bb.y - v.y) * v.z + v.h / 2;
       if (bx + bb.w * v.z < -margin || by + bb.h * v.z < -margin || bx > v.w + margin || by > v.h + margin) continue;
       const big = Math.max(ew, eh);
       if (big < .75) { if (marks) marks.push(ox, oy); continue; } // too small to see: skipped, and marked
@@ -318,7 +318,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   function draw() { if (!frame) frame = requestAnimationFrame(now => { frame = 0; render(now); }); }
   /** The elements as a PNG data URL on the drawing's paper (or none), fitted to `box`; null when there is nothing. */
-  function picture(list, maxSide, box = C.union(list), clear = false, colours = pal, scale = 2) {
+  function picture(list, maxSide, box = C.drawingBounds(list), clear = false, colours = pal, scale = 2) {
     if (!box || !list.length) return null;
     const pad = Math.max(box.w, box.h) * .04 + 1e-9, w = box.w + pad * 2, h = box.h + pad * 2, z = Math.min(maxSide / Math.max(w, h), scale / Math.min(...list.map(C.K))), out = el('canvas'), c = out.getContext('2d');
     out.width = Math.max(1, Math.round(w * z)); out.height = Math.max(1, Math.round(h * z));
@@ -539,7 +539,8 @@ async function mount(root, api, id, { page = false } = {}) {
     modal.append(el('h3','','Export drawing'),preview);
     function field(name, values, initial) {
       const label = el('label','',name), input = el('select');
-      for (const value of values) input.add(new Option(value,value));
+      input.setAttribute('aria-label',name);
+      for (const value of values) input.add(new Option(name==='Scale'?value+'×':value,value));
       input.value = initial; label.append(input); modal.append(label); return input;
     }
     const format = field('Format',['PNG','SVG','PDF','.excalidraw'],'PNG');
@@ -587,7 +588,6 @@ async function mount(root, api, id, { page = false } = {}) {
   function openMermaidModal() {
     const modal = el('div', 'draw-modal'); modal.setAttribute('popover', 'manual'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-label', 'Insert Mermaid diagram');
     const hd = el('div', 'draw-modal-hd', 'Insert Mermaid diagram');
-    const sub = el('div', 'draw-modal-sub', 'Flowcharts (`flowchart LR/TD`), shapes `[box]`, `{decision}`, `[(db)]`, `([pill])`, edge labels `-->|yes|`, and `subgraph` frames.');
     const area = el('textarea', 'draw-modal-code'); area.spellcheck = false; area.setAttribute('aria-label', 'Mermaid source');
     area.value = 'flowchart LR\n  subgraph Service\n    A([Client]) -->|request| B{Auth?}\n  end\n  B -->|ok| C[(Database)]\n  B -. deny .-> D([Login])';
     const foot = el('div', 'draw-modal-foot'), count = el('span', 'draw-modal-sub'), btns = el('div', 'draw-modal-btns');
@@ -1660,6 +1660,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const k = kNow(), c = middle();
     const mm = C.mermaid(text);
     if (mm) { const list = C.mermaidElements(mm, style, k, { x: 0, y: 0 }, measure), b = C.union(list); place(list.map(x => C.translate(x, c.x - b.x - b.w / 2, c.y - b.y - b.h / 2))); return; }
+    if (/^\s*(?:```mermaid\s|(?:classDiagram|stateDiagram|gantt|pie|journey|gitGraph|mindmap|timeline|quadrantChart|requirementDiagram)\b)/i.test(text)) { status.textContent='Only flowchart, sequence and ER diagrams';return; }
     const graph = C.flow(text);
     if (graph) { const list = C.flowElements(graph, style, k, { x: 0, y: 0 }, measure), b = C.union(list); place(list.map(x => C.translate(x, c.x - b.w / 2, c.y - b.h / 2))); }
     else { const body = text.slice(0, C.LIMITS.text).replace(/\s+$/, ''); if (!body) return; const size = style.size * k, box = C.textBox(body, size, 0, false, measFor(style.font)); place([{ ...fresh('text'), x: c.x - box.w / 2, y: c.y - box.h / 2, w: box.w, h: box.h, text: body, size }]); }
