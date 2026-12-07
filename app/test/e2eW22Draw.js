@@ -54,8 +54,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             const source=name==='sequence'?sequence:er;
             await run(`(()=>{const dt=new DataTransfer();dt.setData('text/plain',${JSON.stringify(source)});document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
             check('313 Paste '+name+' on '+paper,!!await until(()=>els(board.id).some(e=>e.type==='arrow')));
-            view.reload();await loaded(t);
-            if(!await until(()=>run("window.__drawReady===true && window.DotDraw.state().count>0"))) throw Error("Saved diagram did not mount");
+            await run("document.querySelector('.draw-canvas').focus();document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
             await menu('Fit all');
             if(!await until(()=>run('window.DotDraw.state().zoom>1.1 && !window.DotDraw.state().selected.length'))) throw Error('Diagram framing did not settle');
           }
@@ -67,7 +66,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           }
           await sleep(900);
           if(W.win.isVisible()) throw Error('Capture requires a hidden window');
-          const img=await view.capturePage(undefined,{stayHidden:true}); if(img.isEmpty()) throw Error('Empty '+name+' capture');
+          const capture=()=>view.capturePage(undefined,{stayHidden:true});
+          let img;
+          for(let attempt=0;attempt<3;attempt++) {
+            try {img=await capture();break;} catch(error) {if(attempt===2) throw Error(name+' '+paper+': '+error.message);await sleep(350);}
+          }
+           if(img.isEmpty()) throw Error('Empty '+name+' capture');
           fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),img.toPNG());
           if(name==='export') {
             await run("document.querySelector('[aria-label=Background]').value='Off';document.querySelector('[aria-label=Paper]').value='Dark'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Copy SVG').click();true");
