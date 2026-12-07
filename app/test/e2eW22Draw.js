@@ -65,8 +65,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             if(await run("localStorage.getItem('dot-draw-minimap')!=='1'")) await menu('Minimap');
             await until(()=>run("document.querySelector('.draw-minimap').getBoundingClientRect().width>0"));
           }
-          await view.capturePage(undefined,{stayHidden:true});
-          view.invalidate();await sleep(900);
+          await sleep(900);
           if(W.win.isVisible()) throw Error('Capture requires a hidden window');
           const img=await view.capturePage(undefined,{stayHidden:true}); if(img.isEmpty()) throw Error('Empty '+name+' capture');
           fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),img.toPNG());
