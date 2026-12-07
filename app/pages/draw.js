@@ -893,11 +893,11 @@ async function mount(root, api, id, { page = false } = {}) {
         for (const [end, lbl] of [['ha', 'Start'], ['hb', 'End']]) {
           const curH = C.heads(lines[0])[end];
           const b = button(hrow, 'draw-head-' + curH, lbl + ': ' + curH, () => {
-            const next = C.HEADS[(C.HEADS.indexOf(curH) + 1) % C.HEADS.length];
-            patch(C.connector, e => ({ ...e, [end]: next }));
+            popup(b, 'draw-shapes', menu => { for (const head of C.HEADS) button(menu, 'draw-head-'+head, head.replaceAll('_',' '), () => {menu.hidePopover(); patch(C.connector,e=>({...e,[end]:head}));}); });
           });
           b.dataset.end = end;
         }
+        button(hrow,'draw-head-arrow','Swap ends',()=>patch(C.connector,e=>({...e,ha:C.heads(e).hb,hb:C.heads(e).ha})));
         cs.append(hrow);
       }
     }

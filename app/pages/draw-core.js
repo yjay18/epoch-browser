@@ -8,7 +8,7 @@ const TYPES = ['pen', 'line', 'arrow', 'text', 'image', 'card', ...SHAPES]; // c
 const COLOURS = ['ink', 'muted', 'accent', 'blue', 'green', 'red', 'yellow', 'purple', 'pink', 'teal', 'orange', 'brown'], WIDTHS = [1, 2, 4], ROUGH = [0, 1, 2];
 const FILL_STYLES = ['hachure', 'cross', 'tint', 'solid'], FONTS = ['hand', 'sans', 'mono', 'serif'], ALIGNS = ['left', 'center', 'right'];
 const HEX = /^#[0-9a-f]{6}$/i, validColour = c => typeof c === 'string' && (COLOURS.includes(c) || HEX.test(c));
-const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar'], PAPERS = ['white', 'look'];
+const DASHES = ['dashed', 'dotted'], ROUTES = ['elbow', 'curve'], HEADS = ['none', 'arrow', 'dot', 'bar', 'triangle', 'triangle_outline', 'diamond', 'diamond_outline', 'circle', 'circle_outline', 'crowfoot_one', 'crowfoot_many', 'crowfoot_one_or_many', 'crowfoot_zero_or_many'], PAPERS = ['white', 'look'];
 const LIMITS = { elements: 5000, points: 20000, text: 5000, bytes: 4 * 1024 * 1024, coord: 1e9, size: [1e-7, 1e9], k: [1e-9, 1e9], zoom: [1e-3, 1e5] };
 const ASSET = /^dot-asset:[a-f0-9]{32}\.(?:png|jpg|gif|webp)$/, ID = /^[a-z0-9]{8}$/;
 // White paper is the same in every Look; the Look's own paper takes its colours from the Look and these hues by its brightness.
@@ -784,6 +784,22 @@ function paint(e, measure = roughWidth, n = 48, scene = []) {
     const head = (kind, tx, ty, fx, fy) => {
       const len = Math.hypot(tx - fx, ty - fy); if (kind === 'none' || !len) return;
       const ux = (tx - fx) / len, uy = (ty - fy) / len, span = Math.max(len, Math.hypot(p[p.length - 2] - p[0], p[p.length - 1] - p[1])), size = Math.min(9 + e.width * 3, span / 2);
+      const point = (back, side) => [tx-size*(ux*back+uy*side), ty-size*(uy*back-ux*side)];
+      const ring = (center, radius) => Array.from({length:24}, (_,i) => point(center+radius*Math.cos(i*Math.PI/12),radius*Math.sin(i*Math.PI/12))).flat();
+      if (kind.startsWith('crowfoot')) {
+        const segment = (...pts) => line({pts:pts.flat()}, e.width, e.stroke, null);
+        if (kind.includes('many')) {
+          segment(point(0,-.48),point(.8,0),point(0,.48));
+        }
+        if (kind.includes('one')) segment(point(.85,-.45),point(.85,.45));
+        if (kind.includes('zero')) line({pts:ring(1.13,.27), closed:true},e.width,e.stroke,null);
+        return;
+      }
+      if (/^(triangle|diamond|circle)/.test(kind)) {
+        const pts = kind.startsWith('circle') ? ring(.48,.48) : [point(0,0),point(kind.startsWith('diamond')?.55:1,-.48),...(kind.startsWith('diamond')?[point(1.1,0)]:[]),point(kind.startsWith('diamond')?.55:1,.48)].flat();
+        if (!kind.endsWith('_outline')) out.push({t:'fill',pts,colour:e.stroke,alpha:1});
+        line({pts,closed:true},e.width,e.stroke,null); return;
+      }
       if (kind === 'dot') { const r = 2.5 + e.width, pts = []; for (let i = 0; i < 16; i++) pts.push(tx - ux * r + Math.cos(i / 16 * 6.2832) * r, ty - uy * r + Math.sin(i / 16 * 6.2832) * r); out.push({ t: 'fill', pts, colour: e.stroke, alpha: 1 }); return; }
       if (kind === 'bar') { line({ pts: [tx - uy * size * .55, ty + ux * size * .55, tx + uy * size * .55, ty - ux * size * .55] }, e.width, e.stroke, null); return; }
       const a = Math.atan2(uy, ux), wing = [tx - Math.cos(a - .45) * size, ty - Math.sin(a - .45) * size, tx, ty, tx - Math.cos(a + .45) * size, ty - Math.sin(a + .45) * size];
@@ -1021,7 +1037,7 @@ function fromExcalidraw(raw, rand = Math.random) {
     if (e.type === 'text' && e.containerId) { boundText.set(e.containerId, e); continue; }
     if (e.id) idMap.set(e.id, id(rand));
   }
-  const mapHead = h => h === 'arrow' || h === 'triangle' || h === 'triangle_outline' ? 'arrow' : h === 'dot' || h === 'circle' || h === 'circle_outline' ? 'dot' : h === 'bar' ? 'bar' : 'none';
+  const mapHead = h => HEADS.includes(h) ? h : 'none';
   const mapWidth = w => !num(w) ? 2 : w <= 1.5 ? 1 : w <= 3 ? 2 : 4;
   const mapRough = r => !num(r) ? 1 : r <= 0 ? 0 : r === 1 ? 1 : 2;
   const mapGroup = gs => { if (!Array.isArray(gs) || !gs.length) return undefined; const k = String(gs[0]); if (!grpMap.has(k)) grpMap.set(k, id(rand)); return grpMap.get(k); };
@@ -1126,7 +1142,8 @@ function toExcalidraw(sc, pal = WHITE) {
         const { ha, hb } = heads(e);
         item.startBinding = e.a ? { elementId: e.a, focus: 0, gap: 4 } : null;
         item.endBinding = e.b ? { elementId: e.b, focus: 0, gap: 4 } : null;
-        item.startArrowhead = ha === 'none' ? null : ha; item.endArrowhead = hb === 'none' ? null : hb;
+        const exHead = h => h === 'none' ? null : h === 'crowfoot_zero_or_many' ? 'crowfoot_many' : h;
+        item.startArrowhead = exHead(ha); item.endArrowhead = exHead(hb);
         if (e.route === 'elbow') item.elbowed = true;
         if (e.route === 'curve') item.roundness = { type: 2 };
       }
