@@ -4797,6 +4797,11 @@
         {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
       ]
     },
+    "312": {
+      "summary": "Tab lift cards, strip insertion gaps and full-screen-safe preview panel lifetime",
+      "areas": ["tabs-navigation", "tests"],
+      "edges": [{"kind": "amends", "target": "311", "scope": "preview lifetime, full-screen eligibility and live sole-tab repositioning"}]
+    },
     "311": {
       "summary": "Multi-tab drag & batch actions, multi-Dot window launching (Cmd+N, File menu, Dock, second-instance), and cross-window tab tear-off and melding with live WebContentsView preservation",
       "areas": ["tabs-navigation", "tests"],

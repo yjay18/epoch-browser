@@ -1076,25 +1076,39 @@ function registerIpc() {
   handle('tabs:activate', ({ id }, meta) => (posInt(id) ? (M(meta).list().tabs.find(t => t.id === id)?.homeItem ? dashboards.home(meta.profile, { startPage: true }) : M(meta).activate(id) ? { ok: true } : { ok: false, error: 'no-tab' }) : BAD));
   // §311: multi-window launch + cross-window tab tear-off and melding
   handle('windows:new', (_p, { profile }) => openNewWindow(profile));
-  handle('tabs:drag-move', ({ ids, gid, x, y, pinned }, { W }) => {
+  handle('tabs:drag-move', ({ ids, gid, x, y, pinned, heartbeat, startX, startY }, { W }) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return BAD;
     if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
+    if (heartbeat) {
+      if (dragSession?.W === W) trackTabDrag(W);
+      return { ok: true };
+    }
     const info = dragInfo(W, ids, gid);
+    trackTabDrag(W);
+    const sole = W.tabs.has(ids?.[0]) && tabActions.remainingNonHome(W.tabs) === 1;
+    if (sole && W.win.isFullScreen()) return { ok: true, mode: 'reposition', movingWindow: true };
+    if (sole) {
+      const bounds = clampDropBounds(W, x, y);
+      const origin = dragSession.origin;
+      if (Number.isFinite(startX) && Number.isFinite(startY)) {
+        W.win.setPosition(Math.round(origin.x + x - startX), Math.round(origin.y + y - startY));
+      } else W.win.setPosition(bounds.x, bounds.y);
+    }
     const hit = hitTargetWindow(W, x, y);
     if (dragTarget && dragTarget !== hit?.W) clearDragPreview();
     if (hit) {
-      hideDragGhost();
+      if (!sole) showDragGhost(x, y, info, W, ids, gid, true);
       dragTarget = hit.W;
       try {
         hit.view.webContents.send('tabs:drag-preview', { active: true, x: hit.localX, y: hit.localY, pinned: pinned === true, isGroup: Number.isInteger(gid) && gid > 0, count: info.count, title: info.title, color: info.color });
       } catch {}
-      return { ok: true, mode: 'meld' };
+      return { ok: true, mode: 'meld', movingWindow: sole };
     }
     clearDragPreview();
-    showDragGhost(x, y, info.title, info.count, info.color);
-    return { ok: true, mode: 'detach' };
+    if (!sole) showDragGhost(x, y, info, W, ids, gid, false);
+    return { ok: true, mode: 'detach', movingWindow: sole };
   });
-  handle('tabs:drag-cancel', () => { clearDragPreview(); hideDragGhost(); return { ok: true }; });
+  handle('tabs:drag-cancel', (_args, { W }) => { if (dragSession?.W === W) stopTabDrag(); return { ok: true }; });
   handle('tabs:drag-end', ({ ids, gid, x, y, pinned }, { W }) => finishTabDrag(W, { ids, gid, x, y, pinned }));
 
   handle('nav:go', ({ input }, meta) => {
@@ -1666,36 +1680,82 @@ function clearDragPreview() {
     try { if (v && !v.webContents.isDestroyed()) v.webContents.send('tabs:drag-preview', { active: false }); } catch {}
   }
 }
-function hideDragGhost() {
-  if (dragGhost?.win && !dragGhost.win.isDestroyed()) try { dragGhost.win.hide(); } catch {}
+let dragSession = null;
+function trackTabDrag(W) {
+  if (dragSession?.W !== W) {
+    stopTabDrag();
+    const events = [[W.win, 'blur'], [W.win, 'closed'], ...[W.shellView, W.tabRail].filter(Boolean).map(v => [v.webContents, 'render-process-gone'])];
+    dragSession = { W, events, origin: W.win.getBounds() };
+    for (const [emitter, event] of events) emitter.once(event, abortTabDrag);
+  }
+  clearTimeout(dragSession.timer);
+  dragSession.timer = setTimeout(abortTabDrag, 1000);
+}
+function abortTabDrag() {
+  const W = dragSession?.W;
+  stopTabDrag();
+  for (const view of [W?.shellView, W?.tabRail]) {
+    if (view && !view.webContents.isDestroyed()) view.webContents.send('tabs:drag-preview', { cancelled: true });
+  }
+}
+function stopTabDrag() {
+  if (dragSession) {
+    clearTimeout(dragSession.timer);
+    for (const [emitter, event] of dragSession.events) emitter.removeListener(event, abortTabDrag);
+    dragSession = null;
+  }
+  clearDragPreview();
+  destroyDragGhost();
 }
 function destroyDragGhost() {
-  if (dragGhost?.win && !dragGhost.win.isDestroyed()) try { dragGhost.win.destroy(); } catch {}
+  if (!dragGhost) return;
+  const { win, view } = dragGhost;
   dragGhost = null;
+  if (!win.isDestroyed()) win.destroy();
+  if (!view.webContents.isDestroyed()) view.webContents.close();
 }
-function ensureDragGhost() {
-  if (SMOKE || SHOT) return null;
-  if (dragGhost?.win && !dragGhost.win.isDestroyed()) return dragGhost;
-  const win = new BaseWindow({ width: 248, height: 42, frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, show: false });
-  try { win.setIgnoreMouseEvents(true); } catch {}
-  const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
-  view.setBackgroundColor('#00000000');
-  win.contentView.addChildView(view);
-  view.setBounds({ x: 0, y: 0, width: 248, height: 42 });
-  const html = '<!doctype html><meta charset=utf-8><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden;font:500 12.5px -apple-system,system-ui,sans-serif;user-select:none}.p{display:flex;align-items:center;gap:8px;height:34px;margin:4px;padding:0 12px;border-radius:10px;background:rgba(24,24,28,.9);color:#f3f3f5;border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 18px rgba(0,0,0,.35)}.d{width:7px;height:7px;border-radius:50%;flex:none;background:#ff6a2b}.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.b{font-size:10.5px;opacity:.7;white-space:nowrap;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.1)}</style><div class=p><span class=d id=d></span><span class=t id=t>Tab</span><span class=b id=b>New window</span></div>';
-  view.webContents.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)).catch(() => {});
-  dragGhost = { win, view, lastKey: '' };
-  return dragGhost;
-}
-function showDragGhost(x, y, title, count, color) {
-  const g = ensureDragGhost(); if (!g) return;
-  const text = count > 1 ? `${title} (+${count - 1})` : title;
-  const key = text + '|' + (color || '');
-  if (g.lastKey !== key) {
-    g.lastKey = key;
-    g.view.webContents.executeJavaScript(`(() => { const t = document.getElementById('t'), d = document.getElementById('d'); if (t) t.textContent = ${JSON.stringify(text)}; if (d) d.style.background = ${JSON.stringify(color || '#ff6a2b')}; })()`).catch(() => {});
+function showDragGhost(x, y, info, W, ids, gid, pill) {
+  if (!dragGhost) {
+    const win = new BaseWindow({ type: 'panel', fullscreenable: false, width: 300, height: 210, frame: false, transparent: true, alwaysOnTop: true, focusable: false, skipTaskbar: true, hasShadow: false, resizable: false, show: false });
+    win.setIgnoreMouseEvents(true);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    view.setBackgroundColor('#00000000');
+    win.contentView.addChildView(view);
+    view.setBounds({ x: 0, y: 0, width: 300, height: 210 });
+    const card = dragGhost = { win, view, pill };
+    const id = ids?.[0] || W.tabs.groupOf(gid)?.tabs[0];
+    const row = W.tabs.list().tabs.find(t => t.id === id);
+    const html = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>*{box-sizing:border-box}body{margin:8px;font:500 13px system-ui;color:white}article{overflow:hidden;border-radius:12px;background:#28282e;box-shadow:0 3px 7px #0006;transition:width .14s;width:280px;animation:lift .14s ease-out}header{height:36px;padding:8px 12px;display:flex;align-items:center;gap:8px}span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}header img{width:16px}#thumb{display:block;width:100%;height:auto;max-height:150px;object-fit:cover;object-position:top;transition:max-height .14s}.pill{width:160px}.pill #thumb{max-height:0}img:not([src]){display:none!important}.stack{box-shadow:2px 3px #646470,4px 6px #44444c}@keyframes lift{from{opacity:0;transform:scale(.92)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style><article><header><img id=icon><span></span></header><img id=thumb></article>`;
+    const wc = view.webContents;
+    card.ready = wc.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    const update = script => card.ready.then(() => dragGhost === card && wc.executeJavaScript(script)).catch(() => {});
+    card.update = update;
+    update(`document.querySelector('span').textContent=${JSON.stringify(info.count > 1 ? info.title + ' · ' + info.count : info.title)}; document.querySelector('article').classList.toggle('stack', ${info.count > 1})`);
+    if (row?.favicon?.startsWith('data:image/png;base64,')) update('icon.src=' + JSON.stringify(row.favicon));
+    const page = W.tabs.wcOf(id);
+    page?.capturePage(undefined, { stayHidden: true, stayAwake: true }).catch(async () => {
+      // Occluded views can lack a display surface. Read the compositor viewport instead.
+      if (dragGhost !== card || page.isDestroyed()) return null;
+      const attached = page.debugger.isAttached();
+      if (!attached) page.debugger.attach();
+      try {
+        const { cssVisualViewport: v } = await page.debugger.sendCommand('Page.getLayoutMetrics');
+        const { data } = await page.debugger.sendCommand('Page.captureScreenshot', { captureBeyondViewport: true,
+          clip: { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: Math.min(1, 280 / v.clientWidth) } });
+        return require('electron').nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+      } finally { if (!attached && !page.isDestroyed()) page.debugger.detach(); }
+    }).then(image => {
+      if (dragGhost === card && image && !image.isEmpty()) update('thumb.src=' + JSON.stringify(image.resize({ width: 280 }).toDataURL()));
+    }).catch(() => {});
+    card.pill = null;
   }
-  try { g.win.setPosition(Math.round(x + 14), Math.round(y + 14)); if (!g.win.isVisible()) g.win.showInactive(); } catch {}
+  if (dragGhost.pill !== pill) {
+    dragGhost.pill = pill;
+    dragGhost.update(`document.querySelector('article').classList.toggle('pill', ${pill})`);
+  }
+  dragGhost.win.setPosition(Math.round(x + 10), Math.round(y + 8));
+  if (!SMOKE && !SHOT && !dragGhost.win.isVisible()) dragGhost.win.showInactive();
 }
 function dragInfo(W, ids, gid) {
   const m = W.tabs;
@@ -1707,11 +1767,11 @@ function dragInfo(W, ids, gid) {
   return { title: list[0]?.title || 'Tab', count: Math.max(1, list.length), color: '' };
 }
 function hitTargetWindow(srcW, screenX, screenY) {
-  if (!srcW || srcW.profile?.incognito) return null;
+  if (!srcW || srcW.win.isFullScreen() || srcW.profile?.incognito) return null;
   for (let i = winOrder.length - 1; i >= 0; i--) {
     const W = winOrder[i];
     if (W === srcW || !alive(W) || !W.tabs || W.profile.id !== srcW.profile.id || W.profile.incognito) continue;
-    if (W.win.isMinimized() || !(SMOKE || SHOT || W.win.isVisible())) continue;
+    if (W.win.isFullScreen() || W.win.isMinimized() || !(SMOKE || SHOT || W.win.isVisible())) continue;
     const b = W.win.getBounds();
     const rail = !!(W.tabRail && !W.tabRail.webContents.isDestroyed() && W.tabRail.getVisible());
     if (rail) {
@@ -1740,7 +1800,8 @@ function clampDropBounds(srcW, screenX, screenY) {
   return { x, y, width, height };
 }
 async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
-  clearDragPreview(); hideDragGhost();
+  const movedLive = dragSession?.W === W && tabActions.remainingNonHome(W.tabs) === 1;
+  stopTabDrag();
   if (!alive(W) || !W.tabs || !Number.isFinite(x) || !Number.isFinite(y)) return BAD;
   if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
   const g = Number.isInteger(gid) && gid > 0 ? W.tabs.groupOf(gid) : null;
@@ -1765,7 +1826,7 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   const bounds = clampDropBounds(W, x, y);
   const total = tabActions.remainingNonHome(W.tabs);
   if (moveIds.length >= total) {
-    try { W.win.setPosition(bounds.x, bounds.y); } catch {}
+    try { if (!movedLive && !W.win.isFullScreen()) W.win.setPosition(bounds.x, bounds.y); } catch {}
     focusWindow(W);
     return { ok: true, mode: 'reposition' };
   }
@@ -1789,6 +1850,6 @@ app.on('activate', () => { if (started && !allW.size && profiles.lastUsed()) pro
 // for e2e and shot; nothing else imports main.js
 module.exports = { refreshTestMenu: () => { if (SMOKE || SHOT) buildMenu(); }, showMinimalStart: W => SMOKE || SHOT ? showMinimalStart(W || first) : Promise.resolve(), setTestNotification: value => { if (SMOKE || SHOT) notificationFixture = value; }, prompt: (req, o) => prompt(fallbackW(), req, o), promptIn: (P, req, o) => prompt(Wof(P), req, o), notified,
   importKeys: (P, file) => importFromFlag(Wof(P), file), importArg,
-  windowOf: P => Wof(P), windowsOf, newWindow, openNewWindow, finishTabDrag, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
+  windowOf: P => Wof(P), windowsOf, newWindow, openNewWindow, finishTabDrag, testDragGhost: () => SMOKE || SHOT ? dragGhost : null, firstWindow: () => first, dockView: () => { const W = fallbackW(); return W && W.dock; },
   dockOpen: () => { const W = fallbackW(); return !!W && W.dockOpen; },
   toggleFullScreen: P => toggleFullScreen(Wof(P)) }; // pass FS (28): View › Enter full screen, for e2e

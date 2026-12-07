@@ -14780,3 +14780,7 @@ incognito rules.
 
 
 
+
+## 312. Tab lift and meld previews
+
+Amends §311. A mouse-transparent, non-fullscreenable panel follows the captured pointer. It shares full-screen Spaces and closes on cancellation, source loss or a one-second heartbeat timeout. The card captures the live page once per lift and contracts over an eligible strip.

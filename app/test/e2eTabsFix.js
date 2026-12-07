@@ -241,7 +241,40 @@ module.exports = async h => {
       const wb1 = W1.win.getBounds();
       // Pick screen point well outside W1 and P0's window so tear-off spawns a new Dot window
       const tearX = wb1.x + wb1.width + 260, tearY = wb1.y + 180;
+      const captureDir = path.resolve(__dirname, '../../.render/tabdrag-312');
+      fs.mkdirSync(captureDir, { recursive: true });
+      const shot = async (name, wc) => {
+        wc.debugger.attach();
+        try {
+          await wc.debugger.sendCommand('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+          const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: true });
+          fs.writeFileSync(path.join(captureDir, name + '.png'), Buffer.from(data, 'base64'));
+          return 'data:image/png;base64,' + data;
+        } finally { wc.debugger.detach(); }
+      };
+      const lift = () => T(`dot.tabs.dragMove({ ids: [${M1}], screenX: ${tearX}, screenY: ${tearY} })`);
+      m.activate(M1); await drawn();
+      const { BaseWindow } = require('electron');
+      const ignore = BaseWindow.prototype.setIgnoreMouseEvents;
+      let transparentPanel;
+      BaseWindow.prototype.setIgnoreMouseEvents = function (value, ...args) {
+        if (value) transparentPanel = this;
+        return ignore.call(this, value, ...args);
+      };
+      try { await lift(); } finally { BaseWindow.prototype.setIgnoreMouseEvents = ignore; }
+      const ghost = mainExports.testDragGhost();
+      check('312 hidden lift creates a nonfocusable, nonfullscreenable panel', ghost && ghost.win === transparentPanel && !ghost.win.isVisible() && !ghost.win.isFocusable() && !ghost.win.isFullScreenable());
+      await ghost.ready;
+      check('312 lift includes a thumbnail', await until(() => ghost.view.webContents.executeJavaScript('thumb.complete && thumb.naturalWidth > 0'), 700));
+      await lift();
+      await shot('lifted-card', ghost.view.webContents);
+      check('312 heartbeat expiry destroys the panel', await until(() => ghost.win.isDestroyed(), 2500));
+      await lift();
+      await T('dot.tabs.dragCancel()');
+      check('312 explicit cancel removes the panel', !mainExports.testDragGhost());
+      await lift();
       const tearRes = await T(`dot.tabs.dragEnd({ ids: [${M1}, ${M3}], screenX: ${tearX}, screenY: ${tearY} })`);
+      check('312 drop removes the panel', !mainExports.testDragGhost());
       const WT = await until(() => mainExports.windowsOf(PF)[1]);
       if (WT) await WT.shellReady;
       const wtTabs = WT ? WT.tabs.list().tabs.filter(t => !t.homeItem) : [];
@@ -259,11 +292,36 @@ module.exports = async h => {
         const m2Rect = await T(`(() => { const r = document.querySelector('.tab[data-id="${M2}"]').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`);
         const b1 = W1.win.getBounds();
         const dropX = Math.round(b1.x + m2Rect.x), dropY = Math.round(b1.y + m2Rect.y);
+        for (const w of [WT, W1]) {
+          const original = w.win.isFullScreen;
+          w.win.isFullScreen = () => true;
+          try {
+            const hover = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
+            check('312 full-screen ' + (w === WT ? 'source' : 'target') + ' excludes meld', hover.mode === 'detach');
+          } finally { w.win.isFullScreen = original; await WTJ('dot.tabs.dragCancel()'); }
+        }
         // Hover preview activates .meld-target and visible #dropIndicator on W1
         const hoverRes = await WTJ(`dot.tabs.dragMove({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
         const previewShown = await until(() => T(`document.getElementById('tabs').classList.contains('meld-target') && !document.getElementById('dropIndicator').hidden`), 3000);
         check('311 dragging a tab over another Dot window shows live meld drop indicator', hoverRes.ok && hoverRes.mode === 'meld' && !!previewShown, hoverRes);
 
+        const pill = mainExports.testDragGhost();
+        await pill.ready;
+        const pillOrigin = pill.win.getBounds();
+        const layers = [await shot('meld-gap', bar), await shot('meld-pill', pill.view.webContents)];
+        // Hidden windows have independent compositor surfaces. Reassemble their native positions.
+        const combined = await T(`(async () => {
+          const [strip, pill] = await Promise.all(${JSON.stringify(layers)}.map(async src => {
+            const image = new Image(); image.src = src; await image.decode(); return image;
+          }));
+          const canvas = document.createElement('canvas');
+          canvas.width = strip.width; canvas.height = strip.height;
+          const ctx = canvas.getContext('2d'), scale = strip.width / innerWidth;
+          ctx.drawImage(strip, 0, 0);
+          ctx.drawImage(pill, ${pillOrigin.x - b1.x} * scale, ${pillOrigin.y - b1.y} * scale);
+          return canvas.toDataURL();
+        })()`);
+        fs.writeFileSync(path.join(captureDir, 'meld.png'), Buffer.from(combined.split(',')[1], 'base64'));
         // Drop first tab (M1) into W1 -> melds live WebContentsView, keeps JS state, WT stays open with M3
         const meld1 = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM1.id}], screenX: ${dropX}, screenY: ${dropY} })`);
         const meldedM1 = await until(() => m.list().tabs.find(t => t.url.includes('/m1')));
@@ -274,6 +332,10 @@ module.exports = async h => {
           { meld1, keptAlive, wins: mainExports.windowsOf(PF).length });
 
         // Sole tab of WT dragged into empty desktop space repositions WT instead of failing
+        const priorBounds = WT.win.getBounds();
+        await WTJ(`dot.tabs.dragMove({ ids: [${keptM3.id}], screenX: ${wb1.x + 30}, screenY: ${wb1.y + 240} })`);
+        const moved = WT.win.getBounds();
+        check('312 sole tab moves before release', moved.x !== priorBounds.x || moved.y !== priorBounds.y);
         const repoRes = await WTJ(`dot.tabs.dragEnd({ ids: [${keptM3.id}], screenX: ${tearX + 40}, screenY: ${tearY + 40} })`);
         check('311 dragging the sole tab of a window into empty space repositions that window', repoRes.ok && repoRes.mode === 'reposition' && mainExports.windowsOf(PF).length === 2, repoRes);
 
@@ -290,6 +352,32 @@ module.exports = async h => {
         await T(`document.querySelector('.tab[data-id="${M4}"]')?.scrollIntoView({ behavior: 'instant', inline: 'center' }); true`);
         await sleep(60);
         const m4Rect = await T(`(() => { const r = document.querySelector('.tab[data-id="${M4}"]').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), innerW: innerWidth, innerH: innerHeight }; })()`);
+        for (const reason of ['Escape', 'lost capture', 'return']) {
+          bar.sendInputEvent({ type: 'mouseDown', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
+          await sleep(40);
+          for (const dy of [10, 26, 46, 70, 120]) {
+            bar.sendInputEvent({ type: 'mouseMove', x: m4Rect.x + 12, y: m4Rect.y + dy, button: 'left', modifiers: ['leftbuttondown'] });
+            await sleep(30);
+          }
+          // Hidden Chromium can coalesce native moves until release. Deliver the held
+          // position to the captured pointer before inspecting the intermediate frame.
+          const heldMove = (y, x = m4Rect.x + 12) => T(`document.querySelector('#tabs').dispatchEvent(new PointerEvent('pointermove', {
+            bubbles:true, pointerId:1, buttons:1, clientX:${x}, clientY:${y}, screenX:${wb1.x+x}, screenY:${wb1.y+y} }))`);
+          await heldMove(m4Rect.y + 120);
+          const lifted = !!(await until(() => mainExports.testDragGhost(), 500));
+          const sourceOrder = ids();
+          if (reason === 'Escape') key(bar, 'Escape');
+          if (reason === 'lost capture') await T("document.querySelector('#tabs').dispatchEvent(new Event('lostpointercapture'))");
+          if (reason === 'return') {
+            bar.sendInputEvent({ type: 'mouseMove', x: m4Rect.x, y: m4Rect.y, button: 'left', modifiers: ['leftbuttondown'] });
+            await heldMove(m4Rect.y, m4Rect.x);
+            await until(() => !mainExports.testDragGhost());
+            await shot('source-gap', bar);
+          }
+          bar.sendInputEvent({ type: 'mouseUp', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
+          check('312 panel removed after ' + reason, lifted && await until(() => !mainExports.testDragGhost()) && ids().join() === sourceOrder.join(), { lifted, held: m.has(M4), ghost: !!mainExports.testDragGhost() });
+          await sleep(100);
+        }
         bar.sendInputEvent({ type: 'mouseDown', x: m4Rect.x, y: m4Rect.y, button: 'left', clickCount: 1 });
         await sleep(40);
         for (const yOff of [10, 26, 46, 70, 120]) {
@@ -298,14 +386,20 @@ module.exports = async h => {
         }
         bar.sendInputEvent({ type: 'mouseUp', x: m4Rect.x + 12, y: m4Rect.y + 120, button: 'left', clickCount: 1 });
         const WP = await until(() => mainExports.windowsOf(PF)[1], 5000);
-        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect });
+        check('311 real pointer drag below the tab strip tears the tab off into a new Dot window', !!WP && WP.win.isClosable() && WP.win.isFocusable() && !m.has(M4) && WP.tabs.list().tabs.some(t => t.url.includes('/m4')), { wins: mainExports.windowsOf(PF).length, hasM4: m.has(M4), m4Rect });
       }
     }
 
     // ---------- security 1: deleting a profile with two windows closes both; none of its pages live on ----------
     const mine = () => webContents.getAllWebContents().filter(w => !w.isDestroyed() && profiles.ofWebContents(w) === PF).length;
     const live0 = mine(), n0 = mainExports.windowsOf(PF).length;
+    if (mainExports.windowsOf(PF).length > 1) {
+      const current = m.list().tabs.find(t => !t.homeItem);
+      await T(`dot.tabs.dragMove({ ids: [${current.id}], screenX: 12000, screenY: 12000 })`);
+    }
+    const closingGhost = mainExports.testDragGhost();
     r = await profiles.remove(PF.id);
+    check('312 closing the source destroys its preview', !!closingGhost && closingGhost.win.isDestroyed());
     const gone = await until(() => mainExports.windowsOf(PF).length === 0 && mine() === 0, 8000);
     check('deleting a profile with two windows closes both, and none of its pages keep running', n0 === 2 && live0 > 0 && r.ok && !!gone && !profiles.get(PF.id),
       { n0, live0, r, left: mainExports.windowsOf(PF).length, pages: mine() });

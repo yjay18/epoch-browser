@@ -530,7 +530,7 @@ function labelGap(o, i, pa) {
 tabsEl.addEventListener('pointerdown', e => {
   if (e.button !== 0 || drag || e.target.closest('.x, .aud, input')) return;
   const n = e.target.closest('.tab:not(.leaving), .glabel');
-  if (n && !n.classList.contains('home-item') && !n.classList.contains('editing')) press = { n, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+  if (n && !n.classList.contains('home-item') && !n.classList.contains('editing')) press = { n, screenX: e.screenX, screenY: e.screenY, pointerId: e.pointerId, x: e.clientX, y: e.clientY };
 });
 addEventListener('pointermove', e => {
   if (drag) { if (e.pointerId === drag.pointerId) moveDrag(e); return; }
@@ -550,7 +550,7 @@ function startDrag(e) {
     ? tabs.filter(t => picked.has(t.id) && !t.homeItem && !!t.pinned === pinned).map(t => t.id)
     : null;
   drag = { id, gid: label ? +n.dataset.group : 0, ids: multi && multi.length > 1 ? multi : null, pinned,
-    pointerId: e.pointerId, from: contentPoint({ clientX: press0.x, clientY: press0.y }), pane: '', overlay: false, external: false, swap: '', land: null, settleTo: [] };
+    startX: press0.screenX, startY: press0.screenY, pointerId: e.pointerId, from: contentPoint({ clientX: press0.x, clientY: press0.y }), pane: '', overlay: false, external: false, swap: '', land: null, settleTo: [] };
   if (!unitNodes().length) { drag = null; return; }
   try { tabsEl.setPointerCapture(e.pointerId); } catch {}
   tabsEl.classList.add('sorting');
@@ -587,7 +587,7 @@ function moveDrag(e) {
   // over a pane the strip holds still (the dragged tab back in its slot): the pane's outline shows where it goes
   if (pane) { for (const n of nodes) n.style.transform = ''; if (!drag.pinned) markJoin(nodes, was); drag.settleTo = nodes.map(n => [n, '']); return reset(); }
   // §311: pulled clear of the strip -> tear off into a new window or meld into another Dot window
-  if (typeof externalDrag === 'function' && externalDrag(e, nodes, reset, was)) return;
+  if (typeof externalDrag === 'function' && externalDrag(e, nodes, others, dg, gapPx, was)) return;
   // a split pair's member dragged across its partner's middle swaps the sides; past the pair, the pair moves
   if (drag.id && !multi && dg.length === 2 && !grid) {
     const [a, b] = dg, lo = a0(a), hi = a0(b) + len(b);
@@ -679,7 +679,7 @@ function dragIdsOf(d = drag) {
   const t = tabs.find(x => x.id === d.id);
   return t ? (Number.isInteger(t.split?.with) ? (t.split.side === 'right' ? [t.split.with, t.id] : [t.id, t.split.with]) : [t.id]) : [];
 }
-function externalDrag(e, nodes, reset, was) {
+function externalDrag(e, nodes, others, dg, gapPx, was) {
   if (incog.on || !Number.isFinite(e.screenX) || !Number.isFinite(e.screenY)) return false;
   const r = tabsEl.getBoundingClientRect();
   const perp = isRail
@@ -690,22 +690,30 @@ function externalDrag(e, nodes, reset, was) {
   const outWin = e.clientX < -8 || e.clientY < -8 || e.clientX > innerWidth + 8 || e.clientY > innerHeight + 8;
   const enter = perp >= 36 || outWin, stay = perp >= 18 || outWin;
   if (!drag.external && !enter) return false;
-  if (drag.external && !stay) {
+  if (drag.external && !stay && !drag.movingWindow) {
     drag.external = false;
-    for (const n of nodes) n.classList.remove('tearing');
+    clearInterval(drag.heartbeat); drag.heartbeat = null;
+    for (const n of nodes) n.classList.replace('tearing', 'returning');
     call(dot.tabs.dragCancel());
     return false;
   }
   drag.external = true;
   drag.lastScreen = { x: e.screenX, y: e.screenY };
-  for (const n of nodes) { n.classList.add('tearing'); n.style.transform = ''; }
+  for (const n of nodes) { n.classList.toggle('tearing', !drag.movingWindow); n.style.transform = ''; }
   if (!drag.pinned) markJoin(nodes, was);
-  reset();
-  const now = performance.now();
-  if (!drag.extAt || now - drag.extAt >= 16) {
-    drag.extAt = now;
-    call(dot.tabs.dragMove({ ids: dragIdsOf(drag), gid: drag.gid || undefined, screenX: e.screenX, screenY: e.screenY, pinned: drag.pinned }));
+  for (const g of others) {
+    const shift = dg.reduce((sum, item) => sum + (a0(item) < a0(g) ? len(item) + gapPx : 0), 0);
+    g.n.style.transform = drag.movingWindow ? '' : along(-shift);
   }
+  drag.payload = { startX: drag.startX, startY: drag.startY, ids: dragIdsOf(drag), gid: drag.gid || undefined, screenX: e.screenX, screenY: e.screenY, pinned: drag.pinned };
+  if (!drag.heartbeat) drag.heartbeat = setInterval(() => call(dot.tabs.dragMove({ ...drag.payload, heartbeat: true })), 200);
+  const held = drag;
+  call(dot.tabs.dragMove(held.payload)).then(r => {
+    if (drag !== held || !r.movingWindow || held.movingWindow) return;
+    held.movingWindow = true;
+    for (const n of nodes) n.classList.remove('tearing', 'returning');
+    for (const g of others) g.n.style.transform = '';
+  });
   return true;
 }
 function computeDropSlot(localX, localY, pinned, isGroup) {
@@ -736,13 +744,16 @@ function computeDropSlot(localX, localY, pinned, isGroup) {
     bx = r.width ? Math.max(r.left + 2, Math.min(r.right - 2, r.left + gx - tabsEl.scrollLeft)) : r.left + 2;
     by = hb.top + 6; bw = 3; bh = Math.max(20, hb.height - 12);
   }
-  return { index, join, bar: { x: bx, y: by, w: bw, h: bh } };
+  return { index, join, following: els.slice(i), bar: { x: bx, y: by, w: bw, h: bh } };
 }
 window.__dotDropSlot = (x, y, pinned, isGroup) => {
   const s = computeDropSlot(x, y, pinned, isGroup);
   return s ? { index: s.index, join: s.join } : null;
 };
+addEventListener('blur', () => { if (drag?.external) cancelDrag(); });
 dot.on('tabs:drag-preview', d => {
+  if (d?.cancelled) { cancelDrag(); return; }
+  for (const n of tabsEl.querySelectorAll('.meld-shift')) { n.classList.remove('meld-shift'); n.style.translate = ''; }
   if (!d || !d.active) {
     tabsEl.classList.remove('meld-target');
     if (dropIndicator) dropIndicator.hidden = true;
@@ -750,6 +761,12 @@ dot.on('tabs:drag-preview', d => {
   }
   const s = computeDropSlot(d.x, d.y, !!d.pinned, !!d.isGroup);
   tabsEl.classList.add('meld-target');
+  const space = isRail ? 32 : 96;
+  for (const { n } of s.following) {
+    n.classList.add('meld-shift');
+    n.style.translate = isRail ? '0 32px' : '96px 0';
+  }
+  if (isRail) s.bar.h = space; else s.bar.w = space;
   if (dropIndicator && s?.bar) {
     dropIndicator.hidden = false;
     dropIndicator.style.left = s.bar.x + 'px';
@@ -785,10 +802,10 @@ function cancelDrag() { if (drag) { if (drag.external) call(dot.tabs.dragCancel(
 function endDrag(send) {
   const d = drag;
   drag = null;
-  clearTimeout(d.scroller);
+  clearTimeout(d.scroller); clearInterval(d.heartbeat);
   try { tabsEl.releasePointerCapture(d.pointerId); } catch {}
   showSplitDrop('');
-  for (const n of tabsEl.querySelectorAll('.dragging, .tearing')) n.classList.remove('dragging', 'tearing');
+  for (const n of tabsEl.querySelectorAll('.dragging, .tearing')) n.classList.remove('dragging', 'tearing', 'returning');
   noClick = true; setTimeout(() => { noClick = false; }, 0);
   if (d.overlay) syncOverlay();
   if (!send) return unshift(true);

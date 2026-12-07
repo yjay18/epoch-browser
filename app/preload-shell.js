@@ -100,7 +100,7 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
     moveMany: (ids, index, group) => call('tabs:move-many', { ids, index, ...(group === null || Number.isInteger(group) ? { group } : {}) }),
     closeMany: ids => call('tabs:close-many', { ids }),
     moveGroup: (group, index) => call('tabs:move-group', { group, index }),
-    dragMove: ({ ids, gid, screenX, screenY, pinned } = {}) => call('tabs:drag-move', { ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
+    dragMove: ({ ids, gid, screenX, screenY, pinned, heartbeat, startX, startY } = {}) => call('tabs:drag-move', { heartbeat: heartbeat === true, startX, startY, ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
     dragEnd: ({ ids, gid, screenX, screenY, pinned } = {}) => call('tabs:drag-end', { ...(Array.isArray(ids) ? { ids } : {}), ...int('gid', gid), x: Number(screenX), y: Number(screenY), ...(pinned ? { pinned: true } : {}) }),
     dragCancel: () => call('tabs:drag-cancel', {}),
     all: () => call('tabs:all', {}),
