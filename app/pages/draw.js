@@ -655,21 +655,32 @@ async function mount(root, api, id, { page = false } = {}) {
     const modal=el('dialog','draw-modal draw-switcher'), input=el('input'), list=el('div');
     modal.setAttribute('aria-label','Open drawing'); input.type='search';input.setAttribute('aria-label','Search drawings');
     modal.append(el('h3','','Open drawing'),input,list);
+    let index=0;
+    function highlight(next,scroll=false) {
+      index=Math.max(0,Math.min(list.children.length-1,next));
+      Array.from(list.children).forEach((row,i)=>row.classList.toggle('highlight',i===index));
+      if(scroll) list.children[index]?.scrollIntoView({block:'nearest'});
+    }
     function populate() {
       list.replaceChildren();
-      for(const item of result.drawings.filter(d=>d.title.toLowerCase().includes(input.value.toLowerCase()))) {
-        const row=el('button','doc-button',item.title);
-        if(item.preview) { const img=el('img');img.alt='';row.prepend(img);
+      for(const item of result.drawings.filter(d=>d.id!==id && d.title.toLowerCase().includes(input.value.toLowerCase()))) {
+        const row=el('button','doc-button'), slot=el('span','thumbnail','▧');
+        row.append(slot,el('span','drawing-title',item.title));
+        if(item.preview) {
+          const img=el('img');img.alt='';img.onload=()=>slot.replaceChildren(img);
           if(item.preview.startsWith('dot-asset:')) api.imageRead(item.preview).then(r=>{if(r.ok) img.src=r.url;}); else img.src=item.preview;
         }
+        const at=list.children.length;
+        row.onpointerenter=row.onfocus=()=>highlight(at);
         row.onclick=async()=>{if(await leave()) await api.switchBoard(item.id);};list.append(row);
       }
+      highlight(0);
     }
     input.oninput=populate; modal.onkeydown=e=>{
       e.stopPropagation();
-      const items=[...list.children], at=items.indexOf(document.activeElement);
-      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[Math.max(0,Math.min(items.length-1,at+(e.key==='ArrowDown'?1:-1)))]?.focus();}
-      if(e.key==='Enter' && e.target===input){e.preventDefault();items[0]?.click();}
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();highlight(index+(e.key==='ArrowDown'?1:-1),true);}
+      if(e.key==='Enter'){e.preventDefault();list.children[index]?.click();}
+      if(e.key==='Escape'){e.preventDefault();modal.close();}
     };
     modal.onclose=()=>{modal.remove();canvas.focus();};root.append(modal);populate();modal.showModal();input.focus();
   }
