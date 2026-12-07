@@ -127,7 +127,7 @@ function normalizeInput(input, template) {
   if (s.length > MAX_INPUT) return fail('bad-input');
   if (['', HOME_LABEL, 'about:home'].includes(s.toLowerCase())) return { ok: true, url: HOME_URL, home: true }; // 1
   { const ik = internalByLabel(s); if (ik) return { ok: true, url: INTERNAL[ik].url, home: false, internal: ik }; } // 1b: dot://settings|chat|import|ghosts
-  { const m = /^dot:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})$/.exec(s); if (m) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2], home: false, internal: m[1] }; }
+  { const m = /^dot:\/\/(docs|draw)(?:\/|\?id=)([a-f0-9]{16})(#[a-z0-9]{8})?$/.exec(s); if (m && (!m[3] || m[1] === 'draw')) return { ok: true, url: INTERNAL[m[1]].url + '?id=' + m[2] + (m[3] || ''), home: false, internal: m[1] }; }
   if (s === '/' || s.startsWith('/') && (require('./command-list').some(c => s.split(/\s/)[0].toLowerCase() === c.c.split(' ')[0]) || /^\/time(?:\s|$)/i.test(s))) return fail('command'); // 2
   if (/^https?:\/\//i.test(s)) { const u = parse(s); return u ? { ok: true, url: u.href, home: false } : fail('bad-input'); } // 3
   if (s.startsWith('/') || s.startsWith('~/') || /^file:/i.test(s) || process.platform === 'win32' && /^[a-z]:[\\/]/i.test(s)) { // §283: C:\…

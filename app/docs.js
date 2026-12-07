@@ -283,6 +283,10 @@ async function cardFor(W, kind, ref) {
 }
 /** Open what a card points at: a page in a new tab, a Notes page, or a drawing. */
 function cardOpen(W, c) {
+  if (typeof c === 'string') {
+    if (!require('./pages/draw-core').validLink(c)) throw Error('Invalid link');
+    return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c).url }) };
+  }
   if ((c.kind === 'link' || c.kind === 'clip') && /^https?:\/\//i.test(c.url || '')) return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c.url).url }) };
   if (c.kind === 'note' && idOK(c.id)) return open(W, c.id);
   if (c.kind === 'draw' && idOK(c.id)) return openDrawing(W, c.id);
@@ -490,7 +494,7 @@ function register(c) {
     return require('./widget-service').generateDashboard(profile, 'A dashboard laid out as sketched, one widget per box: ' + layout.map(b => b.label).join(', '), { layout });
   }, 'draw');
   D('card-add', ['kind', 'ref'], async ({ kind, ref }, { W }) => { if (typeof ref !== 'string' || ref.length > 40) throw Error('Invalid drawing'); return { ok: true, card: await cardFor(W, kind, ref) }; }, 'draw');
-  D('card-open', ['card'], ({ card }, { W }) => cardOpen(W, require('./pages/draw-core').element({ id: 'aaaaaaaa', type: 'card', x: 0, y: 0, w: 1, h: 1, stroke: 'ink', width: 1, rough: 0, seed: 1, card }).card), 'draw');
+  D('card-open', ['card'], ({ card }, { W }) => cardOpen(W, typeof card === 'string' ? card : require('./pages/draw-core').element({ id: 'aaaaaaaa', type: 'card', x: 0, y: 0, w: 1, h: 1, stroke: 'ink', width: 1, rough: 0, seed: 1, card }).card), 'draw');
   D('fresh', [], (p, { W, sender }) => { const r = newDrawing(W), tab = W.tabs.idOf(sender); if (r.ok && tab != null) setImmediate(() => W.tabs.close(tab, { quiet: true })); return r;  }, 'draw');
   D('get', ['id'], ({ id }, { profile }, s) => { const d = s.drawings.get(id), doc = s.drawingDoc(id); return { ok: true, drawing: { id: d.id, updatedAt: d.updatedAt, scene: d.scene }, ...(doc ? { title: doc.title } : {}), ...(id === drawingStore.MAIN ? { main: true } : {}), ...(id === drawingStore.BOARDS ? { board: true } : {}), ...(hasDraft(profile, id) ? { draft: true } : {}), private: !!profile.incognito, symbols: require('./data/draw-symbols.json') }; });
   D('save', ['id', 'scene', 'expected', 'preview'], ({ id, scene, expected, preview }, { profile }, s) => {
@@ -504,7 +508,7 @@ function register(c) {
   D('image-read', ['reference'], ({ reference }, { profile }) => ({ ok: true, url: assets.dataURL(profile, reference) }));
   D('library', [], (p, m, s) => ({ ok: true, library: s.drawings.library() }), 'draw');
   D('library-save', ['library'], ({ library }, m, s) => { s.drawings.setLibrary(library); return { ok: true }; }, 'draw');
-  D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
+  D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); if (require('./pages/draw-core').validLink(data) && data.startsWith('dot://draw/') && data.includes('#')) { await clipboard.writeText(data); return { ok: true }; } await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
   D('export', ['id', 'format', 'data', 'ids', 'clear', 'paper', 'scale', 'copy'], async ({ id, format, data, ids, clear, paper, scale, copy }, { W, profile }, s) => {
     if (!['png','svg','pdf','excalidraw'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && format !== 'svg')))) throw Error('Invalid drawing');

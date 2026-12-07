@@ -45,10 +45,17 @@ function palette(paper, look) {
 }
 
 /** A clean copy of one element, or throws. Nothing outside these fields survives. */
+function validLink(value) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\s\\\x00-\x1f\x7f]/.test(value)) return false;
+  if (/^dot:\/\/(?:docs\/[a-f0-9]{16}|draw\/[a-f0-9]{16}(?:#[a-z0-9]{8})?)$/.test(value)) return true;
+  if (!/^https?:\/\/[^/]/i.test(value)) return false;
+  try { return !!new URL(value).hostname; } catch { return false; }
+}
 function element(e) {
   if (!e || typeof e !== 'object' || Array.isArray(e) || !ID.test(e.id) || !TYPES.includes(e.type)) bad();
   if (![e.x, e.y].every(v => num(v)) || ![e.w, e.h].every(v => num(v, 0)) || !validColour(e.stroke) || !WIDTHS.includes(e.width) || !ROUGH.includes(e.rough) || !Number.isInteger(e.seed) || e.seed < 0 || e.seed > 0x7fffffff) bad();
   const out = { id: e.id, type: e.type, x: e.x, y: e.y, w: e.w, h: e.h, stroke: e.stroke, width: e.width, rough: e.rough, seed: e.seed };
+  if (validLink(e.link)) out.link = e.link;
   if (e.k !== undefined && e.k !== 1) { if (!num(e.k, ...LIMITS.k)) bad(); out.k = e.k; }
   if (e.fill !== undefined) {
     if (!validColour(e.fill)) bad();
@@ -1257,6 +1264,7 @@ function fromExcalidraw(raw, rand = Math.random) {
     const g = mapGroup(e.groupIds);
     const r = num(e.angle) && Math.abs(e.angle) > 1e-6 && turnable({ type }) ? (((e.angle + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) : undefined;
     const base = {
+      ...(validLink(e.link) && /^http/i.test(e.link) ? { link: e.link } : {}),
       id: idMap.get(e.id) || id(rand), type, x: e.x, y: e.y, w: Math.max(0, num(e.width) ? e.width : 0), h: Math.max(0, num(e.height) ? e.height : 0),
       stroke, width: mapWidth(e.strokeWidth), rough: type === 'frame' ? 0 : mapRough(e.roughness),
       seed: Number.isInteger(e.seed) && e.seed >= 0 ? (e.seed & 0x7fffffff) : Math.floor(rand() * 0x7fffffff),
@@ -1324,7 +1332,7 @@ function toExcalidraw(sc, pal = WHITE, routing) {
     fillStyle: e.fill ? (fillStyleOf(e) === 'cross' ? 'cross-hatch' : fillStyleOf(e) === 'hachure' ? 'hachure' : 'solid') : 'hachure',
     strokeWidth: e.width, strokeStyle: e.dash || 'solid', roughness: e.rough, opacity: Math.round((e.op ?? 1) * 100),
     groupIds: e.g ? [e.g] : [], frameId: null, roundness: e.round ? { type: 3 } : null,
-    seed: e.seed, version: 1, versionNonce: e.seed ^ 1, isDeleted: false, boundElements: [], updated: now, link: null, locked: !!e.lock
+    seed: e.seed, version: 1, versionNonce: e.seed ^ 1, isDeleted: false, boundElements: [], updated: now, link: validLink(e.link) && /^http/i.test(e.link) ? e.link : null, locked: !!e.lock
   });
   for (const e of list) {
     if (e.type === 'image' || e.type === 'card') continue;
@@ -1413,6 +1421,8 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
   let body = defs + (clear ? '' : `<rect x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}" fill="${xml(colours.paper)}"/>`);
   for (let idx = 0; idx < elements.length; idx++) {
     const e = elements[idx], cf = clippers.length ? clipFrameOf(elements, idx) : null;
+    const linked = validLink(e.link) && /^http/i.test(e.link);
+    if (linked) body += `<a href="${xml(e.link)}">`;
     body += `<g${cf ? ` clip-path="url(#clip-${cf.id})"` : ''} transform="translate(${f(e.x)} ${f(e.y)})${e.r ? ` rotate(${f(e.r * 180 / Math.PI)} ${f(e.w / 2)} ${f(e.h / 2)})` : ''} scale(${f(K(e))})"${e.op !== undefined && e.op < 1 ? ` opacity="${e.op}"` : ''}>`;
     for (const p of paint(e, undefined, 48, routing)) {
       const colour = xml(resolveColour(colours, p.colour));
@@ -1428,7 +1438,7 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
       } else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
       else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}${p.alpha < 1 ? ` stroke-opacity="${p.alpha}"` : ''}/>`;
     }
-    body += '</g>';
+    body += linked ? '</g></a>' : '</g>';
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(x)} ${f(y)} ${f(w)} ${f(h)}" width="${Math.ceil(Math.min(4096, w / unit))}" height="${Math.ceil(Math.min(4096, h / unit))}">${body}</svg>`;
 }
@@ -1486,7 +1496,7 @@ function History(initial, cap = 200) {
 }
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
-const api = { sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
+const api = { validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
   ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;

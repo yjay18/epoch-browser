@@ -227,6 +227,13 @@ async function mount(root, api, id, { page = false } = {}) {
       for (let i = 0; i < marks.length && seen.size < 600; i += 2) { const key = Math.round(marks[i] / 7) + ':' + Math.round(marks[i + 1] / 7); if (seen.has(key)) continue; seen.add(key); ctx.beginPath(); ctx.arc(Math.round(marks[i] / 7) * 7, Math.round(marks[i + 1] / 7) * 7, 1, 0, 6.2832); ctx.fill(); }
       ctx.globalAlpha = 1;
     }
+    ctx.fillStyle = pal.accent;
+    for (const e of elements) if (e.link) {
+      const b = linkBox(e);
+      first.symbols['draw-link'].forEach((row, y) => [...row].forEach((pixel, x) => {
+        if (pixel === '#') ctx.fillRect(b.x + 3 + x * 2, b.y + 3 + y * 2, 2, 2);
+      }));
+    }
     // what is selected, and the handles it offers
     ctx.strokeStyle = ctx.fillStyle = pal.accent; ctx.lineWidth = 1;
     const list = chosen(), one = list.length === 1 ? list[0] : null;
@@ -1107,9 +1114,45 @@ async function mount(root, api, id, { page = false } = {}) {
     button(context, 'draw-more', 'Selection', e => { e.preventDefault(); openSelectionMenu(e.currentTarget); }).setAttribute('aria-haspopup', 'menu');
     context.hidden = false;
   }
+  function editLink(target) {
+    const box = screenBox(C.bounds(target)), origin = canvas.getBoundingClientRect();
+    const input = document.createElement('input');
+    input.value = target.link || '';
+    input.setAttribute('aria-label', 'Link');
+    const menu = popup({ x: origin.left + box.x + box.w, y: origin.top + box.y }, 'notes-menu', node => {
+      node.append(input);
+      if (target.link) { const remove = el('button', '', 'Remove link'); remove.onclick = () => save(''); node.append(remove); }
+    });
+    function save(value) {
+      if (value && !C.validLink(value)) { input.setCustomValidity('Invalid link'); input.reportValidity(); return; }
+      commit(elements.map(e => e.id === target.id ? { ...e, link: value || undefined } : e));
+      menu.hidePopover(); canvas.focus();
+    }
+    input.oninput = () => input.setCustomValidity('');
+    input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(input.value.trim()); } };
+    input.focus(); input.select();
+  }
+  function follow(link) {
+    if (!link.startsWith('dot://draw/' + id + '#')) { api.cardOpen?.(link); return; }
+    const target = elements.find(e => e.id === link.split('#')[1]);
+    if (target) goTo(target); else status.textContent = 'Element not found';
+  }
+  function linkBox(e) {
+    const b = screenBox(C.bounds(e));
+    return { x: b.x + b.w, y: b.y - 20 };
+  }
+  function glyphAt(event) {
+    return elements.findLast(e => {
+      if (!e.link) return false;
+      const b = linkBox(e);
+      return event.offsetX >= b.x && event.offsetX <= b.x + 20 && event.offsetY >= b.y && event.offsetY <= b.y + 20;
+    });
+  }
   function openSelectionMenu(anchor) {
     const now = chosen(), one = now.length === 1 ? now[0] : null, grouped = now.some(x => x.g);
     rows(anchor, [
+      one && [one.link ? 'Edit link…' : 'Add link…', () => editLink(one)],
+      one && ['Copy link to element', () => api.copy('dot://draw/' + id + '#' + one.id)],
       one && (one.type === 'text' || C.closed(one) || C.connector(one)) && ['Edit text', () => one.type === 'text' ? openText(one, one) : openLabel(one)],
       one && C.closed(one) && ['Dive in', () => dive(one)],
       one && one.type === 'frame' && ['Present from frame', () => startPresent(one.id)],
@@ -1221,6 +1264,8 @@ async function mount(root, api, id, { page = false } = {}) {
     hover = null; canvas.style.cursor = '';
     sizeNow(); commitEditor(); anim = glide = null;
     const p = world(e);
+    const linked = e.button === 0 && (glyphAt(e) || e.metaKey && C.pick(elements, p.x, p.y, 6 / cam.z));
+    if (linked?.link) { follow(linked.link); return; }
     if (e.button === 1 || e.button === 0 && (space || tool === 'hand')) {
       canvas.focus(); try { canvas.setPointerCapture(e.pointerId); } catch {}
       canvas.dataset.pan = 'grabbing';
@@ -1324,7 +1369,7 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   canvas.onpointerleave = () => { if (!drag && (hover || aim)) { hover = null; aim = null; aimPin = null; draw(); } };
   canvas.onpointermove = e => {
-    if (!drag) { hovering(e); return; }
+    if (!drag) { const linked = glyphAt(e); if (linked) { status.textContent = linked.link; canvas.style.cursor = "pointer"; return; } if (C.validLink(status.textContent)) status.textContent = ""; hovering(e); return; }
     const p = world(e), d = drag;
     if (d.kind === 'pan') { const now = performance.now(), dt = Math.max(1, now - d.at); d.vx = d.vx * .6 + (e.clientX - d.lx) / dt * .4; d.vy = d.vy * .6 + (e.clientY - d.ly) / dt * .4; d.at = now; d.lx = e.clientX; d.ly = e.clientY; cam = { ...d.cam, x: d.cam.x - (e.clientX - d.sx) / cam.z, y: d.cam.y - (e.clientY - d.sy) / cam.z }; moved(); return; }
     if (d.kind === 'laser') { laserPts.push({ x: p.x, y: p.y, t: performance.now() }); draw(); return; }
@@ -1614,6 +1659,7 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     if (key === ' ') { space = true; canvas.dataset.pan = 'true'; if (e.target === canvas) e.preventDefault(); return; }
     if (command) {
+      if (!e.shiftKey && !e.altKey && key === 'k' && one) { e.preventDefault(); editLink(one); return; }
       if (page && e.altKey && e.code === 'KeyO') {e.preventDefault();switcher();return;}
       if (e.shiftKey && key === 'e') { e.preventDefault(); openExport(); return; }
       if (e.altKey && (key === 'c' || e.code === 'KeyC')) { e.preventDefault(); copyStyle(); return; }
@@ -1721,6 +1767,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const state = () => (sizeNow(), { tool, toolLock, editing: !!editing, presenting: !!present, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
   async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }
   canvas.dataset.tool = 'select'; paintBar(); showZoom(); draw(); if (page) canvas.focus();
+  if (page && location.hash) { home = false; follow('dot://draw/' + id + location.hash); }
   return { flush: leave, dispose, state, focus: () => canvas.focus() };
 }
 window.DotDrawBoard = { mount };
