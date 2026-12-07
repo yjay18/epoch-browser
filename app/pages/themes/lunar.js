@@ -32,8 +32,8 @@ vec3 art(vec2 uv,float e){
   float b=clamp(pow(lam,.75)*alb+.085*alb,0.,1.);
   float tone=b;
   if(uLight>.5){
-   float surface=.05+.58*(1.-alb),shade=.30*pow(1.-lam,3.);
-   tone=mix(.05+.08*(1.-alb),surface+shade,smoothstep(0.,.12,lam));
+   // Ink follows darkness: highlands stay near paper, maria print grey, the night side caps at mid grey (never a solid mass).
+   tone=.46*smoothstep(.12,.95,1.-b);
   }
   col=mix(col,ink,dotprint(rot(.26)*(uv*uSize)/mix(6.5,11.,e),sqrt(tone)*.60*(1.-.5*e))*.92);
   col=mix(col,ink,(1.-smoothstep(0.,.012,1.-sqrt(rr)))*.45*uLight);
