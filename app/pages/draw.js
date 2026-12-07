@@ -1159,6 +1159,7 @@ async function mount(root, api, id, { page = false } = {}) {
       !main && ['Use as cover', () => { cover = C.union(now); changed(); }],
       document.documentElement.dataset.dotAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
       '-',
+      now.filter(C.tidyable).length >= 2 && ['Tidy up', () => commit(C.tidy(elements, selected))],
       ['Duplicate', duplicate],
       ['Copy style', copyStyle],
       styleClip && ['Paste style', pasteStyle],

@@ -1496,7 +1496,44 @@ function History(initial, cap = 200) {
 }
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
-const api = { validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
+const tidyable = e => !e.lock && !['frame','pen'].includes(e.type) && !connector(e);
+function tidy(elements, ids) {
+  const selected = new Set(ids), counts = new Map();
+  const candidates = elements.filter(e => selected.has(e.id) && tidyable(e));
+  for (const e of candidates) counts.set(K(e), (counts.get(K(e)) || 0) + 1);
+  const scale = [...counts].sort((a,b) => b[1]-a[1] || a[0]-b[0])[0]?.[0];
+  const items = candidates.filter(e => K(e) === scale).map(e => ({ ...e }));
+  if (items.length < 2) return elements;
+  function median(values) {
+    values.sort((a,b) => a-b);
+    const mid = Math.floor(values.length/2);
+    return values.length % 2 ? values[mid] : (values[mid-1]+values[mid])/2;
+  }
+  for (const type of new Set(items.filter(closed).map(e => e.type))) {
+    const group = items.filter(e => e.type === type), w = median(group.map(e => e.w)), h = median(group.map(e => e.h));
+    for (const e of group) if (Math.abs(e.w-w)<=w*.2 && Math.abs(e.h-h)<=h*.2) {
+      e.x+=(e.w-w)/2; e.y+=(e.h-h)/2; e.w=w; e.h=h;
+    }
+  }
+  const axes = [['y','h','x','w'],['x','w','y','h']];
+  const plans = axes.map(([a,size,b,span]) => {
+    const centre = e => e[a]+e[size]/2, tolerance = median(items.map(e => e[size]))/2;
+    const groups = [];
+    for (const e of [...items].sort((l,r) => centre(l)-centre(r))) {
+      if (!groups.length || centre(e)-centre(groups.at(-1)[0])>tolerance) groups.push([]);
+      groups.at(-1).push(e);
+    }
+    return groups.map(g => ({g:g.sort((l,r)=>l[b]-r[b]),a,size,b,span,at:median(g.map(centre))}));
+  }).flat();
+  for (const {g,a,size,at} of plans) for (const e of g) e[a]=at-e[size]/2;
+  for (const {g,b,span} of plans) if (g.length>=3) {
+    const gap=median(g.slice(1).map((e,i)=>e[b]-g[i][b]-g[i][span]));
+    for (let i=1;i<g.length;i++) g[i][b]=g[i-1][b]+g[i-1][span]+gap;
+  }
+  const by = new Map(items.map(e=>[e.id,e]));
+  return rebind(elements.map(e=>by.get(e.id)||e));
+}
+const api = { tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
   ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
