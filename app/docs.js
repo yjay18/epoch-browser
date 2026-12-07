@@ -494,20 +494,22 @@ function register(c) {
   D('library-save', ['library'], ({ library }, m, s) => { s.drawings.setLibrary(library); return { ok: true }; }, 'draw');
   D('copy', ['data'], async ({ data }) => { const { clipboard, nativeImage } = require('electron'); await clipboard.writeImage(nativeImage.createFromBuffer(pngBytes(data, 48 * 1024 * 1024))); return { ok: true }; });
   // ids: only those elements (a selection or a frame's contents); clear: no paper behind them
-  D('export', ['id', 'format', 'data', 'ids', 'clear'], async ({ id, format, data, ids, clear }, { W, profile }, s) => {
-    const d = s.drawings.get(id); if (profile.incognito) throw Error('Export unavailable');
+  D('export', ['id', 'format', 'data', 'ids', 'clear', 'paper', 'scale', 'copy'], async ({ id, format, data, ids, clear, paper, scale, copy }, { W, profile }, s) => {
+    const d = s.drawings.get(id); if (profile.incognito && !(copy === true && format === 'svg')) throw Error('Export unavailable');
+    if (!['png','svg','pdf','excalidraw'].includes(format) || (paper !== undefined && !['dark','white'].includes(paper)) || (scale !== undefined && ![1,2,3].includes(scale)) || (copy !== undefined && (typeof copy !== 'boolean' || (copy && format !== 'svg')))) throw Error('Invalid drawing');
     if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 5000 && ids.every(x => typeof x === 'string' && x.length === 8)) || clear !== undefined && typeof clear !== 'boolean') throw Error('Invalid drawing');
     let bytes;
     if (format === 'png') bytes = pngBytes(data, 48 * 1024 * 1024);
     else if (format === 'pdf') bytes = await require('./docs-output').imagePdf(pngBytes(data, 48 * 1024 * 1024)); // §180
     else if (format === 'svg' && data === undefined) { // main draws the saved scene itself, on the drawing's own paper
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
-      bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true);
+      bytes = core.toSVG(only ? d.scene.elements.filter(e => only.has(e.id)) : d.scene.elements, core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg }), Object.fromEntries(core.assets(d.scene).map(ref => [ref, assets.dataURL(profile, ref)])), d.scene.hand ? core.HAND : 'Inter, system-ui, sans-serif', clear === true);
     } else if (format === 'excalidraw' && data === undefined) { // §310: Excalidraw v2 JSON export
       const { tokens } = require('./plugins').look(profile, new Date(), require('electron').nativeTheme.shouldUseDarkColors), core = require('./pages/draw-core'), only = ids && new Set(ids);
-      const pal = core.palette(d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg });
+      const pal = core.palette(paper ?? d.scene.paper, { fg: tokens.fg, muted: tokens.muted, accent: tokens.accent, bg: tokens.bg });
       bytes = JSON.stringify(core.toExcalidraw(only ? { ...d.scene, elements: d.scene.elements.filter(e => only.has(e.id)) } : d.scene, pal), null, 2);
     } else throw Error('Invalid drawing');
+    if (copy === true) { await require('electron').clipboard.writeText(bytes); return {ok:true}; }
     const output = require('./docs-output'), result = await require('electron').dialog.showSaveDialog(W.win, { defaultPath: output.filename(s.drawingDoc(id)?.title || (id === drawingStore.MAIN ? 'Canvas' : 'Drawing')) + '.' + format, filters: [{ name: format.toUpperCase(), extensions: [format] }] });
     if (!result.canceled && result.filePath) output.write(result.filePath, bytes);
     return { ok: true };

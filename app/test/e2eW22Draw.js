@@ -127,13 +127,13 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);
     // export
     dialog.showSaveDialog = async (_win, options) => { destination = path.join(output, options.defaultPath); return { canceled: false, filePath: destination }; };
-    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export PNG').click(); true");
+    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='PNG'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
     check('W22 Export PNG writes a PNG', !!await until(() => destination?.endsWith('Canvas.png') && fs.existsSync(destination) && fs.readFileSync(destination).subarray(1, 4).toString() === 'PNG'), destination);
     destination = null;
-    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export SVG').click(); true");
+    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='SVG'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
     check('W22 Export SVG writes the scene on white paper', !!await until(() => destination?.endsWith('.svg') && fs.existsSync(destination) && /^<svg xmlns=.*fill="#ffffff"/.test(fs.readFileSync(destination, 'utf8'))), destination);
     destination = null;
-    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export .excalidraw').click(); true");
+    await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='.excalidraw'; [...document.querySelectorAll('.draw-export button')].find(b=>b.textContent==='Save').click(); true");
     check('W22 Export .excalidraw writes valid Excalidraw v2 JSON', !!await until(() => {
       if (!destination?.endsWith('.excalidraw') || !fs.existsSync(destination)) return false;
       const ex = JSON.parse(fs.readFileSync(destination, 'utf8'));

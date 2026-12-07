@@ -110,3 +110,5 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 @container (max-width: 700px) { .draw-zoom { bottom: 66px; } .draw-draft { top: 48px; } .draw-library { bottom: 116px; width: 148px; } .draw-inspector { display: none; } }
 @container (max-width: 520px) { .draw-bar { gap: 0; } .draw-gap { margin: 0 2px; } .draw-tool { width: 26px; height: 29px; } .draw-zoom-value { min-width: 44px; } }
 @media (prefers-reduced-motion: reduce) { .draw-context, .draw-swatch { transition: none; } }
+
+.draw-export[open] {display:grid; gap:10px; max-width:32rem} .draw-export img {max-height:200px;max-width:100%;margin:auto} .draw-export label {display:flex;justify-content:space-between} .draw-export label[hidden]{display:none}

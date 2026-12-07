@@ -38,6 +38,7 @@ function turn(e, x, y, sign = 1) {
 
 /** look: { fg, muted, accent, bg } as CSS colours. @returns the colours a scene on this paper draws with */
 function palette(paper, look) {
+  if (paper === 'dark') return palette('look', {bg:'#101113',fg:'#ecebe6',muted:'#999992',accent:'#ff6a2b'});
   if (paper !== 'look' || !look) return { ...WHITE };
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(look.bg).trim()), light = m ? (parseInt(m[1], 16) * 299 + parseInt(m[2], 16) * 587 + parseInt(m[3], 16) * 114) / 1000 > 140 : false;
   return { paper: look.bg, ink: look.fg, muted: look.muted, accent: look.accent, ...HUES[light ? 'light' : 'dark'] };

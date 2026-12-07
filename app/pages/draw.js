@@ -318,12 +318,12 @@ async function mount(root, api, id, { page = false } = {}) {
   }
   function draw() { if (!frame) frame = requestAnimationFrame(now => { frame = 0; render(now); }); }
   /** The elements as a PNG data URL on the drawing's paper (or none), fitted to `box`; null when there is nothing. */
-  function picture(list, maxSide, box = C.union(list), clear = false) {
+  function picture(list, maxSide, box = C.union(list), clear = false, colours = pal, scale = 2) {
     if (!box || !list.length) return null;
-    const pad = Math.max(box.w, box.h) * .04 + 1e-9, w = box.w + pad * 2, h = box.h + pad * 2, z = Math.min(maxSide / Math.max(w, h), 2 / Math.min(...list.map(C.K))), out = el('canvas'), c = out.getContext('2d');
+    const pad = Math.max(box.w, box.h) * .04 + 1e-9, w = box.w + pad * 2, h = box.h + pad * 2, z = Math.min(maxSide / Math.max(w, h), scale / Math.min(...list.map(C.K))), out = el('canvas'), c = out.getContext('2d');
     out.width = Math.max(1, Math.round(w * z)); out.height = Math.max(1, Math.round(h * z));
-    if (!clear) { c.fillStyle = pal.paper; c.fillRect(0, 0, out.width, out.height); }
-    paintScene(c, { x: box.x + box.w / 2, y: box.y + box.h / 2, z, w: out.width, h: out.height }, list, pal); return out.toDataURL('image/png');
+    if (!clear) { c.fillStyle = colours.paper; c.fillRect(0, 0, out.width, out.height); }
+    paintScene(c, { x: box.x + box.w / 2, y: box.y + box.h / 2, z, w: out.width, h: out.height }, list, colours); return out.toDataURL('image/png');
   }
 
   // ---- the camera ----
@@ -530,13 +530,40 @@ async function mount(root, api, id, { page = false } = {}) {
     });
   }
   try { if (localStorage.getItem(LIB_KEY + '-open') && page) { shelf.hidden = false; libraryBtn.setAttribute('aria-pressed', 'true'); queueMicrotask(paintLibrary); } } catch {}
-  const exporting = list => { const whole = list === elements, ids = whole ? {} : { ids: list.map(e => e.id) }; return [
-    ['Copy image', async () => { commitEditor(); return api.copy(picture(list, 4096)); }],
-    !first.private && ['Export PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096) }); }],
-    !first.private && ['Export SVG', async () => { commitEditor(); return await flush() && api.export(id, 'svg', ids); }],
-    !first.private && ['Export .excalidraw', async () => { commitEditor(); return await flush() && api.export(id, 'excalidraw', ids); }],
-    !first.private && ['Export PDF', async () => { commitEditor(); return await flush() && api.export(id, 'pdf', { data: picture(list, 4096) }); }],
-    !first.private && !whole && ['Export clear PNG', async () => { commitEditor(); return await flush() && api.export(id, 'png', { data: picture(list, 4096, undefined, true) }); }]]; };
+  const exporting = list => [['Export…', () => openExport(list !== elements)]];
+  function openExport(selection = false) {
+    if (!elements.length) return;
+    commitEditor();
+    const modal = el('dialog','draw-modal draw-export'), preview = el('img');
+    modal.setAttribute('aria-label','Export drawing'); preview.alt = 'Export preview';
+    modal.append(el('h3','','Export drawing'),preview);
+    function field(name, values, initial) {
+      const label = el('label','',name), input = el('select');
+      for (const value of values) input.add(new Option(value,value));
+      input.value = initial; label.append(input); modal.append(label); return input;
+    }
+    const format = field('Format',['PNG','SVG','PDF','.excalidraw'],'PNG');
+    const scope = field('Scope',selected.size ? ['Whole drawing','Selection'] : ['Whole drawing'],selection && selected.size ? 'Selection':'Whole drawing');
+    const scale = field('Scale',['1','2','3'],'1'), background = field('Background',['On','Off'],'On');
+    const tone = field('Paper',['White','Dark'],paper === 'white' ? 'White':'Dark');
+    const list = () => scope.value === 'Selection' ? chosen() : elements;
+    const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value));
+    const refresh = () => { preview.src=raster(480); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
+    modal.onchange=refresh;
+    const action = (name,run) => {const button=el('button','doc-button',name); button.onclick=run; modal.append(button);};
+    async function output(type,copy=false) {
+      if (!await flush()) return;
+      const opts={clear:background.value==='Off',paper:tone.value.toLowerCase(),scale:Number(scale.value),copy};
+      if(scope.value==='Selection') opts.ids=list().map(e=>e.id);
+      if(type==='png'||type==='pdf') opts.data=raster(4096);
+      const result=await api.export(id,type,opts);
+      if(result?.ok) modal.close(); else status.textContent=result?.message || 'Export failed';
+    }
+    if (!first.private) action('Save',()=>output(format.value.toLowerCase().replace('.','')));
+    action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); action('Close',()=>modal.close());
+    modal.onkeydown=e=>e.stopPropagation(); modal.onclose=()=>{modal.remove();canvas.focus();};
+    root.append(modal); refresh(); modal.showModal();
+  }
 
   // ---- §310: Excalidraw import, Mermaid modal, and Frame Presentation Mode ----
   function importExcalidraw(raw, dropAt) {
@@ -1526,6 +1553,7 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     if (key === ' ') { space = true; canvas.dataset.pan = 'true'; if (e.target === canvas) e.preventDefault(); return; }
     if (command) {
+      if (e.shiftKey && key === 'e') { e.preventDefault(); openExport(); return; }
       if (e.altKey && (key === 'c' || e.code === 'KeyC')) { e.preventDefault(); copyStyle(); return; }
       if (e.altKey && (key === 'v' || e.code === 'KeyV')) { e.preventDefault(); pasteStyle(); return; }
       if (e.altKey && (key === 'p' || e.code === 'KeyP') && framesOrdered().length) { e.preventDefault(); startPresent(); return; }
