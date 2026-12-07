@@ -564,7 +564,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const tone = field('Paper',['White','Dark'],paper === 'white' ? 'White':'Dark');
     const list = () => scope.value === 'Selection' ? chosen() : elements;
     const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value),elements);
-    const source = el('pre'); source.style.cssText = 'overflow:auto;max-height:50vh;min-width:0'; body.insertBefore(source, options);
+    const source = el('pre'); body.insertBefore(source, options);
     const refresh = () => { const mermaid = format.value === 'Mermaid'; source.hidden=!mermaid; preview.hidden=mermaid;
       for (const btn of actions.children) if(btn.textContent.startsWith('Copy')) btn.hidden=(btn.textContent==='Copy Mermaid')!==mermaid;
       background.parentElement.hidden=tone.parentElement.hidden=mermaid;
@@ -1124,9 +1124,9 @@ async function mount(root, api, id, { page = false } = {}) {
     const input = document.createElement('input');
     input.value = target.link || '';
     input.setAttribute('aria-label', 'Link');
-    const menu = popup({ x: origin.left + box.x + box.w, y: origin.top + box.y }, 'notes-menu', node => {
+    const menu = popup({ x: origin.left + box.x + box.w, y: origin.top + box.y }, 'notes-menu draw-link-editor', node => {
       node.append(input);
-      if (target.link) { const remove = el('button', '', 'Remove link'); remove.onclick = () => save(''); node.append(remove); }
+      if (target.link) { const remove = el('button', 'doc-button', 'Remove link'); remove.onclick = () => save(''); node.append(remove); }
     });
     function save(value) {
       if (value && !C.validLink(value)) { input.setCustomValidity('Invalid link'); input.reportValidity(); return; }

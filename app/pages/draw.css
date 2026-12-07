@@ -130,3 +130,7 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-switcher .highlight{background:color-mix(in srgb,var(--accent) 18%,var(--bg));box-shadow:inset 3px 0 var(--accent)}
 .draw-switcher .thumbnail{display:grid;place-items:center;flex:0 0 72px;height:44px;background:var(--bg);color:var(--muted);border-radius:4px;overflow:hidden}
 .draw-switcher img{width:72px;height:44px}.drawing-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.draw-link-editor input { box-sizing: border-box; width: min(320px, 70vw); padding: 6px 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 5px; font: inherit; }
+.draw-link-editor button { display: block; margin-top: 4px; }
+.draw-export pre { margin: 0; overflow: auto; max-height: 50vh; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }

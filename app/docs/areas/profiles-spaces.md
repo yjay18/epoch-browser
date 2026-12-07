@@ -1,5 +1,8 @@
 # profiles-spaces
 
+Private drawing drops keep cards in memory. Private tabs supply neither card snapshots nor lift-preview thumbnails.
+
+
 Owns browser identity folders, unlock/window binding, shared space sessions and private windows.
 
 ## Entry points

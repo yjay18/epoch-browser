@@ -1086,7 +1086,7 @@ function registerIpc() {
     trackTabDrag(W);
     const drawing = drawingDrop(W, ids, x, y);
     setDrawingHover(drawing);
-    if (drawing) { clearDragPreview(); if (!W.profile.incognito) showDragGhost(x, y, info, W, ids, gid, true); dragGhost?.update("document.querySelector('header').dataset.add='+'"); return { ok:true, mode:'add' }; }
+    if (drawing) { clearDragPreview(); showDragGhost(x, y, info, W, ids, gid, true); dragGhost.update("document.querySelector('header').dataset.add='+'"); return { ok:true, mode:'add' }; }
     if (dragGhost) dragGhost.update("delete document.querySelector('header').dataset.add");
     if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
     const sole = W.tabs.has(ids?.[0]) && tabActions.remainingNonHome(W.tabs) === 1;
@@ -1774,7 +1774,7 @@ function showDragGhost(x, y, info, W, ids, gid, pill) {
     card.update = update;
     update(`document.querySelector('span').textContent=${JSON.stringify(info.count > 1 ? info.title + ' · ' + info.count : info.title)}; document.querySelector('article').classList.toggle('stack', ${info.count > 1})`);
     if (row?.favicon?.startsWith('data:image/png;base64,')) update('icon.src=' + JSON.stringify(row.favicon));
-    const page = W.tabs.wcOf(id);
+    const page = W.profile.incognito ? null : W.tabs.wcOf(id);
     page?.capturePage(undefined, { stayHidden: true, stayAwake: true }).catch(async () => {
       // Occluded views can lack a display surface. Read the compositor viewport instead.
       if (dragGhost !== card || page.isDestroyed()) return null;
@@ -1842,10 +1842,12 @@ function clampDropBounds(srcW, screenX, screenY) {
 }
 async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   const movedLive = dragSession?.W === W && tabActions.remainingNonHome(W.tabs) === 1;
+  const origin = movedLive && dragSession.origin;
   stopTabDrag();
   if (!alive(W) || !W.tabs || !Number.isFinite(x) || !Number.isFinite(y)) return BAD;
   const drawing = drawingDrop(W, ids, x, y);
   if (drawing) {
+    if (origin && !W.win.isFullScreen()) { const position = W.win.getBounds(); if (position.x !== origin.x || position.y !== origin.y) W.win.setPosition(origin.x, origin.y); }
     const cards = [];
     for (const [kind, ref] of drawing.refs) try { cards.push(await require('./docs').cardFor(W, kind, ref)); } catch {}
     if (!drawing.wc.isDestroyed()) drawing.wc.send('draw:card-drop', { id:drawing.id, x:drawing.x, y:drawing.y, cards });

@@ -61,8 +61,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const oldCreate=W.tabs.create;let openedUrl='';
         W.tabs.create=opts=>{openedUrl=opts.url;return 101;};
         try {
-          await run(`(()=>{const c=${canvas},r=c.getBoundingClientRect(),cam=DotDraw.state().camera;c.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.left+r.width/2+(${nodes[0].x+nodes[0].w}-cam.x)*cam.z+10,clientY:r.top+r.height/2+(${nodes[0].y}-cam.y)*cam.z-10}));return true;})()`);
-          check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link));
+          const linked=els(board.id).find(e=>e.link===link);
+          const hit=await run(`(()=>{const c=${canvas},r=c.getBoundingClientRect(),cam=DotDraw.state().camera,x=Math.round(r.left+c.clientWidth/2+(${linked.x+linked.w}-cam.x)*cam.z+10),y=Math.round(r.top+c.clientHeight/2+(${linked.y}-cam.y)*cam.z-10);return {x,y,under:document.elementFromPoint(x,y)?.className};})()`);
+          view.sendInputEvent({type:'mouseMove',x:hit.x,y:hit.y});await sleep(60);
+          for(const type of ['mouseDown','mouseUp']) view.sendInputEvent({type,x:hit.x,y:hit.y,button:'left',clickCount:1});
+          check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link),{hit,openedUrl,status:await run("document.querySelector('.draw-status').textContent")});
         } finally {W.tabs.create=oldCreate;}
         const address='dot://draw/'+board.id+'#'+nodes[2].id;
         const deep=await run('dotDraw.cardOpen('+JSON.stringify(address)+')');

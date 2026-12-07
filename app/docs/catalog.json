@@ -4799,7 +4799,7 @@
     },
     "314": {
       "summary": "Drawing element links, tab cards, tidy, Mermaid export and actions in chat",
-      "areas": ["internal-pages-docs", "tabs-navigation", "shell-ipc", "chat-agent", "tests"],
+      "areas": ["internal-pages-docs", "tabs-navigation", "shell-ipc", "chat-agent", "profiles-spaces", "tests"],
       "edges": [{"kind":"amends","target":"181","scope":"Add on every drawing"},{"kind":"amends","target":"311","scope":"drawing drop targets"},{"kind":"amends","target":"312","scope":"card preview"},{"kind":"amends","target":"313","scope":"Mermaid output and selection actions"}]
     },
     "313": {
