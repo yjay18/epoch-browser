@@ -33,7 +33,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const history = C.History(first.drawing.scene.elements), images = new Map(), cache = new WeakMap(), widths = new Map();
   let elements = history.state, synced = elements, updatedAt = first.drawing.updatedAt, selected = new Set(), tool = 'select';
   let paper = first.drawing.scene.paper, grid = first.drawing.scene.grid === true, hand = first.drawing.scene.hand === true, cover = first.drawing.scene.cover || null;
-  let toolLock = true; try { if (localStorage.getItem('dot-draw-lock') === '0') toolLock = false; } catch {}
+  let toolLock = false; try { toolLock = localStorage.getItem('dot-draw-tool-lock-v2') === '1'; } catch {}
   // A board beside the chat frames the whole drawing and never moves the canvas's own saved view.
   let kept = first.drawing.scene.camera, cam = page && kept || null, W = 1, H = 1, home = !cam; // home: no view to return to, so the first layout frames the drawing
   let style = { stroke: 'ink', width: 2, rough: 1, fill: null, fillStyle: 'hachure', round: true, op: 1, font: null, align: null, dash: null, route: null, ha: null, hb: null, size: 16 };
@@ -424,7 +424,7 @@ async function mount(root, api, id, { page = false } = {}) {
   button(zoomBox, 'draw-plus', 'Zoom in', () => zoomAt(undefined, undefined, 1.5, true));
   function toggleLock() {
     toolLock = !toolLock;
-    try { localStorage.setItem('dot-draw-lock', toolLock ? '1' : '0'); } catch {}
+    try { localStorage.setItem('dot-draw-tool-lock-v2', toolLock ? '1' : '0'); } catch {}
     paintBar();
   }
   /** A popover of rows or glyphs above (or below) its anchor or at a screen coordinate {x, y}. */
@@ -1361,7 +1361,6 @@ async function mount(root, api, id, { page = false } = {}) {
       clearTimeout(d.hold); const raw = { ...d.base, ...C.fromPoints(d.pts), pr: d.pr }; draft = null;
       commit([...elements, raw]);
       if (d.tidy) { commit(elements.map(x => x.id === raw.id ? d.tidy : x)); select([d.tidy.id]); }
-      maybeReturnToSelect();
     }
     else if (d.kind === 'shape') {
       let made = draft; draft = null;
@@ -1485,7 +1484,7 @@ async function mount(root, api, id, { page = false } = {}) {
         if (changedFields) commit(text ? elements.map(e => e.id === b.target.id ? { ...e, text, stroke: b.stroke, size: b.size, w: box.w, h: box.h, wrap: b.wrap || undefined, font: b.font || undefined, align: b.align && b.align !== 'left' ? b.align : undefined, op: b.op < 1 ? b.op : undefined } : e) : elements.filter(e => e.id !== b.target.id));
       } else if (text) {
         const e = { ...fresh('text'), stroke: b.stroke, x: b.x, y: b.y, w: box.w, h: box.h, text, size: b.size, ...(b.wrap ? { wrap: true } : {}), ...(b.font ? { font: b.font } : {}), ...(b.align && b.align !== 'left' ? { align: b.align } : {}), ...(b.op < 1 ? { op: b.op } : {}) };
-        commit([...elements, e]); tool = 'select'; canvas.dataset.tool = 'select'; select([e.id]);
+        commit([...elements, e]); maybeReturnToSelect(); select([e.id]);
       }
     }
     paintBar(); paintContext(); paintInspector(); draw();
@@ -1497,7 +1496,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const ids = new Map(list.map(e => [e.id, C.id()])), groups = new Map();
     return list.map(e => ({ ...C.translate(e, shift, shift), id: ids.get(e.id), seed: rand31(), ...(C.connector(e) ? { a: ids.get(e.a), b: ids.get(e.b) } : {}), ...(e.g ? { g: groups.get(e.g) || groups.set(e.g, C.id()).get(e.g) } : {}) }));
   }
-  function place(copies) { if (!copies.length || elements.length + copies.length > C.LIMITS.elements) return; commit([...elements, ...copies]); tool = 'select'; canvas.dataset.tool = 'select'; select(copies.map(e => e.id)); paintBar(); }
+  function place(copies) { if (!copies.length || elements.length + copies.length > C.LIMITS.elements) return; commit([...elements, ...copies]); maybeReturnToSelect(); select(copies.map(e => e.id)); paintBar(); }
   function pasteElements(list, targetCenter) {
     let valid; try { valid = C.scene({ v: 2, elements: list }).elements; } catch { return; }
     const b = C.union(valid), c = targetCenter || middle(), inView = !targetCenter && b.x + b.w > wx(0) && b.x < wx(W) && b.y + b.h > wy(0) && b.y < wy(H), shift = 16 / cam.z;

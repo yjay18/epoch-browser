@@ -83,8 +83,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const txt2 = await until(() => els(MAIN).find(e => e.type === 'text' && e.wrap === true));
     check('309 Wrapped text box saves with wrap:true and multi-line height', !!txt2 && txt2.h > txt2.size * 2, txt2);
     // tool lock Q toggles single-shot auto-return to select, leaving the new shape selected
-    key(wc, 'q');
-    check('309 Q unlocks tool lock for single-shot mode', !!await until(async () => (await state()).toolLock === false));
+    check('313 Tool lock defaults to single-shot mode', !!await until(async () => (await state()).toolLock === false));
     key(wc, 'r'); await drag(wc, [[600, 320], [720, 400]]);
     check('309 Unlocked tool returns to Select after one shape', !!await until(async () => (await state()).tool === 'select' && (await state()).selected.length === 1));
     const styledId = (await state()).selected[0];
