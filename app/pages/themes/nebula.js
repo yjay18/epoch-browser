@@ -17,12 +17,14 @@ precision highp float;
 layout(location=0) in vec4 aDust;
 layout(location=1) in vec4 aMaterial;
 uniform vec2 uResolution;
-uniform float uTime,uMorph,uFlight,uArrival,uExit,uTurn,uDpr,uTick;
+uniform float uPrint,uTime,uMorph,uFlight,uArrival,uExit,uTurn,uDpr,uTick;
 uniform float uSpeed,uSide,uSheetDepth,uHover,uLayer,uMix;
 uniform vec2 uPointer,uTilt;
 out vec2 vLocal,vUV;
+out float vWarm;
 out float vEnergy,vSoft,vCore,vFade,vStreak,vBlend;
 void main(){
+ vWarm=0.;
  float id=float(gl_InstanceID);
  if(uMorph>=1.&&uExit<=0.){
   vec2 uv=vec2(mod(id,512.)/511.,floor(id/512.)/383.);
@@ -47,6 +49,7 @@ void main(){
  float depth=cam-p.z;
  float lens=2.90;
  vec2 projected=(p.xy-camera)*lens/max(.12,depth);
+ if(uPrint>.5)vWarm=1.-smoothstep(.06,.32,length(p.xy*lens/max(.12,depth)));
  vec2 cloud=projected;
  cloud.x/=uResolution.x/uResolution.y;
  vec2 center=vec2(.12,-.045)*(1.-uFlight*.78);
@@ -101,6 +104,7 @@ precision highp float;
 uniform sampler2D uA,uB;
 uniform float uMix,uMorph,uHDR,uPrint;
 in vec2 vLocal,vUV;
+in float vWarm;
 in float vEnergy,vSoft,vCore,vFade,vStreak,vBlend;
 out vec4 frag;
 void main(){
@@ -112,6 +116,7 @@ void main(){
  float e=vEnergy*shape*vFade*(1.-uPrint*smoothstep(.35,.68,vSoft));
  // Dust is near-neutral warm white. Only the one core supplies orange light.
  vec3 color=vec3(1.,.96,.88);
+ if(uPrint>.5)color=mix(color,vec3(1.,.24,.05),vWarm);
  if(vCore>.5){
   e=(exp(-r*2200.)*35.+exp(-r*145.)*3.8+exp(-r*9.)*.20)*vFade;
   e+=uPrint*exp(-r*4.)*.88*vFade;

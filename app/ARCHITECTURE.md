@@ -14800,3 +14800,5 @@ Tidy up records one local geometry change. A group moves as one piece, and neigh
 ## 315. Light-mode prints for the Dotted designs
 
 Light-mode shading uses sparse graphite for form and warm pigment for luminous surfaces. Each shader maps its native material locally. The shared field background and ink functions retain their existing palettes. Flip-dot sharpens its disc edges and Pinscreen uses the raised pins as its only clock.
+
+Lunar maps surface albedo separately from terminator shading and earthshine. Ferrofluid sizes round pole cores to the field-line spacing. Nebula warms the projected inner dust as it approaches the luminous core.

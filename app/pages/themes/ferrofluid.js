@@ -33,6 +33,7 @@ const vertex=`#version 300 es
  uniform vec4 uMagnet,uWake[8],uBurst[4];
  uniform float uLight,uTime,uRest,uA,uB,uAlpha,uBirth,uSwing,uExit,uTick,uReactive,uWakeActive;
  out vec2 vLocal;
+ flat out float vRound;
  out float vAlpha,vMetal,vOrange,vSpike;
  const float PI=3.14159265;
  vec2 perpendicular(vec2 v){return vec2(-v.y,v.x);}
@@ -120,7 +121,14 @@ const vertex=`#version 300 es
    thick=mix(.82+phase*.54,.72,snap);
    len+=bristle*1.8;thick+=bristle*.12;spike=bristle*.28;
    if(gl_InstanceID==0){len=mix(7.,2.3,snap);thick=mix(7.,.72,snap);orange=uRest;}
-   if(uLight>.5){thick*=1.+.38*uRest;if(gl_InstanceID==1||gl_InstanceID==2){len=mix(len,7.,uRest);thick=mix(thick,7.,uRest);}}
+   vRound=0.;
+   if(uLight>.5){
+    thick*=1.+.38*uRest;
+    if(gl_InstanceID<3){
+     float diameter=scale*(gl_InstanceID==1?.040:.058);
+     len=mix(len,diameter,uRest);thick=mix(thick,diameter,uRest);vRound=uRest;
+    }
+   }
    point+=rot*vec2(uExit*uExit*(.8+phase*.16),uExit*(phase-.5)*.035)*scale;
    float margin=smoothstep(8.,75.,point.y)*smoothstep(8.,75.,uResolution.y-point.y)*smoothstep(8.,75.,uResolution.x-point.x);
    alpha=uAlpha*mix(aDetail.y*1.12,.64,snap)*appear*mix(margin,1.,snap);
@@ -138,11 +146,13 @@ const fragment=`#version 300 es
  precision highp float;
  uniform float uLight;
  in vec2 vLocal;
+ flat in float vRound;
  in float vAlpha,vMetal,vOrange,vSpike;
  out vec4 color;
  void main(){
   vec2 q=abs(vLocal);
   float shape=mix(pow(q.x,4.)+q.y*q.y,max(q.x,q.y/max(.035,(1.-vLocal.x)*.5)),vSpike);
+  if(vRound>0.)shape=mix(shape,dot(q,q),vRound);
   float aa=max(fwidth(shape),.08);
   float edge=1.-smoothstep(1.-aa,1.+aa,shape);
   if(edge<.005)discard;
