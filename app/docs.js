@@ -487,6 +487,21 @@ function register(c) {
     if (p.drawings !== undefined) throw Error('Invalid drawing');
     return cardSources(W);
   }, 'draw');
+  D('ai-action', ['action','ids'], async ({ action, ids }, { W, profile, sender }, s) => {
+    const prompts = {
+      clean: 'Redraw the selected elements as a clean diagram with the same meaning. Replace them with tidy shapes, short labels and connected arrows.',
+      expand: 'Add the missing next steps or parts beside the selection and connect them.',
+      critique: "Review the selection for anything unclear, missing or inconsistent. Answer in chat and don't edit the board.",
+      html: 'Write one self-contained HTML page that implements the selected sketch, and reply with the code.'
+    };
+    if (profile.incognito || !require('./settings-store').aiOn() || typeof action !== 'string' || !Object.hasOwn(prompts, action)) throw Error('Action unavailable');
+    const id = new URL(sender.getURL()).searchParams.get('id');
+    if (!idOK(id) || W.tabs.idOf(sender) == null || !Array.isArray(ids) || ids.length > 500) throw Error('Invalid drawing');
+    const elements = s.drawings.get(id).scene.elements, known = new Set(elements.map(e => e.id));
+    if (!known.size || !ids.every(v => typeof v === 'string' && known.has(v))) throw Error('Invalid selection');
+    await c.sketchToChat(W, prompts[action] + '\nWhiteboard ' + id + '. ' + (ids.length ? 'Selected elements ' + ids.join(', ') : 'Use the whole drawing') + '.');
+    return { ok: true };
+  }, 'draw');
   D('sketch-dashboard', ['boxes'], async ({ boxes }, { profile }) => { // §183: rough labelled boxes become a dashboard with that layout
     if (profile.incognito) throw Error('Dashboards are unavailable in a private window');
     if (!Array.isArray(boxes) || !boxes.length || boxes.length > 8 || boxes.some(b => !b || typeof b.label !== 'string' || !b.label.trim() || b.label.length > 80 || ![b.x, b.y, b.w, b.h].every(Number.isInteger))) throw Error('Invalid drawing');

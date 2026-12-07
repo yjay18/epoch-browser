@@ -718,6 +718,7 @@ async function mount(root, api, id, { page = false } = {}) {
     const frames = framesOrdered();
     rows(more, [page && ['Open drawing…',switcher], ['Minimap',()=>{miniOn=!miniOn;try{localStorage.setItem('dot-draw-minimap',miniOn?'1':'0');}catch{} draw();},miniOn], ['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
       '-',
+      ...aiRows(),
       ['Copy as Mermaid', copyMermaid],
       ['Insert Mermaid…', openMermaidModal],
       ['Import .excalidraw…', () => fileIn.click()],
@@ -1154,6 +1155,13 @@ async function mount(root, api, id, { page = false } = {}) {
       return event.offsetX >= b.x && event.offsetX <= b.x + 20 && event.offsetY >= b.y && event.offsetY <= b.y + 20;
     });
   }
+  function aiRows() {
+    if (!page || first.private || !elements.length || document.documentElement.dataset.dotAi === 'off') return [];
+    return [['Clean up sketch','clean'],['Expand','expand'],['Critique','critique'],['Write as HTML','html']].map(([label,action]) => [label,async () => {
+      const ids=[...selected];
+      if (await flush()) { const r=await api.aiAction(action,ids); if(!r?.ok) status.textContent=r?.message || 'Action unavailable'; }
+    }]);
+  }
   async function copyMermaid() {
     if (await flush()) await api.export(id,'mermaid',{copy:true,...(selected.size?{ids:[...selected]}:{})});
   }
@@ -1168,6 +1176,7 @@ async function mount(root, api, id, { page = false } = {}) {
       !main && ['Use as cover', () => { cover = C.union(now); changed(); }],
       document.documentElement.dataset.dotAi !== 'off' && !first.private && api.sketchDashboard && C.sketchLayout(now).length && ['Make dashboard', () => makeDashboard(now)],
       '-',
+      ...aiRows(),
       ['Copy as Mermaid', copyMermaid],
       now.filter(C.tidyable).length >= 2 && ['Tidy up', () => commit(C.tidy(elements, selected))],
       ['Duplicate', duplicate],
@@ -1209,6 +1218,7 @@ async function mount(root, api, id, { page = false } = {}) {
       elements.length && ['Fit all', fitAll],
       ['Reset zoom', () => zoomAt(undefined, undefined, 1 / cam.z, true)],
       '-',
+      ...aiRows(),
       ['Copy as Mermaid', copyMermaid],
       ['Insert Mermaid…', openMermaidModal],
       framesOrdered().length && ['Present frames', () => startPresent()],
