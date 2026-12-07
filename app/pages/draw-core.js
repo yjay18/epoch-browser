@@ -1124,10 +1124,29 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
   const make = (type, extra = {}) => ({ id: id(rand), type, stroke: style.stroke || 'ink', width: style.width || 2, rough: style.rough ?? 1, seed: Math.floor(rand() * 0x7fffffff), ...(k !== 1 ? { k } : {}), ...(style.font ? { font: style.font } : {}), ...extra });
   if(parsed.sequence || parsed.er) {
     const sequence=parsed.sequence, stride=Math.max(270,...parsed.nodes.map(nd=>Math.max(...nd.label.split('\n').map(l=>measure(l,size)))+100));
-    const boxes=parsed.nodes.map((nd,i)=>make('rect',{x:at.x+i*stride*k,y:at.y,w:(stride-85)*k,h:(48+22*(nd.label.split('\n').length-1))*k,text:nd.label,size:size*k}));
+    const boxes=parsed.nodes.map((nd,i)=>make('rect',{x:at.x+i*stride*k,y:at.y,w:(stride-(sequence?85:55))*k,h:(48+22*(nd.label.split('\n').length-1))*k,text:nd.label,size:size*k}));
     const output=[...boxes], center=i=>boxes[i].x+boxes[i].w/2;
     const link=(type,pts,props)=>make(type,{...fromPoints(pts),...props});
     if(!sequence) {
+      const gap=(Math.max(0,...parsed.edges.map(edge=>measure(edge.text,size)))+96)*k;
+      const height=Math.max(...boxes.map(box=>box.h));
+      let left=at.x;
+      for(const col of cols) {
+        col.forEach((i,r)=>{
+          const box=boxes[i], rows=box.text.split('\n'), g=id(rand);
+          Object.assign(box,{x:left,y:at.y+(r+(maxCross-col.length)/2)*(height+64*k),g,rough:0});
+          delete box.text;
+          const text=(value,x,y,stroke)=>output.push(make('text',{g,text:value,x,y,w:measure(value,size)*k,h:22*k,size:size*k,stroke}));
+          text(rows[0],left+(box.w-measure(rows[0],size)*k)/2,box.y+7*k,box.stroke);
+          output.push(link('line',[left,box.y+33*k,left+box.w,box.y+33*k],{g,rough:0,width:1,stroke:'muted'}));
+          rows.slice(1).forEach((value,row)=>{
+            const match=/^(.*?)\s+((?:PK|FK|UK)\b.*)$/.exec(value), y=box.y+(40+22*row)*k;
+            text(match?match[1]:value,left+10*k,y,box.stroke);
+            if(match) text(match[2],left+box.w-(measure(match[2],size)+10)*k,y,'muted');
+          });
+        });
+        left+=boxes[col[0]].w+gap;
+      }
       for(const edge of parsed.edges) output.push(link('arrow',[center(edge.from),at.y,center(edge.to),at.y],{a:boxes[edge.from].id,b:boxes[edge.to].id,route:'elbow',ha:edge.ha,hb:edge.hb,...(edge.text?{text:edge.text,size:size*k}:{}),...(edge.dash?{dash:'dashed'}:{})}));
       return rebind(output);
     }
