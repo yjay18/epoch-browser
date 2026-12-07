@@ -454,7 +454,7 @@ function computeRoute(e, scene) {
   let [x,y,u,v] = p;
   const peers = e.a && e.b ? scene.filter(t => connector(t) && ((t.a === e.a && t.b === e.b) || (t.a === e.b && t.b === e.a))) : [];
   const index = peers.findIndex(t => t.id === e.id);
-  const lane = index < 0 ? 0 : (index - (peers.length - 1)/2) * 10*k;
+  const lane = index < 0 ? 0 : (index - (peers.length - 1)/2) * Math.max(16*k,...peers.map(t=>(15+3*(t.width||2))*K(t)));
 
   if (lane) {
     // Spread attachment points along each side while remaining on the bound shape.
