@@ -716,7 +716,7 @@ async function mount(root, api, id, { page = false } = {}) {
     shapes.setAttribute('aria-pressed', String(MORE.some(m => m[0] === tool)));
     glyph(lockBtn, toolLock ? 'draw-lock-on' : 'draw-lock-off');
     lockBtn.setAttribute('aria-pressed', String(toolLock));
-    lockBtn.title = toolLock ? 'Keep tool active (Q) — On' : 'Keep tool active (Q) — Off (auto-return to Select)';
+    lockBtn.title = 'Keep tool active (Q)';
     undo.disabled = !history.canUndo; redo.disabled = !history.canRedo;
   }
   function setTool(name) {
