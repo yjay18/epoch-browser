@@ -252,10 +252,18 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const mx = e.x + (e.points[0] + e.points[2]) / 2, my = e.y + (e.points[1] + e.points[3]) / 2;
         return [Math.round(r.left + (mx - s.camera.x) * s.zoom + c.clientWidth / 2), Math.round(r.top + (my - s.camera.y) * s.zoom + c.clientHeight / 2)];
       })()`);
-      await wc.executeJavaScript(`(()=>{const canvas=document.querySelector('.draw-canvas'),[x,y]=${JSON.stringify(midPt)};
-        for(const [kind,dy] of [['pointerdown',0],['pointermove',-40],['pointermove',-80],['pointerup',-80]])
-          canvas.dispatchEvent(new PointerEvent(kind,{bubbles:true,button:0,buttons:kind==='pointerup'?0:1,clientX:x,clientY:y+dy,pointerId:1}));
-        return true;})()`);
+      await wc.executeJavaScript(`(()=>{
+        const canvas=document.querySelector('.draw-canvas'), rect=canvas.getBoundingClientRect();
+        const [x,y]=${JSON.stringify(midPt)};
+        // sendInputEvent uses native view pixels and hidden Retina views can be scaled after zoom.
+        // Supply the canvas-local coordinates an actual pointer at this handle would deliver.
+        for(const [kind,dy] of [['pointerdown',0],['pointermove',-40],['pointermove',-80],['pointerup',-80]]) {
+          const event=new PointerEvent(kind,{bubbles:true,button:0,buttons:kind==='pointerup'?0:1,clientX:x,clientY:y+dy,pointerId:1});
+          Object.defineProperties(event,{offsetX:{value:x-rect.left},offsetY:{value:y+dy-rect.top}});
+          canvas.dispatchEvent(event);
+        }
+        return true;
+      })()`);
       const bent = await until(() => { const e = els(MAIN).find(x => x.id === straight?.id); return e && e.points.length === 6 && e.route === 'curve' && e; });
       check('W22 dragging an arrow midpoint bends it into a 3-point curve', !!bent, { straight, midPt, now: els(MAIN).find(x => x.id === straight?.id) });
 

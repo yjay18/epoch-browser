@@ -432,6 +432,8 @@ function indexElbows(scene, cache) {
           if(linear(shape.type)||shape.type==='frame'||shape.id===e.a||shape.id===e.b) return false;
           const b=bounds(shape),pad=12*K(e);
           const box=[b.x-pad,b.y-pad,b.x+b.w+pad,b.y+b.h+pad];
+          if (box[0]>Math.max(x1,x2)+Math.abs(offset) || box[2]<Math.min(x1,x2)-Math.abs(offset) ||
+              box[1]>Math.max(y1,y2)+Math.abs(offset) || box[3]<Math.min(y1,y2)-Math.abs(offset)) return false;
           return [2,4,6].some(j=>clipSegment(...deviation.slice(j-2,j+2),box));
         });
         if(!blocked) result.push(...deviation);
