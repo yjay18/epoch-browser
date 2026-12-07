@@ -385,8 +385,61 @@ function route(e, scene) {
   if (!scene) return computeRoute(e, []);
   let cache = routeScenes.get(scene);
   if (!cache) { cache = new WeakMap(); routeScenes.set(scene, cache); }
-  if (!cache.has(e)) cache.set(e, computeRoute(e, scene));
+  if (!cache.has(e)) {
+    if (e.route === 'elbow' && scene.includes(e)) indexElbows(scene, cache);
+    else cache.set(e, computeRoute(e, scene));
+  }
   return cache.get(e);
+}
+function indexElbows(scene, cache) {
+  const rows = new Map(), columns = new Map(), offsets = new Map();
+  for (const e of scene) {
+    if (!connector(e) || e.route !== 'elbow') continue;
+    const path = computeRoute(e, scene);
+    cache.set(e, path);
+    if (e.points.length > 4) continue;
+    const p = path.pts;
+    for (let i = 2; i < p.length; i += 2) {
+      const horizontal = p[i-1] === p[i+1], axis = horizontal ? rows : columns;
+      const position = horizontal ? p[i-1] : p[i-2];
+      const start = horizontal ? p[i-2] : p[i-1], end = horizontal ? p[i] : p[i+1];
+      if (Math.abs(end-start) < 40*K(e)) continue;
+      if (!axis.has(position)) axis.set(position, []);
+      axis.get(position).push({e,i,lo:Math.min(start,end),hi:Math.max(start,end)});
+    }
+  }
+  for (const axis of [rows,columns]) for (const segments of axis.values()) {
+    if (segments.length < 2 || segments.length > 64) continue;
+    for (const segment of segments) {
+      const peers = segments.filter(other => (other === segment || other.e !== segment.e) &&
+        Math.min(other.hi,segment.hi)-Math.max(other.lo,segment.lo) >= 40*K(segment.e));
+      if (peers.length < 2) continue;
+      const offset = (peers.indexOf(segment)-(peers.length-1)/2)*10*K(segment.e);
+      if (!offset) continue;
+      if (!offsets.has(segment.e)) offsets.set(segment.e,new Map());
+      offsets.get(segment.e).set(segment.i,offset);
+    }
+  }
+  for (const [e, shifts] of offsets) {
+    const p=cache.get(e).pts, result=p.slice(0,2);
+    for(let i=2;i<p.length;i+=2){
+      const offset=shifts.get(i);
+      if(offset){
+        const x=p[i-2],y=p[i-1],u=p[i],v=p[i+1],dx=Math.sign(u-x),dy=Math.sign(v-y);
+        const inset=12*K(e), x1=x+dx*inset,y1=y+dy*inset,x2=u-dx*inset,y2=v-dy*inset;
+        const deviation=[x1,y1,x1+(dy?offset:0),y1+(dx?offset:0),x2+(dy?offset:0),y2+(dx?offset:0),x2,y2];
+        const blocked=scene.some(shape=>{
+          if(linear(shape.type)||shape.type==='frame'||shape.id===e.a||shape.id===e.b) return false;
+          const b=bounds(shape),pad=12*K(e);
+          const box=[b.x-pad,b.y-pad,b.x+b.w+pad,b.y+b.h+pad];
+          return [2,4,6].some(j=>clipSegment(...deviation.slice(j-2,j+2),box));
+        });
+        if(!blocked) result.push(...deviation);
+      }
+      result.push(p[i],p[i+1]);
+    }
+    cache.set(e,{pts:result});
+  }
 }
 function computeRoute(e, scene) {
   const p = absolute(e), k = K(e);
