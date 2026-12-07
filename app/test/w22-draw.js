@@ -18,6 +18,14 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const tidy=C.tidy(items,ids);
     a.deepEqual(tidy,C.tidy(items,ids)); a.equal(new Set(tidy.map(e=>e.y)).size,1); a.equal(new Set(tidy.map(e=>e.w)).size,1);
     a.equal(tidy[1].x-tidy[0].x,tidy[2].x-tidy[1].x);
+    const pair=[el('rect',0,0,100,60,{g:'grp1'}),el('text',10,20,80,20,{g:'grp1'})], lone=el('rect',90,10,100,60);
+    const [box,label,near]=C.tidy([...pair,lone],[pair[0].id,lone.id]);
+    a.equal(label.x-box.x,10); a.equal(label.y-box.y,20); a.equal(box.y,near.y);
+    a.ok(near.x-(box.x+box.w)>=24,'tidied neighbours never overlap');
+    const row=[0,1,2].map(i=>el('rect',185*i,[0,8,-4][i],136,70)), card={...el('rect',430,40,180,83,{k:.752}),type:'card'};
+    const after=C.tidy([...row,card],[...row,card].map(e=>e.id)), on=(l,r)=>l.x<r.x+r.w&&r.x<l.x+l.w&&l.y<r.y+r.h&&r.y<l.y+l.h;
+    a.equal(new Set(after.slice(0,3).map(e=>e.y)).size,1); a.notDeepEqual(after[3],card,'a card dropped at 133% is tidied too');
+    a.ok(after.every((l,i)=>after.every((r,j)=>i===j||!on(l,r))),'nothing is left on top of another');
   }
   // ---- geometry ----
   const box = el('rect', 0, 0, 100, 60), ring = el('ellipse', 200, 0, 100, 100), line = { ...el('line', 0, 0, 0, 0), ...C.fromPoints([0, 100, 100, 200]) }, word = el('text', 0, 300, 80, 25, { text: 'Hi', size: 20 });

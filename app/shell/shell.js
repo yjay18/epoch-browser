@@ -709,6 +709,7 @@ function externalDrag(e, nodes, others, dg, gapPx, was) {
   if (!drag.heartbeat) drag.heartbeat = setInterval(() => call(dot.tabs.dragMove({ ...drag.payload, heartbeat: true })), 200);
   const held = drag;
   call(dot.tabs.dragMove(held.payload)).then(r => {
+    if (drag === held && held.external && !held.movingWindow) for (const n of nodes) n.classList.toggle('tearing', r.ok !== false);
     if (drag !== held || !r.movingWindow || held.movingWindow) return;
     held.movingWindow = true;
     for (const n of nodes) n.classList.remove('tearing');

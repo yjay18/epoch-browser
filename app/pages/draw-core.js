@@ -1530,20 +1530,26 @@ function History(initial, cap = 200) {
 function id(rand = Math.random) { return Array.from({ length: 8 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(rand() * 36)]).join(''); }
 
 const tidyable = e => !e.lock && !['frame','pen'].includes(e.type) && !connector(e);
+/** §314: align, space and size the selection. A group moves as one piece, and neighbours in a row or column end up at least 24 units apart at their level. */
 function tidy(elements, ids) {
-  const selected = new Set(ids), counts = new Map();
-  const candidates = elements.filter(e => selected.has(e.id) && tidyable(e));
-  for (const e of candidates) counts.set(K(e), (counts.get(K(e)) || 0) + 1);
-  const scale = [...counts].sort((a,b) => b[1]-a[1] || a[0]-b[0])[0]?.[0];
-  const items = candidates.filter(e => K(e) === scale).map(e => ({ ...e }));
+  const selected = new Set(ids), units = new Map(), counts = new Map();
+  for (const e of elements) if (selected.has(e.id) && (e.g || tidyable(e))) {
+    const key = e.g ? 'g ' + e.g : e.id;
+    if (!units.has(key)) units.set(key, e.g ? elements.filter(m => m.g === e.g) : [e]);
+  }
+  const movable = [...units.values()].filter(m => !m.some(e => e.lock || e.type === 'frame'));
+  const band = m => Math.round(Math.log2(K(m[0]))); // drawn at 75% or 133% zoom still counts as the same size
+  for (const m of movable) counts.set(band(m), (counts.get(band(m)) || 0) + 1);
+  const best = [...counts].sort((a,b) => b[1]-a[1] || a[0]-b[0])[0]?.[0], scale = 2 ** best;
+  const items = movable.filter(m => band(m) === best).map(m => m.length > 1 ? { members: m, ...union(m) } : { ...m[0] });
   if (items.length < 2) return elements;
   function median(values) {
     values.sort((a,b) => a-b);
     const mid = Math.floor(values.length/2);
     return values.length % 2 ? values[mid] : (values[mid-1]+values[mid])/2;
   }
-  for (const type of new Set(items.filter(closed).map(e => e.type))) {
-    const group = items.filter(e => e.type === type), w = median(group.map(e => e.w)), h = median(group.map(e => e.h));
+  for (const type of new Set(items.filter(e => !e.members && closed(e)).map(e => e.type))) {
+    const group = items.filter(e => !e.members && e.type === type), w = median(group.map(e => e.w)), h = median(group.map(e => e.h));
     for (const e of group) if (Math.abs(e.w-w)<=w*.2 && Math.abs(e.h-h)<=h*.2) {
       e.x+=(e.w-w)/2; e.y+=(e.h-h)/2; e.w=w; e.h=h;
     }
@@ -1559,12 +1565,27 @@ function tidy(elements, ids) {
     return groups.map(g => ({g:g.sort((l,r)=>l[b]-r[b]),a,size,b,span,at:median(g.map(centre))}));
   }).flat();
   for (const {g,a,size,at} of plans) for (const e of g) e[a]=at-e[size]/2;
-  for (const {g,b,span} of plans) if (g.length>=3) {
-    const gap=median(g.slice(1).map((e,i)=>e[b]-g[i][b]-g[i][span]));
+  for (const {g,b,span} of plans) if (g.length>=2) {
+    const gaps=g.slice(1).map((e,i)=>e[b]-g[i][b]-g[i][span]);
+    const gap=Math.max(24*scale, g.length>=3 ? median(gaps) : gaps[0]);
     for (let i=1;i<g.length;i++) g[i][b]=g[i-1][b]+g[i-1][span]+gap;
   }
-  const by = new Map(items.map(e=>[e.id,e]));
-  return rebind(elements.map(e=>by.get(e.id)||e));
+  // A lone item can still sit on another: longest rows keep their places, the rest step right or down, whichever is shorter.
+  const placed = [], pad = 24*scale;
+  for (const e of plans.filter(p => p.a === 'y').sort((l,r) => r.g.length-l.g.length || l.at-r.at).flatMap(p => p.g)) {
+    for (let o; (o = placed.find(o => e.x<o.x+o.w+pad && o.x<e.x+e.w+pad && e.y<o.y+o.h+pad && o.y<e.y+e.h+pad));) {
+      const right = o.x+o.w+pad-e.x, down = o.y+o.h+pad-e.y;
+      if (right < down) e.x += right; else e.y += down;
+    }
+    placed.push(e);
+  }
+  const out = new Map();
+  for (const e of items) {
+    if (!e.members) { out.set(e.id, e); continue; }
+    const was = union(e.members);
+    for (const m of e.members) out.set(m.id, translate(m, e.x-was.x, e.y-was.y));
+  }
+  return rebind(elements.map(e=>out.get(e.id)||e));
 }
 const api = { toMermaid, tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
   ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,

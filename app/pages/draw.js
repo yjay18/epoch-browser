@@ -582,7 +582,7 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     const save=()=>output(format.value.toLowerCase().replace('.',''));
     action('Close',()=>modal.close());
-    action('Copy Mermaid',()=>output('mermaid',true)); action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) action('Save',save);
+    action('Copy Mermaid',()=>output('mermaid',true)); action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) { action('Save',save); actions.lastChild.dataset.primary=''; }
     modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter' && !first.private && e.target.tagName!=='BUTTON'){e.preventDefault();save();} else if(e.key==='Escape'){e.preventDefault();modal.close();}}; modal.onclose=()=>{modal.remove();canvas.focus();};
     root.append(modal); refresh(); modal.showModal();
   }
