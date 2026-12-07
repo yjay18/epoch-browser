@@ -543,12 +543,13 @@ async function mount(root, api, id, { page = false } = {}) {
     commitEditor();
     const modal = el('dialog','draw-modal draw-export'), preview = el('img');
     modal.setAttribute('aria-label','Export drawing'); preview.alt = 'Export preview';
-    modal.append(el('h3','','Export drawing'),preview);
+    const body=el('div','export-body'), options=el('div','export-options'), actions=el('footer');
+    body.append(preview,options);modal.append(el('h3','','Export drawing'),body,actions);
     function field(name, values, initial) {
       const label = el('label','',name), input = el('select');
       input.setAttribute('aria-label',name);
       for (const value of values) input.add(new Option(name==='Scale'?value+'×':value,value));
-      input.value = initial; label.append(input); modal.append(label); return input;
+      input.value = initial; label.append(input); options.append(label); return input;
     }
     const format = field('Format',['PNG','SVG','PDF','.excalidraw'],'PNG');
     const scope = field('Scope',selected.size ? ['Whole drawing','Selection'] : ['Whole drawing'],selection && selected.size ? 'Selection':'Whole drawing');
@@ -556,9 +557,9 @@ async function mount(root, api, id, { page = false } = {}) {
     const tone = field('Paper',['White','Dark'],paper === 'white' ? 'White':'Dark');
     const list = () => scope.value === 'Selection' ? chosen() : elements;
     const raster = max => picture(list(),max,undefined,background.value === 'Off',C.palette(tone.value.toLowerCase()),Number(scale.value),elements);
-    const refresh = () => { preview.src=raster(480); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
+    const refresh = () => { preview.classList.toggle('transparent',background.value==='Off'); preview.src=raster(800); scale.parentElement.hidden=!['PNG','PDF'].includes(format.value); };
     modal.onchange=refresh;
-    const action = (name,run) => {const button=el('button','doc-button',name); button.onclick=run; modal.append(button);};
+    const action = (name,run) => {const button=el('button','doc-button',name); button.onclick=run; actions.append(button);};
     async function output(type,copy=false) {
       if (!await flush()) return;
       const opts={clear:background.value==='Off',paper:tone.value.toLowerCase(),scale:Number(scale.value),copy};
@@ -567,9 +568,10 @@ async function mount(root, api, id, { page = false } = {}) {
       const result=await api.export(id,type,opts);
       if(result?.ok) modal.close(); else status.textContent=result?.message || 'Export failed';
     }
-    if (!first.private) action('Save',()=>output(format.value.toLowerCase().replace('.','')));
-    action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); action('Close',()=>modal.close());
-    modal.onkeydown=e=>e.stopPropagation(); modal.onclose=()=>{modal.remove();canvas.focus();};
+    const save=()=>output(format.value.toLowerCase().replace('.',''));
+    action('Close',()=>modal.close());
+    action('Copy PNG',()=>api.copy(raster(4096))); action('Copy SVG',()=>output('svg',true)); if(!first.private) action('Save',save);
+    modal.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter' && !first.private){e.preventDefault();save();} else if(e.key==='Escape'){e.preventDefault();modal.close();}}; modal.onclose=()=>{modal.remove();canvas.focus();};
     root.append(modal); refresh(); modal.showModal();
   }
 
