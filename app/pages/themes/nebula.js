@@ -99,7 +99,7 @@ void main(){
 const fragment=`#version 300 es
 precision highp float;
 uniform sampler2D uA,uB;
-uniform float uMix,uMorph,uHDR;
+uniform float uMix,uMorph,uHDR,uPrint;
 in vec2 vLocal,vUV;
 in float vEnergy,vSoft,vCore,vFade,vStreak,vBlend;
 out vec4 frag;
@@ -109,11 +109,12 @@ void main(){
  float bokeh=exp(-r*3.)*.72+exp(-pow((sqrt(r)-.65)*7.,2.))*.10;
  float shape=mix(sharp,bokeh,vSoft*.8);
  shape*=mix(1.,pow(max(0.,1.-vLocal.x*vLocal.x),.6),vStreak);
- float e=vEnergy*shape*vFade;
+ float e=vEnergy*shape*vFade*(1.-uPrint*smoothstep(.35,.68,vSoft));
  // Dust is near-neutral warm white. Only the one core supplies orange light.
  vec3 color=vec3(1.,.96,.88);
  if(vCore>.5){
   e=(exp(-r*2200.)*35.+exp(-r*145.)*3.8+exp(-r*9.)*.20)*vFade;
+  e+=uPrint*exp(-r*4.)*.88*vFade;
   color=vec3(1.,.22,.035);
  }
  vec4 ink=mix(texture(uA,vUV),texture(uB,vUV),vBlend);
@@ -159,7 +160,7 @@ return {
   canvas=options.canvas;gpu=DotThemeGPU.device(canvas,{premultipliedAlpha:true,depth:false,stencil:false});gl=gpu.gl;
   hdr=!!gl.getExtension('EXT_color_buffer_float');
   dustProgram=gpu.program(vertex,fragment);postProgram=gpu.program(postVertex,postFragment);
-  for(const name of ['Resolution','Time','Morph','Flight','Arrival','Exit','Turn','Dpr','Tick','Mix','A','B','HDR','Speed','Side','SheetDepth','Hover','Pointer','Tilt','Layer'])u[name]=gl.getUniformLocation(dustProgram,'u'+name);
+  for(const name of ['Print','Resolution','Time','Morph','Flight','Arrival','Exit','Turn','Dpr','Tick','Mix','A','B','HDR','Speed','Side','SheetDepth','Hover','Pointer','Tilt','Layer'])u[name]=gl.getUniformLocation(dustProgram,'u'+name);
   for(const name of ['Emission','Light','Alpha','Cut','HDR','Morph'])post[name]=gl.getUniformLocation(postProgram,'u'+name);
   seed=351710;
   const data=new Float32Array(COUNT*8);
@@ -215,7 +216,7 @@ return {
   gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,canvas.width,canvas.height);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(dustProgram);gl.bindVertexArray(dustVAO);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
   gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,textureA);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,n==='home'||n==='topage'?textureA:textureB);
-  gl.uniform2f(u.Resolution,width,height);gl.uniform1f(u.Dpr,1);
+  gl.uniform1f(u.Print,light?1:0);gl.uniform2f(u.Resolution,width,height);gl.uniform1f(u.Dpr,1);
   for(const [key,value] of Object.entries({Time:reduced?0:f.time,Morph:morph,Flight:flight,Arrival:arrival,Exit:exit,Turn:turn,Mix:mix,Layer:n==='switch'&&f.active&&!reduced?0:-1,Speed:speed,Side:side,SheetDepth:sheetDepth,Hover:reduced?0:hand.strength*.12,Tick:reduced?0:Math.exp(-f.tickAge*7)*Math.sin(f.tickAge*8)}))gl.uniform1f(u[key],value);
   gl.uniform2f(u.Pointer,hand.x/width*2-1,1-hand.y/height*2);gl.uniform2f(u.Tilt,hand.x/width*2-1,1-hand.y/height*2);
   gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,COUNT);

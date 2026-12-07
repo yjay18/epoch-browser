@@ -124,6 +124,7 @@ const vertex=`#version 300 es
    point+=rot*vec2(uExit*uExit*(.8+phase*.16),uExit*(phase-.5)*.035)*scale;
    float margin=smoothstep(8.,75.,point.y)*smoothstep(8.,75.,uResolution.y-point.y)*smoothstep(8.,75.,uResolution.x-point.x);
    alpha=uAlpha*mix(aDetail.y*1.12,.64,snap)*appear*mix(margin,1.,snap);
+   if(uLight>.5 && gl_InstanceID<3){alpha=mix(alpha,uAlpha*appear,uRest);dir=mix(dir,vec2(1.,0.),uRest);}
    metal+=pulse*.13;
   dir=normalize(dir);
   vec2 corner=vec2(float(gl_VertexID&1)*2.-1.,float((gl_VertexID>>1)&1)*2.-1.);

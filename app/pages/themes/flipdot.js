@@ -118,7 +118,7 @@ void main(){
  float field=sin(uv.x*5.8+uv.y*4.3-t)*.73
   +sin(uv.y*7.2-uv.x*2.1+t*.71)*.49
   +cos(length(uv-vec2(sin(t*.21)*.45,cos(t*.16)*.24))*12.7-t*1.27)*.39;
- float flow=PI*smoothstep(-.24,.24,field);
+ float flow=PI*smoothstep(-.045,.045,field);
  // Long, calm intervals let the time become a temporary shape in the field.
  float cycle=mod(uTime,22.);
  float clock=smoothstep(2.5,4.6,cycle)*(1.-smoothstep(7.3,9.7,cycle));
@@ -225,7 +225,7 @@ void main(){
  vec3 orange=vec3(.94,.255,.075);
  vec3 front=mix(ivory,orange,vAccent*.92);
  material=mix(material,front,vGallery);
- vec3 col=face>.5?material:face<-.5?graphite:vec3(.24,.25,.224);
+ vec3 col=face>.5?material:face<-.5?graphite+vec3(.11)*uLight:vec3(.24,.25,.224);
  vec3 lamp=normalize(vec3(-.36,-.60,1.));
  float light=.46+.54*max(0.,dot(normal,lamp));
  vec2 uv=(vCell-vec2(.22,.12))*vec2(1.25,1.15);
