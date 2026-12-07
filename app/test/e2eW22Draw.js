@@ -20,6 +20,9 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
   const scene = id => store.drawings.get(id).scene, els = id => scene(id).elements;
   async function wave3() {
     const core=require('../pages/draw-core'), themes=require('../plugins').of(P0), oldTheme=themes.data.theme;
+    const fixture=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<title>Release notes</title>');});
+    await new Promise(resolve=>fixture.listen(0,'127.0.0.1',resolve));
+    const fixtureTab=tabs.create({url:'http://127.0.0.1:'+fixture.address().port+'/release'});opened.push(fixtureTab);await loaded(fixtureTab);
     const directory=path.resolve(__dirname,'../../.render/draw-314');
     fs.mkdirSync(directory,{recursive:true});
     const clipboard=require('electron').clipboard, oldCopy=clipboard.writeText, oldSend=chat.barSend;
@@ -112,7 +115,19 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         check('314 HTML drops '+paper,!!await until(()=>els(board.id).some(e=>e.card?.title==='Guide'&&!e.card.shot)&&els(board.id).some(e=>e.text==='Release checklist')));
         tabs.close(tab,{quiet:true});opened.splice(opened.indexOf(tab),1);
       }
-    } finally {themes.configure({theme:oldTheme});chat.barSend=oldSend;clipboard.writeText=oldCopy;dialog.showSaveDialog=saved.save;}
+      const incognito=require('../incognito');
+      await incognito.open(P0);
+      try {
+        const profile=incognito.childOf(P0), privateWindow=mainExports.windowOf(profile);
+        await privateWindow.shellReady;
+        const privateStore=docs.of(profile).drawings, board=privateStore.main();
+        privateStore.save(board.id,{v:2,elements:[{id:'abcdefgh',type:'rect',x:0,y:0,w:60,h:40,stroke:'ink',width:1,rough:0,seed:1}]},board.updatedAt);
+        const t=docs.openDrawing(privateWindow,board.id).tabId, wc=privateWindow.tabs.wcOf(t);
+        await until(()=>wc.executeJavaScript('window.__drawReady===true'));
+        const labels=await wc.executeJavaScript("document.querySelector('.draw-canvas').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:32,clientY:32}));[...document.querySelectorAll('.notes-menu:popover-open button')].map(b=>b.textContent)");
+        check('314 Private window hides drawing actions',!privateWindow.win.isVisible() && labels.includes('Copy as Mermaid') && !labels.some(l=>['Clean up sketch','Expand','Critique','Write as HTML'].includes(l)));
+      } finally {await incognito.closeFor(P0);}
+    } finally {fixture.closeAllConnections();await new Promise(r=>fixture.close(r));tabs.close(fixtureTab,{quiet:true});themes.configure({theme:oldTheme});chat.barSend=oldSend;clipboard.writeText=oldCopy;dialog.showSaveDialog=saved.save;}
   }
   async function captureWave2() {
     const core=require('../pages/draw-core'), clipboard=require('electron').clipboard;
@@ -462,6 +477,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       await new Promise(r => page.listen(0, '127.0.0.1', r));
       try {
         const web = tabs.create({ url: 'http://127.0.0.1:' + page.address().port + '/hotel' }); opened.push(web); await loaded(web); tabs.wcOf(web).setBackgroundThrottling(false);
+        const mainTab=docs.openDrawing(W,MAIN).tabId, mainPage=tabs.wcOf(mainTab), run=code=>mainPage.executeJavaScript(code);
+        await until(()=>run('window.__drawReady===true'));
+        await run("document.querySelector('.draw-bar [aria-label=Add]').click();true");
+        for (const label of ['Tab','Harbour hotel']) {
+          const button=`[...document.querySelectorAll('.notes-menu:popover-open button')].find(b=>b.textContent===${JSON.stringify(label)})`;
+          await until(()=>run('!!('+button+')'));await run(button+'.click();true');
+        }
+        check('314 Add on Canvas places a tab card',!!await until(()=>els(MAIN).some(e=>e.card?.title==='Harbour hotel')));
         const b = await S("run('/boards')"), bt = b?.tabId; opened.push(bt); await loaded(bt);
         const bwc = tabs.wcOf(bt), B = code => bwc.executeJavaScript(code);
         check('181 /boards opens the Boards canvas with Add', tabs.list().tabs.find(t => t.id === bt)?.url === 'dot://draw/' + BOARDS && !!await until(() => B("window.__drawReady === true && document.title === 'Boards' && !!document.querySelector('.draw-bar [aria-label=\"Add\"]')")));
