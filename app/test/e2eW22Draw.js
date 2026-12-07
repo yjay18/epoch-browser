@@ -58,6 +58,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         await run(`document.querySelector('input[aria-label=Link]').value=${JSON.stringify(link)};true`);await press('Return');
         check('314 Command K saves '+paper,!!await until(()=>els(board.id).some(e=>e.link===link)));
         await press('k',['meta']);await shot('link');await press('Escape');
+        const oldCreate=W.tabs.create;let openedUrl='';
+        W.tabs.create=opts=>{openedUrl=opts.url;return 101;};
+        try {
+          await run(`(()=>{const c=${canvas},r=c.getBoundingClientRect(),cam=DotDraw.state().camera;c.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true,clientX:r.left+r.width/2+(${nodes[0].x+nodes[0].w}-cam.x)*cam.z+10,clientY:r.top+r.height/2+(${nodes[0].y}-cam.y)*cam.z-10}));return true;})()`);
+          check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link));
+        } finally {W.tabs.create=oldCreate;}
+        const address='dot://draw/'+board.id+'#'+nodes[2].id;
+        const deep=await run('dotDraw.cardOpen('+JSON.stringify(address)+')');
+        const deepTab=deep.id; opened.push(deepTab);await loaded(deepTab);
+        check('314 Address selects target '+paper,!!await until(()=>tabs.wcOf(deepTab).executeJavaScript('window.DotDraw?.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
+        tabs.close(deepTab,{quiet:true});opened.splice(opened.indexOf(deepTab),1);tabs.activate(tab);view.focus();
         await click('Add');await until(()=>run("!!document.querySelector('.notes-menu:popover-open')"));await shot('add');await press('Escape');
         const src=docs.openDrawing(W,MAIN).tabId;tabs.activate(tab);
         const bounds=W.win.getContentBounds(), pane=tabs.viewOf(tab).getBounds();
