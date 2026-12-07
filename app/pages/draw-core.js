@@ -1026,6 +1026,7 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
     for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(g.start)-35*k,w:(n*stride-45)*k,h:row(g.end??parsed.events.length)-row(g.start)+40*k,text:g.label}));
     const active=new Map();
     for(const [i,event] of parsed.events.entries()) {
+      if(event.from===undefined) continue;
       const y=row(i), x=center(event.from), dest=center(event.to??event.from);
       if(event.activation==='activate') active.set(event.from,y);
       else if(event.activation==='deactivate' && active.has(event.from)) {

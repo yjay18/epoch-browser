@@ -791,7 +791,7 @@
     "###....",
     "#......"
   ],
-  "draw-head-triangle_outline": [
+  "draw-head-triangle-outline": [
     "#......",
     "###....",
     "#..##..",
@@ -809,7 +809,7 @@
     "..###..",
     "...#..."
   ],
-  "draw-head-diamond_outline": [
+  "draw-head-diamond-outline": [
     "...#...",
     "..#.#..",
     ".#...#.",
@@ -827,7 +827,7 @@
     ".#####.",
     "...#..."
   ],
-  "draw-head-circle_outline": [
+  "draw-head-circle-outline": [
     "...#...",
     ".##.##.",
     ".#...#.",
@@ -836,7 +836,7 @@
     ".##.##.",
     "...#..."
   ],
-  "draw-head-crowfoot_one": [
+  "draw-head-crowfoot-one": [
     "..#....",
     "..#....",
     "..#....",
@@ -845,7 +845,7 @@
     "..#....",
     "..#...."
   ],
-  "draw-head-crowfoot_many": [
+  "draw-head-crowfoot-many": [
     "......#",
     ".....#.",
     "....#..",
@@ -854,7 +854,7 @@
     ".....#.",
     "......#"
   ],
-  "draw-head-crowfoot_one_or_many": [
+  "draw-head-crowfoot-one-or-many": [
     "..#...#",
     "..#..#.",
     "..#.#..",
@@ -863,7 +863,7 @@
     "..#..#.",
     "..#...#"
   ],
-  "draw-head-crowfoot_zero_or_many": [
+  "draw-head-crowfoot-zero-or-many": [
     "......#",
     ".....#.",
     ".#..#..",

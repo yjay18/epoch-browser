@@ -470,7 +470,18 @@ function register(c) {
   context = c;
   D('new', [], (p, { W }) => newDrawing(W), 'shell');
   D('boards', [], (p, { W }, s) => openDrawing(W, s.drawings.boards().id), 'shell'); // §181
-  D('card-sources', [], (p, { W }) => cardSources(W), 'draw');
+  D('card-sources', ['drawings', 'open'], (p, { W, sender }, s) => {
+    if (p.open !== undefined) {
+      if (!s.drawings.has(p.open)) throw Error('Invalid drawing');
+      const tab = W.tabs.idOf(sender);
+      if (tab == null) throw Error('Drawing unavailable');
+      setImmediate(() => W.tabs.navigate(tab,'dot://draw/'+p.open));
+      return {ok:true};
+    }
+    if (p.drawings === true) return {ok:true, drawings:s.drawings.list().map(d=>({...d,title:s.drawingDoc(d.id)?.title || (d.id===drawingStore.MAIN?'Canvas':d.id===drawingStore.BOARDS?'Boards':'Drawing')}))};
+    if (p.drawings !== undefined) throw Error('Invalid drawing');
+    return cardSources(W);
+  }, 'draw');
   D('sketch-dashboard', ['boxes'], async ({ boxes }, { profile }) => { // §183: rough labelled boxes become a dashboard with that layout
     if (profile.incognito) throw Error('Dashboards are unavailable in a private window');
     if (!Array.isArray(boxes) || !boxes.length || boxes.length > 8 || boxes.some(b => !b || typeof b.label !== 'string' || !b.label.trim() || b.label.length > 80 || ![b.x, b.y, b.w, b.h].every(Number.isInteger))) throw Error('Invalid drawing');
