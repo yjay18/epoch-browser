@@ -162,6 +162,18 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   }
   a.equal((await handlers.get('draw:export').fn({ id: created.id, format: 'svg' }, meta)).message, 'Export unavailable', 'a private window exports nothing');
   a.equal((await handlers.get('draw:rename').fn({ id: created.id, title: 'x' }, meta)).ok, false);
+  const action = handlers.get('draw:ai-action').fn, store = docs.of(privateP), settings = require('../settings-store'), previous = settings.aiOn;
+  const aiMeta = { ...meta, W: { tabs: { idOf: () => 1 } } };
+  meta.sender.getURL = () => 'file:///draw.html?id=' + created.id;
+  const eid = store.drawings.get(created.id).scene.elements[0].id;
+  a.equal((await action({action:'clean',ids:[eid]},aiMeta)).ok,false);
+  const oldPrivate=privateP.incognito;
+  try {
+    privateP.incognito=false;settings.aiOn=()=>true;
+    for(const payload of [{action:'unknown',ids:[]},{action:'critique',ids:['missing']},{action:'html',ids:Array(501).fill(eid)},{action:'clean',ids:[eid],text:'words'}]) a.equal((await action(payload,aiMeta)).ok,false);
+    settings.aiOn=()=>false;
+    a.equal((await action({action:'critique',ids:[eid]},aiMeta)).ok,false);
+  } finally {privateP.incognito=oldPrivate;settings.aiOn=previous;}
   docs.of.drop(privateP.id); a.equal(fs.existsSync(privateP.dir), false);
   // ---- the page bridge exists only on the installed draw page ----
   const bridge = url => { const exposed = []; vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/preload-draw.js'), 'utf8'), { require: () => ({ contextBridge: { exposeInMainWorld: name => exposed.push(name) }, ipcRenderer: { sendSync: () => require('../internal-pages').pageOf(url), invoke() {}, on() {} } }) }); return exposed; };

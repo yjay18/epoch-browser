@@ -37,12 +37,17 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const view=tabs.wcOf(tab), run=code=>view.executeJavaScript(code);
         view.setBackgroundThrottling(false);view.focus();
         const canvas="document.querySelector('.draw-canvas')";
-        const shot=async name=>{
+        async function capture(wc) {
+          wc.debugger.attach();
+          try { const {data}=await wc.debugger.sendCommand('Page.captureScreenshot',{format:'png',fromSurface:true});return 'data:image/png;base64,'+data; }
+          finally {wc.debugger.detach();}
+        }
+        const shot=async (name,other)=>{
           if(W.win.isVisible()) throw Error('Capture requires a hidden window');
           await sleep(220);
-          const image=await view.capturePage(undefined,{stayHidden:true});
-          if(image.isEmpty()) throw Error('Empty '+name);
-          fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),image.toPNG());
+          let data=await capture(view);
+          if(other) data=await run(`(async()=>{const load=async src=>{const i=new Image();i.src=src;await i.decode();return i};const image=await load(${JSON.stringify(data)}),other=await load(${JSON.stringify(other)}),c=document.createElement('canvas');c.width=image.width;c.height=image.height*${name==='tidy'?2:1};const ctx=c.getContext('2d');ctx.drawImage(image,0,${name==='tidy'?'image.height':'0'});ctx.drawImage(other,${name==='tidy'?'0':'image.width/2'},${name==='tidy'?'0':'image.height/2'});return c.toDataURL()})()`);
+          fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),Buffer.from(data.split(',')[1],'base64'));
         };
         const click=label=>run(`[...document.querySelectorAll('button')].find(b=>b.offsetWidth && (b.textContent===${JSON.stringify(label)} || b.getAttribute('aria-label')===${JSON.stringify(label)})).click();true`);
         const context=()=>run(canvas+".dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:240,clientY:120}));true");
@@ -59,11 +64,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         const payload={ids:[src],screenX:bounds.x+pane.x+pane.width/2,screenY:bounds.y+pane.y+pane.height/2};
         const move=await S('dot.tabs.dragMove('+JSON.stringify(payload)+')');
         check('314 Tab hovers drawing '+paper,move.mode==='add',move);
-        await shot('tab-hover');
+        const ghost=mainExports.testDragGhost(); if(ghost) await ghost.ready;
+        await shot('tab-hover',ghost && await capture(ghost.view.webContents));
         await S('dot.tabs.dragEnd('+JSON.stringify(payload)+')');
         check('314 Drop keeps tab and adds card '+paper,tabs.has(src)&&!!await until(()=>els(board.id).some(e=>e.card?.id===MAIN)));
-        await run(canvas+'.focus();true');await press('a',['meta']);await context();
-        await click('Tidy up');await shot('tidy');
+        await run(canvas+'.focus();true');await press('a',['meta']);const before=await capture(view);await context();
+        await click('Tidy up');await shot('tidy',before);
         check('314 Tidy aligns shapes '+paper,!!await until(()=>new Set(els(board.id).filter(e=>e.type==='rect').map(e=>e.y)).size===1));
         await press('Escape');await context();await shot('actions');
         await click('Copy as Mermaid');check('314 Copy Mermaid '+paper,!!await until(()=>copied.includes('flowchart')));copied='';
@@ -75,6 +81,11 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           message='';await context();await click(label);
           check('314 '+label+' uses chat '+paper,!!await until(()=>message.includes(board.id)));
         }
+        if(!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+        const htmlDrop=async (type,value,html='')=>run(`(()=>{const dt=new DataTransfer();dt.setData(${JSON.stringify(type)},${JSON.stringify(value)});if(${!!html})dt.setData('text/html',${JSON.stringify(html)});document.querySelector('.draw-canvas').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt,clientX:250,clientY:180}));return true;})()`);
+        await htmlDrop('text/uri-list','https://example.test/guide','<a href="https://example.test/guide">Guide</a>');
+        await htmlDrop('text/plain','Release checklist');
+        check('314 HTML drops '+paper,!!await until(()=>els(board.id).some(e=>e.card?.title==='Guide'&&!e.card.shot)&&els(board.id).some(e=>e.text==='Release checklist')));
         tabs.close(tab,{quiet:true});opened.splice(opened.indexOf(tab),1);
       }
     } finally {themes.configure({theme:oldTheme});chat.barSend=oldSend;clipboard.writeText=oldCopy;dialog.showSaveDialog=saved.save;}
