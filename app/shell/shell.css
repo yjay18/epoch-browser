@@ -1011,7 +1011,7 @@ button.cite:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
 :root.rail.rail-collapsed #tabSearchBtn { margin-top: auto; }
 :root.rail.rail-collapsed #railToggle { margin-top: 0; }
 
-#tabs.sorting > :is(.tearing,.returning) { opacity: 0; }
+#tabs.sorting > .tearing { opacity: 0; }
 #tabs > .meld-shift { transition: translate var(--t-base) ease; }
 #dropIndicator { border-radius: 8px; background: color-mix(in srgb,var(--accent) 18%,transparent); box-shadow: inset 0 0 0 1px var(--accent); }
 @media (prefers-reduced-motion: reduce) { #tabs > .meld-shift { transition: none; } }

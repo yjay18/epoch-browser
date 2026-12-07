@@ -693,7 +693,7 @@ function externalDrag(e, nodes, others, dg, gapPx, was) {
   if (drag.external && !stay && !drag.movingWindow) {
     drag.external = false;
     clearInterval(drag.heartbeat); drag.heartbeat = null;
-    for (const n of nodes) n.classList.replace('tearing', 'returning');
+    for (const n of nodes) n.classList.remove('tearing');
     call(dot.tabs.dragCancel());
     return false;
   }
@@ -711,7 +711,7 @@ function externalDrag(e, nodes, others, dg, gapPx, was) {
   call(dot.tabs.dragMove(held.payload)).then(r => {
     if (drag !== held || !r.movingWindow || held.movingWindow) return;
     held.movingWindow = true;
-    for (const n of nodes) n.classList.remove('tearing', 'returning');
+    for (const n of nodes) n.classList.remove('tearing');
     for (const g of others) g.n.style.transform = '';
   });
   return true;
@@ -805,7 +805,7 @@ function endDrag(send) {
   clearTimeout(d.scroller); clearInterval(d.heartbeat);
   try { tabsEl.releasePointerCapture(d.pointerId); } catch {}
   showSplitDrop('');
-  for (const n of tabsEl.querySelectorAll('.dragging, .tearing')) n.classList.remove('dragging', 'tearing', 'returning');
+  for (const n of tabsEl.querySelectorAll('.dragging, .tearing')) n.classList.remove('dragging', 'tearing');
   noClick = true; setTimeout(() => { noClick = false; }, 0);
   if (d.overlay) syncOverlay();
   if (!send) return unshift(true);
