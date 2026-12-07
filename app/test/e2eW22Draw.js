@@ -22,7 +22,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const core=require('../pages/draw-core'), clipboard=require('electron').clipboard;
     const directory=path.resolve(__dirname,'../../.render/draw-313');
     fs.mkdirSync(directory,{recursive:true});
-    const shape=(type,x,y,w,h,extra={})=>({id:core.id(),type,x,y,w,h,stroke:'ink',width:2,rough:0,seed:1,...extra});
+    const shape=(type,x,y,w,h,extra={})=>({id:core.id(),type,x,y,w,h,stroke:'ink',width:2,rough:0,seed:1,...(extra.text?{size:16}:{}),...extra});
     const arrow=(x,y,u,v,extra)=>shape('arrow',0,0,0,0,{...core.fromPoints([x,y,u,v]),...extra});
     const left=shape('rect',0,80,130,70,{text:'Client'}), right=shape('rect',520,80,130,70,{text:'Service'});
     const edge=()=>arrow(130,115,520,115,{a:left.id,b:right.id,pa:[1,.5],pb:[0,.5],route:'elbow'});

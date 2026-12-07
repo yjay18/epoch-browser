@@ -1066,7 +1066,7 @@ function mermaidElements(parsed, style, k, at, measure = roughWidth, rand = Math
     }
     const row=i=>at.y+(100+i*80)*k;
     for(let i=0;i<n;i++) output.push(link('line',[center(i),at.y+48*k,center(i),row(parsed.events.length)],{dash:'dashed'}));
-    for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(g.start)-35*k,w:(n*stride-45)*k,h:row(g.end??parsed.events.length)-row(g.start)+40*k,text:g.label}));
+    for(const g of parsed.groups) output.unshift(make('frame',{x:at.x-20*k,y:row(g.start)-35*k,w:(n*stride-45)*k,h:row(g.end??parsed.events.length)-row(g.start)+40*k,text:g.label,size:size*k}));
     const active=new Map();
     for(const [i,event] of parsed.events.entries()) {
       if(event.from===undefined) continue;
