@@ -4,6 +4,21 @@ const a = require('node:assert/strict'), fs = require('node:fs'), os = require('
 const C = require('../pages/draw-core'), M = require('../pages/docs-blocks'), docs = require('../docs'), drawings = require('../drawings'), backup = require('../backup');
 const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, stroke: 'ink', width: 2, rough: 1, seed: 11, ...extra });
 (async () => {
+  {
+    const link='https://example.test/?a=1&b=2', node=el('diamond',0,0,100,60,{text:'A "quote"; arrow -->',size:16,link});
+    for (const value of [link,'dot://docs/0123456789abcdef','dot://draw/0123456789abcdef#abcd1234']) a.equal(C.element({...node,link:value}).link,value);
+    for (const value of ['javascript:alert(1)','file:///tmp/x','dot://docs/0123456789abcdef#abcd1234','https://','https://example.test/'+ 'x'.repeat(2048)]) a.equal(C.element({...node,link:value}).link,undefined);
+    a.match(C.toSVG([node],C.WHITE,{}),/<a href="https:\/\/example.test\/\?a=1&amp;b=2">/);
+    const ex=C.toExcalidraw({elements:[node]});
+    a.ok(ex.elements.some(e=>e.link===link));
+    a.ok(C.fromExcalidraw(ex).elements.some(e=>e.link===link));
+    const graph=C.toMermaid([node]);
+    a.match(graph,/click n1 href/); a.equal(C.mermaid(graph).nodes[0].label,node.text);
+    const items=[node,el('diamond',180,5,105,63),el('diamond',410,-3,98,57)], ids=items.map(e=>e.id);
+    const tidy=C.tidy(items,ids);
+    a.deepEqual(tidy,C.tidy(items,ids)); a.equal(new Set(tidy.map(e=>e.y)).size,1); a.equal(new Set(tidy.map(e=>e.w)).size,1);
+    a.equal(tidy[1].x-tidy[0].x,tidy[2].x-tidy[1].x);
+  }
   // ---- geometry ----
   const box = el('rect', 0, 0, 100, 60), ring = el('ellipse', 200, 0, 100, 100), line = { ...el('line', 0, 0, 0, 0), ...C.fromPoints([0, 100, 100, 200]) }, word = el('text', 0, 300, 80, 25, { text: 'Hi', size: 20 });
   a.equal(C.hit(box, 50, 30), false, 'an outline is not hit in its middle'); a.equal(C.hit(box, 50, 2), true); a.equal(C.hit({ ...box, fill: 'ink' }, 50, 30), true, 'a filled shape is');
@@ -128,8 +143,8 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
   // ---- IPC: draw channels admit only the draw page (new only the shell); every one refuses unknown fields; export swaps references for pictures ----
   const handlers = new Map(); docs.register({ handle: (name, fn, from) => handlers.set(name, { fn, from }), windows: () => [] });
   const draw = [...handlers].filter(([name]) => name.startsWith('draw:'));
-  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['boards', 'card-add', 'card-open', 'card-sources', 'copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save', 'sketch-dashboard']);
-  for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open', 'draw:sketch-dashboard'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
+  a.deepEqual(draw.map(([name]) => name.slice(5)).sort(), ['ai-action', 'boards', 'card-add', 'card-open', 'card-sources', 'copy', 'draft', 'export', 'fresh', 'get', 'image-add', 'image-read', 'library', 'library-save', 'new', 'rename', 'save', 'sketch-dashboard']);
+  for (const [name, h] of draw) a.deepEqual(h.from, ['draw:new', 'draw:boards'].includes(name) ? 'shell' : ['draw:ai-action', 'draw:fresh', 'draw:library', 'draw:library-save', 'draw:card-sources', 'draw:card-add', 'draw:card-open', 'draw:sketch-dashboard'].includes(name) ? 'draw' : ['draw', 'chat'], name); // board cards: §181 // 161: the chat's viewer shows boards, but never opens tabs
   a.deepEqual(handlers.get('docs:drawing-new').from, ['docs', 'notes-panel']);
   for (const name of ['docs:drawing-create', 'docs:drawing-open', 'docs:drawing-preview']) a.deepEqual(handlers.get(name).from, ['docs', 'chat', 'notes-panel'], name); // 161: the note editor inside chat
   const { EventEmitter } = require('node:events'), privateP = { id: 'w22-ipc', dir: path.join(os.tmpdir(), 'dot-w22-must-not-exist'), incognito: true }, meta = { profile: privateP, sender: new EventEmitter() };

@@ -552,7 +552,7 @@ function createManager(o) {
    * Owner files get an isolated local-files session; internal pages and web tabs keep their own sessions.
    * Activates it unless activate:false. @returns {number} id
    */
-  function create({ url = HOME_URL, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null, tour = false } = {}) {
+  function create({ url = HOME_URL, newItem = false, activate: act = true, space, lazy = false, webContents: guest, view: adopt, opener = null, history = null, lastUsedAt = null, lastActiveAt = null, homeDefault = true, dashboardId = null, owner = true, fileRoots, origin: suppliedOrigin = null, gate = null, regular = false, temporary = null, tour = false } = {}) {
     if (!require('./settings-store').aiOn() && ['chat', 'ghosts', 'lab', 'art', 'captions'].includes(internalByLabel(url) || internalOf(url))) return null;
     const { WebContentsView } = require('electron');
     if (!sp.has(space)) space = current;
@@ -572,7 +572,7 @@ function createManager(o) {
     }
     if(homeDefault&&homeItem&&opts.profile){dashboardId=require('./dashboard-defaults').chosen(opts.profile,space);if(dashboardId&&!inSpace(space).some(t=>t.internal==='dashboard'))url=INTERNAL.dashboard.url;}
     const internal = internalOf(url); // 'settings'|'chat'|'import'|'ghosts'|null
-    const open = !homeItem && internal && inSpace(space).find(x => x.internal === internal && (!ITEM[internal] || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
+    const open = !homeItem && !(newItem && ITEM[internal]) && internal && inSpace(space).find(x => x.internal === internal && (!ITEM[internal] || (x.view.webContents.getURL() || x.pending) === url)); // one of each internal page per space (⌘⇧T, tabs:new)
     if (open) { cancelChatClose(open); if(dashboardId)open.dashboardId=dashboardId;if (act || active == null) activate(open.id); return open.id; }
     const prefs = { ...opts.viewPrefs, ...(internal ? {} : { ...tabPrefs(opts.profile), preload: undefined }), sandbox: true, contextIsolation: true, nodeIntegration: false, ...PAGE_FS };
     if (internal) prefs.preload = INTERNAL[internal].preload;

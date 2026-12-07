@@ -1078,7 +1078,6 @@ function registerIpc() {
   handle('windows:new', (_p, { profile }) => openNewWindow(profile));
   handle('tabs:drag-move', ({ ids, gid, x, y, pinned, heartbeat, startX, startY }, { W }) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return BAD;
-    if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
     if (heartbeat) {
       if (dragSession?.W === W) trackTabDrag(W);
       return { ok: true };
@@ -1087,8 +1086,9 @@ function registerIpc() {
     trackTabDrag(W);
     const drawing = drawingDrop(W, ids, x, y);
     setDrawingHover(drawing);
-    if (drawing) { clearDragPreview(); showDragGhost(x, y, info, W, ids, gid, true); dragGhost.update("document.querySelector('header').dataset.add='+'"); return { ok:true, mode:'add' }; }
+    if (drawing) { clearDragPreview(); if (!W.profile.incognito) showDragGhost(x, y, info, W, ids, gid, true); dragGhost?.update("document.querySelector('header').dataset.add='+'"); return { ok:true, mode:'add' }; }
     if (dragGhost) dragGhost.update("delete document.querySelector('header').dataset.add");
+    if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
     const sole = W.tabs.has(ids?.[0]) && tabActions.remainingNonHome(W.tabs) === 1;
     if (sole && W.win.isFullScreen()) return { ok: true, mode: 'reposition', movingWindow: true };
     if (sole) {
@@ -1719,6 +1719,7 @@ function drawingDrop(W, ids, x, y) {
     if (px<0 || py<0 || px>=b.width || py>=b.height) continue;
     if (peer.profile !== W.profile || peer !== W && peer.win.isFullScreen()) return null;
     const view = [...peer.win.contentView.children].reverse().find(v => {
+      if (v === peer.shellView && peer === W) return false;
       const r = v.getBounds();
       return v.getVisible() && px>=r.x && py>=r.y && px<r.x+r.width && py<r.y+r.height;
     });
@@ -1843,7 +1844,6 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
   const movedLive = dragSession?.W === W && tabActions.remainingNonHome(W.tabs) === 1;
   stopTabDrag();
   if (!alive(W) || !W.tabs || !Number.isFinite(x) || !Number.isFinite(y)) return BAD;
-  if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
   const drawing = drawingDrop(W, ids, x, y);
   if (drawing) {
     const cards = [];
@@ -1851,6 +1851,7 @@ async function finishTabDrag(W, { ids, gid, x, y, pinned } = {}) {
     if (!drawing.wc.isDestroyed()) drawing.wc.send('draw:card-drop', { id:drawing.id, x:drawing.x, y:drawing.y, cards });
     return { ok: true, mode:'add' };
   }
+  if (W.profile.incognito) return { ok: false, error: 'incognito', message: 'not in an incognito window' };
   const g = Number.isInteger(gid) && gid > 0 ? W.tabs.groupOf(gid) : null;
   if (Number.isInteger(gid) && gid > 0 && !g) return { ok: false, error: 'not-found', message: 'no such group here' };
   const rawIds = g ? g.tabs : (Array.isArray(ids) ? ids.filter(id => Number.isInteger(id) && W.tabs.has(id)) : []);

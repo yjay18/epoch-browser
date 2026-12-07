@@ -1,5 +1,8 @@
 # chat-agent
 
+Drawing actions open the adjacent chat. Clean up sketch and Expand use the existing board edit draft workflow.
+
+
 Owns model turns, tool authority, context budgets, consent rendering and chat persistence.
 
 ## Entry points

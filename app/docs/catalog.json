@@ -4797,6 +4797,11 @@
         {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
       ]
     },
+    "314": {
+      "summary": "Drawing element links, tab cards, tidy, Mermaid export and actions in chat",
+      "areas": ["internal-pages-docs", "tabs-navigation", "shell-ipc", "chat-agent", "tests"],
+      "edges": [{"kind":"amends","target":"181","scope":"Add on every drawing"},{"kind":"amends","target":"311","scope":"drawing drop targets"},{"kind":"amends","target":"312","scope":"card preview"},{"kind":"amends","target":"313","scope":"Mermaid output and selection actions"}]
+    },
     "313": {
       "summary": "Single-shot drawing, obstacle routing, arrowheads, export dialog, sequence and ER diagrams, drawing switcher and minimap",
       "areas": ["internal-pages-docs", "tests"],

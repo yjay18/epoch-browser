@@ -146,6 +146,10 @@ if (require.main === module) {
     assert.deepEqual(core.heads(made.scene.elements[0]),{ha:head,hb:head});
   }
   // a flow in one call: shapes by ref, arrows that name them (one before its target exists), a label that grows its box
+  const linked = edit(empty,{add:[{type:'rect',x:0,y:0,w:100,h:60,link:'https://example.test/'}]},rand).scene;
+  assert.equal(linked.elements[0].link,'https://example.test/');
+  assert.throws(()=>edit(linked,{change:[{id:linked.elements[0].id,link:'javascript:alert(1)'}]},rand));
+  assert.equal(edit(linked,{change:[{id:linked.elements[0].id,link:'dot://docs/0123456789abcdef'}]},rand).scene.elements[0].link,'dot://docs/0123456789abcdef');
   const first = edit(empty, { add: [{ type: 'arrow', from: 'a', to: 'b', route: 'elbow', text: 'yes' }, { ref: 'a', type: 'rect', x: 0, y: 0, w: 140, h: 60, text: 'Cart' }, { ref: 'b', type: 'diamond', x: 260, y: 0, w: 120, h: 20, text: 'A much longer question that will not fit?', stroke: 'accent', fill: 'tint' }, { type: 'text', x: 0, y: 200, text: 'Note', size: 32 }] }, rand);
   const [arrow, cart, ask, word] = first.scene.elements;
   assert.deepEqual(first.added.map(a => a.ref), [undefined, 'a', 'b', undefined]); assert.equal(arrow.a, cart.id); assert.equal(arrow.b, ask.id);

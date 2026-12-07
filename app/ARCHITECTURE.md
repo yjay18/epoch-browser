@@ -14788,3 +14788,11 @@ Amends §311. A mouse-transparent, non-fullscreenable panel follows the captured
 ## 313. Drawing tools, diagram routing, export and navigation
 
 Amends §§309 and 310. Drawing tools return to Select unless Q is enabled. Pen, eraser, laser and hand retain their interaction mode. Elbows check nearby padded obstacles and parallel bindings spread across lanes. The inspector selects and swaps connector heads. Mermaid sequences and ER diagrams import as editable elements. Sequence activations follow message rows. ER relationships connect grouped editable tables. The switcher highlights matches and excludes the open drawing. The export dialog controls selection, scale, background and paper. Private drawings offer copying. A searchable drawing switcher and optional minimap support navigation. Frame membership continues to follow containment.
+
+## 314. Drawing links, browser cards and diagram actions
+
+Element links share validation across storage, imports and board edits. The canvas opens a link editor with ⌘K. Web links travel with SVG, Excalidraw and Mermaid exports.
+
+Every drawing offers the §181 Add menu. Main resolves eligible drawing drops before §311 tear-off and §312 meld. The target places cards at its current zoom. HTML drops use link text or a plain text element.
+
+Tidy up records one local geometry change. The §313 export window can save a Mermaid flowchart from the saved scene. Chat actions send a fixed prompt and drawing references through the adjacent dock. Edits use the existing board draft.

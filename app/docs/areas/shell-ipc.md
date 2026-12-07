@@ -1,5 +1,8 @@
 # shell-ipc
 
+Drawing pages request fixed chat actions through draw:ai-action. Main checks the drawing, selection, AI setting and private state.
+
+
 Owns app startup, trusted chrome, sender routing, command surfaces and process limits.
 
 ## Entry points

@@ -718,8 +718,6 @@ async function mount(root, api, id, { page = false } = {}) {
     const frames = framesOrdered();
     rows(more, [page && ['Open drawing…',switcher], ['Minimap',()=>{miniOn=!miniOn;try{localStorage.setItem('dot-draw-minimap',miniOn?'1':'0');}catch{} draw();},miniOn], ['Find', openFind], ['Grid', () => { grid = !grid; viewDirty = true; draw(); }, grid], ['Hand-drawn font', () => { hand = !hand; repaper(); changed(); }, hand], ['White paper', () => { paper = paper === 'white' ? 'look' : 'white'; repaper(); changed(); }, paper === 'white'],
       '-',
-      ...aiRows(),
-      ['Copy as Mermaid', copyMermaid],
       ['Insert Mermaid…', openMermaidModal],
       ['Import .excalidraw…', () => fileIn.click()],
       frames.length && ['Present frames', () => startPresent()],

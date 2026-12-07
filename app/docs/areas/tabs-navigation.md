@@ -1,5 +1,8 @@
 # tabs-navigation
 
+Dragging tabs onto a visible drawing adds cards and keeps the source tabs in their strip.
+
+
 Owns tab managers, safe URL input, navigation state, groups, splits and owner tab actions.
 
 ## Entry points

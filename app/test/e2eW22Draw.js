@@ -18,6 +18,67 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     wc.sendInputEvent({ type: 'mouseUp', x: x1, y: y1, button: 'left', clickCount: 1 }); await sleep(60);
   };
   const scene = id => store.drawings.get(id).scene, els = id => scene(id).elements;
+  async function wave3() {
+    const core=require('../pages/draw-core'), themes=require('../plugins').of(P0), oldTheme=themes.data.theme;
+    const directory=path.resolve(__dirname,'../../.render/draw-314');
+    fs.mkdirSync(directory,{recursive:true});
+    const clipboard=require('electron').clipboard, oldCopy=clipboard.writeText, oldSend=chat.barSend;
+    let copied='', message='';
+    clipboard.writeText=value=>{copied=value;};
+    chat.barSend=async value=>{message=value;return {ok:true};};
+    dialog.showSaveDialog=async (_win,opts)=>({canceled:false,filePath:destination=path.join(output,opts.defaultPath)});
+    themes.configure({theme:'dot-dark'});
+    try {
+      for (const paper of ['white','look']) {
+        const board=store.drawings.get(store.addDrawing({title:'Delivery plan'}).drawing);
+        const nodes=['Intake','Review','Release'].map((text,i)=>({id:core.id(),type:'rect',x:60+185*i,y:100+[0,8,-4][i],w:136,h:70,stroke:'ink',width:2,rough:0,seed:i,text,size:18,fill:'blue'}));
+        store.drawings.save(board.id,{v:2,paper,elements:nodes,camera:{x:310,y:160,z:1}},board.updatedAt);
+        const tab=docs.openDrawing(W,board.id).tabId;opened.push(tab);await loaded(tab);
+        const view=tabs.wcOf(tab), run=code=>view.executeJavaScript(code);
+        view.setBackgroundThrottling(false);view.focus();
+        const canvas="document.querySelector('.draw-canvas')";
+        const shot=async name=>{
+          if(W.win.isVisible()) throw Error('Capture requires a hidden window');
+          await sleep(220);
+          const image=await view.capturePage(undefined,{stayHidden:true});
+          if(image.isEmpty()) throw Error('Empty '+name);
+          fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),image.toPNG());
+        };
+        const click=label=>run(`[...document.querySelectorAll('button')].find(b=>b.offsetWidth && (b.textContent===${JSON.stringify(label)} || b.getAttribute('aria-label')===${JSON.stringify(label)})).click();true`);
+        const context=()=>run(canvas+".dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:240,clientY:120}));true");
+        await until(()=>run('window.__drawReady===true'));
+        const press=async(k,mods=[])=>{key(view,k,mods);await sleep(100);};
+        await run(canvas+'.focus();true');await press('Tab');await press('k',['meta']);
+        const link='https://example.test/plan';
+        await run(`document.querySelector('input[aria-label=Link]').value=${JSON.stringify(link)};true`);await press('Return');
+        check('314 Command K saves '+paper,!!await until(()=>els(board.id).some(e=>e.link===link)));
+        await press('k',['meta']);await shot('link');await press('Escape');
+        await click('Add');await until(()=>run("!!document.querySelector('.notes-menu:popover-open')"));await shot('add');await press('Escape');
+        const src=docs.openDrawing(W,MAIN).tabId;tabs.activate(tab);
+        const bounds=W.win.getContentBounds(), pane=tabs.viewOf(tab).getBounds();
+        const payload={ids:[src],screenX:bounds.x+pane.x+pane.width/2,screenY:bounds.y+pane.y+pane.height/2};
+        const move=await S('dot.tabs.dragMove('+JSON.stringify(payload)+')');
+        check('314 Tab hovers drawing '+paper,move.mode==='add',move);
+        await shot('tab-hover');
+        await S('dot.tabs.dragEnd('+JSON.stringify(payload)+')');
+        check('314 Drop keeps tab and adds card '+paper,tabs.has(src)&&!!await until(()=>els(board.id).some(e=>e.card?.id===MAIN)));
+        await run(canvas+'.focus();true');await press('a',['meta']);await context();
+        await click('Tidy up');await shot('tidy');
+        check('314 Tidy aligns shapes '+paper,!!await until(()=>new Set(els(board.id).filter(e=>e.type==='rect').map(e=>e.y)).size===1));
+        await press('Escape');await context();await shot('actions');
+        await click('Copy as Mermaid');check('314 Copy Mermaid '+paper,!!await until(()=>copied.includes('flowchart')));copied='';
+        await run("document.querySelector('.draw-bar [aria-label=More]').click();true");await click('Export…');
+        await run("const f=document.querySelector('[aria-label=Format]');f.value='Mermaid';f.dispatchEvent(new Event('change',{bubbles:true}));true");
+        await shot('mermaid');await click('Save');
+        check('314 Saves Mermaid '+paper,!!await until(()=>destination?.endsWith('.mmd') && fs.existsSync(destination)));destination=null;
+        for(const label of ['Clean up sketch','Expand','Critique','Write as HTML']) {
+          message='';await context();await click(label);
+          check('314 '+label+' uses chat '+paper,!!await until(()=>message.includes(board.id)));
+        }
+        tabs.close(tab,{quiet:true});opened.splice(opened.indexOf(tab),1);
+      }
+    } finally {themes.configure({theme:oldTheme});chat.barSend=oldSend;clipboard.writeText=oldCopy;dialog.showSaveDialog=saved.save;}
+  }
   async function captureWave2() {
     const core=require('../pages/draw-core'), clipboard=require('electron').clipboard;
     const directory=path.resolve(__dirname,'../../.render/draw-313');
@@ -114,13 +175,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     const again = await S("run('/draw')");
     check('W22 /draw again returns to the same tab', again?.tabId === tab && tabs.list().tabs.filter(t => t.url.startsWith('dot://draw')).length === 1, again);
     let wc = tabs.wcOf(tab); const D = code => wc.executeJavaScript(code), state = () => D('window.DotDraw.state()');
-    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 14 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
+    check('W22 the page is ready with one short tool row', !!await until(() => D("window.__drawReady === true && document.querySelectorAll('.draw-bar .draw-tool').length === 15 && document.querySelector('[aria-label=\"Select\"]').getAttribute('aria-pressed') === 'true'")), await D("document.querySelectorAll('.draw-bar .draw-tool').length"));
     check('W22 the paper is white and the zoom reads 100%', await D("document.querySelector('.draw-page').dataset.paper === 'white' && document.querySelector('.draw-zoom-value').textContent === '100%' && getComputedStyle(document.querySelector('.draw-page')).backgroundColor === 'rgb(255, 255, 255)'"));
     check('W22 the page has no style elements or page errors', await D("!document.querySelector('style') && !document.querySelector('.draw-status').textContent"));
     wc.focus(); await D("document.querySelector('.draw-canvas').focus(); true");
 
     check('313 Tool lock starts off',!(await state()).toolLock);
     key(wc,'q');
+    await wave3();
     await captureWave2();
     tabs.activate(tab); wc.focus(); await D("document.querySelector('.draw-canvas').focus();true");
     // sticky tools: one R, two rectangles; one A, an arrow that joins them

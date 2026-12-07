@@ -285,7 +285,7 @@ async function cardFor(W, kind, ref) {
 function cardOpen(W, c) {
   if (typeof c === 'string') {
     if (!require('./pages/draw-core').validLink(c)) throw Error('Invalid link');
-    return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c).url }) };
+    return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c).url, newItem: true }) };
   }
   if ((c.kind === 'link' || c.kind === 'clip') && /^https?:\/\//i.test(c.url || '')) return { ok: true, id: W.tabs.create({ url: require('./tabs').normalizeInput(c.url).url }) };
   if (c.kind === 'note' && idOK(c.id)) return open(W, c.id);

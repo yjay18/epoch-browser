@@ -680,7 +680,7 @@ function dragIdsOf(d = drag) {
   return t ? (Number.isInteger(t.split?.with) ? (t.split.side === 'right' ? [t.split.with, t.id] : [t.id, t.split.with]) : [t.id]) : [];
 }
 function externalDrag(e, nodes, others, dg, gapPx, was) {
-  if (incog.on || !Number.isFinite(e.screenX) || !Number.isFinite(e.screenY)) return false;
+  if (!Number.isFinite(e.screenX) || !Number.isFinite(e.screenY)) return false;
   const r = tabsEl.getBoundingClientRect();
   const perp = isRail
     ? (e.clientX < r.left ? r.left - e.clientX : e.clientX > r.right ? e.clientX - r.right : 0)
