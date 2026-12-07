@@ -206,6 +206,12 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const stubbed = C.routedPts('elbow', [0, 0, 100, 100], 0, [1, 0], [0, -1]);
     a.ok(stubbed.pts.length >= 8 && stubbed.pts[2] > 0 && stubbed.pts[3] === 0, 'pinned elbow leaves source horizontally along its normal stub');
 
+    const frame = el('frame',0,0,200,200,{clip:true}), child=el('rect',50,50,40,40);
+    a.ok(C.carried([frame,child],new Set([frame.id])).has(child.id));
+    a.equal(C.clipFrameOf([frame,child],1),frame);
+    const outside=C.translate(child,220,0);
+    a.ok(!C.carried([frame,outside],new Set([frame.id])).has(child.id));
+    a.equal(C.clipFrameOf([frame,outside],1),null);
     // frame clipping (including protruding shapes whose centre lies inside the frame, excluding cross-frame arrows)
     const fr = C.element(el('frame', 0, 0, 200, 150, { text: 'Viewport', size: 12, clip: true, fill: 'blue', round: true }));
     const insideBox = el('rect', 140, 40, 100, 60, { fill: 'green' }); // centre (190, 70) inside fr, sticks out 40px right
