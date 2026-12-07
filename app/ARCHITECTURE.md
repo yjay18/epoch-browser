@@ -14801,4 +14801,4 @@ Tidy up records one local geometry change. A group moves as one piece, and neigh
 
 Light-mode shading uses sparse graphite for form and warm pigment for luminous surfaces. Each shader maps its native material locally. The shared field background and ink functions retain their existing palettes. Flip-dot sharpens its disc edges and Pinscreen uses the raised pins as its only clock.
 
-Lunar prints ink for darkness through one capped curve: highlands stay near paper, maria print grey and the night side stops at mid grey, so there is no band at the terminator and no solid mass. Ferrofluid sizes round pole cores to the field-line spacing. Nebula warms the projected inner dust as it approaches the luminous core.
+Ferrofluid sizes round pole cores to the field-line spacing. The owner compared before and after and kept the original light look for Lunar, Eclipse and Nebula, so those three shaders are unchanged.

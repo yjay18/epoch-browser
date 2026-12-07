@@ -48,7 +48,7 @@ Every value needs a real source. Keep executable code in Lab/plugin sandboxes. R
 
 §149 treats destroyed or throwing native views/windows as hidden even while their WebContents survives. Remove records for closed windows; guard load, visibility synchronization, asynchronous presentation and retained exits against native teardown.
 
-§315 renders emissive subjects in warm pigment on paper and uses the pin relief as Pinscreen’s only clock.
+§315 prints Ferrofluid, Terrain, Orrery, Kinetic and Flip-dot for paper in light mode and uses the pin relief as Pinscreen’s only clock; Lunar, Eclipse and Nebula keep their original light look by owner choice.
 
 ### How to port a design
 
