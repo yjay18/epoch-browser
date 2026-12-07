@@ -42,7 +42,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       for(const paper of ['white','look']) {
         for(const [name,initial] of [['elbows',obstacle],['parallel',parallel],['arrowheads',gallery],['export',parallel],['sequence',[]],['er',[]],['switcher',obstacle],['minimap',parallel]]) {
           const titles={elbows:'Service routing',parallel:'Parallel connections',arrowheads:'Connector heads',export:'Delivery diagram',sequence:'Request sequence',er:'Customer orders',switcher:'Workspace overview',minimap:'Service map'};
-          const board=store.drawings.get(store.addDrawing({title:name==='switcher' ? titles[name]+' '+paper : titles[name]}).drawing), list=core.rebind(initial);
+          const board=store.drawings.get(store.addDrawing({title:titles[name]}).drawing), list=core.rebind(initial);
           const camera={x:320,y:150,z:1};
           store.drawings.save(board.id,{v:2,paper,elements:list,camera},board.updatedAt);
           const t=docs.openDrawing(W,board.id).tabId;opened.push(t);await loaded(t);
@@ -54,8 +54,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             const source=name==='sequence'?sequence:er;
             await run(`(()=>{const dt=new DataTransfer();dt.setData('text/plain',${JSON.stringify(source)});document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return true;})()`);
             check('313 Paste '+name+' on '+paper,!!await until(()=>els(board.id).some(e=>e.type==='arrow')));
-            await run("document.querySelector('.draw-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true");
+            view.reload();await loaded(t);
+            if(!await until(()=>run("window.__drawReady===true && window.DotDraw.state().count>0"))) throw Error("Saved diagram did not mount");
             await menu('Fit all');
+            if(!await until(()=>run('window.DotDraw.state().zoom>1.1 && !window.DotDraw.state().selected.length'))) throw Error('Diagram framing did not settle');
           }
           if(name==='export') {await menu('Export…');key(view,'Escape');check('313 Escape closes export '+paper,!!await until(()=>run("!document.querySelector('.draw-export[open]')")));await menu('Export…');}
           if(name==='switcher') {await menu('Open drawing…');await until(()=>run("!!document.querySelector('.draw-switcher[open]')"));}
@@ -63,7 +65,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             if(await run("localStorage.getItem('dot-draw-minimap')!=='1'")) await menu('Minimap');
             await until(()=>run("document.querySelector('.draw-minimap').getBoundingClientRect().width>0"));
           }
-          await sleep(900);
+          await view.capturePage(undefined,{stayHidden:true});
+          view.invalidate();await sleep(900);
           if(W.win.isVisible()) throw Error('Capture requires a hidden window');
           const img=await view.capturePage(undefined,{stayHidden:true}); if(img.isEmpty()) throw Error('Empty '+name+' capture');
           fs.writeFileSync(path.join(directory,name+'-'+(paper==='look'?'dark':'white')+'.png'),img.toPNG());
@@ -79,7 +82,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
             }
           }
           if(name==='switcher') {
-            check('313 Switcher excludes current drawing '+paper,await run("![...document.querySelectorAll('.drawing-title')].some(e=>e.textContent===document.querySelector('.draw-title').value)"));
+            check('313 Switcher excludes current drawing '+paper,await run(`![...document.querySelectorAll('.draw-switcher button')].some(e=>e.dataset.drawing===${JSON.stringify(board.id)})`));
             key(view,'Down');
             check('313 Switcher highlights second match '+paper,!!await until(()=>run("!!document.querySelector('.draw-switcher button:nth-child(2).highlight')")));
             const target=store.drawings.list().find(d=>store.drawingDoc(d.id)?.title==='Customer orders');

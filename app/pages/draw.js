@@ -665,8 +665,9 @@ async function mount(root, api, id, { page = false } = {}) {
       list.replaceChildren();
       for(const item of result.drawings.filter(d=>d.id!==id && d.title.toLowerCase().includes(input.value.toLowerCase()))) {
         const row=el('button','doc-button'), slot=el('span','thumbnail','▧');
-        row.append(slot,el('span','drawing-title',item.title));
+        row.dataset.drawing=item.id;row.append(slot,el('span','drawing-title',item.title));
         if(item.preview) {
+          slot.style.background=item.paper==='white'?'#fff':'var(--bg)';
           const img=el('img');img.alt='';img.onload=()=>slot.replaceChildren(img);
           if(item.preview.startsWith('dot-asset:')) api.imageRead(item.preview).then(r=>{if(r.ok) img.src=r.url;}); else img.src=item.preview;
         }

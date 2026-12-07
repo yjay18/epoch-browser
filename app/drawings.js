@@ -33,7 +33,7 @@ function create(dir) {
   const assetText = d => [d.preview, ...core.assets(d.scene)].filter(r => r && r.startsWith('dot-asset:')).join('\n');
   return {
     complete: () => complete,
-    list: () => [...all.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(({id,preview})=>({id,preview})),
+    list: () => [...all.values()].sort((a,b)=>b.updatedAt-a.updatedAt).map(({id,preview,scene})=>({id,preview,paper:scene.paper})),
     add(id = crypto.randomBytes(8).toString('hex')) { const at = Date.now(); return write({ id, createdAt: at, updatedAt: at, scene: core.scene({ v: 2, elements: [] }) }); },
     /** The profile's one canvas, made the first time it is asked for. */
     main() { return all.has(MAIN) ? structuredClone(all.get(MAIN)) : this.add(MAIN); },
