@@ -68,6 +68,12 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           check('314 Glyph opens saved URL '+paper,!!await until(()=>openedUrl===link),{hit,openedUrl,status:await run("document.querySelector('.draw-status').textContent")});
         } finally {W.tabs.create=oldCreate;}
         const address='dot://draw/'+board.id+'#'+nodes[2].id;
+        await run(canvas+'.focus();true');await press('k',['meta']);
+        await run(`document.querySelector('input[aria-label=Link]').value=${JSON.stringify(address)};true`);await press('Return');
+        const origin=els(board.id).find(e=>e.link===link) || nodes[0];
+        const point=await run(`(()=>{const r=${canvas}.getBoundingClientRect(),cam=DotDraw.state().camera;return {x:Math.round(r.left+r.width/2+(${origin.x+origin.w}-cam.x)*cam.z+10),y:Math.round(r.top+r.height/2+(${origin.y}-cam.y)*cam.z-10)}})()`);
+        for(const type of ['mouseDown','mouseUp']) view.sendInputEvent({type,...point,button:'left',clickCount:1});
+        check('314 Local link selects target '+paper,!!await until(()=>run('window.DotDraw.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
         const deep=await run('dotDraw.cardOpen('+JSON.stringify(address)+')');
         const deepTab=deep.id; opened.push(deepTab);await loaded(deepTab);
         check('314 Address selects target '+paper,!!await until(()=>tabs.wcOf(deepTab).executeJavaScript('window.DotDraw?.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
@@ -96,6 +102,10 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
           check('314 '+label+' uses chat '+paper,!!await until(()=>message.includes(board.id)));
         }
         if(!saved.dock && W.dockOpen) await S('dot.chat.toggle()');
+        const oldMode=await run("document.documentElement.dataset.dotAi || ''");
+        await run("document.documentElement.dataset.dotAi='off';true");await context();
+        check('314 AI off hides actions '+paper,await run("![...document.querySelectorAll('.notes-menu:popover-open button')].some(b=>['Clean up sketch','Expand','Critique','Write as HTML'].includes(b.textContent))"));
+        await press('Escape');await run("document.documentElement.dataset.dotAi="+JSON.stringify(oldMode)+";true");
         const htmlDrop=async (type,value,html='')=>run(`(()=>{const dt=new DataTransfer();dt.setData(${JSON.stringify(type)},${JSON.stringify(value)});if(${!!html})dt.setData('text/html',${JSON.stringify(html)});document.querySelector('.draw-canvas').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt,clientX:250,clientY:180}));return true;})()`);
         await htmlDrop('text/uri-list','https://example.test/guide','<a href="https://example.test/guide">Guide</a>');
         await htmlDrop('text/plain','Release checklist');
