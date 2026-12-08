@@ -69,7 +69,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     check('With AI opens setup and enables AI', await mode('providers') && require('../settings-store').aiOn());
     await until(() => S("!!document.querySelector('.welcome-provider[data-provider=groq] input')"));
     check('provider list opens at the top', await S("document.getElementById('welcomeBody').scrollTop===0"));
-    check('setup lists Paid before Free in registry order', await S("JSON.stringify([...document.querySelectorAll('.welcome-provider')].map(n=>n.dataset.provider))===JSON.stringify(['anthropic','openai','openrouter','deepseek','opencode','commandcode','gemini','groq','cerebras','mistral','ollama']) && [...document.querySelectorAll('.welcome-group h2')].map(n=>n.textContent).join(',')==='Paid,Free'"));
+    check('setup lists Paid before Free in registry order', await S("JSON.stringify([...document.querySelectorAll('.welcome-provider')].map(n=>n.dataset.provider))===JSON.stringify(['anthropic','openai','openrouter','deepseek','opencode','commandcode','mistral','gemini','groq','cerebras','ollama']) && [...document.querySelectorAll('.welcome-group h2')].map(n=>n.textContent).join(',')==='Paid,Free'"));
     check('Continue waits for a connection', await S("[...document.querySelectorAll('#welcomeCard button')].find(b=>b.textContent==='Continue').disabled"));
     check('key field is password and clears before network', await S("document.querySelector('.welcome-provider[data-provider=groq] input').type==='password'"));
     await keyRow('groq', fake.valid);

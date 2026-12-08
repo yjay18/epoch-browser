@@ -49,6 +49,10 @@ const PRESETS = Object.freeze([
   { id: 'commandcode', label: 'Command Code', kind: 'mixed', baseUrl: 'https://api.commandcode.ai/provider/v1', messagesUrl: '/messages',
     free: false, needsKey: true, docsUrl: 'https://commandcode.ai/blog/command-code-provider-api', pricingUrl: 'https://commandcode.ai/models',
     pricingAlt: 'https://commandcode.ai/docs/resources/pricing-limits' },
+  // §293: Mistral Vibe keys (Code > Vibe CLI) are MISTRAL_API_KEY keys for this same host, as Vibe itself uses; Studio keys work too.
+  // §321: Vibe is a paid plan, so Mistral is billed like any paid provider: never in Free mode, never counted as $0.
+  { id: 'mistral', keysUrl: 'https://chat.mistral.ai/code/extensions', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: false, needsKey: true,
+    pricingUrl: 'https://mistral.ai/pricing' },
   // --- free tier (the owner's free keys) ---
   { id: 'gemini', keysUrl: 'https://aistudio.google.com/apikey', label: 'Google Gemini', kind: 'openai-compatible', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', free: true, needsKey: true,
     pricingUrl: 'https://ai.google.dev/gemini-api/docs/pricing', docsUrl: 'https://ai.google.dev/gemini-api/docs/openai' },
@@ -56,9 +60,6 @@ const PRESETS = Object.freeze([
     pricingUrl: 'https://groq.com/pricing' }, // docs page refused the fetch (403); this base is Groq's long-standing one
   { id: 'cerebras', keysUrl: 'https://inference-docs.cerebras.ai/console/api-keys', label: 'Cerebras', kind: 'openai-compatible', baseUrl: 'https://api.cerebras.ai/v1', free: true, needsKey: true,
     pricingUrl: 'https://www.cerebras.ai/pricing', docsUrl: 'https://inference-docs.cerebras.ai/resources/openai' },
-  // §293: Mistral Vibe keys (Code > Vibe CLI) are MISTRAL_API_KEY keys for this same host, as Vibe itself uses; Studio keys work too.
-  { id: 'mistral', keysUrl: 'https://chat.mistral.ai/code/extensions', label: 'Mistral', kind: 'openai-compatible', baseUrl: 'https://api.mistral.ai/v1', free: true, needsKey: true,
-    pricingUrl: 'https://mistral.ai/pricing' },
   // GitHub Models was retired on 2026-07-30 (docs.github.com), so it is not offered.
   { id: 'ollama', keysUrl: 'https://docs.ollama.com/quickstart', label: 'Ollama (local)', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:11434/v1', free: true, needsKey: false } // an option, never the default
 ].map(p => Object.freeze({ ...p, recommended: Object.freeze([...(RECOMMENDED[p.id] || [])]),
@@ -67,7 +68,7 @@ const BY_ID = new Map(PRESETS.map(p => [p.id, p]));
 const FREE_IDS = Object.freeze(PRESETS.filter(p => p.free).map(p => p.id));
 const PAID_IDS = Object.freeze(PRESETS.filter(p => !p.free).map(p => p.id));
 // Free mode picks from these, in order, when the chosen model is not free (Ollama is never picked for the owner).
-const FREE_ORDER = ['gemini', 'groq', 'cerebras', 'mistral', 'openrouter', 'opencode', 'commandcode'];
+const FREE_ORDER = ['gemini', 'groq', 'cerebras', 'openrouter', 'opencode', 'commandcode'];
 // "est." prices, USD per 1M tokens [in, out], first match wins. Anthropic from the Claude API reference (2026-10);
 // the rest are rough. An unknown model is priced like a mid-tier one so caps still protect (over-estimates cheap ones).
 const EST = [
@@ -710,6 +711,7 @@ if (require.main === module) {
       // presets, routing per family
       assert.ok(preset('anthropic') && preset('opencode').probe.length === 4 && preset('nope') === null && !preset('github-models'));
       assert.ok(FREE_IDS.includes('groq') && FREE_IDS.includes('ollama') && PAID_IDS.includes('anthropic') && !FREE_ORDER.includes('ollama'));
+      assert.ok(PAID_IDS.includes('mistral') && !FREE_IDS.includes('mistral') && !FREE_ORDER.includes('mistral'), 'Mistral (Vibe keys) is paid: never Free mode, never $0 (§321)');
       assert.equal(routeFor('claude-sonnet-5-5', 'commandcode'), 'anthropic');
       assert.equal(routeFor('anthropic/claude-haiku-5-5', 'commandcode'), 'anthropic');
       assert.equal(routeFor('deepseek/deepseek-v4-flash', 'commandcode'), 'openai-compatible');

@@ -14832,3 +14832,15 @@ Drawing elements retain their plain text for search, interchange and board tools
 ## 320. Nested drawing lists, text links and Markdown
 
 Drawing list blocks store up to four levels of indentation. Run links use the drawing link validator. The canvas, SVG and editor share list numbering. Board tools project rich text to Markdown and accept Markdown edits through the scene validator.
+
+## 321. Mistral is a paid provider
+
+§293 pointed Mistral's key link at Vibe keys, but the preset still said `free: true`, so Free mode
+offered every Mistral model, could fall back to Mistral, and priced each call at $0: a Vibe key on
+a paid plan would have spent money that Spending never showed and the caps never held. Mistral Vibe
+is not free, so the Mistral preset is now paid: it sits with the paid providers (welcome setup lists
+it after Command Code), leaves `FREE_ORDER` and the Free-mode key hint, and its calls are priced like
+any paid model (Dot's estimate until a price is known). A free Studio key is now over-counted rather
+than a paid key under-counted. Cached model rows never carried the provider's flag, so the change
+applies without a model refresh.
+
