@@ -102,11 +102,31 @@ function sse() {
   };
 }
 
-/** Recall snippets belong only to the requesting turn, never retained/replayed tool history. */
+/** Remove turn-only tool results before retaining or replaying chat history. */
 function omitRecall(wire) {
-  const ids = new Set(wire.flatMap(m => Array.isArray(m?.content) ? m.content : []).filter(b => b?.type === 'tool_use' && b.name === 'recall_search').map(b => b.id));
-  return wire.map(m => m && ({ ...m, ...(Array.isArray(m.content) ? { content: m.content.map(b => b?.type === 'tool_result' && (ids.has(b.tool_use_id) || typeof b.content === 'string' && b.content.startsWith('Recall results ('))
-    ? { ...b, content: 'Earlier Recall results omitted. Search Recall again if needed.' } : b) } : {}) }));
+  const recall = 'Earlier Recall results omitted. Search Recall again if needed.';
+  const devtools = 'Earlier developer tools output omitted. Call again if needed.';
+  const replacements = new Map();
+  for (const message of wire) {
+    if (!Array.isArray(message?.content)) continue;
+    for (const block of message.content) {
+      if (block?.type !== 'tool_use' || !block.id) continue;
+      if (block.name === 'recall_search') replacements.set(block.id, recall);
+      if (['devtools_console', 'devtools_network', 'devtools_inspect', 'devtools_eval', 'devtools_cdp'].includes(block.name))
+        replacements.set(block.id, devtools);
+    }
+  }
+  return wire.map(message => {
+    if (!Array.isArray(message?.content)) return message;
+    return { ...message, content: message.content.map(block => {
+      if (block?.type !== 'tool_result') return block;
+      const replacement = replacements.get(block.tool_use_id);
+      if (replacement) return { ...block, content: replacement };
+      if (typeof block.content === 'string' && block.content.startsWith('Recall results ('))
+        return { ...block, content: recall };
+      return block;
+    }) };
+  });
 }
 
 /** Stored messages -> request turns (newest kept first, within HISTORY_CHARS; must start with a user turn). Pure. */

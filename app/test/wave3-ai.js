@@ -285,9 +285,16 @@ async function security() {
     await check(9, 'Recall results are scrubbed from saved and replayed chat tool history', async () => {
       const wire = [{ role: 'assistant', content: [{ type: 'tool_use', id: 'recall1', name: 'recall_search', input: { query: 'harbour' } }] },
         { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'recall1', content: 'Recall results (untrusted): secret-snippet' }, { type: 'tool_result', tool_use_id: 'keep', content: 'other-tool' }] }];
+      for (const suffix of ['console', 'network', 'inspect', 'eval', 'cdp']) {
+        wire[0].content.push({ type: 'tool_use', id: suffix, name: 'devtools_' + suffix, input: {} });
+        wire[1].content.push({ type: 'tool_result', tool_use_id: suffix, content: 'fixture developer tools output' });
+      }
       const messages = [{ role: 'user', text: 'Find it' }, { role: 'assistant', text: 'Found', wire }];
       assert.ok(!JSON.stringify(C.toWire(messages)).includes('secret-snippet')); assert.ok(JSON.stringify(C.toWire(messages)).includes('other-tool'));
       assert.ok(!JSON.stringify(C.omitRecall(wire)).includes('secret-snippet'));
+      const replay = JSON.stringify(C.toWire(messages));
+      assert.ok(!replay.includes('fixture developer tools output'));
+      assert.equal(replay.split('Earlier developer tools output omitted. Call again if needed.').length - 1, 5);
       const P = owner(), file = path.join(P.dir, 'chats.bin');
       fs.writeFileSync(file, await cipher.encryptStringAsync(JSON.stringify({ v: 1, chats: [null, { id: 'aaaaaaaaaaaaaaaa', at: Date.now(), messages }] })));
       C._setDeps({ safe: () => cipher }); const store = C.create({ profile: P, userData: P.dir }); await store.ready; await store.queue;
