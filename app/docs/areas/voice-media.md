@@ -16,6 +16,8 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 ## Current rules
 
+§316 keeps the Take notes offer for a minute after the active tab last made sound.
+
 §283 uses a standard window for the Windows mini visualizer.
 
 §271 adds a Song lookup select for explicit tab lyrics. After an LRCLIB miss, AI can identify the song from the raw media-session title, artist, album and duration. Dot retries LRCLIB with validated track and artist fields and caches the identification in memory for the profile session. Song lookup defaults to Cheapest. AI off, private windows, Lyrics off and Song lookup Off block model calls.

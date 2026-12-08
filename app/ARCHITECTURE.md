@@ -14802,3 +14802,7 @@ Tidy up records one local geometry change. A group moves as one piece, and neigh
 Light-mode shading uses sparse graphite for form and warm pigment for luminous surfaces. Each shader maps its native material locally. The shared field background and ink functions retain their existing palettes. Flip-dot sharpens its disc edges and Pinscreen uses the raised pins as its only clock.
 
 Ferrofluid sizes round pole cores to the field-line spacing. Orrery prints orbit marks at about twice their dark-mode weight and shades each planet with its night side dark and its sunlit side light grey, after the owner found the faint lines and inside-out planets weird. The owner compared before and after and kept the original light look for Lunar, Eclipse and Nebula, so those three shaders are unchanged.
+
+## 316. Meeting notes offer holds through pauses
+
+The Take notes button follows the active tab's sound, but Chromium clears a tab's audible flag in every pause between words, so the button flickered during calls. The shell now keeps the offer for a minute after the tab last made sound and repaints when that minute ends. The tab state keeps the instant flag, because sleeping, archiving and the speaker icon rely on it.
