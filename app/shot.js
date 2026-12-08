@@ -14,7 +14,7 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 531; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 532; // --motion frames (§76) keep their own manifests
 const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
@@ -1771,12 +1771,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const rich=[
       {style:'title',runs:[{text:'Field notes',font:'round'}]},
       {style:'heading',runs:[{text:'Station seven',font:'dots'}]},
-      {runs:[{text:'Watch ',b:true},{text:'the light ',i:true},{text:'along ',u:true},{text:'old',strike:true},{text:' tracks',hl:'yellow'}]},
+      {style:'caption',runs:[{text:'Logged at first light'}]},
+      {runs:[{text:'Watch',b:true},{text:' '},{text:'the light',i:true},{text:' '},{text:'along',u:true},{text:' the '},{text:'old',strike:true},{text:' '},{text:'tracks',hl:'yellow'}]},
       {list:'bullet',runs:[{text:'Take a compass'}]},
       {list:'number',runs:[{text:'Mark the ridge'}]},
-      {list:'check',done:true,runs:[{text:'Record the route'}]}
+      {list:'check',done:true,runs:[{text:'Record the route'}]},
+      {list:'check',runs:[{text:'Pack the lens'}]}
     ];
-    const item={id:core.id(),type:'text',x:0,y:0,w:360,h:215,size:20,stroke:'ink',rough:0,width:1,seed:1,text:core.plainText(rich),rich};
+    const item={id:core.id(),type:'text',x:0,y:0,w:360,h:0,size:20,stroke:'ink',rough:0,width:1,seed:1,text:core.plainText(rich),rich};
+    item.h=core.richLayout(item,null).h;
     let tab,wc;
     try {
       store.save(drawing.id,{v:2,elements:[item],paper:'look',camera:{x:120,y:90,z:1.35}},drawing.updatedAt);
@@ -1791,6 +1794,9 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await wc.executeJavaScript(`(()=>{const c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect(),s=DotDraw.state();c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:r.left+c.clientWidth/2+(20-s.camera.x)*s.zoom,clientY:r.top+c.clientHeight/2+(16-s.camera.y)*s.zoom}));return true;})()`);
       await until('Rich board editor',()=>wc.executeJavaScript("!!document.querySelector('.draw-text[contenteditable]') && !document.querySelector('.draw-inspector').hidden"));
       await shoot(p+'w76-draw-text-editor');
+      plugins.configure({theme:'dot-dark'});
+      await until('Rich editor dark',()=>wc.executeJavaScript("document.documentElement.dataset.dotTheme==='dot-dark' && !!document.querySelector('.draw-text[contenteditable]')"));
+      await sleep(SETTLE_MS);await shoot(p+'w76-draw-text-editor-dark');
     } finally {
       if(wc&&!wc.isDestroyed())await unfit(wc);
       if(tab&&tabs.has(tab))tabs.close(tab,{quiet:true});

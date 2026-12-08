@@ -136,8 +136,32 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-export pre { margin: 0; overflow: auto; max-height: 50vh; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 
 .draw-text > div { position: relative; min-height: 1lh; }
-.draw-text > [data-list] { padding-inline-start: 1.3em; }
 .draw-text > [data-marker]::before, .draw-edit-check { position: absolute; left: 0; }
-.draw-text > [data-marker]::before { content: attr(data-marker); }
-.draw-edit-check { width: .62em; height: .62em; border: 1px solid currentColor; top: .27em; cursor: pointer; }
-[data-done="true"] > .draw-edit-check::after { content: "✓"; position: absolute; line-height: .62; }
+.draw-text > [data-marker]::before { content: attr(data-marker); font-size: var(--base, 1em); }
+.draw-edit-check { box-sizing: border-box; border: max(1px, calc(var(--base, 1em) * .065)) solid currentColor; cursor: pointer; }
+[data-done="true"] > .draw-edit-check { color: var(--muted); }
+[data-done="true"] > .draw-edit-check::after { content: ""; position: absolute; left: 27%; top: -4%; width: 30%; height: 64%; border: solid currentColor; border-width: 0 max(1px, calc(var(--base, 1em) * .065)) max(1px, calc(var(--base, 1em) * .065)) 0; transform: rotate(40deg); }
+
+/* §319: the inspector's text controls keep the squares-and-chips grammar; the size reads as one capsule */
+.draw-inspector { overflow-x: hidden; }
+.draw-field { width: 100%; height: 26px; min-height: 0; margin: 0; padding: 0 26px 0 8px; appearance: none; -webkit-appearance: none; border: 1px solid var(--line); border-radius: 6px; font: 500 12px/1 var(--sans); color: var(--fg); cursor: pointer;
+  background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) no-repeat calc(100% - 13px) 52% / 4px 4px, linear-gradient(135deg, var(--muted) 50%, transparent 50%) no-repeat calc(100% - 9px) 52% / 4px 4px, transparent; transition: background-color var(--t-quick) var(--ease-std); }
+.draw-field:hover { background-color: var(--hover); }
+.draw-field:focus-visible, .draw-step:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
+.draw-row > .draw-tool.draw-chip { width: 26px; height: 26px; min-width: 0; padding: 0; }
+.draw-row > .draw-tool.draw-chip svg { width: 13px; height: 13px; }
+.draw-row > .draw-tool.draw-chip[aria-label^="Line spacing"] { width: auto; min-width: 26px; padding: 0 8px; font-variant-numeric: tabular-nums; }
+.draw-chip[aria-label="Bold"] { font-weight: 760; font-size: 12.5px; }
+.draw-chip[aria-label="Italic"] { font: italic 500 14px/1 Georgia, serif; }
+.draw-chip[aria-label="Underline"] { text-decoration: underline 1.5px; text-underline-offset: 2.5px; }
+.draw-chip[aria-label="Strikethrough"] { text-decoration: line-through 1.5px; }
+.draw-row:has(> .draw-chip[data-font]) { display: grid; grid-template-columns: repeat(3, 1fr); }
+.draw-chip[data-font] { height: 26px; min-width: 0; padding: 0 4px; }
+.draw-chip[data-font="dots"] { font-family: "Doto", var(--mono); font-weight: 800; font-size: 13px; }
+.draw-chip[data-font="round"] { font-family: "Nunito", var(--sans); font-weight: 650; font-size: 12px; }
+.draw-row:has(> .draw-size) { display: grid; grid-template-columns: 28px 1fr 28px; gap: 0; height: 26px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.draw-step { height: 100%; min-height: 0; margin: 0; padding: 0; display: grid; place-items: center; background: transparent; border: 0; border-radius: 0; color: var(--muted); font: 400 15px/1 var(--sans); cursor: pointer; transition: background var(--t-quick) var(--ease-std), color var(--t-quick) var(--ease-std); }
+.draw-step:hover { background: var(--hover); color: var(--fg); }
+.draw-size { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-inline: 1px solid var(--line); border-radius: 0; background: transparent; text-align: center; font: 500 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); appearance: textfield; outline: 0; }
+.draw-size::-webkit-inner-spin-button, .draw-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.draw-size:focus { background: var(--hover); }

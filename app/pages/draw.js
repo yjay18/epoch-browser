@@ -49,7 +49,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const look = () => { const s = getComputedStyle(document.documentElement), v = (n, d) => s.getPropertyValue(n).trim() || d; return { fg: v('--fg', '#ecebe6'), muted: v('--muted', '#8b8982'), accent: v('--accent', '#ff6a2b'), bg: v('--bg', '#09090a') }; };
   const fontStack = f => C.fontOf(f, hand, bodySans);
   const col = c => C.resolveColour(pal, c);
-  function repaper() { pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; inspKey = ''; bodySans = getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); root.classList.toggle('draw-hand', hand); for (const e of elements || []) cache.delete(e); }
+  function repaper() { pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; inspKey = ''; bodySans = getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); root.classList.toggle('draw-hand', hand); for (const e of elements || []) cache.delete(e); if (editing) { renderBlocks(editing, editorSelection(editing)); syncEditorStyle(); } }
   repaper();
   const measure = (text, size, fam = fontStack(), weight = 400, italic = false) => {
     const key = weight + String(italic) + fam + '\0' + text;
@@ -1697,10 +1697,14 @@ async function mount(root, api, id, { page = false } = {}) {
       const line = el('div',''), style = C.TEXT_STYLES[block.style || 'body'];
       for (const key of ['list','style','done']) if (block[key]) line.dataset[key] = block[key];
       number = block.list === 'number' ? number+1 : 0;
-      line.style.fontSize = b.size * cam.z * style.scale + 'px';
-      line.style.lineHeight = String(b.lh || 1.25);
+      // §319: the line box is the block's strut only (spans carry line-height 0), sized like the canvas line: its largest run
+      const basePx = b.size * cam.z * style.scale, big = block.runs.length ? Math.max(...block.runs.map(r => r.scale || 1)) : 1, lh = b.lh || 1.25;
+      line.style.fontSize = basePx * (block.list ? Math.max(1, big) : big) + 'px';
+      line.style.lineHeight = String(lh); line.style.setProperty('--base', basePx + 'px');
+      if (block.list) line.style.paddingInlineStart = 1.3 * basePx + 'px';
       if (block.list === 'check') {
         const check = el('span','draw-edit-check'); check.contentEditable = 'false';
+        Object.assign(check.style, { width: .62 * basePx + 'px', height: .62 * basePx + 'px', top: basePx * (.34 + (lh - 1.25) / 2) + 'px' });
         check.onmousedown = e => e.preventDefault();
         check.onclick = () => { const r = editorSelection(b); remember(b); block.done = !block.done; renderBlocks(b,r); };
         line.append(check);
@@ -1708,7 +1712,7 @@ async function mount(root, api, id, { page = false } = {}) {
       for (const run of block.runs) {
         const span = el('span','',run.text); span.dataset.run = '';
         for (const [k,v] of Object.entries(run)) if (k !== 'text') span.dataset[k] = v;
-        Object.assign(span.style,{ fontSize: b.size*cam.z*style.scale*(run.scale || 1)+'px', fontFamily:fontStack(run.font || b.font),
+        Object.assign(span.style,{ fontSize: b.size*cam.z*style.scale*(run.scale || 1)+'px', lineHeight:'0', fontFamily:fontStack(run.font || b.font),
           fontWeight:String(Math.max(run.b ? 700 : 400,style.weight)),fontStyle:run.i ? 'italic':'normal',
           textDecoration:[run.u && 'underline',run.strike && 'line-through'].filter(Boolean).join(' '),
           color:block.done ? col('muted') : run.colour ? col(run.colour) : block.style==='caption' ? col('muted') : '',
