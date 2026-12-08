@@ -8,6 +8,9 @@ module.exports = async ({ check, until, tabs, W, loaded, P0, invoke, mainExports
   try {
     settings.set('media', { ...saved, translateTo: '' });
     tab = tabs.create({ url: base + '/' }); await loaded(tab);
+    { const offer = () => wr.shellView.webContents.executeJavaScript("!document.getElementById('listenStart').hidden"), sound = audible => tabs.wcOf(tab).emit('audio-state-changed', { audible });
+      sound(true); check('Wave 5 Listen offers notes while the tab plays sound', !!await until(offer));
+      sound(false); await new Promise(r => setTimeout(r, 1500)); check('Wave 5 Listen notes offer stays through a pause in speech', await offer()); }
     check('Wave 5 Listen captions start on fake stream', (await C.begin(wr, 'captions', { tabId: tab })).ok);
     let wc = await overlay(), run = js => wc.executeJavaScript(js, true);
     check('Wave 5 Listen captions renderer is ready', !!await until(() => run("!!document.getElementById('captionLines')")));
