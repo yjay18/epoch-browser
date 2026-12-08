@@ -150,7 +150,8 @@ if (trustedPage?.startsWith('shell/') || trustedPage === 'pages/schedules-panel.
   lab: {open:()=>call('lab:open',{}),list:()=>call('lab:list',{}),stop:id=>call('lab:stop',{id})},
   agent: {
     ask: (question, prior) => call('agent:ask', prior?.length ? { question, prior } : { question }),
-    do: (goal,lab=false,background=false) => call('agent:do', { goal,lab:lab===true,background:background===true }), // background: ghost tabs (front screen otherwise)
+    steer: text => call('agent:steer', { text }),
+    do: (goal,lab=false,background=false,prior=[]) => call('agent:do', { goal,lab:lab===true,background:background===true,prior }), // background: ghost tabs (front screen otherwise)
     tldr: () => call('agent:tldr', {}),
     plan: goal => call('agent:plan', { goal }), // §206
     confirmReply: (id, ok) => call('agent:confirm-reply', { id, ok: ok === true }),

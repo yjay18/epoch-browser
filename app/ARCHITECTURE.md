@@ -14844,3 +14844,9 @@ any paid model (Dot's estimate until a price is known). A free Studio key is now
 than a paid key under-counted. Cached model rows never carried the provider's flag, so the change
 applies without a model refresh.
 
+
+## 322. Steering and follow-ups in both agent surfaces
+
+Docked chat required a matching renderer live pointer to send while busy. Main refused ordinary sends during a stream and deleted unread notes after the last step. Main now routes running sends into steering, declines waiting cards and recovers unread notes at completion. Consent cards record the reply offset when asked.
+
+The panel hid the field during runs, discarded submissions while busy and retained exchanges only for /ask and /tldr. The shell now accepts follow-ups during work. The /do loop consumes window-bound owner notes and accepts up to four previous exchanges as conversation context.

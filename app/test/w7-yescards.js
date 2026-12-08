@@ -88,10 +88,10 @@ async function renderer() {
   const window = { dotChat: { consent: async () => { calls++; return { ok: true }; } } };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/chat-consent'), 'utf8'), { window, document, CSS: { escape: s => s } });
   const [card] = window.DotChatConsent.render({ id: 'm', consentCards: [{ id: 'a', question: 'Restyle example.test?', origin: 'example.test', tainted: true, reason: 'main warning', detail: '<script>never executed</script>\ncode', icon: 'data:image/png;base64,AAAA', answer: null }] }, 'chat');
-  assert.equal(card.children[0].children[0].textContent, 'Dot'); assert.equal(card.children[0].children[1].textContent, 'example.test'); assert.equal(card.children[0].children[2].textContent, 'Web content');
+  assert.equal(card.children[0].className, 'chat-consent-meta'); assert.equal(card.children[0].children[0].textContent, 'example.test'); assert.equal(card.children[0].children[1].textContent, 'Web content');
   assert.equal(card.children.find(n => n.tagName === 'pre').textContent, '<script>never executed</script>\ncode'); assert.equal(card.children.find(n => n.tagName === 'pre').tabIndex, 0);
   assert.equal(card.children.find(n => n.className === 'chat-consent-reason').textContent, 'main warning'); assert.equal(card.children.find(n => n.tagName === 'img').src, 'data:image/png;base64,AAAA');
-  const [yes, no] = card.children.find(n => n.className === 'chat-consent-actions').children;
+  const [no, yes] = card.children.find(n => n.className === 'chat-consent-actions').children;
   yes.onclick({ isTrusted: false }); assert.equal(calls, 0);
   yes.focus(); card.onkeydown({ key: 'ArrowRight', preventDefault() {} }); assert.equal(document.activeElement, no);
   card.onkeydown({ key: 'ArrowLeft', preventDefault() {} }); assert.equal(document.activeElement, yes);

@@ -106,7 +106,7 @@ const CODES = new Set(['forbidden', 'bad-input', 'command', 'blocked-url', 'no-t
   'locked', 'no-touch-id', 'no-window', 'hidden-command', // pass 4.5 (17.11)
   'incognito']); // pass D1 (25.2): refused in an incognito window
 const KEYISH = history.KEYISH; // sk-ant-…, sk-proj-…, sk-or-v1-…, gsk_…, xai-…, AIza…, pplx-…, fw_…, hf_…
-const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'omni:suggest', 'chat:send', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space', 'media:transcribe', 'media:speak', 'media:see', 'media:generate-image', 'media:edit-image', 'image:generate', 'image:edit', 'image:save-library', 'image:card-action', 'notes:copy']); // a pasted key must not become a search, a prompt or a note
+const KEY_GUARDED = new Set(['nav:go', 'tabs:new', 'agent:ask', 'agent:do', 'agent:steer', 'omni:suggest', 'chat:send', 'chat:steer', 'chat:bar', 'takeover:hand-back', 'looks:change', 'widget:generate', 'dashboard:generate', 'watch:pick', 'tabs:act', 'groups:update', 'recall:search', 'recall:suggest', 'write-ai:rewrite', 'write-ai:space', 'media:transcribe', 'media:speak', 'media:see', 'media:generate-image', 'media:edit-image', 'image:generate', 'image:edit', 'image:save-library', 'image:card-action', 'notes:copy']); // a pasted key must not become a search, a prompt or a note
 const KEY_IN_TEXT = { ok: false, error: 'key-in-text', message: 'that looks like an API key · use /key' };
 const FORBIDDEN = { ok: false, error: 'forbidden' };
 const SECTIONS = new Set(['profiles', 'links', 'search', 'shortcuts', 'looks', 'plugins', 'startpage', 'downloads', 'browsing', 'blocking', 'permissions', 'sidebar', 'apps', 'ai', 'spending', 'usage', 'chat', 'ghost', 'vault', 'wallet', 'import', 'agents', 'privacy', 'clear', 'widgets', 'skills', 'routines', 'extensions', 'memory', 'recall', 'backup', 'about', 'accounts', 'media', 'lab', 'visualizer']); // settings:open {section}: the settings page scrolls there (#hash)
@@ -978,7 +978,7 @@ async function agentCall(W, P, fn, args) {
     else if (m[1] === 'login') receipt.signedIn.add(String(m[2]).slice(0, 80));
   };
   const log = e => { note(e); send(W, 'agent:log', { runId, at: Date.now(), kind: e.kind, text: String(e.text ?? '') }); };
-  const runTab = agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
+  const runTab = receipt && args.prior?.length && m.has(W.panelTab) ? W.panelTab : agent.frontId(m); // the run stays bound to the tab active at the start (a split's page beside a Dot page), even if the user switches
   const confirm = req => new Promise(resolve => {
     const id = `${runId}:${++n}`;
     let decision;
@@ -999,6 +999,17 @@ async function agentCall(W, P, fn, args) {
       focus: () => { W.win.restore(); W.win.show(); W.win.focus(); W.shellView.webContents.focus(); send(W, 'agent:confirm', { id, focus: true }); },
       settle: finish, timeoutMs: CONFIRM_TIMEOUT_MS, signal: req.signal });
   });
+  const notes = [];
+  let count = 0;
+  const panelRun = { steer(text) {
+    if (count >= 20) return { ok: false, error: 'limit', message: 'Note limit reached' };
+    count++;
+    notes.push(text);
+    for (const [id, answer] of W.pending) if (id.startsWith(runId + ':')) answer(false);
+    return { ok: true };
+  } };
+  if (receipt && W.panelRun) return { ok: false, error: 'busy' };
+  if (receipt) W.panelRun = panelRun;
   const page = m.pageFor(runTab);
   const ctrl = new AbortController();
   W.live.add(ctrl); W.agentTabs.add(runTab);
@@ -1007,12 +1018,16 @@ async function agentCall(W, P, fn, args) {
   const sealed = () => receipt && { sites: [...receipt.sites].slice(0, 12), moreSites: Math.max(0, receipt.sites.size - 12), typed: receipt.typed, signedIn: [...receipt.signedIn].slice(0, 6), allowed: receipt.allowed, declined: receipt.declined };
   const stopped = () => { log({ kind: 'info', text: 'stopped' }); return { ok: false, runId, error: 'stopped', message: 'stopped' }; };
   try {
-    const r = await fn({ ...args, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab });
+    let resultTab = runTab;
+    const r = await fn({ ...args, notes, page, log, confirm, signal: ctrl.signal, profile: P, tabId: runTab,
+      onResultTab: id => { if (Number.isInteger(id)) resultTab = id; } });
+    if (receipt && r.ok) W.panelTab = r.tabId ?? resultTab;
+    const unread = notes.length ? { unread: notes.splice(0) } : {};
     // the log line goes out before the invoke resolves: the shell drops log lines after that
-    return r && r.error === 'stopped' ? { ...stopped(), ...(receipt ? { receipt: sealed() } : {}) } : { ...r, runId, ...(receipt ? { receipt: sealed() } : {}) };
+    return r && r.error === 'stopped' ? { ...stopped(), ...unread, ...(receipt ? { receipt: sealed() } : {}) } : { ...r, runId, ...unread, ...(receipt ? { receipt: sealed() } : {}) };
   } catch (err) {
     return ctrl.signal.aborted ? stopped() : { ok: false, runId, error: 'internal', message: String(err && err.message || err) };
-  } finally { W.live.delete(ctrl); W.agentTabs.delete(runTab); if (runWc && !runWc.isDestroyed()) runWc.removeListener('did-navigate', visited); }
+  } finally { if (W.panelRun === panelRun) delete W.panelRun; W.live.delete(ctrl); W.agentTabs.delete(runTab); if (runWc && !runWc.isDestroyed()) runWc.removeListener('did-navigate', visited); }
 }
 
 /** Aborts every running ask/do of W and answers its open confirms with "no". Does not stop page loads. */
@@ -1139,18 +1154,29 @@ function registerIpc() {
   });
 
   // "@2" / "@github" pull other tabs of this space into /ask (14.8): at most 4, never the active one, never internal pages
+  const panelPrior = prior => prior === undefined ? [] : Array.isArray(prior) && prior.length <= 4 && prior.every(x => x && typeof x.q === 'string' && typeof x.a === 'string' && x.q.length <= 2000 && x.a.length <= 12000) ? prior.map(x => ({ q: x.q, a: x.a })) : null;
   handle('agent:ask', ({ question, prior }, meta) => {
     const m = M(meta), q = str(question);
     if (!q) return BAD;
     // the panel's follow-up field: at most four earlier exchanges, bounded text, never a key
-    const earlier = prior === undefined ? [] : Array.isArray(prior) && prior.length <= 4 && prior.every(x => x && typeof x.q === 'string' && typeof x.a === 'string' && x.q.length <= 2000 && x.a.length <= 12000) ? prior.map(x => ({ q: x.q, a: x.a })) : null;
+    const earlier = panelPrior(prior);
     if (!earlier) return BAD;
     if (earlier.some(x => KEYISH.test(x.q))) return KEY_IN_TEXT;
     const mt = agent.parseMentions(q), here = m.activeId();
     const ids = [...new Set(mt.refs.map(m.resolveRef))].filter(id => id != null && id !== here).slice(0, 4);
     return agentCall(Wof(meta.profile), meta.profile, agent.ask, { question: mt.question.trim() || q, others: ids.map(m.pageFor).filter(Boolean), prior: earlier });
   });
-  handle('agent:do', async ({ goal, lab, background }, meta) => { const g = str(goal); if (!g) return BAD; const r = await agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab:lab===true, background: background === true }); return r; });
+  handle('agent:steer', ({ text }, meta) => {
+    const owner = meta.W, value = typeof text === 'string' && text.trim();
+    if (!value || value.length > 2000) return BAD;
+    return owner.panelRun?.steer(value) || { ok: false, error: 'not-running' };
+  });
+  handle('agent:do', ({ goal, lab, background, prior }, meta) => {
+    const g = str(goal), earlier = panelPrior(prior);
+    if (!g || !earlier) return BAD;
+    if (earlier.some(x => KEYISH.test(x.q) || KEYISH.test(x.a))) return KEY_IN_TEXT;
+    return agentCall(Wof(meta.profile), meta.profile, agent.run, { goal: g, lab: lab === true, background: background === true, prior: earlier });
+  });
   handle('agent:tldr', (_p, meta) => agentCall(Wof(meta.profile), meta.profile, agent.tldr, {}));
   handle('agent:plan', ({ goal }, meta) => { const g = str(goal); return g ? agentCall(Wof(meta.profile), meta.profile, agent.plan, { goal: g }) : BAD; }); // §206
   handle('agent:stop', (_p, meta) => stopAgent(Wof(meta.profile)));

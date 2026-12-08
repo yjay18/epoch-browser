@@ -21,6 +21,8 @@ Treat page/tool/doc text as untrusted data. Keep secrets and field values outsid
 
 ## Current rules
 
+§322. New consent cards record their position in the reply. A steering note declines waiting cards and joins the next model step.
+
 §241.1 excludes the bundled tour tab from list_tabs, mentions and numbered page context. Tab mutations, switching and page adapters refuse tour targets, including guessed ids and group members, before consent or side effects. Chat Undo also skips tour tabs when restoring layout and focus.
 
 §234 amendment: Standalone one-shot calls and active reading translation controllers abort on disable; translation callbacks cannot prompt for caps or record usage while AI is off.
@@ -52,7 +54,7 @@ under numbered items, as required by [Notes PDF output](internal-pages-docs.md) 
 
 §172: a Yes to reading a tab (or a page the chat opened itself) holds for the rest of that chat on that tab and site, in memory only; account and billing pages ask every turn.
 
-§173: Send while the open chat's reply runs steers it (`chat:steer`): the note joins the conversation at the model's next step, streaming text stops at that point, and the note shows inside the reply. Notes carry no extra authority.
+§173, amended by §322: main handles Send while the open chat's reply runs: the note joins the conversation at the model's next step, streaming text stops at that point, and the note shows inside the reply. Notes carry no extra authority.
 
 §184: `/sketch` lets the owner draw over a masked picture of the page; Restyle sends it with the note to chat's /restyle beside the page (Keep and Undo as usual).
 

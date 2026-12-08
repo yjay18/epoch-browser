@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§322. The follow-up field accepts input during panel runs. /do sends bounded prior exchanges on follow-up.
+
 §318 gives the typed slash menu, omnibox suggestions, the `/` catalog and the site shield the Settings glass look under every theme and material (`shell/glass-menus.css`, loaded after the material sheets; doubled ids, three for the shield switches). The page is another view, so these panels are opaque, never blurred. Every `role=switch` row in the shield draws the Settings switch at its right; ids, text, order and handlers stay as they were.
 
 §283 uses a native Windows title bar overlay, auto-hidden app menu, Ctrl shortcuts, argv links and local startup diagnostics.

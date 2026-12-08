@@ -2,7 +2,7 @@
 'use strict';
 const { randomUUID } = require('node:crypto');
 const DECLINED = 'Owner declined; do not retry this action on this target in this turn';
-const INSTRUCTIONS = 'Restyle context and CSS drafts need no card; the owner decides with Keep, Undo or Compare in the bar. For other actions not explicitly requested, call the tool: Dot shows a Yes/No card inside your reply and waits for the owner. Never ask the owner to type a permission phrase or find a separate prompt. A decline is final for that action and target this turn.';
+const INSTRUCTIONS = 'Restyle context and CSS drafts need no card; the owner decides with Keep, Undo or Compare in the bar. For other actions not explicitly requested, call the tool: Dot shows a Yes/No card inside your reply and waits for the owner. Never ask the owner to type a permission phrase or find a separate prompt. An owner note that arrives mid-task overrides the current plan. A decline is final for that action and target this turn.';
 const text = value => String(value || '').replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 1200).trim();
 const quote = value => '“' + text(value).replace(/\s+/g, ' ').trim().slice(0, 160) + '”'; // page or model words, set apart and capped
 const detail = value => String(value || '').slice(0, 70000);
@@ -15,7 +15,7 @@ function fields(c) {
     ...(host(c.origin) ? { origin: host(c.origin) } : {}), ...(c.tainted === true ? { tainted: true } : {}), ...(icon(c.icon) ? { icon: icon(c.icon) } : {}) };
 }
 function clean(cards) {
-  return Array.isArray(cards) ? cards.slice(0, 10).filter(c => c && typeof c.id === 'string' && /^[a-f0-9-]{36}$/.test(c.id) && typeof c.question === 'string').map(c => ({ id: c.id, ...fields(c), answer: c.answer === 'Yes' ? 'Yes' : 'No' })) : [];
+  return Array.isArray(cards) ? cards.slice(0, 10).filter(c => c && typeof c.id === 'string' && /^[a-f0-9-]{36}$/.test(c.id) && typeof c.question === 'string').map(c => ({ id: c.id, ...(Number.isInteger(c.order) ? { order: c.order } : {}), ...(Number.isInteger(c.at) && c.at >= 0 ? { at: c.at } : {}), ...fields(c), answer: c.answer === 'Yes' ? 'Yes' : 'No' })) : [];
 }
 function turn({ chatId, message, signal, running, changed, source, tainted = () => false, timeoutMs = 300000 }) {
   const decisions = new Map(), waiting = new Map(), declines = new Map();
@@ -42,7 +42,7 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
     let settle;
     const result = new Promise(resolve => { settle = resolve; });
     if (cacheYes) decisions.set(key, result);
-    const card = { id: randomUUID(), ...fields({ ...presentation, tainted: tainted(), question: question || action + (target ? ' ' + quote(target) : '') + '?' }), answer: null };
+    const card = { id: randomUUID(), order: (message.consentCards?.length || 0) + (message.steers?.length || 0), at: (message.text || '').length, ...fields({ ...presentation, tainted: tainted(), question: question || action + (target ? ' ' + quote(target) : '') + '?' }), answer: null };
     (message.consentCards ||= []).push(card);
     const cancel = () => finish(null);
     const timer = setTimeout(cancel, timeoutMs); timer.unref?.();
@@ -60,6 +60,7 @@ function turn({ chatId, message, signal, running, changed, source, tainted = () 
   }
   return {
     ask,
+    declineWaiting() { for (const finish of [...waiting.values()]) finish(false); },
     browser: async req => await ask(req.action, req.scope || JSON.stringify([req.target, req.question || req.reason]), { question: req.question, detail: req.detail, reason: req.reason, origin: req.origin, signal: req.signal, cacheYes: tabs.has(req.action) && req.action !== 'open_tab' }) === true,
     async prompt(req, options = {}) {
       const yes = req.choices?.find(c => ['yes', 'continue', 'allow', 'add'].includes(c.id));

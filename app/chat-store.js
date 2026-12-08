@@ -183,6 +183,9 @@ function clean(c) {
     if (typeof m.context === 'string') x.context = m.context.slice(0, PAGE_LIMIT + 4 * OTHER_LIMIT + 2000);
     if (Array.isArray(m.memories)) x.memories = m.memories.filter(id => ID_RE.test(id)).slice(0, 10);
     if (Array.isArray(m.docs)) x.docs = m.docs.filter(d => require('./docs').idOK(d?.id) && require('./docs').titleOK(d.title)).slice(-50).map(({ id, title }) => ({ id, title }));
+    if (Array.isArray(m.steers)) x.steers = m.steers.slice(0, 20).filter(n => typeof n?.text === 'string').map(n => ({
+      text: n.text.slice(0, MAX_TEXT), ...(Number.isInteger(n.at) ? { at: n.at } : {}), ...(Number.isInteger(n.order) ? { order: n.order } : {})
+    }));
     if (Array.isArray(m.consentCards)) x.consentCards = consentCards.clean(m.consentCards);
     if (Array.isArray(m.toolSteps)) x.toolSteps = toolSteps.clean(m.toolSteps).map(r => ({ ...r, state: r.state === 'running' ? 'error' : r.state }));
     if(Array.isArray(m.widgetSteps))x.widgetSteps=m.widgetSteps.slice(0,128).map(r=>({title:short(r?.title,120),text:short(r?.text,200)}));
@@ -705,7 +708,7 @@ function create(c = {}) {
     if (p.chatId != null) {
       chat = chats.find(c => c.id === p.chatId);
       if (!chat) return { ok: false, error: 'not-found', message: 'that chat is gone' };
-      if (streams.has(chat.id)) return { ok: false, error: 'busy', message: 'still answering · stop it first' };
+      if (streams.has(chat.id)) return steer(chat.id, text);
       if (chat.messages.length >= MAX_MSGS - 1) return bad('this chat is full · start a new one');
     }
     const dashboard = attachedDashboard(p, chat), now = Date.now();
@@ -718,7 +721,7 @@ function create(c = {}) {
     if (typeof p.background === 'boolean') chat.background = p.background;
     const user = { id: 'm' + hex(4), role: 'user', text, at: now };
     const reply = { id: 'm' + hex(4), role: 'assistant', text: '', at: now, usd: 0, instant: true, streaming: true };
-    const ctrl = new AbortController(); streams.set(chat.id, ctrl);
+    const ctrl = new AbortController(); ctrl.reply = reply; streams.set(chat.id, ctrl);
     const consent = consentCards.turn({ chatId: chat.id, message: reply, source: sender || (p.fromBar ? require('./profiles').windowOf(prof)?.dock?.webContents : null), tainted: () => !!chat.messages.some(m => m.tabTainted || m.dashboardTainted || m.wire?.length || m.refs?.length), signal: ctrl.signal, running: () => streams.get(chat.id) === ctrl,
       changed: () => { persist(); emit('chat:update', { kind: 'consent', chatId: chat.id, messageId: reply.id, consentCards: reply.consentCards }); } });
     consents.set(chat.id, consent);
@@ -746,14 +749,16 @@ function create(c = {}) {
     } catch (e) { if (e.code === 'stopped') { r = { ok: false, error: 'stopped', message: 'stopped' }; reply.stopped = true; } else { r = { ok: false, error: 'refused', message: e.message }; reply.error = short(e.message, 300); } }
     finally { viewer?.end(); consent.dispose(); consents.delete(chat.id); streams.delete(chat.id); delete reply.streaming; }
     if (chat.contextWire) chat.contextWire.push(...toWire([user, reply], Infinity));
+    const unread = takeNotes(chat, reply, ctrl);
     persist(); emit('chat:update', { kind: 'done', chatId: chat.id, message: pub(reply) });
+    finishNotes(unread, chat, reply, p, pageTabs, ownerWindow, sender, ctrl);
     offerTabEdits(edits, prompt);
     return { ok: r.ok, ...(r.ok ? {} : { error: r.error, message: r.message }), instant: true, chatId: chat.id, messageId: reply.id, usd: 0, inTokens: 0, outTokens: 0, total: chatUsd(chat) };
   }
 
   async function send(p, pageTabs = tabsOf(), ownerWindow, sender) {
   if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
-    if (typeof p.chatId === 'string') consents.get(p.chatId)?.close();
+    if (streams.has(p.chatId)) return steer(p.chatId, p.text);
     let attached;
     try { attached = resolveRefs(typeof p.text === 'string' ? p.text.trim() : '', ownerWindow, pageTabs, p.mentions, p.mentionSpans); }
     catch (e) { return bad(e.message); }
@@ -805,7 +810,7 @@ function create(c = {}) {
     if (p.chatId != null) {
       chat = chats.find(c => c.id === p.chatId);
       if (!chat) return { ok: false, error: 'not-found', message: 'that chat is gone' };
-      if (streams.has(chat.id)) return { ok: false, error: 'busy', message: 'still answering · stop it first' };
+      if (streams.has(chat.id)) return steer(chat.id, text);
       if (chat.messages.length >= MAX_MSGS - 1) return bad('this chat is full · start a new one');
     }
     let dashboard=attachedDashboard(p,chat);
@@ -837,6 +842,7 @@ function create(c = {}) {
       model: sel.model,
       streaming: true
     };
+    ctrl.reply = reply;
     const steps = toolSteps.recorder(reply, rows => emit('chat:update', { kind: 'tool-steps', chatId: chat.id, messageId: reply.id, toolSteps: rows, stepSymbols }));
     let usd = 0,
       inTokens = 0,
@@ -1116,7 +1122,7 @@ function create(c = {}) {
         }
         const notes = steering.get(chat.id)?.splice(0) || [];
         if (notes.length) { // §173: the owner's notes join the conversation where the model is now
-          const note = { type: 'text', text: notes.map(n => n.text).join('\n\n') }, last = wire.at(-1);
+          const note = { type: 'text', text: notes.map(n => 'Owner, while you were working: ' + n.text).join('\n\n') }, last = wire.at(-1);
           if (last?.role === 'user') last.content = [...(Array.isArray(last.content) ? last.content : [{ type: 'text', text: String(last.content) }]), note];
           else wire.push({ role: 'user', content: [note] });
           for (const n of notes) n.at = reply.text.length;
@@ -1391,7 +1397,7 @@ function create(c = {}) {
           reply.text += (reply.text ? '\n' : '') + status;
           lastTurnText = status;
           emit('chat:delta', { chatId: chat.id, messageId: reply.id, text: '\n' + status });
-          if(bad||t.name==='change_look')break; // a widget's report/picture must reach the model before it finishes
+          if ((bad || t.name === 'change_look') && !steering.get(chat.id)?.length) break; // a widget's report/picture must reach the model before it finishes
         }
         require('./lab').cost(prof, tk?.id, usd);
       }
@@ -1481,17 +1487,40 @@ function create(c = {}) {
       delete reply.streaming;
       delete reply.taskId;
       streams.delete(chat.id);
-      steering.delete(chat.id);
+      const unread = takeNotes(chat, reply, ctrl);
       chat.at = Date.now();
       persist();
       emit('chat:update', { kind: 'done', chatId: chat.id, message: pub(reply) });
+      finishNotes(unread, chat, reply, p, pageTabs, ownerWindow, sender, ctrl);
+    }
+  }
+
+  function takeNotes(chat, reply, ctrl) {
+    const notes = [...(steering.get(chat.id) || []), ...(ctrl.afterTurn || [])];
+    steering.delete(chat.id);
+    if (notes.length && reply.steers) reply.steers = reply.steers.filter(n => !notes.includes(n));
+    return notes;
+  }
+
+  async function finishNotes(notes, chat, reply, p, pageTabs, ownerWindow, sender, ctrl) {
+    const restore = unread => emit('chat:update', { kind: 'draft', chatId: chat.id, text: unread.map(n => n.text).join('\n\n') });
+    if (!notes.length) return;
+    if (ctrl.signal.aborted || reply.error || reply.paused) return restore(notes);
+    for (const [index, note] of notes.entries()) {
+      try {
+        const result = await send({ chatId: chat.id, text: note.text, provider: p.provider, model: p.model, background: p.background }, pageTabs, ownerWindow, sender);
+        if (!result.ok || result.stopped) {
+          const unread = notes.slice(result.messageId ? index + 1 : index);
+          if (unread.length) restore(unread);
+          return;
+        }
+      } catch { restore(notes.slice(index)); return; }
     }
   }
 
   async function barSend(text, pageTabs = tabsOf(), extra = {}) { // extra: { selectionId } (§184: a sketch picture)
     await ready;
-    if (barChatId) consents.get(barChatId)?.close();
-    if (barChatId && streams.has(barChatId)) return { ok: false, error: 'busy', message: 'Still answering' };
+    if (barChatId && streams.has(barChatId)) return send({ chatId: barChatId, text }, pageTabs);
     const cat = catalog(),
       choice =
         cat.pick ||
@@ -1576,15 +1605,20 @@ function create(c = {}) {
   function stop(chatId) { const s = streams.get(idArg(chatId)); if (s) s.abort(); return { ok: true, stopped: !!s }; }
   /** §173: a note while a reply runs. The model reads it at its next step; it adds words, never permissions (cards still ask). */
   function steer(chatId, input) {
-    const chat = find(chatId), reply = chat?.messages.at(-1), text = typeof input === 'string' ? input.trim() : '';
+    const chat = find(chatId), reply = streams.get(chatId)?.reply, text = typeof input === 'string' ? input.trim() : '';
     if (!text) return bad('type a message first');
     if (text.length > MAX_TEXT) return bad('that message is too long (16 000 characters at most)');
-    if (!chat || !streams.has(chat.id) || !reply?.streaming || (reply.steers?.length || 0) >= 20) return { ok: false, error: 'not-running', message: 'Nothing is answering' };
-    const note = { text };
+    if (!chat || !streams.has(chat.id) || !reply?.streaming) return { ok: false, error: 'not-running', message: 'Nothing is answering' };
+    const note = { text, order: (reply.steers?.length || 0) + (reply.consentCards?.length || 0) };
+    consents.get(chat.id)?.declineWaiting();
+    if ((reply.steers?.length || 0) >= 20) {
+      (streams.get(chatId).afterTurn ||= []).push(note);
+      return { ok: true, steered: true, chatId, messageId: reply.id };
+    }
     (reply.steers ||= []).push(note);
     (steering.get(chat.id) || steering.set(chat.id, []).get(chat.id)).push(note);
     emit('chat:update', { kind: 'steer', chatId: chat.id, messageId: reply.id, steers: reply.steers });
-    return { ok: true };
+    return { ok: true, steered: true, chatId, messageId: reply.id };
   }
   async function getChat(id) {
     await ready;
@@ -2405,7 +2439,12 @@ if (require.main === module) {
         }
         assert.ok(waiting?.question.startsWith('Edit '), 'the next web-tab turn asks even in the same conversation');
         assert.equal(store.get(other.id).markdown, 'Other before updated');
-        await C.stop(result.chatId); await elsewhere;
+        pageScript.push({ text: 'Changed plan' });
+        assert.equal((await C.send({ chatId: result.chatId, text: 'Leave the note alone' })).ok, true);
+        await elsewhere;
+        assert.equal(waiting.answer, 'No');
+        assert.ok(JSON.stringify(reqs.at(-1).body.messages.at(-1)).includes('Owner, while you were working: Leave the note alone'));
+        assert.equal(store.get(other.id).markdown, 'Other before updated');
         const next = reqs.slice(nextAt).find(r => r.body.tools)?.body;
         assert.ok(!JSON.stringify(next.system).includes(require('./docs-tools').NOTES_INSTRUCTIONS), 'moving into Notes after Send grants nothing');
         await C.remove(result.chatId); store.remove(note.id); store.remove(other.id);
@@ -2644,13 +2683,37 @@ if (require.main === module) {
         assert.ok(r.ok, JSON.stringify(r));
         const reply = C._chats().find(c => c.id === r.chatId).messages.at(-1);
         assert.equal(reqs.length, n0 + 2, 'one more model step');
-        assert.ok(JSON.stringify(reqs.at(-1).body.messages.at(-1)).includes('Use plan B'), 'the note reaches the next step');
+        assert.ok(JSON.stringify(reqs.at(-1).body.messages.at(-1)).includes('Owner, while you were working: Use plan B'), 'the note reaches the next step');
         assert.equal(reply.text, 'Plan B it is', 'the stopped text is not kept past the note');
-        assert.deepEqual(reply.steers, [{ text: 'Use plan B', at: 0 }]);
+        assert.deepEqual(reply.steers, [{ text: 'Use plan B', at: 0, order: 0 }]);
         assert.ok(sent.some(([ch, d]) => ch === 'chat:update' && d.kind === 'steer' && d.chatId === r.chatId), 'the page sees the note');
         assert.equal(C.steer(r.chatId, 'Too late').ok, false, 'nothing to steer once the reply ends');
         assert.equal(C.steer(r.chatId, '').ok, false);
       }
+      for (const stop of [false, true]) {
+        const original = fakeCtx.sendTo;
+        let submitted, finished;
+        const secondDone = new Promise(resolve => { finished = resolve; });
+        fakeCtx.sendTo = (name, ch, d) => {
+          original(name, ch, d);
+          if (!submitted && d.kind === 'lab') {
+            submitted = C.send({ chatId: d.chatId, text: 'Late owner words' });
+            if (stop) C.stop(d.chatId);
+          } else if (d.kind === 'done' && d.message.text === 'Second turn') finished();
+        };
+        try {
+          pageScript.push({ text: 'First turn' });
+          if (!stop) pageScript.push({ text: 'Second turn' });
+          const r = await C.send({ provider: 'anthropic', model: 'claude-haiku-5-5', text: 'Start fixture' });
+          assert.equal((await submitted).ok, true);
+          if (stop) assert(sent.some(([, d]) => d.kind === 'draft' && d.chatId === r.chatId && d.text === 'Late owner words'));
+          else {
+            await Promise.race([secondDone, new Promise((_, reject) => setTimeout(() => reject(Error('Late turn timed out')), 5000).unref())]);
+            assert.equal(C._chats().find(c => c.id === r.chatId).messages.at(-2).text, 'Late owner words');
+          }
+        } finally { fakeCtx.sendTo = original; }
+      }
+
       // Titles share the normal request, survive encrypted reload, and never enter either stored transcript.
       for (const [provider, model] of [['anthropic', 'claude-sonnet-5'], ['anthropic', 'claude-haiku-5-5'], ['openrouter', 'x/y:free']]) {
         realProviders._setBase(provider, { baseUrl: base });

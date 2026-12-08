@@ -1188,13 +1188,13 @@ function addHandBack(blocks, hb) { blocks.push({ type: 'text', text: hb.text }, 
  */
 async function run(opts) {
   if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
-  if (!opts.voiceTainted && !opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
+  if (!opts.prior?.length && !opts.voiceTainted && !opts.routine && !opts.lab && quickIntent(opts.goal)) { // simple commands are instant: one direct action, no browsing loop
     const r = await quick({ text: opts.goal, profile: opts.profile, log: opts.log || (() => {}), confirm: opts.confirm, signal: opts.signal });
     if (r) return r.ok ? { ...r, steps: 1, instant: true, spend: spendOf({}) } : r;
   }
   return runLoop(opts);
 }
-function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, personalValues = [], voiceTainted = false }) {
+function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, signal, inTab, profile, tabId, lab = false, background = false, unattended = false, scheduled = false, routine = false, dryRun = false, budget, onCost, onGhost, onTask, onResultTab, personalValues = [], voiceTainted = false }) {
   const safetyStart = require('./safe-browsing').warningVersion();
   const P = profileOr(profile);
   return exclusive({ cheap: goal.length < 80 && SINGLE_CLICK.test(goal), job: routine ? '' : 'agent' }, P, async sel => {
@@ -1295,7 +1295,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         : /^https?:/i.test(pg.url()) ? `The current tab is ${pg.url()} ("${pg.title()}").` : 'The tab is empty; navigate first.';
       const ghostNote = inGhost ? ' You work in a ghost tab: a hidden tab the user can watch and take over.'
         : ' You work on the visible screen: the user sees every step and may take over.';
-      messages = [{ role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
+      messages = [...prior.flatMap(x => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.a }]), { role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
       if (P?.dir && !P.incognito) await require('./memories').of(P).ready;
       skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
@@ -1332,7 +1332,9 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
           if (hit) usage.raise({ ...hit, taskId: task.taskId }, q.usd || 0);
           say({ kind: 'info', text: `step cap raised to ${limit}${hit ? ' · spending cap raised' : ''} · going on` });
         } else if (!routine && cfg.checkIn > 0 && turn > 0 && turn % cfg.checkIn === 0) checkCard = checkIn({ P, tk, goal, n: turn, task, prev: checkCard });
+        for (const text of notes.splice(0)) lastUserBlocks(messages).push({ type: 'text', text: 'Owner, while you were working: ' + text });
         const res = await callModel(sel, req, task);
+        if (notes.length) continue;
         if (res.stop_reason === 'refusal') return { ok: false, error: 'refused', message: `${sel.p.who || 'the model'} declined this request` };
         if (res.stop_reason === 'max_tokens') return { ok: false, error: 'api', message: 'the response was cut off' };
         messages.push({ role: 'assistant', content: res.content }); // unchanged, thinking blocks included
@@ -1340,6 +1342,7 @@ function runLoop({ goal, page, log = () => {}, confirm, signal, inTab, profile, 
         if (res.stop_reason !== 'tool_use') {
           if (res.stop_reason === 'end_turn' || res.stop_reason === 'stop_sequence') {
             env.done = true;
+            if (!env.page.isGhost) onResultTab?.(env.page.tabId);
             const docResult = writtenDocs.size ? { docs: [...writtenDocs.values()] } : {};
             if (!env.page.isGhost) return { ok: true, summary: said || 'done', ...docResult, steps, spend: spendOf(task) };
             log({ kind: 'info', text: `finished in a ghost tab at ${short(env.page.url(), 160)}` });
@@ -3002,6 +3005,19 @@ if (require.main === module && process.argv.includes('--selftest')) {
       return gates[k] ? gates[k].then(() => replies.shift()) : Promise.resolve(replies.shift() || { stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }] });
     } });
     const lastUser = n => seenReqs[n].at(-1).content;
+
+    {
+      const notes = [];
+      let release;
+      setProvider(scriptedP([{ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Old plan' }] }], { 1: new Promise(r => { release = r; }) }));
+      const pending = run({ goal: 'Compare shapes', page, log, confirm, notes, prior: [{ q: 'Earlier goal', a: 'Earlier summary' }] });
+      await until(() => seenReqs.length === 1, 'first request with prior');
+      notes.push('Compare circles');
+      release();
+      assert.equal((await pending).ok, true);
+      assert.equal(seenReqs[0][1].content, 'Earlier summary');
+      assert.equal(lastUser(1).at(-1).text, 'Owner, while you were working: Compare circles');
+    }
 
     // 30. a pause while a reply is in flight: it arrives, its tool calls never run, the provider hears nothing until hand back
     let openGate; const g1 = new Promise(r => { openGate = r; });

@@ -9,10 +9,10 @@
         if (old && old.dataset.answer === (card.answer || '')) return old;
         const box = node('section', 'chat-consent'); box.dataset.consent = card.id; box.dataset.answer = card.answer || '';
         box.setAttribute('aria-label', 'Dot: ' + card.question);
-        const header = node('div', 'chat-consent-header'); header.append(node('strong', '', 'Dot'));
+        const header = node('div', 'chat-consent-meta');
         if (card.origin) header.append(node('span', 'mono', card.origin));
         if (card.tainted) header.append(node('span', 'chat-consent-chip', 'Web content'));
-        box.append(header);
+        if (card.origin || card.tainted) box.append(header);
         if (card.icon) { const img = node('img', 'chat-consent-icon'); img.alt = ''; img.src = card.icon; box.append(img); }
         box.append(node('div', 'chat-consent-question', card.question));
         if (card.reason) box.append(node('div', 'chat-consent-reason', card.reason));
@@ -28,8 +28,8 @@
             } catch { box.append(node('span', 'err', 'Could not answer')); }
             document.getElementById('input').focus();
           }
-          for (const [label, yes] of [['Yes', true], ['No', false]]) {
-            const b = node('button', 'btn small' + (yes ? ' consent-yes' : ''), label); b.type = 'button';
+          for (const [label, yes] of [['No', false], ['Yes', true]]) {
+            const b = node('button', yes ? 'consent-yes' : 'consent-no', label); b.type = 'button';
             b.onclick = e => { if (e.isTrusted) answer(yes); }; actions.append(b);
           }
           box.append(actions);

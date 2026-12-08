@@ -146,15 +146,18 @@ function fillReply(node, m) {
   const body = el('div', 'md');
   // §173: notes the owner sent while this reply ran sit where the model read them (or at the end until it does)
   const notes = Array.isArray(m.steers) ? m.steers.filter(n => n && typeof n.text === 'string') : [];
+  const cards = window.DotChatConsent.render(m, S.chatId, node);
+  const anchors = [...cards.map((element, i) => ({ at: m.consentCards[i].at, order: m.consentCards[i].order ?? -1, element })),
+    ...notes.map(n => ({ at: n.at, order: n.order ?? 0, element: el('div', 'steer-note', '', el('p', 'bubble', n.text)) }))];
   let from = 0;
-  if (!notes.length && m.text) body.append(md(m.text, !!m.streaming)), from = m.text.length;
-  for (const n of notes.filter(n => Number.isInteger(n.at)).sort((a, b) => a.at - b.at)) {
-    const at = Math.min(Math.max(n.at, from), (m.text || '').length);
-    if (at > from) body.append(md(m.text.slice(from, at)));
-    body.append(el('div', 'steer-note', '', el('p', 'bubble', n.text))); from = at;
+  const text = m.text || '';
+  for (const anchor of anchors.filter(a => Number.isInteger(a.at)).sort((a, b) => a.at - b.at || a.order - b.order)) {
+    const at = Math.min(Math.max(anchor.at, from), text.length);
+    if (at > from) body.append(md(text.slice(from, at)));
+    body.append(anchor.element);
+    from = at;
   }
-  if ((m.text || '').length > from) body.append(md(m.text.slice(from), !!m.streaming));
-  for (const n of notes.filter(n => !Number.isInteger(n.at))) body.append(el('div', 'steer-note', '', el('p', 'bubble', n.text)));
+  if (text.length > from) body.append(md(text.slice(from), !!m.streaming));
   for (const d of m.docs || []) { const exists = docIds.has(d.id), chip = el(exists ? 'a' : 'span', 'doc-chip', '▤ ' + (docTitles.get(d.id) ?? d.title)); if (exists) { chip.href = 'dot://docs/' + d.id; chip.onclick = e => { e.preventDefault(); api.openLink(chip.href, S.chatId); }; } body.append(chip); }
   if (m.restyle?.pass) body.append(el('p', 'restyle-progress mono', 'Restyling · pass ' + m.restyle.pass + ' of 3'));
   if (m.restyle?.ready) {
@@ -178,7 +181,7 @@ function fillReply(node, m) {
     line.append(undo); body.append(line);
   }
   body.append(...window.DotChatSchedules.render(m, S.chatId, node));
-  body.append(...window.DotChatConsent.render(m, S.chatId, node));
+  body.append(...anchors.filter(a => !Number.isInteger(a.at)).map(a => a.element));
   const steps = window.DotChatSteps.render(m, node);
   const live = liveNode(m);
   node.replaceChildren(...(steps ? [steps] : []), body, ...window.DotChatContext.render(m, async button => {
@@ -515,12 +518,22 @@ function setBusy(on) {
   renderAction();
   $('stop').hidden = !on;
 }
+let startingChat;
 async function send() {
   const text = $('input').value.trim();
-  if (text && steerable()) { // §173: a message while the reply runs steers it
-    const r = await call(api.steer(S.chatId, text));
-    if (!r.ok) return status(errText(r), true), '';
-    $('input').value = ''; autosize(); renderAction(); return '';
+  if (text && S.busy && !S.chatId && startingChat) {
+    if (text !== startingChat.text) { startingChat.notes.push(text); $('input').value = ''; autosize(); renderAction(); }
+    return '';
+  }
+  if (text && S.busy && S.chatId) {
+    const chatId = S.chatId;
+    $('input').value = ''; autosize(); renderAction();
+    const r = await call(api.send(text, { chatId, model: currentModel(), provider: S.provider }));
+    if (!r.ok && S.chatId === chatId) {
+      $('input').value = [text, $('input').value].filter(Boolean).join('\n');
+      autosize(); renderAction(); status(errText(r), true);
+    }
+    return '';
   }
   if (!text || S.busy) return;
   S.model = currentModel();
@@ -529,9 +542,18 @@ async function send() {
   S.nonce = Math.random().toString(36).slice(2);
   setBusy(true);
   const sentFor = S.chatId;
+  const pending = !sentFor && (startingChat = { nonce: S.nonce, notes: [], text });
   if(/^\/lab\s/i.test(text)){$('lab').checked=true;document.body.classList.add('lab-on');}
   const r = await call(api.send(text, { ...mention?.payload(true), chatId: S.chatId || undefined, continueFrom: S.continueFrom, dashboardId:S.dashboardId || undefined, provider: S.provider, model: S.model, nonce: S.nonce, selectionId: selection?.id,lab:document.getElementById('lab').checked, background: $('bg').checked }));
-  if (S.chatId === (r.chatId || sentFor)) setBusy(false); // the reply itself arrives through chat:update 'done'
+  if (pending && startingChat === pending) {
+    startingChat = null;
+    if (pending.notes.length) { $('input').value = [pending.text, ...pending.notes, $('input').value].filter(Boolean).join('\n'); autosize(); renderAction(); }
+  }
+  if (r.steered) {
+    if (S.chatId === sentFor && $('input').value.trim() === text) { $('input').value = ''; autosize(); renderAction(); }
+    return '';
+  }
+  if (S.chatId === (r.chatId || sentFor) && (!S.live || S.live.messageId === r.messageId)) setBusy(false); // the reply itself arrives through chat:update 'done'
   if (!r.ok && r.error !== 'stopped') status(errText(r), true); // before the start event the draft stays in the box
   loadList();
   if (!r.ok) return '';
@@ -543,7 +565,6 @@ async function send() {
   }
   return reply?.text || '';
 }
-function steerable() { return S.busy && !!S.chatId && S.live?.chatId === S.chatId; }
 async function stop() {
   const id = S.chatId; if (!id) return;
   const r = await call(api.stop(id));
@@ -586,7 +607,14 @@ function listen() {
       if (typeof d.taskId === 'string') d.reply.taskId = d.taskId;
       S.messages.push(d.user, d.reply);
       S.live = { chatId: d.chatId, messageId: d.reply.id };
-      $('input').value = '';
+      if (startingChat && startingChat.nonce === d.nonce) {
+        const pending = startingChat;
+        startingChat = null;
+        if ($('input').value.trim() === pending.text) $('input').value = '';
+        for (const text of pending.notes) call(api.send(text, { chatId: d.chatId, provider: S.provider, model: S.model })).then(r => {
+          if (!r.ok) { $('input').value = [text, $('input').value].filter(Boolean).join('\n'); autosize(); renderAction(); }
+        });
+      } else $('input').value = '';
       mention?.reset();
       selection = null; renderSelection();
       autosize();
@@ -597,9 +625,10 @@ function listen() {
     if (d.kind === 'summarized' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m) { m.summarized = true; if (node) fillReply(node, m); } return; }
     if (d.kind === 'wait' && d.chatId === S.chatId) { const m = S.messages.find(x => x.id === d.messageId), node = replyNode(d.messageId); if (m && m.streaming) { m.waiting = d.text || ''; if (node) fillReply(node, m); } return; }
     if(d.kind==='lab'&&d.chatId===S.chatId){$('lab').checked=d.lab===true;document.body.classList.toggle('lab-on',$('lab').checked);}
-    if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); node.querySelector('.chat-consent:last-of-type')?.scrollIntoView({ block: 'nearest' }); } } return; }
+    if (d.kind === 'consent' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.consentCards = d.consentCards; if (node) { fillReply(node, m); Array.from(node.querySelectorAll('.chat-consent')).at(-1)?.scrollIntoView({ block: 'nearest' }); } } return; }
     if (d.kind === 'tool-steps' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.toolSteps = d.toolSteps; m.stepSymbols = d.stepSymbols; if (node) fillReply(node, m); } return; }
     if(d.kind==='widget-test'&&d.chatId===S.chatId){const m=S.messages.find(m=>m.id===d.messageId),node=replyNode(d.messageId);if(m){m.widgetSteps=d.widgetSteps;if(node)fillReply(node,m);}return;}
+    if (d.kind === 'draft' && d.chatId === S.chatId) { $('input').value = [d.text, $('input').value].filter(Boolean).join('\n'); autosize(); renderAction(); return; }
     if (d.kind === 'steer' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.steers = d.steers; if (node) fillReply(node, m); } return; }
     if (d.kind === 'restyle' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.restyle = d.restyle; if (node) fillReply(node, m); } return; }
     if (d.kind === 'docs' && d.chatId === S.chatId) { const m = S.messages.find(m => m.id === d.messageId), node = replyNode(d.messageId); if (m) { m.docs = d.docs; for (const doc of d.docs) docIds.add(doc.id); if (node) fillReply(node, m); } return; }
@@ -701,8 +730,8 @@ function renderAction() {
   if ($('mic')) $('mic').hidden = !(dictationAvailable || mediaStt);
   const text = !!$('input').value.trim();
   const ready = !!S.provider && !!S.model;
-  $('send').hidden = !text || S.busy && !steerable();
-  $('send').disabled = !ready;
+  $('send').hidden = !text;
+  $('send').disabled = !ready && !S.busy;
   $('send').title = ready ? 'Send' : 'Add a key to send';
   $('voice').hidden = S.busy || text || !(dictationAvailable || mediaStt) || !ready && !window.dotVoiceChat?.canStartWithoutModel?.();
   if ($('voiceEngineButton')) $('voiceEngineButton').hidden = S.busy || !!text || !(dictationAvailable || mediaStt); // the engine choice shows whenever voice can start

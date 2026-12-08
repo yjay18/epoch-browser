@@ -4820,6 +4820,11 @@
       "areas": ["internal-pages-docs","chat-agent","tests"],
       "edges": [{"kind":"amends","target":"319","scope":"extends rich drawing text"}]
     },
+    "322": {
+      "summary": "Steering and follow-ups in chat and the agent panel",
+      "areas": ["chat-agent","shell-ipc"],
+      "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
+    },
     "321": {
       "summary": "Mistral (Vibe keys) is paid, never Free mode or $0",
       "areas": ["providers-spend","tests"],

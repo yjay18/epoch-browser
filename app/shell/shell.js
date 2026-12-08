@@ -2028,12 +2028,26 @@ document.getElementById('agentLab').onchange=e=>panel.classList.toggle('lab-on',
 // §166: /tldr and /ask answers take follow-ups in a small field; Lab and Files belong to /do only.
 let agentThread = [];
 const agentPast = document.getElementById('agentPast'), agentFollow = document.getElementById('agentFollow'), agentFollowInput = document.getElementById('agentFollowInput');
-agentFollow.addEventListener('submit', e => { e.preventDefault(); const q = agentFollowInput.value.trim(); if (q && !agentBusy) { agentFollowInput.value = ''; agent('ask', q, true); } });
+const pendingFollow = [];
+agentFollow.addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = agentFollowInput.value.trim();
+  if (!text) return;
+  agentFollowInput.value = '';
+  const kind = panel.dataset.kind === 'do' ? 'do' : 'ask';
+  if (agentBusy && kind === 'do') {
+    const result = await call(dot.agent.steer(text));
+    if (result.ok) { note('owner', text); return; }
+    if (result.error !== 'not-running') { agentFollowInput.value = text; echo(errText(result)); return; }
+  }
+  if (agentBusy) pendingFollow.push(text);
+  else agent(kind, text, true);
+});
 async function agent(kind, text, follow = false) {
   if(kind==='lab'){document.getElementById('agentLab').checked=true;panel.classList.add('lab-on');kind='do';}
   if (agentBusy) return echo(ERR.busy);
   setBusy(true);
-  panel.dataset.kind = kind; agentFollow.hidden = true;
+  panel.dataset.kind = kind; agentFollow.hidden = false;
   if (follow && agentThread.length) {   // the answer on screen moves up into the thread
     const last = agentThread.at(-1), row = el('div', 'exchange');
     row.append(el('p', 'pq', last.q), el('div', 'answer', last.a)); agentPast.append(row);
@@ -2043,9 +2057,13 @@ async function agent(kind, text, follow = false) {
   const wait = el('p', 'thinking'); wait.append(el('i', 'led'), kind === 'do' ? 'Working…' : kind === 'tldr' ? 'Reading…' : 'Thinking…');
   agentOut.replaceChildren(wait);
   showPanel();
-  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
+  const r = await call(kind === 'do' ? dot.agent.do(text,document.getElementById('agentLab').checked,false,agentThread.slice(-4)) : kind === 'tldr' ? dot.agent.tldr() : dot.agent.ask(text, agentThread.slice(-4)));
+  if (r.unread?.length) pendingFollow.unshift(...r.unread);
   setBusy(false); clearConfirm();   // main has settled any confirm by now
   agentOut.replaceChildren();
+  if (!r.ok && (SETUP.has(r.error) || r.error === 'stopped') && pendingFollow.length) {
+    agentFollowInput.value = [...pendingFollow.splice(0), agentFollowInput.value].filter(Boolean).join(' ');
+  }
   if (!r.ok && SETUP.has(r.error)) { closePanel(); echo(errText(r), 4500); return r; }
   if (r.error === 'stopped') {
     if (panel.hidden) { echo(ERR.stopped); return r; }   // stopped from the bar with the panel closed: say it there
@@ -2056,13 +2074,14 @@ async function agent(kind, text, follow = false) {
   if (!r.ok) agentOut.append(el('p', 'err', sentence(errText(r))));
   else {
     const box = el('div', 'answer'); box.append(...(kind === 'ask' && r.sources ? citedNodes(String(r.answer || ''), r.sources) : [String((kind === 'do' ? r.summary : r.answer) || 'Done')])); agentOut.append(box); // §205
-    if (kind !== 'do' && typeof r.answer === 'string' && r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: r.answer.slice(0, 12000) }); agentFollow.hidden = false; }
+    if (r.summary || r.answer) { agentThread.push({ q: kind === 'tldr' ? 'Summarise this page.' : String(text).slice(0, 2000), a: (r.summary || r.answer).slice(0, 12000) }); agentFollow.hidden = false; }
     for (const d of r.docs || []) { const a = el('a', 'agent-doc', '▤ ' + d.title); a.href = 'dot://docs/' + d.id; a.onclick = e => { e.preventDefault(); call(dot.docs.open(d.id)).then(r => { if (!r.ok) echo(errText(r)); }); }; agentOut.append(a); }
     const n = Array.isArray(r.steps) ? r.steps.length : Number(r.steps) || 0;
     const meta = [kind === 'do' && n ? n + (n === 1 ? ' step' : ' steps') : '', r.spend ? spendText(r.spend) : typeof r.usd === 'number' ? money(usdOf(r.usd)) : ''].filter(Boolean);
     if (meta.length) agentOut.append(el('p', 'meta', meta.join(' · ')));
   }
   if (kind === 'do' && r.receipt && typeof r.receipt === 'object') agentOut.append(receiptOf(r.receipt)); // §203
+  if (pendingFollow.length) return agent(kind === 'do' ? 'do' : 'ask', pendingFollow.shift(), true);
   loadUsage();   // the run's spend, in case no usage:update arrived
   showPanel();   // reopen if it was closed mid-run: the answer was asked for
   return r;

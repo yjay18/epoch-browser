@@ -73,6 +73,42 @@ module.exports = async ({ S, check, until, sleep, tabs, W, loaded, P0, mainExpor
     check('asks main notification answer removes pending and sends settled to the shell', native.closed && await S(`__askEvents.some(req => req.id === ${JSON.stringify(questionId)} && req.settled)`));
     check('asks notification run completes', (await finish()).ok);
 
+    const requests = [];
+    let releaseStep;
+    agent.setProvider({ name: 'steer-fixture', available: () => true, complete: async req => {
+      requests.push(JSON.stringify(req.messages));
+      if (requests.length === 1) await new Promise(resolve => { releaseStep = resolve; });
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Fixture summary' }] };
+    } });
+    await S("agent('do','Compare fixture shapes');true");
+    await until(() => !!releaseStep);
+    check('322 /do field visible during work', await S("!agentFollow.hidden && agentBusy"));
+    await S("agentFollowInput.value='Compare circles';agentFollow.requestSubmit();true");
+    await until(() => S("agentLog.textContent.includes('Compare circles')"));
+    releaseStep(); await until(() => S('!agentBusy'));
+    check('322 /do steering reaches the model', requests[1]?.includes('Owner, while you were working: Compare circles'));
+    await S("agentFollowInput.value='Compare squares';agentFollow.requestSubmit();true");
+    await until(async () => requests.length >= 3 && await S('!agentBusy'));
+    check('322 /do follow-up includes the earlier exchange', requests[2]?.includes('Fixture summary') && requests[2]?.includes('Compare fixture shapes') && await S("agentPast.textContent.includes('Fixture summary')"));
+
+    for (const kind of ['ask', 'tldr']) {
+      requests.length = 0; releaseStep = null;
+      await S("agent(" + JSON.stringify(kind) + ",'Describe the fixture');true");
+      await until(() => !!releaseStep);
+      await S("agentFollowInput.value='Count the shapes';agentFollow.requestSubmit();true");
+      releaseStep();
+      check('322 /' + kind + ' queues Enter during the answer', !!await until(async () => requests.length === 2 && await S('!agentBusy')) && requests[1]?.includes('Count the shapes') && requests[1]?.includes('Fixture summary'));
+    }
+    let sawNote = false, calls = 0;
+    agent.setProvider({ name: 'confirm-steer-fixture', available: () => true, complete: async req => {
+      if (!calls++) return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'submit', name: 'click', input: { text: 'Submit' } }] };
+      sawNote = JSON.stringify(req.messages.at(-1)).includes('Owner, while you were working: Leave the form alone');
+      return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done' }] };
+    } });
+    await S("agent('do','Inspect the fixture form');true");
+    await until(() => Wr.pending.size === 1);
+    await S("agentFollowInput.value='Leave the form alone';agentFollow.requestSubmit();true");
+    check('322 /do note declines the pending card', !!await until(async () => sawNote && !Wr.pending.size && await S('!agentBusy')) && await W(id).executeJavaScript('window.submits') === 0);
     let questions = 0;
     browser = agent.browserTools({ profile: P0, goal: 'use this tab', confirm: async () => { questions++; return true; }, onStop() {} });
     await browser.call('type', { into: 'Search', text: 'socks' });

@@ -4,7 +4,7 @@ const http = require('node:http');
 module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke }) => {
   const chatModule = require('../chat-store'), chat = chatModule.of(P0), settings = require('../settings-store').of(P0), D = require('../dashboards'), dashboards = D.of(P0);
   const W = mainExports.windowOf(P0), styles = require('../site-styles').of(P0), saved = { ai: settings.get('ai'), chat: settings.get('chat'), active: tabs.activeId(), dock: W.dockOpen, dashboard: W.dashboardId, prefs: dashboards.state.prefs };
-  const queue = [], chatIds = [], opened = [];
+  const requests = [], queue = [], chatIds = [], opened = [];
   let web, dashboard, wc, attached = false, replies = 0;
   const server = http.createServer((req, res) => {
     if (req.url === '/site') {
@@ -14,6 +14,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     if (req.url !== '/v1/chat/completions' || req.method !== 'POST') { res.writeHead(404); return res.end(); }
     let raw = ''; req.on('data', b => raw += b); req.on('end', () => {
       if (require('./restyle-review-script').respond(JSON.parse(raw), res)) return;
+      requests.push(JSON.parse(raw).messages);
       const next = queue.shift(), delta = next ? { tool_calls: [{ index: 0, id: 'yescard_' + ++replies, function: { name: next.name, arguments: JSON.stringify(next.input) } }] } : { content: 'Done.' };
       res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end('data: ' + JSON.stringify({ choices: [{ delta, finish_reason: next ? 'tool_calls' : 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 10 } }) + '\n\ndata: [DONE]\n\n');
     });
@@ -69,15 +70,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
       { name: 'skill_call', input: { skill: 'browsing', action: 'click', input: { text: 'Send' } } },
       { name: 'skill_call', input: { skill: 'browsing', action: 'click', input: { text: 'Send' } } });
     await begin('Read and click Send twice on this tab');
-    check('W7 Yes cards browser reason and trusted origin frame', await C(`document.querySelector('.chat-consent-header strong').textContent==='Dot' && document.querySelector('.chat-consent-header .mono').textContent===${JSON.stringify(new URL(base).hostname)} && document.querySelector('.chat-consent-chip').textContent==='Web content' && document.querySelector('.chat-consent-reason').textContent.includes('may make a purchase, send, publish or delete')`) && await page('window.sends') === 0);
+    check('W7 Yes cards browser reason and trusted origin frame', await C(`!document.querySelector('.chat-consent-header') && document.querySelector('.chat-consent-meta .mono').textContent===${JSON.stringify(new URL(base).hostname)} && document.querySelector('.chat-consent-chip').textContent==='Web content' && document.querySelector('.chat-consent-reason').textContent.includes('may make a purchase, send, publish or delete')`) && await page('window.sends') === 0);
     const id = chatIds.at(-1), message = chat._chats().find(c => c.id === id).messages.at(-1);
     const answer = { chatId: id, messageId: message.id, cardId: message.consentCards[0].id, yes: true };
     check('W7 Yes cards web and shell senders cannot answer', (await invoke('chat:consent', tabs.wcOf(web), answer)).error === 'forbidden' && (await invoke('chat:consent', W.shellView.webContents, answer)).error === 'forbidden');
     for (const extra of [{ chatId: '0'.repeat(16) }, { messageId: 'other' }, { cardId: 'forged' }]) check('W7 Yes cards forged ' + Object.keys(extra)[0] + ' is ignored', !(await invoke('chat:consent', wc, { ...answer, ...extra })).ok);
     await C("document.querySelector('.consent-yes').click();true"); check('W7 Yes cards scripted clicks do not consent', await page('window.sends') === 0);
     await C("document.querySelector('.consent-yes').focus();true");
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' });
-    check('W7 Yes cards Tab reaches No', !!await until(() => C("document.activeElement.textContent==='No'")));
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
+    check('W7 Yes cards arrow reaches No', !!await until(() => C("document.activeElement.textContent==='No'")));
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Left' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Left' });
     check('W7 Yes cards arrows return to Yes', !!await until(() => C("document.activeElement.textContent==='Yes'")));
     for (const type of ['keyDown', 'char', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'Return' });
@@ -92,8 +93,21 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await C(`S.provider='custom';S.model='w7-yescards-model';$('input').value='Something here';send();true`);
     await until(() => C("!!document.querySelector('.chat-consent-actions')"), 30000); chatIds.push(await C('S.chatId'));
     check('W7 Yes cards vague widget request shows a card', await C("document.querySelector('.chat-consent-question').textContent.startsWith('Create a widget on “Personal')"));
-    await click('.chat-consent-actions button:last-child'); await until(() => C('!S.busy&&!S.live'), 30000);
-    check('W7 Yes cards No leaves the dashboard unchanged', JSON.stringify(dashboards.get(dashboard.id)) === before && await C("document.querySelector('.chat-consent-answer').textContent==='No'") && /declined; do not retry/.test(chat._chats().find(c => c.id === chatIds.at(-1)).messages.at(-1).text));
+    await C("S.live=null;$('input').value='Leave the dashboard alone';renderAction();true");
+    check('322 docked composer allows a send without its live pointer', await C("!$('send').hidden"));
+    await C("send();true"); await until(() => C('!S.busy&&!S.live'), 30000);
+    check('322 owner note declines the card and reaches the next request', JSON.stringify(dashboards.get(dashboard.id)) === before && await C("document.querySelector('.chat-consent-answer').textContent==='No'") && requests.some(messages => JSON.stringify(messages).includes('Owner, while you were working: Leave the dashboard alone')));
+    check('322 reply continues below the anchored card', await C("Array.from(document.querySelector('.chat-consent').parentElement.children).some(e => (document.querySelector('.chat-consent').compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && e.textContent.includes('Done.'))"));
+    const deliver = wc.send;
+    let late;
+    try {
+      wc.send = function(channel, d, ...args) {
+        if (!late && channel === 'chat:update' && d?.kind === 'lab') late = chat.send({ chatId: d.chatId, text: 'Late fixture message' });
+        return deliver.call(this, channel, d, ...args);
+      };
+      await draft('Finish the fixture turn');
+      check('322 late send starts a second visible turn', !!await until(() => C("S.messages.filter(m=>m.role==='user').at(-1)?.text==='Late fixture message' && S.messages.at(-1)?.text==='Done.'"), 10000) && (await late)?.ok);
+    } finally { wc.send = deliver; }
   } finally {
     if (attached && wc && !wc.isDestroyed() && wc.debugger.isAttached()) wc.debugger.detach();
     for (const id of chatIds) { chat.stop(id); await chat.remove(id); }
