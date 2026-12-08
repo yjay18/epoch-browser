@@ -97,7 +97,7 @@ The page checks file size before reading bytes or sending IPC; main independentl
 - [context-compact.js](../../context-compact.js) — Shared request compaction. The default /do path retains its original ordering and hand-back rules.
 - [page-context.js](../../page-context.js) — Chat metadata and automatic reads are separate from the browsing agent&#39;s field-only read policy.
 - [page-document.js](../../page-document.js) — Main-frame commits define a document; History API and fragment changes do not.
-- [pages/chat-consent.css](../../pages/chat-consent.css) — Styles for chat consent.
+- [pages/chat-consent.css](../../pages/chat-consent.css) — §322: a Yes/No card reads as part of Dot&#39;s reply: no box or accent bar, an orange dot while Dot waits, one capsule for No and Yes
 - [pages/chat-consent.js](../../pages/chat-consent.js) — Structured main-owned cards only. Reply Markdown cannot create a permission control.
 - [pages/chat-context.css](../../pages/chat-context.css) — Styles for chat context.
 - [pages/chat-context.js](../../pages/chat-context.js) — Quiet context recovery inside the existing transcript; no page text or summary reaches this view.

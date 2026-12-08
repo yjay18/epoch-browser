@@ -1,17 +1,30 @@
-.chat-consent { display: flex; flex-direction: column; align-items: flex-start; gap: 10px 16px; width: min(100%, 560px); box-sizing: border-box; max-width: 100%; margin: 10px 0; padding: 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--panel); transform-origin: bottom left; }
-.chat-consent-question { font-size: 13px; overflow-wrap: anywhere; }
-.chat-consent-actions { display: flex; gap: 6px; }
-.chat-consent .consent-yes { background: var(--accent); border-color: var(--accent); color: #09090a; }
-.chat-consent .consent-yes:hover { filter: brightness(1.08); }
-.chat-consent-answer { font-size: 12px; color: var(--accent); }
-.chat-consent button { transition: background var(--t-quick) var(--ease-std), filter var(--t-quick) var(--ease-std); }
-.chat-consent button:focus:not(:focus-visible) { outline: none; }
+/* §322: a Yes/No card reads as part of Dot's reply: no box or accent bar, an orange dot while Dot waits, one capsule for No and Yes */
+.chat-consent { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: min(100%, 560px); max-width: 100%; margin: 14px 0; transform-origin: left center; }
+.chat-consent-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-left: 16px; font-size: 10.5px; color: var(--muted); }
+.chat-consent-meta .mono { overflow-wrap: anywhere; min-width: 0; }
+.chat-consent-chip { padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 10.5px; color: var(--soft); }
+.chat-consent-question { position: relative; padding-left: 16px; font-weight: 550; line-height: 1.5; overflow-wrap: anywhere; }
+.chat-consent-question::before { content: ""; position: absolute; left: 1px; top: .58em; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.chat-consent[data-answer="Yes"] .chat-consent-question::before, .chat-consent[data-answer="No"] .chat-consent-question::before { background: var(--line-strong); }
+.chat-consent-reason { padding-left: 16px; font-size: 12.5px; line-height: 1.5; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-consent-icon { width: 24px; height: 24px; margin-left: 16px; object-fit: contain; }
+.chat-consent-detail { box-sizing: border-box; width: calc(100% - 16px); max-height: 240px; margin: 2px 0 0 16px; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel, var(--bg)); font: 12px/1.55 var(--mono); white-space: pre; }
+.chat-consent-detail:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.chat-consent-actions { display: inline-flex; gap: 2px; margin: 4px 0 0 13px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; background: color-mix(in srgb, var(--fg) 3%, transparent); }
+.chat-consent-actions button { height: 28px; min-width: 58px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--soft); font: 500 12.5px/1 var(--sans); cursor: pointer;
+  transition: background var(--t-quick, 120ms) var(--ease-std, ease), color var(--t-quick, 120ms) var(--ease-std, ease); }
+.chat-consent-actions button:hover { background: var(--hover); color: var(--fg); }
+.chat-consent .consent-yes, .chat-consent .consent-yes:hover { background: var(--fg); color: var(--bg); }
+.chat-consent .consent-yes:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
+.chat-consent-actions button:disabled { opacity: .5; cursor: default; }
+.chat-consent-actions button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+.chat-consent-actions button:focus:not(:focus-visible) { outline: none; }
+.chat-consent-answer { padding-left: 16px; font: 10.5px var(--mono); color: var(--muted); }
+.chat-consent .err { padding-left: 16px; font-size: 12px; color: var(--warn); }
 @media (prefers-reduced-motion: reduce) { .chat-consent { transform: none; } }
-
-.chat-consent-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; font-size: 12px; }
-.chat-consent-header .mono { overflow-wrap: anywhere; min-width: 0; }
-.chat-consent-chip { border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 5px; font-size: 11px; }
-.chat-consent-reason { font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
-.chat-consent-detail { box-sizing: border-box; margin: 0; padding: 10px; width: 100%; max-height: 240px; overflow: auto; border: 1px solid var(--line-strong); border-radius: 6px; font-size: 12px; white-space: pre; }
-.chat-consent-detail:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.chat-consent-icon { width: 32px; height: 32px; object-fit: contain; }
+/* answered: one quiet line, the question and the answer */
+.chat-consent:is([data-answer="Yes"], [data-answer="No"]) { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 10px 0; }
+.chat-consent:is([data-answer="Yes"], [data-answer="No"]) :is(.chat-consent-meta, .chat-consent-reason, .chat-consent-detail, .chat-consent-icon) { display: none; }
+.chat-consent:is([data-answer="Yes"], [data-answer="No"]) .chat-consent-question { font-weight: 400; color: var(--soft); }
+.chat-consent:is([data-answer="Yes"], [data-answer="No"]) .chat-consent-answer { padding-left: 0; }
