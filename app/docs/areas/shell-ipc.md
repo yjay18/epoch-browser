@@ -19,6 +19,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 ## Current rules
 
+§318 gives the typed slash menu, omnibox suggestions, the `/` catalog and the site shield the Settings glass look under every theme and material (`shell/glass-menus.css`, loaded after the material sheets; doubled ids, three for the shield switches). The page is another view, so these panels are opaque, never blurred. Every `role=switch` row in the shield draws the Settings switch at its right; ids, text, order and handlers stay as they were.
+
 §283 uses a native Windows title bar overlay, auto-hidden app menu, Ctrl shortcuts, argv links and local startup diagnostics.
 
 §266 keeps full visualizer capture active during HTML full-screen layout when the shell is hidden.
@@ -149,6 +151,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
 - [shell/feedback.js](../../shell/feedback.js) — Trusted shell sheet for Send feedback &#40;ARCHITECTURE.md §245, §253–§256&#41;.
+- [shell/glass-menus.css](../../shell/glass-menus.css) — Glass menus &#40;§318&#41;: the typed slash menu, omnibox suggestions, the / button&#39;s catalog and the site shield in dot://settings&#39; look &#40;§317&#41;. Loaded…
 - [shell/index.html](../../shell/index.html) — Markup for Dot.
 - [shell/materials/base.css](../../shell/materials/base.css) — Shared material element mapping; values live in each material, never theme tokens.
 - [shell/materials/ink.css](../../shell/materials/ink.css) — Ink: core material values and its distinctive surface treatment.

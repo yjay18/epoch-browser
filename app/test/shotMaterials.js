@@ -136,7 +136,7 @@ module.exports = async ({ p, profile, until, fit, unfit, shoot, sleep, settle })
     plugins.configure({ theme: 'dot-smoked', mode: 'dark', colors: {} });
     const settings = tabs.openSettings(); tabs.activate(settings); const settingsWC = tabs.wcOf(settings);
     await until('material Settings loaded', () => !settingsWC.isLoading() && execute(settingsWC, 'typeof openSettingsSection === "function"'));
-    await until('material Settings Looks', () => execute(settingsWC, `openSettingsSection('looks'); document.getElementById('lookTheme').value === 'dot-smoked' && ['lookMode','lookMain','lookSecond'].every(id => { const e = document.getElementById(id); return !e.hidden && e.getClientRects().length > 0; })`));
+    await until('material Settings Looks', () => execute(settingsWC, `openSettingsSection('looks'); document.getElementById('lookTheme').value === 'dot-smoked' && ['lookMode','lookMain','lookSecond'].every(id => { const e = document.getElementById(id); return !e.hidden && (e.closest('.seg') || e).getClientRects().length > 0; })`));
     await close(); await fit(settingsWC, tabs.viewOf(settings).getBounds()); fitted.add(settingsWC);
     await until('material Settings fonts', () => execute(settingsWC, 'document.fonts.status === "loaded"'));
     await fit(shell, owner.shellView.getBounds()); fitted.add(shell); await sleep(settle);

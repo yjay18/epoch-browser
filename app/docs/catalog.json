@@ -126,6 +126,7 @@
         "settings-store.js",
         "shell/external-apps.css",
         "shell/external-apps.js",
+        "shell/glass-menus.css",
         "shell/index.html",
         "shell/materials/base.css",
         "shell/materials/ink.css",
@@ -4808,6 +4809,13 @@
       "summary": "Settings pages, live search and Home preview",
       "areas": ["internal-pages-docs","tests"],
       "edges": []
+    },
+    "318": {
+      "summary": "Glass slash menu, command catalog and site shield",
+      "areas": ["shell-ipc","tests"],
+      "edges": [
+        {"kind": "amends", "target": "317", "scope": "carries the Settings glass look to the shell's slash menu, suggestions, / catalog and site shield"}
+      ]
     },
     "315": {
       "summary": "Light-mode prints for the Dotted designs",

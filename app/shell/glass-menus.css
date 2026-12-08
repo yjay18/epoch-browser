@@ -1,0 +1,152 @@
+/* Glass menus (§318): the typed slash menu, omnibox suggestions, the / button's catalog and the site shield in dot://settings' look (§317).
+   Loaded after the materials; doubled ids outrank their one-id rules (the shield's switches take three). The page is another view, so the glass is opaque, not blurred. */
+:is(#menu, #suggest, #commandPopover, #shieldMenu) {
+  --g-rule: color-mix(in srgb, var(--fg) 17%, transparent);
+  --g-hover: color-mix(in srgb, var(--fg) 4.5%, transparent);
+  --g-sel: color-mix(in srgb, var(--fg) 8%, transparent);
+  --g-sel-edge: inset 0 .5px 0 color-mix(in srgb, var(--fg) 9%, transparent), inset 0 0 0 .5px color-mix(in srgb, var(--fg) 5%, transparent);
+  --g-island: color-mix(in srgb, var(--fg) 4%, transparent);
+  --g-island-hover: color-mix(in srgb, var(--fg) 7%, transparent);
+  --g-well: light-dark(color-mix(in srgb, var(--fg) 6%, transparent), rgba(0,0,0,.26));
+  --g-well-shadow: inset 0 1px 2px light-dark(rgba(0,0,0,.08), rgba(0,0,0,.4)), inset 0 0 0 .5px color-mix(in srgb, var(--fg) 8%, transparent);
+  --g-chip: color-mix(in srgb, var(--fg) 7%, transparent);
+  --g-chip-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--fg) 9%, transparent), inset 0 .5px 0 color-mix(in srgb, var(--fg) 8%, transparent), 0 .5px 1.5px light-dark(rgba(0,0,0,.08), rgba(0,0,0,.35));
+  --g-lit: 0 0 6px 1px color-mix(in srgb, var(--accent) 80%, transparent);
+  --g-mark: light-dark(color-mix(in srgb, var(--accent) 72%, var(--fg)), var(--accent));
+}
+
+/* ---------- the panel: smoked glass with a lit top edge, printed in dots at the rim ---------- */
+#menu#menu, #suggest#suggest, #commandPopover#commandPopover, #shieldMenu#shieldMenu {
+  border: 0; border-radius: 14px; color: var(--fg);
+  background: linear-gradient(180deg,
+    light-dark(color-mix(in srgb, #fff 70%, var(--bg)), color-mix(in srgb, var(--fg) 9%, var(--bg))),
+    light-dark(color-mix(in srgb, #fff 30%, var(--bg)), color-mix(in srgb, var(--fg) 4%, var(--bg))));
+  box-shadow: inset 0 1px 0 light-dark(rgba(255,255,255,.85), rgba(255,255,255,.08)),
+    0 24px 60px light-dark(rgba(60,40,20,.16), rgba(0,0,0,.55)), 0 2px 8px light-dark(rgba(60,40,20,.08), rgba(0,0,0,.35));
+  outline: 1.5px dotted color-mix(in srgb, var(--fg) 20%, transparent); outline-offset: -1.5px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 18%, transparent) transparent;
+}
+
+/* ---------- slash menu and suggestions: rows on glass; the chosen one is a raised capsule ---------- */
+#menu#menu, #suggest#suggest { padding: 6px; }
+#menu#menu li, #suggest#suggest li { border-radius: 9px; background: none; color: var(--fg); }
+#menu#menu li { padding: 7px 10px 7px 22px; }
+#menu#menu li:hover, #suggest#suggest li:hover { background: var(--g-hover); }
+#menu#menu li[aria-selected="true"], #suggest#suggest li[aria-selected="true"] { background: var(--g-sel); box-shadow: var(--g-sel-edge); }
+#menu#menu li[aria-selected="true"] .c, #suggest#suggest li[aria-selected="true"] .t { color: var(--fg); }
+#menu#menu li[aria-selected="true"] .d, #suggest#suggest li[aria-selected="true"] .u { color: var(--soft); }
+#menu#menu :is(.arg, .d), #suggest#suggest :is(.u, .sw) { color: var(--muted); }
+/* the chosen command carries a lit dot where a glyph would be; a suggestion's own glyph lights instead */
+#menu#menu li[aria-selected="true"]::after { content: ''; position: absolute; left: 9px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%;
+  background: var(--accent); box-shadow: var(--g-lit); }
+#suggest#suggest li[aria-selected="true"] .ico { color: var(--g-mark); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 70%, transparent)); }
+#menu#menu li.sep::before { left: 10px; right: 10px; top: -5px; border-top: 1px dotted var(--g-rule); }
+#suggest#suggest .sw { border: 0; border-radius: 5px; background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
+
+/* ---------- the / catalog: a filter well, groups that open into islands, keycaps ---------- */
+#commandPopover#commandPopover { width: min(400px, calc(100vw - 24px)); padding: 6px; }
+#commandPopover#commandPopover input {
+  display: block; width: 100%; height: 32px; margin: 0 0 6px; padding: 0 10px 0 31px; border: 0; border-radius: 10px; outline: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%238b8982'%3E%3Ccircle cx='3' cy='1' r='.9'/%3E%3Ccircle cx='5' cy='1' r='.9'/%3E%3Ccircle cx='1' cy='3' r='.9'/%3E%3Ccircle cx='7' cy='3' r='.9'/%3E%3Ccircle cx='1' cy='5' r='.9'/%3E%3Ccircle cx='7' cy='5' r='.9'/%3E%3Ccircle cx='3' cy='7' r='.9'/%3E%3Ccircle cx='5' cy='7' r='.9'/%3E%3Ccircle cx='9' cy='9' r='.9'/%3E%3Ccircle cx='11' cy='11' r='.9'/%3E%3C/svg%3E") 12px 50% / 12px no-repeat;
+  background-color: var(--g-well); box-shadow: var(--g-well-shadow); color: var(--fg); caret-color: var(--accent); font: 13px var(--sans);
+}
+#commandPopover#commandPopover input:is(:focus, :focus-visible) { outline: none; background-color: color-mix(in srgb, var(--fg) 9%, transparent);
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+#commandPopover#commandPopover details { padding: 0 4px; border-radius: 12px; }
+#commandPopover#commandPopover details[open] { margin: 4px 0; padding-bottom: 4px; background: var(--g-island); box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--fg) 7%, transparent), inset 0 .5px 0 color-mix(in srgb, var(--fg) 5%, transparent); }
+#commandPopover#commandPopover summary { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 9px; list-style: none;
+  color: var(--soft); font: 500 12.5px var(--sans); cursor: pointer; }
+#commandPopover#commandPopover summary::-webkit-details-marker { display: none; }
+#commandPopover#commandPopover summary::before { content: ''; flex: none; width: 4.5px; height: 4.5px; margin: 0 2px 0 1px; border: solid var(--muted); border-width: 0 1.3px 1.3px 0;
+  rotate: -45deg; transform: none; transition: rotate var(--t-quick) var(--ease-out); } /* the page motion sheet's open turn would add to this one */
+#commandPopover#commandPopover details[open] > summary { color: var(--fg); }
+#commandPopover#commandPopover details[open] > summary::before { rotate: 45deg; }
+#commandPopover#commandPopover summary:hover { background: var(--g-hover); color: var(--fg); }
+#commandPopover#commandPopover summary:focus-visible { outline: none; background: var(--g-sel); box-shadow: var(--g-sel-edge); color: var(--fg); }
+#commandPopover#commandPopover summary:focus-visible::before { border-color: var(--accent); filter: drop-shadow(0 0 2px var(--accent)); }
+#commandPopover#commandPopover .command-entry { position: relative; min-height: 30px; gap: 12px; padding: 6px 10px 6px 28px; border-radius: 9px;
+  background: none; color: var(--fg); font: 12px var(--mono); }
+#commandPopover#commandPopover .command-entry .d { color: var(--muted); font: 12px var(--sans); }
+#commandPopover#commandPopover .command-entry:hover { background: var(--g-hover); }
+#commandPopover#commandPopover .command-entry:focus-visible { outline: none; background: var(--g-sel); box-shadow: var(--g-sel-edge); }
+#commandPopover#commandPopover .command-entry:focus-visible .d { color: var(--soft); }
+#commandPopover#commandPopover .command-entry:focus-visible::before { content: ''; position: absolute; left: 12px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%;
+  background: var(--accent); box-shadow: var(--g-lit); }
+#commandPopover#commandPopover kbd { flex: none; min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 5px; border: 0; border-radius: 5px;
+  background: var(--g-chip); box-shadow: var(--g-chip-shadow); color: var(--soft); font: 10.5px/1 var(--mono); }
+
+/* ---------- the shield: a header, switch islands with lit bulbs, then quiet rows split by dotted rules ---------- */
+#shieldMenu#shieldMenu { width: 320px; padding: 6px 8px 8px; font: 13px var(--sans); }
+#shieldMenu#shieldMenu .site-header { gap: 2px; padding: 10px 10px 4px; border: 0; }
+#shieldMenu#shieldMenu .site-header strong { font: 600 14px/1.3 var(--sans); letter-spacing: -.01em; overflow-wrap: anywhere; }
+#shieldMenu#shieldMenu #shieldConnection { color: var(--muted); font: 11.5px var(--sans); }
+#shieldMenu#shieldMenu :is(.sm-n, .sm-when) { padding: 4px 10px; color: var(--muted); font: 11.5px/1.45 var(--sans); }
+#shieldMenu#shieldMenu .sm-n:empty { padding-block: 0; }
+#shieldMenu#shieldMenu #shieldCount { padding: 12px 10px 6px; font-weight: 500; }
+#shieldMenu#shieldMenu button { min-height: 32px; gap: 10px; padding: 0 10px; border-radius: 9px; color: var(--fg); font: 13px var(--sans); }
+#shieldMenu#shieldMenu button:hover:not(:disabled) { background: var(--g-hover); }
+#shieldMenu#shieldMenu button:focus-visible { outline: none; background: var(--g-sel); box-shadow: var(--g-sel-edge), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); }
+#shieldMenu#shieldMenu button:disabled { color: var(--muted); }
+
+/* switch rows: a label at the left and the Settings switch at the right, grouped into islands with dotted rules between rows */
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch) {
+  position: relative; min-height: 36px; margin: 0; padding: 0 12px 0 14px; border-radius: 0; border-top: 1px dotted var(--g-rule); background: var(--g-island); color: var(--fg);
+}
+#shieldMenu#shieldMenu :is(#shieldSite, #siteJs) { border-top: 0; border-radius: 12px 12px 0 0; }
+#shieldMenu#shieldMenu #siteJs { margin-top: 8px; }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners):not(:has(~ :is(#shieldAnnoyances, #shieldPrint, #shieldBanners):not([hidden]))),
+#shieldMenu#shieldMenu #siteDark { border-bottom-left-radius: 12px; border-bottom-right-radius: 12px; }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):hover:not(:disabled) { background: var(--g-island-hover); }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):focus-visible { outline: none; background: var(--g-island-hover); box-shadow: none; }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch)::before {
+  content: ''; display: block; order: 1; flex: none; width: 36px; height: 20px; margin-left: auto; border: 0; border-radius: 10px;
+  background: light-dark(color-mix(in srgb, var(--fg) 12%, transparent), rgba(0,0,0,.34));
+  box-shadow: inset 0 1px 2px light-dark(rgba(0,0,0,.12), rgba(0,0,0,.55)), inset 0 0 0 .5px color-mix(in srgb, var(--fg) 10%, transparent);
+}
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):focus-visible::before {
+  box-shadow: inset 0 1px 2px light-dark(rgba(0,0,0,.12), rgba(0,0,0,.55)), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch)::after {
+  content: ''; position: absolute; left: auto; right: 32px; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(0, -50%);
+  background: radial-gradient(circle at 35% 30%, light-dark(#ffffff, #a3a19a), light-dark(#c8c5bd, #5f5e59) 72%);
+  box-shadow: inset 0 0 0 .5px color-mix(in srgb, var(--fg) 12%, transparent), 0 1px 1.5px rgba(0,0,0,.3);
+}
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch)[aria-checked="true"]::after {
+  transform: translate(16px, -50%);
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 30%, #fff), var(--accent) 55%, color-mix(in srgb, var(--accent) 82%, #000));
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 2px color-mix(in srgb, var(--accent) 40%, #fff);
+}
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):is(:disabled, [aria-disabled="true"]) { opacity: 1; color: var(--muted); }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):is(:disabled, [aria-disabled="true"])::before { opacity: .5; }
+#shieldMenu#shieldMenu :is(#shieldSite, #shieldAnnoyances, #shieldPrint, #shieldBanners, .site-switch):is(:disabled, [aria-disabled="true"])::after {
+  transform: translate(0, -50%); opacity: .5; background: radial-gradient(circle at 35% 30%, light-dark(#ffffff, #a3a19a), light-dark(#c8c5bd, #5f5e59) 72%); box-shadow: none;
+}
+
+/* quiet rows and their controls */
+#shieldMenu#shieldMenu .site-row { min-height: 36px; padding: 4px 10px; color: var(--fg); font: 13px var(--sans); }
+#shieldMenu#shieldMenu .site-row:is(:hover, :focus-within) { background: none; }
+#shieldMenu#shieldMenu .site-row button { width: auto; min-height: 26px; padding: 0 10px; border-radius: 8px; background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
+#shieldMenu#shieldMenu select { width: auto; max-width: 160px; height: 26px; padding: 0 27px 0 11px; border: 0; border-radius: 8px; appearance: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' fill='none' stroke='%238b8982' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1l3 3 3-3'/%3E%3C/svg%3E") right 10px center / 8px 5px no-repeat;
+  background-color: var(--g-chip); box-shadow: var(--g-chip-shadow); color: var(--fg); font: 12.5px var(--sans); }
+#shieldMenu#shieldMenu select:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+/* zoom: three keys in one well */
+#shieldMenu#shieldMenu .site-zoom { gap: 2px; padding: 2px; border-radius: 9px; background: var(--g-well); box-shadow: var(--g-well-shadow); }
+#shieldMenu#shieldMenu .site-zoom button { min-width: 26px; height: 22px; min-height: 22px; justify-content: center; padding: 0 7px; border-radius: 7px; background: none; box-shadow: none;
+  color: var(--soft); font: 12.5px var(--sans); font-variant-numeric: tabular-nums; }
+#shieldMenu#shieldMenu .site-zoom #siteZoomReset { min-width: 50px; color: var(--fg); }
+#shieldMenu#shieldMenu .site-zoom button:hover { background: var(--g-chip); color: var(--fg); }
+/* dotted rules between the groups below the switches */
+#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, .site-row:has(> #siteAgent), #siteInstallApp) { position: relative; margin-top: 11px; }
+#shieldMenu#shieldMenu :is(#sitePermissions, .site-row:has(> .site-zoom), #siteData, .site-row:has(> #siteAgent))::before,
+#shieldMenu#shieldMenu #siteInstallApp::after {
+  content: ''; position: absolute; left: 10px; right: 10px; top: -6px; border-top: 1px dotted var(--g-rule); pointer-events: none;
+}
+#shieldMenu#shieldMenu #siteBroken { margin-top: 6px; }
+#shieldMenu#shieldMenu #siteClear { margin-top: 0; }
+#shieldMenu#shieldMenu #siteSafe { margin-top: 6px; border-top: 0; }
+#shieldMenu#shieldMenu .site-confirm { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 10px 12px 12px; border: 0; border-radius: 12px; background: var(--g-island); color: var(--soft); }
+#shieldMenu#shieldMenu .site-confirm p { flex: 1 0 100%; margin: 0 0 4px; font-size: 12.5px; }
+#shieldMenu#shieldMenu :is(.site-row, .site-confirm) button:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 11%, transparent); }
+#shieldMenu#shieldMenu .site-confirm button { flex: 1; width: auto; min-height: 28px; justify-content: center; border-radius: 8px; background: var(--g-chip); box-shadow: var(--g-chip-shadow); }
+#shieldMenu#shieldMenu .site-confirm #siteClearYes { background: var(--accent); color: var(--bg); box-shadow: inset 0 .5px 0 rgba(255,255,255,.3), 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent); }
