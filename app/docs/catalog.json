@@ -4815,6 +4815,11 @@
       "areas": ["internal-pages-docs","tests"],
       "edges": []
     },
+    "320": {
+      "summary": "Nested drawing lists, inline links and Markdown board edits",
+      "areas": ["internal-pages-docs","chat-agent","tests"],
+      "edges": [{"kind":"amends","target":"319","scope":"extends rich drawing text"}]
+    },
     "319": {
       "summary": "Rich text blocks, lists, inline marks and line spacing on the drawing canvas",
       "areas": ["internal-pages-docs","tests"],

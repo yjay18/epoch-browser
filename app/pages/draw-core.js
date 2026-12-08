@@ -59,11 +59,75 @@ const TEXT_STYLES = {
 const LINE_SPACINGS = [1, 1.25, 1.5, 2];
 const plainText = blocks => blocks.map(b => b.runs.map(r => r.text).join('')).join('\n');
 const plainBlocks = text => text.split('\n').map(line => ({ runs: line ? [{ text: line }] : [] }));
+const mdStyles = ['title','heading','subheading','caption'];
+const mdMarks = [['**','**','b'],['*','*','i'],['<u>','</u>','u'],['~~','~~','strike'],['==','==','hl']];
+function toMarkdown(blocks) {
+  return blocks.map(block => {
+    const prefix = block.list ? '  '.repeat(block.indent || 0) + (block.list === 'check' ? (block.done ? '- [x] ' : '- [ ] ') : block.list === 'number' ? '1. ' : '- ') : '';
+    const style = block.style ? '#'.repeat(mdStyles.indexOf(block.style)+1) + ' ' : '';
+    const line = block.runs.map(run => {
+      const [,left,word,right] = /^(\s*)(.*?)(\s*)$/su.exec(run.text);
+      let label = word.replace(/[*_~=[\]<\\]/g,'\\$&');
+      if (!label) return run.text;
+      for (const [open,close,key] of mdMarks) if (run[key]) label = open + label + close;
+      if (run.link) label = '[' + label + '](' + run.link.replace(/[()]/g,'\\$&') + ')';
+      return left + label + right;
+    }).join('');
+    return prefix + style + line.replace(/^( *)([#-]|\d+[.)])/, '$1\\$2');
+  }).join('\n');
+}
+function markdownRuns(line) {
+  const runs = [], stack = [];
+  let buffer = '';
+  const flush = () => { if (buffer) runs.push({text:buffer}); buffer = ''; };
+  for (let i=0;i<line.length;) {
+    if (line[i] === '\\' && i+1 < line.length) { buffer += line[i+1]; i+=2; continue; }
+    const top = stack.at(-1);
+    const opensBold = top?.close==='*' && line.startsWith('**',i) && !line.startsWith('***',i);
+    if (top && !opensBold && line.startsWith(top.close,i)) {
+      let link, end = i + top.close.length;
+      if (top.key === 'link') {
+        const match = /^\(((?:\\.|[^()\\]|\([^()\n]*\))*)\)/.exec(line.slice(end));
+        if (!match || !validLink(link = match[1].replace(/\\(.)/g,'$1'))) {buffer += line[i++]; continue;}
+        end += match[0].length;
+      }
+      flush(); stack.pop();
+      if (runs.length===top.start+1){buffer+=top.close;i=end;continue;}
+      runs[top.start].text = '';
+      for (let j=top.start+1;j<runs.length;j++) runs[j][top.key] = link || (top.key==='hl'?'yellow':true);
+      i=end;continue;
+    }
+    const token = [...mdMarks,['_','_','i'],['[',']','link']].find(([open])=>line.startsWith(open,i));
+    if (!token) {buffer+=line[i++];continue;}
+    const [open,close,key]=token;
+    flush();stack.push({close,key,start:runs.length});runs.push({text:open});i+=open.length;
+  }
+  flush();return runs.filter(r=>r.text);
+}
+function fromMarkdown(md) {
+  if (typeof md !== 'string') bad();
+  const blocks = md.replace(/\r\n?/g,'\n').split('\n').map(line => {
+    const block = {};
+    const list = /^( *)(- \[([ xX])\]|-|\d+[.)]) /.exec(line);
+    if (list) {
+      block.list = list[3] ? 'check' : list[2]==='-' ? 'bullet' : 'number';
+      if (list[3]?.toLowerCase()==='x') block.done=true;
+      const indent=Math.min(4,Math.floor(list[1].length/2));if(indent)block.indent=indent;
+      line=line.slice(list[0].length);
+    }
+    const heading=/^(#{1,4}) /.exec(line);
+    if (heading) {block.style=mdStyles[heading[1].length-1];line=line.slice(heading[0].length);}
+    block.runs=markdownRuns(line);return block;
+  });
+  const text=plainText(blocks);
+  if(text.length>LIMITS.text)bad();
+  return normalizeRich(blocks,text) || plainBlocks(text);
+}
 function normalizeRich(blocks, text) {
   if (!Array.isArray(blocks) || !blocks.length || blocks.length > 5000) bad();
   let count = 0, length = 0;
   const normalized = blocks.map(block => {
-    if (!block || !Array.isArray(block.runs) || Object.keys(block).some(k => !['style','list','done','runs'].includes(k))) bad();
+    if (!block || !Array.isArray(block.runs) || Object.keys(block).some(k => !['style','list','done','indent','runs'].includes(k))) bad();
     const out = { runs: [] };
     if (block.style !== undefined) {
       if (typeof block.style !== 'string' || !Object.hasOwn(TEXT_STYLES, block.style) || block.style === 'body') bad();
@@ -73,12 +137,16 @@ function normalizeRich(blocks, text) {
       if (!['bullet','number','check'].includes(block.list)) bad();
       out.list = block.list;
     }
+    if (block.indent !== undefined) {
+      if (!block.list || !Number.isInteger(block.indent) || block.indent < 1 || block.indent > 4) bad();
+      out.indent = block.indent;
+    }
     if (block.done !== undefined && (block.list !== 'check' || typeof block.done !== 'boolean')) bad();
     if (block.done) out.done = true;
     let last;
     for (const run of block.runs) {
       if (++count > 5000 || !run || typeof run.text !== 'string' || !run.text || /[\n\0]/.test(run.text)) bad();
-      if ((length += run.text.length) > LIMITS.text || Object.keys(run).some(k => !['text','b','i','u','strike','hl','colour','scale','font'].includes(k))) bad();
+      if ((length += run.text.length) > LIMITS.text || Object.keys(run).some(k => !['text','b','i','u','strike','hl','colour','scale','font','link'].includes(k))) bad();
       const marks = {};
       for (const k of ['b','i','u','strike']) {
         if (run[k] !== undefined && typeof run[k] !== 'boolean') bad();
@@ -88,6 +156,7 @@ function normalizeRich(blocks, text) {
         if (!(k === 'font' ? FONTS.includes(run[k]) : k === 'scale' ? num(run[k], .25, 8) : validColour(run[k]))) bad();
         marks[k] = run[k];
       }
+      if (run.link !== undefined) { if (!validLink(run.link)) bad(); marks.link = run.link; }
       const signature = JSON.stringify(marks);
       if (last === signature) out.runs.at(-1).text += run.text;
       else out.runs.push({ text: run.text, ...marks });
@@ -897,14 +966,36 @@ function wrap(text, room, size, measure) {
 }
 const roughWidth = (text, size) => text.length * size * .56; // shortcut: main has no font to measure with, so an exported SVG may wrap a label one word early or late; measure in a hidden page if that matters
 const PAD = 10, LINE = 1.25;
+function listMarkers(blocks) {
+  const counts = [];
+  return blocks.map(block => {
+    const level = block.indent || 0;
+    if (!block.list) { counts.length = 0; return ''; }
+    if (block.list !== 'number') {
+      counts.length = level;
+      return block.list === 'check' ? '' : ['•','◦','▪'][level % 3];
+    }
+    counts.length = level + 1;
+    let n = counts[level] = (counts[level] || 0) + 1;
+    if (level % 3 === 0) return n + '.';
+    let marker = '';
+    if (level % 3 === 1) {
+      while (n) { n--; marker = String.fromCharCode(97 + n % 26) + marker; n = Math.floor(n / 26); }
+    } else {
+      for (const [value, glyph] of [[1000,'m'],[900,'cm'],[500,'d'],[400,'cd'],[100,'c'],[90,'xc'],[50,'l'],[40,'xl'],[10,'x'],[9,'ix'],[5,'v'],[4,'iv'],[1,'i']])
+        while (n >= value) { marker += glyph; n -= value; }
+    }
+    return marker + '.';
+  });
+}
 function richLayout(e, room, measure = roughWidth) {
   const lines = [], spacing = e.lh || LINE;
-  let top = 0, number = 0, width = 0;
-  for (const [index, block] of (e.rich || plainBlocks(e.text)).entries()) {
+  let top = 0, width = 0;
+  const blocks = e.rich || plainBlocks(e.text), labels = listMarkers(blocks);
+  for (const [index, block] of blocks.entries()) {
     const style = TEXT_STYLES[block.style || 'body'], base = e.size * style.scale;
-    const indent = block.list ? 1.3 * base : 0;
-    number = block.list === 'number' ? number + 1 : 0;
-    let marker = block.list && { type: block.list, text: number ? number + '.' : '•', size: base, done: block.done, index };
+    const indent = block.list ? ((block.indent || 0) + 1) * 1.3 * base : 0;
+    let marker = block.list && { type: block.list, text: labels[index], x: (block.indent || 0) * 1.3 * base, size: base, done: block.done, index };
     let segs = [], x = indent;
     const finish = () => {
       const size = segs.length ? Math.max(...segs.map(s => s.size), marker ? base : 0) : base;
@@ -928,7 +1019,7 @@ function richLayout(e, room, measure = roughWidth) {
       word = []; wordWidth = 0;
     };
     for (const r of block.runs) {
-      const seg = { size: base * (r.scale || 1), font: r.font || e.font, weight: Math.max(style.weight, r.b ? 700 : 400), italic: !!r.i, u: r.u, strike: r.strike, hl: r.hl, colour: block.done ? 'muted' : r.colour || (block.style === 'caption' ? 'muted' : e.stroke) };
+      const seg = { size: base * (r.scale || 1), font: r.font || e.font, weight: Math.max(style.weight, r.b ? 700 : 400), italic: !!r.i, u: r.u, strike: r.strike, hl: r.hl, link: r.link, colour: r.link ? r.colour || 'accent' : block.done ? 'muted' : r.colour || (block.style === 'caption' ? 'muted' : e.stroke) };
       for (const text of r.text.match(/\s+|\S+/gu)) {
         const w = measure(text, seg.size, seg.font, seg.weight, seg.italic);
         if (/^\s/u.test(text)) { flush(); if (room == null || x + w <= room) append(seg, text, w); else finish(); }
@@ -948,15 +1039,18 @@ function richPaint(layout, ox, oy, e, markers) {
     const stroke = (pts, size, colour, closed = false) => ops.push({ t: 'stroke', pts, closed, smooth: false, colour, width: Math.max(.75, size * .065) });
     if (m?.type === 'check') {
       const d = .62 * m.size, top = y - d, c = m.done ? 'muted' : e.stroke;
+      const x = ox + l.x + m.x;
       markers?.push({x,y:top,size:d,index:m.index});
       stroke([x,top,x+d,top,x+d,y,x,y], m.size, c, true);
       if (m.done) stroke([x+.12*d,top+.5*d,x+.42*d,top+.8*d,x+.88*d,top+.18*d],m.size,c);
-    } else if (m) ops.push({ t:'text', lines:[m.text], x, y, size:m.size, lh:l.h, align:'left', colour:e.stroke, font:e.font });
+    } else if (m) ops.push({ t:'text', lines:[m.text], x:x+m.x, y, size:m.size, lh:l.h, align:'left', colour:e.stroke, font:e.font });
     for (const s of l.segs) {
       const a = x + s.x, b = a + s.w, top = oy + l.top + l.h * .05;
       if (s.hl) ops.push({ t:'fill', pts:[a,top,b,top,b,top+l.h*.9,a,top+l.h*.9], colour:s.hl, alpha:.32 });
-      ops.push({ t:'text', lines:[s.text], x:a, y, size:s.size, lh:l.h, align:'left', colour:s.colour, font:s.font, ...(s.weight !== 400 ? {wt:s.weight} : {}), ...(s.italic ? {it:true} : {}) });
-      if (s.u) stroke([a,y+.12*s.size,b,y+.12*s.size],s.size,s.colour);
+      ops.push({ t:'text', lines:[s.text], x:a, y, size:s.size, lh:l.h, align:'left', colour:s.colour, font:s.font, ...(s.weight !== 400 ? {wt:s.weight} : {}), ...(s.link ? {link:s.link} : {}), ...(s.italic ? {it:true} : {}) });
+      if (s.link) markers?.push({link:s.link,x:a,y:oy+l.top,w:s.w,h:l.h});
+      if (s.u || s.link) stroke([a,y+.12*s.size,b,y+.12*s.size],s.size,s.colour);
+      if (s.link) ops.at(-1).alpha = .55;
       if (s.strike) stroke([a,y-.3*s.size,b,y-.3*s.size],s.size,s.colour);
     }
   }
@@ -1603,7 +1697,10 @@ function toSVG(elements, colours, images = {}, font = 'sans-serif', clear = fals
       } else if (p.t === 'text') {
         const fam = p.font ? FONT_STACKS[p.font] || font : font;
         const anc = p.align === 'center' ? ' text-anchor="middle"' : p.align === 'right' ? ' text-anchor="end"' : '';
+        const href = !linked && validLink(p.link) && /^https?:/i.test(p.link);
+        if (href) body += `<a href="${xml(p.link)}">`;
         body += `<text font-family="${xml(fam)}" font-size="${f(p.size)}" fill="${colour}"${anc}${p.wt ? ` font-weight="${p.wt}"` : ''}${p.it ? ' font-style="italic"' : ''} xml:space="preserve">` + p.lines.map((l, i) => `<tspan x="${f(p.x)}" y="${f(p.y + i * p.lh)}">${xml(l)}</tspan>`).join('') + '</text>';
+        if (href) body += '</a>';
       } else if (p.t === 'fill') body += `<path d="${pathData({ pts: p.pts, closed: true, smooth: p.smooth })}" fill="${colour}"${p.alpha < 1 ? ` fill-opacity="${p.alpha}"` : ''}/>`;
       else body += `<path d="${pathData(p)}" fill="none" stroke="${colour}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash.join(' ')}"` : ''}${p.alpha < 1 ? ` stroke-opacity="${p.alpha}"` : ''}/>`;
     }
@@ -1723,7 +1820,7 @@ function tidy(elements, ids) {
   }
   return rebind(elements.map(e=>out.get(e.id)||e));
 }
-const api = { richLayout, plainBlocks, plainText, normalizeRich, TEXT_STYLES, LINE_SPACINGS, toMermaid, tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
+const api = { fromMarkdown, toMarkdown, listMarkers, richLayout, plainBlocks, plainText, normalizeRich, TEXT_STYLES, LINE_SPACINGS, toMermaid, tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
   ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
   clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;

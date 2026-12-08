@@ -14828,3 +14828,7 @@ The `passW75Menus` shot pass captures the slash menu, the catalog and the shield
 ## 319. Drawing rich text
 
 Drawing elements retain their plain text for search, interchange and board tools. Optional blocks store paragraph styles, lists and inline marks. Canvas and SVG share segment layout. A plain-text replacement clears stale formatting. The drawing editor receives paste and drop through the plain-text flavour.
+
+## 320. Nested drawing lists, text links and Markdown
+
+Drawing list blocks store up to four levels of indentation. Run links use the drawing link validator. The canvas, SVG and editor share list numbering. Board tools project rich text to Markdown and accept Markdown edits through the scene validator.

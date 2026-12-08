@@ -136,7 +136,7 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-export pre { margin: 0; overflow: auto; max-height: 50vh; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
 
 .draw-text > div { position: relative; min-height: 1lh; }
-.draw-text > [data-marker]::before, .draw-edit-check { position: absolute; left: 0; }
+.draw-text > [data-marker]::before, .draw-edit-check { position: absolute; left: var(--marker-left,0); }
 .draw-text > [data-marker]::before { content: attr(data-marker); font-size: var(--base, 1em); }
 .draw-edit-check { box-sizing: border-box; border: max(1px, calc(var(--base, 1em) * .065)) solid currentColor; cursor: pointer; }
 [data-done="true"] > .draw-edit-check { color: var(--muted); }

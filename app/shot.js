@@ -1771,10 +1771,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     const rich=[
       {style:'title',runs:[{text:'Field notes',font:'round'}]},
       {style:'heading',runs:[{text:'Station seven',font:'dots'}]},
-      {style:'caption',runs:[{text:'Logged at first light'}]},
+      {style:'caption',runs:[{text:'Logged at first light',link:'https://example.test/field-notes'}]},
       {runs:[{text:'Watch',b:true},{text:' '},{text:'the light',i:true},{text:' '},{text:'along',u:true},{text:' the '},{text:'old',strike:true},{text:' '},{text:'tracks',hl:'yellow'}]},
       {list:'bullet',runs:[{text:'Take a compass'}]},
       {list:'number',runs:[{text:'Mark the ridge'}]},
+      {list:'number',indent:1,runs:[{text:'Check the bearing'}]},
+      {list:'bullet',indent:2,runs:[{text:'North trail'}]},
       {list:'check',done:true,runs:[{text:'Record the route'}]},
       {list:'check',runs:[{text:'Pack the lens'}]}
     ];

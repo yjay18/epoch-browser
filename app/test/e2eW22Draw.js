@@ -308,6 +308,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       }catch(err){return err.message+' / '+document.querySelector('.draw-text')?.innerText;}
     })()`);
     check('319 Plain paste and range formatting',richSetup==='ok',richSetup);
+    const nestedLinks=await D(`(()=>{
+      const t=document.querySelector('.draw-text');
+      const press=(key,extra={})=>t.dispatchEvent(new KeyboardEvent('keydown',{key,...extra,bubbles:true,cancelable:true}));
+      const select=()=>{const n=t.children[2].querySelector('[data-run]').firstChild;getSelection().setBaseAndExtent(n,0,n,n.length);};
+      select();press('Tab');if(t.children[2].dataset.indent!=='1')return 'indent';
+      press('Tab',{shiftKey:true});if(t.children[2].dataset.indent)return 'outdent';
+      press('Tab');getSelection().collapseToEnd();press('Enter');press('Enter');
+      if(t.children[3].dataset.indent || !t.children[3].dataset.list)return 'empty item';
+      press('z',{metaKey:true});press('z',{metaKey:true});
+      select();press('k',{metaKey:true});const input=document.querySelector('.draw-link-editor input');
+      input.value='https://ridge.test';input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+      if(!t.querySelector('[data-link]'))return 'save';
+      select();press('k',{metaKey:true});document.querySelector('.draw-link-editor:popover-open button').click();
+      if(t.querySelector('[data-link]'))return 'remove';
+      select();const dt=new DataTransfer();dt.setData('text/plain','https://ridge.test');
+      t.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+      return t.children[2].querySelector('[data-link]')?.textContent;
+    })()`);
+    check('320 Nested list keys, text link menu and URL paste',nestedLinks==='Map',nestedLinks);
     key(wc,'Escape');
     const richItem=await until(()=>els(MAIN).find(e=>e.text?.endsWith('Walk north now')));
     check('319 Editor saves styles, lists and the selected bold word',richItem?.rich?.[0].style==='title'&&richItem.rich[1].list==='bullet'&&richItem.rich[2].list==='number'&&richItem.rich[3].list==='check'&&richItem.rich.at(-1).runs.some(r=>r.text.startsWith('north')&&r.b&&r.scale>1),richItem);
@@ -319,10 +338,25 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       key(wc,'z',['meta','shift']);check('319 Redo restores formatted text',!!await until(()=>els(MAIN).some(e=>e.id===richItem.id&&e.rich&&e.lh===2)));
       const current=els(MAIN).find(e=>e.id===richItem.id),markers=[];
       require('../pages/draw-core').paint(current,undefined,48,[],markers);
-      const m=markers[0], k=current.k||1;
+      const m=markers.find(m=>!m.link), k=current.k||1;
       const coords=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=DotDraw.state();return [Math.round(c.clientWidth/2+(${current.x+(m.x+m.size/2)*k}-s.camera.x)*s.zoom),Math.round(c.clientHeight/2+(${current.y+(m.y+m.size/2)*k}-s.camera.y)*s.zoom)];})()`);
       key(wc,'Escape');await drag(wc,[coords,coords]);
       check('319 Click toggles a canvas tick box',!!await until(()=>els(MAIN).find(e=>e.id===richItem.id)?.rich?.[m.index].done));
+      const segment=markers.find(m=>m.link);
+      if(segment){
+        const point=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=DotDraw.state();return [Math.round(c.getBoundingClientRect().left+c.clientWidth/2+(${current.x+(segment.x+segment.w/2)*k}-s.camera.x)*s.zoom),Math.round(c.getBoundingClientRect().top+c.clientHeight/2+(${current.y+(segment.y+segment.h/2)*k}-s.camera.y)*s.zoom)];})()`);
+        const create=W.tabs.create, openedLinks=[];
+        try{
+          W.tabs.create=opts=>{openedLinks.push(opts.url);return saved.active;};
+          const pre=await state();
+          wc.sendInputEvent({type:'mouseMove',x:point[0],y:point[1]});await D('true');
+          const hovered=await D("document.querySelector('.draw-status').textContent");
+          await drag(wc,[point,point]);
+          check('320 Linked text follows on click',!!await until(()=>openedLinks.length===1)&&openedLinks[0].startsWith(segment.link),{point,segment,pre,hovered,current,openedLinks,under:await D('document.elementFromPoint('+point+')?.className'),status:await D("document.querySelector('.draw-status').textContent")});
+          await drag(wc,[point,[point[0]+30,point[1]+20]]);
+          check('320 Dragging linked text moves its box',!!await until(()=>els(MAIN).some(e=>e.id===current.id&&e.x!==current.x))&&openedLinks.length===1);
+        }finally{W.tabs.create=create;}
+      }
     }
     // tool lock Q toggles single-shot auto-return to select, leaving the new shape selected
     key(wc,'q');
@@ -368,7 +402,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 leaving saves the view', await D('window.DotDocs.leave()') === true && Math.abs(scene(MAIN).camera.z - 1.5) < .01, scene(MAIN).camera);
     wc.reload(); await loaded(tab); wc = tabs.wcOf(tab);
     check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);
-    check('319 Rich text survives reopening',els(MAIN).some(e=>e.id===richItem?.id&&e.rich?.[0].style==='title'&&e.font==='round'));
+    check('319 Rich text survives reopening',els(MAIN).some(e=>e.id===richItem?.id&&e.rich?.[2].indent===1&&e.rich[2].runs[0].link==='https://ridge.test'&&e.rich?.[0].style==='title'&&e.font==='round'));
     // export
     dialog.showSaveDialog = async (_win, options) => { destination = path.join(output, options.defaultPath); return { canceled: false, filePath: destination }; };
     await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='PNG'; true");

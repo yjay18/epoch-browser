@@ -20,6 +20,28 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     a.deepEqual(across.lines.map(l=>l.segs.map(s=>s.text).join('')),['abcd','ef']);
     const paint=C.paint(e);a.ok(paint.some(p=>p.it&&p.wt===700));a.ok(paint.some(p=>p.alpha===.32));a.ok(paint.filter(p=>p.t==='stroke').length>=4);
     a.match(C.toSVG([e],C.WHITE),/font-weight="700" font-style="italic"/);
+    const md='#### Log\n1. North\n  1. **West**\n  1. [East](https://ridge.test)\n1. Camp\n    - [x] ## Done\n\\# literal \\* and ~~unfinished';
+    const blocks=C.fromMarkdown(md), item={...plain,rich:blocks,text:C.plainText(blocks)};
+    a.deepEqual(C.fromMarkdown(C.toMarkdown(blocks)),blocks);
+    a.deepEqual(C.listMarkers(blocks).slice(1,5),['1.','a.','b.','2.']);
+    a.deepEqual(C.listMarkers([0,1,2].map(indent=>({indent,list:'bullet'}))),['•','◦','▪']);
+    const nested=C.richLayout(item,null).lines[2];a.equal(nested.segs[0].x,2*1.3*16);a.equal(nested.marker.x,1.3*16);
+    for(const block of [{indent:1},{list:'bullet',indent:0},{list:'number',indent:1.5},{list:'check',indent:5}])
+      a.throws(()=>C.normalizeRich([{...block,runs:[]}],''));
+    const link='https://ridge.test';
+    a.throws(()=>C.normalizeRich([{runs:[{text:'x',link:'javascript:void(0)'}]}],'x'));
+    a.equal(C.normalizeRich([{runs:[{text:'a',link},{text:'b',link},{text:'c'}]}],'abc')[0].runs.length,2);
+    a.ok(C.paint(item).some(op=>op.link===link && op.colour==='accent'));
+    a.ok(C.paint(item).some(op=>op.t==='stroke' && op.alpha===.55));
+    a.ok(C.toSVG([item],C.WHITE).includes('<a href="'+link+'">'));
+    a.equal((C.toSVG([{...item,link}],C.WHITE).match(/<a href=/g)||[]).length,1);
+    a.ok(!C.toSVG([{...item,rich:C.fromMarkdown('[East](dot://docs/0123456789abcdef)')}],C.WHITE).includes('<a href='));
+    const board=require('../board-tools');
+    const added=board.edit({v:2,elements:[]},{add:[{type:'text',x:0,y:0,markdown:md}]}).scene;
+    a.equal(board.view('board',added).elements[0].markdown,C.toMarkdown(blocks));
+    const change={id:added.elements[0].id,markdown:'*changed*'};
+    a.equal(board.edit(added,{change:[change]}).scene.elements[0].rich[0].runs[0].i,true);
+    a.throws(()=>board.edit(added,{change:[{...change,text:'both'}]}),/Send text or markdown/);
     const patched=require('../board-tools').edit(C.scene({v:2,elements:[e]}),{change:[{id:e.id,text:e.text}]}).scene.elements[0];
     a.equal(patched.rich,undefined);a.equal(patched.lh,2);
     a.equal(C.toExcalidraw({elements:[e]}).elements[0].text,e.text);

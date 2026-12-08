@@ -1,5 +1,7 @@
 # chat-agent
 
+§320. Board reads expose formatted drawing text as Markdown. Send either markdown or text per edited element.
+
 Drawing actions open the adjacent chat. Clean up sketch and Expand use the existing board edit draft workflow.
 
 

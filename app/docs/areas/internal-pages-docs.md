@@ -1,5 +1,7 @@
 # internal-pages-docs
 
+§320. Drawing text supports nested lists with Tab and Shift+Tab, inline links with Command+K and plain-text URL paste. Board tools can read and write formatted labels in Markdown.
+
 Drawings support element links with ⌘K, Add, Tidy up and Mermaid export. Private drawings can copy Mermaid text.
 
 
