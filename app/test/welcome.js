@@ -28,7 +28,7 @@ const { steps } = require('../shell/tour-steps'), providerKey = require('../page
   const groups = [...ui.match(/for \(const free of \[([^\]]+)\]/)[1].matchAll(/true|false/g)].map(m => m[0] === 'true');
   const presets = require('../providers').PRESETS;
   assert.deepEqual(groups.flatMap(free => presets.filter(p => p.free === free).map(p => p.id)),
-    ['anthropic','openai','openrouter','deepseek','opencode','commandcode','gemini','groq','cerebras','mistral','ollama']);
+    ['anthropic','openai','openrouter','deepseek','opencode','commandcode','mistral','gemini','groq','cerebras','ollama']);
   const writes = [], fields = { value: '' };
   const api = { keys: { set: async (key, provider, scope) => { assert.equal(fields.value, ''); writes.push({ provider, scope }); return { ok: true, set: true }; } } };
   assert.equal((await providerKey.save(api, 'groq', fields)).ok, false); assert.equal(writes.length, 0);

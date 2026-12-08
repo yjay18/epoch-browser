@@ -16,6 +16,8 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 ## Current rules
 
+§321: Mistral is a paid provider. Its key link opens Vibe keys, and Mistral Vibe is a paid plan, so Mistral is never offered or picked in Free mode and its calls are priced (Dot's estimate when Mistral publishes no price), counted in Spending and held to the caps.
+
 §293: when a model refuses function tools with reasoning on chat completions (gpt-6.2-sol), the request is sent once more with `reasoning_effort: "none"`, and that endpoint + model then sends tools with reasoning off from the start; requests without tools keep the chosen level. Mistral Vibe keys use the Mistral provider (same host and slot as Studio keys); its key link opens the Vibe key page.
 
 §271 records visualizer song identification under Song lookup. It uses the shared text spend gate with the cheapest keyed model or the keyed model selected in Settings › Visualizer.
@@ -24,7 +26,7 @@ Never log credentials or raw sensitive responses. Bind approval to provider/mode
 
 §260 adds the ElevenLabs Scribe slot and records successful clip duration and estimated Scribe charges in Spending. Projected charges count toward the spending caps. The Visualizer settings field receives saved and rejected flags.
 
-§242 orders welcome setup Paid first: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode and Command Code; then Free: Google Gemini, Groq, Cerebras, Mistral and Ollama. Names and order within each group come from PRESETS. No provider mode, model, connection or key-storage rule changes.
+§242 orders welcome setup Paid first: Anthropic, OpenAI (ChatGPT), OpenRouter, DeepSeek, OpenCode, Command Code and Mistral (§321); then Free: Google Gemini, Groq, Cerebras and Ollama. Names and order within each group come from PRESETS. No provider mode, model, connection or key-storage rule changes.
 
 §263 adds both ElevenLabs environment aliases to the AI key import. They resolve to the existing ElevenLabs slot and refresh saved status in Settings Visualizer.
 

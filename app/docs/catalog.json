@@ -4815,6 +4815,11 @@
       "areas": ["internal-pages-docs","tests"],
       "edges": []
     },
+    "321": {
+      "summary": "Mistral (Vibe keys) is paid, never Free mode or $0",
+      "areas": ["providers-spend","tests"],
+      "edges": [{"kind":"amends","target":"293","scope":"Mistral's free flag"},{"kind":"amends","target":"242","scope":"welcome provider groups"}]
+    },
     "319": {
       "summary": "Rich text blocks, lists, inline marks and line spacing on the drawing canvas",
       "areas": ["internal-pages-docs","tests"],
