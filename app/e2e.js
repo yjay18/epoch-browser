@@ -494,7 +494,7 @@ async function main() {
   const forbidden = [];
   for (const ch of ['settings:get', 'settings:set', 'permissions:list', 'privacy:clear']) forbidden.push((await invoke(ch, shell, { confirmed: true, history: true, spaces: 'all' })).error);
   check('settings-only channels are forbidden to the shell', forbidden.every(e => e === 'forbidden'), forbidden);
-  check('Settings has fixed section navigation and one visible section', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button').length === 36 && document.querySelectorAll('main > section:not([hidden])').length === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
+  check('Settings has fixed page navigation and one visible page', await SW.executeJavaScript(`document.querySelectorAll('#settingsSections button[data-page]').length === 15 && new Set([...document.querySelectorAll('main > section:not([hidden])')].map(s => s.dataset.page)).size === 1 && getComputedStyle(document.getElementById('settingsNavigation')).position === 'fixed'`));
   await S(`run('/settings ai')`);
   check('/settings expands its section', !!await until(() => SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').getAttribute('aria-expanded') === 'true'`)));
   await SW.executeJavaScript(`document.querySelector('#s-ai .section-toggle').click(); true`);

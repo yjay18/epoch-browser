@@ -71,22 +71,33 @@
   }
   function render() {
     if (homeTheme) {
+      window.DotLooksPreview?.update({ theme: homeTheme.theme, design: homeTheme.pinned || homeTheme.current });
       pick('homeTheme', homeTheme.bundles, homeTheme.theme);
       pick('homeDesign', [{ id: '', name: 'Shuffle' }, ...homeTheme.designs], homeTheme.pinned || (!homeTheme.shuffle ? homeTheme.current : '') || '');
       $('dottedControls').hidden = homeTheme.theme === 'city';
       $('s-startpage').dataset.unavailable = String(homeTheme.theme !== 'city');
-      $('settingsSearch').dispatchEvent(new Event('input'));
       $('cityTransitions').hidden = homeTheme.theme !== 'city';
       for (const el of document.querySelectorAll('[data-city-control]')) el.hidden = homeTheme.theme !== 'city';
     }
     const o = state.options, themes = state.plugins.filter(p => p.provides?.includes('theme')), transitions = state.plugins.filter(p => p.provides?.includes('transition'));
     for (const [id, value] of [['lookTheme', o.theme], ['lookDay', o.auto.day], ['lookNight', o.auto.night]]) pick(id, themes, value);
+    $('lookThemes').replaceChildren(...themes.map(theme => {
+      const thumb = node('button', undefined, 'thumb');
+      thumb.type = 'button'; thumb.setAttribute('role','radio');
+      thumb.setAttribute('aria-checked', String(o.theme === theme.id));
+      thumb.dataset.material = theme.swatch?.material || 'classic';
+      for (const key of ['bg','fg','accent']) if (theme.swatch?.[key]) thumb.style.setProperty('--tb-' + key, theme.swatch[key]);
+      thumb.append(node('span', undefined, 't'), node('span',theme.name,'name'));
+      thumb.onclick = () => { $('lookTheme').value = theme.id; $('lookTheme').dispatchEvent(new Event('change', { bubbles:true })); };
+      return thumb;
+    }));
     const palette = themes.find(p => p.id === o.theme)?.colours;
     for (const id of ['lookModeLabel', 'lookMode', 'lookMainLabel', 'lookMain', 'lookSecondLabel', 'lookSecond']) $(id).hidden = !palette;
     $('lookMode').value = o.mode;
     if (palette) for (const [id, key] of [['lookMain', 'main'], ['lookSecond', 'second']]) {
       if (document.activeElement !== $(id)) $(id).value = colourPending[o.theme]?.[key] || palette[key];
     }
+    window.DotSettingsControls?.syncWells();
     $('lookReset').hidden = $('lookResetLabel').hidden = !palette || !Object.keys(o.colors?.[o.theme] || {}).length;
     pick('lookBackground', state.plugins.filter(p => p.provides?.includes('background')), o.background, true); pick('transitionDefault', transitions, o.transitions.default, true);
     $('lookPosition').value = o.layout.position; $('lookAutoHide').checked = o.layout.autoHide; $('lookVertical').checked = o.layout.verticalTabs; $('lookCompact').checked = o.layout.compact;
@@ -98,6 +109,7 @@
     $('transitionRandom').replaceChildren(...transitions.map(p => check('Random set · ' + p.name, o.transitions.random.includes(p.id), on => configure({ transitions: { ...o.transitions, random: on ? [...new Set([...o.transitions.random, p.id])] : o.transitions.random.filter(x => x !== p.id) } }))));
     renderLibrary();
     $('lookVersions').replaceChildren(...[...o.lookVersions].reverse().map(v=>{const row=node('div',undefined,'plugin-version');row.append(node('span',new Date(v.at).toLocaleString(),'sub'),button('Restore look',()=>run(api.plugins.restoreLook(v.id),'lookStatus')));return row;}));
+    $('settingsSearch').dispatchEvent(new Event('input'));
   }
   // Road's saved showInBar flag is already in the plugin list; never wait for scene execution to render Settings.
   async function load() { if (updating) { queued = true; return; } updating = true; try { const [r, h] = await Promise.all([api.plugins.list(), api.themes.get()]); if (r.ok) { state = r; if (h.ok) homeTheme = h; render(); } else status(r); } finally { updating = false; if (queued) { queued = false; load(); } } }

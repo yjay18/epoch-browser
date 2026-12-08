@@ -233,8 +233,10 @@ function create(c) {
       if (!item.snapshot) return { id, error: item.error, name: id };
       sync(id); const s = state(id), m = current(id).manifest, e = edit(id);
       const parsed = m.entries.theme ? F.theme(JSON.parse(bytes(current(id), m.entries.theme))) : null;
-      const palette = parsed && Object.keys(parsed.modes).length ? effective(parsed, data, id, dark).colours : undefined;
-      return { ...m, colours: palette, readOnly:require('./skills').builtin(id), ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
+      const resolved = parsed && effective(parsed, data, id, dark);
+      const swatch = resolved && Object.fromEntries(['bg', 'fg', 'accent', 'material'].map(key => [key, resolved.tokens[key]]));
+      const palette = parsed && Object.keys(parsed.modes).length ? resolved.colours : undefined;
+      return { ...m, ...(swatch && { swatch }), colours: palette, readOnly:require('./skills').builtin(id), ...copy(s), settingsSchema: copy(m.settings), dev: item.dev, error: item.error, pending: !!e.pending, versions: e.versions.map(({ snapshot, ...v }) => ({ ...v, version: snapshot.manifest.version })) };
     });
   }
   function set(id, patch, { fromRoad = false } = {}) {
@@ -494,6 +496,7 @@ if (require.main === module) {
       a.equal(base.bg, parsed.modes[mode].bg || parsed.tokens.bg, 'variant merges over base');
       for (const colors of [{}, { [theme]: { main: '#2f6fed', second: '#3b5bdb' } }, { [theme]: { main: '#888888', second: '#EEEEEE' } }, { [theme]: { main: '#111111', second: '#111111' } }]) {
         x.configure({ colors }); const t = look(A, date, true).tokens;
+        a.deepEqual(x.list(true).find(entry => entry.id === theme).swatch, { bg:t.bg, fg:t.fg, accent:t.accent, material });
         const surfaces = [Colour.parse(t.bg)];
         for (const key of ['panel','menu']) {
           const surface = Colour.parse(t[key]);

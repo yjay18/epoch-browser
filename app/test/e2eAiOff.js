@@ -35,7 +35,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports, invoke
     await until(() => /ordinary.*fixture.*search/.test(tabs.list().tabs.find(t => t.id === tabs.activeId())?.url || ''));
     check('AI off typed words search without a turn', fake.requests.length === before && providerCalls === 0);
     await I("openSettingsSection('looks'); true");
-    check('AI off hides Change live and its heading', await I("!document.getElementById('lookEdit').getClientRects().length && !document.querySelector('#lookEdit').previousElementSibling.getClientRects().length"));
+    check('AI off hides Change live and its heading', await I("!document.getElementById('lookEdit').getClientRects().length && !document.querySelector('#s-looks h3[data-dot-ai-only]').getClientRects().length"));
     check('AI off refuses Looks changes', (await invoke('looks:change', tabs.wcOf(settingsTab), { request: 'fixture' })).error === 'ai-off');
     check('AI off keeps local Recall suggestions', (await invoke('recall:suggest', shell, { text: 'what did I read' })).ok);
     const recall = await invoke('recall:open-page', shell, { text: 'fixture' });

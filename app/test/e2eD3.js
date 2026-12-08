@@ -96,7 +96,7 @@ module.exports = async h => {
     await until(() => { const w = tabs.wcOf(sid); return w && !w.isLoading() && w.getURL().includes('settings.html'); }, 10000);
     const SW = tabs.wcOf(sid), I = js => SW.executeJavaScript(js, true);
     await I(`openSettingsSection('wallet'); true`);
-    check('settings has a payment methods and addresses section beside passwords', await until(() => I(`(s => !!s && s.previousElementSibling.id === 's-vault'
+    check('settings has a Wallet page for payment methods and addresses', await until(() => I(`(s => !!s && s.dataset.page === 'wallet' && !s.hidden
       && s.querySelector('h2').textContent.endsWith('Payment methods and addresses'))(document.getElementById('s-wallet'))`)));
     await I(`document.getElementById('addCard').click(); document.getElementById('cNumber').value = '4242 4242 4242 4242';
       document.getElementById('cMonth').value = '4'; document.getElementById('cYear').value = '2030'; document.getElementById('cName').value = 'Ann Lee';

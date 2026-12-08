@@ -1,57 +1,172 @@
-// Plain Node: run the actual group controller; session state never uses disk or web storage.
-'use strict';
-const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const html = fs.readFileSync(path.join(__dirname, '../pages/settings.html'), 'utf8');
-const ids = [...html.matchAll(/<section id="s-([^"]+)"/g)].map(m => m[1]);
-const shell = fs.readFileSync(path.join(__dirname, '../shell/shell.js'), 'utf8');
-const withArgs = vm.runInNewContext(shell.match(/const WITH_ARGS = (.+);/)[1]);
-assert.equal(withArgs.exec('/settings ai')?.[2], 'ai');
-assert.equal(ids.length, 36);
-assert.equal(ids[ids.indexOf('ai')+1],'media','Voice and images follows AI in navigation and search');
-assert.deepEqual([...html.matchAll(/<span class="n">(\d+)<\/span>/g)].map(m=>Number(m[1])), ids.map((_,i)=>i+1), 'section numbers follow navigation order');
-assert.equal((html.match(/class="section-toggle"/g) || []).length, ids.length);
-for (const id of ids) assert.ok(html.includes(`aria-controls="s-${id}-body"`) && html.includes(`id="s-${id}-body"`));
-function node() { return { textContent: '', attributes: {}, value: '', listeners: {}, children: [], after(n) { this.summary = n; }, setAttribute(k, v) { this.attributes[k] = v; }, addEventListener(k, fn) { this.listeners[k] = fn; }, append(n) { this.children.push(n); }, focus() { this.focused = true; } }; }
-const groups = ids.map(id => {
-  const button = node(); button.textContent = id; button.setAttribute('aria-expanded', 'false');
-  return { id: 's-' + id, textContent: id, dataset: id === 'looks' ? { keywords: 'home design wallpaper wall screen pin shuffle' } : {}, button, querySelectorAll: () => [], querySelector: s => s === '.section-toggle' || s === 'h2' ? button : null,
-    toggleAttribute(k, on) { this[k] = on; }, scrollIntoView() { this.scrolled = true; } };
-});
-const events = {}, search = node(), form = node(), options = node(), noResults = node(), saved = [];
-let release;
-const api = { settings: { sections: open => { if (open) { saved.push([...open]); return Promise.resolve({ ok: true }); } return new Promise(r => { release = r; }); } }, on: (event, fn) => { events[event] = fn; } };
-const window = { dotInternal: api, addEventListener: (event, fn) => { events[event] = fn; } }, location = { hash: '' };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/settings-groups.js'), 'utf8'), { window, location, document: { querySelectorAll: () => groups, createElement: node, getElementById: id => ({ settingsSections: options, settingsSearchForm: form, settingsSearch: search, settingsNoResults: noResults })[id] } });
-assert.equal(groups.filter(g => !g.hidden).length, 1); assert.equal(groups[0].hidden, false); assert.equal(options.children.filter(n => n.type === 'button').length, ids.length);
-assert.deepEqual(options.children.filter(n => n.className === 'nav-group').map(n => n.textContent), ['General', 'Appearance', 'AI', 'Usage', 'Privacy', 'System'], 'navigation is grouped');
-assert.equal(options.children.length, ids.length + 6, 'every section sits in one group');
-release({ ok: true, open: ['looks'] });
-(async () => {
-  await new Promise(r => setImmediate(r));
-  assert.equal(groups.find(g => g.id === 's-looks').button.attributes['aria-expanded'], 'true');
-  search.value = 'wallpaper'; search.listeners.input();
-  assert.equal(groups.filter(g => !g.hidden).length, 1); assert.equal(groups.find(g => g.id === 's-looks').hidden, false);
-  search.value = ''; search.listeners.input();
-  const ai = groups.find(g => g.id === 's-ai'); ai.button.listeners.click();
-  assert.equal(ai['data-open'], true); assert.ok(saved.at(-1).includes('ai'));
-  ai.button.listeners.click(); assert.equal(ai['data-open'], true, 'selected section stays open');
-  location.hash = '#ai'; events.hashchange(); assert.equal(ai['data-open'], true); assert.equal(ai.scrolled, true);
-  ai.button.listeners.click(); events['settings:section']({ section: 'ai' }); assert.equal(ai['data-open'], true, 'reopening an unchanged deep link expands it');
-  search.value = 'wallet'; search.listeners.input();
-  assert.equal(groups.find(g => g.id === 's-wallet')['data-open'], true);
-  assert.deepEqual(groups.filter(g => !g.hidden).map(g => g.id), ['s-wallet']);
-  search.value = 'impossible-match'; search.listeners.input(); assert.ok(groups.every(g => g.hidden)); assert.equal(noResults.hidden, false);
-  search.value = ''; search.listeners.input(); assert.equal(ai.hidden, false); assert.equal(noResults.hidden, true);
-  groups[0].textContent += ' shared control'; groups[1].textContent += ' shared control';
-  search.value = 'shared control'; search.listeners.input(); assert.equal(groups.filter(g => !g.hidden).length, 2, 'typing reveals every matching section');
-  events['settings:section']({ section: 'looks' }); assert.equal(search.value, ''); assert.equal(groups.find(g => g.id === 's-looks').hidden, false);
-  assert.ok(groups.every(g => g.button.summary === undefined), 'sections show no helper description (163)');
-  search.value = 'colours layout'; search.listeners.input(); assert.deepEqual(groups.filter(g => !g.hidden).map(g => g.id), ['s-looks'], 'descriptions still find their section');
-  search.value = ''; search.listeners.input();
-  search.value = 'wallet'; search.listeners.input(); assert.equal(options.children.find(n => n.textContent === 'Privacy').hidden, false); assert.equal(options.children.find(n => n.textContent === 'AI').hidden, true, 'a group without matches hides');
-  search.value = ''; search.listeners.input();
-  const lab = groups.find(g => g.id === 's-lab'); lab.dataset = { unavailable: 'true' };
-  search.listeners.input(); assert.ok(lab.hidden); assert.equal(window.openSettingsSection('lab'), false);
-  assert.equal(window.openSettingsSection('unknown'), false);
-  console.log('settings groups self-check ok · fixed navigation, session selection, repeated deep links, instant multi-match search and no results');
-})().catch(e => { console.error(e); process.exitCode = 1; });
+// Exercise page selection, session IPC and result controls without Electron.
+const assert = require('node:assert/strict'),
+  vm = require('node:vm'),
+  fs = require('node:fs');
+const { nodes, groups, globals, element, glyphs } = require('./settings-dom')();
+const saved = [],
+  events = {},
+  window = {
+    DotSettingsGlyphs: glyphs,
+    addEventListener: (k, fn) => (events[k] = fn),
+    dotInternal: {
+      on: (k, fn) => (events[k] = fn),
+      settings: {
+        sections: async (ids) => {
+          if (ids) saved.push(...ids);
+          return { ok: true, open: [] };
+        }
+      }
+    }
+  };
+vm.runInNewContext(fs.readFileSync(require.resolve('../pages/settings-groups'), 'utf8'), { window, ...globals });
+const show = window.openSettingsSection,
+  nav = nodes.get('settingsSections'),
+  visible = () => groups.filter((g) => !g.hidden).map((g) => g.id);
+assert.deepEqual(nav.children.filter(n => n.type === 'button').map(n => n.dataset.page),
+  ['general','search','looks','keyboard','ai','automation','accounts','privacy','passwords','wallet','extensions','usage','backup','lab','about']);
+assert.equal(groups.length, 36);
+assert.equal(nodes.get('who').dataset.page,'profiles');
+assert.ok(groups.every(g=>nodes.has(g.id+'-body') && nodes.has('h-'+g.id.slice(2))));
+events['settings:section']({section:'shortcuts'});
+assert.deepEqual(visible(),['s-shortcuts']);
+assert.equal(show('missing-page'),false);
+assert.ok(show('s-vault'));
+assert.deepEqual(visible(), ['s-vault']);
+assert.ok(show('passwords'));
+assert.equal(saved.at(-1), 'vault');
+globals.location.hash = '#looks';
+events.hashchange();
+assert.deepEqual(visible(), ['s-looks', 's-visualizer']);
+nodes.get('s-lab').dataset.unavailable = 'true';
+assert.equal(show('lab'), false);
+globals.document.documentElement.dataset.dotAi = 'off';
+show('general');
+assert.ok(nav.children.find((n) => n.dataset.page === 'usage').hidden);
+const section = nodes.get('s-browsing'),
+  search = nodes.get('settingsSearch');
+const row = (text, selector) => {
+  const el = element();
+  el.textContent = text;
+  el.parentElement = element();
+  el.selector = selector;
+  return el;
+};
+const a = row('test alpha', 'input[type=checkbox]'),
+  b = row('test bravo', 'select'),
+  c = row('other');
+section.units = [a, b, c];
+section.textContent += ' test alpha bravo other';
+a.click = () => (a.clicked = true);
+b.showPicker = () => (b.picked = true);
+search.value = 'test';
+search.dispatchEvent(new Event('input'));
+assert.equal(nodes.get('settingsTitle').textContent, '2 settings');
+assert.ok('data-search-miss' in c.attributes);
+assert.ok('data-search-match' in a.attributes);
+assert.equal(a.attributes['aria-selected'],'true');
+assert.equal(nav.children.find(n=>n.dataset.page==='general').dataset.hits,2);
+assert.ok('data-dim' in nav.children.find(n=>n.dataset.page==='wallet').attributes);
+assert.equal(nodes.get('settingsKeysAct').textContent,'Toggle');
+const press = (key, metaKey = false) => search.listeners.keydown({ key, metaKey, preventDefault() {} });
+press('Enter');
+assert.ok(a.clicked);
+press('ArrowDown');
+press('Enter');
+assert.ok(b.picked);
+assert.equal(nodes.get('settingsKeysAct').textContent,'Choose');
+assert.equal(nodes.get('settingsKeysOpen').textContent,'Open General');
+press('ArrowUp'); assert.equal(nodes.get('settingsKeysAct').textContent,'Toggle');
+press('ArrowDown');
+press('Enter', true);
+assert.equal(search.value, '');
+assert.ok(b.scrolled);
+search.value='impossible fixture query'; search.dispatchEvent(new Event('input'));
+assert.equal(nodes.get('settingsTitle').textContent,'No matching settings');
+assert.equal(nodes.get('settingsNoResults').hidden,false);
+press('Escape'); assert.equal(search.value,'');
+assert.equal(nodes.get('settingsKeys').hidden,true);
+console.log('settings pages and keyboard search ok');
+
+// A later direct append joins the last island. Segment buttons and the native value
+// setter share the same selection, including updates from the plugin renderer.
+{
+  const body = element(),
+    wrapObservers = [];
+  const child = (selector = '') => {
+    const el = element();
+    el.matches = (s) => s.split(',').includes(selector);
+    return el;
+  };
+  const first = child(),
+    heading = child('h3'),
+    second = child();
+  body.children = [first, heading, second];
+  function prepare(el) {
+    el.before = (n) => body.children.splice(body.children.indexOf(el), 0, n);
+  }
+  body.children.forEach(prepare);
+  class Select {
+    get value() {
+      return this.current;
+    }
+    set value(v) {
+      this.current = v;
+    }
+  }
+  const select = new Select();
+  const native = element();
+  delete native.value;
+  Object.assign(select, native);
+  select.options = [
+    { textContent: 'Light', value: 'light' },
+    { textContent: 'Dark', value: 'dark' }
+  ];
+  select.value = 'light';
+  let segment;
+  select.after = (n) => (segment = n);
+  select.labels = [{ textContent: 'Mode' }];
+  select.classList = { add() {} };
+  const doc = {
+    querySelectorAll: (s) => (s.includes('.section-body') ? [body] : s.includes('data-segmented') ? [select] : []),
+    addEventListener() {},
+    createElement(tag) {
+      const n = element(tag);
+      n.matches = (s) => s === '.island' && n.className === 'island';
+      n.append = (...items) => {
+        for (const item of items) {
+          const i = body.children.indexOf(item);
+          if (i >= 0) body.children.splice(i, 1);
+          n.children.push(item);
+        }
+      };
+      return n;
+    }
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../pages/settings-controls'), 'utf8'), {
+    window: {},
+    document: doc,
+    HTMLSelectElement: Select,
+    Event,
+    MutationObserver: class {
+      constructor(fn) {
+        wrapObservers.push(fn);
+      }
+      observe() {}
+    }
+  });
+  assert.equal(body.children.length, 3);
+  assert.equal(body.children[1], heading);
+  const added = child();
+  prepare(added);
+  body.append(added);
+  wrapObservers[0]();
+  assert.deepEqual(body.children.at(-1).children, [second, added]);
+  select.value = 'dark';
+  assert.equal(segment.children[1].attributes['aria-checked'], 'true');
+  segment.children[0].onclick();
+  assert.equal(select.value, 'light');
+  select.hidden = true;
+  wrapObservers[1]();
+  assert.equal(segment.hidden, true);
+}
+console.log('islands and segmented sync ok');

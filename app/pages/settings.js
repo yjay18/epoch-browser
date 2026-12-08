@@ -236,6 +236,7 @@ async function loadSpaces() {
   renderSpaces(); renderLinks();
 }
 function renderSpaces() {
+  $('whoSpaces').textContent = S.spaces.length + (S.spaces.length === 1 ? ' space' : ' spaces');
   if (!(S.renaming && document.activeElement && document.activeElement.closest('#spaces form'))) $('spaces').replaceChildren(...S.spaces.map(spaceRow));
   fillClearSpaces();
 }

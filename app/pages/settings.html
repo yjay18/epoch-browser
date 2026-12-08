@@ -15,13 +15,20 @@
 <link rel="stylesheet" href="media-settings.css"><link rel="stylesheet" href="audio-capture.css">
 <link rel="stylesheet" href="ai-settings.css"><link rel="stylesheet" href="ai-reasoning.css">
 <link rel="stylesheet" href="lab-cleanup-settings.css">
+<link rel="stylesheet" href="settings-glass.css">
 </head>
 <body>
+<canvas id="settingsField" aria-hidden="true"></canvas>
 <!-- panel-presets.js symbol() falls back to the shell's #g-panel; the dot form, since Settings draws it at 22 px -->
 <svg hidden aria-hidden="true"><symbol id="g-panel" viewBox="0 0 14 14" fill="currentColor"><circle cx="2" cy="2" r=".8"/><circle cx="4" cy="2" r=".8"/><circle cx="6" cy="2" r=".8"/><circle cx="8" cy="2" r=".8"/><circle cx="10" cy="2" r=".8"/><circle cx="12" cy="2" r=".8"/><circle cx="2" cy="4" r=".8"/><circle cx="6" cy="4" r=".8"/><circle cx="12" cy="4" r=".8"/><circle cx="2" cy="6" r=".8"/><circle cx="6" cy="6" r=".8"/><circle cx="12" cy="6" r=".8"/><circle cx="2" cy="8" r=".8"/><circle cx="6" cy="8" r=".8"/><circle cx="12" cy="8" r=".8"/><circle cx="2" cy="10" r=".8"/><circle cx="6" cy="10" r=".8"/><circle cx="12" cy="10" r=".8"/><circle cx="2" cy="12" r=".8"/><circle cx="4" cy="12" r=".8"/><circle cx="6" cy="12" r=".8"/><circle cx="8" cy="12" r=".8"/><circle cx="10" cy="12" r=".8"/><circle cx="12" cy="12" r=".8"/></symbol></svg>
-<aside id="settingsNavigation"><h1><span class="mark" aria-hidden="true"></span>Settings</h1><form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search settings" aria-label="Search settings"></form><nav id="settingsSections" aria-label="Settings sections"></nav><p id="settingsNoResults" role="status" hidden>No matching settings</p></aside>
+<aside id="settingsNavigation">
+  <form id="settingsSearchForm" role="search"><input id="settingsSearch" class="field" type="search" placeholder="Search" aria-label="Search settings"></form>
+  <button id="who" class="me" type="button" hidden><span class="av" aria-hidden="true"></span><span class="me-text"><b id="whoName"></b><small id="whoSpaces"></small></span><span class="n" aria-hidden="true"></span></button>
+  <nav id="settingsSections" aria-label="Settings sections"></nav>
+</aside>
 <main id="settings">
-  <span id="who" class="who" hidden><span class="pdot" aria-hidden="true"></span><span id="whoName"></span></span>
+  <header id="settingsHead"><span class="tile" aria-hidden="true"></span><h1 id="settingsTitle">Profiles</h1></header>
+  <p id="settingsNoResults" role="status" hidden>No matching settings</p>
   <section id="s-profiles" aria-labelledby="h-profiles">
     <h2 id="h-profiles"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-profiles-body"><span class="n">1</span>Profiles<span class="section-status sub"></span></button></h2><div id="s-profiles-body" class="section-body">
     <div class="body">
@@ -88,17 +95,25 @@
   <section id="s-looks" data-keywords="home design wallpaper wall screen pin shuffle" aria-labelledby="h-looks">
     <h2 id="h-looks"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-looks-body"><span class="n">5</span>Looks<span class="section-status sub"></span></button></h2><div id="s-looks-body" class="section-body">
     <div class="body" id="lookControls">
+      <div id="homePreview" data-island="none" aria-hidden="true" hidden><canvas></canvas></div>
+      <div id="lookThemes" class="look-thumbs" role="radiogroup" aria-label="Theme"></div>
+      <div class="grid">
+        <label class="k seg-source" for="lookTheme">Theme</label><select id="lookTheme" class="field seg-source"></select>
+        <label class="k" hidden id="lookModeLabel" for="lookMode">Mode</label><select hidden id="lookMode" data-segmented class="field"><option value="system">Match Mac</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <label class="k" hidden id="lookMainLabel" for="lookMain">Main colour</label><span class="well"><input hidden id="lookMain" type="color" class="field"><span class="hex"></span></span>
+        <label class="k" hidden id="lookSecondLabel" for="lookSecond">Second colour</label><span class="well"><input hidden id="lookSecond" type="color" class="field"><span class="hex"></span></span>
+      </div>
+      <div class="after" data-island="none"><span hidden id="lookResetLabel" class="k"></span><button hidden id="lookReset" type="button" class="btn quiet">Reset colours</button></div>
+      <h3>Home</h3>
       <div class="grid"><label class="k" for="homeTheme">Home theme</label><select id="homeTheme" class="field"><option value="dotted">Dotted</option><option value="city">City</option></select></div>
       <div id="dottedControls" class="grid"><label class="k" for="homeDesign">Home design</label><select id="homeDesign" class="field"></select></div>
       <div class="grid">
-        <label class="k" for="lookTheme">Theme</label><select id="lookTheme" class="field"></select>
-        <label class="k" hidden id="lookModeLabel" for="lookMode">Mode</label><select hidden id="lookMode" class="field"><option value="system">Match Mac</option><option value="light">Light</option><option value="dark">Dark</option></select>
-        <label class="k" hidden id="lookMainLabel" for="lookMain">Main colour</label><input hidden id="lookMain" type="color" class="field">
-        <label class="k" hidden id="lookSecondLabel" for="lookSecond">Second colour</label><input hidden id="lookSecond" type="color" class="field">
-        <span hidden id="lookResetLabel" class="k"></span><button hidden id="lookReset" type="button" class="btn">Reset colours</button>
         <label class="k" hidden for="lookBackground">Background</label><select hidden id="lookBackground" class="field"></select>
         <span class="k">Dot art</span><button id="makeArt" class="btn" type="button">Make art</button>
-        <label class="k" for="lookPosition">Bar position</label><select id="lookPosition" class="field"><option value="top">Top</option><option value="bottom">Bottom</option></select>
+      </div>
+      <h3>Browser bar</h3>
+      <div class="grid">
+        <label class="k" for="lookPosition">Position</label><select id="lookPosition" data-segmented class="field"><option value="top">Top</option><option value="bottom">Bottom</option></select>
       </div>
       <label class="switch-row"><span class="label">Auto-hide bar</span><input id="lookAutoHide" type="checkbox" class="switch" role="switch"></label>
       <label class="switch-row"><span class="label">Vertical tabs</span><input id="lookVertical" type="checkbox" class="switch" role="switch"></label>
@@ -240,7 +255,7 @@
 
   <section id="s-apps" aria-labelledby="h-apps">
     <h2 id="h-apps"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-apps-body"><span class="n">12</span>Apps<span class="section-status sub"></span></button></h2><div id="s-apps-body" class="section-body">
-      <ul id="installedApps" class="rows" aria-label="Installed apps"></ul><p id="appsEmpty" class="empty">No apps installed</p><p id="st-apps" class="status" role="status"></p>
+      <div class="body"><ul id="installedApps" class="rows" aria-label="Installed apps"></ul><p id="appsEmpty" class="empty">No apps installed</p><p id="st-apps" class="status" role="status"></p></div>
     </div>
   </section>
   <section id="s-sidebar" aria-labelledby="h-sidebar">
@@ -261,8 +276,8 @@
   </div></section>
 
   <section id="s-ai" data-keywords="ai off minimal" aria-labelledby="h-ai">
-    <h2 data-tour="ai-settings" id="h-ai"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ai-body"><span class="n">14</span>AI<span class="section-status sub"></span></button></h2><div id="s-ai-body" class="section-body">
-<label class="switch-row" id="aiFeaturesRow"><span class="label">AI features</span><input id="aiFeatures" class="switch" role="switch" type="checkbox"></label>
+    <h2 id="h-ai"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-ai-body"><span class="n">14</span>AI<span class="section-status sub"></span></button></h2><div id="s-ai-body" class="section-body">
+<label data-tour="ai-settings" class="switch-row" id="aiFeaturesRow"><span class="label">AI features</span><input id="aiFeatures" class="switch" role="switch" type="checkbox"></label>
     <div class="body">
       <h3>Defaults</h3>
       <div id="aiDefaults"></div>
@@ -330,7 +345,7 @@
     </div></div>
   </section>
 <section id="s-accounts" aria-labelledby="h-accounts"><h2 id="h-accounts"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-accounts-body"><span class="n">16</span>Accounts</button></h2><div id="s-accounts-body" class="section-body">
-  <div id="accountList" aria-live="polite"></div><button id="accountAdd" class="btn" type="button">Add account</button>
+  <div class="body"><div id="accountList" aria-live="polite"></div><button id="accountAdd" class="btn" type="button">Add account</button>
   <form id="accountForm" hidden>
     <label for="accountKind">Kind</label><select id="accountKind" class="field"><option value="calendar">Calendar link</option><option value="github">GitHub</option><option value="linear">Linear</option><option value="mail">Mail</option><option value="17track">17TRACK</option></select>
     <label for="accountLabel">Label</label><input id="accountLabel" class="field" maxlength="120" required autocomplete="off">
@@ -338,7 +353,7 @@
       <label for="accountHost">IMAP host</label><input id="accountHost" class="field" value="imap.gmail.com" maxlength="253"><label for="accountPort">Port</label><input id="accountPort" class="field" type="number" min="1" max="65535" value="993"><label for="accountUsername">Username</label><input id="accountUsername" class="field" maxlength="320" autocomplete="off"></div>
     <label id="accountSecretLabel" for="accountSecret">Calendar link</label><input id="accountSecret" class="field" type="password" autocomplete="new-password" maxlength="8192" required><p id="accountHelp" class="status"></p>
     <div class="actions"><button id="accountSave" class="btn" type="submit">Add</button><button id="accountCancel" class="btn quiet" type="button">Cancel</button></div>
-  </form><p id="accountStatus" class="status" role="status"></p>
+  </form><p id="accountStatus" class="status" role="status"></p></div>
 </div></section>
 
   <section id="s-spending" aria-labelledby="h-spending">
@@ -669,6 +684,7 @@
     <h2 id="h-visualizer"><button class="section-toggle" type="button" aria-expanded="false" aria-controls="s-visualizer-body"><span class="n">36</span>Visualizer</button></h2>
     <div id="s-visualizer-body" class="section-body"><div class="body" id="visualizerControls"></div></div>
   </section>
+  <footer id="settingsKeys" hidden><span><kbd class="kc">↑</kbd><kbd class="kc">↓</kbd> Move</span><span><kbd class="kc" aria-label="Return"><svg width="10" height="9" viewBox="0 0 10 9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1v2.6A1.9 1.9 0 0 1 6.6 5.5H1.5m0 0 2.2-2.2M1.5 5.5l2.2 2.2"/></svg></kbd> <span id="settingsKeysAct"></span></span><span><kbd class="kc">⌘</kbd><kbd class="kc" aria-label="Return"><svg width="10" height="9" viewBox="0 0 10 9" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 1v2.6A1.9 1.9 0 0 1 6.6 5.5H1.5m0 0 2.2-2.2M1.5 5.5l2.2 2.2"/></svg></kbd> <span id="settingsKeysOpen"></span></span></footer>
 </main>
 <script src="motion.js"></script><script src="../command-list.js"></script><script src="../shortcuts.js"></script>
 <script src="ui-copy.js"></script>
@@ -693,7 +709,7 @@
 <script defer src="visualizer/tunnel.js"></script>
 <script defer src="visualizer/vinyl.js"></script>
 <script defer src="visualizer-settings-page.js"></script>
-<script src="settings-groups.js"></script><script src="link-rules.js"></script>
+<script src="settings-glyphs.js"></script><script src="settings-controls.js"></script><script src="settings-preview.js"></script><script src="settings-field.js"></script><script src="settings-groups.js"></script><script src="link-rules.js"></script>
 <script src="ai-reasoning.js"></script><script src="ai-settings.js"></script><script src="provider-key.js"></script><script src="settings.js"></script>
 <script src="../widget-accounts.js"></script><script src="accounts-settings.js"></script>
 <script src="plugins-settings.js"></script><script src="skills-settings.js"></script>

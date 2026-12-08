@@ -41,7 +41,7 @@ module.exports = async ({ check, until, loaded, mainExports, invoke }) => {
     const Pi = incognito.childOf(P), privateWindow = mainExports.windowOf(Pi); await privateWindow.shellReady;
     const privateTab = privateWindow.tabs.openSettings(); await loaded(privateTab); const privateWC = privateWindow.tabs.wcOf(privateTab);
     await until(() => privateWC.executeJavaScript("document.getElementById('s-lab').dataset.unavailable==='true'"));
-    check('W7 Lab cleanup hides the private section and navigation entry', await privateWC.executeJavaScript("getComputedStyle(document.getElementById('s-lab')).display==='none' && ![...document.querySelectorAll('#settingsSections button')].some(b=>b.textContent==='Lab'&&!b.hidden)"));
+    check('W7 Lab cleanup hides the private section and navigation entry', await privateWC.executeJavaScript("getComputedStyle(document.getElementById('s-lab')).display==='none' && ![...document.querySelectorAll('#settingsSections button')].some(b=>b.dataset.page==='lab'&&!b.hidden)"));
     check('W7 Lab cleanup private channels and settings are refused without a workspace', (await invoke('lab-workspaces:list', privateWC, {})).error === 'incognito' && (await invoke('lab-workspaces:delete', privateWC, { name: fixture.used, confirmed: true })).error === 'incognito' && (await invoke('settings:set', privateWC, { key: 'lab', value: { retention: '7d' } })).error === 'incognito' && !fs.existsSync(Pi.dir));
     check('W7 Lab cleanup keeps the window hidden', !W.win.isVisible());
   } finally {

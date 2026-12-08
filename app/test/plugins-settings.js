@@ -2,20 +2,7 @@
 'use strict';
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 
-function element() {
-  return { children: [], hidden: false, value: '', textContent: '', dataset: {}, listeners: {},
-    get lastChild() { return this.children.at(-1); },
-    get options() { return this.children; },
-    append(...children) { this.children.push(...children); }, replaceChildren(...children) { this.children = children; },
-    querySelectorAll() { return []; }, querySelector() { return this.heading; },
-    addEventListener(name, fn) { this.listeners[name] = fn; }, dispatchEvent(event) { this.listeners[event.type]?.(event); },
-    after() {}, scrollIntoView() {}, toggleAttribute() {}, setAttribute() {} };
-}
-const html = fs.readFileSync(path.join(__dirname, '../pages/settings.html'), 'utf8');
-const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, element()]));
-const groups = [...html.matchAll(/<section id="(s-[^"]+)"/g)].map(([, id]) => {
-  const g = nodes.get(id); g.id = id; g.textContent = id.slice(2); g.heading = element(); g.heading.textContent = g.textContent; return g;
-});
+const {nodes,document,globals,glyphs}=require('./settings-dom')();
 for (const id of ['lookDayNight', 'lookScheduleControls']) nodes.get(id).hidden = true;
 const events = new Map(); let sceneReads = 0;
 let clock = 1000, timer = null; const patches = [];
@@ -35,12 +22,11 @@ const api = {
   settings: { sections: async () => ({ ok: true, open: [] }) },
   on: (event, fn) => events.set(event, fn)
 };
-const document = { getElementById: id => nodes.get(id), createElement: element, querySelectorAll: selector => selector.startsWith('main > section') ? groups : [], addEventListener() {} };
-const window = { dotInternal: api, addEventListener() {} };
+const window = { DotSettingsGlyphs:glyphs, dotInternal: api, addEventListener() {} };
 const state = () => ({ mode: nodes.get('lookAuto').value, dayNightHidden: nodes.get('lookDayNight').hidden, scheduleHidden: nodes.get('lookScheduleControls').hidden });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 (async () => {
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/settings-groups.js'), 'utf8'), { window, document, location: { hash: '' } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/settings-groups.js'), 'utf8'), { window,...globals });
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/plugins-settings.js'), 'utf8'), { window, document, structuredClone, Event, Date: { now: () => clock }, setTimeout: (fn, ms) => { assert.ok(ms >= 0 && ms <= 100); timer = { fn, at: clock + ms }; return timer; }, clearTimeout: () => { timer = null; } });
   await flush();
   assert.deepEqual(state(), { mode: 'off', dayNightHidden: true, scheduleHidden: true });
@@ -72,11 +58,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 
   assert.equal(nodes.get('s-startpage').hidden, true);
   const start = nodes.get('s-startpage'), search = nodes.get('settingsSearch');
-  const link = nodes.get('settingsSections').children.find(n => n.textContent === 'startpage');
+  const link = nodes.get('settingsSections').children.find(n => n.dataset.page === 'general');
   link.onclick(); assert.equal(start.hidden, true, 'navigation cannot reveal City controls under Dotted');
   search.value = 'startpage'; search.dispatchEvent(new Event('input'));
   assert.equal(start.hidden, true, 'search cannot reveal City controls under Dotted');
-  assert.equal(link.hidden, true, 'the unavailable City section has no navigation entry');
+  assert.ok('data-dim' in link.attributes);
   await nodes.get('homeTheme').onchange({ target: { value: 'city' } }); await flush();
   assert.equal(nodes.get('dottedControls').hidden, true);
   assert.equal(nodes.get('s-startpage').hidden, false);
@@ -86,12 +72,13 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(start.hidden, true, 'changing theme refilters even the selected City section');
   assert.equal(window.openSettingsSection('startpage'), false);
   assert.equal(nodes.get('lookMode').hidden, true, 'Classic hides mode and colour controls');
-  plugins.push({ id: 'dot-smoked', name: 'Smoked', provides: ['theme'], capabilities: [], settings: {}, versions: [], colours: { main: '#ff6a2b', second: '#09090a' } });
+  plugins.push({ id: 'dot-smoked', name: 'Smoked', provides: ['theme'], capabilities: [], settings: {}, versions: [], swatch: {bg:'#000',fg:'#fff',accent:'#fa0',material:'smoked'}, colours: { main: '#ff6a2b', second: '#09090a' } });
   await nodes.get('lookTheme').onchange({ target: { value: 'dot-smoked' } }); await flush();
   for (const id of ['lookMode','lookMain','lookSecond']) assert.equal(nodes.get(id).hidden, false);
   assert.equal(nodes.get('lookMain').value, '#ff6a2b'); assert.equal(nodes.get('lookSecond').value, '#09090a');
   assert.equal(nodes.get('lookReset').hidden, true);
   await nodes.get('lookMode').onchange({ target: { value: 'light' } }); await flush(); assert.equal(options.mode, 'light');
+  assert.equal(nodes.get('lookThemes').lastChild.style['--tb-accent'], '#fa0');
   const count = patches.length;
   nodes.get('lookMain').oninput({ target: { value: '#123456' } });
   nodes.get('lookMain').oninput({ target: { value: '#2f6fed' } });

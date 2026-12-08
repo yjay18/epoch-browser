@@ -124,7 +124,12 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [pages/performance-gauges.js](../../pages/performance-gauges.js) — Dot-art speedometer dials shared by the trusted Performance view and plain-Node checks.
 - [pages/phase-f-settings.js](../../pages/phase-f-settings.js) — Settings controls for memory, resume, backup, crash reporting and updates.
 - [pages/phase-f.css](../../pages/phase-f.css) — Styles for phase f.
+- [pages/settings-controls.js](../../pages/settings-controls.js) — Enhance native settings controls while retaining their existing event handlers.
+- [pages/settings-field.js](../../pages/settings-field.js) — Static halftone field behind Settings.
+- [pages/settings-glass.css](../../pages/settings-glass.css) — dot://settings glass &#40;§317&#41;. Loaded only by settings.html, after every other sheet; settings.css stays the shared row grammar for other pages.…
+- [pages/settings-glyphs.js](../../pages/settings-glyphs.js) — Dot-matrix glyphs for the Settings pages &#40;317&#41;: 5×5 patterns drawn as SVG dots.
 - [pages/settings-groups.js](../../pages/settings-groups.js) — Section selection stays in the window, never in profile storage. Section descriptions are search words only &#40;163&#41;.
+- [pages/settings-preview.js](../../pages/settings-preview.js) — The same trusted design factories and GPU helpers used by Home.
 - [pages/settings.css](../../pages/settings.css) — dot://settings.
 - [pages/settings.html](../../pages/settings.html) — Markup for Settings.
 - [pages/settings.js](../../pages/settings.js) — dot://settings. Talks to main only through window.dotInternal &#40;preload-internal.js&#41;; main checks the sender too.

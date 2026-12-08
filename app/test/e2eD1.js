@@ -193,7 +193,8 @@ module.exports = async h => {
         const n = fetched.length;
         await I(`document.getElementById('listsUpdate').click(); true`);
         check('Update now fetches the lists again', !!await until(() => fetched.length > n && !blocker.status().busy && I(`!document.getElementById('listsUpdate').disabled`), 10000), fetched.length - n);
-        check('the settings page shows Browsing right after Downloads, with both switches on', await I(`(b => !!b && b.previousElementSibling?.id === 's-downloads' && document.getElementById('pipAuto').checked && document.getElementById('spellOn').checked)(document.getElementById('s-browsing'))`));
+        await I("openSettingsSection('general')");
+        check('General shows Browsing before Downloads, with both switches on', await I(`(b => !!b && !b.hidden && Number(b.style.order) < Number(document.getElementById('s-downloads').style.order) && document.getElementById('pipAuto').checked && document.getElementById('spellOn').checked)(document.getElementById('s-browsing'))`));
         await I(`document.getElementById('pipAuto').click(); true`);
         check('the Picture in picture switch turns auto off', !!await until(() => settings.get('pip').auto === false), settings.get('pip'));
         await I(`document.getElementById('pipAuto').click(); true`); await until(() => settings.get('pip').auto === true);

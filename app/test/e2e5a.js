@@ -11,7 +11,7 @@ module.exports = async h => {
   await I(`openSettingsSection('looks'); openSettingsSection('plugins'); true`);
   const autoControls = () => I(`(() => {
     const mode = document.querySelector('#lookAuto'), dayNight = document.querySelector('#lookDayNight'), schedule = document.querySelector('#lookScheduleControls'), toggle = document.querySelector('#lookAutoHide');
-    return { mode: mode?.value ?? null, dayNightHidden: dayNight?.hidden ?? null, scheduleHidden: schedule?.hidden ?? null, radius: toggle ? getComputedStyle(toggle).borderRadius : null };
+    return { mode: mode?.value ?? null, dayNightHidden: dayNight?.hidden ?? null, scheduleHidden: schedule?.hidden ?? null, radius: toggle ? getComputedStyle(toggle).borderRadius : null, half: toggle ? parseFloat(getComputedStyle(toggle).height) / 2 + 'px' : null };
   })()`).catch(e => ({ error: e.message }));
   const m = { id: 'fixture-art', name: 'Fixture art', version: '1.0.0', author: '<img src=x>', description: '<script>hostile text</script>', provides: ['theme','skin','background','transition'], entries: {theme:'tokens.json',skin:Object.fromEntries(['bar','tabs','search','chat','ghosts','settings','cards'].map(k=>[k,k+'.css'])),background:'art.html',transition:'transition.html'},assets:['transition.js'], settings:{ flag:{type:'boolean',label:'<b>flag</b>',default:false},seconds:{type:'number',label:'seconds',min:.1,max:10,step:.1,default:.2} },capabilities:['interactive','scene','sound'],commands:[{command:'/fixture-art',description:'turn on the flag',setting:'flag',value:true}] };
   const write = (f,s) => fs.writeFileSync(path.join(root,f),s);
@@ -97,7 +97,7 @@ module.exports = async h => {
     check('automatic theme settings show only the applicable controls', !!timeControls, autoDetail);
     store.configure({auto:{mode:'system',day:'dot-light',night:'dot-dark',schedule:[]}});check('macOS light and dark theme mapping',plugins.look(P0,new Date(),false).theme==='dot-light'&&plugins.look(P0,new Date(),true).theme==='dot-dark');
     store.configure({auto:{mode:'schedule',day:'dot-light',night:'dot-dark',schedule:[{at:'00:00',theme:'dot-light'}]}});check('schedule switches the rendered shell live',!!await until(()=>S(`document.documentElement.dataset.dotTheme==='dot-light'`)));
-    const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === '11px'; });
+    const scheduleControls = await until(async () => { autoDetail = await autoControls(); return autoDetail.mode === 'schedule' && autoDetail.dayNightHidden === true && autoDetail.scheduleHidden === false && autoDetail.radius === autoDetail.half; });
     check('schedule mode shows its editor and keeps switches pill-shaped', !!scheduleControls, autoDetail);
     store.configure({auto:{...saved.auto,mode:'off'},theme:m.id});
     // §227: each material starter stamps its material on the shell, whose material stylesheets loaded

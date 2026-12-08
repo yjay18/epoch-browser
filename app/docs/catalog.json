@@ -108,6 +108,11 @@
         "pages/phase-f.css",
         "pages/settings-groups.js",
         "pages/settings.css",
+        "pages/settings-field.js",
+        "pages/settings-preview.js",
+        "pages/settings-glyphs.js",
+        "pages/settings-controls.js",
+        "pages/settings-glass.css",
         "pages/settings.html",
         "pages/settings.js",
         "pages/ui-copy.js",
@@ -859,6 +864,7 @@
         "test/e2eW7ChatTabs.js",
         "test/e2eW7Dl.js",
         "test/e2eW7LabClean.js",
+        "test/e2eSettingsGlass.js",
         "test/e2eW7Polish.js",
         "test/e2eW7Restyle.js",
         "test/e2eW7Stuck.js",
@@ -930,6 +936,7 @@
         "test/run-checks.js",
         "test/run-parallel.js",
         "test/settings-groups.js",
+        "test/settings-dom.js",
         "test/shotDotted.js",
         "test/shotLaunch.js",
         "test/shotMaterials.js",
@@ -4796,6 +4803,11 @@
       "edges": [
         {"kind": "amends", "target": "309", "scope": "multi-point Catmull-Rom curves, polyline creation, Excalidraw v2 I/O via draw:export, native Mermaid parser & modal, frame clipping on canvas+SVG, frame presenter"}
       ]
+    },
+    "317": {
+      "summary": "Settings pages, live search and Home preview",
+      "areas": ["internal-pages-docs","tests"],
+      "edges": []
     },
     "315": {
       "summary": "Light-mode prints for the Dotted designs",
