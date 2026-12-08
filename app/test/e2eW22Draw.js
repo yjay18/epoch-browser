@@ -275,7 +275,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     // §309: Text tool click stays focused and commits; drag creates a wrapping text box; inspector applies hachure fill & font; right-click context menu flips; tool lock Q toggles single-shot; laser leaves scene untouched
     key(wc, 't');
     await drag(wc, [[280, 110], [280, 110]]);
-    check('309 Text tool click opens and keeps textarea focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.DotDraw.state().editing === true")));
+    check('309 Text tool click opens and keeps editor focused', !!await until(() => D("document.activeElement?.classList.contains('draw-text') && window.DotDraw.state().editing === true")));
     await wc.insertText('Hello Excalidraw'); key(wc, 'Escape');
     const txt1 = await until(() => els(MAIN).find(e => e.type === 'text' && e.text === 'Hello Excalidraw'));
     check('309 Text tool commits typed text', !!txt1 && !txt1.wrap, txt1);
@@ -285,6 +285,45 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     await wc.insertText('One two three four five six seven eight'); key(wc, 'Escape');
     const txt2 = await until(() => els(MAIN).find(e => e.type === 'text' && e.wrap === true));
     check('309 Wrapped text box saves with wrap:true and multi-line height', !!txt2 && txt2.h > txt2.size * 2, txt2);
+    key(wc,'t');await drag(wc,[[830,270],[830,270]]);
+    const richOpen=await until(()=>D("!!document.querySelector('.draw-text[contenteditable]')"));
+    check('319 Text editor opened',!!richOpen);
+    const pressChip=label=>D(`document.querySelector('.draw-inspector [aria-label="${label}"]').click();true`);
+    for(const [prefix,text] of [['#','Traverse'],['-','Compass'],['1.','Map'],['[ ]','Record']]){
+      await wc.insertText(prefix);await wc.insertText(' ');await wc.insertText(text);key(wc,'Return');
+      await D("true");
+    }
+    await wc.insertText('Walk north');
+    const richSetup=await D(`(()=>{
+      try{
+        const t=document.querySelector('.draw-text');
+        const n=t.lastElementChild.querySelector('[data-run]').firstChild;
+        getSelection().setBaseAndExtent(n,5,n,10);
+        t.dispatchEvent(new KeyboardEvent('keydown',{key:'b',metaKey:true,bubbles:true,cancelable:true}));
+        document.querySelector('[aria-label=Larger]').click();
+        const r=document.createRange();r.selectNodeContents(t.lastElementChild);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);
+        const dt=new DataTransfer();dt.setData('text/plain',' now');dt.setData('text/html','<img src=x>HTML');
+        t.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+        return t.querySelector('img')?'HTML inserted':'ok';
+      }catch(err){return err.message+' / '+document.querySelector('.draw-text')?.innerText;}
+    })()`);
+    check('319 Plain paste and range formatting',richSetup==='ok',richSetup);
+    key(wc,'Escape');
+    const richItem=await until(()=>els(MAIN).find(e=>e.text?.endsWith('Walk north now')));
+    check('319 Editor saves styles, lists and the selected bold word',richItem?.rich?.[0].style==='title'&&richItem.rich[1].list==='bullet'&&richItem.rich[2].list==='number'&&richItem.rich[3].list==='check'&&richItem.rich.at(-1).runs.some(r=>r.text.startsWith('north')&&r.b&&r.scale>1),richItem);
+    if(richItem){
+      await pressChip('Font: Dots');check('319 Dots font',!!await until(()=>els(MAIN).find(e=>e.id===richItem.id)?.font==='dots'));
+      await pressChip('Font: Rounded');await pressChip('Larger');await pressChip('Line spacing 2');
+      check('319 Font size and spacing persist',!!await until(()=>els(MAIN).some(e=>e.id===richItem.id&&e.font==='round'&&e.size>richItem.size&&e.h>richItem.h&&e.lh===2)));
+      key(wc,'z',['meta']);await until(()=>els(MAIN).find(e=>e.id===richItem.id)?.lh===undefined);
+      key(wc,'z',['meta','shift']);check('319 Redo restores formatted text',!!await until(()=>els(MAIN).some(e=>e.id===richItem.id&&e.rich&&e.lh===2)));
+      const current=els(MAIN).find(e=>e.id===richItem.id),markers=[];
+      require('../pages/draw-core').paint(current,undefined,48,[],markers);
+      const m=markers[0], k=current.k||1;
+      const coords=await D(`(()=>{const c=document.querySelector('.draw-canvas'),s=DotDraw.state();return [Math.round(c.clientWidth/2+(${current.x+(m.x+m.size/2)*k}-s.camera.x)*s.zoom),Math.round(c.clientHeight/2+(${current.y+(m.y+m.size/2)*k}-s.camera.y)*s.zoom)];})()`);
+      key(wc,'Escape');await drag(wc,[coords,coords]);
+      check('319 Click toggles a canvas tick box',!!await until(()=>els(MAIN).find(e=>e.id===richItem.id)?.rich?.[m.index].done));
+    }
     // tool lock Q toggles single-shot auto-return to select, leaving the new shape selected
     key(wc,'q');
     check('313 Q restores single-shot mode', !!await until(async () => (await state()).toolLock === false));
@@ -329,6 +368,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     check('W22 leaving saves the view', await D('window.DotDocs.leave()') === true && Math.abs(scene(MAIN).camera.z - 1.5) < .01, scene(MAIN).camera);
     wc.reload(); await loaded(tab); wc = tabs.wcOf(tab);
     check('W22 the canvas reopens where it was left', !!await until(() => wc.executeJavaScript("window.__drawReady === true && document.querySelector('.draw-zoom-value').textContent === '150%'")) && (await wc.executeJavaScript('window.DotDraw.state()')).count === els(MAIN).length);
+    check('319 Rich text survives reopening',els(MAIN).some(e=>e.id===richItem?.id&&e.rich?.[0].style==='title'&&e.font==='round'));
     // export
     dialog.showSaveDialog = async (_win, options) => { destination = path.join(output, options.defaultPath); return { canceled: false, filePath: destination }; };
     await wc.executeJavaScript("document.querySelector('.draw-bar [aria-label=\"More\"]').click(); [...document.querySelectorAll('.notes-menu button')].find(b => b.textContent === 'Export…').click(); document.querySelector('.draw-export select').value='PNG'; true");

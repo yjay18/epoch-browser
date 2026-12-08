@@ -22,6 +22,8 @@ Keep product Docs separate from repository docs. Check exact installed directory
 
 ## Current rules
 
+Drawing text supports paragraph styles, mixed inline marks, lists, six fonts, numeric sizes and line spacing. Plain text remains the searchable and exported representation for Mermaid and Excalidraw. Paste and drop insert plain text.
+
 Settings groups existing section keys into pages. Preserve live controls and their listeners when grouping rows or filtering search results. The Looks preview uses the installed Dotted renderer and the Settings stylesheet loads after the shared internal-page styles.
 
 §§247, 249–252: Settings › About retires the GitHub release token controls, exposes an app-wide `Early builds` switch only when `updateFeed` is configured, shows a `Move` button only when status is `move-needed` (and shows `Dot can't update itself here` with no `Move` button when status is `not-writable`), displays manifest `notes` as plain text, and renders the last 10 app-wide checks as a compact list via `textContent`. [Storage and recovery](storage-import-recovery.md) owns signature, location, download and install gates.

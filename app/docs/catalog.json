@@ -4815,6 +4815,11 @@
       "areas": ["internal-pages-docs","tests"],
       "edges": []
     },
+    "319": {
+      "summary": "Rich text blocks, lists, inline marks and line spacing on the drawing canvas",
+      "areas": ["internal-pages-docs","tests"],
+      "edges": [{"kind":"amends","target":"309","scope":"extends drawing text and its inspector"}]
+    },
     "318": {
       "summary": "Glass slash menu, command catalog and site shield",
       "areas": ["shell-ipc","tests"],

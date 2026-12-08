@@ -14,7 +14,7 @@ const { homeReady, withCity } = require('./test/home-harness');
 const SIZES = [[1280, 800], [1440, 900]];
 const MOTION = process.argv.includes('--motion'); // slow-motion frames (§76) only on request: they outlast the normal run's deadline
 const W3_ANSWERS = { rewrite: 'Hello world. Thanks for the quick note, see you on Friday.', space: 'The Fresnel lens guided ships past the reef at night [1], and keepers read the tide from a brass gauge [1].', video: '[0:01] A welcome at the harbour\n[0:20] The tide turns at the lighthouse\n[0:41] A short goodbye' };
-const EXPECTED_PNGS = 528; // --motion frames (§76) keep their own manifests
+const EXPECTED_PNGS = 531; // --motion frames (§76) keep their own manifests
 const ONLY = process.env.DOT_SHOT_PASSES ? process.env.DOT_SHOT_PASSES.split(',').filter(Boolean) : null;
 const SETTLE_MS = 600; // a few frames after the DOM says ready; 300 ms caught stale frames on a loaded machine
 const TITLE = 'Account settings';
@@ -1765,6 +1765,39 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW26Settings')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
   /** §318: the typed `/` menu, the `/` button's command list and the site shield, in Dot dark, Dot light and Smoked. */
+  async function passW76DrawText(p) {
+    const docs=require('./docs'), store=docs.of(profile).drawings, plugins=require('./plugins').of(profile);
+    const core=require('./pages/draw-core'), saved=plugins.data.theme, active=tabs.activeId(), drawing=store.add();
+    const rich=[
+      {style:'title',runs:[{text:'Field notes',font:'round'}]},
+      {style:'heading',runs:[{text:'Station seven',font:'dots'}]},
+      {runs:[{text:'Watch ',b:true},{text:'the light ',i:true},{text:'along ',u:true},{text:'old',strike:true},{text:' tracks',hl:'yellow'}]},
+      {list:'bullet',runs:[{text:'Take a compass'}]},
+      {list:'number',runs:[{text:'Mark the ridge'}]},
+      {list:'check',done:true,runs:[{text:'Record the route'}]}
+    ];
+    const item={id:core.id(),type:'text',x:0,y:0,w:360,h:215,size:20,stroke:'ink',rough:0,width:1,seed:1,text:core.plainText(rich),rich};
+    let tab,wc;
+    try {
+      store.save(drawing.id,{v:2,elements:[item],paper:'look',camera:{x:120,y:90,z:1.35}},drawing.updatedAt);
+      tab=docs.openDrawing(require('./profiles').windowOf(profile),drawing.id).tabId;
+      await loaded(tab);wc=tabs.wcOf(tab);wc.setBackgroundThrottling(false);await fit(wc,tabs.viewOf(tab).getBounds());
+      for(const theme of ['dot-dark','dot-light']){
+        plugins.configure({theme});
+        await until('Rich board '+theme,()=>wc.executeJavaScript(`window.__drawReady && document.documentElement.dataset.dotTheme==='${theme}'`));
+        await wc.executeJavaScript('document.fonts.ready.then(()=>true)');await sleep(SETTLE_MS);
+        await shoot(p+'w76-draw-text-'+theme);
+      }
+      await wc.executeJavaScript(`(()=>{const c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect(),s=DotDraw.state();c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,clientX:r.left+c.clientWidth/2+(20-s.camera.x)*s.zoom,clientY:r.top+c.clientHeight/2+(16-s.camera.y)*s.zoom}));return true;})()`);
+      await until('Rich board editor',()=>wc.executeJavaScript("!!document.querySelector('.draw-text[contenteditable]') && !document.querySelector('.draw-inspector').hidden"));
+      await shoot(p+'w76-draw-text-editor');
+    } finally {
+      if(wc&&!wc.isDestroyed())await unfit(wc);
+      if(tab&&tabs.has(tab))tabs.close(tab,{quiet:true});
+      store.remove(drawing.id);plugins.configure({theme:saved});if(tabs.has(active))tabs.activate(active);
+    }
+  }
+
   async function passW75Menus(p, web) {
     const plugins = require('./plugins').of(profile), theme = plugins.data.theme, tabsMod = require('./tabs');
     try {
@@ -2292,12 +2325,12 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passW76DrawText, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);
         if (!tabs.has(web)) web = tabs.create({ url }); // passTabs closed the fixture page; the phase scenes after it share a new one
-        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW28Designs(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); await passW26Settings(p); await passW75Menus(p, web); await passMaterials(p); await passAiOff(p); await passFeedback(p); }
+        await passA(p, web); await passB(p); await passC(p, web); await passD(p, web); await passE(p, web); await passF(p, web); await passR4(p, web); await passRestyle(p); await passWave2Nav(p); await passWave2Keys(p); await passWave2Apps(p); await passWave3Guard(p); await passWave3Ai(p); await passWave3Import(p); await passWave4Layout(p); await passWave4Sources(p); await passWave4Local(p); await passWave5Base(p); await passWave5Listen(p); await passWave5Image(p); await passWave5Voice(p); await passW6Tabs(p); await passW6Ui(p); await passW6Spaces(p); await passW6Downloads(p); await passW6Browse(p); await passW6ChatUi(p); await passW6Widget(p); await passW6Mem(p); await passW6Aiset(p); await passW6Reasoning(p); await passW6Sched(p); await passW6SchedPanel(p); await passW7Wview(p); await passW7Wcar(p); await passW7LabClean(p); await passW7YesCards(p); await passW7Restyle(p); await passW8Restyle(p); await passW8Mention(p); await passW8Google(p); await passW8Widgets(p); await passW28Designs(p); await passW8ChatView(p); await passW8Tabs2(p); await passW9Docs(p); await passW26Settings(p); await passW75Menus(p, web); await passW76DrawText(p); await passMaterials(p); await passAiOff(p); await passFeedback(p); }
       tabs.close(web);
     }
     if (!ONLY && files.length !== EXPECTED_PNGS) throw new Error(`Expected ${EXPECTED_PNGS} PNGs, captured ${files.length}`);

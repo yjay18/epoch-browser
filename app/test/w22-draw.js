@@ -5,6 +5,26 @@ const C = require('../pages/draw-core'), M = require('../pages/docs-blocks'), do
 const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, stroke: 'ink', width: 2, rough: 1, seed: 11, ...extra });
 (async () => {
   {
+    const plain=el('text',0,0,100,20,{size:16,text:'North'});
+    a.deepEqual(C.paint(plain),[{t:'text',lines:['North'],x:0,y:15.36,size:16,lh:20,align:'left',colour:'ink'}]);
+    a.deepEqual(C.element({...plain,lh:1.25,rich:C.plainBlocks(plain.text)}),plain);
+    const rich=[{style:'heading',list:'number',runs:[{text:'North',b:true,i:true,u:true,strike:true,hl:'yellow'}]},
+      {list:'number',runs:[{text:'West ridge'}]},{list:'check',done:true,runs:[{text:'Camp'}]}];
+    const e=C.element({...plain,rich,text:C.plainText(rich),lh:2,font:'round'});
+    a.equal(C.element({...e,text:'South'}).rich,undefined);
+    for(const invalid of [{rich:[{style:['title'],runs:[{text:'North'}]}]},{lh:4},{rich:[{runs:[{text:'x',scale:10}]}]},{rich:[{done:true,runs:[]}]}])a.throws(()=>C.element({...e,...invalid}));
+    const layout=C.richLayout(e,75);a.deepEqual(layout.lines.filter(l=>l.marker).map(l=>l.marker.type==='check'?'check':l.marker.text),['1.','2.','check']);
+    a.ok(layout.lines.length>3);a.ok(layout.lines.every(l=>l.segs.every(s=>s.x>0)));
+    a.equal(layout.lines[0].h,48);
+    const across=C.richLayout({...plain,size:1,rich:[{runs:[{text:'abc'},{text:'def',i:true}]}]},4,text=>text.length);
+    a.deepEqual(across.lines.map(l=>l.segs.map(s=>s.text).join('')),['abcd','ef']);
+    const paint=C.paint(e);a.ok(paint.some(p=>p.it&&p.wt===700));a.ok(paint.some(p=>p.alpha===.32));a.ok(paint.filter(p=>p.t==='stroke').length>=4);
+    a.match(C.toSVG([e],C.WHITE),/font-weight="700" font-style="italic"/);
+    const patched=require('../board-tools').edit(C.scene({v:2,elements:[e]}),{change:[{id:e.id,text:e.text}]}).scene.elements[0];
+    a.equal(patched.rich,undefined);a.equal(patched.lh,2);
+    a.equal(C.toExcalidraw({elements:[e]}).elements[0].text,e.text);
+  }
+  {
     const link='https://example.test/?a=1&b=2', node=el('diamond',0,0,100,60,{text:'A "quote"; arrow -->',size:16,link});
     for (const value of [link,'dot://docs/0123456789abcdef','dot://draw/0123456789abcdef#abcd1234']) a.equal(C.element({...node,link:value}).link,value);
     for (const value of ['javascript:alert(1)','file:///tmp/x','dot://docs/0123456789abcdef#abcd1234','https://','https://example.test/'+ 'x'.repeat(2048)]) a.equal(C.element({...node,link:value}).link,undefined);

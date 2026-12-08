@@ -14824,3 +14824,7 @@ The typed slash menu, omnibox suggestions, the `/` button's catalog and the site
 Rows are capsules. The chosen slash command and the focused catalog entry carry a lit accent dot; a suggestion lights its own glyph. Open catalog groups become islands and their chevron turns a quarter. The page motion sheet's `transform` turn added to the shell motion sheet's `rotate`, which had left open groups pointing left; the glass sheet clears the transform. The shield's switch rows put the Settings switch at the right in two islands, its protections and the site's own switches, with dotted rules between rows. "Hide annoyances" is a switch and now draws one. Dotted rules split the lower rows into groups; zoom is three keys in one well and the clear-data confirm's primary action is the accent key. Ids, text, order and handlers are unchanged.
 
 The `passW75Menus` shot pass captures the slash menu, the catalog and the shield in Dot dark, Dot light and Smoked; the full shot run expects 528 PNGs.
+
+## 319. Drawing rich text
+
+Drawing elements retain their plain text for search, interchange and board tools. Optional blocks store paragraph styles, lists and inline marks. Canvas and SVG share segment layout. A plain-text replacement clears stale formatting. The drawing editor receives paste and drop through the plain-text flavour.

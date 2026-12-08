@@ -134,3 +134,10 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-link-editor input { box-sizing: border-box; width: min(320px, 70vw); padding: 6px 8px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 5px; font: inherit; }
 .draw-link-editor button { display: block; margin-top: 4px; }
 .draw-export pre { margin: 0; overflow: auto; max-height: 50vh; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 6px; }
+
+.draw-text > div { position: relative; min-height: 1lh; }
+.draw-text > [data-list] { padding-inline-start: 1.3em; }
+.draw-text > [data-marker]::before, .draw-edit-check { position: absolute; left: 0; }
+.draw-text > [data-marker]::before { content: attr(data-marker); }
+.draw-edit-check { width: .62em; height: .62em; border: 1px solid currentColor; top: .27em; cursor: pointer; }
+[data-done="true"] > .draw-edit-check::after { content: "✓"; position: absolute; line-height: .62; }

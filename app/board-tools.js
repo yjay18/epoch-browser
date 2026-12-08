@@ -50,7 +50,7 @@ function apply(base, p, ids, rand) {
   if (p.op !== undefined) { if (!num(p.op) || p.op < 0.05 || p.op > 1) bad(); if (p.op < 1) e.op = p.op; else delete e.op; }
   if (p.font !== undefined) { if (!core.FONTS.includes(p.font)) bad(); e.font = p.font; }
   if (p.align !== undefined) { if (!core.ALIGNS.includes(p.align)) bad(); e.align = p.align; }
-  if (p.text !== undefined) { if (typeof p.text !== 'string' || p.text.length > core.LIMITS.text) bad(); if (p.text) e.text = p.text; else delete e.text; }
+  if (p.text !== undefined) { if (typeof p.text !== 'string' || p.text.length > core.LIMITS.text) bad(); delete e.rich; if (!p.text) delete e.lh; if (p.text) e.text = p.text; else delete e.text; }
   if (core.connector(e)) {
     for (const [field, end] of [['from', 'a'], ['to', 'b']]) if (p[field] !== undefined) { const id = ids.get(p[field]); if (typeof p[field] !== 'string' || !id) bad('Unknown element ' + String(p[field]).slice(0, 40)); e[end] = id; }
     if (p.route !== undefined) { if (!['straight', ...core.ROUTES].includes(p.route)) bad(); if (p.route === 'straight') delete e.route; else e.route = p.route; }
@@ -63,7 +63,7 @@ function apply(base, p, ids, rand) {
 /** Sizes that follow from the rest: the element's own scale, its text size, a text box, a shape tall enough for its label. */
 function finish(e, by) {
   if (core.connector(e)) { const ends = [e.a, e.b].map(id => by.get(id)).filter(Boolean); if (ends.length && !e.k) { const k = Math.min(...ends.map(core.K)); if (k !== 1) e.k = k; } if (!e.points) e = { ...e, ...core.fromPoints(ends.length === 2 ? [ends[0].x, ends[0].y, ends[1].x, ends[1].y] : [0, 0, 0, 0]) }; }
-  else if (e.type === 'text') { if (!e.text) bad('Text needs text'); const size = e.size || 16, lines = e.text.split('\n'); e = { ...e, size, w: Math.max(...lines.map(l => l.length)) * size * .56, h: lines.length * size * 1.25 }; if (!e.k && Math.abs(size / 16 - 1) > .02) e.k = size / 16; }
+  else if (e.type === 'text') { if (!e.text) bad('Text needs text'); const baseWidth=e.w, size = e.size || 16, lines = e.text.split('\n'); e = { ...e, size, w: Math.max(...lines.map(l => l.length)) * size * .56, h: lines.length * size * 1.25 }; if (e.rich || e.lh) { const box = core.textBox(e.text,size,e.wrap ? baseWidth : 0,!!e.wrap,undefined,e); e.w=box.w; e.h=box.h; } if (!e.k && Math.abs(size / 16 - 1) > .02) e.k = size / 16; }
   else { const small = Math.min(e.w, e.h); if (!e.k && small > 0 && small < 12) e.k = +(small / 60).toPrecision(3); } // a tiny shape draws with a thin line and small text: it is nested detail
   if (e.text && e.type !== 'text') { e.size = e.size || (e.type === 'frame' ? 12 : core.connector(e) ? 13 : 16) * core.K(e); if (core.closed(e) && e.type !== 'frame') { const need = core.labelHeight(e); if (need > e.h) e = { ...e, y: e.y - (need - e.h) / 2, h: need }; } } else if (!e.text) delete e.size;
   return e;
