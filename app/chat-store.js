@@ -1523,19 +1523,14 @@ function create(c = {}) {
   }
 
   async function finishNotes(notes, chat, reply, p, pageTabs, ownerWindow, sender, ctrl) {
-    const restore = unread => emit('chat:update', { kind: 'draft', chatId: chat.id, text: unread.map(n => n.text).join('\n\n') });
     if (!notes.length) return;
-    if (ctrl.signal.aborted || reply.error || reply.paused) return restore(notes);
-    for (const [index, note] of notes.entries()) {
-      try {
-        const result = await send({ chatId: chat.id, text: note.text, provider: p.provider, model: p.model, background: p.background }, pageTabs, ownerWindow, sender);
-        if (!result.ok || result.stopped) {
-          const unread = notes.slice(result.messageId ? index + 1 : index);
-          if (unread.length) restore(unread);
-          return;
-        }
-      } catch { restore(notes.slice(index)); return; }
-    }
+    const text = notes.map(n => n.text).join('\n\n'); // late notes go out together as one next turn
+    const restore = () => emit('chat:update', { kind: 'draft', chatId: chat.id, text });
+    if (ctrl.signal.aborted || reply.error || reply.paused) return restore();
+    try {
+      const result = await send({ chatId: chat.id, text, provider: p.provider, model: p.model, background: p.background }, pageTabs, ownerWindow, sender);
+      if (!result.ok && !result.messageId) restore(); // never shown as a message: give the words back
+    } catch { restore(); }
   }
 
   async function barSend(text, pageTabs = tabsOf(), extra = {}) { // extra: { selectionId } (§184: a sketch picture)
