@@ -812,6 +812,7 @@ void main() {
   DotViz._paradoxActs = DotViz._paradoxActs || {};
   DotViz._paradoxActs.act2 = {
     create(ctx) {
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 2) || (() => {});
       const G = ctx.gl, gl = G.gl;
       const scene = makeProgram(G, SCENE), taa = makeProgram(G, TAA);
       const bright = makeProgram(G, BRIGHT), blur = makeProgram(G, BLUR), comp = makeProgram(G, COMPOSITE);
@@ -873,6 +874,7 @@ void main() {
         },
         get stats() { return { rw, rh, tw, th, resMul, world: WORLDS[cur], next: WORLDS[(cur + 1) % 6], K, morphing, held }; },
 
+        drawLyrics,
         frame(audio, t, dt, opts) {
           if (ctx.quality !== lastQ) sizeTargets();
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
@@ -1217,6 +1219,7 @@ void main() {
             gl.uniform1f(present.u.uTime, t % 100);
             G.drawFullscreen();
           }
+          if (!opts?.journeyLyrics) drawLyrics(audio, t, outW, outH);
         },
 
         dispose() { rt.dispose(); hist.dispose(); bA.dispose(); bB.dispose(); wA.dispose(); wB.dispose(); finished?.dispose(); },

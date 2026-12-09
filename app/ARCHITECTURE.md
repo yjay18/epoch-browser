@@ -14915,3 +14915,7 @@ reason in muted text and one No | Yes capsule, with Yes filled in the text colou
 and Return still answer. The rules live in their own sheet loaded after the materials and the glass menus, with doubled
 ids; the Yes colours carry `!important` because the shared media sheet forces every `.primary` button orange and the
 materials force `#allow`, both with `!important`.
+
+## 326. Lyrics in every design
+
+Every design uses the existing lyric consent and timing pipeline. Home opens the saved design. Paradox retains the architectural lettering of Act I and uses caustics, pen ink, brass engraving, stained glass and hatched shadows in the following acts. Screenshot fixtures follow the view clock during manual frame stepping.

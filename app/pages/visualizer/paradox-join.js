@@ -487,7 +487,20 @@ void main() { o = texture(uImage, v_uv); }`);
       const reviewBeats = fixedReview && Number.isFinite(override) && override > 0 ? Math.max(4, override) : 0;
 
       // ---- Journey state
-      let curAct = 0;
+      let curAct = 0, lyricAct = 0, lyricId = null, lyricsActive = false;
+      function drawLyrics(audio,t) {
+        const enabled = ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone');
+        if (!enabled && !lyricsActive) return;
+        const id = ctx.lyrics?.line?.id;
+        if (enabled && (!lyricsActive || id !== lyricId || ctx.lyrics?.mode !== 'synced')) {
+          const next = ho ? ho.to : curAct;
+          if (next !== lyricAct) acts[lyricAct].drawLyrics(audio,t,W,H,true);
+          lyricAct = next;
+        }
+        lyricId = id;
+        lyricsActive = enabled;
+        acts[lyricAct].drawLyrics(audio,t,W,H);
+      }
       let actBeats = 0;        // beats elapsed in the current act
       let ho = null;           // active handover: { from, to, kind, beats, dur, p, startT, posed }
       let posed = false;       // true when locked by pose()
@@ -689,7 +702,8 @@ void main() { o = texture(uImage, v_uv); }`);
 
           // ---- outside a handover: only the active act runs, straight to screen (zero overhead!)
           if (!ho) {
-            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, suppressMorph, prepareExit, durationBeats: targetBeats, barEdge });
+            acts[curAct].frame(audio, t, dt, { outFbo: null, outW: W, outH: H, journeyLyrics: true, suppressMorph, prepareExit, durationBeats: targetBeats, barEdge });
+            drawLyrics(audio,t);
             return;
           }
 
@@ -701,19 +715,20 @@ void main() { o = texture(uImage, v_uv); }`);
           const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind !== '6to1' || p < .265;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '6to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
-            outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
+            outFbo: hoA.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },
           }) : undefined;
 
           resetGL(gl);
           const arrival = passB ? acts[ho.to].frame(audio, t, dt, {
-            outFbo: hoB.fbo, outW: hoW, outH: hoH, suppressMorph: true,
+            outFbo: hoB.fbo, outW: hoW, outH: hoH, journeyLyrics: true, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
               source: ho.kind === '5to6' && passA ? hoA.texture : null },
           }) : undefined;
 
           resetGL(gl);
           renderHandoffPass(ho.kind, p, t, outgoing, arrival);
+          drawLyrics(audio,t);
         },
 
         dispose() {

@@ -752,7 +752,7 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
       settings.set('aiFeatures', { enabled: true });
       await required('Turning AI on reveals the Lyrics switch', async () => !await lyricsHidden());
       await quick.executeJavaScript("dotViz.look({design: 'orbit'})");
-      await required('294 Other designs hide the Lyrics switch until they draw lyrics', lyricsHidden);
+      await required('Orbit offers the Lyrics switch', async () => state(W).design === 'orbit' && !await lyricsHidden());
       await set({ design: 'glyph-rain' });
       viz.close(W);
       tabs.activate(a);
@@ -1196,9 +1196,9 @@ module.exports = async ({ S, check, until, tabs, loaded, mainExports, P0, sleep,
         finally { nextCard.abort(); await nextDecision; }
         await nextOffer('/offer-lyrics-yes');
         check('Home card accepts Show lyrics', (await reply('yes')).ok);
-        // §294: lyrics stay on Glyph rain, so the offer opens Glyph rain and keeps the saved design.
-        await required('Home opens pinned Glyph rain and saves only the Lyrics switch', () =>
-          state(W)?.pin === offerWC && state(W).design === 'glyph-rain' &&
+        // §285: every design shows lyrics, so the offer opens the saved design instead of switching to Glyph rain.
+        await required('285 Home opens the saved design pinned and saves only the Lyrics switch', () =>
+          state(W)?.pin === offerWC && state(W).design === 'orbit' &&
           settings.get('visualizer').lyrics && settings.get('visualizer').design === 'orbit');
       } finally {
         shell.isFocused = savedFocus;

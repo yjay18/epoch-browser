@@ -1625,6 +1625,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
     navePrintFS,
     create(ctx) {
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 6) || (() => {});
       const G=ctx.gl, gl=G.gl;
       function program(src, vertex) {
         const p=vertex?G.createProgram(vertex,src):G.createFullscreenProgram(src), u={};
@@ -1706,6 +1707,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             score=scoreClock(); trace.length=0;
           }
         },
+        drawLyrics,
         frame(audio,t,dt,opts={}) {
           if(!shadow) init();
           const w=opts.outW||W,h=opts.outH||H,quality=ctx.quality||'full',home=ctx.mode==='home';
@@ -1935,6 +1937,8 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             gl.useProgram(display.p); bind(image.texture,0,display.u.uImage);
             G.drawFullscreen();
           }
+          if (ctx.lyrics?.enabled) drawLyrics.camera = {eye, forward, right, up, lens, lamp:dyn.src, depth:material.texture};
+          if (!opts?.journeyLyrics) drawLyrics(audio, t, w, h);
         },
         dispose() {
           for(const target of [maps,material,volume,image]) target?.dispose();

@@ -747,6 +747,7 @@ void main() {
   DotViz._paradoxActs = DotViz._paradoxActs || {};
   DotViz._paradoxActs.act3 = {
     create(ctx) {
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 3) || (() => {});
       const G = ctx.gl, gl = G.gl;
       const rand = createRng(Math.floor(ctx.rand() * 4294967295));
 
@@ -2136,6 +2137,7 @@ void main() {
           }
         },
 
+        drawLyrics,
         frame(audio, t, dt, opts) {
           if (ctx.quality !== lastQ) sizeTargets();
           syncPalette();
@@ -2561,6 +2563,7 @@ void main() {
           gl.uniform2f(blitP.u.uUvScale, vrw / rw, vrh / rh);
           G.drawFullscreen();
           gl.bindTexture(gl.TEXTURE_2D, null);
+          if (!opts?.journeyLyrics) drawLyrics(audio, t, outW, outH);
         },
 
         dispose() {},

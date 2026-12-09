@@ -195,6 +195,74 @@ void main(){
   o = vec4(col, 1.0);
 }`;
 
+  // Lyrics (§285): the line is written along an orbit ring in the disc plane, made of particles that peel off the
+  // disc; the hook word condenses in the core from inflowing particles and bursts back into the disc.
+  const VS_LYR = `#version 300 es
+precision highp float;
+layout(location=0) in vec4 a0; // x, y (row-height units), word, coverage
+uniform mat4 u_vp;
+uniform float u_orbT, u_time, u_form, u_leave, u_R, u_az, u_sc, u_half, u_pxs, u_minPx, u_bright, u_beat, u_hook, u_burst, u_dim;
+uniform float u_lit[16], u_flash[16];
+uniform vec3 u_right, u_up, u_c0, u_c1, u_c2;
+out vec3 v_col;
+float h1(float n){ return fract(sin(n * 12.9898) * 43758.5453); }
+void main(){
+  float sd = float(gl_VertexID) * 1.618 + a0.x * 7.1;
+  int id = int(a0.z + 0.5);
+  float lit = u_lit[id], fl = u_flash[id];
+  // where this particle orbits in the disc before it is called
+  float R0 = 0.32 + 0.75 * h1(sd * 3.7);
+  float ph = h1(sd * 9.1) * 6.2832 + 0.36 * pow(R0, -1.5) * u_orbT;
+  vec3 disc = vec3(cos(ph) * R0, (h1(sd * 5.3) - 0.5) * 0.03, sin(ph) * R0);
+  float tw = 0.75 + 0.5 * sin(u_time * (2.0 + 3.0 * h1(sd * 2.9)) + sd * 31.0);
+  float sz = 0.0085 * (0.55 + 0.9 * h1(sd * 11.3)), bri;
+  vec3 p, tgt, col;
+  if (u_hook > 0.5) {
+    // hook word: gathered over the core by a spiral inflow, held, then thrown back out into the disc
+    float delay = h1(sd * 2.3) * 0.35;
+    float f = clamp((u_form - delay) / 0.55, 0.0, 1.0);
+    f = f * f * (3.0 - 2.0 * f);
+    tgt = (u_right * a0.x + u_up * (a0.y + 0.12)) * u_sc + vec3(0.0, 0.03, 0.0);
+    float sw = (1.0 - f) * 2.6;
+    vec3 d = vec3(disc.x * cos(sw) - disc.z * sin(sw), disc.y, disc.x * sin(sw) + disc.z * cos(sw));
+    p = mix(d, tgt, f);
+    if (u_burst > 0.0) {
+      vec3 out_ = normalize(vec3(tgt.x, 0.0, tgt.z) + vec3(h1(sd) - 0.5, (h1(sd * 1.3) - 0.5) * 0.25, h1(sd * 1.7) - 0.5) * 1.4 + 1e-4);
+      p = tgt + out_ * u_burst * (0.7 + 1.2 * h1(sd * 4.1)) + vec3(0.0, -0.06 * u_burst * u_burst, 0.0);
+    }
+    bri = (0.42 + 0.3 * lit + 1.1 * fl) * (0.25 + 0.75 * f) * (1.0 - 0.85 * u_burst) * tw;
+    sz *= 1.15 + 0.6 * fl + 0.25 * u_beat;
+    col = mix(mix(u_c0, u_c2, 0.55 + 0.45 * h1(sd * 6.7)), u_c2, clamp(fl + 0.3 * lit, 0.0, 1.0));
+  } else {
+    // ring text on the far side of the disc, arching over the core: left to right, letter tops point outwards
+    float delay = h1(sd * 2.3) * 0.22 + (a0.x + u_half) * 0.012;
+    float f = clamp((u_form - delay) / 0.45, 0.0, 1.0);
+    f = f * f * (3.0 - 2.0 * f);
+    float ang = u_az + 3.1416 + a0.x * u_sc / u_R;
+    float r = u_R + a0.y * u_sc;
+    tgt = vec3(cos(ang) * r, 0.012 * lit + 0.04 * fl, sin(ang) * r);
+    p = mix(disc, tgt, f) + vec3(0.0, sin(3.1416 * f) * 0.1, 0.0);
+    float g = 0.0;
+    if (u_leave >= 0.0) {
+      // sung lines spin on along the orbit and fall back into the disc
+      g = clamp((u_leave - delay * 0.6) / 1.3, 0.0, 1.0);
+      float a2 = ang + g * g * (0.9 + 0.8 * h1(sd * 6.1));
+      float r2 = mix(r, R0, g * g);
+      p = mix(p, vec3(cos(a2) * r2, p.y * (1.0 - g), sin(a2) * r2), g);
+    }
+    bri = (u_dim + (0.62 - u_dim) * lit + 1.4 * fl) * (0.3 + 0.7 * f) * (1.0 - g) * tw;
+    sz *= 1.0 + 0.45 * fl + 0.3 * u_beat * lit;
+    col = mix(mix(u_c0, u_c1, h1(sd * 4.4)), u_c2, clamp(lit * 0.85 + fl, 0.0, 1.0));
+  }
+  vec4 cp = u_vp * vec4(p, 1.0);
+  gl_Position = cp;
+  float ps = sz * u_pxs / max(cp.w, 0.05);
+  float a = 1.0;
+  if (ps < u_minPx) { a = ps * ps / (u_minPx * u_minPx); ps = u_minPx; }
+  gl_PointSize = min(ps, 64.0);
+  v_col = col * bri * a * u_bright * (0.75 + 0.25 * a0.w);
+}`;
+
   const QUAL = {
     full: { n: 64000, bloom2: true, minPx: 1.4 },
     home: { n: 34000, bloom2: true, minPx: 1.4 },
@@ -202,6 +270,7 @@ void main(){
     tile: { n: 6500, bloom2: false, minPx: 1.2 },
   };
   const MAXC = 18, CS = 44; // comets, samples per comet
+  const DOT_CREAM = [255, 236, 220];
 
   DotViz.register({
     id: 'orbit',
@@ -229,6 +298,77 @@ void main(){
         'u_c0', 'u_c1', 'u_c2', 'u_c3', 'u_c4', 'u_jet']);
       const uC = uni(pComet, ['u_vp', 'u_pxs', 'u_minPx']);
       const uB = uni(pBg, ['u_res', 'u_core', 'u_asp', 'u_coreI', 'u_coreR', 'u_neb', 'u_time', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
+
+      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
+      const pLyr = G.createProgram(VS_LYR, FS_STARS);
+      const uL = uni(pLyr, ['u_vp', 'u_orbT', 'u_time', 'u_form', 'u_leave', 'u_R', 'u_az', 'u_sc', 'u_half', 'u_pxs', 'u_minPx', 'u_bright',
+        'u_beat', 'u_hook', 'u_burst', 'u_dim', 'u_lit', 'u_flash', 'u_right', 'u_up', 'u_c0', 'u_c1', 'u_c2']);
+      const lyrGeo = new Map();
+      const litU = new Float32Array(16), flashU = new Float32Array(16);
+      const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3);
+      let hook = null, hookDim = 0;
+      // One vertex buffer per line slot, refilled when the slot holds a new line.
+      function geo(slot, pts) {
+        let g = lyrGeo.get(slot);
+        if (!g) {
+          g = { buf: G.createBuffer(), vao: G.createVertexArray(), pts: null, n: 0 };
+          gl.bindVertexArray(g.vao);
+          gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+          gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 16, 0);
+          gl.bindVertexArray(null);
+          lyrGeo.set(slot, g);
+        }
+        if (g.pts !== pts) {
+          g.pts = pts; g.n = pts.length / 4;
+          gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+          gl.bufferData(gl.ARRAY_BUFFER, pts, gl.STATIC_DRAW);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        return g;
+      }
+      // The ring reads as one row whatever the caption wraps to: each word's particles slide into a single line.
+      function ringPts(slot) {
+        if (slot.cache.ring) return slot.cache.ring;
+        const pts = new Float32Array(lyr.points(slot, 2, 7000)), TW = DotVizLyricA.TW;
+        const gap = (slot.size * 0.34) / slot.rowH, shift = new Float32Array(16), lift = new Float32Array(16);
+        let x = 0;
+        for (let i = 0; i < slot.n && i < 16; i++) {
+          const w = slot.words[i];
+          shift[i] = x - (w.x0 - TW / 2) / slot.rowH;
+          lift[i] = (w.cy - slot.usedH / 2) / slot.rowH;
+          x += (w.x1 - w.x0) / slot.rowH + gap;
+        }
+        const half = Math.max(0, x - gap) / 2;
+        for (let i = 0; i < pts.length; i += 4) { const w = pts[i + 2]; pts[i] += shift[w] - half; pts[i + 1] += lift[w]; }
+        slot.cache.half = half;
+        return (slot.cache.ring = pts);
+      }
+      function lyrUniforms(slot, t, only) {
+        for (let i = 0; i < 16; i++) {
+          const j = only >= 0 ? only : i;
+          litU[i] = slot && j < slot.n ? lyr.litAmount(slot, j, t) : 0;
+          flashU[i] = slot && j < slot.n ? lyr.flashAmount(slot, j, t) : 0;
+        }
+        gl.uniform1fv(uL.u_lit, litU); gl.uniform1fv(uL.u_flash, flashU);
+      }
+      const R_TEXT = 1.16;
+      function drawRing(slot, t) {
+        const g = geo(slot, ringPts(slot)), half = slot.cache.half;
+        // fit the row into about 190 degrees of the far side of the orbit
+        gl.uniform1f(uL.u_sc, Math.min(slot.chorus ? 0.19 : 0.165, (3.3 * R_TEXT) / Math.max(1, 2 * half)));
+        gl.uniform1f(uL.u_half, half);
+        gl.uniform1f(uL.u_form, t - slot.born);
+        gl.uniform1f(uL.u_leave, slot.gone < Infinity ? t - slot.gone : -1);
+        gl.uniform1f(uL.u_dim, (slot.chorus ? 0.3 : 0.24) * (1 - 0.5 * hookDim));
+        lyrUniforms(slot, t, -1);
+        gl.bindVertexArray(g.vao);
+        gl.drawArrays(gl.POINTS, 0, g.n);
+      }
+      const capOpts = { W: 1, H: 1, x: 0, y: -0.74, rowPx: 1, dim: dimC, on: onC, glow: glowC, flash: 1 };
+      function drawCaption(slot, t) {
+        capOpts.rowPx = capOpts.H * (slot.chorus ? 0.088 : 0.074);
+        lyr.drawText(slot, t, capOpts);
+      }
 
       const vbo = G.createBuffer();
       const vao = G.createVertexArray();
@@ -315,7 +455,7 @@ void main(){
         if (pal.id === lastPal) return;
         lastPal = pal.id;
         for (let i = 0; i < 5; i++) {
-          const c = pal.id === 'dot' && i === 2 ? [255, 236, 220] : pal.rgb[i];
+          const c = pal.id === 'dot' && i === 2 ? DOT_CREAM : pal.rgb[i];
           // sRGB -> approx linear so additive mixing behaves
           for (let j = 0; j < 3; j++) cols[i * 3 + j] = Math.pow(c[j] / 255, 2.2);
         }
@@ -381,6 +521,11 @@ void main(){
           orbT += dt * spd;
           const coreTgt = (0.28 + 0.72 * audio.bass * K + 0.65 * beatPop + 0.2 * wDrop + 0.5 * wBuild + 1.2 * novaA * Math.exp(-novaT * 2.2)) * (home ? 0.78 : 1);
           coreI += (coreTgt - coreI) * Math.min(1, dt * (coreTgt > coreI ? 28 : 11));
+          // the hook word drains the core's light while it holds, and gives it back in the burst
+          if (hook) {
+            const form = clamp((t - hook.t0) / 0.9), back = hook.burst >= 0 ? clamp((t - hook.burst) / 0.6) : 0;
+            hookDim = form * (1 - back);
+          } else hookDim = 0;
 
           // camera: slow mouse-free orbit
           camAz += dt * (0.045 + 0.05 * wBuild) * ts;
@@ -407,7 +552,7 @@ void main(){
           gl.uniform2f(uB.u_core, cx, cy);
           gl.uniform1f(uB.u_asp, asp);
           gl.uniform1f(uB.u_res, H / 90);
-          gl.uniform1f(uB.u_coreI, coreI);
+          gl.uniform1f(uB.u_coreI, coreI * (1 - 0.7 * hookDim));
           gl.uniform1f(uB.u_coreR, 0.22 * (2.75 / dist));
           gl.uniform1f(uB.u_neb, 0.35 + neb + 0.3 * wDrop);
           gl.uniform1f(uB.u_time, t);
@@ -436,7 +581,7 @@ void main(){
           gl.uniform1f(uS.u_kickA, kickA);
           gl.uniform1f(uS.u_pxs, pxs);
           const nScale = 64000 / QUAL[q].n;
-          gl.uniform1f(uS.u_bright, (0.2 + 0.06 * wBuild + 0.05 * wDrop - 0.1 * wBreak) * Math.sqrt(nScale) * (home ? 0.75 : 1));
+          gl.uniform1f(uS.u_bright, (0.2 + 0.06 * wBuild + 0.05 * wDrop - 0.1 * wBreak) * Math.sqrt(nScale) * (home ? 0.75 : 1) * (1 - 0.35 * hookDim));
           gl.uniform1f(uS.u_shockR, shockR);
           gl.uniform1f(uS.u_shockA, shockA * nScale * 0.6);
           gl.uniform1f(uS.u_nr, NR);
@@ -448,6 +593,55 @@ void main(){
           gl.bindVertexArray(vao);
           gl.drawArrays(gl.POINTS, 0, nMain);
           if (shockA > 0.002) gl.drawArrays(gl.POINTS, nMain, nShock);
+
+          // ----- lyrics: ring text and the hook word -----
+          lyr.frame(t, audio);
+          if (!lyr.active) hook = null;
+          const cur = lyr.cur;
+          if (cur && cur.hook >= 0 && (!hook || hook.line !== cur) && cur.lit[cur.hook] < 0) {
+            const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
+            if (until <= 1.0) hook = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, 1.0 - until), burst: -1 };
+          }
+          if (hook) {
+            const sungAt = hook.line.lit[hook.index];
+            if (hook.burst < 0 && sungAt >= 0 && ((t - sungAt > 0.9 && (audio.kick.hit || audio.beat)) || t - sungAt > 2.2)) {
+              hook.burst = t;
+              kickR = 0.08; kickA = 1.8 * K;
+              for (let i = 0; i < 4; i++) launch(1, 1.2);
+            }
+            if (hook.burst >= 0 && t - hook.burst > 1.8) hook = null;
+          }
+          if (lyr.cur || lyr.prev || hook) {
+            gl.useProgram(pLyr);
+            gl.uniformMatrix4fv(uL.u_vp, false, VP);
+            gl.uniform1f(uL.u_orbT, orbT);
+            gl.uniform1f(uL.u_time, t);
+            gl.uniform1f(uL.u_pxs, pxs);
+            gl.uniform1f(uL.u_minPx, QUAL[q].minPx);
+            gl.uniform1f(uL.u_bright, 0.3 * Math.min(1.2, ctx.intensity) ** 0.5);
+            gl.uniform1f(uL.u_beat, beatPop);
+            gl.uniform3f(uL.u_right, V[0], V[4], V[8]);
+            gl.uniform3f(uL.u_up, V[1], V[5], V[9]);
+            gl.uniform3fv(uL.u_c0, CV[0]); gl.uniform3fv(uL.u_c1, CV[1]); gl.uniform3fv(uL.u_c2, CV[2]);
+            gl.uniform1f(uL.u_az, az);
+            gl.uniform1f(uL.u_hook, 0);
+            gl.uniform1f(uL.u_burst, 0);
+            gl.uniform1f(uL.u_R, R_TEXT);
+            if (lyr.prev) drawRing(lyr.prev, t);
+            if (lyr.cur) drawRing(lyr.cur, t);
+            if (hook) {
+              const g = geo(hook.slot, lyr.points(hook.slot, 2, 6500));
+              gl.uniform1f(uL.u_hook, 1);
+              gl.uniform1f(uL.u_sc, Math.min(0.5, 1.55 / (hook.slot.usedW / hook.slot.rowH)));
+              gl.uniform1f(uL.u_form, t - hook.t0);
+              gl.uniform1f(uL.u_leave, -1);
+              const b = hook.burst >= 0 ? (t - hook.burst) : 0;
+              gl.uniform1f(uL.u_burst, b > 0 ? 1 - Math.exp(-b * 2.2) : 0);
+              lyrUniforms(hook.line, t, hook.index);
+              gl.bindVertexArray(g.vao);
+              gl.drawArrays(gl.POINTS, 0, g.n);
+            }
+          }
 
           // comets
           let nc = 0;
@@ -494,6 +688,15 @@ void main(){
           PO.time = t;
           PO.bg = ctx.palette.bgRgb;
           post.finish(PO);
+          // the readable copy of the line, under the disc
+          if (lyr.cur || lyr.prev) {
+            const pal = ctx.palette;
+            const light = pal.id === 'dot' ? DOT_CREAM : pal.rgb[2];
+            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.69; glowC[j] = pal.rgb[0][j] / 255 * 0.9; }
+            capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, ctx.intensity);
+            if (lyr.prev) drawCaption(lyr.prev, t);
+            if (lyr.cur) drawCaption(lyr.cur, t);
+          }
         },
 
         dispose() {

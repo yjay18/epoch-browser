@@ -1027,6 +1027,7 @@ void main() { o=texture(uImage,v_uv); }`;
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act5 = {
     create(ctx) {
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 5) || (() => {});
       const G = ctx.gl, gl = G.gl;
       function program(src) {
         const p = G.createFullscreenProgram(src), u = {};
@@ -1052,6 +1053,7 @@ void main() { o=texture(uImage,v_uv); }`;
         prepareHandoff(kind,role) {
           if(role==='in') { beat=0; lastCue=-1; }
         },
+        drawLyrics,
         frame(audio,t,dt,opts={}) {
           const w=opts.outW||W, h=opts.outH||H, quality=ctx.quality || 'full';
           const bpm=clamp(audio.bpm||120,60,190);
@@ -1204,6 +1206,7 @@ void main() { o=texture(uImage,v_uv); }`;
             bind(image.texture,0,display.u.uImage);
             G.drawFullscreen();
           }
+          if (!opts?.journeyLyrics) drawLyrics(audio, t, w, h);
         },
         dispose() {
           scene.dispose(); volume.dispose(); image.dispose();

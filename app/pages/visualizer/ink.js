@@ -172,6 +172,30 @@ void main() {
   o = min(d, vec4(4.0));
 }`;
 
+  // Lyrics (§285): sung words are poured into the dye field in their own letter shapes, then the fluid takes them.
+  const INJECT = HEAD + `
+uniform sampler2D uDye;
+uniform sampler2D uLyr;
+uniform vec4 uRect;        // where the line texture sits, in dye uv: x0, y0, w, h
+uniform vec4 uBox;         // optional sub-box of the texture (hook word), else 0,0,1,1
+uniform float uAmt[16];    // per-word pour this frame
+uniform vec4 uMix;         // smoke, accent, contrast, secondary per unit of pour
+uniform float uHook;       // > 0: pour the whole box (the hook word) at this strength
+void main() {
+  vec4 d = texture(uDye, v_uv);
+  vec2 tu = (v_uv - uRect.xy) / uRect.zw;
+  if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
+    vec4 L = texture(uLyr, uBox.xy + tu * uBox.zw);
+    int id = int(L.g * 17.0 + 0.5) - 1;
+    float a = uHook > 0.0 ? uHook : (id >= 0 && id < 16 ? uAmt[id] : 0.0);
+    float sb = clamp((L.b - 0.14) / 0.86, 0.0, 1.0);
+    float m = L.r * 0.7 + sb * 0.5;
+    // crisp letter cores carry smoke; the soft bleed around them carries the accent thread
+    d += a * vec4(uMix.x * m, uMix.y * max(sb - L.r * 0.6, 0.0), uMix.z * L.r, uMix.w * m);
+  }
+  o = min(d, vec4(4.0));
+}`;
+
   const DISPLAY = HEAD + `
 uniform sampler2D uDye;
 uniform vec2 uTx;          // dye texel
@@ -186,7 +210,14 @@ uniform float uLit;
 uniform float uGlow;
 uniform float uAspect;
 uniform float uTime;
+uniform sampler2D uL0, uL1, uLH;
+uniform vec4 uLR;          // line rect in screen uv: x0, y0, w, h
+uniform vec4 uLA;          // cur alpha, prev alpha, cur brush front (0..1.2), hook alpha
+uniform float uSung[16];
+uniform vec4 uHR, uHB;     // hook rect in screen uv, hook word box in its texture
+uniform vec3 uInk;
 float dens(vec2 uv) { vec4 d = texture(uDye, uv); return log(1.0 + 1.4 * (d.r + d.g * 0.7 + d.b + d.a)); }
+float soft(float b) { return clamp((b - 0.14) / 0.86, 0.0, 1.0); }
 void main() {
   vec4 d = texture(uDye, v_uv);
   float D = d.r + d.g * 0.7 + d.b + d.a;
@@ -233,6 +264,48 @@ void main() {
   outc = 1.0 - exp(-outc * 1.15);
   float vig = 1.0 - 0.55 * dot(c, c);
   outc *= vig;
+  if (uLA.x + uLA.y + uLA.w > 0.0) {
+    // the readable copy: wet ink on dark water, the unsung words still faint, the sung words dense,
+    // their edges bleeding into the thread colour; the water's motion barely breathes in the strokes
+    vec2 wob = (vec2(dens(v_uv + vec2(uTx.x * 2.0, 0.0)), dens(v_uv + vec2(0.0, uTx.y * 2.0))) - dens(v_uv)) * 0.0025;
+    vec2 tu = (v_uv - uLR.xy) / uLR.zw + clamp(wob,vec2(-.0008),vec2(.0008));
+    if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
+      if (uLA.y > 0.0) {
+        // the old line lifts off like smoke and thins as it goes
+        vec4 P = texture(uL1, tu - vec2(0.0, (1.0 - uLA.y) * 0.18));
+        outc *= 1.0 - 0.6 * soft(P.b) * uLA.y;
+        outc = mix(outc, uInk * 0.8, P.r * uLA.y * uLA.y * 0.85);
+      }
+      if (uLA.x > 0.0) {
+        vec4 L = texture(uL0, tu);
+        // Darken the water around the wet lettering as one wash, including bright dye plumes.
+        float wash = 1.0-smoothstep(.35,.52,abs(tu.y-.5));
+        outc *= 1.0-.55*wash*uLA.x*(1.-smoothstep(.41,.5,abs(tu.x-.5)));
+
+        int id = int(L.g * 17.0 + 0.5) - 1;
+        float lit = (id >= 0 && id < 16) ? uSung[id] : -1.0;
+        // written on with a brush: a soft wet front travels left to right
+        float wet = 1.0 - smoothstep(uLA.z - .08, uLA.z, tu.x);
+        float a = uLA.x * wet;
+        float fl = lit < 0.0 ? 0.0 : exp(-lit * 4.0);
+        float dense = lit < 0.0 ? 0.82 : 1.0;
+        float sb = soft(L.b);
+        outc *= 1.0 - .94 * smoothstep(.015,.38,L.b) * a;
+        outc += uAcc * max(sb - L.r, 0.0) * a * (lit < 0.0 ? 0.0 : 0.3 + 1.0 * fl);
+        outc = mix(outc, uInk * (1.0 + 0.35 * fl), L.r * a * dense);
+      }
+    }
+    if (uLA.w > 0.0) {
+      vec2 hu = (v_uv - uHR.xy) / uHR.zw + clamp(wob,vec2(-.002),vec2(.002));
+      if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
+        vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
+        float sh = soft(Hk.b);
+        outc *= 1.0 - .94 * smoothstep(.015,.38,Hk.b) * uLA.w;
+        outc += uAcc * max(sh - Hk.r, 0.0) * uLA.w * 0.9;
+        outc = mix(outc, uInk * 1.15, Hk.r * uLA.w);
+      }
+    }
+  }
   float gr = fract(sin(dot(gl_FragCoord.xy + uTime, vec2(12.9898, 78.233))) * 43758.5453);
   outc += (gr - 0.5) / 255.0;
   o = vec4(outc, 1.0);
@@ -282,7 +355,15 @@ void main() {
         force: makeProgram(G, FORCE),
         dye: makeProgram(G, DYE),
         display: makeProgram(G, DISPLAY),
+        inject: makeProgram(G, INJECT),
       };
+      // Lyrics: an italic book face, like brushed calligraphy, rasterised once per line.
+      const LB = globalThis.DotVizLyricB?.create(ctx, { family: '"New York", "Iowan Old Style", Baskerville, Georgia, serif',
+        style: 'italic', weight: 600, upper: false, tracking: 0.01, blur: 0.14, maxSize: 0.34 });
+      const lyrTex = LB ? LB.canvases.map(cv => G.createTextureFromCanvas(cv)) : [];
+      const pour = new Float32Array(16), pourAt = new Float64Array(16).fill(-9);
+      const lineRect = new Float32Array(4), hookRect = new Float32Array(4), hookBox = new Float32Array(4);
+      let hookT = -9, hookSlot = 0, inkC = new Float32Array(3);
 
       let vel = null, dye = null, prs = null;
       const divT = G.createTarget(4, 4, { type: 'half' });
@@ -641,6 +722,49 @@ void main() {
             }
           }
 
+          // --- lyrics: pour each sung word into the water; the hook word lands as a splash ---
+          const lyrOn = LB ? LB.step(audio, t) : false;
+          const cur = lyrOn ? LB.cur : null, prevL = lyrOn ? LB.prev : null;
+          let pourAny = false, hookPour = 0;
+          if (lyrOn) {
+            if (cur && LB.changed) {
+              lyrTex[cur.slot].update(LB.canvases[cur.slot]);
+              pourAt.fill(-9);
+            }
+            // lower third, wide enough for three rows
+            const lw = 0.78 * (cur?.chorus ? 1.06 : 1), lh = (lw * aspect) / LB.aspect;
+            lineRect[0] = 0.5 - lw / 2; lineRect[1] = 0.27 - lh / 2; lineRect[2] = lw; lineRect[3] = lh;
+            for (const i of LB.fired) {
+              pourAt[i] = t;
+              const b = cur.boxes;
+              const wx = lineRect[0] + (b[i * 4] + b[i * 4 + 2] / 2) * lineRect[2];
+              const wy = lineRect[1] + (b[i * 4 + 1] + b[i * 4 + 3] / 2) * lineRect[3];
+              // a puff lifts the fresh ink off the line, harder on a beat
+              const up = (0.35 + 0.5 * kickFlash + 0.3 * audio.level) * K * (cur.chorus ? 1.3 : 1);
+              splat(wx, wy + 0.02, (rand() - 0.5) * 0.3 * up, up, 0.05, 0.001, 0, 0, 0, 0);
+              if (i === cur.hookIdx) {
+                hookT = t; hookSlot = cur.slot;
+                hookBox.set(b.subarray(i * 4, i * 4 + 4));
+                const hw = 0.72, hh = Math.min(0.42, (hw * aspect) / ((hookBox[2] / hookBox[3]) * LB.aspect));
+                hookRect[0] = 0.5 - hw / 2; hookRect[1] = 0.6 - hh / 2; hookRect[2] = hw; hookRect[3] = hh;
+                // splash: a ring of strokes thrown out from the word's centre
+                const v = 2.4 * K;
+                for (let k = 0; k < 8 && nS < MAXS; k++) {
+                  const a = (k / 8) * 6.283 + rand() * 0.4;
+                  splat(0.5 + Math.cos(a) * 0.12 / aspect, 0.6 + Math.sin(a) * 0.08, Math.cos(a) * v, Math.sin(a) * v * 0.7,
+                    0.03, 0.022, 0.5, k % 2 ? 0.9 : 0.2, 0, k % 2 ? 0 : 0.6);
+                }
+              }
+            }
+            for (let i = 0; i < 16; i++) {
+              const age = t - pourAt[i];
+              pour[i] = age >= 0 && age < 0.35 ? (1 - age / 0.35) * 5.5 * dt * (cur?.chorus ? 1.25 : 1) : 0;
+              if (pour[i] > 0) pourAny = true;
+            }
+            const ha = t - hookT;
+            if (ha >= 0 && ha < 0.4) hookPour = (1 - ha / 0.4) * 9 * dt;
+          }
+
           // --- simulation ---
           const swirlAmt = (S.swirl == null ? 1 : S.swirl);
           swirlA = (0.45 * bassEnv + 1.8 * kickFlash + 0.6 * tension * tension * 9 + 0.9 * wDrop) * swirlAmt * K * calmK;
@@ -654,6 +778,31 @@ void main() {
             (0.24 + 0.22 * wDrop - 0.06 * wBreak + 0.2 * dropHit + (audio.level < 0.04 ? 0.35 : 0)) / linger,
             ITERS[q] || 16,
             t);
+
+          if (pourAny || hookPour > 0) {
+            pass(P.inject, dye.write);
+            tex(0, dye.read, P.inject.u.uDye);
+            if (pourAny) {
+              tex(1, lyrTex[cur.slot], P.inject.u.uLyr);
+              gl.uniform4fv(P.inject.u.uRect, lineRect);
+              gl.uniform4f(P.inject.u.uBox, 0, 0, 1, 1);
+              gl.uniform1fv(P.inject.u.uAmt, pour);
+              gl.uniform4f(P.inject.u.uMix, 1.2, 0.9, 0.25, 0.15);
+              gl.uniform1f(P.inject.u.uHook, 0);
+              G.drawFullscreen();
+              dye.swap();
+            }
+            if (hookPour > 0) {
+              if (pourAny) { pass(P.inject, dye.write); tex(0, dye.read, P.inject.u.uDye); }
+              tex(1, lyrTex[hookSlot], P.inject.u.uLyr);
+              gl.uniform4fv(P.inject.u.uRect, hookRect);
+              gl.uniform4fv(P.inject.u.uBox, hookBox);
+              gl.uniform4f(P.inject.u.uMix, 1.4, 1.6, 0.4, 0.8);
+              gl.uniform1f(P.inject.u.uHook, hookPour);
+              G.drawFullscreen();
+              dye.swap();
+            }
+          }
 
           // --- display ---
           const isDot = pal.id === 'dot';
@@ -684,6 +833,25 @@ void main() {
           gl.uniform1f(D.u.uGlow, q === 'tile' ? 0 : (0.45 + 0.55 * bassEnv + 0.65 * kickFlash + 0.3 * hatFlash + 0.3 * wDrop) * (home ? 0.75 : 1));
           gl.uniform1f(D.u.uAspect, vw / Math.max(1, vh));
           gl.uniform1f(D.u.uTime, t % 100);
+          // the next line is written once the old one has lifted away
+          const wait = cur && prevL ? Math.max(0, 0.2 - (cur.born - prevL.died)) : 0;
+          const curA = cur ? clamp((t - cur.born - wait) / 0.2) : 0;
+          const prevA = prevL ? Math.max(0, 1 - (t - prevL.died) / 0.45) : 0;
+          const ha = t - hookT;
+          const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.9) : 0;
+          gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.26, 0, 1.2) : 0, hookA);
+          if (curA + prevA + hookA > 0) {
+            lin(isDot ? DOT_SMOKE : pal.rgb[2], inkC, 1.05);
+            gl.uniform3fv(D.u.uInk, inkC);
+            gl.uniform4fv(D.u.uLR, lineRect);
+            gl.uniform4fv(D.u.uHR, hookRect);
+            gl.uniform4fv(D.u.uHB, hookBox);
+            gl.uniform1fv(D.u.uSung, LB.lit);
+            const s0 = cur ? cur.slot : prevL ? 1 - prevL.slot : hookSlot;
+            tex(1, lyrTex[s0], D.u.uL0);
+            tex(2, lyrTex[prevL ? prevL.slot : 1 - s0], D.u.uL1);
+            tex(3, lyrTex[hookSlot], D.u.uLH);
+          }
           G.drawFullscreen();
         },
 
@@ -692,6 +860,7 @@ void main() {
           if (dye) dye.dispose();
           if (prs) prs.dispose();
           divT.dispose(); curlT.dispose();
+          for (const t of lyrTex) t.dispose();
         },
       };
     },
