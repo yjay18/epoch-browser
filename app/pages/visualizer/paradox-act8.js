@@ -142,20 +142,36 @@ void main(){
           }
         }
         if(i===4){
-          for(let j=0;j<3;j++){
-            const a=barPoint(j,0,p),d=barPoint(j,1,p),dx=d[0]-a[0],dy=d[1]-a[1],len=Math.hypot(dx,dy);
-            const extent=ease(p*10)*(1-ease((p-.91)/.09));
-            // The broad face follows the length; the narrow bevel is ruled across its width.
-            for(let k=0;k<=24;k++){
-              const u=(k-15)*.0046*extent,ox=-dy*u/len,oy=dx*u/len;
-              // Intersect the offset edge with the adjacent bar's edge at the reading pose.
-              const inset=-1.73*u/len;
-              line(a[0]+ox+dx*inset,a[1]+oy+dy*inset,d[0]+ox-dx*inset,d[1]+oy-dy*inset,.001,ink);
+          // A square beam runs along each of three projected cube axes.
+          // Its two visible faces meet on the ridge nearest the reading camera.
+          const angle=.74*Math.sin((p-.5)*Math.PI);
+          const axes=vertices.map(([x,y],j)=>{
+            const v=vertices[(j+1)%3];
+            return [(v[0]-x)*Math.cos(angle)+.15*Math.sin(angle),v[1]-y];
+          });
+          const half=.092*ease(p*10)*(1-ease((p-.91)/.09));
+          function offset(base,axis,d){return [base[0]+axis[0]*d,base[1]+axis[1]*d];}
+          function hatchFace(origin,along,across,strokes,c){
+            for(let k=0;k<=strokes;k++){
+              const a=offset(origin,along,k/strokes),b=offset(a,across,1);
+              line(a[0],a[1],b[0],b[1],.00115,c);
             }
-            for(let k=0;k<=105;k++){
-              const u=k/105,x=a[0]+dx*u,y=a[1]+dy*u;
-              line(x+dx*(2*u-1)*.069/len*extent-dy*.04/len*extent,y+dy*(2*u-1)*.069/len*extent+dx*.04/len*extent,
-                x+dx*(2*u-1)*.163/len*extent-dy*.094/len*extent,y+dy*(2*u-1)*.163/len*extent+dx*.094/len*extent,.001,j===1?ink:accent);
+            const a=offset(origin,along,1),b=offset(a,across,1),d=offset(origin,across,1);
+            for(const [u,v] of [[origin,a],[a,b],[b,d],[d,origin]])line(...u,...v,.00135,ink);
+          }
+          for(let j=0;j<3;j++){
+            const start=barPoint(j,0,p),end=barPoint(j,1,p);
+            const axis=axes[j],next=axes[(j+1)%3],prev=axes[(j+2)%3];
+            const ridge=offset(offset(start,next,half),prev,half);
+            const a=offset(ridge,axis,half),b=offset(offset(offset(end,next,half),prev,half),axis,-half);
+            const length=[b[0]-a[0],b[1]-a[1]];
+            for(const [n,side] of [next,prev].entries()){
+              const width=side.map(v=>-2*half*v);
+              if(n===0)hatchFace(a,length,width,78,j===1?accent:ink);
+              else hatchFace(a,width,length,16,j===0?accent:ink);
+              // Extend both visible sides across the elbow cube. The outgoing
+              // beam covers the cube's third face exactly at registration.
+              hatchFace(a,width,axis.map(v=>-2*half*v),16,n===0?ink:accent);
             }
           }
         }
