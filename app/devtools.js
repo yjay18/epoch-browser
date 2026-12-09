@@ -152,6 +152,10 @@ async function use(wc, owner) {
   let s = pages.get(wc);
   if (!s) {
     s = { owners: new Set(), console: [], requests: new Map(), sheets: new Map() };
+    // A webContents survives navigation. Data from a previous document must never
+    // be returned under the next document's consent.
+    s.navigation = () => { s.console.length = 0; s.requests.clear(); s.sheets.clear(); };
+    wc.on?.('did-navigate', s.navigation);
     s.message = (_event, method, params, session) => { if (!session) record(s, method, params); };
     s.detach = () => { s.ready = null; s.sheets.clear(); };
     pages.set(wc, s);
@@ -176,6 +180,7 @@ async function release(owner) {
     s.console.length = 0;
     s.requests.clear();
     s.sheets.clear();
+    wc.removeListener?.('did-navigate', s.navigation);
     if (wc.isDestroyed?.()) continue; // a closed tab took its debugger with it
     const d = wc.debugger;
     d.removeListener('message', s.message);

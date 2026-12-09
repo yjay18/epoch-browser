@@ -61,15 +61,15 @@ const FIELDS = `function (...rest) { return [this, ...rest].map(n => { if (n.nod
   const b = n.getBoundingClientRect();
   return { closed, top: n.ownerDocument === document, painted: n.getClientRects().length > 0, rect: { x: b.x, y: b.y, width: b.width, height: b.height },
     desc: (${describeField})(n) }; }); }`;
-async function closedMasks(wc) {
+async function closedMasks(wc, filledOnly = false) {
   const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
-  const out = { masks: [], frames: false }, objectGroup = 'dot-capture';
+  const out = { masks: [], frames: false }, objectGroup = filledOnly ? 'dot-field-check' : 'dot-capture';
   // Stays attached for the page's life: attaching and detaching several times a second raced other debugger clients.
   if (!wc.debugger.isAttached()) wc.debugger.attach();
   try {
     await send('DOM.getDocument', { depth: 0 });
     const ids = new Set();
-    for (const query of ['<input', '<textarea', 'contenteditable']) {
+    for (const query of ['<input', '<textarea', ...(filledOnly ? ['<select'] : []), 'contenteditable']) {
       const { searchId, resultCount } = await send('DOM.performSearch', { query });
       if (resultCount) for (const id of (await send('DOM.getSearchResults', { searchId, fromIndex: 0, toIndex: resultCount })).nodeIds) ids.add(id);
       await send('DOM.discardSearchResults', { searchId });
@@ -82,7 +82,17 @@ async function closedMasks(wc) {
       try { objects.push((await send('DOM.resolveNode', { nodeId, executionContextId, objectGroup })).object.objectId); } catch { out.frames = true; }
     }
     if (!objects.length) return out;
-    const { result, exceptionDetails } = await send('Runtime.callFunctionOn', { objectId: objects[0], arguments: objects.slice(1).map(objectId => ({ objectId })), functionDeclaration: FIELDS, returnByValue: true });
+    const fields = filledOnly ? `function (...rest) {
+      const classify = ${require('./takeover').captureClassifierSource()}, describe = ${describeField};
+      return [this, ...rest].some(n => n.nodeType === 1 && n.matches('input,textarea,select,[contenteditable]') &&
+        (n.value || n.isContentEditable && n.textContent) &&
+        (classify(describe(n)) || /disc|circle|square/.test(getComputedStyle(n).webkitTextSecurity)));
+    }` : FIELDS;
+    const { result, exceptionDetails } = await send('Runtime.callFunctionOn', { objectId: objects[0], arguments: objects.slice(1).map(objectId => ({ objectId })), functionDeclaration: fields, returnByValue: true });
+    if (filledOnly) {
+      if (exceptionDetails || typeof result?.value !== 'boolean') throw Error('Developer tools could not check this page.');
+      return { ...out, filled: result.value };
+    }
     if (exceptionDetails || !Array.isArray(result?.value)) throw Error('Cannot mask a closed field: ' + (exceptionDetails?.exception?.description || exceptionDetails?.text || 'no answer'));
     for (const f of result.value) if (f?.closed && f.painted && sensitive(f.desc)) { if (f.top) out.masks.push(f.rect); else out.frames = true; }
     return out;

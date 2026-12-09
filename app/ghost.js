@@ -361,6 +361,7 @@ function handleOf(g) {
     },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
     read: () => exec(require('./agent').READ_PAGE_JS),
+    devtools: () => { alive(); return wc; },
     capture: () => { alive(); return require('./page-capture').capture(wc); },
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
     /** Click the visible link/button whose label matches text. Refuses payment actions. */

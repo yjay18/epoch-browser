@@ -872,6 +872,7 @@
         "test/e2eW7Stuck.js",
         "test/e2eW7Wcar.js",
         "test/e2eW7Wview.js",
+        "test/e2eDevtoolsChat.js",
         "test/e2eW7YesCards.js",
         "test/e2eW8ChatView.js",
         "test/e2eW8Ctx.js",

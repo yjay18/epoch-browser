@@ -14869,3 +14869,5 @@ Header values named authorization, cookie or set-cookie, or matching token, secr
 password, become `[redacted]`; so do values under such keys (plus card, CVV, CVC and OTP) in JSON and form bodies and
 URL queries. Bodies are text types only, at most 64 KB; inspected markup drops input values, textarea text and option
 selection; every result is capped at 64 KB.
+
+Chat offers console, network and element inspection through the page-context session. The owner approves each host per turn and the turn releases its debugger lease when it ends.

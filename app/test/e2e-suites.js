@@ -89,6 +89,7 @@ const SUITES = [
   ['polish', 'e2eW7Polish.js', 'W7 Polish checks ran to the end', 'chattail'],
   ['dl', 'e2eW7Dl.js', 'W7 Downloads checks ran to the end', 'chattail'],
   ['labclean', 'e2eW7LabClean.js', 'W7 Lab cleanup checks ran to the end', 'chattail'],
+  ['devtoolschat', 'e2eDevtoolsChat.js', 'Developer tools chat checks ran to the end'],
   ['yescards', 'e2eW7YesCards.js', 'W7 Yes cards checks ran to the end', 'chattail'],
   ['restyle', 'e2eW7Restyle.js', 'W7 Restyle checks ran to the end', 'chattail'],
   ['wdesign', 'e2eW8Widgets.js', 'W8 widget design checks ran to the end', 'chattail'],

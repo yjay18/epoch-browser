@@ -14,6 +14,8 @@
     }));
   }
   function fromCall(name, input = {}) {
+    const developer = { devtools_console: 'Console', devtools_network: 'Network', devtools_inspect: 'Inspect' }[name];
+    if (typeof developer === 'string') return { kind: 'tool', title: developer };
     if (name === 'remember') return null;
     if (name === 'skill_call') {
       if (input.skill === 'browsing') return fromCall(input.action, input.input || {});

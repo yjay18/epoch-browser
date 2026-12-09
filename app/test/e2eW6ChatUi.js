@@ -62,7 +62,7 @@ module.exports = async ({ check, until, tabs, loaded, P0, invoke, base }) => {
     await D("(async()=>{await voice.ready;S.provider='fixture';S.model='fixture';mediaStt=true;renderAction();return true})()");
     check('W6 Chat UI empty action has a contrasting five-column waveform', await D("(()=>{const v=$('voice'),dots=[...v.querySelectorAll('circle')];return !v.hidden&&v.dataset.glyph==='voice-wave'&&new Set(dots.map(n=>n.getAttribute('cx'))).size===5&&getComputedStyle(dots[0]).fill!==getComputedStyle(v).backgroundColor})()"));
     await D("$('input').value='Hello';autosize();true");
-    check('W6 Chat UI text shows Send and busy shows Stop', await D("!$('send').hidden&&$('voice').hidden&&(setBusy(true),!$('stop').hidden&&$('send').hidden&&$('voice').hidden)"));
+    check('W6 Chat UI a draft can be sent while a reply can be stopped', await D("!$('send').hidden&&$('voice').hidden&&(setBusy(true),!$('stop').hidden&&!$('send').hidden&&$('voice').hidden)"));
     await D("setBusy(false);$('input').value='';mediaStt=false;dictationAvailable=false;autosize();true");
     check('W6 Chat UI unavailable voice leaves no blank action', await D("$('voice').hidden&&$('send').hidden&&$('stop').hidden"));
     web = tabs.create({ url: base + '/?chatui' }); await loaded(web);

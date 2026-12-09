@@ -163,6 +163,53 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
   const SHOT_W = 1280, SHOT_BYTES = 1.5 * 1024 * 1024;
   const box = r => r && typeof r === 'object' && !Array.isArray(r) && Object.keys(r).every(k => ['x', 'y', 'width', 'height'].includes(k))
     && ['x', 'y', 'width', 'height'].every(k => Number.isFinite(r[k]) && r[k] >= 0) && r.width >= 8 && r.height >= 8;
+  const developerAnswers = new Map();
+  async function devtools(input = {}) {
+    if (!enabled()) throw Error('Page reading is off.');
+    if (incognito) throw Error('Developer tools are off in incognito windows.');
+    if ('tab' in input && (!Number.isInteger(input.tab) || input.tab < 1)) throw Error('Choose a tab number. ' + tabList());
+    const selected = input.tab == null ? currentPage() : available[input.tab - 1];
+    if (!selected) throw Error('That page is not available. ' + tabList());
+    if (!/^https?:\/\//i.test(selected.url)) throw Error('Developer tools work on web pages only.');
+    if (chatOpened?.(selected.id)) { await tabs.pageFor(selected.id)?.ready; opened.register(selected.id); }
+    const created = await opened.check(selected.id), t = opened.tab(selected.id);
+    if (!t || !created && !unchanged(t) || !fromSend(t.id)) throw Error('The page changed. Send your question again.');
+    const pg = tabs.pageFor(t.id);
+    if (!pg?.devtools || !pg.exec) throw Error('That page is not available.');
+    const before = documents.snapshot(pg), url = before.url, host = new URL(url).host;
+    async function guard() {
+      if (!enabled()) throw Error('Page reading is off.');
+      if (signal.aborted || pg.url() !== url || !documents.current(pg, before)) throw Error('The page changed. Send your question again.');
+      const reason = refusal({ ...t, url, title: await pg.title?.() || t.title }, sites, false, BANK_SITES);
+      if (reason) throw Error(reason);
+      const scan = (root, classify, describe) => {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.matches('input,textarea,select,[contenteditable]') && (el.value || el.isContentEditable && el.textContent) &&
+              (classify(describe(el)) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity))) return true;
+          if (el.shadowRoot && scan(el.shadowRoot, classify, describe)) return true;
+          if (el.matches('iframe,frame')) {
+            if (!el.contentDocument) throw Error('Developer tools could not check an embedded page.');
+            if (scan(el.contentDocument, classify, describe)) return true;
+          }
+        }
+        return false;
+      };
+      const probe = `(()=>{const scan=${scan};return scan(document,${require('./takeover').captureClassifierSource()},${require('./credential-fields').describeField})})()`;
+      const filled = await pg.exec(probe);
+      const wc = pg.devtools();
+      const closed = filled === false && wc.debugger && await require('./page-capture').closedMasks(wc, true);
+      if (closed?.frames) throw Error('Developer tools could not check an embedded field.');
+      if (filled !== false || closed?.filled) throw Error('Developer tools are off while this page has a password or card filled in');
+      if (signal.aborted || pg.url() !== url || !documents.current(pg, before)) throw Error('The page changed. Send your question again.');
+    }
+    await guard();
+    await allow([t], true);
+    if (!developerAnswers.has(host)) developerAnswers.set(host, consent?.ask('devtools', host, {
+      question: 'Let Dot use developer tools on ' + host + '?', reason: "It can read this page's console, network traffic and elements.", signal, cacheYes: true }));
+    if (await developerAnswers.get(host) !== true) throw Error('The owner declined developer tools on ' + host);
+    await guard();
+    return { wc: pg.devtools(), host };
+  }
   async function view(input = {}) {
     if (!enabled()) throw new Error('Page reading is off.');
     if (incognito) throw new Error('Incognito page reading is refused.');
@@ -270,7 +317,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     readLimit(1); reads++;
     return read(pg, t, true);
   }
-  return { info, call, view, readForAgent, registerOpened: id => { workingId = id; return opened.register(id); },
+  return { info, call, view, devtools, readForAgent, registerOpened: id => { workingId = id; return opened.register(id); },
     close: () => own.abort(),
     renewOpened: id => { workingId = id; moved.add(id); return opened.renew(id); }, tabNumber: opened.number };
 }
@@ -308,6 +355,31 @@ if (require.main === module) {
     const tabs = { list: () => ({ tabs: list.map(t => ({ ...t })) }), activeId: () => selected, pageFor };
     const make = (options = {}) => session({ tabs, enabled: () => on, maxReads: 5,
       readSource: '({url:location.href,title:document.title,text:"tangerine"})', onRead: (r, cur) => markers.push([r.title, cur]), ...options });
+    {
+      let asked = 0, yes = true, filled = false;
+      const devTabs = { ...tabs, pageFor: id => ({ ...pageFor(id), exec: async () => filled, devtools: () => id }) };
+      const dev = opts => make({ tabs: devTabs, consent: { ask: async () => { asked++; return yes; } }, ...opts });
+      const granted = dev();
+      assert.equal((await granted.devtools()).wc, 1);
+      await granted.devtools(); assert.equal(asked, 1);
+      yes = false;
+      const denied = dev();
+      for (let i = 0; i < 2; i++) await assert.rejects(denied.devtools(), /The owner declined developer tools on example.test/);
+      assert.equal(asked, 2);
+      await assert.rejects(dev({ incognito: true }).devtools(), /off in incognito/);
+      await assert.rejects(dev({ enabled: () => false }).devtools(), /Page reading is off/);
+      await assert.rejects(dev({ currentId: 3 }).devtools(), /web pages only/);
+      filled = true; await assert.rejects(granted.devtools(), /password or card filled in/);
+      assert.equal(asked, 2);
+      filled = false; yes = true;
+      const previous = list[0].url;
+      list[0].url = 'https://next.test/';
+      granted.renewOpened(1);
+      assert.equal((await granted.devtools()).host, 'next.test');
+      assert.equal(asked, 3);
+      list[0].url = previous;
+      markers = [];
+    }
     const s = make();
     assert.ok(s.info.includes('Current page') && s.info.includes('https://example.test/article') && s.info.includes(normal.title));
     assert.ok(!s.info.includes('?') && !s.info.includes('#') && !s.info.includes('tangerine') && !s.info.includes('Other'));
