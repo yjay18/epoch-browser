@@ -202,14 +202,14 @@
       wing(x,y,z+d,h,tuck,1,style);wing(x+w,y,z+d,h,tuck,-1,style);
       deck(x-.025,y+h,z-.02,w+.05,d+.04);
     }
-    function obelisk(x,y,z,w,h) {
+    function obelisk(x,y,z,w,h,mirror=1) {
       // Two cut leaves share a crease at the summit. The splayed return
       // is another V with an invariant ridge and equal-length base rays.
       const [rise,slide]=axes,angle=.91*rise;
       const at=(u,h)=>{
         const hinge=fold([x,y+h,z],axes);
-        if(u<0)return setWorld([hinge[0]+u,hinge[1],hinge[2]]);
-        return setWorld([hinge[0]+u*Math.cos(angle),hinge[1]+u*Math.sin(angle)*slide,
+        if(u<0)return setWorld([hinge[0]+u*mirror,hinge[1],hinge[2]]);
+        return setWorld([hinge[0]+mirror*u*Math.cos(angle),hinge[1]+u*Math.sin(angle)*slide,
           hinge[2]-u*Math.sin(angle)*rise]);
       };
       const crown=at(0,h),ridge=at(0,h*.71),foot=at(0,0);
@@ -348,7 +348,7 @@
       }
       if(i===3 || i===6){
         const relief=PI*smooth((travel-.34)/.66);
-        const beta=.96, length=1.66/Math.sin(beta);
+        const beta=1.09, length=1.66/Math.sin(beta);
         const hinge=gutterV(angle,beta,length,1.56,0);
         const back=.72-length*Math.cos(beta);
         for(const side of [-1,1]){
@@ -361,19 +361,32 @@
               origin+direction*(u*ray[2]+v*ridge[2]-d)];
             mechanism=[0,origin,0,angle,side<0?leftRot:0,0];
             for(let j=0;j<10;j++){
-              const a=j/10,b=(j+1)/10,h=(direction===1?1.32:.58)*(1-b)+.045;
+              const a=j/10,b=(j+1)/10,h=mix(direction===1?1.47:.56,.84,j/9);
               const stock=direction===-1?paper:ochre;
               emit([at(a,0),at(b,0),at(b,h),at(a,h)],stock,undefined,'uncut',mechanism);
-              emit([at(a,h),at(b,h),at(b,h,.28),at(a,h,.28)],j===0 && direction===-1?red:paper,undefined,'',mechanism);
-              emit([at(a,0,.28),at(b,0,.28),at(b,h,.28),at(a,h,.28)],stock,undefined,'uncut',mechanism);
+              emit([at(a,h),at(b,h),at(b,h,.42),at(a,h,.42)],j===0 && direction===-1?red:paper,undefined,'',mechanism);
+              emit([at(a,0,.42),at(b,0,.42),at(b,h,.42),at(a,h,.42)],stock,undefined,'uncut',mechanism);
             }
           }
           mechanism=null;
-          const x=side*2.52;
-          mount(x,back,0,()=>arcade(-.80,0,0,1.60,1.82,.28,1,paper),relief);
-          mount(x,back-.31,PI,()=>obelisk(side*.37,0,0,.68,3.04),relief);
-          mount(x,back-.31,PI,()=>obelisk(-side*.38,0,0,.63,2.53),relief);
-          mount(side*3.51,back+.28,side*.44,()=>flight(0,0,.77,0,2.72,-.74,11,.30),relief);
+          const x=side*2.83,yaw=side*.49;
+          mount(x,back,PI-side*.39,()=>{
+            arcade(-.80,0,0,1.60,1.82,.52,1,paper);
+            obelisk(side*.37,1.82,.38,.72,1.87,side);
+            obelisk(-side*.38,1.82,.38,.67,1.23,side);
+          },relief);
+          const tilt=side*.77;
+          mount(side*1.66,back,tilt,()=>{
+            const tip=(u,d)=>[side*u*Math.cos(tilt)-d*Math.sin(tilt),1.26,
+              side*u*Math.sin(tilt)+d*Math.cos(tilt)];
+            const [pin,,crease]=tip(.48,-.15);
+            wall(pin-.035,0,crease,.07,1.26,paper);
+            poly([tip(0,.15),tip(.53,-.64*Math.tan(.39)),tip(.63,-.54*Math.tan(.39)),tip(0,.35)],paper);
+          },relief);
+          mount(x,back+.12,yaw,()=>{
+            deck(-.28,.78,.05,.56,1.31);
+            flight(0,1.36,.78,0,1.66,-.75,9,.56);
+          },relief);
         }
       }else if(entire){
         const tab=i===4?Math.sin(beat*PI/4)*.26+snare*.045:0;
@@ -529,7 +542,10 @@
   function camera(i,p,beat){
     const s=shots[i].map((v,n)=>mix(v,shots[i+1][n],smooth(p)));
     if(i===6)return shots[6].slice();
-    if(i===3)return [p===1?0:PI/6*Math.sin(2*PI*p),...shots[3].slice(1)];
+    if(i===3){
+      const orbit=p<.47?Math.sin(PI*p/.47):-Math.sin(PI*(p-.47)/.53);
+      return [p===1 || p===.47?0:PI/6*orbit,...shots[3].slice(1)];
+    }
     const swing=Math.sin(p*PI);
     s[0]+=(.17*Math.sin(beat*.087))*swing;
     s[1]+=.055*Math.sin(beat*.079)*swing;
