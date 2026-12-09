@@ -22,7 +22,8 @@ for(const length of [72,128,360,480]){
       });
       // During optical registration the eye holds while the arrows advance.
       const moving=poses.some(v=>v.some((x,j)=>Math.abs(x-poses[0][j])>.002));
-      assert.ok(moving || (i===5 && (start+8)/span>=.44 && (start+8)/span<=.58),chapters[i]);
+      if(i===6)assert.deepEqual(poses[0],poses.at(-1));
+      assert.ok(i===6 || moving || (i===5 && (start+8)/span>=.44 && (start+8)/span<=.58),chapters[i]);
     }
     if(i<7)assert.deepEqual(camera(i,1,bars[i+1]*4).map(n=>n.toFixed(7)),camera(i+1,0,bars[i+1]*4).map(n=>n.toFixed(7)));
   }

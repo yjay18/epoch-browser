@@ -98,6 +98,52 @@ for(let degrees=0;degrees<=180;degrees+=2){
     count++;
   });
 }
+const cityReference=panels(Math.PI,3).map(panel=>panelLengths(panel.points));
+for(let degrees=0;degrees<=180;degrees+=2){
+  const city=panels(degrees*Math.PI/180,3);
+  assert.equal(city.length,cityReference.length);
+  clear(city,'V stair at '+degrees);
+  city.forEach(({points,mount},index)=>{
+    panelLengths(points).forEach((value,k)=>near(value,cityReference[index][k],'city linkage'));
+    for(const [x,y] of points){
+      const elevation=y*Math.cos(mount[4])-x*Math.sin(mount[4])-mount[5];
+      assert.ok(elevation>=-1e-7,'city piece crosses leaf');
+      if(!degrees)near(elevation,0,'flat city');
+    }
+  });
+}
+// Project each mounted piece back onto its own page and compare every pair
+// of convex panel footprints with the separating-axis theorem.
+for(let degrees=0;degrees<=30;degrees++){
+  const theta=degrees*Math.PI/180;
+  const pieces=panels(theta,6).map(({points,mount})=>({
+    mount,side:mount[0]===0?(mount[4]===0?1:-1):Math.sign(mount[0]),
+    face:points.map(([x,y,z])=>[x*Math.cos(mount[4])+y*Math.sin(mount[4]),z])
+  }));
+  for(const piece of pieces){
+    const xs=piece.face.map(v=>v[0]),zs=piece.face.map(v=>v[1]);
+    piece.bounds=[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)];
+  }
+  function overlaps(a,b){
+    for(const face of [a,b]){
+      const area=face.reduce((v,[x,z],i)=>{const [u,w]=face[(i+1)%face.length];return v+x*w-z*u;},0);
+      if(Math.abs(area)<1e-8)return false;
+      for(let i=0;i<face.length;i++){
+        const [x,z]=face[i],[u,w]=face[(i+1)%face.length];
+        if(Math.hypot(u-x,w-z)<1e-9)continue;
+        const project=([a,b])=>(w-z)*a-(u-x)*b;
+        const l=a.map(project),r=b.map(project);
+        if(Math.min(Math.max(...l),Math.max(...r))-Math.max(Math.min(...l),Math.min(...r))<=1e-8)return false;
+      }
+    }
+    return true;
+  }
+  for(const [i,a] of pieces.entries())for(const b of pieces.slice(i+1)){
+    const [l,r,t,d]=a.bounds,[x,y,z,w]=b.bounds;
+    if(l>=y || x>=r || t>=w || z>=d)continue;
+    if(a.side===b.side && a.mount!==b.mount)assert.ok(!overlaps(a.face,b.face),'closure footprint '+degrees+' '+a.mount+' / '+b.mount);
+  }
+}
 const turnReference=new Map();
 for(let j=0;j<=96;j++){
   const p=j/96;
