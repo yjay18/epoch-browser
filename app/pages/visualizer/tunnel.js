@@ -511,7 +511,7 @@ void main() {
           // the readable copy stays sharp below the warp
           if (lyr.cur || lyr.prev) {
             const light = pal.id === 'dot' ? DOT_LITE : pal.rgb[2];
-            for (let j = 0; j < 3; j++) { onD[j] = light[j] / 255; dimD[j] = onD[j] * 0.4; glowD[j] = pal.rgb[0][j] / 255; }
+            for (let j = 0; j < 3; j++) { onD[j] = light[j] / 255; dimD[j] = onD[j] * 0.69; glowD[j] = pal.rgb[0][j] / 255; }
             capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, K);
             if (lyr.prev) drawCaption(lyr.prev, t);
             if (lyr.cur) drawCaption(lyr.cur, t);

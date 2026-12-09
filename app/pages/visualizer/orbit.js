@@ -691,7 +691,7 @@ void main(){
           if (lyr.cur || lyr.prev) {
             const pal = ctx.palette;
             const light = pal.id === 'dot' ? DOT_CREAM : pal.rgb[2];
-            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.4; glowC[j] = pal.rgb[0][j] / 255 * 0.9; }
+            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.69; glowC[j] = pal.rgb[0][j] / 255 * 0.9; }
             capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, ctx.intensity);
             if (lyr.prev) drawCaption(lyr.prev, t);
             if (lyr.cur) drawCaption(lyr.cur, t);

@@ -301,7 +301,7 @@ void main() {
       float t0 = uTP[0].w > 0.0 ? slotD(p, 0, uTx0, wid) : 1e5;
       if (t0 < 0.01 && wid >= 0.0) {
         int k = int(wid);
-        mc *= 0.5 + 0.5 * smoothstep(0.7, 1.0, uWR[k]);
+        mc = max(mc * (.78 + .22 * smoothstep(.7,1.,uWR[k])), uLite * (.33 + .15 * edge));
         mc += mix(uAcc, uLite, 0.45) * uWG[k] * (0.7 + 2.4 * edge);
       }
       float wid1;
@@ -505,7 +505,7 @@ void main() {
       const blur = makeProgram(G, BLUR);
       const comp = makeProgram(G, COMPOSITE);
 
-      let W = 0, H = 0, rw = 0, rh = 0, lastQ = '';
+      let W = 0, H = 0, rw = 0, rh = 0, lastQ = '', lyricBudget = false;
       // adaptive resolution: watch the real frame interval and trade pixels for 60 fps
       let resMul = 1, perfT = 0, perfN = 0, perfSum = 0;
       const rt = G.createTarget(4, 4, { type: 'half' });
@@ -514,7 +514,7 @@ void main() {
 
       function sizeTargets() {
         const q = ctx.quality;
-        const budget = (BUDGET[q] || BUDGET.full) * resMul * resMul;
+        const budget = (BUDGET[q] || BUDGET.full) * resMul * resMul * (lyricBudget ? .77 : 1);
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         rw = Math.max(2, Math.round(W * sc));
         rh = Math.max(2, Math.round(H * sc));
@@ -833,7 +833,11 @@ void main() {
         },
 
         frame(audio, t, dt) {
-          if (ctx.quality !== lastQ) sizeTargets();
+          const visibleLyrics = !!(ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
+          if (ctx.quality !== lastQ || lyricBudget !== visibleLyrics) {
+            lyricBudget = visibleLyrics;
+            sizeTargets();
+          }
           perfT += dt; perfSum += dt; perfN++;
           if (perfT > 2) {
             const avg = perfSum / perfN;
@@ -1120,8 +1124,8 @@ void main() {
             cameraBasis();
             const asp = rw / Math.max(1, rh);
             if (LS.pres > 0) {
-              ray(-0.4, fov);
-              const tf = aim[1] < -0.05 ? (-0.95 - camPos[1]) / aim[1] : 4;
+              ray(-0.32, fov);
+              const tf = aim[1] < -0.05 ? (-0.76 - camPos[1]) / aim[1] : 4;
               placeSlot(0, camPos[0] + aim[0] * tf, camPos[1] + aim[1] * tf, camPos[2] + aim[2] * tf, fov, asp, 0.86, LS);
               const r0 = slotSphere(0);
               enclose(sc[0], sc[1], sc[2], r0);

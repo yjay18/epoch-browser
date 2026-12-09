@@ -556,6 +556,7 @@
         "pages/visualizer/glyph-rain.js",
         "pages/visualizer/lyric-timer.js",
         "pages/visualizer/lyric-fixture.js",
+        "pages/visualizer/paradox-lyrics.js",
         "pages/visualizer/lyric-b.js",
         "pages/visualizer/lyric-a.js",
         "pages/visualizer/lyric-c.js",
@@ -4756,6 +4757,11 @@
       "edges": [
         {"kind": "amends", "target": "243", "scope": "one electron-builder run per CPU flag with that CPU's Electron"}
       ]
+    },
+    "326": {
+      "summary": "Lyrics in every design",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind":"amends","target":"294","scope":"restore all designs"},{"kind":"amends","target":"285","scope":"include Paradox acts"}]
     },
     "294": {
       "summary": "Lyrics stay on Glyph rain until other designs draw them",

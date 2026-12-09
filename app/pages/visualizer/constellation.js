@@ -795,7 +795,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           if (lyr.cur || lyr.prev) {
             const pal = ctx.palette;
             const light = pal.id === 'dot' ? DOT_CREAM : pal.rgb[2];
-            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.38; glowC[j] = pal.rgb[1][j] / 255 * 0.8; }
+            for (let j = 0; j < 3; j++) { onC[j] = light[j] / 255; dimC[j] = onC[j] * 0.69; glowC[j] = pal.rgb[1][j] / 255 * 0.8; }
             capOpts.W = W; capOpts.H = H; capOpts.flash = Math.min(1, ctx.intensity);
             if (lyr.prev) drawCaption(lyr.prev, t);
             if (lyr.cur) drawCaption(lyr.cur, t);

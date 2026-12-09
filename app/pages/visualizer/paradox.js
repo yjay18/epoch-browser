@@ -2843,6 +2843,11 @@ void main() {
         tr.tail = slow ? 4 / bps : 0.9;
       }
       let landingBeat = null;
+      function drawLyrics(audio,t) {
+        const on = ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone');
+        lyricsUpdate(t,audio,on);
+        if (on) lyricsDraw(t);
+      }
       function shadowLanding(chapter) {
         chapter.sky.sx = -.166;
         chapter.sky.sy = .231;
@@ -2850,6 +2855,7 @@ void main() {
         chapter.shadowLanding = true;
       }
       return {
+        drawLyrics,
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
@@ -3118,13 +3124,7 @@ void main() {
           gl.uniform1f(u.uMatte, arriving ? 1 : 0);
           G.drawFullscreen();
 
-          // ---- lyrics (full screen only, outside offscreen handover)
-          if (!outFbo) {
-            const L = ctx.lyrics;
-            const lyricOn = !!(L && L.enabled && (mode === 'full' || mode === 'alone'));
-            lyricsUpdate(t, audio, lyricOn);
-            if (lyricOn) lyricsDraw(t);
-          }
+          if (!outFbo && !opts?.journeyLyrics) drawLyrics(audio,t);
           if (arriving) {
             const aspect = vrw / vrh, horizon = .12 - (cam.elev - .5) * .45;
             const sunX = LK.sx - (cam.yaw + J.spin) * .6;

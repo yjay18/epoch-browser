@@ -180,7 +180,16 @@ window.addEventListener('keydown', event => {
 });
 let frame = null, frameAt = 0, seen = null, lyrics;
 const emptyLyrics = { enabled: false, status: '', words: [], latest: [] };
-window.DotVizLyrics = { getState: () => lyrics || emptyLyrics };
+const shotLyrics = fixed && params.get('lyrics') === 'fixture' && globalThis.DotVizLyricFixture;
+let shotTime, shotState;
+window.DotVizLyrics = { getState() {
+  if (!shotLyrics) return lyrics || emptyLyrics;
+  if (shotTime !== view.lastT || !shotState) {
+    shotTime = view.lastT;
+    shotState = shotLyrics.state(shotTime || 0);
+  }
+  return shotState;
+} };
 function receive(value) {
   if (value?.active != null) {
     active = value.active;
@@ -273,10 +282,8 @@ if (fixed) {
     const end = Math.max(0, Math.min(1200, Math.round(Number(clock.get('t')) * 60)));
     const section = clock.get('section');
     // Screenshots of each design's lyrics play an invented synced song on the same fixed clock.
-    const lyricFixture = params.get('lyrics') === 'fixture' ? globalThis.DotVizLyricFixture : null;
     for (let i = 0; i <= end; i++) {
       const time = i / 60;
-      if (lyricFixture) lyrics = lyricFixture.state(time);
       const audio = DotVizAudio.fixture(time, section);
       if (i % 3 === 0 || i === end || audio.drop) view.render(audio, time, { fixedClock: true, skipBlit: i !== end });
     }

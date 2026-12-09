@@ -14898,3 +14898,7 @@ Allow, and the bridge self-test still keeps every other script, payment, key, va
 is allowed, code can press any button there, including payment buttons the click tools refuse; the card and the Allow
 text say the code can click and type. Bridge overrides last until the agent disconnects. Release waits at most two
 seconds for the page to answer, so a page hung by its own script cannot hold a turn open.
+
+## 326. Lyrics in every design
+
+Every design uses the existing lyric consent and timing pipeline. Home opens the saved design. Paradox retains the architectural lettering of Act I and uses caustics, pen ink, brass engraving, stained glass and hatched shadows in the following acts. Screenshot fixtures follow the view clock during manual frame stepping.

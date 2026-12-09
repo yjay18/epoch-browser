@@ -42,7 +42,7 @@ Keep captured audio and extracted sensitive text out of disk stores. Bind realti
 
 §280 groups visualizer controls in a glass toolbar with native design and palette menus and a live palette swatch. Hover, keyboard focus and an open menu hold it visible. Leaving the view shortens the fade delay. Mini uses a dimmed glass close button.
 
-§294 (current): the Lyrics switch, song lookup, alignment clips and the Home offer run only on Glyph rain again, the only design that draws lyrics today; the §285 lyric snapshot, the lyric fixture and Paradox's Act I letters stay ready for the per-design lyric lanes.
+§326 restores the Lyrics switch, lookup, alignment clips and saved-design Home offer across all designs. Paradox projects the line in the material of its current act.
 
 §285: lyrics work in every visualizer design, not only Glyph rain. The Lyrics switch, the song lookup, alignment clips and the Home offer no longer check the design; the offer opens the saved design. Each design draws the synced line, the sung word and the chorus hook word in its own style. Screenshots use `pages/visualizer/lyric-fixture.js` (`?shots=1&lyrics=fixture`), an invented synced song on the fixed clock.
 
@@ -189,6 +189,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/visualizer/paradox-act5.js](../../pages/visualizer/paradox-act5.js) — Paradox V — Fractal Cathedral. All the stone and glass is implicit geometry. The water is the threshold of a second, inverted copy of the building.
 - [pages/visualizer/paradox-act6.js](../../pages/visualizer/paradox-act6.js) — Paradox VI — Shadow play. One paper sculpture, three incompatible projections.
 - [pages/visualizer/paradox-join.js](../../pages/visualizer/paradox-join.js) — Paradox — one continuous six-act journey &#40;Act I: Impossible Architecture, Act II: Cosmic Light &#38; Glass, Act III: Living Sketchbook, Act IV:…
+- [pages/visualizer/paradox-lyrics.js](../../pages/visualizer/paradox-lyrics.js) — Paradox lyric materials share the line atlas and timing with Ink. The projection and lighting below belong to each act. Coordinates use viewport…
 - [pages/visualizer/paradox.js](../../pages/visualizer/paradox.js) — Paradox — one continuous shot through impossible architecture. Flat tiles fold into stairs that loop back on themselves, cubes line up into a…
 - [pages/visualizer/screen.js](../../pages/visualizer/screen.js) — Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
 - [pages/visualizer/topography.js](../../pages/visualizer/topography.js) — No leading header comment &#40;js&#41;.

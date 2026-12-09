@@ -175,7 +175,7 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
       int k = int(clamp(id, 0.0, 15.0));
       float rev = clamp(u_lyRev - id, 0.0, 1.0);
       float lit = u_wl[k], fl = u_wf[k];
-      vec3 dim = mix(u_c0, u_c2, 0.35) * (0.62 + 0.2 * u_lyChorus);
+      vec3 dim = mix(u_c0, u_c2, 0.35) * (0.96 + 0.2 * u_lyChorus);
       vec3 on = mix(u_c2, u_c1, 0.25) * (1.25 + 0.5 * u_lyChorus) * (1.0 + 0.35 * u_lyKick);
       vec3 lcol = mix(dim, on, lit) + vec3(1.0, 0.94, 0.86) * (2.4 * fl + 3.0 * rev * (1.0 - rev));
       col += lcol * a.a * rev * stripe * u_ly0a;

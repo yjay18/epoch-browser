@@ -1416,6 +1416,7 @@
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
     create(ctx) {
+      const drawLyrics = DotVizParadoxLyrics.create(ctx, 4);
       const G = ctx.gl, gl = G.gl;
       const meshes = buildMeshes(G);
       function program(vs, fs, names) {
@@ -1579,6 +1580,7 @@
           }
         },
 
+        drawLyrics,
         frame(audio, t, dt, opts = {}) {
           const home = ctx.mode === 'home', mini = ctx.mode === 'mini' || ctx.quality === 'tile';
           const outW = opts.outW || W, outH = opts.outH || H, asp = outW / outH;
@@ -1831,6 +1833,7 @@
           gl.bindTexture(gl.TEXTURE_2D, null);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, null);
+          if (!opts?.journeyLyrics) drawLyrics(audio, t, outW, outH);
           if (out45 >= 0) return wheelBeat * TAU / 4 + wheelAngle(escapeWheel, wheelBeat);
         },
 

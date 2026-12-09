@@ -284,9 +284,9 @@ void main() {
         float wet = smoothstep(uLA.z, uLA.z - 0.08, tu.x);
         float a = uLA.x * wet;
         float fl = lit < 0.0 ? 0.0 : exp(-lit * 4.0);
-        float dense = lit < 0.0 ? 0.42 : 1.0;
+        float dense = lit < 0.0 ? 0.82 : 1.0;
         float sb = soft(L.b);
-        outc *= 1.0 - 0.72 * sb * a;
+        outc *= 1.0 - .94 * smoothstep(.015,.38,L.b) * a;
         outc += uAcc * max(sb - L.r, 0.0) * a * (lit < 0.0 ? 0.0 : 0.3 + 1.0 * fl);
         outc = mix(outc, uInk * (1.0 + 0.35 * fl), L.r * a * dense);
       }
@@ -296,7 +296,7 @@ void main() {
       if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
         vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
         float sh = soft(Hk.b);
-        outc *= 1.0 - 0.6 * sh * uLA.w;
+        outc *= 1.0 - .94 * smoothstep(.015,.38,Hk.b) * uLA.w;
         outc += uAcc * max(sh - Hk.r, 0.0) * uLA.w * 0.9;
         outc = mix(outc, uInk * 1.15, Hk.r * uLA.w);
       }
