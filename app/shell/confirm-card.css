@@ -1,0 +1,25 @@
+/* §325: the /do agent's Yes/No card reads like the chat's (§322): no box or accent bar, an orange dot while Dot waits, one No | Yes capsule. Loaded after the materials; doubled ids win under every theme and material. */
+#confirm#confirm { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 14px 0 6px; padding: 0;
+  border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; text-shadow: none; }
+#confirm#confirm[hidden] { display: none; }
+#confirm#confirm :is(.ask, .what, .why) { margin: 0; padding-left: 16px; text-shadow: none; overflow-wrap: anywhere; }
+#confirm#confirm .ask { font-size: 10.5px; color: var(--muted); }
+#confirm#confirm .what { position: relative; font: 550 13px/1.5 var(--sans); color: var(--fg); }
+#confirm#confirm .what::before { content: ""; position: absolute; left: 1px; top: .58em; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+#confirm#confirm .what b { font-weight: 650; color: inherit; }
+#confirm#confirm .why { font: 12.5px/1.5 var(--sans); color: var(--muted); }
+#confirm#confirm.leave .why { font: 11.5px/1.55 var(--mono); }
+#confirm#confirm .why:empty { display: none; }
+#confirm#confirm .row { display: inline-flex; gap: 2px; margin: 4px 0 0 13px; padding: 3px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 3%, transparent); }
+#confirm#confirm .row button { height: 28px; min-width: 58px; padding: 0 16px; justify-content: center; gap: 0; border: 0; border-radius: 999px;
+  background: transparent; box-shadow: none; filter: none; text-shadow: none; color: var(--soft); font: 500 12.5px/1 var(--sans); cursor: pointer;
+  transition: background var(--t-quick, 120ms) var(--ease-std, ease), color var(--t-quick, 120ms) var(--ease-std, ease); }
+#confirm#confirm .row button:hover:not(:disabled) { background: var(--hover); color: var(--fg); filter: none; }
+/* !important: pages/media-chrome.css forces every .primary orange, and the materials force #allow, both with !important */
+#confirm#confirm .row #allow, #confirm#confirm .row #allow:hover:not(:disabled) { background: var(--fg) !important; color: var(--bg) !important; }
+#confirm#confirm .row #allow:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 86%, var(--bg)) !important; }
+#confirm#confirm .row kbd { display: none; }
+#confirm#confirm .row button:focus-visible { outline: 1.5px solid var(--accent); outline-offset: 1px; }
+#confirm#confirm .row button:focus:not(:focus-visible) { outline: none; }
+#confirm#confirm .row button:disabled { opacity: .5; cursor: default; }

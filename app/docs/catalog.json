@@ -124,6 +124,7 @@
         "presentation.js",
         "qr.js",
         "settings-store.js",
+        "shell/confirm-card.css",
         "shell/external-apps.css",
         "shell/external-apps.js",
         "shell/glass-menus.css",
@@ -4833,6 +4834,11 @@
       "summary": "Scoped control selection in outside-agent ghosts",
       "areas": ["ghost-viewer"],
       "edges": []
+    },
+    "325": {
+      "summary": "The /do card matches the chat's Yes/No card",
+      "areas": ["shell-ipc"],
+      "edges": [{"kind":"amends","target":"322","scope":"the agent panel's Yes/No card"}]
     },
     "323": {
       "summary": "Developer tools for agents after a per-site Yes",

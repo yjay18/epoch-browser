@@ -14906,3 +14906,12 @@ Outside agents select native options, linked listbox options and radio buttons i
 Chunk B adds ghost_upload. The bridge snapshots plain local files before consent and binds the transfer to the original document and file input in isolated world 1001. Folder grants belong to one registry id in one profile and can be removed in Settings.
 
 Chunk C. Outside agents can open a ghost as a background tab in their own regular profile window with ghost_open visible. The tab keeps its ghost id and session. Owner input pauses the connection until hand-back.
+
+## 325. The /do card matches the chat's Yes/No card
+
+The agent panel's Yes/No card kept the old boxed look with an accent bar and a filled orange Yes after §322 restyled
+the chat's card. It now reads the same way: a small "The agent wants to" line, an orange dot before the action, the
+reason in muted text and one No | Yes capsule, with Yes filled in the text colour. Key hints stay out of the card; Esc
+and Return still answer. The rules live in their own sheet loaded after the materials and the glass menus, with doubled
+ids; the Yes colours carry `!important` because the shared media sheet forces every `.primary` button orange and the
+materials force `#allow`, both with `!important`.
