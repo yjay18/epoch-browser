@@ -197,6 +197,7 @@
   "node drawings.js",
   "node board-tools.js",
   "node test/w22-draw.js",
+  "node test/draw-kits.js",
   "node test/w19-agent.js",
   "node test/aioff.js",
   "node test/quiet-launch.js",

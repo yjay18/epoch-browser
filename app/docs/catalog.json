@@ -310,6 +310,7 @@
         "pages/docs.html",
         "pages/docs.js",
         "pages/draw-core.js",
+        "pages/draw-kits.js",
         "pages/draw.css",
         "pages/draw.html",
         "pages/draw.js",
@@ -1006,6 +1007,7 @@
         "test/w16-notes-c.js",
         "test/w19-agent.js",
         "test/w22-draw.js",
+        "test/draw-kits.js",
         "test/w6-aiset.js",
         "test/w6-browse.js",
         "test/w6-chat.js",
@@ -4826,6 +4828,11 @@
       "summary": "Steering and follow-ups in chat and the agent panel",
       "areas": ["chat-agent","shell-ipc"],
       "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
+    },
+    "329": {
+      "summary": "Stickers and templates in the Library",
+      "areas": ["internal-pages-docs","tests"],
+      "edges": [{"kind":"amends","target":"169","scope":"placing reusable pieces"},{"kind":"amends","target":"310","scope":"built-in starters"}]
     },
     "328": {
       "summary": "Text boxes inside shapes; arrows attach to text and near outlines",

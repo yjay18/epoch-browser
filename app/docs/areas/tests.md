@@ -130,6 +130,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/dashboard-ui.js](../../test/dashboard-ui.js) — Node regressions for the production renderer&#39;s updates and native picker cancellation.
 - [test/docs-drift.js](../../test/docs-drift.js) — Node-only docs regressions: in-memory mutations and disposable Git/symlink fixtures, never Electron.
 - [test/dotted.js](../../test/dotted.js) — Dotted selection, persistence and real design lifecycle checks; disposable stores and a fake GPU only.
+- [test/draw-kits.js](../../test/draw-kits.js) — Every Library item must round-trip through the same validator as a saved drawing.
 - [test/e2e-stt.js](../../test/e2e-stt.js) — Standalone hidden Electron suite. All auth and WebSocket traffic stays on loopback.
 - [test/e2e-suites.js](../../test/e2e-suites.js) — The e2e suites in their serial order &#40;ARCHITECTURE.md 113&#41;. Plain Node: e2e.js and test/run-parallel.js both read it. &#91;name, file in test/ &#40;null:…
 - [test/e2e1Password.js](../../test/e2e1Password.js) — Real profile tab hooks, strict CSP and native worker sharing; loopback only, hidden like google/stream.

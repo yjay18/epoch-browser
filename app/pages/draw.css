@@ -67,7 +67,12 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-shapes { position: fixed; inset: auto; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
 .draw-shapes:not(:popover-open) { display: none; }
 .draw-four { grid-template-columns: repeat(4, 32px); }
-.draw-library { position: absolute; right: 14px; top: 56px; bottom: 74px; width: 176px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; padding: 8px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--page-shadow); }
+.draw-library { position: absolute; right: 14px; top: 56px; bottom: 74px; width: 248px; padding: 8px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--page-shadow); }
+.draw-lib-search { position: sticky; top: 0; width: 100%; padding: 7px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; z-index: 1; }
+.draw-lib-heading { font: 600 12px var(--sans); margin: 14px 0 6px; color: var(--fg); scroll-margin-top: 40px; }
+.draw-lib-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.draw-lib-grid[data-section=Stickers] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.draw-lib-item { min-width: 0; overflow: hidden; }
 .draw-library[hidden] { display: none; }
 .draw-lib-add { grid-column: 1 / -1; height: 30px; padding: 0 10px; background: transparent; border: 1px dashed var(--line-strong); border-radius: 8px; font: 12px var(--sans); color: var(--fg); cursor: pointer; }
 .draw-lib-add:disabled { color: var(--muted); cursor: default; }

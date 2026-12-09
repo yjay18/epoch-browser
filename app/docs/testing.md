@@ -192,3 +192,5 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 §304 also checks that the classic sculpture's projective chart preserves the two silhouette coordinates along each lamp ray.
 
 Physical output and playback on real media services remain manual checks.
+
+The hidden `draw` suite covers Library search, placement and saved selections. Select `passDrawLibrary` with `DOT_SHOT_PASSES` for the light and dark Library captures.

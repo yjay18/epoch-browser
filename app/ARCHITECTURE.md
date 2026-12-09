@@ -14919,3 +14919,7 @@ point, so arrows can be drawn inside a box between its text boxes. A click-by-cl
 not travel (under 5 px); before, a drag whose arrow came out short also started one. Pins skip text boxes and shrink on
 small shapes (at most a fifth of the smaller side) so ends on small targets aim themselves instead of locking to a
 corner.
+
+## 329. Stickers and templates in the Library
+
+The board and embedded viewer load the same built-in kit catalogue. Yours keeps profile-owned selections, including any previously saved starters. The six built-in sections always come from the current catalogue. Search matches names across sections. The board painter draws visible thumbnails for the current paper and look. Clicking or dropping a piece copies its elements and connector bindings into one selected, undoable placement at the current zoom.
