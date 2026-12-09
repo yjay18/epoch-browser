@@ -17,7 +17,9 @@
     const breath=.88+.08*Math.sin(b*.14)+.08*energy;
     const z=rise*breath*(.28*hill(-.53,.04,5)-.24*hill(.48,-.02,8)+.11*ease((b-105)/20)*hill(.79,.43,11));
     const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
-    return row+(f?.12*x:0)+z*(.75+.17*Math.sin(b*.032))+
+    const part=ease((b-199)/22)*(1-ease((b-267)/22));
+    const diversion=.42*part*Math.exp(-2.8*x*x)*Math.tanh(12*row);
+    return diversion+row+(f?.12*x:0)+z*(.75+.17*Math.sin(b*.032))+
       swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row);
   }
   const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
@@ -28,17 +30,19 @@
   }
   function create(ctx){
     const G=ctx.gl,gl=G.gl,seed=ctx.rand(),data=new Float32Array(1500000);
-    let W=2,H=2,beat=0,posed=null,s=cue(0,360),count=0,program,vao,buffer;
+    let W=2,H=2,beat=0,posed=null,s=cue(0,360),count=0,program,vao,buffer,paper,material;
     const ink=[.105,.075,.061],red=[.74,.19,.09],mono=[.36,.33,.31];
     let aspect=1,tilt=0,zoom=1;
     function project(x,y){return [(x+.12*y)*zoom/aspect,(y+tilt*x)*zoom];}
+    function vertex(pt,k,nx,ny,c){
+      data[count++]=pt[0]+k*nx;data[count++]=pt[1]+k*ny;
+      data[count++]=c[0];data[count++]=c[1];data[count++]=c[2];
+    }
     function segment(a,b,width,color){
       const dx=(b[0]-a[0])*aspect,dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
       const nx=-dy/l*width/aspect,ny=dx/l*width;
-      for(const [pt,k] of [[a,1],[a,-1],[b,1],[b,1],[a,-1],[b,-1]]){
-        data[count++]=pt[0]+k*nx;data[count++]=pt[1]+k*ny;
-        for(const v of color)data[count++]=v;
-      }
+      vertex(a,1,nx,ny,color);vertex(a,-1,nx,ny,color);vertex(b,1,nx,ny,color);
+      vertex(b,1,nx,ny,color);vertex(a,-1,nx,ny,color);vertex(b,-1,nx,ny,color);
     }
     const line=(x,y,X,Y,w,c)=>segment(project(x,y),project(X,Y),w,c);
     return {
@@ -50,6 +54,22 @@
         if(!program){
           program=G.createProgram('#version 300 es\nlayout(location=0) in vec2 pos;layout(location=1) in vec3 tint;out vec3 col;void main(){col=tint;gl_Position=vec4(pos,0,1);}',
             '#version 300 es\nprecision highp float;in vec3 col;out vec4 o;void main(){o=vec4(col,1);}');
+          paper=G.createFullscreenProgram(`#version 300 es
+precision highp float;in vec2 v_uv;uniform vec4 view;uniform float edition;out vec4 o;
+float tooth(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
+void main(){
+ vec2 uv=(v_uv*2.-1.)*vec2(view.x,1.)/view.z;
+ vec2 q=vec2(uv.x-.12*uv.y,uv.y-view.y*uv.x)/(1.-.12*view.y);
+ float grain=tooth(floor(q*1300.)+edition);
+ float edge=max(abs(q.x)-1.57,abs(q.y)-.83)+.0018*(grain-.5);
+ float wood=sin(q.y*230.+4.*sin(2.*q.x+q.y*25.))+sin(19.*q.y+sin(q.x));
+ vec3 desk=vec3(.49,.339,.222)+.016*wood+.025*grain;
+ desk*=1.-.26*exp(-max(edge,0.)*48.);
+ vec3 sheet=vec3(.952,.909,.807)*(.995-.035*q.x+.017*q.y-.045*view.w);
+ sheet+=.019*(grain-.5)+.007*(tooth(floor(q*vec2(85.,670.)))-.5);
+ o=vec4(mix(sheet,desk,smoothstep(-.001,.001,edge)),1.);
+}`);
+          material=gl.getUniformLocation(paper,'view');
           vao=G.createVertexArray();buffer=G.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
           gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
           gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
@@ -64,8 +84,9 @@
         const accent=ctx.palette?.id==='mono'?mono:red;
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
         gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-        gl.clearColor(.935,.891,.793,1);gl.clear(gl.COLOR_BUFFER_BIT);
-        const energy=audio.bass||0;
+        gl.useProgram(paper);gl.uniform4f(material,aspect,tilt,zoom,ease((b-300)/60));
+        gl.uniform1f(gl.getUniformLocation(paper,'edition'),seed);G.drawFullscreen();
+        const energy=(audio.bass||0)*.62+(audio.section==='drop'?.36:audio.section==='build'?.18:0);
         const rows=i===0?2+p:i===1?3+p*55:i===2?58+ease(p)*48:i===5?106-ease(p)*103:i===6?3:106;
         const pitch=1.36/106;
         let tip=[0,0];
@@ -80,7 +101,7 @@
             for(let k=1;k<=steps;k++){
               const X=start+(reverse?-1:1)*length*k/steps,Y=field(X,row,s,f,energy);
               const split=i===4?ease(p*8)*(1-ease((p-.88)/.12)):0;
-              if(Math.abs(X)>.62*split || Math.abs(Y)>.53*split)
+              if(!split || Y<-.37*split || Y>(.64*split-1.42*Math.abs(X)))
                 line(x,y,X,Y,.00105,(f||j%10<3)?accent:ink);
               x=X;y=Y;
             }
@@ -90,9 +111,17 @@
         if(i===4){
           for(let j=0;j<3;j++){
             const a=barPoint(j,0,p),d=barPoint(j,1,p),dx=d[0]-a[0],dy=d[1]-a[1],len=Math.hypot(dx,dy);
-            for(let k=-13;k<=13;k++){
-              const u=k*.0045,ox=-dy*u/len,oy=dx*u/len;
-              line(a[0]+ox,a[1]+oy,d[0]+ox,d[1]+oy,.0011,k<0?ink:accent);
+            const extent=ease(p*10)*(1-ease((p-.91)/.09));
+            // The broad face follows the length; the narrow bevel is ruled across its width.
+            for(let k=0;k<=24;k++){
+              const u=(k-15)*.0046*extent,ox=-dy*u/len,oy=dx*u/len;
+              const inset=(k/24)*.09;
+              line(a[0]+ox+dx*inset,a[1]+oy+dy*inset,d[0]+ox,d[1]+oy,.001,ink);
+            }
+            for(let k=0;k<=105;k++){
+              const u=k/105,x=a[0]+dx*u,y=a[1]+dy*u;
+              line(x-dy*.04/len*extent,y+dx*.04/len*extent,
+                x-dy*.094/len*extent+dx*.035,y+dx*.094/len*extent+dy*.035,.001,j===1?ink:accent);
             }
           }
         }

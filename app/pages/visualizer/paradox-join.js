@@ -312,7 +312,7 @@ void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
   vec2 unfolded=v_uv;
   float rise=smoothstep(.10,.40,uP);
-  unfolded.y=.22+(v_uv.y-.22)/mix(.055,1.,rise);
+  // The architectural mask stays registered while the nib scans each contour.
   vec4 tower=texture(uB,clamp(unfolded,0.,1.));
   if(unfolded.y<0. || unfolded.y>1.) tower.a=0.;
   if(uP>.975) { o=vec4(tower.rgb,1); return; }
@@ -339,8 +339,11 @@ void main() {
     texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
   float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
   spread=mix(spread,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed*rise);
-  vec3 sketch=mix(spread,shade,matte*rise);
-  sketch=mix(sketch,uInk,clamp(outline*.83*rise,0.,.82));
+  float row=floor(v_uv.y*64.);
+  float run=mod(row,2.)<1.?v_uv.x:1.-v_uv.x;
+  float written=1.-smoothstep(rise*65.-.1,rise*65.+.1,row+run);
+  vec3 sketch=mix(spread,shade,matte*written);
+  sketch=mix(sketch,uInk,clamp(outline*.83*written,0.,.82));
   float phase=smoothstep(.40,.95,uP);
   vec2 pool=(q-vec2(0.,-.26))*vec2(.86,1.);
   float front=length(pool)+.19*wet(q*5.)+.07*wet(q*14.)+.035*grain-mix(-.12,1.84,phase);

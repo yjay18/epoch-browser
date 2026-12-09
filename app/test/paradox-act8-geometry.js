@@ -15,3 +15,4 @@ for(const beat of [20,75,134,176,242,300,355])for(const f of [0,1]){
     }
   }
 }
+console.log('Plotter projection and line separation ok');

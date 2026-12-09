@@ -8,3 +8,4 @@ for(const duration of [72,360,480]){
     assert(cue(end-.001,duration).p>.99);
   }
 }
+console.log('Plotter chapter boundaries ok');
