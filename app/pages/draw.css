@@ -67,13 +67,20 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-shapes { position: fixed; inset: auto; margin: 0; padding: 5px; display: grid; grid-template-columns: repeat(5, 32px); gap: 2px; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: 11px; box-shadow: var(--page-shadow); }
 .draw-shapes:not(:popover-open) { display: none; }
 .draw-four { grid-template-columns: repeat(4, 32px); }
-.draw-library { position: absolute; right: 14px; top: 56px; bottom: 74px; width: 176px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; padding: 8px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--page-shadow); }
+.draw-library { position: absolute; right: 14px; top: 56px; bottom: 74px; width: 248px; padding: 8px; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--page-shadow); }
+.draw-lib-search { position: sticky; top: 0; display: block; width: 100%; padding: 7px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; z-index: 1; box-shadow: 0 0 0 8px var(--bg); }
+.draw-lib-heading { font: 600 12px var(--sans); margin: 14px 0 6px; color: var(--fg); scroll-margin-top: 56px; }
+.draw-lib-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }
+.draw-lib-grid[data-section=Stickers] { grid-template-columns: repeat(4,minmax(0,1fr)); }
 .draw-library[hidden] { display: none; }
 .draw-lib-add { grid-column: 1 / -1; height: 30px; padding: 0 10px; background: transparent; border: 1px dashed var(--line-strong); border-radius: 8px; font: 12px var(--sans); color: var(--fg); cursor: pointer; }
 .draw-lib-add:disabled { color: var(--muted); cursor: default; }
 .draw-lib-add:not(:disabled):hover, .draw-lib-item:hover { background: var(--hover); }
-.draw-lib-item { aspect-ratio: 1; display: grid; place-items: center; padding: 6px; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
-.draw-lib-item img { max-width: 100%; max-height: 100%; display: block; pointer-events: none; }
+/* thumbnails sit at their own scale (never blown up past 0.75×), shrunk to fit; templates carry their name */
+.draw-lib-item { position: relative; min-width: 0; overflow: hidden; aspect-ratio: 1; padding: 0; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.draw-lib-item img { position: absolute; inset: 6px; margin: auto; max-width: calc(100% - 12px); max-height: calc(100% - 12px); display: block; pointer-events: none; }
+.draw-lib-item:has(.draw-lib-name) img { bottom: 22px; max-height: calc(100% - 28px); }
+.draw-lib-name { position: absolute; left: 4px; right: 4px; bottom: 5px; font: 10.5px/1.2 var(--sans); color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .draw-lib-add:focus-visible, .draw-lib-item:focus-visible { outline: 1.5px solid var(--muted); outline-offset: 1px; }
 .draw-hand .draw-text { font-family: "Excalifont", "Noteworthy", "Chalkboard SE", "Bradley Hand", cursive; } /* §309: Excalifont + fallbacks matching draw-core's HAND */
 .draw-text { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--line-strong); outline-offset: 3px; background: transparent; color: var(--fg); resize: none; overflow: hidden; white-space: pre; font-family: var(--sans); line-height: 1.25; caret-color: var(--accent); }

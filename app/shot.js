@@ -1768,6 +1768,37 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
     await require('./test/shotW26Settings')({ p, profile, tabs, loaded, until, fit, unfit, shoot, sleep, settle: SETTLE_MS });
   }
   /** §318: the typed `/` menu, the `/` button's command list and the site shield, in Dot dark, Dot light and Smoked. */
+  async function passDrawLibrary(p) {
+    const docs=require('./docs'), store=docs.of(profile).drawings, plugins=require('./plugins').of(profile);
+    const core=require('./pages/draw-core'), kits=require('./pages/draw-kits');
+    const saved=plugins.data.theme, active=tabs.activeId(), drawing=store.add();
+    const samples=[['Planning','Kanban',0,100],['Stickers','Idea',0,0],['Stickers','Celebrate',74,0],
+      ['Labels','Done',180,12],['Sticky notes','Decision',16,280],['Wireframes','Card',320,264]];
+    const elements=samples.flatMap(([section,name,x,y])=>kits.find(it=>it.section===section && it.name===name).elements.map(e=>core.translate(e,x,y)));
+    let tab,wc;
+    try {
+      store.save(drawing.id,{v:2,elements,paper:'look',camera:{x:265,y:220,z:0.8}},drawing.updatedAt);
+      tab=docs.openDrawing(require('./profiles').windowOf(profile),drawing.id).tabId;
+      await loaded(tab); wc=tabs.wcOf(tab); wc.setBackgroundThrottling(false); await fit(wc,tabs.viewOf(tab).getBounds());
+      const run=code=>wc.executeJavaScript(code);
+      for(const theme of ['dot-light','dot-dark']) {
+        plugins.configure({theme});
+        await until('Library theme',()=>run(`window.__drawReady && document.documentElement.dataset.dotTheme==='${theme}'`));
+        await run("if(!document.querySelector('.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
+        await sleep(SETTLE_MS); await shoot(p+'library-board-'+theme);
+        await run("document.querySelector('.draw-tool[aria-label=Library]').click(); true");
+        await until('Library sections',()=>run("document.querySelectorAll('.draw-lib-heading').length===7"));
+        for(let i=0;i<7;i++) {
+          const section=await run(`(()=>{const h=document.querySelectorAll('.draw-lib-heading')[${i}];h.scrollIntoView({block:'start'});return h.textContent;})()`);
+          await sleep(SETTLE_MS); await shoot(p+'library-'+section.toLowerCase().replace(/ /g,'-')+'-'+theme);
+        }
+      }
+    } finally {
+      if(wc&&!wc.isDestroyed()) await unfit(wc);
+      if(tab&&tabs.has(tab)) tabs.close(tab,{quiet:true});
+      store.remove(drawing.id); plugins.configure({theme:saved}); if(tabs.has(active)) tabs.activate(active);
+    }
+  }
   async function passW76DrawText(p) {
     const docs=require('./docs'), store=docs.of(profile).drawings, plugins=require('./plugins').of(profile);
     const core=require('./pages/draw-core'), saved=plugins.data.theme, active=tabs.activeId(), drawing=store.add();
@@ -2336,7 +2367,7 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
       await until('#key to close', async () => !await visible('#key'));
 
       // Design iteration: DOT_SHOT_PASSES=passW26Settings,passW6SchedPanel captures only those passes (no count check).
-      if (ONLY) { const named = { passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
+      if (ONLY) { const named = { passDrawLibrary, passUploadCard, passW76DrawText, passW7YesCards, passF, passFeedback, passWave2Keys, passWave3Import, passAiOff, passMaterials, pass5b, pass5f, passW6Widget, passW6Sched, passW6SchedPanel, passW7Wview, passW7Wcar, passW8Widgets, passW28Designs, passW26Settings, passW75Menus, passW9Docs, passWave5Listen, passLaunch };
         for (const name of ONLY) { if (!named[name]) throw new Error('Unknown pass ' + name); await withCity(profile, () => named[name](p, web)); }
         break; }
       if (w === SIZES[0][0]) { await pass3(p, wc); await pass4(p, web, wc); await withCity(profile, () => pass45(p, web)); await pass46(p, web); await withCity(profile, () => pass5a(p, web)); await pass5b(p, web); await pass5c(p,web); await pass5d(p, web); await pass5e(p, web); await withCity(profile, () => pass5f(p, web)); await passD1(p, web); await pass6(p, web); await passTabs(p, web); await passFS(p, web); await passExt(p, web); await passFill(p, web);

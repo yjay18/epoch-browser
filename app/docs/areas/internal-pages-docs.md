@@ -107,7 +107,9 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 §142 supersedes §141's hide and detached-text exemptions: baseline measurements include hide candidates, and each pass exempts matching elements only while actually hidden. Roots, body, main landmarks, focusable controls and ancestors containing them cannot be hide scopes. Detached elements keep their baseline slots only through judged replacements with matching tag/role and similar direct text; DOM position breaks ties. Replacements take priority over new content within the 120-element sample and 2,400-text-node scan. Missing or ambiguous replacements, lost baseline coverage or zero non-exempt text samples make a pass inconclusive and unsuccessful. Newly matching hidden elements receive the same exemption as initial matches; revealed elements are judged normally.
 
-§169: on the canvas a connector end dropped on a corner or side middle is pinned there (`pa`, `pb`) and stays put when shapes move; a Library panel holds reusable pieces in the profile's page storage; hovering shows what a press would do.
+§329: Search the Library by name. Click a piece to centre it in the view or drag it to the canvas. Yours contains saved selections. Stickers, Labels, Sticky notes, Planning, Diagrams and Wireframes ship with Dot. Thumbnails keep each piece at no more than three-quarter size and shrink only to fit, so labels and buttons stay comparable; templates (Yours, Planning, Diagrams, Wireframes) show their name under the picture.
+
+§169: on the canvas a connector end dropped on a corner or side middle is pinned there (`pa`, `pb`) and stays put when shapes move; the Library holds reusable pieces for the profile; hovering shows what a press would do.
 
 §162: when no pass audits clean, or the review stops or errors, a draft that is on the page stays with its Keep, Undo and Compare bar; only a draft that never reached the page is removed. The last verified pass is still preferred when there is one.
 
@@ -230,6 +232,7 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 - [pages/docs.html](../../pages/docs.html) — Markup for Docs.
 - [pages/docs.js](../../pages/docs.js) — Shared editor for the Docs page and the chat viewer&#39;s lightweight doc host.
 - [pages/draw-core.js](../../pages/draw-core.js) — Whiteboard scene rules and geometry as pure functions &#40;§159, §161&#41;: shared by the page, main&#39;s validation and the Node checks. World coordinates…
+- [pages/draw-kits.js](../../pages/draw-kits.js) — Editable Library pieces in board coordinates.
 - [pages/draw.css](../../pages/draw.css) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas, crisp bottom toolbar, collapsible left style inspector, and contextual controls.
 - [pages/draw.html](../../pages/draw.html) — Markup for the whiteboard.
 - [pages/draw.js](../../pages/draw.js) — dot://draw &#40;§159, §161, §309&#41;: one deep canvas. Scene rules and geometry live in draw-core.js; main validates every save. The camera is the world…

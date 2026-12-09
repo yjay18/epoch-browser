@@ -49,7 +49,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const look = () => { const s = getComputedStyle(document.documentElement), v = (n, d) => s.getPropertyValue(n).trim() || d; return { fg: v('--fg', '#ecebe6'), muted: v('--muted', '#8b8982'), accent: v('--accent', '#ff6a2b'), bg: v('--bg', '#09090a') }; };
   const fontStack = f => C.fontOf(f, hand, bodySans);
   const col = c => C.resolveColour(pal, c);
-  function repaper() { pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; inspKey = ''; bodySans = getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); root.classList.toggle('draw-hand', hand); for (const e of elements || []) cache.delete(e); if (editing) { renderBlocks(editing, editorSelection(editing)); syncEditorStyle(); } }
+  function repaper() { if (root.querySelector('.draw-library:not([hidden])')) queueMicrotask(paintLibrary); pal = C.palette(paper, look()); root.dataset.paper = paper; contextKey = ''; inspKey = ''; bodySans = getComputedStyle(document.body).fontFamily || 'sans-serif'; widths.clear(); root.classList.toggle('draw-hand', hand); for (const e of elements || []) cache.delete(e); if (editing) { renderBlocks(editing, editorSelection(editing)); syncEditorStyle(); } }
   repaper();
   const measure = (text, size, fam = fontStack(), weight = 400, italic = false) => {
     const key = weight + String(italic) + fam + '\0' + text;
@@ -474,30 +474,15 @@ async function mount(root, api, id, { page = false } = {}) {
   }
 
   // ---- library: pieces to reuse, one click from the canvas (§169, §310) ----
-  const LIB_KEY = 'dot-draw-library', STARTERS = [
-    ['Flow', 'Start -> Step -> Check?\nCheck? -> Done'],
-    ['Architecture', 'flowchart LR\n  A([Client]) -->|HTTP| B[API Gateway]\n  B --> C{Auth?}\n  C -->|ok| D[(Database)]\n  C -. deny .-> E([401])'],
-    ['Auth Subgraph', 'flowchart TD\n  subgraph Auth Service\n    A[Login] --> B{MFA?}\n    B -->|yes| C[Verify OTP]\n  end\n  C --> D([Session])'],
-    ['Kanban', 'flowchart LR\n  subgraph Backlog\n    A[Audit] --- B[Spec]\n  end\n  subgraph In Progress\n    C[Build] --- D[Test]\n  end\n  subgraph Done\n    E[Ship]\n  end'],
-    ['Tree', 'Root\n  Left\n    Leaf A\n    Leaf B\n  Right'],
-    ['Cycle', 'Plan -> Build -> Measure -> Learn -> Plan'],
-    ['Pipeline', 'flowchart LR\n  A[/Input/] --> B[Transform] --> C[Validate] --> D[(Store)]'],
-    ['Decision', 'flowchart TD\n  A[Request] --> B{Cached?}\n  B -->|hit| C([Return])\n  B -->|miss| D[(Origin)] --> C']
-  ];
+  const LIB_KEY = 'dot-draw-library';
   let library = null, remote = null, fetched = !api.library;
   const libraryReady = fetched ? Promise.resolve() : api.library().then(r => { if (r?.ok) remote = r.library; }, () => {}).finally(() => { fetched = true; });
   function loadLibrary() {
     if (library) return library;
     let saved = remote, moved = false;
     if (!Array.isArray(saved)) { try { saved = JSON.parse(localStorage.getItem(LIB_KEY)); moved = !!api.saveLibrary && Array.isArray(saved); } catch {} }
-    const baseSt = { stroke: 'ink', fill: null, dash: null, rough: 1, width: 2, size: 16 };
     library = Array.isArray(saved) ? saved.flatMap(it => { try { const list = C.scene({ v: 2, elements: it.elements }).elements; return list.length ? [{ name: String(it.name || 'Piece').slice(0, 60), elements: list }] : []; } catch { return []; } }).slice(0, 60)
-      : STARTERS.flatMap(([name, text]) => {
-        const m = C.mermaid(text);
-        if (m) return [{ name, elements: C.mermaidElements(m, baseSt, 1, { x: 0, y: 0 }, measure) }];
-        const g = C.flow(text);
-        return g ? [{ name, elements: C.flowElements(g, baseSt, 1, { x: 0, y: 0 }, measure) }] : [];
-      });
+      : [];
     if (moved) Promise.resolve(api.saveLibrary(library)).then(r => { if (r?.ok) try { localStorage.removeItem(LIB_KEY); } catch {} }, () => {});
     return library;
   }
@@ -524,25 +509,80 @@ async function mount(root, api, id, { page = false } = {}) {
     const k = kNow(), c = middle(), w = 240 * k, h = (r.card.shot ? 210 : 110) * k;
     place([{ id: C.id(), type: 'card', x: c.x - w / 2, y: c.y - h / 2, w, h, stroke: 'ink', width: 1, rough: 0, seed: rand31(), ...(k !== 1 ? { k } : {}), card: r.card }]);
   }
-  function pieceNow(it) {
-    const f = kNow() / C.K(it.elements[0]), b = C.union(it.elements), c = { x: cam.x, y: cam.y }, to = { x: c.x - b.w * f / 2, y: c.y - b.h * f / 2, w: b.w * f, h: b.h * f };
+  function pieceNow(it, c = cam) {
+    const f = kNow() / C.K(it.elements[0]), b = C.union(it.elements), to = { x: c.x - b.w * f / 2, y: c.y - b.h * f / 2, w: b.w * f, h: b.h * f };
     return copied(it.elements, 0).map(x => { const y = C.scale(x, b, to), k = +(C.K(x) * f).toPrecision(6); return { ...y, k: Math.abs(k - 1) < 1e-9 ? undefined : k, ...(x.size && x.type !== 'text' ? { size: x.size * f } : {}) }; });
+  }
+  const sections = ['Yours','Stickers','Labels','Sticky notes','Planning','Diagrams','Wireframes'];
+  const librarySearch = el('input','draw-lib-search');
+  librarySearch.type = 'search'; librarySearch.placeholder = 'Search library'; librarySearch.setAttribute('aria-label', librarySearch.placeholder);
+  const content = el('div','draw-lib-content'); shelf.append(librarySearch,content);
+  librarySearch.oninput = () => { shelf.scrollTop = 0; paintLibrary(); };
+  const previews = new WeakMap(), pending = new WeakMap();
+  const observer = new IntersectionObserver(entries => {
+    for (const {target,isIntersecting} of entries) {
+      if (!isIntersecting || !content.contains(target)) continue;
+      const item = pending.get(target), key = JSON.stringify([paper,pal,hand,document.fonts.status]);
+      let variants = previews.get(item);
+      if (!variants) { variants = new Map(); previews.set(item,variants); }
+      if (!variants.has(key)) variants.set(key,picture(item.elements,220,undefined,true,pal,1.5));
+      const src = variants.get(key);
+      if (src) target.firstChild.srcset = src + ' 2x';
+      observer.unobserve(target);
+    }
+  },{root:shelf});
+  let draggedPiece;
+  function placePiece(item, at) {
+    let copies;
+    try { copies = C.scene({v:2,elements:pieceNow(item,at)}).elements; } catch { return; }
+    place(copies);
+    canvas.focus();
   }
   function paintLibrary() {
     if (!fetched) { libraryReady.then(paintLibrary); return; }
-    loadLibrary(); shelf.replaceChildren();
+    loadLibrary(); observer.disconnect(); content.replaceChildren();
+    const query = librarySearch.value.trim().toLowerCase();
     const add = el('button', 'draw-lib-add', 'Add selection'); add.type = 'button'; add.disabled = !chosen().length;
     add.onclick = () => { const list = chosen(); if (!list.length) return; const b = C.union(list); library = [{ name: (list.find(x => x.text)?.text || 'Piece').split('\n')[0].slice(0, 60), elements: copied(list, 0).map(x => C.translate(x, -b.x, -b.y)) }, ...library].slice(0, 60); saveLibrary(); paintLibrary(); };
-    shelf.append(add);
-    library.forEach((it, i) => {
-      const b = el('button', 'draw-lib-item'); b.type = 'button'; b.setAttribute('aria-label', it.name); b.title = it.name;
-      const img = el('img'); img.alt = ''; img.draggable = false; const src = picture(it.elements, 220, undefined, true); if (src) img.src = src; b.append(img);
-      b.onclick = () => { let list; try { list = C.scene({ v: 2, elements: pieceNow(it) }).elements; } catch { return; } place(list); canvas.focus(); };
-      const drop = e => { e.preventDefault(); e.stopPropagation(); library = library.filter((_, j) => j !== i); saveLibrary(); paintLibrary(); (shelf.querySelectorAll('.draw-lib-item')[Math.min(i, library.length - 1)] || add).focus(); };
-      b.oncontextmenu = drop; b.onkeydown = e => { if (e.key === 'Delete' || e.key === 'Backspace') drop(e); };
-      shelf.append(b);
-    });
+    for (const section of sections) {
+      const yours = section === 'Yours';
+      const items = (yours ? library : window.DotDrawKits.filter(it=>it.section===section)).filter(it=>it.name.toLowerCase().includes(query));
+      if (query && !items.length) continue;
+      const heading = el('h3','draw-lib-heading',section), grid = el('div','draw-lib-grid');
+      grid.dataset.section = section; content.append(heading,grid);
+      if (yours) grid.append(add);
+      for (const item of items) {
+        const b = el('button','draw-lib-item'), img = el('img');
+        b.type='button'; b.title=item.name; b.setAttribute('aria-label',item.name);
+        img.alt=''; img.draggable=false; b.draggable=true; b.append(img); grid.append(b);
+        if (!['Stickers','Labels','Sticky notes'].includes(section)) b.append(el('span','draw-lib-name',item.name));
+        pending.set(b,item); observer.observe(b);
+        b.onclick=()=>placePiece(item);
+        b.ondragstart=e=>{
+          draggedPiece=item; e.dataTransfer.effectAllowed='copy';
+          e.dataTransfer.setData('application/x-dot-library','piece');
+          if (img.complete && img.naturalWidth) e.dataTransfer.setDragImage(img,img.clientWidth/2,img.clientHeight/2);
+        };
+        b.ondragend=()=>{draggedPiece=null;};
+        if (yours) {
+          const remove=e=>{
+            e.preventDefault(); e.stopPropagation();
+            library=library.filter(it=>it!==item); saveLibrary(); paintLibrary();
+            (content.querySelector('.draw-lib-add') || librarySearch).focus();
+          };
+          b.oncontextmenu=remove; b.onkeydown=e=>{if(e.key==='Delete'||e.key==='Backspace') remove(e);};
+        }
+      }
+    }
   }
+  listen(canvas,'dragover',e=>{if(draggedPiece){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
+  listen(canvas,'drop',e=>{
+    if (!draggedPiece) return;
+    e.preventDefault(); e.stopPropagation(); sizeNow();
+    const box=canvas.getBoundingClientRect();
+    placePiece(draggedPiece,{x:wx(e.clientX-box.left),y:wy(e.clientY-box.top)});
+    draggedPiece=null;
+  });
   try { if (localStorage.getItem(LIB_KEY + '-open') && page) { shelf.hidden = false; libraryBtn.setAttribute('aria-pressed', 'true'); queueMicrotask(paintLibrary); } } catch {}
   const exporting = list => [['Export…', () => openExport(list !== elements)]];
   function openExport(selection = false) {
@@ -2191,7 +2231,7 @@ async function mount(root, api, id, { page = false } = {}) {
   const themed = new MutationObserver(() => { repaper(); paintContext(); paintInspector(); draw(); }); themed.observe(document.documentElement, { attributes: true, attributeFilter: ['data-dot-theme'] });
   document.fonts?.ready.then(() => { repaper(); for (const e of elements) cache.delete(e); draw(); });
   const state = () => (sizeNow(), { tool, toolLock, editing: !!editing, presenting: !!present, zoom: cam.z, camera: { ...cam }, paper, grid, cover, count: elements.length, selected: [...selected], crumbs: crumbs().map(C.nameOf), draft: !draftBar.hidden });
-  async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }
+  async function dispose() { const ok = await leave(); if (!ok) return false; for (const fn of off.splice(0)) fn(); observer.disconnect(); sized2.disconnect(); themed.disconnect(); cancelAnimationFrame(frame); boards.delete(id); root.replaceChildren(); return true; }
   canvas.dataset.tool = 'select'; paintBar(); showZoom(); draw(); if (page) canvas.focus();
   if (page && location.hash) { home = false; follow('dot://draw/' + id + location.hash); }
   return { flush: leave, dispose, state, focus: () => canvas.focus() };

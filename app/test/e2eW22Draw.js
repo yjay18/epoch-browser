@@ -18,6 +18,42 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     wc.sendInputEvent({ type: 'mouseUp', x: x1, y: y1, button: 'left', clickCount: 1 }); await sleep(60);
   };
   const scene = id => store.drawings.get(id).scene, els = id => scene(id).elements;
+  async function libraryBoard() {
+    const core=require('../pages/draw-core'), kits=require('../pages/draw-kits');
+    const before=store.drawings.library(), old=[{name:'Saved flow',elements:kits.find(it=>it.name==='Flow').elements}];
+    store.drawings.setLibrary(old);
+    const board=store.drawings.add(), tab=docs.openDrawing(W,board.id).tabId;
+    try {
+      await loaded(tab);
+      const wc=tabs.wcOf(tab), run=code=>wc.executeJavaScript(code);
+      await until(()=>run('window.__drawReady===true'));
+      await run("if(document.querySelector('aside.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
+      check('329 seven Library sections',!!await until(()=>run("document.querySelectorAll('.draw-lib-heading').length===7")));
+      check('329 saved pieces survive opening',JSON.stringify(store.drawings.library())===JSON.stringify(old));
+      const filter=value=>run(`(()=>{const s=document.querySelector('.draw-lib-search');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('input'));return [...document.querySelectorAll('.draw-lib-item')].map(b=>b.title);})()`);
+      check('329 search spans sections',JSON.stringify(await filter('idea'))===JSON.stringify(['Idea','Idea','Idea']));
+      await filter('');
+      await run("document.querySelector('.draw-lib-item[title=Heart]').click(); DotDraw.flush()");
+      const state=await run('DotDraw.state()'), heart=els(board.id)[0];
+      check('329 sticker centred and selected',heart?.type==='text' && state.selected.includes(heart.id) && Math.abs(heart.x+heart.w/2-state.camera.x)<1 && Math.abs(heart.y+heart.h/2-state.camera.y)<1);
+      await run("document.querySelector('.draw-lib-add').click();true");
+      check('329 adds to Yours',!!await until(()=>store.drawings.library().length===2));
+      await run("document.querySelector('[data-section=Yours] .draw-lib-item').dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));true");
+      check('329 removes only chosen saved piece',!!await until(()=>JSON.stringify(store.drawings.library())===JSON.stringify(old)));
+      const at=await run(`(async()=>{
+        const canvas=document.querySelector('.draw-canvas'),box=canvas.getBoundingClientRect(),dataTransfer=new DataTransfer();
+        const state=DotDraw.state(), clientX=Math.floor(box.left+box.width*.3),clientY=Math.floor(box.top+box.height*.4);
+        const source=document.querySelector('.draw-lib-item[title=Kanban]');
+        source.dispatchEvent(new DragEvent('dragstart',{dataTransfer,bubbles:true}));
+        canvas.dispatchEvent(new DragEvent('drop',{dataTransfer,bubbles:true,cancelable:true,clientX,clientY}));
+        await DotDraw.flush();
+        return [state.camera.x+(clientX-box.left-box.width/2)/state.zoom,state.camera.y+(clientY-box.top-box.height/2)/state.zoom];
+      })()`);
+      const placed=els(board.id).slice(1), b=core.union(placed);
+      check('329 drop centres template at pointer',placed.length===kits.find(it=>it.name==='Kanban').elements.length && Math.abs(b.x+b.w/2-at[0])<1 && Math.abs(b.y+b.h/2-at[1])<1);
+      await run("document.querySelector('.draw-tool[aria-label=Library]').click();true");
+    } finally {tabs.close(tab,{quiet:true}); store.drawings.remove(board.id); store.drawings.setLibrary(before || []);}
+  }
   async function wave3() {
     const core=require('../pages/draw-core'), themes=require('../plugins').of(P0), oldTheme=themes.data.theme;
     const fixture=http.createServer((_req,res)=>{res.setHeader('content-type','text/html');res.end('<title>Release notes</title>');});
@@ -276,6 +312,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
 
     check('313 Tool lock starts off',!(await state()).toolLock);
     key(wc,'q');
+    await libraryBoard();
     await wave3();
     await captureWave2();
     await textInShapes();
