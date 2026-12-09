@@ -426,11 +426,7 @@ void main() {
         '7to8': makeProgram(G, HEAD + `
 uniform sampler2D uA,uB;uniform float uP;
 void main(){
- vec2 d=v_uv-vec2(.55,.48);
- float dive=smoothstep(.15,.83,uP);
- vec3 book=texture(uA,vec2(.55,.48)+d*(1.-.84*dive)).rgb;
- float edge=max(abs(d.x)*1.3,abs(d.y)*2.)-dive*1.1;
- o=vec4(uP<.15 || edge>0.?book:texture(uB,v_uv).rgb,1.);
+ o=vec4(uP<.79?texture(uA,v_uv).rgb:texture(uB,v_uv).rgb,1.);
 }`),
         '8to1': makeProgram(G, HO_8TO1_FS),
       };
@@ -709,13 +705,17 @@ void main() { o = texture(uImage, v_uv); }`);
           resetGL(gl);
           const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '8to1' || p >= .045;
+          if(ho.kind==='7to8'){
+            acts[ho.to].frame(audio,t,dt,{outFbo:hoB.fbo,outW:hoW,outH:hoH,handoff:{kind:ho.kind,role:'in',p}});
+            resetGL(gl);
+          }
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
-            handoff: { kind: ho.kind, role: 'out', p },
+            handoff: { kind: ho.kind, role: 'out', p, source:ho.kind==='7to8'?hoB.texture:null },
           }) : undefined;
 
           resetGL(gl);
-          const arrival = passB ? acts[ho.to].frame(audio, t, dt, {
+          const arrival = passB && ho.kind!=='7to8' ? acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
               source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },

@@ -597,7 +597,7 @@ precision highp float;
 in vec3 world;in vec2 st;in vec4 rim;flat in int material;
 uniform sampler2D shadows,room;
 uniform vec3 tint;
-uniform float closingCard,energy,studio,bloom,night,arrival,edition,mono;
+uniform float closingCard,energy,studio,bloom,night,arrival,lastPage,edition,mono;
 uniform vec2 size;
 out vec4 color;
 float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -743,6 +743,12 @@ void main(){
   print*=(1.-feather*unroll)*smoothstep(.020,.24+.17*unroll,margin+.011*(grain2-.5));
   base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,print*(1.-smoothstep(.18,.70,unroll)));
  }
+ if(lastPage>0. && material==1 && st.x>0.){
+   vec2 registered=.5+.5*vec2((st.x-2.5)*size.y/size.x,-st.y)/.98;
+   float nib=smoothstep(.04,.40,lastPage);
+   vec3 cotton=vec3(.95,.91,.81)+.012*(grain-.5);
+   base=mix(base,mix(cotton,texture(room,clamp(registered,0.,1.)).rgb,nib),smoothstep(.0,.30,lastPage));
+ }
  if(material==0)base=mix(base,mix(vec3(.245,.196,.183),vec3(.94,.862,.748),studio),
    smoothstep(7.,32.,length(world.xz)));
  color=vec4(mix(base,vec3(dot(base,vec3(.27,.64,.09))),mono),1.);
@@ -855,6 +861,11 @@ void main(){
           const u=smooth(hand.p/.36),tail=shots.at(-1);
           [yaw,elev,span,x,y,z,persp]=[yaw,elev,span,x,y,z,persp].map((v,n)=>mix(tail[n],v,u));
         }
+        if(hand?.kind==='7to8' && hand.role==='out'){
+          const dive=smooth((hand.p-.27)/.51);
+          yaw=mix(yaw,0,dive);elev=mix(elev,PI*.49999,dive);
+          span=mix(span,.98*1.53,dive);x=mix(x,2.5,dive);z=mix(z,0,dive);persp*=1-dive;
+        }
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
         const w=opts.outW||W,h=opts.outH||H;
@@ -878,7 +889,8 @@ void main(){
         const bloom=s.i===0?.12:s.i===1?mix(.12,.67,smooth(s.p)):s.i===2?.67:
           s.i===3?mix(.67,1,smooth(s.p/.14)):s.i===6?1-.18*smooth(s.p):s.i===7?0:1;
         gl.uniform1f(u.bloom,hand?.role==='out'?.28:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
-        gl.uniform1f(u.arrival,hand?.source?1-smooth(hand.p/.83):0);
+        gl.uniform1f(u.lastPage,hand?.kind==='7to8'?hand.p:0);
+        gl.uniform1f(u.arrival,hand?.source && hand.role==='in'?1-smooth(hand.p/.83):0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map.texture);gl.uniform1i(u.shadows,0);
         gl.drawArrays(gl.TRIANGLES,0,count/10);
