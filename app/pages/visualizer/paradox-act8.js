@@ -30,6 +30,16 @@
     return row+(f?.12*x:0)+.72*(diversion+z*Math.tan(rake)+
       swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
   }
+  // A radial twist preserves its radius and adds a radius-dependent angle.
+  // Three disjoint disks keep all three vortex maps one-to-one.
+  function flow(x,y,amount){
+    if(!amount)return [x,y];
+    const cx=x<-.34?-.82:x>.34?.81:0,cy=x<-.34?.23:x>.34?-.23:.04;
+    const dx=x-cx,dy=y-cy,r=(dx*dx+dy*dy)/.1024;
+    if(r>=1)return [x,y];
+    const a=amount*(1-r)*(1-r)*(cx===0?-1:1),c=Math.cos(a),s=Math.sin(a);
+    return [cx+c*dx-s*dy,cy+s*dx+c*dy];
+  }
   const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
   function barPoint(j,end,p){
     const [x,y]=vertices[(j+end)%3],angle=.74*Math.sin((p-.5)*Math.PI);
@@ -98,9 +108,10 @@ void main(){
         gl.useProgram(paper);gl.uniform4f(material,aspect,tilt,zoom,ease((b-300)/60));
         gl.uniform1f(gl.getUniformLocation(paper,'edition'),seed);G.drawFullscreen();
         const energy=(audio.bass||0)*.62+(audio.section==='drop'?.36:audio.section==='build'?.18:0);
-        const rows=i===0?2+p:i===1?3+p*55:i===2?58+ease(p)*48:i===5?106-ease(p)*103:i===6?3:106;
+        const rows=i===0?2+p:i===1?3+p*56:i===2?59+ease(p)*47:i===5?106-ease(p)*103:i===6?3:106;
         const pitch=1.36/106;
         let tip=[0,0],lift=0;
+        const twist=ease((b-144)/16)*(1-ease((b-210)/18))*(.79+.18*Math.sin(b*.11)+.16*energy);
         for(let f=0;f<2;f++){
           const n=f?Math.floor(85*ease((b-144)/32)*(1-ease((b-210)/54))):Math.ceil(rows);
           for(let j=0;j<n;j++){
@@ -109,13 +120,14 @@ void main(){
             const traverse=Math.min(1,progress/.88),transfer=ease((progress-.88)/.12);
             const length=2.86*traverse,start=reverse?1.43:-1.43;
             const steps=({tile:24,mini:36,home:56})[ctx.quality]||80;
-            let x=start,y=field(x,row,s,f,energy);
+            let x=start,y=field(x,row,s,f,energy),last=flow(x,y,twist);
             for(let k=1;k<=steps;k++){
               const X=start+(reverse?-1:1)*length*k/steps,Y=field(X,row,s,f,energy);
+              const next=flow(X,Y,twist);
               const split=i===4?ease(p*8)*(1-ease((p-.88)/.12)):0;
               if(!split || Y<-.37*split || Y>(.64*split-1.42*Math.abs(X)))
-                line(x,y,X,Y,.00105,(f||j%10<3)?accent:ink);
-              x=X;y=Y;
+                line(last[0],last[1],next[0],next[1],.00105,(f||j%10<3)?accent:ink);
+              x=X;y=Y;last=next;
             }
             if(!f){tip=[x,y+transfer*pitch];lift=Math.sin(transfer*Math.PI);}
           }
@@ -164,6 +176,6 @@ void main(){
       },dispose(){}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint,camera};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint,camera,flow};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();
