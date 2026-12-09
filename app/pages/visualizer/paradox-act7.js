@@ -35,7 +35,6 @@
     return [[0,0,z],[width,0,z],[width+x,y,z],[x,y,z]];
   }
   const sub=(a,b)=>a.map((v,i)=>v-b[i]);
-  const dot=(a,b)=>a.reduce((s,n,i)=>s+n*b[i],0);
   const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
   const unit=a=>a.map(v=>v/(Math.hypot(...a)||1));
   function leaf([x,y,z],rot) {
@@ -580,16 +579,46 @@ void main(){
       const side=ctx.quality==='tile'||ctx.quality==='mini'?384:1024;
       map=G.createTarget(side,side,{type:'byte'});depthMap=G.createRenderbuffer();attach(map.fbo,depthMap,side,side);
     }
+    const corners=new Float32Array(40),cutPlanes=new Float64Array(12);
+    const quadIndices=[0,1,2,0,2,3];
     function polygon(points,kind,coords,tag){
-      const normal=unit(cross(sub(points[1],points[0]),sub(points[2],points[0])));
-      const edges=points.map((a,n)=>unit(cross(normal,sub(points[(n+1)%points.length],a))));
-      const verts=points.map((point,j)=>{
-        const cuts=points.map((a,n)=>tag==='uncut'||(tag==='skirt' && n%2===1)?10:Math.abs(dot(sub(point,a),edges[n])));
-        if(cuts.length===3)cuts.push(10);
-        return [...point,...(coords?.[j]||[point[0]+point[2]*.74,point[1]+point[2]*.29]),...cuts,kind];
-      });
+      const size=points.length;
+      // Reuse the four corner records and edge planes for every physical cut.
+      // Decorative ink and page edges never read perimeter distances.
+      const contour=kind>=4 && kind<=7 && tag!=='uncut';
+      if(contour){
+        const origin=points[0],b=points[1],c=points[2];
+        const bx=b[0]-origin[0],by=b[1]-origin[1],bz=b[2]-origin[2];
+        const cx=c[0]-origin[0],cy=c[1]-origin[1],cz=c[2]-origin[2];
+        const nx=by*cz-bz*cy,ny=bz*cx-bx*cz,nz=bx*cy-by*cx;
+        for(let j=0;j<size;j++){
+          const start=points[j],end=points[(j+1)%size];
+          const dx=end[0]-start[0],dy=end[1]-start[1],dz=end[2]-start[2];
+          const ex=ny*dz-nz*dy,ey=nz*dx-nx*dz,ez=nx*dy-ny*dx;
+          const length=Math.sqrt(ex*ex+ey*ey+ez*ez)||1;
+          cutPlanes[j*3]=ex/length;cutPlanes[j*3+1]=ey/length;cutPlanes[j*3+2]=ez/length;
+        }
+      }
+      for(let j=0;j<size;j++){
+        const [x,y,z]=points[j],offset=j*10;
+        corners[offset]=x;corners[offset+1]=y;corners[offset+2]=z;
+        corners[offset+3]=coords?coords[j][0]:x+z*.74;
+        corners[offset+4]=coords?coords[j][1]:y+z*.29;
+        for(let k=0;k<4;k++){
+          let distance=10;
+          if(contour && k<size && !(tag==='skirt' && k%2===1)){
+            const start=points[k],l=k*3;
+            distance=Math.abs((x-start[0])*cutPlanes[l]+(y-start[1])*cutPlanes[l+1]+(z-start[2])*cutPlanes[l+2]);
+          }
+          corners[offset+5+k]=distance;
+        }
+        corners[offset+9]=kind;
+      }
       if(count+60>data.length){const grown=new Float32Array(data.length*2);grown.set(data);data=grown;}
-      for(let j=1;j<points.length-1;j++)for(const n of [0,j,j+1]){data.set(verts[n],count);count+=10;}
+      for(let j=0;j<(size-2)*3;j++){
+        const corner=quadIndices[j];
+        for(let k=corner*10;k<corner*10+10;k++)data[count++]=corners[k];
+      }
     }
     return {
       resize(w,h){W=w;H=h;},pose(s){posed=s;},isMorphing(){return false;},isReadyForExit(){return true;},
@@ -630,7 +659,8 @@ void main(){
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
         const w=opts.outW||W,h=opts.outH||H;
-        const budget={tile:90000,mini:190000,home:680000,full:1500000}[ctx.quality]||1500000;
+        const fullBudget=w*h>3.2e6?900000:1500000;
+        const budget={tile:90000,mini:190000,home:680000,full:fullBudget}[ctx.quality]||fullBudget;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.max(2,Math.round(w*scale)),ih=Math.max(2,Math.round(h*scale));
         if(iw!==oldW||ih!==oldH){target.resize(iw,ih);attach(target.fbo,depth,iw,ih);oldW=iw;oldH=ih;}
         gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
