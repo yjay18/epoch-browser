@@ -246,7 +246,7 @@ function card(c) {
 function scene(s) {
   if (!s || typeof s !== 'object' || s.v !== 1 && s.v !== 2 || !Array.isArray(s.elements) || s.elements.length > LIMITS.elements) bad();
   if (s.paper !== undefined && !PAPERS.includes(s.paper)) bad();
-  const elements = s.elements.map(element), shapes = new Set(elements.filter(e => closed(e) && e.type !== 'frame').map(e => e.id));
+  const elements = s.elements.map(element), shapes = new Set(elements.filter(attachable).map(e => e.id));
   if (new Set(elements.map(e => e.id)).size !== elements.length) bad();
   for (const e of elements) if (connector(e)) for (const end of ['a', 'b']) if (e[end] && !shapes.has(e[end])) delete e[end];
   const out = { v: 2, elements, paper: s.paper || (s.v === 1 ? 'look' : 'white') };
@@ -729,6 +729,18 @@ function shapeAt(elements, px, py, max = Infinity, frames = false) {
   for (const e of elements) if (closed(e) && !e.lock && (frames || e.type !== 'frame') && Math.max(e.w, e.h) <= max && inside(e, px, py) && (!best || e.w * e.h < best.w * best.h)) best = e;
   return best;
 }
+/** What a connector end at (px, py) attaches to (§328): a text box on top, else the smallest shape holding the point, else the shape whose outline is nearest within `near`. */
+function attachAt(elements, px, py, max = Infinity, near = 0) {
+  const top = pick(elements, px, py, 0);
+  if (top?.type === 'text') return top;
+  const held = shapeAt(elements, px, py, max);
+  if (held || !near) return held;
+  let best = null, d = near;
+  for (const e of elements) if (closed(e) && !e.lock && e.type !== 'frame' && Math.max(e.w, e.h) <= max) { const r = polylineDistance(px, py, outline(e, 24).pts, true); if (r <= d) { d = r; best = e; } }
+  return best;
+}
+/** Can a connector end be bound to this element? Shapes and cards, and text boxes (§328). */
+const attachable = e => closed(e) && e.type !== 'frame' || e.type === 'text';
 /** Everything a frame or shape holds: the other elements wholly inside its box. */
 const contents = (elements, c) => { const box = bounds(c); return elements.filter(e => e !== c && e.id !== c.id && enclosed(e, box)); };
 
@@ -788,7 +800,12 @@ function rebind(elements) {
 /** Selecting one member of a group selects the group. */
 function expand(elements, ids) { const groups = new Set(elements.filter(e => ids.has(e.id) && e.g).map(e => e.g)); return groups.size ? new Set([...ids, ...elements.filter(e => groups.has(e.g)).map(e => e.id)]) : ids; }
 /** What moves with a selection: the contents of every selected frame. */
-function carried(elements, ids) { const out = new Set(ids); for (const f of elements) if (f.type === 'frame' && ids.has(f.id)) for (const e of contents(elements, f)) out.add(e.id); return out; }
+function carried(elements, ids) {
+  const out = new Set(ids);
+  // §328: a shape carries what was put on it (wholly inside and above it), so a box with text boxes moves as one
+  elements.forEach((f, i) => { if (ids.has(f.id) && closed(f)) for (const e of contents(f.type === 'frame' ? elements : elements.slice(i + 1), f)) out.add(e.id); });
+  return out;
+}
 /** The shapes joined to this one by a connector, with the way to each. */
 function neighbours(elements, id) {
   const by = new Map(elements.map(e => [e.id, e])), out = [];
@@ -1066,6 +1083,16 @@ function textBox(text, size, maxW, wrapOn, measure = roughWidth, element) {
   }
   const lines = body.split('\n');
   return { w: Math.max(size * .6, ...lines.map(l => measure(l, size))), h: lines.length * size * LINE, lines };
+}
+/** §328: the box a shape's own label covers, in world units on the unturned shape (a little margin added), or null. */
+function labelBox(e, measure = roughWidth) {
+  if (!e.text || !closed(e) || e.type === 'frame') return null;
+  const k = K(e), size = e.size / k, room = Math.max(size, e.w / k * (ROOM[e.type] || 1) - PAD * 2);
+  const layout = e.rich || e.lh ? richLayout({ ...e, size }, room, measure) : (() => { const lines = wrap(e.text, room, size, measure); return { h: lines.length * size * LINE, lines: lines.map(l => ({ w: measure(l, size) })) }; })();
+  const wide = Math.min(room, Math.max(...layout.lines.map(l => l.w))), al = e.align || 'center', m = size * .4;
+  const cy = e.type === 'cylinder' ? e.h / k / 2 + Math.min(e.h / k * .16, e.w / k * .3) / 2 : e.type === 'triangle' ? e.h / k * (e.flipY ? .38 : .62) : e.h / k / 2;
+  const left = al === 'left' ? e.w / k / 2 - room / 2 : al === 'right' ? e.w / k / 2 + room / 2 - wide : e.w / k / 2 - wide / 2;
+  return { x: e.x + (left - m) * k, y: e.y + (cy - layout.h / 2 - m) * k, w: (wide + m * 2) * k, h: (layout.h + m * 2) * k };
 }
 /** The height a shape needs for its label, in world units. */
 function labelHeight(e, measure = roughWidth) {
@@ -1821,7 +1848,7 @@ function tidy(elements, ids) {
   return rebind(elements.map(e=>out.get(e.id)||e));
 }
 const api = { fromMarkdown, toMarkdown, listMarkers, richLayout, plainBlocks, plainText, normalizeRich, TEXT_STYLES, LINE_SPACINGS, toMermaid, tidy, tidyable, validLink, sketchLayout, SHAPES, TYPES, COLOURS, FILL_STYLES, FONTS, ALIGNS, FONT_STACKS, WIDTHS, ROUGH, DASHES, ROUTES, HEADS, PAPERS, LIMITS, ASSET, WHITE, NAMES, ROOM, HEX, validColour, resolveColour, fillStyleOf, fontOf, palette, element, scene, assets, bounds, union, fromPoints, absolute, translate, scale, localScale, rotateGroup, flip, snap, enclosed, intersects, centre,
-  ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
-  clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
+  ANCHORS, anchorAt, pinned, form, shapeForm, outline, drawingBounds, route, routedPts, catmullRom, midpoint, heads, inside, hit, pick, shapeAt, attachAt, attachable, contents, border, sides, rebind, expand, carried, neighbours, walk, guides, align, clampZoom, fit, between, zoomText, gridLevel, nameOf, crumbs,
+  clipSegment, clipPolygon, clipFrameOf, merge, rng, ribbon, wrap, textBox, labelBox, labelHeight, paint, hachure, recognise, flow, flowElements, mermaid, mermaidElements, fromExcalidraw, toExcalidraw, pathData, toSVG, History, id, linear, connector, closed, K, turn, turnable, HAND };
 if (typeof module === 'object') module.exports = api; else root.DotDrawCore = api;
 })(globalThis);

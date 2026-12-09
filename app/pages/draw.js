@@ -1334,20 +1334,25 @@ async function mount(root, api, id, { page = false } = {}) {
   };
   const rect = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
   const near = (e, x, y, r = 8) => Math.abs(e.offsetX - x) <= r && Math.abs(e.offsetY - y) <= r;
-  const bindable = p => C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z);
+  const bindable = (p, e) => e?.metaKey || e?.ctrlKey ? null : C.attachAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z, 12 / cam.z);
+  /** §328: is the point on this shape's own label (so the Text tool edits the label rather than adding a text box)? */
+  const onLabel = (shape, p) => { const b = C.labelBox(shape, measFor(shape.font)); if (!b) return false; const q = C.turn(shape, p.x, p.y, -1); return q.x >= b.x && q.y >= b.y && q.x <= b.x + b.w && q.y <= b.y + b.h; };
   const handleAt = e => handlesScreen().findIndex(([x, y]) => near(e, x, y));
   function shaped(d, to, square) {
     let w = Math.abs(to.x - d.from.x), h = Math.abs(to.y - d.from.y); if (square) w = h = Math.max(w, h);
     return { ...d.base, x: to.x < d.from.x ? d.from.x - w : d.from.x, y: to.y < d.from.y ? d.from.y - h : d.from.y, w, h };
   }
-  const pin = (shape, p) => shape ? C.anchorAt(shape, p.x, p.y, 14 / cam.z) || undefined : undefined;
+  // §328: text boxes take no pins, and a small shape's pins catch only near them, so an end on a small target aims itself
+  const pin = (shape, p) => shape && shape.type !== 'text' ? C.anchorAt(shape, p.x, p.y, Math.min(14, Math.min(shape.w, shape.h) * cam.z * .2) / cam.z) || undefined : undefined;
   function linkedPoly(base, a, b, pts, pa, pb) { const e = { ...base, a: a?.id, b: b?.id, pa: a ? pa : undefined, pb: b ? pb : undefined, ...C.fromPoints(pts) }; return C.rebind([...elements.filter(x => x.id !== e.id), e]).find(x => x.id === e.id); }
   function linked(base, a, b, from, to, pa, pb) { return linkedPoly(base, a, b, [from.x, from.y, to.x, to.y], pa, pb); }
+  /** §328: a line leaves the shape it starts in only once its next point is outside it; inside, it runs free from the press point. */
+  const startOf = (a, x, y) => a && C.closed(a) && C.inside(a, x, y) ? null : a;
   function finishPoly(b, pb) {
     if (!poly) return;
     const p = poly; poly = null; draft = null; aim = null; aimPin = null;
     if (p.pts.length >= 4) {
-      const made = linkedPoly(p.base, p.a, b, p.pts, p.pa, pb);
+      const a = startOf(p.a, p.pts[2], p.pts[3]), made = linkedPoly(p.base, a, b, p.pts, a ? p.pa : undefined, pb);
       if (made && Math.hypot(made.w, made.h) * cam.z >= 4) { commit([...elements, made]); maybeReturnToSelect(); select([made.id]); }
     }
     paintBar(); paintInspector(); draw();
@@ -1398,20 +1403,21 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     if (poly && (tool === 'line' || tool === 'arrow')) {
       canvas.focus();
-      const b = bindable(p), targetB = b && b !== poly.a ? b : null, pb = pin(targetB, p);
+      const b = bindable(p, e), targetB = b && b !== poly.a ? b : null, pb = pin(targetB, p);
       const end = targetB ? C.centre(targetB) : snapped(p), n = poly.pts.length;
       const sameLast = Math.hypot(sx(end.x) - sx(poly.pts[n - 2]), sy(end.y) - sy(poly.pts[n - 1])) < 10;
       if (e.detail >= 2 || sameLast) { finishPoly(targetB, pb); return; }
       poly.pts.push(end.x, end.y);
       if (targetB || poly.pts.length >= 200) { finishPoly(targetB, pb); return; }
-      draft = linkedPoly(poly.base, poly.a, null, poly.pts, poly.pa, undefined);
+      const a = startOf(poly.a, poly.pts[2], poly.pts[3]); draft = linkedPoly(poly.base, a, null, poly.pts, a ? poly.pa : undefined, undefined);
       draw(); return;
     }
     if (tool === 'text') {
-      // §309: click existing text/shape/connector to edit it; click or drag empty canvas for auto-width or wrapping text box
+      // §309/§328: click a text box, a connector, a sticky note, a frame's name or a shape's own label to edit it;
+      // anywhere else, inside shapes too, click or drag for a new auto-width or wrapping text box
       const under = C.pick(elements, p.x, p.y, 6 / cam.z) || C.shapeAt(elements, p.x, p.y, Math.max(W, H) * 1.2 / cam.z);
       if (under && under.type === 'text') { select([under.id]); openText(under, under); return; }
-      if (under && (C.closed(under) && under.type !== 'card' || C.connector(under))) { select([under.id]); openLabel(under); return; }
+      if (under && (C.connector(under) || ['sticky', 'frame'].includes(under.type) || C.closed(under) && under.type !== 'card' && onLabel(under, p))) { select([under.id]); openLabel(under); return; }
       select([]);
       try { canvas.setPointerCapture(e.pointerId); } catch {}
       drag = { kind: 'textbox', from: snapped(p), sx: e.offsetX, sy: e.offsetY, box: null };
@@ -1459,16 +1465,16 @@ async function mount(root, api, id, { page = false } = {}) {
     if (tool === 'eraser') { erasing.clear(); eraseTrail = []; drag = { kind: 'erase', base: elements }; markErase(p); return; }
     if (tool === 'laser') { if (laserPts.length) laserPts[laserPts.length - 1].cut = true; laserPts.push({ x: p.x, y: p.y, t: performance.now() }); drag = { kind: 'laser' }; draw(); return; }
     if (tool === 'pen') { drag = { kind: 'pen', base: fresh('pen'), pts: [p.x, p.y], pr: [e.pointerType === 'pen' && e.pressure ? e.pressure : .5], at: e.timeStamp || performance.now(), last: [e.offsetX, e.offsetY] }; return; }
-    if (tool === 'line' || tool === 'arrow') { const a = bindable(p); drag = { kind: 'link', base: fresh(tool), a, pa: pin(a, p), from: snapped(p) }; return; }
+    if (tool === 'line' || tool === 'arrow') { const a = bindable(p, e); drag = { kind: 'link', base: fresh(tool), a, pa: pin(a, p), from: snapped(p), sx: e.offsetX, sy: e.offsetY, travel: 0 }; return; }
     drag = { kind: 'shape', base: fresh(tool), from: snapped(p), sx: e.offsetX, sy: e.offsetY };
   };
   function hovering(e) {
     if (present) { canvas.style.cursor = ''; return; }
     const p = world(e); let cursor = '', over = null, pins = null;
     if (poly && (tool === 'line' || tool === 'arrow')) {
-      const b = bindable(p); aim = b && b !== poly.a ? b : null; aimPin = pin(aim, p) || null;
-      const end = aim ? C.centre(aim) : snapped(p);
-      draft = linkedPoly(poly.base, poly.a, aim, [...poly.pts, end.x, end.y], poly.pa, aimPin || undefined);
+      const b = bindable(p, e); aim = b && b !== poly.a ? b : null; aimPin = pin(aim, p) || null;
+      const end = aim ? C.centre(aim) : snapped(p), pts = [...poly.pts, end.x, end.y], a = startOf(poly.a, pts[2], pts[3]);
+      draft = linkedPoly(poly.base, a, aim, pts, a ? poly.pa : undefined, aimPin || undefined);
       draw(); return;
     }
     if (space || tool === 'hand') cursor = '';
@@ -1481,7 +1487,7 @@ async function mount(root, api, id, { page = false } = {}) {
         else if (t && near(e, t[0], t[1], 9)) cursor = 'grab';
         else { over = C.pick(elements, p.x, p.y, 6 / cam.z) || null; if (over) cursor = over.lock ? '' : 'move'; }
       }
-    } else if (tool === 'line' || tool === 'arrow') pins = bindable(p) || null;
+    } else if (tool === 'line' || tool === 'arrow') pins = bindable(p, e) || null;
     canvas.style.cursor = cursor;
     const id = over && !selected.has(over.id) ? over.id : null, pinNow = pins ? pin(pins, p) || null : null;
     if (id !== hover || pins !== aim || pinNow !== aimPin) { hover = id; aim = pins; aimPin = pinNow; draw(); }
@@ -1556,9 +1562,14 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     else if (d.kind === 'marquee') { marquee = rect(d.from, p); selected = C.expand(elements, new Set([...d.keep, ...elements.filter(x => !x.lock && C.intersects(x, marquee,elements)).map(x => x.id)])); }
     else if (d.kind === 'erase') markErase(p);
-    else if (d.kind === 'link') { const b = bindable(p); aim = b && b !== d.a ? b : null; aimPin = pin(aim, p) || null; draft = linked(d.base, d.a, aim, d.from, aim ? C.centre(aim) : snapped(p), d.pa, aimPin || undefined); d.to = snapped(p); }
+    else if (d.kind === 'link') {
+      const b = bindable(p, e); aim = b && b !== d.a ? b : null; aimPin = pin(aim, p) || null; d.travel = Math.max(d.travel || 0, Math.hypot(e.offsetX - d.sx, e.offsetY - d.sy));
+      // §328: while the pointer is still inside the shape it started in, the arrow runs free from the press point (an arrow inside a box)
+      const a = d.quick ? d.a : startOf(d.a, p.x, p.y);
+      draft = linked(d.base, a, aim, d.from, aim ? C.centre(aim) : snapped(p), a ? d.pa : undefined, aimPin || undefined); d.to = snapped(p);
+    }
     else if (d.kind === 'end') {
-      const b = bindable(p), other = d.target[d.which ? 'a' : 'b']; aim = b && b.id !== other ? b : null; const pts = C.absolute(d.target), at = aim ? C.centre(aim) : snapped(p);
+      const b = bindable(p, e), other = d.target[d.which ? 'a' : 'b']; aim = b && b.id !== other ? b : null; const pts = C.absolute(d.target), at = aim ? C.centre(aim) : snapped(p);
       aimPin = pin(aim, p) || null;
       const nextPts = pts.slice();
       if (d.which) { nextPts[nextPts.length - 2] = at.x; nextPts[nextPts.length - 1] = at.y; }
@@ -1622,7 +1633,7 @@ async function mount(root, api, id, { page = false } = {}) {
     }
     else if (d.kind === 'link') {
       const made = draft; draft = null;
-      if (!d.quick && (!made || !d.to || Math.hypot(made.w, made.h) * cam.z < 6)) {
+      if (!d.quick && (d.travel || 0) < 5) {
         poly = { base: d.base, a: d.a, pa: d.pa, pts: [d.from.x, d.from.y] };
         draw(); return;
       }
@@ -1654,6 +1665,7 @@ async function mount(root, api, id, { page = false } = {}) {
     if (under.type === 'text') openText(under, under);
     else if (under.type === 'frame') p.y < under.y ? openLabel(under) : dive(under);
     else if (C.closed(under) && hides(under)) dive(under);
+    else if (C.closed(under) && under.type !== 'sticky' && under.text && !onLabel(under, p)) { select([]); openText(snapped(p)); } // §328: another text box in a labelled shape
     else if (C.closed(under) || C.connector(under)) { select([under.id]); openLabel(under); }
   };
   canvas.addEventListener('wheel', e => { e.preventDefault(); sizeNow(); glide = null; if (e.ctrlKey || e.metaKey) zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * .01)); else { anim = null; cam = { ...cam, x: cam.x + e.deltaX / cam.z, y: cam.y + e.deltaY / cam.z }; moved(); } }, { passive: false });

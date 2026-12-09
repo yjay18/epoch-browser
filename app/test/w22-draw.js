@@ -293,6 +293,22 @@ const el = (type, x, y, w, h, extra = {}) => ({ id: C.id(), type, x, y, w, h, st
     const outside=C.translate(child,220,0);
     a.ok(!C.carried([frame,outside],new Set([frame.id])).has(child.id));
     a.equal(C.clipFrameOf([frame,outside],1),null);
+    // §328: a shape carries what was put on it; connectors end on text boxes or just outside outlines; a label's own box
+    const box = el('rect', 0, 0, 300, 200), under = el('text', 20, 20, 60, 20, { size: 16, text: 'Under' }), far = el('text', 400, 20, 80, 20, { size: 16, text: 'Far' });
+    const t1 = el('text', 20, 20, 80, 20, { size: 16, text: 'One' }), t2 = el('text', 20, 120, 80, 20, { size: 16, text: 'Two' });
+    const rides = C.carried([under, box, t1, t2, far], new Set([box.id]));
+    a.ok(rides.has(t1.id) && rides.has(t2.id), 'a box carries the text boxes on it');
+    a.ok(!rides.has(under.id) && !rides.has(far.id), 'but not what lies under it or outside it');
+    a.ok(!C.carried([box, t1], new Set([t1.id])).has(box.id), 'moving a text box leaves its box');
+    const textLink = C.scene({ v: 2, elements: [box, t1, t2, { ...el('arrow', 0, 0, 0, 0), a: t1.id, b: t2.id, ...C.fromPoints([60, 30, 60, 130]) }] }).elements[3];
+    a.ok(textLink.a === t1.id && textLink.b === t2.id, 'a connector keeps its text box ends');
+    a.equal(C.attachAt([box, t1, t2], 30, 25)?.id, t1.id, 'an end over a text box attaches to it');
+    a.equal(C.attachAt([box, t1, t2], 200, 100)?.id, box.id, 'elsewhere in the box, to the box');
+    a.equal(C.attachAt([box], 308, 100, Infinity, 12)?.id, box.id, 'just outside the outline, to the box');
+    a.equal(C.attachAt([box], 330, 100, Infinity, 12), null, 'further out, to nothing');
+    const lb = C.labelBox({ ...box, text: 'Hi', size: 16 });
+    a.ok(lb.x > 100 && lb.x + lb.w < 200 && lb.y > 80 && lb.y + lb.h < 120, 'a short label covers only the middle of its shape');
+    a.equal(C.labelBox(box), null);
     const pinnedElbow = el('arrow',0,0,100,80,{points:[0,0,100,80],route:'elbow',a:'aaaaaaaa',b:'bbbbbbbb',pa:[1,.5],pb:[0,.5]});
     for(const k of [.001,1000]) {
       const scaled={...pinnedElbow,k,w:100*k,h:80*k,points:pinnedElbow.points.map(v=>v*k)};

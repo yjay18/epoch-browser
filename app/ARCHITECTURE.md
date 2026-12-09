@@ -14919,3 +14919,24 @@ materials force `#allow`, both with `!important`.
 ## 326. Lyrics in every design
 
 Every design uses the existing lyric consent and timing pipeline. Home opens the saved design. Paradox retains the architectural lettering of Act I and uses caustics, pen ink, brass engraving, stained glass and hatched shadows in the following acts. Screenshot fixtures follow the view clock during manual frame stepping.
+
+## 328. Text boxes inside shapes, steadier arrows
+
+The owner, using /draw: "i cant move around text boxes", "inside a shape (like a box), im not able to adjust text box and
+cant have more than 1 text box in it" and "the arrows being drag to draw a bit finicky". Since §309 the Text tool turned
+any click inside a shape into that shape's one centred label, which moves only with its shape.
+
+Now the Text tool places a free text box where you click, shapes included; it edits a label only when the click is on
+the label itself (`labelBox`, the laid-out lines plus a small margin), and sticky notes, frame names and connectors keep
+their labels. Double-clicking a labelled shape away from its label adds a text box too; on an unlabelled shape it still
+makes the label. So a box can hold any number of text boxes, each moved, resized and styled on its own, and `carried`
+moves what sits on a shape (wholly inside it and above it in order) with the shape, as frames already did; what lies
+under a shape stays put, so drawing a box around older work never captures it.
+
+Arrows: an end attaches to a text box under the pointer, else the smallest shape holding the point, else a shape whose
+outline is within 12 screen pixels (`attachAt`); ⌘ or Ctrl held attaches nothing. Scenes keep connector ends on text
+boxes (`attachable`). While the pointer stays inside the shape a line started in, the line runs free from the press
+point, so arrows can be drawn inside a box between its text boxes. A click-by-click line starts only when the press did
+not travel (under 5 px); before, a drag whose arrow came out short also started one. Pins skip text boxes and shrink on
+small shapes (at most a fifth of the smaller side) so ends on small targets aim themselves instead of locking to a
+corner.

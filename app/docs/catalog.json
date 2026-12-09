@@ -4849,6 +4849,25 @@
       "areas": ["shell-ipc"],
       "edges": [{"kind":"amends","target":"322","scope":"the agent panel's Yes/No card"}]
     },
+    "328": {
+      "summary": "Text boxes inside shapes; arrows attach to text and near outlines",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "309",
+          "scope": "Text tool on shapes, pins"
+        },
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "connector bindings"
+        }
+      ]
+    },
     "323": {
       "summary": "Developer tools for agents after a per-site Yes",
       "areas": [
