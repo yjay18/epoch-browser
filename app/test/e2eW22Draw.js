@@ -216,6 +216,50 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       }
     } finally {clipboard.writeText=oldWrite;themes.configure({theme:oldTheme});}
   }
+  // §328: text boxes inside shapes, shapes carrying them, arrows between them, inside a shape and just outside one
+  async function textInShapes() {
+    const core = require('../pages/draw-core'), board = store.drawings.get(store.addDrawing({ title: 'Shapes hold text' }).drawing);
+    const box = { id: core.id(), type: 'rect', x: 0, y: 0, w: 420, h: 300, stroke: 'ink', width: 2, rough: 0, seed: 7, text: 'Box', size: 18 };
+    const side = { id: core.id(), type: 'rect', x: 600, y: 60, w: 140, h: 90, stroke: 'ink', width: 2, rough: 0, seed: 8 };
+    store.drawings.save(board.id, { v: 2, paper: 'white', elements: [box, side], camera: { x: 380, y: 160, z: 1 } }, board.updatedAt);
+    const t = docs.openDrawing(W, board.id).tabId; opened.push(t); await loaded(t);
+    const view = tabs.wcOf(t), run = code => view.executeJavaScript(code);
+    view.setBackgroundThrottling(false); view.focus();
+    await until(() => run('window.__drawReady === true')); await run("document.querySelector('.draw-canvas').focus(); true");
+    const list = () => els(board.id), find = id => list().find(e => e.id === id), texts = () => list().filter(e => e.type === 'text'), arrows = () => list().filter(e => e.type === 'arrow');
+    const at = (x, y) => run(`(()=>{const s=window.DotDraw.state(),c=document.querySelector('.draw-canvas'),r=c.getBoundingClientRect();return [Math.round(r.left+(${x}-s.camera.x)*s.zoom+c.clientWidth/2),Math.round(r.top+(${y}-s.camera.y)*s.zoom+c.clientHeight/2)];})()`);
+    const click = async (x, y, count = 1) => {
+      const [cx, cy] = await at(x, y); view.sendInputEvent({ type: 'mouseMove', x: cx, y: cy }); await sleep(30);
+      for (let i = 1; i <= count; i++) { view.sendInputEvent({ type: 'mouseDown', x: cx, y: cy, button: 'left', clickCount: i }); view.sendInputEvent({ type: 'mouseUp', x: cx, y: cy, button: 'left', clickCount: i }); await sleep(40); }
+    };
+    const tool = async k => { key(view, k); await sleep(80); };
+    const typed = async words => { await until(() => run("!!document.querySelector('.draw-text:not(.draw-label)')")); await view.insertText(words); key(view, 'Escape'); return until(() => texts().find(e => e.text === words)); };
+    try {
+      await tool('t'); await click(40, 40); const one = await typed('One');
+      await tool('t'); await click(40, 220); const two = await typed('Two');
+      check('328 The Text tool adds text boxes inside a labelled shape', !!one && !!two && find(box.id).text === 'Box' && texts().length === 2, list());
+      const label = core.labelBox(find(box.id)); await tool('t'); await click(label.x + label.w / 2, label.y + label.h / 2);
+      check('328 The Text tool on a shape\'s own label edits the label', !!await until(() => run("!!document.querySelector('.draw-text.draw-label')")));
+      key(view, 'Escape'); await tool('v');
+      const o0 = find(one.id); await drag(view, [await at(o0.x + 8, o0.y + o0.h / 2), await at(o0.x + 68, o0.y + o0.h / 2 + 30)]);
+      const o1 = await until(() => { const e = find(one.id); return e && Math.abs(e.x - o0.x - 60) < 8 && Math.abs(e.y - o0.y - 30) < 8 && e; });
+      check('328 A text box inside a shape drags on its own', !!o1 && find(box.id).x === box.x && find(two.id).x === two.x, { o0, one: find(one.id), box: find(box.id) });
+      const b0 = find(box.id), w0 = find(two.id); await drag(view, [await at(380, 260), await at(430, 300)]);
+      const b1 = await until(() => { const e = find(box.id); return e && Math.abs(e.x - b0.x - 50) < 8 && e; });
+      check('328 Moving a shape carries the text boxes on it', !!b1 && Math.abs(find(two.id).x - w0.x - (b1.x - b0.x)) < .01 && Math.abs(find(one.id).y - o1.y - (b1.y - b0.y)) < .01 && find(side.id).x === side.x, { b0, box: find(box.id), two: find(two.id) });
+      const p1 = find(one.id), p2 = find(two.id); await tool('a');
+      await drag(view, [await at(p1.x + 8, p1.y + p1.h / 2), await at(p2.x + 8, p2.y + p2.h / 2)]);
+      check('328 An arrow drawn between two text boxes attaches to both', !!await until(() => arrows().find(e => e.a === one.id && e.b === two.id)), arrows());
+      await tool('a'); await drag(view, [await at(b1.x + 250, b1.y + 60), await at(b1.x + 360, b1.y + 120)]);
+      const free = await until(() => arrows().find(e => !e.a && !e.b));
+      check('328 An arrow drawn inside a shape runs free inside it', !!free && free.x >= b1.x + 240 && free.x + free.w <= b1.x + 370, { free, arrows: arrows() });
+      await tool('a'); await drag(view, [await at(side.x + side.w + 160, side.y + side.h / 2), await at(side.x + side.w + 7, side.y + side.h / 2)]);
+      check('328 An arrow released just outside a shape attaches to it', !!await until(() => arrows().find(e => e.b === side.id && !e.a)), arrows());
+      await tool('v'); await click(b1.x + 330, b1.y + 250, 2);
+      const three = await typed('Three');
+      check('328 Double-clicking a labelled shape away from its label adds a text box', !!three && find(box.id).text === 'Box' && texts().length === 3, list());
+    } finally { tabs.close(t, { quiet: true }); opened.splice(opened.indexOf(t), 1); }
+  }
   try {
     check('W22 Draw windows stay hidden', !W.win.isVisible());
     const r = await S("run('/draw')"), tab = r?.tabId; opened.push(tab); await loaded(tab);
@@ -234,6 +278,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     key(wc,'q');
     await wave3();
     await captureWave2();
+    await textInShapes();
     tabs.activate(tab); wc.focus(); await D("document.querySelector('.draw-canvas').focus();true");
     // sticky tools: one R, two rectangles; one A, an arrow that joins them
     key(wc, 'r');

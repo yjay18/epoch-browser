@@ -188,6 +188,8 @@ colons keep URLs plain inside literal clip text; the separate source link remain
 
 §183: on a canvas, Make dashboard turns selected labelled boxes into a dashboard laid out the same way (one widget per box).
 
+§328: the Text tool adds a new text box wherever you click, inside shapes too; a click on a shape's own label, a sticky note, a frame's name or a connector edits that label, and double-clicking a labelled shape away from its label adds a text box. A moving shape carries what was put on it (wholly inside and above it), as a frame carries its contents. Connector ends attach to a text box under the pointer, else the smallest shape holding it, else a shape whose outline is within 12 px; ⌘ held attaches nothing. A line runs free while the pointer stays inside the shape it started in; a press without travel starts a click-by-click line and a drag never does. Text boxes take no pins and a small shape's pins catch only near them.
+
 §213: a model's pending board edit survives a quit; Keep and Undo still work after a restart.
 
 §214: a model that takes pictures also gets a PNG of the board from `board_read`, drawn by an open editor of it.

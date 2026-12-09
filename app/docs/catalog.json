@@ -4827,6 +4827,25 @@
       "areas": ["chat-agent","shell-ipc"],
       "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
     },
+    "328": {
+      "summary": "Text boxes inside shapes; arrows attach to text and near outlines",
+      "areas": [
+        "internal-pages-docs",
+        "tests"
+      ],
+      "edges": [
+        {
+          "kind": "amends",
+          "target": "309",
+          "scope": "Text tool on shapes, pins"
+        },
+        {
+          "kind": "amends",
+          "target": "161",
+          "scope": "connector bindings"
+        }
+      ]
+    },
     "323": {
       "summary": "Developer tools for agents after a per-site Yes",
       "areas": [
