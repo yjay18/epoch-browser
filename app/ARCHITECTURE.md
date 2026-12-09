@@ -14902,3 +14902,7 @@ seconds for the page to answer, so a page hung by its own script cannot hold a t
 ## 327. Pop-up book
 
 The seventh Paradox act mounts cut-card architecture on the leaves of a cloth hardback. A gutter V fixes the lift axis from the two glue rays. Parallel strips carry treads and roofs on that axis, and side returns hinge around the rising crease. The two stair landings differ in elevation and coincide along an orthographic reading ray. A depth pass projects the card shadows onto the spread. The paper room registers onto the opening leaves, and the final tower takes its outline, lighting and eclipse position from Act I's arrival render. Each join follows the next entry in the ordered act list. The chapter and linkage checks share the renderer's geometry.
+
+## 330. Plotter lines
+
+Act VIII draws two ruled families on cream with an orthographic pen carriage. Three bars align at the middle of the triangle chapter. The book opens onto the ruled sheet before the tower returns.

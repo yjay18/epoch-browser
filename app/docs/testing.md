@@ -194,3 +194,5 @@ test/electron-lock.sh env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron t
 §304 also checks that the classic sculpture's projective chart preserves the two silhouette coordinates along each lamp ray.
 
 Physical output and playback on real media services remain manual checks.
+
+§330 checks the plotter score and projected geometry with the two paradox-act8 Node checks.

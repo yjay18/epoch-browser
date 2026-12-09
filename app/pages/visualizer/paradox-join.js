@@ -1,5 +1,5 @@
 /*
- * Paradox — one continuous seven-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
+ * Paradox — one continuous eight-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
  * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book) with seven
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
@@ -307,7 +307,7 @@ void main(){
   float aa=.035+1./uRes.y;
   o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
 }`;
-  const HO_7TO1_FS = PAPER_HANDOFF + `
+  const HO_8TO1_FS = PAPER_HANDOFF + `
 void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
   vec2 unfolded=v_uv;
@@ -369,14 +369,14 @@ void main() {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6', 'act7'];
+  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6', 'act7', 'act8'];
   const HO_KINDS = ORDER.map((id, i) => id.slice(3) + 'to' + ORDER[(i + 1) % ORDER.length].slice(3));
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'One continuous seven-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, shadow play, and a pop-up book.',
+    description: 'One continuous eight-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, shadow play, and a pop-up book.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -420,7 +420,16 @@ void main() {
         '4to5': makeProgram(G, HO_4TO5_FS),
         '5to6': makeProgram(G, HO_5TO6_FS),
         '6to7': makeProgram(G, HO_6TO7_FS),
-        '7to1': makeProgram(G, HO_7TO1_FS),
+        '7to8': makeProgram(G, HEAD + `
+uniform sampler2D uA,uB;uniform float uP;
+void main(){
+ vec2 d=v_uv-vec2(.55,.48);
+ float dive=smoothstep(.15,.83,uP);
+ vec3 book=texture(uA,vec2(.55,.48)+d*(1.-.84*dive)).rgb;
+ float edge=max(abs(d.x)*1.3,abs(d.y)*2.)-dive*1.1;
+ o=vec4(uP<.15 || edge>0.?book:texture(uB,v_uv).rgb,1.);
+}`),
+        '8to1': makeProgram(G, HO_8TO1_FS),
       };
 
       const copyHandoff = makeProgram(G, HEAD + `
@@ -433,8 +442,8 @@ void main() { o = texture(uImage, v_uv); }`);
       function computeHoSize(kind) {
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
-        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : kind === '7to1' ? 0.35e6 : 0.51e6) : 0.68e6;
-        const budget = kind === '4to5' || kind === '5to6' || kind === '6to7' || kind === '7to1' ? Math.min(cap, cathedralCap) : cap;
+        const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : kind === '8to1' ? 0.35e6 : 0.51e6) : 0.68e6;
+        const budget = kind === '4to5' || kind === '5to6' || kind === '6to7' || kind === '7to8' || kind === '8to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
         hoH = Math.max(2, Math.round(H * sc));
@@ -508,7 +517,7 @@ void main() { o = texture(uImage, v_uv); }`);
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
           (kind === '5to6' && p <= .49) ||
-          (kind === '7to1' && p > .045 && p < .975)
+          (kind === '8to1' && p > .045 && p < .975)
         );
         if (buffered) {
           if (!hoComposite) hoComposite = G.createTarget(hoW, hoH, { type: 'byte' });
@@ -557,7 +566,7 @@ void main() { o = texture(uImage, v_uv); }`);
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
         //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6 | 7, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '7to1', p: 0..1, outPose?, inPose? }`
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '8to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
@@ -575,7 +584,7 @@ void main() { o = texture(uImage, v_uv); }`);
             curAct = fromIdx;
             // Seek through the same entry points as a live join, including when
             // the capture page reuses an Act VI instance from a previous pose.
-            if (kind === '5to6' || kind === '6to7' || kind === '7to1') {
+            if (kind === '5to6' || kind === '6to7' || kind === '7to8' || kind === '8to1') {
               acts[fromIdx].prepareHandoff?.(kind, 'out');
               acts[toIdx].prepareHandoff?.(kind, 'in');
             }
@@ -631,6 +640,7 @@ void main() { o = texture(uImage, v_uv); }`);
             hoP: ho ? +ho.p.toFixed(3) : 0,
             hoW, hoH, W, H,
             handoffs: handoffLog.slice(),
+            ...(ORDER[curAct]==='act8'?{plotter:acts[curAct].stats}:{}),
             ...(ORDER[curAct]==='act7'?{book:acts[curAct].stats}:{}),
             ...(ORDER[curAct]==='act6'?{shadow:acts[curAct].stats}:{}),
           };
@@ -694,8 +704,8 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '7to1' || p < .975;
-          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '7to1' || p >= .045;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '8to1' || p < .975;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '8to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },

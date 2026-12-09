@@ -1,0 +1,111 @@
+// Orthographic plotter. Each scan line is a graph in paper coordinates.
+(function () {
+  'use strict';
+  const chapters=['last','ruling','relief','interference','triangle','lift','blank'];
+  const cuts=[0,24,80,144,208,280,336,360];
+  const clamp=x=>Math.max(0,Math.min(1,x));
+  const ease=x=>{x=clamp(x);return x*x*(3-2*x);};
+  function cue(beat,length){
+    const b=Math.min(359.999999,Math.max(0,beat*360/length));
+    const i=cuts.findIndex((v,j)=>j>0 && v>b)-1;
+    return {i,p:(b-cuts[i])/(cuts[i+1]-cuts[i]),b};
+  }
+  function field(x,row,s,f,energy){
+    const {i,p,b}=s;
+    const rise=i<2?0:i===2?ease(p*3):i===5?1-ease(p):i===6?0:1;
+    const hill=(cx,cy,w)=>Math.exp(-((x-cx)**2+(row-cy)**2)*w);
+    const breath=.88+.08*Math.sin(b*.14)+.08*energy;
+    const z=rise*breath*(.28*hill(-.53,.04,5)-.24*hill(.48,-.02,8)+.11*ease((b-105)/20)*hill(.79,.43,11));
+    const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
+    return row+(f?.12*x:0)+z*(.75+.17*Math.sin(b*.032))+
+      swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row);
+  }
+  const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
+  function barPoint(j,end,p){
+    const [x,y]=vertices[(j+end)%3],angle=.74*Math.sin((p-.5)*Math.PI);
+    const depth=(j-1)*.34+end*.15;
+    return [x*Math.cos(angle)+depth*Math.sin(angle),y];
+  }
+  function create(ctx){
+    const G=ctx.gl,gl=G.gl,seed=ctx.rand(),data=new Float32Array(1500000);
+    let W=2,H=2,beat=0,posed=null,s=cue(0,360),count=0,program,vao,buffer;
+    const ink=[.105,.075,.061],red=[.74,.19,.09],mono=[.36,.33,.31];
+    let aspect=1,tilt=0,zoom=1;
+    function project(x,y){return [(x+.12*y)*zoom/aspect,(y+tilt*x)*zoom];}
+    function segment(a,b,width,color){
+      const dx=(b[0]-a[0])*aspect,dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
+      const nx=-dy/l*width/aspect,ny=dx/l*width;
+      for(const [pt,k] of [[a,1],[a,-1],[b,1],[b,1],[a,-1],[b,-1]]){
+        data[count++]=pt[0]+k*nx;data[count++]=pt[1]+k*ny;
+        for(const v of color)data[count++]=v;
+      }
+    }
+    const line=(x,y,X,Y,w,c)=>segment(project(x,y),project(X,Y),w,c);
+    return {
+      resize(w,h){W=w;H=h;},pose(v){posed=v;},trace(){return [];},
+      isMorphing(){return false;},isReadyForExit(){return true;},
+      prepareHandoff(k,r){if(r==='in'){beat=0;s=cue(0,360);posed=null;}},
+      get stats(){return {chapter:chapters[s.i],beat};},
+      frame(audio,t,dt,opts={}){
+        if(!program){
+          program=G.createProgram('#version 300 es\nlayout(location=0) in vec2 pos;layout(location=1) in vec3 tint;out vec3 col;void main(){col=tint;gl_Position=vec4(pos,0,1);}',
+            '#version 300 es\nprecision highp float;in vec3 col;out vec4 o;void main(){o=vec4(col,1);}');
+          vao=G.createVertexArray();buffer=G.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+          gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
+          gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
+        }
+        const duration=opts.durationBeats||(ctx.mode==='home'?480:360);
+        if(!posed && !opts.handoff)beat+=dt*(audio.bpm||120)/60;
+        s=cue(beat,duration);
+        if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
+        if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
+        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H;
+        aspect=w/h;tilt=.075+.044*Math.sin(b*.027);zoom=1+.047*Math.sin(b*.031);count=0;
+        const accent=ctx.palette?.id==='mono'?mono:red;
+        gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
+        gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
+        gl.clearColor(.935,.891,.793,1);gl.clear(gl.COLOR_BUFFER_BIT);
+        const energy=audio.bass||0;
+        const rows=i===0?2+p:i===1?3+p*55:i===2?58+ease(p)*48:i===5?106-ease(p)*103:i===6?3:106;
+        const pitch=1.36/106;
+        let tip=[0,0];
+        for(let f=0;f<2;f++){
+          const n=f?Math.floor(85*ease((b-144)/32)*(1-ease((b-210)/54))):Math.ceil(rows);
+          for(let j=0;j<n;j++){
+            const row=-.68+j*pitch,reverse=j%2===1;
+            const progress=!f && j===n-1?(rows-j):1;
+            const length=2.86*progress,start=reverse?1.43:-1.43;
+            const steps=ctx.quality==='tile'?32:80;
+            let x=start,y=field(x,row,s,f,energy);
+            for(let k=1;k<=steps;k++){
+              const X=start+(reverse?-1:1)*length*k/steps,Y=field(X,row,s,f,energy);
+              const split=i===4?ease(p*8)*(1-ease((p-.88)/.12)):0;
+              if(Math.abs(X)>.62*split || Math.abs(Y)>.53*split)
+                line(x,y,X,Y,.00105,(f||j%10<3)?accent:ink);
+              x=X;y=Y;
+            }
+            if(!f)tip=[x,y];
+          }
+        }
+        if(i===4){
+          for(let j=0;j<3;j++){
+            const a=barPoint(j,0,p),d=barPoint(j,1,p),dx=d[0]-a[0],dy=d[1]-a[1],len=Math.hypot(dx,dy);
+            for(let k=-13;k<=13;k++){
+              const u=k*.0045,ox=-dy*u/len,oy=dx*u/len;
+              line(a[0]+ox,a[1]+oy,d[0]+ox,d[1]+oy,.0011,k<0?ink:accent);
+            }
+          }
+        }
+        const [x,y]=tip;
+        line(-1.54,y+.054,1.54,y+.054,.0018,ink);
+        for(let k=0;k<8;k++)line(x-.032,y+.025+k*.006,x+.032,y+.025+k*.006,.0014,ink);
+        line(x-.014,y+.026,x,y,.002,accent);line(x,y,x+.014,y+.026,.002,ink);
+        gl.useProgram(program);gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+        gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,count),gl.DYNAMIC_DRAW);
+        gl.drawArrays(gl.TRIANGLES,0,count/5);gl.bindVertexArray(null);
+      },dispose(){}
+    };
+  }
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint};
+  if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
+})();

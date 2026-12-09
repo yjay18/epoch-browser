@@ -569,6 +569,7 @@
         "pages/visualizer/paradox-act5.js",
         "pages/visualizer/paradox-act6.js",
         "pages/visualizer/paradox-act7.js",
+        "pages/visualizer/paradox-act8.js",
         "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
@@ -1098,7 +1099,9 @@
         "test/paradox-act5-score.js",
         "test/paradox-act6-score.js",
         "test/paradox-act7-score.js",
+        "test/paradox-act8-score.js",
         "test/paradox-act7-geometry.js",
+        "test/paradox-act8-geometry.js",
         "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
@@ -4820,6 +4823,7 @@
       "areas": ["internal-pages-docs","tests"],
       "edges": []
     },
+    "330": {"summary":"Plotter lines extends the Paradox score","areas":["voice-media","tests"],"edges":[{"kind":"amends","target":"327","scope":"Adds the eighth act"}]},
     "327": {
       "summary": "A folding paper city follows Shadow play and opens back into the architectural tower",
       "areas": ["voice-media", "tests"],
