@@ -9,11 +9,14 @@ function add(name, elements) {
   kits.push({name, section, elements: C.scene({v:2, elements:elements.map(e => C.translate(e,-box.x,-box.y))}).elements});
 }
 function shape(type,x,y,w,h,text='',extra={}) {
-  return {id:C.id(),type,x,y,w,h,stroke:'muted',width:1,rough:0,seed:1,font:'sans',...(text ? {text,size:16} : {}),...extra};
+  // wireframes stay muted; everywhere else labels read in ink
+  return {id:C.id(),type,x,y,w,h,stroke:section==='Wireframes'?'muted':'ink',width:1,rough:0,seed:1,font:'sans',...(text ? {text,size:16} : {}),...extra};
 }
 const line = (points, type='line') => ({...shape(type,0,0,0,0),...C.fromPoints(points)});
+// a connector bound to two shapes; C.rebind aims its ends
+const link = (a,b,extra={}) => ({...line([0,0,1,1],'arrow'),a:a.id,b:b.id,...extra});
 const note = (x,y,text,fill='yellow',w=144,h=100) => shape('sticky',x,y,w,h,text,{fill,stroke:'ink'});
-const frame = (x,y,w,h,text) => shape('frame',x,y,w,h,text);
+const frame = (x,y,w,h,text) => shape('frame',x,y,w,h,text,{stroke:'muted'});
 const rect = (x,y,w,h,text,fill) => shape('rect',x,y,w,h,text,fill ? {fill} : {});
 const circle = (x,y,d,text,fill) => shape('ellipse',x,y,d,d,text,{fill});
 const words = (x,y,w,text) => shape('text',x,y,w,24,text,{stroke:'ink'});
@@ -39,9 +42,8 @@ const starters = [
     ['Flow', 'Start -> Step -> Check?\nCheck? -> Done'],
     ['Architecture', 'flowchart LR\n  A([Client]) -->|HTTP| B[API Gateway]\n  B --> C{Auth?}\n  C -->|ok| D[(Database)]\n  C -. deny .-> E([401])'],
     ['Auth subgraph', 'flowchart TD\n  subgraph Auth Service\n    A[Login] --> B{MFA?}\n    B -->|yes| C[Verify OTP]\n  end\n  C --> D([Session])'],
-    ['Kanban flow', 'flowchart LR\n  subgraph Backlog\n    A[Audit] --- B[Spec]\n  end\n  subgraph In Progress\n    C[Build] --- D[Test]\n  end\n  subgraph Done\n    E[Ship]\n  end'],
     ['Tree', 'Root\n  Left\n    Leaf A\n    Leaf B\n  Right'],
-    ['Cycle', 'Plan -> Build -> Measure -> Learn -> Plan'],
+    ['Cycle', cycle],
     ['Pipeline', 'flowchart LR\n  A[/Input/] --> B[Transform] --> C[Validate] --> D[(Store)]'],
     ['Decision', 'flowchart TD\n  A[Request] --> B{Cached?}\n  B -->|hit| C([Return])\n  B -->|miss| D[(Origin)] --> C']
   ];
@@ -49,14 +51,26 @@ function diagram(name,source) {
   const parsed=C.mermaid(source), style={stroke:'ink',width:1,size:16,rough:0,font:'sans'};
   add(name,parsed ? C.mermaidElements(parsed,style,1,{x:0,y:0}) : C.flowElements(C.flow(source),style,1,{x:0,y:0}));
 }
-for (const [name,source] of starters) diagram(name,source);
+// four steps round a loop, each arrow bound to its steps
+function cycle() {
+  const steps=['Plan','Build','Measure','Learn'].map((t,i)=>{const a=-Math.PI/2+i*Math.PI/2;return shape('pill',Math.cos(a)*150-58,Math.sin(a)*92-22,116,44,t,{fill:'blue'});});
+  return C.rebind([...steps.map((s,i)=>link(s,steps[(i+1)%4])),...steps]);
+}
+for (const [name,source] of starters) typeof source==='function' ? add(name,source()) : diagram(name,source);
 diagram('Sequence diagram','sequenceDiagram\n  Client->>Desk: Request slot\n  Desk-->>Client: Confirm time');
-diagram('ER diagram','erDiagram\n  PROJECT ||--o{ TASK : contains');
-diagram('State machine','Idle -> Running -> Paused -> Running\nRunning -> Finished');
+diagram('ER diagram','erDiagram\n  PROJECT ||--o{ TASK : contains\n  PROJECT {\n    string name\n    date due\n  }\n  TASK {\n    string title\n    bool done\n  }');
+add('State machine',(()=>{
+  const state=(x,y,t)=>shape('rect',x,y,112,44,t,{round:true,fill:'blue'});
+  const start=shape('ellipse',0,13,18,18,'',{fill:'ink',solid:true}), idle=state(58,0,'Idle'), run=state(210,0,'Running'), end=state(362,0,'Finished'), pause=state(210,112,'Paused');
+  return C.rebind([link(start,idle),link(idle,run),link(run,end),link(run,pause,{pa:[.3,1],pb:[.3,0]}),link(pause,run,{pa:[.7,0],pb:[.7,1]}),start,idle,run,end,pause]);
+})());
 diagram('Org chart','Studio\n  Research\n    Field team\n  Design\n    Workshop');
 for(const count of [2,3]) add('Venn ('+(count===2?'two':'three')+' circles)',[circle(0,0,148,'Learn','blue'),circle(90,0,148,'Make','teal'),...(count===3?[circle(45,94,148,'Share','purple')]:[])]);
 for(const name of ['Funnel','Pyramid']) add(name,['Explore','Review','Choose'].map((text,i)=>{const j=name==='Funnel'?i:2-i;return rect(j*34,i*46,240-j*68,40,text,['blue','teal','green'][i]);}));
-add('Swimlanes',['Request','Review','Delivery'].flatMap((t,i)=>[frame(0,i*110,444,84,t),rect(16+i*126,i*110+18,130,56,['Submit brief','Check scope','Hand over'][i],'blue')]));
+add('Swimlanes',(()=>{
+  const steps=['Submit brief','Check scope','Hand over'].map((t,i)=>rect(16+i*155,i*110+18,128,48,t,'blue')), down={route:'elbow',pa:[.5,1],pb:[.5,0]};
+  return C.rebind([...['Request','Review','Delivery'].map((t,i)=>frame(0,i*110,470,84,t)),link(steps[0],steps[1],down),link(steps[1],steps[2],down),...steps]);
+})());
 add('Fishbone',[line([0,72,430,72],'arrow'),...['People','Process','Tools','Materials'].flatMap((t,i)=>{const x=76+Math.floor(i/2)*148,y=i%2?144:0;return [line([x,y,x+56,72]),words(x-60,y,96,t)];})]);
 const matrix=(titles)=>titles.map((t,i)=>rect(i%2*158,Math.floor(i/2)*90,154,86,t,['green','blue','yellow','muted'][i]));
 add('Quadrant chart',matrix(['Build now','Explore','Maintain','Revisit']));

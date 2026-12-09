@@ -525,9 +525,9 @@ async function mount(root, api, id, { page = false } = {}) {
       const item = pending.get(target), key = JSON.stringify([paper,pal,hand,document.fonts.status]);
       let variants = previews.get(item);
       if (!variants) { variants = new Map(); previews.set(item,variants); }
-      if (!variants.has(key)) variants.set(key,picture(item.elements,220,undefined,true));
+      if (!variants.has(key)) variants.set(key,picture(item.elements,220,undefined,true,pal,1.5));
       const src = variants.get(key);
-      if (src) target.firstChild.src = src;
+      if (src) target.firstChild.srcset = src + ' 2x';
       observer.unobserve(target);
     }
   },{root:shelf});
@@ -555,6 +555,7 @@ async function mount(root, api, id, { page = false } = {}) {
         const b = el('button','draw-lib-item'), img = el('img');
         b.type='button'; b.title=item.name; b.setAttribute('aria-label',item.name);
         img.alt=''; img.draggable=false; b.draggable=true; b.append(img); grid.append(b);
+        if (!['Stickers','Labels','Sticky notes'].includes(section)) b.append(el('span','draw-lib-name',item.name));
         pending.set(b,item); observer.observe(b);
         b.onclick=()=>placePiece(item);
         b.ondragstart=e=>{

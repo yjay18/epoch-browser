@@ -12,5 +12,5 @@ for (const {section,name,elements} of kits) {
   assert(elements.every(e=>e.w<=4000 && e.h<=4000 && C.K(e)===1),key);
   if(section==='Stickers') assert(elements.length===1 && elements[0].type==='text',key);
 }
-assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(kits,it=>it.section)).map(([k,v])=>[k,v.length])),{Stickers:40,Labels:24,'Sticky notes':12,Diagrams:21,Planning:14,Wireframes:23});
+assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(kits,it=>it.section)).map(([k,v])=>[k,v.length])),{Stickers:40,Labels:24,'Sticky notes':12,Diagrams:20,Planning:14,Wireframes:23});
 console.log(kits.length+' Library pieces passed');

@@ -107,7 +107,7 @@ The isolated audit samples at most 120 text elements without exporting text, sel
 
 §142 supersedes §141's hide and detached-text exemptions: baseline measurements include hide candidates, and each pass exempts matching elements only while actually hidden. Roots, body, main landmarks, focusable controls and ancestors containing them cannot be hide scopes. Detached elements keep their baseline slots only through judged replacements with matching tag/role and similar direct text; DOM position breaks ties. Replacements take priority over new content within the 120-element sample and 2,400-text-node scan. Missing or ambiguous replacements, lost baseline coverage or zero non-exempt text samples make a pass inconclusive and unsuccessful. Newly matching hidden elements receive the same exemption as initial matches; revealed elements are judged normally.
 
-§329: Search the Library by name. Click a piece to centre it in the view or drag it to the canvas. Yours contains saved selections. Stickers, Labels, Sticky notes, Planning, Diagrams and Wireframes ship with Dot.
+§329: Search the Library by name. Click a piece to centre it in the view or drag it to the canvas. Yours contains saved selections. Stickers, Labels, Sticky notes, Planning, Diagrams and Wireframes ship with Dot. Thumbnails keep each piece at no more than three-quarter size and shrink only to fit, so labels and buttons stay comparable; templates (Yours, Planning, Diagrams, Wireframes) show their name under the picture.
 
 §169: on the canvas a connector end dropped on a corner or side middle is pinned there (`pa`, `pb`) and stays put when shapes move; the Library holds reusable pieces for the profile; hovering shows what a press would do.
 

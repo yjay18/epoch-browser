@@ -31,7 +31,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       check('329 seven Library sections',!!await until(()=>run("document.querySelectorAll('.draw-lib-heading').length===7")));
       check('329 saved pieces survive opening',JSON.stringify(store.drawings.library())===JSON.stringify(old));
       const filter=value=>run(`(()=>{const s=document.querySelector('.draw-lib-search');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('input'));return [...document.querySelectorAll('.draw-lib-item')].map(b=>b.title);})()`);
-      check('329 search spans sections',JSON.stringify(await filter('kanban'))===JSON.stringify(['Kanban','Kanban flow']));
+      check('329 search spans sections',JSON.stringify(await filter('idea'))===JSON.stringify(['Idea','Idea','Idea']));
       await filter('');
       await run("document.querySelector('.draw-lib-item[title=Heart]').click(); DotDraw.flush()");
       const state=await run('DotDraw.state()'), heart=els(board.id)[0];
