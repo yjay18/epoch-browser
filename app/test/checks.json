@@ -71,6 +71,7 @@
   "node migrate.js",
   "node takeover.js",
   "node page-capture.js",
+  "node devtools.js",
   "node page-selection.js",
   "node replays.js",
   "node test/phaseD.js",

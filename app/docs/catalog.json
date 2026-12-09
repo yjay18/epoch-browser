@@ -232,6 +232,7 @@
         "chat-title.js",
         "contents-wait.js",
         "context-compact.js",
+        "devtools.js",
         "page-context.js",
         "page-document.js",
         "pages/chat-consent.css",
@@ -4824,6 +4825,13 @@
       "summary": "Steering and follow-ups in chat and the agent panel",
       "areas": ["chat-agent","shell-ipc"],
       "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
+    },
+    "323": {
+      "summary": "Developer tools for agents after a per-site Yes",
+      "areas": [
+        "chat-agent"
+      ],
+      "edges": []
     },
     "321": {
       "summary": "Mistral (Vibe keys) is paid, never Free mode or $0",

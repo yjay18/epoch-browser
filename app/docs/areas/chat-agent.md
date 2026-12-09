@@ -95,6 +95,7 @@ The page checks file size before reading bytes or sending IPC; main independentl
 - [chat-title.js](../../chat-title.js) — Request-only chat titles: never part of the pinned prompt or retained transcript.
 - [contents-wait.js](../../contents-wait.js) — Bound a WebContents operation to its renderer lifetime; late answers cannot complete it twice.
 - [context-compact.js](../../context-compact.js) — Shared request compaction. The default /do path retains its original ordering and hand-back rules.
+- [devtools.js](../../devtools.js) — §323: developer tools for agents. One debugger attachment per page shared with other modules &#40;never detached here, like page-capture&#41;; console and…
 - [page-context.js](../../page-context.js) — Chat metadata and automatic reads are separate from the browsing agent&#39;s field-only read policy.
 - [page-document.js](../../page-document.js) — Main-frame commits define a document; History API and fragment changes do not.
 - [pages/chat-consent.css](../../pages/chat-consent.css) — §322: a Yes/No card reads as part of Dot&#39;s reply: no box or accent bar, an orange dot while Dot waits, one capsule for No and Yes

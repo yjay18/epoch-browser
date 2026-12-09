@@ -14850,3 +14850,22 @@ applies without a model refresh.
 Docked chat required a matching renderer live pointer to send while busy. Main refused ordinary sends during a stream and deleted unread notes after the last step. Main now routes running sends into steering, declines waiting cards and recovers unread notes at completion. Consent cards record the reply offset when asked.
 
 The panel hid the field during runs, discarded submissions while busy and retained exchanges only for /ask and /tldr. The shell now accepts follow-ups during work. The /do loop consumes window-bound owner notes and accepts up to four previous exchanges as conversation context.
+
+## 323. Developer tools for agents, asked first
+
+The owner asked that agents can use the console, network log and element inspector for debugging, after asking. One
+main-process module, `devtools.js`, does the work for Dot's chat agent, the /do agent and outside agents on the MCP
+bridge; each agent adds only its tool definitions, its own Yes card and dispatch. A page's buffers start when an owner
+(a chat turn, a /do run or an MCP connection) first uses it, and clear when its last owner releases it.
+
+Several modules attach `webContents.debugger`. Developer tools reuse an existing attachment, never detach (page-capture
+already keeps the debugger attached for the page's life: attaching and detaching raced other clients) and never send
+`Runtime.disable` (teach relies on Runtime). After another module detaches, the next call re-attaches and re-enables
+Runtime, Log and Network; events in between are lost. `Runtime.enable` replays console messages the page logged
+before. Inspect enables DOM and CSS for one call and disables them after, like page-capture, so no style or DOM events
+stream between calls.
+
+Header values named authorization, cookie or set-cookie, or matching token, secret, session, auth, API key, CSRF or
+password, become `[redacted]`; so do values under such keys (plus card, CVV, CVC and OTP) in JSON and form bodies and
+URL queries. Bodies are text types only, at most 64 KB; inspected markup drops input values, textarea text and option
+selection; every result is capped at 64 KB.
