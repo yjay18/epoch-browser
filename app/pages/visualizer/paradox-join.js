@@ -1,6 +1,6 @@
 /*
  * Paradox — one continuous eight-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
- * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book) with seven
+ * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book, Act VIII: Plotter lines) with eight
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
@@ -8,7 +8,8 @@
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
  *   5 -> 6  The inked nave is a shadow cast by pointed paper hoops.
  *   6 -> 7  The paper room opens into a miniature book.
- *   7 -> 1  An ink tower rises from the last spread into the eclipse.
+ *   7 -> 8  The open last page carries the first two plotter strokes.
+ *   8 -> 1  A pen scan draws the tower under the eclipse.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -565,7 +566,7 @@ void main() { o = texture(uImage, v_uv); }`);
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
         //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6 | 7, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '8to1', p: 0..1, outPose?, inPose? }`
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '7to8' | '8to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
