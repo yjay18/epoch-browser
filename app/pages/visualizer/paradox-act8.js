@@ -177,6 +177,15 @@ void main(){
             }
           }
         }
+        if(opts.handoff?.role==='out'){
+          // Follow the same serpentine scan as the contour mask in the join.
+          const phase=opts.handoff.p,scan=ease((phase-.10)/.30)*65;
+          const frac=scan-Math.floor(scan),u=Math.floor(scan)%2?1-frac:frac;
+          const sx=(2*(.17+.66*u)-1)*aspect/zoom,sy=(2*(.08+.79*Math.min(1,Math.floor(scan)/64))-1)/zoom;
+          const det=1-.12*tilt;
+          const travel=ease(phase/.10)*(1-ease((phase-.40)/.16));
+          tip=[tip[0]+((sx-.12*sy)/det-tip[0])*travel,tip[1]+((sy-tilt*sx)/det-tip[1])*travel];
+        }
         const [x,y]=tip;
         const shadow=[.64,.58,.49],steel=[.39,.35,.30];
         for(const rail of [-1.50,1.50]){

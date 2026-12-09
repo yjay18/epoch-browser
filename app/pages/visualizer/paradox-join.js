@@ -340,8 +340,9 @@ void main() {
     texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
   float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
   spread=mix(spread,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed*rise);
-  float row=floor(v_uv.y*64.);
-  float run=mod(row,2.)<1.?v_uv.x:1.-v_uv.x;
+  vec2 scan=clamp((v_uv-vec2(.17,.08))/vec2(.66,.79),0.,1.);
+  float row=floor(scan.y*64.);
+  float run=mod(row,2.)<1.?scan.x:1.-scan.x;
   float written=1.-smoothstep(rise*65.-.1,rise*65.+.1,row+run);
   vec3 sketch=mix(spread,shade,matte*written);
   sketch=mix(sketch,uInk,clamp(outline*.83*written,0.,.82));
