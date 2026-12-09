@@ -723,7 +723,7 @@ function create(c = {}) {
     }).catch(() => edits.keep());
   }
   /** One instant owner turn, with the same inline consent path as model tool calls. */
-  async function instant(p, text, nonce, sender, ownerWindow, sent = {}) {
+  async function instant(p, text, nonce, sender, ownerWindow, sent = {}, pageTabs = tabsOf()) {
     let chat = null;
     if (p.chatId != null) {
       chat = chats.find(c => c.id === p.chatId);
@@ -812,7 +812,7 @@ function create(c = {}) {
     }
     // a simple command ("open youtube", "search for X") runs at once on the visible browser: no model call, no key needed
     if (!continuation && !attached.length && !p.selectionId && prof && p.lab !== true && !/^\/lab\s/i.test(text) && require('./agent').quickIntent(text)) {
-      const done = await instant(p, text, nonce, sender, ownerWindow, sent);
+      const done = await instant(p, text, nonce, sender, ownerWindow, sent, pageTabs);
       if (done) return done;
     }
     const { sel, err } = choose(

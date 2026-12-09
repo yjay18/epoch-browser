@@ -16,6 +16,12 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+Outside agents can open a ghost as a background tab in their own regular profile window with ghost_open visible. The tab keeps its ghost id and session. Owner input pauses the connection until hand-back.
+
+Outside agents attach checked local file snapshots to top-level file inputs. Settings → Outside agents lists removable folder grants for each agent. Files outside granted folders require owner approval.
+
+- Ghost reads include choice controls, their current choice and up to 50 options. Use ghost_select for native lists, radio groups and linked pickers. Open other pickers with ghost_click and click their option. Supply within for repeated labels. Payment and secret controls are refused.
+
 - Outside agents can read console messages, network requests and element styles, run code and send protocol commands on their own ghosts. The bridge remembers Yes and No per host until disconnect, and protocol overrides last until then. Run code is the bridge’s only script tool. For network details, pass the ghost in `id` and the request in `requestId`.
 
 §17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 moves up to eight eligible chat-owned web pages in the chat tab’s space on expansion, including the most recently used one. Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip. Other owner tabs need the existing checked request or Yes-card consent before moving in; Open as tab reverses the move. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extension-free twins.
@@ -40,6 +46,7 @@ Picking page content, attaching a page image and attaching a file share pruning:
 
 <!-- generated:files:start -->
 - [chat-viewer.js](../../chat-viewer.js) — Chat-owned ghost pages. Only a full chat document can bind or position its viewer.
+- [ghost-upload.js](../../ghost-upload.js) — Local file snapshots for the outside-agent upload card.
 - [ghost.js](../../ghost.js) — Ghost-tab manager: hidden WebContentsViews that AIs &#40;Dot&#39;s own agent, plugins, MCP&#41; drive instead of the owner&#39;s visible tabs. Ghosts are VISIBLE…
 - [page-capture.js](../../page-capture.js) — Shared isolated-world probe and main-process pixel masks. No field values are read.
 - [page-selection.js](../../page-selection.js) — Owner-only picker in a separate trusted view. Attachment bytes stay in memory in the sending window.

@@ -48,6 +48,8 @@ let server = null;
 let sockFile = null;
 let discoveryFile = null;
 const conns = new Set();
+const uploadSlots = new Map();
+const uploadDenials = new WeakMap();
 let asking = null; // the one approval card on screen at a time: { conn, p }
 
 function defaults() {
@@ -169,6 +171,7 @@ function onLine(conn, line) {
   const { id, method, params } = msg;
   // MCP cancellation: a request the client gave up on (often a held call timing out) must never run later
   if (method === 'notifications/cancelled' && params && (typeof params.requestId === 'string' || Number.isInteger(params.requestId))) {
+    if (conn.upload?.reqId === params.requestId) conn.upload.ctrl.abort();
     if (conn.cancelled.size < 1000) conn.cancelled.add(params.requestId);
     return;
   }
@@ -237,6 +240,7 @@ const usedGhosts = conn => [...conn.ghosts.entries()].sort((a, b) => (conn.used.
 function taskOf(conn) {
   if (conn.task && conn.task.state() !== 'ended') return conn.task;
   conn.task = deps.takeover.task({ profile: conn.profile, owner: conn.name, ownerKind: 'mcp', label: conn.name,
+    onStop: () => { for (const h of conn.ghosts.values()) if (h.usesVisibleTab && h.tabId != null) h.close(); },
     tabs: () => usedGhosts(conn), images: () => conn.shot });
   return conn.task;
 }
@@ -268,6 +272,7 @@ async function go(h, input, profile) {
 /** A ghost page op's {ok, ...} -> an MCP result. */
 function pageResult(r) {
   if (r && r.ok) return text(r);
+  if (r?.error === 'ambiguous') return { ...text(r), isError:true };
   const options = r && Array.isArray(r.options) && r.options.length ? ` · on the page: ${r.options.join(' | ')}` : '';
   return toolError(((r && (r.message || r.error)) || 'failed') + options);
 }
@@ -290,7 +295,7 @@ async function call(conn, name, a, meta, reqId) {
   }
   if (!hb && conn.handBack) { hb = conn.handBack; conn.handBack = null; }
   else conn.handBack = null;
-  try { r = await tk.busy(runTool(conn, name, a, tk)); } // a call in flight when a pause is asked finishes normally
+  try { r = await tk.busy(runTool(conn, name, a, tk, reqId)); } // a call in flight when a pause is asked finishes normally
   catch (e) {
     if (e && e.code === 'stopped') return toolError('stopped by the owner');
     if (!hb) throw e;
@@ -299,15 +304,97 @@ async function call(conn, name, a, meta, reqId) {
   return hb ? withHandBack(r, hb) : r;
 }
 
-async function runTool(conn, name, a, tk) {
+const size = n => n < 1024 ? n + '\u00a0bytes' : n < 1048576 ? Math.round(n / 1024) + '\u00a0KB' : (n / 1048576).toFixed(1) + '\u00a0MB'; // never split from its number
+async function upload(conn, h, a, tk, reqId) {
+  const P = conn.profile;
+  if (uploadSlots.has(P)) return toolError('busy');
+  const ctrl = new AbortController();
+  const signal = AbortSignal.any([ctrl.signal, conn.ctrl.signal]);
+  const unsubscribe = tk.onPauseWanted(() => ctrl.abort());
+  conn.upload = { reqId, ctrl };
+  uploadSlots.set(P, ctrl);
+  try {
+    const policy = require('./ghost-upload');
+    const url = h.url();
+    const document = h.document?.();
+    const site = new URL(url).origin;
+    if (!/^https?:/.test(site)) return toolError('Open a website first');
+    const args = { field:short(a.field, MAX_STR), within:short(a.within, MAX_STR), token:require('node:crypto').randomUUID() };
+    if (!args.field) return toolError('Choose a file field');
+    const reg = registry.of(P);
+    const guard = () => {
+      if (signal.aborted || conn.cancelled.has(reqId) || tk.state() !== 'running') throw Error('cancelled');
+      if (!reg.isActive(conn.agentId) || !deps.windowOf(P) || !require('./profiles').isUnlocked(P) ||
+          !require('./settings-store').aiOn()) throw Error('cancelled');
+      if (h.url() !== url || h.document?.() !== document || h.navigating?.()) throw Error('the page changed');
+      require('./agent').assertAgentSite(url, P);
+    };
+    guard();
+    const result = await h.upload('start', { ...args, count:a.files?.length }, guard);
+    if (!result?.ok) return pageResult(result);
+    const data = await require('node:fs/promises').realpath(ctx.userData);
+    const files = await policy.snapshots(a.files, data);
+    const folder = policy.commonFolder(files, data);
+    const granted = () => {
+      const folders = reg.list().find(row => row.id === conn.agentId)?.folders || [];
+      return files.every(f => folders.some(dir => policy.grantable(dir, data) && policy.inside(f.path, dir)));
+    };
+    const denied = uploadDenials.get(P) || new Set();
+    uploadDenials.set(P, denied);
+    const key = JSON.stringify([conn.agentId, site, files.map(f => f.path).sort()]);
+    if (denied.has(key)) return toolError('declined');
+    guard();
+    let once = false;
+    if (!granted()) {
+      const choices = [{id:'once', label:'Allow once'}];
+      if (folder) choices.push({id:'always', label:'Always allow ' + folder});
+      choices.push({id:'deny', label:'Deny'});
+      const answer = await pc(P).prompt({kind:'mcp-upload', origin:conn.name, text:['wants to upload ' + (files.length === 1 ? 'a file' : files.length + ' files') + ' to ' + site + '. Allow?', ...files.map(f => f.path + ' (' + size(f.bytes.length) + ')')].join('\n'),
+        choices, safe:'expired'}, {signal, timeoutMs:APPROVAL_MS});
+      guard();
+      if (answer === 'deny') { denied.add(key); return toolError('declined'); }
+      once = answer === 'once';
+      if (!once) {
+        if (answer !== 'always' || !folder) return toolError('expired');
+        reg.folder(conn.agentId, folder, true);
+        pc(P).sendTo('settings','mcp:update',{agents:reg.list()});
+      }
+    }
+    const authorised = () => {
+      guard();
+      if (!once && !granted()) throw Error('cancelled');
+    };
+    for (const f of files) {
+      authorised();
+      const stage = await h.upload('stage', {...args, name:path.basename(f.path), type:require('./local-file-session').TYPES[path.extname(f.path).slice(1).toLowerCase()] || '', data:f.bytes.toString('base64')}, authorised);
+      if (!stage?.ok) return pageResult(stage);
+    }
+    return pageResult(await h.upload('finish', args, authorised));
+  } finally {
+    unsubscribe();
+    delete conn.upload;
+    uploadSlots.delete(P);
+  }
+}
+
+async function runTool(conn, name, a, tk, reqId) {
   const G = ghostsOf(conn.profile);
   if (name === 'routine_list') return text({ routines: require('./routines').catalog(conn.profile).map(r => ({ name: r.name, goal: r.description })) });
   // scheduled: the same notification Yes, Pause all and unattended gates as a timed run
   if (name === 'routine_run') return text(await require('./routines').run(conn.profile, short(a.name, 64), { parameters: a.parameters || {}, scheduled: true, signal: conn.ctrl.signal }));
   if (name === 'ghost_open') {
-    const h = await G.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
+    const visible = a.visible === true;
+    const W = visible && deps.windowOf(conn.profile);
+    if (visible && (!W?.tabs || !W.win || W.win.isDestroyed() || W.profile?.id !== conn.profile.id || W.profile.incognito || conn.profile.incognito))
+      throw fail('no-window', 'Open a regular window in this agent’s profile first');
+    const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true,
+      onEnd: reason => { if (reason === 'gone' && tk.wantsPause()) tk.end(); } }), owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
       isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
+    if (visible) {
+      const shown = G.surface(h.id, { activate: false });
+      if (!shown.ok) { h.close(); throw fail(shown.error, shown.message); }
+    }
     conn.ghosts.set(String(h.id), h);
     conn.used.set(String(h.id), ++conn.useSeq);
     h.report(`opened by ${conn.name}`);
@@ -340,12 +427,17 @@ async function runTool(conn, name, a, tk) {
       }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS })) === 'allow',
       host => h.report(require('./agent').stepWords(name, a, { host }))));
   }
+  if (name === 'ghost_upload') return upload(conn, h, a, tk, reqId);
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
   if (name === 'ghost_click') {
     const t = short(a.text, MAX_STR);
     h.report(`click · ${short(t, 80)}`);
-    return pageResult(await h.click(t));
+    return pageResult(await h.click(t, short(a.within, MAX_STR)));
+  }
+  if (name === 'ghost_select') {
+    h.report(`select · ${short(a.field, 80)}`);
+    return pageResult(await h.select(short(a.field, MAX_STR), short(a.option, MAX_STR), short(a.within, MAX_STR)));
   }
   if (name === 'ghost_type') {
     const t = String(a.text == null ? '' : a.text).slice(0, MAX_STR), into = short(a.into, MAX_STR);
@@ -430,6 +522,7 @@ async function selfCheck() {
         exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
         navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
+        select: async (field, option, within) => ({ok:true, field, option, within}),
         click: async t => { log.ops.push('click:' + t); return /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
         type: async (into, t) => { log.ops.push('type:' + t); return /pass/i.test(into) ? { ok: false, error: 'refused', message: 'refused: password or payment field' } : { ok: true, field: into }; },
         screenshot: async () => ({ ok: true, mime: 'image/jpeg', data: 'AAAA', width: 1, height: 1 }),
@@ -485,6 +578,7 @@ async function selfCheck() {
     assert.ok(r.isError && /Dot is not running/.test(body(r)), JSON.stringify(r));
 
     const { socket } = await start(fakeCtx, over);
+    await checkUploadGuards(tmp);
     // Dot opened later: the SAME bridge now reaches it. An unanswered approval card is "not yet", never a "no"
     answers = [];
     r = await b.tool('ghost_list');
@@ -555,6 +649,7 @@ async function selfCheck() {
     assert.equal(JSON.parse(body(await b.tool('ghost_read', { id }))).text, 'Fixture tangerine');
     assert.ok((await b.tool('ghost_read', { id: 999 })).isError, 'unknown id');
     assert.deepEqual(JSON.parse(body(await b.tool('ghost_list'))).ghosts.map(g => g.id), [id]);
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_select',{id,field:'Rating',option:'None',within:'Violence'}))), {ok:true,field:'Rating',option:'None',within:'Violence'});
     r = await b.tool('ghost_click', { id, text: 'Buy now' });
     assert.ok(r.isError && /never pay/.test(body(r)), 'a refused page op is an error result');
     assert.match(body(await b.tool('ghost_click', { id, text: 'nope' })), /not-found · on the page: Details/);
@@ -715,6 +810,69 @@ async function selfCheck() {
 
 // electron mcp-server.js : end to end against a real test-mode Dot (main.js via --smoke, throwaway profile): the real
 // bridge, the real approval card answered through the shell, real ghost/agent/autofill modules and a local fixture page.
+async function checkUploadGuards(data) {
+  const assert = require('node:assert/strict');
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const policy = require('./ghost-upload');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dot-uploads-')));
+  const P = { id:'fixture', dir:data };
+  const id = registry.of(P).approve({ name:'fixture', tokenHash:registry.hashToken('fixture') });
+  const a = {files:[path.join(dir,'sample')], field:'Attachment'};
+  const context = ctx;
+  try {
+    await fs.writeFile(a.files[0], 'checked');
+    const blocked = async file => assert.rejects(policy.snapshots([file],data));
+    for (const root of [os.homedir(),path.dirname(os.homedir()),'/',path.join(os.homedir(),'Library'),data,'/System',path.join(dir,'.hidden')]) {
+      assert.equal(policy.commonFolder([{path:path.join(root,'sample')}],data),null);
+    }
+    await fs.symlink(a.files[0],path.join(dir,'sym'));
+    await blocked(path.join(dir,'sym'));
+    await fs.symlink(dir,path.join(dir,'alias'));
+    await blocked(path.join(dir,'alias','sample'));
+    await fs.link(a.files[0],path.join(dir,'hard'));
+    await blocked(a.files[0]);
+    await fs.unlink(path.join(dir,'hard'));
+    await fs.mkdir(path.join(dir,'.hidden'));
+    await fs.writeFile(path.join(dir,'.hidden','f'),'hidden');
+    await blocked(path.join(dir,'.hidden','f'));
+    await fs.writeFile(path.join(dir,'.env'),'hidden');
+    await blocked(path.join(dir,'.env'));
+    await fs.writeFile(path.join(dir,'large'),'');
+    await fs.truncate(path.join(dir,'large'),25*1024*1024+1);
+    await blocked(path.join(dir,'large'));
+    await blocked(dir);
+    require('node:child_process').execFileSync('mkfifo',[path.join(dir,'fifo')]);
+    await blocked(path.join(dir,'fifo'));
+    await assert.rejects(policy.snapshots(Array(21).fill(a.files[0]),data));
+    for (const action of ['pause','stop','disconnect','cancel','navigate','expired']) {
+      const conn = {profile:P, name:'fixture', agentId:id, ctrl:new AbortController(), cancelled:new Set(), hello:true};
+      const tk = deps.takeover.task({profile:P,owner:'fixture',ownerKind:'mcp'});
+      let url = 'https://fixture.test/';
+      const h = {url:() => url, upload(op) { assert.equal(op,'start'); return {ok:true}; }};
+      let shown, reply;
+      const ready = new Promise(resolve => { shown = resolve; });
+      ctx = {...context, prompt(req,{signal}) {
+        shown();
+        return new Promise(resolve => { reply = resolve; signal.addEventListener('abort',() => resolve(req.safe),{once:true}); });
+      }};
+      try {
+        const pending = upload(conn,h,a,tk,7).catch(e => toolError(e.message));
+        await Promise.race([ready,pending.then(r => { throw Error('upload card missing ' + r.content[0].text); })]);
+        assert.match((await upload({...conn,agentId:'other'},h,a,tk,8)).content[0].text,/busy/);
+        if (action === 'pause') deps.takeover.pause(P,{taskId:tk.id});
+        if (action === 'stop') deps.takeover.stop(P,tk.id);
+        if (action === 'disconnect') conn.ctrl.abort();
+        if (action === 'cancel') onLine(conn,JSON.stringify({method:'notifications/cancelled',params:{requestId:7}}));
+        if (action === 'navigate') { url += 'next'; reply('once'); }
+        if (action === 'expired') reply('expired');
+        const result = await pending;
+        assert.match(result.content[0].text,action === 'navigate' ? /page changed/ : action === 'expired' ? /expired/ : /cancelled/);
+      } finally { tk.end(); }
+    }
+  } finally { ctx = context; await fs.rm(dir,{recursive:true,force:true}); }
+}
+
 // Ghost checks are reported as skipped while ghost.js is a stub.
 async function e2e() {
   const fs = require('node:fs');
@@ -733,7 +891,20 @@ async function e2e() {
     setTimeout(() => process.exit(failed.length ? 1 : 0), 3000);
   };
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
-  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>'); });
+  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
+    <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
+    <label>Attachment<input type="file" onchange="ftype.textContent='type '+this.files[0].type; this.files[0].text().then(text => document.title=text)"></label><p id="ftype"></p>
+    <iframe srcdoc="<input type=file aria-label=Embedded>"></iframe>
+    <select aria-label="Country" onchange="document.title=this.value"><option>Portugal</option><option>France</option></select>
+    <button role="combobox" aria-label="Fruit" aria-controls="fruits" onclick="fruits.hidden=false">Choose</button>
+    <div role="listbox" id="fruits" hidden><div role="option" onclick="document.title='apple'">Apple</div></div>
+    <button role="combobox" aria-label="Colour" onclick="blue.hidden=false">Colour</button>
+    <div role="option" id="blue" hidden onclick="document.title='blue'">Blue</div>
+    <form><input autocomplete="cc-number"><select aria-label="Delivery"><option>Post</option></select></form>
+    <button role="combobox" aria-label="Changing" aria-controls="late" onclick="this.replaceWith(this.cloneNode()); late.hidden=false">Changing</button>
+    <div role="listbox" id="late" hidden><div role="option" onclick="document.title='stale'">Old option</div></div>
+    <fieldset><legend>Violence</legend><label><input type="radio" name="violence" onchange="document.title='violence'">None</label></fieldset>
+    <fieldset><legend>Language</legend><label><input type="radio" name="language" onchange="document.title='language'">None</label></fieldset>`); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
   let child;
@@ -807,6 +978,57 @@ async function e2e() {
       check('ghost_screenshot returns a JPEG', shot.content[0].type === 'image' && shot.content[0].mimeType === 'image/jpeg' && shot.content[0].data.length > 100, body(shot) || shot.content[0].type);
       check('password field refused', (await tool('ghost_type', { id, text: 'x', into: 'Password' })).isError);
       check('card number refused', (await tool('ghost_type', { id, text: '4242 4242 4242 4242' })).isError);
+      const page = async () => JSON.parse(body(await tool('ghost_read',{id})));
+      const select = (field,option) => tool('ghost_select',{id,field,option});
+      const click = (text,within) => tool('ghost_click',{id,text,within});
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dot-uploads-')));
+      try {
+        fs.mkdirSync(path.join(dir,'approved'));
+        const first = path.join(dir,'approved','sample.txt');
+        const other = path.join(dir,'outside','sample.txt');
+        fs.mkdirSync(path.dirname(other));
+        fs.writeFileSync(first,'checked');
+        fs.writeFileSync(other,'outside');
+        const upload = (file,field='Attachment') => tool('ghost_upload',{id,files:[file],field});
+        const respond = async choice => {
+          const ask = await card();
+          if (!ask) throw Error('missing upload card');
+          await S('window.dot.prompt.reply(' + JSON.stringify(ask.id) + ',' + JSON.stringify(choice) + ')');
+          return ask;
+        };
+        check('frame upload requires takeover',body(await upload(first,'Embedded')).includes('request_takeover'));
+        const once = upload(first);
+        await respond('once');
+        check('allow once sets the selected file',!(await once).isError && (await page()).title === 'checked');
+        check('attached file keeps its type',(await page()).text.includes('type text/plain'));
+        const pending = upload(first);
+        const shown = await card();
+        check('upload card has site, full path and size',shown?.text.includes(new URL(BASE).origin) && shown.text.includes(first + ' (7\u00a0bytes)'));
+        fs.writeFileSync(first,'replacement');
+        await S('window.dot.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
+        check('upload installs the checked bytes',!(await pending).isError && (await page()).title === 'checked');
+        check('approved folder skips card',!(await upload(first)).isError && (await page()).title === 'replacement');
+        const old = upload(other);
+        const oldCard = await card();
+        await require('./ghost').get(id).navigate(BASE);
+        await S('window.dot.prompt.reply(' + JSON.stringify(oldCard?.id) + ',"once")');
+        check('reloaded upload document is stale',body(await old).includes('page changed') && (await page()).title === 'Fixture');
+        const outside = upload(other);
+        await respond('deny');
+        check('outside file asks and denial sends nothing',(await outside).isError && (await page()).title === 'Fixture');
+        check('decline remembered',body(await upload(other)).includes('declined'));
+      } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+      const controls = (await page()).controls;
+      check('read lists safe controls', controls.some(c => c.label === 'Country' && c.value === 'Portugal') && !JSON.stringify(controls).includes('Password'));
+      check('payment form list hidden and refused', !controls.some(c => c.label === 'Delivery') && (await select('Delivery','Post')).isError);
+      check('replaced picker refused', /the picker changed; read the page again/.test(body(await select('Changing','Old option'))) && (await page()).title !== 'stale');
+      check('native choice fires change', !(await select('Country','France')).isError && (await page()).title === 'France');
+      check('linked picker opens and chooses', !(await select('Fruit','Apple')).isError && (await page()).title === 'apple');
+      check('unlinked picker uses two clicks', /ghost_click/.test(body(await select('Colour','Blue'))) && !(await click('Colour')).isError && !(await click('Blue')).isError && (await page()).title === 'blue');
+      check('repeated radio label refused', /ambiguous/.test(body(await click('None'))) && (await page()).title === 'blue');
+      check('within selects correct row', !(await click('None','Language')).isError && (await page()).title === 'language');
+      check('radio group fires change', !(await select('Violence','None')).isError && (await page()).title === 'violence');
+      check('visible payment label refused', (await click('Continue')).isError && (await page()).title === 'violence');
       check('payment click refused', (await tool('ghost_click', { id, text: 'Buy now' })).isError && !/paid/.test(JSON.parse(body(await tool('ghost_read', { id }))).title));
       check('ghost_click clicks', !(await tool('ghost_click', { id, text: 'Delete account' })).isError && JSON.parse(body(await tool('ghost_read', { id }))).title === 'deleted');
       const lg = tool('login', { id });
@@ -822,9 +1044,26 @@ async function e2e() {
       check('ghost_close', !(await tool('ghost_close', { id })).isError && !require('./ghost').get(id));
       // pass 4.5 (17.6.3, integrator): Pause holds the next call over the real bridge; hand back returns it with the hand-back
       const tk = require('./takeover'), Pm = require('./profiles').lastUsed();
-      const id2 = JSON.parse(body(await tool('ghost_open', { url: BASE }))).id;
-      const pz = await S(`dot.takeover.pause('pause')`);
-      check('pause from the bar reaches the outside agent\'s task', pz && pz.ok && pz.tasks.some(t => t.ownerKind === 'mcp'), pz);
+      const tabs = require('./tabs').of(Pm), before = tabs.activeId();
+      const agent = registry.list().find(a => a.name === 'e2e-agent');
+      const reg = registry.of(Pm);
+      const oldWindowOf = deps.windowOf;
+      try {
+        deps.windowOf = P => ({ ...oldWindowOf(P), profile: { ...P, incognito: true } });
+        const refused = await tool('ghost_open', { visible: true });
+        check('private window refuses visible ghost', refused.isError && /regular window/.test(body(refused)));
+      } finally { deps.windowOf = oldWindowOf; }
+      reg.setIsolated(agent.id, true);
+      const id2 = JSON.parse(body(await tool('ghost_open', { url: BASE, visible: true }))).id;
+      reg.setIsolated(agent.id, false);
+      const listed = JSON.parse(body(await tool('ghost_list'))).ghosts.find(g => g.id === id2);
+      const shown = require('./ghost').of(Pm).get(id2).tabId;
+      check('visible ghost opens in background and stays listed', listed && tabs.activeId() === before && shown !== before && tabs.has(shown));
+      check('signed-out agent keeps its disposable session', listed?.isolated && !tabs.wcOf(shown).session.isPersistent());
+      tabs.activate(shown);
+      tabs.wcOf(shown).emit('input-event', {}, { type: 'mouseDown' });
+      const pz = { ok: true, tasks: tk.list(Pm) };
+      check('owner click pauses the visible ghost', pz && pz.ok && pz.tasks.some(t => t.ownerKind === 'mcp' && t.state === 'paused'), pz);
       let heldDone = false;
       const held = tool('ghost_read', { id: id2 }).then(x => { heldDone = true; return x; });
       await new Promise(r => setTimeout(r, 1200));
@@ -841,6 +1080,10 @@ async function e2e() {
       await S(`dot.takeover.stop(${JSON.stringify(tid)})`);
       const sr = await held2;
       check('stop while paused: the held call says "stopped by the owner"', sr && sr.isError && /stopped by the owner/.test(body(sr)), sr);
+      const closeId = JSON.parse(body(await tool('ghost_open', { url: BASE, visible: true }))).id;
+      tabs.close(require('./ghost').of(Pm).get(closeId).tabId);
+      const closed = await tool('ghost_read', { id: closeId });
+      check('closing visible tab tells agent it closed', closed.isError && /closed/.test(body(closed)));
       for (const t of require('./tabs').of(Pm).list().tabs.filter(x => x.url === BASE)) require('./tabs').of(Pm).close(t.id); // the owner kept the surfaced tab
     }
     // revoke: the live connection drops; the reconnect needs approval again (timeout -> deny)

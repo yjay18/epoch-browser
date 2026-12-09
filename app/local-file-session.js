@@ -117,4 +117,4 @@ function create(profile, roots = new Set()) {
     for (const method of ['clearStorageData', 'clearCache', 'clearAuthCache', 'closeAllConnections']) ses[method]().catch(() => {});
   } };
 }
-module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses), below, volumeRoot };
+module.exports = { create, grant, resolve, handler, restoreRoots, isSession: ses => sessions.has(ses), below, volumeRoot, TYPES };

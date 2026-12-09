@@ -32,7 +32,7 @@ function readRows(dir) {
   const data = store.readJson(path.join(dir, FILE), 1024 * 1024);
   const rows = data && data.v === 1 && Array.isArray(data.agents) ? data.agents : [];
   return rows.filter(a => a && ID.test(a.id) && typeof a.name === 'string' && HASH.test(a.tokenHash) && Number.isFinite(a.approvedAt))
-    .map(a => ({ id: a.id, name: cleanName(a.name), tokenHash: a.tokenHash, approvedAt: a.approvedAt, ...(a.revoked === true ? { revoked: true } : {}), ...(a.isolated === true ? { isolated: true } : {}) }))
+    .map(a => ({ id: a.id, name: cleanName(a.name), folders: Array.isArray(a.folders) ? a.folders.filter(f => typeof f === "string" && path.isAbsolute(f)) : [], tokenHash: a.tokenHash, approvedAt: a.approvedAt, ...(a.revoked === true ? { revoked: true } : {}), ...(a.isolated === true ? { isolated: true } : {}) }))
     .slice(-MAX_AGENTS);
 }
 
@@ -57,7 +57,7 @@ function create(c = {}) {
   function save() { if (dir) store.writePrivate(path.join(dir, FILE), JSON.stringify({ v: 1, agents })); }
 
   /** Renderer/settings-safe list: never the token or its hash. */
-  function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt, isolated: a.isolated === true })); }
+  function list() { return agents.filter(a => !a.revoked).map(a => ({ id: a.id, name: a.name, approvedAt: a.approvedAt, isolated: a.isolated === true, ...(a.folders?.length ? { folders:[...a.folders] } : {}) })); }
   /** §204: this agent's ghost tabs start signed out (a temporary session) instead of using the profile's sign-ins. */
   function setIsolated(id, on) { const a = agents.find(x => x.id === id && !x.revoked); if (!a || typeof on !== 'boolean') return false; if (on) a.isolated = true; else delete a.isolated; save(); return true; }
   const isIsolated = id => agents.some(a => a.id === id && !a.revoked && a.isolated === true);
@@ -91,7 +91,16 @@ function create(c = {}) {
   /** Verify a presented token against a stored hash, constant-time. @returns {object|null} the agent row, else null. */
   function verify(token) { return match(agents, token); }
 
-  return { profile: P, list, approve, revoke, setIsolated, isIsolated, isActive, verify, dispose() {} };
+  function folder(id, dir, add) {
+    const row = agents.find(a => a.id === id && !a.revoked);
+    if (!row) return false;
+    const folders = new Set(row.folders);
+    if (add) folders.add(dir); else folders.delete(dir);
+    row.folders = [...folders];
+    save();
+    return true;
+  }
+  return { profile: P, folder, list, approve, revoke, setIsolated, isIsolated, isActive, verify, dispose() {} };
 }
 
 const of = profiles.scoped(create);
@@ -124,7 +133,13 @@ const verify = t => legacy().verify(t);         // deprecated (pass 4.5)
 /** Settings only: mcp:list {}, mcp:revoke {id}, on the sender's profile. New-agent approval is a ctx.prompt card from mcp-server. */
 function register(ctx) {
   ctx.handle('mcp:list', (_p, { profile } = {}) => ({ ok: true, agents: of(profile).list() }), 'settings');
-  ctx.handle('mcp:set', ({ id, isolated }, { profile, ctx: pc } = {}) => { // §204
+  ctx.handle('mcp:set', ({ id, isolated, removeFolder }, { profile, ctx: pc } = {}) => { // §204
+    if (typeof removeFolder === 'string' && ID.test(id)) {
+      const reg = of(profile);
+      if (!reg.folder(id, removeFolder, false)) return { ok:false, error:'not-found' };
+      (pc || ctx).sendTo('settings','mcp:update',{agents:reg.list()});
+      return { ok:true };
+    }
     if (typeof id !== 'string' || !ID.test(id) || typeof isolated !== 'boolean') return { ok: false, error: 'bad-input' };
     const reg = of(profile);
     if (!reg.setIsolated(id, isolated)) return { ok: false, error: 'not-found' };

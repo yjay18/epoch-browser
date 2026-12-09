@@ -65,6 +65,10 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     /** the action already dispatched: a pause asked meanwhile freezes the task when it settles */
     busy: p => busy(T, p),
     wantsPause: () => T.state === 'pausing' || T.state === 'paused',
+    onPauseWanted: fn => {
+      if (T.handle.wantsPause() || T.stopped) fn(); else T.wants.push(fn);
+      return () => { T.wants = T.wants.filter(f => f !== fn); };
+    },
     whenPauseWanted: () => (T.handle.wantsPause() || T.stopped ? Promise.resolve() : new Promise(r => T.wants.push(r))),
     request: reason => request(T, reason),
     handoff: (page, kind, probe) => handoff(T, page, kind, probe),
@@ -357,17 +361,17 @@ const OWNER_INPUT = new Set(['mouseDown', 'rawKeyDown', 'keyDown']);
  * tabs' input hook (main): a running Dot task (chat, Ask, /do) that works in visible tab tabId pauses itself, exactly as
  * Pause does (the action in flight finishes first), and the bar and the chat offer Hand back.
  */
-function onOwnerInput(tabId, input, P) {
+function onOwnerInput(tabId, input, P, manager) {
   if (!input || input.trusted !== true || input.visible !== true || !OWNER_INPUT.has(input.type)) return false;
   if (/^(raw)?keyDown$/.test(input.type) && Array.isArray(input.modifiers) && input.modifiers.some(m => ['meta', 'control', 'ctrl', 'command', 'cmd'].includes(m))) return false;
-  return pauseTab(tabId, P);
+  return pauseTab(tabId, P, manager);
 }
 /** Explicitly pause tasks using this tab; callers must attest to owner input before calling. */
-function pauseTab(tabId, P) {
+function pauseTab(tabId, P, manager) {
   let hit = false;
   for (const T of tasks.values()) {
-    if (!sameProfile(T, P) || T.state !== 'running' || T.ownerKind !== 'agent') continue;
-    if (!usedPages(T, true).some(p => p && !p.isGhost && p.tabId === tabId)) continue;
+    if (!sameProfile(T, P) || T.state !== 'running') continue;
+    if (!usedPages(T, true).some(p => T.ownerKind === 'mcp' ? p.usesVisibleTab?.(tabId, manager) : !p.isGhost && p.tabId === tabId)) continue;
     T.auto = true;
     wantPause(T, { mode: 'pause', why: 'owner', front: false }); // the tab is the one on screen already
     hit = true;

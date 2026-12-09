@@ -6,7 +6,7 @@
     const [sites, cookies] = reach.split(/, including /i);
     return [sites && sites[0].toUpperCase() + sites.slice(1), cookies && 'Read ' + cookies].filter(Boolean);
   }
-  const needsSheet = (p, width, available) => p?.kind === 'extension' && p.choices.some(c => c.id === 'add') || width > available;
+  const needsSheet = (p, width, available) => p?.kind === 'mcp-upload' || p?.kind === 'extension' && p.choices.some(c => c.id === 'add') || width > available;
   if (typeof module === 'object') { module.exports = { permissions, needsSheet }; return; }
   if (new URLSearchParams(location.search).get('surface') || isRail || isSplit) return;
   const css = el('link'); css.rel = 'stylesheet'; css.href = 'consent-sheet.css'; document.head.append(css);

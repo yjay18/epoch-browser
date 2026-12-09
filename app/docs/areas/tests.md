@@ -307,6 +307,7 @@ Persistent Home fixtures release hosted dashboard renderers with `test/home-harn
 - [test/shotMotionShell.js](../../test/shotMotionShell.js) — Supplemental motion frames; synthetic renderer data in the shot run&#39;s throwaway profile only.
 - [test/shotSketch.js](../../test/shotSketch.js) — One capture of Sketch to change &#40;§184&#41;: the page&#39;s masked picture with the owner&#39;s marks and the note bar.
 - [test/shotTrail.js](../../test/shotTrail.js) — One capture of the trail map &#40;§182&#41; under Back: a tab that went back and took another way.
+- [test/shotUploadCard.js](../../test/shotUploadCard.js) — §324: the outside-agent upload card in both themes, with synthetic paths; runs only via DOT&#95;SHOT&#95;PASSES=passUploadCard.
 - [test/shotW10Notes.js](../../test/shotW10Notes.js) — One dark workspace scene with a nested tree and the production rendered editor.
 - [test/shotW10NotesPanel.js](../../test/shotW10NotesPanel.js) — Exactly one light scene of the native Notes editor beside a local web page.
 - [test/shotW16NotesA.js](../../test/shotW16NotesA.js) — Four integrator captures: formatting and find/code in both Looks, plus the native panel.
