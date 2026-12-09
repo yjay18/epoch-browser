@@ -349,7 +349,7 @@ async function runTool(conn, name, a, tk) {
     return pageResult(await h.click(t, short(a.within, MAX_STR)));
   }
   if (name === 'ghost_select') {
-    h.report('select');
+    h.report(`select · ${short(a.field, 80)}`);
     return pageResult(await h.select(short(a.field, MAX_STR), short(a.option, MAX_STR), short(a.within, MAX_STR)));
   }
   if (name === 'ghost_type') {

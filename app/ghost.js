@@ -469,7 +469,7 @@ function handleOf(g) {
       emitSoon();
     },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
-    read: () => exec(`({...(${require('./agent').READ_PAGE_JS}), controls:${inPage('controls', {})}})`),
+    read: () => exec(`({...(${require('./agent').READ_PAGE_JS}), controls:(() => { try { return ${inPage('controls', {})}; } catch { return []; } })()})`),
     devtools: () => { alive(); return wc; },
     capture: () => { alive(); return require('./page-capture').capture(wc); },
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
