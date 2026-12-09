@@ -353,7 +353,7 @@ function createWindow(P, { fill, body, bounds } = {}) {
     // autofill watches for sign-in forms; takeover's See mode records navigations and re-injects its recorder (17.6.6)
     onNavigated: (id, url) => { if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; navExtras.onNavigated(id, url, P); require('./highlights').onNavigated(id, url, P, m); autofill.onNavigated(id, url, P); takeover.onNavigated(id, url, P); },
     // only native clicks/keys in the task's visible page pause it; the same input opens the owner's autofill list (42)
-    onInput: (id, i) => { takeover.onOwnerInput(id, i, P); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
+    onInput: (id, i) => { takeover.onOwnerInput(id, i, P, m); if (require('./local-file-session').isSession(m.wcOf(id)?.session)) return; autofill.onOwnerInput(id, i, P); ownerFill.onInput(id, i, { P, tabs: m, win, prefs: OFFSCREEN }); },
     onHomeReady: id => { startPage.apply(P, id); visualizer.sync(W); },
     onSpaceChange: (from, to) => { if (!require('./home-themes').usesHost(P)) pluginHost.startTransition(P, from, to); },
     onDashboard: (from, to) => pluginHost.startTransition(P, from, to), // 17.8.3: the profile's start-page prefs on every home load

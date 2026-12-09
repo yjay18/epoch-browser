@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+Outside agents can open a ghost as a background tab in their own regular profile window with ghost_open visible. The tab keeps its ghost id and session. Owner input pauses the connection until hand-back.
+
 Outside agents attach checked local file snapshots to top-level file inputs. Settings → Outside agents lists removable folder grants for each agent. Files outside granted folders require owner approval.
 
 - Ghost reads include choice controls, their current choice and up to 50 options. Use ghost_select for native lists, radio groups and linked pickers. Open other pickers with ghost_click and click their option. Supply within for repeated labels. Payment and secret controls are refused.

@@ -14904,3 +14904,5 @@ seconds for the page to answer, so a page hung by its own script cannot hold a t
 Outside agents select native options, linked listbox options and radio buttons in isolated world 1001. Ambiguous click and selection targets require a narrower label or containing section. Payment checks inspect every available name.
 
 Chunk B adds ghost_upload. The bridge snapshots plain local files before consent and binds the transfer to the original document and file input in isolated world 1001. Folder grants belong to one registry id in one profile and can be removed in Settings.
+
+Chunk C. Outside agents can open a ghost as a background tab in their own regular profile window with ghost_open visible. The tab keeps its ghost id and session. Owner input pauses the connection until hand-back.

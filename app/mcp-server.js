@@ -240,6 +240,7 @@ const usedGhosts = conn => [...conn.ghosts.entries()].sort((a, b) => (conn.used.
 function taskOf(conn) {
   if (conn.task && conn.task.state() !== 'ended') return conn.task;
   conn.task = deps.takeover.task({ profile: conn.profile, owner: conn.name, ownerKind: 'mcp', label: conn.name,
+    onStop: () => { for (const h of conn.ghosts.values()) if (h.usesVisibleTab && h.tabId != null) h.close(); },
     tabs: () => usedGhosts(conn), images: () => conn.shot });
   return conn.task;
 }
@@ -382,9 +383,18 @@ async function runTool(conn, name, a, tk, reqId) {
   // scheduled: the same notification Yes, Pause all and unattended gates as a timed run
   if (name === 'routine_run') return text(await require('./routines').run(conn.profile, short(a.name, 64), { parameters: a.parameters || {}, scheduled: true, signal: conn.ctrl.signal }));
   if (name === 'ghost_open') {
-    const h = await G.open({ owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
+    const visible = a.visible === true;
+    const W = visible && deps.windowOf(conn.profile);
+    if (visible && (!W?.tabs || !W.win || W.win.isDestroyed() || W.profile?.id !== conn.profile.id || W.profile.incognito || conn.profile.incognito))
+      throw fail('no-window', 'Open a regular window in this agent’s profile first');
+    const h = await G.open({ ...(visible && { manager: W.tabs, window: W.win, visibleAgentTab: true,
+      onEnd: reason => { if (reason === 'gone' && tk.wantsPause()) tk.end(); } }), owner: conn.name, ownerKind: 'mcp', space: deps.space(conn.profile),
       isolated: a.isolated === true || !!(conn.agentId && deps.registry.isolated?.(conn.profile, conn.agentId)) || deps.isolatedDefault(conn.profile), taskCount: conn.ghosts.size });
     if (conn.closed) { h.close(); throw fail('stopped', 'the agent disconnected'); } // never leave an orphan ghost behind
+    if (visible) {
+      const shown = G.surface(h.id, { activate: false });
+      if (!shown.ok) { h.close(); throw fail(shown.error, shown.message); }
+    }
     conn.ghosts.set(String(h.id), h);
     conn.used.set(String(h.id), ++conn.useSeq);
     h.report(`opened by ${conn.name}`);
@@ -1034,9 +1044,26 @@ async function e2e() {
       check('ghost_close', !(await tool('ghost_close', { id })).isError && !require('./ghost').get(id));
       // pass 4.5 (17.6.3, integrator): Pause holds the next call over the real bridge; hand back returns it with the hand-back
       const tk = require('./takeover'), Pm = require('./profiles').lastUsed();
-      const id2 = JSON.parse(body(await tool('ghost_open', { url: BASE }))).id;
-      const pz = await S(`dot.takeover.pause('pause')`);
-      check('pause from the bar reaches the outside agent\'s task', pz && pz.ok && pz.tasks.some(t => t.ownerKind === 'mcp'), pz);
+      const tabs = require('./tabs').of(Pm), before = tabs.activeId();
+      const agent = registry.list().find(a => a.name === 'e2e-agent');
+      const reg = registry.of(Pm);
+      const oldWindowOf = deps.windowOf;
+      try {
+        deps.windowOf = P => ({ ...oldWindowOf(P), profile: { ...P, incognito: true } });
+        const refused = await tool('ghost_open', { visible: true });
+        check('private window refuses visible ghost', refused.isError && /regular window/.test(body(refused)));
+      } finally { deps.windowOf = oldWindowOf; }
+      reg.setIsolated(agent.id, true);
+      const id2 = JSON.parse(body(await tool('ghost_open', { url: BASE, visible: true }))).id;
+      reg.setIsolated(agent.id, false);
+      const listed = JSON.parse(body(await tool('ghost_list'))).ghosts.find(g => g.id === id2);
+      const shown = require('./ghost').of(Pm).get(id2).tabId;
+      check('visible ghost opens in background and stays listed', listed && tabs.activeId() === before && shown !== before && tabs.has(shown));
+      check('signed-out agent keeps its disposable session', listed?.isolated && !tabs.wcOf(shown).session.isPersistent());
+      tabs.activate(shown);
+      tabs.wcOf(shown).emit('input-event', {}, { type: 'mouseDown' });
+      const pz = { ok: true, tasks: tk.list(Pm) };
+      check('owner click pauses the visible ghost', pz && pz.ok && pz.tasks.some(t => t.ownerKind === 'mcp' && t.state === 'paused'), pz);
       let heldDone = false;
       const held = tool('ghost_read', { id: id2 }).then(x => { heldDone = true; return x; });
       await new Promise(r => setTimeout(r, 1200));
@@ -1053,6 +1080,10 @@ async function e2e() {
       await S(`dot.takeover.stop(${JSON.stringify(tid)})`);
       const sr = await held2;
       check('stop while paused: the held call says "stopped by the owner"', sr && sr.isError && /stopped by the owner/.test(body(sr)), sr);
+      const closeId = JSON.parse(body(await tool('ghost_open', { url: BASE, visible: true }))).id;
+      tabs.close(require('./ghost').of(Pm).get(closeId).tabId);
+      const closed = await tool('ghost_read', { id: closeId });
+      check('closing visible tab tells agent it closed', closed.isError && /closed/.test(body(closed)));
       for (const t of require('./tabs').of(Pm).list().tabs.filter(x => x.url === BASE)) require('./tabs').of(Pm).close(t.id); // the owner kept the surfaced tab
     }
     // revoke: the live connection drops; the reconnect needs approval again (timeout -> deny)

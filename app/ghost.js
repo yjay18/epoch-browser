@@ -359,7 +359,7 @@ function thumbRound() {
  * isolated omitted = the settings default (ghost.session); space omitted = the current space.
  * onEnd(reason) runs once when the ghost goes away: 'closed' (handle/close), 'stop' (owner), 'takeover', 'gone'.
  */
-function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, embedded = false, manager, window } = {}) {
+function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, profile, visibleAgentTab = false, embedded = false, manager, window } = {}) {
   const P = profile || fallbackP(), win = window || ctx && winOf(P);
   if (!win) throw codeErr('internal', 'no window yet');
   if (!embedded && ownerKind === 'agent' && require('./settings-store').of(P).get('backgroundAgent')?.enabled === false) throw codeErr('refused', 'Background agent is off');
@@ -385,7 +385,7 @@ function open({ owner, ownerKind = 'agent', space, isolated, taskCount, onEnd, p
     contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, disableDialogs: true, nodeIntegrationInSubFrames: true, additionalArguments: require('./streaming').pageArgs(true, P?.incognito === true),
     disableHtmlFullscreenWindowResize: true } }); // pass FS: a ghost's page in full screen never takes the window full screen
   const g = { id: ++seq, profile: P, manager: manager || T(P), window, owner: who, ownerKind, space: sp, isolated: pick.isolated, step: '', cost: 0, url: '', title: '',
-    embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
+    visibleAgentTab, embedded, view, wc: view.webContents, ses, twin, hold, gate: null, listeners: [], onEnd: typeof onEnd === 'function' ? onEnd : null, capturing: false };
   try { require('./profiles').tag(g.wc, P); } catch {} // 17.3.2: every WebContents Dot makes names its profile
   g.closed = new Promise((_, reject) => { g.kill = reject; });
   g.closed.catch(() => {});
@@ -444,7 +444,8 @@ function handleOf(g) {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
     /** set once the owner kept it as a normal tab at hand back: the visible tab it is (takeover brings that forward) */
-    get tabId() { return g.kept ? g.shownAs : g.viewerTabId; },
+    get tabId() { return g.kept || g.visibleAgentTab ? g.shownAs : g.viewerTabId; },
+    usesVisibleTab: (id, manager) => g.visibleAgentTab && ghosts.has(g.id) && g.shownAs === id && g.manager === manager,
     set tabId(id) { g.viewerTabId = id; },
     document: () => require('./page-document').track(wc).token,
     navigating: () => require('./page-document').navigating(wc),
@@ -554,7 +555,7 @@ function end(g, reason, destroy = true) {
  * A surfaced ghost is the owner's tab while paused, so it is not a ghost here. */
 function ownerOf(wc) {
   if (!wc) return null;
-  for (const g of ghosts.values()) if (g.wc === wc && g.shownAs == null) return { owner: g.owner, ownerKind: g.ownerKind };
+  for (const g of ghosts.values()) if (g.wc === wc && (g.shownAs == null || g.visibleAgentTab)) return { owner: g.owner, ownerKind: g.ownerKind };
   return null;
 }
 
