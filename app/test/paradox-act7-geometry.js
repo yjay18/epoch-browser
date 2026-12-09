@@ -48,9 +48,9 @@ function clear(panels,context){
     }
   }
 }
-function panels(theta,i=4,p=.55,beat=158){
+function panels(theta,i=4,p=.55,beat=158,impulse=0){
   const result=[];
-  scene({i,p,beat,kick:0,snare:0,theta},(points,style,uv,tag,mount)=>{
+  scene({i,p,beat,kick:impulse,snare:impulse,drop:impulse,theta},(points,style,uv,tag,mount)=>{
     if(mount)result.push({points,mount,tag});
   });
   return result;
@@ -112,6 +112,8 @@ for(let j=0;j<=96;j++){
     lengths.forEach((v,n)=>v.forEach((length,k)=>near(length,ref[n][k],'turning panel '+n)));
   }
   clear(panels(Math.PI,4,p,176+p*44),'tab '+j);
+  // During closure the tower is parked and the audio impulse offsets its drive.
+  clear(panels(undefined,6,p,288+p*48,1),'closure on kick '+j);
 }
 // Read the actual square landing meshes, then project their separation
 // through the scored camera. A mismatched stair or camera breaks the lock.
