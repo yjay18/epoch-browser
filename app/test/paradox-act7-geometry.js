@@ -1,7 +1,7 @@
 /* Rigid cut panels, their hinges, and the swept V and parallel linkages. */
 'use strict';
 const assert=require('node:assert/strict');
-const {scene,linkage,fold,gutterV,gutterBox}=require('../pages/visualizer/paradox-act7');
+const {scene,linkage,fold,gutterV,gutterBox,camera}=require('../pages/visualizer/paradox-act7');
 const delta=(a,b)=>a.map((v,i)=>v-b[i]);
 const distance=(a,b)=>Math.hypot(...delta(a,b));
 const near=(a,b,context)=>assert.ok(Math.abs(a-b)<1e-7,context+' '+a+' != '+b);
@@ -103,4 +103,20 @@ for(let j=0;j<=96;j++){
   clear(panels(Math.PI,2,p,52+p*44),'turn '+j);
   clear(panels(Math.PI,4,p,176+p*44),'tab '+j);
 }
+// Read the actual square landing meshes, then project their separation
+// through the scored camera. A mismatched stair or camera breaks the lock.
+const landings=panels(Math.PI,5,.5,254).filter(({points})=>
+  points.length===4 && points.every(v=>Math.abs(v[1]-points[0][1])<1e-8) &&
+  Math.abs(distance(points[0],points[1])-.38)<1e-8 && Math.abs(distance(points[1],points[2])-.38)<1e-8);
+assert.equal(landings.length,5);
+const centre=panel=>panel.points[0].map((_,k)=>panel.points.reduce((sum,v)=>sum+v[k],0)/4);
+const separation=delta(centre(landings.at(-1)),centre(landings[0]));
+function projectedGap(progress){
+  const [yaw,pitch]=camera(5,progress,220+68*progress);
+  const direction=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
+  return Math.hypot(...cross(direction,separation));
+}
+assert.ok(Math.abs(separation[1])>1);
+near(projectedGap(.5),0,'registered stair ends');
+assert.ok(projectedGap(.1)>.15 && projectedGap(.93)>.15);
 console.log('Pop-up book checked '+count+' cut panels across 91 opening angles, attached gutter hinges and separated linkage cheeks ok.');

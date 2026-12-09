@@ -88,6 +88,15 @@
         }
       }
     }
+    // The flyleaf wraps the hollow joint from one page block to the other.
+    // Its tangent follows the cover, leaving a continuous paper corner for VI.
+    place=v=>v;
+    for(let j=0;j<12;j++){
+      const a=leftRot*j/12,b=leftRot*(j+1)/12;
+      const seam=(r,z)=>leaf([0,-.142,z],r);
+      poly([seam(a,-3.6),seam(b,-3.6),seam(b,3.6),seam(a,3.6)],page,
+        [[0,-3.6],[0,-3.6],[0,3.6],[0,3.6]]);
+    }
     for(let n=0;n<12;n++){
       const a=PI*n/12,b=PI*(n+1)/12;
       place=v=>v;
