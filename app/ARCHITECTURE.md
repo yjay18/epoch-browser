@@ -14898,3 +14898,7 @@ Allow, and the bridge self-test still keeps every other script, payment, key, va
 is allowed, code can press any button there, including payment buttons the click tools refuse; the card and the Allow
 text say the code can click and type. Bridge overrides last until the agent disconnects. Release waits at most two
 seconds for the page to answer, so a page hung by its own script cannot hold a turn open.
+
+## 324. Outside-agent bridge upgrade
+
+Outside agents select native options, linked listbox options and radio buttons in isolated world 1001. Ambiguous click and selection targets require a narrower label or containing section. Payment checks inspect every available name.

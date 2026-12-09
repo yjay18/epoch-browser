@@ -268,6 +268,7 @@ async function go(h, input, profile) {
 /** A ghost page op's {ok, ...} -> an MCP result. */
 function pageResult(r) {
   if (r && r.ok) return text(r);
+  if (r?.error === 'ambiguous') return { ...text(r), isError:true };
   const options = r && Array.isArray(r.options) && r.options.length ? ` · on the page: ${r.options.join(' | ')}` : '';
   return toolError(((r && (r.message || r.error)) || 'failed') + options);
 }
@@ -345,7 +346,11 @@ async function runTool(conn, name, a, tk) {
   if (name === 'ghost_click') {
     const t = short(a.text, MAX_STR);
     h.report(`click · ${short(t, 80)}`);
-    return pageResult(await h.click(t));
+    return pageResult(await h.click(t, short(a.within, MAX_STR)));
+  }
+  if (name === 'ghost_select') {
+    h.report('select');
+    return pageResult(await h.select(short(a.field, MAX_STR), short(a.option, MAX_STR), short(a.within, MAX_STR)));
   }
   if (name === 'ghost_type') {
     const t = String(a.text == null ? '' : a.text).slice(0, MAX_STR), into = short(a.into, MAX_STR);
@@ -430,6 +435,7 @@ async function selfCheck() {
         exec: async code => (String(code).startsWith('(function outline') ? { url: g.url, title: g.title, headings: [{ level: 1, text: g.title }], links: { count: 3, sample: ['Home'] }, buttons: { count: 2, sample: ['Buy now'] } } : assert.fail('MCP never runs raw page code')),
         navigate: async u => { g.url = u; g.title = 'Fixture'; return { ok: true, url: u }; },
         read: async () => ({ url: g.url, title: g.title, text: 'Fixture tangerine', clickables: ['Buy now', 'Details'] }),
+        select: async (field, option, within) => ({ok:true, field, option, within}),
         click: async t => { log.ops.push('click:' + t); return /buy/i.test(t) ? { ok: false, error: 'refused', message: 'outside agents never pay' } : /nope/.test(t) ? { ok: false, error: 'not-found', options: ['Details'] } : { ok: true, clicked: t }; },
         type: async (into, t) => { log.ops.push('type:' + t); return /pass/i.test(into) ? { ok: false, error: 'refused', message: 'refused: password or payment field' } : { ok: true, field: into }; },
         screenshot: async () => ({ ok: true, mime: 'image/jpeg', data: 'AAAA', width: 1, height: 1 }),
@@ -555,6 +561,7 @@ async function selfCheck() {
     assert.equal(JSON.parse(body(await b.tool('ghost_read', { id }))).text, 'Fixture tangerine');
     assert.ok((await b.tool('ghost_read', { id: 999 })).isError, 'unknown id');
     assert.deepEqual(JSON.parse(body(await b.tool('ghost_list'))).ghosts.map(g => g.id), [id]);
+    assert.deepEqual(JSON.parse(body(await b.tool('ghost_select',{id,field:'Rating',option:'None',within:'Violence'}))), {ok:true,field:'Rating',option:'None',within:'Violence'});
     r = await b.tool('ghost_click', { id, text: 'Buy now' });
     assert.ok(r.isError && /never pay/.test(body(r)), 'a refused page op is an error result');
     assert.match(body(await b.tool('ghost_click', { id, text: 'nope' })), /not-found · on the page: Details/);
@@ -733,7 +740,18 @@ async function e2e() {
     setTimeout(() => process.exit(failed.length ? 1 : 0), 3000);
   };
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
-  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>'); });
+  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
+    <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
+    <select aria-label="Country" onchange="document.title=this.value"><option>Portugal</option><option>France</option></select>
+    <button role="combobox" aria-label="Fruit" aria-controls="fruits" onclick="fruits.hidden=false">Choose</button>
+    <div role="listbox" id="fruits" hidden><div role="option" onclick="document.title='apple'">Apple</div></div>
+    <button role="combobox" aria-label="Colour" onclick="blue.hidden=false">Colour</button>
+    <div role="option" id="blue" hidden onclick="document.title='blue'">Blue</div>
+    <form><input autocomplete="cc-number"><select aria-label="Delivery"><option>Post</option></select></form>
+    <button role="combobox" aria-label="Changing" aria-controls="late" onclick="this.replaceWith(this.cloneNode()); late.hidden=false">Changing</button>
+    <div role="listbox" id="late" hidden><div role="option" onclick="document.title='stale'">Old option</div></div>
+    <fieldset><legend>Violence</legend><label><input type="radio" name="violence" onchange="document.title='violence'">None</label></fieldset>
+    <fieldset><legend>Language</legend><label><input type="radio" name="language" onchange="document.title='language'">None</label></fieldset>`); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
   let child;
@@ -807,6 +825,20 @@ async function e2e() {
       check('ghost_screenshot returns a JPEG', shot.content[0].type === 'image' && shot.content[0].mimeType === 'image/jpeg' && shot.content[0].data.length > 100, body(shot) || shot.content[0].type);
       check('password field refused', (await tool('ghost_type', { id, text: 'x', into: 'Password' })).isError);
       check('card number refused', (await tool('ghost_type', { id, text: '4242 4242 4242 4242' })).isError);
+      const page = async () => JSON.parse(body(await tool('ghost_read',{id})));
+      const select = (field,option) => tool('ghost_select',{id,field,option});
+      const click = (text,within) => tool('ghost_click',{id,text,within});
+      const controls = (await page()).controls;
+      check('read lists safe controls', controls.some(c => c.label === 'Country' && c.value === 'Portugal') && !JSON.stringify(controls).includes('Password'));
+      check('payment form list hidden and refused', !controls.some(c => c.label === 'Delivery') && (await select('Delivery','Post')).isError);
+      check('replaced picker refused', /the picker changed; read the page again/.test(body(await select('Changing','Old option'))) && (await page()).title !== 'stale');
+      check('native choice fires change', !(await select('Country','France')).isError && (await page()).title === 'France');
+      check('linked picker opens and chooses', !(await select('Fruit','Apple')).isError && (await page()).title === 'apple');
+      check('unlinked picker uses two clicks', /ghost_click/.test(body(await select('Colour','Blue'))) && !(await click('Colour')).isError && !(await click('Blue')).isError && (await page()).title === 'blue');
+      check('repeated radio label refused', /ambiguous/.test(body(await click('None'))) && (await page()).title === 'blue');
+      check('within selects correct row', !(await click('None','Language')).isError && (await page()).title === 'language');
+      check('radio group fires change', !(await select('Violence','None')).isError && (await page()).title === 'violence');
+      check('visible payment label refused', (await click('Continue')).isError && (await page()).title === 'violence');
       check('payment click refused', (await tool('ghost_click', { id, text: 'Buy now' })).isError && !/paid/.test(JSON.parse(body(await tool('ghost_read', { id }))).title));
       check('ghost_click clicks', !(await tool('ghost_click', { id, text: 'Delete account' })).isError && JSON.parse(body(await tool('ghost_read', { id }))).title === 'deleted');
       const lg = tool('login', { id });

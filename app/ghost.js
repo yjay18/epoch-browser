@@ -101,10 +101,13 @@ function ghostTool(op, a) {
     || acs(f).some(t => /^(current-password|new-password|one-time-code)$/.test(t)) || f.names.some(n => SECRET.test(clean(n)));
   if (op === 'kind') return { secret: secret(a), card: card(a), pay: PAY.test(clean(a.label)) }; // pure: the Node self-check
   const shown = el => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : el.getClientRects().length > 0);
-  const img = el => el.querySelector('img[alt]');
-  const clickNames = el => [el.getAttribute('aria-label'), el.innerText, el.value, el.title, img(el) && img(el).alt].map(clean).filter(Boolean);
-  const fieldNames = el => [el.getAttribute('aria-label'), ...Array.from(el.labels || [], l => l.innerText), el.getAttribute('placeholder'),
-    el.getAttribute('name'), el.title, el.id].map(clean).filter(Boolean); // never the field's value
+  const all = (root, selector) => Array.from(root.querySelectorAll(selector));
+  const refs = (el, attr) => clean(el.getAttribute(attr)).split(' ').map(id => document.getElementById(id)).filter(Boolean);
+  const aria = el => [el.getAttribute('aria-label'), refs(el, 'aria-labelledby').map(l => l.textContent).join(' '), ...refs(el,'aria-labelledby').map(l => l.textContent)];
+  const fieldNames = el => [...aria(el), ...Array.from(el.labels || [], l => l.innerText), el.getAttribute('placeholder'),
+    el.getAttribute('name'), el.title, el.id].map(clean).filter(Boolean);
+  const clickNames = el => [...aria(el), el.innerText, ...Array.from(el.labels || [], l => l.innerText), el.matches('input[type=button],input[type=submit],input[type=radio],input[type=checkbox],button,option') ? el.value : '',
+    el.title, el.getAttribute('alt'), ...all(el,'img[alt]').map(i => i.alt)].map(clean).filter(Boolean);
   const desc = el => ({ type: el.type, autocomplete: el.getAttribute('autocomplete'), names: fieldNames(el) });
   const pick = (els, want, names) => { // exact match first, then substring
     const q = clean(want).toLowerCase();
@@ -114,15 +117,121 @@ function ghostTool(op, a) {
   };
   const options = (els, names) => [...new Set(els.map(e => (names(e)[0] || '').slice(0, 80)).filter(Boolean))].slice(0, 40);
   const REFUSED = { ok: false, error: 'refused', message: 'outside agents never pay or enter payment details · the owner can take over' };
+  const quality = (names, query) => {
+    const q = clean(query).toLowerCase(), ns = names.map(n => clean(n).toLowerCase());
+    return !q ? 0 : ns.includes(q) ? 2 : ns.some(n => n.includes(q)) ? 1 : 0;
+  };
+  if (op === 'quality') return quality(a.names, a.query);
+  function bestMatches(hits) {
+    hits.sort((x, y) => y.q - x.q || y.w - x.w || y.distance - x.distance);
+    const first = hits[0];
+    return hits.filter(h => h.q === first.q && h.w === first.w && h.distance === first.distance);
+  }
+  if (op === 'rank') return bestMatches(a.hits);
+  const headings = 'legend,label,h1,h2,h3,h4,h5,h6,[role=heading]';
+  function scope(el, within) {
+    let best = [0, 0, ''];
+    for (let child = el, parent = el.parentElement, d = 1; parent && parent !== document.body; child = parent, parent = parent.parentElement, d++) {
+      const children = Array.from(parent.children);
+      const before = children.slice(0, children.indexOf(child));
+      const preceding = before.reverse().find(n => n.matches(headings) || n.querySelector(headings));
+      const heading = preceding && (preceding.matches(headings) ? preceding : all(preceding, headings).at(-1));
+      const own = Array.from(parent.childNodes).filter(n => n !== child && !n.querySelector?.(headings) && !n.matches?.(headings))
+        .map(n => n.innerText ?? n.textContent).join(' ');
+      const names = [...aria(parent), heading?.innerText, parent.querySelector(':scope > legend')?.innerText,
+        ...(children.filter(n => n !== child && n.matches('label') && !n.control).map(n => n.innerText)), own].map(clean).filter(Boolean);
+      const q = quality(names, within);
+      if (q > best[0]) best = [q, -d, names.find(n => quality([n], within) === q)];
+      if (!within && names.length) return [0, 0, names[0]];
+    }
+    return best;
+  }
+  function resolve(els, query, names, within) {
+    const hits = [];
+    for (const el of els) {
+      const q = quality(names(el), query);
+      if (!q) continue;
+      const [w, distance, context] = scope(el, within);
+      if (!within || w) hits.push({ el, q, w, distance, context });
+    }
+    const ties = bestMatches(hits);
+    const first = ties[0];
+    if (!first) return { ok:false, error:'not-found', options:options(els, names) };
+    if (ties.length > 1) return { ok:false, error:'ambiguous', message:'Add within to identify the control.', candidates:ties.slice(0,5).map(h =>
+      [names(h.el)[0], h.context].filter(Boolean).map(n => clean(n).slice(0,60)).join(' · ')) };
+    return { el:first.el };
+  }
+  const blocked = el => {
+    const form = el.form || el.closest('form');
+    return secret(desc(el)) || clickNames(el).some(n => PAY.test(n)) || (form && Array.from(form.elements).some(f => card(desc(f))));
+  };
+  const sensitive = el => blocked(el) || (el.control && blocked(el.control)) ||
+    Array.from(el.labels || []).some(blocked) || (el.closest('[role=radiogroup],fieldset') &&
+      secret({ names: [el.closest('[role=radiogroup],fieldset').querySelector(':scope > legend')?.textContent,
+        ...aria(el.closest('[role=radiogroup],fieldset'))] }));
+  const radio = '[role=radio],input[type=radio]';
+  const picker = '[role=combobox],[aria-haspopup=listbox]';
+  const boxes = el => [...new Set([...refs(el,'aria-controls'), ...refs(el,'aria-owns')])].filter(n => n.matches('[role=listbox]'));
+  const ready = el => shown(el) && !el.matches(':disabled,[aria-disabled=true]');
   if (op === 'click') {
-    const els = Array.from(document.querySelectorAll('a, button, [role=button], input[type=submit], input[type=button], summary, label')).filter(shown);
-    const el = pick(els, a.target, clickNames);
-    if (!el) return { ok: false, error: 'not-found', options: options(els, clickNames) };
-    const label = (clickNames(el)[0] || clean(a.target)).slice(0, 80), form = el.form || el.closest('form');
-    if (PAY.test(label) || (form && Array.from(form.elements).some(f => card(desc(f))))) return REFUSED;
-    el.scrollIntoView({ block: 'center' });
+    const els = all(document,'a,button,[role=button],input[type=submit],input[type=button],summary,label,[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],' + radio + ',' + picker)
+      .filter(el => ready(el) && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]')));
+    const hit = resolve(els,a.target,clickNames,a.within);
+    if (!hit.el) return hit;
+    const el = hit.el;
+    if (sensitive(el)) return REFUSED;
+    el.scrollIntoView({ block:'center' });
     el.click();
-    return { ok: true, clicked: label };
+    return { ok:true, clicked:(clickNames(el)[0] || clean(a.target)).slice(0,80) };
+  }
+  if (op === 'controls' || op === 'select') {
+    const groups = new Map();
+    for (const el of all(document,radio).filter(shown)) {
+      const container = el.closest('[role=radiogroup],fieldset');
+      const key = container || (el.name && Array.from(groups.keys()).find(k => k.name === el.name && k.form === el.form)) || el;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(el);
+    }
+    const fields = [...new Set([...all(document,'select,' + picker).filter(shown), ...groups.keys()])];
+    const labels = el => [groups.has(el) && el.matches(radio) && el.name, ...aria(el), el.querySelector(':scope > legend')?.innerText, ...fieldNames(el), el.matches(picker) && el.innerText].filter(Boolean);
+    const choices = el => groups.get(el) || (el.options ? Array.from(el.options) : boxes(el).flatMap(b => all(b,'[role=option]')));
+    const choiceNames = el => el.tagName === 'OPTION' ? [el.label] : [...clickNames(el), ...fieldNames(el)];
+    if (op === 'controls') return fields.filter(el => !sensitive(el) && (groups.has(el) || el.options || boxes(el).length || el.hasAttribute('aria-controls') || el.hasAttribute('aria-owns')) && !boxes(el).some(sensitive)).map(el => {
+      const opts = choices(el).filter(o => !sensitive(o));
+      const current = opts.find(o => o.selected || o.checked || o.matches('[aria-selected=true],[aria-checked=true]'));
+      return { label:clean(labels(el)[0]), options:opts.slice(0,50).map(o => clean(choiceNames(o)[0])), value:current ? clean(choiceNames(current)[0]) : '' };
+    });
+    const hit = resolve(fields,a.field,labels,a.within);
+    if (!hit.el) {
+      if (hit.error === 'not-found') return { ...hit, message:'Field not found. Open a custom picker with ghost_click, then click the option.' };
+      return hit;
+    }
+    const el = hit.el;
+    if (sensitive(el) || !ready(el)) return REFUSED;
+    const choose = () => {
+      if (!ready(el)) return REFUSED;
+      const options = choices(el).filter(o => !o.matches(':disabled,[aria-disabled=true]') && (el.options || shown(o)));
+      const match = resolve(options,a.option,choiceNames,'');
+      if (!match.el) return match;
+      if (sensitive(el) || sensitive(match.el)) return REFUSED;
+      if (el.options) {
+        el.selectedIndex = match.el.index;
+        el.dispatchEvent(new Event('input',{ bubbles:true }));
+        if (!el.isConnected || sensitive(el)) return REFUSED;
+        el.dispatchEvent(new Event('change',{ bubbles:true }));
+      } else match.el.click();
+      return { ok:true, selected:clean(choiceNames(match.el)[0]) };
+    };
+    if (el.options || groups.has(el)) return choose();
+    if (!el.getAttribute('aria-controls') && !el.getAttribute('aria-owns')) return {ok:false,error:'unsupported',message:'Open the picker with ghost_click, then click the option.'};
+    return (async () => {
+      if (!choices(el).some(shown)) el.click();
+      const until = Date.now()+2000;
+      while (el.isConnected && !choices(el).some(shown) && Date.now()<until) await new Promise(r => setTimeout(r,40));
+      if (!el.isConnected) return {ok:false,error:'changed',message:'the picker changed; read the page again'};
+      if (boxes(el).some(sensitive)) return REFUSED;
+      return choose();
+    })();
   }
   if (op === 'type') {
     const els = Array.from(document.querySelectorAll('input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]'))
@@ -360,12 +469,13 @@ function handleOf(g) {
       emitSoon();
     },
     /** -> {url, title, text, clickables} (agent.READ_PAGE_JS) */
-    read: () => exec(require('./agent').READ_PAGE_JS),
+    read: () => exec(`({...(${require('./agent').READ_PAGE_JS}), controls:${inPage('controls', {})}})`),
     devtools: () => { alive(); return wc; },
     capture: () => { alive(); return require('./page-capture').capture(wc); },
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
     /** Click the visible link/button whose label matches text. Refuses payment actions. */
-    click: text => exec(inPage('click', { target: clip(text, 200) })),
+    click: (text, within) => exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200) })),
+    select: (field, option, within) => exec(inPage('select', { field: clip(field,200), option:clip(option,200), within:clip(within || '',200) })),
     /** Type into the field whose label matches `into` (empty = the focused field). Refuses password/payment fields. */
     type: (into, text) => exec(inPage('type', { target: clip(into, 200), text: String(text == null ? '' : text).slice(0, 2000) })),
     /** -> {ok, mime:'image/jpeg', data:<base64>, width, height}, at most SHOT_W wide. */
@@ -745,6 +855,9 @@ if (require.main === module) {
   appGhost.externalRefusal = ''; assert.equal(appWC.open({ url: 'magnet:?xt=test' }).action, 'deny');
   assert.equal(appGhost.externalRefusal, 'Opening other apps needs the owner');
   // in-page refusals (the pure 'kind' op of the code that runs in the page)
+  const nearest = { q:2, w:2, distance:-1 };
+  assert.deepEqual(ghostTool('rank', {hits:[{...nearest, distance:-2}, nearest, nearest, {...nearest, w:1}]}), [nearest, nearest]);
+  assert.equal(ghostTool('quality', {names:[' None  today ', 'NONE'], query:'None'}),2);
   const kind = f => ghostTool('kind', { type: '', autocomplete: '', names: [], label: '', ...f });
   assert.ok(kind({ type: 'password' }).secret);
   assert.ok(kind({ autocomplete: 'cc-number' }).secret && kind({ autocomplete: 'cc-number' }).card);

@@ -4827,6 +4827,11 @@
       "areas": ["chat-agent","shell-ipc"],
       "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
     },
+    "324": {
+      "summary": "Scoped control selection in outside-agent ghosts",
+      "areas": ["ghost-viewer"],
+      "edges": []
+    },
     "323": {
       "summary": "Developer tools for agents after a per-site Yes",
       "areas": [
