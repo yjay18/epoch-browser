@@ -110,7 +110,9 @@ void main(){
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
         const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H;
-        aspect=w/h;({tilt,zoom}=camera(b));count=0;
+        aspect=w/h;({tilt,zoom}=camera(b));
+        if(opts.handoff?.role==='in')zoom*=1+1.05*(1-ease((opts.handoff.p-.72)/.28));
+        count=0;
         const accent=ctx.palette?.id==='mono'?mono:red;
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
         gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
