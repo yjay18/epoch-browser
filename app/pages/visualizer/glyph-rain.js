@@ -380,7 +380,7 @@ void main(){
         let glyphs;
         if (lyricWords) {
           const poolN = Math.min(lyricWords.length, 8);
-          const pick = lyricWords[Math.floor(Math.pow(rand(), 1.4) * poolN)].slice(0, 12);
+          const pick = lyricWords[Math.floor(Math.pow(rand(), 1.4) * poolN)].slice(0, placement ? 14 : 12);
           glyphs = [];
           for (let i = 0; i < pick.length; i++) {
             const gi = letterGlyphIndex(pick[i]);
@@ -432,8 +432,10 @@ void main(){
           hookPlan = null;
           if (words && !line.chorus) chorusDone = false;
           if (words && line.chorus && !chorusDone && wordT > 6) {
-            const hooks = new Set((ctx.lyrics.hook || []).map(bare));
-            const index = line.words.findIndex(word => hooks.has(bare(word.text)));
+            // The song's strongest hook word (the list is ranked) that this line sings.
+            const texts = line.words.map(word => bare(word.text));
+            let index = -1;
+            for (const hook of ctx.lyrics.hook || []) if ((index = texts.indexOf(bare(hook))) >= 0) break;
             if (index >= 0) { hookPlan = { at: line.words[index].at, text: bare(line.words[index].text) }; chorusDone = true; }
           }
           if (words) {
@@ -490,7 +492,9 @@ void main(){
           let tw, th;
           if (useReadable) {
             wx.font = `800 ${hpx}px system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`;
-            tw = Math.min(256, Math.ceil(wx.measureText(text).width) + 6);
+            const mw = wx.measureText(text).width;
+            if (mw > 250 && hpx > 12) { hpx = Math.max(12, Math.floor(hpx * 250 / mw)); continue; }
+            tw = Math.min(256, Math.ceil(mw) + 6);
             th = Math.ceil(hpx * 1.15);
             wcv.width = Math.max(4, tw); wcv.height = Math.max(4, th);
             wx.font = `800 ${hpx}px system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`;
@@ -538,7 +542,7 @@ void main(){
         let text, useReadable;
         bigWord = '';
         if (land !== undefined) {
-          text = String(settingText).slice(0, 12);
+          text = String(settingText).slice(0, 14);
           useReadable = true;
           bigWord = text;
         } else if (lyricWords) {

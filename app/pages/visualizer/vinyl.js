@@ -18,6 +18,10 @@ uniform vec3 u_ringR, u_ringA;
 uniform vec3 u_c0, u_c1, u_c2, u_bg;
 uniform vec3 u_a0, u_a1, u_a2, u_a3, u_a4, u_a5, u_a6;
 uniform sampler2D u_spec, u_label;
+// lyrics (§285): the current line written in groove light, the last line spinning away, the hook word on the label
+uniform sampler2D u_ly0, u_ly1, u_hookTex;
+uniform float u_hookRot, u_lyOn, u_ly0a, u_ly1a, u_ly1rot, u_lyRev, u_lyKick, u_lyChorus, u_hookA, u_hookF, u_nd;
+uniform float u_wl[16], u_wf[16];
 
 #define TAU 6.28318530718
 const float ZPL = -0.02;
@@ -93,7 +97,18 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
     float dif = max(Lw.z, 0.0);
     vec3 H = normalize(Lw + V);
     float spec = pow(max(H.z, 0.0), 40.0) * 0.08;
+    // the hook word, stamped across the label in foil the moment it is sung
+    float hm = 0.0;
+    if (u_hookA > 0.0) {
+      // printed upright at the moment of the stamp, then carried round by the label
+      float ch = cos(u_hookRot), shk = sin(u_hookRot);
+      vec2 hq = vec2(ch * lq.x - shk * lq.y, shk * lq.x + ch * lq.y);
+      hm = texture(u_hookTex, hq / (2.0 * RLAB) + 0.5).a * u_hookA;
+      alb = mix(alb, vec3(0.03, 0.02, 0.015), hm * 0.92);
+      spec += hm * pow(max(H.z, 0.0), 10.0) * 0.6;
+    }
     col = alb * (u_amb * 0.9 + u_lc * dif * 0.75 * sh) + u_lc * spec * sh;
+    col += (u_c2 * 0.2 + vec3(1.0, 0.9, 0.75) * 3.2 * u_hookF) * hm;
     // spindle
     float sp = 1.0 - smoothstep(0.016, 0.016 + fw * 1.5, r);
     vec3 chrome = vec3(0.35) + u_lc * pow(max(1.0 - r / 0.016, 0.0), 2.0) * 0.9;
@@ -141,8 +156,32 @@ vec3 shadeRecord(vec3 X, vec3 V, float fw, out float onRec) {
   em *= grooveZone * (1.0 - gaps) * u_glow * (1.0 + u_kick * 0.95);
   col += ramp(e) * em * 1.25;
 
-  // the groove under the stylus glows
-  col += u_c1 * exp(-pow((r - u_rs) / 0.004, 2.0)) * 0.25 * u_glow;
+  // the groove under the stylus glows, flaring as each lyric word is sung
+  col += mix(u_c1, u_c2, u_nd * 0.6) * exp(-pow((r - u_rs) / (0.004 + 0.01 * u_nd), 2.0)) * (0.25 * u_glow + 1.6 * u_nd);
+
+  if (u_lyOn > 0.0) {
+    // The line is written in groove light: circular grooves are symmetric, so the lit letters hold still while the
+    // record turns, like the sheen. The finished line is let go and spins away with the record.
+    vec2 tuv = q * 0.5 + 0.5;
+    vec4 a = texture(u_ly0, tuv);
+    float c1 = cos(u_ly1rot), s1 = sin(u_ly1rot);
+    vec2 tuv1 = vec2(c1 * q.x + s1 * q.y, -s1 * q.x + c1 * q.y) * 0.5 + 0.5;
+    vec4 b = texture(u_ly1, tuv1);
+    float halo = max(textureLod(u_ly0, tuv, 3.5).a * u_ly0a, textureLod(u_ly1, tuv1, 3.5).a * u_ly1a * 0.6);
+    col *= 1.0 - min(halo * 1.6, 0.85);
+    float stripe = mix(1.0, 0.7 + 0.6 * fine, fineAmt);
+    if (a.a > 0.004) {
+      float id = floor(a.g / a.a * 17.0 + 0.5) - 1.0;
+      int k = int(clamp(id, 0.0, 15.0));
+      float rev = clamp(u_lyRev - id, 0.0, 1.0);
+      float lit = u_wl[k], fl = u_wf[k];
+      vec3 dim = mix(u_c0, u_c2, 0.35) * (0.62 + 0.2 * u_lyChorus);
+      vec3 on = mix(u_c2, u_c1, 0.25) * (1.25 + 0.5 * u_lyChorus) * (1.0 + 0.35 * u_lyKick);
+      vec3 lcol = mix(dim, on, lit) + vec3(1.0, 0.94, 0.86) * (2.4 * fl + 3.0 * rev * (1.0 - rev));
+      col += lcol * a.a * rev * stripe * u_ly0a;
+    }
+    col += mix(u_c0, u_c2, 0.3) * b.a * u_ly1a * u_ly1a * 0.7 * stripe * (1.0 - a.a * 0.9);
+  }
 
   // drop: light rings sweeping outward
   for (int i = 0; i < 3; i++) {
@@ -370,6 +409,87 @@ void main() {
   o = vec4(u_col * a * v_a, 0.0);
 }`;
 
+  const LYFONT = '-apple-system, "SF Pro Display", system-ui, "Segoe UI", Roboto, sans-serif';
+
+  // Lays the line along record-label arcs (top arcs read left to right outside, bottom arcs inside) in a square
+  // texture over the record (radius 1 = half the canvas). Each word's green channel carries its index.
+  function drawLyricArcs(cv, words, chorus, single) {
+    const S = cv.width, x = cv.getContext('2d'), C = S / 2, px = S / 2;
+    x.clearRect(0, 0, S, S);
+    const text = words.map(w => w.text.toUpperCase());
+    const weight = i => (words[i].content || single ? 800 : 600);
+    // The tonearm crosses the right of the record, so the arcs lean left (top around 112°, bottom around 242°).
+    const SPAN = 2.3, OUT = 0.95, IN = 0.4, TOP = 1.95, BOT = 4.22;
+    const fMax = single ? 0.22 : chorus ? 0.17 : 0.15;
+    let plan = null;
+    for (let f = fMax; f >= 0.05 && !plan; f -= 0.005) {
+      const track = f * 0.06, gap = f * 0.42;
+      const width = i => { x.font = `${weight(i)} ${f * px}px ${LYFONT}`; return x.measureText(text[i]).width / px + track * text[i].length; };
+      const ws = text.map((_, i) => width(i));
+      const total = ws.reduce((s, w) => s + w, 0) + gap * (ws.length - 1);
+      for (let n = 1; n <= 4 && !plan; n++) {
+        const nt = Math.ceil(n / 2), nb = n - nt;
+        const rows = [];
+        for (let i = 0; i < nt; i++) rows.push({ top: true, r: OUT - 0.72 * f - i * 1.32 * f });
+        for (let j = 0; j < nb; j++) rows.push({ top: false, r: OUT - (nb - 1 - j) * 1.32 * f });
+        if (rows.some(row => (row.top ? row.r : row.r - 0.72 * f) < IN)) break;
+        const target = total / n;
+        let k = 0;
+        for (const row of rows) {
+          row.cap = SPAN * (row.top ? row.r + 0.36 * f : row.r - 0.36 * f);
+          row.words = []; row.w = 0;
+          while (k < ws.length) {
+            const add = (row.words.length ? gap : 0) + ws[k];
+            if (row.words.length && (row.w + add > row.cap || (row !== rows.at(-1) && row.w >= target * 0.92))) break;
+            if (row.w + add > row.cap) break;
+            row.words.push(k); row.w += add; k++;
+          }
+        }
+        if (k === ws.length && rows.every(row => row.words.length)) plan = { f, rows, track, gap };
+      }
+    }
+    if (!plan) return;
+    const { f, rows, track, gap } = plan;
+    x.textAlign = 'center';
+    x.textBaseline = 'alphabetic';
+    for (const row of rows) {
+      const rm = row.top ? row.r + 0.36 * f : row.r - 0.36 * f;
+      const dir = row.top ? -1 : 1;
+      let phi = (row.top ? TOP : BOT) - dir * (row.w / 2) / rm;
+      row.words.forEach((k, n) => {
+        if (n) phi += dir * gap / rm;
+        x.font = `${weight(k)} ${f * px}px ${LYFONT}`;
+        x.fillStyle = `rgb(255,${(Math.min(k, 15) + 1) * 15},0)`;
+        for (const ch of text[k]) {
+          const cw = x.measureText(ch).width / px + track;
+          phi += dir * (cw / 2) / rm;
+          const a = row.top ? Math.PI / 2 - phi : Math.atan2(-Math.cos(phi), -Math.sin(phi));
+          x.save();
+          x.translate(C + Math.cos(phi) * row.r * px, C - Math.sin(phi) * row.r * px);
+          x.rotate(a);
+          x.fillText(ch, 0, 0);
+          x.restore();
+          phi += dir * (cw / 2) / rm;
+        }
+      });
+    }
+  }
+
+  // The hook word fitted straight across the label (rotates with it).
+  function drawHook(cv, word) {
+    const S = cv.width, x = cv.getContext('2d');
+    x.clearRect(0, 0, S, S);
+    const t = word.toUpperCase();
+    let size = S * 0.3;
+    x.font = `900 ${size}px ${LYFONT}`;
+    size *= Math.min(1, (S * 0.84) / Math.max(1, x.measureText(t).width));
+    x.font = `900 ${size}px ${LYFONT}`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillStyle = '#fff';
+    x.fillText(t, S / 2, S * 0.53);
+  }
+
   function locs(gl, prog, names) {
     const L = {};
     for (const n of names) L[n] = gl.getUniformLocation(prog, n);
@@ -459,7 +579,8 @@ void main() {
       const U = locs(gl, prog, ['u_res', 'u_cp', 'u_cf', 'u_cr', 'u_cu', 'u_th', 'u_rot', 'u_strobe', 'u_time', 'u_L', 'u_lc',
         'u_amb', 'u_glow', 'u_kick', 'u_hat', 'u_flash', 'u_wob', 'u_shadowOn', 'u_grain', 'u_dim', 'u_beam', 'u_rs', 'u_lamp',
         'u_ringR', 'u_ringA', 'u_c0', 'u_c1', 'u_c2', 'u_bg', 'u_a0', 'u_a1', 'u_a2', 'u_a3', 'u_a4', 'u_a5', 'u_a6',
-        'u_spec', 'u_label']);
+        'u_spec', 'u_label', 'u_ly0', 'u_ly1', 'u_hookTex', 'u_lyOn', 'u_ly0a', 'u_ly1a', 'u_ly1rot', 'u_lyRev', 'u_lyKick',
+        'u_lyChorus', 'u_hookRot', 'u_hookA', 'u_hookF', 'u_nd', 'u_wl', 'u_wf']);
       const UD = locs(gl, dustProg, ['u_res', 'u_time', 'u_amt', 'u_scale', 'u_col']);
       const dustVao = G.createVertexArray();
 
@@ -490,6 +611,77 @@ void main() {
         drawLabel(labelCv, pal);
         if (labelTex) labelTex.update(labelCv);
         else labelTex = G.createTextureFromCanvas(labelCv, { flipY: true });
+      }
+
+      // lyrics: canvases rasterised only when the line changes; three mipmapped textures (current, leaving, hook)
+      const lyCv = ctx.createCanvas(1024, 1024), hookCv = ctx.createCanvas(512, 512);
+      function lyTexture() {
+        const tex = G.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        return tex;
+      }
+      function lyUpload(tex, cv) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+        // premultiplied, so a word's index (green / alpha) survives filtering at the letter edges
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      }
+      let lyTex0 = lyTexture(), lyTex1 = lyTexture();
+      const hookTex = lyTexture();
+      const track = globalThis.DotVizLyricC?.createTrack(ctx);
+      const wl = new Float32Array(16), wf = new Float32Array(16);
+      let ly0a = 0, ly1a = 0, ly1rot = 0, lyRev = 0, lyN = 0, lyChorus = 0, lyShown = false, lyHold = -1;
+      let hookA = 0, hookF = 0, hookRot = 0, hookOn = false, hookWord = '', nd = 0;
+      function lyRelease() {
+        if (!lyShown) return;
+        const tmp = lyTex0; lyTex0 = lyTex1; lyTex1 = tmp;
+        ly1a = ly0a; ly1rot = 0; ly0a = 0; lyShown = false; lyHold = -1;
+      }
+      function lyShow(words, chorus, single) {
+        lyRelease();
+        drawLyricArcs(lyCv, words, chorus, single);
+        lyUpload(lyTex0, lyCv);
+        lyShown = true; ly0a = 1; lyRev = 0; lyN = words.length; lyChorus = chorus ? 1 : 0;
+        wl.fill(0); wf.fill(0);
+      }
+      function lyrics(audio, t, dt, K) {
+        if (!track) return;
+        const st = track.step(audio, t);
+        if (st.changed) {
+          if (st.line) {
+            lyShow(st.line.words, !!st.line.chorus, false);
+            if (st.hook >= 0) {
+              const word = track.bare(st.line.words[st.hook].text);
+              if (word !== hookWord) { hookWord = word; drawHook(hookCv, word); lyUpload(hookTex, hookCv); hookA = 0; }
+            } else if (!st.line.chorus) hookOn = false;
+          } else lyRelease();
+          if (!st.on) hookOn = false;
+        }
+        if (st.word) { lyShow([{ text: st.word, content: true }], false, true); wl[0] = 1; wf[0] = 0.9 * K; lyRev = 1; lyHold = t + 2.2; nd = 1; }
+        if (lyHold > 0 && t > lyHold) lyRelease();
+        const flare = clamp((0.75 + 0.5 * kickE) * K, 0, 1.2);
+        for (const k of st.fired) if (k < 16) { wf[k] = flare; nd = Math.max(nd, flare); }
+        if (st.line) for (let k = 0; k < Math.min(16, lyN); k++) if (Number.isFinite(st.litAt[k])) wl[k] += (1 - wl[k]) * Math.min(1, dt * 14);
+        if (st.hookFired) { hookOn = true; hookA = 1; hookRot = rot % TAU; hookF = clamp(K, 0, 1.2); if (ringT < 0) ringT = 0; }
+        for (let k = 0; k < 16; k++) wf[k] *= Math.exp(-dt * 4.5);
+        lyRev = Math.min(lyN + 1, lyRev + dt * Math.max(6, lyN / 0.3));
+        if (lyShown) ly0a += (1 - ly0a) * Math.min(1, dt * 10);
+        // the released line spins off quickly once the next one is being written over it
+        ly1a = Math.max(0, ly1a - dt * (lyShown ? 2.6 : 1.1));
+        ly1rot += omega * dt;
+        nd *= Math.exp(-dt * 6);
+        hookF *= Math.exp(-dt * 2.2);
+        hookA = hookOn ? hookA : Math.max(0, hookA - dt * 1.2);
       }
 
       // state
@@ -637,6 +829,8 @@ void main() {
           gl.bindTexture(gl.TEXTURE_2D, specTex);
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 128, 1, gl.RED, gl.FLOAT, specArr);
 
+          lyrics(audio, t, dt, K);
+
           // tonearm follows progress through the track
           const progress = audio.progress !== undefined ? clamp(audio.progress) : ((t + 20) / 300) % 1;
           rs = 0.94 - progress * 0.52;
@@ -695,6 +889,34 @@ void main() {
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, labelTex.texture);
           gl.uniform1i(U.u_label, 1);
+          const lyOn = lyShown || ly1a > 0 ? 1 : 0;
+          gl.uniform1f(U.u_lyOn, lyOn);
+          gl.uniform1f(U.u_hookA, hookA);
+          gl.uniform1f(U.u_nd, nd);
+          if (hookA > 0) {
+            gl.activeTexture(gl.TEXTURE4);
+            gl.bindTexture(gl.TEXTURE_2D, hookTex);
+            gl.uniform1i(U.u_hookTex, 4);
+            gl.uniform1f(U.u_hookF, hookF);
+            gl.uniform1f(U.u_hookRot, hookRot);
+          }
+          if (lyOn) {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, lyTex0);
+            gl.uniform1i(U.u_ly0, 2);
+            gl.activeTexture(gl.TEXTURE3);
+            gl.bindTexture(gl.TEXTURE_2D, lyTex1);
+            gl.uniform1i(U.u_ly1, 3);
+            gl.uniform1f(U.u_ly0a, lyShown ? ly0a : 0);
+            gl.uniform1f(U.u_ly1a, ly1a);
+            gl.uniform1f(U.u_ly1rot, ly1rot % TAU);
+            gl.uniform1f(U.u_lyRev, lyRev);
+            gl.uniform1f(U.u_lyKick, kickE);
+            gl.uniform1f(U.u_lyChorus, lyChorus);
+            gl.uniform1fv(U.u_wl, wl);
+            gl.uniform1fv(U.u_wf, wf);
+          }
+          gl.activeTexture(gl.TEXTURE0);
           G.drawFullscreen();
 
           // dust motes drifting through the light beam

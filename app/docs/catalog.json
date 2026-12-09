@@ -558,6 +558,7 @@
         "pages/visualizer/lyric-fixture.js",
         "pages/visualizer/lyric-b.js",
         "pages/visualizer/lyric-a.js",
+        "pages/visualizer/lyric-c.js",
         "pages/visualizer/host.js",
         "pages/visualizer/ink.js",
         "pages/visualizer/kaleidoscope.js",
