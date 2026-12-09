@@ -14871,3 +14871,21 @@ URL queries. Bodies are text types only, at most 64 KB; inspected markup drops i
 selection; every result is capped at 64 KB.
 
 Chat offers console, network and element inspection through the page-context session. The owner approves each host per turn and the turn releases its debugger lease when it ends.
+
+Run code (`devtools_eval`) and protocol commands (`devtools_cdp`) follow one line: anything inside the approved page is
+allowed, anything that reaches other sites, the browser or the disk is refused. Commands are limited to page-level
+domains; inside them, cookie-wide reads and writes, cache clearing, `loadNetworkResource`, request interception,
+download behaviour, scripts for future documents (they would run on the next site without its Yes), closing or crashing
+the page, process-wide memory pressure and disabling Runtime, Network or Log (other features and the buffers rely on
+them) are refused, and `Page.navigate` takes http(s) only. Because the debugger attachment is shared and never
+detached, Chromium would keep a command's overrides: setters such as device metrics, media, user agent, blocked URLs,
+cache, throttling, extra headers and CSP bypass are recorded and reset when the page's last owner releases it, a paused
+debugger is resumed, and domains turned on through commands are turned off. Code runs in the main world with promises
+awaited, a 30-second limit and no redaction; the card's reason says so. A throw is the code's result, as in the
+console: it comes back as `exception` with the stack (chat trims tool errors to their first line). Reads still fail when the page changed during
+the call; code and commands may move the page themselves, so their result comes back with a note and the next call on
+another site asks again.
+
+The first builder declined to write run code and protocol access ("a general-purpose execution channel for outside
+agents"); the owner asked for full control after asking, so these two tools were written separately and sit behind the
+same per-site card.

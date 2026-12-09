@@ -151,10 +151,14 @@ async function use(wc, owner) {
   try { if (!d.isAttached()) d.attach('1.3'); } catch { return connectError; }
   let s = pages.get(wc);
   if (!s) {
-    s = { owners: new Set(), console: [], requests: new Map(), sheets: new Map() };
-    // A webContents survives navigation. Data from a previous document must never
-    // be returned under the next document's consent.
-    s.navigation = () => { s.console.length = 0; s.requests.clear(); s.sheets.clear(); };
+    s = { owners: new Set(), console: [], requests: new Map(), sheets: new Map(), resets: new Map(), off: new Set() };
+    // A webContents survives navigation. Data from a previous document must never be returned under the next
+    // document's consent; only the new document's own request (sent before it committed) is kept.
+    s.navigation = () => {
+      const url = redactUrl(wc.getURL?.() || ''), doc = [...s.requests.values()].reverse().find(r => r.summary.type === 'Document' && r.summary.url === url);
+      s.console.length = 0; s.requests.clear(); s.sheets.clear();
+      if (doc) s.requests.set(doc.summary.id, doc);
+    };
     wc.on?.('did-navigate', s.navigation);
     s.message = (_event, method, params, session) => { if (!session) record(s, method, params); };
     s.detach = () => { s.ready = null; s.sheets.clear(); };
@@ -185,7 +189,12 @@ async function release(owner) {
     const d = wc.debugger;
     d.removeListener('message', s.message);
     d.removeListener('detach', s.detach);
-    if (d.isAttached()) for (const m of ['Network.disable', 'Log.disable']) pending.push(d.sendCommand(m));
+    if (!d.isAttached()) continue;
+    // Undo what devtools_cdp changed: the shared attachment stays, so Chromium would keep its overrides.
+    for (const [m, p] of s.resets.values()) pending.push(d.sendCommand(m, p));
+    if (s.off.has('Debugger')) pending.push(d.sendCommand('Debugger.resume'));
+    for (const domain of s.off) pending.push(d.sendCommand(domain + '.disable'));
+    for (const m of ['Network.disable', 'Log.disable']) pending.push(d.sendCommand(m));
   }
   leases.delete(owner);
   await Promise.allSettled(pending);
@@ -282,7 +291,97 @@ async function inspect(wc, { selector, index = 0 }) {
   } catch { return { error: 'Could not inspect this element' }; }
   finally { for (const m of ['CSS.disable', 'DOM.disable']) cmd(m).catch(() => {}); } // no style or DOM event stream between calls, like page-capture
 }
-Object.assign(module.exports, { use, release, consoleRead, networkRead, inspect });
+// Anything inside the approved page is allowed; whatever reaches other sites, the browser or the disk is refused.
+const DOMAINS = new Set(['Accessibility', 'Animation', 'CSS', 'DOM', 'DOMDebugger', 'DOMSnapshot', 'Debugger', 'Emulation',
+  'HeapProfiler', 'LayerTree', 'Log', 'Memory', 'Network', 'Overlay', 'Page', 'Performance', 'Profiler', 'Runtime']);
+const REFUSED = new Set(['Network.getAllCookies', 'Network.getCookies', 'Network.setCookie', 'Network.setCookies',
+  'Network.deleteCookies', 'Network.clearBrowserCookies', 'Network.clearBrowserCache', 'Network.loadNetworkResource',
+  'Network.setCookieControls', 'Network.setRequestInterception', 'Network.continueInterceptedRequest',
+  'Page.setDownloadBehavior', 'Page.addScriptToEvaluateOnNewDocument', 'Page.close', 'Page.crash',
+  'Runtime.disable', 'Network.disable', 'Log.disable', // the console and network buffers and other Dot features rely on them
+  'Memory.simulatePressureNotification', 'Memory.setPressureNotificationsSuppressed']);
+// Setters whose effect outlives the call: undone when the page's last owner releases it (the debugger stays attached,
+// so Chromium would keep them).
+const RESETS = {
+  'Emulation.setDeviceMetricsOverride': ['Emulation.clearDeviceMetricsOverride'],
+  'Emulation.setGeolocationOverride': ['Emulation.clearGeolocationOverride'],
+  'Emulation.setIdleOverride': ['Emulation.clearIdleOverride'],
+  'Emulation.setTimezoneOverride': ['Emulation.setTimezoneOverride', { timezoneId: '' }],
+  'Emulation.setLocaleOverride': ['Emulation.setLocaleOverride', {}],
+  'Emulation.setEmulatedMedia': ['Emulation.setEmulatedMedia', { media: '', features: [] }],
+  'Emulation.setCPUThrottlingRate': ['Emulation.setCPUThrottlingRate', { rate: 1 }],
+  'Emulation.setTouchEmulationEnabled': ['Emulation.setTouchEmulationEnabled', { enabled: false }],
+  'Emulation.setEmitTouchEventsForMouse': ['Emulation.setEmitTouchEventsForMouse', { enabled: false }],
+  'Emulation.setUserAgentOverride': ['Emulation.setUserAgentOverride', { userAgent: '' }],
+  'Emulation.setScriptExecutionDisabled': ['Emulation.setScriptExecutionDisabled', { value: false }],
+  'Emulation.setEmulatedVisionDeficiency': ['Emulation.setEmulatedVisionDeficiency', { type: 'none' }],
+  'Emulation.setDefaultBackgroundColorOverride': ['Emulation.setDefaultBackgroundColorOverride', {}],
+  'Emulation.setFocusEmulationEnabled': ['Emulation.setFocusEmulationEnabled', { enabled: false }],
+  'Emulation.setAutoDarkModeOverride': ['Emulation.setAutoDarkModeOverride', {}],
+  'Emulation.setScrollbarsHidden': ['Emulation.setScrollbarsHidden', { hidden: false }],
+  'Emulation.setDocumentCookieDisabled': ['Emulation.setDocumentCookieDisabled', { disabled: false }],
+  'Emulation.setPageScaleFactor': ['Emulation.setPageScaleFactor', { pageScaleFactor: 1 }],
+  'Network.setBlockedURLs': ['Network.setBlockedURLs', { urls: [] }],
+  'Network.setCacheDisabled': ['Network.setCacheDisabled', { cacheDisabled: false }],
+  'Network.emulateNetworkConditions': ['Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }],
+  'Network.setExtraHTTPHeaders': ['Network.setExtraHTTPHeaders', { headers: {} }],
+  'Network.setUserAgentOverride': ['Network.setUserAgentOverride', { userAgent: '' }],
+  'Network.setBypassServiceWorker': ['Network.setBypassServiceWorker', { bypass: false }],
+  'Page.setBypassCSP': ['Page.setBypassCSP', { enabled: false }],
+  'Page.setInterceptFileChooserDialog': ['Page.setInterceptFileChooserDialog', { enabled: false }],
+  'Page.setAdBlockingEnabled': ['Page.setAdBlockingEnabled', { enabled: false }],
+  'Page.startScreencast': ['Page.stopScreencast'],
+  'Animation.setPlaybackRate': ['Animation.setPlaybackRate', { playbackRate: 1 }],
+};
+// Domains turned off again after use (never Runtime, Page, Network or Log: other modules or the buffers rely on them).
+const OFF = ['Accessibility', 'Animation', 'CSS', 'DOM', 'DOMSnapshot', 'Debugger', 'HeapProfiler', 'LayerTree', 'Overlay', 'Performance', 'Profiler'];
+const T = { run: 30000 }; // how long one run may take (ms); the self-test shortens it
+
+function refuseCommand(method, params) {
+  const domain = String(method).split('.')[0];
+  if (!/^[A-Z][A-Za-z]+\.[a-z][A-Za-z]+$/.test(method) || !DOMAINS.has(domain)) return 'Developer tools allow only page-level protocol domains';
+  if (REFUSED.has(method)) return method + ' is refused: it reaches beyond this page';
+  if (method === 'Page.navigate') { try { if (!/^https?:$/.test(new URL(params?.url).protocol)) throw 0; } catch { return 'Page.navigate takes an http(s) URL only'; } }
+  return '';
+}
+async function command(wc, { method, params = {} }) {
+  const s = pages.get(wc);
+  if (!s) return connectError;
+  const refused = refuseCommand(method, params);
+  if (refused) return { error: refused };
+  if (!params || typeof params !== 'object' || Array.isArray(params)) return { error: 'params must be an object' };
+  const domain = method.split('.')[0];
+  if (RESETS[method]) s.resets.set(method, RESETS[method]);
+  if (OFF.includes(domain)) s.off.add(domain);
+  try { return fit(await timed(wc.debugger.sendCommand(method, params))); }
+  catch (e) { return { error: String(e?.message || e).slice(0, 2000) }; }
+}
+// Main world, like the console: awaits promises, returns JSON or the error with its stack.
+async function evaluate(wc, { expression }) {
+  const s = pages.get(wc);
+  if (!s) return connectError;
+  if (typeof expression !== 'string' || !expression.trim() || expression.length > 100000) return { error: 'Give the code to run' };
+  try {
+    const r = await timed(wc.debugger.sendCommand('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true,
+      userGesture: true, replMode: true, allowUnsafeEvalBlockedByCSP: true, timeout: T.run }));
+    // A throw is the code's result, as in the console, not a tool failure (chat trims tool errors to one line).
+    if (r.exceptionDetails) { // top-level code in the console's REPL mode throws without stack lines: add where it stopped
+      const x = r.exceptionDetails, text = String(x.exception?.description || x.text);
+      const frames = (x.stackTrace?.callFrames || []).map(f => `    at ${f.functionName || '<anonymous>'} (${f.url || '<anonymous>'}:${f.lineNumber + 1}:${f.columnNumber + 1})`);
+      const where = /\n\s+at /.test(text) ? '' : '\n' + (frames.length ? frames.join('\n') : `    at <anonymous>:${(x.lineNumber ?? 0) + 1}:${(x.columnNumber ?? 0) + 1}`);
+      return { exception: clip(text + where, 20480) };
+    }
+    const v = r.result || {};
+    const value = 'value' in v ? v.value : v.unserializableValue ?? (v.type === 'undefined' ? null : v.description ?? null);
+    return { type: v.subtype || v.type, value: fit(value === undefined ? null : value, 20480) };
+  } catch (e) { return { error: String(e?.message || e).slice(0, 2000) }; }
+}
+function timed(promise) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Developer tools gave no answer within 30 seconds')), T.run + Math.min(2000, T.run)); })])
+    .finally(() => clearTimeout(timer));
+}
+Object.assign(module.exports, { use, release, consoleRead, networkRead, inspect, evaluate, command, refuseCommand });
 
 if (require.main === module) selfCheck().catch(err => { console.error(err); process.exitCode = 1; });
 
@@ -317,6 +416,11 @@ async function selfCheck() {
         case 'DOM.getBoxModel': return { model: { width: 10 } };
         case 'CSS.getMatchedStylesForNode': return { matchedCSSRules: [] };
         case 'CSS.getComputedStyleForNode': return { computedStyle: [{ name: 'display', value: 'block' }] };
+        case 'Runtime.evaluate':
+          if (args.expression === 'throw') return { result: {}, exceptionDetails: { exception: { description: 'Error: fixture\n    at <anonymous>:1:7' } } };
+          if (args.expression === 'hang') return new Promise(() => {});
+          if (args.expression === 'bare') return { result: {}, exceptionDetails: { text: 'Uncaught', exception: { description: 'Error: bare' }, lineNumber: 0, columnNumber: 6 } };
+          return args.expression === 'undefined' ? { result: { type: 'undefined' } } : { result: { type: 'number', value: 2 } };
       }
       return {};
     }
@@ -371,5 +475,34 @@ async function selfCheck() {
   d.detach();
   d.attach = () => { throw Error('fixture'); };
   assert.equal((await use(wc,a)).error, 'Developer tools could not connect to this page');
+  // Run code and protocol commands; overrides are undone at release.
+  const runner = {}, wc2 = { debugger: new Debugger() };
+  await use(wc2, runner);
+  assert.deepEqual(await evaluate(wc2, { expression: '1+1' }), { type: 'number', value: 2 });
+  assert.match((await evaluate(wc2, { expression: 'throw' })).exception, /fixture\n {4}at/);
+  assert.equal((await evaluate(wc2, { expression: 'bare' })).exception, 'Error: bare\n    at <anonymous>:1:7');
+  assert.deepEqual(await evaluate(wc2, { expression: 'undefined' }), { type: 'undefined', value: null });
+  assert.equal((await evaluate(wc2, { expression: ' ' })).error, 'Give the code to run');
+  T.run = 20; assert.match((await evaluate(wc2, { expression: 'hang' })).error, /no answer/); T.run = 30000;
+  for (const m of ['Storage.getCookies', 'Target.createTarget', 'Browser.close', 'Fetch.enable', 'Input.dispatchKeyEvent', 'nonsense', 'Network.getAllCookies',
+    'Network.setCookie', 'Runtime.disable', 'Page.addScriptToEvaluateOnNewDocument', 'Page.setDownloadBehavior']) assert.ok((await command(wc2, { method: m })).error, m);
+  assert.match((await command(wc2, { method: 'Page.navigate', params: { url: 'file:///fixture' } })).error, /http\(s\)/);
+  assert.equal((await command(wc2, { method: 'Page.navigate', params: { url: 'https://fixture.test/' } })).error, undefined);
+  assert.equal((await command(wc2, { method: 'DOM.getDocument', params: [] })).error, 'params must be an object');
+  await command(wc2, { method: 'Emulation.setDeviceMetricsOverride', params: { width: 400, height: 300, deviceScaleFactor: 1, mobile: false } });
+  await command(wc2, { method: 'Debugger.enable' });
+  await release(runner);
+  assert.deepEqual(wc2.debugger.calls.slice(-5), ['Emulation.clearDeviceMetricsOverride', 'Debugger.resume', 'Debugger.disable', 'Network.disable', 'Log.disable']);
+  // Navigation keeps only the new document's own request.
+  const tab = Object.assign(new (require('node:events').EventEmitter)(), { debugger: new Debugger(), getURL: () => 'https://fixture.test/next' }), viewer = {};
+  await use(tab, viewer);
+  tab.debugger.event('Network.requestWillBeSent', { requestId: 'doc', type: 'Document', request: { url: 'https://fixture.test/next', method: 'GET', headers: {} } });
+  tab.debugger.event('Network.requestWillBeSent', { requestId: 'old', type: 'Fetch', request: { url: 'https://fixture.test/old', method: 'GET', headers: {} } });
+  tab.debugger.event('Log.entryAdded', { entry: { level: 'info', text: 'old document' } });
+  tab.emit('did-navigate');
+  assert.deepEqual((await networkRead(tab)).map(r => r.id), ['doc']);
+  assert.equal(consoleRead(tab).length, 0);
+  await release(viewer);
+  assert.equal(tab.listenerCount('did-navigate'), 0);
   console.log('devtools self-check ok');
 }

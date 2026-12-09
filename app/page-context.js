@@ -187,10 +187,9 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
           if (el.matches('input,textarea,select,[contenteditable]') && (el.value || el.isContentEditable && el.textContent) &&
               (classify(describe(el)) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity))) return true;
           if (el.shadowRoot && scan(el.shadowRoot, classify, describe)) return true;
-          if (el.matches('iframe,frame')) {
-            if (!el.contentDocument) throw Error('Developer tools could not check an embedded page.');
-            if (scan(el.contentDocument, classify, describe)) return true;
-          }
+          // Another site's frame runs in its own process, out of reach of this page's debugger session: skip it.
+          // Same-process frames the probe cannot open are caught by closedMasks below (it fails closed).
+          if (el.matches('iframe,frame') && el.contentDocument && scan(el.contentDocument, classify, describe)) return true;
         }
         return false;
       };
@@ -205,7 +204,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
     await guard();
     await allow([t], true);
     if (!developerAnswers.has(host)) developerAnswers.set(host, consent?.ask('devtools', host, {
-      question: 'Let Dot use developer tools on ' + host + '?', reason: "It can read this page's console, network traffic and elements.", signal, cacheYes: true }));
+      question: 'Let Dot use developer tools on ' + host + '?', reason: "It can read this page's console and network traffic and run code on it, including clicks and typing.", signal, cacheYes: true }));
     if (await developerAnswers.get(host) !== true) throw Error('The owner declined developer tools on ' + host);
     await guard();
     return { wc: pg.devtools(), host };

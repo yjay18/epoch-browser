@@ -49,17 +49,29 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
 
     queue.push({ name: 'devtools_console', input: { level: 'error' } },
       { name: 'devtools_network', input: { filter: 'fixture-json' } }, { name: 'devtools_network', input: {} },
-      { name: 'devtools_inspect', input: { selector: 'h1' } });
+      { name: 'devtools_inspect', input: { selector: 'h1' } },
+      { name: 'devtools_eval', input: { expression: "document.title + ':' + (1 + 1)" } },
+      { name: 'devtools_eval', input: { expression: "throw new Error('fixture eval error')" } },
+      { name: 'devtools_cdp', input: { method: 'Runtime.evaluate', params: { expression: '2 + 3', returnByValue: true } } },
+      { name: 'devtools_cdp', input: { method: 'Network.getAllCookies' } },
+      { name: 'devtools_cdp', input: { method: 'Emulation.setDeviceMetricsOverride', params: { width: 400, height: 300, deviceScaleFactor: 1, mobile: false } } },
+      { name: 'devtools_eval', input: { expression: 'innerWidth' } });
     await begin('Inspect this page');
     check('Developer tools ask for the fixture host', await C("document.querySelector('.chat-consent-question').textContent") === 'Let Dot use developer tools on ' + host + '?');
     await click('.consent-yes');
     await until(() => C('!S.busy&&!S.live'), 30000);
     const outputs = () => requests.at(-1).filter(m => m.role === 'tool').map(m => m.content);
-    const [consoleResult, list, detail, inspected] = outputs();
+    const [consoleResult, list, detail, inspected, ran, threw, sent, refused, , width] = outputs();
     check('Console replays the page error', consoleResult?.includes('fixture console error'));
     check('Network lists the fixture request', list?.includes('fixture-json'));
     check('Network masks headers and JSON secrets', /authorization/i.test(detail) && detail.includes('token') && detail.includes('[redacted]') && detail.includes('pear') && !/fixture-(header|body)-secret/.test(detail));
     check('Inspect returns the element', inspected?.includes('<h1>Pear</h1>'));
+    check('Run code returns its JSON result', ran?.includes('"value":"Fruit:2"'));
+    check('Run code returns a thrown error with where it stopped', threw?.includes('"exception":"Error: fixture eval error') && /at <anonymous>:1:\d+/.test(threw));
+    check('Protocol commands return their result', sent?.includes('"value":5'));
+    check('Protocol commands that reach beyond the page are refused', refused?.includes('Network.getAllCookies is refused'));
+    check('Protocol overrides apply during the turn', /"value":400\b/.test(width || ''));
+    check('Protocol overrides are undone when the turn ends', await page('innerWidth') !== 400);
     queue.push({ name: 'devtools_console', input: {} });
     await begin('Read the console'); await click('.consent-no');
     await until(() => C('!S.busy&&!S.live'), 30000);
