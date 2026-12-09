@@ -3,6 +3,9 @@
 const APIS = Object.freeze([
   'routines.run',
   'read_page',
+  'devtools_console',
+  'devtools_network',
+  'devtools_inspect',
   'navigate',
   'click',
   'type',

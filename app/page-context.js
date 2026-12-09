@@ -182,23 +182,7 @@ function session({ tabs, enabled, incognito, readSource, signal, maxReads = 12, 
       if (signal.aborted || pg.url() !== url || !documents.current(pg, before)) throw Error('The page changed. Send your question again.');
       const reason = refusal({ ...t, url, title: await pg.title?.() || t.title }, sites, false, BANK_SITES);
       if (reason) throw Error(reason);
-      const scan = (root, classify, describe) => {
-        for (const el of root.querySelectorAll('*')) {
-          if (el.matches('input,textarea,select,[contenteditable]') && (el.value || el.isContentEditable && el.textContent) &&
-              (classify(describe(el)) || /disc|circle|square/.test(getComputedStyle(el).webkitTextSecurity))) return true;
-          if (el.shadowRoot && scan(el.shadowRoot, classify, describe)) return true;
-          // Another site's frame runs in its own process, out of reach of this page's debugger session: skip it.
-          // Same-process frames the probe cannot open are caught by closedMasks below (it fails closed).
-          if (el.matches('iframe,frame') && el.contentDocument && scan(el.contentDocument, classify, describe)) return true;
-        }
-        return false;
-      };
-      const probe = `(()=>{const scan=${scan};return scan(document,${require('./takeover').captureClassifierSource()},${require('./credential-fields').describeField})})()`;
-      const filled = await pg.exec(probe);
-      const wc = pg.devtools();
-      const closed = filled === false && wc.debugger && await require('./page-capture').closedMasks(wc, true);
-      if (closed?.frames) throw Error('Developer tools could not check an embedded field.');
-      if (filled !== false || closed?.filled) throw Error('Developer tools are off while this page has a password or card filled in');
+      await require('./devtools').checkPage(pg, incognito);
       if (signal.aborted || pg.url() !== url || !documents.current(pg, before)) throw Error('The page changed. Send your question again.');
     }
     await guard();

@@ -14889,3 +14889,5 @@ another site asks again.
 The first builder declined to write run code and protocol access ("a general-purpose execution channel for outside
 agents"); the owner asked for full control after asking, so these two tools were written separately and sit behind the
 same per-site card.
+
+/do and MCP share the chat sensitive-field check for console, network and element reads. Each run or connection owns its debugger lease and remembers approvals and declines by host. MCP uses `requestId` for network details because `id` selects the ghost.

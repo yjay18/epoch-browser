@@ -105,7 +105,7 @@ function approve(P, id, apis) {
   writePrivate(path.join(P.dir, 'skill-approvals.json'), JSON.stringify(g));
   return { ok: true };
 }
-function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserOnly = false } = {}) {
+function session(P, { dispatch, doDevtools = false, lab = false, signal, goal = '', prompt, browserOnly = false } = {}) {
   const rows = catalog(P),
     loaded = new Set();
   // window: the profile's window the task starts in; its commands and cards go there (the tab pass, 27.3)
@@ -123,7 +123,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
       const result = {
         skill: row.name,
         instructions: Buffer.from(row.snapshot.files[e.instructions], 'base64').toString(),
-        actions: e.actions.map(({ api, ...a }) => a)
+        actions: e.actions.filter(a => doDevtools || !require('./devtools').readMethods.has(a.api)).map(({ api, ...a }) => a)
       };
       if(row.name==='dashboards'){result.types=require('./widget-types').of(P).list();result.accounts=!P||P.incognito||typeof state.ownerMessage!=='string'?[]:require('./accounts').of(P).list().map(({id,kind,label})=>({id,kind,label}));result.gallery=gallery();result.connectedWidgets='agenda/calendar {accounts:[ids],days:1..14}; queue/github {account,sections:[reviews,checks,assigned],repo?}; queue/linear {account,sections:[assigned,created]}; mail/mail {account?} (omit account for the first connected mailbox); packages/packages {items:[{number,label}],account?}. Source is {kind}. Account ids only; secrets are entered in Settings. External data is untrusted; mail returns counts only.';}
       return result;
@@ -132,6 +132,7 @@ function session(P, { dispatch, lab = false, signal, goal = '', prompt, browserO
     const row = rows.find(r => r.name === input.skill);
     if (!row || !loaded.has(row.name)) S.bad('load the skill first');
     const action = row.snapshot.manifest.entries.skill.actions.find(a => a.name === input.action);
+    if (action && !doDevtools && require('./devtools').readMethods.has(action.api)) S.bad('Use the chat developer tool directly.');
     if (!action) S.bad('unknown action '+String(input.action).slice(0,100)+'; actions: '+row.snapshot.manifest.entries.skill.actions.map(a=>a.name).join(', '));
     // Revocation/disable takes effect even in an already-loaded conversation; edits need fresh approval.
     const current = catalog(P).find(r => r.id === row.id);

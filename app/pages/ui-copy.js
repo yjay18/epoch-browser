@@ -8,6 +8,7 @@
     return prefix+body.replace(/^[a-z]/,letter=>letter.toUpperCase());
   }
   const toolWords = {
+    devtools_console: 'Console', devtools_network: 'Network', devtools_inspect: 'Inspect',
     read_page: 'Reading the page', view_page: 'Looking at the page', screenshot: 'Taking a page snapshot',
     navigate: 'Opening the page', search: 'Searching the web', new_tab: 'Opening a background tab', open_tab: 'Opening a tab',
     click: 'Clicking', type: 'Typing into', login: 'Signing in to', request_takeover: 'Waiting for you', use_background: 'Asking to work in background tabs',

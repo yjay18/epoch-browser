@@ -16,6 +16,8 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
+- Outside agents can read console messages, network requests and element styles on their own ghosts. The bridge remembers Yes and No per host until disconnect. For network details, pass the ghost in `id` and the request in `requestId`.
+
 §17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 moves up to eight eligible chat-owned web pages in the chat tab’s space on expansion, including the most recently used one. Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip. Other owner tabs need the existing checked request or Yes-card consent before moving in; Open as tab reverses the move. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extension-free twins.
 
 §153 keeps adopted views and guest WebContents outside implicit Home creation. Ghost surface/takeover transfers use their website destination or explicit `about:blank`; kept pages remain regular, closable and session-persisted tabs.

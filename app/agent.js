@@ -1031,6 +1031,10 @@ function stepWords(name, input, extra = {}) {
   switch (name) {
     case 'navigate': return words ? `Searching for “${short(u, 60)}”` : `Opening ${h}`;
     case 'new_tab': return `Opening ${h} in ${extra.ghost ? 'a background tab' : 'a new tab'}`;
+    case 'devtools_console': case 'devtools_network': case 'devtools_inspect': {
+      const label = require('./pages/ui-copy').toolWords[name];
+      return extra.host ? label + ' · ' + extra.host : label;
+    }
     case 'read_page': return extra.host ? `Reading ${extra.host}` : 'Reading the page';
     case 'click': return `Clicking ${short(extra.label || input.text || '', 60)}`;
     case 'type': return `Typing into ${short(extra.field || input.into || 'the field', 60)}`;
@@ -1207,7 +1211,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
     const own = new AbortController(); // the owner pressing Stop / Take over on a ghost ends the run
     const sig = signal ? AbortSignal.any([signal, own.signal]) : own.signal;
     const guard = guardFor(sig);
-    const env = { goal, personal: new Set(routine ? personalValues.filter(v => typeof v === 'string' && v.length >= 5) : []), dryRun, routine, unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
+    const env = { devAnswers: new Map(), devSignal: sig, goal, personal: new Set(routine ? personalValues.filter(v => typeof v === 'string' && v.length >= 5) : []), dryRun, routine, unattended: unattended === true || scheduled === true, page: page || { isHome: true, url: () => '', title: () => '' }, ghosts: [], ended: '', background: inGhost, front };
     // the pages this task used, current first (what a pause snapshots and brings to the front)
     const all = () => [env.page, ...env.ghosts.slice().reverse(), ...front.opened.slice().reverse(), env.start];
     const used = () => all().filter((g, i, a) => g && !g.gone && g.exec && a.indexOf(g) === i).slice(0, takeover.LIMITS.tabs);
@@ -1297,7 +1301,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
         : ' You work on the visible screen: the user sees every step and may take over.';
       messages = [...prior.flatMap(x => [{ role: 'user', content: x.q }, { role: 'assistant', content: x.a }]), { role: 'user', content: `Goal: ${goal}\n\n${where}${ghostNote}${lab?' Lab is on for this task.':''}` }];
       if (P?.dir && !P.incognito) await require('./memories').of(P).ready;
-      skillSession = require('./skills').session(P,{goal,lab,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
+      skillSession = require('./skills').session(P,{goal,lab,doDevtools:!routine,browserOnly:routine,signal:sig,dispatch:(name,input)=>runTool(name,input,{env,log:say,confirm,guard,jump,tk,settle})});
       skillSession.state.taskId=tk.id;
       if (voiceTainted === true) skillSession.state.tabTainted = skillSession.state.dashboardTainted = skillSession.state.viewTainted = true;
       const writtenDocs = new Map();
@@ -1394,6 +1398,7 @@ function runLoop({ goal, notes = [], prior = [], page, log = () => {}, confirm, 
     } finally { // the task ends first (a tab the owner is driving stays theirs), then the gates go; the ghosts close or are kept
       if (checkCard) checkCard.abort();
       jump.closed = true; own.abort(); tk.end();
+      await require('./devtools').release(env.devAnswers);
       for (const g of new Set(all())) if (g && g.setGate) { try { g.setGate(null); } catch {} }
       if (routine) { for (const g of env.ghosts) { try { g.close(); } catch {} } }
       else if (env.ghosts.length) settleGhosts({ P, ghosts: env.ghosts, ok: env.done === true && !env.ended, origin: 'Dot agent', note: text => log({ kind: 'info', text }) });
@@ -1661,6 +1666,13 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
   if (jump.url || jump.wait) { const r = await drainJumps(); if (r === DECLINED) return r; }
 
   if (name === 'change_look') return require('./look-editor').tool(tk?.profile, input);
+  const dev = require('./devtools');
+  if (dev.readMethods.has(name)) {
+    if (!env.devAnswers) throw Error('Use the chat developer tool directly.');
+    return guard(() => dev.approvedRead(name, input, page, profile, env.devAnswers, env.devSignal,
+      host => askUser({ action: 'devtools', target: host, question: 'Let Dot use developer tools on ' + host + '?', reason: dev.approvalReason }),
+      host => { step({ host }); log({ kind: 'tool', text: stepWords(name, input, { host }) }); }));
+  }
   if (name === 'read_page') {
     // §154: the owner's own tab reads under chat's full rules; a sign-in, account or billing page asks once, banks never read
     const taskOpened = !!(page.isGhost || page.isViewer || env.front?.opened.includes(page) || env.ghosts?.includes(page) || env.editPages?.includes(page));
@@ -2136,6 +2148,31 @@ if (require.main === module && process.argv.includes('--selftest')) {
         setProvider({ name: 'fake', available: () => true, complete: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Ready.' }] }) });
         assert.equal((await run({ goal: 'Continue research', profile: P, page, log, confirm })).ok, true, 'the profile is no longer busy');
       } finally { answer?.(false); require('./docs').of.drop(P.id); }
+    }
+
+    {
+      const dev = require('./devtools'), orig = { use: dev.use, consoleRead: dev.consoleRead, release: dev.release };
+      let owner, released;
+      try {
+        dev.use = async (_wc, id) => { owner = id; return { ok: true }; };
+        dev.consoleRead = async () => ['fixture console error'];
+        dev.release = async id => { released = id; };
+        for (const [yes, filled] of [[true, false], [false, false], [true, true]]) {
+          let count = 0, cards = 0;
+          const output = [];
+          setProvider({ name: 'fake', available: () => true, complete: async ({ messages }) => {
+            if (count) output.push(JSON.stringify(messages.at(-1)));
+            return count++ < 2 ? { stop_reason: 'tool_use', content: [use('dev' + count, 'devtools_console', {})] }
+              : { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] };
+          } });
+          await run({ goal: 'check console messages', page: { ...page, exec: async () => filled, devtools: () => ({}) }, log,
+            confirm: async req => { assert.equal(req.action, 'devtools'); cards++; return yes; } });
+          assert.equal(cards, filled ? 0 : 1);
+          assert.equal(output.length, 2);
+          assert.ok(output.every(o => o.includes(filled ? 'password or card filled in' : yes ? 'fixture console error' : 'The owner declined')), JSON.stringify(output));
+          if (yes && !filled) assert.equal(released, owner);
+        }
+      } finally { Object.assign(dev, orig); }
     }
 
     // 6. Fake provider: step limit, refusal, busy, tool errors.

@@ -61,12 +61,23 @@ const FIELDS = `function (...rest) { return [this, ...rest].map(n => { if (n.nod
   const b = n.getBoundingClientRect();
   return { closed, top: n.ownerDocument === document, painted: n.getClientRects().length > 0, rect: { x: b.x, y: b.y, width: b.width, height: b.height },
     desc: (${describeField})(n) }; }); }`;
-async function closedMasks(wc, filledOnly = false) {
+// Ghost previews and agent reads share one DOM domain and object group per page.
+const domJobs = new WeakMap();
+function withDom(wc, work) {
+  const job = (domJobs.get(wc) || Promise.resolve()).then(work);
+  domJobs.set(wc, job.catch(() => {}));
+  return job;
+}
+function closedMasks(wc, filledOnly = false) {
+  return withDom(wc, () => readClosedMasks(wc, filledOnly));
+}
+async function readClosedMasks(wc, filledOnly) {
   const sensitive = eval(require('./takeover').captureClassifierSource()), send = (m, p) => wc.debugger.sendCommand(m, p);
   const out = { masks: [], frames: false }, objectGroup = filledOnly ? 'dot-field-check' : 'dot-capture';
   // Stays attached for the page's life: attaching and detaching several times a second raced other debugger clients.
   if (!wc.debugger.isAttached()) wc.debugger.attach();
   try {
+    await send('DOM.enable');
     await send('DOM.getDocument', { depth: 0 });
     const ids = new Set();
     for (const query of ['<input', '<textarea', ...(filledOnly ? ['<select'] : []), 'contenteditable']) {
@@ -142,7 +153,7 @@ function capture(wc, area) {
   let timer;
   return Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Preview unavailable')),4000);})]).finally(()=>clearTimeout(timer));
 }
-module.exports = { attestation: image => attestations.get(image), scan, WORLD, probe, source, inspect, capture, blacken, closedMasks, framesSensitive };
+module.exports = { attestation: image => attestations.get(image), scan, WORLD, probe, source, inspect, capture, blacken, withDom, closedMasks, framesSensitive };
 if (require.main === module) {
   const assert = require('node:assert/strict');
   const b = Buffer.alloc(20 * 20 * 4, 255); blacken(b, 20, 20, [{ x: 5, y: 5, width: 4, height: 4 }]);

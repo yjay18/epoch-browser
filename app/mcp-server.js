@@ -123,7 +123,7 @@ function dropAgent(id) { for (const c of [...conns]) if (c.agentId === id) { c.s
 
 function onConnection(sock) {
   const conn = { sock, name: 'mcp agent', agentId: null, denied: false, hello: false, closed: false, profile: null, task: null, shot: false,
-    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), signIns: new Set(), // signIns: hosts the owner allowed login on
+    ghosts: new Map(), used: new Map(), useSeq: 0, queue: Promise.resolve(), ctrl: new AbortController(), devAnswers: new Map(), signIns: new Set(), // signIns: hosts the owner allowed login on
     cancelled: new Set(), handBack: null }; // cancelled: request ids the client gave up on; handBack: one a cancelled call could not carry
   conns.add(conn);
   let buf = '';
@@ -141,6 +141,7 @@ function onConnection(sock) {
 function drop(conn) {
   if (conn.closed) return;
   conn.closed = true;
+  void require('./devtools').release(conn.devAnswers);
   conn.ctrl.abort(); // an approval or confirm card for it resolves to its safe choice
   if (conn.task) conn.task.end(); // a held call ends; a ghost the owner is driving stays their tab
   for (const h of conn.ghosts.values()) { try { h.close(); } catch {} } // its ghost tabs go with it
@@ -330,6 +331,15 @@ async function runTool(conn, name, a, tk) {
   require('./agent').assertAgentSite(h.url(), conn.profile);
   if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile });
   if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
+  const dev = require('./devtools');
+  if (dev.readMethods.has(name)) {
+    return text(await dev.approvedRead(name, { ...a, id: a.requestId }, h, conn.profile, conn.devAnswers, conn.ctrl.signal,
+      async host => (await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name,
+        text: 'wants to use developer tools on ' + host + '. ' + dev.approvalReason + ' Allow?',
+        choices: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }], safe: 'deny'
+      }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS })) === 'allow',
+      host => h.report(require('./agent').stepWords(name, a, { host }))));
+  }
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
   if (name === 'ghost_click') {
@@ -643,9 +653,31 @@ async function selfCheck() {
     assert.equal(registry.list().filter(x => x.name === 'test-agent').length, 2);
     await b2.end();
     log.prompts.pop();
-    const g3 = JSON.parse(body(await b.tool('ghost_open'))).id;
-    await b.end();
-    await new Promise(res => setTimeout(res, 100));
+    const g3 = JSON.parse(body(await b.tool('ghost_open', { url: 'https://read.test' }))).id;
+    const fixture = live.get(g3), dev = require('./devtools');
+    const original = { use: dev.use, consoleRead: dev.consoleRead, release: dev.release };
+    let devOwner, released, filledField = true;
+    try {
+      fixture.handle.exec = async () => filledField;
+      fixture.handle.devtools = () => ({});
+      dev.use = async (_wc, owner) => { devOwner = owner; return {}; };
+      dev.consoleRead = async () => ['fixture console error'];
+      dev.release = async owner => { released = owner; };
+      const count = log.prompts.length, read = () => b.tool('devtools_console', { id: g3 });
+      assert.match(body(await read()), /password or card filled in/);
+      assert.equal(log.prompts.length, count);
+      filledField = false;
+      answers = ['allow'];
+      for (let i = 0; i < 2; i++) assert.match(body(await read()), /fixture console error/);
+      assert.equal(log.prompts.length, count + 1);
+      fixture.url = 'https://decline.test/';
+      answers = ['deny'];
+      for (let i = 0; i < 2; i++) assert.match(body(await read()), /The owner declined developer tools on decline.test/);
+      assert.equal(log.prompts.length, count + 2);
+      await b.end();
+      await new Promise(res => setTimeout(res, 100));
+      assert.ok(devOwner && devOwner === released);
+    } finally { Object.assign(dev, original); }
     assert.ok(log.closed.includes(g3) && !live.has(g3), 'a disconnected agent\'s ghost tabs close');
 
     // 3. third run reuses the saved token: no card
@@ -695,7 +727,7 @@ async function e2e() {
     setTimeout(() => process.exit(failed.length ? 1 : 0), 3000);
   };
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
-  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>'); });
+  const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>'); });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const BASE = `http://127.0.0.1:${server.address().port}/`;
   let child;
@@ -751,6 +783,18 @@ async function e2e() {
       const id = JSON.parse(body(opened)).id;
       check('ghost badge list has an mcp ghost', require('./ghost').list().some(g => g.id === id && g.ownerKind === 'mcp'));
       check('ghost_read reads the page', /tangerine/.test(body(await tool('ghost_read', { id }))));
+      const consoleRead = tool('devtools_console', { id, level: 'error' });
+      const devPrompt = await card();
+      check('MCP developer tools prompt names the site', devPrompt?.text.includes('wants to use developer tools on ' + new URL(BASE).host));
+      await S(`window.dot.prompt.reply(${JSON.stringify(devPrompt?.id)}, 'allow')`);
+      const consoleOutput = body(await consoleRead);
+      check('Approved MCP console returns the fixture error', consoleOutput.includes('fixture console error'), consoleOutput);
+      const other = JSON.parse(body(await tool('ghost_open', { url: BASE.replace('127.0.0.1', 'localhost') }))).id;
+      const declined = tool('devtools_console', { id: other });
+      const deny = await card();
+      await S(`window.dot.prompt.reply(${JSON.stringify(deny?.id)}, 'deny')`);
+      check('MCP honours No', (await declined).isError && body(await tool('devtools_console', { id: other })).includes('The owner declined'));
+      await tool('ghost_close', { id: other });
       const shot = await tool('ghost_screenshot', { id });
       check('ghost_screenshot returns a JPEG', shot.content[0].type === 'image' && shot.content[0].mimeType === 'image/jpeg' && shot.content[0].data.length > 100, body(shot) || shot.content[0].type);
       check('password field refused', (await tool('ghost_type', { id, text: 'x', into: 'Password' })).isError);

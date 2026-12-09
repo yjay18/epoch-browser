@@ -32,6 +32,28 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
     chatModule._setDeps({ keys: { get: () => 'synthetic-yescards-key', readyFor: async () => {} } });
     settings.set('ai', { ...saved.ai, provider: 'openai-compatible', model: 'w7-yescards-model', baseUrl: base + '/v1', mode: 'paid' }); settings.set('chat.readPages', true);
     web = tabs.create({ url: base + '/site' }); opened.push(web); await loaded(web);
+    const agent = require('../agent');
+    try {
+      for (const allow of [true, false]) {
+        let reply = '';
+        agent.setProvider({ name: 'fake', available: () => true, async complete({ messages }) {
+          const last = messages.at(-1);
+          if (!Array.isArray(last.content) || !last.content.some(b => b.type === 'tool_result'))
+            return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'devread', name: 'devtools_console', input: { level: 'error' } }] };
+          reply = JSON.stringify(last.content);
+          return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] };
+        } });
+        const run = S("run('/do read the console on this page')");
+        await until(() => S("!document.querySelector('#confirm').hidden"), 10000);
+        check('/do shows developer tools card', await S("document.querySelector('#confirmWhat').textContent") === 'Let Dot use developer tools on ' + host + '?');
+        if (allow) await until(() => S('performance.now() - pendingAt >= 400'));
+        await S(`document.querySelector('#${allow ? 'allow' : 'deny'}').click()`);
+        await run;
+        check('/do honours ' + (allow ? 'Yes' : 'No'), reply.includes(allow ? 'fixture console error' : 'The owner declined developer tools'));
+        await S('closePanel()');
+      }
+    } finally { agent.setProvider(null); }
+    web = tabs.create({ url: base + '/site' }); opened.push(web); await loaded(web);
     if (!W.dockOpen) await S('dot.chat.open()'); wc = W.dock.webContents;
     const C = js => wc.executeJavaScript(js), page = js => tabs.wcOf(web).executeJavaScript(js);
     await until(() => !wc.isLoading() && C("typeof send === 'function' && !!window.DotChatConsent"));
