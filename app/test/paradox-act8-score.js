@@ -1,6 +1,11 @@
 const assert=require('node:assert/strict');
-const {cuts,cue}=require('../pages/visualizer/paradox-act8');
+const {cuts,cue,camera}=require('../pages/visualizer/paradox-act8');
 for(const duration of [72,360,480]){
+  for(let start=0;start+16<duration;start++){
+    const first=camera(cue(start,duration).b);
+    const moves=Array.from({length:16},(_,i)=>camera(cue(start+i+1,duration).b));
+    assert(moves.some(v=>Math.abs(v.zoom-first.zoom)+Math.abs(v.tilt-first.tilt)>.0005));
+  }
   for(let i=0;i<7;i++){
     const start=cuts[i]*duration/360,end=cuts[i+1]*duration/360;
     assert.equal(cue(start,duration).i,i);

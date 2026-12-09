@@ -10,6 +10,9 @@
     const i=cuts.findIndex((v,j)=>j>0 && v>b)-1;
     return {i,p:(b-cuts[i])/(cuts[i+1]-cuts[i]),b};
   }
+  function camera(b){
+    return {tilt:.075+.044*Math.sin(b*.027),zoom:1+.047*Math.sin(b*.031)};
+  }
   function field(x,row,s,f,energy){
     const {i,p,b}=s;
     const rise=i<2?0:i===2?ease(p*3):i===5?1-ease(p):i===6?0:1;
@@ -19,8 +22,8 @@
     const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
     const part=ease((b-199)/22)*(1-ease((b-267)/22));
     const diversion=.39*part*Math.exp(-2.8*x*x)*Math.tanh(12*row)*(1-Math.abs(row)/.83);
-    return diversion+row+(f?.12*x:0)+z*(.91+.14*Math.sin(b*.032))+
-      swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row);
+    return row+(f?.12*x:0)+.72*(diversion+z*(.91+.14*Math.sin(b*.032))+
+      swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
   }
   const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
   function barPoint(j,end,p){
@@ -29,7 +32,9 @@
     return [x*Math.cos(angle)+depth*Math.sin(angle),y];
   }
   function create(ctx){
-    const G=ctx.gl,gl=G.gl,seed=ctx.rand(),data=new Float32Array(1500000);
+    const G=ctx.gl,gl=G.gl,seed=ctx.rand(),data=new Float32Array(500000);
+    const review=new URLSearchParams(location.search).has('shots') && location.hash.includes('t=');
+    const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     let W=2,H=2,beat=0,posed=null,s=cue(0,360),count=0,program,vao,buffer,paper,material;
     const ink=[.105,.075,.061],red=[.74,.19,.09],mono=[.36,.33,.31];
     let aspect=1,tilt=0,zoom=1;
@@ -74,14 +79,14 @@ void main(){
           gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
           gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
         }
-        const review=new URLSearchParams(location.search).has('shots') && location.hash.includes('t=');
-        const duration=opts.durationBeats||(review?(Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||72):ctx.mode==='home'?480:360);
+        
+        const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
         if(!posed && !opts.handoff)beat+=dt*(audio.bpm||120)/60;
         s=cue(beat,duration);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
         const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H;
-        aspect=w/h;tilt=.075+.044*Math.sin(b*.027);zoom=1+.047*Math.sin(b*.031);count=0;
+        aspect=w/h;({tilt,zoom}=camera(b));count=0;
         const accent=ctx.palette?.id==='mono'?mono:red;
         gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
         gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
@@ -98,7 +103,7 @@ void main(){
             const progress=!f && j===n-1?(rows-j):1;
             const traverse=Math.min(1,progress/.88),transfer=ease((progress-.88)/.12);
             const length=2.86*traverse,start=reverse?1.43:-1.43;
-            const steps=ctx.quality==='tile'?32:80;
+            const steps=({tile:24,mini:36,home:56})[ctx.quality]||80;
             let x=start,y=field(x,row,s,f,energy);
             for(let k=1;k<=steps;k++){
               const X=start+(reverse?-1:1)*length*k/steps,Y=field(X,row,s,f,energy);
@@ -145,7 +150,7 @@ void main(){
           const v=y+.029+k*.0048;
           line(x-.033,v,x+.030,v+.015,.0016,k<3?accent:ink);
         }
-        const down=y+lift*.012;
+        const down=y+lift*.012-(audio.kick?.hit? .005*(audio.kick.strength||0):0);
         line(x-.013,down+.033,x,down,.0023,steel);line(x,down,x+.012,down+.035,.002,ink);
         gl.useProgram(program);gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
         gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,count),gl.DYNAMIC_DRAW);
@@ -153,6 +158,6 @@ void main(){
       },dispose(){}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint,camera};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();
