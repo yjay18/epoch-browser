@@ -16,7 +16,7 @@ Never expose a native page bridge to model content. Ordinary live transfers pres
 
 ## Current rules
 
-- Outside agents can read console messages, network requests and element styles on their own ghosts. The bridge remembers Yes and No per host until disconnect. For network details, pass the ghost in `id` and the request in `requestId`.
+- Outside agents can read console messages, network requests and element styles, run code and send protocol commands on their own ghosts. The bridge remembers Yes and No per host until disconnect, and protocol overrides last until then. Run code is the bridge’s only script tool. For network details, pass the ghost in `id` and the request in `requestId`.
 
 §17 defines takeover and masking. §50 owns selection/replay. §114 creates the full-chat viewer; §121 moves up to eight eligible chat-owned web pages in the chat tab’s space on expansion, including the most recently used one. Pinned, split, audible, owner-typed or other-task-busy tabs and groups mixed with owner tabs stay in the strip. Other owner tabs need the existing checked request or Yes-card consent before moving in; Open as tab reverses the move. §120 repairs redirect/read provenance. §85 preserves explicit isolated ghosts and extension-free twins.
 

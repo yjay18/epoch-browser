@@ -39,7 +39,8 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         agent.setProvider({ name: 'fake', available: () => true, async complete({ messages }) {
           const last = messages.at(-1);
           if (!Array.isArray(last.content) || !last.content.some(b => b.type === 'tool_result'))
-            return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'devread', name: 'devtools_console', input: { level: 'error' } }] };
+            return { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'devread', name: 'devtools_console', input: { level: 'error' } },
+              { type: 'tool_use', id: 'deveval', name: 'devtools_eval', input: { expression: '6 * 7' } }] };
           reply = JSON.stringify(last.content);
           return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] };
         } });
@@ -50,6 +51,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         await S(`document.querySelector('#${allow ? 'allow' : 'deny'}').click()`);
         await run;
         check('/do honours ' + (allow ? 'Yes' : 'No'), reply.includes(allow ? 'fixture console error' : 'The owner declined developer tools'));
+        if (allow) check('/do runs code after the same Yes', reply.includes('\\"value\\":42'));
         await S('closePanel()');
       }
     } finally { agent.setProvider(null); }

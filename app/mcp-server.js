@@ -332,8 +332,8 @@ async function runTool(conn, name, a, tk) {
   if (deps.autofill === require('./autofill')) await require('./trusted-signin').check({ page: h, tk, profile: conn.profile });
   if (name === 'ghost_navigate') return text(await go(h, a.url, conn.profile));
   const dev = require('./devtools');
-  if (dev.readMethods.has(name)) {
-    return text(await dev.approvedRead(name, { ...a, id: a.requestId }, h, conn.profile, conn.devAnswers, conn.ctrl.signal,
+  if (dev.toolMethods.has(name)) {
+    return text(await dev.approvedTool(name, { ...a, id: a.requestId }, h, conn.profile, conn.devAnswers, conn.ctrl.signal,
       async host => (await pc(conn.profile).prompt({ kind: 'mcp', origin: conn.name,
         text: 'wants to use developer tools on ' + host + '. ' + dev.approvalReason + ' Allow?',
         choices: [{ id: 'allow', label: 'Allow' }, { id: 'deny', label: 'Deny' }], safe: 'deny'
@@ -402,7 +402,8 @@ async function selfCheck() {
   const os = require('node:os');
   const { spawn } = require('node:child_process');
   assert.ok(TOOLS.includes('login') && TOOLS.includes('ghost_open'));
-  assert.ok(!TOOLS.some(t => /pay|card|key|vault|history|exec|eval/.test(t)), 'no payment/key/vault/history/raw-script tools');
+  // §323: the one script tool is developer tools' run code, behind the owner's per-site Allow.
+  assert.ok(!TOOLS.some(t => /pay|card|key|vault|history|exec|eval/.test(t) && t !== 'devtools_eval'), 'no payment/key/vault/history/raw-script tools');
   assert.ok(TOOLS.every(t => /^[a-zA-Z0-9_-]{1,64}$/.test(t)));
   assert.deepEqual(DEFS.map(d => d.name), [...TOOLS]);
   assert.equal(socketPath('/tmp/x'), '/tmp/x/mcp.sock');
@@ -655,7 +656,7 @@ async function selfCheck() {
     log.prompts.pop();
     const g3 = JSON.parse(body(await b.tool('ghost_open', { url: 'https://read.test' }))).id;
     const fixture = live.get(g3), dev = require('./devtools');
-    const original = { use: dev.use, consoleRead: dev.consoleRead, release: dev.release };
+    const original = { use: dev.use, consoleRead: dev.consoleRead, evaluate: dev.evaluate, release: dev.release };
     let devOwner, released, filledField = true;
     try {
       fixture.handle.exec = async () => filledField;
@@ -673,6 +674,11 @@ async function selfCheck() {
       fixture.url = 'https://decline.test/';
       answers = ['deny'];
       for (let i = 0; i < 2; i++) assert.match(body(await read()), /The owner declined developer tools on decline.test/);
+      assert.equal(log.prompts.length, count + 2);
+      // Code that navigates still returns its result, with a note; the site was already allowed.
+      fixture.url = 'https://read.test/';
+      dev.evaluate = async () => { fixture.url = 'https://read.test/next'; return { type: 'number', value: 42 }; };
+      assert.match(body(await b.tool('devtools_eval', { id: g3, expression: 'fixture' })), /"value":42}\nThe page changed after this ran\.$/);
       assert.equal(log.prompts.length, count + 2);
       await b.end();
       await new Promise(res => setTimeout(res, 100));
@@ -789,6 +795,8 @@ async function e2e() {
       await S(`window.dot.prompt.reply(${JSON.stringify(devPrompt?.id)}, 'allow')`);
       const consoleOutput = body(await consoleRead);
       check('Approved MCP console returns the fixture error', consoleOutput.includes('fixture console error'), consoleOutput);
+      const ran = body(await tool('devtools_eval', { id, expression: '6 * 7' }));
+      check('Approved MCP code runs in the page', ran.includes('"value":42'), ran);
       const other = JSON.parse(body(await tool('ghost_open', { url: BASE.replace('127.0.0.1', 'localhost') }))).id;
       const declined = tool('devtools_console', { id: other });
       const deny = await card();

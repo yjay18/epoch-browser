@@ -378,6 +378,43 @@
             ],
             "additionalProperties": false
           }
+        },
+        {
+          "name": "devtools_eval",
+          "description": "Run JavaScript in the page like the DevTools console (top-level await works). Returns the JSON result (at most 20 KB) or the exception with its stack. It can click, type and change the page.",
+          "api": "devtools_eval",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "expression": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "expression"
+            ],
+            "additionalProperties": false
+          }
+        },
+        {
+          "name": "devtools_cdp",
+          "description": "Send one page-level Chrome DevTools Protocol command (DOM, CSS, Network, Page, Runtime, Emulation, Debugger and similar). Commands reaching other sites, cookies, downloads or the browser are refused; overrides end with the task. Result at most 64 KB.",
+          "api": "devtools_cdp",
+          "input_schema": {
+            "type": "object",
+            "properties": {
+              "method": {
+                "type": "string"
+              },
+              "params": {
+                "description": "The command parameters object"
+              }
+            },
+            "required": [
+              "method"
+            ],
+            "additionalProperties": false
+          }
         }
       ],
       "apis": [
@@ -399,7 +436,9 @@
         "show_tabs",
         "devtools_console",
         "devtools_network",
-        "devtools_inspect"
+        "devtools_inspect",
+        "devtools_eval",
+        "devtools_cdp"
       ]
     }
   },

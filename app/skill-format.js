@@ -6,6 +6,8 @@ const APIS = Object.freeze([
   'devtools_console',
   'devtools_network',
   'devtools_inspect',
+  'devtools_eval',
+  'devtools_cdp',
   'navigate',
   'click',
   'type',

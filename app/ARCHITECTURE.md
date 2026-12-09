@@ -14891,3 +14891,10 @@ agents"); the owner asked for full control after asking, so these two tools were
 same per-site card.
 
 /do and MCP share the chat sensitive-field check for console, network and element reads. Each run or connection owns its debugger lease and remembers approvals and declines by host. MCP uses `requestId` for network details because `id` selects the ghost.
+
+/do and MCP then gained run code and protocol commands through the same helper and card. This narrows the bridge's
+earlier rule of no script tools for outside agents: `devtools_eval` is the one exception, behind the owner's per-site
+Allow, and the bridge self-test still keeps every other script, payment, key, vault and history tool out. Once a site
+is allowed, code can press any button there, including payment buttons the click tools refuse; the card and the Allow
+text say the code can click and type. Bridge overrides last until the agent disconnects. Release waits at most two
+seconds for the page to answer, so a page hung by its own script cannot hold a turn open.

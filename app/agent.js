@@ -1031,7 +1031,7 @@ function stepWords(name, input, extra = {}) {
   switch (name) {
     case 'navigate': return words ? `Searching for “${short(u, 60)}”` : `Opening ${h}`;
     case 'new_tab': return `Opening ${h} in ${extra.ghost ? 'a background tab' : 'a new tab'}`;
-    case 'devtools_console': case 'devtools_network': case 'devtools_inspect': {
+    case 'devtools_console': case 'devtools_network': case 'devtools_inspect': case 'devtools_eval': case 'devtools_cdp': {
       const label = require('./pages/ui-copy').toolWords[name];
       return extra.host ? label + ' · ' + extra.host : label;
     }
@@ -1667,9 +1667,9 @@ async function runTool(name, input, { env, log, confirm, guard, jump = { url: ''
 
   if (name === 'change_look') return require('./look-editor').tool(tk?.profile, input);
   const dev = require('./devtools');
-  if (dev.readMethods.has(name)) {
+  if (dev.toolMethods.has(name)) {
     if (!env.devAnswers) throw Error('Use the chat developer tool directly.');
-    return guard(() => dev.approvedRead(name, input, page, profile, env.devAnswers, env.devSignal,
+    return guard(() => dev.approvedTool(name, input, page, profile, env.devAnswers, env.devSignal,
       host => askUser({ action: 'devtools', target: host, question: 'Let Dot use developer tools on ' + host + '?', reason: dev.approvalReason }),
       host => { step({ host }); log({ kind: 'tool', text: stepWords(name, input, { host }) }); }));
   }
