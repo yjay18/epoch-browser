@@ -1416,7 +1416,7 @@
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act4 = {
     create(ctx) {
-      const drawLyrics = DotVizParadoxLyrics.create(ctx, 4);
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 4) || (() => {});
       const G = ctx.gl, gl = G.gl;
       const meshes = buildMeshes(G);
       function program(vs, fs, names) {

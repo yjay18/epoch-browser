@@ -245,7 +245,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
 
       // ----- lyrics (§285): every word is a constellation; its lines draw in the instant it is sung -----
-      const lyr = DotVizLyricA.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 });
+      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const MAXLS = 6600, MAXLL = 3200;
       const lsData = new Float32Array(MAXLS * 8), llData = new Float32Array(MAXLL * 12);
       const lsbo = G.createBuffer();

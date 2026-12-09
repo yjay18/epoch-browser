@@ -299,7 +299,7 @@ void main(){
       const uC = uni(pComet, ['u_vp', 'u_pxs', 'u_minPx']);
       const uB = uni(pBg, ['u_res', 'u_core', 'u_asp', 'u_coreI', 'u_coreR', 'u_neb', 'u_time', 'u_c0', 'u_c1', 'u_c3', 'u_c4']);
 
-      const lyr = DotVizLyricA.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 104 });
+      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'sans', weight: 400, bold: 650, size: 104 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const pLyr = G.createProgram(VS_LYR, FS_STARS);
       const uL = uni(pLyr, ['u_vp', 'u_orbT', 'u_time', 'u_form', 'u_leave', 'u_R', 'u_az', 'u_sc', 'u_half', 'u_pxs', 'u_minPx', 'u_bright',
         'u_beat', 'u_hook', 'u_burst', 'u_dim', 'u_lit', 'u_flash', 'u_right', 'u_up', 'u_c0', 'u_c1', 'u_c2']);

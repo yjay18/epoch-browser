@@ -1625,7 +1625,7 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act6 = {
     navePrintFS,
     create(ctx) {
-      const drawLyrics = DotVizParadoxLyrics.create(ctx, 6);
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 6) || (() => {});
       const G=ctx.gl, gl=G.gl;
       function program(src, vertex) {
         const p=vertex?G.createProgram(vertex,src):G.createFullscreenProgram(src), u={};

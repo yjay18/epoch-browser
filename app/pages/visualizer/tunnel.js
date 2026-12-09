@@ -319,7 +319,7 @@ void main() {
       let secName = '', secAge = 0;
       let wBuild = 0, wDrop = 0, wBreak = 0, tension = 0, warp = 0, rail = 0, hatE = 0, kickE = 0;
       let lastPhase = 0;
-      const lyr = DotVizLyricA.create(ctx, G, { font: 'sans', weight: 600, bold: 800, size: 100 });
+      const lyr = globalThis.DotVizLyricA?.create(ctx, G, { font: 'sans', weight: 600, bold: 800, size: 100 }) || { active: false, cur: null, prev: null, fired: [], frame() {} };
       const wBox = new Float32Array(96), wA = new Float32Array(96), wZ = new Float32Array(24), wSpan = new Float32Array(24);
       const dimC = new Float32Array(3), onC = new Float32Array(3), glowC = new Float32Array(3), dimD = new Float32Array(3), onD = new Float32Array(3), glowD = new Float32Array(3);
       // A word is PASS ahead when it is sung and comes on at APPROACH; the hook portal is sung further out, then

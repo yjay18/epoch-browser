@@ -82,6 +82,7 @@
         return;
       }
       if (!state) {
+        if (!root.DotVizLyricB) return;
         state=root.DotVizLyricB.create(ctx,{width:1536,height:384,family:'Georgia, serif',weight:700,style:act===3?'italic':'',maxSize:.37});
         program=G.createProgram(`#version 300 es
         out vec2 pos; void main(){vec2 v=vec2((gl_VertexID<<1)&2,gl_VertexID&2);pos=v-.5;gl_Position=vec4(2.*v-1.,0.,1.);}`,

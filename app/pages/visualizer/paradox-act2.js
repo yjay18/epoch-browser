@@ -812,7 +812,7 @@ void main() {
   DotViz._paradoxActs = DotViz._paradoxActs || {};
   DotViz._paradoxActs.act2 = {
     create(ctx) {
-      const drawLyrics = DotVizParadoxLyrics.create(ctx, 2);
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 2) || (() => {});
       const G = ctx.gl, gl = G.gl;
       const scene = makeProgram(G, SCENE), taa = makeProgram(G, TAA);
       const bright = makeProgram(G, BRIGHT), blur = makeProgram(G, BLUR), comp = makeProgram(G, COMPOSITE);

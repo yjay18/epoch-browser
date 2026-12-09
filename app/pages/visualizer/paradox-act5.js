@@ -1027,7 +1027,7 @@ void main() { o=texture(uImage,v_uv); }`;
 
   (DotViz._paradoxActs = DotViz._paradoxActs || {}).act5 = {
     create(ctx) {
-      const drawLyrics = DotVizParadoxLyrics.create(ctx, 5);
+      const drawLyrics = globalThis.DotVizParadoxLyrics?.create(ctx, 5) || (() => {});
       const G = ctx.gl, gl = G.gl;
       function program(src) {
         const p = G.createFullscreenProgram(src), u = {};
