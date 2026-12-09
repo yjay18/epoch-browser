@@ -42,8 +42,8 @@
     const c=Math.cos(rot),s=Math.sin(rot);
     return [x*c-y*s,y*c+x*s,z];
   }
-  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10};
-  const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold}=styles;
+  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11};
+  const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold,dial}=styles;
   // Each panel carries its own local UVs and distances to the cut perimeter.
   // Internal triangulation edges have no ink.
   function scene(state,emit) {
@@ -334,7 +334,8 @@
             const r=.55,a=beat*PI/12;
             for(let n=0;n<36;n++){
               const b=a+2*PI*n/36,c=b+2*PI/36;
-              poly([[0,.64,0],[r*Math.cos(b),.64+r*Math.sin(b),0],[r*Math.cos(c),.64+r*Math.sin(c),0]],n<18?gold:violet,undefined,'uncut');
+              poly([[0,.64,0],[r*Math.cos(b),.64+r*Math.sin(b),0],[r*Math.cos(c),.64+r*Math.sin(c),0]],dial,
+                [[0,0],[r*Math.cos(b-a),r*Math.sin(b-a)],[r*Math.cos(c-a),r*Math.sin(c-a)]],'uncut');
             }
             for(let n=0;n<12;n++){
               const b=a+n*PI/6,c=b+.105,r=.49;
@@ -509,6 +510,15 @@ void main(){
  else if(material==8)base=graphite;
  else if(material==9)base=oxide;
  else if(material==10)base=vec3(.91,.67,.34);
+ else if(material==11){
+   base=st.y>0.?vec3(.92,.67,.35):vec3(.45,.40,.55);
+   vec2 sun=st-vec2(0.,.229),moon=st-vec2(0.,-.223);
+   float sunR=length(sun),moonR=length(moon);
+   float rays=line(sin(atan(sun.y,sun.x)*6.)*.05,.007)*smoothstep(.082,.096,sunR)*(1.-smoothstep(.141,.15,sunR));
+   float sunInk=max(1.-smoothstep(.073,.080,sunR),rays);
+   float crescent=(1.-smoothstep(.112,.12,moonR))*smoothstep(.087,.095,length(moon-vec2(.047,.031)));
+   base=mix(base,graphite,sunInk);base=mix(base,parchment,crescent);
+ }
  vec3 light=normalize(vec3(-.81,1.,-.55));
  float face=.92+.15*dot(N,light);
  float occlusion=shade*(material==0?.40:.32);
