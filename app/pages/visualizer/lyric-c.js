@@ -16,7 +16,7 @@
       const on = !!(lyr && lyr.enabled && timer && (ctx.mode === 'full' || ctx.mode === 'alone'));
       state.changed = false; state.hookFired = false; state.word = null;
       if (!on) {
-        if (state.on || state.line) { state.on = false; state.line = null; state.changed = true; lineId = undefined; timer?.step(null, audio); }
+        if (state.on || state.line) { state.on = false; state.line = null; state.changed = true; chorusDone = false; lineId = undefined; timer?.step(null, audio); }
         state.fired = none;
         return state;
       }

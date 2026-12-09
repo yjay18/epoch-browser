@@ -246,7 +246,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
       // ----- lyrics (§285): every word is a constellation; its lines draw in the instant it is sung -----
       const lyr = DotVizLyricA.create(ctx, G, { font: 'serif', italic: true, weight: 500, bold: 600, size: 104 });
-      const MAXLS = 2400, MAXLL = 3200;
+      const MAXLS = 6600, MAXLL = 3200;
       const lsData = new Float32Array(MAXLS * 8), llData = new Float32Array(MAXLL * 12);
       const lsbo = G.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, lsbo); gl.bufferData(gl.ARRAY_BUFFER, lsData.byteLength, gl.DYNAMIC_DRAW);
@@ -340,7 +340,7 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
           wx[ns] = x; wy[ns] = y; wz[ns] = z;
           const o = ns * 8;
           lsData[o] = x; lsData[o + 1] = y; lsData[o + 2] = z; lsData[o + 3] = sd * 1000;
-          lsData[o + 4] = 0.028 * bigK * (S2.major[i] ? 1.45 : 1) * (1 + 1.1 * fl + 0.3 * kick * lit) * (0.8 + 0.4 * sd);
+          lsData[o + 4] = 0.050 * bigK * (S2.major[i] ? 1.45 : 1) * (1 + 1.1 * fl + 0.3 * kick * lit) * (0.8 + 0.4 * sd);
           lsData[o + 5] = S2.major[i] && sd > 0.55 ? 0.9 : 0.3; lsData[o + 6] = 0.25 + 0.5 * (1 - lit);
           lsData[o + 7] = ea * (1 - g) * alpha * (0.42 + 0.9 * lit + 2.6 * fl) * (S2.major[i] ? 1.25 : 0.9) * (hook ? 0.85 : 1);
           ns++;
@@ -674,11 +674,12 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
 
           // ----- lyric constellations -----
           lyr.frame(t, audio);
+          if (!lyr.active) hookFig = null;
           const bar = (60 / clamp(audio.bpm || 120, 70, 180)) * 4;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hookFig || hookFig.line !== cur)) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);
-            if (until <= 0.9) hookFig = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t };
+            if (until <= 0.9) hookFig = { line: cur, index: cur.hook, slot: lyr.word(DotVizLyricA.bare(cur.words[cur.hook].text)), t0: t - Math.max(0, .9 - until) };
           }
           let hookW = 0;
           if (hookFig) {
@@ -705,6 +706,19 @@ void main(){ o = vec4(texture(u_neb, v_uv).rgb * u_on, 1.0); }`;
               const units = hookFig.slot.usedW / hookFig.slot.rowH;
               const sc = Math.min(3.6, (halfW * 1.8) / units);
               skyLine(hookFig.slot, hookFig.line, t, sc, vx, vy + halfH * 0.22, camZ + D, hookW, true, hookFig.index, flashK, kickE);
+              // Fine companion stars fill the silhouette between the bright linked stars.
+              const dust = lyr.points(hookFig.slot, 2, 3600);
+              for (let j = 0; j < dust.length && ns < MAXLS; j += 4) {
+                const o = ns++ * 8;
+                lsData[o] = vx - dust[j] * sc;
+                lsData[o + 1] = vy + halfH * .22 + dust[j + 1] * sc;
+                lsData[o + 2] = camZ + D + (1 - hookW) * 2;
+                lsData[o + 3] = j;
+                lsData[o + 4] = .039;
+                lsData[o + 5] = .3;
+                lsData[o + 6] = .37;
+                lsData[o + 7] = hookW * dust[j + 3] * (1.1 + .2 * kickE);
+              }
             }
           }
           if (ns) {

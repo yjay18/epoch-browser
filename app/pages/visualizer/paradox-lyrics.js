@@ -55,6 +55,7 @@
       const hookAge=t-state.hookAt;
       if (hook && (slot.hookIdx<0 || hookAge<0 || hookAge>1.15 || state.lit[slot.hookIdx]<0)) return;
       gl.uniform4f(u.layout,w/h,(slot.chorus?1.18:1)*Math.min(.94,w/h*.92),Math.min(1,age/.28,leave),t);
+      gl.uniform1f(u.retired,1-leave);
       gl.uniform1i(u.hook,hook?slot.hookIdx+1:0);
       if(hook) gl.uniform4fv(u.box,slot.boxes.subarray(slot.hookIdx*4,slot.hookIdx*4+4));
       if (act===3) {
@@ -75,9 +76,9 @@
       G.drawFullscreen();
     }
     const textures=[];
-    function frame(audio,t,w,h) {
-      if (!ctx.lyrics?.enabled || (ctx.mode!=='full' && ctx.mode!=='alone')) {
-        if(state?.on) state.step(audio,t);
+    function frame(audio,t,w,h,suspended = false) {
+      if (suspended || !ctx.lyrics?.enabled || (ctx.mode!=='full' && ctx.mode!=='alone')) {
+        if(state?.on) state.step(audio,t,true);
         return;
       }
       if (!state) {
@@ -87,8 +88,9 @@
         `#version 300 es
         precision highp float; in vec2 pos; out vec4 o;
         ${act===6?'uniform sampler2D depthMap; uniform vec3 eye,forward,right,up,lamp; uniform float lens;':''}
-        uniform sampler2D atlas; uniform vec4 layoutData,box; uniform int hook; uniform float sung[16],strength; uniform vec2 nib;
+        uniform sampler2D atlas; uniform vec4 layoutData,box; uniform int hook; uniform float sung[16],strength; uniform vec2 nib; uniform float retired;
         void main(){float clock=layoutData.w;vec2 p=pos*vec2(layoutData.x,1.);
+        p.y-=retired*.14;
         ${sources[act]}
         vec2 uv=p/vec2(layoutData.y,layoutData.y*.25)+.5;
         ${act===3?`if(hook==0 && nib.x>=0.){
@@ -101,8 +103,8 @@
             o=vec4(mix(gold,vec3(.09,.07,.07),slit),layoutData.z); return;
           }
         }`:''}
-        if(hook>0){vec2 q=${act===6?'p':'pos*vec2(layoutData.x,1.)-vec2(0.,.09)'};
-          uv=box.xy+box.zw*.5+q/vec2(1.95,.49);
+        if(hook>0){vec2 q=${act===6?'p':act===5?'pos*vec2(layoutData.x,1.)-vec2(0.,.17)':'pos*vec2(layoutData.x,1.)-vec2(0.,.09)'};
+          uv=box.xy+box.zw*.5+q/${act===5?'vec2(.36/max(box.z,.01),.09/max(box.z,.01))':'vec2(1.95,.49)'};
           ${act===5?`float r=length(q),angle=atan(q.y,q.x);
           float petals=abs(cos(6.*angle));
           float lead=min(abs(r-.21),min(abs(r-.183),abs(r-.06-.12*petals)));
@@ -120,7 +122,7 @@
         float ink=s.r,halo=s.b,lit=step(0.,sung[i]),flash=lit*exp(-max(0.,sung[i])*4.)*strength;
         vec3 color;float alpha;${lighting[act]}
         o=vec4(color,alpha*layoutData.z);}`);
-        u={};for(const key of ['layoutData','box','hook','atlas','sung','strength','nib','depthMap','eye','forward','right','up','lamp','lens'])u[key]=gl.getUniformLocation(program,key);
+        u={};for(const key of ['layoutData','box','hook','atlas','sung','strength','retired','nib','depthMap','eye','forward','right','up','lamp','lens'])u[key]=gl.getUniformLocation(program,key);
         u.layout=u.layoutData;
         textures.push(G.createTexture(),G.createTexture());
       }

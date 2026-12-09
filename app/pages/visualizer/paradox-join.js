@@ -492,7 +492,11 @@ void main() { o = texture(uImage, v_uv); }`);
         const enabled = ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone');
         if (!enabled && !lyricsActive) return;
         const id = ctx.lyrics?.line?.id;
-        if (!lyricsActive || id !== lyricId || ctx.lyrics?.mode !== 'synced') lyricAct = ho ? ho.to : curAct;
+        if (enabled && (!lyricsActive || id !== lyricId || ctx.lyrics?.mode !== 'synced')) {
+          const next = ho ? ho.to : curAct;
+          if (next !== lyricAct) acts[lyricAct].drawLyrics(audio,t,W,H,true);
+          lyricAct = next;
+        }
         lyricId = id;
         lyricsActive = enabled;
         acts[lyricAct].drawLyrics(audio,t,W,H);

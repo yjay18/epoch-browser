@@ -2843,8 +2843,8 @@ void main() {
         tr.tail = slow ? 4 / bps : 0.9;
       }
       let landingBeat = null;
-      function drawLyrics(audio,t) {
-        const on = ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone');
+      function drawLyrics(audio,t,w,h,suspended = false) {
+        const on = !suspended && ctx.lyrics?.enabled && (ctx.mode === 'full' || ctx.mode === 'alone');
         lyricsUpdate(t,audio,on);
         if (on) lyricsDraw(t);
       }

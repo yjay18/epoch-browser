@@ -715,6 +715,12 @@ void main() {
         burstNow = false;
         if (!track) return;
         const st = track.step(audio, t);
+        if (!st.on) {
+          LS.pending = null;
+          LS.target = LS.pres = HS.target = HS.pres = lyP = hookFlare = 0;
+          hookStruck = false;
+          return;
+        }
         if (st.changed) {
           LS.target = 0;
           LS.pending = st.line ? { words: st.line.words, chorus: !!st.line.chorus, single: false } : null;

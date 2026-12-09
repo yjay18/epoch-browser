@@ -657,6 +657,12 @@ void main() {
       function lyrics(audio, t, dt, K) {
         if (!track) return;
         const st = track.step(audio, t);
+        if (!st.on) {
+          lyShown = hookOn = false;
+          lyHold = -1;
+          ly0a = ly1a = hookA = hookF = nd = 0;
+          return;
+        }
         if (st.changed) {
           if (st.line) {
             lyShow(st.line.words, !!st.line.chorus, false);

@@ -192,7 +192,7 @@ void main(){
         if (prev && t - prev.gone > 3) prev = null;
         if (!on) {
           // off costs nothing per frame: the timer only hears about it once
-          if (cur) retire(t);
+          cur = prev = null; chorusDone = false;
           if (wasOn) timer?.step(null, audio);
           wasOn = false;
           return api;

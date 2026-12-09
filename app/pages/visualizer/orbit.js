@@ -596,6 +596,7 @@ void main(){
 
           // ----- lyrics: ring text and the hook word -----
           lyr.frame(t, audio);
+          if (!lyr.active) hook = null;
           const cur = lyr.cur;
           if (cur && cur.hook >= 0 && (!hook || hook.line !== cur) && cur.lit[cur.hook] < 0) {
             const until = cur.at[cur.hook] - lyr.lineAt(cur, t);

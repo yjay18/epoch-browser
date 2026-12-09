@@ -278,17 +278,18 @@ void main() {
       }
       if (uLA.x > 0.0) {
         vec4 L = texture(uL0, tu);
+        float groundLight = smoothstep(.40,.82,dot(outc,vec3(.2126,.7152,.0722)));
         int id = int(L.g * 17.0 + 0.5) - 1;
         float lit = (id >= 0 && id < 16) ? uSung[id] : -1.0;
         // written on with a brush: a soft wet front travels left to right
-        float wet = smoothstep(uLA.z, uLA.z - 0.08, tu.x);
+        float wet = 1.0 - smoothstep(uLA.z - .08, uLA.z, tu.x);
         float a = uLA.x * wet;
         float fl = lit < 0.0 ? 0.0 : exp(-lit * 4.0);
         float dense = lit < 0.0 ? 0.82 : 1.0;
         float sb = soft(L.b);
         outc *= 1.0 - .94 * smoothstep(.015,.38,L.b) * a;
         outc += uAcc * max(sb - L.r, 0.0) * a * (lit < 0.0 ? 0.0 : 0.3 + 1.0 * fl);
-        outc = mix(outc, uInk * (1.0 + 0.35 * fl), L.r * a * dense);
+        outc = mix(outc, mix(uInk * (1.0 + 0.35 * fl), vec3(.12,.044,.024),groundLight), L.r * a * dense);
       }
     }
     if (uLA.w > 0.0) {

@@ -77,13 +77,13 @@
       S.cur = null;
     }
 
-    function step(audio, t) {
+    function step(audio, t, suspended = false) {
       const lyr = ctx.lyrics;
-      const on = !!(timer && lyr && lyr.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
+      const on = !!(!suspended && timer && lyr && lyr.enabled && (ctx.mode === 'full' || ctx.mode === 'alone'));
       S.changed = false;
       S.fired = NONE;
       if (!on) {
-        if (S.on) { S.cur = S.prev = null; beatLine = null; timer.reset(); }
+        if (S.on) { S.cur = S.prev = null; beatLine = null; chorusDone = false; S.hookAt = -9; timer.reset(); }
         S.on = false;
         return false;
       }
