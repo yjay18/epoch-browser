@@ -41,8 +41,8 @@
     const c=Math.cos(rot),s=Math.sin(rot);
     return [x*c-y*s,y*c+x*s,z];
   }
-  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11};
-  const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold,dial}=styles;
+  const styles={desk:0,page:1,edge:2,cloth:3,paper:4,ochre:5,peach:6,violet:7,ink:8,red:9,gold:10,dial:11,register:12};
+  const {desk,page,edge,cloth,paper,ochre,peach,violet,ink,red,gold,dial,register}=styles;
   // Each panel carries its own local UVs and distances to the cut perimeter.
   // Internal triangulation edges have no ink.
   function scene(state,emit) {
@@ -60,28 +60,28 @@
     function deck(x,y,z,w,d,style=paper) {
       poly([[x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d]],style,[[x,z],[x+w,z],[x+w,z+d],[x,z+d]]);
     }
-    deck(-55,-.34,-55,110,110,desk);
+    deck(-55,-.48,-55,110,110,desk);
     // Cloth casing, layered deckle, inset endpapers and the curved cloth joint.
     for(const side of [1,-1]) {
       place=v=>leaf(v,side<0?leftRot:0);
       const x=side<0?-5.1:0;
-      deck(x,-.275,-3.69,5.1,7.38,cloth);
-      deck(x,-.32,-3.69,5.1,7.38,cloth);
-      wall(x,-.32,3.69,5.1,.045,cloth);
+      deck(x,-.41,-3.69,5.1,7.38,cloth);
+      deck(x,-.46,-3.69,5.1,7.38,cloth);
+      wall(x,-.46,3.69,5.1,.045,cloth);
       const outer=side*5;
 
-      poly([[outer,-.25,-3.6],[outer,-.25,3.6],[outer,0,3.6],[outer,0,-3.6]],edge,[[0,0],[7.2,0],[7.2,.25],[0,.25]]);
-      deck(Math.min(0,outer),-.25,-3.6,5,7.2,page);
+      poly([[outer,-.385,-3.6],[outer,-.385,3.6],[outer,-.065,3.6],[outer,-.065,-3.6]],edge,[[0,0],[7.2,0],[7.2,.25],[0,.25]]);
+      deck(Math.min(0,outer),-.385,-3.6,5,7.2,page);
       for(let n=0;n<18;n++){
         const a=side*5*(n/18)**1.5,b=side*5*((n+1)/18)**1.5;
-        const height=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.043*Math.sin(Math.PI*Math.abs(x)/5);
+        const height=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.047*Math.sin(Math.PI*Math.abs(x)/5)-.065*(Math.abs(x)/5)**5;
         const ay=height(a),by=height(b);
         poly([[a,ay,-3.6],[b,by,-3.6],[b,by,3.6],[a,ay,3.6]],page,[[a,-3.6],[b,-3.6],[b,3.6],[a,3.6]]);
         for(const z of [-3.6,3.6]){
-          poly([[a,-.25,z],[b,-.25,z],[b,by,z],[a,ay,z]],edge,[[a,0],[b,0],[b,by+.25],[a,ay+.25]]);
-          for(let k=1;k<5;k++){
-            const layer=k/5,lip=z+Math.sign(z)*.013*Math.sin(k*2.7);
-            const ya=mix(-.25,ay,layer),yb=mix(-.25,by,layer);
+          poly([[a,-.385,z],[b,-.385,z],[b,by,z],[a,ay,z]],edge,[[a,0],[b,0],[b,by+.385],[a,ay+.385]]);
+          for(let k=1;k<7;k++){
+            const layer=k/7,lip=z+Math.sign(z)*.013*Math.sin(k*2.7);
+            const ya=mix(-.385,ay,layer),yb=mix(-.385,by,layer);
             poly([[a,ya,lip],[b,yb,lip],[b,yb+.008,lip],[a,ya+.008,lip]],paper,undefined,'uncut');
           }
         }
@@ -99,7 +99,7 @@
     for(let n=0;n<12;n++){
       const a=PI*n/12,b=PI*(n+1)/12;
       place=v=>v;
-      poly([[.13*Math.cos(a),-.21-.116*Math.sin(a),-3.68],[.13*Math.cos(a),-.21-.116*Math.sin(a),3.68],[.13*Math.cos(b),-.21-.116*Math.sin(b),3.68],[.13*Math.cos(b),-.21-.116*Math.sin(b),-3.68]],cloth);
+      poly([[.13*Math.cos(a),-.275-.174*Math.sin(a),-3.68],[.13*Math.cos(a),-.275-.174*Math.sin(a),3.68],[.13*Math.cos(b),-.275-.174*Math.sin(b),3.68],[.13*Math.cos(b),-.275-.174*Math.sin(b),-3.68]],cloth);
     }
     // A turning leaf carries its own set of cuts. The next spread underneath
     // stays articulated while the travelling leaf folds its relief into itself.
@@ -144,14 +144,14 @@
     }
     // A cut return pivots about the upright crease, tucking sideways as the
     // main strip closes. Its two basis vectors remain orthogonal unit vectors.
-    function wing(x,y,z,height,depth,side,style,pointed=false) {
+    function wing(x,y,z,height,depth,side,style,pointed=false,tag='return') {
       depth=Math.min(depth,height*.72);
       const [rise,slide]=axes,hinge=fold([x,y,z],axes);
       const sideAxis=[side*slide,rise*slide,-rise*rise];
       const at=(d,h)=>setWorld(hinge.map((v,k)=>v+sideAxis[k]*d+[0,rise,slide][k]*h));
       const verts=pointed?[at(0,0),at(depth,0),at(depth*.77,height*.70),at(0,height)]:
         [at(0,0),at(depth,0),at(depth,height-depth),at(0,height)];
-      emit(verts,style,[[0,0],[depth,0],[depth,height],[0,height]],'return',mechanism);
+      emit(verts,style,[[0,0],[depth,0],[depth,height],[0,height]],tag,mechanism);
     }
     function box(x,y,z,w,h,d,style) {
       wall(x,y,z,w,h,style); wall(x,y,z+d,w,h,style);
@@ -163,30 +163,57 @@
       for(const offset of [0,d]) {
         for(let n=0;n<count;n++){
           const mid=x+cell*(n+.5), lo=mid-cell/2,hi=mid+cell/2;
-          wall(lo,y,z+offset,cell/2-r,h,style);
+          wall(lo,y,z+offset,cell/2-r,h,h>1.5 && count===1?register:style);
           wall(mid+r,y,z+offset,hi-mid-r,h,style);
           for(let a=0;a<14;a++){
             const l=PI*(1-a/14),k=l-PI/14;
             const x1=mid+r*Math.cos(l),x2=mid+r*Math.cos(k);
             const y1=y+spring+r*Math.sin(l),y2=y+spring+r*Math.sin(k);
             poly([[x1,y1,z+offset],[x2,y2,z+offset],[x2,y+h,z+offset],[x1,y+h,z+offset]],style,undefined,'uncut');
-            const r2=Math.min(cell*.46,h*.492,r+.052);
+            const r2=Math.min(cell*.46,h*.492,r+.036);
             poly([[x1,y1,z+offset],[x2,y2,z+offset],[mid+r2*Math.cos(k),y+spring+r2*Math.sin(k),z+offset],[mid+r2*Math.cos(l),y+spring+r2*Math.sin(l),z+offset]],ochre);
           }
         }
       }
-      const tuck=Math.min(d,(cell/2-r)*.94);
+      if(count===1 && h>1.5){
+        const mid=x+cell/2;
+        for(const sign of [-1,1]){
+          wing(mid+sign*r,y,z+d,spring,Math.min(d,(cell/2-r)*.43),sign,peach);
+        }
+        // Each soffit slat pivots about its own chord of the outer arch.
+        // At closure it lies radially on the arch face, clear of the aperture.
+        const [rise,slide]=axes;
+        for(let j=0;i!==2 && j<14;j++){
+          const a=PI*j/14,b=PI*(j+1)/14,m=(a+b)/2;
+          const depth=Math.min(d,.8*(h-spring-r),(cell/2-r)*.82);
+          const A=fold([mid+r*Math.cos(a),y+spring+r*Math.sin(a),z+d],axes);
+          const B=fold([mid+r*Math.cos(b),y+spring+r*Math.sin(b),z+d],axes);
+          const into=[slide*Math.cos(m),rise*slide*(1+Math.sin(m)),slide*slide*Math.sin(m)-rise*rise];
+          const tip=v=>v.map((c,k)=>c+depth*into[k]);
+          emit([A,B,tip(B),tip(A)].map(setWorld),peach,undefined,'uncut',mechanism);
+        }
+      }
+      const tuck=Math.min(d,(cell/2-r)*(count===1 && h>1.5?.43:.94));
       wing(x,y,z+d,h,tuck,1,style);wing(x+w,y,z+d,h,tuck,-1,style);
       deck(x-.025,y+h,z-.02,w+.05,d+.04);
     }
     function obelisk(x,y,z,w,h) {
       // Two cut leaves share a crease at the summit. The splayed return
       // is another V with an invariant ridge and equal-length base rays.
-      const tip=[x+w*.06,y+h,z],mid=[x,y,z];
-      poly([[x-w*.5,y,z],mid,tip],ochre);
-      poly([mid,[x+w*.5,y,z],tip],paper);
-      poly([[x-w*.5,y,z],tip,[x-w*.42,y+h*.63,z]],peach);
-      wing(x,y,z,h,w*.49,-1,peach,true);
+      const [rise,slide]=axes,angle=.91*rise;
+      const at=(u,h)=>{
+        const hinge=fold([x,y+h,z],axes);
+        if(u<0)return setWorld([hinge[0]+u,hinge[1],hinge[2]]);
+        return setWorld([hinge[0]+u*Math.cos(angle),hinge[1]+u*Math.sin(angle)*slide,
+          hinge[2]-u*Math.sin(angle)*rise]);
+      };
+      const crown=at(0,h),ridge=at(0,h*.71),foot=at(0,0);
+      const left=at(-w*.50,h*.64),right=at(w*.50,h*.64);
+      const facet=(verts,stock)=>emit(verts,stock,undefined,'',mechanism);
+      facet([at(-w*.53,0),foot,ridge,left],ochre);
+      facet([foot,at(w*.53,0),right,ridge],peach);
+      facet([left,ridge,crown],paper);
+      facet([ridge,right,crown],ochre);
     }
     function flight(x,z,y,dx,dz,dy,n,width,arrows=false) {
       const alongX=Math.abs(dx)>0, sx=dx/n,sz=dz/n,sh=dy/n;
@@ -196,12 +223,30 @@
         const w=alongX?Math.abs(sx):width,d=alongX?width:Math.abs(sz);
         wall(lx,.004,lz+d,w,h-.004,paper,alongX?'skirt':undefined);
         if(!alongX || j===0 || j===n-1){
-          wing(lx,.004,lz+d,h-.004,Math.min(w*.47,d),1,peach);wing(lx+w,.004,lz+d,h-.004,Math.min(w*.47,d),-1,ochre);
+          const depth=Math.min(w*.47,alongX?d:d*.5);
+          const cut=alongX?'return':'uncut';
+          wing(lx,.004,lz+d,h-.004,depth,1,peach,false,cut);
+          wing(lx+w,.004,lz+d,h-.004,depth,-1,ochre,false,cut);
+        }
+        if(!alongX){
+          // The rear half of each cheek tucks in from the opposite hinge.
+          // Its lower corner is mitred so it clears the page throughout.
+          const [rise,slide]=axes,depth=Math.min(w*.47,d*.5,(h-.004)*.72);
+          for(const side of [-1,1]){
+            const x=side<0?lx+w:lx;
+            const at=(u,v)=>setWorld([x+side*u*slide,(.004+v)*rise-u*rise*slide,
+              lz+(.004+v)*slide+u*rise*rise]);
+            emit([at(0,0),at(depth,depth),at(depth,h-.004),at(0,h-.004)],
+              side<0?ochre:peach,undefined,'uncut',mechanism);
+          }
         }
         deck(lx,h,lz,w,d);
-        if(arrows && j%3===Math.floor(beat)%3) {
+        if(arrows) {
           const cx=lx+w/2,cz=lz+d/2,ax=alongX?Math.sign(dx):0,az=alongX?0:Math.sign(dz);
-          poly([[cx+.06*ax,h+.002,cz+.06*az],[cx-.045*ax+.024*az,h+.002,cz-.045*az-.024*ax],[cx-.045*ax-.024*az,h+.002,cz-.045*az+.024*ax]],red);
+          const active=j%3===Math.floor(beat)%3;
+          const mark=(a,b)=>[cx+a*ax+b*az,h+.002,cz+a*az-b*ax];
+          poly(active?[mark(.078,0),mark(-.045,.043),mark(-.045,-.043)]:
+            [mark(.045,.009),mark(-.04,.009),mark(-.04,-.009),mark(.045,-.009)],active?red:ink);
         }
       }
     }
@@ -232,6 +277,14 @@
           };
         }
         designs[index%4]();
+        // These cuts occupy separate strips of the stiff centre insert.
+        // Each travels with this face, including on the verso of a turn.
+        const inner=-side*1.27;
+        arcade(inner-.37,0,-1.62,.74,1.52,.40,1,paper);
+        obelisk(inner,1.52,-1.46,.65,1.04);
+        flight(-.83,1.44,.15,1.66,0,1.13,10,.48);
+        arcade(-.77,0,-1.68,1.54,1.70,.47,1,peach);
+        obelisk(.31,1.70,-1.43,.68,1.16);
         // Margin cutouts remain on the stiff stock beside the main plate.
         const margin=side*1.52;
         box(margin-.27,0,-.8,.54,.39,.33,peach);
@@ -248,11 +301,11 @@
         spread(stage+1,1,theta,moving,true);
       }
     }
-    if(!state.exit && i!==7 && i!==2){
+    if(!state.exit && i<2){
       place=v=>v;
       mechanism=[0,0,0,angle,0,0];
-      const rear=i>=3?-2.60:-.50;
-      const hinge=gutterV(angle,.67,.91,i>=3?2.36:1.04,rear);
+      const rear=-.50;
+      const hinge=gutterV(angle,.67,.91,1.04,rear);
       poly([hinge[0],hinge[1],hinge[2]],paper);
       poly([hinge[0],hinge[2],hinge[3]],ochre);
       const box=gutterBox(angle,.57,.40,rear+.86);
@@ -274,21 +327,20 @@
         for(let j=0;j<locations.length;j++){
           const [x,z,r,w,h]=locations[j], slide=j===3?tab:0;
           mount(x+slide,z,r,()=>{
-            arcade(-w/2,0,-.23,w,.93,.46,j%2+1,j%2?peach:ochre);
-            box(-w*.26,.93,-.17,w*.52,.31,.34,violet);
-            const shoulder=j%2?.54:.33;
-            arcade(-w*.26,1.24,-.15,w*.52,shoulder,.30,2,paper);
-            obelisk(0,1.24+shoulder,.10,w*.54,h-.24);
-            if(j===0 || j===3){
-              box(-w*.76,0,-.05,w*.25,.56,.27,peach);
-              obelisk(-w*.64,.56,.1,w*.26,.91);
-            }
+            const low=j===0 || j===3;
+            const plinth=low?.63:.94;
+            box(-w*.5,0,-.32,w,plinth,.64,low?peach:ochre);
+            obelisk(0,plinth,.06,w*(low?.73:.91),h+(low?-.15:.24));
           });
         }
         for(const side of [-1,1]) {
-          mount(side*2.85,.57,side*.37,()=>{
+          mount(side*2.65,.43,side*.43,()=>{
             arcade(-.74,0,0,1.48,1.92,.34,1,side<0?peach:paper);
-            flight(-.36,.365,1.18,0,1.34,-1.12,9,.48);
+            deck(-.24,.76,-.15,.48,1.20);
+            flight(0,1.05,.76,0,1.06,-.70,7,.48);
+            // The narrow bridge passes through the jambs under the spring line.
+            deck(-.24,.76,-.60,.48,.45);
+            deck(side<0?.74:-1.22,.76,.09,side<0?.90:.48,.21,ochre);
           });
         }
         // Orthographic reading ray through the first and last nosing.
@@ -303,12 +355,17 @@
         }
         const yaw=.56, elev=.57, gap=1.13;
         const dx=gap*Math.sin(yaw)/Math.tan(elev), dz=gap*Math.cos(yaw)/Math.tan(elev);
-        const path=[[-1.32,.36,.25],[-1.32,.64,-1.30],[.92,.92,-1.30],[.92,1.20,.25+dz],[-1.32+dx,1.49,.25+dz]];
+        const path=[[-1.32,.68,.25],[-1.32,.96,-1.30],[.92,1.24,-1.30],[.92,1.52,.25+dz],[-1.32+dx,1.81,.25+dz]];
         // A score down the gutter divides both crossing flights. Each half
         // belongs to its own leaf even when the book is completely closed.
-        const insertTravel=.055*Math.cos(angle/2)+1.52*linkage(drive)[0]*Math.cos(angle/2)/Math.max(.00001,Math.sin(angle/2));
+        const insertTravel=.055*Math.cos(angle/2)+1.91*linkage(drive)[0]*Math.cos(angle/2)/Math.max(.00001,Math.sin(angle/2));
         for(const [x,h,z] of path){
-          assembly(Math.sign(x)*insertTravel,0,0,drive,()=>deck(x-.19,h,z-.19,.38,.38),x<0?leftRot:0,.054);
+          assembly(Math.sign(x)*insertTravel,0,0,drive,()=>{
+            deck(x-.19,h,z-.19,.38,.38);
+            wall(x-.19,0,z+.19,.38,h,register);
+            wing(x-.19,0,z+.19,h,.178,1,ochre);
+            wing(x+.19,0,z+.19,h,.178,-1,peach);
+          },x<0?leftRot:0,.054);
         }
         for(let j=0;j<4;j++){
           const [x0,y,z0]=path[j],[x1,yy,z1]=path[j+1];
@@ -329,18 +386,14 @@
           mount(4.10,-1.42,-.48,()=>arcade(-.20,0,-.03,.4,.19,.18,1,ochre));
         }
         if(i===4 || i===5){
-          mount(4.10,2.14,-.12,()=>{
-            const r=.55,a=beat*PI/12;
+          mount(4.10,2.78,-.12,()=>{
+            const r=.80,hub=.86,a=beat*PI/12;
             for(let n=0;n<36;n++){
               const b=a+2*PI*n/36,c=b+2*PI/36;
-              poly([[0,.64,0],[r*Math.cos(b),.64+r*Math.sin(b),0],[r*Math.cos(c),.64+r*Math.sin(c),0]],dial,
+              poly([[0,hub,0],[r*Math.cos(b),hub+r*Math.sin(b),0],[r*Math.cos(c),hub+r*Math.sin(c),0]],dial,
                 [[0,0],[r*Math.cos(b-a),r*Math.sin(b-a)],[r*Math.cos(c-a),r*Math.sin(c-a)]],'uncut');
             }
-            for(let n=0;n<12;n++){
-              const b=a+n*PI/6,c=b+.105,r=.49;
-              poly([[r*Math.cos(b),.64+r*Math.sin(b),.01],[.39*Math.cos(b+.046),.64+.39*Math.sin(b+.046),.01],[r*Math.cos(c),.64+r*Math.sin(c),.01]],n<6?ochre:paper);
-            }
-            box(-.07,0,-.21,.14,.64,.18,ochre);
+            box(-.07,0,-.21,.14,hub,.18,ochre);
           });
           mount(2.05,2.14,.11,()=>{
             const lift=.12+wave(PI/4)*.95;
@@ -360,12 +413,12 @@
       place=v=>leaf([-v[0],-v[1],v[2]],leftRot);
       for(const inset of [.23,.28,.55]) {
         const x=.01+inset,w=5-2*inset,z=-3.65+inset,d=7.3-2*inset;
-        deck(x,.323,z,w,.012,gold); deck(x,.323,z+d,w,.012,gold);
-        deck(x,.323,z,.012,d,gold); deck(x+w,.323,z,.012,d,gold);
+        deck(x,.463,z,w,.012,gold); deck(x,.463,z+d,w,.012,gold);
+        deck(x,.463,z,.012,d,gold); deck(x+w,.463,z,.012,d,gold);
       }
       for(let n=0;n<48;n++){
         const a=n*PI/24,b=a+PI/24,r=n%2?.54:.86;
-        poly([[2.55+.18*Math.cos(a),.324,.18*Math.sin(a)],[2.55+r*Math.cos(b),.324,r*Math.sin(b)],[2.55+.18*Math.cos(b),.324,.18*Math.sin(b)]],gold);
+        poly([[2.55+.18*Math.cos(a),.464,.18*Math.sin(a)],[2.55+r*Math.cos(b),.464,r*Math.sin(b)],[2.55+.18*Math.cos(b),.464,.18*Math.sin(b)]],gold);
       }
     }
     place=v=>v;
@@ -377,39 +430,58 @@
         poly([ring(a,ra,s),ring(a,ra,e),ring(b,rb,e),ring(b,rb,s)],color,undefined,'uncut');
       }
     }
-    const foot=[-6.64,-.32,-3.86],knuckle=[-6.91,2.38,-3.92],collar=[-5.88,3.37,-3.75];
-    rod(foot,[-6.64,-.23,-3.86],.59,.48,cloth,18);
-    rod(foot,knuckle,.042,.042,ink,8);
-    rod(knuckle,collar,.036,.034,gold,8);
-    rod(collar,[-5.62,3.05,-3.65],.125,.36,cloth,20);
-    rod([-5.62,3.05,-3.65],[-5.60,3.035,-3.64],.355,.342,gold,20);
+    if(i===0 || i===7){
+      const foot=[-6.64,-.46,-3.86],knuckle=[-6.91,2.38,-3.92],collar=[-5.88,3.37,-3.75];
+      rod(foot,[-6.64,-.37,-3.86],.59,.48,cloth,18);
+      rod(foot,knuckle,.042,.042,ink,8);
+      rod(knuckle,collar,.036,.034,gold,8);
+      rod(collar,[-5.62,3.05,-3.65],.125,.36,cloth,20);
+      rod([-5.62,3.05,-3.65],[-5.60,3.035,-3.64],.355,.342,gold,20);
+    }
     if(i>=2 && i<=6){
       const dust=(i===2?.66+1.25*Math.sin(turn*PI):i===3?.84:.40)*(1+.4*snare);
-      for(let n=0;n<56;n++){
+      for(let n=0;n<(i===2?98:40);n++){
         const f=(beat*.027+n*.618034)%1;
         const x=4.2*Math.sin(n*17.76)+.32*Math.sin(f*6+n),z=2.2*Math.cos(n*5.87);
         const y=.18+3.95*f,h=(.018+.095*wave(.09,n))*dust*Math.sin(PI*f)*(1+.4*(state.hat||0));
-        poly([[x,y,z],[x+h,y+h*.52,z],[x+h*.32,y+h*(1+.35*kick),z+h*.42]],n%5?paper:ink);
+        if(n%3===0){
+          const crease=[x+h*.62,y+h*.44,z+h*.23],tip=[x+h,y+h,z];
+          poly([[x,y,z],crease,tip],paper);
+          poly([[x+h*.16,y+h*.82,z-h*.30],tip,crease],ochre);
+        }else{
+          const r=h*.24;
+          const dot=(k)=>[x+r*Math.cos(k*PI/3),y+r*Math.sin(k*PI/3),z];
+          poly([dot(0),dot(1),dot(2),dot(3)],n%5?ink:red);
+          poly([dot(3),dot(4),dot(5),dot(0)],n%5?ink:red);
+        }
       }
     }
   }
 
 
   const shots=[
-    [.83,.34,4.0,0,.68,0],[.54,.48,5.75,-.10,.74,0],
-    [.33,.34,4.36,0,.77,0],[.59,.48,4.60,0,1.04,-.2],
-    [.25,.63,5.38,0,1.06,0],[.90,.48,4.63,.37,1.05,0],
-    [.84,.41,3.55,.14,1.12,-.1],[.51,.64,5.68,2,.49,0],[.18,.79,4.96,2.4,.27,0]
+    [.83,.34,4.0,0,.68,0,.07],[.46,.36,5.25,.25,.91,0,.12],
+    [.36,.40,5.26,0,1.37,.68,.11],[-.07,.42,5.40,0,1.22,.72,.12],
+    [1.08,.46,5.42,0,1.12,.62,.12],[.99,.38,3.05,1.65,.91,.85,.14],
+    [-.18,.47,3.25,.10,1.0,0,.13],[.51,.64,5.68,2,.49,0,.09],[.18,.79,4.96,2.4,.27,0,.09]
   ];
   function camera(i,p,beat){
     const s=shots[i].map((v,n)=>mix(v,shots[i+1][n],smooth(p)));
     const swing=Math.sin(p*PI);
-    s[0]+=.17*Math.sin(beat*.087)*swing;
+    s[0]+=(i===3?.14:.17*Math.sin(beat*.087))*swing;
+    s[1]+=(i===3?.22:0)*swing;
     s[1]+=.055*Math.sin(beat*.079)*swing;
     s[2]-=.18*Math.sin(beat*.081)*swing;
+    if(i===4){
+      const close=smooth(p/.26)*(1-smooth((p-.76)/.24));
+      s[0]=mix(s[0],.18+.32*p,close);
+      s[2]=mix(s[2],2.96,close);
+      s[3]=mix(s[3],mix(-2.2,3.65,smooth((p-.16)/.47)),close);
+      s[4]=mix(s[4],.90,close);s[5]=mix(s[5],1.26,close);
+    }
     if(i===5){
       const lock=smooth(p/.44)*(1-smooth((p-.58)/.42));
-      [.56,.57,2.48,0,1.02,0].forEach((v,n)=>s[n]=mix(s[n],v,lock));
+      [.56,.57,2.25,-.10,1.09,-.05,0].forEach((v,n)=>s[n]=mix(s[n],v,lock));
     }
     return s;
   }
@@ -420,17 +492,17 @@ layout(location=2) in vec4 cuts;
 layout(location=3) in float kind;
 uniform vec3 right, up, eye, aim;
 uniform vec2 size;
-uniform float span;
+uniform float span,persp;
 out vec3 world; out vec2 st; out vec4 rim; flat out int material;
 void main(){
  world=point; st=uv; rim=cuts; material=int(kind+.5);
  vec3 d=point-aim;
- gl_Position=vec4(dot(d,right)/span*size.y/size.x,dot(d,up)/span,-dot(d,eye)/50.,1.);
+ gl_Position=vec4(dot(d,right)/span*size.y/size.x,dot(d,up)/span,-dot(d,eye)/50.,1.-persp*dot(d,eye));
 }`;
   const SHADOW_VS=`#version 300 es
 layout(location=0) in vec3 point;
 out float level;
-void main(){level=(point.y+1.)/10.;gl_Position=vec4((point.xz-point.y*vec2(-.81,-.55))/9.,.95-level,1.);}`;
+void main(){level=(point.y+1.)/10.;gl_Position=vec4((point.xz-point.y*vec2(-.81,.58))/9.,.95-level,1.);}`;
   const SHADOW_FS=`#version 300 es
 precision highp float; in float level;out vec4 outColor;
 void main(){float h=clamp(level,0.,1.)*255.;outColor=vec4(floor(h)/255.,fract(h),0.,1.);}`;
@@ -439,7 +511,7 @@ precision highp float;
 in vec3 world;in vec2 st;in vec4 rim;flat in int material;
 uniform sampler2D shadows,room;
 uniform vec3 tint;
-uniform float energy,night,arrival,edition,mono;
+uniform float energy,studio,bloom,night,arrival,edition,mono;
 uniform vec2 size;
 out vec4 color;
 float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
@@ -448,9 +520,9 @@ float wash(vec2 p){return noise(p)*.52+noise(p*2.08)*.27+noise(p*4.3)*.14+noise(
 float line(float d,float w){return 1.-smoothstep(w,w+max(fwidth(d)*.8,.001),abs(d));}
 float hatch(vec2 q){float band=q.y*31.+q.x*18.+.075*sin(q.x*24.);return line((fract(band)-.5)/32.,.002)*smoothstep(.15,.55,noise(vec2(q.x*7.,floor(band))));}
 float shadow(vec3 normal){
- vec2 uv=(world.xz-world.y*vec2(-.81,-.55))/18.+.5;
+ vec2 uv=(world.xz-world.y*vec2(-.81,.58))/18.+.5;
  float level=(world.y+1.)*.1+.0008, cover=0.;
- float facing=normal.y+dot(normal.xz,vec2(-.81,-.55));
+ float facing=normal.y+dot(normal.xz,vec2(-.81,.58));
  vec2 slope=abs(facing)>.05?-1.8*normal.xz/facing:vec2(0);
  for(int i=0;i<8;i++){
    float a=float(i)*2.39996;vec2 tap=vec2(cos(a),sin(a))*sqrt(float(i)+.5);
@@ -461,10 +533,10 @@ float shadow(vec3 normal){
  }return cover*.125;
 }
 void main(){
- vec3 N=normalize(cross(dFdx(world),dFdy(world)));if(N.y<-.01)N=-N;
+ vec3 N=normalize(cross(dFdx(world),dFdy(world)));
  float shade=shadow(N),tooth=hash(floor(st*370.)),grain=noise(st*vec2(68.,124.));
  float grain2=wash(st*1.1+edition),fibre=noise(st*vec2(7.,214.));
- vec3 parchment=vec3(.985,.936,.826),oxide=vec3(.66,.244,.124),graphite=vec3(.228,.159,.124);
+ vec3 parchment=vec3(.99,.955,.88),oxide=vec3(.66,.244,.124),graphite=vec3(.12,.08,.06);
  vec3 base=parchment;
  if(material==0){
    vec2 wood=world.xz;
@@ -473,65 +545,91 @@ void main(){
    base*=.99+.01*noise(wood*vec2(.73,31.));
    float lamp=exp(-dot(wood+vec2(2.8,2.),wood+vec2(2.8,2.))*.045);
    base+=vec3(.20,.14,.08)*lamp;
+   float sunlight=.5+.5*tanh(-wood.x*.14-wood.y*.09);
+   base=mix(base,mix(vec3(.90,.82,.71),vec3(1.,.955,.86),sunlight)+.025*noise(wood*.58),studio);
  }else if(material==1){
-   float wet=wash(st*2.4),spread=1.+energy*.16;
+   float wet=wash(st*2.4),spread=.61+.46*bloom+energy*.15;
    for(int n=0;n<3;n++){
     vec2 center=n==0?vec2(-1.9,.05):n==1?vec2(2.4,-.23):vec2(.43,1.17);
-    vec2 q=(st-center)/(n==2?vec2(2.09,1.03):vec2(1.63,1.31));
-    float d=length(q)/spread+wet*.45+noise(st*8.)*.095;
+    vec2 q=(st-center)/(n==2?vec2(2.48,1.22):vec2(2.15,1.83));
+    float d=length(q+vec2(grain2-.5,wet-.5)*.57)/spread+.45*(wet-.44)+noise(st*8.)*.082;
     vec3 dye=n==0?vec3(.89,.43,.32):n==1?vec3(.89,.65,.25):vec3(.59,.51,.66);
     float pool=(1.-smoothstep(.93,1.32,d))*(.31+.62*wet)+.115*exp(-abs(d-1.22)*45.);
     float tide=abs(d-(1.14+.09*noise(st*16.)));
     pool+=.10*exp(-tide*23.)+.12*(noise(st*42.)-.45)*(1.-smoothstep(.85,1.27,d));
-    base=mix(base,dye,pool*(.83+.31*energy));
+    base=mix(base,dye,pool*(.20+.63*bloom+.18*energy)*(n==2?.61:1.));
    }
-   vec2 cell=mod(st+vec2(.12,.52),vec2(1.75,1.51))-.5*vec2(1.75,1.51);
-   float guide=max(line(cell.x,.002)*smoothstep(.21,.56,grain2),line(cell.y+.018*cell.x,.002)*smoothstep(.3,.66,grain2));
-   guide=max(guide,line(abs(cell.x+cell.y*.63)-.26,.0014)*smoothstep(.48,.62,grain2));
-   float ticks=line(mod(st.x*8.,1.)-.5,.021)*(1.-smoothstep(.012,.065,abs(cell.y)));
-   vec2 drawing=st-vec2(-2.28,.72);
-   float measure=length(drawing*vec2(.73,1.));
-   float compass=line(measure-1.42,.0023)+line(measure-1.49,.0018);
-   float ruled=line(dot(st,vec2(.36,.93))-.51,.002)*step(abs(st.x),3.7);
-   base=mix(base,graphite,.17*max(guide,ticks)+.19*min(1.,compass+ruled));
-   vec2 slot=mod(st+vec2(.7,.19),vec2(2.29,1.81))-vec2(1.145,.905);
-   float slit=max(abs(slot.x)-.185,abs(slot.y)-.016);
-   base=mix(base,graphite,(1.-smoothstep(-.002,.008,slit))*.73);
-   base=mix(base,oxide,line(abs(slot.x)-.207,.007)*(1.-smoothstep(.02,.07,abs(slot.y))));
+   vec2 drafting=st-vec2(.1,-.28);
+   float radius=length(drafting);
+   float rays=line(sin(atan(drafting.y,drafting.x)*16.+.26)*radius*.0625,.002);
+   float arcs=line(radius-2.85,.003)+line(radius-2.92,.002)+line(radius-3.74,.002);
+   vec2 plan=vec2(dot(st,vec2(.94,.33)),dot(st,vec2(-.33,.94)));
+   vec2 ruler=abs(fract(plan/vec2(1.37,1.79)+.5)-.5)*vec2(1.37,1.79);
+   float working=line(min(ruler.x,ruler.y),.002)*smoothstep(.38,.60,grain2);
+   base=mix(base,graphite,.27*working*smoothstep(.35,1.2,radius)*(1.-smoothstep(3.9,4.8,radius)));
+   base=mix(base,graphite,clamp((rays+arcs)*smoothstep(.26,.65,grain2)*.34,0.,.39));
+   vec2 flank=vec2(abs(st.x),st.y);
+   for(int j=0;j<3;j++){
+     vec2 slot=flank-(j==0?vec2(3.83,.77):j==1?vec2(1.48,2.40):vec2(3.16,-2.61));
+     slot.x+=slot.y*.43;
+     float slit=max(abs(slot.x)-.20,abs(slot.y)-.035);
+     base=mix(base,graphite,1.-smoothstep(-.003,.009,slit));
+     slot.y-=.067;slot.x+=.05;
+     float tab=max(abs(slot.x+slot.y*.65)-.151,abs(slot.y)-.048);
+     base=mix(base,vec3(.92,.84,.72),1.-smoothstep(0.,.008,tab));
+   }
+   float court=max(abs(st.x+.18)-1.04,abs(st.y+.30)-1.13);
+   float hollow=(1.-smoothstep(-.13,.14,court))*smoothstep(.72,.99,bloom);
+   base=mix(base,vec3(.39,.285,.255),hollow*(.34+.12*hatch(st)+.14*shade));
    base*=.89+.11*smoothstep(.0,.28,abs(st.x));
  }else if(material==2){
-   float edges=.5+.5*sin(st.y*249.+.22*noise(st*3.));
-   base=parchment*(.75+.17*edges);
+   float deckle=st.y+.003*sin(st.x*2.7)+.002*noise(st*18.);
+   float edges=.5+.5*sin(deckle*421.);
+   float signature=.5+.5*sin(deckle*77.+.4*sin(st.x*1.6));
+   base=parchment*(.64+.25*edges+.11*signature);
  }else if(material==3){base=vec3(.23,.18,.205)*(.89+.13*noise(st*200.));}
- else if(material==5)base=vec3(.94,.77,.53);
- else if(material==6)base=vec3(.95,.77,.66);
- else if(material==7)base=vec3(.77,.70,.74);
+ else if(material==5)base=vec3(.98,.85,.66);
+ else if(material==6)base=vec3(.995,.872,.755);
+ else if(material==7)base=vec3(.92,.854,.84);
  else if(material==8)base=graphite;
  else if(material==9)base=oxide;
  else if(material==10)base=vec3(.91,.67,.34);
  else if(material==11){
    base=st.y>0.?vec3(.92,.67,.35):vec3(.45,.40,.55);
-   vec2 sun=st-vec2(0.,.229),moon=st-vec2(0.,-.223);
+   vec2 dialUV=st/.80;
+   float radial=length(dialUV);
+   vec2 sun=dialUV*.55-vec2(0.,.229),moon=dialUV*.55-vec2(0.,-.223);
    float sunR=length(sun),moonR=length(moon);
    float rays=line(sin(atan(sun.y,sun.x)*6.)*.05,.007)*smoothstep(.082,.096,sunR)*(1.-smoothstep(.141,.15,sunR));
    float sunInk=max(1.-smoothstep(.073,.080,sunR),rays);
    float crescent=(1.-smoothstep(.112,.12,moonR))*smoothstep(.087,.095,length(moon-vec2(.047,.031)));
    base=mix(base,graphite,sunInk);base=mix(base,parchment,crescent);
+   float engraved=line(sin(atan(st.y,st.x)*30.)*.08,.009)*smoothstep(.76,.80,radial);
+   base=mix(base,graphite,.78*engraved);
+   base=mix(base,vec3(.76,.53,.26),smoothstep(.90,.92,radial));
+   base=mix(base,graphite,line(radial-.925,.009)+line(radial-.985,.008));
+   base=mix(base,vec3(.93,.73,.41)*(1.-.39*radial/.075),1.-smoothstep(.06,.075,radial));
  }
- vec3 light=normalize(vec3(-.81,1.,-.55));
- float face=.92+.15*dot(N,light);
+ vec3 light=normalize(vec3(-.81,1.,.58));
+ float face=.955+.118*dot(N,light);
  float occlusion=shade*(material==0?.40:.32);
  base*=vec3(face)*(1.-occlusion*vec3(.73,.97,1.08));
- if(material>=4 && material<=7)base*=mix(vec3(.87,.75,.66),vec3(1),smoothstep(.0,.93,world.y));
- if(material>=4 && material<=7){
+ if((material>=4 && material<=7 || material==12))base*=mix(vec3(.95,.79,.69),vec3(1),smoothstep(.0,1.25,world.y+.23*grain2));
+ if((material>=4 && material<=7 || material==12)){
    float e=min(min(rim.x,rim.y),min(rim.z,rim.w));
-   float contour=line(e,.0024),core=line(e-.008,.0025);
-   float hatching=hatch(st)*(.035+.35*shade+.085*(1.-abs(N.y)));
-   base=mix(base,graphite,hatching*.65);
+   float contour=line(e,.0040),core=line(e-.013,.003);
+   float hatching=max(hatch(st),.56*hatch(st*vec2(-1.,1.)))*max(.48*smoothstep(.15,.80,shade),.32*(1.-smoothstep(-.36,-.10,dot(N,light))));
+   base=mix(base,graphite,hatching*.34);
    base=mix(base,vec3(1.,.959,.86),core*.52);
-   base=mix(base,graphite,contour*.67);
-   float foldTick=line(st.x,.007)*(1.-smoothstep(.024,.078,abs(st.y)));
-   base=mix(base,oxide,foldTick*.8);
+   base=mix(base,graphite,contour*.94);
+   float foldTick=0.;
+   if(material==12){
+     vec2 corner=vec2(rim.w,rim.z);
+     float dash=line(corner.x-.035,.013)*(1.-smoothstep(.085,.136,corner.y));
+     float vee=line(corner.y-.027-.37*corner.x,.011)*(1.-smoothstep(.068,.135,corner.x));
+     foldTick=max(foldTick,max(dash,vee));
+   }
+   base=mix(base,vec3(.76,.19,.055),foldTick);
  }
  base*=.975+.035*grain2+.016*(grain-.5)+.013*(tooth-.5)+.014*(fibre-.5);
  base*=mix(vec3(1),tint,.105);
@@ -544,8 +642,18 @@ void main(){
   vec2 tex=.5+.5*vec2(dot(d,vec3(.31532,0,-.94898))*size.y/size.x,dot(d,vec3(-.2071,.9759,-.0688)))/(1.08/1.53);
   float distanceToCrease=clamp((abs(st.x)+.16*abs(st.y))*.17,0.,1.);
   float print=smoothstep(distanceToCrease-.08,distanceToCrease+.08,arrival*1.24-.12);
-  base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,print);
+  vec2 border=min(tex,1.-tex);
+  float margin=min(border.x,border.y);
+  float unroll=smoothstep(.04,.77,1.-arrival);
+  vec3 coldPaper=mix(vec3(.29,.29,.385),vec3(.53,.505,.57),grain2*.42+.45*max(N.y,0.));
+  float distance=length((tex-.5)*vec2(.86,1.));
+  float feather=smoothstep(.15,.80,distance+.15*(grain2-.5));
+  base=mix(coldPaper,base,smoothstep(.08,1.0,unroll+.19*grain2));
+  print*=(1.-feather*unroll)*smoothstep(.020,.24+.17*unroll,margin+.011*(grain2-.5));
+  base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,print*(1.-smoothstep(.18,.70,unroll)));
  }
+ if(material==0)base=mix(base,mix(vec3(.245,.196,.183),vec3(.94,.862,.748),studio),
+   smoothstep(7.,32.,length(world.xz)));
  color=vec4(mix(base,vec3(dot(base,vec3(.27,.64,.09))),mono),1.);
 }`;
   function create(ctx){
@@ -585,7 +693,7 @@ void main(){
       const size=points.length;
       // Reuse the four corner records and edge planes for every physical cut.
       // Decorative ink and page edges never read perimeter distances.
-      const contour=kind>=4 && kind<=7 && tag!=='uncut';
+      const contour=(kind>=4 && kind<=7 || kind===12) && tag!=='uncut';
       if(contour){
         const origin=points[0],b=points[1],c=points[2];
         const bx=b[0]-origin[0],by=b[1]-origin[1],bz=b[2]-origin[2];
@@ -647,19 +755,19 @@ void main(){
         energy=posed?amplitude:mix(energy,amplitude,1-Math.exp(-dt*4));
         drop=audio.drop?1:drop*Math.exp(-dt*.95);
         count=0;scene({...s,kick,snare,hat,drop},polygon);
-        let [yaw,elev,span,x,y,z]=camera(s.i,s.p,s.beat);
+        let [yaw,elev,span,x,y,z,persp]=camera(s.i,s.p,s.beat);
         if(hand?.role==='in'){
           const u=smooth(hand.p);
-          yaw=mix(1.25,yaw,u);elev=mix(.22,elev,u);span=mix(1.08,span,u);
+          persp*=u;yaw=mix(1.25,yaw,u);elev=mix(.22,elev,u);span=mix(1.08,span,u);
         }
         if(hand?.role==='out'){
           const u=smooth(hand.p/.36),tail=shots.at(-1);
-          [yaw,elev,span,x,y,z]=[yaw,elev,span,x,y,z].map((v,n)=>mix(tail[n],v,u));
+          [yaw,elev,span,x,y,z,persp]=[yaw,elev,span,x,y,z,persp].map((v,n)=>mix(tail[n],v,u));
         }
         const eye=[Math.sin(yaw)*Math.cos(elev),Math.sin(elev),Math.cos(yaw)*Math.cos(elev)];
         const right=unit(cross([0,1,0],eye)),up=cross(eye,right);
         const w=opts.outW||W,h=opts.outH||H;
-        const fullBudget=w*h>3.2e6?900000:1500000;
+        const fullBudget=w*h>3.2e6?1600000:2073600;
         const budget={tile:90000,mini:190000,home:680000,full:fullBudget}[ctx.quality]||fullBudget;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.max(2,Math.round(w*scale)),ih=Math.max(2,Math.round(h*scale));
         if(iw!==oldW||ih!==oldH){target.resize(iw,ih);attach(target.fbo,depth,iw,ih);oldW=iw;oldH=ih;}
@@ -668,14 +776,17 @@ void main(){
         gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
         map.bind();gl.clearColor(0,0,0,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(shadow.p);gl.drawArrays(gl.TRIANGLES,0,count/10);
-        target.bind();gl.clearColor(.21,.15,.13,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        const studio=s.i===0?smooth((s.p-.28)/.72):s.i===6?1-smooth(s.p):s.i===7?0:1;
+        target.bind();gl.clearColor(mix(.245,.94,studio),mix(.196,.862,studio),mix(.183,.748,studio),1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         gl.useProgram(lit.p);const u=lit.u;
         gl.uniform3fv(u.eye,eye);gl.uniform3fv(u.right,right);gl.uniform3fv(u.up,up);gl.uniform3fv(u.aim,[x,y,z]);
-        gl.uniform2f(u.size,iw,ih);gl.uniform1f(u.span,span/1.53);
+        gl.uniform2f(u.size,iw,ih);gl.uniform1f(u.span,span/1.53);gl.uniform1f(u.persp,persp);
         gl.uniform1f(u.edition,edition);gl.uniform1f(u.mono,ctx.palette?.id==='mono'?1:0);
         gl.uniform3fv(u.tint,(ctx.palette?.rgb?.[1]||[255,226,196]).map(v=>v/255));
         const darkness=s.i===0?.34*(1-s.p):s.i===6?smooth(s.p):s.i===7?1:0;
-        gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
+        const bloom=s.i===0?.12:s.i===1?mix(.12,.67,smooth(s.p)):s.i===2?.67:
+          s.i===3?mix(.67,1,smooth(s.p/.14)):s.i===6?1-smooth(s.p):s.i===7?0:1;
+        gl.uniform1f(u.bloom,hand?.role==='out'?.28:bloom);gl.uniform1f(u.studio,studio);gl.uniform1f(u.night,darkness);gl.uniform1f(u.energy,energy);
         gl.uniform1f(u.arrival,hand?.source?1-smooth(hand.p/.83):0);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,hand?.source||map.texture);gl.uniform1i(u.room,1);
         gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,map.texture);gl.uniform1i(u.shadows,0);

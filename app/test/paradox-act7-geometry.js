@@ -98,9 +98,19 @@ for(let degrees=0;degrees<=180;degrees+=2){
     count++;
   });
 }
+const turnReference=new Map();
 for(let j=0;j<=96;j++){
   const p=j/96;
-  clear(panels(Math.PI,2,p,52+p*44),'turn '+j);
+  const turning=panels(Math.PI,2,p,52+p*44);
+  clear(turning,'turn '+j);
+  // A turn has four populated faces until the leaves meet at its endpoint.
+  if(j%24){
+    const spread=Math.floor(j/24),lengths=turning.map(panel=>panelLengths(panel.points));
+    if(!turnReference.has(spread))turnReference.set(spread,lengths);
+    const ref=turnReference.get(spread);
+    assert.equal(lengths.length,ref.length);
+    lengths.forEach((v,n)=>v.forEach((length,k)=>near(length,ref[n][k],'turning panel '+n)));
+  }
   clear(panels(Math.PI,4,p,176+p*44),'tab '+j);
 }
 // Read the actual square landing meshes, then project their separation
@@ -112,9 +122,15 @@ assert.equal(landings.length,5);
 const centre=panel=>panel.points[0].map((_,k)=>panel.points.reduce((sum,v)=>sum+v[k],0)/4);
 const separation=delta(centre(landings.at(-1)),centre(landings[0]));
 function projectedGap(progress){
-  const [yaw,pitch]=camera(5,progress,220+68*progress);
-  const direction=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
-  return Math.hypot(...cross(direction,separation));
+  const [yaw,pitch,span,x,y,z,persp]=camera(5,progress,220+68*progress);
+  if(progress===.5)assert.equal(persp,0);
+  const eye=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)];
+  const right=[Math.cos(yaw),0,-Math.sin(yaw)],up=cross(eye,right);
+  const project=panel=>{
+    const d=delta(centre(panel),[x,y,z]),w=(1-persp*dot(d,eye))*span/1.53;
+    return [dot(d,right)/w,dot(d,up)/w];
+  };
+  return Math.hypot(...delta(project(landings.at(-1)),project(landings[0])));
 }
 assert.ok(Math.abs(separation[1])>1);
 near(projectedGap(.5),0,'registered stair ends');

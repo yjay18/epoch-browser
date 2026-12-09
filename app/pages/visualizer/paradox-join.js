@@ -303,8 +303,8 @@ uniform sampler2D uA,uB;
 uniform vec2 uRes; uniform float uP;
 void main(){
   vec2 q=v_uv-.5;
-  float front=max(abs(q.x)*1.6,abs(q.y))-.93*smoothstep(.03,.29,uP);
-  float aa=1./uRes.y;
+  float front=length(q*vec2(.96,.74))+.024*sin(q.y*9.+q.x*3.)-.76*smoothstep(.03,.29,uP);
+  float aa=.035+1./uRes.y;
   o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
 }`;
   const HO_7TO1_FS = PAPER_HANDOFF + `
@@ -318,12 +318,9 @@ void main() {
   if(uP>.975) { o=vec4(tower.rgb,1); return; }
   vec2 as=vec2(uRes.x/uRes.y,1.);
   vec2 q=(v_uv-.5)*as, sun=(uSun.xy-.5)*as;
-  float n=.075*wet(q*8.)+.036*wet(q*27.);
+
   vec3 paper=cotton(q);
-  vec3 night=uP<.44?texture(uA,v_uv).rgb:paper;
-  float page=smoothstep(-.013,.018,(uP-.25)*6.8-length((q-vec2(0.,-.16))*vec2(.79,.91))+n*.55);
-  float floorLine=1.-smoothstep(.0008,.0023,abs(q.y+.425+q.x*.043));
-  paper=mix(paper,uInk,.37*floorLine);
+  vec3 spread=texture(uA,v_uv).rgb;
   float matte=smoothstep(.10,.82,tower.a);
   float a=texture(uB,unfolded+vec2(uTexel.x,0)).a, b=texture(uB,unfolded-vec2(uTexel.x,0)).a;
   float c=texture(uB,unfolded+vec2(0,uTexel.y)).a, d=texture(uB,unfolded-vec2(0,uTexel.y)).a;
@@ -341,36 +338,19 @@ void main() {
     max(texture(uB,unfolded+bleedStep*vec2(0.,1.)+warp*.010).a,
     texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
   float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
-  paper=mix(paper,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed);
-  vec3 sketch=mix(paper,shade,matte);
-  sketch=mix(sketch,uInk,clamp(outline*.83,0.,.82));
-  float r=length(q-sun);
-  float phase=smoothstep(.19,.95,uP);
-  float radius=mix(-.14,1.66,pow(phase,1.42))-.11*sin(3.141593*phase);
-  float pigment=r-radius+n+.053*sin(q.y*13.+q.x*12.);
-  float paint=smoothstep(.024,-.027,pigment);
-  float wetLip=exp(-abs(pigment)*67.)*smoothstep(.22,.41,uP)*(1.-smoothstep(.82,.96,uP));
-  float bulb=exp(-pow(r/max(.04,uSun.z*.86),2.)*1.48)*(1.-paint);
-  vec2 beam=q-sun;
-  float pool=exp(-dot(beam*vec2(.78,1.13),beam*vec2(.78,1.13))*3.9);
-  sketch=mix(sketch,vec3(1.,.838,.550),(.17*pool+bulb*.79)*(1.-paint));
-  vec2 facing=normalize(vec2(.86,-.42));
-  float axial=dot(beam,facing);
-  float spread=max(.045,.054+axial*.54);
-  float cone=(1.-smoothstep(.55,1.02,abs(dot(beam,vec2(-facing.y,facing.x)))/spread))*
-    smoothstep(.015,.12,axial)*(1.-smoothstep(.57,1.14,axial));
-  sketch=mix(sketch,vec3(.996,.778,.446),cone*.28*(1.-matte)*(1.-paint));
-  vec2 aim=normalize(vec2(.86,-.42)), lens=vec2(dot(q-sun,aim),dot(q-sun,vec2(-aim.y,aim.x)));
-  float hood=max(max(-lens.x-.151,lens.x+.005),abs(lens.y)-.059-lens.x*.28);
-  float ferrule=max(abs(lens.x+.169)-.025,abs(lens.y)-.019);
-  float arm=max(max(-lens.x-.82,lens.x+.184),abs(lens.y+.12*(lens.x+.186))-.009);
-  float metal=1.-smoothstep(-.004,.003,min(hood,min(ferrule,arm)));
-  vec3 brass=mix(uInk,vec3(.64,.43,.208),smoothstep(.001,-.003,min(ferrule,arm)));
-  float gleam=exp(-abs(lens.y+.028+lens.x*.11)*76.);
-  sketch=mix(sketch,brass+vec3(.21,.17,.12)*gleam,metal*(1.-smoothstep(.27,.56,uP)));
-  vec3 col=mix(sketch,tower.rgb,paint);
-  col-=vec3(.02,.036,.05)*wetLip;
-  o=vec4(mix(night,col,max(page,matte*smoothstep(.10,.13,uP))),1);
+  spread=mix(spread,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed*rise);
+  vec3 sketch=mix(spread,shade,matte*rise);
+  sketch=mix(sketch,uInk,clamp(outline*.83*rise,0.,.82));
+  float phase=smoothstep(.40,.95,uP);
+  vec2 pool=(q-vec2(0.,-.26))*vec2(.86,1.);
+  float front=length(pool)+.19*wet(q*5.)+.07*wet(q*14.)+.035*grain-mix(-.12,1.84,phase);
+  float paint=1.-smoothstep(-.075,.068,front);
+  float tide=exp(-abs(front)*24.)*smoothstep(.40,.48,uP)*(1.-smoothstep(.84,.95,uP));
+  vec3 pastel=mix(vec3(.94,.66,.48),vec3(.82,.72,.86),wet(q*4.));
+  sketch=mix(sketch,pastel,.52*tide);
+  float glow=exp(-dot(q-sun,q-sun)/max(.002,2.4*uSun.z*uSun.z));
+  sketch=mix(sketch,vec3(1.,.86,.64),.48*glow*smoothstep(.21,.56,uP)*(1.-paint));
+  o=vec4(mix(sketch,tower.rgb,paint),1);
 }`;
 
   function makeProgram(G, src) {
@@ -714,7 +694,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '7to1' || p < .44;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '7to1' || p < .975;
           const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '7to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
