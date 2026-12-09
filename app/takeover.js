@@ -65,6 +65,10 @@ function task({ profile, owner = '', ownerKind = 'agent', label = '', tabs = () 
     /** the action already dispatched: a pause asked meanwhile freezes the task when it settles */
     busy: p => busy(T, p),
     wantsPause: () => T.state === 'pausing' || T.state === 'paused',
+    onPauseWanted: fn => {
+      if (T.handle.wantsPause() || T.stopped) fn(); else T.wants.push(fn);
+      return () => { T.wants = T.wants.filter(f => f !== fn); };
+    },
     whenPauseWanted: () => (T.handle.wantsPause() || T.stopped ? Promise.resolve() : new Promise(r => T.wants.push(r))),
     request: reason => request(T, reason),
     handoff: (page, kind, probe) => handoff(T, page, kind, probe),

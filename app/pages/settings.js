@@ -1181,6 +1181,12 @@ function renderAgents(list) {
   const agents = (Array.isArray(list) ? list : []).filter(a => a && a.id != null);
   $('agents').replaceChildren(...agents.map(a => el('li', null, null, el('span', 'site', String(a.name || 'agent')),
     typeof a.approvedAt === 'number' ? el('span', 'sub', 'Approved ' + day(a.approvedAt)) : null,
+    ...(a.folders || []).map(folder => el('span', null, null, el('span', null, folder),
+      button('Remove', 'btn quiet small', 'Remove ' + folder, async () => {
+        const x = await call(api.mcp.removeFolder(a.id, folder));
+        if (!x.ok) fail('agents', x);
+        await loadAgents();
+      }))),
     agentSession(a), // §204
     button('Revoke', 'btn quiet small', `Revoke ${a.name}`, async () => {
       const x = await call(api.mcp.revoke(a.id));

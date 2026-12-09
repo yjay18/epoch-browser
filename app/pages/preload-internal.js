@@ -162,7 +162,7 @@ if (page) {
     storage: { sizes: () => call('storage:sizes', {}) }, // §209
     mcp: {
       list: () => call('mcp:list', {}),
-      revoke: id => call('mcp:revoke', { id }), set: (id, isolated) => call('mcp:set', { id, isolated }) // §204
+      removeFolder: (id, removeFolder) => call('mcp:set', { id, removeFolder }), revoke: id => call('mcp:revoke', { id }), set: (id, isolated) => call('mcp:set', { id, isolated }) // §204
     },
     import: { open: () => call('import:open', {}) },
     // The page asks "are you sure?" first and only then passes confirmed: true.

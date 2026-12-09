@@ -48,6 +48,8 @@ let server = null;
 let sockFile = null;
 let discoveryFile = null;
 const conns = new Set();
+const uploadSlots = new Map();
+const uploadDenials = new WeakMap();
 let asking = null; // the one approval card on screen at a time: { conn, p }
 
 function defaults() {
@@ -169,6 +171,7 @@ function onLine(conn, line) {
   const { id, method, params } = msg;
   // MCP cancellation: a request the client gave up on (often a held call timing out) must never run later
   if (method === 'notifications/cancelled' && params && (typeof params.requestId === 'string' || Number.isInteger(params.requestId))) {
+    if (conn.upload?.reqId === params.requestId) conn.upload.ctrl.abort();
     if (conn.cancelled.size < 1000) conn.cancelled.add(params.requestId);
     return;
   }
@@ -291,7 +294,7 @@ async function call(conn, name, a, meta, reqId) {
   }
   if (!hb && conn.handBack) { hb = conn.handBack; conn.handBack = null; }
   else conn.handBack = null;
-  try { r = await tk.busy(runTool(conn, name, a, tk)); } // a call in flight when a pause is asked finishes normally
+  try { r = await tk.busy(runTool(conn, name, a, tk, reqId)); } // a call in flight when a pause is asked finishes normally
   catch (e) {
     if (e && e.code === 'stopped') return toolError('stopped by the owner');
     if (!hb) throw e;
@@ -300,7 +303,79 @@ async function call(conn, name, a, meta, reqId) {
   return hb ? withHandBack(r, hb) : r;
 }
 
-async function runTool(conn, name, a, tk) {
+async function upload(conn, h, a, tk, reqId) {
+  const P = conn.profile;
+  if (uploadSlots.has(P)) return toolError('busy');
+  const ctrl = new AbortController();
+  const signal = AbortSignal.any([ctrl.signal, conn.ctrl.signal]);
+  const unsubscribe = tk.onPauseWanted(() => ctrl.abort());
+  conn.upload = { reqId, ctrl };
+  uploadSlots.set(P, ctrl);
+  try {
+    const policy = require('./ghost-upload');
+    const url = h.url();
+    const document = h.document?.();
+    const site = new URL(url).origin;
+    if (!/^https?:/.test(site)) return toolError('Open a website first');
+    const args = { field:short(a.field, MAX_STR), within:short(a.within, MAX_STR), token:require('node:crypto').randomUUID() };
+    if (!args.field) return toolError('Choose a file field');
+    const reg = registry.of(P);
+    const guard = () => {
+      if (signal.aborted || conn.cancelled.has(reqId) || tk.state() !== 'running') throw Error('cancelled');
+      if (!reg.isActive(conn.agentId) || !deps.windowOf(P) || !require('./profiles').isUnlocked(P) ||
+          !require('./settings-store').aiOn()) throw Error('cancelled');
+      if (h.url() !== url || h.document?.() !== document || h.navigating?.()) throw Error('the page changed');
+      require('./agent').assertAgentSite(url, P);
+    };
+    guard();
+    const result = await h.upload('start', { ...args, count:a.files?.length }, guard);
+    if (!result?.ok) return pageResult(result);
+    const data = await require('node:fs/promises').realpath(ctx.userData);
+    const files = await policy.snapshots(a.files, data);
+    const folder = policy.commonFolder(files, data);
+    const granted = () => {
+      const folders = reg.list().find(row => row.id === conn.agentId)?.folders || [];
+      return files.every(f => folders.some(dir => policy.grantable(dir, data) && policy.inside(f.path, dir)));
+    };
+    const denied = uploadDenials.get(P) || new Set();
+    uploadDenials.set(P, denied);
+    const key = JSON.stringify([conn.agentId, site, files.map(f => f.path).sort()]);
+    if (denied.has(key)) return toolError('declined');
+    guard();
+    let once = false;
+    if (!granted()) {
+      const choices = [{id:'once', label:'Allow once'}];
+      if (folder) choices.push({id:'always', label:'Always allow ' + folder});
+      choices.push({id:'deny', label:'Deny'});
+      const answer = await pc(P).prompt({kind:'mcp-upload', origin:conn.name, text:[site, ...files.map(f => f.path + ' (' + f.bytes.length + ' bytes)')].join('\n'),
+        choices, safe:'expired'}, {signal, timeoutMs:APPROVAL_MS});
+      guard();
+      if (answer === 'deny') { denied.add(key); return toolError('declined'); }
+      once = answer === 'once';
+      if (!once) {
+        if (answer !== 'always' || !folder) return toolError('expired');
+        reg.folder(conn.agentId, folder, true);
+        pc(P).sendTo('settings','mcp:update',{agents:reg.list()});
+      }
+    }
+    const authorised = () => {
+      guard();
+      if (!once && !granted()) throw Error('cancelled');
+    };
+    for (const f of files) {
+      authorised();
+      const stage = await h.upload('stage', {...args, name:path.basename(f.path), data:f.bytes.toString('base64')}, authorised);
+      if (!stage?.ok) return pageResult(stage);
+    }
+    return pageResult(await h.upload('finish', args, authorised));
+  } finally {
+    unsubscribe();
+    delete conn.upload;
+    uploadSlots.delete(P);
+  }
+}
+
+async function runTool(conn, name, a, tk, reqId) {
   const G = ghostsOf(conn.profile);
   if (name === 'routine_list') return text({ routines: require('./routines').catalog(conn.profile).map(r => ({ name: r.name, goal: r.description })) });
   // scheduled: the same notification Yes, Pause all and unattended gates as a timed run
@@ -341,6 +416,7 @@ async function runTool(conn, name, a, tk) {
       }, { signal: conn.ctrl.signal, timeoutMs: APPROVAL_MS })) === 'allow',
       host => h.report(require('./agent').stepWords(name, a, { host }))));
   }
+  if (name === 'ghost_upload') return upload(conn, h, a, tk, reqId);
   if (name === 'ghost_read') { h.report('read_page'); return text(await h.read()); }
   // click/type run ghost.js's in-page code, which refuses payment buttons, password and payment fields
   if (name === 'ghost_click') {
@@ -491,6 +567,7 @@ async function selfCheck() {
     assert.ok(r.isError && /Dot is not running/.test(body(r)), JSON.stringify(r));
 
     const { socket } = await start(fakeCtx, over);
+    await checkUploadGuards(tmp);
     // Dot opened later: the SAME bridge now reaches it. An unanswered approval card is "not yet", never a "no"
     answers = [];
     r = await b.tool('ghost_list');
@@ -722,6 +799,67 @@ async function selfCheck() {
 
 // electron mcp-server.js : end to end against a real test-mode Dot (main.js via --smoke, throwaway profile): the real
 // bridge, the real approval card answered through the shell, real ghost/agent/autofill modules and a local fixture page.
+async function checkUploadGuards(data) {
+  const assert = require('node:assert/strict');
+  const fs = require('node:fs/promises');
+  const os = require('node:os');
+  const policy = require('./ghost-upload');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(),'dot-uploads-')));
+  const P = { id:'fixture', dir:data };
+  const id = registry.of(P).approve({ name:'fixture', tokenHash:registry.hashToken('fixture') });
+  const a = {files:[path.join(dir,'sample')], field:'Attachment'};
+  const context = ctx;
+  try {
+    await fs.writeFile(a.files[0], 'checked');
+    const blocked = async file => assert.rejects(policy.snapshots([file],data));
+    for (const root of [os.homedir(),path.dirname(os.homedir()),'/',path.join(os.homedir(),'Library'),data,'/System',path.join(dir,'.hidden')]) {
+      assert.equal(policy.commonFolder([{path:path.join(root,'sample')}],data),null);
+    }
+    await fs.symlink(a.files[0],path.join(dir,'sym'));
+    await blocked(path.join(dir,'sym'));
+    await fs.symlink(dir,path.join(dir,'alias'));
+    await blocked(path.join(dir,'alias','sample'));
+    await fs.link(a.files[0],path.join(dir,'hard'));
+    await blocked(a.files[0]);
+    await fs.unlink(path.join(dir,'hard'));
+    await fs.mkdir(path.join(dir,'.hidden'));
+    await fs.writeFile(path.join(dir,'.hidden','f'),'hidden');
+    await blocked(path.join(dir,'.hidden','f'));
+    await fs.writeFile(path.join(dir,'large'),'');
+    await fs.truncate(path.join(dir,'large'),25*1024*1024+1);
+    await blocked(path.join(dir,'large'));
+    await blocked(dir);
+    require('node:child_process').execFileSync('mkfifo',[path.join(dir,'fifo')]);
+    await blocked(path.join(dir,'fifo'));
+    await assert.rejects(policy.snapshots(Array(21).fill(a.files[0]),data));
+    for (const action of ['pause','stop','disconnect','cancel','navigate','expired']) {
+      const conn = {profile:P, name:'fixture', agentId:id, ctrl:new AbortController(), cancelled:new Set(), hello:true};
+      const tk = deps.takeover.task({profile:P,owner:'fixture',ownerKind:'mcp'});
+      let url = 'https://fixture.test/';
+      const h = {url:() => url, upload(op) { assert.equal(op,'start'); return {ok:true}; }};
+      let shown, reply;
+      const ready = new Promise(resolve => { shown = resolve; });
+      ctx = {...context, prompt(req,{signal}) {
+        shown();
+        return new Promise(resolve => { reply = resolve; signal.addEventListener('abort',() => resolve(req.safe),{once:true}); });
+      }};
+      try {
+        const pending = upload(conn,h,a,tk,7).catch(e => toolError(e.message));
+        await Promise.race([ready,pending.then(r => { throw Error('upload card missing ' + r.content[0].text); })]);
+        assert.match((await upload({...conn,agentId:'other'},h,a,tk,8)).content[0].text,/busy/);
+        if (action === 'pause') deps.takeover.pause(P,{taskId:tk.id});
+        if (action === 'stop') deps.takeover.stop(P,tk.id);
+        if (action === 'disconnect') conn.ctrl.abort();
+        if (action === 'cancel') onLine(conn,JSON.stringify({method:'notifications/cancelled',params:{requestId:7}}));
+        if (action === 'navigate') { url += 'next'; reply('once'); }
+        if (action === 'expired') reply('expired');
+        const result = await pending;
+        assert.match(result.content[0].text,action === 'navigate' ? /page changed/ : action === 'expired' ? /expired/ : /cancelled/);
+      } finally { tk.end(); }
+    }
+  } finally { ctx = context; await fs.rm(dir,{recursive:true,force:true}); }
+}
+
 // Ghost checks are reported as skipped while ghost.js is a stub.
 async function e2e() {
   const fs = require('node:fs');
@@ -742,6 +880,8 @@ async function e2e() {
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
   const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
     <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
+    <label>Attachment<input type="file" onchange="this.files[0].text().then(text => document.title=text)"></label>
+    <iframe srcdoc="<input type=file aria-label=Embedded>"></iframe>
     <select aria-label="Country" onchange="document.title=this.value"><option>Portugal</option><option>France</option></select>
     <button role="combobox" aria-label="Fruit" aria-controls="fruits" onclick="fruits.hidden=false">Choose</button>
     <div role="listbox" id="fruits" hidden><div role="option" onclick="document.title='apple'">Apple</div></div>
@@ -828,6 +968,42 @@ async function e2e() {
       const page = async () => JSON.parse(body(await tool('ghost_read',{id})));
       const select = (field,option) => tool('ghost_select',{id,field,option});
       const click = (text,within) => tool('ghost_click',{id,text,within});
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(),'dot-uploads-')));
+      try {
+        fs.mkdirSync(path.join(dir,'approved'));
+        const first = path.join(dir,'approved','sample.txt');
+        const other = path.join(dir,'outside','sample.txt');
+        fs.mkdirSync(path.dirname(other));
+        fs.writeFileSync(first,'checked');
+        fs.writeFileSync(other,'outside');
+        const upload = (file,field='Attachment') => tool('ghost_upload',{id,files:[file],field});
+        const respond = async choice => {
+          const ask = await card();
+          if (!ask) throw Error('missing upload card');
+          await S('window.dot.prompt.reply(' + JSON.stringify(ask.id) + ',' + JSON.stringify(choice) + ')');
+          return ask;
+        };
+        check('frame upload requires takeover',body(await upload(first,'Embedded')).includes('request_takeover'));
+        const once = upload(first);
+        await respond('once');
+        check('allow once sets the selected file',!(await once).isError && (await page()).title === 'checked');
+        const pending = upload(first);
+        const shown = await card();
+        check('upload card has site, full path and size',shown?.text.includes(new URL(BASE).origin) && shown.text.includes(first + ' (7 bytes)'));
+        fs.writeFileSync(first,'replacement');
+        await S('window.dot.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
+        check('upload installs the checked bytes',!(await pending).isError && (await page()).title === 'checked');
+        check('approved folder skips card',!(await upload(first)).isError && (await page()).title === 'replacement');
+        const old = upload(other);
+        const oldCard = await card();
+        await require('./ghost').get(id).navigate(BASE);
+        await S('window.dot.prompt.reply(' + JSON.stringify(oldCard?.id) + ',"once")');
+        check('reloaded upload document is stale',body(await old).includes('page changed') && (await page()).title === 'Fixture');
+        const outside = upload(other);
+        await respond('deny');
+        check('outside file asks and denial sends nothing',(await outside).isError && (await page()).title === 'Fixture');
+        check('decline remembered',body(await upload(other)).includes('declined'));
+      } finally { fs.rmSync(dir,{recursive:true,force:true}); }
       const controls = (await page()).controls;
       check('read lists safe controls', controls.some(c => c.label === 'Country' && c.value === 'Portugal') && !JSON.stringify(controls).includes('Password'));
       check('payment form list hidden and refused', !controls.some(c => c.label === 'Delivery') && (await select('Delivery','Post')).isError);

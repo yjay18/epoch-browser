@@ -487,6 +487,17 @@ module.exports = async function pass4(h) {
   // ---------------- settings sections, mode back, clean up ----------------
   check('settings has every pass-4 section', await I(`['s-ai', 's-spending', 's-usage', 's-chat', 's-ghost', 's-vault', 's-import', 's-agents'].every(id => !!document.getElementById(id))`));
   r = await I(`dotInternal.mcp.list()`); check('outside agents list (settings)', r.ok && Array.isArray(r.agents), r);
+  const registry = M('agents-registry'), grants = registry.of(P0);
+  const grantDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'dot-grant-')));
+  const grantId = grants.approve({ name:'Folder fixture', tokenHash:registry.hashToken('folder fixture') });
+  try {
+    grants.folder(grantId,grantDir,true);
+    await I('loadAgents()');
+    const label = JSON.stringify('Remove ' + grantDir);
+    check('Settings displays the full approved folder',await I('document.getElementById("agents").textContent.includes(' + JSON.stringify(grantDir) + ')'));
+    await I('Array.from(document.querySelectorAll("#agents button")).find(b => b.getAttribute("aria-label") === ' + label + ').click()');
+    check('Remove withdraws the folder grant',!!await until(() => !grants.list().find(a => a.id === grantId)?.folders?.length));
+  } finally { grants.revoke(grantId); fs.rmdirSync(grantDir); }
   await I(`dotInternal.ai.mode('free')`); await until(() => providers.mode() === 'free');
   check('pass 4 made no real network call from main', fetched.every(u => new URL(u).hostname === '127.0.0.1'), fetched.filter(u => new URL(u).hostname !== '127.0.0.1'));
   globalThis.fetch = realFetch;

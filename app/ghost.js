@@ -173,6 +173,35 @@ function ghostTool(op, a) {
   const picker = '[role=combobox],[aria-haspopup=listbox]';
   const boxes = el => [...new Set([...refs(el,'aria-controls'), ...refs(el,'aria-owns')])].filter(n => n.matches('[role=listbox]'));
   const ready = el => shown(el) && !el.matches(':disabled,[aria-disabled=true]');
+  if (op.startsWith('upload-')) {
+    const stale = { ok:false, error:'the page changed' };
+    const inputs = all(document, 'input[type=file]');
+    let hit = resolve(inputs, a.field, fieldNames, a.within);
+    if (hit.error === 'not-found') {
+      hit = resolve(inputs, a.field, el => [scope(el, '')[2], el.previousElementSibling?.textContent], a.within);
+    }
+    if (op === 'upload-start') {
+      if (!hit.el) return hit.error === 'not-found' && document.querySelector('iframe,frame')
+        ? { ok:false, error:'For a field in a frame, use request_takeover' } : hit;
+      if (hit.el.disabled || sensitive(hit.el) || (!hit.el.multiple && a.count > 1)) return { ok:false, error:'File input unavailable' };
+      globalThis.dotUpload = { el:hit.el, token:a.token, count:a.count, url:location.href, transfer:new DataTransfer() };
+      return { ok:true };
+    }
+    const pending = globalThis.dotUpload;
+    if (!pending || pending.token !== a.token || pending.url !== location.href || hit.el !== pending.el ||
+        hit.el.disabled || (!hit.el.multiple && pending.count > 1) || sensitive(hit.el)) return stale;
+    if (op === 'upload-stage') {
+      const raw = atob(a.data);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      pending.transfer.items.add(new File([bytes], a.name));
+    } else {
+      delete globalThis.dotUpload;
+      hit.el.files = pending.transfer.files;
+      for (const event of ['input','change']) hit.el.dispatchEvent(new Event(event,{bubbles:true}));
+    }
+    return { ok:true };
+  }
   if (op === 'click') {
     const els = all(document,'a,button,[role=button],input[type=submit],input[type=button],summary,label,[role=option],[role=menuitem],[role=menuitemradio],[role=menuitemcheckbox],[role=tab],[role=switch],[role=checkbox],input[type=checkbox],' + radio + ',' + picker)
       .filter(el => ready(el) && !(el.control && ready(el.control) && el.control.matches(radio + ',input[type=checkbox]')));
@@ -410,7 +439,7 @@ function handleOf(g) {
     return Promise.race([p, g.closed, new Promise((_, rej) => { timer = setTimeout(rej, WAIT_MS, codeErr('timeout', 'page did not respond')); })])
       .finally(() => clearTimeout(timer));
   };
-  const exec = async code => { await g.handle.ready; alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
+  const exec = async (code, guard) => { await g.handle.ready; alive(); require('./agent').assertAgentSite(wc.getURL(), g.profile); require('./safe-browsing').assertPage(wc); await require('./safe-browsing').agentCheck(wc.getURL(), g.profile, wc); guard?.(); const result = await bounded(wc.executeJavaScriptInIsolatedWorld(1001, [{ code: String(code) }], true)); if (g.externalRefusal) { const message = g.externalRefusal; g.externalRefusal = ''; throw Error(message); } return result; };
   return {
     id: g.id, owner: g.owner, ownerKind: g.ownerKind, isGhost: true,
     isHome: false,
@@ -475,6 +504,7 @@ function handleOf(g) {
     frameUrls: () => { alive(); return wc.mainFrame.framesInSubtree.map(f => f.url); }, // view_page refuses embedded sign-in and payment frames
     /** Click the visible link/button whose label matches text. Refuses payment actions. */
     click: (text, within) => exec(inPage('click', { target: clip(text, 200), within: clip(within || '', 200) })),
+    upload: (op, args, guard) => exec(inPage('upload-' + op, args), guard),
     select: (field, option, within) => exec(inPage('select', { field: clip(field,200), option:clip(option,200), within:clip(within || '',200) })),
     /** Type into the field whose label matches `into` (empty = the focused field). Refuses password/payment fields. */
     type: (into, text) => exec(inPage('type', { target: clip(into, 200), text: String(text == null ? '' : text).slice(0, 2000) })),
