@@ -55,8 +55,8 @@
     const leftRot=angle-PI;
     let place=v=>v, setWorld=v=>v, axes=linkage(PI), mechanism=null;
     function poly(points,style,uv,tag='') { emit(points.map(place),style,uv,tag,mechanism); }
-    function wall(x,y,z,w,h,style=paper) {
-      poly([[x,y,z],[x+w,y,z],[x+w,y+h,z],[x,y+h,z]],style,[[0,0],[w,0],[w,h],[0,h]]);
+    function wall(x,y,z,w,h,style=paper,tag) {
+      poly([[x,y,z],[x+w,y,z],[x+w,y+h,z],[x,y+h,z]],style,[[0,0],[w,0],[w,h],[0,h]],tag);
     }
     function deck(x,y,z,w,d,style=paper) {
       poly([[x,y,z],[x+w,y,z],[x+w,y,z+d],[x,y,z+d]],style,[[x,z],[x+w,z],[x+w,z+d],[x,z+d]]);
@@ -75,10 +75,17 @@
       deck(Math.min(0,outer),-.25,-3.6,5,7.2,page);
       for(let n=0;n<18;n++){
         const a=side*5*(n/18)**1.5,b=side*5*((n+1)/18)**1.5;
-        const height=x=>-.095*Math.exp(-Math.abs(x)*5)+.043*Math.sin(Math.PI*Math.abs(x)/5);
+        const height=x=>-.142*Math.exp(-Math.abs(x)*3.1)+.043*Math.sin(Math.PI*Math.abs(x)/5);
         const ay=height(a),by=height(b);
         poly([[a,ay,-3.6],[b,by,-3.6],[b,by,3.6],[a,ay,3.6]],page,[[a,-3.6],[b,-3.6],[b,3.6],[a,3.6]]);
-        for(const z of [-3.6,3.6])poly([[a,-.25,z],[b,-.25,z],[b,by,z],[a,ay,z]],edge,[[a,0],[b,0],[b,by+.25],[a,ay+.25]]);
+        for(const z of [-3.6,3.6]){
+          poly([[a,-.25,z],[b,-.25,z],[b,by,z],[a,ay,z]],edge,[[a,0],[b,0],[b,by+.25],[a,ay+.25]]);
+          for(let k=1;k<5;k++){
+            const layer=k/5,lip=z+Math.sign(z)*.013*Math.sin(k*2.7);
+            const ya=mix(-.25,ay,layer),yb=mix(-.25,by,layer);
+            poly([[a,ya,lip],[b,yb,lip],[b,yb+.008,lip],[a,ya+.008,lip]],paper,undefined,'uncut');
+          }
+        }
       }
     }
     for(let n=0;n<12;n++){
@@ -90,9 +97,22 @@
     // stays articulated while the travelling leaf folds its relief into itself.
     const flip=i===2?clamp(smooth(turn)+.012*kick*Math.sin(2*PI*turn)):0;
     const moving=i===2?PI*flip:0;
+    // The illustrations sit on the stiff middle of the sheet. Two thinner
+    // margins bend around it; integrating their tangent keeps the sheet length.
+    let curlX=0,curlY=0;
     if(i===2 && flip>.0001 && flip<.9999){
-      place=v=>leaf(v,moving);
-      deck(.008,.011,-3.52,4.92,7.04,page);
+      place=v=>v;
+      let x=0,y=.011;
+      const bend=Math.sin(flip*PI)*.92;
+      for(let j=0;j<50;j++){
+        const u=(j+.5)*.10;
+        const tilt=moving-bend*(Math.max(0,1-u/.8)+.88*Math.max(0,(u-4.5)/.5));
+        const nx=x+.1*Math.cos(tilt),ny=y+.1*Math.sin(tilt);
+        poly([[x,y,-3.52],[nx,ny,-3.52],[nx,ny,3.52],[x,y,3.52]],page,
+          [[j*.1,-3.52],[j*.1+.1,-3.52],[j*.1+.1,3.52],[j*.1,3.52]]);
+        x=nx;y=ny;
+        if(j===7){curlX=x-.8*Math.cos(moving);curlY=y-.8*Math.sin(moving);}
+      }
     }
     // All four corners of a box use two parallel translations. A second
     // parallelogram can therefore start on the roof without detaching.
@@ -166,7 +186,7 @@
         const a=x+j*sx,b=z+j*sz,h=y+j*sh;
         const lx=alongX?Math.min(a,a+sx):a-width/2, lz=alongX?b-width/2:Math.min(b,b+sz);
         const w=alongX?Math.abs(sx):width,d=alongX?width:Math.abs(sz);
-        wall(lx,.004,lz+d,w,h-.004, paper);
+        wall(lx,.004,lz+d,w,h-.004,paper,alongX?'skirt':undefined);
         if(!alongX || j===0 || j===n-1){
           wing(lx,.004,lz+d,h-.004,Math.min(w*.47,d),1,peach);wing(lx+w,.004,lz+d,h-.004,Math.min(w*.47,d),-1,ochre);
         }
@@ -179,7 +199,7 @@
     }
     const unfolding=i===0?0:i===1?smooth(p):i===6?1-smooth(p):i===7?0:1;
     const travel=clamp(angle/PI);
-    const drive=(i===3 && state.theta==null?PI*(.58+.42*smooth(p/.12)):
+    const drive=(i===3 && state.theta==null?PI*(.58+.42*smooth(p/(.12-.065*(state.drop||0)))):
       i>=3?PI*smooth((travel-.52)/.48):angle)*(1-(i===5?0:.009*kick*Math.sin(PI*p)));
     // Left and right keep their glued pieces when the book closes.
     function mount(x,z,yaw,fn,actuation=drive,turning=false) {
@@ -196,11 +216,19 @@
       // On the verso the outward normal points through the back of the leaf.
       // Reflect the local relief before rotating the whole leaf around its spine.
       assembly(side*2.45,-.32,side*.19,theta*smooth(theta/PI),()=>{
-        if(back){
-          const front=setWorld;
-          setWorld=([x,h,z])=>front([x,-h,z]);
+        if(rotation!==0){
+          const uncurled=setWorld;
+          setWorld=([x,h,z])=>{
+            const v=uncurled([x,back?-h:h,z]);
+            return [v[0]+curlX,v[1]+curlY,v[2]];
+          };
         }
         designs[index%4]();
+        // Margin cutouts remain on the stiff stock beside the main plate.
+        const margin=side*1.52;
+        box(margin-.27,0,-.8,.54,.39,.33,peach);
+        if(index%2)arcade(margin-.32,.39,-.77,.64,.65,.25,1,paper);
+        else obelisk(margin,.39,-.48,.46,1.22);
       },rotation,(back?-1:1)*.025*Math.sin(theta/2));
     }
     if(i===2){
@@ -340,12 +368,12 @@
         poly([ring(a,ra,s),ring(a,ra,e),ring(b,rb,e),ring(b,rb,s)],color,undefined,'uncut');
       }
     }
-    const foot=[-4.74,-.32,-3.86],knuckle=[-5.01,2.38,-3.92],collar=[-3.98,3.37,-3.75];
-    rod(foot,[-4.74,-.23,-3.86],.59,.48,cloth,18);
+    const foot=[-6.64,-.32,-3.86],knuckle=[-6.91,2.38,-3.92],collar=[-5.88,3.37,-3.75];
+    rod(foot,[-6.64,-.23,-3.86],.59,.48,cloth,18);
     rod(foot,knuckle,.042,.042,ink,8);
     rod(knuckle,collar,.036,.034,gold,8);
-    rod(collar,[-3.72,3.05,-3.65],.125,.36,cloth,20);
-    rod([-3.72,3.05,-3.65],[-3.70,3.035,-3.64],.355,.342,gold,20);
+    rod(collar,[-5.62,3.05,-3.65],.125,.36,cloth,20);
+    rod([-5.62,3.05,-3.65],[-5.60,3.035,-3.64],.355,.342,gold,20);
     if(i>=2 && i<=6){
       const dust=(i===2?.66+1.25*Math.sin(turn*PI):i===3?.84:.40)*(1+.4*snare);
       for(let n=0;n<56;n++){
@@ -396,7 +424,7 @@ out float level;
 void main(){level=(point.y+1.)/10.;gl_Position=vec4((point.xz-point.y*vec2(-.81,-.55))/9.,.95-level,1.);}`;
   const SHADOW_FS=`#version 300 es
 precision highp float; in float level;out vec4 outColor;
-void main(){outColor=vec4(level,0,0,1);}`;
+void main(){float h=clamp(level,0.,1.)*255.;outColor=vec4(floor(h)/255.,fract(h),0.,1.);}`;
   const FS=`#version 300 es
 precision highp float;
 in vec3 world;in vec2 st;in vec4 rim;flat in int material;
@@ -410,18 +438,22 @@ float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha
 float wash(vec2 p){return noise(p)*.52+noise(p*2.08)*.27+noise(p*4.3)*.14+noise(p*9.3)*.07;}
 float line(float d,float w){return 1.-smoothstep(w,w+max(fwidth(d)*.8,.001),abs(d));}
 float hatch(vec2 q){float band=q.y*31.+q.x*18.+.075*sin(q.x*24.);return line((fract(band)-.5)/32.,.002)*smoothstep(.15,.55,noise(vec2(q.x*7.,floor(band))));}
-float shadow(){
+float shadow(vec3 normal){
  vec2 uv=(world.xz-world.y*vec2(-.81,-.55))/18.+.5;
- float level=(world.y+1.)*.1+.0028, cover=0.;
+ float level=(world.y+1.)*.1+.0008, cover=0.;
+ float facing=normal.y+dot(normal.xz,vec2(-.81,-.55));
+ vec2 slope=abs(facing)>.05?-1.8*normal.xz/facing:vec2(0);
  for(int i=0;i<8;i++){
    float a=float(i)*2.39996;vec2 tap=vec2(cos(a),sin(a))*sqrt(float(i)+.5);
-   float h=texture(shadows,uv+tap*.0012).r;
-   cover+=smoothstep(level,level+.003,h);
+   vec2 offset=tap*.0012;
+   float h=dot(texture(shadows,uv+offset).rg,vec2(1.,1./255.));
+   float receiver=level+dot(slope,offset);
+   cover+=smoothstep(receiver,receiver+.0008,h);
  }return cover*.125;
 }
 void main(){
  vec3 N=normalize(cross(dFdx(world),dFdy(world)));if(N.y<-.01)N=-N;
- float shade=shadow(),tooth=hash(floor(st*370.)),grain=noise(st*vec2(68.,124.));
+ float shade=shadow(N),tooth=hash(floor(st*370.)),grain=noise(st*vec2(68.,124.));
  float grain2=wash(st*1.1+edition),fibre=noise(st*vec2(7.,214.));
  vec3 parchment=vec3(.985,.936,.826),oxide=vec3(.66,.244,.124),graphite=vec3(.228,.159,.124);
  vec3 base=parchment;
@@ -472,6 +504,7 @@ void main(){
  float face=.92+.15*dot(N,light);
  float occlusion=shade*(material==0?.40:.32);
  base*=vec3(face)*(1.-occlusion*vec3(.73,.97,1.08));
+ if(material>=4 && material<=7)base*=mix(vec3(.87,.75,.66),vec3(1),smoothstep(.0,.93,world.y));
  if(material>=4 && material<=7){
    float e=min(min(rim.x,rim.y),min(rim.z,rim.w));
    float contour=line(e,.0024),core=line(e-.008,.0025);
@@ -490,8 +523,10 @@ void main(){
  base=mix(base,base*vec3(.47,.55,.72)+vec3(.034,.032,.066),night*.90);
  if(arrival>0. && material==1){
   vec3 d=world-vec3(0,.68,0);
-  vec2 tex=.5+.5*vec2(dot(d,vec3(.31532,0,-.94898))*size.y/size.x,dot(d,vec3(-.2071,.9759,-.0688)))/(.1e1*1.08/1.53);
-  base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,arrival);
+  vec2 tex=.5+.5*vec2(dot(d,vec3(.31532,0,-.94898))*size.y/size.x,dot(d,vec3(-.2071,.9759,-.0688)))/(1.08/1.53);
+  float distanceToCrease=clamp((abs(st.x)+.16*abs(st.y))*.17,0.,1.);
+  float print=smoothstep(distanceToCrease-.08,distanceToCrease+.08,arrival*1.24-.12);
+  base=mix(base,texture(room,clamp(tex,0.,1.)).rgb,print);
  }
  color=vec4(mix(base,vec3(dot(base,vec3(.27,.64,.09))),mono),1.);
 }`;
@@ -499,8 +534,9 @@ void main(){
     const G=ctx.gl,gl=G.gl,hash=new URLSearchParams(location.hash.slice(1));
     const edition=ctx.rand()*13;
     const fixed=new URLSearchParams(location.search).get('shots')==='1' && hash.has('t');
-    let W=2,H=2,beat=0,posed=null,previous=0,kick=0,snare=0,energy=0,hat=0;
+    let W=2,H=2,beat=0,posed=null,previous=0,kick=0,snare=0,energy=0,hat=0,drop=0;
     let vao,buffer,lit,shadow,copy,target,map,depth,depthMap,oldW=0,oldH=0;
+    const history=[];
     let data=new Float32Array(180000),count=0;
     function program(vs,fs){
       const p=vs?G.createProgram(vs,fs):G.createFullscreenProgram(fs),u={};
@@ -529,7 +565,7 @@ void main(){
       const normal=unit(cross(sub(points[1],points[0]),sub(points[2],points[0])));
       const edges=points.map((a,n)=>unit(cross(normal,sub(points[(n+1)%points.length],a))));
       const verts=points.map((point,j)=>{
-        const cuts=points.map((a,n)=>tag==='uncut'?10:Math.abs(dot(sub(point,a),edges[n])));
+        const cuts=points.map((a,n)=>tag==='uncut'||(tag==='skirt' && n%2===1)?10:Math.abs(dot(sub(point,a),edges[n])));
         if(cuts.length===3)cuts.push(10);
         return [...point,...(coords?.[j]||[point[0]+point[2]*.74,point[1]+point[2]*.29]),...cuts,kind];
       });
@@ -538,8 +574,9 @@ void main(){
     }
     return {
       resize(w,h){W=w;H=h;},pose(s){posed=s;},isMorphing(){return false;},isReadyForExit(){return true;},
+      trace(){return history.slice();},
       get stats(){return {chapter:chapters[previous],beat};},
-      prepareHandoff(kind,role){if(role==='in'){beat=kick=snare=hat=energy=previous=0;posed=null;}},
+      prepareHandoff(kind,role){if(role==='in'){beat=kick=snare=hat=drop=energy=previous=0;posed=null;history.length=0;}},
       frame(audio,t,dt,opts={}){
         if(!lit)init();
         const hand=opts.handoff;
@@ -547,17 +584,21 @@ void main(){
         if(!posed && !hand)beat+=dt*(audio.bpm|| (opts.durationBeats?100:120))/60;
         let s=cue(beat,duration);
         if(posed){
-          const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);
+          const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??(posed.at==null?.5:posed.at/16));
           s={i,p,beat:mix(bars[i],bars[i+1],p)*4};
         }
         if(hand)s=hand.role==='in'?{i:0,p:0,beat:0}:{i:6,p:1-smooth(hand.p/.36)*.94,beat:340,exit:true};
+        if(!posed && !hand && s.i!==previous){
+          history.push({t,end:t,kind:'book-cue',a:chapters[previous],b:chapters[s.i],held:false,beats:s.beat});
+        }
         previous=s.i;
         kick=audio.kick?.hit?audio.kick.strength:kick*Math.exp(-dt*6);
         snare=audio.snare?.hit?audio.snare.strength:snare*Math.exp(-dt*5);
         hat=audio.hat?.hit?audio.hat.strength:hat*Math.exp(-dt*10);
         const amplitude=(audio.section==='drop'? .8:audio.section==='build'?.52:.16)+.20*(audio.bass||0);
         energy=posed?amplitude:mix(energy,amplitude,1-Math.exp(-dt*4));
-        count=0;scene({...s,kick,snare,hat},polygon);
+        drop=audio.drop?1:drop*Math.exp(-dt*.95);
+        count=0;scene({...s,kick,snare,hat,drop},polygon);
         let [yaw,elev,span,x,y,z]=camera(s.i,s.p,s.beat);
         if(hand?.role==='in'){
           const u=smooth(hand.p);

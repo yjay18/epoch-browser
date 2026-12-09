@@ -311,7 +311,7 @@ void main(){
 void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
   vec2 unfolded=v_uv;
-  float rise=smoothstep(.09,.40,uP);
+  float rise=smoothstep(.10,.40,uP);
   unfolded.y=.22+(v_uv.y-.22)/mix(.055,1.,rise);
   vec4 tower=texture(uB,clamp(unfolded,0.,1.));
   if(unfolded.y<0. || unfolded.y>1.) tower.a=0.;
@@ -321,14 +321,14 @@ void main() {
   float n=.075*wet(q*8.)+.036*wet(q*27.);
   vec3 paper=cotton(q);
   vec3 night=uP<.44?texture(uA,v_uv).rgb:paper;
-  float page=smoothstep(-.013,.018,(uP-.09)*4.5-length(q*vec2(.79,.91))+n*.55);
+  float page=smoothstep(-.013,.018,(uP-.25)*6.8-length((q-vec2(0.,-.16))*vec2(.79,.91))+n*.55);
   float floorLine=1.-smoothstep(.0008,.0023,abs(q.y+.425+q.x*.043));
   paper=mix(paper,uInk,.37*floorLine);
   float matte=smoothstep(.10,.82,tower.a);
   float a=texture(uB,unfolded+vec2(uTexel.x,0)).a, b=texture(uB,unfolded-vec2(uTexel.x,0)).a;
   float c=texture(uB,unfolded+vec2(0,uTexel.y)).a, d=texture(uB,unfolded-vec2(0,uTexel.y)).a;
   float outline=abs(a-b)+abs(c-d);
-  vec3 neighbour=texture(uB,v_uv+uTexel).rgb;
+  vec3 neighbour=texture(uB,unfolded+uTexel).rgb;
   float tone=1.-smoothstep(.28,.92,lum(tower.rgb));
   float facet=abs(lum(tower.rgb)-lum(neighbour));
   float crosshatch=hatch(q+.0035*tone,tone);
@@ -336,10 +336,10 @@ void main() {
   float grain=wet(q*178.);
   vec2 warp=vec2(wet(q*21.)-.5,wet(q*25.+12.)-.5);
   vec2 bleedStep=vec2(.017/as.x,.017)*(.46+.95*wet(q*33.));
-  float rim=max(max(texture(uB,v_uv+bleedStep*vec2(1.,0.)+warp*.010).a,
-    texture(uB,v_uv-bleedStep*vec2(1.,0.)+warp*.010).a),
-    max(texture(uB,v_uv+bleedStep*vec2(0.,1.)+warp*.010).a,
-    texture(uB,v_uv-bleedStep*vec2(0.,1.)+warp*.010).a));
+  float rim=max(max(texture(uB,unfolded+bleedStep*vec2(1.,0.)+warp*.010).a,
+    texture(uB,unfolded-bleedStep*vec2(1.,0.)+warp*.010).a),
+    max(texture(uB,unfolded+bleedStep*vec2(0.,1.)+warp*.010).a,
+    texture(uB,unfolded-bleedStep*vec2(0.,1.)+warp*.010).a));
   float bleed=smoothstep(.015,.94,rim)*(1.-matte)*(.36+.35*grain);
   paper=mix(paper,mix(vec3(.92,.44,.28),vec3(.68,.16,.069),grain*.70),bleed);
   vec3 sketch=mix(paper,shade,matte);
@@ -370,7 +370,7 @@ void main() {
   sketch=mix(sketch,brass+vec3(.21,.17,.12)*gleam,metal*(1.-smoothstep(.27,.56,uP)));
   vec3 col=mix(sketch,tower.rgb,paint);
   col-=vec3(.02,.036,.05)*wetLip;
-  o=vec4(mix(night,col,page),1);
+  o=vec4(mix(night,col,max(page,matte*smoothstep(.10,.13,uP))),1);
 }`;
 
   function makeProgram(G, src) {
