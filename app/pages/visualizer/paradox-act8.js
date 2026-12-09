@@ -21,13 +21,22 @@
     // both axes by the plane scale, leaving height times tan(rake).
     const rake=.70+.12*Math.sin(b*.032)-.16*ease((b-144)/24)*(1-ease((b-206)/20));
     const rise=i<2?0:i===2?ease(p*3):i===5?1-ease(p):i===6?0:1;
-    const hill=(cx,cy,w)=>Math.exp(-((x-cx)**2+(row-cy)**2)*w);
-    const breath=1.09+.08*Math.sin(b*.14)+.08*energy;
-    const z=rise*breath*(.28*hill(-.53,.04,5)-.24*hill(.48,-.02,8)+.14*ease((b-105)/20)*hill(.79,.43,11));
+    // Map each vertical chord of an ellipse onto itself. The fractional
+    // transform compresses the far wall of the well without folding a row.
+    function emboss(cx,cy,rx,ry,power){
+      const dx=(x-cx)/rx;
+      if(Math.abs(dx)>=1)return 0;
+      const chord=ry*Math.sqrt(1-dx*dx),u=(row-cy)/chord;
+      if(Math.abs(u)>=1)return 0;
+      const a=power*Math.sqrt(1-dx*dx)*rise*Math.tan(rake)*(.91+.04*Math.sin(b*.14)+.04*energy);
+      return chord*a*(1-u*u)/(1+a*u);
+    }
+    const relief=emboss(-.59,.015,.61,.58,.70)+emboss(.56,-.11,.48,.53,-.74)+
+      emboss(.77,.43,.27,.15,.46*ease((b-105)/20));
     const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
     const part=ease((b-199)/22)*(1-ease((b-267)/22));
     const diversion=.39*part*Math.exp(-2.8*x*x)*Math.tanh(12*row)*(1-Math.abs(row)/.83);
-    return row+(f?.12*x:0)+.72*(diversion+z*Math.tan(rake)+
+    return row+(f?.12*x:0)+relief*(1-.64*part)+.72*(diversion+
       swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
   }
   // A radial twist preserves its radius and adds a radius-dependent angle.
