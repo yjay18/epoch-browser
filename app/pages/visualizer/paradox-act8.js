@@ -36,7 +36,7 @@
     const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
     const part=ease((b-199)/22)*(1-ease((b-267)/22));
     const diversion=.39*part*Math.exp(-2.8*x*x)*Math.tanh(12*row)*(1-Math.abs(row)/.83);
-    return row+(f?.12*x:0)+relief*(1-.64*part)+.72*(diversion+
+    return (f?.93*row+.10*x:row)+relief*(1-.64*part)+.72*(diversion+
       swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
   }
   // A radial twist preserves its radius and adds a radius-dependent angle.
