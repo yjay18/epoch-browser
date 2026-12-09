@@ -10,7 +10,7 @@
     const bar=90*clamp(beat/length);
     let i=0;
     while(i<7 && bar>=bars[i+1]) i++;
-    return {i,p:(bar-bars[i])/(bars[i+1]-bars[i]),beat:bar*4};
+    return {i,duration:length,p:(bar-bars[i])/(bars[i+1]-bars[i]),beat:bar*4};
   }
   // The glue rays meet the gutter at beta. The moving ridge is perpendicular
   // to both rays, so their cross product fixes its direction at every opening.
@@ -30,10 +30,18 @@
       [height*c*Math.cos(beta)/n,height*Math.sin(theta/2)*Math.cos(beta)/n,z-height*c*Math.sin(beta)/n],
       [dx*Math.cos(theta),dx*Math.sin(theta),z+dz]];
   }
-  function closing(p){
-    const levels=[180,150,120,90,45,0], bar=p*12;
-    const step=Math.min(4,Math.max(0,Math.floor((bar-2)/2)));
-    return PI/180*mix(levels[step],levels[step+1],smooth((bar-2-2*step)/1.4));
+  function closing(p,duration=360){
+    const start=bars[6]*duration/360,end=bars[7]*duration/360;
+    const bar=mix(start,end,p),first=Math.ceil(start-1e-8),last=Math.ceil(end-1e-8)-1;
+    const count=Math.max(1,Math.min(5,last-first+1)),levels=[180,150,120,90,45,0];
+    let angle=180;
+    for(let n=1;n<=count;n++){
+      const target=count===5?levels[n]:180*(1-n/count);
+      const downbeat=Math.max(first+n-1,Math.min(last-count+n,Math.round(mix(start,end,n/(count+1)))));
+      if(bar<downbeat)break;
+      angle=mix(angle,target,smooth((bar-downbeat)/Math.min(1.4,(end-start)/(count+1),end-downbeat)));
+    }
+    return PI/180*angle;
   }
   function gutterBox(theta,width,height,z){
     const x=height*Math.cos(theta),y=height*Math.sin(theta);
@@ -55,7 +63,7 @@
     const wave=(rate,phase=0)=>(1+Math.sin(beat*rate+phase))/2;
     const turn=i===2?(p*4)%1:0;
     const stage=i===2?Math.min(3,Math.floor(p*4)):0;
-    const angle=state.theta??(i===0?PI*.5:i===1?PI*mix(.5,1,smooth(p)):i===6?closing(p):i===7?0:PI);
+    const angle=state.theta??(i===0?PI*.5:i===1?PI*mix(.5,1,smooth(p)):i===6?closing(p,state.duration):i===7?0:PI);
     const leftRot=angle-PI;
     let place=v=>v, setWorld=v=>v, axes=linkage(PI), mechanism=null;
     function poly(points,style,uv,tag='') { emit(points.map(place),style,uv,tag,mechanism); }
@@ -881,6 +889,6 @@ void main(){
       dispose(){target?.dispose();map?.dispose();}
     };
   }
-  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,linkage,fold,gutterV,gutterBox,scene};
+  if(typeof module!=='undefined' && module.exports)module.exports={chapters,bars,cue,camera,closing,linkage,fold,gutterV,gutterBox,scene};
   if(typeof DotViz!=='undefined')(DotViz._paradoxActs=DotViz._paradoxActs||{}).act7={create};
 })();

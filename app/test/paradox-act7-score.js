@@ -1,10 +1,24 @@
 /* Pop-up book chapter coverage, continuous camera travel and stair registration. */
 'use strict';
 const assert = require('node:assert/strict');
-const {chapters,bars,cue,camera}=require('../pages/visualizer/paradox-act7');
+const {chapters,bars,cue,camera,closing}=require('../pages/visualizer/paradox-act7');
 assert.equal(bars[0],0);
 assert.equal(bars.at(-1),90);
 for(const length of [72,128,360,480]){
+  assert.ok(Math.abs(closing(1,length))<1e-8);
+  assert.equal(closing(0,length),Math.PI);
+  const start=bars[6]*length/90,span=(bars[7]-bars[6])*length/90;
+  let moving=false;
+  for(let n=1;n<=Math.floor(span*32);n++){
+    const a=closing((n-1)/(span*32),length),b=closing(n/(span*32),length);
+    assert.ok(b<=a+1e-9);
+    const step=a-b>1e-10;
+    if(step && !moving){
+      const on=start+(n-1)/32;
+      assert.ok(Math.abs(on-4*Math.round(on/4))<.032,'closure begins on bar downbeat');
+    }
+    moving=step;
+  }
   const visited=new Set();
   for(let beat=0;beat<=length;beat+=.125){
     const {i,p,beat:score}=cue(beat,length);
