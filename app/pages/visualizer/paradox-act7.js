@@ -70,7 +70,7 @@
       wall(x,-.46,3.69,5.1,.045,cloth);
       const outer=side*5;
 
-      poly([[outer,-.385,-3.6],[outer,-.385,3.6],[outer,-.065,3.6],[outer,-.065,-3.6]],edge,[[0,0],[7.2,0],[7.2,.25],[0,.25]]);
+      poly([[outer,-.385,-3.6],[outer,-.385,3.6],[outer,-.065,3.6],[outer,-.065,-3.6]],edge,[[0,0],[7.2,0],[7.2,.32],[0,.32]]);
       deck(Math.min(0,outer),-.385,-3.6,5,7.2,page);
       for(let n=0;n<18;n++){
         const a=side*5*(n/18)**1.5,b=side*5*((n+1)/18)**1.5;
@@ -259,6 +259,26 @@
       const rot=x<0?leftRot:turning?moving:0;
       assembly(x,z,yaw,actuation,fn,rot,.05);
     }
+    // Two die-cut stair profiles are glued to opposite edges of each tread.
+    // The arch is a continuous cut through both profiles below the raised walk.
+    function stairPortal(mid,z){
+      const run=.18,steps=12,depth=.46,r=.49;
+      const foot=x=>Math.abs(x)>r?0:.46+Math.sqrt(Math.max(0,r*r-x*x));
+      for(let j=0;j<steps;j++){
+        const a=(j-steps/2)*run,b=a+run,top=.44+.28*Math.min(j,steps-1-j);
+        // Keep the jamb vertical where the arch meets its spring line.
+        const cuts=[a,...[-r,r].filter(x=>x>a && x<b),b];
+        for(let k=1;k<cuts.length;k++){
+          const x=cuts[k-1],xx=cuts[k],arch=Math.abs((xx+x)/2)<r;
+          const lo=arch?foot(x):0,hi=arch?foot(xx):0;
+          for(const d of [0,depth]){
+            poly([[mid+x,lo,z+d],[mid+xx,hi,z+d],[mid+xx,top,z+d],[mid+x,top,z+d]],
+              d?peach:ochre,undefined,'skirt');
+          }
+        }
+        deck(mid+a,top,z,run,depth);
+      }
+    }
     function spread(index,side,theta,rotation,back=false) {
       const designs=[
         ()=>{arcade(-1.07,0,-.25,2.14,1.52,.46,2,peach);},
@@ -282,7 +302,7 @@
         const inner=-side*1.27;
         arcade(inner-.37,0,-1.62,.74,1.52,.40,1,paper);
         obelisk(inner,1.52,-1.46,.65,1.04);
-        flight(-.83,1.44,.15,1.66,0,1.13,10,.48);
+        stairPortal(-side*.28,1.49);
         arcade(-.77,0,-1.68,1.54,1.70,.47,1,peach);
         obelisk(.31,1.70,-1.43,.68,1.16);
         // Margin cutouts remain on the stiff stock beside the main plate.
@@ -323,7 +343,7 @@
       }
       if(entire){
         const tab=i===4?Math.sin(beat*PI/4)*.26+snare*.045:0;
-        const locations=[[-3.4,-1.25,-.53,1.62,2.0],[-2.08,-2.60,.07,1.38,1.63],[1.97,-2.70,-.06,1.68,2.44],[3.32,-1.04,-.48,1.14,1.64]];
+        const locations=[[-3.4,-1.25,-.53,1.62,2.0],[-2.08,-2.60,.07,1.38,1.63],[1.97,-2.70,-.06,1.68,2.44],[3.32,-1.68,-.48,1.14,1.64]];
         for(let j=0;j<locations.length;j++){
           const [x,z,r,w,h]=locations[j], slide=j===3?tab:0;
           mount(x+slide,z,r,()=>{
@@ -334,13 +354,18 @@
           });
         }
         for(const side of [-1,1]) {
-          mount(side*2.65,.43,side*.43,()=>{
+          mount(side<0?-2.88:2.79,side<0?1.31:-.41,side<0?.58:.15,()=>{
             arcade(-.74,0,0,1.48,1.92,.34,1,side<0?peach:paper);
             deck(-.24,.76,-.15,.48,1.20);
             flight(0,1.05,.76,0,1.06,-.70,7,.48);
             // The narrow bridge passes through the jambs under the spring line.
             deck(-.24,.76,-.60,.48,.45);
-            deck(side<0?.74:-1.22,.76,.09,side<0?.90:.48,.21,ochre);
+            // The side span swings about a brad beside the jamb. It parks
+            // along the approach when closing, clear of the travelling stair.
+            const length=side<0?.86:.91,swivel=1.48*Math.pow(axes[1],.25);
+            const pivot=(u,v)=>[side*(-.74-u*Math.cos(swivel)+v*Math.sin(swivel)),
+              side<0?.68:1.16,.22+u*Math.sin(swivel)+v*Math.cos(swivel)];
+            poly([pivot(0,0),pivot(length,0),pivot(length,-.20),pivot(0,-.20)],ochre);
           });
         }
         // Orthographic reading ray through the first and last nosing.
@@ -382,8 +407,8 @@
         if(i===4){
           // The printed pull strip extends under the moving plinth; its
           // registration stripe passes behind the stationary keeper.
-          assembly(3.32+tab,-1.04,-.48,drive,()=>deck(-.18,0,-.19,1.56,.38,peach),0,.046);
-          mount(4.10,-1.42,-.48,()=>arcade(-.20,0,-.03,.4,.19,.18,1,ochre));
+          assembly(3.32+tab,-1.68,-.48,drive,()=>deck(-.18,0,-.19,1.56,.38,peach),0,.046);
+          mount(4.10,-2.06,-.48,()=>arcade(-.20,0,-.03,.4,.19,.18,1,ochre));
         }
         if(i===4 || i===5){
           mount(4.10,2.78,-.12,()=>{
@@ -430,20 +455,22 @@
         poly([ring(a,ra,s),ring(a,ra,e),ring(b,rb,e),ring(b,rb,s)],color,undefined,'uncut');
       }
     }
-    if(i===0 || i===7){
-      const foot=[-6.64,-.46,-3.86],knuckle=[-6.91,2.38,-3.92],collar=[-5.88,3.37,-3.75];
-      rod(foot,[-6.64,-.37,-3.86],.59,.48,cloth,18);
-      rod(foot,knuckle,.042,.042,ink,8);
-      rod(knuckle,collar,.036,.034,gold,8);
-      rod(collar,[-5.62,3.05,-3.65],.125,.36,cloth,20);
-      rod([-5.62,3.05,-3.65],[-5.60,3.035,-3.64],.355,.342,gold,20);
+    if(i===0 || i===7 || state.exit){
+      const foot=[-3.63,-.46,-1.62],top=[-3.63,-.37,-1.62];
+      const knuckle=[-3.95,1.35,-1.67],collar=[-2.85,2.19,-1.51];
+      const shade=[-2.61,1.89,-1.42];
+      rod(foot,top,.51,.42,cloth,18);
+      rod(top,knuckle,.045,.045,ink,8);
+      rod(knuckle,collar,.039,.037,gold,8);
+      rod(collar,shade,.115,.33,cloth,20);
+      rod(shade,[-2.59,1.87,-1.41],.327,.318,gold,20);
     }
     if(i>=2 && i<=6){
       const dust=(i===2?.66+1.25*Math.sin(turn*PI):i===3?.84:.40)*(1+.4*snare);
       for(let n=0;n<(i===2?98:40);n++){
         const f=(beat*.027+n*.618034)%1;
-        const x=4.2*Math.sin(n*17.76)+.32*Math.sin(f*6+n),z=2.2*Math.cos(n*5.87);
-        const y=.18+3.95*f,h=(.018+.095*wave(.09,n))*dust*Math.sin(PI*f)*(1+.4*(state.hat||0));
+        const x=4.2*Math.sin(n*17.76)+.55*Math.sin(f*6+n),z=2.2*Math.cos(n*5.87)+.27*Math.cos(f*PI);
+        const y=.18+3.95*f,h=(.023+(i===2?.14:.080)*wave(.09,n))*dust*Math.sin(PI*f)*(1+.4*(state.hat||0));
         if(n%3===0){
           const crease=[x+h*.62,y+h*.44,z+h*.23],tip=[x+h,y+h,z];
           poly([[x,y,z],crease,tip],paper);
@@ -524,13 +551,15 @@ float shadow(vec3 normal){
  float level=(world.y+1.)*.1+.0008, cover=0.;
  float facing=normal.y+dot(normal.xz,vec2(-.81,.58));
  vec2 slope=abs(facing)>.05?-1.8*normal.xz/facing:vec2(0);
- for(int i=0;i<8;i++){
+ float blocker=dot(texture(shadows,uv).rg,vec2(1.,1./255.));
+ float softness=.0008+.0023*smoothstep(.002,.25,blocker-level);
+ for(int i=0;i<12;i++){
    float a=float(i)*2.39996;vec2 tap=vec2(cos(a),sin(a))*sqrt(float(i)+.5);
-   vec2 offset=tap*.0012;
+   vec2 offset=tap*softness;
    float h=dot(texture(shadows,uv+offset).rg,vec2(1.,1./255.));
    float receiver=level+dot(slope,offset);
    cover+=smoothstep(receiver,receiver+.0008,h);
- }return cover*.125;
+ }return cover/12.;
 }
 void main(){
  vec3 N=normalize(cross(dFdx(world),dFdy(world)));
@@ -586,7 +615,7 @@ void main(){
    float deckle=st.y+.003*sin(st.x*2.7)+.002*noise(st*18.);
    float edges=.5+.5*sin(deckle*421.);
    float signature=.5+.5*sin(deckle*77.+.4*sin(st.x*1.6));
-   base=parchment*(.64+.25*edges+.11*signature);
+   base=parchment*(.46+.33*edges+.21*signature);
  }else if(material==3){base=vec3(.23,.18,.205)*(.89+.13*noise(st*200.));}
  else if(material==5)base=vec3(.98,.85,.66);
  else if(material==6)base=vec3(.995,.872,.755);
@@ -612,7 +641,7 @@ void main(){
  }
  vec3 light=normalize(vec3(-.81,1.,.58));
  float face=.955+.118*dot(N,light);
- float occlusion=shade*(material==0?.40:.32);
+ float occlusion=shade*(material==0?.46:.39);
  base*=vec3(face)*(1.-occlusion*vec3(.73,.97,1.08));
  if((material>=4 && material<=7 || material==12))base*=mix(vec3(.95,.79,.69),vec3(1),smoothstep(.0,1.25,world.y+.23*grain2));
  if((material>=4 && material<=7 || material==12)){
