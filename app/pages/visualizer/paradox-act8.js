@@ -11,10 +11,15 @@
     return {i,p:(b-cuts[i])/(cuts[i+1]-cuts[i]),b};
   }
   function camera(b){
-    return {tilt:.075+.044*Math.sin(b*.027),zoom:1+.047*Math.sin(b*.031)};
+    const orbit=ease((b-142)/32)*(1-ease((b-252)/36));
+    return {tilt:.075+.044*Math.sin(b*.027)+orbit*.085*Math.sin((b-144)*.042),
+      zoom:1+.047*Math.sin(b*.031)+.086*ease((b-72)/26)*(1-ease((b-141)/25))};
   }
   function field(x,row,s,f,energy){
     const {i,p,b}=s;
+    // Heights are above the paper plane. Orthographic foreshortening divides
+    // both axes by the plane scale, leaving height times tan(rake).
+    const rake=.70+.12*Math.sin(b*.032)-.16*ease((b-144)/24)*(1-ease((b-206)/20));
     const rise=i<2?0:i===2?ease(p*3):i===5?1-ease(p):i===6?0:1;
     const hill=(cx,cy,w)=>Math.exp(-((x-cx)**2+(row-cy)**2)*w);
     const breath=1.09+.08*Math.sin(b*.14)+.08*energy;
@@ -22,7 +27,7 @@
     const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
     const part=ease((b-199)/22)*(1-ease((b-267)/22));
     const diversion=.39*part*Math.exp(-2.8*x*x)*Math.tanh(12*row)*(1-Math.abs(row)/.83);
-    return row+(f?.12*x:0)+.72*(diversion+z*(.91+.14*Math.sin(b*.032))+
+    return row+(f?.12*x:0)+.72*(diversion+z*Math.tan(rake)+
       swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
   }
   const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
@@ -152,6 +157,7 @@ void main(){
         }
         const down=y+lift*.012-(audio.kick?.hit? .005*(audio.kick.strength||0):0);
         line(x-.013,down+.033,x,down,.0023,steel);line(x,down,x+.012,down+.035,.002,ink);
+        if(audio.hat?.hit)line(x-.004,down+.003,x+.004,down+.003,.0015,[.93,.74,.54]);
         gl.useProgram(program);gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
         gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,count),gl.DYNAMIC_DRAW);
         gl.drawArrays(gl.TRIANGLES,0,count/5);gl.bindVertexArray(null);
