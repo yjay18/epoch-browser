@@ -1089,7 +1089,7 @@ void main() {
           // compact live blobs (shorter shader loops) and fit the bounding sphere
           let brMax = 0, nLive = 0;
           for (let i = 0; i < MAXB; i++) {
-            const rr = B[i * 4 + 3];
+            const rr = B[i * 4 + 3] * (1 - .92 * HS.pres);
             if (rr <= 0.004) continue;
             const o = nLive * 4;
             BL[o] = B[i * 4]; BL[o + 1] = B[i * 4 + 1]; BL[o + 2] = B[i * 4 + 2]; BL[o + 3] = rr;
@@ -1130,15 +1130,15 @@ void main() {
             cameraBasis();
             const asp = rw / Math.max(1, rh);
             if (LS.pres > 0) {
-              ray(-0.32, fov);
+              ray(-0.36, fov);
               const tf = aim[1] < -0.05 ? (-0.76 - camPos[1]) / aim[1] : 4;
               placeSlot(0, camPos[0] + aim[0] * tf, camPos[1] + aim[1] * tf, camPos[2] + aim[2] * tf, fov, asp, 0.86, LS);
               const r0 = slotSphere(0);
               enclose(sc[0], sc[1], sc[2], r0);
             }
             if (HS.pres > 0) {
-              ray(0.02, fov);
-              const td = Math.max(1.5, Math.hypot(cx - camPos[0], cy - camPos[1], cz - camPos[2]) - 0.5);
+              ray(0.12, fov);
+              const td = Math.max(1.5, Math.hypot(cx - camPos[0], cy - camPos[1], cz - camPos[2]) * .55);
               const ox = camPos[0] + aim[0] * td, oy = camPos[1] + aim[1] * td, oz = camPos[2] + aim[2] * td;
               const s1 = placeSlot(12, ox, oy, oz, fov, asp, 0.8, HS);
               // centre the word on the anchor
@@ -1225,7 +1225,7 @@ void main() {
           gl.activeTexture(gl.TEXTURE1);
           gl.bindTexture(gl.TEXTURE_2D, bA.texture);
           gl.uniform1i(comp.u.uBloom, 1);
-          gl.uniform1f(comp.u.uBloomAmt, bloomOn ? 0.3 + 0.2 * wDrop : 0);
+          gl.uniform1f(comp.u.uBloomAmt, bloomOn ? (0.3 + 0.2 * wDrop) * (1 - .62 * lyP) : 0);
           // drop flash: one capped smooth exposure lift (< +25%)
           const expo = (home ? 0.72 : 1.0) * (1 + 0.24 * burst + 0.14 * kickL + 0.08 * snareL);
           gl.uniform1f(comp.u.uExpo, expo * 1.15);

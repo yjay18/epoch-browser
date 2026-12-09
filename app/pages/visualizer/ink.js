@@ -268,7 +268,7 @@ void main() {
     // the readable copy: wet ink on dark water, the unsung words still faint, the sung words dense,
     // their edges bleeding into the thread colour; the water's motion barely breathes in the strokes
     vec2 wob = (vec2(dens(v_uv + vec2(uTx.x * 2.0, 0.0)), dens(v_uv + vec2(0.0, uTx.y * 2.0))) - dens(v_uv)) * 0.0025;
-    vec2 tu = (v_uv - uLR.xy) / uLR.zw + wob;
+    vec2 tu = (v_uv - uLR.xy) / uLR.zw + clamp(wob,vec2(-.0008),vec2(.0008));
     if (tu.x > 0.0 && tu.x < 1.0 && tu.y > 0.0 && tu.y < 1.0) {
       if (uLA.y > 0.0) {
         // the old line lifts off like smoke and thins as it goes
@@ -278,7 +278,10 @@ void main() {
       }
       if (uLA.x > 0.0) {
         vec4 L = texture(uL0, tu);
-        float groundLight = smoothstep(.40,.82,dot(outc,vec3(.2126,.7152,.0722)));
+        // Darken the water around the wet lettering as one wash, including bright dye plumes.
+        float wash = 1.0-smoothstep(.35,.52,abs(tu.y-.5));
+        outc *= 1.0-.55*wash*uLA.x*(1.-smoothstep(.41,.5,abs(tu.x-.5)));
+
         int id = int(L.g * 17.0 + 0.5) - 1;
         float lit = (id >= 0 && id < 16) ? uSung[id] : -1.0;
         // written on with a brush: a soft wet front travels left to right
@@ -289,11 +292,11 @@ void main() {
         float sb = soft(L.b);
         outc *= 1.0 - .94 * smoothstep(.015,.38,L.b) * a;
         outc += uAcc * max(sb - L.r, 0.0) * a * (lit < 0.0 ? 0.0 : 0.3 + 1.0 * fl);
-        outc = mix(outc, mix(uInk * (1.0 + 0.35 * fl), vec3(.12,.044,.024),groundLight), L.r * a * dense);
+        outc = mix(outc, uInk * (1.0 + 0.35 * fl), L.r * a * dense);
       }
     }
     if (uLA.w > 0.0) {
-      vec2 hu = (v_uv - uHR.xy) / uHR.zw + wob * 2.0;
+      vec2 hu = (v_uv - uHR.xy) / uHR.zw + clamp(wob,vec2(-.002),vec2(.002));
       if (hu.x > 0.0 && hu.x < 1.0 && hu.y > 0.0 && hu.y < 1.0) {
         vec4 Hk = texture(uLH, uHB.xy + hu * uHB.zw);
         float sh = soft(Hk.b);
@@ -836,7 +839,7 @@ void main() {
           const prevA = prevL ? Math.max(0, 1 - (t - prevL.died) / 0.45) : 0;
           const ha = t - hookT;
           const hookA = lyrOn && ha >= 0 && ha < 2.6 ? Math.min(1, ha * 8) * Math.min(1, (2.6 - ha) / 0.9) : 0;
-          gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.42, 0, 1.2) : 0, hookA);
+          gl.uniform4f(D.u.uLA, curA, prevA, cur ? clamp((t - cur.born - wait) / 0.26, 0, 1.2) : 0, hookA);
           if (curA + prevA + hookA > 0) {
             lin(isDot ? DOT_SMOKE : pal.rgb[2], inkC, 1.05);
             gl.uniform3fv(D.u.uInk, inkC);
