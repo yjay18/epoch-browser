@@ -124,6 +124,7 @@
         "presentation.js",
         "qr.js",
         "settings-store.js",
+        "shell/confirm-card.css",
         "shell/external-apps.css",
         "shell/external-apps.js",
         "shell/glass-menus.css",
@@ -4826,6 +4827,11 @@
       "summary": "Steering and follow-ups in chat and the agent panel",
       "areas": ["chat-agent","shell-ipc"],
       "edges": [{"kind":"amends","target":"173","scope":"late messages and consent cards"},{"kind":"amends","target":"166","scope":"panel follow-ups"}]
+    },
+    "325": {
+      "summary": "The /do card matches the chat's Yes/No card",
+      "areas": ["shell-ipc"],
+      "edges": [{"kind":"amends","target":"322","scope":"the agent panel's Yes/No card"}]
     },
     "323": {
       "summary": "Developer tools for agents after a per-site Yes",

@@ -23,6 +23,8 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 
 §318 gives the typed slash menu, omnibox suggestions, the `/` catalog and the site shield the Settings glass look under every theme and material (`shell/glass-menus.css`, loaded after the material sheets; doubled ids, three for the shield switches). The page is another view, so these panels are opaque, never blurred. Every `role=switch` row in the shield draws the Settings switch at its right; ids, text, order and handlers stay as they were.
 
+§325 gives the /do panel’s Yes/No card the chat card’s look (§322): no box or accent bar, an orange dot while Dot waits, and one No | Yes capsule with Yes in the text colour under every theme and material (`shell/confirm-card.css`, loaded last; doubled ids and `!important` beat the forced orange of `.primary` and the material lead buttons).
+
 §283 uses a native Windows title bar overlay, auto-hidden app menu, Ctrl shortcuts, argv links and local startup diagnostics.
 
 §266 keeps full visualizer capture active during HTML full-screen layout when the shell is hidden.
@@ -149,6 +151,7 @@ Resolve the sender’s main frame, installed file, profile and window before dis
 - [presentation.js](../../presentation.js) — §199: presentation mode. On while a page in Dot shares the screen &#40;from the screen card&#39;s Share until that tab goes to another page or closes&#41; or…
 - [qr.js](../../qr.js) — Byte-mode QR, error correction M, versions 1–15. No renderer or network dependencies.
 - [settings-store.js](../../settings-store.js) — Typed settings with defaults and validation, shared by every main-process module. No Electron at the top level.
+- [shell/confirm-card.css](../../shell/confirm-card.css) — §325: the /do agent&#39;s Yes/No card reads like the chat&#39;s &#40;§322&#41;: no box or accent bar, an orange dot while Dot waits, one No &#124; Yes capsule. Loaded…
 - [shell/external-apps.css](../../shell/external-apps.css) — externalAppSheet &#123; position:fixed; z-index:135; top:calc&#40;var&#40;--bar-h&#41; + 10px&#41;; width:min&#40;420px,calc&#40;100vw - 24px&#41;&#41;; max-height:calc&#40;100vh -…
 - [shell/external-apps.js](../../shell/external-apps.js) — App links wait here for an owner action; a chip never expands or launches itself.
 - [shell/feedback.css](../../shell/feedback.css) — Send feedback sheet sharing Dot&#39;s current look and material tokens.
