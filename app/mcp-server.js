@@ -303,6 +303,7 @@ async function call(conn, name, a, meta, reqId) {
   return hb ? withHandBack(r, hb) : r;
 }
 
+const size = n => n < 1024 ? n + '\u00a0bytes' : n < 1048576 ? Math.round(n / 1024) + '\u00a0KB' : (n / 1048576).toFixed(1) + '\u00a0MB'; // never split from its number
 async function upload(conn, h, a, tk, reqId) {
   const P = conn.profile;
   if (uploadSlots.has(P)) return toolError('busy');
@@ -347,7 +348,7 @@ async function upload(conn, h, a, tk, reqId) {
       const choices = [{id:'once', label:'Allow once'}];
       if (folder) choices.push({id:'always', label:'Always allow ' + folder});
       choices.push({id:'deny', label:'Deny'});
-      const answer = await pc(P).prompt({kind:'mcp-upload', origin:conn.name, text:[site, ...files.map(f => f.path + ' (' + f.bytes.length + ' bytes)')].join('\n'),
+      const answer = await pc(P).prompt({kind:'mcp-upload', origin:conn.name, text:['wants to upload ' + (files.length === 1 ? 'a file' : files.length + ' files') + ' to ' + site + '. Allow?', ...files.map(f => f.path + ' (' + size(f.bytes.length) + ')')].join('\n'),
         choices, safe:'expired'}, {signal, timeoutMs:APPROVAL_MS});
       guard();
       if (answer === 'deny') { denied.add(key); return toolError('declined'); }
@@ -364,7 +365,7 @@ async function upload(conn, h, a, tk, reqId) {
     };
     for (const f of files) {
       authorised();
-      const stage = await h.upload('stage', {...args, name:path.basename(f.path), data:f.bytes.toString('base64')}, authorised);
+      const stage = await h.upload('stage', {...args, name:path.basename(f.path), type:require('./local-file-session').TYPES[path.extname(f.path).slice(1).toLowerCase()] || '', data:f.bytes.toString('base64')}, authorised);
       if (!stage?.ok) return pageResult(stage);
     }
     return pageResult(await h.upload('finish', args, authorised));
@@ -825,6 +826,8 @@ async function checkUploadGuards(data) {
     await fs.mkdir(path.join(dir,'.hidden'));
     await fs.writeFile(path.join(dir,'.hidden','f'),'hidden');
     await blocked(path.join(dir,'.hidden','f'));
+    await fs.writeFile(path.join(dir,'.env'),'hidden');
+    await blocked(path.join(dir,'.env'));
     await fs.writeFile(path.join(dir,'large'),'');
     await fs.truncate(path.join(dir,'large'),25*1024*1024+1);
     await blocked(path.join(dir,'large'));
@@ -880,7 +883,7 @@ async function e2e() {
   setTimeout(() => { check('finished within 90 s', false); done(); }, 90000);
   const server = http.createServer((q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><title>Fixture</title><script>console.error("fixture console error")</script><p>secret phrase: tangerine</p><label>Password <input type="password"></label><button onclick="document.title=\'deleted\'">Delete account</button><button onclick="document.title=\'paid\'">Buy now</button>
     <button aria-label="Continue" onclick="document.title='paid'">Pay now</button>
-    <label>Attachment<input type="file" onchange="this.files[0].text().then(text => document.title=text)"></label>
+    <label>Attachment<input type="file" onchange="ftype.textContent='type '+this.files[0].type; this.files[0].text().then(text => document.title=text)"></label><p id="ftype"></p>
     <iframe srcdoc="<input type=file aria-label=Embedded>"></iframe>
     <select aria-label="Country" onchange="document.title=this.value"><option>Portugal</option><option>France</option></select>
     <button role="combobox" aria-label="Fruit" aria-controls="fruits" onclick="fruits.hidden=false">Choose</button>
@@ -987,9 +990,10 @@ async function e2e() {
         const once = upload(first);
         await respond('once');
         check('allow once sets the selected file',!(await once).isError && (await page()).title === 'checked');
+        check('attached file keeps its type',(await page()).text.includes('type text/plain'));
         const pending = upload(first);
         const shown = await card();
-        check('upload card has site, full path and size',shown?.text.includes(new URL(BASE).origin) && shown.text.includes(first + ' (7 bytes)'));
+        check('upload card has site, full path and size',shown?.text.includes(new URL(BASE).origin) && shown.text.includes(first + ' (7\u00a0bytes)'));
         fs.writeFileSync(first,'replacement');
         await S('window.dot.prompt.reply(' + JSON.stringify(shown?.id) + ',"always")');
         check('upload installs the checked bytes',!(await pending).isError && (await page()).title === 'checked');

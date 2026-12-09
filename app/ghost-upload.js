@@ -36,7 +36,7 @@ async function snapshots(files, data) {
   const result = [];
   for (const file of files) {
     if (typeof file !== 'string' || !path.isAbsolute(file) || path.normalize(file) !== file ||
-        /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(file) || blocked(path.dirname(file), data)) throw Error('Blocked upload path');
+        /[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/u.test(file) || blocked(file, data)) throw Error('Blocked upload path'); // the file too: a hidden file (.env, .netrc) is never offered
     if (await fs.realpath(file) !== file) throw Error('Upload paths must contain no links');
     const before = await fs.lstat(file);
     if (!before.isFile() || before.nlink !== 1 || before.size > limit) throw Error('Choose a plain file of at most 25 MB with no links');

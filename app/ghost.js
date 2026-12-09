@@ -194,7 +194,7 @@ function ghostTool(op, a) {
       const raw = atob(a.data);
       const bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-      pending.transfer.items.add(new File([bytes], a.name));
+      pending.transfer.items.add(new File([bytes], a.name, { type: a.type || '' })); // sites check the type, as a picked file has it
     } else {
       delete globalThis.dotUpload;
       hit.el.files = pending.transfer.files;

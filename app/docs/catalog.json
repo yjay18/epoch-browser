@@ -944,6 +944,7 @@
         "test/shotDotted.js",
         "test/shotLaunch.js",
         "test/shotMaterials.js",
+        "test/shotUploadCard.js",
         "test/shotMotionNative.js",
         "test/shotMotionPages.js",
         "test/shotMotionShell.js",
