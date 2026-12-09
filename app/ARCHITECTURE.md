@@ -14898,3 +14898,7 @@ Allow, and the bridge self-test still keeps every other script, payment, key, va
 is allowed, code can press any button there, including payment buttons the click tools refuse; the card and the Allow
 text say the code can click and type. Bridge overrides last until the agent disconnects. Release waits at most two
 seconds for the page to answer, so a page hung by its own script cannot hold a turn open.
+
+## 327. Pop-up book
+
+The seventh Paradox act mounts cut-card architecture on the leaves of a cloth hardback. A gutter V fixes the lift axis from the two glue rays. Parallel strips carry treads and roofs on that axis, and side returns hinge around the rising crease. The two stair landings differ in elevation and coincide along an orthographic reading ray. A depth pass projects the card shadows onto the spread. The paper room registers onto the opening leaves, and the final tower takes its outline, lighting and eclipse position from Act I's arrival render. Each join follows the next entry in the ordered act list. The chapter and linkage checks share the renderer's geometry.

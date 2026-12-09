@@ -1,13 +1,14 @@
 /*
- * Paradox — one continuous six-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
- * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play) with six
+ * Paradox — one continuous seven-act journey (Act I: Impossible Architecture, Act II: Cosmic Light & Glass,
+ * Act III: Living Sketchbook, Act IV: Impossible Clockwork, Act V: Fractal Cathedral, Act VI: Shadow play, Act VII: Pop-up book) with seven
  * signature in-world handovers:
  *   1 -> 2  Dive into an architectural lantern whose refractive glass aperture opens into the cosmic light world.
  *   2 -> 3  Luminous cosmic strands cool and condense into wet India ink as darkness bleaches into cotton paper.
  *   3 -> 4  A compass-drawn technical gear study ignites along its ink lines into solid brushed brass clockwork.
  *   4 -> 5  The watch wheel becomes a rose window as the lens pulls into the nave.
  *   5 -> 6  The inked nave is a shadow cast by pointed paper hoops.
- *   6 -> 1  The last shadow develops into the Penrose tower around the eclipse.
+ *   6 -> 7  The paper room opens into a miniature book.
+ *   7 -> 1  An ink tower rises from the last spread into the eclipse.
  *
  * Outside an inter-act handover, only the active act renders directly to screen with zero extra overhead.
  * During a handover, both acts render into adaptive-budget offscreen targets with clean GL state resets between
@@ -297,22 +298,35 @@ void main() {
   vec3 wall=texture(uB,v_uv).rgb;
   o=vec4(mix(page,wall,registration),1.);
 }`;
-  const HO_6TO1_FS = PAPER_HANDOFF + `
+  const HO_6TO7_FS = HEAD + `
+uniform sampler2D uA,uB;
+uniform vec2 uRes; uniform float uP;
+void main(){
+  vec2 q=v_uv-.5;
+  float front=max(abs(q.x)*1.6,abs(q.y))-.93*smoothstep(.03,.29,uP);
+  float aa=1./uRes.y;
+  o=vec4(mix(texture(uB,v_uv).rgb,texture(uA,v_uv).rgb,smoothstep(-aa,aa,front)),1.);
+}`;
+  const HO_7TO1_FS = PAPER_HANDOFF + `
 void main() {
   if(uP<.045) { o=vec4(texture(uA,v_uv).rgb,1); return; }
-  vec4 tower=texture(uB,v_uv);
+  vec2 unfolded=v_uv;
+  float rise=smoothstep(.09,.40,uP);
+  unfolded.y=.22+(v_uv.y-.22)/mix(.055,1.,rise);
+  vec4 tower=texture(uB,clamp(unfolded,0.,1.));
+  if(unfolded.y<0. || unfolded.y>1.) tower.a=0.;
   if(uP>.975) { o=vec4(tower.rgb,1); return; }
   vec2 as=vec2(uRes.x/uRes.y,1.);
   vec2 q=(v_uv-.5)*as, sun=(uSun.xy-.5)*as;
   float n=.075*wet(q*8.)+.036*wet(q*27.);
   vec3 paper=cotton(q);
-  vec3 night=uP<.265?texture(uA,v_uv).rgb:paper;
-  float page=smoothstep(-.013,.018,(uP-.038)*14.6-length(q*vec2(.79,.91))+n*.55);
+  vec3 night=uP<.44?texture(uA,v_uv).rgb:paper;
+  float page=smoothstep(-.013,.018,(uP-.09)*4.5-length(q*vec2(.79,.91))+n*.55);
   float floorLine=1.-smoothstep(.0008,.0023,abs(q.y+.425+q.x*.043));
   paper=mix(paper,uInk,.37*floorLine);
   float matte=smoothstep(.10,.82,tower.a);
-  float a=texture(uB,v_uv+vec2(uTexel.x,0)).a, b=texture(uB,v_uv-vec2(uTexel.x,0)).a;
-  float c=texture(uB,v_uv+vec2(0,uTexel.y)).a, d=texture(uB,v_uv-vec2(0,uTexel.y)).a;
+  float a=texture(uB,unfolded+vec2(uTexel.x,0)).a, b=texture(uB,unfolded-vec2(uTexel.x,0)).a;
+  float c=texture(uB,unfolded+vec2(0,uTexel.y)).a, d=texture(uB,unfolded-vec2(0,uTexel.y)).a;
   float outline=abs(a-b)+abs(c-d);
   vec3 neighbour=texture(uB,v_uv+uTexel).rgb;
   float tone=1.-smoothstep(.28,.92,lum(tower.rgb));
@@ -375,14 +389,14 @@ void main() {
     gl.depthFunc(gl.LEQUAL);
   }
 
-  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6'];
+  const ORDER = ['act1', 'act2', 'act3', 'act4', 'act5', 'act6', 'act7'];
   const HO_KINDS = ORDER.map((id, i) => id.slice(3) + 'to' + ORDER[(i + 1) % ORDER.length].slice(3));
   const HO_BUDGET = { full: 1.60e6, home: 0.90e6, mini: 0.35e6, tile: 0.18e6 };
 
   DotViz.register({
     id: 'paradox',
     name: 'Paradox',
-    description: 'One continuous six-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, and shadow play.',
+    description: 'One continuous seven-act journey through impossible architecture, cosmic light and glass, living sketchbook, impossible clockwork, fractal cathedral, shadow play, and a pop-up book.',
     kind: 'gl',
     accent: '255,179,107',
     settings: [
@@ -425,7 +439,8 @@ void main() {
         '3to4': makeProgram(G, HO_3TO4_FS),
         '4to5': makeProgram(G, HO_4TO5_FS),
         '5to6': makeProgram(G, HO_5TO6_FS),
-        '6to1': makeProgram(G, HO_6TO1_FS),
+        '6to7': makeProgram(G, HO_6TO7_FS),
+        '7to1': makeProgram(G, HO_7TO1_FS),
       };
 
       const copyHandoff = makeProgram(G, HEAD + `
@@ -439,7 +454,7 @@ void main() { o = texture(uImage, v_uv); }`);
         const q = ctx.quality;
         const cap = HO_BUDGET[q] || HO_BUDGET.full;
         const cathedralCap = W * H > 3.2e6 ? (kind === '5to6' ? 0.28e6 : 0.51e6) : 0.68e6;
-        const budget = kind === '4to5' || kind === '5to6' || kind === '6to1' ? Math.min(cap, cathedralCap) : cap;
+        const budget = kind === '4to5' || kind === '5to6' || kind === '6to7' || kind === '7to1' ? Math.min(cap, cathedralCap) : cap;
         const sc = Math.min(1, Math.sqrt(budget / Math.max(1, W * H)));
         hoW = Math.max(2, Math.round(W * sc));
         hoH = Math.max(2, Math.round(H * sc));
@@ -513,7 +528,7 @@ void main() { o = texture(uImage, v_uv); }`);
         const buffered = W * H > 3.2e6 && (
           (kind === '4to5' && p > .13 && p < .52) ||
           (kind === '5to6' && p <= .49) ||
-          (kind === '6to1' && p > .045 && p < .975)
+          (kind === '7to1' && p > .045 && p < .975)
         );
         if (buffered) {
           if (!hoComposite) hoComposite = G.createTarget(hoW, hoH, { type: 'byte' });
@@ -561,8 +576,8 @@ void main() { o = texture(uImage, v_uv); }`);
 
         // Backward-compatible pose hook:
         //  - Act I poses `{ a: 'stairs', ... }` (no `act`, no `handoff`) -> Act I directly
-        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6, ... }` -> that act directly
-        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to1', p: 0..1, outPose?, inPose? }`
+        //  - Explicit act poses `{ act: 1 | 2 | 3 | 4 | 5 | 6 | 7, ... }` -> that act directly
+        //  - Handover poses `{ handoff: '1to2' | '2to3' | '3to4' | '4to5' | '5to6' | '6to7' | '7to1', p: 0..1, outPose?, inPose? }`
         //  - `null` -> release pose lock
         pose(spec) {
           if (!spec) {
@@ -580,7 +595,7 @@ void main() { o = texture(uImage, v_uv); }`);
             curAct = fromIdx;
             // Seek through the same entry points as a live join, including when
             // the capture page reuses an Act VI instance from a previous pose.
-            if (kind === '5to6' || kind === '6to1') {
+            if (kind === '5to6' || kind === '6to7' || kind === '7to1') {
               acts[fromIdx].prepareHandoff?.(kind, 'out');
               acts[toIdx].prepareHandoff?.(kind, 'in');
             }
@@ -636,6 +651,7 @@ void main() { o = texture(uImage, v_uv); }`);
             hoP: ho ? +ho.p.toFixed(3) : 0,
             hoW, hoH, W, H,
             handoffs: handoffLog.slice(),
+            ...(ORDER[curAct]==='act7'?{book:acts[curAct].stats}:{}),
             ...(ORDER[curAct]==='act6'?{shadow:acts[curAct].stats}:{}),
           };
         },
@@ -698,8 +714,8 @@ void main() { o = texture(uImage, v_uv); }`);
           const p = clamp(ho.p);
 
           resetGL(gl);
-          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind !== '6to1' || p < .265;
-          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '6to1' || p >= .045;
+          const passA = ho.kind === '4to5' ? p < .52 : ho.kind === '5to6' ? p < .70 : ho.kind === '6to7' ? p < .84 : ho.kind !== '7to1' || p < .44;
+          const passB = ho.kind === '4to5' ? p > .13 : ho.kind === '5to6' ? p >= .37 : ho.kind !== '7to1' || p >= .045;
           const outgoing = passA ? acts[ho.from].frame(audio, t, dt, {
             outFbo: hoA.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'out', p },
@@ -709,7 +725,7 @@ void main() { o = texture(uImage, v_uv); }`);
           const arrival = passB ? acts[ho.to].frame(audio, t, dt, {
             outFbo: hoB.fbo, outW: hoW, outH: hoH, suppressMorph: true,
             handoff: { kind: ho.kind, role: 'in', p, wheelPhase: ho.kind === '4to5' ? outgoing : undefined,
-              source: ho.kind === '5to6' && passA ? hoA.texture : null },
+              source: (ho.kind === '5to6' || ho.kind === '6to7') && passA ? hoA.texture : null },
           }) : undefined;
 
           resetGL(gl);

@@ -36,7 +36,8 @@ const SHOTS = [
   ['21-watch-to-cathedral', { handoff: '4to5', p: 0.46 }, 'calm', 2],
   ['22-cathedral-to-shadow', { handoff: '5to6', p: 0.62 }, 'calm', 2],
   ['23-shadow-city', { act: 6, a: 'city', p: 0.54 }, 'drop', 2],
-  ['24-shadow-to-penrose', { handoff: '6to1', p: 0.65 }, 'calm', 2],
+  ['25-book-to-penrose', { handoff: '7to1', p: 0.65 }, 'calm', 2],
+  ['24-room-to-book', { handoff: '6to7', p: 0.65 }, 'calm', 2],
   // morphs: one engine, twelve choreographies (m-<kind>-<progress>)
   ...[['flatten', 'stairs', 'towers'], ['align', 'triangle', 'cube'], ['fold', 'towers', 'moire'], ['flythrough', 'cathedral', 'islands'],
     ['dive', 'islands', 'abyss'], ['ribbon', 'cube', 'lattice'], ['gravity', 'lattice', 'triangle'], ['quarter', 'moire', 'stairs'],

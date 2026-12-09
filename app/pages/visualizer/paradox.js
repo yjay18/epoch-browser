@@ -2853,7 +2853,7 @@ void main() {
         resize(w, h) { W = w; H = h; sizeTargets(); },
         isMorphing() { return !!J.tr; },
         prepareHandoff(kind, role) {
-          if (kind === '6to1' && role === 'in') {
+          if (kind === '7to1' && role === 'in') {
             J.a = makeChapter('stairs', createRng('paradox:stairs:1'), 14);
             shadowLanding(J.a);
             J.spin = 0;
@@ -2890,7 +2890,7 @@ void main() {
           const outFbo = opts && opts.outFbo ? opts.outFbo : null;
           const outW = (opts && opts.outW) || W, outH = (opts && opts.outH) || H;
           const ho = opts && opts.handoff ? opts.handoff : null;
-          const arriving = ho?.kind === '6to1' && ho.role === 'in';
+          const arriving = ho?.kind === '7to1' && ho.role === 'in';
           const posedLanding = J.hold && landingBeat != null && arriving;
           const eclipse = arriving ? 1 : J.a.shadowLanding && !J.tr ? 1 - ease(clamp((J.a.lb - 14) / 16)) : 0;
           const suppressMorph = !!(opts && opts.suppressMorph) || !!ho;

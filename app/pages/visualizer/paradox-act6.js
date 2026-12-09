@@ -1772,10 +1772,10 @@ void main() { o=vec4(texture(uImage,v_uv).rgb,1.); }`;
             aim=blend([0,2.13,4.13],head[1],orbit);
             lens=mix(.98,head[2],orbit);
             at=0; clock=0; morph=0; colour=0; night=0; peel=0; shatter=0; light=.73-.56*orbit; back=0;
-          } else if(handoff?.kind==='6to1') {
+          } else if(handoff?.kind==='6to7') {
             const hp=handoff.p;
             [eye,aim,lens]=shot(7,1);
-            eye=blend(eye,[8.41,3.60,8.42],smooth(hp));
+            eye=blend(eye,[8.41,3.60,8.42],smooth(hp/.45));
             at=360; clock=180+hp*2.; morph=0; colour=0; night=1; peel=0; shatter=1; light=1; back=0;
           }
           const forward=unit(minus(aim,eye)), right=unit(cross(forward,[0,1,0])), up=cross(right,forward);

@@ -568,6 +568,7 @@
         "pages/visualizer/paradox-act4.js",
         "pages/visualizer/paradox-act5.js",
         "pages/visualizer/paradox-act6.js",
+        "pages/visualizer/paradox-act7.js",
         "pages/visualizer/paradox-join.js",
         "pages/visualizer.css",
         "pages/visualizer/screen.js",
@@ -1096,6 +1097,8 @@
         "test/paradox-act4-geometry.js",
         "test/paradox-act5-score.js",
         "test/paradox-act6-score.js",
+        "test/paradox-act7-score.js",
+        "test/paradox-act7-geometry.js",
         "test/paradox-shots.js",
         "test/visualizer-sync.js"
       ]
@@ -4816,6 +4819,11 @@
       "summary": "Settings pages, live search and Home preview",
       "areas": ["internal-pages-docs","tests"],
       "edges": []
+    },
+    "327": {
+      "summary": "A folding paper city follows Shadow play and opens back into the architectural tower",
+      "areas": ["voice-media", "tests"],
+      "edges": [{"kind": "amends", "target": "302", "scope": "A seventh act extends the journey and Act menu"}]
     },
     "320": {
       "summary": "Nested drawing lists, inline links and Markdown board edits",
