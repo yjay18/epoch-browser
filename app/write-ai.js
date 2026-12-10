@@ -151,6 +151,7 @@ function menuItems(tabId, p, P) {
 // ---- ask about this space ----
 const PAGE_GUARD = guard.readSource;
 async function askSpace(P, m, p) {
+  if (!require('./settings-store').aiOn()) return require('./settings-store').AI_OFF;
   const question = typeof p.question === 'string' ? p.question.trim() : '';
   if (!question || question.length > 500) return bad('Type a question after /ask space');
   if (!m) return { ok: false, error: 'no-window' };

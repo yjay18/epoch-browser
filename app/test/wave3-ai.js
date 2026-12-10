@@ -159,6 +159,16 @@ async function write() {
   for (const [p, P] of [[{ isEditable: false }, { id: 'p' }], [{ isEditable: true }, { id: 'p', incognito: true }], [{ isEditable: true, formControlType: 'input-password' }, { id: 'p' }], [{ isEditable: true, inputFieldType: 'password' }, { id: 'p' }]])
     assert.deepEqual(X.menuItems(1, p, P), []);
   assert.equal((await X.open({ id: 'p', incognito: true }, null)).error, 'incognito');
+  const S = require('../settings-store');
+  let spaceExecs = 0;
+  const spaceTabs = { list: () => ({ tabs: [{ id: 1, url: 'https://news.test/story', title: 'Story' }] }),
+    wcOf: () => ({ getURL: () => 'https://news.test/story' }),
+    pageFor: () => ({ url: () => 'https://news.test/story', frameUrls: () => [], exec: async () => { spaceExecs++; return { ok: true, page: { url: 'https://news.test/story', text: 'story text' } }; } }) };
+  S.shared.set('aiFeatures', { enabled: false });
+  try {
+    assert.equal((await X.askSpace({ id: 'p' }, spaceTabs, { question: 'summarise' })).error, 'ai-off');
+    assert.equal(spaceExecs, 0, 'askSpace never reads tabs while AI is off');
+  } finally { S.shared.set('aiFeatures', { enabled: true }); }
   // only the shell may ask; and each command is the owner's (never in the model's command index)
   const commands = require('../command-list');
   for (const c of ['/recall', '/rewrite', '/ask space', '/summarise video']) assert.equal(commands.find(x => x.c === c)?.secret, true, c);
