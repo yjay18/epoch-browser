@@ -261,6 +261,13 @@ function open(P, m, p) {
     if (wc?.isLoading()) wc.once('did-finish-load', show); else if (wc) show();
     return { ok: true, id: tab };
   }
+  if (kind === 'highlight' && /^[a-f0-9]{16}$/.test(id)) {
+    const hl = require('./highlights'), h = hl.of(P).list().find(x => x.id === id);
+    const u = h && !blocked(h.url, h.title, cfg(P)) ? hl.linkTo(h.url, h.quote) : null;
+    const n = u ? m.normalizeInput(u) : null;
+    if (!n?.ok || n.internal || !/^https?:/.test(n.url)) return { ok: false, error: 'not-found', message: 'That result is gone' };
+    return { ok: true, id: m.create({ url: n.url }) };
+  }
   const url = kind === 'page' ? of(P).get(id)?.url : kind === 'history' ? id : null;
   const n = url ? m.normalizeInput(url) : null;
   if (!n?.ok || n.internal || !/^https?:/.test(n.url)) return { ok: false, error: 'not-found', message: 'That result is gone' };

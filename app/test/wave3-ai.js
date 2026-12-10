@@ -71,6 +71,11 @@ async function recall() {
     conf = { ...conf, excluded: ['private.test'] };
     const hlHits = await r.search('ambergris');
     assert.deepEqual(hlHits.map(h => [h.kind, h.id]), [['highlight', '1111111111111111']], 'excluded and bank highlights stay out of Recall');
+    const openedUrls = [];
+    const mockTabs = { normalizeInput: u => ({ ok: true, url: u }), create: ({ url }) => { openedUrls.push(url); return 42; } };
+    assert.deepEqual(R.open(P, mockTabs, { kind: 'highlight', id: '1111111111111111' }), { ok: true, id: 42 }, 'opening a highlight result opens its page at the quote');
+    assert.equal(openedUrls[0], H.linkTo('https://news.test/cove', 'ambergris drifted ashore'));
+    assert.equal(R.open(P, mockTabs, { kind: 'highlight', id: '3333333333333333' }).error, 'not-found', 'sensitive highlights cannot open via recall:open');
     conf = { ...conf, excluded: [] };
     H.of(P).clear();
     // age and size eviction, oldest first
