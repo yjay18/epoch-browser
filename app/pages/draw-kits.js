@@ -4,9 +4,9 @@
 const C = typeof module === 'object' ? require('./draw-core') : root.DotDrawCore;
 const kits = [];
 let section;
-function add(name, elements) {
+function add(name, elements, tags=[]) {
   const box = C.union(elements);
-  kits.push({name, section, elements: C.scene({v:2, elements:elements.map(e => C.translate(e,-box.x,-box.y))}).elements});
+  kits.push({name, section, tags, elements: C.scene({v:2, elements:elements.map(e => C.translate(e,-box.x,-box.y))}).elements});
 }
 function shape(type,x,y,w,h,text='',extra={}) {
   // wireframes stay muted; everywhere else labels read in ink
@@ -24,6 +24,7 @@ const words = (x,y,w,text) => shape('text',x,y,w,24,text,{stroke:'ink'});
 section = 'Stickers';
 const names = 'Thumbs up|Thumbs down|Heart|Star|Fire|Idea|Done|No|Warning|Question|Important|Goal|Launch|Pin|Celebrate|Eyes|Thinking|Smile|Love it|Laugh|Sad|Angry|Thanks|Hundred|Trophy|Bug|Locked|Calendar|Deadline|Money|Growth|Decline|Brain|Edit|Notes|Link|Test|Tools|Ship|Coffee'.split('|');
 '👍 👎 ❤️ ⭐ 🔥 💡 ✅ ❌ ⚠️ ❓ ❗ 🎯 🚀 📌 🎉 👀 🤔 😀 😍 😂 😢 😡 🙏 💯 🏆 🐛 🔒 📅 ⏰ 💰 📈 📉 🧠 ✏️ 📝 🔗 🧪 🛠️ 📦 ☕'.split(' ').forEach((emoji,i)=>add(names[i],[shape('text',0,0,60,60,emoji,{size:48})]));
+[["Computer", "🖥️"], ["Laptop", "💻"], ["Phone", "📱"], ["Cloud", "☁️"], ["Files", "🗄️"], ["Key", "🔑"], ["Shield", "🛡️"], ["Settings", "⚙️"], ["Plug", "🔌"], ["Globe", "🌐"], ["Signal", "📡"], ["Puzzle", "🧩"], ["Search", "🔍"], ["Chart", "📊"], ["Folder", "📁"], ["Page", "📄"], ["Mail", "✉️"], ["Bell", "🔔"], ["Wait", "⏳"], ["Loop", "🔁"], ["Recycle", "♻️"], ["Fast", "⚡"], ["Slow", "🐢"], ["Wall", "🧱"], ["Robot", "🤖"], ["Person", "👤"], ["People", "👥"], ["Speaking", "🗣️"], ["Chat", "💬"], ["Compass", "🧭"], ["Finish", "🏁"], ["In progress", "🚧"], ["Play", "▶️"], ["Pause", "⏸️"], ["Stop", "⏹️"], ["Up", "⬆️"], ["Down", "⬇️"], ["Left", "⬅️"], ["Right", "➡️"], ["Magic", "✨"]].forEach(([name,emoji])=>add(name,[shape('text',0,0,60,60,emoji,{size:48})]));
 section = 'Labels';
 for (const pair of 'Done:green|In progress:blue|To do:muted|Blocked:red|Idea:yellow|Question:purple|Decision:teal|Risk:orange|Bug:red|New:accent|Approved:green|Draft:muted|P0:red|P1:orange|P2:yellow|P3:blue|+1:accent|1:ink|2:ink|3:ink|4:ink|5:ink|Yes:green|No:red'.split('|')) {
   const [name,colour]=pair.split(':'), round=/^[+0-9]/.test(name);
@@ -128,5 +129,146 @@ add('Pagination',table([['‹','1','2','3','›']],[32,32,32,32,32]));
 add('Form',[words(16,0,200,'Project'),field(28,'Trail guide'),words(16,84,200,'Region'),field(112,'North coast'),button(16,168,'Create')]);
 add('Chart',[line([0,0,0,132,204,132]),...[64,96,78,120].map((h,i)=>rect(i*46+12,132-h,30,h,'','blue'))]);
 add('Alert',[rect(0,0,260,52,'⚠   Review your changes','orange')]);
+function object(name,parts,tags=[]) {
+  const g=C.id();
+  add(name,parts.map(part=>({...part,g})),tags);
+  kits.at(-1).grouped=true;
+}
+function figure(x=0,pose='Standing') {
+  const arms={
+    Waving:[-24,52,16,24,28,8], 'Pointing right':[-24,52,20,36,36,36],
+    'Pointing left':[-36,36,-20,36,24,52], 'Arms up':[-28,8,-16,24,16,24,28,8],
+    Thinking:[-16,56,20,48,8,24], Shrugging:[-32,32,-20,44,20,44,32,32],
+    Running:[-28,32,-16,48,16,44,32,32], Sitting:[-12,56,16,48,32,48],
+    'Carrying a box':[-16,48,-12,56,16,56,20,48]
+  };
+  const path=p=>line(p.map((v,i)=>i%2?v:x+v));
+  const arm=arms[pose] || [-24,52,24,52], split=pose==='Pointing left'||pose==='Carrying a box'||arm.length===8?4:2;
+  const legs=pose==='Sitting'?[-24,92,-24,68,0,68,24,68,24,92]:pose==='Running'?[-36,76,-16,84,0,68,20,76,32,100]:pose==='Walking'?[-32,100,-12,84,0,68,28,100]:[-20,104,0,68,20,104];
+  return [circle(x-12,0,24,''),path([0,24,0,68]),path([...arm.slice(0,split),0,36,...arm.slice(split)]),path(legs)].map(e=>({...e,width:2}));
+}
+section='People';
+for(const name of 'Standing|Waving|Pointing right|Pointing left|Arms up|Thinking|Shrugging|Walking|Running|Sitting|At a desk|Presenting|Holding a sign|Carrying a box|Handshake|Talking|Team of three|User|Customer|Admin|Developer'.split('|')) {
+  const parts=figure(0,({'At a desk':'Sitting',Presenting:'Pointing right',Handshake:'Pointing right','Holding a sign':'Arms up'})[name]||name);
+  if(name==='At a desk') parts.push(line([32,56,96,56,96,104]),line([44,52,64,52,72,32]));
+  if(name==='Presenting') parts.push(rect(44,0,80,56,'Plan','blue'),line([84,56,84,92]));
+  if(name==='Holding a sign') parts.push(line([-28,8,-28,-8]),line([28,8,28,-8]),rect(-40,-44,80,36,'Hello','yellow'));
+  if(name==='Carrying a box') parts.push(rect(-20,32,40,20,'','orange'));
+  if(name==='Handshake') parts.push(...figure(72,'Pointing left'));
+  if(name==='Talking') parts.push(...figure(84),shape('pill',-20,-40,48,28,'Hi'),shape('pill',60,-44,56,28,'Hey'));
+  if(name==='Team of three') parts.push(...figure(-60),...figure(60));
+  if(['User','Customer','Admin','Developer'].includes(name)) parts.push(rect(-52,116,104,32,name,'blue'));
+  object(name,parts.map(e=>({...e,width:2})),['person','stickman','actor']);
+}
+function network(nodes,edges) {
+  return C.rebind([...edges.map(([a,b,extra])=>link(nodes[a],nodes[b],extra)),...nodes]);
+}
+function flow(labels) {
+  const nodes=labels.map((t,i)=>rect(i*164,0,132,48,t,i===0?'blue':i===labels.length-1?'green':'teal'));
+  return network(nodes,nodes.slice(1).map((_,i)=>[i,i+1]));
+}
+section='Explain';
+for(const [name,side] of [['Speech bubble (tail left)',-1],['Speech bubble (tail right)',1]]) {
+  const x=side<0?24:100;
+  object(name,[line([x,48,x+side*12,68,x+20,48]),shape('pill',0,0,144,52,'Hello','blue')],['chat']);
+}
+object('Thought bubble',[shape('cloud',0,0,160,84,'What if?'),circle(12,80,12,''),circle(0,96,8,'')]);
+object('Callout with arrow',[rect(48,0,128,40,'Look here','yellow'),line([64,40,0,80],'arrow')]);
+for(const [name,title,body,color] of [['Tip','Tip','Save a copy','green'],['Warning','Warning','Check the input','orange'],['Info','Info','Read the notes','blue'],['Code block','Example','return x + 1','muted'],['Formula box','Formula','y = mx + b','purple']])
+  object(name,[rect(0,0,176,36,title,color),{...rect(0,36,176,48,body),font:name==='Code block'?'mono':'sans'}]);
+object('Numbered steps',network([0,1,2].map(i=>circle(i*80,0,44,String(i+1),'blue')),[[0,1],[1,2]]));
+const arrow=(p,extra={})=>({...line(p,'arrow'),...extra});
+for(const [name,parts] of [
+  ['Curved arrow',[arrow([0,60,48,8,112,36],{route:'curve'})]],['Double arrow',[arrow([0,0,120,0],{ha:'arrow'})]],
+  ['Dashed arrow',[arrow([0,0,120,0],{dash:'dashed'})]],['Labelled arrow',[arrow([0,32,120,32]),words(32,0,80,'Next')]],
+  ['Bracket (left)',[line([16,0,0,0,0,80,16,80])]],['Bracket (right)',[line([0,0,16,0,16,80,0,80])]],['Bracket (top)',[line([0,16,0,0,112,0,112,16])]],
+  ['Highlight box',[{...rect(0,0,144,72,'','yellow'),dash:'dashed'}]],['Compare',table([['Option A','Option B'],['Fast','Flexible']],[112,112])],
+  ['Legend',['Input','Process','Output'].flatMap((t,i)=>[circle(0,i*32,20,'',['blue','teal','green'][i]),words(32,i*32,88,t)])],
+  ['Axes',[arrow([0,104,0,0]),arrow([0,104,144,104])]],['Bar chart',[line([0,0,0,104,160,104]),...[32,72,52,92].map((h,i)=>rect(12+i*36,104-h,24,h,'','blue'))]],
+  ['Line chart',[line([0,0,0,104,160,104]),{...line([8,88,48,48,84,64,144,16]),stroke:'blue'}]],
+  ['Pie chart',[circle(0,0,96,'','teal'),line([48,0,48,48,92,68]),line([48,48,12,80])]],
+  ['Number line',[arrow([0,0,180,0]),...[0,1,2,3].flatMap(i=>[line([12+i*48,-4,12+i*48,8]),words(8+i*48,12,24,String(i))])]],
+  ['Zoom in',[line([24,12,88,0]),line([24,36,88,64]),circle(0,12,28,''),circle(64,-4,72,'×3','blue')]],
+  ['Dimension line',[arrow([0,0,120,0],{ha:'bar',hb:'bar'}),words(36,-32,80,'12 cm')]]
+]) object(name,parts);
+for(const [name,labels] of [['Before and after',['Before','After']],['Cause and effect',['Cause','Effect']],['Problem and solution',['Problem','Solution']],['Input process output',['Input','Process','Output']]]) add(name,flow(labels));
+section='Data structures';
+const cells=(values,x=0,y=0,w=48)=>values.map((v,i)=>rect(x+i*w,y,w,40,String(v),i%2?'teal':'blue'));
+const indexed=values=>[...cells(values),...values.map((_,i)=>words(i*48+16,44,32,String(i)))];
+const ptr=label=>[words(0,0,96,label),arrow([0,32,80,32])];
+const node=(x,y,v)=>circle(x,y,48,String(v),'blue');
+const ll=(x,value,double=false)=>double?cells(['•',value,'•'],x):cells([value,'•'],x);
+for(const [name,parts] of [
+  ['Array cell',cells([7])],['Index label',[words(0,0,40,'[0]')]],['Linked list node',ll(0,7)],['Doubly linked node',ll(0,7,true)],['Null',[words(0,0,40,'∅')]],
+  ...['Pointer','Head pointer','Tail pointer'].map((name,i)=>[name,ptr(['ptr','head','tail'][i])]),
+  ['Tree node',[node(0,0,8)]],['Graph node',[node(0,0,'A')]],['Edge',[line([0,0,96,0])]],['Directed edge',[arrow([0,0,96,0])]],['Weighted edge',[line([0,32,96,32]),words(40,0,32,'4')]],
+  ['Stack slot',[rect(0,0,128,40,'value','blue')]],['Key–value pair',cells(['key','value'],0,0,72)],['Hash bucket',cells(['[0]','•'])],['Bit',cells([1])],['Byte',cells([1,0,1,1,0,0,1,0])],['Variable',cells(['count',12],0,0,80)],['Memory row',cells(['0x10',42],0,0,80)]
+]) object(name,parts,name.includes('linked')||name.includes('Linked')?['ll']:[]);
+add('Array',indexed([2,4,6,8,10]));
+add('Matrix',[0,1,2].flatMap(r=>cells([r*3+1,r*3+2,r*3+3],0,r*40)));
+add('String',indexed(['h','e','l','l','o']));
+for(const double of [false,true]) {
+  const groups=[4,8,12].map((v,i)=>ll(i*(double?208:160),v,double)), end=rect(3*(double?208:160),0,48,40,'∅');
+  const links=groups.flatMap((group,i)=>{
+    const next=groups[i+1]?.[0]||end;
+    return [link(group.at(-1),next,{pa:[1,.32],pb:[0,.32]}),...(double&&i<2?[link(next,group.at(-1),{pa:[0,.72],pb:[1,.72]})]:[])];
+  });
+  add(double?'Doubly linked list':'Singly linked list',C.rebind([...links,...groups.flat(),end]),['ll']);
+}
+const slots=labels=>labels.map((t,i)=>rect(0,i*40,144,40,t,i===0?'teal':'blue'));
+add('Stack',[...slots(['12','8','4']),words(-100,8,92,'top →'),words(156,8,128,'↓ push   ↑ pop')]);
+add('Queue',[...cells([4,8,12]),words(0,-32,144,'front       rear'),words(-100,8,96,'dequeue ←'),words(152,8,112,'← enqueue')]);
+const radial=(labels,rx,ry)=>labels.map((t,i)=>node(Math.round(Math.cos(i*2*Math.PI/labels.length)*rx/4)*4,Math.round(Math.sin(i*2*Math.PI/labels.length)*ry/4)*4,t));
+add('Circular buffer',network(radial([0,1,2,3,4,5],100,80),Array.from({length:6},(_,i)=>[i,(i+1)%6])));
+function tree(labels) {
+  const coords=[[144,0],[64,84],[224,84],[24,168],[104,168],[184,168],[264,168]];
+  return network(labels.map((t,i)=>node(...coords[i],t)),labels.slice(1).map((_,i)=>[Math.floor(i/2),i+1]));
+}
+for(const [name,labels] of [['Binary tree','ABCDEFG'],['Binary search tree','4261357'],['Heap','1234756'],['Trie',['ε','c','d','ca','cu','da','do']],['Recursion tree',['4','3','2','2','1','1','0']]]) add(name,[...tree([...labels]),...(name==='Heap'?cells([...labels],0,248):[])]);
+for(const name of ['Graph','Directed graph','Weighted graph']) {
+  const nodes=radial(['A','B','C','D'],100,80);
+  const edges=[[0,1],[1,2],[2,3],[3,0],[2,0]].map(([a,b],i)=>link(nodes[a],nodes[b],{type:name==='Directed graph'?'arrow':'line',...(name==='Weighted graph'?{text:String(i+1),size:16}:{})}));
+  add(name,C.rebind([...edges,...nodes]));
+}
+for(const [name,rows] of [['Hash table',[['[0]','Ada','Lin'],['[1]','Max'],['[2]','Jo','Al']]],['Adjacency list',[['A','B','C'],['B','C'],['C','A']]]]) add(name,rows.flatMap((row,r)=>flow(row).map(e=>C.translate(e,0,r*72))));
+add('Adjacency matrix',table([['','A','B','C'],['A','0','1','1'],['B','0','0','1'],['C','1','0','0']],[48,48,48,48]));
+add('Call stack',slots(['parse()','read()','main()']));
+add('Stack and heap memory',network([rect(0,0,120,48,'ref','blue'),rect(192,0,120,48,'Object','teal')],[[0,1]]).concat(words(0,-32,120,'Stack'),words(192,-32,120,'Heap')));
+for(const [name,extra] of [['Two pointers',[words(16,-32,40,'i ↓'),words(204,-32,40,'j ↓')]],['Sliding window',[line([48,-8,48,-24,192,-24,192,-8])]],['Swap step',[arrow([72,-8,72,-32,168,-32,168,-8],{ha:'arrow'})]]]) {
+  const row=indexed([2,5,8,4,9]); if(name==='Swap step') row[1].fill=row[3].fill='yellow'; add(name,[...row,...extra]);
+}
+section='Architecture';
+const components=[
+  ['Browser client','rect','www'],['Mobile client','pill','•••'],['Laptop','rect','>_'],['User','actor'],['Server','rect','▤'],['Service','hexagon','S'],['API gateway','diamond','API'],['Load balancer','hexagon','⇄'],['Database','cylinder','DB'],['Read replica','cylinder','R'],['Cache','cylinder','K:V'],['Queue','rect','→ ▫ ▫ ▫'],['Stream','rect','P0 | P1'],['Object storage','cylinder','OBJ'],['File','document','TXT'],['CDN','cloud','CDN'],['Cloud','cloud',''],['Firewall','rect','▦'],['Auth','diamond','ID'],['Worker','hexagon','W'],['Scheduler','ellipse','◷'],['Function','pill','ƒ(x)'],['Container','rect','[ app ]'],['Cluster','frame','Cluster'],['Region','frame','Region'],['External service','cloud','EXT'],['Webhook','hexagon','POST'],['DNS','ellipse','DNS'],['Email service','document','@'],['Monitoring','rect','∿'],['Logs','document','≡'],['Search index','cylinder','A–Z'],['Model','hexagon','ƒ'],['Secrets','pill','••••']
+];
+for(const [name,type,mark] of components) {
+  const parts=type==='actor'?[...figure(72),rect(0,116,144,32,name,'blue')]:type==='frame'?[{...frame(0,0,160,100,name),...(name==='Region'?{dash:'dashed'}:{})}]:[shape(type,24,0,96,64,mark,{fill:type==='cylinder'?'teal':'blue'}),rect(-16,76,176,40,name)];
+  object(name,parts,({Database:['db','sql'], 'Read replica':['db'], 'Load balancer':['lb'],User:['person','stickman']})[name]||[]);
+}
+// Columns represent successive tiers. Balanced rows leave room for fan-out and fan-in.
+function tiers(name,columns,edges) {
+  const nodes=columns.flatMap((col,x)=>col.map((t,y)=>shape(/store|database|replica|shard|warehouse/i.test(t)?'cylinder':'rect',x*220,(y-(col.length-1)/2)*112,152,64,t,{fill:x%2?'teal':'blue'})));
+  add(name,network(nodes,edges));
+}
+tiers('Three-tier web app',[['Browser'],['Service'],['Database']],[[0,1],[1,2]]);
+tiers('Microservices',[['Gateway'],['Orders','Accounts','Billing'],['Order store','User store','Ledger store','Queue']],[[0,1],[0,2],[0,3],[1,4],[2,5],[3,6],[3,7]]);
+tiers('Event pipeline',[['Producer'],['Queue'],['Analytics','Notifier']],[[0,1],[1,2],[1,3]]);
+tiers('Request and response',[['Client'],['Service']],[[0,1,{pa:[1,.25],pb:[0,.25]}],[1,0,{pa:[0,.75],pb:[1,.75]}]]);
+tiers('Cache-aside',[['Client'],['Service'],['Cache','Database']],[[0,1],[1,2],[1,3]]);
+tiers('Publish and subscribe',[['Publisher'],['Topic'],['Subscriber A','Subscriber B']],[[0,1],[1,2],[1,3]]);
+tiers('Primary and replicas',[['Primary store'],['Replica A','Replica B']],[[0,1],[0,2]]);
+tiers('Sharding',[['Router'],['Shard 0','Shard 1','Shard 2']],[[0,1],[0,2],[0,3]]);
+tiers('System context',[['User'],['System'],['Payments','Email']],[[0,1],[1,2],[1,3]]);
+tiers('Two regions',[['DNS'],['Region A','Region B'],['Store A','Store B']],[[0,1],[0,2],[1,3],[2,4]]);
+for(const [name,labels] of [['CI/CD pipeline',['Commit','Build','Test','Deploy']],['CDN and origin',['Browser','CDN','Origin']],['Layers',['Presentation','Logic','Data']],['ETL pipeline',['Extract','Transform','Load']]]) add(name,flow(labels));
+section='Diagrams';
+add('Use case',network([node(0,52,'User'),shape('ellipse',144,0,160,64,'Browse'),shape('ellipse',144,104,160,64,'Order')],[[0,1],[0,2]]));
+tiers('Decision tree',[['Ready?'],['Ship','Revise']],[[0,1],[0,2]]);
+add('Flow with a loop',network([rect(0,0,112,48,'Draft'),rect(184,0,112,48,'Review'),rect(184,112,112,48,'Revise'),rect(368,0,112,48,'Ship')],[[0,1],[1,2],[2,0],[1,3]]));
+tiers('Data flow',[['Source A','Source B'],['Process'],['Store']],[[0,2],[1,2],[2,3]]);
+add('Gantt',[...table([['Task','M','T','W','T','F'],['Plan','','','','',''],['Build','','','','',''],['Test','','','','','']],[80,40,40,40,40,40]),rect(84,52,72,16,'','blue'),rect(124,92,112,16,'','teal'),rect(204,132,72,16,'','green')]);
+tiers('Class inheritance',[['Circle','Square'],['Shape']],[[0,2,{hb:'triangle_outline'}],[1,2,{hb:'triangle_outline'}]]);
+diagram('Sequence with three actors','sequenceDiagram\n  Client->>API: Request\n  API->>Store: Read\n  Store-->>API: Result\n  API-->>Client: Reply');
+add('Star network',network([node(0,0,'Hub'),...radial(['A','B','C','D','E','F'],144,108)],Array.from({length:6},(_,i)=>[0,i+1])));
 if(typeof module==='object') module.exports=kits; else root.DotDrawKits=kits;
 })(globalThis);

@@ -14969,3 +14969,7 @@ Merging the pop-up book and plotter acts with §326 left the journey calling a l
 
 `owner-fill.js` offers matching Dot and 1Password logins directly in the trusted isolated-world field dropdown on sign-in forms (showing a zero-Touch-ID unlock row when the cache is cold, opening multi-match lists or filling single matches directly without auto-submit) and offers Dot vault TOTP plus live 1Password `--otp` codes alongside mail codes inside `one-time-code` inputs. `autofill.js` suppresses duplicate save offers via SHA-256 `rememberFilled`/`wasRecentlyFilled` hashes, and prompts with `Save`/`Update in 1Password` primary when enabled while keeping secrets out of CLI arguments, renderers and prompt payloads. Settings (`#s-vault`) progressively reveals vault selection, copy-by-default transfer, two-step verified cleanup and CSV export under `Use 1Password`.
 
+
+## 333. A larger, collapsible drawing Library
+
+The catalogue includes editable people, explanatory marks, data structures and architecture diagrams. Each placement of a grouped object receives a fresh group ID. Search includes tags and section names and temporarily opens matching sections. Section expansion and panel folding persist independently of the toolbar's open flag.

@@ -172,3 +172,14 @@ html:has(#drawPage), html:has(#drawPage) body { height: 100%; overflow: hidden; 
 .draw-size { width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; border-inline: 1px solid var(--line); border-radius: 0; background: transparent; text-align: center; font: 500 12px/1 var(--sans); font-variant-numeric: tabular-nums; color: var(--fg); appearance: textfield; outline: 0; }
 .draw-size::-webkit-inner-spin-button, .draw-size::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .draw-size:focus { background: var(--hover); }
+
+.draw-lib-header { display:flex; position:sticky; top:0; z-index:2; gap:4px; background:var(--bg); box-shadow:0 0 0 8px var(--bg); }
+.draw-lib-header input { min-width:0; box-shadow:none; }
+.draw-lib-fold,.draw-lib-handle,.draw-lib-heading { background:var(--bg); color:var(--fg); border:0; cursor:pointer; }
+.draw-lib-heading { display:block; width:100%; text-align:left; }
+.draw-lib-heading::before { content:'▸'; display:inline-block; width:16px; }
+.draw-lib-heading[aria-expanded=true]::before { content:'▾'; }
+.draw-lib-handle,.draw-library.folded > :not(.draw-lib-handle) { display:none; }
+.draw-library.folded { right:0; top:56px; bottom:auto; width:auto; padding:0; overflow:hidden; }
+.draw-library.folded .draw-lib-handle { display:block; padding:8px; }
+.draw-library button:focus-visible { outline:2px solid var(--muted); outline-offset:-2px; }

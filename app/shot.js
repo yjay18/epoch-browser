@@ -1787,11 +1787,15 @@ async function run({ win, shellView, tabs, agent, layout, focusShell, stopAgent,
         await run("if(!document.querySelector('.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
         await sleep(SETTLE_MS); await shoot(p+'library-board-'+theme);
         await run("document.querySelector('.draw-tool[aria-label=Library]').click(); true");
-        await until('Library sections',()=>run("document.querySelectorAll('.draw-lib-heading').length===7"));
-        for(let i=0;i<7;i++) {
+        await until('Library sections',()=>run("document.querySelectorAll('.draw-lib-heading').length===11"));
+        for(let i=0;i<11;i++) {
+          await run(`(()=>{const h=document.querySelectorAll('.draw-lib-heading')[${i}];if(h.getAttribute('aria-expanded')==='false') h.click();})()`);
           const section=await run(`(()=>{const h=document.querySelectorAll('.draw-lib-heading')[${i}];h.scrollIntoView({block:'start'});return h.textContent;})()`);
           await sleep(SETTLE_MS); await shoot(p+'library-'+section.toLowerCase().replace(/ /g,'-')+'-'+theme);
         }
+        await run("document.querySelector('.draw-lib-fold').click()");
+        await sleep(SETTLE_MS); await shoot(p+'library-folded-'+theme);
+        await run("document.querySelector('.draw-lib-handle').click()");
       }
     } finally {
       if(wc&&!wc.isDestroyed()) await unfit(wc);

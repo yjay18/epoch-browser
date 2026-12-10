@@ -4872,6 +4872,11 @@
       "areas": ["shell-ipc"],
       "edges": [{"kind":"amends","target":"322","scope":"the agent panel's Yes/No card"}]
     },
+    "333": {
+      "summary": "A larger, collapsible drawing Library",
+      "areas": ["internal-pages-docs","tests"],
+      "edges": [{"kind":"amends","target":"329","scope":"catalogue, search and panel state"}]
+    },
     "329": {
       "summary": "Stickers and templates in the Library",
       "areas": ["internal-pages-docs","tests"],

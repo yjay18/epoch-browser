@@ -513,10 +513,25 @@ async function mount(root, api, id, { page = false } = {}) {
     const f = kNow() / C.K(it.elements[0]), b = C.union(it.elements), to = { x: c.x - b.w * f / 2, y: c.y - b.h * f / 2, w: b.w * f, h: b.h * f };
     return copied(it.elements, 0).map(x => { const y = C.scale(x, b, to), k = +(C.K(x) * f).toPrecision(6); return { ...y, k: Math.abs(k - 1) < 1e-9 ? undefined : k, ...(x.size && x.type !== 'text' ? { size: x.size * f } : {}) }; });
   }
-  const sections = ['Yours','Stickers','Labels','Sticky notes','Planning','Diagrams','Wireframes'];
+  const sections = ['Yours','Stickers','Labels','Sticky notes','People','Explain','Data structures','Architecture','Diagrams','Planning','Wireframes'];
   const librarySearch = el('input','draw-lib-search');
   librarySearch.type = 'search'; librarySearch.placeholder = 'Search library'; librarySearch.setAttribute('aria-label', librarySearch.placeholder);
-  const content = el('div','draw-lib-content'); shelf.append(librarySearch,content);
+  const content = el('div','draw-lib-content'); const header = el('div','draw-lib-header'), fold = el('button','draw-lib-fold','›'), handle = el('button','draw-lib-handle','‹');
+  fold.setAttribute('aria-label','Collapse library'); handle.setAttribute('aria-label','Expand library');
+  header.append(librarySearch,fold); shelf.append(header,content,handle);
+  let expanded = {Yours:true, Stickers:true}, savedScroll = 0;
+  try {
+    Object.assign(expanded,JSON.parse(localStorage.getItem(LIB_KEY+'-sections')));
+    shelf.classList.toggle('folded',localStorage.getItem(LIB_KEY+'-folded')==='1');
+  } catch {}
+  function setFolded(folded) {
+    if (folded) savedScroll = shelf.scrollTop;
+    shelf.classList.toggle('folded',folded);
+    if (!folded) shelf.scrollTop = savedScroll;
+    (folded ? handle : fold).focus({preventScroll:true});
+    try { localStorage.setItem(LIB_KEY+'-folded', folded?'1':''); } catch {}
+  }
+  fold.onclick=()=>setFolded(true); handle.onclick=()=>setFolded(false);
   librarySearch.oninput = () => { shelf.scrollTop = 0; paintLibrary(); };
   const previews = new WeakMap(), pending = new WeakMap();
   const observer = new IntersectionObserver(entries => {
@@ -546,10 +561,21 @@ async function mount(root, api, id, { page = false } = {}) {
     add.onclick = () => { const list = chosen(); if (!list.length) return; const b = C.union(list); library = [{ name: (list.find(x => x.text)?.text || 'Piece').split('\n')[0].slice(0, 60), elements: copied(list, 0).map(x => C.translate(x, -b.x, -b.y)) }, ...library].slice(0, 60); saveLibrary(); paintLibrary(); };
     for (const section of sections) {
       const yours = section === 'Yours';
-      const items = (yours ? library : window.DotDrawKits.filter(it=>it.section===section)).filter(it=>it.name.toLowerCase().includes(query));
+      const items = (yours ? library : window.DotDrawKits.filter(it=>it.section===section)).filter(it=>[section,it.name,...(it.tags || [])].some(label=>label.toLowerCase().includes(query)));
       if (query && !items.length) continue;
-      const heading = el('h3','draw-lib-heading',section), grid = el('div','draw-lib-grid');
-      grid.dataset.section = section; content.append(heading,grid);
+      const heading = el('button','draw-lib-heading',section), grid = el('div','draw-lib-grid');
+      heading.dataset.section = section;
+      const open = !!query || !!expanded[section];
+      heading.setAttribute('aria-expanded',String(open));
+      heading.onclick = () => {
+        if (query) return;
+        expanded[section] = !open;
+        try { localStorage.setItem(LIB_KEY+'-sections',JSON.stringify(expanded)); } catch {}
+        paintLibrary(); content.querySelector('.draw-lib-heading[data-section="'+section+'"]').focus({preventScroll:true});
+      };
+      content.append(heading);
+      if (!open) continue;
+      grid.dataset.section = section; content.append(grid);
       if (yours) grid.append(add);
       for (const item of items) {
         const b = el('button','draw-lib-item'), img = el('img');

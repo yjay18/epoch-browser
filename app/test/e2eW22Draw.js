@@ -28,7 +28,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       const wc=tabs.wcOf(tab), run=code=>wc.executeJavaScript(code);
       await until(()=>run('window.__drawReady===true'));
       await run("if(document.querySelector('aside.draw-library').hidden) document.querySelector('.draw-tool[aria-label=Library]').click(); true");
-      check('329 seven Library sections',!!await until(()=>run("document.querySelectorAll('.draw-lib-heading').length===7")));
+      check('333 eleven Library sections',!!await until(()=>run("document.querySelectorAll('.draw-lib-heading').length===11")));
       check('329 saved pieces survive opening',JSON.stringify(store.drawings.library())===JSON.stringify(old));
       const filter=value=>run(`(()=>{const s=document.querySelector('.draw-lib-search');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('input'));return [...document.querySelectorAll('.draw-lib-item')].map(b=>b.title);})()`);
       check('329 search spans sections',JSON.stringify(await filter('idea'))===JSON.stringify(['Idea','Idea','Idea']));
@@ -40,6 +40,15 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       check('329 adds to Yours',!!await until(()=>store.drawings.library().length===2));
       await run("document.querySelector('[data-section=Yours] .draw-lib-item').dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true}));true");
       check('329 removes only chosen saved piece',!!await until(()=>JSON.stringify(store.drawings.library())===JSON.stringify(old)));
+      const peopleHeading=".draw-lib-heading[data-section=People]";
+      await run(`(()=>{const h=document.querySelector('${peopleHeading}');if(h.getAttribute('aria-expanded')==='false')h.click();document.querySelector('${peopleHeading}').click();const b=document.querySelector('.draw-tool[aria-label=Library]');b.click();b.click();})()`);
+      check('333 remembers collapsed section',await run(`document.querySelector('${peopleHeading}').getAttribute('aria-expanded')==='false' && !document.querySelector('.draw-lib-grid[data-section=People]')`));
+      check('333 searches hidden tags',(await filter('stickman')).includes('Waving'));
+      await run("document.querySelector('.draw-lib-fold').click()");
+      check('333 folded handle visible',await run("document.querySelector('.draw-lib-handle').getBoundingClientRect().width>0"));
+      await run("document.querySelector('.draw-lib-handle').click()");
+      check('333 unfolding retains search',await run("document.querySelector('.draw-lib-search').value==='stickman'"));
+      await filter('Kanban');
       const at=await run(`(async()=>{
         const canvas=document.querySelector('.draw-canvas'),box=canvas.getBoundingClientRect(),dataTransfer=new DataTransfer();
         const state=DotDraw.state(), clientX=Math.floor(box.left+box.width*.3),clientY=Math.floor(box.top+box.height*.4);
@@ -51,6 +60,14 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
       })()`);
       const placed=els(board.id).slice(1), b=core.union(placed);
       check('329 drop centres template at pointer',placed.length===kits.find(it=>it.name==='Kanban').elements.length && Math.abs(b.x+b.w/2-at[0])<1 && Math.abs(b.y+b.h/2-at[1])<1);
+      await filter('Waving');
+      const placeFigure=()=>run("document.querySelector('.draw-lib-item[title=Waving]').click();DotDraw.flush()");
+      await placeFigure(); await placeFigure();
+      const figures=els(board.id).slice(1+placed.length), half=figures.length/2;
+      check('333 placements have independent groups',half===kits.find(it=>it.name==='Waving').elements.length && figures.every((e,i)=>e.g && e.g===figures[i<half?0:half].g) && figures[0].g!==figures[half].g);
+      await run("document.querySelector('.draw-canvas').focus();document.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));DotDraw.flush()");
+      const moved=els(board.id).slice(-half);
+      check('333 figure moves together',moved.every((e,i)=>e.x>figures[half+i].x && e.x-figures[half+i].x===moved[0].x-figures[half].x));
       await run("document.querySelector('.draw-tool[aria-label=Library]').click();true");
     } finally {tabs.close(tab,{quiet:true}); store.drawings.remove(board.id); store.drawings.setLibrary(before || []);}
   }
