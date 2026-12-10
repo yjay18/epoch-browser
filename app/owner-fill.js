@@ -661,6 +661,7 @@ async function pick(win, i) {
   const store = wallet.of(o.P);
   let values;
   if (o.card) {
+    if (o.wc.isDestroyed() || o.frame.isDestroyed()) return { ok: false, error: 'moved' };
     const c = store.cardSecret(item.id);
     if (!c || !secure(o.wc.getURL()) || !secure(o.frame.url)) return { ok: false, error: 'refused' };
     let yes = false;
@@ -678,7 +679,7 @@ async function pick(win, i) {
     values = addressValues(x);
   }
   // the same document, and the same field still focused (fill checks that in the page)
-  if (o.wc.isDestroyed() || o.frame.isDestroyed() || o.frame.url !== o.url) return { ok: false, error: 'moved' };
+  if (o.wc.isDestroyed() || o.frame.isDestroyed() || o.frame.url !== o.url || (o.card && (!secure(o.wc.getURL()) || !secure(o.frame.url)))) return { ok: false, error: 'moved' };
   if (!o.wc.isFocused()) o.wc.focus();
   const r = await run(o.wc, o.frame, 'fill', { card: o.card, values });
   return r && r.ok === true ? { ok: true, filled: Number(r.filled) || 0 } : { ok: false, error: 'moved' };
@@ -953,6 +954,42 @@ if (require.main === module) {
         const wcC = new EventEmitter(); // another form meets both names taken: nothing is presaved, nothing is lost
         assert.equal(await presaveGenerated({ ...ctxC, wc: wcC, formKey: '8' }, 'ann@signup.test', 'ttt8tt-uuu9uu-vvv2Ww'), null);
         assert.deepEqual([store.get(old.id).password, store.get(s3.id).password, store.size], ['current-pw', 'ppp5pp-qqq6qq-rrr7Ss', 2]);
+
+        // Card pick on a disposed iframe returns moved instead of throwing on frame.url, and re-checks top-page security after Touch ID
+        {
+          const origWalletOf = wallet.of, origConfirm = vaultMod.confirmOwner;
+          const fakeView = { setVisible() {}, webContents: { isDestroyed: () => false, close() {} } };
+          const fakeWin = Object.assign(new EventEmitter(), { isDestroyed: () => false, contentView: { removeChildView() {} } });
+          wallet.of = () => ({ cardSecret: () => ({ number: '4111111111111111', month: '12', year: '2030', name: 'Ann' }) });
+          try {
+            popups.set(fakeWin, {
+              profile: { id: 'reg' }, view: fakeView, ready: Promise.resolve(), closed() {},
+              open: {
+                P: { id: 'reg' }, win: fakeWin, card: true, url: 'https://pay.test/frame', off: [],
+                items: [{ id: 'c1', title: 'Card' }],
+                wc: { isDestroyed: () => false, getURL: () => 'https://shop.test/pay', isFocused: () => true },
+                frame: { isDestroyed: () => true, get url() { throw new Error('Render frame was disposed'); } }
+              }
+            });
+            assert.deepEqual(await pick(fakeWin, 0), { ok: false, error: 'moved' }, 'disposed iframe returns moved');
+            let topUrl = 'https://shop.test/pay';
+            vaultMod.confirmOwner = async () => { topUrl = 'http://shop.test/pay'; return true; };
+            popups.set(fakeWin, {
+              profile: { id: 'reg' }, view: fakeView, ready: Promise.resolve(), closed() {},
+              open: {
+                P: { id: 'reg' }, win: fakeWin, card: true, url: 'https://pay.test/frame', off: [],
+                items: [{ id: 'c1', title: 'Card' }],
+                wc: { isDestroyed: () => false, getURL: () => topUrl, isFocused: () => true },
+                frame: { isDestroyed: () => false, url: 'https://pay.test/frame', executeJavaScriptInIsolatedWorld: async () => { throw new Error('must not fill insecure top page'); } }
+              }
+            });
+            assert.deepEqual(await pick(fakeWin, 0), { ok: false, error: 'moved' }, 'top page downgraded during Touch ID is refused');
+          } finally {
+            popups.delete(fakeWin);
+            wallet.of = origWalletOf;
+            vaultMod.confirmOwner = origConfirm;
+          }
+        }
       } finally {
         vaultMod.of = origVaultOf;
         ss.of = origSsOf;
