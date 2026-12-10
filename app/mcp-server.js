@@ -295,6 +295,7 @@ async function call(conn, name, a, meta, reqId) {
   }
   if (!hb && conn.handBack) { hb = conn.handBack; conn.handBack = null; }
   else conn.handBack = null;
+  if (!require('./settings-store').aiOn()) return toolError('AI features are off');
   try { r = await tk.busy(runTool(conn, name, a, tk, reqId)); } // a call in flight when a pause is asked finishes normally
   catch (e) {
     if (e && e.code === 'stopped') return toolError('stopped by the owner');
@@ -798,6 +799,15 @@ async function selfCheck() {
     assert.ok(r.isError && /not approved/.test(body(r)));
     assert.equal(log.prompts.length, asked + 1);
     await b.end();
+    // Turning AI off while a call waits for approval refuses to run the tool after approval settles.
+    b = bridge();
+    const oldPrompt = fakeCtx.prompt, S = require('./settings-store'), liveBefore = live.size;
+    fakeCtx.prompt = async req => { log.prompts.push(req); S.shared.set('aiFeatures', { enabled: false }); return 'allow'; };
+    try {
+      r = await b.tool('ghost_open');
+      assert.ok(r.isError && /AI features are off/.test(body(r)), body(r));
+      assert.equal(live.size, liveBefore, 'AI off while waiting never opens a ghost');
+    } finally { fakeCtx.prompt = oldPrompt; S.shared.set('aiFeatures', { enabled: true }); await b.end(); }
     // no password ever crossed the socket: everything the agent saw is in these responses
     assert.ok(!JSON.stringify(log.prompts).includes(PASSWORD));
   } finally {
