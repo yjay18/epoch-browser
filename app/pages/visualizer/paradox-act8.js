@@ -19,27 +19,32 @@
     const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
     const tilt=.605+.15*(1-hero)+.05*Math.sin((b-244)*.035);
     const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
-    const zoom=3.65-1.75*hero+.045*Math.sin((b-244)*.044);
+    const lens=1+9*(1-ease(Math.abs(b-244)/26));
+    const zoom=lens*(3.65-1.75*hero+.045*Math.sin((b-244)*.044));
     const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
     const right=unit(cross([0,0,1],back)),up=cross(back,right);
     const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-24)/80))-.04, .06];
-    return {eye:add(target,back,zoom),right,up,back,zoom,tilt};
+    target[2]+=.30*orbit;
+    return {eye:add(target,back,zoom),right,up,back,zoom,tilt,lens};
   }
-  const lock=camera(244),corners=[[-.56,-.39],[-.36,.41],[.58,.075]];
-  function endpoint(j,end){
-    const [x,y]=corners[(j+end)%3],depth=1.20+j*.16+.08*end;
-    return add(add(add(lock.eye,lock.back,-depth),lock.right,x*depth/2.65),lock.up,y*depth/2.65);
-  }
+  const lock=camera(244);
+  const axes=[75,-45,195].map(angle=>{
+    const t=angle*Math.PI/180;
+    return add(add(lock.back.map(v=>v/Math.sqrt(3)),lock.right,Math.sqrt(2/3)*Math.cos(t)),lock.up,Math.sqrt(2/3)*Math.sin(t));
+  });
+  const joints=[add(lock.eye,lock.back,-lock.zoom-.48)];
+  for(const axis of axes)joints.push(add(joints.at(-1),axis,.64));
+  function endpoint(j,end){return joints[j+end];}
   const heightGL=`
-float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;return exp(-dot(d,d));}
+float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;float r=dot(d,d);return c.x<0.?exp(-r*r):1./(1.+r*r);}
 float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
- -.39*bump(q,vec2(.53,-.06),vec2(.40,.49))-.058*bump(q,vec2(.53,-.06),vec2(.14))
+ -.43*bump(q,vec2(.48,-.26),vec2(.30,.39))-.19*bump(q,vec2(.48,-.26),vec2(.13))
  +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
   const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 point;
 uniform vec3 eye,right,up,back,origin,axisA,axisB,axisC;
-uniform float aspect,relief,shoulder,kind;
+uniform float lens,aspect,relief,shoulder,kind;
 out vec3 world,local;
 ${heightGL}
 void main(){
@@ -47,7 +52,7 @@ void main(){
  world=kind<.5?vec3(point.xy,height(point.xy)):origin+axisA*point.x+axisB*point.y+axisC*point.z;
  vec3 v=world-eye;
  float w=-dot(v,back);
- gl_Position=vec4(2.65*dot(v,right)/aspect,2.65*dot(v,up),w*.99-.10,w);
+ gl_Position=vec4(2.65*lens*dot(v,right)/aspect,2.65*lens*dot(v,up)-.19*(lens-1.)/9.*w,w*.99-.10,w);
 }`;
   const fragment=`#version 300 es
 precision highp float;
@@ -62,9 +67,9 @@ vec2 turn(vec2 p,vec2 c,float gain){
 }
 float stroke(float phase){
  float w=max(.0001,fwidth(phase)),d=abs(fract(phase+.5)-.5);
- return (1.-smoothstep(.032,.032+w,d))*(1.-smoothstep(.32,.85,w));
+ return mix(1.-smoothstep(.45*w,1.4*w,d),.28,smoothstep(.22,.37,w));
 }
-vec3 ink(float phase){return mod(floor(phase+.5),4.)<1.?accent:vec3(.11,.068,.045);}
+vec3 ink(float phase){float unresolved=smoothstep(.22,.37,fwidth(phase));return mix(mod(floor(phase+.5),3.)<1.?accent:vec3(.055,.032,.022),(accent+2.*vec3(.055,.032,.022))/3.,unresolved);}
 void main(){
  vec2 q=world.xy;
  float grain=noise(floor(q*1950.)+seed)-.5;
@@ -76,30 +81,31 @@ void main(){
  vec2 uv=q;
  if(twist>0.)uv=turn(turn(turn(q,vec2(-.76,.18),twist),vec2(.04,-.10),-.93*twist),vec2(.80,.15),twist);
  // At full emboss the y derivative of the deflection remains above .45.
- vec2 funnel=(uv-vec2(.53,-.06))/vec2(.39,.55);
+ vec2 funnel=(uv-vec2(.48,-.26))/vec2(.39,.55);
  float depression=exp(-dot(funnel,funnel));
  uv.y+=.24*relief*depression;
- paper*=1.-.065*relief*depression*depression;
+ paper*=1.-.21*relief*depression*depression;
  col=paper;
- float row=(uv.y+1.00)*46.;
+ float row=(uv.y+1.00)*23.;
  float index=floor(row+.5);
  float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
  float mark=step(0.,index)*step(index+travel,rows)*step(abs(uv.x),1.67);
- float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/46.));
+ float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/23.));
  float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
  col=mix(col,ink(row),max(bead,stroke(row)*max(mark,pencil*.25)));
  if(density>0.){
- float second=(uv.y+.18*uv.x+.94)*(33.+density*12.);
+ float second=(uv.y+.18*uv.x+.94)*(16.5+density*6.);
  col=mix(col,ink(second+1.),stroke(second)*min(1.,density*4.));
  }
  if(rings>0.){
- vec2 r=turn(q,vec2(0.,.04),.42+.44*music);
+ vec2 r=turn(q-vec2(.20,.24),vec2(0.,.04),.62+.54*music);
  vec3 sides=vec3(-r.y-.13,.86*r.x+.49*r.y-.16,-.91*r.x+.41*r.y-.18);
  float m=max(sides.x,max(sides.y,sides.z));
  float distance=m+log(dot(exp((sides-m)*13.),vec3(1.)))/13.;
- float ring=distance*61.;
+ float ring=distance*30.5;
  if(distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
  }
+ col*=1.-.16*smoothstep(0.,.6,rings)*exp(-dot((q-vec2(.23,.18))/vec2(.35,.16),(q-vec2(.23,.18))/vec2(.35,.16)))*(.65+.35*stroke(q.y*32.));
  col*=1.-.17*exp(-abs(q.y-rail-.043)*54.);
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
@@ -114,7 +120,7 @@ void main(){
  if(min(seam.x,seam.y)<0.)discard;
  vec3 d=abs(local);bool cap=d.x>.9999;bool side=d.y>.9999 && !cap;
  vec2 face=cap?local.yz:side?local.xz:local.xy;
- float phase=cap?face.x*7.:side?face.x*44.+face.y*2.:face.x*32.-face.y*6.;
+ float phase=cap?face.x*7.:side?face.x*34.+face.y*4.:face.x*28.-face.y*5.;
  col=mix(paper,ink(phase),stroke(phase));
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
  col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
@@ -135,7 +141,7 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC lens aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
       const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
@@ -158,8 +164,8 @@ void main(){color=texture(sheet,v_uv);}`);
       sampler=gl.getUniformLocation(present,'sheet');
       depth=G.createRenderbuffer();surface=G.createTarget(2,2,{type:"byte"});
     }
-    function box(kind,a,b,width,height){
-      const axis=add(b,a,-1),side=unit(cross(axis,[0,0,1])),top=unit(cross(side,axis));
+    function box(kind,a,b,width,height,sectionSide){
+      const axis=add(b,a,-1),side=sectionSide||unit(cross(axis,[0,0,1])),top=unit(cross(side,axis));
       scalar('kind',kind);vector('origin',add(a,axis,.5));vector('axisA',axis.map(x=>x*.5));
       vector('axisB',side.map(x=>x*width));vector('axisC',top.map(x=>x*height));
       gl.drawElements(gl.TRIANGLES,36,gl.UNSIGNED_SHORT,indices*2);
@@ -198,9 +204,10 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.useProgram(program);gl.bindVertexArray(vao);
         for(const k of ['eye','right','up','back'])vector(k,cam[k]);
         const energy=clamp((audio.bass||0)*.5+(audio.section==='drop'?.55:audio.section==='build'?.27:0));
-        const active=ease((b-76)/24)*(1-ease((b-194)/30))+ .08*ease((b-194)/30)*(1-ease((b-280)/24));
+        const active=ease((b-76)/24)*(1-ease((b-192)/16));
         const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
         let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*107:i===5?168-ease(p)*165:i===6?3:168;
+        rows*=.5;
         if(posed||opts.handoff||i!==previousChapter)snareRow=0;
         previousChapter=i;
         if(i===1||i===5){
@@ -209,10 +216,10 @@ void main(){color=texture(sheet,v_uv);}`);
           if(snareRow)rows=direction*Math.max(direction*rows,snareRow);
         }
         const row=Math.floor(rows),fraction=rows-row,nib=(row%2?1-fraction:fraction)*3.34-1.67;
-        const rail=i>1&&i<5?2.3:row/46-1.00;
-        const params={aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
+        const rail=i>1&&i<5?2.3:row/23-1.00;
+        const params={lens:cam.lens,aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
+          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:pageDive};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -220,16 +227,12 @@ void main(){color=texture(sheet,v_uv);}`);
           const half=.041*ease(p*10)*(1-ease((p-.90)/.10));
           if(half>.0001){
             vector('lockEye',lock.eye);vector('lockRight',lock.right);vector('lockUp',lock.up);vector('lockBack',lock.back);
-            // Intersect adjoining beams with complementary mitre planes through the reading eye.
-            const cuts=corners.map((v,j)=>{
-              const outgoing=unit(add(corners[(j+1)%3],v,-1)),incoming=unit(add(v,corners[(j+2)%3],-1));
-              const n=unit(add(outgoing,incoming));
-              return [...n,-dot(n,v)];
-            });
+            const n=unit(add(axes[0],axes[2]));
+            const seam=[dot(n,lock.right),dot(n,lock.up),0];
             for(let j=0;j<3;j++){
-              vector('cutA',cuts[j]);vector('cutB',cuts[(j+1)%3].map(x=>-x));
-              const a=endpoint(j,0),b=endpoint(j,1),direction=unit(add(b,a,-1));
-              box(1,add(a,direction,-.13),add(b,direction,.13),half,half);
+              vector('cutA',j===0?seam:[0,0,1]);vector('cutB',j===2?seam.map(x=>-x):[0,0,1]);
+              const extension=j===0?.14:half;
+              box(1,add(joints[j],axes[j],-extension),add(joints[j+1],axes[j],j===2?.14:half),half,half,axes[(j+1)%3]);
             }
           }
         }

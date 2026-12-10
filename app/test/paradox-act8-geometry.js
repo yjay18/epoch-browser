@@ -3,20 +3,22 @@ const {camera,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act
 const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
 function project(point,b){
   const c=camera(b),v=point.map((x,i)=>x-c.eye[i]);
-  return [c.right,c.up].map(axis=>540*2.65*dot(v,axis)/-dot(v,c.back));
+  return [c.right,c.up].map(axis=>540*c.lens*2.65*dot(v,axis)/-dot(v,c.back));
 }
 for(const beat of [215.2,244,272.8])for(let j=0;j<3;j++){
   const a=project(endpoint(j,1),beat),b=project(endpoint((j+1)%3,0),beat);
   const gap=Math.hypot(a[0]-b[0],a[1]-b[1]);
-  assert(beat===244?gap<.5:gap>40,JSON.stringify({beat,j,gap}));
+  assert(beat===244||j<2?gap<.5:gap>40,JSON.stringify({beat,j,gap}));
 }
+const axes=[0,1,2].map(j=>endpoint(j,1).map((v,i)=>v-endpoint(j,0)[i]));
+for(let j=0;j<3;j++)assert(Math.abs(dot(axes[j],axes[(j+1)%3]))<1e-10);
 // Evaluate the Gaussian centres, scales and amplitudes from the vertex program.
 const lobes=[...vertex.matchAll(/([+-]?\.?\d+)\*bump\(q,vec2\(([^)]+)\),vec2\(([^)]+)\)\)/g)].map(m=>{
   const [x,y]=m[2].split(',').map(Number),[sx,sy=sx]=m[3].split(',').map(Number);
   return [Number(m[1]),x,y,sx,sy];
 });
 assert.equal(lobes.length,4);
-const height=(x,y)=>lobes.reduce((z,[a,c,d,s,t])=>z+a*Math.exp(-(((x-c)/s)**2+((y-d)/t)**2)),0);
+const height=(x,y)=>lobes.reduce((z,[a,c,d,s,t])=>z+a*(c<0?Math.exp(-1*(((x-c)/s)**2+((y-d)/t)**2)**2):1/(1+(((x-c)/s)**2+((y-d)/t)**2)**2)),0);
 const e=.0001;
 function jacobian(fn,x,y){
   const a=fn(x+e,y),b=fn(x-e,y),c=fn(x,y+e),d=fn(x,y-e);
@@ -34,7 +36,7 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
   assert(Math.abs(ax*by-bx*ay-1)<.0001);
   const [[ux,vx],[uy,vy]]=jacobian((u,v)=>{
     const [a,b]=flow(u,v);
-    return [a,b+.24*1.26*Math.exp(-(((a-.53)/.39)**2+((b+.06)/.55)**2))];
+    return [a,b+.24*1.26*Math.exp(-(((a-.48)/.39)**2+((b+.26)/.55)**2))];
   },x,y);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{
