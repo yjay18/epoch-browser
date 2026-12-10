@@ -8,7 +8,7 @@ let next = 0;
 class Contents extends EventEmitter {
   constructor() { super(); this.id = ++next; this.url = ''; this.mainFrame = {}; this.navigationHistory = { canGoBack: () => false, canGoForward: () => false, getAllEntries: () => [{ url: this.url }], getActiveIndex: () => 0, restore: async h => { this.url = h.entries[h.index].url; } }; }
   isDestroyed() { return !!this.destroyed; } getURL() { return this.url; } getTitle() { return 'Research'; } isLoading() { return false; }
-  isAudioMuted() { return !!this.muted; } setAudioMuted(v) { this.muted = v; } getZoomFactor() { return 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor() {} stop() {}
+  isAudioMuted() { return !!this.muted; } setAudioMuted(v) { this.muted = v; } getZoomFactor() { return this.zoom || 1; } setWindowOpenHandler() {} focus() {} send() {} setZoomFactor(f) { this.zoom = f; } copy() { this.copied = true; } stop() {}
   loadURL(url) { this.url = url; return Promise.resolve(); } loadFile(file) { this.url = require('node:url').pathToFileURL(file).href; return Promise.resolve(); }
   close() { this.destroyed = true; this.emit('destroyed'); }
 }
@@ -217,6 +217,18 @@ function manager(profile) {
   assert(/if \(!list.length \|\| P.incognito/.test(main) && /W.profile.incognito\) return/.test(main), 'existing session writers exclude private windows');
   assert(!fs.readFileSync(path.join(root, 'session.json'), 'utf8').includes('private.test'));
   profiles.dropEphemeral(Pi);
+  { // multi-window: per-site zoom and context menu target the tab's own window, not only the current window
+    const w1 = manager(P), w2 = manager(P);
+    const t1 = w1.create({ url: 'https://zoomed.test/' });
+    w2.create({ url: 'https://other-win.test/' });
+    tabs.setCurrent(w2);
+    nav.of(P).remember('zoomed.test', 1.5);
+    nav.onNavigated(t1, 'https://zoomed.test/', P);
+    assert.equal(w1.wcOf(t1).getZoomFactor(), 1.5, 'per-site zoom applies in non-current windows');
+    nav.contextMenuItems(t1, { editFlags: { canCopy: true } }, P).find(i => i.label === 'Copy').click();
+    assert.equal(w1.wcOf(t1).copied, true, 'context menu targets the tab\'s own window');
+    nav.of(P).remember('zoomed.test', 1);
+  }
   console.log('w8-tabs2 self-check ok');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => {
   for (const m of managers) m.dispose(); Date.now = realNow; fs.rmSync(root, { recursive: true, force: true });

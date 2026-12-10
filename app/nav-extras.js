@@ -115,7 +115,7 @@ function register(c) {
  * local page (home, error pages) shares one Chromium zoom level, so setting it here would undo a zoomed home tab.
  */
 function onNavigated(tabId, url, P) {
-  const m = T(P), wc = m && m.wcOf(tabId);
+  const m = tabs.managerOf(tabId) || T(P), wc = m && m.wcOf(tabId);
   if (!wc || !/^https?:/i.test(url)) return;
   const f = of(P).hosts.get(hostOf(url)) || 1;
   if (Math.abs(wc.getZoomFactor() - f) > 1e-3) wc.setZoomFactor(f);
@@ -129,7 +129,7 @@ function inspect(wc, x, y) {
 
 /** The page menu's template, only the items that apply (14.3 order). It never navigates the current tab. */
 function contextMenuItems(tabId, p, P, hit = null) {
-  const m = () => T(P) || tabs.managerOf(tabId);
+  const m = () => tabs.managerOf(tabId) || T(P);
   const live = fn => () => { const x = m(), wc = x && x.wcOf(tabId); if (wc) fn(wc); }; // the tab may close while the menu is open
   const http = u => typeof u === 'string' && /^https?:\/\//i.test(u);
   const link = [], edit = [];
@@ -158,13 +158,13 @@ function contextMenuItems(tabId, p, P, hit = null) {
 
 /** tabs.js hook: right-click in one of P's pages; the menu opens over P's window. */
 async function onContextMenu(tabId, params, P) {
-  const m = T(P), c = pc(P);
+  const m = tabs.managerOf(tabId) || T(P), c = pc(P);
   if (!c || !m || !m.wcOf(tabId)) return;
   // §179: a right-click on a highlight offers Remove highlight (a page that does not answer within 300 ms counts as none)
   let hit = null; if (!params?.selectionText && require('./highlights').of(P).forUrl(m.wcOf(tabId).getURL()).length) hit = await require('./highlights').at(m.wcOf(tabId), params.x, params.y).catch(() => null);
   if (!m.wcOf(tabId)) return;
   const { Menu } = require('electron');
-  const win = c.win();
+  const win = ctx?.windowsOf?.(P)?.find(W => W.tabs === m)?.win || c.win();
   Menu.buildFromTemplate(contextMenuItems(tabId, params || {}, P, hit)).popup({ ...(win ? { window: win } : {}), ...(params && params.frame ? { frame: params.frame } : {}) });
 }
 
