@@ -17,9 +17,9 @@
   function camera(b){
     const hero=ease((b-16)/65)*(1-ease((b-302)/54));
     const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
-    const tilt=.54+.15*(1-hero)+.05*Math.sin((b-244)*.035);
+    const tilt=.605+.15*(1-hero)+.05*Math.sin((b-244)*.035);
     const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
-    const zoom=3.65-1.65*hero+.045*Math.sin((b-244)*.044);
+    const zoom=3.65-1.75*hero+.045*Math.sin((b-244)*.044);
     const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
     const right=unit(cross([0,0,1],back)),up=cross(back,right);
     const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-24)/80))-.04, .06];
@@ -32,8 +32,8 @@
   }
   const heightGL=`
 float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;return exp(-dot(d,d));}
-float height(vec2 q){return relief*(.47*bump(q,vec2(-.52,.04),vec2(.43,.48))
- -.46*bump(q,vec2(.53,-.06),vec2(.32,.36))-.10*bump(q,vec2(.53,-.06),vec2(.115))
+float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
+ -.35*bump(q,vec2(.53,-.06),vec2(.35,.39))-.075*bump(q,vec2(.53,-.06),vec2(.115))
  +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
   const vertex=`#version 300 es
 precision highp float;
@@ -52,7 +52,7 @@ void main(){
   const fragment=`#version 300 es
 precision highp float;
 in vec3 world,local;
-uniform vec3 accent;
+uniform vec3 accent,cutA,cutB,lockEye,lockRight,lockUp,lockBack;
 uniform float kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil,music;
 out vec4 color;
 float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
@@ -92,16 +92,21 @@ void main(){
  col*=1.-.17*exp(-abs(q.y-rail-.043)*54.);
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
- float edge=max(abs(q.x)-1.77,abs(q.y-.29)-1.32)+.002*grain;
+ float edge=max(abs(q.x)-1.77,abs(q.y-.80)-1.83)+.002*grain;
  vec3 wood=vec3(.57,.376,.214)+.027*sin(q.y*201.+3.*sin(q.x*2.+q.y*18.))+.03*grain;
  col=mix(col,wood*(1.-.23*exp(-max(edge,0.)*38.)),smoothstep(-.001,.001,edge));
  }else if(kind<1.5){
+ vec3 ray=world-lockEye;
+ vec2 read=2.65*vec2(dot(ray,lockRight),dot(ray,lockUp))/-dot(ray,lockBack);
+ vec2 seam=vec2(dot(cutA,vec3(read,1.)),dot(cutB,vec3(read,1.)));
+ vec2 seamPx=seam/max(fwidth(seam),vec2(.0001));
+ if(min(seam.x,seam.y)<0.)discard;
  vec3 d=abs(local);bool cap=d.x>.9999;bool side=d.y>.9999 && !cap;
  vec2 face=cap?local.yz:side?local.xz:local.xy;
  float phase=cap?face.x*7.:side?face.x*44.+face.y*2.:face.x*32.-face.y*6.;
  col=mix(paper,ink(phase),stroke(phase));
  vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
- col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(border.x,border.y)));
+ col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(min(border.x,border.y),min(seamPx.x,seamPx.y))));
  }else{
  float light=.48+.34*abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
  col=(kind<2.5?vec3(.78,.78,.74):vec3(.26,.23,.20))*light;
@@ -119,11 +124,14 @@ void main(){
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
     function init(){
       program=G.createProgram(vertex,fragment);
-      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil music cutA cutB lockEye lockRight lockUp lockBack'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
       vao=G.createVertexArray();gl.bindVertexArray(vao);
-      const n=({mini:64,tile:40,home:80})[ctx.quality]||144,points=[],faces=[];
+      const n=({mini:64,tile:40,home:80})[ctx.quality]||192,points=[],faces=[];
       for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
-        points.push((x/n-.5)*8,(y/n-.5)*7,0);
+        // Outer cells carry the desk out to the horizon; concentrate tessellation on the print.
+        const u=x===0?-20:x===n?20:(x/n-.5)*3.9;
+        const v=y===0?-18:y===n?28:(y/n-.5)*4.2+.67;
+        points.push(u,v,0);
         const a=y*(n+1)+x,b=a+n+1;
         if(x<n && y<n)faces.push(a,a+1,b,b,a+1,b+1);
       }
@@ -174,7 +182,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const energy=clamp((audio.bass||0)*.5+(audio.section==='drop'?.55:audio.section==='build'?.27:0));
         const active=ease((b-76)/24)*(1-ease((b-194)/30))+ .08*ease((b-194)/30)*(1-ease((b-280)/24));
         const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
-        let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*61:i===5?122-ease(p)*119:i===6?3:122;
+        let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*107:i===5?168-ease(p)*165:i===6?3:168;
         if(posed||opts.handoff||i!==previousChapter)snareRow=0;
         previousChapter=i;
         if(i===1||i===5){
@@ -192,7 +200,20 @@ void main(){color=texture(sheet,v_uv);}`);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
         if(i===4){
           const half=.041*ease(p*10)*(1-ease((p-.90)/.10));
-          if(half>.0001)for(let j=0;j<3;j++)box(1,endpoint(j,0),endpoint(j,1),half,half);
+          if(half>.0001){
+            vector('lockEye',lock.eye);vector('lockRight',lock.right);vector('lockUp',lock.up);vector('lockBack',lock.back);
+            // Intersect adjoining beams with complementary mitre planes through the reading eye.
+            const cuts=corners.map((v,j)=>{
+              const outgoing=unit(add(corners[(j+1)%3],v,-1)),incoming=unit(add(v,corners[(j+2)%3],-1));
+              const n=unit(add(outgoing,incoming));
+              return [...n,-dot(n,v)];
+            });
+            for(let j=0;j<3;j++){
+              vector('cutA',cuts[j]);vector('cutB',cuts[(j+1)%3].map(x=>-x));
+              const a=endpoint(j,0),b=endpoint(j,1),direction=unit(add(b,a,-1));
+              box(1,add(a,direction,-.13),add(b,direction,.13),half,half);
+            }
+          }
         }
         if(i<2||i>4){
           box(2,[-1.81,rail,.115],[1.81,rail,.115],.023,.024);
