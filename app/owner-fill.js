@@ -358,18 +358,14 @@ async function presaveGenerated(o, username, password) {
   const site = vaultMod.siteKeyOf(o.url);
   const key = `${o.url}\0${o.formKey || ''}`;
   let byForm = presavedByForm.get(o.wc);
-  const prevId = byForm?.get(key);
-  const prev = prevId ? v.listFor(site).find(l => l.id === prevId) : null;
-  const dup = username ? v.listFor(site).find(l => l.username === username && (!prev || l.id !== prev.id)) : null;
-  let saved;
-  if (prev && dup) {
-    saved = await v.save({ id: dup.id, origin: o.url, username, password });
-    if (typeof v.remove === 'function') await v.remove(prev.id);
-  } else if (prev) {
-    saved = await v.save({ id: prev.id, origin: o.url, username, password });
-  } else {
-    saved = await v.save({ origin: o.url, username, password });
-  }
+  const prevId = byForm?.get(key), rows = v.listFor(site);
+  const prev = prevId ? rows.find(l => l.id === prevId) : null;
+  // Never over a login this form did not presave: on a change-password form the owner still needs the saved one, and the
+  // site has not accepted the new one yet. Submit asks before it replaces (autofill.js offerSave).
+  const free = u => !rows.some(l => l.username === u && l.id !== prev?.id);
+  const name = username && free(username) ? username : free('') ? '' : null;
+  if (name === null) return null;
+  const saved = await v.save({ ...(prev ? { id: prev.id } : {}), origin: o.url, username: name, password });
   if (saved?.id) {
     watchTab(o.wc);
     if (!byForm) { byForm = new Map(); presavedByForm.set(o.wc, byForm); }
@@ -935,6 +931,19 @@ if (require.main === module) {
         assert.equal(s2.id, s1.id);
         assert.equal(store.get(s1.id).username, 'ann@signup.test');
         assert.equal(store.get(s1.id).password, 'eee5ee-fff6ff-ggg7Hh');
+
+        // A login the form did not presave is never overwritten: the generated one is kept beside it, or not presaved at all
+        store.clear();
+        const old = await mockVault.save({ origin: 'https://signup.test', username: 'ann@signup.test', password: 'current-pw' });
+        const ctxC = { P: { id: 'reg' }, wc: wcB, url: 'https://signup.test/account/password', formKey: '7' };
+        const s3 = await presaveGenerated(ctxC, 'ann@signup.test', 'jjj2jj-kkk3kk-mmm4Nn');
+        assert.equal(store.get(old.id).password, 'current-pw', 'the saved password survives a pick on a change-password form');
+        assert.deepEqual([s3.username, s3.password], ['', 'jjj2jj-kkk3kk-mmm4Nn']);
+        assert.equal((await presaveGenerated(ctxC, 'ann@signup.test', 'ppp5pp-qqq6qq-rrr7Ss')).id, s3.id, 'a second pick still replaces its own presave');
+        assert.equal(store.size, 2);
+        const wcC = new EventEmitter(); // another form meets both names taken: nothing is presaved, nothing is lost
+        assert.equal(await presaveGenerated({ ...ctxC, wc: wcC, formKey: '8' }, 'ann@signup.test', 'ttt8tt-uuu9uu-vvv2Ww'), null);
+        assert.deepEqual([store.get(old.id).password, store.get(s3.id).password, store.size], ['current-pw', 'ppp5pp-qqq6qq-rrr7Ss', 2]);
       } finally {
         vaultMod.of = origVaultOf;
         ss.of = origSsOf;

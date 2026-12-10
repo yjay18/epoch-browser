@@ -464,26 +464,20 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   if (op.wasRecentlyFilled(profile, origin, username, password)) return 'same-op';
   let known = vault.listFor(site).find(l => l.username === username);
   const presaved = await matchPresaved(profile, site, vault, password);
-  if (presaved) {
+  // A presaved copy beside another login with this username: that login is the owner's to replace, so ask as usual below
+  // and drop the copy once it has been replaced. The copy stays when they decline, so the generated password is not lost.
+  const spare = presaved && known && known.id !== presaved.id ? presaved : null;
+  if (presaved && !spare) {
     let changed = false;
     try {
-      if (username && presaved.username !== username) {
-        if (known && known.id !== presaved.id) {
-          await vault.save({ id: known.id, origin, username, password });
-          if (typeof vault.remove === 'function') await vault.remove(presaved.id);
-        } else {
-          known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username };
-        }
-        changed = true;
-      } else if (!known) {
-        known = presaved;
-      }
+      if (username && presaved.username !== username) { known = await vault.save({ id: presaved.id, origin, username, password }) || { ...presaved, username }; changed = true; }
+      else known = presaved;
     } catch (e) {
       if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
       return 'failed';
     }
     if (!(await op.available(profile))) return changed ? 'updated' : 'same';
-  } else if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
+  } else if (!spare && known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
     const who = username ? username.slice(0, 80) : 'this site';
@@ -521,8 +515,9 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
       try { return await pending; }
       finally { if (pendingOpSaves.get(key) === pending) pendingOpSaves.delete(key); }
     }
-    if (choice !== 'save') return 'dismissed';
+    if (choice !== 'save') { if (spare) rememberPresaved(profile, site, spare.id); return 'dismissed'; }
     await vault.save({ origin, username, password });
+    if (spare) await vault.remove(spare.id);
     return known ? 'updated' : 'saved';
   } catch (e) { // no Keychain, vault full: nothing saved, nothing logged
     if (e && e.code === 'locked' && pc.notify) pc.notify({ title: 'Dot · login vault', body: 'Not saved: the macOS Keychain did not unlock the vault · try again' });
@@ -860,6 +855,22 @@ if (require.main === module) {
           assert.equal(preStore.size, 1, 'exactly one login left after submit');
           assert.equal(preStore.get(p1.id).username, 'new@signup.test', 'presaved login username updated in place');
           assert.equal(preStore.get(p1.id).password, genPw);
+
+          // Another login already has the submitted username: it is replaced only when the owner says so, and declining keeps both.
+          const old = await preVault.save({ origin: 'https://change.test', username: 'ann', password: 'current-pw' });
+          const spare = await preVault.save({ origin: 'https://change.test', username: '', password: genPw });
+          rememberPresaved(PA, 'change.test', spare.id);
+          const askChange = asked.length, was = answer;
+          answer = 'not-now';
+          assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://change.test', username: 'ann', password: genPw }), 'dismissed');
+          assert.equal(asked.length, askChange + 1, 'replacing a saved password asks first');
+          assert.match(asked.at(-1).text, /^update the saved password for ann\?$/);
+          assert.deepEqual([preStore.get(old.id).password, preStore.get(spare.id).password], ['current-pw', genPw], 'declining loses neither password');
+          answer = 'save';
+          preVault.save = (save => async l => save(l.id ? l : { ...l, id: [...preStore.values()].find(r => r.origin === l.origin && r.username === (l.username || ''))?.id }))(preVault.save); // the real vault keys a login by origin and username
+          assert.equal(await offerSave({ profile: PA, tabId: 5, origin: 'https://change.test', username: 'ann', password: genPw }), 'updated');
+          assert.deepEqual([preStore.get(old.id).password, preStore.has(spare.id)], [genPw, false], 'accepting replaces the login and drops the presaved copy');
+          answer = was;
 
           // With 1Password on: username still updates in Dot and the 1Password save card is still offered.
           op.available = async () => true;
