@@ -73,7 +73,8 @@ void main(){
  paper+=.026*grain+.008*(noise(floor(q*vec2(180.,850.)))-.5);
  vec3 col=paper;
  if(kind<.5){
- vec2 uv=turn(turn(turn(q,vec2(-.76,.18),twist),vec2(.04,-.10),-.93*twist),vec2(.80,.15),twist);
+ vec2 uv=q;
+ if(twist>0.)uv=turn(turn(turn(q,vec2(-.76,.18),twist),vec2(.04,-.10),-.93*twist),vec2(.80,.15),twist);
  float row=(uv.y+1.00)*46.;
  float index=floor(row+.5);
  float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
@@ -81,14 +82,18 @@ void main(){
  float endDist=length(vec2(abs(uv.x)-1.67,(row-index)/46.));
  float bead=(1.-smoothstep(.0012,.0038,endDist))*step(index+travel,rows)*step(0.,index);
  col=mix(col,ink(row),max(bead,stroke(row)*max(mark,pencil*.25)));
+ if(density>0.){
  float second=(uv.y+.18*uv.x+.94)*(33.+density*12.);
  col=mix(col,ink(second+1.),stroke(second)*min(1.,density*4.));
+ }
+ if(rings>0.){
  vec2 r=turn(q,vec2(0.,.04),.42+.44*music);
  vec3 sides=vec3(-r.y-.13,.86*r.x+.49*r.y-.16,-.91*r.x+.41*r.y-.18);
  float m=max(sides.x,max(sides.y,sides.z));
  float distance=m+log(dot(exp((sides-m)*13.),vec3(1.)))/13.;
  float ring=distance*61.;
- if(rings>0. && distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
+ if(distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
+ }
  col*=1.-.17*exp(-abs(q.y-rail-.043)*54.);
  float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
  col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
@@ -166,6 +171,13 @@ void main(){color=texture(sheet,v_uv);}`);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
         const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b);
+        const pageDive=opts.handoff?.role==='in'?1-ease((opts.handoff.p-.72)/.28):0;
+        if(pageDive){
+          const yaw=-.32*(1-pageDive),elevation=cam.tilt+(1.54-cam.tilt)*pageDive;
+          cam.back=[Math.sin(yaw)*Math.cos(elevation),-Math.cos(yaw)*Math.cos(elevation),Math.sin(elevation)];
+          cam.right=unit(cross([0,0,1],cam.back));cam.up=cross(cam.back,cam.right);
+          cam.eye=add([0,-.57+.20*pageDive,.06*(1-pageDive)],cam.back,cam.zoom+(1.55-cam.zoom)*pageDive);
+        }
         const budget=({tile:115200,mini:360000,home:920000})[ctx.quality]||w*h;
         const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.round(w*scale),ih=Math.round(h*scale);
         surface.resize(iw,ih);surface.bind();
@@ -194,7 +206,7 @@ void main(){color=texture(sheet,v_uv);}`);
         const rail=i>1&&i<5?2.3:row/46-1.00;
         const params={aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
           twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
-          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:0};
+          rail,nib,music:energy,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:pageDive};
         for(const [k,v] of Object.entries(params))scalar(k,v);
         vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
         gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
@@ -215,7 +227,7 @@ void main(){color=texture(sheet,v_uv);}`);
             }
           }
         }
-        if(i<2||i>4){
+        if((i<2||i>4) && pageDive<.999){
           box(2,[-1.81,rail,.115],[1.81,rail,.115],.023,.024);
           box(3,[nib-.048,rail,.12],[nib+.048,rail,.12],.048,.043);
           box(2,[nib,rail-.042,.103],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
