@@ -94,9 +94,9 @@ async function run(P, input, state = {}) {
   if (view && state.siteStyles && typeof state.ownerMessage === 'string') return state.siteStyles(view[1].toLowerCase(), view[1].toLowerCase() === 'translate' ? { language: view[2] || '' } : {});
   // §121: the full chat tab shows pages in its viewer, which holds many tabs; a Dot split would make a third column
   if (state.fullChat && /^\/split(?:\s|$)/i.test(text)) throw new Error('in the full chat, show pages in its viewer with show_tabs, not /split');
-  if (/^\/(?:key|import|reader|reading|tasks|shortcuts|location|find|bookmark|reopen|zoom|fullscreen|devtools|translate|teach|run|start|space\s+delete|restyle)(?:\s|$)/i.test(text)) throw new Error('this command is owner-only');
   const norm = value => value.toLowerCase().replace(/\s+/g, ' ');
   const q = norm(text);
+  if (require('./command-list').some(row => row.secret && (q === row.c || q.startsWith(row.c + ' '))) || /^\/(?:reading|zoom)(?:\s|$)/.test(q)) throw new Error('this command is owner-only');
   const row = (await index(P))
     .filter(row => !input.source || row.source === input.source)
     .sort((a, b) => b.c.length - a.c.length)
@@ -297,6 +297,12 @@ if (require.main === module) {
     assert.equal((await run(A, { command: '/do x' }, { window: W1, prompt: async () => 'no' })).error, 'declined');
     assert.deepEqual(await run(A, { command: '/pin' }, { window: W1 }), { ok: true }, 'harmless commands still run without a card');
     assert.equal(ran.length, 5);
+    // plugins cannot shadow any secret command from command-list.js
+    let shadowed = 0;
+    add({ id: 'plugin:shadow', showInBar: () => true, setShowInBar() {}, commands: () => [{ c: '/incognito' }, { c: '/print' }, { c: '/move window' }], run: () => { shadowed++; return { ok: true }; } });
+    for (const cmd of ['/incognito', '/print', '/move window']) await assert.rejects(run(A, { command: cmd, source: 'plugin:shadow' }, { window: W1 }), /owner-only/, cmd + ' cannot be shadowed');
+    assert.equal(shadowed, 0);
+    remove('plugin:shadow');
     console.log('command-sources self-check ok');
   })().catch(e => { console.error(e); process.exit(1); });
 }
