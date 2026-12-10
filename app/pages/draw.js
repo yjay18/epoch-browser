@@ -580,7 +580,7 @@ async function mount(root, api, id, { page = false } = {}) {
       if (yours) grid.append(add);
       for (const item of items) {
         const box = section === 'Stickers' ? null : C.union(item.elements);
-        const wide = !!box && box.w > 0 && box.w >= box.h * 2;
+        const wide = !!box && box.w >= 240 && box.w >= box.h * 2; // a small label or button reads fine in a square tile
         const b = el('button', wide ? 'draw-lib-item draw-lib-wide' : 'draw-lib-item'), img = el('img');
         b.type='button'; b.title=item.name; b.setAttribute('aria-label',item.name);
         img.alt=''; img.draggable=false; b.draggable=true; b.append(img); grid.append(b);

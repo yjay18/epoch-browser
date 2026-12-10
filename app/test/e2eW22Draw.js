@@ -158,7 +158,7 @@ module.exports = async ({ S, check, until, tabs, loaded, P0, mainExports }) => {
         check('314 Address selects target '+paper,!!await until(()=>tabs.wcOf(deepTab).executeJavaScript('window.DotDraw?.state().selected.includes('+JSON.stringify(nodes[2].id)+')')));
         tabs.close(deepTab,{quiet:true});opened.splice(opened.indexOf(deepTab),1);tabs.activate(tab);view.focus();
         await click('Add');await until(()=>run("!!document.querySelector('.notes-menu:popover-open')"));await shot('add');await press('Escape');
-        const src=docs.openDrawing(W,MAIN).tabId;tabs.activate(tab);
+        const src=docs.openDrawing(W,MAIN).tabId;tabs.activate(tab);W.win.emit('focus'); // a drag starts in the frontmost window; hidden windows never get the event
         const bounds=W.win.getContentBounds(), pane=tabs.viewOf(tab).getBounds();
         const payload={ids:[src],screenX:bounds.x+pane.x+pane.width/2,screenY:bounds.y+pane.y+pane.height/2};
         const move=await S('dot.tabs.dragMove('+JSON.stringify(payload)+')');
