@@ -1708,7 +1708,7 @@ function createManager(o) {
     isInternalSender, homeTab, homeState, homeRun, pageFor, viewOf, detach, openerOf: id => (tabs.get(id) || {}).opener ?? null,
     refreshBackgrounds, idOf, noteBlocked, downloadStarted, owns, has: id => tabs.has(id), dispose,
     setMeta, split, unsplit, swapSplit, setSplitRatio, splitOf, splitDrag, isSplitter, recentTab, // pass D1 (25.2, 25.5)
-    move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, setVolume, // 27.2; setVolume §195
+    move, moveBy, canMove, moveGroup, movesOf: id => tabs.get(id)?.moves || 0, pin, group, addToGroup, ungroup, dissolveGroup, updateGroup, groups, groupOf, setMuted, setVolume, volumeOf: id => tabs.get(id)?.volume ?? null, // 27.2; setVolume §195
     discard, resourceTabs,
     resumeFocus(id,url){const t=tabs.get(id);if(t?.internal==='focus'){t.internal=null;replaceView(t,url);return true;}return false;},
     forgetSpace(space) { if (sp.has(space)) return false; for (const t of tabs.values()) if (t.space === space) close(t.id, { quiet: true }); lastActive.delete(space); lastWeb.delete(space); return true; },
@@ -1749,7 +1749,7 @@ function managerOf(wcOrTabId) {
   return null;
 }
 /** §195: the volume (0..1) of the tab showing wc, or null when untouched. */
-function volumeOf(wc) { const m = managerOf(wc), id = m ? m.idOf(wc) : null, t = id == null ? null : m.list().tabs.find(x => x.id === id); return t?.volume != null ? t.volume / 100 : null; }
+function volumeOf(wc) { const m = managerOf(wc), id = m ? m.idOf(wc) : null; return id == null ? null : m.volumeOf(id); }
 /** Tab id of a WebContents (or webContents id), in any window. @returns {number|null} */
 function idOf(wc) { for (const m of managers) { const id = m.idOf(wc); if (id != null) return id; } return null; }
 /** Counts one blocked request on the page in that WebContents (blocker.js); its bar hears about it within 250 ms. */
@@ -3089,6 +3089,17 @@ if (require.main === module) {
         T.navigate(T.activeId(), 'https://newer-page.test/');
         assert.equal(destination.isDestroyed(), false, 'new web navigation leaves the fixed Home dashboard intact');
       } finally { T.dispose(); profiles.windowOf = windowOf; D.of.drop(profile.id); Home.of.drop(profile.id); fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+    {
+      const V = createManager({ ...base, spaces: mkSpaces(['home', 'work'], 'vol-'), onChange() {} });
+      try {
+        const a = V.create({ url: 'https://music.test/', space: 'home' });
+        const b = V.create({ url: 'https://work.test/', space: 'work', activate: false });
+        assert.equal(V.setVolume(a, 0.3), true);
+        assert.equal(volumeOf(V.wcOf(a)), 0.3);
+        V.activate(b);
+        assert.equal(volumeOf(V.wcOf(a)), 0.3, 'per-tab volume persists in background spaces');
+      } finally { V.dispose(); }
     }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');
