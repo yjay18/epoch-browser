@@ -88,9 +88,11 @@
     return () => { wc.removeListener('before-mouse-event', request); wc.removeListener('before-input-event', request); gone(); wc.removeListener('did-start-navigation', reset); wc.removeListener('render-process-gone', gone); wc.removeListener('destroyed', gone); };
   }
   function menuItems(id, params, P) {
-    if (!params.selectionText?.trim() || params.isEditable || params.frame && params.frame !== require('./tabs').of(P)?.wcOf(id)?.mainFrame) return [];
-    const W = ctx?.windows().find(W => W.profile === P && W.tabs.has(id)), wc = W?.tabs.wcOf(id), document = wc && require('./page-document').snapshot(wc);
-    return W ? [{ label: 'Read aloud', click: () => { if (require('./page-document').current(W.tabs.wcOf(id), document)) start(W, id).catch(() => {}); } }] : [];
+    if (!params.selectionText?.trim() || params.isEditable) return [];
+    const W = ctx?.windows().find(W => W.profile === P && W.tabs.has(id)), wc = W?.tabs.wcOf(id);
+    if (!W || !wc || params.frame && params.frame !== wc.mainFrame) return [];
+    const document = require('./page-document').snapshot(wc);
+    return [{ label: 'Read aloud', click: () => { if (require('./page-document').current(W.tabs.wcOf(id), document)) start(W, id).catch(() => {}); } }];
   }
   function register(c) {
     ctx = c;

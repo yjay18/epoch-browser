@@ -219,6 +219,20 @@ async function ipcBoundaries() {
   }
 }
 
-async function main() { routes(); extraction(); settings(); await chatReplyDelivery(); await voiceLoop(); await noDevices(); await realtimeWire(); await realtimeEvents(); await ipcBoundaries(); console.log('wave5-voice checks ok'); }
+function readAloudMultiWindow() {
+  const ra = require('../read-aloud'), tabs = require('../tabs'), origOf = tabs.of;
+  const f1 = { id: 'main-1' }, f2 = { id: 'main-2' }, sub2 = { id: 'sub-2' };
+  const wc1 = { mainFrame: f1, getURL: () => 'https://one.test/', isDestroyed: () => false };
+  const wc2 = { mainFrame: f2, getURL: () => 'https://two.test/', isDestroyed: () => false };
+  const W1 = { profile: P, tabs: { has: id => id === 1, wcOf: id => id === 1 ? wc1 : null } };
+  const W2 = { profile: P, tabs: { has: id => id === 2, wcOf: id => id === 2 ? wc2 : null } };
+  tabs.of = () => W1.tabs;
+  try {
+    ra.register({ handle() {}, windows: () => [W1, W2] });
+    assert.equal(ra.menuItems(2, { selectionText: 'Hello world', isEditable: false, frame: f2 }, P).length, 1, 'Read aloud menu item appears for main-frame selection in a second window');
+    assert.equal(ra.menuItems(2, { selectionText: 'Hello world', isEditable: false, frame: sub2 }, P).length, 0, 'Read aloud still refuses subframe selection in a second window');
+  } finally { tabs.of = origOf; }
+}
+async function main() { routes(); extraction(); settings(); await chatReplyDelivery(); await voiceLoop(); await noDevices(); await realtimeWire(); await realtimeEvents(); await ipcBoundaries(); readAloudMultiWindow(); console.log('wave5-voice checks ok'); }
 module.exports = { main };
 if (require.main === module) main().catch(e => { console.error(e); process.exitCode = 1; });
