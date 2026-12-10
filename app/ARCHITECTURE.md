@@ -14906,3 +14906,5 @@ The seventh Paradox act mounts cut-card architecture on the leaves of a cloth ha
 ## 330. Plotter lines
 
 Act VIII draws two ruled families on cream with an orthographic pen carriage. Three bars align at the middle of the triangle chapter. The book opens onto the ruled sheet before the tower returns.
+
+Pass 2 of §330 draws a tessellated Gaussian height field and three square beams through the same perspective camera and depth buffer. The ink follows scalar fields in sheet coordinates. Face-local hatch coordinates clip at each beam edge. The tower handover colours registered facets and lifts a wet edge up the sky.

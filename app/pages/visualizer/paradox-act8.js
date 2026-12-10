@@ -1,4 +1,4 @@
-// Orthographic plotter. Each scan line is a graph in paper coordinates.
+// Perspective plotter on an embossed cotton sheet.
 (function () {
   'use strict';
   const chapters=['last','ruling','relief','interference','triangle','lift','blank'];
@@ -10,208 +10,190 @@
     const i=cuts.findIndex((v,j)=>j>0 && v>b)-1;
     return {i,p:(b-cuts[i])/(cuts[i+1]-cuts[i]),b};
   }
+  const add=(a,b,k=1)=>a.map((v,i)=>v+k*b[i]);
+  const unit=a=>a.map(v=>v/Math.hypot(...a));
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
   function camera(b){
-    const orbit=ease((b-142)/32)*(1-ease((b-252)/36));
-    return {tilt:.075+.044*Math.sin(b*.027)+orbit*.085*Math.sin((b-144)*.042),
-      zoom:1+.047*Math.sin(b*.031)+.086*ease((b-72)/26)*(1-ease((b-141)/25))};
+    const hero=ease((b-16)/65)*(1-ease((b-302)/54));
+    const orbit=ease((b-188)/24)*(1-ease((b-277)/28));
+    const tilt=.54+.15*(1-hero)+.05*Math.sin((b-244)*.035);
+    const yaw=-.32+.12*Math.sin((b-244)*.025)+orbit*.59*Math.sin((b-244)*.036);
+    const zoom=3.65-1.65*hero+.045*Math.sin((b-244)*.044);
+    const back=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)];
+    const right=unit(cross([0,0,1],back)),up=cross(back,right);
+    const target=[.08*Math.sin((b-244)*.033),-.53*(1-ease((b-24)/80))-.04, .06];
+    return {eye:add(target,back,zoom),right,up,back,zoom,tilt};
   }
-  function field(x,row,s,f,energy){
-    const {i,p,b}=s;
-    // Heights are above the paper plane. Orthographic foreshortening divides
-    // both axes by the plane scale, leaving height times tan(rake).
-    const rake=.70+.12*Math.sin(b*.032)-.16*ease((b-144)/24)*(1-ease((b-206)/20));
-    const rise=i<2?0:i===2?ease(p*3):i===5?1-ease(p):i===6?0:1;
-    // Map each vertical chord of an ellipse onto itself. The fractional
-    // transform compresses the far wall of the well without folding a row.
-    function emboss(cx,cy,rx,ry,power){
-      const dx=(x-cx)/rx;
-      if(Math.abs(dx)>=1)return 0;
-      const chord=ry*Math.sqrt(1-dx*dx),u=(row-cy)/chord;
-      if(Math.abs(u)>=1)return 0;
-      const a=power*Math.sqrt(1-dx*dx)*rise*Math.tan(rake)*(.91+.04*Math.sin(b*.14)+.04*energy);
-      return chord*a*(1-u*u)/(1+a*u);
-    }
-    const relief=emboss(-.59,.015,.61,.58,.70)+emboss(.56,-.11,.48,.53,-.74)+
-      emboss(.77,.43,.27,.15,.46*ease((b-105)/20));
-    const swirl=ease((b-144)/18)*(1-ease((b-275)/42));
-    const part=ease((b-199)/22)*(1-ease((b-267)/22));
-    const diversion=.39*part*Math.exp(-2.8*x*x)*Math.tanh(12*row)*(1-Math.abs(row)/.83);
-    return (f?.93*row+.10*x:row)+relief*(1-.64*part)+.72*(diversion+
-      swirl*.046*Math.sin(5*x+3*row+b*.072)*Math.cos(2*x-row));
+  const lock=camera(244),corners=[[-.56,-.39],[-.36,.41],[.58,.075]];
+  function endpoint(j,end){
+    const [x,y]=corners[(j+end)%3],depth=1.30+j*.17+.08*end;
+    return add(add(add(lock.eye,lock.back,-depth),lock.right,x*depth/2.65),lock.up,y*depth/2.65);
   }
-  // A radial twist preserves its radius and adds a radius-dependent angle.
-  // Three disjoint disks keep all three vortex maps one-to-one.
-  function flow(x,y,amount){
-    if(!amount)return [x,y];
-    const cx=x<-.34?-.82:x>.34?.81:0,cy=x<-.34?.23:x>.34?-.23:.04;
-    const dx=x-cx,dy=y-cy,r=(dx*dx+dy*dy)/.1024;
-    if(r>=1)return [x,y];
-    const a=amount*(1-r)*(1-r)*(cx===0?-1:1),c=Math.cos(a),s=Math.sin(a);
-    return [cx+c*dx-s*dy,cy+s*dx+c*dy];
-  }
-  const vertices=[[-.50,-.29],[0,.49],[.50,-.29]];
-  function barPoint(j,end,p){
-    const [x,y]=vertices[(j+end)%3],angle=.74*Math.sin((p-.5)*Math.PI);
-    const depth=(j-1)*.34+end*.15;
-    return [x*Math.cos(angle)+depth*Math.sin(angle),y];
-  }
+  const heightGL=`
+float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;return exp(-dot(d,d));}
+float height(vec2 q){return relief*(.47*bump(q,vec2(-.52,.04),vec2(.43,.48))
+ -.46*bump(q,vec2(.53,-.06),vec2(.32,.36))-.10*bump(q,vec2(.53,-.06),vec2(.115))
+ +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
+  const vertex=`#version 300 es
+precision highp float;
+layout(location=0) in vec3 point;
+uniform vec3 eye,right,up,back,origin,axisA,axisB,axisC;
+uniform float aspect,relief,shoulder,kind;
+out vec3 world,local;
+${heightGL}
+void main(){
+ local=point;
+ world=kind<.5?vec3(point.xy,height(point.xy)):origin+axisA*point.x+axisB*point.y+axisC*point.z;
+ vec3 v=world-eye;
+ float w=-dot(v,back);
+ gl_Position=vec4(2.65*dot(v,right)/aspect,2.65*dot(v,up),w*.99-.10,w);
+}`;
+  const fragment=`#version 300 es
+precision highp float;
+in vec3 world,local;
+uniform vec3 accent;
+uniform float kind,seed,rows,twist,density,rings,rail,nib,evening,wet,pencil;
+out vec4 color;
+float noise(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
+vec2 turn(vec2 p,vec2 c,float gain){
+ vec2 d=p-c;float a=gain*exp(-dot(d,d)*5.5);
+ return c+mat2(cos(a),sin(a),-sin(a),cos(a))*d;
+}
+float stroke(float phase){
+ float w=max(.0001,fwidth(phase)),d=abs(fract(phase+.5)-.5);
+ return (1.-smoothstep(.032,.032+w,d))*(1.-smoothstep(.32,.85,w));
+}
+vec3 ink(float phase){return mod(floor(phase+.5),4.)<1.?accent:vec3(.11,.068,.045);}
+void main(){
+ vec2 q=world.xy;
+ float grain=noise(floor(q*1950.)+seed)-.5;
+ vec3 normal=normalize(cross(dFdx(world),dFdy(world)));
+ vec3 paper=vec3(.965,.889,.746)*(1.+.113*(dot(normal,normalize(vec3(-.6,.48,.65)))-.65)+.08*min(0.,world.z)-.055*evening);
+ paper+=.026*grain+.008*(noise(floor(q*vec2(180.,850.)))-.5);
+ vec3 col=paper;
+ if(kind<.5){
+ vec2 uv=turn(turn(turn(q,vec2(-.76,.18),twist),vec2(.04,-.10),-.93*twist),vec2(.80,.15),twist);
+ float row=(uv.y+1.00)*46.;
+ float index=floor(row+.5);
+ float travel=clamp((uv.x+1.67)/3.34,0.,1.);if(mod(index,2.)>0.)travel=1.-travel;
+ float mark=step(0.,index)*step(index+travel,rows)*step(abs(uv.x),1.67);
+ col=mix(col,ink(row),stroke(row)*max(mark,pencil*.25));
+ float second=(uv.y+.18*uv.x+.94)*(33.+density*12.);
+ col=mix(col,ink(second+1.),stroke(second)*min(1.,density*4.));
+ vec2 r=turn(q,vec2(0.,.04),.64);
+ vec3 sides=vec3(-r.y-.13,.86*r.x+.49*r.y-.16,-.91*r.x+.41*r.y-.18);
+ float m=max(sides.x,max(sides.y,sides.z));
+ float distance=m+log(dot(exp((sides-m)*13.),vec3(1.)))/13.;
+ float ring=distance*61.;
+ if(rings>0. && distance<rings)col=mix(paper,ink(ring),stroke(ring)*smoothstep(-.005,.003,distance));
+ col*=1.-.17*exp(-abs(q.y-rail-.043)*54.);
+ float pool=1.-smoothstep(.002,.006,length(q-vec2(nib,rail)));
+ col=mix(col,mix(vec3(.10,.06,.04),vec3(.91,.70,.49),wet),pool);
+ float edge=max(abs(q.x)-1.77,abs(q.y-.29)-1.32)+.002*grain;
+ vec3 wood=vec3(.57,.376,.214)+.027*sin(q.y*201.+3.*sin(q.x*2.+q.y*18.))+.03*grain;
+ col=mix(col,wood*(1.-.23*exp(-max(edge,0.)*38.)),smoothstep(-.001,.001,edge));
+ }else if(kind<1.5){
+ vec3 d=abs(local);bool cap=d.x>.9999;bool side=d.y>.9999 && !cap;
+ vec2 face=cap?local.yz:side?local.xz:local.xy;
+ float phase=cap?face.x*7.:side?face.x*44.+face.y*2.:face.x*32.-face.y*6.;
+ col=mix(paper,ink(phase),stroke(phase));
+ vec2 border=(1.-abs(face))/max(fwidth(face),vec2(.0001));
+ col=mix(vec3(.09,.052,.03),col,smoothstep(.35,1.5,min(border.x,border.y)));
+ }else{
+ float light=.48+.34*abs(dot(normal,normalize(vec3(-.5,-.4,.8))));
+ col=(kind<2.5?vec3(.78,.78,.74):vec3(.26,.23,.20))*light;
+ }
+ color=vec4(col,1.);
+}`;
   function create(ctx){
-    const G=ctx.gl,gl=G.gl,seed=ctx.rand(),data=new Float32Array(500000);
+    const G=ctx.gl,gl=G.gl,seed=ctx.rand();
+    let surface;
+    let W=2,H=2,beat=0,posed=null,s=cue(0,360),program,vao,indices,depth,dw,dh;
+    const uniforms={};
+    const scalar=(k,v)=>gl.uniform1f(uniforms[k],v);
+    const vector=(k,v)=>gl.uniform3fv(uniforms[k],v);
     const review=new URLSearchParams(location.search).has('shots') && location.hash.includes('t=');
     const reviewLength=Number(new URLSearchParams(location.hash.slice(1)).get('acts'))||(ctx.mode==='home'?128:72);
-    let W=2,H=2,beat=0,posed=null,s=cue(0,360),count=0,program,vao,buffer,paper,material;
-    const ink=[.105,.075,.061],red=[.74,.19,.09],mono=[.36,.33,.31];
-    let aspect=1,tilt=0,zoom=1;
-    function project(x,y){return [(x+.12*y)*zoom/aspect,(y+tilt*x)*zoom];}
-    function vertex(pt,k,nx,ny,c){
-      data[count++]=pt[0]+k*nx;data[count++]=pt[1]+k*ny;
-      data[count++]=c[0];data[count++]=c[1];data[count++]=c[2];
+    function init(){
+      program=G.createProgram(vertex,fragment);
+      for(const k of 'eye right up back origin axisA axisB axisC aspect relief shoulder kind accent seed rows twist density rings rail nib evening wet pencil'.split(' '))uniforms[k]=gl.getUniformLocation(program,k);
+      vao=G.createVertexArray();gl.bindVertexArray(vao);
+      const n=({mini:64,tile:40,home:80})[ctx.quality]||144,points=[],faces=[];
+      for(let y=0;y<=n;y++)for(let x=0;x<=n;x++){
+        points.push((x/n-.5)*8,(y/n-.5)*7,0);
+        const a=y*(n+1)+x,b=a+n+1;
+        if(x<n && y<n)faces.push(a,a+1,b,b,a+1,b+1);
+      }
+      indices=faces.length;const start=points.length/3;
+      for(let i=0;i<8;i++)points.push(i&1?1:-1,i&2?1:-1,i&4?1:-1);
+      for(const [a,b,c,d] of [[0,1,2,3],[4,5,6,7],[0,2,4,6],[1,3,5,7],[0,1,4,5],[2,3,6,7]])faces.push(...[a,b,c,c,b,d].map(i=>start+i));
+      gl.bindBuffer(gl.ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(points),gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,G.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(faces),gl.STATIC_DRAW);
+      depth=G.createRenderbuffer();surface=G.createTarget(2,2,{type:"byte"});
     }
-    function segment(a,b,width,color){
-      const dx=(b[0]-a[0])*aspect,dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
-      const nx=-dy/l*width/aspect,ny=dx/l*width;
-      vertex(a,1,nx,ny,color);vertex(a,-1,nx,ny,color);vertex(b,1,nx,ny,color);
-      vertex(b,1,nx,ny,color);vertex(a,-1,nx,ny,color);vertex(b,-1,nx,ny,color);
+    function box(kind,a,b,width,height){
+      const axis=add(b,a,-1),side=unit(cross(axis,[0,0,1])),top=unit(cross(side,axis));
+      scalar('kind',kind);vector('origin',add(a,axis,.5));vector('axisA',axis.map(x=>x*.5));
+      vector('axisB',side.map(x=>x*width));vector('axisC',top.map(x=>x*height));
+      gl.drawElements(gl.TRIANGLES,36,gl.UNSIGNED_SHORT,indices*2);
     }
-    const line=(x,y,X,Y,w,c)=>segment(project(x,y),project(X,Y),w,c);
     return {
       resize(w,h){W=w;H=h;},pose(v){posed=v;},trace(){return [];},
       isMorphing(){return false;},isReadyForExit(){return true;},
       prepareHandoff(k,r){if(r==='in'){beat=0;s=cue(0,360);posed=null;}},
       get stats(){return {chapter:chapters[s.i],beat};},
       frame(audio,t,dt,opts={}){
-        if(!program){
-          program=G.createProgram('#version 300 es\nlayout(location=0) in vec2 pos;layout(location=1) in vec3 tint;out vec3 col;void main(){col=tint;gl_Position=vec4(pos,0,1);}',
-            '#version 300 es\nprecision highp float;in vec3 col;out vec4 o;void main(){o=vec4(col,1);}');
-          paper=G.createFullscreenProgram(`#version 300 es
-precision highp float;in vec2 v_uv;uniform vec4 view;uniform float edition;out vec4 o;
-float tooth(vec2 p){vec3 h=fract(vec3(p.xyx)*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);}
-void main(){
- vec2 uv=(v_uv*2.-1.)*vec2(view.x,1.)/view.z;
- vec2 q=vec2(uv.x-.12*uv.y,uv.y-view.y*uv.x)/(1.-.12*view.y);
- float grain=tooth(floor(q*1300.)+edition);
- float edge=max(abs(q.x)-1.57,abs(q.y)-.83)+.0018*(grain-.5);
- float wood=sin(q.y*230.+4.*sin(2.*q.x+q.y*25.))+sin(19.*q.y+sin(q.x));
- vec3 desk=vec3(.49,.339,.222)+.016*wood+.025*grain;
- desk*=1.-.26*exp(-max(edge,0.)*48.);
- vec3 sheet=vec3(.952,.909,.807)*(.995-.035*q.x+.017*q.y-.045*view.w);
- sheet+=.019*(grain-.5)+.007*(tooth(floor(q*vec2(85.,670.)))-.5);
- o=vec4(mix(sheet,desk,smoothstep(-.001,.001,edge)),1.);
-}`);
-          material=gl.getUniformLocation(paper,'view');
-          vao=G.createVertexArray();buffer=G.createBuffer();gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-          gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
-          gl.enableVertexAttribArray(1);gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
-        }
-
+        if(!program)init();
         const duration=opts.durationBeats||(review?reviewLength:ctx.mode==='home'?480:360);
         if(!posed && !opts.handoff)beat+=dt*(audio.bpm||120)/60;
         s=cue(beat,duration);
         if(posed){const i=Math.max(0,chapters.indexOf(posed.a)),p=clamp(posed.p??.5);s={i,p,b:cuts[i]+p*(cuts[i+1]-cuts[i])};}
         if(opts.handoff)s=cue(opts.handoff.role==='in'?0:360,360);
-        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H;
-        aspect=w/h;({tilt,zoom}=camera(b));
-        if(opts.handoff?.role==='in')zoom*=1+1.05*(1-ease((opts.handoff.p-.72)/.28));
-        count=0;
-        const accent=ctx.palette?.id==='mono'?mono:red;
-        gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
-        gl.disable(gl.BLEND);gl.disable(gl.DEPTH_TEST);gl.disable(gl.CULL_FACE);
-        gl.useProgram(paper);gl.uniform4f(material,aspect,tilt,zoom,ease((b-300)/60));
-        gl.uniform1f(gl.getUniformLocation(paper,'edition'),seed);G.drawFullscreen();
-        const energy=(audio.bass||0)*.62+(audio.section==='drop'?.36:audio.section==='build'?.18:0);
-        const rows=i===0?2+p:i===1?3+p*56:i===2?59+ease(p)*47:i===5?106-ease(p)*103:i===6?3:106;
-        const pitch=1.36/106;
-        let tip=[0,0],lift=0;
-        const twist=ease((b-144)/16)*(1-ease((b-210)/18))*(.79+.18*Math.sin(b*.11)+.16*energy);
-        for(let f=0;f<2;f++){
-          const n=f?Math.floor(85*ease((b-144)/32)*(1-ease((b-210)/54))):Math.ceil(rows);
-          for(let j=0;j<n;j++){
-            const row=-.68+j*pitch,reverse=j%2===1;
-            const progress=!f && j===n-1?(rows-j):1;
-            const traverse=Math.min(1,progress/.88),transfer=ease((progress-.88)/.12);
-            const length=2.86*traverse,start=reverse?1.43:-1.43;
-            const steps=({tile:24,mini:36,home:56})[ctx.quality]||80;
-            let x=start,y=field(x,row,s,f,energy),last=flow(x,y,twist);
-            for(let k=1;k<=steps;k++){
-              const X=start+(reverse?-1:1)*length*k/steps,Y=field(X,row,s,f,energy);
-              const next=flow(X,Y,twist);
-              const split=i===4?ease(p*8)*(1-ease((p-.88)/.12)):0;
-              if(!split || Y<-.37*split || Y>(.64*split-1.42*Math.abs(X)))
-                line(last[0],last[1],next[0],next[1],.00105,(f||j%10<3)?accent:ink);
-              x=X;y=Y;last=next;
-            }
-            if(!f){tip=[x,y+transfer*pitch];lift=Math.sin(transfer*Math.PI);}
-          }
+        const {i,p,b}=s,w=opts.outW||W,h=opts.outH||H,cam=camera(b);
+        const budget=({tile:115200,mini:360000,home:920000})[ctx.quality]||w*h;
+        const scale=Math.min(1,Math.sqrt(budget/(w*h))),iw=Math.round(w*scale),ih=Math.round(h*scale);
+        surface.resize(iw,ih);surface.bind();
+        if(dw!==iw||dh!==ih){
+          gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+          gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,iw,ih);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+          dw=iw;dh=ih;
         }
+        gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LEQUAL);
+        gl.clearColor(.55,.38,.24,1);gl.clearDepth(1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+        gl.useProgram(program);gl.bindVertexArray(vao);
+        for(const k of ['eye','right','up','back'])vector(k,cam[k]);
+        const energy=clamp((audio.bass||0)*.5+(audio.section==='drop'?.55:audio.section==='build'?.27:0));
+        const active=ease((b-76)/24)*(1-ease((b-194)/30))+ .08*ease((b-194)/30)*(1-ease((b-280)/24));
+        const swirl=ease((b-144)/16)*(1-ease((b-207)/25));
+        let rows=i===0?2+p:i===1?3+p*58:i===2?61+ease(p*2)*61:i===5?122-ease(p)*119:i===6?3:122;
+        if(audio.snare?.hit && (i===1||i===5))rows+=1;
+        const row=Math.floor(rows),fraction=rows-row,nib=(row%2?1-fraction:fraction)*3.34-1.67;
+        const rail=i>1&&i<5?2.3:row/46-1.00;
+        const params={aspect:w/h,kind:0,seed,relief:active*(.78+.48*energy),shoulder:ease((b-105)/18),rows,
+          twist:swirl*(.53+.84*energy),density:swirl*(.52+.48*energy),rings:2.4*ease((b-208)/21)*(1-ease((b-272)/16)),
+          rail,nib,evening:ease((b-310)/50),wet:audio.hat?.hit?1:0,pencil:opts.handoff?.role==='in'?1:0};
+        for(const [k,v] of Object.entries(params))scalar(k,v);
+        vector('accent',ctx.palette?.id==='mono'?[.34,.31,.29]:[.67,.17,.074]);
+        gl.drawElements(gl.TRIANGLES,indices,gl.UNSIGNED_SHORT,0);
         if(i===4){
-          // A square beam runs along each of three projected cube axes.
-          // Its two visible faces meet on the ridge nearest the reading camera.
-          const angle=.74*Math.sin((p-.5)*Math.PI);
-          const axes=vertices.map(([x,y],j)=>{
-            const v=vertices[(j+1)%3];
-            return [(v[0]-x)*Math.cos(angle)+.15*Math.sin(angle),v[1]-y];
-          });
-          const half=.092*ease(p*10)*(1-ease((p-.91)/.09));
-          function offset(base,axis,d){return [base[0]+axis[0]*d,base[1]+axis[1]*d];}
-          function hatchFace(origin,along,across,strokes,c){
-            for(let k=0;k<=strokes;k++){
-              const a=offset(origin,along,k/strokes),b=offset(a,across,1);
-              line(a[0],a[1],b[0],b[1],.00115,c);
-            }
-            const a=offset(origin,along,1),b=offset(a,across,1),d=offset(origin,across,1);
-            for(const [u,v] of [[origin,a],[a,b],[b,d],[d,origin]])line(...u,...v,.00135,ink);
-          }
-          for(let j=0;j<3;j++){
-            const start=barPoint(j,0,p),end=barPoint(j,1,p);
-            const axis=axes[j],next=axes[(j+1)%3],prev=axes[(j+2)%3];
-            const ridge=offset(offset(start,next,half),prev,half);
-            const a=offset(ridge,axis,half),b=offset(offset(offset(end,next,half),prev,half),axis,-half);
-            const length=[b[0]-a[0],b[1]-a[1]];
-            for(const [n,side] of [next,prev].entries()){
-              const width=side.map(v=>-2*half*v);
-              if(n===0)hatchFace(a,length,width,78,j===1?accent:ink);
-              else hatchFace(a,width,length,16,j===0?accent:ink);
-              // Extend both visible sides across the elbow cube. The outgoing
-              // beam covers the cube's third face exactly at registration.
-              hatchFace(a,width,axis.map(v=>-2*half*v),16,n===0?ink:accent);
-            }
-          }
+          const half=.041*ease(p*10)*(1-ease((p-.90)/.10));
+          if(half>.0001)for(let j=0;j<3;j++)box(1,endpoint(j,0),endpoint(j,1),half,half);
         }
-        if(opts.handoff?.role==='out'){
-          // Follow the same serpentine scan as the contour mask in the join.
-          const phase=opts.handoff.p,scan=ease((phase-.10)/.30)*65;
-          const frac=scan-Math.floor(scan),u=Math.floor(scan)%2?1-frac:frac;
-          const sx=(2*(.17+.66*u)-1)*aspect/zoom,sy=(2*(.08+.79*Math.min(1,Math.floor(scan)/64))-1)/zoom;
-          const det=1-.12*tilt;
-          const travel=ease(phase/.10)*(1-ease((phase-.40)/.16));
-          tip=[tip[0]+((sx-.12*sy)/det-tip[0])*travel,tip[1]+((sy-tilt*sx)/det-tip[1])*travel];
+        if(i<2||i>4){
+          box(2,[-1.81,rail,.115],[1.81,rail,.115],.023,.024);
+          box(3,[nib-.048,rail,.12],[nib+.048,rail,.12],.048,.043);
+          box(2,[nib,rail-.042,.103],[nib+.001,rail,audio.kick?.hit ? .002 : .014],.009,.009);
         }
-        const [x,y]=tip;
-        const shadow=[.64,.58,.49],steel=[.39,.35,.30];
-        for(const rail of [-1.50,1.50]){
-          line(rail,-.75,rail,.74,.0016,steel);
-          line(rail+.01,-.75,rail+.01,.74,.0011,ink);
-        }
-        line(-1.52,y+.037,1.52,y+.037,.0024,shadow);
-        for(let k=0;k<3;k++)line(-1.52,y+.050+k*.005,1.52,y+.050+k*.005,.0013,k===1?steel:ink);
-        for(let k=0;k<11;k++){
-          const a=k*Math.PI*2/10,c=(k+1)*Math.PI*2/10;
-          const cx=x+.012,cy=y-.008;
-          line(cx+.025*Math.cos(a),cy+.010*Math.sin(a),cx+.025*Math.cos(c),cy+.010*Math.sin(c),.002,shadow);
-        }
-        for(let k=0;k<10;k++){
-          const v=y+.029+k*.0048;
-          line(x-.033,v,x+.030,v+.015,.0016,k<3?accent:ink);
-        }
-        const down=y+lift*.012-(audio.kick?.hit? .005*(audio.kick.strength||0):0);
-        line(x-.013,down+.033,x,down,.0023,steel);line(x,down,x+.012,down+.035,.002,ink);
-        if(audio.hat?.hit)line(x-.004,down+.003,x+.004,down+.003,.0015,[.93,.74,.54]);
-        gl.useProgram(program);gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-        gl.bufferData(gl.ARRAY_BUFFER,data.subarray(0,count),gl.DYNAMIC_DRAW);
-        gl.drawArrays(gl.TRIANGLES,0,count/5);gl.bindVertexArray(null);
-      },dispose(){}
+        gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,opts.outFbo||null);
+        gl.blitFramebuffer(0,0,iw,ih,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.LINEAR);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,opts.outFbo||null);gl.viewport(0,0,w,h);
+      },dispose(){surface?.dispose();}
     };
   }
-  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,field,barPoint,camera,flow};
+  if(typeof module!=='undefined')module.exports={cue,cuts,chapters,camera,endpoint,vertex,fragment};
   if(typeof DotViz!=='undefined')DotViz._paradoxActs.act8={create};
 })();

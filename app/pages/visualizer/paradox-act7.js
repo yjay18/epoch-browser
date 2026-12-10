@@ -747,6 +747,8 @@ void main(){
    vec2 registered=.5+.5*vec2((st.x-2.5)*size.y/size.x,-st.y)/.98;
    float nib=smoothstep(.04,.40,lastPage);
    vec3 cotton=vec3(.95,.91,.81)+.012*(grain-.5);
+   float ruled=abs(fract(registered.y*43.+.5)-.5);
+   cotton*=1.-.12*(1.-smoothstep(.012,.012+fwidth(registered.y)*43.,ruled));
    base=mix(base,mix(cotton,texture(room,clamp(registered,0.,1.)).rgb,nib),smoothstep(.0,.30,lastPage));
  }
  if(material==0)base=mix(base,mix(vec3(.245,.196,.183),vec3(.94,.862,.748),studio),

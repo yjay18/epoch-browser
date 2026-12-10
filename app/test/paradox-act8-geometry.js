@@ -1,40 +1,47 @@
 const assert=require('node:assert/strict');
-const {barPoint,cue,field,camera,flow}=require('../pages/visualizer/paradox-act8');
-for(let j=0;j<3;j++)for(const p of [.1,.5,.9]){
-  const a=barPoint(j,1,p),b=barPoint((j+1)%3,0,p);
-  const gap=Math.hypot(a[0]-b[0],a[1]-b[1])*540;
-  assert(p===.5?gap<.5:gap>40);
+const {camera,endpoint,vertex,fragment}=require('../pages/visualizer/paradox-act8');
+const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
+function project(point,b){
+  const c=camera(b),v=point.map((x,i)=>x-c.eye[i]);
+  return [c.right,c.up].map(axis=>540*2.65*dot(v,axis)/-dot(v,c.back));
 }
-for(const beat of [20,75,134,176,242,300,355])for(const f of [0,1]){
-  const s=cue(beat,360);
-  for(let x=-1.43;x<=1.43;x+=.02){
-    let prev=-Infinity;
-    const {zoom,tilt}=camera(beat);
-    for(let j=0;j<106;j++){
-      const y=field(x,-.68+j*1.36/106,s,f,1);
-      const slope=(field(x+.0001,-.68+j*1.36/106,s,f,1)-y)/.0001;
-      const normalGap=(y-prev)*zoom*(1-.12*tilt)/Math.hypot(1+.12*slope,slope+tilt);
-      assert(normalGap>.0021);prev=y;
-    }
+for(const beat of [215.2,244,272.8])for(let j=0;j<3;j++){
+  const a=project(endpoint(j,1),beat),b=project(endpoint((j+1)%3,0),beat);
+  const gap=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  assert(beat===244?gap<.5:gap>12,JSON.stringify({beat,j,gap}));
+}
+// Evaluate the Gaussian centres, scales and amplitudes from the vertex program.
+const lobes=[...vertex.matchAll(/([+-]?\.?\d+)\*bump\(q,vec2\(([^)]+)\),vec2\(([^)]+)\)\)/g)].map(m=>{
+  const [x,y]=m[2].split(',').map(Number),[sx,sy=sx]=m[3].split(',').map(Number);
+  return [Number(m[1]),x,y,sx,sy];
+});
+assert.equal(lobes.length,4);
+const height=(x,y)=>lobes.reduce((z,[a,c,d,s,t])=>z+a*Math.exp(-(((x-c)/s)**2+((y-d)/t)**2)),0);
+const e=.0001;
+function jacobian(fn,x,y){
+  const a=fn(x+e,y),b=fn(x-e,y),c=fn(x,y+e),d=fn(x,y-e);
+  return [a.map((v,i)=>(v-b[i])/(2*e)),c.map((v,i)=>(v-d[i])/(2*e))];
+}
+const centers=[...fragment.matchAll(/,vec2\(([-.\d]+),([-.\d]+)\),([-.\d]*)\*?twist/g)].map(m=>[+m[1],+m[2],m[3]?+m[3]:1]);
+assert.equal(centers.length,3);
+function turn(x,y,c,d,strength){
+  const u=x-c,v=y-d,a=strength*Math.exp(-5.5*(u*u+v*v));
+  return [c+u*Math.cos(a)-v*Math.sin(a),d+u*Math.sin(a)+v*Math.cos(a)];
+}
+for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-1.03;y<1.61;y+=.04){
+  const flow=(u,v)=>centers.reduce(([a,b],[c,d,k])=>turn(a,b,c,d,k*strength),[u,v]);
+  const [[ux,vx],[uy,vy]]=jacobian(flow,x,y);
+  assert(Math.abs(ux*vy-vx*uy-1)<.0001);
+  assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
+  const ring=(u,v)=>{
+    const [a,b]=turn(u,v,0,.04,.64);
+    return [Math.log(Math.exp(13*(-b-.13))+Math.exp(13*(.86*a+.49*b-.16))+Math.exp(13*(-.91*a+.41*b-.18)))/13];
+  };
+  // Only draw exterior contours. A smooth convex distance has a critical point inside.
+  if(ring(x,y)[0]>=0){const [[dx],[dy]]=jacobian(ring,x,y);assert(Math.hypot(dx,dy)>.15);}
+  for(const [a,b] of [[e,0],[0,e]]){
+    const l=height(x-a,y-b),m=height(x,y),r=height(x+a,y+b);
+    assert(Math.abs(r-l)<.001 && Math.abs(r-2*m+l)<.000001);
   }
 }
-// A consistently oriented grid with a simple boundary has no folded cells.
-// Use the actual 80-segment polyline sampling, including the three flow disks.
-for(const beat of [152,176,198,215])for(const family of [0,1]){
-  const state=cue(beat,360),{zoom,tilt}=camera(beat);
-  const orient=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
-  let previous;
-  for(let j=0;j<106;j++){
-    const row=Array.from({length:81},(_,k)=>{
-      const x=-1.43+k*2.86/80;
-      const [u,v]=flow(x,field(x,-.68+j*1.36/106,state,family,1),1.13);
-      return [(u+.12*v)*zoom,(v+tilt*u)*zoom];
-    });
-    if(previous)for(let k=0;k<80;k++){
-      assert(orient(previous[k],previous[k+1],row[k])>0);
-      assert(orient(row[k+1],row[k],previous[k+1])>0);
-    }
-    previous=row;
-  }
-}
-console.log('Plotter projection and line separation ok');
+console.log('Plotter perspective, surface and scalar fields ok');

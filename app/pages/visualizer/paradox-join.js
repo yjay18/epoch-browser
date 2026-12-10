@@ -346,16 +346,15 @@ void main() {
   float written=1.-smoothstep(rise*65.-.1,rise*65.+.1,row+run);
   vec3 sketch=mix(spread,shade,matte*written);
   sketch=mix(sketch,uInk,clamp(outline*.83*written,0.,.82));
-  float phase=smoothstep(.40,.95,uP);
-  vec2 pool=(q-vec2(0.,-.26))*vec2(.86,1.);
-  float front=length(pool)+.19*wet(q*5.)+.07*wet(q*14.)+.035*grain-mix(-.12,1.84,phase);
-  float paint=1.-smoothstep(-.075,.068,front);
-  float tide=exp(-abs(front)*24.)*smoothstep(.40,.48,uP)*(1.-smoothstep(.84,.95,uP));
-  vec3 pastel=mix(vec3(.94,.66,.48),vec3(.82,.72,.86),wet(q*4.));
-  sketch=mix(sketch,pastel,.52*tide);
+  // Colour follows architectural facets, then a wet edge climbs the sky.
+  float faceTime=.35+.26*floor(clamp(tone,0.,.999)*6.)/6.;
+  float fill=smoothstep(faceTime,faceTime+.11,uP);
+  float skyTime=.48+.41*v_uv.y+.028*(wet(q*18.)-.5);
+  float sky=smoothstep(skyTime-.028,skyTime+.028,uP);
   float glow=exp(-dot(q-sun,q-sun)/max(.002,2.4*uSun.z*uSun.z));
-  sketch=mix(sketch,vec3(1.,.86,.64),.48*glow*smoothstep(.21,.56,uP)*(1.-paint));
-  o=vec4(mix(sketch,tower.rgb,paint),1);
+  sketch=mix(sketch,vec3(1.,.86,.64),.48*glow*smoothstep(.12,.45,uP));
+  float eclipse=smoothstep(.43,.69,uP)*(1.-smoothstep(.85,1.15,length(q-sun)/max(.001,uSun.z)));
+  o=vec4(mix(sketch,tower.rgb,max(eclipse,mix(sky,fill,matte))),1.);
 }`;
 
   function makeProgram(G, src) {

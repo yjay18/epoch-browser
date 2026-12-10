@@ -60,7 +60,7 @@ Act IV shares one layout with Act III’s projected patent plate. Its involute t
 
 §327 places Pop-up book between Shadow play and Plotter lines. Eight chapters turn the miniature spreads, raise a paper city, operate the pull tabs and bring two stair landings into optical alignment. The city orbits a paired set of stair cheeks on the gutter. A fixed front-right view shows the spread closing on alternate bar downbeats. The camera moves from tabletop perspective into orthographic projection for the stair lock. The pull-tab chapter tracks the flap, drawbridge and volvelle across the foreground. The closing book reopens to a last page carrying the first plotter lines. The renderer allocates its paper and shadow passes when the book first appears, including in tile mode.
 
-§330 gives Act VIII a two-ink ruled sheet and seven chapters. Two families deform over a scored relief, a three-bar triangle closes at beat 244, and the pen scans the silhouette of Act I’s tower before the architectural colours return.
+§330 gives Act VIII a two-ink ruled sheet and seven chapters. A perspective camera tracks the metal carriage and crosses the reading viewpoint of three depth-tested square bars. Filtered ink contours follow a lit Gaussian height field. Two families twist over the scored relief, a three-bar triangle closes at beat 244, and the pen scans the silhouette of Act I’s tower before the architectural colours return.
 
 §303 lights the square, circle and triangle in order and lets the camera look along each lamp axis. Separate pen strokes and vermilion pooling follow the actual casts. Four gel lamps give the architectural set long floor shadows. The reverse side of the paper keeps its lit arcade through the end of the shot. Depth and luminance from Act V trace the nave before the camera pulls back to the physical hoops.
 
@@ -190,7 +190,7 @@ Dot style for site captions defaults off and is separate from transcription. A s
 - [pages/visualizer/paradox-act5.js](../../pages/visualizer/paradox-act5.js) — Paradox V — Fractal Cathedral. All the stone and glass is implicit geometry. The water is the threshold of a second, inverted copy of the building.
 - [pages/visualizer/paradox-act6.js](../../pages/visualizer/paradox-act6.js) — Paradox VI — Shadow play. One paper sculpture, three incompatible projections.
 - [pages/visualizer/paradox-act7.js](../../pages/visualizer/paradox-act7.js) — Paradox VII — Pop-up book. A cut-paper city driven by its spread.
-- [pages/visualizer/paradox-act8.js](../../pages/visualizer/paradox-act8.js) — Orthographic plotter. Each scan line is a graph in paper coordinates.
+- [pages/visualizer/paradox-act8.js](../../pages/visualizer/paradox-act8.js) — Perspective plotter on an embossed cotton sheet.
 - [pages/visualizer/paradox-join.js](../../pages/visualizer/paradox-join.js) — Paradox — one continuous eight-act journey &#40;Act I: Impossible Architecture, Act II: Cosmic Light &#38; Glass, Act III: Living Sketchbook, Act IV:…
 - [pages/visualizer/paradox.js](../../pages/visualizer/paradox.js) — Paradox — one continuous shot through impossible architecture. Flat tiles fold into stairs that loop back on themselves, cubes line up into a…
 - [pages/visualizer/screen.js](../../pages/visualizer/screen.js) — Full-window presentation. Fixed-clock simulation is enabled by the screenshot harness.
