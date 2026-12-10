@@ -174,18 +174,37 @@ function create(c = {}) {
     return { saved: out.length - updated, updated, skipped: skipped + existing, rejected: skipped, confirmed };
   }
 
+  /** Delete one or more logins in one atomic write. -> count removed. */
+  async function removeSet(drop) {
+    await unlocked();
+    if (!drop.size) return 0;
+    const next = logins.filter(l => !drop.has(l.id));
+    const removed = logins.length - next.length;
+    if (!removed) return 0;
+    const decisions = { ...grants };
+    for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
+    await write(next, decisions);
+    logins = next; grants = decisions;
+    return removed;
+  }
+
   /** Delete one login. -> true if it was there. */
-  function remove(id) {
-    return serial(async () => {
-      await unlocked();
-      const next = logins.filter(l => l.id !== id);
-      if (next.length === logins.length) return false;
-      const decisions = { ...grants };
-      for (const site of Object.keys(decisions)) if (!next.some(l => l.site === site)) decisions[site] = { ...decisions[site], allowed: false, away: false };
-      await write(next, decisions);
-      logins = next; grants = decisions;
-      return true;
-    });
+  function remove(id) { return serial(async () => (await removeSet(new Set(validId(id) ? [id] : []))) > 0); }
+
+  /** Delete several logins in one atomic write. -> number removed. */
+  function removeMany(ids) { return serial(() => removeSet(new Set((Array.isArray(ids) ? ids : []).filter(validId)))); }
+
+  /** All logins with decrypted passwords and TOTP configs (main-only: Touch-ID-gated transfer and CSV export). */
+  async function exportAll() {
+    await unlocked();
+    return logins.map(l => ({
+      id: l.id,
+      origin: l.origin,
+      site: l.site,
+      username: l.username,
+      password: l.password,
+      totp: l.totp ? { ...l.totp } : null
+    }));
   }
 
   /** A login's password, to MAIN ONLY (autofill's fill, the Touch-ID-gated reveal). Never put it in a Result or a log. */
@@ -229,7 +248,7 @@ function create(c = {}) {
   const status = () => state;
   /** Read the file again (tests; a Keychain that unlocked later is also picked up by the next write). */
   const reload = () => serial(() => { ready = new Promise(resolve => { settle = resolve; }); return load().then(() => ready); });
-  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
+  const inst = { profile: P, get ready() { return ready; }, listFor, save, saveMany, importMany, remove, removeMany, exportAll, secret, status, reload, agentDecision, agentGrants, decision, allowAgent, setTotp, code,
     _find: id => logins.find(x => x.id === id), dispose() {} };
   load().then(() => { // told once, in that profile's window
     const pc = pctx(P);
@@ -322,7 +341,21 @@ function register(ctx) {
   }, 'settings');
 }
 
-module.exports = { of, create, siteKeyOf, publicView, isCard, confirmOwner, register, _setTouchId,
+/** Build a standard otpauth:// URI for a stored TOTP config (main-only: 1Password transfer and CSV export). */
+function totpUri({ site, username, totp } = {}) {
+  if (!totp || !totp.secret) return '';
+  const issuer = String(site || 'Dot').replace(/[:\r\n]/g, '');
+  const account = String(username || '').replace(/[:\r\n]/g, '');
+  const label = account ? `${issuer}:${account}` : issuer;
+  const q = new URLSearchParams({ secret: String(totp.secret) });
+  if (issuer) q.set('issuer', issuer);
+  if (totp.algorithm && String(totp.algorithm).toUpperCase() !== 'SHA1') q.set('algorithm', String(totp.algorithm).toUpperCase());
+  if (totp.digits && Number(totp.digits) !== 6) q.set('digits', String(totp.digits));
+  if (totp.period && Number(totp.period) !== 30) q.set('period', String(totp.period));
+  return `otpauth://totp/${encodeURIComponent(label)}?${q.toString()}`;
+}
+
+module.exports = { of, create, siteKeyOf, publicView, isCard, totpUri, confirmOwner, register, _setTouchId,
   load, status, listFor, save, saveMany, remove, secret }; // the last seven (and `ready`): deprecated (pass 4.5)
 // deprecated (pass 4.5): the fallback profile's `ready`; assignable, so old tests that stub it keep working
 Object.defineProperty(module.exports, 'ready', { configurable: true, enumerable: true,
@@ -460,6 +493,24 @@ if (require.main === module) {
       of.drop(PB.id);
       await of(PB).ready;
       assert.deepEqual(of(PB).listFor().map(l => l.username), ['bee'], 'B reads back only its own');
+      // exportAll + removeMany + totpUri
+      await save({ origin: 'https://t1.test', username: 'u1', password: 'pw1' });
+      await save({ origin: 'https://t2.test', username: 'u2', password: 'pw2' });
+      const t1 = listFor('t1.test')[0], t2 = listFor('t2.test')[0];
+      _setTouchId(async () => true);
+      try {
+        await h['vault:totp-save']({ id: t1.id, value: 'otpauth://totp/t1.test:u1?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256' }, { profile: PA });
+      } finally { _setTouchId(null); }
+      const exported = await V.exportAll();
+      const ex1 = exported.find(x => x.id === t1.id);
+      assert.equal(ex1.password, 'pw1');
+      assert.ok(ex1.totp && ex1.totp.secret === 'JBSWY3DPEHPK3PXP');
+      const uri = totpUri(ex1);
+      assert.ok(uri.startsWith('otpauth://totp/t1.test%3Au1?') && uri.includes('secret=JBSWY3DPEHPK3PXP') && uri.includes('digits=8') && uri.includes('period=60') && uri.includes('algorithm=SHA256'));
+      assert.equal(await V.removeMany([t1.id, t2.id, 'missing']), 2);
+      assert.equal(listFor('t1.test').length, 0);
+      assert.equal(listFor('t2.test').length, 0);
+
       console.log('vault self-check ok');
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   })().catch(e => { console.error(e); process.exit(1); });

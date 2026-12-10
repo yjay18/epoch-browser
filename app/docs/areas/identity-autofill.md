@@ -28,6 +28,8 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 
 §174: a real click in a one-time code box lists fresh codes from connected mail (pattern-matched in Dot, last ten minutes, never sent to a model) in the trusted field list; a pick fills only that box.
 
+§332: `onepassword.js` adds 5-minute metadata caching (cleared on suspend/lock-screen/before-quit), `--otp` reads, stdin-JSON `item create`/`item edit` (refusing passkey items and Private windows), Touch-ID-gated copy-by-default vault transfer with verified ID cleanup, and `0o600` CSV export; `owner-fill.js` and `autofill.js` wire site login/2FA autofill and post-sign-in Save/Update prompts without placing secrets in args, renderers, caches, or cards.
+
 ## Verification
 
 `node test/autofill-spa.js`, `node test/credential-masking.js`, `node test/onepassword-workers.js`, `node test/w8-google.js`, `node test/w10-passkey.js`; suites `fill,phaseC,google,onepassword`. The `google` suite includes `test/e2eW10Passkey.js` in main/child frames; there is no separately selectable passkey suite. See [test selection](../testing.md).
@@ -39,7 +41,7 @@ Passwords, card numbers and OTP secrets never reach AI. Fill only exact approved
 - [credential-fields.js](../../credential-fields.js) — Shared classification for credential capture/fill, owner autofill and AI masking. Functions are injected as source.
 - [google-signin.js](../../google-signin.js) — Google sign-in identity and owner-only recovery &#40;ARCHITECTURE.md 112&#41;. Also the sandboxed frame/worker preload.
 - [mail-codes.js](../../mail-codes.js) — §174: one-time sign-in codes from the owner&#39;s connected mail, found by pattern inside Dot &#40;never sent to a model&#41;. Offered only in owner-fill&#39;s…
-- [onepassword.js](../../onepassword.js) — Optional 1Password bridge: when the &#96;op&#96; CLI is installed and the owner enables it in settings, Dot asks 1Password to supply a credential &#40;the…
+- [onepassword.js](../../onepassword.js) — Optional 1Password bridge: when the &#96;op&#96; CLI is installed and the owner enables it in settings, Dot can fill logins and 2FA codes on pages,…
 - [owner-fill.js](../../owner-fill.js) — The owner&#39;s own autofill of saved addresses and cards &#40;ARCHITECTURE.md 42&#41;. A real click &#40;or ArrowDown&#41; in a web tab&#39;s address or card field shows…
 - [passkeys.js](../../passkeys.js) — Electron 45&#39;s roaming security-key account selection. Platform passkeys are unavailable &#40;ARCHITECTURE.md 126&#41;.
 - [password-health.js](../../password-health.js) — Password health &#40;ARCHITECTURE.md 69&#41;: which saved logins are weak, reused or in a known breach. Worked out in main only, never in a renderer and…

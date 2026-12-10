@@ -4839,6 +4839,14 @@
     },
     "330": {"summary":"Plotter lines extends the Paradox score","areas":["voice-media","tests"],"edges":[{"kind":"amends","target":"327","scope":"Adds the eighth act"}]},
     "331": {"summary":"Lyrics in Acts VII and VIII","areas":["voice-media"],"edges":[{"kind":"amends","target":"326","scope":"Acts VII and VIII join the shared Paradox lyric material"}]},
+    "332": {
+      "summary": "Native 1Password integration via op CLI, site autofill, save/update prompts and vault transfer",
+      "areas": ["identity-autofill", "tests"],
+      "edges": [
+        {"kind": "amends", "target": "42", "scope": "Extends trusted owner autofill with Dot/1Password logins and 2FA codes"},
+        {"kind": "amends", "target": "48", "scope": "Extends post-login save and settings vault transfer for 1Password"}
+      ]
+    },
     "327": {
       "summary": "A folding paper city follows Shadow play and opens back into the architectural tower",
       "areas": ["voice-media", "tests"],

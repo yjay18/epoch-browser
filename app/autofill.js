@@ -381,9 +381,9 @@ async function formBack(wc, origin, spa = false) {
 }
 
 /**
- * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save.
- * The password stays in this closure (main) until the card settles. Never rejects.
- * @returns {Promise<'saved'|'updated'|'same'|'dismissed'|'skipped'|'failed'>}
+ * After a sign-in submit: offer to save through the shared prompt card (kind 'login'); on "save", vault.save (or 1Password
+ * via stdin JSON when enabled). The password stays in this closure (main) until the card settles. Never rejects.
+ * @returns {Promise<'saved'|'updated'|'saved-op'|'updated-op'|'same'|'same-op'|'dismissed'|'skipped'|'failed'>}
  */
 async function offerSave({ tabId, origin, username = '', password, profile = profiles.fallback() } = {}) {
   const { siteKeyOf, isCard } = require('./vault'), vault = vaultOf(profile), pc = pctx(profile);
@@ -391,14 +391,52 @@ async function offerSave({ tabId, origin, username = '', password, profile = pro
   await vault.ready;
   const site = siteKeyOf(origin);
   if (!site || isCard(password) || isCard(username)) return 'skipped'; // the vault never stores cards
+  const op = require('./onepassword');
+  if (op.wasRecentlyFilled(profile, origin, username, password)) return 'same-op';
   const known = vault.listFor(site).find(l => l.username === username);
   if (known && (await vault.secret(known.id)) === password) return 'same'; // e.g. Dot's own fill just submitted it
   offering.add(tabId);
   try {
     const who = username ? username.slice(0, 80) : 'this site';
-    const choice = await pc.prompt({ kind: 'login', origin: site,
+    const useOp = await op.available(profile);
+    const cached = useOp ? op.peekCachedMatches(profile, origin) : null;
+    const opMatch = Array.isArray(cached)
+      ? cached.find(m => (username ? String(m.username || '').trim().toLowerCase() === username.trim().toLowerCase() : cached.length === 1))
+      : null;
+    const promptReq = useOp ? {
+      kind: 'login',
+      origin: site,
+      text: opMatch ? `Update the saved password for ${who} in 1Password?` : `Save the password for ${who} in 1Password?`,
+      choices: [
+        opMatch ? { id: 'op-update', label: 'Update in 1Password' } : { id: 'op-save', label: 'Save to 1Password' },
+        { id: 'save', label: known ? 'Update in Dot' : 'Save in Dot' },
+        { id: 'not-now', label: 'Not now' }
+      ],
+      safe: 'not-now'
+    } : {
+      kind: 'login',
+      origin: site,
       text: known ? `update the saved password for ${who}?` : `save the password for ${who} in Dot?`,
-      choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }], safe: 'not-now' });
+      choices: [{ id: 'save', label: known ? 'update' : 'save' }, { id: 'not-now', label: 'not now' }],
+      safe: 'not-now'
+    };
+    const choice = await pc.prompt(promptReq);
+    if (choice === 'op-save') {
+      const r = await op.createItem(profile, { origin, site, title: site, username, password });
+      if (!r || !r.ok) {
+        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not save to 1Password.' });
+        return 'failed';
+      }
+      return 'saved-op';
+    }
+    if (choice === 'op-update' && opMatch) {
+      const r = await op.updateItem(profile, opMatch.id, { username, password, vaultId: opMatch.vaultId });
+      if (!r || !r.ok) {
+        if (pc.notify) pc.notify({ title: 'Dot · 1Password', body: (r && r.message) || 'Could not update in 1Password.' });
+        return 'failed';
+      }
+      return 'updated-op';
+    }
     if (choice !== 'save') return 'dismissed';
     await vault.save({ origin, username, password });
     return known ? 'updated' : 'saved';
@@ -638,6 +676,67 @@ if (require.main === module) {
     answer = 'save';
     assert.equal(await offerSave({ profile: PB, tabId: 3, origin: 'https://example.com', username: 'ann', password: PW }), 'saved', 'B knows nothing of A\'s login');
     assert.equal(asked.at(-1).to, 'b'); assert.equal(bSaved.length, 1); assert.equal(saved.length, 2, 'and saves into B only');
+
+    // 1Password post-login save/update + recent-fill suppression + passkey guard notification
+    const op = require('./onepassword');
+    const origOp = {
+      available: op.available,
+      peekCachedMatches: op.peekCachedMatches,
+      createItem: op.createItem,
+      updateItem: op.updateItem,
+      wasRecentlyFilled: op.wasRecentlyFilled,
+      rememberFilled: op.rememberFilled
+    };
+    const opNotices = [], opCreated = [], opUpdated = [];
+    let warmOp = null, updateReply = { ok: true, id: 'op1' };
+    try {
+      register({
+        prompt: async req => { asked.push(req); return answer; },
+        forProfile: P => ({
+          prompt: async req => { asked.push({ ...req, to: P.id }); return answer; },
+          notify: n => opNotices.push({ ...n, to: P.id })
+        })
+      });
+      op.available = async () => true;
+      op.peekCachedMatches = () => warmOp;
+      op.createItem = async (P, d) => { opCreated.push({ P: P.id, ...d }); return { ok: true, id: 'opnew1' }; };
+      op.updateItem = async (P, id, d) => { opUpdated.push({ P: P.id, id, ...d }); return updateReply; };
+
+      // Recently filled via 1Password -> zero prompts
+      op.rememberFilled(PA, 'https://op.test', 'ann', 'op-secret');
+      const beforeAsk = asked.length;
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'ann', password: 'op-secret' }), 'same-op');
+      assert.equal(asked.length, beforeAsk);
+
+      // Save to 1Password primary, Dot secondary, Not now safe
+      answer = 'op-save';
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-1' }), 'saved-op');
+      assert.deepEqual(asked.at(-1).choices.map(c => c.id), ['op-save', 'save', 'not-now']);
+      assert.equal(asked.at(-1).safe, 'not-now');
+      assert.ok(!JSON.stringify(asked.at(-1)).includes('pw-hidden-1'));
+      assert.equal(opCreated.length, 1);
+
+      // Fallback choice saves in Dot vault
+      answer = 'save';
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op2.test', username: 'fallbacku', password: 'pw-hidden-2' }), 'saved');
+      assert.equal(saved.at(-1).username, 'fallbacku');
+
+      // Warm match triggers Update in 1Password primary
+      warmOp = [{ id: 'op1', vaultId: 'v1', username: 'newu', title: 'op.test' }];
+      answer = 'op-update';
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-3' }), 'updated-op');
+      assert.equal(asked.at(-1).choices[0].id, 'op-update');
+      assert.equal(opUpdated.at(-1).id, 'op1');
+
+      // Passkey error surfaces notification and returns failed
+      updateReply = { ok: false, error: 'has-passkey', message: 'Not updated in 1Password because this item contains a passkey.' };
+      assert.equal(await offerSave({ profile: PA, tabId: 4, origin: 'https://op.test', username: 'newu', password: 'pw-hidden-4' }), 'failed');
+      assert.ok(opNotices.at(-1).body.includes('passkey'));
+    } finally {
+      Object.assign(op, origOp);
+      op._setOpPath('op');
+    }
+
     // the page snippet is valid source that embeds only JSON literals
     new Function(src('fill', { site: 'x', username: 'a"b', password: ' </script>' })); // parses
     console.log('autofill self-check ok');

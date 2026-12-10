@@ -144,6 +144,12 @@ if (page) {
       totpSave: (id, value) => call('vault:totp-save', { id, value }),
       totpView: id => call('vault:totp-view', { id })
     },
+    onepassword: {
+      status: (fetchVaults = false) => call('onepassword:status', { fetchVaults: !!fetchVaults }),
+      transfer: vaultId => call('onepassword:transfer', vaultId ? { vaultId } : {}),
+      clearTransferred: () => call('onepassword:clear-transferred', {}),
+      exportCsv: () => call('onepassword:export-csv', {})
+    },
     // 69: password health; results name a login's site and username only, never a password
     passwords: {
       health: () => call('passwords:health', {}),

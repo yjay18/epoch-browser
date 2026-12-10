@@ -447,6 +447,21 @@
         <span class="label">Use 1Password</span>
         <input id="opOn" type="checkbox" role="switch" class="switch">
       </label>
+      <div id="opControls" hidden>
+        <div id="opVaultRow" class="grid">
+          <label class="k" for="opVault">1Password vault</label>
+          <span class="actions">
+            <select id="opVault" class="field"><option value="">Default vault</option></select>
+            <button id="opRefresh" class="btn quiet small" type="button">Refresh</button>
+          </span>
+        </div>
+        <div class="actions">
+          <button id="opTransfer" class="btn" type="button">Transfer to 1Password</button>
+          <button id="opClearTransferred" class="btn quiet" type="button" hidden>Remove transferred from Dot</button>
+          <button id="opExportCsv" class="btn quiet" type="button">Export CSV</button>
+        </div>
+        <p class="status" id="st-op" aria-live="polite"></p>
+      </div>
       <h3>Check passwords</h3>
       <div class="actions"><button id="pwCheck" class="btn" type="button">Check passwords</button><span id="pwWhen" class="sub mono"></span></div>
       <ul id="pwIssues" class="rows"></ul>

@@ -32,7 +32,7 @@ const DEFAULTS = Object.freeze({
   agentModel: { preset: '', model: '' }, // §219: /do's own model; empty is the chat model
   chat: { retention: '7d', readPages: true },                                    // chat-store RETENTIONS
   ghost: { cap: 4, session: 'space', replay: '1d' },                          // cap: ghost tabs per task for Dot's own agents; session: space|isolated
-  vault: { enabled: true, onepassword: false },                 // enabled: offer to save logins; onepassword: ask the op CLI
+  vault: { enabled: true, onepassword: false, onepasswordVault: '' }, // enabled: offer to save logins; onepassword: use op CLI; onepasswordVault: target vault id
   tabRail: { collapsed: false },
   bookmarks: { bar: false },                                    // show the bookmarks bar under the shell bar
   sidebar: { enabled: false, notes: false, panels: [], width: 760 },
@@ -192,7 +192,12 @@ const VALIDATE = {
     v = withDefaults('ghost', v);
     return { cap: int(v.cap, 1, 16, 'ghost tab cap'), session: oneOf(v.session, ['space', 'isolated'], 'session'), replay: oneOf(v.replay, ['off', '1h', '1d', '7d'], 'replay') };
   },
-  vault(v) { v = withDefaults('vault', v); return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword') }; },
+  vault(v) {
+    v = withDefaults('vault', v);
+    const onepasswordVault = text(v.onepasswordVault, 64, 'onepasswordVault');
+    if (onepasswordVault && !/^[A-Za-z0-9]{1,64}$/.test(onepasswordVault)) bad('onepasswordVault: 1Password vault id only');
+    return { enabled: bool(v.enabled, 'enabled'), onepassword: bool(v.onepassword, 'onepassword'), onepasswordVault };
+  },
   tabRail(v) { v = withDefaults('tabRail', v); return { collapsed: bool(v.collapsed, 'collapsed') }; },
   bookmarks(v) { v = withDefaults('bookmarks', v); return { bar: bool(v.bar, 'bar') }; },
   weather(v) {
@@ -597,8 +602,10 @@ if (require.main === module) {
     bad('ghost', { cap: 4, session: 'incognito' });
     for(const replay of ['off','1h','1d','7d'])assert.equal(set('ghost',{replay}).value.replay,replay);
     bad('ghost',{replay:'forever'});
-    assert.deepStrictEqual(set('vault', { enabled: false, onepassword: true }).value, { enabled: false, onepassword: true });
+    assert.deepStrictEqual(set('vault', { enabled: false, onepassword: true }).value, { enabled: false, onepassword: true, onepasswordVault: '' });
+    assert.deepStrictEqual(set('vault', { enabled: true, onepassword: true, onepasswordVault: 'vA123' }).value, { enabled: true, onepassword: true, onepasswordVault: 'vA123' });
     bad('vault', { enabled: 'yes', onepassword: false }); bad('vault', { enabled: true, onepassword: 1 });
+    bad('vault', { enabled: true, onepassword: true, onepasswordVault: '../bad' }); bad('vault', { enabled: true, onepassword: true, onepasswordVault: 99 });
     assert.deepStrictEqual(set('bookmarks', { bar: true }).value, { bar: true });
     assert.deepStrictEqual(set('tabRail', { collapsed: true }).value, { collapsed: true });
     bad('tabRail', { collapsed: 'yes' }); bad('tabRail', []);
@@ -662,7 +669,7 @@ if (require.main === module) {
     assert.strictEqual(get('ai').model, 'claude-haiku-5-5');
     assert.strictEqual(get('ai').mode, 'free'); // a pass-3 file has no mode: the default
     assert.deepStrictEqual(get('ghost'), DEFAULTS.ghost);
-    assert.deepStrictEqual(get('vault'), { enabled: false, onepassword: false });
+    assert.deepStrictEqual(get('vault'), { enabled: false, onepassword: false, onepasswordVault: '' });
     assert.ok(set('search', { engine: 'brave' }).ok);
     assert.ok(!('evil' in JSON.parse(fs.readFileSync(f, 'utf8'))));
     // a damaged shared file: the default folder, and it is set aside like any other

@@ -105,15 +105,33 @@ function fillPage(op, a, fieldKind, describe) {
     }
     if (!el || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || !usable(el)) return null;
     const token = tokenOf(el), said = names(el).join(' ');
-    // §174: a one-time code box (never a card's security code) lists codes from the owner's mail
+    const ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    // §174: a one-time code box (never a card's security code) lists codes from mail, Dot TOTP, and 1Password OTP
     const otp = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !/card|cvv|cvc|csc/i.test(said) &&
-      (/\bone-time-code\b/i.test(el.getAttribute('autocomplete') || '') || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
-    if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, x: r.left, y: r.top, w: r.width, h: r.height }; }
+      (/\bone-time-code\b/i.test(ac) || /\botp\b|one.?time|verification.?code|security.?code|passcode|\b2fa\b|\bmfa\b|(auth\w*|log.?in|sign.?in|confirm\w*|access)\s*code/i.test(said));
+    if (otp) { window.__dotFillField = el; const r = el.getBoundingClientRect(); return { token: 'one-time-code', otp: true, card: false, login: false, loginField: '', x: r.left, y: r.top, w: r.width, h: r.height }; }
+    const root = el.form || document;
+    const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(usable);
+    const hasSignInPw = pws.some(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || ''));
+    const hasCardInRoot = Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)));
+    if (el.tagName === 'INPUT' && el.type === 'password' && !/\bnew-password\b/i.test(ac) && !hasCardInRoot) {
+      window.__dotFillField = el;
+      const r = el.getBoundingClientRect();
+      return { token: 'current-password', card: false, login: true, loginField: 'password', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
+    }
+    const userLike = !token && el.tagName === 'INPUT' && !/^(password|hidden|checkbox|radio|submit|button|file)$/i.test(el.type) && !hasCardInRoot &&
+      (/\busername\b/.test(ac) || (hasSignInPw && /\buser(name|id)?\b|user.?name|user.?id|\blogin\b|account.?name|sign.?in/i.test(said)));
+    if (userLike) {
+      window.__dotFillField = el;
+      const r = el.getBoundingClientRect();
+      return { token: 'username', card: false, login: true, loginField: 'username', otp: false, x: r.left, y: r.top, w: r.width, h: r.height };
+    }
     if (!token || token === 'cc-csc') return null;
     window.__dotFillField = el; // what a pick fills from; the fill checks it still has focus
     const r = el.getBoundingClientRect();
-    const login = Array.from((el.form || document).querySelectorAll('input[type=password]')).some(usable); // a sign-in form: the vault's
-    return { token, card: isCard(token), login, x: r.left, y: r.top, w: r.width, h: r.height };
+    const login = pws.length > 0; // a sign-in form: the vault's
+    const loginField = (token === 'email' && hasSignInPw && !hasCardInRoot) ? 'username' : '';
+    return { token, card: isCard(token), login, loginField, x: r.left, y: r.top, w: r.width, h: r.height };
   }
 
   if (op === 'fill') {
@@ -150,7 +168,27 @@ function fillPage(op, a, fieldKind, describe) {
       f.dispatchEvent(new Event('input', { bubbles: true }));
       f.dispatchEvent(new Event('change', { bubbles: true }));
     };
-    if (a.otp) { if (!/^\d{4,8}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
+    if (a.otp) { if (!/^[A-Za-z0-9]{4,10}$/.test(String(a.code))) return { ok: false, error: 'moved' }; put(el, String(a.code)); return { ok: true, filled: 1 }; }
+    if (a.login) {
+      if (typeof a.password !== 'string' || !a.password) return { ok: false, error: 'moved' };
+      const root = el.form || document;
+      if (Array.from(root.querySelectorAll(FIELDS)).some(f => usable(f) && isCard(tokenOf(f)))) return { ok: false, error: 'refused' };
+      const pws = Array.from(root.querySelectorAll('input[type=password]')).filter(usable);
+      let uf = null, pf = null;
+      if (el.type === 'password') {
+        pf = el;
+        const cands = Array.from(root.querySelectorAll('input:not([type=password])')).filter(f => usable(f) && !/^(hidden|checkbox|radio|submit|button|file|search)$/i.test(f.type));
+        uf = cands.find(f => tokenOf(f) === 'email' || /\busername\b/i.test(f.getAttribute('autocomplete') || '') || /user.?name|user.?id|\blogin\b|email/i.test(names(f).join(' ')))
+          || cands.filter(f => f.compareDocumentPosition(pf) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || null;
+      } else {
+        uf = el;
+        pf = pws.find(p => !/\bnew-password\b/i.test(p.getAttribute('autocomplete') || '')) || pws[0] || null;
+      }
+      let filled = 0;
+      if (uf && typeof a.username === 'string' && a.username && (uf === el || !uf.value)) { put(uf, a.username); filled++; }
+      if (pf) { put(pf, a.password); filled++; }
+      return { ok: true, filled };
+    }
     let filled = 0;
     for (const [t, f] of group(el)) {
       if (f !== el && f.tagName !== 'SELECT' && f.value) continue; // what the owner typed elsewhere stays
@@ -267,7 +305,7 @@ async function locate(wc) {
     if (Number.isInteger(r.frame)) { ox += n(r.x); oy += n(r.y); frame = frame.frames[r.frame]; continue; }
     const rect = { x: ox + n(r.x), y: oy + n(r.y), w: n(r.w), h: n(r.h) };
     if (typeof r.token !== 'string' || Object.values(rect).some(Number.isNaN)) return null;
-    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, otp: r.otp === true, rect };
+    return { frame, url: frame.url, token: r.token, card: r.card === true, login: r.login === true, loginField: typeof r.loginField === 'string' ? r.loginField : '', otp: r.otp === true, rect };
   }
   return null;
 }
@@ -339,7 +377,67 @@ async function show(o) {
   send();
 }
 
-/** A real click or ArrowDown in a field: look at what has focus and show the list when it is an address or card field. */
+function notifyOwner(P, body) {
+  const pc = ctx && ctx.forProfile ? ctx.forProfile(P) : null;
+  if (pc && pc.notify) pc.notify({ title: 'Dot · 1Password', body });
+}
+
+async function buildLoginItems(P, url) {
+  const vaultMod = require('./vault');
+  const op = require('./onepassword');
+  const items = [];
+  const v = vaultMod.of(P);
+  await v.ready;
+  const site = vaultMod.siteKeyOf(url);
+  for (const l of v.listFor(site)) {
+    items.push({ id: `vault:${l.id}`, kind: 'vault-login', loginId: l.id, username: l.username || '', title: l.username || site, sub: 'Dot vault' });
+  }
+  if (op.enabled(P)) {
+    const cached = op.peekCachedMatches(P, url);
+    if (Array.isArray(cached)) {
+      for (const m of cached) {
+        const subTitle = m.title && m.username && m.title !== m.username ? `${m.title} · 1Password` : '1Password';
+        items.push({ id: `op:${m.id}`, kind: 'op-login', opId: m.id, vaultId: m.vaultId, title: m.username || m.title || site || 'Login', sub: subTitle });
+      }
+    } else if (await op.installed()) {
+      items.push({ id: 'op-unlock', kind: 'op-unlock', title: 'Fill from 1Password', sub: 'Unlock with Touch ID or 1Password' });
+    }
+  }
+  return items;
+}
+
+async function buildOtpItems(P, url) {
+  const vaultMod = require('./vault');
+  const op = require('./onepassword');
+  const items = [];
+  if (op.enabled(P)) {
+    const cached = op.peekCachedMatches(P, url);
+    if (Array.isArray(cached)) {
+      for (const m of cached) {
+        if (m.hasTotp === false) continue;
+        items.push({ id: `op-otp:${m.id}`, kind: 'op-otp', opId: m.id, vaultId: m.vaultId, title: m.title || hostOf(url) || '1Password 2FA', sub: [m.username, '1Password'].filter(Boolean).join(' · ') });
+      }
+    } else if (await op.installed()) {
+      items.push({ id: 'op-otp-unlock', kind: 'op-otp-unlock', title: 'Fill 2FA from 1Password', sub: 'Unlock to check items' });
+    }
+  }
+  const v = vaultMod.of(P);
+  await v.ready;
+  const site = vaultMod.siteKeyOf(url);
+  for (const l of v.listFor(site)) {
+    const c = await v.code(l.id);
+    if (c && c.code) items.push({ id: `vault-totp:${l.id}`, kind: 'vault-totp', loginId: l.id, code: c.code, title: c.code, sub: [l.username || site, 'Dot 2FA'].filter(Boolean).join(' · ') });
+  }
+  const codes = await require('./mail-codes').recent(P);
+  const ago = at => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m ? m + ' min ago' : 'just now'; };
+  for (let i = 0; i < codes.length; i++) {
+    const c = codes[i];
+    items.push({ id: String(i), kind: 'mail-otp', code: c.code, title: c.code, sub: [c.from, ago(c.at)].filter(Boolean).join(' · ') });
+  }
+  return items;
+}
+
+/** A real click or ArrowDown in a field: look at what has focus and show the list when it is an address, card, login, or code field. */
 async function probe(tabId, w, click) {
   const seq = (seqs.get(w.win) || 0) + 1;
   seqs.set(w.win, seq);
@@ -351,18 +449,39 @@ async function probe(tabId, w, click) {
     const z = wc.getZoomFactor() || 1, x = click.x / z, y = click.y / z, r = hit.rect;
     if (x < r.x - 1 || x > r.x + r.w + 1 || y < r.y - 1 || y > r.y + r.h + 1) return;
   }
-  if ((hit.card || hit.otp) && !(secure(wc.getURL()) && secure(hit.url))) return; // cards and codes: https (or loopback) pages and frames only
-  if (hit.otp) { // §174: fresh codes from the owner's mail, fetched only on this real click
-    const codes = await require('./mail-codes').recent(w.P);
-    if (!codes.length || seqs.get(w.win) !== seq) return;
-    const ago = at => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m ? m + ' min ago' : 'just now'; };
-    return show({ ...w, tabId, wc, ...hit, items: codes.map((c, i) => ({ id: String(i), code: c.code, title: c.code, sub: [c.from, ago(c.at)].filter(Boolean).join(' · ') })) });
+  if ((hit.card || hit.otp || hit.loginField) && !(secure(wc.getURL()) && secure(hit.url))) return; // cards, logins and codes: https (or loopback) only
+  if (hit.otp) {
+    const items = await buildOtpItems(w.P, hit.url);
+    if (!items.length || seqs.get(w.win) !== seq) return;
+    return show({ ...w, tabId, wc, ...hit, items });
+  }
+  if (hit.loginField) {
+    const items = await buildLoginItems(w.P, hit.url);
+    if (!items.length || seqs.get(w.win) !== seq) return;
+    return show({ ...w, tabId, wc, ...hit, items });
   }
   const store = wallet.of(w.P);
   await store.ready;
   const items = suggest(hit, process.platform === 'win32' ? [] : store.cards(), store.addresses()); // §283: cards need Touch ID
   if (!items.length || seqs.get(w.win) !== seq) return;
   await show({ ...w, tabId, wc, ...hit, items });
+}
+
+function pageAliveAt(o) {
+  return !o.wc.isDestroyed() && !o.frame.isDestroyed() && o.frame.url === o.url && secure(o.wc.getURL()) && secure(o.frame.url);
+}
+
+async function commitFill(o, payload) {
+  if (!pageAliveAt(o)) return { ok: false, error: 'moved' };
+  if (!o.wc.isFocused()) o.wc.focus();
+  const r = await run(o.wc, o.frame, 'fill', payload);
+  return r && r.ok === true ? { ok: true, filled: r.filled || 0 } : { ok: false, error: (r && r.error) || 'moved' };
+}
+
+async function reopenWith(o, items) {
+  if (!items.length || !pageAliveAt(o)) return { ok: false, error: 'moved' };
+  await show({ win: o.win, tabs: o.tabs, tabId: o.tabId, wc: o.wc, P: o.P, prefs: o.prefs, frame: o.frame, url: o.url, token: o.token, card: o.card, login: o.login, loginField: o.loginField, otp: o.otp, rect: o.rect, items });
+  return { ok: true, reopened: true };
 }
 
 /**
@@ -373,13 +492,57 @@ async function pick(win, i) {
   const p = popups.get(win), o = p && p.open;
   if (!o || !Number.isInteger(i) || i < 0 || i >= o.items.length) return { ok: false, error: 'bad-input' };
   close(win);
+  const item = o.items[i];
+  const op = require('./onepassword');
+
   if (o.otp) {
-    if (o.wc.isDestroyed() || o.frame.isDestroyed() || o.frame.url !== o.url || !secure(o.frame.url)) return { ok: false, error: 'moved' };
-    if (!o.wc.isFocused()) o.wc.focus();
-    const r = await run(o.wc, o.frame, 'fill', { otp: true, code: o.items[i].code });
-    return r && r.ok === true ? { ok: true, filled: 1 } : { ok: false, error: 'moved' };
+    let code = item.code;
+    if (item.kind === 'op-otp-unlock') {
+      const m = await op.listMatches(o.P, o.url);
+      if (!m.ok) { notifyOwner(o.P, m.message || 'Could not reach 1Password.'); return { ok: false, error: m.error || 'op-failed' }; }
+      const cands = m.items.filter(x => x.hasTotp !== false);
+      if (!cands.length) { notifyOwner(o.P, `No matching 1Password item for ${hostOf(o.url) || 'this site'}.`); return { ok: false, error: 'not-found' }; }
+      if (cands.length > 1) return reopenWith(o, await buildOtpItems(o.P, o.url));
+      const otpRes = await op.getOtp(o.P, cands[0].id, cands[0].vaultId);
+      if (!otpRes.ok) { notifyOwner(o.P, otpRes.message || 'No one-time code saved on that 1Password item.'); return { ok: false, error: otpRes.error || 'op-failed' }; }
+      code = otpRes.code;
+    } else if (item.kind === 'op-otp') {
+      const otpRes = await op.getOtp(o.P, item.opId, item.vaultId);
+      if (!otpRes.ok) { notifyOwner(o.P, otpRes.message || 'No one-time code saved on that 1Password item.'); return { ok: false, error: otpRes.error || 'op-failed' }; }
+      code = otpRes.code;
+    } else if (item.kind === 'vault-totp') {
+      const latest = await require('./vault').of(o.P).code(item.loginId);
+      if (latest && latest.code) code = latest.code;
+    }
+    return commitFill(o, { otp: true, code });
   }
-  const store = wallet.of(o.P), item = o.items[i];
+
+  if (item.kind === 'op-unlock' || item.kind === 'op-login' || item.kind === 'vault-login') {
+    let username = item.username || '', password = '';
+    if (item.kind === 'vault-login') {
+      const v = require('./vault').of(o.P);
+      await v.ready;
+      password = await v.secret(item.loginId);
+      if (!password) return { ok: false, error: 'not-found' };
+    } else {
+      let target = item;
+      if (item.kind === 'op-unlock') {
+        const m = await op.listMatches(o.P, o.url);
+        if (!m.ok) { notifyOwner(o.P, m.message || 'Could not reach 1Password.'); return { ok: false, error: m.error || 'op-failed' }; }
+        if (!m.items.length) { notifyOwner(o.P, `No 1Password login saved for ${hostOf(o.url) || 'this site'}.`); return { ok: false, error: 'not-found' }; }
+        if (m.items.length > 1) return reopenWith(o, await buildLoginItems(o.P, o.url));
+        target = { opId: m.items[0].id, vaultId: m.items[0].vaultId };
+      }
+      const cred = await op.getCredential(o.P, target.opId, target.vaultId);
+      if (!cred.ok) { notifyOwner(o.P, cred.message || 'Could not read 1Password item.'); return { ok: false, error: cred.error || 'op-failed' }; }
+      username = cred.username; password = cred.password;
+    }
+    const r = await commitFill(o, { login: true, username, password });
+    if (r.ok && item.kind !== 'vault-login') op.rememberFilled(o.P, o.url, username, password);
+    return r;
+  }
+
+  const store = wallet.of(o.P);
   let values;
   if (o.card) {
     const c = store.cardSecret(item.id);
@@ -492,5 +655,8 @@ if (require.main === module) {
     assert.deepEqual(lookContents({ id: owner.id }), [wc], 'look refresh only receives this profile chrome');
     popups.delete(window); assert.deepEqual(lookContents(owner), [], 'closed autofill is not a refresh target');
   } finally { popups.delete(window); popups.delete(otherWindow); }
+  // login + OTP page script literals compile cleanly
+  new Function(src('fill', { login: true, username: 'ann', password: 'pw"</script>' }));
+  new Function(src('fill', { otp: true, code: '123456' }));
   console.log('owner-fill self-check ok');
 }

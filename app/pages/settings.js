@@ -1021,7 +1021,59 @@ function renderGhost() {
   pick('ghostSession', S.settings.ghost.session);
   $('replayRetention').value = S.settings.ghost.replay;
 }
-function renderVaultSetting() { $('vaultOn').checked = S.settings.vault.enabled; $('opOn').checked = S.settings.vault.onepassword; }
+let opState = { installed: false, vaults: [], transferredCount: 0 };
+function disarmOpClear() {
+  const b = $('opClearTransferred');
+  if (!b) return;
+  b.dataset.armed = '';
+  b.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
+  b.hidden = !(opState.transferredCount > 0);
+}
+function renderOpControls() {
+  const on = !!(S.settings && S.settings.vault && S.settings.vault.onepassword);
+  $('opControls').hidden = !on;
+  if (!on) return;
+  const sel = $('opVault');
+  const wanted = S.settings.vault.onepasswordVault || '';
+  const opts = [el('option', '', 'Default vault')];
+  opts[0].value = '';
+  const seen = new Set(['']);
+  for (const v of opState.vaults) {
+    if (!v || seen.has(v.id)) continue;
+    seen.add(v.id);
+    const o = el('option', '', v.name || v.id);
+    o.value = v.id;
+    opts.push(o);
+  }
+  if (wanted && !seen.has(wanted)) {
+    const o = el('option', '', 'Selected vault');
+    o.value = wanted;
+    opts.push(o);
+  }
+  sel.replaceChildren(...opts);
+  sel.value = wanted;
+  $('opVaultRow').hidden = !opState.installed;
+  $('opTransfer').disabled = !opState.installed;
+  const clr = $('opClearTransferred');
+  clr.hidden = !(opState.transferredCount > 0);
+  if (clr.dataset.armed !== '1') {
+    clr.textContent = opState.transferredCount > 0 ? `Remove transferred from Dot (${opState.transferredCount})` : 'Remove transferred from Dot';
+  }
+}
+async function loadOpStatus(fetchVaults = false) {
+  if (!(S.settings && S.settings.vault && S.settings.vault.onepassword) || !api.onepassword) return;
+  const r = await call(api.onepassword.status(fetchVaults));
+  if (!r || !r.ok) return;
+  opState.installed = !!r.installed;
+  opState.transferredCount = r.transferredCount || 0;
+  if (fetchVaults && Array.isArray(r.vaults) && r.vaults.length) opState.vaults = r.vaults;
+  else if (!r.installed) opState.vaults = [];
+  renderOpControls();
+  if (!r.installed) say('op', 'Install the 1Password CLI to autofill and transfer directly, or export CSV.', 'note');
+  else if (r.locked && r.message) say('op', r.message, 'note');
+  else if (fetchVaults) say('op', '', 'ok');
+}
+function renderVaultSetting() { $('vaultOn').checked = S.settings.vault.enabled; $('opOn').checked = S.settings.vault.onepassword; renderOpControls(); }
 const renderBookmarks = () => { $('bmBar').checked = S.settings.bookmarks.bar; };
 
 async function loadVault() {
@@ -1206,8 +1258,70 @@ function wireSections() {
     `✓ at most ${$('ghostCap').value} ghost tabs per task`));
   $('vaultOn').addEventListener('change', e => save('vault', { ...S.settings.vault, enabled: e.target.checked }, 'vault',
     e.target.checked ? '✓ Dot offers to save logins' : '✓ Dot no longer offers to save logins'));
-  $('opOn').addEventListener('change', e => save('vault', { ...S.settings.vault, onepassword: e.target.checked }, 'vault',
-    e.target.checked ? '✓ 1Password is asked when signing in for an AI' : '✓ 1Password is not used'));
+  $('opOn').addEventListener('change', async e => {
+    const on = e.target.checked;
+    const r = await save('vault', { ...S.settings.vault, onepassword: on }, 'vault',
+      on ? '✓ 1Password is on' : '✓ 1Password is off');
+    if (r && r.ok) S.settings.vault = r.value;
+    if (!on) disarmOpClear();
+    renderOpControls();
+    if (on) await loadOpStatus(true);
+  });
+  $('opVault').addEventListener('change', async e => {
+    const r = await save('vault', { ...S.settings.vault, onepasswordVault: e.target.value }, 'op', '✓ 1Password vault updated');
+    if (r && r.ok) S.settings.vault = r.value;
+    renderOpControls();
+  });
+  $('opRefresh').addEventListener('click', async () => {
+    const b = $('opRefresh');
+    b.disabled = true;
+    try { await loadOpStatus(true); }
+    finally { b.disabled = false; }
+  });
+  $('opTransfer').addEventListener('click', async () => {
+    const b = $('opTransfer');
+    b.disabled = true;
+    try {
+      const r = await call(api.onepassword.transfer(S.settings.vault.onepasswordVault || ''));
+      if (!r.ok) { say('op', r.message || 'Transfer failed', 'err'); return; }
+      opState.transferredCount = r.transferredCount || 0;
+      disarmOpClear();
+      renderOpControls();
+      if (r.total === 0) say('op', 'No saved logins in Dot', 'note');
+      else if (r.created > 0) {
+        const msg = [`Copied ${r.created} to 1Password`, r.skipped ? `${r.skipped} already in 1Password` : '', r.failed ? `${r.failed} failed` : ''].filter(Boolean).join(' · ');
+        say('op', msg, r.failed ? 'note' : 'ok');
+      } else if (r.skipped > 0 && !r.failed) say('op', 'All saved logins are already in 1Password', 'ok');
+      else say('op', r.message || `Could not transfer (${r.failed || 0} failed)`, 'err');
+    } finally { b.disabled = !(S.settings.vault.onepassword && opState.installed); }
+  });
+  $('opClearTransferred').addEventListener('click', async () => {
+    const b = $('opClearTransferred');
+    if (b.dataset.armed !== '1') {
+      b.dataset.armed = '1';
+      b.textContent = `Confirm removal (${opState.transferredCount})`;
+      return;
+    }
+    b.disabled = true;
+    try {
+      const r = await call(api.onepassword.clearTransferred());
+      if (!r.ok) { disarmOpClear(); say('op', r.message || 'Could not remove transferred logins', 'err'); return; }
+      opState.transferredCount = 0;
+      disarmOpClear();
+      renderOpControls();
+      await loadVault();
+      say('op', `Removed ${r.removed} transferred logins from Dot`, 'ok');
+    } finally { b.disabled = false; }
+  });
+  $('opExportCsv').addEventListener('click', async () => {
+    const b = $('opExportCsv');
+    b.disabled = true;
+    try {
+      const r = await call(api.onepassword.exportCsv());
+      if (!r.ok) { say('op', r.message || 'Export failed', 'err'); return; }
+      if (!r.canceled) say('op', `Exported ${r.count} logins to CSV`, 'ok');
+    } finally { b.disabled = false; }
+  });
   $('bmBar').addEventListener('change', e => save('bookmarks', { bar: e.target.checked }, 'import',
     e.target.checked ? '✓ bookmarks bar on' : '✓ bookmarks bar off'));
   $('importOpen').addEventListener('click', async () => { const r = await call(api.import.open()); if (!r.ok) fail('import', r); });
@@ -1413,11 +1527,12 @@ async function start() {
   });
   newColours(); renderStartPage();
   loadProfiles(); loadSpaces(); loadStartPage(); loadWeather();
-  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); loadWallet(); loadAgents(); loadLists(); loadStorage(); // §209
+  loadPerms(); loadWarnDays(); loadCaps(); loadPlans(); loadUsage(); loadVault(); if (S.settings.vault.onepassword) loadOpStatus(false); loadWallet(); loadAgents(); loadLists(); loadStorage(); // §209
   // things change in the bar while this tab is hidden: refresh when it comes back; a revealed password never outlives a hide
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); loadVault(); closeWalletForms(); return; }
+    if (document.hidden) { document.querySelectorAll('#logins input').forEach(e => { e.value = ''; }); disarmOpClear(); loadVault(); closeWalletForms(); return; }
     loadPerms(); loadProviders(); loadUsage(); loadPlans(); loadAgents(); loadProfiles(); loadSpaces(); loadStartPage(); loadWeather(); loadLists();
+    if (S.settings.vault.onepassword) loadOpStatus(false);
   });
 }
 

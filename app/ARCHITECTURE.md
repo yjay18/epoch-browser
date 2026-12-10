@@ -14962,3 +14962,10 @@ Pass 3 aligns three perpendicular square beams along the cube diagonal at beat 2
 ## 331. Lyrics in Acts VII and VIII
 
 Merging the pop-up book and plotter acts with §326 left the journey calling a lyric renderer that neither act had. Both acts now use the shared Paradox lyric material: printed sepia ink low on the page in Act VII, and black plotter ink that turns vermilion as words are sung in Act VIII, slanted with the raking sheet. Each act draws its own lyrics only when shown alone; in the journey, including the 7→8 pre-render, the journey draws them once.
+
+## 332. Native 1Password integration
+
+`onepassword.js` extends the optional `op` CLI bridge with a 5-minute per-profile/per-vault metadata-only cache (item ids, titles, usernames, URLs and `hasTotp` flags; cleared on suspend, lock-screen, quit and `_setOpPath`; zero secrets cached), immediate stdin EOF handling so unconfigured `op` never blocks on interactive prompts, `getOtp` (`op item get --otp`), stdin-JSON `createItem`/`updateItem` (refusing payment cards, Private windows and items holding `PASSKEY` fields), `status`/`listVaults`, Touch-ID-gated copy-by-default `transferFromVault` with exact site+username deduplication and `otpauth://` TOTP transfer, verified-only `clearTransferred`, and `0o600` 1Password-compatible `exportCsv`.
+
+`owner-fill.js` offers matching Dot and 1Password logins directly in the trusted isolated-world field dropdown on sign-in forms (showing a zero-Touch-ID unlock row when the cache is cold, opening multi-match lists or filling single matches directly without auto-submit) and offers Dot vault TOTP plus live 1Password `--otp` codes alongside mail codes inside `one-time-code` inputs. `autofill.js` suppresses duplicate save offers via SHA-256 `rememberFilled`/`wasRecentlyFilled` hashes, and prompts with `Save`/`Update in 1Password` primary when enabled while keeping secrets out of CLI arguments, renderers and prompt payloads. Settings (`#s-vault`) progressively reveals vault selection, copy-by-default transfer, two-step verified cleanup and CSV export under `Use 1Password`.
+

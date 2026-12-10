@@ -4,6 +4,9 @@
 // the field plus a real mouse press and release sent to the tab (main's input-event), which a page script cannot send.
 'use strict';
 const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 const EVENTS = `<script>window.__ev = []; window.__keys = [];
 for (const t of ['input', 'change']) document.addEventListener(t, e => __ev.push(t + ':' + (e.target.name || e.target.id)), true);
@@ -355,6 +358,153 @@ module.exports = async h => {
     try { const x = await browser.call('read_page', {}); read = JSON.stringify(x); } catch (e) { read = String(e.message); }
     check('an agent reading the checkout learns no card value', !read.includes(full) && !read.includes('4242'), read.slice(0, 300));
     browser.close();
+
+    // ---------------- §332: Dot & 1Password login autofill, OTP, Save to 1Password, Settings transfer ----------------
+    const settingsStore = require('../settings-store'), onepassword = require('../onepassword');
+    const vStore = vault.of(P0);
+    await vStore.ready;
+    const tmpOp = fs.mkdtempSync(path.join(os.tmpdir(), 'dot-e2e-op-'));
+    const opShim = path.join(tmpOp, 'op'), opRunner = path.join(tmpOp, 'op-runner.js'), opStateFile = path.join(tmpOp, 'state.json'), opCallsFile = path.join(tmpOp, 'calls.log');
+    const siteUrl = at('127.0.0.1', '');
+    fs.writeFileSync(opStateFile, JSON.stringify({
+      vaults: [{ id: 'v1', name: 'Personal' }, { id: 'v2', name: 'Work' }],
+      items: [{
+        id: 'opitem1', title: `127.0.0.1:${PORT}`, vault: { id: 'v1' }, additional_information: 'op@x.test',
+        urls: [{ href: siteUrl, primary: true }],
+        fields: [
+          { id: 'username', purpose: 'USERNAME', label: 'username', value: 'op@x.test' },
+          { id: 'password', purpose: 'PASSWORD', label: 'password', value: 'op-password-1' },
+          { id: 'otp', type: 'OTP', label: 'one-time password', value: 'otpauth://totp/x?secret=JBSWY3DPEHPK3PXP' }
+        ]
+      }],
+      otp: { opitem1: '654321' },
+      nextId: 10
+    }));
+    fs.writeFileSync(opRunner, `const fs = require('fs');
+const args = process.argv.slice(2);
+const stdin = fs.readFileSync(0, 'utf8');
+fs.appendFileSync(${JSON.stringify(opCallsFile)}, JSON.stringify({ args, stdin }) + '\\n');
+const st = JSON.parse(fs.readFileSync(${JSON.stringify(opStateFile)}, 'utf8'));
+const flag = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : ''; };
+if (args[0] === '--version') console.log('2.39.0');
+else if (args[0] === 'vault' && args[1] === 'list') console.log(JSON.stringify(st.vaults));
+else if (args[0] === 'item' && args[1] === 'list') {
+  const v = flag('--vault');
+  const rows = v ? st.items.filter(x => x.vault && x.vault.id === v) : st.items;
+  console.log(JSON.stringify(rows.map(({ fields, ...s }) => s)));
+}
+else if (args[0] === 'item' && args[1] === 'get') {
+  const hit = st.items.find(x => x.id === args[2]);
+  if (!hit) process.exit(1);
+  if (args.includes('--otp')) { if (st.otp[hit.id]) console.log(st.otp[hit.id]); else process.exit(1); }
+  else console.log(JSON.stringify(hit));
+}
+else if (args[0] === 'item' && args[1] === 'create') {
+  const payload = JSON.parse(stdin);
+  const v = flag('--vault') || 'v1';
+  const id = 'opcreated' + (st.nextId++);
+  const uf = (payload.fields || []).find(f => f.purpose === 'USERNAME');
+  const item = { ...payload, id, vault: { id: v }, additional_information: uf ? uf.value : '' };
+  st.items.push(item);
+  fs.writeFileSync(${JSON.stringify(opStateFile)}, JSON.stringify(st));
+  console.log(JSON.stringify({ id, title: item.title, vault: { id: v }, urls: item.urls }));
+}
+else process.exit(1);
+`);
+    const sq = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+    fs.writeFileSync(opShim, `#!/bin/sh\nexec env ELECTRON_RUN_AS_NODE=1 ${sq(process.execPath)} ${sq(opRunner)} "$@"\n`, { mode: 0o755 });
+    const countListCalls = () => (fs.existsSync(opCallsFile) ? fs.readFileSync(opCallsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse)
+      .filter(c => c.args[0] === 'item' && c.args[1] === 'list').length : 0);
+
+    try {
+      allow = true;
+      await vStore.save({ origin: siteUrl, username: 'dot@x.test', password: 'dot-password-1' });
+      const lo1 = await open(at('127.0.0.1', '/d3/login')), L1 = tabs.wcOf(lo1);
+      const postsBeforeLoginFill = posts.length;
+      await ownerClick(L1, '[name=email]');
+      check('dot login field shows saved Dot vault entry', !!await shown() && (await popText()).includes('dot@x.test'));
+      key(L1, 'Down'); key(L1, 'Return');
+      check('picking Dot login fills username and password without submitting', !!await until(async () => await val(L1, '[name=email]') === 'dot@x.test'
+        && await val(L1, '[name=password]') === 'dot-password-1') && posts.length === postsBeforeLoginFill);
+      const evLogin = await evs(L1);
+      check('login fill emits input and change events', ['input:email', 'change:email', 'input:password', 'change:password'].every(e => evLogin.includes(e)), evLogin);
+
+      // Enable 1Password with cold cache -> Fill from 1Password without op item list on focus
+      onepassword._setOpPath(opShim);
+      settingsStore.of(P0).set('vault', { enabled: true, onepassword: true, onepasswordVault: '' });
+      const lo2 = await open(at('127.0.0.1', '/d3/login')), L2 = tabs.wcOf(lo2);
+      const listBeforeCold = countListCalls();
+      await ownerClick(L2, '[name=email]');
+      const coldOpen = !!await shown();
+      check('cold 1Password cache offers unlock row with zero op item list on focus', coldOpen
+        && (await popText()).includes('Fill from 1Password') && countListCalls() === listBeforeCold);
+      if (coldOpen) {
+        const unlockIdx = pop().open.items.findIndex(x => x.kind === 'op-unlock');
+        for (let step = 0; step <= unlockIdx; step++) key(L2, 'Down');
+        await until(() => pop().open && pop().open.sel === unlockIdx);
+        key(L2, 'Return');
+      }
+      check('unlocking single 1Password match fills credential at once', !!await until(async () => await val(L2, '[name=email]') === 'op@x.test'
+        && await val(L2, '[name=password]') === 'op-password-1', 6000));
+
+      // Warm cache: second focus shows cached account directly without op item list
+      const listBeforeWarm = countListCalls();
+      const lo2b = await open(at('127.0.0.1', '/d3/login')), L2b = tabs.wcOf(lo2b);
+      await ownerClick(L2b, '[name=email]');
+      check('warm cache lists 1Password account without re-running op item list', !!await shown()
+        && pop().open.items.some(x => x.kind === 'op-login' && x.title === 'op@x.test') && countListCalls() === listBeforeWarm);
+      key(L2b, 'Escape'); await closed();
+
+      // OTP field: live 1Password --otp fills verification box
+      const otpTab = await open(at('127.0.0.1', '/d3/otp')), OT = tabs.wcOf(otpTab);
+      await ownerClick(OT, '[name=code]');
+      check('OTP box shows 1Password 2FA entry', !!await shown() && (await popText()).includes('1Password'));
+      const otpIdx = pop().open.items.findIndex(x => x.kind === 'op-otp');
+      for (let step = 0; step <= otpIdx; step++) key(OT, 'Down');
+      await until(() => pop().open && pop().open.sel === otpIdx);
+      key(OT, 'Return');
+      check('picking 1Password 2FA fills live --otp code', !!await until(async () => await val(OT, '[name=code]') === '654321', 6000));
+
+      // Post-sign-in prompt -> Save to 1Password primary, secret never in prompt or argv
+      const lo3 = await open(at('127.0.0.1', '/d3/login')), L3 = tabs.wcOf(lo3);
+      await L3.executeJavaScript(`document.querySelector('[name=email]').value = 'fresh@x.test'; document.querySelector('[name=password]').value = 'NewTopSecret!99'; document.querySelector('form').requestSubmit(); true`);
+      const askOp = await until(() => prompts(Wm).find(p => p.kind === 'login'), 8000);
+      check('save offer with 1Password on puts Save to 1Password first and hides secret', !!askOp
+        && JSON.stringify(askOp.choices.map(c => c.id)) === '["op-save","save","not-now"]'
+        && askOp.safe === 'not-now' && !JSON.stringify(askOp).includes('NewTopSecret!99'), askOp);
+      await answer(askOp, 'op-save');
+      check('answering op-save creates item in 1Password via stdin', !!await until(() => JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(x => x.additional_information === 'fresh@x.test'), 6000));
+
+      // Settings transfer (copy by default) + duplicate skip + two-step verified cleanup
+      const dotEntry = vStore.listFor(`127.0.0.1:${PORT}`).find(x => x.username === 'dot@x.test');
+      await vStore.setTotp(dotEntry.id, 'JBSWY3DPEHPK3PXP');
+      await vStore.save({ origin: siteUrl, username: 'op@x.test', password: 'dup-password' });
+      tabs.activate(sid); await sleep(150);
+      await I(`openSettingsSection('vault'); true`);
+      check('settings 1Password controls appear when enabled', !!await until(() => I(`!document.getElementById('opControls').hidden`)));
+      await I(`document.getElementById('opRefresh').click(); true`);
+      check('vault dropdown loads Personal and Work vaults on refresh', !!await until(() => I(`[...document.getElementById('opVault').options].some(o => o.textContent === 'Work')`), 6000));
+      await I(`document.getElementById('opTransfer').click(); true`);
+      check('transfer copies Dot login+TOTP to 1Password and skips duplicate', !!await until(() => I(`document.getElementById('st-op').textContent.includes('Copied 1')`), 6000)
+        && vStore.listFor(`127.0.0.1:${PORT}`).length === 2
+        && JSON.parse(fs.readFileSync(opStateFile, 'utf8')).items.some(it => it.additional_information === 'dot@x.test' && it.fields.some(f => f.type === 'OTP' && f.value.includes('JBSWY3DPEHPK3PXP'))));
+      check('remove transferred button becomes visible after transfer', !!await until(() => I(`!document.getElementById('opClearTransferred').hidden`)));
+      await I(`document.getElementById('opClearTransferred').click(); true`);
+      check('first clear click arms confirmation without deleting', !!await until(() => I(`document.getElementById('opClearTransferred').textContent.includes('Confirm removal')`))
+        && vStore.listFor(`127.0.0.1:${PORT}`).length === 2);
+      await I(`document.getElementById('opClearTransferred').click(); true`);
+      check('second clear click removes only verified transferred login from Dot', !!await until(() => I(`document.getElementById('opClearTransferred').hidden`), 6000)
+        && vStore.listFor(`127.0.0.1:${PORT}`).map(x => x.username).join(',') === 'op@x.test');
+
+      const allOpCalls = fs.readFileSync(opCallsFile, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
+      check('1Password passwords never appear in op argv', allOpCalls.every(c => !JSON.stringify(c.args).includes('NewTopSecret!99')
+        && !JSON.stringify(c.args).includes('dot-password-1') && !JSON.stringify(c.args).includes('dup-password')));
+    } finally {
+      onepassword._setOpPath('op');
+      settingsStore.of(P0).set('vault', { enabled: true, onepassword: false, onepasswordVault: '' });
+      for (const l of vStore.listFor(`127.0.0.1:${PORT}`)) await vStore.remove(l.id).catch(() => {});
+      fs.rmSync(tmpOp, { recursive: true, force: true });
+    }
   } finally {
     vault._setTouchId(null);
     for (const [m, id] of opened) { try { if (m.wcOf(id)) m.close(id); } catch {} }
