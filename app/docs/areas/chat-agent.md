@@ -82,6 +82,8 @@ The page checks file size before reading bytes or sending IPC; main independentl
 
 §226: a new attachment replaces the previous one in its window; WebP chips may have no picture. [Selection and viewer](ghost-viewer.md) owns attachment pruning, byte validation and thumbnail rules. Provider gates and saved-chat exclusions remain as above.
 
+§336: `devtools_cdp` also refuses raw request and response bodies (the network tool redacts them), raw pixels and page archives (`Page.captureScreenshot`, `captureSnapshot`, `printToPDF`, `startScreencast`), `DOM.setFileInputFiles` and `Page.addScriptToEvaluateOnLoad`. An MCP tool re-checks the AI switch after an approval or takeover wait.
+
 ## Verification
 
 `agent.setProvider()` returns the prior test override for exact restoration by nested fixtures; built-in providers and null still select the configured provider.

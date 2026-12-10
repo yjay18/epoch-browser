@@ -104,6 +104,8 @@ Settings → Outside agents lists the folders approved for each agent. Remove wi
 
 §199: presentation mode (sharing from Dot, or `/present`) hides other tabs' titles and the bookmarks row, holds notifications and blurs sensitive pages.
 
+§336: Settings always open in the parent profile's window, from a Private window's bar, menu or card alike (`openSettingsFor`). A Private window's chat dock uses the memory-only session.
+
 ## Verification
 
 `node test/w6-mem.js`, `node test/w6-performance.js`, `node test/settings-groups.js`, `node test/overlay-panels.js`, `node test/motion-shell.js`; suites `core,panels,ui,performance,quick`. See [test selection](../testing.md).

@@ -40,6 +40,8 @@ Windows taskbar icon sizes use the full plate cropped from the macOS icon artwor
 §210: `npm run dist` notarises when the `dot-notary` Keychain profile exists (`build/dist.js`); the owner stores it once with `xcrun notarytool store-credentials`.
 §282: Intel Macs get their own build. `npm run dist -- --x64` packages castLabs' Intel Electron (`build/electron-dist.js`, fetched once into `~/Library/Caches/dot-electron`, checksum-checked); each CPU flag is its own `electron-builder` run. Hidden checks run on it under Rosetta through `ELECTRON_OVERRIDE_DIST_PATH`.
 
+§336: The engine is castLabs Electron `v45.5.0+wvcus` (Chromium 156.0.8078.109); `package.json` `chromeStable` must follow each engine bump. A checkout that moves across this change needs `npm ci`.
+
 ## Verification
 
 `node build/after-pack.js`, `node bin/dot-mcp.js --selftest`, `node mcp-server.js`, `npm run check:docs`; suites `mcp,packaged,phaseF`. Never launch the packaged app in a test. See [test selection](../testing.md).

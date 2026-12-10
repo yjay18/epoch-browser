@@ -22,6 +22,8 @@ No unsandboxed fallback. Scrub environment and bound output/time/memory. Stage c
 
 §175: a code job's files apply all or nothing (`lab-workspace.commit`), and a Python job's deletions persist.
 
+§336: Workspace paths stop at eight segments (the depth the listing and quotas see); the sandbox's local-address check strips trailing dots and fails closed on unusual `::ffff:` forms; exports use the atomic, symlink-refusing writer.
+
 ## Verification
 
 `node test/pass5c.js`, `node test/w7-labclean.js`; suites `pass5c,labclean`. Native sandbox probes require separate authorized macOS execution; see testing.md. See [test selection](../testing.md).

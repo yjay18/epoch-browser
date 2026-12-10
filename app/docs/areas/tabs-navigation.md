@@ -87,6 +87,8 @@ Never restore form values in navigation state. Keep pinned tabs and busy/typing 
 
 §223: split view refuses Reading list, Task manager and Import, like Home (`tabs.SHELL_PAGES`).
 
+§336: A pinned live tile opens a tab only within two seconds of the owner's own click or key inside it; its own scripts and redirects open nothing and the tile keeps its page. Temporary and tour tabs are never auto-archived.
+
 ## Verification
 
 `node tabs.js`, `node session.js`, `node test/w6-tabs.js`, `node test/w8-tabs2.js`, `node test/w9-bgread.js`; suites `tabpass,tabsfix,w6tabs,tabs2,browse,wave2nav,fs`. See [test selection](../testing.md).

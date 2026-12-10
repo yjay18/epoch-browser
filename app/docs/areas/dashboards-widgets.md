@@ -70,6 +70,8 @@ Add one entry to its bundle’s designs list (the registry flattens available de
 
 §196: Dotted designs beat their minute pulse every 1.25 s while a window's tab plays sound (`sound` in the payload; never under reduced motion).
 
+§336: Carousel cover discovery refuses private hosts (except origins the recipe itself names) and validates the answering IP.
+
 ## Verification
 
 §153 adds hidden suite `home18` for persistent Home, save/relaunch and the Home design select. Native dashboard fixtures return a hosted Home to its start renderer before deleting boards or resetting store revisions, using `test/home-harness.js`; closing Home does not dispose its renderer.
