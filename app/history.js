@@ -304,9 +304,9 @@ function create(c = {}) {
     if (n.ok) {
       // the engine template is private to tabs.js: a search for s is the probe's search URL with s swapped in
       const probe = 'dot search probe', searchUrl = tabs.normalizeInput(probe).url.replace(encodeURIComponent(probe), () => encodeURIComponent(s));
-      const { HOME_LABEL, SETTINGS_LABEL } = require('./tabs');
+      const { HOME_LABEL } = require('./tabs');
       if (n.home) push({ kind: 'url', title: HOME_LABEL, url: HOME_LABEL });
-      else if (n.internal) push({ kind: 'url', title: SETTINGS_LABEL, url: SETTINGS_LABEL });
+      else if (n.internal) { const label = s.toLowerCase().startsWith('dot://') ? s.toLowerCase() : 'dot://' + n.internal; push({ kind: 'url', title: label, url: label }); }
       else if (n.url === searchUrl) push({ kind: 'search', title: `Search “${s}”`, url: n.url });
       else push({ kind: 'url', title: n.url, url: n.url });
     }
@@ -464,6 +464,9 @@ if (require.main === module) {
     assert.strictEqual(suggest('www.example.com/a', { space: 'home' }).length, 1); // the url item and the history entry are the same URL
     assert.strictEqual(suggest('dot://home', {})[0].url, 'dot://home');
     assert.strictEqual(suggest('dot://settings', {})[0].url, 'dot://settings');
+    assert.strictEqual(suggest('dot://downloads', {})[0].url, 'dot://downloads');
+    assert.strictEqual(suggest('DOT://TASKS', {})[0].url, 'dot://tasks');
+    assert.strictEqual(suggest('dot://docs/0123456789abcdef', {})[0].url, 'dot://docs/0123456789abcdef');
     assert.ok(tabsMod.setSearchTemplate('https://kagi.com/search?q=%s'));
     assert.strictEqual(suggest('$& x', {})[0].url, 'https://kagi.com/search?q=' + encodeURIComponent('$& x'));
     assert.ok(tabsMod.setSearchTemplate(tabsMod.SEARCH_URL + '%s'));
