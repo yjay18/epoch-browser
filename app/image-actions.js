@@ -217,7 +217,10 @@ function register(c) {
     if (p.action === 'save') {
       if (c.isTest) return { ok: true, message: 'Save dialog suppressed in tests' };
       const result = await dialog.showSaveDialog(W.win, { defaultPath: 'Screenshot.png', filters: [{ name: 'PNG image', extensions: ['png'] }] });
-      if (!result.canceled && result.filePath && live(W, p.token)) require('node:fs').writeFileSync(result.filePath, nativeImage.createFromBuffer(s.bytes).toPNG(), { mode: 0o600 });
+      if (!result.canceled && result.filePath && live(W, p.token)) {
+        try { require('./docs-output').write(result.filePath, nativeImage.createFromBuffer(s.bytes).toPNG()); }
+        catch { return bad('Image could not be saved'); }
+      }
       return { ok: !result.canceled };
     }
     return bad('Choose an image action');

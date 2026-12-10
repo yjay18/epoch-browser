@@ -103,14 +103,20 @@ async function main() {
       if (channel === 'image:card-action') await a.rejects(failure, e => e === error, 'main IPC receives clipboard failure');
       else a.deepEqual(await failure, { ok: false, error: 'bad-input', message: 'Image action could not finish · check the image and try again' });
     }
-    const prod = {}; A.register({ isTest: false, handle: (channel, fn) => { prod[channel] = fn; } });
-    const outFile = path.join(saveDir, 'art.png'), victim = path.join(saveDir, 'victim.png'), link = path.join(saveDir, 'link.png');
+    const prod = {}; A.register({ isTest: false, handle: (channel, fn) => { prod[channel] = fn; } }); actions.register({ isTest: false, handle: (channel, fn) => { prod[channel] = fn; } });
+    const outFile = path.join(saveDir, 'art.png'), shotFile = path.join(saveDir, 'shot.png'), victim = path.join(saveDir, 'victim.png'), link = path.join(saveDir, 'link.png');
     fs.writeFileSync(victim, 'untouched'); fs.symlinkSync(victim, link);
     savePath = outFile;
     a.equal((await prod['image:output']({ png: PNG, action: 'save' }, { W: owner })).ok, true);
     a.deepEqual(fs.readFileSync(outFile), PNG); a.equal(fs.statSync(outFile).mode & 0o777, 0o600);
     savePath = link;
     a.equal((await prod['image:output']({ png: PNG, action: 'save' }, { W: owner })).ok, false, 'image:output save refuses symlink destination');
+    a.equal(fs.readFileSync(victim, 'utf8'), 'untouched');
+    savePath = shotFile;
+    a.equal((await prod['image:card-action']({ token: card.token, action: 'save' }, { W: owner })).ok, true);
+    a.deepEqual(fs.readFileSync(shotFile), encoded); a.equal(fs.statSync(shotFile).mode & 0o777, 0o600);
+    savePath = link;
+    a.equal((await prod['image:card-action']({ token: card.token, action: 'save' }, { W: owner })).ok, false, 'image:card-action save refuses symlink destination');
     a.equal(fs.readFileSync(victim, 'utf8'), 'untouched');
   } finally { fs.rmSync(saveDir, { recursive: true, force: true }); if (originalElectron) require.cache[electronPath] = originalElectron; else delete require.cache[electronPath]; }
   a.equal((await actions.ask(owner, card.token, 'x'.repeat(4001))).ok, false);
