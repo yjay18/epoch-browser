@@ -566,7 +566,7 @@ async function mount(root, api, id, { page = false } = {}) {
       if (query && !items.length) continue;
       const heading = el('button','draw-lib-heading',section), grid = el('div','draw-lib-grid');
       heading.dataset.section = section;
-      const open = !!query || (expanded[section] ?? (yours && items.length>0));
+      const open = !!query || (expanded[section] ?? yours);
       heading.setAttribute('aria-expanded',String(open));
       heading.onclick = () => {
         if (query) return;

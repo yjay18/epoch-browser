@@ -142,24 +142,24 @@ function object(name,parts,tags=[]) {
 function figure(x=0,pose='Standing') {
   const arms={
     Waving:[-24,52,16,24,28,8], 'Pointing right':[-24,52,20,36,36,36],
-    'Pointing left':[-36,36,-20,36,24,52], 'Arms up':[-28,8,-16,24,16,24,28,8],
+    'Pointing left':[-36,36,-20,36,24,52], 'Shake right':[-24,52,20,48,36,44], 'Shake left':[-36,44,-20,48,24,52], 'Arms up':[-28,8,-16,24,16,24,28,8],
     Thinking:[-16,56,20,48,8,24], Shrugging:[-32,32,-20,44,20,44,32,32],
     Running:[-28,32,-16,48,16,44,32,32], Sitting:[-12,56,16,48,32,48],
     'Carrying a box':[-16,48,-12,56,16,56,20,48]
   };
   const path=p=>line(p.map((v,i)=>i%2?v:x+v));
-  const arm=arms[pose] || [-24,52,24,52], split=pose==='Pointing left'||pose==='Carrying a box'||arm.length===8?4:2;
+  const arm=arms[pose] || [-24,52,24,52], split=pose==='Pointing left'||pose==='Shake left'||pose==='Carrying a box'||arm.length===8?4:2;
   const legs=pose==='Sitting'?[28,100,28,72,0,68,40,64,48,88]:pose==='Running'?[-36,76,-16,84,0,68,20,76,32,100]:pose==='Walking'?[-32,100,-12,84,0,68,28,100]:[-20,104,0,68,20,104];
   return [circle(x-12,0,24,''),path([0,24,0,68]),path([...arm.slice(0,split),0,36,...arm.slice(split)]),path(legs)].map(e=>({...e,width:2}));
 }
 section='People';
 for(const name of 'Standing|Waving|Pointing right|Pointing left|Arms up|Thinking|Shrugging|Walking|Running|Sitting|At a desk|Presenting|Holding a sign|Carrying a box|Handshake|Talking|Team of three|User|Customer|Admin|Developer'.split('|')) {
-  const parts=figure(0,({'At a desk':'Sitting',Presenting:'Pointing right',Handshake:'Pointing right','Holding a sign':'Arms up'})[name]||name);
+  const parts=figure(0,({'At a desk':'Sitting',Presenting:'Pointing right',Handshake:'Shake right','Holding a sign':'Arms up'})[name]||name);
   if(name==='At a desk') parts.push(line([32,56,96,56,96,104]),line([44,52,64,52,72,32]));
   if(name==='Presenting') parts.push(rect(44,0,80,56,'Plan','blue'),line([84,56,84,92]));
   if(name==='Holding a sign') parts.push(line([-28,8,-28,-8]),line([28,8,28,-8]),rect(-40,-44,80,36,'Hello','yellow'));
   if(name==='Carrying a box') parts.push(rect(-20,32,40,20,'','orange'));
-  if(name==='Handshake') parts.push(...figure(72,'Pointing left'));
+  if(name==='Handshake') parts.push(...figure(72,'Shake left'));
   if(name==='Talking') parts.push(...figure(84),shape('pill',-20,-40,48,28,'Hi'),shape('pill',60,-44,56,28,'Hey'));
   if(name==='Team of three') parts.push(...figure(-60),...figure(60));
   if(['User','Customer','Admin','Developer'].includes(name)) parts.push(rect(-52,116,104,32,name,'blue'));
