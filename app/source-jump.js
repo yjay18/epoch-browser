@@ -20,8 +20,10 @@ function verify(answer, pages) {
 /** The bar's click: the tab showing url gets shown and finds the words; with none, the page opens at them. */
 function jump(W, url, quote) {
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || url.length > 2048 || typeof quote !== 'string' || quote.length < 3 || quote.length > 160) return { ok: false, error: 'bad-input' };
-  const key = u => { try { const x = new URL(u); x.hash = ''; return x.href; } catch { return ''; } };
-  const t = W.tabs.list().tabs.find(x => key(x.url) === key(url));
+  const key = u => { try { const x = new URL(u); if (!/^https?:$/.test(x.protocol)) return ''; x.hash = ''; return x.href; } catch { return ''; } };
+  const want = key(url);
+  if (!want) return { ok: false, error: 'bad-input' };
+  const t = W.tabs.list().tabs.find(x => key(x.url) === want);
   if (!t) return { ok: true, id: W.tabs.create({ url: require('./highlights').linkTo(url, quote) }) };
   W.tabs.activate(t.id);
   const wc = W.tabs.wcOf(t.id);
@@ -42,5 +44,10 @@ if (require.main === module) {
   const r = verify('It was calm [1 "harbour was quiet at dawn"]. Prices rose [2 “prices fell sharply”]. Also [3 "x y z"] and [2].', pages);
   assert.equal(r.answer, 'It was calm [1 "harbour was quiet at dawn"]. Prices rose [2]. Also [3 "x y z"] and [2].', 'a found quote stays, an invented one goes, an unknown page is left alone');
   assert.deepEqual(r.sources, { 1: 'https://a.test/x', 2: 'https://b.test/' });
+  let activated = null, created = null;
+  const fakeW = { tabs: { list: () => ({ tabs: [{ id: 1, url: '' }] }), activate: id => { activated = id; }, wcOf: () => ({ isDestroyed: () => false, executeJavaScriptInIsolatedWorld: async () => true }), create: o => { created = o.url; return 2; } } };
+  assert.deepEqual(jump(fakeW, 'https://bad url', 'harbour was quiet'), { ok: false, error: 'bad-input' });
+  assert.equal(activated, null, 'malformed URL never activates a blank tab');
+  assert.equal(created, null);
   console.log('source-jump self-check ok');
 }
