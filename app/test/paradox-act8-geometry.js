@@ -36,7 +36,7 @@ for(const strength of [0,.53,.95,1.37])for(let x=-1.76;x<1.77;x+=.04)for(let y=-
   assert(Math.abs(ax*by-bx*ay-1)<.0001);
   const [[ux,vx],[uy,vy]]=jacobian((u,v)=>{
     const [a,b]=flow(u,v);
-    return [a,b+.24*1.26*Math.exp(-(((a-.48)/.39)**2+((b+.26)/.55)**2))];
+    return [a,b+1.26*(.24*Math.exp(-(((a-.48)/.39)**2+((b+.26)/.55)**2))+.19*Math.atan(7*(b+.26))*Math.exp(-(((a-.48)/.39)**2+((b+.26)/.55)**2)))];
   },x,y);
   assert(Math.hypot(vx,vy)>.1 && Math.hypot(vx+.18*ux,vy+.18*uy)>.1);
   const ring=(u,v)=>{

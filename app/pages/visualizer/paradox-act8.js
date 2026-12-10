@@ -38,7 +38,7 @@
   const heightGL=`
 float bump(vec2 q,vec2 c,vec2 scale){vec2 d=(q-c)/scale;float r=dot(d,d);return c.x<0.?exp(-r*r):1./(1.+r);}
 float height(vec2 q){return relief*(.42*bump(q,vec2(-.52,.04),vec2(.43,.48))
- -.43*bump(q,vec2(.48,-.26),vec2(.30,.39))-.19*bump(q,vec2(.48,-.26),vec2(.13))
+ -.35*bump(q,vec2(.48,-.26),vec2(.24,.32))-.16*bump(q,vec2(.48,-.26),vec2(.13))
  +shoulder*.19*bump(q,vec2(.63,.62),vec2(.26,.24)));}`;
   const vertex=`#version 300 es
 precision highp float;
@@ -83,7 +83,8 @@ void main(){
  // At full emboss the y derivative of the deflection remains above .45.
  vec2 funnel=(uv-vec2(.48,-.26))/vec2(.39,.55);
  float depression=exp(-dot(funnel,funnel));
- uv.y+=.24*relief*depression;
+ // Stretch the material coordinate inside the well to pack rows down its back wall.
+ uv.y+=relief*(.24*depression+.19*atan(7.*(uv.y+.26))*depression);
  paper*=1.-.32*relief*depression*depression;
  col=paper;
  float row=(uv.y+1.00)*23.;
