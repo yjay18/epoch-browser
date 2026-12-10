@@ -1675,8 +1675,13 @@ function createManager(o) {
     require('./space-sleep').dispose(m);
     managers.delete(m);
     if (m.profile && currentOf.get(m.profile.id) === m) currentOf.delete(m.profile.id);
-    clearTimeout(emitTimer);
-    for (const t of tabs.values()) { try { t.origin?.cancel(); t.restoring?.cancel(); if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {} t.localFiles?.close(); }
+    clearTimeout(emitTimer); clearTimeout(frameTimer); frameTimer = null;
+    for (const t of tabs.values()) {
+      try { t.stopMedia?.(); } catch {} t.stopMedia = null;
+      try { t.unhook?.(); } catch {} t.unhook = null;
+      try { t.origin?.cancel(); t.restoring?.cancel(); if (t.plugin) t.plugin.close(); else if (alive(t)) t.view.webContents.close(); } catch {}
+      t.localFiles?.close();
+    }
     try { if (splitter && !splitter.webContents.isDestroyed()) splitter.webContents.close(); } catch {}
     tabs.clear();
     docked.clear();
@@ -3100,6 +3105,15 @@ if (require.main === module) {
         V.activate(b);
         assert.equal(volumeOf(V.wcOf(a)), 0.3, 'per-tab volume persists in background spaces');
       } finally { V.dispose(); }
+    }
+    {
+      const disposed = [];
+      const D = createManager({ ...base, spaces: mkSpaces(['home'], 'disp-'), onChange() {}, onWebContents: id => () => disposed.push(id) });
+      const a = D.create({ url: 'https://a.test/' }), b = D.create({ url: 'https://b.test/', activate: false });
+      const open = D.list().tabs.map(t => t.id).sort((x, y) => x - y);
+      D.dispose();
+      assert.deepEqual(disposed.sort((x, y) => x - y), open, 'dispose runs onWebContents cleanup for every open tab');
+      assert.ok(open.includes(a) && open.includes(b));
     }
     delete require.cache[require.resolve('electron')];
     console.log('tabs self-check ok');
