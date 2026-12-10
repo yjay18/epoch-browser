@@ -91,6 +91,9 @@ const oldWatch = require('../safe-browsing').watch, oldBlock = require('../block
     const tourWindow={...W,tabs:{...W.tabs,list:()=>({tabs:W.tabs.list().tabs.map(t=>({...t,tour:true}))})}};
     phone.update(tourWindow,true);assert.equal(activity.at(-1),null,'tour activation invalidates Handoff');
     assert.equal(phone.state(),'');assert.equal(phone.send(tourWindow,{tabId:1,url:wc.url}).ok,false,'tour has no QR or Handoff export');
+    const warnWc = new Contents({}); warnWc.url = 'file:///pages/dangerous.html?host=evil.test';
+    const warnWindow = { ...W, tabs: { ...W.tabs, list: () => ({ tabs: [{ ...state(), url: 'https://evil.test/' }] }), wcOf: () => warnWc } };
+    phone.update(warnWindow, true); assert.equal(activity.at(-1), null, 'Safe Browsing warning never publishes blocked URL to Handoff'); assert.equal(phone.state(), ''); warnWc.close();
     phone.update({ ...W, profile: { incognito: true } }, true); assert.equal(activity.at(-1), null); wc.url = 'file:///tmp/test'; phone.update(W, true); assert.equal(activity.at(-1), null); wc.url = 'https://a.test/';
     media.watch(W, wc, { tabId: 1 }); media.watch(W, other, { panelId: 'mail' }); wc.emit('media-started-playing'); await require('../media-state').reconcile(wc); assert.equal(await media.state(W), null, 'active views are excluded'); active = 2;
     let player = await media.state(W); assert.equal(player.tabId, 1); assert.equal(player.next, false);

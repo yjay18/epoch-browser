@@ -2,7 +2,13 @@
 'use strict';
 const { webUrl } = require('./site-apps');
 let ctx, activity, current = null, published = '';
-const target = W => !W?.profile.incognito && W?.tabs?.list().tabs.find(t => t.id === W.tabs.activeId() && !t.internal && !t.isHome && !t.error && !t.tour);
+const target = W => {
+  if (W?.profile.incognito || !W?.tabs) return null;
+  const t = W.tabs.list().tabs.find(x => x.id === W.tabs.activeId() && !x.internal && !x.isHome && !x.error && !x.tour);
+  if (!t) return null;
+  const wc = W.tabs.wcOf?.(t.id);
+  return wc && wc.getURL() === t.url && !require('./safe-browsing').warningOf(wc) ? t : null;
+};
 function update(W, force = false) {
   if (!ctx || (!force && !ctx.isTest && !W?.win.isFocused())) return;
   current = W;
